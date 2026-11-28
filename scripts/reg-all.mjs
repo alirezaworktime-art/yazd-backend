@@ -35,7 +35,7 @@ const killTree = p => { try { if (process.platform === 'win32') execFileSync('ta
 const KEEP = /^FAIL|ALL OK|FAILED|ERR|Error/;
 const one = ([kind, dir, file]) => new Promise(res => {
   const args = ['--no-warnings', '--import', shim('m23/sameday-shim.mjs'), ...(kind === 'run' ? ['--import', shim('m39/lab-old-shim.mjs')] : []), file];
-  const p = spawn(process.execPath, args, { cwd: path.join(W, dir), env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const p = spawn(process.execPath, args, { cwd: path.join(W, dir), env: process.env.API_TRACE_DIR ? { ...env, API_TRACE: path.join(process.env.API_TRACE_DIR, (dir + "_" + file).replace(/[^A-Za-z0-9._-]+/g, "_") + ".trace") } : env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let buf = '';
   p.stdout.on('data', d => buf += d); p.stderr.on('data', d => buf += d);
   const t = setTimeout(() => killTree(p), TIMEOUT);

@@ -81,6 +81,7 @@ http.createServer(async (req, res) => {
     const proto = req.headers['x-forwarded-proto'] || 'http';
     const url = `${proto}://${req.headers.host || 'localhost'}${req.url}`;
     const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks);
+    if (process.env.API_TRACE && body && /Chrome/.test(req.headers["user-agent"] || "")) fs.appendFileSync(process.env.API_TRACE, body.toString("utf8").split("\n").join(" ") + "\n");   // fe-safety: page requests
     const r = await worker.fetch(new Request(url, { method: req.method, headers: h, body }), env, { waitUntil() {}, passThroughOnException() {} });
     const hd = {}; r.headers.forEach((v, k) => { hd[k] = v; });
     res.writeHead(r.status, hd);
