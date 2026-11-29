@@ -66,13 +66,13 @@ if (BH && !/const BACKUP_HASH\s*=/.test(src)) src = `const BACKUP_HASH='${BH}';\
   }
 }
 return src; }
-const src = prep(fs.readFileSync(path.join(APP, 'worker.js'), 'utf8'));
+const oldRaw = fs.readFileSync(path.join(APP, 'worker.js'), 'utf8'), src = prep(oldRaw);
 const RUN = path.join(process.env.RUN_DIR || '/opt/implant/data', '.worker.run.mjs');
 fs.writeFileSync(RUN, src, { mode: 0o600 });
 let worker = (await import(pathToFileURL(RUN).href + '?t=' + Date.now())).default;
 const env = { DB };
 // backend safety net: DUAL_WORKER=<new bundle> runs every request on this worker AND the new one, side by side (../dual.mjs)
-if (process.env.DUAL_WORKER) worker = await (await import(new URL('../dual.mjs', import.meta.url).href)).dual({ worker, env, sq, makeDB, dbFile: DBF, prep, runFile: RUN + '.dual.mjs' });
+if (process.env.DUAL_WORKER) worker = await (await import(new URL('../dual.mjs', import.meta.url).href)).dual({ worker, env, sq, makeDB, dbFile: DBF, prep, runFile: RUN + '.dual.mjs', oldRaw });
 console.log(`implant-plan: db=${DBF} import=${process.env.IMPORT_KEY ? 'ON' : 'off'} backup=${process.env.BACKUP_HASH ? 'on' : 'off'}`);
 
 /* ---------- http ---------- */

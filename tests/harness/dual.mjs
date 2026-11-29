@@ -6,9 +6,17 @@
 // The test always gets the OLD response. Differences are written to DUAL_LOG (one JSON line each); a summary line at exit.
 import fs from 'node:fs'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite'; import { pathToFileURL } from 'node:url';
 
-export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile }) {
+export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile, oldRaw }) {
   const LOG = process.env.DUAL_LOG; const log = o => { if (LOG) fs.appendFileSync(LOG, JSON.stringify(o) + '\n'); };
-  const newSrc = prep(fs.readFileSync(process.env.DUAL_WORKER, 'utf8'));
+  let newRaw = fs.readFileSync(process.env.DUAL_WORKER, 'utf8');
+  // some tests edit the bundle text before starting the server (e.g. t-m20 puts its own test passwords in): make the same line
+  // edits in the new bundle, so both sides run the test's setup. DUAL_ORIG = the unedited old bundle.
+  const orig = process.env.DUAL_ORIG && fs.existsSync(process.env.DUAL_ORIG) ? fs.readFileSync(process.env.DUAL_ORIG, 'utf8') : null;
+  if (orig && oldRaw && orig !== oldRaw) { const A = orig.split('\n'), B = oldRaw.split('\n'), N = newRaw.split('\n');
+    if (A.length !== B.length) log({ warning: 'test changed the number of bundle lines; edits not mirrored' });
+    else for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) { const j = N.indexOf(A[i]); if (j >= 0) N[j] = B[i]; else log({ warning: `test edit of bundle line ${i + 1} not found in the new bundle` }) }
+    newRaw = N.join('\n'); log({ mirrored: true }); }
+  const newSrc = prep(newRaw);
   fs.writeFileSync(runFile, newSrc, { mode: 0o600 });
   const worker2 = (await import(pathToFileURL(runFile).href + '?dual=' + Date.now())).default;
   const dualFile = dbFile + '.dual'; let sq2 = null, env2 = null;
