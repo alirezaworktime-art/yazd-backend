@@ -1,0 +1,63 @@
+// Backend safety net: run every request on the OLD worker (the one the test talks to) and on a NEW worker, side by side.
+// Set DUAL_WORKER=<new bundle> (and DUAL_LOG=<file>) for the test servers (h/server.mjs, audit/server-clock.mjs).
+// Per request, one at a time: the new worker gets a fresh copy of the old worker's database (so direct test writes are included),
+// both run with the SAME clock (fixed start + 1 ms per Date call) and the SAME random numbers (Math.random, crypto.randomUUID,
+// crypto.getRandomValues, seeded per request); then the status, the body bytes and every table of both databases are compared.
+// The test always gets the OLD response. Differences are written to DUAL_LOG (one JSON line each); a summary line at exit.
+import fs from 'node:fs'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite'; import { pathToFileURL } from 'node:url';
+
+export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile }) {
+  const LOG = process.env.DUAL_LOG; const log = o => { if (LOG) fs.appendFileSync(LOG, JSON.stringify(o) + '\n'); };
+  const newSrc = prep(fs.readFileSync(process.env.DUAL_WORKER, 'utf8'));
+  fs.writeFileSync(runFile, newSrc, { mode: 0o600 });
+  const worker2 = (await import(pathToFileURL(runFile).href + '?dual=' + Date.now())).default;
+  const dualFile = dbFile + '.dual'; let sq2 = null, env2 = null;
+  const RD = globalThis.Date, mathRandom = Math.random, WC = globalThis.crypto;   // the worker uses the global Web Crypto object
+  const setC = (k, v) => Object.defineProperty(WC, k, { value: v, configurable: true, writable: true }), unsetC = k => { delete WC[k] };
+  let n = 0, diffs = 0, queue = Promise.resolve();
+  // deterministic environment for one run
+  const enter = (T, seed) => {
+    let t = T; const base = RD;
+    globalThis.Date = class extends base { constructor(...a) { if (a.length === 0) super(t++); else super(...a) } static now() { return t++ } };
+    let s = seed >>> 0; const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let x = s; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    Math.random = rnd;
+    setC('randomUUID', () => { const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = Math.floor(rnd() * 256); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; });
+    setC('getRandomValues', a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i++) u[i] = Math.floor(rnd() * 256); return a; });
+  };
+  const leave = () => { globalThis.Date = RD; Math.random = mathRandom; unsetC('randomUUID'); unsetC('getRandomValues'); };
+  const dump = db => { const out = {}; for (const { name } of db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name").all())
+    out[name] = JSON.stringify(db.prepare(`select * from "${name}" order by rowid`).all()); return out; };
+  const fresh = () => {   // the new worker's database = the old worker's database right now
+    try { sq.exec('PRAGMA wal_checkpoint(TRUNCATE)') } catch { }
+    if (sq2) { try { sq2.close() } catch { } }
+    for (const f of [dualFile, dualFile + '-wal', dualFile + '-shm']) try { fs.rmSync(f) } catch { }
+    if (fs.existsSync(dbFile)) fs.copyFileSync(dbFile, dualFile);
+    sq2 = new DatabaseSync(dualFile); sq2.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;'); env2 = { ...env, DB: makeDB(sq2) };
+  };
+  const run = async (w, e, req, T, seed) => { const wait = []; enter(T, seed);
+    try { const r = await w.fetch(req, e, { waitUntil(p) { wait.push(p) }, passThroughOnException() { } }); const body = Buffer.from(await r.arrayBuffer()); await Promise.allSettled(wait);
+      const hd = {}; r.headers.forEach((v, k2) => { hd[k2] = v }); return { status: r.status, type: r.headers.get('content-type') || '', headers: hd, body }; }
+    catch (err) { return { status: 'throw', type: '', headers: {}, body: Buffer.from(String(err && err.stack || err)) }; }
+    finally { leave(); } };
+  const fetch = (request) => { const job = queue.then(async () => {
+    const k = ++n, T = RD.now(), seed = 0x9E3779B9 ^ k, raw = request.method === 'GET' || request.method === 'HEAD' ? null : Buffer.from(await request.arrayBuffer());
+    const mk = () => new Request(request.url, { method: request.method, headers: request.headers, body: raw });
+    fresh();
+    const a = await run(worker, env, mk(), T, seed), b = await run(worker2, env2, mk(), T, seed);
+    let action = ''; try { action = raw ? JSON.parse(raw.toString('utf8')).action || '' : request.method + ' ' + new URL(request.url).pathname } catch { }
+    const D = [];
+    if (a.status !== b.status) D.push('status ' + a.status + ' → ' + b.status);
+    if (a.type !== b.type) D.push('content-type');
+    if (!a.body.equals(b.body)) { let i = 0; while (i < a.body.length && a.body[i] === b.body[i]) i++; D.push(`body differs at ${i}: old «${a.body.slice(Math.max(0, i - 80), i + 120).toString()}» new «${b.body.slice(Math.max(0, i - 80), i + 120).toString()}»`); }
+    const da = dump(sq), db = dump(sq2); for (const t of new Set([...Object.keys(da), ...Object.keys(db)])) if (da[t] !== db[t]) D.push('table ' + t + (da[t] === undefined ? ' only new' : db[t] === undefined ? ' only old' : ' rows differ'));
+    if (D.length) { diffs++; log({ k, action, diffs: D }); }
+    if (countFile) fs.writeFileSync(countFile, JSON.stringify({ requests: n, withDifferences: diffs }));
+    if (a.status === 'throw') throw new Error(a.body.toString());
+    return new Response(a.body, { status: a.status, headers: a.headers });
+  }); queue = job.catch(() => { }); return job; };
+  log({ start: true, pid: process.pid, worker: process.env.DUAL_WORKER });
+  const countFile = LOG ? LOG + '.' + process.pid + '.count' : null;   // kept current per request (Windows kills the server without exit handlers)
+  process.on('exit', () => log({ summary: true, requests: n, withDifferences: diffs }));
+  console.log('dual: new worker', process.env.DUAL_WORKER);
+  return { fetch };
+}

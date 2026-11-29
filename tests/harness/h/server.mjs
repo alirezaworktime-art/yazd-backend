@@ -16,6 +16,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 /* ---------- D1 compatibility ---------- */
 const sq = new DatabaseSync(DBF);
 sq.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;');
+function makeDB(sq) {
 const norm = v => v === undefined ? null : (typeof v === 'boolean' ? (v ? 1 : 0) : (v instanceof ArrayBuffer ? new Uint8Array(v) : v));
 const cache = new Map();
 const stmt = sql => { let s = cache.get(sql); if (!s) { s = sq.prepare(sql); if (cache.size > 500) cache.clear(); cache.set(sql, s); } return s; };
@@ -43,9 +44,11 @@ const DB = {
   },
   async exec(sql) { sq.exec(sql); return { count: 1, duration: 0 }; },
 };
+return DB; }
+const DB = makeDB(sq);
 
 /* ---------- load the worker ---------- */
-let src = fs.readFileSync(path.join(APP, 'worker.js'), 'utf8');
+function prep(src) {
 const KEY = (process.env.IMPORT_KEY || '').replace(/[^A-Za-z0-9_-]/g, '');
 if (KEY) src = src.replace("const IMPORT_KEY='';", `const IMPORT_KEY='${KEY}';`);
 const BH = (process.env.BACKUP_HASH || '').replace(/[^0-9a-f]/g, '');
@@ -62,11 +65,15 @@ if (BH && !/const BACKUP_HASH\s*=/.test(src)) src = `const BACKUP_HASH='${BH}';\
     src = lines.join('\n');
   }
 }
+return src; }
+const src = prep(fs.readFileSync(path.join(APP, 'worker.js'), 'utf8'));
 const RUN = path.join(process.env.RUN_DIR || '/opt/implant/data', '.worker.run.mjs');
 fs.writeFileSync(RUN, src, { mode: 0o600 });
-const worker = (await import(pathToFileURL(RUN).href + '?t=' + Date.now())).default;
+let worker = (await import(pathToFileURL(RUN).href + '?t=' + Date.now())).default;
 const env = { DB };
-console.log(`implant-plan: db=${DBF} import=${KEY ? 'ON' : 'off'} backup=${BH ? 'on' : 'off'}`);
+// backend safety net: DUAL_WORKER=<new bundle> runs every request on this worker AND the new one, side by side (../dual.mjs)
+if (process.env.DUAL_WORKER) worker = await (await import(new URL('../dual.mjs', import.meta.url).href)).dual({ worker, env, sq, makeDB, dbFile: DBF, prep, runFile: RUN + '.dual.mjs' });
+console.log(`implant-plan: db=${DBF} import=${process.env.IMPORT_KEY ? 'ON' : 'off'} backup=${process.env.BACKUP_HASH ? 'on' : 'off'}`);
 
 /* ---------- http ---------- */
 const MAX = 25 * 1024 * 1024;
