@@ -24,13 +24,4 @@
   const r = await _s.apply(this, arguments);
   if (r && r.ok && l0 && req.st && req.st !== l0.st) { const A = { ready: 'send', redo: 'clientRedo', done: 'deliv', cancel: 'cancel', new: 'reopenClin' }[req.st]; if (A) await l8Ev(db, req, req.lid, A, { detail: tcut(req.note, 300) }); }
   return r; }; }
-{ const _f = labFile; labFile = async function (db, req, role) {
-  const op = String(req.op || '');
-  if (op === 'begin') req = Object.assign({}, req, { name: l8FName(req.name) });
-  const f0 = op === 'del' || op === 'chunk' ? await db.prepare('SELECT * FROM lab_file WHERE id=?').bind(String(req.fid || '')).first() : null;
-  const r = await _f.call(this, db, req, role);
-  if (r && r.ok) {
-    if (op === 'chunk' && r.done && f0 && !f0.done) await l8Ev(db, req, f0.lab, 'fileUp', { detail: f0.name + ' (' + Math.round((f0.size || 0) / 1024) + ' KB)' });
-    if (op === 'del' && f0) await l8Ev(db, req, f0.lab, 'fileDel', { detail: f0.name });
-  }
-  return r; }; }
+/* labFile (name with extension, fileUp / fileDel events): merged into its definition (lab/148) */

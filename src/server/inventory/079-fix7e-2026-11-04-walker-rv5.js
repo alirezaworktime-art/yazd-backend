@@ -1,17 +1,7 @@
 /* ---- fix7e (2026-11-04): walker rv5 on the fix7d chain — task undo, prosthesis-only flag on re-referral, reviving a lost patient's surgery booking, stock move count.
-   Wrappers only (binding reassigned): taskDone, queueReopen, apptSet, confirm (invMove merged into 016). ---- */
+   Wrappers only (binding reassigned): queueReopen, apptSet, confirm (taskDone merged into appointments/130, invMove merged into 016). ---- */
 const FX7E_BK = ['surg', 'tooth', 'soft'];
-/* fix7e: undo of a done task — not when the same kind is already open for the patient (duplicate), and a surgery booking is not reopened for a patient who is in / past surgery */
-{ const _td7e = taskDone; taskDone = async function (db, req) {
-  if (req && req.undo) {
-    const t = await db.prepare('SELECT id, plan, kind, done FROM tasks WHERE id=?').bind(String(req.id || '')).first();
-    if (t && t.plan && Number(t.done)) {
-      if (await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).first()) return { ok: false, error: 'همین کار برای این بیمار باز است؛ برگرداندن لازم نیست.' };
-      if (['fol1', 'fol4', 'fol3'].includes(t.kind)) { const o = await getRow(db, t.plan); if (o && o.queue !== 'undecided') return { ok: false, error: 'بیمار دیگر در فهرست «مردد» نیست؛ پیگیری مردد دوباره باز نمی‌شود.' }; }
-      if (t.kind === 'book') { const o = await getRow(db, t.plan); if (o && ['surgery', 'surgpart', 'surgdone'].includes(o.queue || '')) return { ok: false, error: 'بیمار به جراحی ارجاع شده یا جراحی شده است؛ نوبت‌دهی جراحی دوباره باز نمی‌شود.' }; }
-    }
-  }
-  return _td7e.apply(this, arguments); }; }
+/* fix7e: undo of a done task (duplicate / surgery booking) — merged into taskDone (appointments/130) */
 /* fix7e: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started without surgery here (the reception form does not re-tick it) */
 { const _qr7e = queueReopen; queueReopen = async function (db, id, p) {
   try { const o = await getRow(db, tcut(id, 60));

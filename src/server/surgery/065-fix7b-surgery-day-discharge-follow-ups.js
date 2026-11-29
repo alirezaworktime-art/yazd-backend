@@ -125,14 +125,7 @@ handle = (orig => async function (req, env) {
     if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(env.DB, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } } }
   return out;
 })(handle);
-/* W4 (follow-up): «undo» of a closed follow-up does not create a second open one of the same kind */
-taskDone = (orig => async function (db, req) {
-  if (req && req.undo) { const t = await db.prepare('SELECT plan, kind, due FROM tasks WHERE id=?').bind(String(req.id || '')).first();
-    if (t && t.plan && ['numb', 'week', 'suture', 'uncover', 'impr'].includes(t.kind)) { const sameDay = t.kind === 'numb' || t.kind === 'week';
-      const ex = await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?' + (sameDay ? ' AND due=?' : '')).bind(...[t.plan, t.kind, String(req.id || '')].concat(sameDay ? [t.due] : [])).first();
-      if (ex) return { ok: false, error: 'برای این بیمار همین کار یک مورد باز دیگر دارد؛ برگرداندن لازم نیست.' }; } }
-  return orig.apply(this, arguments);
-})(taskDone);
+/* W4 (follow-up): «undo» of a closed follow-up does not create a second open one of the same kind — merged into taskDone (appointments/130) */
 /* an appointment set back to «تعیین‌شده» reopens its follow-up task; another open task of the same kind is merged, not doubled */
 apptSet = (orig => async function (db, req) {
   const r = await orig.apply(this, arguments);

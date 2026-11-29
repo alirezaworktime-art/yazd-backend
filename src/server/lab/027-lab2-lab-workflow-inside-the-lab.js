@@ -197,45 +197,7 @@ async function labOrder(db, req, role) {
   if (me40 && r && r.ok && r.order) { r.order.data = m40Data(r.order.data); r.order.log = m40Log(r.order.log); r.m40 = 1; }
   return r;
 }
-async function labFile(db, req, role) {
-  const op = String(req.op || ''), me = await l2Me(db, req), who = me.name || ROLE_LBL_S[role] || role;
-  const mine = f => role === 'lab' ? (me.id ? f.uid === me.id : (!f.uid && f.role === 'lab')) || me.sup : f.role === role;
-  if (op === 'begin') {
-    const l = await db.prepare('SELECT id, plan, st FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
-    if (role === 'manager') return { ok: false, error: 'مدیر فایل اضافه نمی‌کند.' };
-    const name = tcut(String(req.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_'), 120), size = Number(req.size) || 0, n = Number(req.n) || 0, kind = L2_FK.includes(req.kind) ? req.kind : 'other';
-    if (!L2_EXT.test(name)) return { ok: false, error: 'نوع این فایل پذیرفته نیست (STL، PLY، OBJ، ZIP، عکس، PDF، ویدئو).' };
-    if (size <= 0 || size > L2_MAXF) return { ok: false, error: 'حجم فایل بیش از ۱۲۰ مگابایت است.' };
-    if (n < 1 || n > 200) return { ok: false, error: 'درخواست نامعتبر' };
-    const c = await db.prepare('SELECT COUNT(*) c FROM lab_file WHERE lab=? AND del=0').bind(l.id).first(); if (c && c.c >= 60) return { ok: false, error: 'این سفارش بیش از ۶۰ فایل دارد.' };
-    const id = uuid();
-    await db.prepare('INSERT INTO lab_file (id,lab,plan,kind,name,size,gz,n,done,by,uid,role,at,del) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?,0)').bind(id, l.id, l.plan, kind, name, size, req.gz ? 1 : 0, n, who, me.id || null, role, nowIso()).run();
-    return { ok: true, id };
-  }
-  const f = await db.prepare('SELECT * FROM lab_file WHERE id=? AND del=0').bind(String(req.fid || '')).first(); if (!f) return { ok: false, error: 'این فایل پیدا نشد.' };
-  if (op === 'chunk') {
-    if (f.done) return { ok: true, done: 1 };
-    if (!mine(f)) return { ok: false, error: 'این کار مجاز نیست.' };
-    const i = Number(req.i), d = String(req.d || '');
-    if (!Number.isInteger(i) || i < 0 || i >= f.n || !d || d.length > L2_CH || !/^[A-Za-z0-9+/=]+$/.test(d)) return { ok: false, error: 'تکه‌ی فایل نامعتبر است.' };
-    await db.prepare('INSERT OR REPLACE INTO lab_fchunk (fid,i,d) VALUES (?,?,?)').bind(f.id, i, d).run();
-    const c = await db.prepare('SELECT COUNT(*) c FROM lab_fchunk WHERE fid=?').bind(f.id).first();
-    if (c.c >= f.n) { await db.batch([db.prepare('UPDATE lab_file SET done=1, at=? WHERE id=?').bind(nowIso(), f.id), lbump(db)]); if (f.role !== 'lab') await l2AutoScan(db, f.lab); return { ok: true, done: 1 }; }
-    return { ok: true, done: 0 };
-  }
-  if (op === 'get') {
-    if (!f.done) return { ok: false, error: 'بارگذاری این فایل کامل نشده.' };
-    const i = Number(req.i) || 0, c = await db.prepare('SELECT d FROM lab_fchunk WHERE fid=? AND i=?').bind(f.id, i).first();
-    if (!c) return { ok: false, error: 'تکه‌ی فایل پیدا نشد.' };
-    return { ok: true, d: c.d, n: f.n, gz: f.gz, name: f.name, size: f.size };
-  }
-  if (op === 'del') {
-    if (!mine(f) && !(role !== 'lab' && ['staff', 'consultant'].includes(role) && f.role !== 'lab')) return { ok: false, error: 'فایل را فقط کسی که گذاشته (یا سرپرست) حذف می‌کند.' };
-    await db.batch([db.prepare('UPDATE lab_file SET del=1 WHERE id=?').bind(f.id), db.prepare('DELETE FROM lab_fchunk WHERE fid=?').bind(f.id), lbump(db)]);
-    return { ok: true };
-  }
-  return { ok: false, error: 'درخواست نامعتبر' };
-}
+/* labFile: one definition with its up2 / lab8 / m40 layers in lab/148 */
 const ROLE_LBL_S = { staff: 'منشی', doctor: 'پزشک طرح درمان', consultant: 'مشاور', surgery: 'پزشک', lab: 'لابراتوار', manager: 'مدیر' };
 /* layers: lab2 + m36 (lab/146: the one-time «QC» / «مجوز خروج» migration runs first for the lab and the manager) + m40 (lab/148: a plain lab employee only reads, names only) */
 async function labDefs(db, req, role) {

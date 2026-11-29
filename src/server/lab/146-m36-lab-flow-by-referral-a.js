@@ -149,8 +149,7 @@ async function m36Assign(db, req, s) {
   const r = await _s.apply(this, arguments);
   if (r && r.ok && role === 'lab' && req && req.st === 'ready') { try { const me = await l2Me(db, req); await db.prepare(`UPDATE lab_step SET done_by=?, done_name=?, done_at=? WHERE lab=? AND done_by='system' AND st='done' AND note='بدون پذیرش'`).bind(me.id || 'shared', me.name || 'لابراتوار', nowIso(), String(req.lid || '')).run(); } catch (e) { } }
   return r; }; }
-/* new work for another clinic: nothing is required */
-{ const _e = l8OrdErr; l8OrdErr = function (o) { if (o && o._m36free) { const f = l8OrdF(o); return f.implant.length > 1 ? _e.apply(this, arguments) : ''; } return _e.apply(this, arguments); }; }
+/* new work for another clinic: nothing is required — merged into l8OrdErr (lab/082) */
 /* lab4New fills the new work for another clinic itself (lab/034) */
 /* an employee who is switched off no longer holds waiting steps */
 { const _u = userSave; userSave = async function (db, req) {
