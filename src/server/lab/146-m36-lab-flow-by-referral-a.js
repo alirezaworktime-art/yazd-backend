@@ -129,16 +129,7 @@ async function m36Assign(db, req, s) {
   }
   return r; }; }
 /* lab4Start starts with the remembered work type itself (lab/034) */
-{ const _s = labStart; labStart = async function (db, req) {
-  await m36Mig(db);
-  const l0 = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String((req && req.lid) || '')).first();
-  const r = await _s.apply(this, arguments);
-  if (r && r.ok) {
-    try { const from = req.from !== undefined && req.from !== '' && req.from !== null && Number(req.from) >= 0, f = l0 ? (parse(l0.data, {}) || {}).for : '';
-      if (!from && req.wt && f && !(Array.isArray(req.parts) && req.parts.length)) { const m = parse(await kvGet(db, 'm36:stwt'), {}) || {}; if (String(m[f]) !== String(Number(req.wt))) { m[f] = Number(req.wt); await db.batch([kvSet(db, 'm36:stwt', JSON.stringify(m))]); } }
-      await m36After(db, req.lid, { next: req.asg }); } catch (e) { console.error('m36 after start', e && e.message); }
-  }
-  return r; }; }
+/* labStart (remembered work type per stage, m36After): merged into its definition (lab/027) */
 { const _l = labList; labList = async function (db, ver, role) {
   if (role === 'lab') await m36Mig(db);
   const r = await _l.apply(this, arguments);

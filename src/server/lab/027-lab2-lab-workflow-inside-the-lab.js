@@ -103,7 +103,27 @@ async function l2Build(db, l, proc, defs, fromIdx, designer) {
   }
   return ops;
 }
+/* layers: lab2 + lab6 (lab/036: an order with parts starts by l6StartParts; a full start moves data.parts to data.partsOld)
+   + lab8 (lab/087: the box must be in the list; «نظارت» events start / box) + m36 (lab/146: m36Mig first; the work type is remembered
+   for the order's stage, then m36After — errors there are swallowed). Order: m36Mig → box check → lab6/lab2 start → lab8 events → m36.
+   m40 (lab/148) still wraps it. */
 async function labStart(db, req) {
+  await m36Mig(db);
+  const req0 = req, l0 = await db.prepare('SELECT st, data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), b0 = l0 ? String((parse(l0.data, {}) || {}).box || '') : '';
+  if (req.box !== undefined && String(req.box).trim()) { try { req = Object.assign({}, req, { box: await l8BoxOk(db, req.box) }); } catch (x) { return { ok: false, error: x.message }; } }
+  /* after a successful start (both paths): lab8 events with the checked req, then m36 with the request as it came */
+  const after = async r => {
+    if (r && r.ok) { const l1 = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), d = parse(l1 && l1.data, {}) || {}, from = req.from !== undefined && req.from !== '' && req.from !== null && Number(req.from) >= 0;
+      await l8Ev(db, req, req.lid, 'start', { detail: (from ? 'شروع اصلاح از مرحله‌ی ' + (Number(req.from) + 1) : 'دریافت و شروع کار') + (d.wt ? ' · ' + d.wt : '') + (d.procName ? ' · پروسه ' + d.procName : '') });
+      if (String(d.box || '') !== b0) await l8Ev(db, req, req.lid, 'box', { detail: 'جعبه: ' + (b0 || '—') + ' ← ' + (d.box || '—') }); }
+    if (r && r.ok) {
+      try { const from = req0.from !== undefined && req0.from !== '' && req0.from !== null && Number(req0.from) >= 0, f = l0 ? (parse(l0.data, {}) || {}).for : '';
+        if (!from && req0.wt && f && !(Array.isArray(req0.parts) && req0.parts.length)) { const m = parse(await kvGet(db, 'm36:stwt'), {}) || {}; if (String(m[f]) !== String(Number(req0.wt))) { m[f] = Number(req0.wt); await db.batch([kvSet(db, 'm36:stwt', JSON.stringify(m))]); } }
+        await m36After(db, req0.lid, { next: req0.asg }); } catch (e) { console.error('m36 after start', e && e.message); }
+    }
+    return r; };
+  await l6Init(db);
+  if (Array.isArray(req.parts) && req.parts.length) return after(await l6StartParts(db, req));
   const me = await l2Me(db, req); if (!me.recep && !me.sup) return { ok: false, error: 'شروع کار با حساب پذیرش یا سرپرست لابراتوار است.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const steps0 = await l2Steps(db, l.id);
@@ -129,7 +149,8 @@ async function labStart(db, req) {
   const ops2 = []; await l2SaveCur(db, Object.assign({}, l, { st: 'making' }), d, ops2, { st: 'making', at: now, by: me.name, note: msg + (note ? ' — ' + note : ''), lab: 1 });
   await db.batch(ops2);
   await l2AutoScan(db, l.id);
-  return { ok: true };
+  if (!(req.from !== '' && req.from !== null && req.from !== undefined && Number(req.from) >= 0)) { const l6 = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(req.lid || '')).first(); const d6 = l6 ? parse(l6.data, {}) || {} : {}; if (d6.parts) { d6.partsOld = (d6.partsOld || []).concat(d6.parts).slice(-16); delete d6.parts; await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d6), l6.id).run(); } }
+  return after({ ok: true });
 }
 async function labStep(db, req) {
   const me = await l2Me(db, req);

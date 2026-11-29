@@ -49,8 +49,30 @@ async function lfRoute(db, req, role) {
   if (req.action === 'lf') return lf(db, req, role);
   return { ok: false, error: 'این کار با ورود تعامل لابراتوار و پزشک ممکن نیست.' };
 }
+/* layers: lf1 + lf2 (lab/112: each tooth of a new case is an abutment or a pontic, data.pt; the lab's cause «سایر» needs causeTxt)
+   + m20 (lab/132: the observer «ناظر» only reads; the lab opens a case too, data.from = 'lab', starting at «doc») */
 async function lf(db, req, role) {
-  await lfInit(db); const op = String(req.op || 'list'), now = nowIso();
+  const op = String(req.op || 'list');
+  if (role === 'lfnazer' && op !== 'list' && op !== 'img') return { ok: false, error: 'ناظر این بخش را فقط می‌بیند.' };
+  if (op === 'new' && role === 'lflab') { await lfInit(db); const now = nowIso();
+    const clinic = lfS(req.clinic, 60), patient = lfS(req.patient, 120), part = lfS(req.part, 60), issue = lfS(req.issue, 60), desc = lfS(req.desc, 4000);
+    const teeth = [...new Set((Array.isArray(req.teeth) ? req.teeth : []).map(Number).filter(n => LF_TEETH.has(n)))].sort((a, b) => a - b);
+    if (!LF_L.clinics.includes(clinic)) return { ok: false, error: 'کلینیک را انتخاب کنید.' };
+    if (!patient) return { ok: false, error: 'نام بیمار را بنویسید.' };
+    if (!LF_L.parts.includes(part)) return { ok: false, error: 'نوع کار را انتخاب کنید.' };
+    if (!LF_L.labIssues.includes(issue)) return { ok: false, error: 'نوع ایراد را انتخاب کنید.' };
+    if (!teeth.length) return { ok: false, error: 'دست‌کم یک دندان را انتخاب کنید.' };
+    if (!desc) return { ok: false, error: 'توضیح ایراد را بنویسید.' };
+    const im = lfImgs(req.images); if (im.error) return { ok: false, error: im.error };
+    const id = uuid(), images = await lfStore(db, id, im.list, now), P = req.pt && typeof req.pt === 'object' ? req.pt : {};
+    const d = { from: 'lab', clinic, patient, part, issue, teeth, pt: Object.fromEntries(teeth.map(t => [t, P[t] === 'p' || P[String(t)] === 'p' ? 'p' : 'a'])), desc, pri: req.pri === 'urgent' ? 'urgent' : 'normal', doctor: LF_NAME.lfdoc, images, labSince: '', closedAt: '', outcome: '', verdict: '', verdictAt: '', cause: '',
+      shipped: null, received: null, seen: { lflab: now }, thread: [{ role: 'lflab', by: LF_NAME.lflab, act: 'ثبت ایراد از طرف لابراتوار و ارسال به پزشک', text: desc, images, at: now }] };
+    for (let i = 0; i < 5; i++) { const n = await db.prepare('SELECT COALESCE(MAX(no), 0) + 1 AS n FROM lf_case').first();
+      try { await db.prepare('INSERT INTO lf_case (id, no, st, at, upd, data) VALUES (?,?,?,?,?,?)').bind(id, n.n, 'doc', now, now, JSON.stringify(d)).run(); return { ok: true, id, no: n.n }; }
+      catch (e) { if (!/UNIQUE/i.test(String(e && e.message)) || i === 4) throw e; } } }
+  let ctx = '';
+  if (op === 'act' && role === 'lflab' && String(req.cause || '').trim() === 'سایر') { ctx = lfS(req.causeTxt, 200); if (!ctx) return { ok: false, error: 'علت «سایر» را بنویسید.' }; }
+  await lfInit(db); const now = nowIso();
   if (role === 'manager' && op !== 'list' && op !== 'img') return { ok: false, error: 'مدیر این بخش را فقط می‌بیند.' };
   if (op === 'list') { const { results } = await db.prepare('SELECT * FROM lf_case ORDER BY upd DESC LIMIT 3000').all(); return { ok: true, cases: results.map(lfRow), lists: LF_L, me: role }; }
   if (op === 'img') { const r = await db.prepare('SELECT d FROM lf_img WHERE id=?').bind(lfS(req.id, 60)).first(); return r ? { ok: true, d: r.d } : { ok: false, error: 'عکس پیدا نشد.' }; }
@@ -71,8 +93,10 @@ async function lf(db, req, role) {
       thread: [{ role: 'lfdoc', by: LF_NAME.lfdoc, act: 'ثبت مشکل و ارسال به لابراتوار' + (ship ? ' (کار فیزیکی هم فرستاده شد)' : ''), text: desc, images, at: now }] };
     for (let i = 0; i < 5; i++) {
       const n = await db.prepare('SELECT COALESCE(MAX(no), 0) + 1 AS n FROM lf_case').first();
-      try { await db.prepare('INSERT INTO lf_case (id, no, st, at, upd, data) VALUES (?,?,?,?,?,?)').bind(id, n.n, 'lab', now, now, JSON.stringify(d)).run(); return { ok: true, id, no: n.n }; }
-      catch (e) { if (!/UNIQUE/i.test(String(e && e.message)) || i === 4) throw e; }
+      try { await db.prepare('INSERT INTO lf_case (id, no, st, at, upd, data) VALUES (?,?,?,?,?,?)').bind(id, n.n, 'lab', now, now, JSON.stringify(d)).run(); }
+      catch (e) { if (!/UNIQUE/i.test(String(e && e.message)) || i === 4) throw e; continue; }
+      { const c = await lfGet(db, id); if (c) { const P = req.pt && typeof req.pt === 'object' ? req.pt : {}; c.pt = Object.fromEntries((c.teeth || []).map(t => [t, P[t] === 'p' || P[String(t)] === 'p' ? 'p' : 'a'])); await lfPut(db, c); } }
+      return { ok: true, id, no: n.n };
     }
   }
   const c = await lfGet(db, req.id); if (!c) return { ok: false, error: 'پرونده پیدا نشد.' };
@@ -103,12 +127,17 @@ async function lf(db, req, role) {
     if (k === 'close') { c.closedAt = now; c.outcome = outcome; c.verdict = ''; c.verdictAt = ''; }
     else if (k === 'ok') { c.verdict = 'ok'; c.verdictAt = now; }
     else if (k === 'nok') { c.verdict = ''; c.verdictAt = ''; c.closedAt = ''; c.outcome = ''; }
-    await lfPut(db, c); return { ok: true, st: c.st };
+    await lfPut(db, c); const r = { ok: true, st: c.st };
+    if (role === 'lflab') { const c2 = await lfGet(db, req.id); if (c2) { const e2 = c2.thread[c2.thread.length - 1]; if (e2 && e2.role === 'lflab') { if (ctx) e2.causeTxt = ctx; else delete e2.causeTxt; } c2.causeTxt = ctx; await lfPut(db, c2); } }
+    return r;
   }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
 /* manager: the two passwords (at least 4 characters, as the owner asked) */
+/* layers: lf1 + m20 (lab/132: «nazer», the observer's password) */
 async function lfPw(db, req) {
+  if (req && req.who === 'nazer') { const pw = String(req.pw || ''); if (pw.length < 4 || pw.length > 100) return { ok: false, error: 'رمز حداقل ۴ حرف باشد.' };
+    await kvSet(db, 'pw:lfnazer', await p7Hash('lf|nazer|' + pw)).run(); PW_CACHE.clear(); return { ok: true }; }
   const who = req.who === 'lab' ? 'lab' : req.who === 'doctor' ? 'doctor' : ''; const pw = String(req.pw || '');
   if (!who) return { ok: false, error: 'درخواست نامعتبر' };
   if (pw.length < 4 || pw.length > 100) return { ok: false, error: 'رمز حداقل ۴ حرف باشد.' };
