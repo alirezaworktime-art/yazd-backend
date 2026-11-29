@@ -23,21 +23,7 @@ try { ARC6_K.heal2 = 1; A13_TY.deliv2 = 1; A13_TEETH.deliv2 = 1; M1_ARC.heal2 = 
   return { ok: true, msg: '', stage: pr.stage, re2: n };
 }; }
 /* (3) hand the prosthesis over to another doctor */
-{ const _a = prosAct; prosAct = async function (db, req) {
-  if (!req || req.op !== 'doc') return _a.apply(this, arguments);
-  const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'برای این بیمار پرونده‌ی پروتز باز نشده است.' };
-  const doc = tcut(String(req.doc || '').trim(), 80), why = tcut(String(req.note || '').trim(), 200), by = tcut(req.by, 60) || '';
-  if (doc.length < 2) return { ok: false, error: 'پزشک تازه را انتخاب کنید.' };
-  const h = (parse(o.data, {}) || {}).h || {}, from = (pr.pdoc && pr.pdoc.name) || h.doc || '';
-  if (from === doc) return { ok: false, error: 'پروتز این بیمار همین حالا با «' + doc + '» است.' };
-  if (why.length < 3) return { ok: false, error: 'دلیل واگذاری را بنویسید.' };
-  const now = nowIso(); pr.pdoc = { name: doc, from, at: now, by, note: why };
-  pr.pdocs = (Array.isArray(pr.pdocs) ? pr.pdocs : []).concat([pr.pdoc]).slice(-20);
-  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'واگذاری ادامه‌ی پروتز' + (from ? ' از «' + from + '»' : '') + ' به «' + doc + '» — ' + why }]).slice(-80);
-  await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
-  return { ok: true, pros: pr, evt: ['واگذاری پروتز به پزشک دیگر', (from ? from + ' ← ' : '') + doc + ' · ' + why] };
-}; }
+/* prosAct: op «doc» — this m22 (3) part is inside the single definition (surgery/024) */
 /* prosList: the m22 part (assigned prosthesis doctor) is merged into the single definition (auth/009) */
 /* (5) lab ↔ prosthesis */
 const m22OpenLabs = async (db, plan) => (await db.prepare("SELECT id, st, no, data FROM labs WHERE plan=? AND st NOT IN ('done','cancel')").bind(plan).all()).results;
@@ -64,9 +50,5 @@ const m22OpenLabs = async (db, plan) => (await db.prepare("SELECT id, st, no, da
       if (ops.length) { ops.push(bump(db)); await db.batch(ops); } } } } catch (e) { console.error('m22 labSet', e && e.message); }
   return r;
 }; }
-{ const _a2 = prosAct; prosAct = async function (db, req) { const r = await _a2.apply(this, arguments);
-  try { if (r && r.ok && req && req.op === 'resume') { const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null;
-    if (o && pr && (PR2_TEST.includes(pr.stage) || pr.stage === 'deliv') && (await m22OpenLabs(db, o.id)).some(l => l.st === 'ready') && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='labready' AND done=0").bind(o.id).first()))
-      await db.batch([taskIns(db, o, 'labready', tehranDay(), 'کار لابراتوار آماده است|' + (PR2_AK[pr.stage] || 'tryin') + '|' + pr.stage), bump(db)]); } } catch (e) { console.error('m22 resume', e && e.message); }
-  return r; }; }
+/* prosAct: op «resume» — this m22 (5) part is inside the single definition (surgery/024) */
 

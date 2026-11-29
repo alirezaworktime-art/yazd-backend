@@ -113,54 +113,14 @@ prosSess = (orig => async function (db, req) {
 })(prosSess);
 
 /* R6 clinical decision by reception / consultant needs the doctor's name; W9 an in-flight case off its path; B2 the piece made meanwhile */
-prosAct0 = (orig => async function (db, req) {
-  const op = String(req.op || '');
-  if (['staff', 'consultant'].includes(req._role) && F7C_CLIN.includes(op)) {
-    const doc = tcut(String(req.doc || '').trim(), 50); if (doc.length < 2) return { ok: false, error: 'نام پزشکی را که این تصمیم را گرفت انتخاب کنید.' };
-    const who = tcut(req.by, 40); req.by = doc + (who && who !== doc ? ' (ثبت: ' + who + ')' : '');
-  }
-  let p0 = null;
-  if (['ok', 'redo', 'skip'].includes(op)) {
-    const o = await getRow(db, req.id); p0 = o ? parse(o.pros, null) : null;
-    if (p0 && PR2_TEST.includes(p0.stage) && !pr2Path(pr2Type(p0)).includes(p0.stage)) {
-      const was = p0.stage; p0.stage = 'tryin'; p0.log = (p0.log || []).concat([{ k: 'tryin', at: nowIso(), by: tcut(req.by, 60), note: 'مرحله‌ی «' + pr2L(was) + '» در مسیر «' + PR2_TL[pr2Type(p0)] + '» نیست؛ تست رزین' }]).slice(-80);
-      await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(p0), o.id), bump(db)]);
-    }
-  }
-  const r = await orig.apply(this, arguments);
-  if (r && r.ok && op === 'ok' && p0 && p0.pend) {
-    const o = await getRow(db, req.id), p = parse(o.pros, null) || {}, pd = p.pend || p0.pend, now = nowIso();
-    const l = await db.prepare('SELECT id, st, log FROM labs WHERE id=?').bind(String(pd.lid || '')).first();
-    if (p.stage === 'lab' && l && ['ready', 'done'].includes(l.st) && pr2Path(pr2Type(p)).includes(pd.to)) {
-      const ops = [];
-      if (l.st === 'done') { const lg = (parse(l.log, []) || []).filter(g => !(g.st === 'done' && g.at >= now.slice(0, 16))); ops.push(db.prepare(`UPDATE labs SET st='ready', log=? WHERE id=?`).bind(JSON.stringify(lg.slice(-80)), l.id), lbump(db)); }
-      p.stage = pd.to; p.at = now; delete p.after; delete p.pend; p.log = (p.log || []).concat([{ k: pd.to, at: now, by: tcut(req.by, 60), note: 'کار بعدی از قبل آماده بود' }]).slice(-80);
-      ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(p), o.id));
-      if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='labready' AND done=0`).bind(o.id).first())) ops.push(taskIns(db, o, 'labready', tehranDay(), 'کار لابراتوار آماده است|' + (PR2_AK[pd.to] || 'tryin') + '|' + pd.to));
-      ops.push(bump(db)); await db.batch(ops); r.pros = p;
-    } else if (p.pend) { delete p.pend; await db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(p), o.id).run(); }
-  }
-  return r;
-})(prosAct0);
+/* prosAct0: the fix7c parts (R6, W9, B2) are inside the single definition (surgery/024) */
 
 /* W8: no prosthesis case for a patient without surgery (prosthesis-only and paper files excepted) */
 /* prosMap: this W8 check is merged into the single definition (auth/009) */
 prosSet = (orig => async function (db, req) { if (!req._auto) { const o = await getRow(db, req.id); if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; } return orig.apply(this, arguments); })(prosSet);
 
 /* A3: re-implant after a partial failure — the tooth is back on the chart; a delivered case reopens at «ترمیم و جوش خوردن» */
-p5AfterSurg = (orig => async function (db, req) {
-  const o0 = await getRow(db, req.id), p0 = o0 ? parse(o0.pros, null) : null;
-  await orig.apply(this, arguments);
-  if (!p0 || !Array.isArray(p0.fails)) return;
-  const o = await getRow(db, req.id), pr = parse(o.pros, null); if (!pr || !Array.isArray(pr.fails)) return;
-  const ended = pr.fails.filter((f, i) => f.res === 'reimp' && f.end && !(p0.fails[i] && p0.fails[i].end)); if (!ended.length) return;
-  pr.map = pr.map || {}; const teeth = [];
-  ended.forEach(f => { (f.teeth || []).forEach(k => { teeth.push(k); if (!pr.map[k]) pr.map[k] = (f.map && f.map[k]) || 'a'; }); });
-  const now = nowIso();
-  if (pr.stage === 'done') { pr.stage = 'heal'; pr.at = now; delete pr.after; delete pr.wait; pr.reimp = teeth; const tk = await db.prepare(`SELECT due FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr') ORDER BY due LIMIT 1`).bind(o.id).first(); pr.ready = tk ? tk.due : addMonths(4); }
-  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by: tcut((req.session || {}).by, 60), note: 'کاشت دوباره — دندان ' + teeth.join('، ') + (pr.stage === 'heal' ? '؛ پروتز این دندان‌ها از اول' : '؛ این دندان‌ها دوباره در «پایه و پونتیک»') }]).slice(-80);
-  await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
-})(p5AfterSurg);
+/* p5AfterSurg: this fix7c A3 part is inside the single definition (surgery/024) */
 
 /* A2: a delivery visit at tmpd (lab-made temporary) → heal; the temporary order closes */
 pr2ApptDone = (orig => async function (db, a, aid, doc) {
@@ -174,18 +134,7 @@ pr2ApptDone = (orig => async function (db, a, aid, doc) {
 })(pr2ApptDone);
 
 /* A7 the next checkup is planned when this one is done (not when it is booked); A8 a test / delivery visit booked from the calendar closes «ready» — merged into apptSave (appointments/010) */
-apptSet = (orig => async function (db, req) {
-  const r = await orig.apply(this, arguments);
-  try {
-    if (r && r.ok !== false && req.st === 'done' && req.aid) {
-      const a = await db.prepare('SELECT plan, name, phone, day, task FROM appts WHERE id=?').bind(String(req.aid)).first();
-      const t = a && a.task ? await db.prepare('SELECT kind FROM tasks WHERE id=?').bind(a.task).first() : null;
-      if (t && t.kind === 'recall' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(a.plan).first()))
-        await db.batch([db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(uuid(), a.plan, a.name || '', a.phone || '', 'recall', addMonths(12, isDay(a.day) ? a.day : undefined), nowIso(), 'چکاپ سالانه'), bump(db)]);
-    }
-  } catch (e) { console.error('fix7c recall', e && e.message); }
-  return r;
-})(apptSet);
+/* apptSet: the fix7c A7 part (next yearly checkup) is inside the single definition (surgery/024) */
 
 /* R7: delivery when no lab order was ever placed asks first («F7NOLAB|…»; «noLabAck» continues) */
 async function f7cNoLabAsk(db, req) {

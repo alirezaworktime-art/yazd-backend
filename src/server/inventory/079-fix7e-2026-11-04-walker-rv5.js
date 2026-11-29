@@ -9,14 +9,7 @@ const FX7E_BK = ['surg', 'tooth', 'soft'];
       if (pr && pr.stage && !(sg.sessions || []).some(s => Object.keys(s.imp || {}).length)) p = Object.assign({}, p || {}, { pOnly: 1 }); } } catch (e) { console.error('fix7e reopen', e && e.message); }
   return _qr7e.call(this, db, id, p); }; }
 /* fix7e: a cancelled / missed surgery appointment of a patient who left (lost / undecided) is not set back by hand */
-{ const _as7e = apptSet; apptSet = async function (db, req) {
-  if (req && req.st === 'set' && !req.sms) { const a = await db.prepare('SELECT plan, kind, st FROM appts WHERE id=?').bind(String(req.aid || '')).first();
-    if (a && a.plan && a.st !== 'set' && FX7E_BK.includes(a.kind)) { const o = await getRow(db, a.plan); if (o && ['lost', 'undecided'].includes(o.queue || '')) return { ok: false, error: o.queue === 'lost' ? 'بیمار انصراف داده است؛ اول انصراف را برگردانید یا او را دوباره به پزشک بفرستید.' : 'بیمار هنوز تصمیم نگرفته است؛ اول نتیجه‌ی مشاوره را ثبت کنید.' }; } }
-  const out = await _as7e.apply(this, arguments);
-  /* fix7e: an appointment that reopens its own task (noshow / back to set) never leaves two open tasks of the same kind */
-  if (out && out.ok !== false && req && req.aid && !req.sms) { try { const a = await db.prepare('SELECT task FROM appts WHERE id=?').bind(String(req.aid)).first(); const t = a && a.task ? await db.prepare('SELECT id, plan, kind, done FROM tasks WHERE id=?').bind(a.task).first() : null;
-    if (t && t.plan && !Number(t.done) && await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).first()) await db.batch([db.prepare("UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=?").bind(nowIso(), 'همین کار باز است', t.id), bump(db)]); } catch (e) { console.error('fix7e appt task', e && e.message); } }
-  return out; }; }
+/* apptSet: both fix7e parts (the refusal, and never two open tasks of the same kind) are inside the single definition (surgery/024) */
 /* fix7e: the stock-move count check (invMove) is now inside invMove in inv2 (016) */
 /* fix7e: the consultant confirms (again) a plan of a patient who is already in the surgery room — no surgery booking task / «surgery today» appointment */
 { const _cf7e = confirm; confirm = async function (db, req) {

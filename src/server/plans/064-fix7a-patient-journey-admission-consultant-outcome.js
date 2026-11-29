@@ -59,10 +59,7 @@ async function fx7aUndTidy(db, id, lost) {
   if (out && out.ok !== false && out.id) { try { const ca = await fx7aCancelSurg(db, out.id, tehranDay()); if (ca.length) await bump(db).run(); } catch (e) { console.error('fx7a reopen', e && e.message); } }
   return out; }; }
 /* A7a: a prosthesis-only patient is never referred to surgery */
-{ const _ts7 = toSurgery; toSurgery = async function (db, id) {
-  const o = await getRow(db, id);
-  if (o && fx7aPOnly(o) && o.queue !== 'surgery') return { ok: false, error: 'این بیمار «فقط پروتز» است (ایمپلنت جای دیگر کاشته شده)؛ ارجاع به جراحی ندارد. برای کار پروتز از «ارجاع به پزشک…» قالب‌گیری یا مرحله‌ی پروتز را بزنید.' };
-  return _ts7.apply(this, arguments); }; }
+/* toSurgery: this A7a check is the fix7a part of the single definition (surgery/014) */
 /* A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
 /* this check is the fix7a part of the single fx3Step definition (finance/052) */
 /* A13: confirming the same plan twice (two tabs, double tap) is not an «edit» */
@@ -77,13 +74,7 @@ async function fx7aUndTidy(db, id, lost) {
   return out; }; }
 /* history titles */
 Object.assign(EV_CAT, { fx7aLeft: 'plan', fx7aBack: 'plan', fx7aName: 'plan' });
-{ const _et7 = evTitle; evTitle = async function (db, req, out) {
-  const a = req && req.action;
-  if (a === 'queueOpen' && (req._role === 'consultant')) return ['مشاور پرونده را باز کرد', ''];
-  if (a === 'fx7aLeft') return ['بیمار رفت؛ به پیگیری مردد رفت', [out && out.from ? 'از ' + (out.from === 'waiting' || out.from === 'reviewing' ? 'کارتابل پزشک طرح درمان' : 'کارتابل مشاور') : '', tcut(req.note, 300)].filter(Boolean).join(' · ')];
-  if (a === 'fx7aBack') return ['مشاور طرح را به پزشک طرح درمان برگرداند', tcut(req.note, 400)];
-  if (a === 'fx7aName') return ['نام بیمار ثبت شد', tcut(req.name, 200)];
-  return _et7.apply(this, arguments); }; }
+/* evTitle: these four titles (queueOpen by the consultant, fx7aLeft, fx7aBack, fx7aName) are the fix7a part of the single definition (surgery/038) */
 /* R4: reception «بیمار رفت» — a patient in the plan doctor's or the consultant's cartable becomes undecided with a phone follow-up tomorrow */
 async function fx7aLeft(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'این کار با ورود منشی است.' };

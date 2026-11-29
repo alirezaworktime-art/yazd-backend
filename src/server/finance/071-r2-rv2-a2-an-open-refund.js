@@ -16,8 +16,6 @@ async function fx7NetPlan(db, id, by, role, dry) {
   await db.batch(ops); FIN_FP = ''; FIN_SYNC_AT = 0;
   return { used, open, rest, settle: st };
 }
-{ const _sg = surgSave; surgSave = async (db, req) => { const r = await _sg(db, req);
-  if (r && r.ok) { try { const n = await fx7NetPlan(db, req.id, req.by || 'سیستم', 'surgery'); if (n.used) { r.settle = n.settle; r.fx7net = n.used; } } catch (e) { console.error('fix7d net', e && e.message); } } return r; }; }
-{ const _ss = surgStop; surgStop = async (db, req) => { const r = await _ss(db, req);
-  if (r && r.ok) { try { const n = await fx7NetPlan(db, req.id, req.by || 'سیستم', 'staff'); if (n.used) { r.settle = n.settle; r.fx7net = n.used; } } catch (e) { console.error('fix7d net', e && e.message); } } return r; }; }
+/* surgSave: this netting after a saved session is the R2 part of the single definition (surgery/024) */
+/* surgStop: this netting after the stop is the R2 part of the single definition (surgery/038) */
 

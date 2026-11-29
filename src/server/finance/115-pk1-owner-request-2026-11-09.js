@@ -10,15 +10,7 @@ async function pk1SgdSvc(db) {
   return s.id;
 }
 /* the guide: one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
-{ const _f = finSuggest; finSuggest = async function (db, req) {
-  const r = await _f.apply(this, arguments); if (!r || r.ok === false) return r;
-  try { const o = await getRow(db, req.id); if (!o) return r; const d = parse(o.data, {}) || {}, sg = parse(o.surg, {}) || {}, g = pk1Sgd(d);
-    if (!g) return r; const day = isDay(req.day) ? req.day : tehranDay(), first = (sg.sessions || [])[0]; if (!first || tehranDay(first.at) !== day) return r;
-    const id = await pk1SgdSvc(db); if ((r.lines || []).some(l => l.svc === id)) return r;
-    const s = await settings(db), pe = (await db.prepare('SELECT id, name FROM fin_payee WHERE active=1').all()).results, nm = normN(first.by || s.surgeon || (d.h || {}).doc || ''), who = pe.find(p => normN(p.name) === nm) || pe.find(p => nm && nm.length > 3 && (normN(p.name).includes(nm) || nm.includes(normN(p.name)))) || null;
-    r.lines = (r.lines || []).concat([{ svc: id, name: PK1_SVC, qty: g.n, price: g.a, payee: who ? who.id : '', why: 'گاید جراحی — ' + ({ U: 'فک بالا', L: 'فک پایین', B: 'هر دو فک' })[g.j] + ' (مبلغ مشاور)' }]);
-  } catch (e) { console.error('pk1 finSuggest', e && e.message); }
-  return r; }; }
+/* this is the pk1 part of the single finSuggest definition (surgery/024) */
 /* the discount: on the automatic invoice(s) of the plan, what is still left of the consultant's amount — clinic share, doctor share (capped by the doctors' fees), or split in proportion */
 /* this is the pk1 part of the single finInvSave definition (finance/044) */
 

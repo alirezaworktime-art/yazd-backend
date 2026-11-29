@@ -1,31 +1,67 @@
 /* ---------- surgery day ---------- */
+/* toSurgery — one definition, contains layers (in the order they run): fix7b R1 / A1 / A4 (surgery/065) reads where the patient is now, fix7a A7a
+   (plans/064), the base, then fix7b stores where the patient came from (surg.fx7back). Each part reads the row again by itself, as in the old chain. */
 async function toSurgery(db, id) {
+  /* fix7b: where the patient is now, and today's surgery appointments */
+  const o0 = await getRow(db, id), pq = o0 ? (o0.queue || '') : null, sg0 = o0 ? (parse(o0.surg, null) || {}) : {};
+  const ap = o0 ? (await db.prepare("SELECT id FROM appts WHERE plan=? AND day=? AND st='set' AND kind IN ('surg','tooth','soft')").bind(o0.id, tehranDay()).all()).results.map(x => x.id) : [];
+  /* fix7a A7a: a prosthesis-only patient is never referred to surgery */
+  const o7 = await getRow(db, id);
+  if (o7 && fx7aPOnly(o7) && o7.queue !== 'surgery') return { ok: false, error: 'این بیمار «فقط پروتز» است (ایمپلنت جای دیگر کاشته شده)؛ ارجاع به جراحی ندارد. برای کار پروتز از «ارجاع به پزشک…» قالب‌گیری یا مرحله‌ی پروتز را بزنید.' };
+  /* the base */
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o.queue === 'lost') return { ok: false, error: 'بیمار انصراف داده است' };
   if (o.status !== 'confirmed' && o.status !== 'modified') return { ok: false, error: 'فقط طرح درمانِ تأییدشده به جراحی فرستاده می‌شود.' };
-  if (o.queue === 'surgery') return { ok: true };
-  if (!o.sign) return { ok: false, error: 'رضایت‌نامه‌ی این بیمار امضا نشده؛ اول مشاور امضا بگیرد.' };
-  if (!['', 'done', 'surgdone', 'surgpart'].includes(o.queue || '')) return { ok: false, error: 'این بیمار هنوز در کارتابل پزشک طرح درمان یا مشاور است.' };
-  const sg = parse(o.surg, null) || { sessions: [] };
-  sg.finished = false;
-  await db.batch([db.prepare(`UPDATE plans SET queue='surgery', surgAt=?, surg=? WHERE id=? AND COALESCE(queue,'')=?`).bind(nowIso(), JSON.stringify(sg), o.id, o.queue || ''), db.prepare(`UPDATE tasks SET done=1, doneAt=? WHERE plan=? AND kind='book' AND done=0`).bind(nowIso(), o.id),
-    db.prepare(`UPDATE appts SET st='done' WHERE plan=? AND day=? AND st='set' AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)]);
+  if (o.queue !== 'surgery') { /* a patient who is already in the surgery room is left as is */
+    if (!o.sign) return { ok: false, error: 'رضایت‌نامه‌ی این بیمار امضا نشده؛ اول مشاور امضا بگیرد.' };
+    if (!['', 'done', 'surgdone', 'surgpart'].includes(o.queue || '')) return { ok: false, error: 'این بیمار هنوز در کارتابل پزشک طرح درمان یا مشاور است.' };
+    const sg = parse(o.surg, null) || { sessions: [] };
+    sg.finished = false;
+    await db.batch([db.prepare(`UPDATE plans SET queue='surgery', surgAt=?, surg=? WHERE id=? AND COALESCE(queue,'')=?`).bind(nowIso(), JSON.stringify(sg), o.id, o.queue || ''), db.prepare(`UPDATE tasks SET done=1, doneAt=? WHERE plan=? AND kind='book' AND done=0`).bind(nowIso(), o.id),
+      db.prepare(`UPDATE appts SET st='done' WHERE plan=? AND day=? AND st='set' AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)]);
+  }
+  /* fix7b: remember where the patient came from when sent to the surgeon */
+  if (o0 && pq !== 'surgery') {
+    const back = { q: pq, fin: !!sg0.finished, at: nowIso(), ap: ap.slice(0, 20) };
+    await db.prepare("UPDATE plans SET surg=json_set(CASE WHEN json_valid(surg) THEN surg ELSE '{}' END,'$.fx7back',json(?)) WHERE id=? AND queue='surgery'").bind(JSON.stringify(back), o0.id).run();
+  }
   return { ok: true };
 }
 /* 13. discharge after surgery (reception): prescription printed, care explained, difference settled */
+/* discharge — one definition, contains layers (in the order they run): m35 (surgery/144: «rxcOnly» only corrects the drug tracking code), fix7b A8
+   (surgery/065), fix6b B6 (finance/057), the base, then m35 again (the tracking code of this discharge). Each part reads the row again by itself, as in
+   the old chain; a refusal leaves by «break» so that the m35 part still sees the answer. */
 async function discharge(db, req) {
-  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const sg = parse(o.surg, null);
-  if (!sg || !(o.queue === 'surgdone' || o.queue === 'surgpart') || !sg.lastDay) return { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست.' }; /* m45b */
-  if (sg.dis) return { ok: true };
-  if (!((parse(o.data, {}) || {}).h || {}).file) return { ok: false, error: 'اول شماره پرونده‌ی بیمار را ثبت کنید.' }; /* fx1 */
-  if (o.settle === 'pending') return { ok: false, error: 'اول تسویه‌ی اختلاف هزینه را تعیین تکلیف کنید.' };
-  const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
-  if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) return { ok: false, error: 'اول نسخه و دستورات بعد از جراحی را چاپ کنید.' };
-  const dis = { at: nowIso(), by: tcut(req.by, 60), care: !!req.care, note: tcut(req.note, 500) };
-  await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(dis), o.id), bump(db)]);
-  return { ok: true };
+  if (req && req.rxcOnly) return m35RxcSet(db, req, 'staff'); /* m35 */
+  let r;
+  chk: {
+    /* fix7b A8: the prescription must be printed after the last surgery session */
+    { const o = await getRow(db, req.id); if (o) { const e = await fx7bRxErr(db, o); if (e) { r = { ok: false, error: e }; break chk; } } }
+    /* fix6b B6: discharge says why it is refused */
+    {
+      const o = await getRow(db, req.id); if (o) { const sg = parse(o.surg, null);
+        if (o.queue === 'surgery') { r = { ok: false, error: 'این بیمار هنوز در کارتابل جراحی است؛ ترخیص بعد از ثبت جلسه‌ی جراحی ممکن است.' }; break chk; }
+        if (!sg || !(sg.sessions || []).length) { r = { ok: false, error: 'برای این بیمار جلسه‌ی جراحی ثبت نشده است؛ ترخیص بعد از ثبت جراحی ممکن است.' }; break chk; }
+        if (!(o.queue === 'surgdone' || o.queue === 'surgpart')) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست (جراحی او بسته شده یا طرح دوباره باز شده است).' }; break chk; }
+        if (!sg.lastDay) { r = { ok: false, error: 'تاریخ آخرین جلسه‌ی جراحی این بیمار ثبت نشده است.' }; break chk; } }
+    }
+    /* the base */
+    const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break chk; }
+    const sg = parse(o.surg, null);
+    if (!sg || !(o.queue === 'surgdone' || o.queue === 'surgpart') || !sg.lastDay) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست.' }; break chk; } /* m45b */
+    if (sg.dis) { r = { ok: true }; break chk; }
+    if (!((parse(o.data, {}) || {}).h || {}).file) { r = { ok: false, error: 'اول شماره پرونده‌ی بیمار را ثبت کنید.' }; break chk; } /* fx1 */
+    if (o.settle === 'pending') { r = { ok: false, error: 'اول تسویه‌ی اختلاف هزینه را تعیین تکلیف کنید.' }; break chk; }
+    const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
+    if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) { r = { ok: false, error: 'اول نسخه و دستورات بعد از جراحی را چاپ کنید.' }; break chk; }
+    const dis = { at: nowIso(), by: tcut(req.by, 60), care: !!req.care, note: tcut(req.note, 500) };
+    await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(dis), o.id), bump(db)]);
+    r = { ok: true };
+  }
+  /* m35: the drug tracking code of this discharge (optional) */
+  try { const c = m35Rxc(req && req.rxc); if (r && r.ok && c) await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis.rxc',?) WHERE id=? AND json_valid(surg) AND json_extract(surg,'$.dis') IS NOT NULL`).bind(c, req.id), bump(db)]); } catch (e) { console.error('m35 rxc', e && e.message); }
+  return r;
 }
 async function surgSave0(db, req) {
   const HOL = await ex1Hol(db); /* ex1 */

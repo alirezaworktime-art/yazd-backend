@@ -5,13 +5,7 @@ const m23Paused = async db => { const S = {}; try { const { results } = await db
 const m23Mark = (S, x) => { if (x && x.plan && S[x.plan] && M23_OPEN.includes(x.st)) { x.data = x.data || {}; x.data.pz = S[x.plan]; } };
 /* labList: the m23 part (paused-prosthesis flag) is merged into the single definition (auth/009) */
 /* l6List (lab/036) and labOrder (lab/027) mark their items themselves */
-{ const _a = prosAct; prosAct = async function (db, req) { const r = await _a.apply(this, arguments);
-  try { const op = req && req.op; if (r && r.ok && (op === 'pause' || op === 'resume' || op === 'stop')) { const plan = String(req.id || ''), now = nowIso(), by = tcut(req.by, 60) || '', ops = [];
-    const o = await getRow(db, plan), ps = o ? ((parse(o.pros, null) || {}).pause || {}) : {};
-    const txt = op === 'pause' ? 'پروتز بیمار متوقف شد' + (ps.until ? '؛ تماس دوباره ' + pr2J(ps.until) : '') + (ps.note ? ' — ' + ps.note : '') + ' (ساخت به تشخیص لابراتوار)' : op === 'stop' ? 'بیمار درمان پروتز را ادامه نمی‌دهد' : 'درمان پروتز بیمار ادامه پیدا کرد';
-    for (const l of (await db.prepare("SELECT id, st, log FROM labs WHERE plan=?").bind(plan).all()).results) { if (!M23_OPEN.includes(l.st)) continue; const log = parse(l.log, []) || []; log.push({ st: '', at: now, by, note: txt, lab: 0 }); ops.push(db.prepare('UPDATE labs SET log=? WHERE id=?').bind(JSON.stringify(log.slice(-80)), l.id)); }
-    ops.push(lbump(db)); await db.batch(ops); } } catch (e) { console.error('m23 pause', e && e.message); }
-  return r; }; }
+/* prosAct: the m23 (1) part (pause / resume / stop noted on the open lab orders) is inside the single definition (surgery/024) */
 /* (3) delivery date in the past: only with an explicit confirmation */
 const m23DuePast = req => (req && isDay(req.due) && req.due < tehranDay() && !req.duePast) ? { ok: false, duePast: 1, error: 'DUEPAST|' + pr2J(req.due) + '|تاریخ تحویل سفارش لابراتوار (' + pr2J(req.due) + ') گذشته است. اگر عمداً همین تاریخ را می‌خواهید تأیید کنید؛ وگرنه تاریخ تحویل را اصلاح کنید.' } : null;
 { const _n = labNew; labNew = async function (db, req) { if (req && req.action === 'labNew') { const e = m23DuePast(req); if (e) return e; } return _n.apply(this, arguments); }; }

@@ -37,13 +37,7 @@ async function fx6bSgZero(db, id, req) {
 /* the version tag _v of fx4Post's answer is set at the end of fx4Post (finance/053) */
 /* A2 (plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge) is inside the single fx4Short definition (finance/053) */
 /* B6: discharge says why it is refused */
-{ const _dc = discharge; discharge = async function (db, req) {
-  const o = await getRow(db, req.id); if (o) { const sg = parse(o.surg, null);
-    if (o.queue === 'surgery') return { ok: false, error: 'این بیمار هنوز در کارتابل جراحی است؛ ترخیص بعد از ثبت جلسه‌ی جراحی ممکن است.' };
-    if (!sg || !(sg.sessions || []).length) return { ok: false, error: 'برای این بیمار جلسه‌ی جراحی ثبت نشده است؛ ترخیص بعد از ثبت جراحی ممکن است.' };
-    if (!(o.queue === 'surgdone' || o.queue === 'surgpart')) return { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست (جراحی او بسته شده یا طرح دوباره باز شده است).' };
-    if (!sg.lastDay) return { ok: false, error: 'تاریخ آخرین جلسه‌ی جراحی این بیمار ثبت نشده است.' }; }
-  return _dc(db, req); }; }
+/* discharge: these reasons are the fix6b B6 part of the single definition (surgery/014) */
 /* A7: stocked fixtures that the surgery catalog never reaches; map them (rename / merge) or mark them «خارج از فهرست» */
 INV_ACTIONS.invCat = 1;
 const FX6_INVX = 'fx6b:invx';

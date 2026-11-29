@@ -69,5 +69,5 @@ async function m35Op(db, req, role) {
   const td = tehranDay(), to = isDay(req.to) ? req.to : td, from = isDay(req.from) ? req.from : to; if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
   const r = await m35Rows(db, from, to); return Object.assign({ ok: true, from, to }, r, { rows: r.rows.slice(0, 30000), cut: r.rows.length > 30000 });
 }
-{ const _m = m1Rep; m1Rep = async function (db, req, role) { if (req && req.op === 'drRxc') return m35RxcSet(db, req, role); if (req && /^dr(Rep|Map|MapSave)$/.test(String(req.op || ''))) return m35Op(db, req, role); return _m.apply(this, arguments); }; }
+/* m1Rep: ops «drRxc» (m35RxcSet) and «drRep» / «drMap» / «drMapSave» (m35Op) — the m35 part of the single definition (surgery/125) */
 

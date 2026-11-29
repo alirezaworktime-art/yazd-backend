@@ -85,5 +85,5 @@ async function m33Op(db, req, role) {
     return { ok: true, id: t.plan, name: t.name || '', skipped }; }
   return { ok: false, error: 'عملیات نامعتبر.' };
 }
-{ const _m = m1Rep; m1Rep = async function (db, req, role) { if (req && /^pt(Info|Del|Trash|Rest)$/.test(String(req.op || ''))) return m33Op(db, req, role); return _m.apply(this, arguments); }; }
+/* m1Rep: ops «ptInfo» / «ptDel» / «ptTrash» / «ptRest» go to m33Op — the m33 part of the single definition (surgery/125) */
 

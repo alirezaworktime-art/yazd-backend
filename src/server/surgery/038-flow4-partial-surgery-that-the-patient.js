@@ -1,16 +1,37 @@
 /* ---- flow4: partial surgery that the patient does not continue ---- */
+/* surgStop — one definition, contains layers (in the order they run): ex1 (surgery/103) asks about the open balance, fix7b A3 (surgery/065) puts a
+   prosthesis record without a stage aside, flow4 (the base) closes the unfinished surgery, then fix7b, R2 (finance/071), ex1 and m53a (plans/170) follow up. */
 async function surgStop(db, req) {
-  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  if (o.queue !== 'surgpart') return { ok: false, error: 'این بیمار جراحی ناتمام ندارد.' };
-  const sg = parse(o.surg, null) || {}, now = nowIso(), by = tcut(req.by, 60);
-  sg.finished = true; sg.finishedAt = now; sg.stopped = { at: now, by, note: tcut(req.note, 300) || 'بیمار جلسه‌های بعد را ادامه نداد' };
-  const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0);
-  const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
-  const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
-    db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
-  if (!o.pros && (sg.sessions || []).some(x => Object.keys(x.imp || {}).length)) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت')), o.id));
-  await db.batch(ops);
-  return { ok: true, settle };
+  /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
+  const o1 = await getRow(db, req.id);
+  if (o1 && o1.queue === 'surgpart') { const owe = await ex1Owe(db, o1, r => { const sg = parse(r.surg, null) || {}; const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); return Object.assign({}, r, { surg: JSON.stringify(sg), queue: 'surgdone' }); });
+    if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
+  /* fix7b A3 */
+  const id = String(req.id || ''), o7 = await getRow(db, id), stash = o7 && o7.queue === 'surgpart' ? await fx7bStash(db, o7) : null;
+  let r; try {
+    /* flow4 (the base) */
+    base: {
+      const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break base; }
+      if (o.queue !== 'surgpart') { r = { ok: false, error: 'این بیمار جراحی ناتمام ندارد.' }; break base; }
+      const sg = parse(o.surg, null) || {}, now = nowIso(), by = tcut(req.by, 60);
+      sg.finished = true; sg.finishedAt = now; sg.stopped = { at: now, by, note: tcut(req.note, 300) || 'بیمار جلسه‌های بعد را ادامه نداد' };
+      const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0);
+      const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
+      const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
+        db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
+      if (!o.pros && (sg.sessions || []).some(x => Object.keys(x.imp || {}).length)) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت')), o.id));
+      await db.batch(ops);
+      r = { ok: true, settle };
+    }
+  } catch (e) { if (stash) await fx7bUnstash(db, id, stash, false); throw e; }
+  if (stash) await fx7bUnstash(db, id, stash, !!(r && r.ok !== false));
+  /* R2: an open refund is netted against the extra surgery cost */
+  if (r && r.ok) { try { const n = await fx7NetPlan(db, req.id, req.by || 'سیستم', 'staff'); if (n.used) { r.settle = n.settle; r.fx7net = n.used; } } catch (e) { console.error('fix7d net', e && e.message); } }
+  /* ex1: the balance is waived or a «collect» task is left */
+  if (r && r.ok && req._ex1owe) await ex1Apply(db, o1, req, 'ادامه ندادن جراحی').catch(e => console.error('ex1 apply', e && e.message));
+  /* m53a (3): the held impression task comes back */
+  try { if (r && r.ok && req && req.id) await m53Release(db, String(req.id)); } catch (e) { console.error('m53a stop', e && e.message); }
+  return r;
 }
 /* ===== hist: recorded patient history (events) + full undo ===== */
 const EV_SEC = { imp: 'پایه ایمپلنت', crw: 'روکش', pon: 'پونتیک', gbr: 'GBR', vip: 'VIP/GBR', ext: 'کشیدن', surg: 'دندان نهفته', cbct: 'CT scan', aox: 'All on X', ovd: 'اوردنچر', sub: 'ساب‌پریوستئال', sin: 'سینوس لیفت', alv: 'آلوئولوپلاستی', fgg: 'FGG', ram: 'بلاک راموس', tmp: 'روکش موقت', anes: 'بیهوشی', cnt: 'تعداد کل' };
@@ -50,7 +71,16 @@ async function evPlanOf(db, req, out) {
   if (req.eid) { const e = await db.prepare('SELECT plan FROM events WHERE id=?').bind(String(req.eid)).first(); return e ? e.plan : ''; }
   return '';
 }
+/* evTitle — title and detail of a history line, one case per action. One definition, contains layers: fix7a (plans/064: the four titles checked
+   first), hist (the base: the switch). */
 async function evTitle(db, req, out) {
+  /* fix7a */
+  const a7 = req && req.action;
+  if (a7 === 'queueOpen' && (req._role === 'consultant')) return ['مشاور پرونده را باز کرد', ''];
+  if (a7 === 'fx7aLeft') return ['بیمار رفت؛ به پیگیری مردد رفت', [out && out.from ? 'از ' + (out.from === 'waiting' || out.from === 'reviewing' ? 'کارتابل پزشک طرح درمان' : 'کارتابل مشاور') : '', tcut(req.note, 300)].filter(Boolean).join(' · ')];
+  if (a7 === 'fx7aBack') return ['مشاور طرح را به پزشک طرح درمان برگرداند', tcut(req.note, 400)];
+  if (a7 === 'fx7aName') return ['نام بیمار ثبت شد', tcut(req.name, 200)];
+  /* hist (the base) */
   const a = req.action, d = (req.record && req.record.data) || {};
   switch (a) {
     case 'queueAdd': return ['پذیرش شد', [req.patient && req.patient.city ? 'شهر ' + req.patient.city : '', req.patient && req.patient.ref ? 'معرف: ' + req.patient.ref : ''].filter(Boolean).join(' · ')];
@@ -109,6 +139,7 @@ async function evLog(db, req, out) {
     .bind(eid, plan, nowIso(), tcut(who, 60), req._role, tcut(req.action, 30), EV_CAT[req.action] || 'fin', tcut(t[0], 200), tcut(t[1] || '', 500), out._undo ? JSON.stringify(out._undo).slice(0, 20000) : '').run();
   return eid;
 }
+/* events — one definition, contains layers: hist (the base), fix6a (prosthesis/056: only the newest change of a patient can be undone) */
 async function events(db, req, role) {
   const id = String(req.id || ''); if (!id) return { ok: false, error: 'شناسه نیست.' };
   const lim = Math.min(500, Math.max(20, Number(req.limit) || 300));
@@ -116,6 +147,7 @@ async function events(db, req, role) {
   let items = r.results.map(e => Object.assign(e, { who: e.user || EV_RL[e.role] || e.role, canUndo: e.canUndo && !e.undone && Date.now() - Date.parse(e.at) < 864e5 ? 1 : 0 }));
   if (role === 'doctor' || role === 'surgery') items = items.filter(e => e.cat !== 'fin').map(e => Object.assign(e, { title: sec6Money(e.title), detail: sec6Money(e.detail) }));
   if (!['staff', 'consultant', 'doctor'].includes(role)) items.forEach(e => { e.canUndo = 0; });
+  const nw = await f6Newest(db, String(req.id || '')); items.forEach(x => { if (!nw || x.id !== nw.id) x.canUndo = 0; }); /* fix6a */
   return { ok: true, items };
 }
 /* snapshot around a mutation, so it can be undone as a whole */
@@ -140,7 +172,11 @@ async function apptSet2(db, req) {
   if (out && out.ok && before) { const after = await evSnap(db, a0.plan); out._undo = Object.assign(evDiffSnap(before, after), { plan: a0.plan }); }
   return out;
 }
+/* evUndo — one definition, contains layers: fix6a (prosthesis/056: only the newest change of a patient can be undone), hist (the base) */
 async function evUndo(db, req) {
+  { /* fix6a */
+    const e = await db.prepare('SELECT id, plan, undone FROM events WHERE id=?').bind(String(req.eid || '')).first();
+    if (e && e.plan && !e.undone) { const nw = await f6Newest(db, e.plan); if (nw && nw.id !== e.id) return { ok: false, error: 'بعد از این مورد تغییر دیگری برای همین بیمار ثبت شده است؛ فقط آخرین تغییر را می‌شود برگرداند.' }; } }
   const e = await db.prepare('SELECT * FROM events WHERE id=?').bind(String(req.eid || '')).first();
   if (!e || !e.undo) return { ok: false, error: 'این مورد قابل برگرداندن نیست.' };
   if (e.undone) return { ok: false, error: 'قبلاً برگردانده شده است.' };
