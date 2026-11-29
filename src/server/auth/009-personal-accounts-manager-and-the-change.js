@@ -1,30 +1,61 @@
 /* ---- personal accounts (manager) and the change log ---- */
 const USER_ROLES = ['doctor', 'consultant', 'staff', 'surgery', 'lab', 'inventory', 'manager', 'accountant'];
 /* userList: single definition in auth/150 (m42) */
+/* userSave — one definition, contains layers: base (auth/009) + m36 a switched-off lab employee no longer holds waiting steps (lab/146) + m42 several
+   roles per person (auth/150), applied in their old order: m42 roles first, then the base save, then the m36 and m42 after-steps */
 async function userSave(db, req) {
-  const u = req.u || {}, name = tcut(String(u.name || '').trim(), 60), role = USER_ROLES.includes(u.role) ? u.role : '', pw = String(u.pw || ''), now = nowIso();
-  if (name.length < 2) return { ok: false, error: 'نام را کامل بنویسید.' };
-  if (!role) return { ok: false, error: 'نقش را انتخاب کنید.' };
-  const old = u.id ? await db.prepare('SELECT * FROM users WHERE id=?').bind(String(u.id)).first() : null;
-  if (u.id && !old) return { ok: false, error: 'این کاربر پیدا نشد.' };
-  if (!old && !pw) return { ok: false, error: 'برای کاربر تازه رمز بگذارید.' };
-  let ph = old ? old.ph : '', pk = old ? old.pk || '' : '';
-  if (pw) {
-    if (pw.length < 8) return { ok: false, error: 'رمز باید دست‌کم ۸ حرف یا رقم باشد.' };
-    const clash = await p7Clash(db, pw, '', old ? old.id : '', false);
-    ph = await p7Hash(pw); pk = await p7Tag(pw);
-    if (clash) return { ok: false, error: 'این رمز قابل استفاده نیست؛ رمز دیگری انتخاب کنید.' };
-  }
-  const active = u.active === false || u.active === 0 ? 0 : 1, by = tcut(req.by, 60);
-  let labj = old ? old.lab || null : null; if (role === 'lab' && u.lab && typeof u.lab === 'object') { const LD = await l2Defs(db), dep = new Set(LD.depts.map(d => d.id)); labj = JSON.stringify({ depts: (Array.isArray(u.lab.depts) ? u.lab.depts : []).map(Number).filter(x => dep.has(x)).slice(0, 120), sup: u.lab.sup ? 1 : 0, recep: u.lab.recep ? 1 : 0, designer: u.lab.designer ? 1 : 0 }); }
-  if (active && !ph) return { ok: false, error: 'برای فعال کردن این حساب اول رمز بگذارید.' };
-  if (old) await db.prepare('UPDATE users SET name=?, role=?, ph=?, pk=?, active=?, upd=?, by=?, lab=? WHERE id=?').bind(name, role, ph, pk || null, active, now, by, labj, old.id).run();
-  else await db.prepare('INSERT INTO users (id,name,role,ph,pk,active,created,upd,by,lab) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(uuid(), name, role, ph, pk, active, now, now, by, labj).run();
-  PW_CACHE.clear(); Q_CACHE.clear(); if (role === 'lab' || (old && old.role === 'lab')) await l2bump(db).run();
-  return { ok: true };
+  await m42Init(db); const u = (req && req.u) || {}; let roles = null; /* m42 */
+  if (Array.isArray(u.roles)) { roles = [...new Set(u.roles.filter(x => USER_ROLES.includes(x)))]; if (!roles.length) return { ok: false, error: 'دست‌کم یک نقش انتخاب کنید.' };
+    u.role = roles.includes('lab') ? 'lab' : roles[0]; }
+  const r = await (async () => { /* base */
+    const u = req.u || {}, name = tcut(String(u.name || '').trim(), 60), role = USER_ROLES.includes(u.role) ? u.role : '', pw = String(u.pw || ''), now = nowIso();
+    if (name.length < 2) return { ok: false, error: 'نام را کامل بنویسید.' };
+    if (!role) return { ok: false, error: 'نقش را انتخاب کنید.' };
+    const old = u.id ? await db.prepare('SELECT * FROM users WHERE id=?').bind(String(u.id)).first() : null;
+    if (u.id && !old) return { ok: false, error: 'این کاربر پیدا نشد.' };
+    if (!old && !pw) return { ok: false, error: 'برای کاربر تازه رمز بگذارید.' };
+    let ph = old ? old.ph : '', pk = old ? old.pk || '' : '';
+    if (pw) {
+      if (pw.length < 8) return { ok: false, error: 'رمز باید دست‌کم ۸ حرف یا رقم باشد.' };
+      const clash = await p7Clash(db, pw, '', old ? old.id : '', false);
+      ph = await p7Hash(pw); pk = await p7Tag(pw);
+      if (clash) return { ok: false, error: 'این رمز قابل استفاده نیست؛ رمز دیگری انتخاب کنید.' };
+    }
+    const active = u.active === false || u.active === 0 ? 0 : 1, by = tcut(req.by, 60);
+    let labj = old ? old.lab || null : null; if (role === 'lab' && u.lab && typeof u.lab === 'object') { const LD = await l2Defs(db), dep = new Set(LD.depts.map(d => d.id)); labj = JSON.stringify({ depts: (Array.isArray(u.lab.depts) ? u.lab.depts : []).map(Number).filter(x => dep.has(x)).slice(0, 120), sup: u.lab.sup ? 1 : 0, recep: u.lab.recep ? 1 : 0, designer: u.lab.designer ? 1 : 0 }); }
+    if (active && !ph) return { ok: false, error: 'برای فعال کردن این حساب اول رمز بگذارید.' };
+    if (old) await db.prepare('UPDATE users SET name=?, role=?, ph=?, pk=?, active=?, upd=?, by=?, lab=? WHERE id=?').bind(name, role, ph, pk || null, active, now, by, labj, old.id).run();
+    else await db.prepare('INSERT INTO users (id,name,role,ph,pk,active,created,upd,by,lab) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(uuid(), name, role, ph, pk, active, now, now, by, labj).run();
+    PW_CACHE.clear(); Q_CACHE.clear(); if (role === 'lab' || (old && old.role === 'lab')) await l2bump(db).run();
+    return { ok: true };
+  })();
+  /* m36: an employee who is switched off no longer holds waiting steps */
+  try { const u = (req && req.u) || {}; if (r && r.ok && u.id && u.role === 'lab' && (u.active === false || u.active === 0)) {
+    const x = await db.prepare(`UPDATE lab_step SET asg=NULL, asg_name=NULL WHERE asg=? AND st='pend' AND lab IN (SELECT id FROM labs WHERE st IN ('new','recv','making','redo'))`).bind(String(u.id)).run();
+    if (x.meta && x.meta.changes) await db.batch([lbump(db), bump(db)]); } } catch (e) { console.error('m36 userSave', e && e.message); }
+  try { if (r && r.ok && roles) { const row = u.id ? { id: String(u.id) } : await db.prepare('SELECT id FROM users WHERE name=? AND role=? ORDER BY created DESC LIMIT 1').bind(tcut(String(u.name || '').trim(), 60), u.role).first(); /* m42 */
+    if (row) { await db.prepare('UPDATE users SET roles=? WHERE id=?').bind(JSON.stringify(roles), row.id).run(); PW_CACHE.clear(); } } } catch (e) { console.error('m42 save', e && e.message); return { ok: false, error: 'نقش‌ها ذخیره نشد. دوباره تلاش کنید.' }; }
+  return r;
 }
 const AUDIT_SKIP = { labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1 };
+/* auditLog — one definition, contains layers: base change log (auth/009) + lab8 lab rows (lab/094: lab5 reads are not logged; lab actions of the
+   lab / manager carry the person and the step and skip the base row) */
 async function auditLog(db, req, out) {
+  if (req && req._role) { /* lab8 (lab/094) */
+    const a = req.action, lab = req._role === 'lab' || req._role === 'manager';
+    if (a === 'lab5' && L8_RO[String(req.op || '')]) return;
+    if (lab && (a === 'lab5' || a === 'labStep' || a === 'labStart' || a === 'lab4New' || a === 'labSet' || (a === 'labFile' && ['begin', 'del'].includes(req.op)) || (a === 'labDefs' && (req.op || 'get') !== 'get'))) {
+      if (!out || out.ok === false || out.same || out.stale) return;
+      const w = await l8Who(db, req), s = {}, put = (k, v) => { if (v !== undefined && v !== null && v !== '') s[k] = v; };
+      put('op', tcut(req.op, 20)); put('st', tcut(req.st, 20));
+      if (req.sid) { const st = await db.prepare('SELECT dname, idx FROM lab_step WHERE id=?').bind(String(req.sid)).first(); put('step', st ? st.dname : ''); put('stepNo', st ? st.idx + 1 : ''); }
+      put('note', tcut(req.text || req.note || req.reason, 80)); put('uid', tcut(req.uid, 40)); put('dept', tcut(req.dept, 10)); put('box', tcut(req.box, 10)); put('file', a === 'labFile' ? tcut(req.name, 60) : '');
+      if (req.x && req.x.name) put('name', tcut(req.x.name, 60)); if (req.order && typeof req.order === 'object') put('teeth', (req.order.teeth || []).length); if (req.wt) put('wt', tcut(req.wt, 10)); if (req.from !== undefined && req.from !== '') put('from', tcut(req.from, 4));
+      const target = tcut(req.lid || req.id || req.fid || (out && out.id) || '', 60);
+      await db.prepare('INSERT INTO audit (at,user,role,action,target,info,ip) VALUES (?,?,?,?,?,?,?)').bind(nowIso(), tcut(w.name, 60), req._role, tcut(a, 30), target, JSON.stringify(s).slice(0, 700), tcut(req._ip, 60)).run();
+      return;
+    }
+  }
   if (!req || !req._role || AUDIT_SKIP[req.action] || (req.action === 'invPo' && !['new', 'cancel'].includes(req.op)) || (req.action === 'invFin' && req.op !== 'costSave') || (req.action === 'labFile' && !['begin', 'del'].includes(req.op)) || (req.action === 'labDefs' && (req.op || 'get') === 'get') || (req.action === 'settings' && !(req.settings && typeof req.settings === 'object'))) return;
   if (!out || out.ok === false || out.same || out.stale) return;
   const s = {}, put = (k, v) => { if (v !== undefined && v !== null && v !== '') s[k] = v; };
@@ -59,8 +90,11 @@ async function auditList(db, req) {
   const { results } = await db.prepare(`SELECT a.*, COALESCE(p.name, l.name, ap.name, pp.name, fp.name, '') AS pname FROM audit a LEFT JOIN plans p ON p.id=a.target LEFT JOIN labs l ON l.id=a.target LEFT JOIN appts ap ON ap.id=a.target LEFT JOIN pays py ON py.id=a.target LEFT JOIN plans pp ON pp.id=py.plan LEFT JOIN files f ON f.id=a.target LEFT JOIN plans fp ON fp.id=f.plan ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY a.n DESC LIMIT ${lim}`).bind(...a).all();
   return { ok: true, items: results };
 }
+/* prosMap — one definition, contains layers: base (auth/009) + fix7c W8 no prosthesis case for a patient without surgery (prosthesis/066) */
 async function prosMap(db, req) {
-  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const o = await getRow(db, req.id);
+  if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; /* fix7c W8 */
+  if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const src = req.map && typeof req.map === 'object' && !Array.isArray(req.map) ? req.map : {}, m = {};
   Object.keys(src).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (src[k] === 'a' || src[k] === 'p')) m[k] = src[k]; });
   const pr = parse(o.pros, null) || { log: [], stage: 'heal', at: nowIso() };
@@ -68,11 +102,14 @@ async function prosMap(db, req) {
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
   return { ok: true, pros: pr };
 }
+/* cleanOrder — one definition, contains layers: base (auth/009) + lab8 work-order sheet fields implant / ctype / cmat (lab/082) */
 function cleanOrder(x) {
   x = x || {}; const t = (v, n) => tcut(v, n);
   const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
-  return { for: PR2_FOR.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(PR2_METH, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
+  const d = { for: PR2_FOR.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(PR2_METH, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
     shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: l6Q(x.file).slice(0, 30), tbrand: l6TB(x.tbrand) };
+  const f = l8OrdF(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat; /* lab8 */
+  return d;
 }
 async function labNew(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -124,16 +161,28 @@ async function labSet(db, req, role) {
   await db.batch(ops);
   return { ok: true };
 }
+/* labList — one definition, contains layers: base (auth/009) + pk3 notes for the lab (lab/117) + m23 paused-prosthesis flag (lab/134) + m36
+   migration and remembered work types (lab/146), applied in their old order. A «same» answer skips pk3 and m23 but still gets m36, as before. */
 async function labList(db, ver, role) {
+  if (role === 'lab') await m36Mig(db); /* m36 */
   const v = (await kvGet(db, 'lver')) || '0';
-  if (ver && String(ver) === v) return { ok: true, same: true, ver: v };
-  const since = new Date(Date.now() - 30 * 864e5).toISOString();
-  const { results } = await db.prepare(`SELECT l.*, p.data AS pdata, p.pros AS ppros, (SELECT COUNT(*) FROM lab_file f WHERE f.lab=l.id AND f.del=0 AND f.done=1) AS nf FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.st NOT IN ('done','cancel') OR l.upd>=? ORDER BY l.due`).bind(since).all();
-  const items = results.map(r => { const h = parse(r.pdata, {}).h || {}; return { id: r.id, plan: r.plan, name: r.name, st: r.st, due: r.due, created: r.created, upd: r.upd, data: parse(r.data, {}), log: parse(r.log, []),
-    no: r.no || null, nf: r.nf || 0, ptype: r.ppros ? pr2Type(parse(r.ppros, {})) : '', age: h.age || '', doc: h.doc || '', phone: (role === 'lab' || role === 'manager') ? '' : (h.phone || '') }; });
-  if (role === 'lab') await l2ListSteps(db, items);
-  return { ok: true, ver: v, items };
+  let r;
+  if (ver && String(ver) === v) r = { ok: true, same: true, ver: v };
+  else {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const { results } = await db.prepare(`SELECT l.*, p.data AS pdata, p.pros AS ppros, (SELECT COUNT(*) FROM lab_file f WHERE f.lab=l.id AND f.del=0 AND f.done=1) AS nf FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.st NOT IN ('done','cancel') OR l.upd>=? ORDER BY l.due`).bind(since).all();
+    const items = results.map(r => { const h = parse(r.pdata, {}).h || {}; return { id: r.id, plan: r.plan, name: r.name, st: r.st, due: r.due, created: r.created, upd: r.upd, data: parse(r.data, {}), log: parse(r.log, []),
+      no: r.no || null, nf: r.nf || 0, ptype: r.ppros ? pr2Type(parse(r.ppros, {})) : '', age: h.age || '', doc: h.doc || '', phone: (role === 'lab' || role === 'manager') ? '' : (h.phone || '') }; });
+    if (role === 'lab') await l2ListSteps(db, items);
+    r = { ok: true, ver: v, items };
+  }
+  try { if (role === 'lab' && r && r.ok && !r.same && Array.isArray(r.items) && r.items.length) await pk3Attach(db, r.items); } catch (e) { console.error('pk3 labList', e && e.message); } /* pk3 */
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const S = await m23Paused(db); r.items.forEach(x => m23Mark(S, x)); } } catch (e) { console.error('m23 labList', e && e.message); } /* m23 */
+  if (r && r.ok && role === 'lab') { try { r.m36 = { stwt: parse(await kvGet(db, 'm36:stwt'), {}) || {} }; } catch (e) { } } /* m36 */
+  return r;
 }
+/* prosList — one definition, contains layers: base (auth/009) + fix7c drops lost prosthesis-only patients (prosthesis/066) + m22 the assigned
+   prosthesis doctor (plans/133) + m61a the surgeon hold (prosthesis/181), applied in their old order */
 async function prosList(db) {
   const { results } = await db.prepare(`SELECT id, name, data, pros, surg FROM plans WHERE pros IS NOT NULL AND pros<>'' AND NOT (json_valid(pros) AND json_extract(pros,'$.stage')='done' AND json_extract(pros,'$.repair') IS NULL AND COALESCE(json_extract(pros,'$.at'),'')<?)`).bind(new Date(Date.now() - 14 * 864e5).toISOString()).all(); /* perf2 */
   const open = await db.prepare(`SELECT id, plan, st, due, upd FROM labs WHERE st NOT IN ('done','cancel')`).all();
@@ -142,6 +191,10 @@ async function prosList(db) {
     return { id: r.id, name: r.name, phone: h.phone || '', doc: h.doc || '', stage: pr.stage || 'heal', at: pr.at || '', ready: pr.ready || '', lab: lab[r.id] || null, fin: sg.finishedAt || '', map: pr.map || null,
       type: pr2Type(pr), redo: pr.redo || null, after: pr.after || '', wait: pr.wait ? 1 : 0, fail: pr.fail ? 1 : 0, repair: pr.repair ? pr.repair.kind : '', pause: pr.pause ? { until: pr.pause.until || '', stop: pr.pause.stop || '' } : null }; })
     .filter(x => x.stage !== 'done' || x.repair || (x.at && x.at >= new Date(Date.now() - 14 * 864e5).toISOString()));
-  return { ok: true, items };
+  const r = { ok: true, items };
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const D = new Set((await db.prepare(`SELECT id FROM plans WHERE ${F7C_DEAD}`).all()).results.map(x => x.id)); if (D.size) r.items = r.items.filter(x => !D.has(x.id)); } } catch (e) { } /* fix7c */
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pdoc.name') pd FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.pdoc.name') IS NOT NULL").all(); const M = {}; results.forEach(x => { M[x.id] = x.pd; }); r.items.forEach(x => { if (M[x.id]) { x.pdoc = M[x.id]; x.doc0 = x.doc; x.doc = M[x.id]; } }); } } catch (e) { console.error('m22 prosList', e && e.message); } /* m22 */
+  try { const { results } = await db.prepare(`SELECT id, json_extract(pros,'$.hold') AS h FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.hold') IS NOT NULL`).all(); const M = {}; results.forEach(x => { M[x.id] = parse(x.h, null); }); ((r && r.items) || []).forEach(x => { if (M[x.id]) x.hold = M[x.id]; }); } catch (e) { console.error('m61 prosList', e && e.message); } /* m61a */
+  return r;
 }
 

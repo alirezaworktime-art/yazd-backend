@@ -38,11 +38,7 @@ try { ARC6_K.heal2 = 1; A13_TY.deliv2 = 1; A13_TEETH.deliv2 = 1; M1_ARC.heal2 = 
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
   return { ok: true, pros: pr, evt: ['واگذاری پروتز به پزشک دیگر', (from ? from + ' ← ' : '') + doc + ' · ' + why] };
 }; }
-{ const _l = prosList; prosList = async function (db) {
-  const r = await _l.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pdoc.name') pd FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.pdoc.name') IS NOT NULL").all(); const M = {}; results.forEach(x => { M[x.id] = x.pd; }); r.items.forEach(x => { if (M[x.id]) { x.pdoc = M[x.id]; x.doc0 = x.doc; x.doc = M[x.id]; } }); } } catch (e) { console.error('m22 prosList', e && e.message); }
-  return r;
-}; }
+/* prosList: the m22 part (assigned prosthesis doctor) is merged into the single definition (auth/009) */
 /* (5) lab ↔ prosthesis */
 const m22OpenLabs = async (db, plan) => (await db.prepare("SELECT id, st, no, data FROM labs WHERE plan=? AND st NOT IN ('done','cancel')").bind(plan).all()).results;
 { const _n = labNew; labNew = async function (db, req) {

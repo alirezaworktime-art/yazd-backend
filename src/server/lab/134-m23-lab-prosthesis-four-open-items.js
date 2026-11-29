@@ -3,7 +3,7 @@ const M23_OPEN = ['new', 'recv', 'making', 'redo'];
 /* (1) paused prosthesis → flag on the open lab orders in every list / order sheet (computed, never stored) */
 const m23Paused = async db => { const S = {}; try { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pause.until') u, json_extract(pros,'$.pause.note') n, json_extract(pros,'$.pause.stop') s FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.stage')='pause'").all(); results.forEach(x => { S[x.id] = { until: x.u || '', note: x.n || '', stop: x.s ? 1 : 0 }; }); } catch (e) { console.error('m23 paused', e && e.message); } return S; };
 const m23Mark = (S, x) => { if (x && x.plan && S[x.plan] && M23_OPEN.includes(x.st)) { x.data = x.data || {}; x.data.pz = S[x.plan]; } };
-{ const _l = labList; labList = async function (db) { const r = await _l.apply(this, arguments); try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const S = await m23Paused(db); r.items.forEach(x => m23Mark(S, x)); } } catch (e) { console.error('m23 labList', e && e.message); } return r; }; }
+/* labList: the m23 part (paused-prosthesis flag) is merged into the single definition (auth/009) */
 /* l6List (lab/036) and labOrder (lab/027) mark their items themselves */
 { const _a = prosAct; prosAct = async function (db, req) { const r = await _a.apply(this, arguments);
   try { const op = req && req.op; if (r && r.ok && (op === 'pause' || op === 'resume' || op === 'stop')) { const plan = String(req.id || ''), now = nowIso(), by = tcut(req.by, 60) || '', ops = [];

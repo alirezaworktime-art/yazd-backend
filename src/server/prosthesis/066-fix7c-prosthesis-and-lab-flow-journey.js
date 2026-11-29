@@ -163,7 +163,7 @@ prosAct0 = (orig => async function (db, req) {
 })(prosAct0);
 
 /* W8: no prosthesis case for a patient without surgery (prosthesis-only and paper files excepted) */
-prosMap = (orig => async function (db, req) { const o = await getRow(db, req.id); if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; return orig.apply(this, arguments); })(prosMap);
+/* prosMap: this W8 check is merged into the single definition (auth/009) */
 prosSet = (orig => async function (db, req) { if (!req._auto) { const o = await getRow(db, req.id); if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; } return orig.apply(this, arguments); })(prosSet);
 
 /* A3: re-implant after a partial failure — the tooth is back on the chart; a delivered case reopens at «ترمیم و جوش خوردن» */
@@ -279,11 +279,7 @@ async function f7cLostSync(db, id) {
   }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
-prosList = (orig => async function (db) {
-  const r = await orig.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const D = new Set((await db.prepare(`SELECT id FROM plans WHERE ${F7C_DEAD}`).all()).results.map(x => x.id)); if (D.size) r.items = r.items.filter(x => !D.has(x.id)); } } catch (e) { }
-  return r;
-})(prosList);
+/* prosList: the fix7c part (lost prosthesis-only patients dropped) is merged into the single definition (auth/009) */
 handle = (orig => async function (req, env) {
   const out = await orig.apply(this, arguments);
   try { if (out && out.ok !== false && req && ['bookLost', 'undecidedSet', 'undecided', 'bookUndo', 'queueReopen', 'confirm'].includes(req.action)) { const id = String(req.id || (req.record && req.record.id) || (out && out.id) || ''); if (id) await f7cLostSync(env.DB, id); } } catch (e) { console.error('fix7c lost', e && e.message); }

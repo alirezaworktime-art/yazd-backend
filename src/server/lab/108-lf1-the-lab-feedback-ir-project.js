@@ -4,7 +4,7 @@
    match another section. Roles lfdoc / lflab only reach this section; the manager sees everything (read only) and changes the two passwords. ---- */
 const LF_DEF = __LF_DEF__; /* default lab-feedback password hashes: not in git (secrets/local.mjs) */
 P7_KV.push('lfdoc', 'lflab');
-{ const _k = p7Kv; p7Kv = async function (db) { const o = await _k.apply(this, arguments); for (const r of ['lfdoc', 'lflab']) if (!o[r]) o[r] = LF_DEF[r]; return o; }; }
+/* p7Kv: the lf1 part (default passwords lfdoc / lflab) is merged into the single definition (auth/041) */
 MGR_ACTIONS.lfPw = 1; MGR_ACTIONS.lf = 1;
 const LF_NAME = { lfdoc: 'دکتر مرتضی‌پور', lflab: 'لابراتوار' };
 const LF_L = {

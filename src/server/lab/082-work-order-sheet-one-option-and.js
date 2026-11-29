@@ -11,7 +11,7 @@ function l8OrdErr(o) {
   if (!f.implant.length) miss.push('«ایمپلنت»'); if (!f.ctype.length) miss.push('«روکش ایمپلنت — Type»'); if (!f.cmat.length) miss.push('«روکش ایمپلنت — material»');
   return miss.length ? 'در برگه‌ی دستور کار ' + miss.join('، ') + ' را انتخاب کنید (الزامی است).' : '';
 }
-{ const _c = cleanOrder; cleanOrder = function (x) { const d = _c.apply(this, arguments), f = l8OrdF(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat; return d; }; }
+/* cleanOrder: the lab8 part (fields implant / ctype / cmat) is merged into the single definition (auth/009) */
 async function l8PutFields(db, lid, order) {
   const f = l8OrdF(order); if (!lid || !f.implant.length) return; const l = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(lid)).first(); if (!l) return;
   const d = parse(l.data, {}) || {}; d.implant = f.implant[0]; d.ctype = f.ctype; d.cmat = f.cmat; await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), String(lid)).run();
