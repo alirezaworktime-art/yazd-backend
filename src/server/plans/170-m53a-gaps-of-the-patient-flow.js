@@ -9,18 +9,7 @@
 const M53_MOVED = 'خودکار: بیمار از این مرحله گذشت', M53_PROS = 'خودکار: بیمار به مرحله‌ی پروتز رسید', M53_OLD = 'خودکار: سررسید خیلی گذشته بود';
 const M53_WHY = { waiting: 'منتظر پزشک مانده', reviewing: 'پزشک پرونده را باز کرده ولی طرح را نفرستاده', consult: 'منتظر مشاور مانده', consulting: 'نزد مشاور مانده؛ ثبت نهایی یا «تصمیم نگرفت» نخورده', surgery: 'جلسه‌ی جراحی ثبت نشده' };
 let M53_T = 0;
-async function m53Tick(db) {
-  const td = tehranDay(), cut = new Date(td + 'T00:00:00+03:30').toISOString(), now = nowIso(), wk = new Date(Date.parse(cut) - 7 * 864e5).toISOString();
-  let ch = 0; const run = async st => { const r = await st.run(); ch += (r && r.meta && r.meta.changes) || 0; };
-  const Q = (await db.prepare(`SELECT id, name, data, queue FROM plans WHERE (queue IN ('waiting','reviewing') AND COALESCE(queuedAt,'')<>'' AND queuedAt<?) OR (queue IN ('consult','consulting') AND COALESCE(NULLIF(consultAt,''),queuedAt,'')<>'' AND COALESCE(NULLIF(consultAt,''),queuedAt)<?) OR (queue='surgery' AND COALESCE(surgAt,'')<>'' AND surgAt<?) LIMIT 300`).bind(cut, cut, cut).all()).results;
-  if (Q.length) { const H = new Set((await db.prepare(`SELECT plan, kind FROM tasks WHERE kind IN ('stuckq','stucks') AND (done=0 OR created>=?)`).bind(wk).all()).results.map(t => t.kind + '|' + t.plan));
-    for (const o of Q) { const kind = o.queue === 'surgery' ? 'stucks' : 'stuckq'; if (H.has(kind + '|' + o.id)) continue; await run(taskIns(db, o, kind, td, M53_WHY[o.queue] || '')); } }
-  await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='stuckq' AND plan NOT IN (SELECT id FROM plans WHERE queue IN ('waiting','reviewing','consult','consulting'))`).bind(now, M53_MOVED));
-  await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='stucks' AND plan NOT IN (SELECT id FROM plans WHERE queue='surgery')`).bind(now, M53_MOVED));
-  await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='nodis' AND plan NOT IN (SELECT id FROM plans WHERE COALESCE(settle,'')='pending' OR (surg IS NOT NULL AND json_valid(surg) AND COALESCE(json_extract(surg,'$.dis'),'')=''))`).bind(now, M53_MOVED));
-  await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND ((kind IN ('numb','week') AND due<?) OR (kind='suture' AND due<?))`).bind(now, M53_OLD, addDays(-30), addDays(-60)));
-  if (ch) await db.batch([db.prepare(`UPDATE appts SET st='cancel' WHERE st='set' AND kind='suture' AND task IN (SELECT id FROM tasks WHERE done=1 AND kind='suture' AND note=?)`).bind(M53_OLD), bump(db)]);
-}
+/* m53Tick (the tick itself) is defined once in surgery/172-m54a-second-audit-implant-audits-2026.js, with the m53b and m54a parts */
 queue0 = (orig => async function (db, v, sv, role, td) {
   if (role === 'staff' && Date.now() - M53_T > 60000) { M53_T = Date.now(); try { await m53Tick(db); } catch (e) { console.error('m53a tick', e && e.message); } }
   return orig.apply(this, arguments); })(queue0);
