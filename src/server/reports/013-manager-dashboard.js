@@ -1,17 +1,19 @@
 /* ---- manager dashboard ---- */
+/* one definition = base (manager dashboard) + pf1 (core/102: compact dashboard data, v 2); the pf1 version fully replaced the base before any request */
 async function stats(db) {
-  const [pl, py, lb, ap, tk] = await db.batch([
+  const td = tehranDay();
+  const [pl, ok, cq, lb] = await db.batch([
     db.prepare('SELECT id, status, createdAt, doneAt, total, queue, surgN, settle, data, surg, pros, lost FROM plans'),
-    db.prepare('SELECT plan, kind, amount, due, st, at FROM pays'),
-    db.prepare('SELECT plan, st, due, created, upd, name FROM labs'),
-    db.prepare(`SELECT day, kind, st FROM appts WHERE day>=?`).bind(addDays(-400)),
-    db.prepare(`SELECT kind, due, done FROM tasks WHERE done=0`)]);
+    db.prepare("SELECT (kind='chq') c, CASE WHEN kind='chq' THEN due ELSE substr(at,1,10) END d, SUM(amount) s FROM pays WHERE st='ok' GROUP BY 1, 2"),
+    db.prepare("SELECT due, amount, plan FROM pays WHERE kind='chq' AND st='wait' ORDER BY rowid"),
+    db.prepare("SELECT st, due, name, plan FROM labs WHERE st IS NULL OR st NOT IN ('done','cancel') ORDER BY rowid")]);
+  const S = [], SI = new Map(), si = v => { if (v === undefined) return -1; const k = v === null ? '\u0000null' : String(v); let i = SI.get(k); if (i === undefined) { i = S.length; S.push(v); SI.set(k, i); } return i; };
   const plans = pl.results.map(o => {
     const d = parse(o.data, {}), h = d.h || {}, sg = parse(o.surg, null) || {}, pr = parse(o.pros, null) || {}, lost = parse(o.lost, null);
     const imp = (sg.sessions || []).reduce((a, s) => a + Object.keys(s.imp || {}).length, 0);
-    return { id: o.id, st: o.status, c: o.createdAt || '', d: o.doneAt || '', t: Number(o.total) || 0, q: o.queue || '', b: d.brand || '', doc: h.doc || '', asst: h.asst || '', city: h.city || '', ref: h.ref || '',
-      sn: Number(o.surgN) || 0, sf: sg.finishedAt || '', s1: ((sg.sessions || [])[0] || {}).savedAt || '', diff: Number(sg.diff) || 0, imp, ps: pr.stage || '', pa: pr.at || '', lr: lost ? (lost.cr || lost.r || '') : '', la: lost ? lost.at : '' };
+    return [si(o.status), si(o.createdAt || ''), si(o.doneAt || ''), Number(o.total) || 0, si(d.brand || ''), si(h.doc || ''), si(h.ref || ''), si(h.city || ''), Number(o.surgN) || 0, si(pr.stage || ''), si(((sg.sessions || [])[0] || {}).savedAt || ''), imp, Number(sg.diff) || 0, si(lost ? (lost.cr || lost.r || '') : ''), si(lost ? lost.at : '')];
   });
-  return { ok: true, at: nowIso(), today: tehranDay(), plans, pays: py.results, labs: lb.results, appts: ap.results, tasks: tk.results };
+  let wait = 0; const late = []; for (const p of cq.results) { if (p.due < td) late.push([p.due, p.amount, p.plan]); else wait += Number(p.amount) || 0; }
+  return { ok: true, v: 2, at: nowIso(), today: td, S, plans, okd: ok.results.map(r => [r.c ? 1 : 0, r.d, r.s]), late, wait, labs: lb.results.map(l => [l.st, l.due, l.name, l.plan]) };
 }
 
