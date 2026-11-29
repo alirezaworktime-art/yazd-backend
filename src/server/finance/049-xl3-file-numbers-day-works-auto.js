@@ -164,6 +164,14 @@ const FIN_TB = { fin_acc: ['code', 'name', 'type', 'parent', 'sys', 'active'], f
   fin_bank: ['id', 'name', 'kind', 'accno', 'acc', 'active'], fin_chqo: ['id', 'no', 'bank', 'payee', 'party', 'acc', 'amount', 'day', 'due', 'st', 'note', 'by', 'at', 'doc', 'pdoc'], fin_emp: ['id', 'name', 'uid', 'base', 'hourly', 'allow', 'insured', 'active', 'note'],
   fin_payroll: ['id', 'month', 'emp', 'data', 'gross', 'net', 'st', 'doc', 'at', 'by'], fin_budget: ['month', 'acc', 'amount'], fin_cost: ['k', 'cost'] };
 
+/* handle — the dispatcher of every POST request (this function is the base). Six later files still wrap it; they are left as separate layers on
+   purpose (one long chain over six features — not merged into one giant function). Outermost first, i.e. in the order a request passes them:
+     m42d  surgery/151     surgSave / surgEdit of the surgery login: a snapshot of the patient before, the surg_snap row after (errors only logged)
+     m42   auth/150        ping: the answer also carries the roles and the id of a personal account
+     m41b  archive/149     any request with a password: the one-time paper-file migration m41bMig runs first (errors swallowed)
+     m40   lab/148         a plain lab employee: req._m40in is dropped first; afterwards labList shows only his own open orders, without money
+     fix7c prosthesis/066  bookLost / undecidedSet / undecided / bookUndo / queueReopen / confirm, when ok: f7cLostSync of that patient (errors only logged)
+     fix7b surgery/065     any request: what fx4Gate collected in req._fx7acks (note + «collect» task) is written by fx4AckLog when the answer is ok, dropped otherwise */
 async function handle(req, env) {
   const db = env.DB;
   await init(db);

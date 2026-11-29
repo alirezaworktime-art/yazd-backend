@@ -18,7 +18,7 @@ async function m43Init(db) { if (M43_READY) return; await finInit(db);
   M43_READY = true; }
 try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* implants of a live surgery session are invoiced on their own brand row (before: Iranian and Root went to the Korean row) */
-{ const _fs43 = finSuggest0; finSuggest0 = async function (db, req) { await m43Init(db); return _fs43.apply(this, arguments); }; }
+/* finSuggest0 (finance/044) calls m43Init first (layer m43c) */
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
 async function m43Mat(db) { await m43Init(db);

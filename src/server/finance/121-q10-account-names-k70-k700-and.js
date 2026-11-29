@@ -16,7 +16,7 @@ async function q10Mig(db) {
 }
 /* a typed payee is accepted (and remembered for the note / payee field); «*» alone is refused */
 const q10Payee = req => { const p = req && req.pay; if (!p || p.kind !== 'chq') return ''; const pe = tcut(p.payee, 60); if (!pe) return ''; if (pe === '*') return 'نام گیرنده‌ی چک را بنویسید.'; if (pe.length < 2) return 'نام گیرنده‌ی چک کوتاه است.'; if (!FIN1_PAYEE.includes(pe)) FIN1_PAYEE.push(pe); return ''; };
-{ const _a = payAdd; payAdd = async function (db, req) { const e = q10Payee(req); if (e) return { ok: false, error: e }; return _a.apply(this, arguments); }; }
+/* payAdd: the payee check runs first in the single definition (finance/006) */
 /* layers: payments base (finance/006) + q10 (typed cheque payee check first) */
 async function paySet(db, req, role) {
   { const e = q10Payee(req); if (e) return { ok: false, error: e }; }

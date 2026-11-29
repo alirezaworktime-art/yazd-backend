@@ -14,7 +14,11 @@ function a6Lines(L,td) {
   try { if (r && Array.isArray(r.lines) && Array.isArray(L)) r.lines.forEach((o, i) => { if (o.k !== 'ifail') return; const x = L[i] || {}; o.price = 0; o.amt = 0; delete o.ds; delete o.sut; const m = parseInt(fxNum(x.rm == null ? '' : x.rm), 10); if (m >= 1 && m <= 24) o.rm = m; }); } catch (e) { console.error('m29 lines', e && e.message); } /* m29 */
   return r;
 }
+/* layers: m2 (the function below) + M1 (finance/070: the amounts are digits only — checked first); m29 (archive/138) and m33 (archive/141) still wrap it */
 async function arc6Save(db, req, role) {
+  { const a = (req && req.arc) || {};
+    const e = fx7AmtList(a.pays, 'پرداخت') || fx7AmtErr(a.rem, 'مانده‌ی بدهی') || (Array.isArray(a.lines) ? a.lines.map(l => l && fx7AmtErr(l.price, 'تعرفه')).find(Boolean) : '') || '';
+    if (e) return { ok: false, error: e }; }
   const a = req && req.arc && typeof req.arc === 'object' ? req.arc : null, only = a && ['i', 'p'].includes(a.only) ? a.only : '';
   if (a && only && Array.isArray(a.lines)) { const N = only === 'i' ? M2_NO_I : M2_NO_P; const bad = a.lines.find(l => l && N[l.k]); /* «فقط پروتز»: the page sends no implant line for All on X / overdenture */
     if (bad) return { ok: false, error: (only === 'i' ? 'فقط ایمپلنت' : 'فقط پروتز') + ': درمان «' + bad.k + '» در این نوع درمان نیست.' }; }

@@ -52,9 +52,5 @@ async function taskDone(db, req) {
     r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = Math.max(Number(r.total) || 0, r.items.length); } } catch (e) { }
   return r; }; }
 /* (4) «وصول مانده» closes when nothing is left to collect (cheques in hand count as paid, as everywhere) */
-{ const _p = payAdd; payAdd = async function (db, req) { const r = await _p.apply(this, arguments);
-  try { if (r && r.ok && req && req.id) { const tk = await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(String(req.id)).all();
-    if (tk.results.length) { const o = await getRow(db, req.id), b = o ? await fx4Bal(db, o) : null;
-      if (b && b.rest <= 0) { const now = nowIso(); await db.batch([...tk.results.map(t => db.prepare("UPDATE tasks SET done=1, doneAt=?, note=?, by=? WHERE id=? AND done=0").bind(now, 'مانده پرداخت شد', tcut((req.pay || {}).by, 60), t.id)), bump(db)]); r.collectClosed = tk.results.length; } } } } catch (e) { }
-  return r; }; }
+/* this is the m18 part of the single payAdd definition (finance/006) */
 

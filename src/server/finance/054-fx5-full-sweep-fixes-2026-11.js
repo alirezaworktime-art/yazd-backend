@@ -4,7 +4,10 @@ STAFF_ACTIONS.fx5SurgCancel = 1; SURG_ACTIONS.fx5SurgCancel = 1;
 const fx5PonlyNew = pros => { const p = parse(pros, null); return !!(p && p.pOnly && p.stage === 'impr' && (p.log || []).length <= 1); };
 const FX5_LV = { suture: 1, uncover: 2, impr: 3 };
 /* automatic suture / uncover / impression tasks close when that step (or a later one) is done by any path */
+/* fx5Tidy — one definition, contains layers: fx5 (the base) + fix7b B2 (surgery/065) + fix7c A1 / A6 (prosthesis/066). The three parts stay apart
+   (each reads the tasks by itself and they run nested: fix7c around fix7b around the base), exactly as the old chain did. */
 async function fx5Tidy(db, planId) {
+  const base = async () => { /* fx5 (base): close the open suture / uncover / impression tasks whose step (or a later one) is done */
   const o = await getRow(db, String(planId || '')); if (!o) return;
   const T = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results; if (!T.length) return;
   const A = (await db.prepare(`SELECT id, kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
@@ -16,6 +19,39 @@ async function fx5Tidy(db, planId) {
     ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, 'انجام شد (مرحله‌ی بعد ثبت شد)', t.id), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id));
   }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
+  };
+  /* fix7b B2: an uncovering of earlier implants does not close the suture visit of a later session that is not due yet */
+  const withB2 = async () => {
+  const pid = String(planId || ''), td = tehranDay();
+  const keep = pid ? (await db.prepare("SELECT id, created FROM tasks WHERE plan=? AND done=0 AND kind='suture' AND due>?").bind(pid, td).all()).results : [];
+  const r = await base();
+  for (const t of keep) {
+    const cur = await db.prepare('SELECT done, note FROM tasks WHERE id=?').bind(t.id).first(); if (!cur || !Number(cur.done) || cur.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;
+    if (await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='suture' AND st='done' AND day>=?").bind(pid, tehranDay(t.created) || '0000-00-00').first()) continue;
+    await db.batch([db.prepare("UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?").bind(t.id), db.prepare("UPDATE appts SET st='set' WHERE task=? AND st='cancel'").bind(t.id)]);
+  }
+  return r;
+  };
+  /* fix7c A1 / A6: suture, uncover and impression reminders are not closed by the prosthesis stage before an impression really happened
+     (tmpx / tmpd are «after surgery», not «after impression»); the suture reminder closes only by a done visit */
+  const o = await getRow(db, String(planId || '')); if (!o) return withB2();
+  const T = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
+  if (!T.length) return withB2();
+  const AP = (await db.prepare(`SELECT id, task FROM appts WHERE plan=? AND st='set' AND task IS NOT NULL`).bind(o.id).all()).results;
+  const r = await withB2();
+  const after = new Map((await db.prepare(`SELECT id, done, note FROM tasks WHERE plan=? AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results.map(x => [x.id, x]));
+  const A = (await db.prepare(`SELECT kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
+  const pr = parse(o.pros, null) || {}, st = pr.stage || '', lv = st === 'impr' ? 2 : (st && !['heal', 'impr', 'fail', 'pause', 'tmpx', 'tmpd'].includes(st)) ? 3 : 0, ops = [];
+  for (const t of T) {
+    const x = after.get(t.id); if (!x || !Number(x.done) || x.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;
+    const tl = FX5_LV[t.kind], td = tehranDay(t.created) || '0000-00-00';
+    const keep = A.some(a => FX5_LV[a.kind] >= tl && a.day >= td) || (t.kind !== 'suture' && lv >= tl && String(pr.at || '') >= String(t.created || ''));
+    if (keep) continue;
+    ops.push(db.prepare(`UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?`).bind(t.id));
+    AP.filter(a => a.task === t.id).forEach(a => ops.push(db.prepare(`UPDATE appts SET st='set' WHERE id=? AND st='cancel'`).bind(a.id)));
+  }
+  if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
+  return r;
 }
 async function fx5Before(req, env) {
   const db = env.DB, a = req && req.action;
@@ -48,17 +84,29 @@ async function fx5After(out, req, env, b) {
   } catch (e) { console.error('fx5After', e && e.message); }
   return out;
 }
-/* «جراحی انجام نشد»: back from the surgery list to booking when no session was saved */
+/* «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from; today's surgery appointment is not «done» */
+/* layers: fix7b (surgery/065) — the fx5 body was replaced at import, before any call, so only the fix7b version is here */
 async function fx5SurgCancel(db, req, role) {
   if (!['staff', 'surgery', 'consultant', 'manager'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o.queue !== 'surgery') return { ok: false, error: 'این بیمار در کارتابل جراحی نیست.' };
-  const sg = parse(o.surg, null) || {}; if (Number(o.surgN) > 0 || (sg.sessions || []).length) return { ok: false, error: 'برای این بیمار جلسه‌ی جراحی ثبت شده است؛ از «ادامه نمی‌دهد» استفاده کنید.' };
   const why = tcut(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل را بنویسید.' };
-  const now = nowIso();
-  await db.batch([db.prepare(`UPDATE plans SET queue='done', surgAt='' WHERE id=? AND queue='surgery'`).bind(o.id), closeTasks(db, o.id, ['book'], 'جایگزین شد'), taskIns(db, o, 'book', tehranDay(), tcut('جراحی انجام نشد: ' + why, 300)),
-    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut((req._user && req._user.name) || req.by, 60), role, 'fx5sc', 'plan', 'جراحی انجام نشد؛ بیمار به نوبت‌دهی برگشت', tcut(why, 500)), bump(db)]);
-  return { ok: true };
+  const sg = parse(o.surg, null) || {}, back = sg.fx7back && typeof sg.fx7back === 'object' ? sg.fx7back : null, n = (sg.sessions || []).length || Number(o.surgN) || 0;
+  const to = !n ? 'done' : back ? (back.q === 'surgdone' || back.q === 'surgpart' ? back.q : (back.fin ? 'surgdone' : 'surgpart')) : (sg.finishedAt ? 'surgdone' : 'surgpart');
+  delete sg.fx7back; if (to === 'surgdone') sg.finished = true; else if (to === 'surgpart') sg.finished = false;
+  const now = nowIso(), td = tehranDay(), who = tcut((req._user && req._user.name) || req.by, 60), ops = [];
+  ops.push(db.prepare("UPDATE plans SET queue=?, surg=?, surgAt=CASE WHEN ?='done' THEN '' ELSE surgAt END WHERE id=? AND queue='surgery'").bind(to, JSON.stringify(sg), to, o.id));
+  const apIds = back && Array.isArray(back.ap) ? back.ap.map(String).slice(0, 20) : null, apNote = 'انجام نشد — ' + why;
+  const apSet = "UPDATE appts SET st='cancel', note=substr(CASE WHEN COALESCE(note,'')='' THEN ? ELSE note || ' · ' || ? END,1,300) WHERE plan=? AND st='done' AND ";
+  if (apIds) { if (apIds.length) ops.push(db.prepare(apSet + 'id IN (' + apIds.map(() => '?').join(',') + ')').bind(apNote, apNote, o.id, ...apIds)); }
+  else ops.push(db.prepare(apSet + "day=? AND kind IN ('surg','tooth','soft')").bind(apNote, apNote, o.id, td));
+  let title;
+  if (to === 'done') { ops.push(closeTasks(db, o.id, ['book'], 'جایگزین شد'), taskIns(db, o, 'book', td, tcut('جراحی انجام نشد: ' + why, 300))); title = 'جراحی انجام نشد؛ بیمار به نوبت‌دهی برگشت'; }
+  else if (to === 'surgpart') { if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'book', td, 'cont')); title = 'جلسه‌ی امروز جراحی انجام نشد؛ بیمار به «ادامه‌ی جراحی» برگشت'; }
+  else title = 'جلسه‌ی اضافه‌ی جراحی انجام نشد؛ بیمار به «جراحی‌شده» برگشت';
+  ops.push(db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'fx5sc', 'plan', title, tcut(why, 500)), bump(db));
+  await db.batch(ops);
+  return { ok: true, back: to };
 }
 /* the JSON backup sends file contents in parts, so a large photo archive never breaks it */
 const FX5_FILE_BUDGET = 120e6;

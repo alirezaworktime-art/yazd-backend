@@ -13,9 +13,5 @@ const pk2Redo = (sg, day) => { const out = {}; (sg.sessions || []).forEach(ses =
   } catch (e) { console.error('pk2 finSuggest', e && e.message); }
   return r; }; }
 /* the automatic invoice drops the price; put the typed tariff back by tooth */
-{ const _s = finInvSave; finInvSave = async function (db, req, role) {
-  try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:') && Array.isArray(x.lines) && x.lines.some(l => l && /#pk2:/.test(String(l.why || '')))) {
-    const o = await getRow(db, x.plan); const sg = o ? (parse(o.surg, {}) || {}) : {}, R = pk2Redo(sg, isDay(x.day) ? x.day : tehranDay());
-    x.lines.forEach(l => { const m = /#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')); if (m && R[m[1]] && (l.price === '' || l.price === undefined)) { l.price = R[m[1]].rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
-  return _s.apply(this, arguments); }; }
+/* this is the pk2 part of the single finInvSave definition (finance/044) */
 

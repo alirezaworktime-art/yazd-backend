@@ -11,16 +11,56 @@ async function fx4Bal(db, o) {
   return fx4BalCalc(o, p.results, r.results);
 }
 /* what has to be paid (or promised by cheque) before this step */
+/* fx4Short — one definition, contains layers (in the order they run): o3s (finance/183) and pl10 (plans/100) for option 3, M4 (finance/075), fx4 (the
+   base), fix6b A2 (finance/057). It is only called while a request is handled, so pl10Opt3 / pl10Pct (plans/100) exist by then. */
 async function fx4Short(db, o, step) {
-  const b = await fx4Bal(db, o), d = parse(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
+  /* option 3 (pl10Opt3): before surgery / discharge only the agreed % (pl10Pct, default 70) is asked for, plus an open surgery cost difference at discharge */
+  try { if (o && step !== 'deliv') { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) {
+    /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as the base does below; plans without parts: the whole plan), rounded to 100,000 like the page */
+    const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), pt = d.parts && typeof d.parts === 'object' ? d.parts : null;
+    const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
+    const S = pt && pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : T;
+    const need = Math.min(T, Math.round(S * pl10Pct(d) / 100 / 1e5) * 1e5), got = b.paid + b.wait;
+    return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } }
+  catch (e) { console.error('o3s short', e && e.message);
+    /* pl10 (the rule before o3s: the % of the whole plan) still answers when the o3s calculation above threw — as the old chain did */
+    try { if (o && step !== 'deliv') { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
+  /* M4: the balance is asked with the step (_fx7gate, on a copy of the row), so money paid for services outside the plan does not count for the plan's gate */
+  const og = o ? Object.assign({}, o, { _fx7gate: step }) : o;
+  /* fx4 (base) */
+  const b = await fx4Bal(db, og), d = parse(og.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(og.total) || 0);
   const got = b.paid + b.wait - (d.arc && d.fx4c && d.arc.vt != null && step !== 'deliv' ? Math.min(b.arcOk, Number(d.arc.vt) || 0) : 0); /* fx5: paper-file payments paid the paper visits */
   if (step === 'deliv') return Math.max(0, b.total - got);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const need = step === 'dis' ? Math.max(0, S + b.diff - b.waived) : Math.min(S, T || S);
-  return Math.max(0, need - got);
+  const s = Math.max(0, need - got);
+  /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
+  if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parse(og.data, {}) || {}; if (!d6.fx6b) return 0; }
+  return s;
 }
+/* fx4Gate — the payment gate before a step (fx3Step: referral to surgery, discharge, prosthesis delivery). One definition, contains layers, in the
+   order they run: q7 (plans/119), pl10 (plans/100), fix7c (prosthesis/066), fix7b (surgery/065), fix6a (prosthesis/056), fx4 (the base).
+   Each part reads the step and the row again by itself, exactly as the old chain did; an error in the q7 / pl10 / fix7c / fix6a part is only logged. */
 async function fx4Gate(db, req, role) {
+  /* q7: reception cannot refer to the surgeon while the patient's plan is not chosen yet */
+  try { const n = await fx3Step(db, req);
+    if (n && n.step === 'surg' && role === 'staff') { const o = n.o || await getRow(db, n.id); if (o) { const d = parse(o.data, {}) || {}; if (d.pay && d.pay.plater && d.alt && d.alt.mode !== 'none') return { ok: false, error: 'طرح درمان بیمار هنوز انتخاب نشده (مشاور به پذیرش ارجاع داده)؛ از «تعیین تکلیف مالی» طرح انتخابی بیمار را ثبت کنید.' }; } } } catch (e) { console.error('q7 gate', e && e.message); }
+  /* pl10: referral to the surgeon by reception — the brand must be chosen, and a short payment stops it unless the consultant / manager allowed it (fx4ok) */
+  try { const n = await fx3Step(db, req);
+    if (n && n.step === 'surg' && role === 'staff') { const o = n.o || await getRow(db, n.id);
+      if (o) { const d = parse(o.data, {}) || {};
+        if (d.pay && d.pay.blater && d.brand === 'ref') return { ok: false, error: 'برند ایمپلنت بیمار هنوز انتخاب نشده؛ از «تعیین تکلیف مالی» برند را بپرسید و ثبت کنید.' };
+        const short = await fx4Short(db, o, 'surg');
+        if (short > 0) { const k = 'fx4ok:' + o.id + ':surg'; if (!(await kvGet(db, k))) return { ok: false, error: 'تسویه‌ی مالی بیمار انجام نشده (' + ux2N(short) + ' تومان مانده)؛ اول از «تعیین تکلیف مالی» نقد و چک‌ها را طبق طرح ثبت کنید. استثنا فقط با اجازه‌ی مشاور یا مدیر.' }; if (tcut(req.payAck, 300).length < 3) req.payAck = 'با اجازه‌ی مشاور / مدیر'; } } } } catch (e) { console.error('pl10 gate', e && e.message); }
+  /* fix7c: delivery without any lab order asks «really delivered?» (answered with noLabAck) */
+  if (!req.noLabAck) { try { const ask = await f7cNoLabAsk(db, req); if (ask) return ask; } catch (e) { console.error('fix7c nolab', e && e.message); } }
+  /* fix7b W1: from here on fx4AckLog only collects its note / «collect» task (req._fx7acks); handle writes them after the step succeeded */
+  req._fx7defer = 1;
+  try {
+  /* fix6a: delivery while lab orders are still open asks first (answered with labAck) */
+  if (!req.labAck) { try { const ask = await f6DelivAsk(db, req); if (ask) return ask; } catch (e) { console.error('fix6a deliv', e && e.message); } }
+  /* fx4 (base) */
   const n = await fx3Step(db, req); if (!n) return null;
   const o = n.o || await getRow(db, n.id); if (!o) return null;
   const d = parse(o.data, {}) || {};
@@ -36,15 +76,20 @@ async function fx4Gate(db, req, role) {
   if (ack.length < 3) return { ok: false, needAck: 1, error: 'ACK|' + short + '|' + n.step + '|پرداخت بیمار طبق قرار کامل نیست.' };
   await fx4AckLog(db, o, n.step, short, ack, req, role);
   return null;
+  } finally { req._fx7defer = 0; }
 }
+/* layers: fx4 + fix7b W1 (surgery/065: while the gate runs, req._fx7defer, the note is only collected in req._fx7acks; handle writes it after the step succeeded) */
 async function fx4AckLog(db, o, step, short, why, req, role) {
+  if (req && req._fx7defer) { (req._fx7acks = req._fx7acks || []).push([o, step, short, why, role]); return; }
   const who = (req._user && req._user.name) || tcut(req.by, 60) || '';
   const ops = [db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), tcut(who, 60), role, 'fxAck', 'fin', 'ادامه بدون پرداخت کامل · ' + FX3_SL[step], tcut('مانده ' + short + ' تومان — دلیل: ' + why, 500))];
   if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'collect', tehranDay(), tcut(FX3_SL[step] + ' با ' + ux2N(short) + ' تومان مانده — ' + why, 300)));
   ops.push(bump(db)); await db.batch(ops);
 }
 /* reception / consultant / manager allows the doctor or the surgery room to go on although the payment is short */
+/* layers: fx4 + pl10 (plans/100: reception cannot allow a referral to the surgeon itself — checked first) */
 async function fx4Allow(db, req, role) {
+  if (role === 'staff' && String(req.step || '') === 'surg') return { ok: false, error: 'اجازه‌ی ارجاع به جراح بدون تسویه فقط با مشاور یا مدیر است.' };
   if (!FX4_ACK[role]) return { ok: false, error: 'این تأیید با پذیرش، مشاور یا مدیر است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const step = ['surg', 'dis', 'deliv'].includes(req.step) ? req.step : ''; if (!step) return { ok: false, error: 'مرحله نامعتبر است.' };
@@ -147,9 +192,13 @@ async function fx4ArcCheck(db, req, role) {
   return { o, changed: 1, txt: 'مبالغ پرونده‌ی کاغذی: جمع هزینه ' + s(ov, 'cost') + ' ← ' + s(nv, 'cost') + ' · جمع پرداخت ' + s(ov, 'paid') + ' ← ' + s(nv, 'paid') };
 }
 /* a treated patient is not «undecided»: that would take the debt out of every list */
+/* layers: fx4 (a treated patient) + fix7a A9 (plans/064: a confirmed and signed plan). Each part reads the row by itself, as before. */
 async function fx4UndCheck(db, req) {
-  const id = req.record && req.record.id; if (!id) return null; const o = await getRow(db, String(id)); if (!o) return null;
-  if (fx4Treated(o)) return { ok: false, error: 'این بیمار درمان را شروع کرده است؛ «بیمار مردد است» برای او ممکن نیست. برای درمان تازه طرح جدید بسازید.' };
+  const id = req.record && req.record.id; if (!id) return null;
+  { const o = await getRow(db, String(id)); if (o && fx4Treated(o)) return { ok: false, error: 'این بیمار درمان را شروع کرده است؛ «بیمار مردد است» برای او ممکن نیست. برای درمان تازه طرح جدید بسازید.' }; } /* fx4 */
+  /* fix7a A9 */
+  const o = await getRow(db, String(id)); if (!o) return null;
+  if (o.status === 'confirmed' || (o.status === 'modified' && !(parse(o.data, {}) || {}).fx4chg)) return { ok: false, error: 'طرح این بیمار تأیید و امضا شده است؛ «بیمار مردد است» برای او ممکن نیست. اگر منصرف شده، از صف نوبت‌دهی «انصراف داد» را بزنید.' };
   return null;
 }
 

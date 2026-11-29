@@ -27,4 +27,4 @@ function fx4BalCalc(o, pays, rfs) {
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.xtra = x; return r;
 }
 /* fx4Bal and fx4Lists (finance/053) load this cache first (layer M4) */
-{ const _fs = fx4Short; fx4Short = (db, o, step) => _fs(db, o ? Object.assign({}, o, { _fx7gate: step }) : o, step); }
+/* fx4Short (finance/053) asks for the balance with the step, _fx7gate (layer M4) */

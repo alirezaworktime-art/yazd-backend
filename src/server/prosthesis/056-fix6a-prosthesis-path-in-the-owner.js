@@ -67,8 +67,5 @@ async function f6DelivAsk(db, req) {
   const nos = L.map(x => x.no ? '#' + x.no : '').filter(Boolean).join('، ');
   return { ok: false, error: 'F6LAB|' + L.length + '|' + (L.length > 1 ? L.length + ' سفارش لابراتوار' : 'سفارش لابراتوار') + (nos ? ' (' + nos + ')' : '') + ' این بیمار هنوز در دست ساخت است. با ثبت «تحویل شد» این سفارش‌ها بسته می‌شوند.' };
 }
-fx4Gate = (orig => async function (db, req, role) {
-  if (!req.labAck) { try { const ask = await f6DelivAsk(db, req); if (ask) return ask; } catch (e) { console.error('fix6a deliv', e && e.message); } }
-  return orig.apply(this, arguments);
-})(fx4Gate);
+/* the «lab orders still open» question (f6DelivAsk, unless req.labAck) is asked inside the single fx4Gate definition (finance/053) */
 

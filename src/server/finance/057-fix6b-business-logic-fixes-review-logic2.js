@@ -35,10 +35,7 @@ async function fx6bSgZero(db, id, req) {
 /* A4: every plan the client opens carries its version (queue also reaches the client through ping) */
 /* queue: the fix6b A4 part (tag _v) is merged into the single definition (core/000) */
 /* the version tag _v of fx4Post's answer is set at the end of fx4Post (finance/053) */
-/* A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
-{ const _fs = fx4Short; fx4Short = async function (db, o, step) { const s = await _fs(db, o, step);
-  if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d = parse(o.data, {}) || {}; if (!d.fx6b) return 0; }
-  return s; }; }
+/* A2 (plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge) is inside the single fx4Short definition (finance/053) */
 /* B6: discharge says why it is refused */
 { const _dc = discharge; discharge = async function (db, req) {
   const o = await getRow(db, req.id); if (o) { const sg = parse(o.surg, null);

@@ -46,11 +46,7 @@ async function fx7aTick(db) {
 /* apptSave (nameless, A3, R5) and apptSet0 (R5 / A4 / A5 / W3b / W3c): the fix7a parts are merged into those single definitions (appointments/010) */
 /* bookLost, bookUndo (plans/011), undecided (plans/011) and undecidedSet (plans/025): the fix7a parts are merged into those single definitions */
 /* A9: «فکر می‌کند» only for a plan the patient has not signed (or a changed plan waiting for a new signature) */
-{ const _uc7 = fx4UndCheck; fx4UndCheck = async function (db, req) {
-  const r = await _uc7.apply(this, arguments); if (r) return r;
-  const id = req && req.record && req.record.id; if (!id) return null; const o = await getRow(db, String(id)); if (!o) return null;
-  if (o.status === 'confirmed' || (o.status === 'modified' && !(parse(o.data, {}) || {}).fx4chg)) return { ok: false, error: 'طرح این بیمار تأیید و امضا شده است؛ «بیمار مردد است» برای او ممکن نیست. اگر منصرف شده، از صف نوبت‌دهی «انصراف داد» را بزنید.' };
-  return null; }; }
+/* this check is the fix7a part of the single fx4UndCheck definition (finance/053) */
 /* undecided (consultant) and «بیمار رفت»: no surgery booking stays open (W10) */
 async function fx7aUndTidy(db, id, lost) {
   const ca = await fx7aCancelSurg(db, id, '');
@@ -68,11 +64,7 @@ async function fx7aUndTidy(db, id, lost) {
   if (o && fx7aPOnly(o) && o.queue !== 'surgery') return { ok: false, error: 'این بیمار «فقط پروتز» است (ایمپلنت جای دیگر کاشته شده)؛ ارجاع به جراحی ندارد. برای کار پروتز از «ارجاع به پزشک…» قالب‌گیری یا مرحله‌ی پروتز را بزنید.' };
   return _ts7.apply(this, arguments); }; }
 /* A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
-{ const _fs7 = fx3Step; fx3Step = async function (db, req) {
-  const n = await _fs7.apply(this, arguments);
-  if (n && n.step === 'surg') { const o = n.o || await getRow(db, n.id);
-    if (!o || o.queue === 'lost' || fx7aPOnly(o) || !fx7aConf(o) || FX7A_CART.includes(o.queue || '') || o.queue === 'undecided') return null; }
-  return n; }; }
+/* this check is the fix7a part of the single fx3Step definition (finance/052) */
 /* A13: confirming the same plan twice (two tabs, double tap) is not an «edit» */
 { const _cf7 = confirm; confirm = async function (db, req) {
   const rec = req && req.record, o0 = rec && rec.id ? await getRow(db, String(rec.id)) : null;

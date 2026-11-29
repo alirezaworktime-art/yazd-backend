@@ -47,26 +47,7 @@ async function f7cTmpClose(db, plan, by) {
 
 /* A1 / A6: suture, uncover and impression reminders are not closed by the prosthesis stage before an impression really happened
    (tmpx / tmpd are «after surgery», not «after impression»); the suture reminder closes only by a done visit */
-fx5Tidy = (orig => async function (db, planId) {
-  const o = await getRow(db, String(planId || '')); if (!o) return orig.apply(this, arguments);
-  const T = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
-  if (!T.length) return orig.apply(this, arguments);
-  const AP = (await db.prepare(`SELECT id, task FROM appts WHERE plan=? AND st='set' AND task IS NOT NULL`).bind(o.id).all()).results;
-  const r = await orig.apply(this, arguments);
-  const after = new Map((await db.prepare(`SELECT id, done, note FROM tasks WHERE plan=? AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results.map(x => [x.id, x]));
-  const A = (await db.prepare(`SELECT kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
-  const pr = parse(o.pros, null) || {}, st = pr.stage || '', lv = st === 'impr' ? 2 : (st && !['heal', 'impr', 'fail', 'pause', 'tmpx', 'tmpd'].includes(st)) ? 3 : 0, ops = [];
-  for (const t of T) {
-    const x = after.get(t.id); if (!x || !Number(x.done) || x.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;
-    const tl = FX5_LV[t.kind], td = tehranDay(t.created) || '0000-00-00';
-    const keep = A.some(a => FX5_LV[a.kind] >= tl && a.day >= td) || (t.kind !== 'suture' && lv >= tl && String(pr.at || '') >= String(t.created || ''));
-    if (keep) continue;
-    ops.push(db.prepare(`UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?`).bind(t.id));
-    AP.filter(a => a.task === t.id).forEach(a => ops.push(db.prepare(`UPDATE appts SET st='set' WHERE id=? AND st='cancel'`).bind(a.id)));
-  }
-  if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
-  return r;
-})(fx5Tidy);
+/* fx5Tidy: this part (fix7c A1 / A6) is inside the single definition (finance/054) */
 
 /* W8 + A2 + A6 + W9: lab orders */
 labNew = (orig => async function (db, req) {
@@ -219,10 +200,7 @@ async function f7cNoLabAsk(db, req) {
   if (n && n.n > 0) return null;
   return { ok: false, error: 'F7NOLAB|برای این بیمار هیچ سفارش لابراتواری ثبت نشده است. پروتز واقعاً تحویل بیمار شد؟ با «بله» مرحله‌ی پروتز «تحویل شد» می‌شود و چکاپ دوره‌ای شروع می‌شود.' };
 }
-fx4Gate = (orig => async function (db, req, role) {
-  if (!req.noLabAck) { try { const ask = await f7cNoLabAsk(db, req); if (ask) return ask; } catch (e) { console.error('fix7c nolab', e && e.message); } }
-  return orig.apply(this, arguments);
-})(fx4Gate);
+/* the «no lab order» question (f7cNoLabAsk, unless req.noLabAck) is asked inside the single fx4Gate definition (finance/053) */
 
 /* B1: the patient page shows what the lab is making instead of going back a step */
 patientView = (orig => async function (db, req) {

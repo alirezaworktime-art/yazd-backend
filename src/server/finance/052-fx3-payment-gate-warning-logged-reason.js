@@ -2,7 +2,10 @@
 const FX3_G = { toSurgery: 1, discharge: 1, prosSet: 1, prosSess: 1, apptSet: 1 };
 const FX3_SL = { surg: 'ارجاع به جراحی', dis: 'ترخیص', deliv: 'تحویل پروتز' };
 const FX3_OPEN = pr => pr && pr.stage && !['done', 'tmpd', 'heal', 'tmpx', 'fail', 'pause'].includes(pr.stage);
+/* fx3Step — which gated step (surg / dis / deliv) this request is, or null. One definition, contains layers: fx3 (the base) + fix7a A12 (plans/064)
+   + fix7b A5 (surgery/065); the two later parts read the row again by themselves, as the old chain did. */
 async function fx3Step(db, req) {
+  const n = await (async () => { /* fx3 (base) */
   const a = req.action, id = String(req.id || '');
   if (a === 'toSurgery' || (a === 'sendDoc' && req.kind === 'surg' && id)) return { id, step: 'surg' }; /* fx5 */
   if (a === 'discharge') return { id, step: 'dis' };
@@ -11,6 +14,14 @@ async function fx3Step(db, req) {
   if (a === 'apptSet') { if (req.st !== 'done' || !req.aid) return null; const ap = await db.prepare('SELECT plan, kind FROM appts WHERE id=?').bind(String(req.aid)).first(); if (!ap || ap.kind !== 'deliv' || !ap.plan) return null;
     const o = await getRow(db, ap.plan); return o && FX3_OPEN(parse(o.pros, null)) ? { id: ap.plan, step: 'deliv', o } : null; }
   return null;
+  })();
+  /* fix7a A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
+  if (n && n.step === 'surg') { const o = n.o || await getRow(db, n.id);
+    if (!o || o.queue === 'lost' || fx7aPOnly(o) || !fx7aConf(o) || FX7A_CART.includes(o.queue || '') || o.queue === 'undecided') return null; }
+  if (!n) return n;
+  /* fix7b A5: the gate asks only for a step that can happen (fx7bRefBad / fx7bDisBad); an error here is only logged */
+  try { if (n.step === 'surg' || n.step === 'dis') { const o = n.o || await getRow(db, n.id); if (!o) return null; if (n.step === 'surg' ? fx7bRefBad(o) : await fx7bDisBad(db, o)) return null; } } catch (e) { console.error('fix7b step', e && e.message); }
+  return n;
 }
 /* what the agreement asks for by this step: the surgery part before surgery / discharge, everything (and any extra surgery work) before the prosthesis is delivered */
 async function fx3Short(db, o, step) {

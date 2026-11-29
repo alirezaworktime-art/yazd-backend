@@ -45,9 +45,7 @@ async function pk4Svc(db, name, cat, rule) { let s = await db.prepare('SELECT id
   } catch (e) { console.error('pk4 finSuggest', e && e.message); }
   return r; }; }
 /* the automatic invoice drops the price: put the typed amount (or 0 for «مجدد») back */
-{ const _s = finInvSave; finInvSave = async function (db, req, role) {
-  try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && Array.isArray(x.lines)) x.lines.forEach(l => { const m = /#pk4:amt=(\d+)/.exec(String(l && l.why || '')); if (m) { const a = Number(m[1]), q = Math.max(1, Number(l.qty) || 1); l.price = Math.round(a / q); l.amtFix = a; if (!a) l.fee0 = 1; } }); } catch (e) { console.error('pk4 finInvSave', e && e.message); }
-  return _s.apply(this, arguments); }; }
+/* this is the pk4 part of the single finInvSave definition (finance/044) */
 
 
 
