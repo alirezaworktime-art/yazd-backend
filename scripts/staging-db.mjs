@@ -1,5 +1,5 @@
 // Builds the STAGING database: fake patients created through the app's own API (the same requests the real UI sends,
-// recorded in patches/audit/rec.json), spread over the last ~75 days, in every stage. No real patient data.
+// recorded in tests/harness/audit/rec.json), spread over the last ~75 days, in every stage. No real patient data.
 //   npm run build && node scripts/staging-db.mjs [out=dist/staging-db/implant.db]
 // The bundle runs locally with test-only role passwords; before saving, those passwords, sessions and the test accounts are
 // removed, so on staging the normal (production) passwords apply. Prints counts only.
@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 const out = path.resolve(process.argv[2] || path.join(root, 'dist', 'staging-db', 'implant.db'));
 process.env.WORKER = path.resolve(process.env.WORKER || path.join(root, 'dist', 'worker.mjs'));
 if (!fs.existsSync(process.env.WORKER)) { console.error('no bundle: run npm run build first'); process.exit(2); }
-const A = await import(url.pathToFileURL(path.join(root, 'patches', 'audit', 'A.mjs')).href); const { uuid, REC } = A;
+const A = await import(url.pathToFileURL(path.join(root, 'tests', 'harness', 'audit', 'A.mjs')).href); const { uuid, REC } = A;
 const h = await A.start();
 const NAMES = ['مریم کاظمی', 'علی رضایی', 'زهرا محمدی', 'حسین احمدی', 'فاطمه حسینی', 'محمد کریمی', 'نرگس موسوی', 'رضا جعفری', 'سارا صادقی', 'امیر رحیمی',
   'لیلا نوری', 'مهدی قاسمی', 'الهام یزدانی', 'جواد شریفی', 'شیما اکبری', 'بهروز فرهادی', 'مینا طاهری', 'کاوه بهرامی', 'پریسا عباسی', 'سعید مرادی'];

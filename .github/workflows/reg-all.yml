@@ -1,6 +1,6 @@
 # Full regression (about 90 tests) on Linux — manual only: Actions → "Full regression" → Run workflow.
 # Same runner as on the laptop (scripts/reg-all.mjs). No secrets: the bundle is built with placeholders and the tests use synthetic records.
-# The result file patches/reg-linux.out is uploaded as the artifact "reg-linux".
+# The result file tests/out/reg-linux.out is uploaded as the artifact "reg-linux".
 name: Full regression
 on:
   workflow_dispatch:
@@ -29,5 +29,5 @@ jobs:
         if: always()
         with:
           name: reg-linux
-          path: impyar-backend/patches/reg-linux.out
+          path: impyar-backend/tests/out/reg-linux.out
           retention-days: 30
