@@ -34,10 +34,40 @@ const ocAmt = v => { const n = Math.round(Number(toEnD(String(v ?? '')).replace(
 const ocId = (v, p) => /^[A-Za-z0-9_-]{6,48}$/.test(String(v || '')) ? String(v) : p + '-' + uuid();
 const ocDay = v => isDay(String(v || '')) ? String(v) : '';
 /* ocClinics(db) is defined once in other-clinics/098-oc3 (it needs the oc2/oc3 tariff rows defined there) */
+/* «سایر کلینیک‌ها» requests. One definition of the layers oc1 (059: load, sel, clinic, work, pay, chq, del, undel), fix7d M7 (078: chq —
+   the cheque status must be one of the three), oc2 (095: pats, pat, session, pros, sesDel, prosDel; del/undel guard; load extras ps, g, catalog),
+   oc3 (098: ses3, plan3; load extras secs, pros) and id1 (099: patNew with phone and the same-name prompt; it replaced the oc3 patNew).
+   The route already gates oclin/accountant and calls oc(db, req); the role is on req._role.
+   op: the added layers read String(req.op || '') — the load extras only for an explicit op 'load'; oc1 also loads when op is missing. */
 async function oc(db, req) {
-  await ocInit(db);
-  const op = String(req.op || 'load'), now = nowIso(), by = req._user ? req._user.name : (req._role === 'accountant' ? 'حسابدار' : 'دکتر علویکیا');
-  if (op === 'load') {
+  await id1Init(db); /* id1 → oc3 → oc2 → oc1 tables */
+  const op = String(req.op || '');
+  /* oc2: a plain «کار» delete must not reach a session/stage row by its work id */
+  if (op === 'del' || op === 'undel') { const w = await db.prepare('SELECT src FROM oc_work WHERE id=?').bind(String(req.id || '')).first(); if (w && w.src) return { ok: false, error: 'این ردیف از جلسه/مرحله‌ی پروتز بیمار آمده؛ از پرونده‌ی بیمار حذف کنید.' }; }
+  const by = req._user ? req._user.name : (req._role === 'accountant' ? 'حسابدار' : 'دکتر علویکیا'), now = nowIso();
+  /* id1 */
+  if (op === 'patNew') {
+    const L = await ocClinics(db), c = L.find(x => x.id === String(req.clinic || '')); if (!c) return { ok: false, error: 'کلینیک را انتخاب کنید.' };
+    const nm = tcut(String(req.name || '').trim(), 80), ph = tcut(toEnD(String(req.phone || '')).replace(/\D/g, ''), 20); if (!nm) return { ok: false, error: 'نام بیمار را بنویسید.' };
+    const same = (await db.prepare('SELECT id, name, phone FROM oc_pat WHERE clinic=? AND name=? AND st=\'ok\' ORDER BY upd DESC').bind(c.id, nm).all()).results;
+    const pick = String(req.pick || '');
+    if (same.length && pick === 'same') { const p = same.find(x => x.id === String(req.same || '')) || same[0]; if (ph && !p.phone) await db.prepare('UPDATE oc_pat SET phone=?, upd=? WHERE id=?').bind(ph, now, p.id).run(); return { ok: true, id: p.id, name: p.name }; }
+    if (same.length && pick !== 'new') return { ok: true, dup: same.map(x => ({ id: x.id, name: x.name, phone: x.phone || '' })) };
+    const id = 'p' + uuid().slice(0, 10); await db.prepare('INSERT INTO oc_pat (id,clinic,name,note,at,by,upd,st,phone) VALUES (?,?,?,?,?,?,?,?,?)').bind(id, c.id, nm, '', now, by, now, 'ok', ph).run();
+    return { ok: true, id, name: nm };
+  }
+  /* oc3 */
+  if (op === 'ses3') return oc3Session(db, req, by, now);
+  if (op === 'plan3') return oc3Plan(db, req, by, now);
+  /* oc2 */
+  if (op === 'pats') { const cl = String(req.clinic || ''), q = tcut(String(req.q || '').trim(), 40); const R = (await db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM oc_ses s WHERE s.pat=p.id AND s.st='ok') ns, (SELECT stage FROM oc_pros r WHERE r.pat=p.id AND r.st='ok' ORDER BY r.at DESC LIMIT 1) stage FROM oc_pat p WHERE p.st='ok'${cl ? ' AND p.clinic=?' : ''}${q ? ' AND p.name LIKE ?' : ''} ORDER BY p.upd DESC LIMIT 300`).bind(...[cl, q ? '%' + q + '%' : ''].filter(Boolean)).all()).results; return { ok: true, pats: R, ps: OC2_PS, g: OC2_G.map(g => [g, OC2_GN[g]]) }; }
+  if (op === 'pat') return oc2PatView(db, req.id);
+  if (op === 'session') return oc2Session(db, req, by, now);
+  if (op === 'pros') return oc2Pros(db, req, by, now);
+  if (op === 'sesDel') { const s = await db.prepare('SELECT * FROM oc_ses WHERE id=? AND st=\'ok\'').bind(String(req.id || '')).first(); if (!s) return { ok: false, error: 'جلسه پیدا نشد.' }; await db.batch([db.prepare('UPDATE oc_ses SET st=\'del\', upd=? WHERE id=?').bind(now, s.id), db.prepare('UPDATE oc_work SET st=\'del\', upd=? WHERE id=?').bind(now, s.work || '')]); return { ok: true }; }
+  if (op === 'prosDel') { const r = await db.prepare('SELECT * FROM oc_pros WHERE id=? AND st=\'ok\'').bind(String(req.id || '')).first(); if (!r) return { ok: false, error: 'مرحله پیدا نشد.' }; const lastR = await db.prepare('SELECT id FROM oc_pros WHERE pat=? AND st=\'ok\' ORDER BY at DESC LIMIT 1').bind(r.pat).first(); if (!lastR || lastR.id !== r.id) return { ok: false, error: 'فقط آخرین مرحله را می‌توان برداشت.' }; await db.batch([db.prepare('UPDATE oc_pros SET st=\'del\' WHERE id=?').bind(r.id), db.prepare('UPDATE oc_work SET st=\'del\', upd=? WHERE id=?').bind(now, r.work || '')]); return { ok: true }; }
+  /* oc1 */
+  if (!req.op || op === 'load') {
     const from = ocDay(req.from) || tehranDay(Date.now() - 31 * 864e5), to = ocDay(req.to) || tehranDay();
     if (from > to || Date.parse(to) - Date.parse(from) > 800 * 864e5) return { ok: false, error: 'بازه‌ی تاریخ درست نیست (حداکثر دو سال).' };
     const clinics = await ocClinics(db);
@@ -47,7 +77,9 @@ async function oc(db, req) {
     const P = (await db.prepare(`SELECT clinic, SUM(CASE WHEN kind='chq' AND cst='back' THEN 0 ELSE amount END) s, SUM(CASE WHEN kind='chq' AND COALESCE(cst,'wait')='wait' THEN amount ELSE 0 END) w FROM oc_pay WHERE st='ok' GROUP BY clinic`).all()).results;
     const chq = (await db.prepare(`SELECT * FROM oc_pay WHERE st='ok' AND kind='chq' AND COALESCE(cst,'wait')='wait' ORDER BY due LIMIT 500`).all()).results;
     const bal = clinics.map(c => { const w = W.find(x => x.clinic === c.id) || {}, p = P.find(x => x.clinic === c.id) || {}; return { id: c.id, ob: Number(c.ob) || 0, work: Number(w.s) || 0, paid: Number(p.s) || 0, wait: Number(p.w) || 0, bal: (Number(c.ob) || 0) + (Number(w.s) || 0) - (Number(p.s) || 0) }; });
-    return { ok: true, from, to, today: tehranDay(), clinics, sel: parse(await kvGet(db, 'oc:sel'), null), works, pays, bal, chq, kinds: OC_KIND };
+    const r = { ok: true, from, to, today: tehranDay(), clinics, sel: parse(await kvGet(db, 'oc:sel'), null), works, pays, bal, chq, kinds: OC_KIND };
+    if (op === 'load') { r.ps = OC2_PS; r.g = OC2_G.map(g => [g, OC2_GN[g]]); r.catalog = ((await settings(db)) || {}).catalog || []; /* oc2 */ r.secs = OC3_SECS; r.pros = OC3_PROS; /* oc3 */ }
+    return r;
   }
   if (op === 'sel') {
     const ids = new Set((await ocClinics(db)).map(c => c.id));
@@ -111,8 +143,8 @@ async function oc(db, req) {
     return { ok: true, id };
   }
   if (op === 'chq') {
-    const st = ['wait', 'ok', 'back'].includes(req.cst) ? req.cst : '';
-    const r = await db.prepare(`UPDATE oc_pay SET cst=?, upd=? WHERE id=? AND kind='chq' AND st='ok'`).bind(st, now, String(req.id || '')).run();
+    if (!['wait', 'ok', 'back'].includes(req.cst)) return { ok: false, error: 'وضعیت چک نامعتبر است.' }; /* fix7d M7 */
+    const r = await db.prepare(`UPDATE oc_pay SET cst=?, upd=? WHERE id=? AND kind='chq' AND st='ok'`).bind(req.cst, now, String(req.id || '')).run();
     return r.meta && r.meta.changes ? { ok: true } : { ok: false, error: 'چک پیدا نشد.' };
   }
   if (op === 'del') {
