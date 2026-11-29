@@ -1,0 +1,150 @@
+/* ---- personal accounts (manager) and the change log ---- */
+const USER_ROLES = ['doctor', 'consultant', 'staff', 'surgery', 'lab', 'inventory', 'manager', 'accountant'];
+async function userList(db) {
+  const { results } = await db.prepare('SELECT id, name, role, active, created, upd, by, lab, CASE WHEN ph IS NOT NULL AND ph<>\'\' THEN 1 ELSE 0 END hp FROM users ORDER BY active DESC, role, name').all();
+  return { ok: true, items: results };
+}
+async function userSave(db, req) {
+  const u = req.u || {}, name = tcut(String(u.name || '').trim(), 60), role = USER_ROLES.includes(u.role) ? u.role : '', pw = String(u.pw || ''), now = nowIso();
+  if (name.length < 2) return { ok: false, error: 'نام را کامل بنویسید.' };
+  if (!role) return { ok: false, error: 'نقش را انتخاب کنید.' };
+  const old = u.id ? await db.prepare('SELECT * FROM users WHERE id=?').bind(String(u.id)).first() : null;
+  if (u.id && !old) return { ok: false, error: 'این کاربر پیدا نشد.' };
+  if (!old && !pw) return { ok: false, error: 'برای کاربر تازه رمز بگذارید.' };
+  let ph = old ? old.ph : '', pk = old ? old.pk || '' : '';
+  if (pw) {
+    if (pw.length < 8) return { ok: false, error: 'رمز باید دست‌کم ۸ حرف یا رقم باشد.' };
+    const clash = await p7Clash(db, pw, '', old ? old.id : '', false);
+    ph = await p7Hash(pw); pk = await p7Tag(pw);
+    if (clash) return { ok: false, error: 'این رمز قابل استفاده نیست؛ رمز دیگری انتخاب کنید.' };
+  }
+  const active = u.active === false || u.active === 0 ? 0 : 1, by = tcut(req.by, 60);
+  let labj = old ? old.lab || null : null; if (role === 'lab' && u.lab && typeof u.lab === 'object') { const LD = await l2Defs(db), dep = new Set(LD.depts.map(d => d.id)); labj = JSON.stringify({ depts: (Array.isArray(u.lab.depts) ? u.lab.depts : []).map(Number).filter(x => dep.has(x)).slice(0, 120), sup: u.lab.sup ? 1 : 0, recep: u.lab.recep ? 1 : 0, designer: u.lab.designer ? 1 : 0 }); }
+  if (active && !ph) return { ok: false, error: 'برای فعال کردن این حساب اول رمز بگذارید.' };
+  if (old) await db.prepare('UPDATE users SET name=?, role=?, ph=?, pk=?, active=?, upd=?, by=?, lab=? WHERE id=?').bind(name, role, ph, pk || null, active, now, by, labj, old.id).run();
+  else await db.prepare('INSERT INTO users (id,name,role,ph,pk,active,created,upd,by,lab) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(uuid(), name, role, ph, pk, active, now, now, by, labj).run();
+  PW_CACHE.clear(); Q_CACHE.clear(); if (role === 'lab' || (old && old.role === 'lab')) await l2bump(db).run();
+  return { ok: true };
+}
+const AUDIT_SKIP = { labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1 };
+async function auditLog(db, req, out) {
+  if (!req || !req._role || AUDIT_SKIP[req.action] || (req.action === 'invPo' && !['new', 'cancel'].includes(req.op)) || (req.action === 'invFin' && req.op !== 'costSave') || (req.action === 'labFile' && !['begin', 'del'].includes(req.op)) || (req.action === 'labDefs' && (req.op || 'get') === 'get') || (req.action === 'settings' && !(req.settings && typeof req.settings === 'object'))) return;
+  if (!out || out.ok === false || out.same || out.stale) return;
+  const s = {}, put = (k, v) => { if (v !== undefined && v !== null && v !== '') s[k] = v; };
+  ['stage', 'st', 'type', 'n', 'rep', 'kind', 'undo', 'next', 'note', 'actual', 'planned', 'finish', 'doc'].forEach(k => put(k, typeof req[k] === 'string' ? req[k].slice(0, 80) : req[k]));
+  if (req.pay && typeof req.pay === 'object') put('pay', { kind: req.pay.kind, part: req.pay.part, amount: req.pay.amount, due: req.pay.due });
+  if (req.appt && typeof req.appt === 'object') put('appt', { name: tcut(req.appt.name, 40), day: req.appt.day, time: req.appt.time, kind: req.appt.kind });
+  if (Array.isArray(req.pays)) put('pays', { n: req.pays.length, sum: req.pays.reduce((a, p) => a + (Number(p && p.amount) || 0), 0) });
+  if (req.patient && typeof req.patient === 'object') put('patient', tcut(req.patient.name, 60));
+  if (req.record && req.record.data && req.record.data.h) put('patient', tcut(req.record.data.h.name, 60));
+  if (req.order && typeof req.order === 'object') put('teeth', (req.order.teeth || []).length);
+  if (/^inv[A-Z]/.test(String(req.action))) { put('price', req.price); put('invNo', tcut(req.inv, 40)); put('day', req.day); put('sup', tcut(req.sup, 60));
+    if (req.r && typeof req.r === 'object') put('recv', { sup: tcut(req.r.sup, 60), inv: tcut(req.r.inv, 40), day: req.r.day, po: tcut(req.r.po, 60), lines: Array.isArray(req.r.lines) ? req.r.lines.length : 0, total: out && out.total });
+    if (req.c && typeof req.c === 'object') put('count', { lines: Array.isArray(req.c.lines) ? req.c.lines.length : 0, diff: out && out.diff });
+    if (req.po && typeof req.po === 'object') put('po', { sup: tcut(req.po.sup, 60), lines: Array.isArray(req.po.lines) ? req.po.lines.length : 0, no: out && out.no }); if (req.op) put('op', tcut(req.op, 20));
+    if (req.s && typeof req.s === 'object') put('supName', tcut(req.s.name, 60)); if (Array.isArray(req.rows)) put('rows', req.rows.length); }
+  if (req.action === 'lab5') { put('op', tcut(req.op, 20)); if (req.lid) put('lid', tcut(req.lid, 60)); if (req.reason) put('reason', tcut(req.reason, 80)); if (req.amount) put('amount', tcut(req.amount, 20)); if (req.x && req.x.name) put('name', tcut(req.x.name, 60)); }
+  if (req.file && typeof req.file === 'object') put('file', { kind: req.file.kind, name: tcut(req.file.name, 60) });
+  if (req.settings && typeof req.settings === 'object') put('settings', Object.keys(req.settings).slice(0, 20));
+  if (out && out.pay && typeof out.pay === 'object') put('payRow', out.pay);
+  if (req.u && typeof req.u === 'object') put('user', { name: tcut(req.u.name, 40), role: req.u.role, active: req.u.active, pw: req.u.pw ? 'تغییر کرد' : undefined });
+  const target = tcut(req.id || req.lid || req.aid || req.pid || req.fid || (req.record && req.record.id) || (out && out.id) || '', 60);
+  if (Math.random() < 0.01) await db.prepare('DELETE FROM audit WHERE at < ?').bind(new Date(Date.now() - 400 * 864e5).toISOString()).run();
+  await db.prepare('INSERT INTO audit (at,user,role,action,target,info,ip) VALUES (?,?,?,?,?,?,?)').bind(nowIso(), req._user ? req._user.name : '', req._role, tcut(req.action, 30), target, JSON.stringify(s).slice(0, 700), tcut(req._ip, 60)).run();
+}
+async function auditList(db, req) {
+  const lim = Math.min(500, Math.max(20, Number(req.limit) || 200)), w = [], a = [];
+  if (isDay(req.from)) { w.push('a.at >= ?'); a.push(tehStart(req.from)); }
+  if (isDay(req.to)) { w.push('a.at < ?'); a.push(tehStart(addDays(1, req.to))); }
+  if (req.user) { w.push('a.user = ?'); a.push(tcut(req.user, 60)); }
+  if (req.act) { w.push('a.action = ?'); a.push(tcut(req.act, 30)); }
+  if (req.before) { w.push('a.n < ?'); a.push(Number(req.before) || 0); }
+  const { results } = await db.prepare(`SELECT a.*, COALESCE(p.name, l.name, ap.name, pp.name, fp.name, '') AS pname FROM audit a LEFT JOIN plans p ON p.id=a.target LEFT JOIN labs l ON l.id=a.target LEFT JOIN appts ap ON ap.id=a.target LEFT JOIN pays py ON py.id=a.target LEFT JOIN plans pp ON pp.id=py.plan LEFT JOIN files f ON f.id=a.target LEFT JOIN plans fp ON fp.id=f.plan ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY a.n DESC LIMIT ${lim}`).bind(...a).all();
+  return { ok: true, items: results };
+}
+async function prosMap(db, req) {
+  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const src = req.map && typeof req.map === 'object' && !Array.isArray(req.map) ? req.map : {}, m = {};
+  Object.keys(src).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (src[k] === 'a' || src[k] === 'p')) m[k] = src[k]; });
+  const pr = parse(o.pros, null) || { log: [], stage: 'heal', at: nowIso() };
+  pr.map = m; pr.mapNote = tcut(req.note, 300); pr.mapBy = tcut(req.by, 60); pr.mapAt = nowIso();
+  await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
+  return { ok: true, pros: pr };
+}
+function cleanOrder(x) {
+  x = x || {}; const t = (v, n) => tcut(v, n);
+  const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
+  return { for: PR2_FOR.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(PR2_METH, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
+    shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: l6Q(x.file).slice(0, 30), tbrand: l6TB(x.tbrand) };
+}
+async function labNew(db, req) {
+  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const d = cleanOrder(req.order);
+  if (!(req.order && req.order.m47) && !d.teeth.length && !d.note) return { ok: false, error: 'دندان‌ها یا توضیح سفارش را مشخص کنید.' };
+  const due = isDay(req.due) ? req.due : addDays(10), now = nowIso(), id = tcut(req.lid, 60) || uuid();
+  { const ex = await db.prepare('SELECT plan FROM labs WHERE id=?').bind(id).first(); if (ex) return ex.plan === o.id ? { ok: true, id, dup: true } : { ok: false, error: 'شناسه‌ی سفارش تکراری است؛ دوباره ثبت کنید.' }; }
+  const pr = parse(o.pros, null) || { log: [], type: pr2TypeOf(o) }; pr.log = pr.log || []; pr.type = pr2Type(pr);
+  if (!(req.order && req.order.m47)) { const M4 = pr.map || {}, K4 = Object.keys(M4); if (!K4.some(k => M4[k] === 'a')) return { ok: false, error: 'اول «پایه و پونتیک» را روی چارت دندان تعیین کنید.' }; if (d.teeth.some(k => !K4.includes(k))) return { ok: false, error: 'دندان‌های سفارش باید از پایه‌ها و پونتیک‌های تعیین‌شده باشند.' }; }
+  if (pr.stage === 'pause' || pr.stage === 'fail') return { ok: false, error: pr.stage === 'pause' ? 'درمان پروتز متوقف است؛ اول «ادامه‌ی درمان» را بزنید.' : 'شکست ایمپلنت ثبت شده؛ سفارش لابراتوار بعد از کاشت دوباره.' };
+  { const im = pr.imp || {}; if (!d.meth && im.meth) d.meth = im.meth; if (!d.shade && im.shade) d.shade = im.shade; if (!d.abut && im.abut) d.abut = im.abut; if (!d.ret && im.ret) d.ret = im.ret; }
+  if (pr.after && pr.redo && pr.redo[pr.after] && d.for === pr.after) { d.redo = pr.redo[pr.after]; d.redoFor = pr.after; }
+  delete pr.wait;
+  pr.stage = 'lab'; pr.at = now; pr.log.push({ k: 'lab', at: now, by: d.by, note: 'سفارش لابراتوار ثبت شد' });
+  await db.batch([db.prepare('INSERT OR IGNORE INTO labs (id,plan,name,st,data,due,created,upd,log,no) VALUES (?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(no),1000)+1 FROM labs))')
+    .bind(id, o.id, o.name || '', 'new', JSON.stringify(d), due, now, now, JSON.stringify([{ st: 'new', at: now, by: d.by, note: d.note ? 'ثبت سفارش' : '' }])),
+    db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db), lbump(db)]);
+  try { await l3Init(db); await db.prepare('UPDATE plans SET pref=NULL WHERE id=?').bind(o.id).run(); } catch (e) { }
+  return { ok: true, id };
+}
+async function labSet(db, req, role) {
+  const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first();
+  if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
+  const st = LAB_ST.includes(req.st) ? req.st : '';
+  const LABOK = { recv: 1, making: 1, ready: 1 }, CLINOK = { redo: 1, done: 1, cancel: 1, new: 1 };
+  if (st && (role === 'lab' ? !LABOK[st] : !CLINOK[st])) return { ok: false, error: 'این تغییر وضعیت برای شما مجاز نیست.' };
+  if (role === 'lab' && (l.st === 'done' || l.st === 'cancel')) return { ok: false, error: 'این سفارش بسته شده است.' };
+  const changed = !!st && st !== l.st;
+  const note = tcut(req.note, 500);
+  if (!st && !note) return { ok: true };
+  if (role === 'lab' && (st === 'recv' || st === 'making')) return { ok: false, error: 'برای شروع کار از «دریافت و شروع کار» استفاده کنید.' };
+  if (role === 'lab' && st === 'ready' && l.st !== 'making') return { ok: false, error: 'این کار در حال ساخت نیست؛ برای کار برگشتی اول «دریافت و شروع کار» را بزنید.' }; /* sec8 L3 */
+  if (role === 'lab' && st === 'ready') { const S = await l2Steps(db, l.id), me = await l2Me(db, req); if (!S.length) return { ok: false, error: 'اول «دریافت و شروع کار» را بزنید.' }; if (!me.recep && !me.sup) return { ok: false, error: 'ارسال با حساب پذیرش یا سرپرست لابراتوار است.' }; if (!S.every(l2Done) && !me.sup) return { ok: false, error: 'همه‌ی مراحل ساخت هنوز انجام نشده است.' }; }
+  if (st === 'redo' && role !== 'lab' && changed) { await (await l2Ret(db, l, 'client_return', await l2Steps(db, l.id), null, note, req.by)).run(); }
+  const now = nowIso(), log = parse(l.log, []);
+  log.push({ st: st || '', at: now, by: tcut(req.by, 60) || (role === 'lab' ? 'لابراتوار' : ''), note, lab: role === 'lab' ? 1 : 0 });
+  const ops = [db.prepare('UPDATE labs SET st=?, upd=?, log=?, due=? WHERE id=?').bind(st || l.st, now, JSON.stringify(log.slice(-80)), (role !== 'lab' && isDay(req.due)) ? req.due : l.due, l.id), lbump(db), bump(db)];
+  const o = await getRow(db, l.plan);
+  if (o && changed && (o.pros || role !== 'lab')) {
+    const pr = parse(o.pros, null) || { log: [] }; pr.log = pr.log || [];
+    if (pr.stage === 'done' || pr.stage === 'fail') { await db.batch(ops); return { ok: true }; }
+    const lf = (parse(l.data, {}) || {}).for; const to = st === 'ready' ? (lf === 'abut' ? 'rabt' : PR2_FOR.includes(lf) ? lf : 'tryin') : st === 'redo' ? 'lab' : '';
+    if (pr.stage === 'pause') { if (st === 'ready') { pr.prev = to; ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); } await db.batch(ops); return { ok: true }; }
+    if (st === 'redo' && role !== 'lab' && PR2_TEST.includes(pr.stage)) { pr.redo = pr.redo || {}; const rn = (Number(pr.redo[pr.stage]) || 0) + 1; pr.redo[pr.stage] = rn; pr.after = pr.stage; const ld = parse(l.data, {}) || {}; ld.redo = rn; ld.redoFor = pr.stage; ld.for = ld.for === 'abut' ? 'abut' : pr.stage; if (note) ld.redoNote = note; ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(ld), l.id)); }
+    if (st === 'ready') delete pr.after; if (to) delete pr.wait;
+    if (to && pr.stage !== to) { pr.stage = to; pr.at = now; pr.log.push({ k: to, at: now, by: role === 'lab' ? 'لابراتوار' : tcut(req.by, 60), note: st === 'ready' ? 'کار از لابراتوار آماده شد' : 'برگشت به لابراتوار برای اصلاح' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); }
+    if (st === 'ready' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='labready' AND done=0`).bind(o.id).first())) ops.push(taskIns(db, o, 'labready', tehranDay(), 'کار لابراتوار آماده است|' + (PR2_AK[to] || 'tryin') + '|' + to));
+  }
+  await db.batch(ops);
+  return { ok: true };
+}
+async function labList(db, ver, role) {
+  const v = (await kvGet(db, 'lver')) || '0';
+  if (ver && String(ver) === v) return { ok: true, same: true, ver: v };
+  const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { results } = await db.prepare(`SELECT l.*, p.data AS pdata, p.pros AS ppros, (SELECT COUNT(*) FROM lab_file f WHERE f.lab=l.id AND f.del=0 AND f.done=1) AS nf FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.st NOT IN ('done','cancel') OR l.upd>=? ORDER BY l.due`).bind(since).all();
+  const items = results.map(r => { const h = parse(r.pdata, {}).h || {}; return { id: r.id, plan: r.plan, name: r.name, st: r.st, due: r.due, created: r.created, upd: r.upd, data: parse(r.data, {}), log: parse(r.log, []),
+    no: r.no || null, nf: r.nf || 0, ptype: r.ppros ? pr2Type(parse(r.ppros, {})) : '', age: h.age || '', doc: h.doc || '', phone: (role === 'lab' || role === 'manager') ? '' : (h.phone || '') }; });
+  if (role === 'lab') await l2ListSteps(db, items);
+  return { ok: true, ver: v, items };
+}
+async function prosList(db) {
+  const { results } = await db.prepare(`SELECT id, name, data, pros, surg FROM plans WHERE pros IS NOT NULL AND pros<>'' AND NOT (json_valid(pros) AND json_extract(pros,'$.stage')='done' AND json_extract(pros,'$.repair') IS NULL AND COALESCE(json_extract(pros,'$.at'),'')<?)`).bind(new Date(Date.now() - 14 * 864e5).toISOString()).all(); /* perf2 */
+  const open = await db.prepare(`SELECT id, plan, st, due, upd FROM labs WHERE st NOT IN ('done','cancel')`).all();
+  const lab = {}; open.results.forEach(l => { lab[l.plan] = l; });
+  const items = results.map(r => { const pr = parse(r.pros, {}), h = parse(r.data, {}).h || {}, sg = parse(r.surg, {}) || {};
+    return { id: r.id, name: r.name, phone: h.phone || '', doc: h.doc || '', stage: pr.stage || 'heal', at: pr.at || '', ready: pr.ready || '', lab: lab[r.id] || null, fin: sg.finishedAt || '', map: pr.map || null,
+      type: pr2Type(pr), redo: pr.redo || null, after: pr.after || '', wait: pr.wait ? 1 : 0, fail: pr.fail ? 1 : 0, repair: pr.repair ? pr.repair.kind : '', pause: pr.pause ? { until: pr.pause.until || '', stop: pr.pause.stop || '' } : null }; })
+    .filter(x => x.stage !== 'done' || x.repair || (x.at && x.at >= new Date(Date.now() - 14 * 864e5).toISOString()));
+  return { ok: true, items };
+}
+

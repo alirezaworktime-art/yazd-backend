@@ -1,0 +1,33 @@
+/* ---------- mgr2: management reports (manager only; counts and sums, no patient names) ---------- */
+const MR_KINDS = ['funnel', 'conv', 'lost', 'times', 'monthly', 'svc', 'rev', 'paym', 'ar', 'chq', 'refund', 'settle', 'pl', 'svcrev', 'disc', 'imp', 'fail', 'prost', 'prosnow', 'lab', 'rpr', 'appt', 'heat', 'task', 'perf', 'att'];
+const MR_NONE = ['ar', 'prosnow'];
+const MR_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false });
+const mrDay = iso => (iso ? tehranDay(iso) : '');
+const mrIn = (d, q) => !!d && d >= q.from && d <= q.to;
+const mrDays = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return Number.isFinite(x) && Number.isFinite(y) && y >= x ? (y - x) / 864e5 : null; };
+const mrStat = a => { const v = a.filter(x => x !== null && Number.isFinite(x)).sort((x, y) => x - y), n = v.length; if (!n) return { n: 0, avg: null, med: null, min: null, max: null };
+  const r = x => Math.round(x * 10) / 10; return { n, avg: r(v.reduce((s, x) => s + x, 0) / n), med: r(n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2), min: r(v[0]), max: r(v[n - 1]) }; };
+const mrSelN = v => { if (!v || !v.sel) return 0; const s = v.sel; return Array.isArray(s) ? s.filter(Boolean).length : Object.values(s).filter(Boolean).length; };
+const mrAge = a => { const n = Number(String(a || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))); if (!n || n < 1 || n > 120) return 'نامشخص'; if (n < 30) return 'زیر ۳۰'; if (n >= 70) return '۷۰ و بالاتر'; const b = Math.floor(n / 10) * 10; return String(b).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + ' تا ' + String(b + 9).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]); };
+const MR_BR = { ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' };
+/* one pass over the plans: the fields the reports need (patient names, phones and national ids are not carried) */
+async function mrPlans(db) {
+  const [pl, ev] = await db.batch([
+    db.prepare('SELECT id, status, createdAt, doneAt, consultAt, total, queue, surgN, settle, data, surg, pros, lost FROM plans'),
+    db.prepare(`SELECT plan, kind, MIN(at) at, user FROM events WHERE kind IN ('confirm','toConsult') AND undone=0 GROUP BY plan, kind`)]);
+  const EV = {}; for (const e of ev.results) { const x = EV[e.plan] || (EV[e.plan] = {}); x[e.kind] = e.at; if (e.kind === 'confirm') x.cby = e.user || ''; }
+  return pl.results.map((o, i) => {
+    const d = parse(o.data, {}) || {}, h = d.h || {}, sg = parse(o.surg, null) || {}, pr = parse(o.pros, null), lost = parse(o.lost, null), e = EV[o.id] || {};
+    const conf = (o.status === 'confirmed' || o.status === 'modified') && !(String(o.id).startsWith('arc-') && !d.fx4c); /* fix6b A6 */
+    const ses = (sg.sessions || []).map(s => ({ at: s.savedAt || '', by: s.by || '', imp: Object.values(s.imp || {}).filter(m => m && m.b).map(m => ({ b: m.b, sys: m.sys || '', d: m.d || '', l: m.l || '' })) }));
+    const plog = pr && Array.isArray(pr.log) ? pr.log : [], pdone = (plog.filter(x => x && x.k === 'done')[0] || {}).at || (pr && pr.stage === 'done' ? pr.at : '');
+    const secs = {}; Object.entries(d.s || {}).forEach(([k, v]) => { const n = mrSelN(v); if (n || (v && v.on)) secs[k] = n; });
+    return { i, id: o.id, st: o.status || '', c: o.createdAt || '', cd: mrDay(o.createdAt), conf, ca: conf ? (e.confirm || o.doneAt || '') : '', cons: o.consultAt || e.toConsult || '', cby: e.cby || '',
+      doc: String(h.doc || '').trim(), asst: String(h.asst || '').trim(), city: String(h.city || '').trim(), ref: String(h.ref || '').trim(), age: mrAge(h.age), brand: d.brand || '',
+      t: Number(o.total) || 0, diff: Number(sg.diff) || 0, sn: Number(o.surgN) || 0, s1: (ses[0] || {}).at || '', sf: sg.finishedAt || '', ses, settle: o.settle || '', q: o.queue || '',
+      pr, pdone, lost, secs, impPlan: secs.imp || 0 };
+  });
+}
+function mrFilt(P, f) { const doc = String((f && f.doc) || '').trim(), br = String((f && f.brand) || ''); return P.filter(p => (!doc || p.doc === doc) && (!br || p.brand === br)); }
+const mrAdd = (A, k, o) => { const x = A[k] || (A[k] = { k }); Object.keys(o).forEach(f => { x[f] = (x[f] || 0) + (Number(o[f]) || 0); }); return x; };
+const MR = {};
