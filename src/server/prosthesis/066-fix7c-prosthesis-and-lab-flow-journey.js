@@ -1,5 +1,5 @@
 /* ---- fix7c: prosthesis and lab flow (journey review 2026-11-04: rv3 A1–A9, B1–B4; walker W7–W9; owner R6, R7) ----
-   wraps: fx5Tidy, labNew, labSet, prosSess, prosAct0, prosMap, prosSet, p5AfterSurg, pr2ApptDone, apptSave, apptSet, fx4Gate,
+   wraps: fx5Tidy, labNew, labSet, prosSess, prosAct0, prosMap, prosSet, p5AfterSurg, pr2ApptDone, apptSet, fx4Gate,
    patientView, lab6, l5AutoInv, prosList, handle. Adds the lab order purpose «tmp» (temporary) to PR2_FOR. */
 if (!PR2_FOR.includes('tmp')) PR2_FOR.push('tmp'); /* fix7c: A2 */
 const F7C_EARLY = ['tmpx', 'tmpd'];
@@ -192,17 +192,7 @@ pr2ApptDone = (orig => async function (db, a, aid, doc) {
   return r;
 })(pr2ApptDone);
 
-/* A7 the next checkup is planned when this one is done (not when it is booked); A8 a test / delivery visit booked from the calendar closes «ready» */
-apptSave = (orig => async function (db, req) {
-  const t0 = nowIso(), tid = req.task ? tcut(req.task, 60) : '', tk = tid ? await db.prepare('SELECT kind, plan FROM tasks WHERE id=?').bind(tid).first() : null;
-  const r = await orig.apply(this, arguments);
-  if (!r || r.ok === false) return r;
-  const a = req.appt || {}, plan = tcut(a.plan, 60), ops = [];
-  if (tk && tk.kind === 'recall') ops.push(db.prepare(`DELETE FROM tasks WHERE plan=? AND kind='recall' AND done=0 AND created>=? AND id<>?`).bind(tk.plan, t0, tid));
-  if (plan && ['tryin', 'rscr', 'rabt', 'deliv'].includes(a.kind) && isDay(a.day) && a.day >= tehranDay()) ops.push(closeTasks(db, plan, ['labready'], 'نوبت داده شد: ' + a.day + ' ' + (a.time || '')));
-  if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
-  return r;
-})(apptSave);
+/* A7 the next checkup is planned when this one is done (not when it is booked); A8 a test / delivery visit booked from the calendar closes «ready» — merged into apptSave (appointments/010) */
 apptSet = (orig => async function (db, req) {
   const r = await orig.apply(this, arguments);
   try {
