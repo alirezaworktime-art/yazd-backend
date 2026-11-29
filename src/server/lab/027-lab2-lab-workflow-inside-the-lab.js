@@ -55,13 +55,21 @@ async function l2Me(db, req) {
   return { id: u.id, name: (r && r.name) || u.name, depts: (Array.isArray(L.depts) ? L.depts : []).map(Number), sup: L.sup ? 1 : 0, recep: (L.recep || L.sup) ? 1 : 0, designer: L.designer ? 1 : 0, free: await l3Free(db) };
 }
 const l2Done = s => s.st === 'done' || s.st === 'skip';
+/* layers: lab2 + lab6 (availability is per part) */
 function l2Avail(steps, s, lst) {
+  if (s && s.part) steps = steps.filter(t => (t.part || '') === s.part);
   if (s.st !== 'pend' || lst !== 'making') return false;
   for (const t of steps) { if (t.idx >= s.idx) continue; if (t.grp > 0 && t.grp === s.grp) continue; if (!l2Done(t)) return false; }
   return true;
 }
 const l2CanWork = (me, s) => !!me.id && (me.sup || (s.asg ? s.asg === me.id : (me.depts.includes(Number(s.dept)) || (me.free || []).includes(Number(s.dept)))));
+/* layers: lab2 + lab6 (the current step is per part when the order has parts) */
 function l2Cur(steps) {
+  if (steps.some(s => s.part)) {
+    const t = steps.length, n = steps.filter(l2Done).length, cur = [], by = [];
+    for (const p of [...new Set(steps.map(s => s.part || ''))]) { const ss = steps.filter(s => (s.part || '') === p), acc = ss.filter(s => s.st === 'acc'); cur.push(...(acc.length ? acc : ss.filter(s => s.st === 'pend' && l2Avail(steps, s, 'making')))); by.push(...acc.map(s => s.acc_name)); }
+    return { t, n, d: [...new Set(cur.map(s => s.dname))].join('، '), all: t > 0 && n === t ? 1 : 0, by: [...new Set(by.filter(Boolean))].join('، ') };
+  }
   const t = steps.length, n = steps.filter(l2Done).length, acc = steps.filter(s => s.st === 'acc'), pend = steps.filter(s => s.st === 'pend');
   const cur = acc.length ? acc : pend.filter(s => l2Avail(steps, s, 'making'));
   return { t, n, d: cur.map(s => s.dname).join('، '), all: t > 0 && n === t ? 1 : 0, by: acc.map(s => s.acc_name).filter(Boolean).join('، ') };
@@ -176,12 +184,18 @@ async function labStep(db, req) {
   await db.batch(ops); const o2 = []; await l2SaveCur(db, l, d, o2, logE); o2.push(bump(db)); await db.batch(o2);
   return { ok: true };
 }
+/* layers: lab2 + m23 (lab/134: paused-prosthesis flag) + m40 (lab/148: a plain lab employee reaches only the orders referred to him, without money) */
 async function labOrder(db, req, role) {
+  const me40 = role === 'lab' ? await m40Me(db, req) : null;
+  if (me40 && !(await m40Mine(db, me40, req.lid))) return M40_NOT;
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const p = await getRow(db, l.plan), h = p ? (parse(p.data, {}) || {}).h || {} : {}, pr = p ? parse(p.pros, {}) || {} : {};
   const [steps, files, rets] = await Promise.all([l2Steps(db, l.id), db.prepare('SELECT id, kind, name, size, gz, n, done, by, uid, role, at FROM lab_file WHERE lab=? AND del=0 ORDER BY at').bind(l.id).all(), db.prepare('SELECT * FROM lab_ret WHERE lab=? ORDER BY at DESC').bind(l.id).all()]);
-  return { ok: true, order: { id: l.id, no: l.no, plan: l.plan, name: l.name, st: l.st, due: l.due, created: l.created, upd: l.upd, data: parse(l.data, {}) || {}, log: parse(l.log, []) || [], age: h.age || '', doc: h.doc || '', ptype: pr.type ? pr2Type(pr) : '', arcMsg: p ? a10LabMsg(p) : [] }, /* arc10 */
+  const r = { ok: true, order: { id: l.id, no: l.no, plan: l.plan, name: l.name, st: l.st, due: l.due, created: l.created, upd: l.upd, data: parse(l.data, {}) || {}, log: parse(l.log, []) || [], age: h.age || '', doc: h.doc || '', ptype: pr.type ? pr2Type(pr) : '', arcMsg: p ? a10LabMsg(p) : [] }, /* arc10 */
     steps, files: files.results, rets: rets.results, me: role === 'lab' ? await l2Me(db, req) : null };
+  try { if (r && r.ok && r.order) m23Mark(await m23Paused(db), r.order); } catch (e) { console.error('m23 labOrder', e && e.message); }
+  if (me40 && r && r.ok && r.order) { r.order.data = m40Data(r.order.data); r.order.log = m40Log(r.order.log); r.m40 = 1; }
+  return r;
 }
 async function labFile(db, req, role) {
   const op = String(req.op || ''), me = await l2Me(db, req), who = me.name || ROLE_LBL_S[role] || role;
@@ -223,9 +237,16 @@ async function labFile(db, req, role) {
   return { ok: false, error: 'درخواست نامعتبر' };
 }
 const ROLE_LBL_S = { staff: 'منشی', doctor: 'پزشک طرح درمان', consultant: 'مشاور', surgery: 'پزشک', lab: 'لابراتوار', manager: 'مدیر' };
+/* layers: lab2 + m36 (lab/146: the one-time «QC» / «مجوز خروج» migration runs first for the lab and the manager) + m40 (lab/148: a plain lab employee only reads, names only) */
 async function labDefs(db, req, role) {
   const op = String(req.op || 'get');
-  if (op === 'get') { const D = await l2Defs(db); const out = Object.assign({ ok: true }, D); if (role !== 'lab' && role !== 'manager') out.staff = D.staff.filter(s => s.active).map(s => ({ id: s.id, name: s.name })); return out; }
+  const me40 = role === 'lab' ? await m40Me(db, req) : null;
+  if (me40 && op !== 'get') return M40_NO;
+  if (role === 'lab' || role === 'manager') await m36Mig(db);
+  if (op === 'get') { const D = await l2Defs(db); const out = Object.assign({ ok: true }, D); if (role !== 'lab' && role !== 'manager') out.staff = D.staff.filter(s => s.active).map(s => ({ id: s.id, name: s.name }));
+    if (me40 && out && out.ok) { for (const k of Object.keys(out)) if (/^(plist|plists|acct|accts|price|prices|inv|ledger|set)$/.test(k)) delete out[k];
+      if (Array.isArray(out.staff)) out.staff = out.staff.map(s => ({ id: s.id, name: s.name, active: s.active, depts: s.depts, sup: s.sup, recep: s.recep, designer: s.designer })); out.m40 = 1; }
+    return out; }
   const me = await l2Me(db, req); if (!(role === 'manager' || (role === 'lab' && me.sup))) return { ok: false, error: 'تعریف‌ها را سرپرست لابراتوار یا مدیر تغییر می‌دهد.' };
   const x = req.x || {}, act = x.active === false || x.active === 0 ? 0 : 1, name = tcut(x.name, 120);
   const D = await l2Defs(db);

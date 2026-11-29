@@ -14,9 +14,23 @@ async function q10Mig(db) {
   }
   await kvSet(db, 'q10Mig', nowIso()).run();
 }
-{ const _s = fin1Seed; fin1Seed = async function (db) { const r = await _s.apply(this, arguments); try { await q10Mig(db); } catch (e) { console.error('q10 mig', e && e.message); } return r; }; }
 /* a typed payee is accepted (and remembered for the note / payee field); «*» alone is refused */
 const q10Payee = req => { const p = req && req.pay; if (!p || p.kind !== 'chq') return ''; const pe = tcut(p.payee, 60); if (!pe) return ''; if (pe === '*') return 'نام گیرنده‌ی چک را بنویسید.'; if (pe.length < 2) return 'نام گیرنده‌ی چک کوتاه است.'; if (!FIN1_PAYEE.includes(pe)) FIN1_PAYEE.push(pe); return ''; };
 { const _a = payAdd; payAdd = async function (db, req) { const e = q10Payee(req); if (e) return { ok: false, error: e }; return _a.apply(this, arguments); }; }
-{ const _s = paySet; paySet = async function (db, req, role) { const e = q10Payee(req); if (e) return { ok: false, error: e }; return _s.apply(this, arguments); }; }
+/* layers: payments base (finance/006) + q10 (typed cheque payee check first) */
+async function paySet(db, req, role) {
+  { const e = q10Payee(req); if (e) return { ok: false, error: e }; }
+  const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
+  if (!st) return { ok: false, error: 'وضعیت نامعتبر است.' };
+  const row = await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first();
+  if (!row) return { ok: false, error: 'این پرداخت پیدا نشد.' };
+  if (row.st === 'del') return { ok: false, error: 'این پرداخت قبلاً حذف شده است.' };
+  { const set = await finSet(db); if (set.lockDay && tehranDay(row.at) <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
+  if (role !== 'accountant') { const cl = await db.prepare('SELECT day FROM cash WHERE day=?').bind(tehranDay(row.at)).first(); if (cl) return { ok: false, error: 'صندوق آن روز بسته شده است؛ تغییر یا حذف این پرداخت فقط با حسابدار ممکن است.' }; }
+  const r = await db.prepare('UPDATE pays SET st=?, upd=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
+  if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
+  if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
+  await bump(db).run();
+  return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
+}
 

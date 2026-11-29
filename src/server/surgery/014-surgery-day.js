@@ -83,4 +83,5 @@ async function surgSave0(db, req) {
   await db.batch(ops);
   return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle };
 }
-function cov_ready(ses, brand) { const ko = Object.keys(ses.imp || {}).some(k => (ses.imp[k] || {}).g === 'ko' || (!(ses.imp[k] || {}).g && brand === 'ko')); return addMonths(ko ? 4 : 3); }
+/* layers: base + fix7b A7 (the surgeon's 3 / 4 months, ses.unc 2..7, wins) */
+function cov_ready(ses, brand) { const m = Number(ses && ses.unc); if (m >= 2 && m <= 7) return addMonths(Math.round(m)); const ko = Object.keys(ses.imp || {}).some(k => (ses.imp[k] || {}).g === 'ko' || (!(ses.imp[k] || {}).g && brand === 'ko')); return addMonths(ko ? 4 : 3); }

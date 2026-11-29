@@ -19,11 +19,6 @@ async function oc2Init(db) {
   for (const c of ['src TEXT', 'ref TEXT']) { try { await db.prepare('ALTER TABLE oc_work ADD COLUMN ' + c).run(); } catch (e) { } }
   OC2_OK = true;
 }
-/* the fixed tariff rows are always present on every clinic (merged in, never removed by a clinic save) */
-{ const _c = ocClinics; ocClinics = async function (db) {
-  const L = await _c.apply(this, arguments);
-  for (const c of L) { const svc = Array.isArray(c.svc) ? c.svc : []; for (const f of OC2_FIXED()) if (!svc.some(s => s.k === f.k)) svc.push({ k: f.k, n: f.n, p: 0, fixed: 1 }); svc.forEach(s => { if (/^(bp_|ps_)/.test(s.k)) s.fixed = 1; }); c.svc = svc; }
-  return L; }; }
 const oc2Price = (c, k) => { const s = (c.svc || []).find(v => v.k === k); return s ? (Number(s.p) || 0) : 0; };
 async function oc2Pat(db, clinic, pat, name, by, now) {
   if (pat) { const p = await db.prepare('SELECT * FROM oc_pat WHERE id=? AND st=\'ok\'').bind(String(pat)).first(); if (!p) throw new Error('بیمار پیدا نشد.'); if (p.clinic !== clinic) throw new Error('این بیمار مال کلینیک دیگری است.'); return p; }
@@ -75,13 +70,18 @@ async function oc2Pros(db, req, by, now) {
   await db.prepare('INSERT INTO oc_pros (id,clinic,pat,stage,day,amount,note,work,at,by,st) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(id, c.id, p.id, stage, day, amount, note, work, now, by, 'ok').run();
   return { ok: true, id, stage, amount, zero: stage !== 'done' && !amount };
 }
+/* one patient's file. One definition of the layers oc2 (095) and oc3 (098: session kind / sections, and the oc_plan plan). */
 async function oc2PatView(db, id) {
   const p = await db.prepare('SELECT * FROM oc_pat WHERE id=? AND st=\'ok\'').bind(String(id || '')).first(); if (!p) return { ok: false, error: 'بیمار پیدا نشد.' };
   const ses = (await db.prepare('SELECT * FROM oc_ses WHERE pat=? AND st=\'ok\' ORDER BY n').bind(p.id).all()).results.map(s => Object.assign(s, { imp: parse(s.imp, {}) || {}, items: parse(s.items, []) || [] }));
   const pros = (await db.prepare('SELECT * FROM oc_pros WHERE pat=? AND st=\'ok\' ORDER BY at').bind(p.id).all()).results;
   const cur = pros.length ? pros[pros.length - 1].stage : '', ci = OC2_PS.findIndex(s => s[0] === cur), next = cur === 'done' ? '' : (OC2_PS[ci + 1] || [''])[0];
   const teeth = {}; ses.forEach(s => Object.keys(s.imp).forEach(k => { teeth[k] = Object.assign({ ses: s.n }, s.imp[k]); }));
-  return { ok: true, pat: p, ses, pros, teeth, stage: cur, next, last: ses.some(s => s.last), total: ses.reduce((a, s) => a + s.amount, 0) + pros.reduce((a, r) => a + r.amount, 0) };
+  const r = { ok: true, pat: p, ses, pros, teeth, stage: cur, next, last: ses.some(s => s.last), total: ses.reduce((a, s) => a + s.amount, 0) + pros.reduce((a, r) => a + r.amount, 0) };
+  /* oc3 */
+  r.ses.forEach(s => { s.kind = s.kind === 'pros' ? 'pros' : 'work'; s.s = parse(s.s, {}) || {}; });
+  const pl = await db.prepare('SELECT * FROM oc_plan WHERE pat=? AND st=\'ok\'').bind(r.pat.id).first(); r.plan = pl ? Object.assign(pl, { s: parse(pl.s, {}) || {} }) : null;
+  return r;
 }
 { const _oc = oc; oc = async function (db, req) { /* the route already gates oclin/accountant and calls oc(db, req); the role is on req._role */
   await oc2Init(db); const op = String(req.op || ''), role = req._role || '', by = req._user ? req._user.name : (role === 'accountant' ? 'حسابدار' : 'دکتر علویکیا'), now = nowIso();

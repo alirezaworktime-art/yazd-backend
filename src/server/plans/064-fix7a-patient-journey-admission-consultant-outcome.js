@@ -86,32 +86,7 @@ async function fx7aTick(db) {
     } catch (e) { console.error('fx7a apptSet', e && e.message); }
   }
   return out; }; }
-/* bookLost: A4/A11 past surgery appointments too; A7b prosthesis-only patient: impression task and prosthesis row closed (bookUndo brings them back) */
-{ const _bl7 = bookLost; bookLost = async function (db, req) {
-  const out = await _bl7.apply(this, arguments);
-  if (!out || out.ok === false) return out;
-  try { const o = await getRow(db, req.id); if (!o || o.queue !== 'lost') return out;
-    const lost = parse(o.lost, {}) || {}; const past = await fx7aCancelSurg(db, o.id, tehranDay());
-    if (past.length) lost.ca = (Array.isArray(lost.ca) ? lost.ca : []).concat(past).slice(0, 20);
-    const tk = (await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND kind IN ('impr','reno','labready','uncover')`).bind(o.id).all()).results.map(x => x.id);
-    const ops = tk.map(x => db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='انصراف؛ نوبت نگرفت' WHERE id=?`).bind(nowIso(), x));
-    if (tk.length) lost.f7t = tk.slice(0, 40);
-    const pr = parse(o.pros, null);
-    if (pr && fx7aPOnly(o) && !['done', 'pause'].includes(pr.stage)) { lost.f7p = o.pros; const now = nowIso(); pr.prev = pr.stage; pr.pause = { at: now, by: tcut(req.by, 60), stop: now, stopBy: tcut(req.by, 60), note: 'انصراف بیمار «فقط پروتز»' }; pr.stage = 'pause'; pr.at = now; (pr.log = pr.log || []).push({ k: 'pause', at: now, by: tcut(req.by, 60) || 'منشی', note: 'بیمار «فقط پروتز» انصراف داد؛ درمان پروتز ادامه نمی‌یابد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); }
-    ops.push(db.prepare('UPDATE plans SET lost=? WHERE id=?').bind(JSON.stringify(lost), o.id), bump(db));
-    await db.batch(ops);
-  } catch (e) { console.error('fx7a bookLost', e && e.message); }
-  return out; }; }
-{ const _bu7 = bookUndo; bookUndo = async function (db, req) {
-  const o0 = await getRow(db, req.id), l0 = o0 ? (parse(o0.lost, {}) || {}) : {};
-  const out = await _bu7.apply(this, arguments);
-  if (out && out.ok !== false && o0) { try { const ops = [];
-      (Array.isArray(l0.f7t) ? l0.f7t : []).slice(0, 40).forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=0, doneAt='', note='' WHERE id=? AND plan=? AND note='انصراف؛ نوبت نگرفت'`).bind(String(x), o0.id)));
-      if (l0.f7p) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(String(l0.f7p), o0.id));
-      const o1 = await getRow(db, o0.id), l1 = o1 ? (parse(o1.lost, {}) || {}) : {}; delete l1.f7t; delete l1.f7p;
-      ops.push(db.prepare('UPDATE plans SET lost=? WHERE id=?').bind(Object.keys(l1).length ? JSON.stringify(l1) : null, o0.id), bump(db)); await db.batch(ops);
-    } catch (e) { console.error('fx7a bookUndo', e && e.message); } }
-  return out; }; }
+/* bookLost, bookUndo (plans/011), undecided (plans/011) and undecidedSet (plans/025): the fix7a parts are merged into those single definitions */
 /* A9: «فکر می‌کند» only for a plan the patient has not signed (or a changed plan waiting for a new signature) */
 { const _uc7 = fx4UndCheck; fx4UndCheck = async function (db, req) {
   const r = await _uc7.apply(this, arguments); if (r) return r;
@@ -124,20 +99,6 @@ async function fx7aUndTidy(db, id, lost) {
   await db.batch([closeTasks(db, id, lost ? ['book', 'reno', 'impr', 'labready', 'uncover'] : ['book'], lost ? 'انصراف قطعی' : 'بیمار مردد شد'), bump(db)]);
   return ca;
 }
-{ const _ud7 = undecided; undecided = async function (db, req) {
-  const out = await _ud7.apply(this, arguments);
-  if (out && out.ok !== false && out.id) { try { await fx7aUndTidy(db, out.id); } catch (e) { console.error('fx7a undecided', e && e.message); } }
-  return out; }; }
-{ const _us7 = undecidedSet; undecidedSet = async function (db, req) {
-  if (req && req.to === 'back') { const o = await getRow(db, req.id); const l = o ? (parse(o.lost, {}) || {}) : {};
-    if (o && o.queue === 'undecided' && l.left && !fx7aConf(o)) { /* R4: left before the plan was finished → back to the plan doctor (or the consultant if the plan was already made) */
-      const to = ['waiting', 'reviewing'].includes(l.left) ? 'waiting' : 'consult', now = nowIso();
-      delete l.left; l.back = now;
-      await db.batch([db.prepare(`UPDATE plans SET queue=?, ${to === 'waiting' ? 'queuedAt' : 'consultAt'}=?, lost=? WHERE id=? AND queue='undecided'`).bind(to, now, JSON.stringify(l), o.id), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3'], 'بیمار برگشت'), bump(db)]);
-      return { ok: true, to }; } }
-  const out = await _us7.apply(this, arguments);
-  if (out && out.ok !== false && req && req.to === 'lost') { try { await fx7aUndTidy(db, req.id, 1); } catch (e) { console.error('fx7a undecidedSet', e && e.message); } }
-  return out; }; }
 /* A11: reopening for the plan doctor also closes past still-open surgery appointments */
 { const _qr7 = queueReopen; queueReopen = async function (db, id) {
   const out = await _qr7.apply(this, arguments);

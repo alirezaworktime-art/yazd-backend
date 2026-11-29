@@ -128,11 +128,7 @@ async function m36Assign(db, req, s) {
     try { const cur = await m36After(db, req.lid, { next: op === 'perf' ? req.next : '' }); if (cur && (op === 'perf' || op === 'finishAll') && r.all !== undefined || (cur && op === 'perf')) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
   }
   return r; }; }
-{ const _s = lab4Start; lab4Start = async function (db, req) {
-  try { const fromSet = req.from !== undefined && req.from !== '' && req.from !== null;
-    if (!req.wt && !req.proc && !fromSet && !(Array.isArray(req.parts) && req.parts.length)) { const l = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), f = l ? (parse(l.data, {}) || {}).for : '', m = parse(await kvGet(db, 'm36:stwt'), {}) || {};
-      if (f && m[f]) { await l2Init(db); const w = (await l2Defs(db)).wts.find(x => x.id === Number(m[f]) && x.active); if (w) req = Object.assign({}, req, { wt: w.id }); } } } catch (e) { }
-  return _s.call(this, db, req); }; }
+/* lab4Start starts with the remembered work type itself (lab/034) */
 { const _s = labStart; labStart = async function (db, req) {
   await m36Mig(db);
   const l0 = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String((req && req.lid) || '')).first();
@@ -148,21 +144,14 @@ async function m36Assign(db, req, s) {
   const r = await _l.apply(this, arguments);
   if (r && r.ok && role === 'lab') { try { r.m36 = { stwt: parse(await kvGet(db, 'm36:stwt'), {}) || {} }; } catch (e) { } }
   return r; }; }
-{ const _d = labDefs; labDefs = async function (db, req, role) { if (role === 'lab' || role === 'manager') await m36Mig(db); return _d.apply(this, arguments); }; }
+/* labDefs runs m36Mig itself (lab/027) */
 { const _s = labSet; labSet = async function (db, req, role) {
   const r = await _s.apply(this, arguments);
   if (r && r.ok && role === 'lab' && req && req.st === 'ready') { try { const me = await l2Me(db, req); await db.prepare(`UPDATE lab_step SET done_by=?, done_name=?, done_at=? WHERE lab=? AND done_by='system' AND st='done' AND note='بدون پذیرش'`).bind(me.id || 'shared', me.name || 'لابراتوار', nowIso(), String(req.lid || '')).run(); } catch (e) { } }
   return r; }; }
 /* new work for another clinic: nothing is required */
 { const _e = l8OrdErr; l8OrdErr = function (o) { if (o && o._m36free) { const f = l8OrdF(o); return f.implant.length > 1 ? _e.apply(this, arguments) : ''; } return _e.apply(this, arguments); }; }
-{ const _n = lab4New; lab4New = async function (db, req) {
-  if (req && !req.id) {
-    const o = Object.assign({}, req.order || {}, { _m36free: 1 });
-    if (!L4_FOR.includes(String(o.for || ''))) o.for = 'tryin';
-    if (!(Array.isArray(o.teeth) && o.teeth.length) && !String(o.note || '').trim()) o.note = 'بدون توضیح';
-    req = Object.assign({}, req, { order: o, name: tcut(req.name, 80) || 'بدون نام', clinic: tcut(req.clinic, 80) || 'نامشخص' });
-  }
-  return _n.call(this, db, req); }; }
+/* lab4New fills the new work for another clinic itself (lab/034) */
 /* an employee who is switched off no longer holds waiting steps */
 { const _u = userSave; userSave = async function (db, req) {
   const r = await _u.apply(this, arguments);

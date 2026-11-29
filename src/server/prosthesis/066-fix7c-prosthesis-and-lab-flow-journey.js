@@ -24,13 +24,16 @@ function f7cForErr(pr, f) {
   if (['heal', 'tmpd'].includes(st) && !pr.imp) return 'اول قالب‌گیری را ثبت کنید (جلسه‌ی پروتز «قالب‌گیری»)؛ سفارش لابراتوار بعد از قالب است.';
   return '';
 }
-/* B4: the order of a prosthesis session is checked before anything is written */
+/* B4: the order of a prosthesis session is checked before anything is written.
+   One definition of the patch layers fix7c (B4) and m47a (160: an order marked m47 skips the teeth / base-pontic checks; the route rules stay). */
 function f7cOrderErr(pr, ord, asImpr) {
-  const d = cleanOrder(ord);
-  if (!d.teeth.length && !d.note) return 'دندان‌ها یا توضیح سفارش را مشخص کنید.';
-  const M = pr.map || {}, K = Object.keys(M);
-  if (!K.some(k => M[k] === 'a')) return 'اول «پایه و پونتیک» را روی چارت دندان تعیین کنید.';
-  if (d.teeth.some(k => !K.includes(k))) return 'دندان‌های سفارش باید از پایه‌ها و پونتیک‌های تعیین‌شده باشند.';
+  const m47 = ord && ord.m47, d = cleanOrder(ord);
+  if (!m47) {
+    if (!d.teeth.length && !d.note) return 'دندان‌ها یا توضیح سفارش را مشخص کنید.';
+    const M = pr.map || {}, K = Object.keys(M);
+    if (!K.some(k => M[k] === 'a')) return 'اول «پایه و پونتیک» را روی چارت دندان تعیین کنید.';
+    if (d.teeth.some(k => !K.includes(k))) return 'دندان‌های سفارش باید از پایه‌ها و پونتیک‌های تعیین‌شده باشند.';
+  }
   const p = asImpr && ['heal', 'tmpd'].includes(pr.stage) && d.for !== 'tmp' ? Object.assign({}, pr, { stage: 'impr' }) : pr;
   return f7cForErr(p, d.for);
 }

@@ -11,10 +11,13 @@ function a13Chk(x) {
   if (x.ty === 'cem' && !A13_CEM[x.cem]) return 'مراحل پروتز: نوع چسب (Kerr، GC یا PC) را انتخاب کنید.';
   return '';
 }
+/* a13X = layers arc13 (base) + arc15 (pros: note up to 1000 characters, last key) + m34 (imp: grp kept, last key) */
 function a13X(x) {
-  if (x.k === 'imp') { const ri = Number(x.ri); return ri === 1 || ri === 2 ? { ri } : {}; }
+  if (x.k === 'imp') { const ri = Number(x.ri); const r = ri === 1 || ri === 2 ? { ri } : {};
+    try { if (/^[\w-]{4,40}$/.test(String(x.grp || ''))) return Object.assign({}, r, { grp: String(x.grp) }); } catch (e) { } /* m34 */
+    return r; }
   if (x.k !== 'pros') return {};
   const pt = {}; (Array.isArray(x.teeth) ? x.teeth : []).map(String).filter(k => /^(UR|UL|LL|LR)[1-8]$/.test(k)).forEach(t => { pt[t] = x.pt && x.pt[t] === 'p' ? 'p' : 'a'; });
-  return Object.assign({ ty: x.ty, pt, redo: !!x.redo && !!A13_TEETH[x.ty] ? 1 : 0 }, x.ty === 'cem' ? { cem: x.cem } : {});
+  return Object.assign({ ty: x.ty, pt, redo: !!x.redo && !!A13_TEETH[x.ty] ? 1 : 0 }, x.ty === 'cem' ? { cem: x.cem } : {}, { note: tcut(String(x.note || '').trim(), 1000) }); /* arc15 */
 }
 

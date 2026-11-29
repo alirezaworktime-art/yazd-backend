@@ -4,9 +4,7 @@
 try { ARC6_K.ifail = 1; if (typeof M1_ARC === 'object' && M1_ARC) M1_ARC.ifail = 'فیلد شدن ایمپلنت'; } catch (e) { }
 const m29Tooth = t => (({ UR: '1', UL: '2', LL: '3', LR: '4' })[String(t).slice(0, 2)] || '') + String(t).slice(2);
 const M29_SUB = { exam: ['aexam', 'معاینه'], fup: ['afup', 'پیگیری'] };
-{ const _l = a6Lines; a6Lines = function (L, td) { const r = _l.apply(this, arguments);
-  try { if (r && Array.isArray(r.lines) && Array.isArray(L)) r.lines.forEach((o, i) => { if (o.k !== 'ifail') return; const x = L[i] || {}; o.price = 0; o.amt = 0; delete o.ds; delete o.sut; const m = parseInt(fxNum(x.rm == null ? '' : x.rm), 10); if (m >= 1 && m <= 24) o.rm = m; }); } catch (e) { console.error('m29 lines', e && e.message); }
-  return r; }; }
+/* (1) lines: merged into a6Lines (archive/124-m2) */
 { const _s = arc6Save; arc6Save = async function (db, req, role) {
   const a = req && req.arc && typeof req.arc === 'object' ? req.arc : null; if (!a || !a.v6) return _s.apply(this, arguments);
   const td = tehranDay(), sub = a.open && M29_SUB[a.stage] ? String(a.stage) : '';

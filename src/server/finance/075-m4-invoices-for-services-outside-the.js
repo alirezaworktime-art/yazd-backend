@@ -7,10 +7,24 @@ async function fx7XLoad(db) {
       const x = (tot > 0 ? Math.round(oa * (tot - (Number(r.discC) || 0) - (Number(r.discD) || 0)) / tot) : 0) + parts; if (x > 0) X[r.plan] = (X[r.plan] || 0) + x; } } catch (e) { }
   FX7_X = X; FX7_XT = Date.now();
 }
-{ const _bc = fx4BalCalc; fx4BalCalc = function (o, pays, rfs) {
-  const r = _bc(o, pays, rfs), x = (FX7_X && o && FX7_X[o.id]) || 0; if (!x) return r;
+/* layers: fx4 (finance/053: the patient's balance from the plan row, its payments and its refunds) + M4 (the invoices outside the plan, FX7_X, are owed too) */
+function fx4BalCalc(o, pays, rfs) {
+  const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}), sg = parse(o.surg, {}) || {}, tr = fx4Treated(o);
+  let T = d.fx4chg && d.ctot != null ? Number(d.ctot) || 0 : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed */
+  if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
+  const diff = Number(sg.diff) || 0, waived = Number(sg.waived) || 0;
+  let total = T + diff - waived;
+  const lost = !tr && o.queue === 'lost', hold = !tr && !lost && !['confirmed', 'modified'].includes(o.status || ''); /* hold: not agreed yet, what was paid is a deposit */
+  if (lost) total = 0;
+  let ok = 0, wait = 0, bounce = 0, arcOk = 0;
+  for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st === 'ok') { ok += a; if (p.kind === 'arc') arcOk += a; } else if (p.st === 'wait' && p.kind === 'chq') wait += a; else if (p.st === 'bounce') bounce += a; }
+  let rfPaid = 0, rfOpen = 0; for (const r of rfs || []) { const a = Number(r.amount) || 0; if (r.st === 'paid') rfPaid += a; else if (r.st === 'open') rfOpen += a; }
+  const paid = ok - rfPaid, rest = total - paid - wait;
+  const r = { total, paid, wait, bounce, rest, credit: hold ? 0 : Math.max(0, paid - total - rfOpen), rfOpen, rfPaid, diff, waived, treated: tr ? 1 : 0, hold: hold ? 1 : 0, lost: lost ? 1 : 0, arcOk };
+  /* M4 */
+  const x = (FX7_X && o && FX7_X[o.id]) || 0; if (!x) return r;
   if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return r; } /* the plan's payment gate does not count money paid for other services */
-  r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.xtra = x; return r; }; }
-{ const _fb = fx4Bal; fx4Bal = async (db, o) => { await fx7XLoad(db); return _fb(db, o); }; }
-{ const _fl = fx4Lists; fx4Lists = async (db, role) => { await fx7XLoad(db); return _fl(db, role); }; }
+  r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.xtra = x; return r;
+}
+/* fx4Bal and fx4Lists (finance/053) load this cache first (layer M4) */
 { const _fs = fx4Short; fx4Short = (db, o, step) => _fs(db, o ? Object.assign({}, o, { _fx7gate: step }) : o, step); }

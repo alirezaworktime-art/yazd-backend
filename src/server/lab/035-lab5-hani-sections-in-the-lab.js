@@ -26,12 +26,14 @@ async function l5Set(db) { return Object.assign({}, L5_SET0, parse(await kvGet(d
 const l5Num = v => Math.max(0, Math.round(Number(String(v ?? '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[,،٬\s]/g, '')) || 0));
 const l5Day = iso => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch (e) { return String(iso || '').slice(0, 10); } };
 const l5Units = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (u === 'jaw') return Math.max(1, new Set(t.map(k => /^[UL]/.test(k) ? k[0] : (Number(String(k)[0]) <= 2 ? 'U' : 'L'))).size); return Math.max(1, t.length); };
+/* layers: lab5 + lab8 «billing goes to the center» (a found account that is a doctor under a center bills the center; an order's own acct stays) */
 async function l5AcctOf(db, l, d, S, A) {
   if (d.acct && A.some(a => a.id === d.acct)) return d.acct;
+  const center = id => { const a = (A || []).find(x => x.id === id); if (a && a.parent) { const p = A.find(x => x.id === a.parent && x.active); if (p) return p.id; } return id; };
   const doc = String(d.doc || '').replace(/^(دکتر|د\.)\s*/, '').trim();
-  if (doc) { const m = A.find(a => a.active && a.name.replace(/^(دکتر|د\.)\s*/, '').trim() === doc); if (m) return m.id; }
-  if (d.clinic) { const m = A.find(a => a.active && (a.name === d.clinic || a.name === 'کلینیک ' + d.clinic)); if (m) return m.id; }
-  return l.plan ? (S.def_acct || '') : '';
+  if (doc) { const m = A.find(a => a.active && a.name.replace(/^(دکتر|د\.)\s*/, '').trim() === doc); if (m) return center(m.id); }
+  if (d.clinic) { const m = A.find(a => a.active && (a.name === d.clinic || a.name === 'کلینیک ' + d.clinic)); if (m) return center(m.id); }
+  return center(l.plan ? (S.def_acct || '') : '');
 }
 async function l5Accts(db) { return (await db.prepare('SELECT * FROM lab_acct ORDER BY active DESC, name').all()).results; }
 async function l5Price(db, l, d, acct, A) {
@@ -43,18 +45,12 @@ async function l5Price(db, l, d, acct, A) {
   const q = l5Units(d, it.u), amt = Math.round(Number(it.p) * q + Number(it.b || 0));
   return { lines: [{ t: it.n + (it.v ? ' (' + it.v + ')' : ''), q, u: it.u, p: Number(it.p), b: Number(it.b || 0), amt }], plist: pl.name };
 }
+/* layers: lab6 (the lab5 body was replaced at import, before any call): moein rows are made by l6Make (lab/036) */
 async function l5InvMake(db, lid, by, force) {
-  await l5Init(db);
+  await l6Init(db);
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
-  const ex = await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void'`).bind(l.id).first();
-  if (ex && !force) return { ok: true, id: ex.id, dup: true };
-  const d = parse(l.data, {}) || {}, S = await l5Set(db), A = await l5Accts(db), acct = await l5AcctOf(db, l, d, S, A);
-  if (!acct) return { ok: false, error: 'اول «طرف حساب» این سفارش را در «ویرایش سفارش» تعیین کنید.' };
-  const pr = await l5Price(db, l, d, acct, A), sum = pr.lines.reduce((s, x) => s + x.amt, 0), vat = Math.round(sum * (Number(S.vat) || 0) / 100), now = nowIso();
-  if (ex) { /* sec8 L2 */ const disc = Math.min(sum, Number(ex.disc) || 0), vat2 = Math.round((sum - disc) * (Number(S.vat) || 0) / 100); await db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, upd=?, note=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat2, sum - disc + vat2, now, pr.note || ex.note || '', ex.id).run(); return { ok: true, id: ex.id }; }
-  const id = uuid();
-  await db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_inv),?,?,?,?,?,?,0,?,?,'open',?,?,?)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', tcut(by, 60) || 'لابراتوار', now).run();
-  return { ok: true, id };
+  const d = parse(l.data, {}) || {}; if (d.del) return { ok: false, error: 'این سفارش حذف شده است.' };
+  return l6Make(db, l, d, by, force);
 }
 function l5Row(r, steps) {
   const h = (parse(r.pdata, {}) || {}).h || {}, d = parse(r.data, {}) || {}, S = steps || [];
@@ -69,6 +65,7 @@ async function l5Backfill(db) {
   for (const r of rows) { const d = parse(r.data, {}) || {}; d.acct = await l5AcctOf(db, r, d, S, A); if (d.acct) d.acctName = an[d.acct]; ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), r.id)); }
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
 }
+/* layers: lab5 + pk3 */
 async function l5List(db, req) {
   await l5Backfill(db);
   const v = String(req.view || 'all'), W = ['1=1'], B = [];
@@ -88,7 +85,10 @@ async function l5List(db, req) {
   const ids = rows.map(r => r.id), st = {};
   if (ids.length) for (const s of (await db.prepare(`SELECT * FROM lab_step WHERE lab IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results) (st[s.lab] = st[s.lab] || []).push(s);
   let items = rows.map(r => l5Row(r, st[r.id]));
-  return { ok: true, items, total, page: Number(req.page || 0), lim };
+  const res = { ok: true, items, total, page: Number(req.page || 0), lim };
+  /* pk3 (lab/117): the notes addressed to the lab ride on the cards */
+  try { if (res && res.ok && Array.isArray(res.items) && res.items.length) await pk3Attach(db, res.items); } catch (e) { console.error('pk3 l5List', e && e.message); }
+  return res;
 }
 const addDaysTo = (day, n) => { const t = new Date(day + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 async function l5Edit(db, req, me) {
@@ -226,5 +226,8 @@ async function lab5(db, req, role) {
     await kvSet(db, 'l5set', JSON.stringify(out)).run(); return { ok: true }; }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-async function l5AutoInv(db, lid) { await l5Init(db); const S = await l5Set(db); if (Number(S.auto_invoice)) await l5InvMake(db, lid, 'خودکار', false); }
+/* layers: lab5 + lab6 (the order's readyAt is stamped first; an error there is swallowed) */
+async function l5AutoInv(db, lid) {
+  try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parse(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
+  await l5Init(db); const S = await l5Set(db); if (Number(S.auto_invoice)) await l5InvMake(db, lid, 'خودکار', false); }
 

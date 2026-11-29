@@ -21,18 +21,5 @@ async function payAdd(db, req) {
   if (!ins.meta.changes) { const ex = await db.prepare('SELECT plan, kind FROM pays WHERE id=?').bind(id).first(); if (!ex || ex.plan !== o.id || ex.kind !== p.kind) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ دوباره ثبت کنید.' }; return { ok: true, id, dup: true }; }
   return { ok: true, id };
 }
-async function paySet(db, req, role) {
-  const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
-  if (!st) return { ok: false, error: 'وضعیت نامعتبر است.' };
-  const row = await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first();
-  if (!row) return { ok: false, error: 'این پرداخت پیدا نشد.' };
-  if (row.st === 'del') return { ok: false, error: 'این پرداخت قبلاً حذف شده است.' };
-  { const set = await finSet(db); if (set.lockDay && tehranDay(row.at) <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
-  if (role !== 'accountant') { const cl = await db.prepare('SELECT day FROM cash WHERE day=?').bind(tehranDay(row.at)).first(); if (cl) return { ok: false, error: 'صندوق آن روز بسته شده است؛ تغییر یا حذف این پرداخت فقط با حسابدار ممکن است.' }; }
-  const r = await db.prepare('UPDATE pays SET st=?, upd=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
-  if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
-  if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
-  await bump(db).run();
-  return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
-}
+/* paySet (base + q10 payee check) is defined in finance/121-q10 */
 

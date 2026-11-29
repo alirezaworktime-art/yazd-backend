@@ -52,9 +52,7 @@ async function m43Apply(db, req) { await m43Init(db); const after = tcut(req.aft
   for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await fx7Closed(db, v.day)) { skip++; continue; } await xlAuto(db, v.plan, v.day, 'خودکار'); done++; } catch (e) { skip++; console.error('m43 apply', e && e.message); } }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return { ok: true, done, skip, next: results.length === lim ? results[results.length - 1].id : '' }; }
-/* a changed patient tariff moves the percent shares with it */
-{ const _ms43 = m14Sync; m14Sync = async function (db) { const r = await _ms43.apply(this, arguments); try { await m43Mat(db); } catch (e) { console.error('m43 sync', e && e.message); } return r; }; }
-{ const _cs43 = finCatSave; finCatSave = async function (db, req) { const r = await _cs43.apply(this, arguments); try { if (r && r.ok !== false && req && (req.t === 'svc' || req.t === 'payee')) await m43Mat(db); } catch (e) { console.error('m43 cat', e && e.message); } return r; }; }
+/* a changed patient tariff moves the percent shares with it: m43Mat is called at the end of m14Sync (finance/129) and of finCatSave (finance/043) */
 Object.assign(MGR_ACTIONS, { m43Get: 1, m43Save: 1, m43Apply: 1 }); AUDIT_SKIP.m43Get = 1; AUDIT_SKIP.m43Apply = 1;
 { const _ar43c = arc6Route; arc6Route = async function (db, req, role) {
   if (req && ['m43Get', 'm43Save', 'm43Apply'].includes(req.action)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };

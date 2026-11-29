@@ -1,5 +1,5 @@
 /* ---- fix7e (2026-11-04): walker rv5 on the fix7d chain — task undo, prosthesis-only flag on re-referral, reviving a lost patient's surgery booking, stock move count.
-   Wrappers only (binding reassigned): taskDone, queueReopen, apptSet, invMove, confirm. ---- */
+   Wrappers only (binding reassigned): taskDone, queueReopen, apptSet, confirm (invMove merged into 016). ---- */
 const FX7E_BK = ['surg', 'tooth', 'soft'];
 /* fix7e: undo of a done task — not when the same kind is already open for the patient (duplicate), and a surgery booking is not reopened for a patient who is in / past surgery */
 { const _td7e = taskDone; taskDone = async function (db, req) {
@@ -27,11 +27,7 @@ const FX7E_BK = ['surg', 'tooth', 'soft'];
   if (out && out.ok !== false && req && req.aid && !req.sms) { try { const a = await db.prepare('SELECT task FROM appts WHERE id=?').bind(String(req.aid)).first(); const t = a && a.task ? await db.prepare('SELECT id, plan, kind, done FROM tasks WHERE id=?').bind(a.task).first() : null;
     if (t && t.plan && !Number(t.done) && await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).first()) await db.batch([db.prepare("UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=?").bind(nowIso(), 'همین کار باز است', t.id), bump(db)]); } catch (e) { console.error('fix7e appt task', e && e.message); } }
   return out; }; }
-/* fix7e: a stock move with a wrong count is refused before the item is looked up (no empty item is created) */
-{ const _im7e = invMove; invMove = async function (db, req) {
-  const type = ['in', 'out', 'adj', 'ret', 'waste'].includes(req && req.type) ? req.type : '';
-  if (type && req && !req.item && req.spec) { const n = parseInt(toEnD(req.n), 10); if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' }; }
-  return _im7e.apply(this, arguments); }; }
+/* fix7e: the stock-move count check (invMove) is now inside invMove in inv2 (016) */
 /* fix7e: the consultant confirms (again) a plan of a patient who is already in the surgery room — no surgery booking task / «surgery today» appointment */
 { const _cf7e = confirm; confirm = async function (db, req) {
   const rec = req && req.record, o = rec && rec.id ? await getRow(db, String(rec.id)) : null;

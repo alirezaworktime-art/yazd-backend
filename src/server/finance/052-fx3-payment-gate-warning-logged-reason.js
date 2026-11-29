@@ -22,17 +22,6 @@ async function fx3Short(db, o, step) {
   const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(o.id).first();
   return Math.max(0, need - ((Number(p && p.s) || 0) - (Number(r && r.s) || 0)));
 }
-async function fx3Gate(db, req, role) {
-  const n = await fx3Step(db, req); if (!n) return null;
-  const o = n.o || await getRow(db, n.id); if (!o) return null;
-  const short = await fx3Short(db, o, n.step); if (!(short > 0)) return null;
-  const ack = tcut(req.payAck, 300), money = ['staff', 'consultant', 'manager', 'accountant'].includes(role);
-  if (ack.length < 3) return { ok: false, needAck: 1, error: 'ACK|' + (money ? short : 0) + '|' + n.step + '|' + (money ? 'پرداخت بیمار طبق قرار کامل نیست.' : 'پرداخت بیمار طبق قرار کامل نیست؛ با پذیرش یا مشاور هماهنگ کنید.') };
-  const who = (req._user && req._user.name) || tcut(req.by, 60) || '';
-  const ops = [db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), tcut(who, 60), role, 'fxAck', 'fin', 'ادامه بدون پرداخت کامل · ' + FX3_SL[n.step], tcut('مانده ' + short + ' تومان — دلیل: ' + ack, 500))];
-  if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'collect', tehranDay(), tcut(FX3_SL[n.step] + ' با ' + ux2N(short) + ' تومان مانده — ' + ack, 300)));
-  ops.push(bump(db)); await db.batch(ops); return null;
-}
 async function fx3Collect(db, planId, info) {
   const o = await getRow(db, planId); if (!o) return;
   if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first()) return;

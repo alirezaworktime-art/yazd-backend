@@ -15,12 +15,5 @@ async function pk3Attach(db, items) {
   const r = await _l.apply(this, arguments);
   try { if (role === 'lab' && r && r.ok && !r.same && Array.isArray(r.items) && r.items.length) await pk3Attach(db, r.items); } catch (e) { console.error('pk3 labList', e && e.message); }
   return r; }; }
-{ const _l = l6List; l6List = async function (db, req) {
-  const r = await _l.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) await pk3Attach(db, r.items); } catch (e) { console.error('pk3 l6List', e && e.message); }
-  return r; }; }
-{ const _l = l5List; l5List = async function (db, req) {
-  const r = await _l.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) await pk3Attach(db, r.items); } catch (e) { console.error('pk3 l5List', e && e.message); }
-  return r; }; }
+/* l6List and l5List attach the notes themselves (lab/036, lab/035) */
 

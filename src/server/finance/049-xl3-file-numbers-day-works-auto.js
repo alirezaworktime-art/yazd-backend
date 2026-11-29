@@ -117,7 +117,9 @@ async function finXlSheet(db, req) {
 /* who may do what in the accounting panel */
 const FIN_READ = { finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finXl: 1, finXlForm: 1, finXlSheet: 1, finBudget: 1, finTax: 1, finPayroll: 1, finChqoList: 1 };
 const FIN_WRITE = { finCatSave: 1, finInvSave: 1, finInvVoid: 1, finMove: 1, finChqo: 1, finDocVoid: 1, finRec: 1, finPayrollSave: 1, finSync: 1 };
+/* layers: xl3 (accounting panel dispatcher) + m35 (the manager may save services and doctor tariffs: finCatSave with t svc / fees, before the role checks) */
 async function finHandle(db, req, role) {
+  if (role === 'manager' && req && req.action === 'finCatSave' && (req.t === 'svc' || req.t === 'fees')) { await finInit(db); return finCatSave(db, req); }
   await finInit(db);
   const a = req.action;
   if ((role === 'staff' || role === 'consultant') && !XL3_LITE[a]) return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };

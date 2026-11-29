@@ -33,7 +33,7 @@ async function ocInit(db) {
 const ocAmt = v => { const n = Math.round(Number(toEnD(String(v ?? '')).replace(/[,\s٬،]/g, ''))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
 const ocId = (v, p) => /^[A-Za-z0-9_-]{6,48}$/.test(String(v || '')) ? String(v) : p + '-' + uuid();
 const ocDay = v => isDay(String(v || '')) ? String(v) : '';
-async function ocClinics(db) { return (await db.prepare('SELECT * FROM oc_clinic ORDER BY ord, name').all()).results.map(c => Object.assign(c, { svc: parse(c.svc, []) || [] })); }
+/* ocClinics(db) is defined once in other-clinics/098-oc3 (it needs the oc2/oc3 tariff rows defined there) */
 async function oc(db, req) {
   await ocInit(db);
   const op = String(req.op || 'load'), now = nowIso(), by = req._user ? req._user.name : (req._role === 'accountant' ? 'حسابدار' : 'دکتر علویکیا');

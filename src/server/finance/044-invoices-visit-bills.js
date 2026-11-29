@@ -46,8 +46,13 @@ async function finInvCalc(db, x) {
   const total = lines.reduce((a, l) => a + l.amt, 0), discC = pAmt(x.discC), parts = pAmt(x.parts), feeSum = lines.reduce((a, l) => a + l.fee, 0);
   let discD = pAmt(x.discD); if (discD > feeSum) return { err: 'تخفیف سهم پزشک بیشتر از جمع سهم پزشکان در این صورتحساب است.' };
   if (discC + discD > total) return { err: 'جمع تخفیف‌ها بیشتر از هزینه‌ی خدمات است.' };
-  let left = discD; lines.forEach((l, i) => { const share = feeSum ? (i === lines.length - 1 ? left : Math.round(discD * l.fee / feeSum)) : 0; l.feeNet = l.fee - Math.min(share, l.fee); left -= Math.min(share, l.fee); });
-  return { lines, total, discC, discD, parts, net: total - discC - discD + parts, fees: lines.reduce((a, l) => a + l.feeNet, 0) };
+  /* layer M5 (finance/076; replaces the first even split): the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those */
+  const L = lines.filter(l => (Number(l.fee) || 0) > 0), feeSumD = L.reduce((s, l) => s + l.fee, 0), dd = Number(discD) || 0;
+  lines.forEach(l => { l.feeNet = Number(l.fee) || 0; });
+  if (dd > 0 && feeSumD > 0) { let left = Math.min(dd, feeSumD);
+    L.forEach((l, i) => { let s = i === L.length - 1 ? left : Math.round(dd * l.fee / feeSumD); s = Math.max(0, Math.min(s, l.fee, left)); l.feeNet = l.fee - s; left -= s; });
+    for (const l of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(l.feeNet, left); l.feeNet -= s; left -= s; } }
+  return { lines, total, discC, discD, parts, net: total - discC - discD + parts, fees: lines.reduce((s, l) => s + l.feeNet, 0) };
 }
 async function finInvSave(db, req, role) {
   const x = req.inv || {}, set = await finSet(db), day = isDay(x.day) ? x.day : '';
@@ -90,13 +95,7 @@ async function finInvSave(db, req, role) {
   FIN_SYNC_AT = 0; FIN_FP = '';
   return { ok: true, id };
 }
-async function finInvVoid(db, req) {
-  const o = await db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first(); if (!o || o.st === 'void') return { ok: false, error: 'صورتحساب پیدا نشد.' };
-  const set = await finSet(db); if (set.lockDay && o.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
-  if (!tcut(req.note, 200)) return { ok: false, error: 'علت ابطال را بنویسید.' };
-  await db.batch([...(o.doc ? finVoidOps(db, o.doc, req.by, req.note) : []), db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?`).bind(tcut(req.note, 200), o.id)]);
-  return { ok: true };
-}
+/* finInvVoid (with the M5 layer) is defined in finance/076-m5 */
 async function finInvList(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), q = tcut(req.q, 60);
   let sql = 'SELECT * FROM fin_inv WHERE day>=? AND day<=?', a = [from, to];

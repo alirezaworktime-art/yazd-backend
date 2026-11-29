@@ -1,9 +1,6 @@
 /* ---- personal accounts (manager) and the change log ---- */
 const USER_ROLES = ['doctor', 'consultant', 'staff', 'surgery', 'lab', 'inventory', 'manager', 'accountant'];
-async function userList(db) {
-  const { results } = await db.prepare('SELECT id, name, role, active, created, upd, by, lab, CASE WHEN ph IS NOT NULL AND ph<>\'\' THEN 1 ELSE 0 END hp FROM users ORDER BY active DESC, role, name').all();
-  return { ok: true, items: results };
-}
+/* userList: single definition in auth/150 (m42) */
 async function userSave(db, req) {
   const u = req.u || {}, name = tcut(String(u.name || '').trim(), 60), role = USER_ROLES.includes(u.role) ? u.role : '', pw = String(u.pw || ''), now = nowIso();
   if (name.length < 2) return { ok: false, error: 'نام را کامل بنویسید.' };

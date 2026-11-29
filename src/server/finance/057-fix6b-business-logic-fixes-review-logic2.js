@@ -35,11 +35,7 @@ async function fx6bSgZero(db, id, req) {
 /* A4: every plan the client opens carries its version (queue also reaches the client through ping) */
 const fx6bTag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
 { const _q = queue; queue = async function () { const r = await _q.apply(this, arguments); try { if (r && Array.isArray(r.items)) r.items.forEach(it => fx6bTag(it.data)); } catch (e) { } return r; }; }
-{ const _fp = fx4Post; fx4Post = async function (db, r, action, role) {
-  r = await _fp(db, r, action, role);
-  try { if (r && r.ok !== false) { const tag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
-    if (action === 'queue') (r.items || []).forEach(it => tag(it.data)); else tag(r.data); } } catch (e) { }
-  return r; }; }
+/* the version tag _v of fx4Post's answer is set at the end of fx4Post (finance/053) */
 /* A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
 { const _fs = fx4Short; fx4Short = async function (db, o, step) { const s = await _fs(db, o, step);
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d = parse(o.data, {}) || {}; if (!d.fx6b) return 0; }

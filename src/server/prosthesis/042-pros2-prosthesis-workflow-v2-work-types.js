@@ -32,8 +32,6 @@ function pr2Init(o, ses, ready, by, note) {
   const N = { tmpx: 'پایان جراحی؛ موقت فوری All-on-X باید ظرف ۷۲ ساعت تحویل شود', tmpd: 'پایان جراحی؛ روکش موقت فوری تحویل شد' };
   return { type: t, stage: st, at, ready, log: [{ k: st, at, by: tcut(by, 60), note: N[st] || note }] };
 }
-// the default lab work after an impression or a step that goes «via lab»
-const pr2ForDef = (t, st) => { const n = pr2Next(t, st); return n && n.st === 'lab' ? n.for : (n ? n.st : 'tryin'); };
 // open prosthesis tasks to suspend (pause) or close (failure)
 const pr2OpenTasks = (db, plan) => db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND (kind IN ('impr','uncover','labready','repair') OR (kind='reno' AND info IN ('impr','tryin','rabt','deliv','rscr','rpr','rmv','uncover')))`).bind(plan).all();
 const pr2FutAppts = (db, plan) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','uncover','rmv')`).bind(plan, tehranDay()).all();
@@ -683,40 +681,6 @@ const nAmt = v => Math.max(-1e14, Math.min(1e14, Math.round(Number(String(v ?? '
 const pAmt = v => Math.max(0, nAmt(v));
 const normN = s => String(s || '').replace(/دکتر|^د\.|د\./g, '').replace(/[\s‌.]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک');
 let FIN_INIT = false;
-async function finInit(db) {
-  if (FIN_INIT) return; FIN_INIT = true;
-  await db.batch([
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_acc (code TEXT PRIMARY KEY, name TEXT, type TEXT, parent TEXT, sys INTEGER DEFAULT 0, active INTEGER DEFAULT 1)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_doc (id TEXT PRIMARY KEY, no INTEGER, day TEXT, desc TEXT, src TEXT, ref TEXT, sig TEXT, by TEXT, at TEXT, st TEXT, vby TEXT, vat TEXT, vnote TEXT)`),
-    db.prepare(`CREATE INDEX IF NOT EXISTS fin_doc_ref ON fin_doc(src, ref)`), db.prepare(`CREATE INDEX IF NOT EXISTS fin_doc_no ON fin_doc(no)`), db.prepare(`CREATE INDEX IF NOT EXISTS fin_doc_day ON fin_doc(day)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_line (id TEXT PRIMARY KEY, doc TEXT, day TEXT, acc TEXT, party TEXT, pname TEXT, dr INTEGER, cr INTEGER, note TEXT, live INTEGER DEFAULT 1, rec INTEGER DEFAULT 0)`),
-    db.prepare(`CREATE INDEX IF NOT EXISTS fin_line_acc ON fin_line(acc, day)`), db.prepare(`CREATE INDEX IF NOT EXISTS fin_line_day ON fin_line(day)`), db.prepare(`CREATE INDEX IF NOT EXISTS fin_line_doc ON fin_line(doc)`), db.prepare(`CREATE INDEX IF NOT EXISTS fin_line_party ON fin_line(party)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_svc (id TEXT PRIMARY KEY, name TEXT, cat TEXT, price INTEGER, rule TEXT, ord INTEGER, active INTEGER DEFAULT 1)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_payee (id TEXT PRIMARY KEY, name TEXT, kind TEXT, ord INTEGER, active INTEGER DEFAULT 1)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_fee (svc TEXT, payee TEXT, amount INTEGER, PRIMARY KEY (svc, payee))`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_inv (id TEXT PRIMARY KEY, no INTEGER, day TEXT, plan TEXT, party TEXT, pname TEXT, nid TEXT, phone TEXT, pfile TEXT, lines TEXT, total INTEGER, discC INTEGER, discD INTEGER, parts INTEGER, net INTEGER, fees INTEGER, note TEXT, by TEXT, at TEXT, st TEXT, doc TEXT)`),
-    db.prepare(`CREATE INDEX IF NOT EXISTS fin_inv_day ON fin_inv(day)`), db.prepare(`CREATE INDEX IF NOT EXISTS fin_inv_party ON fin_inv(party)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_bank (id TEXT PRIMARY KEY, name TEXT, kind TEXT, accno TEXT, acc TEXT, active INTEGER DEFAULT 1)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_chqo (id TEXT PRIMARY KEY, no TEXT, bank TEXT, payee TEXT, party TEXT, acc TEXT, amount INTEGER, day TEXT, due TEXT, st TEXT, note TEXT, by TEXT, at TEXT, doc TEXT, pdoc TEXT)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_emp (id TEXT PRIMARY KEY, name TEXT, uid TEXT, base INTEGER, hourly INTEGER, allow INTEGER, insured INTEGER DEFAULT 1, active INTEGER DEFAULT 1, note TEXT)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_payroll (id TEXT PRIMARY KEY, month TEXT, emp TEXT, data TEXT, gross INTEGER, net INTEGER, st TEXT, doc TEXT, at TEXT, by TEXT)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_budget (month TEXT, acc TEXT, amount INTEGER, PRIMARY KEY (month, acc))`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS fin_cost (k TEXT PRIMARY KEY, cost INTEGER)`)]);
-  await xlSeed(db);
-  if (!(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first())) {
-    const ops = FIN_ACC.map(([c, n, t, p]) => db.prepare('INSERT OR IGNORE INTO fin_acc (code,name,type,parent,sys,active) VALUES (?,?,?,?,1,1)').bind(c, n, t, p));
-    const bid = 'bank-main'; ops.push(db.prepare('INSERT OR IGNORE INTO fin_acc (code,name,type,parent,sys,active) VALUES (?,?,?,?,0,1)').bind('110301', 'بانک اصلی', 'A', '1103'), db.prepare('INSERT OR IGNORE INTO fin_bank (id,name,kind,accno,acc,active) VALUES (?,?,?,?,?,1)').bind(bid, 'بانک اصلی', 'bank', '', '110301'));
-    ops.push(db.prepare('INSERT OR IGNORE INTO fin_bank (id,name,kind,accno,acc,active) VALUES (?,?,?,?,?,1)').bind('cash-main', 'صندوق کلینیک', 'cash', '', '1101'), db.prepare('INSERT OR IGNORE INTO fin_bank (id,name,kind,accno,acc,active) VALUES (?,?,?,?,?,1)').bind('pos-main', 'کارتخوان‌ها', 'pos', '', '1104'));
-    const pid = {}; FIN_PAYEE.forEach(([n, k], i) => { pid[n] = 'py' + i; ops.push(db.prepare('INSERT OR IGNORE INTO fin_payee (id,name,kind,ord,active) VALUES (?,?,?,?,1)').bind('py' + i, n, k, i)); });
-    FIN_SVC.forEach(([n, c, p, rule], i) => ops.push(db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('sv' + i, n, c, p, rule || 'doctor', i)));
-    for (const [n, k] of FIN_PAYEE) { if (k !== 'doctor') continue; for (const i in FIN_FEE_STD) ops.push(db.prepare('INSERT OR IGNORE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv' + i, pid[n], FIN_FEE_STD[i]));
-      (FIN_FEE_PROS[n] || []).forEach((v, j) => { if (v) ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv' + (14 + j), pid[n], v)); }); }
-    ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv3', pid['د.علوی کیا'], 40000000));
-    ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv33', pid['آسایش'], 6000000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv33', pid['کارگر'], 6000000),
-      db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv38', pid['کارگر'], 4500000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv43', pid['مرتضی پور'], 1600000));
-    for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
-  }
-}
 async function finSet(db) { return Object.assign({}, FIN_SET0, parse(await kvGet(db, 'finSet'), {}) || {}); }
 async function finAccMap(db) { const { results } = await db.prepare('SELECT * FROM fin_acc').all(); const m = {}; results.forEach(a => m[a.code] = a); return m; }
 /* a voucher: returns statements (to batch) and the id; refuses unbalanced/empty or locked-period vouchers */

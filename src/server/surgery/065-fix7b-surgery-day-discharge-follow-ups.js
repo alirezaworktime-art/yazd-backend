@@ -1,5 +1,4 @@
 /* ---- fix7b: surgery day → discharge → follow-ups → uncovering (journey review 2026-11-04) ---- */
-const FX7B_SK = ['surg', 'tooth', 'soft'];
 const fx7bFri = d => (isDay(d) && new Date(d + 'T12:00:00Z').getUTCDay() === 5) ? addDays(1, d) : d;
 /* R1 / A1 / A4: remember where the patient came from when sent to the surgeon */
 toSurgery = (orig => async function (db, id) {
@@ -35,8 +34,7 @@ fx5SurgCancel = async function (db, req, role) {
   await db.batch(ops);
   return { ok: true, back: to };
 };
-/* A7: the approximate uncovering date follows the surgeon's 3 / 4 months */
-cov_ready = (orig => function (ses, brand) { const m = Number(ses && ses.unc); return (m >= 2 && m <= 7) ? addMonths(Math.round(m)) : orig.apply(this, arguments); })(cov_ready);
+/* A7: the approximate uncovering date follows the surgeon's 3 / 4 months — now inside cov_ready (014-surgery-day.js) */
 /* A3: a prosthesis record without a stage (uncovering recorded before the last session) does not stop the prosthesis start */
 async function fx7bStash(db, o) { const p = o && o.pros ? parse(o.pros, null) : null; if (!o || !o.pros || (p && p.stage)) return null; await db.prepare('UPDATE plans SET pros=NULL WHERE id=?').bind(o.id).run(); return p || {}; }
 async function fx7bUnstash(db, id, stash, ok) {

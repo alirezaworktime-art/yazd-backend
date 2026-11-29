@@ -5,38 +5,11 @@
         it leaves the lists; it opens again by itself when the patient is sent into a queue again. Kept in kv (m54c:<id>, index m54closed);
    extra fields, kept in kv and never in the plan: m54Pat {id, op: get|set, x} (patient, medical, cheque owner, warranty, satisfaction, complaint),
    m54Surg {id, n, x} (per surgery session: anaesthesia, complication, graft / membrane lot, per implant lot / expiry / torque / ISQ / bone). ---------- */
-const M54_PK = ['g', 'bd', 'ph2', 'emn', 'addr', 'job', 'ins', 'sms', 'smoke', 'antic', 'bis', 'bf', 'own', 'ownPh', 'warM', 'warFrom', 'warNote', 'satS', 'satC', 'compT', 'compDone'];
-const M54_LONG = { addr: 1, warNote: 1, satC: 1, compT: 1 };
 const M54_WHY = { done: 'درمان تمام شد', dead: 'فوت بیمار', moved: 'مهاجرت / جابه‌جایی', else: 'ادامه‌ی درمان در جای دیگر', other: 'سایر' };
 const M54_ACT = ['waiting', 'reviewing', 'consult', 'consulting', 'surgery'];
-const m54Clean = (x, keys, long) => { const o = {}; if (!x || typeof x !== 'object') return o; keys.forEach(k => { const v = x[k]; if (v === undefined || v === null || v === '' || v === false || v === 0) return; o[k] = (v === true || v === 1) ? 1 : tcut(String(v), long && long[k] ? 400 : 120); }); return o; };
 const m54Who = (req, role) => tcut((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور', surgery: 'اتاق جراحی', doctor: 'پزشک' })[role] || '', 60);
 const m54Ev = (db, id, who, role, kind, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, nowIso(), who, role, kind, 'file', title, tcut(detail || '', 300));
 const m54Closed = async db => { const a = parse(await kvGet(db, 'm54closed'), null); return Array.isArray(a) ? a : []; };
-async function m54Pat(db, req, role) {
-  const id = String(req.id || ''), op = String(req.op || 'get'); if (!id) return { ok: false, error: 'بیمار مشخص نیست.' };
-  if (op === 'get') { let p = parse(await kvGet(db, 'm54p:' + id), null) || {}; const s = parse(await kvGet(db, 'm54s:' + id), null) || {}, c = parse(await kvGet(db, 'm54c:' + id), null);
-    if (role === 'manager') { p = Object.assign({}, p); ['ph2', 'addr', 'ownPh'].forEach(k => delete p[k]); }
-    if (role === 'doctor' || role === 'surgery') { p = Object.assign({}, p); ['own', 'ownPh', 'ins', 'satS', 'satC', 'compT', 'compDone', 'warM', 'warFrom', 'warNote'].forEach(k => delete p[k]); }
-    return { ok: true, p, s, c }; }
-  if (op !== 'set') return { ok: false, error: 'درخواست درست نیست.' };
-  if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
-  if (!(await getRow(db, id))) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const p = m54Clean(req.x, M54_PK, M54_LONG);
-  await db.batch([kvSet(db, 'm54p:' + id, JSON.stringify(p)), m54Ev(db, id, m54Who(req, role), role, 'm54Pat', 'مشخصات تکمیلی بیمار ثبت شد', Object.keys(p).length + ' مورد')]);
-  return { ok: true, p };
-}
-async function m54Surg(db, req, role) {
-  if (!['surgery', 'staff', 'consultant', 'doctor'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
-  const id = String(req.id || ''), n = Math.round(Number(req.n)); if (!id || !(n >= 1 && n <= 60)) return { ok: false, error: 'جلسه‌ی جراحی مشخص نیست.' };
-  if (!(await getRow(db, id))) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const x0 = req.x && typeof req.x === 'object' ? req.x : {}, x = m54Clean(x0, ['an', 'anN', 'comp', 'graft', 'graftLot', 'mem', 'memLot', 'dur', 'bp', 'bs'], { comp: 1 });
-  const imp = {}; Object.keys(x0.imp && typeof x0.imp === 'object' ? x0.imp : {}).slice(0, 40).forEach(k => { const v = m54Clean(x0.imp[k], ['lot', 'exp', 'tq', 'isq', 'bone']); if (Object.keys(v).length) imp[tcut(k, 12)] = v; });
-  if (Object.keys(imp).length) x.imp = imp;
-  const s = parse(await kvGet(db, 'm54s:' + id), null) || {}; if (Object.keys(x).length) { x.by = m54Who(req, role); x.at = nowIso(); s[n] = x; } else delete s[n];
-  await db.batch([kvSet(db, 'm54s:' + id, JSON.stringify(s)), m54Ev(db, id, m54Who(req, role), role, 'm54Surg', 'ثبت تکمیلی جراحی · جلسه‌ی ' + n, '')]);
-  return { ok: true, s };
-}
 async function m54Close(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const id = String(req.id || ''), op = String(req.op || ''), o = await getRow(db, id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -55,7 +28,8 @@ async function m54Close(db, req, role) {
 }
 STAFF_ACTIONS.m54Pat = 1; STAFF_ACTIONS.m54Surg = 1; STAFF_ACTIONS.m54Close = 1; SURG_ACTIONS.m54Pat = 1; SURG_ACTIONS.m54Surg = 1; DOC_ACTIONS.m54Pat = 1; DOC_ACTIONS.m54Surg = 1; MGR_ACTIONS.m54Pat = 1; ACC_ACTIONS.m54Pat = 1; AUDIT_SKIP.m54Pat = 1;
 { const _ar54 = arc6Route; arc6Route = async function (db, req, role) { const a = req && req.action;
-  if (a === 'm54Pat') return m54Pat(db, req, role); if (a === 'm54Surg') return m54Surg(db, req, role); if (a === 'm54Close') return m54Close(db, req, role);
+  /* m54Pat and m54Surg never get here: m54c (174) answers both first, so their old code is gone */
+  if (a === 'm54Close') return m54Close(db, req, role);
   return _ar54.apply(this, arguments); }; }
 /* tick */
 { const _t54 = m53Tick; m53Tick = async function (db) { await _t54.apply(this, arguments);

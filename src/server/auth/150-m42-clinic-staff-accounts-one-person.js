@@ -14,9 +14,12 @@ async function m42Off(db) { try { const o = JSON.parse((await kvGet(db, 'pwoff')
 { const _h42 = handle; handle = async function (req, env) { const r = await _h42.apply(this, arguments);
   try { if (req && req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; } } catch (e) { }
   return r; }; }
-{ const _ul42 = userList; userList = async function (db) { await m42Init(db); const r = await _ul42.apply(this, arguments);
+/* userList — one definition, contains layers: base personal-accounts list (auth/009) + m42 roles of each user (auth/150) */
+async function userList(db) { await m42Init(db);
+  const { results } = await db.prepare('SELECT id, name, role, active, created, upd, by, lab, CASE WHEN ph IS NOT NULL AND ph<>\'\' THEN 1 ELSE 0 END hp FROM users ORDER BY active DESC, role, name').all();
+  const r = { ok: true, items: results };
   try { const m = new Map((await db.prepare('SELECT id, role, roles FROM users').all()).results.map(u => [u.id, m42Roles(u)])); (r.items || []).forEach(x => { x.roles = m.get(x.id) || [x.role]; }); } catch (e) { console.error('m42 list', e && e.message); }
-  return r; }; }
+  return r; }
 { const _us42 = userSave; userSave = async function (db, req) { await m42Init(db); const u = (req && req.u) || {}; let roles = null;
   if (Array.isArray(u.roles)) { roles = [...new Set(u.roles.filter(x => USER_ROLES.includes(x)))]; if (!roles.length) return { ok: false, error: 'دست‌کم یک نقش انتخاب کنید.' };
     u.role = roles.includes('lab') ? 'lab' : roles[0]; }

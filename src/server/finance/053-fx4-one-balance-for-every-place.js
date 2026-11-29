@@ -3,22 +3,10 @@ const FX4_ACK = { staff: 1, consultant: 1, manager: 1 };
 const FX4_MONEYR = { staff: 1, consultant: 1, manager: 1, accountant: 1 };
 const FX4_TREATQ = ['surgdone', 'surgpart'];
 const fx4Treated = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '' && !fx5PonlyNew(o.pros)) || FX4_TREATQ.includes(o.queue || '');
-/* the patient's balance from the plan row, its payments and its refunds */
-function fx4BalCalc(o, pays, rfs) {
-  const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}), sg = parse(o.surg, {}) || {}, tr = fx4Treated(o);
-  let T = d.fx4chg && d.ctot != null ? Number(d.ctot) || 0 : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed */
-  if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
-  const diff = Number(sg.diff) || 0, waived = Number(sg.waived) || 0;
-  let total = T + diff - waived;
-  const lost = !tr && o.queue === 'lost', hold = !tr && !lost && !['confirmed', 'modified'].includes(o.status || ''); /* hold: not agreed yet, what was paid is a deposit */
-  if (lost) total = 0;
-  let ok = 0, wait = 0, bounce = 0, arcOk = 0;
-  for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st === 'ok') { ok += a; if (p.kind === 'arc') arcOk += a; } else if (p.st === 'wait' && p.kind === 'chq') wait += a; else if (p.st === 'bounce') bounce += a; }
-  let rfPaid = 0, rfOpen = 0; for (const r of rfs || []) { const a = Number(r.amount) || 0; if (r.st === 'paid') rfPaid += a; else if (r.st === 'open') rfOpen += a; }
-  const paid = ok - rfPaid, rest = total - paid - wait;
-  return { total, paid, wait, bounce, rest, credit: hold ? 0 : Math.max(0, paid - total - rfOpen), rfOpen, rfPaid, diff, waived, treated: tr ? 1 : 0, hold: hold ? 1 : 0, lost: lost ? 1 : 0, arcOk };
-}
+/* the patient's balance from the plan row, its payments and its refunds: fx4BalCalc (with the M4 layer) is defined in finance/075-m4 */
+/* layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
 async function fx4Bal(db, o) {
+  await fx7XLoad(db);
   const [p, r] = await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
   return fx4BalCalc(o, p.results, r.results);
 }
@@ -66,8 +54,10 @@ async function fx4Allow(db, req, role) {
   await db.batch([kvSet(db, 'fx4ok:' + o.id + ':' + step, JSON.stringify({ at: nowIso(), why })), closeTasks(db, o.id, ['payok'], 'ادامه تأیید شد: ' + why), bump(db)]);
   return { ok: true, short };
 }
-/* a refund outside the surgery settlement: a lost patient, a plan confirmed again for less, an over-payment */
+/* a refund outside the surgery settlement: a lost patient, a plan confirmed again for less, an over-payment
+   layers: fx4 + W2 (finance/073: the amount is digits only, checked first) */
 async function fx4Refund(db, req, role) {
+  { const e = fx7AmtErr(req.amount, 'استرداد'); if (e) return { ok: false, error: e }; }
   if (!['consultant', 'accountant'].includes(role)) return { ok: false, error: 'استرداد را مشاور یا حسابدار ثبت می‌کند.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const a = Math.max(0, Math.min(1e13, parseInt(String(req.amount || '').replace(/[^\d]/g, ''), 10) || 0)), note = tcut(req.note, 300);
@@ -98,18 +88,21 @@ function fx4Strip(r) {
   delete r.bal;
   return r;
 }
+/* layers: fx4 (money stripped for doctor / surgery, balance added for the money roles) + fix6b (finance/057: every answer's data gets its version tag _v; an error there is ignored) */
 async function fx4Post(db, r, action, role) {
   if (!r || r.ok === false) return r;
   if (role === 'surgery' || role === 'doctor') {
     if (action === 'queue') { (r.items || []).forEach(fx4Strip); if (Array.isArray(r.tasks)) fx4Strip(r); }
     else fx4Strip(r);
-    return r;
   }
-  if ((action === 'get' || action === 'pdfFull') && FX4_MONEYR[role] && r.id) { const o = await getRow(db, r.id); if (o) r.bal = await fx4Bal(db, o); }
+  else if ((action === 'get' || action === 'pdfFull') && FX4_MONEYR[role] && r.id) { const o = await getRow(db, r.id); if (o) r.bal = await fx4Bal(db, o); }
+  try { if (r && r.ok !== false) { const tag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
+    if (action === 'queue') (r.items || []).forEach(it => tag(it.data)); else tag(r.data); } } catch (e) { }
   return r;
 }
-/* debtors and creditors from the same balance */
+/* debtors and creditors from the same balance — layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
 async function fx4Lists(db, role) {
+  await fx7XLoad(db);
   const [pl, pa, rf] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status FROM plans`), db.prepare(`SELECT plan, kind, amount, st FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st FROM refunds')]);
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
   const debt = [], cred = [];
@@ -136,14 +129,7 @@ async function fx4PaySet(db, req, role) {
   await bump(db).run();
   return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }
-/* a voided invoice takes its counter payments with it */
-async function fx4InvVoid(db, req) {
-  const o = await db.prepare('SELECT id, st FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first();
-  const r = await finInvVoid(db, req); if (!r || !r.ok || !o) return r;
-  const now = nowIso(), u = await db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — صورتحساب باطل شد' WHERE substr(id, 1, ?) = ? AND st<>'del'`).bind(now, ('iv-' + o.id.slice(0, 36) + '-').length, 'iv-' + o.id.slice(0, 36) + '-').run();
-  if (u.meta.changes) { await bump(db).run(); FIN_SYNC_AT = 0; FIN_FP = ''; }
-  return Object.assign({}, r, { pays: u.meta.changes || 0 });
-}
+/* a voided invoice takes its counter payments with it: fx4InvVoid (with the M5 layer) is defined in finance/076-m5 */
 /* paper-file money edits: never inside a closed period, and the change is written into the history */
 function fx4ArcKeys(vs) { return (vs || []).map(v => [v.day, Number(v.cost) || 0, Number(v.paid) || 0, v.method || 'cash'].join('|')); }
 async function fx4ArcCheck(db, req, role) {

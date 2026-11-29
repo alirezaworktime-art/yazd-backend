@@ -3,11 +3,14 @@ const FIN1_ACC = ['پاد', 'K70', 'K797', 'نگارین', 'ربی طب', 'ما�
 const FIN1_OLD = ['مریم بیرجندی', 'سادات الحسینی'];
 const FIN1_PAYEE = ['مجتبی سادات‌الحسینی', 'مریم بیرجندی', 'ربابه کاظمی', 'سید مجتبی علویکیا'];
 const FIN1_CT = { sayad: 'چک صیادی', digi: 'چک دیجیتال' };
+/* layers: fin1 (seed once) + q10 (account rename migration q10Mig — runs also when the seed was already done; its error is only logged) */
 async function fin1Seed(db) {
-  if (await kvGet(db, 'fin1Seed')) return;
-  for (const n of FIN1_ACC) { const ex = await db.prepare(`SELECT id FROM fin_bank WHERE kind='pos' AND name=?`).bind(n).first(); if (!ex) await finCatSave(db, { t: 'bank', x: { name: n, kind: 'pos' } }); }
-  for (const n of FIN1_OLD) await db.prepare(`UPDATE fin_bank SET active=0 WHERE kind='pos' AND name=?`).bind(n).run();
-  await kvSet(db, 'fin1Seed', nowIso()).run();
+  if (!(await kvGet(db, 'fin1Seed'))) {
+    for (const n of FIN1_ACC) { const ex = await db.prepare(`SELECT id FROM fin_bank WHERE kind='pos' AND name=?`).bind(n).first(); if (!ex) await finCatSave(db, { t: 'bank', x: { name: n, kind: 'pos' } }); }
+    for (const n of FIN1_OLD) await db.prepare(`UPDATE fin_bank SET active=0 WHERE kind='pos' AND name=?`).bind(n).run();
+    await kvSet(db, 'fin1Seed', nowIso()).run();
+  }
+  try { await q10Mig(db); } catch (e) { console.error('q10 mig', e && e.message); }
 }
 function fin1Pay(p, r) {
   p = p || {}; const parts = [];
