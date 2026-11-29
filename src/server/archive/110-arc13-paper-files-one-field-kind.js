@@ -4,7 +4,9 @@ ARC6_K.pros = 1;
 const A13_TY = { impr: 1, rscr: 1, rabt: 1, deliv: 1, cem: 1, fix: 1, ng: 1, essix: 1, pmma: 1, sgd: 1, pmmail: 1 };
 const A13_TEETH = { impr: 1, rscr: 1, rabt: 1, deliv: 1 }, A13_CEM = { kerr: 1, gc: 1, pc: 1 };
 const a13Free = x => (x.k === 'pros' && !!x.redo && !!A13_TEETH[x.ty]); /* arc16: re-implant keeps its typed tariff */
+/* a13Chk = layers arc13 (base) + m43d (a PMMA step saved before m43d has no teeth; it can still be saved again) */
 function a13Chk(x) {
+  if (x && x.k === 'pros' && (x.ty === 'pmma' || x.ty === 'pmmail') && !(Array.isArray(x.teeth) && x.teeth.length)) return ''; /* m43d */
   if (x.k !== 'pros') return '';
   if (!A13_TY[x.ty]) return 'مراحل پروتز: نوع کار را انتخاب کنید.';
   if (A13_TEETH[x.ty] && !(Array.isArray(x.teeth) && x.teeth.length)) return 'مراحل پروتز: شماره‌ی پایه و پونتیک را روی شکل دندان‌ها بزنید.';

@@ -4,11 +4,14 @@ const FX_W = { staff: 1, doctor: 1, consultant: 1, surgery: 1, accountant: 1 };
 Object.assign(STAFF_ACTIONS, { fxNote: 1, fxFile: 1, fxArc: 1 }); Object.assign(DOC_ACTIONS, { fxNote: 1 }); Object.assign(SURG_ACTIONS, { fxNote: 1 }); Object.assign(ACC_ACTIONS, { fxNote: 1 }); Object.assign(MGR_ACTIONS, { fxNote: 1 });
 Object.assign(EV_CAT, { fxNote: 'plan', fxFile: 'plan', fxArc: 'plan' });
 let FX_READY = false;
+/* fxInit = layers fx1 (base: table + index) + nt2 (columns author, tos once; NT2_MIG in plans/107) */
 async function fxInit(db) {
-  if (FX_READY) return;
-  await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS fx_note (id TEXT PRIMARY KEY, plan TEXT, at TEXT, stage TEXT, role TEXT, by TEXT, kind TEXT, text TEXT, img TEXT, upd TEXT, updBy TEXT, del INTEGER DEFAULT 0)'),
-    db.prepare('CREATE INDEX IF NOT EXISTS fx_note_plan ON fx_note (plan, at)')]);
-  FX_READY = true;
+  if (!FX_READY) {
+    await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS fx_note (id TEXT PRIMARY KEY, plan TEXT, at TEXT, stage TEXT, role TEXT, by TEXT, kind TEXT, text TEXT, img TEXT, upd TEXT, updBy TEXT, del INTEGER DEFAULT 0)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS fx_note_plan ON fx_note (plan, at)')]);
+    FX_READY = true;
+  }
+  if (NT2_MIG) return; for (const c of ['author', 'tos']) { try { await db.prepare('ALTER TABLE fx_note ADD COLUMN ' + c + ' TEXT').run(); } catch (e) { } } NT2_MIG = true; /* nt2 */
 }
 const fxNum = v => String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim();
 const FX_FILE_RE = /^[0-9A-Za-z\u0600-\u06FF\/\-_. ]{1,20}$/;
@@ -50,9 +53,15 @@ async function fxFile(db, req, role) {
   await db.batch(ops);
   return { ok: true, file: f, old };
 }
+/* fxNote = layers fx1 (base) + nt2 (author required on add/edit; author + recipients saved) + pk3 (lab: stage «لابراتوار», default author, only its own notes) */
 async function fxNote(db, req, role) {
+  const op = String((req && req.op) || 'list');
+  if (role === 'lab') { /* pk3 */
+    if (op === 'add' || op === 'edit') { req.stage = 'lab'; if (!tcut(String(req.author || '').trim(), 60)) req.author = tcut(req.by, 60) || 'لابراتوار'; }
+    if (op === 'edit' || op === 'del') { const n = await db.prepare('SELECT role FROM fx_note WHERE id=? AND del=0').bind(tcut(req.nid, 60)).first(); if (!n) return { ok: false, error: 'این توضیح پیدا نشد.' }; if (n.role !== 'lab') return { ok: false, error: 'لابراتوار فقط توضیح‌های خودش را می‌تواند تغییر دهد.' }; } }
+  if (op === 'add' || op === 'edit') { if (!tcut(String(req.author || '').trim(), 60)) return { ok: false, error: 'نویسنده‌ی توضیح را بنویسید.' }; } /* nt2 */
+  const nt2Who = nid => db.prepare('UPDATE fx_note SET author=?, tos=? WHERE id=?').bind(tcut(String(req.author || '').trim(), 60), JSON.stringify([...new Set((Array.isArray(req.to) ? req.to : []).map(String).filter(k => NT2_K.includes(k)))]), nid).run(); /* nt2 */
   await fxInit(db);
-  const op = String(req.op || 'list');
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (op === 'list') { const t = await db.prepare('SELECT kind, done FROM tasks WHERE plan=?').bind(o.id).all(); return { ok: true, notes: await fxNotes(db, o.id), stage: fxStage(o, t.results) }; }
   if (!FX_W[role]) return { ok: false, error: 'با این ورود فقط می‌توانید توضیحات را ببینید.' };
@@ -69,11 +78,13 @@ async function fxNote(db, req, role) {
   if (op === 'add') {
     const id = uuid();
     await db.prepare('INSERT INTO fx_note (id,plan,at,stage,role,by,kind,text,img,upd,updBy,del) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)').bind(id, o.id, now, stage, role, who, kind, text, img, '', '').run();
+    if (id) await nt2Who(id);
     return { ok: true, id: o.id, nid: id, stage };
   }
   if (op === 'edit') {
     const n = await db.prepare('SELECT id FROM fx_note WHERE id=? AND plan=? AND del=0').bind(tcut(req.nid, 60), o.id).first(); if (!n) return { ok: false, error: 'این توضیح پیدا نشد.' };
     await db.prepare('UPDATE fx_note SET stage=?, kind=?, text=?, img=?, upd=?, updBy=? WHERE id=?').bind(stage, kind, text, img, now, who, n.id).run();
+    if (n.id) await nt2Who(n.id);
     return { ok: true, id: o.id, nid: n.id, stage };
   }
   return { ok: false, error: 'درخواست نامعتبر' };
