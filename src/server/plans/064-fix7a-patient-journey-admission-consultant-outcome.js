@@ -42,15 +42,7 @@ async function fx7aTick(db) {
     if (ok) await fx7aEvent(db, o.id, '', 'جراحی امروز انجام نشد', 'روز ' + a.day + ' «جراحی امروز» داشت ولی به جراح ارجاع نشد؛ کار نوبت‌دهی جراحی برای پذیرش ساخته شد.');
   }
 }
-{ const _q7 = queue; queue = async function (db, ver, role) {
-  try { await fx7aTick(db); } catch (e) { console.error('fx7a tick', e && e.message); }
-  const r = await _q7.apply(this, arguments);
-  try { /* R8: the consultant's note when the plan came back to the plan doctor */
-    if (r && Array.isArray(r.items) && ['doctor', 'staff', 'manager'].includes(role)) { const ids = r.items.filter(x => x.queue === 'waiting' || x.queue === 'reviewing').map(x => x.id);
-      if (ids.length) { const b = await db.prepare(`SELECT id, json_extract(data,'$.fx7back.note') n, json_extract(data,'$.fx7back.by') w FROM plans WHERE id IN (${ids.map(() => '?').join(',')}) AND json_valid(data) AND json_extract(data,'$.fx7back.at')=queuedAt`).bind(...ids).all();
-        const m = {}; b.results.forEach(x => m[x.id] = (x.n || '') + (x.w ? ' (' + x.w + ')' : '')); r.items.forEach(x => { if (m[x.id]) x.back = m[x.id]; else delete x.back; }); } }
-  } catch (e) { console.error('fx7a back', e && e.message); }
-  return r; }; }
+/* queue: the fix7a parts (tick first, R8 note last) are merged into the single definition (core/000) */
 /* apptSave (nameless, A3, R5) and apptSet0 (R5 / A4 / A5 / W3b / W3c): the fix7a parts are merged into those single definitions (appointments/010) */
 /* bookLost, bookUndo (plans/011), undecided (plans/011) and undecidedSet (plans/025): the fix7a parts are merged into those single definitions */
 /* A9: «فکر می‌کند» only for a plan the patient has not signed (or a changed plan waiting for a new signature) */

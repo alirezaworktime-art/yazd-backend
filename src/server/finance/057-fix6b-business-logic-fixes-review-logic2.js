@@ -33,8 +33,7 @@ async function fx6bSgZero(db, id, req) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut((req._user && req._user.name) || req.by, 60), req._role || 'consultant', 'fx6z', 'fin', 'اختلاف هزینه‌ی جراحی قبلی صفر شد (در طرح تازه آمده)', 'اختلاف قبلی ' + from + ' تومان'), bump(db)]);
 }
 /* A4: every plan the client opens carries its version (queue also reaches the client through ping) */
-const fx6bTag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
-{ const _q = queue; queue = async function () { const r = await _q.apply(this, arguments); try { if (r && Array.isArray(r.items)) r.items.forEach(it => fx6bTag(it.data)); } catch (e) { } return r; }; }
+/* queue: the fix6b A4 part (tag _v) is merged into the single definition (core/000) */
 /* the version tag _v of fx4Post's answer is set at the end of fx4Post (finance/053) */
 /* A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
 { const _fs = fx4Short; fx4Short = async function (db, o, step) { const s = await _fs(db, o, step);
