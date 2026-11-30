@@ -1,0 +1,34 @@
+/* ---------- m42 (owner, 2026-11-17): clinic staff accounts — one person may hold several roles with one password and picks the cartable after login
+   (request field «as»); the manager may switch off the shared password of a cartable (never the manager's own). Roles: the eight existing ones. ---------- */
+const M42_SHARED = ['staff', 'doctor', 'consultant', 'surgery', 'lab', 'inventory'];
+let M42_READY = false;
+async function m42Init(db) { if (M42_READY) return; try { await db.prepare('ALTER TABLE users ADD COLUMN roles TEXT').run(); } catch (e) { } M42_READY = true; }
+const m42Roles = u => { let r = []; try { r = JSON.parse((u && u.roles) || '[]'); } catch (e) { } r = (Array.isArray(r) ? r : []).filter(x => USER_ROLES.includes(x)); if (u && USER_ROLES.includes(u.role) && !r.includes(u.role)) r.unshift(u.role); return [...new Set(r)]; };
+async function m42Off(db) { try { const o = JSON.parse((await kvGet(db, 'pwoff')) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+/* p7Login: the m42 part (switched-off shared passwords; roles of a personal account) is merged into the single definition (auth/041) */
+/* ping tells the page which roles this person holds */
+{ const _h42 = handle; handle = async function (req, env) { const r = await _h42.apply(this, arguments);
+  try { if (req && req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; } } catch (e) { }
+  return r; }; }
+/* userList — one definition, contains layers: base personal-accounts list (auth/009) + m42 roles of each user (auth/150) */
+async function userList(db) { await m42Init(db);
+  const { results } = await db.prepare('SELECT id, name, role, active, created, upd, by, lab, CASE WHEN ph IS NOT NULL AND ph<>\'\' THEN 1 ELSE 0 END hp FROM users ORDER BY active DESC, role, name').all();
+  const r = { ok: true, items: results };
+  try { const m = new Map((await db.prepare('SELECT id, role, roles FROM users').all()).results.map(u => [u.id, m42Roles(u)])); (r.items || []).forEach(x => { x.roles = m.get(x.id) || [x.role]; }); } catch (e) { console.error('m42 list', e && e.message); }
+  return r; }
+/* userSave: the m42 part (several roles per person) is merged into the single definition (auth/009) */
+/* shared passwords of the cartables: state and switch (manager only) */
+async function m42Shared(db, req) { await m42Init(db); const off = await m42Off(db), cnt = {};
+  (await db.prepare('SELECT role, roles FROM users WHERE active=1').all()).results.forEach(u => m42Roles(u).forEach(r => { cnt[r] = (cnt[r] || 0) + 1; }));
+  if (req.action === 'pwShared') { const role = String(req.role || '');
+    if (!M42_SHARED.includes(role)) return { ok: false, error: role === 'manager' ? 'رمز مشترک مدیر همیشه روشن می‌ماند.' : 'این کارتابل رمز مشترکِ قابل خاموش کردن ندارد.' };
+    const turnOff = !!req.off;
+    if (turnOff && !(cnt[role] > 0) && !req.ack) return { ok: false, error: 'هیچ حساب شخصی فعالی با این نقش نیست. اگر رمز مشترک خاموش شود، تا ساختن حساب شخصی کسی نمی‌تواند وارد این کارتابل شود.' };
+    if (turnOff) off[role] = { at: nowIso(), by: tcut(req.by, 60) }; else delete off[role];
+    await kvSet(db, 'pwoff', JSON.stringify(off)).run(); PW_CACHE.clear(); req.st = role; req.note = turnOff ? 'رمز مشترک خاموش شد' : 'رمز مشترک روشن شد'; }
+  return { ok: true, roles: M42_SHARED, off: Object.fromEntries(M42_SHARED.map(r => [r, off[r] ? 1 : 0])), count: cnt }; }
+MGR_ACTIONS.pwShared = 1; MGR_ACTIONS.pwSharedGet = 1; AUDIT_SKIP.pwSharedGet = 1;
+{ const _ar42 = arc6Route; arc6Route = async function (db, req, role) {
+  if (req && (req.action === 'pwShared' || req.action === 'pwSharedGet')) return role === 'manager' ? m42Shared(db, req) : { ok: false, error: 'فقط مدیر رمزهای مشترک را خاموش و روشن می‌کند.' };
+  return _ar42.apply(this, arguments); }; }
+

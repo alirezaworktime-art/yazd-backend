@@ -6,11 +6,10 @@ node_modules/
 *.db-*
 reg-*/
 regl-*/
-patches/reg-*/
-patches/regl-*/
-patches/reg-*.out
-patches/regl-*.out
+tests/out/
 package-lock.json
-# test screenshots (UI tests write them next to the test); patches/m43g/file.png stays tracked
-patches/**/*.png
+# test screenshots (UI tests write them next to the test); tests/plans/m43g/file.png stays tracked
+tests/**/*.png
+!tests/plans/m43g/file.png
+docs/history/**/*.png
 secrets/code.txt

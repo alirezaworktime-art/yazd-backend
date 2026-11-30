@@ -1,0 +1,5 @@
+/* ---- id1 (owner, 2026-11-05): patient identity — mobile required at reception («موبایل ندارد» tick allowed), same-name prompt;
+   cheques: number and bank required everywhere. ---- */
+const ID1_PH = /^09\d{9}$/;
+const id1Chq = p => p && p.kind === 'chq' && (!String(p.no || '').trim() || !String(p.bank || '').trim()) ? 'شماره‌ی چک و بانک را بنویسید.' : '';
+

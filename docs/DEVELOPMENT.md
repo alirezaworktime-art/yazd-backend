@@ -14,30 +14,30 @@ The three repos must sit side by side (the scripts look for `../impyar-frontend`
 
 ## Change something
 - Page: edit the file under `impyar-frontend/src/` (see its `docs/STRUCTURE.md`), run `node tools/build.mjs` there, restart `npm run dev`, reload. Never edit the generated root pages.
-- API: edit `src/server.js`. A new action: write the function, add it to the role maps (`STAFF_ACTIONS.x = 1` …) and hook it into `arc6Route`
-  (see the end of `src/server.js` for many examples).
+- API: edit the file under `src/server/<feature>/` (see `docs/SERVER-STRUCTURE.md`); a new file goes into `src/server/order.json` at the place it must run. A new action: write the function, add it to the role maps (`STAFF_ACTIONS.x = 1` …) and hook it into `arc6Route`
+  (see the newest files in `src/server/` for many examples).
 - Tables: `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE … ADD COLUMN` inside the server (no migration tool); keep it idempotent.
 - Text is Persian; numbers to the user in Persian digits (`fa`, `faD`); dates Jalali (`jalali`, `jt`, `jd`).
 
 ## Tests
 ```
-npm test                     # build + patches/m61a/t-m61a.mjs
-npm run test:all             # build + the full regression (90 tests, ~10 min, 4 parallel streams) → patches/reg-all.out
-node scripts/run-test.mjs patches/m60a/t-m60a.mjs   # one test (sets WORKER, the shim and, on Windows, CHROME)
+npm test                     # build + tests/prosthesis/m61a/t-m61a.mjs, tests/finance/dep1, tests/finance/o3s
+npm run test:all             # build + the full regression (89 tests, ~10 min, 4 parallel streams) → tests/out/reg-all.out
+node scripts/run-test.mjs tests/surgery/m60a/t-m60a.mjs   # one test (sets WORKER, the shim and, on Windows, CHROME)
 ```
 All three work from PowerShell, cmd, Git Bash and Linux. `test:all` runs `scripts/reg-all.mjs`, which reads the test list from
-`patches/reg-all.sh` (kept as it was) — `REG_STREAMS` / `REG_TIMEOUT` (seconds) change streams and per-test timeout; exit code is 0, read the summary line.
+`tests/reg-all.sh` — `REG_STREAMS` / `REG_TIMEOUT` (seconds) change streams and per-test timeout; exit code is 0, read the summary line.
 On GitHub: Actions → **Full regression** → Run workflow (Linux, manual only; result in the `reg-linux` artifact).
 
-Each test starts the bundle on a fresh temporary database with test passwords (`patches/h/h.mjs`, `patches/audit/A.mjs`),
-and uses Playwright (`playwright-core`, Chrome at `$CHROME`, `/usr/bin/google-chrome`, or on Windows the installed Chrome/Edge). `patches/audit/server-clock.mjs` lets a test move the clock.
-Known failing (2026-11-26: Linux 87/90, Windows 86/90):
+Each test starts the bundle on a fresh temporary database with test passwords (`tests/harness/h/h.mjs`, `tests/harness/audit/A.mjs`),
+and uses Playwright (`playwright-core`, Chrome at `$CHROME`, `/usr/bin/google-chrome`, or on Windows the installed Chrome/Edge). `tests/harness/audit/server-clock.mjs` lets a test move the clock.
+Known failing (2026-11-30: Windows 85/89; 2026-11-26, before two tests left and one came: Linux 87/90, Windows 86/90):
 - `m22/t-m22.mjs` (one check), `audit/e2e10-m36.mjs`, and tests that need `$OLD` (an older bundle, not in the repo: `m41b/t-m41b.mjs`, `m51b/t-restart*.mjs`).
 - Windows only: `m44b/t-m44bui.mjs` (phone width). The tests block Google Fonts, so the page falls back to Tahoma, which exists on
   Windows but not on Linux or phones; with Tahoma the archive table is 13 px wider than a 390 px screen. Passes on Linux.
 
 ## Release (owner's rules)
-`main` → `staging` (GitHub deploys https://demo.impyar.ir) → pull request **staging → production**, merged by the owner →
+`main` → `staging` (GitHub deploys https://alavi-stage.itpelc.ir) → pull request **staging → production**, merged by the owner →
 GitHub deploys production (Yazd server alavi.itpelc.ir + the Cloudflare copy). Production works exactly like staging
 (`production-deploy.yml` = `staging-deploy.yml` pointed at the Yazd server; `ops/production/run-deploy.sh` + `deploy-prod.sh`
 = the staging pair) with the production guardrails:
@@ -64,5 +64,5 @@ deployed file, version marker on both addresses, service status, error count; ke
 recreates it from deployed bundles and checks that the repos rebuild them exactly. `--target cloudflare` builds the Cloudflare copy.
 
 ## History
-`patches/mNN/SPEC.md` explains every change from m17 to m61a (Persian). The code in `src/` and in **impyar-frontend** already contains
+`docs/history/mNN/SPEC.md` explains every change from m17 to m61a (Persian). The code in `src/` and in **impyar-frontend** already contains
 all of them; the patch files are kept for history and for their tests.

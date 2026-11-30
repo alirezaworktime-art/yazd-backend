@@ -1,0 +1,24 @@
+/* ---- ex1: روند — مانده‌ی حساب هنگام «ادامه نمی‌دهد»، دوره‌ی درمان تازه، تعطیلات رسمی، فیکسچر امانی / فیل اولیه (تصمیم‌های مالک ۱۶ آبان ۱۴۰۵) ---- */
+const ex1Ev = (db, o, req, role, kind, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), tcut((req._user && req._user.name) || req.by || '', 60), role || req._role || req._r5 || '', kind, 'fin', title, tcut(detail, 500));
+/* what the patient still owes for work already done (after the step the request is about to take) */
+async function ex1Owe(db, o, after) { try { const o2 = after ? after(o) : o; const b = await fx4Bal(db, o2); return b.treated && b.rest > 0 ? Math.round(b.rest) : 0; } catch (e) { console.error('ex1 owe', e && e.message); return 0; } }
+const ex1Valid = x => x && typeof x === 'object' && (x.mode === 'waive' || x.mode === 'collect');
+async function ex1Apply(db, o, req, ctx) {
+  const x = req.ex1 || {}, owe = Number(req._ex1owe) || 0; if (!owe) return;
+  const o2 = await getRow(db, o.id); if (!o2) return; const note = tcut(x.note, 300);
+  if (x.mode === 'waive') { const sg = parse(o2.surg, null) || { sessions: [] }; sg.waived = (Number(sg.waived) || 0) + owe; sg.waiveNote = tcut((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'بخشش مانده هنگام ' + ctx + ': ' + note, 300);
+    await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), o.id), ex1Ev(db, o, req, null, 'ex1Waive', 'مانده‌ی حساب بخشیده شد', owe + ' تومان · ' + ctx + ' — ' + note), bump(db)]); }
+  else { const due = isDay(x.due) ? x.due : tehranDay(); await db.batch([taskIns(db, o2, 'collect', due, tcut('وصول مانده‌ی ' + owe + ' تومان بعد از ' + ctx + (note ? ' — ' + note : ''), 300)), ex1Ev(db, o, req, null, 'ex1Collect', 'مانده‌ی حساب باید وصول شود', owe + ' تومان · پیگیری ' + due + ' · ' + ctx + (note ? ' — ' + note : '')), bump(db)]); }
+}
+/* surgStop: the ex1 part (open balance when the patient does not go on) is inside the single definition (surgery/038) */
+/* prosAct: the ex1 part (op «stop»: open balance) is inside the single definition (surgery/024) */
+/* c) new course: the new file remembers the old one and the old one lists the new */
+/* queueAdd: this ex1 part (h.prev / next and the event) is inside the single definition (prosthesis/042) */
+/* h) official holidays (settings.holidays, ISO days): automatic follow-ups move to the next working day, like Fridays */
+async function ex1Hol(db) { try { const s = parse(await kvGet(db, 'settings'), {}) || {}; return Array.isArray(s.holidays) ? s.holidays.filter(isDay) : []; } catch (e) { return []; } }
+function ex1Shift(due, HOL) { if (!isDay(due)) return due; let n = 0; while (n++ < 12 && (new Date(due + 'T12:00:00Z').getUTCDay() === 5 || (HOL || []).includes(due))) due = tehranDay(Date.parse(due + 'T12:00:00Z') + 864e5); return due; }
+/* d) backup copy check: the nightly job asks the Cloudflare copy for its row counts (same import key, nothing written) */
+/* importAll: the «count» answer is inside the single definition (prosthesis/042) */
+/* d2) the nightly copy sends oc_plan (other clinics' treatment plans) but the import never stored it — found by the new count check */
+/* importAll: oc_plan is stored inside the single definition (prosthesis/042) */
+
