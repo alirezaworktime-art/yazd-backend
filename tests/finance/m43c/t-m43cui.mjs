@@ -21,7 +21,7 @@ try {
       await p.selectOption(`#m43Body [data-m43row="${ir.id}"] [data-m43m]`, 'p'); await p.fill(`#m43Body [data-m43row="${ir.id}"] [data-m43v]`, '25'); await p.screenshot({ path: 'tile-desktop.png' });
       await p.click('#m43Save'); await W(5000); const m = await p.evaluate(() => document.getElementById('m43Msg').textContent);
       ok(D.every(d => fee(ko.id, d.id) === 2200000) && fee(ir.id, D[0].id) === Math.round(Number(ir.price) * .25), 'desktop: amount and percent rules saved for every doctor', { ko: fee(ko.id, D[0].id), ir: fee(ir.id, D[0].id) });
-      ok(/ذخیره شد/.test(m) && /صورتحساب خودکار قبلی/.test(m) && feeSum() !== f0, 'desktop: first week → applied to the earlier automatic invoice (' + f0 + ' → ' + feeSum() + ')', m);
+      ok(/ذخیره شد/.test(m) && /صورتحساب خودکار امروز/.test(m) && feeSum() !== f0, 'desktop: first week → applied to the earlier automatic invoice (' + f0 + ' → ' + feeSum() + ')', m);
       await p.click('#m43Save'); await W(1200); ok(/تغییری نبود/.test(await p.evaluate(() => document.getElementById('m43Msg').textContent)), 'desktop: saving again changes nothing');
       await p.click('#m43Body [data-m43t="exc"]'); await W(300); ok(await p.evaluate(() => !document.querySelector('#m43Body [data-m43row]') && document.querySelectorAll('#m43Body [data-m43who]').length >= 2), 'desktop: exceptions tab asks for a doctor first');
       await p.click(`#m43Body [data-m43who="${D[1].id}"]`); await W(300); await p.selectOption(`#m43Body [data-m43row="${ko.id}"] [data-m43m]`, 'a'); await p.fill(`#m43Body [data-m43row="${ko.id}"] [data-m43v]`, '3000000'); await p.click('#m43Save'); await W(4000);

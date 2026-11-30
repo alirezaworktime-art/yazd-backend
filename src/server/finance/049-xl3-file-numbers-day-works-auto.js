@@ -45,19 +45,29 @@ async function finXlWork(db, req, role) {
   const { results } = await db.prepare(`SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.del=0 ${req.all ? '' : 'AND w.day=?'} ORDER BY w.at`).bind(...(req.all ? [plan] : [plan, day])).all();
   return { ok: true, day, works: results };
 }
-/* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten */
-async function xlAuto(db, plan, day, by) {
+/* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
+   Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
+   today's tables price only new or changed lines. «reprice» (the manager's m43Apply only) prices every line with today's tables. */
+async function xlAuto(db, plan, day, by, reprice) {
   try {
     await finInit(db); await xl3Init(db);
     if (!isDay(day)) day = tehranDay();
     const o = await getRow(db, plan); if (!o) return; await xlFileNo(db, o);
     const sug = await finSuggest(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
-    const lines = (sug.lines || []).filter(l => l.qty > 0).map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد') }));
-    const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
+    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد') }));
+    const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.find(v => v.by !== 'خودکار');
     if (human) return;
     if (!lines.length) { if (auto) await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد' WHERE id=?`).bind(auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? finVoidOps(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); return; }
+    if (auto && !reprice) { /* keep the recorded numbers of the lines that did not change */
+      const old = (parse(auto.lines, []) || []).slice(), key = l => [l.svc, l.payee, Number(l.qty), l.fee0 ? 1 : 0].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id));
+      const take = (l, same) => { const i = old.findIndex(z => z && key(z) === key(l) && (!same || z.why === tcut(l.why, 160))); return i < 0 ? null : old.splice(i, 1)[0]; };
+      const M = lines.map(l => take(l, true)); /* the same line first, so a twin line does not take its numbers */
+      lines.forEach((l, i) => { const z = M[i] || take(l, false); if (!z) return;
+        if (sl[i].price === undefined || sl[i].price === '') { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
+        if (!z.fee0 && !cl.has(l.payee)) l.feeFix = z.fee; });
+    }
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const r = await finInvSave(db, { by: 'خودکار', inv: { id: auto ? auto.id : '', day, plan, lines, discC: auto ? auto.discC : 0, discD: auto ? auto.discD : 0, parts: auto ? auto.parts : 0, pays: [], note: auto ? auto.note : 'ثبت خودکار از کارهای روز', pfile: auto ? auto.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);

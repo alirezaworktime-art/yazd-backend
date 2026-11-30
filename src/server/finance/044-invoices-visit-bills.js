@@ -117,6 +117,10 @@ async function finInvSave(db, req, role) {
   if (old && set.lockDay && old.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
   if (old && (role === 'staff' || role === 'consultant') && old.by !== 'خودکار') return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
   const party = partyOfPlan(plan), id = old ? old.id : (tcut(x.sendId, 60) || uuid());
+  /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
+  if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)
+    && ['total', 'discC', 'discD', 'parts', 'net', 'fees'].every(k => (Number(old[k]) || 0) === c[k]) && (old.note || '') === tcut(x.note, 500) && (old.nid || '') === tcut(x.nid, 20) && (old.phone || '') === tcut(x.phone, 30) && (old.pfile || '') === tcut(x.pfile, 30)
+    && (old.doc ? !!(await db.prepare(`SELECT id FROM fin_doc WHERE id=? AND st<>'void'`).bind(old.doc).first()) : !c.net && !c.fees)) return { ok: true, id, same: true };
   if (!old && x.sendId && await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(id).first()) return { ok: true, id, dup: true };
   const inc = {}; c.lines.forEach(l => { const a = l.cat === 's' ? '4101' : l.cat === 'p' ? '4102' : '4105'; inc[a] = (inc[a] || 0) + l.amt; });
   const L = [];
