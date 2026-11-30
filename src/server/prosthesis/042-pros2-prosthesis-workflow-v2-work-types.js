@@ -724,9 +724,13 @@ async function cashDay(db, req) {
   const [py, ex, cl] = await db.batch([db.prepare(`SELECT kind, amount, st, name, at, by, pos FROM pays WHERE at>=? AND at<? ORDER BY at`).bind(a, b),
     db.prepare(`SELECT * FROM exp WHERE day=? AND del=0 ORDER BY at`).bind(day), db.prepare(`SELECT * FROM cash WHERE day=?`).bind(day)]);
   const rfc = (await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE st='paid' AND method='cash' AND paidAt>=? AND paidAt<?`).bind(a, b).first() || {}).s || 0;
+  /* fa1 C: accountant vouchers on the cash account are cash of the day too (not the vouchers finSync writes from the rows counted above or from the close itself, not the opening balance) */
+  await finInit(db); const cashA = (await finSet(db)).cashAcc || '1101';
+  const accs = (await db.prepare(`SELECT d.no, d.desc, SUM(l.dr) dr, SUM(l.cr) cr FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND l.day=? AND d.src<>'open' AND NOT (d.by='خودکار' AND d.src IN ('pay','exp','rfd','cash')) GROUP BY d.id ORDER BY d.no`).bind(cashA, day).all()).results;
+  const accIn = accs.reduce((s, m) => s + (Number(m.dr) || 0), 0), accOut = accs.reduce((s, m) => s + (Number(m.cr) || 0), 0);
   const sum = f => py.results.filter(p => p.st !== 'del').filter(f).reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
-  return { ok: true, day, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, expected: cashIn - cashOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
+  return { ok: true, day, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, accIn, accOut, accs, expected: cashIn - cashOut + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
 }
 /* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
 async function cashClose(db, req, role) {
