@@ -726,11 +726,12 @@ async function cashDay(db, req) {
   const rfc = (await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE st='paid' AND method='cash' AND paidAt>=? AND paidAt<?`).bind(a, b).first() || {}).s || 0;
   /* fa1 C: accountant vouchers on the cash account are cash of the day too (not the vouchers finSync writes from the rows counted above or from the close itself, not the opening balance) */
   await finInit(db); const cashA = (await finSet(db)).cashAcc || '1101';
-  const accs = (await db.prepare(`SELECT d.no, d.desc, SUM(l.dr) dr, SUM(l.cr) cr FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND l.day=? AND d.src<>'open' AND NOT (d.by='خودکار' AND d.src IN ('pay','exp','rfd','cash')) GROUP BY d.id ORDER BY d.no`).bind(cashA, day).all()).results;
-  const accIn = accs.reduce((s, m) => s + (Number(m.dr) || 0), 0), accOut = accs.reduce((s, m) => s + (Number(m.cr) || 0), 0);
+  /* a transfer out of the cash box (x=1) is listed but not taken off the expected cash: days have no carry-over, so it is normally an earlier day's money going to the bank */
+  const accs = (await db.prepare(`SELECT d.no, d.desc, SUM(l.dr) dr, SUM(l.cr) cr, CASE WHEN d.src='xfer' AND SUM(l.cr)>SUM(l.dr) THEN 1 ELSE 0 END x FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND l.day=? AND COALESCE(d.src,'')<>'open' AND NOT (COALESCE(d.by,'')='خودکار' AND COALESCE(d.src,'') IN ('pay','exp','rfd','cash')) GROUP BY d.id ORDER BY d.no`).bind(cashA, day).all()).results;
+  const accIn = accs.reduce((s, m) => s + (m.x ? 0 : Number(m.dr) || 0), 0), accOut = accs.reduce((s, m) => s + (m.x ? 0 : Number(m.cr) || 0), 0), accX = accs.reduce((s, m) => s + (m.x ? (Number(m.cr) || 0) - (Number(m.dr) || 0) : 0), 0);
   const sum = f => py.results.filter(p => p.st !== 'del').filter(f).reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
-  return { ok: true, day, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, accIn, accOut, accs, expected: cashIn - cashOut + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
+  return { ok: true, day, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, accIn, accOut, accX, accs, expected: cashIn - cashOut + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
 }
 /* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
 async function cashClose(db, req, role) {
@@ -738,6 +739,8 @@ async function cashClose(db, req, role) {
   { const day0 = isDay(req.day) ? req.day : tehranDay(), set = await finSet(db); if (set.lockDay && day0 <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
     if (role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(day0).first()) return { ok: false, error: 'صندوق این روز قبلاً بسته شده است؛ بستن دوباره فقط با حسابدار ممکن است.' }; }
   const c = await cashDay(db, req), counted = Math.max(0, parseInt(toEnD(req.counted).replace(/[^\d]/g, ''), 10) || 0);
+  /* fa1 C: a count cannot be below zero, so when accountant vouchers push the expected cash below zero the close would always store (and post) a surplus that does not exist */
+  if (c.expected < 0 && c.accOut > c.accIn) return { ok: false, error: 'سندهای حسابداری این روز بیشتر از نقد همین روز از صندوق برداشته‌اند؛ صندوق این روز بسته نمی‌شود. سندها را با حسابدار بررسی کنید.' };
   await db.prepare('INSERT INTO cash (day,cashIn,cardIn,chqN,chqSum,cashOut,counted,diff,note,by,at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET cashIn=excluded.cashIn, cardIn=excluded.cardIn, chqN=excluded.chqN, chqSum=excluded.chqSum, cashOut=excluded.cashOut, counted=excluded.counted, diff=excluded.diff, note=excluded.note, by=excluded.by, at=excluded.at')
     .bind(c.day, c.cashIn, c.cardIn, c.chqN, c.chqSum, c.cashOut, counted, counted - c.expected, tcut(req.note, 300), tcut(req.by, 60), nowIso()).run();
   return { ok: true, diff: counted - c.expected };
