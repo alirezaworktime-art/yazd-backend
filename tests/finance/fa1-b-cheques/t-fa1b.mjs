@@ -45,6 +45,32 @@ q = await chq(c, pc, { no: '42' }); ok(q.ok && !q.dup && /-r1$/.test(q.id) && su
 q = await chq(c, pc, { no: '42' }); ok(q.ok && q.dup === true && /-r1$/.test(q.id) && sum(c) === amt0, 'that re-entered cheque sent again: ok + dup', q);
 q = await chq(c, pc, { no: '43' }); ok(!q.ok && OTHER.test(q.error || '') && sum(c) === amt0, 'another number under the re-entered id: refused, not «ok, dup»', q);
 { const x = h.sql(`select amount, no, st from pays where id='${pc}'`)[0]; ok(x.st === 'del' && x.no === '41' && x.amount === 10000000, 'the deleted row is kept as it was', x) }
+// D) the id changed shape: a cheque written by the old page (id = plan + due + amount, every installment cheque in the live database) and the
+//    same cheque sent by the new page (id = key with number and part) is one cheque; another number / part / bank is still a second cheque
+{ const fs = await import('node:fs'); const src = fs.readFileSync(new URL('../../../../impyar-frontend/src/app/scripts/ui/ux8-error-prevention-confirm-irreversible.js', import.meta.url), 'utf8');
+  const ux8Key = eval(src.match(/const ux8Key=(.*?);\n/s)[1]); // the page's own key, so the test follows the real id
+  const newId = (plan, due, amount, part, no) => ('ic-' + ux8Key([plan, due, amount, part || '', String(no || '').trim()].join('|')) + '-' + plan).slice(0, 60);
+  const oldId = (plan, due, amount) => ('ic-' + plan + '-' + due + '-' + amount).slice(0, 60);
+  const e = await mk('بیمار اقساط پنج'), e0 = await rest(e), now = new Date().toISOString(), po = oldId(e, '2026-12-22', 10000000);
+  h.sql(`insert into pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd) values ('${po}','${e}','x','chq','s',10000000,'2026-12-22','10000','ملی','wait','${now}','پذیرش','قسط ۱ از ۳','${now}')`);
+  const old1 = JSON.stringify(h.sql(`select * from pays where id='${po}'`));
+  q = await chq(e, newId(e, '2026-12-22', 10000000, 's', '10000'), {});
+  ok(q.ok && q.dup === true && q.id === po && rows(e).length === 1 && await rest(e) === e0 - 10000000, 'old-page row + the same cheque from the new page: ok + dup with the id of the old row, one row, counted once', [q, rows(e).map(r => r.id + ' ' + r.no), await rest(e)]);
+  q = await chq(e, newId(e, '2026-12-22', 10000000, 's', '10000'), { no: '۱۰۰۰۰' }); ok(q.ok && q.dup === true && rows(e).length === 1, 'the same with Persian digits: still one row', q);
+  ok(JSON.stringify(h.sql(`select * from pays where id='${po}'`)) === old1, 'the old row is not rewritten', 0);
+  q = await chq(e, newId(e, '2026-12-22', 10000000, 's', '10001'), { no: '10001' }); ok(q.ok && !q.dup && rows(e).length === 2, 'another number (same date and amount) from the new page: a second cheque', q);
+  q = await chq(e, newId(e, '2026-12-22', 10000000, 'p', '10000'), { part: 'p' }); ok(q.ok && !q.dup && rows(e).length === 3, 'the same number for the other part: a second cheque', q);
+  q = await chq(e, newId(e, '2026-12-22', 10000000, 's', '10000'), { bank: 'ملت' }); ok(q.ok && !q.dup && rows(e).length === 4 && await rest(e) === e0 - 40000000, 'the same number of another bank: a second cheque; balance follows 4 rows', [q, await rest(e)]);
+  // the other way round (page rolled back): the new-shape row and the same cheque under the old id
+  q = await chq(e, newId(e, '2027-01-21', 10000000, 's', '10002'), { no: '10002', due: '2027-01-21' }); const n1 = q.id;
+  q = await chq(e, oldId(e, '2027-01-21', 10000000), { no: '10002', due: '2027-01-21' }); ok(q.ok && q.dup === true && q.id === n1 && rows(e).length === 5, 'new-page row + the same cheque under the old id: ok + dup, one row', q);
+  // a deleted old row is not a twin: the cheque entered again is written
+  const pd = oldId(e, '2027-02-20', 10000000); await chq(e, pd, { no: '10003', due: '2027-02-20' });
+  await h.must('accountant', 'paySet', { pid: pd, st: 'del', note: 'اشتباه', sendId: uuid() });
+  q = await chq(e, newId(e, '2027-02-20', 10000000, 's', '10003'), { no: '10003', due: '2027-02-20' }); ok(q.ok && !q.dup && rows(e).length === 6 && rows(e).filter(r => r.no === '10003').length === 1 && await rest(e) === e0 - 60000000, 'after the old row was deleted the same cheque is recorded again (one live row)', [q, rows(e).length, await rest(e)]);
+  // other ids are not matched: the consultant sheet (cq-…) keeps writing by its own id
+  const g = await mk('بیمار اقساط شش');
+  await chq(g, 'cq-' + g + '-s0', { no: '51' }); q = await chq(g, 'cq-' + g + '-s1', { no: '51' }); ok(q.ok && !q.dup && rows(g).length === 2, 'unchanged: ids that are not installment ids are compared by id only', q); }
 
 /* ---- page: the installment calculator in the patient file ---- */
 const d = await mk('بیمار اقساط چهار');
