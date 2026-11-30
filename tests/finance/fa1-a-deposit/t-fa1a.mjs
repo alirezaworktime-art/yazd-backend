@@ -27,12 +27,16 @@ ok(q.ok && q.same === 1 && sum(a) === 28000000, 'pressed again before the plan w
 q = await dep('consultant', a, 2000000, 8000000);
 ok(q.ok && q.from === 8000000 && sum(a) === 22000000 && row4() === r4, '8M → 2M: only consultation-deposit rows are voided; 20M stays; total 22M', [q, live(a)]);
 ok(h.sql(`select count(*) n from pays where plan='${a}' and st='del'`)[0].n === 2 && live(a).some(r => r.amount === 2000000 && r.day === d0 && r.note === 'بیعانه'), 'the voided rows are kept; the corrected 2M row has the original day', h.sql(`select id, amount, st from pays where plan='${a}'`));
-q = await dep('staff', a, 0, 2000000);
-ok(q.ok && sum(a) === 20000000 && row4() === r4 && await paid(a) === 20000000, '2M → 0: the consultation deposit is removed, the 20M of reception remains', [q, live(a)]);
-q = await dep('manager', a, 4000000, 0);
-ok(q.ok && q.added === 4000000 && sum(a) === 24000000 && row4() === r4, '0 → 4M: a new deposit row for 4M', [q, live(a)]);
+q = await dep('manager', a, 4000000, 2000000);
+ok(q.ok && q.added === 2000000 && sum(a) === 24000000 && row4() === r4, '2M → 4M: a new deposit row for 2M', [q, live(a)]);
 q = await dep('consultant', a, 1000000, 4000000);
 ok(q.ok && sum(a) === 21000000 && row4() === r4, '4M → 1M: the row depEdit added itself is corrected, 20M stays', [q, live(a)]);
+q = await dep('staff', a, 0, 1000000);
+ok(q.ok && sum(a) === 20000000 && row4() === r4 && await paid(a) === 20000000, '1M → 0: the consultation deposit is removed, the 20M of reception remains', [q, live(a)]);
+let before = all(a); q = await dep('manager', a, 4000000, 0);
+ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && /20,000,000 تومان/.test(q.error || '') && all(a) === before, 'no live consultation deposit but reception has 20M: a deposit typed in the plan is refused, not added again', q);
+q = await dep('manager', a, 4000000);
+ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && all(a) === before && await paid(a) === 20000000, 'the same from a page without the previous value', q);
 
 // A2) a page that does not send the previous value yet (old tab): still only the consultation chain
 const a2 = await mk('بیمار بیعانه دو'), k42 = pre(a2) + (Date.now() + 5).toString(36);
@@ -45,10 +49,36 @@ ok(q.ok && sum(a2) === 21000000 && h.sql(`select st from pays where id='${k42}'`
 // B) the deposit was typed as a normal payment (no consultation-deposit row): refused, never added a second time
 const b = await mk('بیمار بیعانه سه');
 await add('staff', b, uuid(), 5000000, 'پذیرش');
-let before = all(b); q = await dep('consultant', b, 6000000, 5000000);
+before = all(b); q = await dep('consultant', b, 6000000, 5000000);
 ok(!q.ok && /یکی نیست/.test(q.error || '') && all(b) === before && await paid(b) === 5000000, 'no consultation-deposit row, plan says 5M → 6M: refused with a clear message, nothing changes', q);
 ok(/«پرداخت‌ها»/.test(q.error || '') && /5,000,000 تومان/.test(q.error || '') && /\(0 تومان\)/.test(q.error || ''), 'the message names both amounts and where to correct', q);
+q = await dep('consultant', b, 6000000);
+ok(!q.ok && /یکی نیست/.test(q.error || '') && /5,000,000 تومان/.test(q.error || '') && all(b) === before && await paid(b) === 5000000, 'the same from a page without the previous value: the server takes it from the stored plan (5M) and refuses', q);
 ok(h.sql(`select count(*) n from events where plan='${b}' and kind='dep1'`)[0].n === 0, 'a refused correction leaves no history line');
+
+// B2) plan confirmed with deposit 0, reception records «فقط بیعانه» 20M later, then the same 20M is typed in the plan: refused, one row stays
+const b2 = await mk('بیمار بیعانه پنج'), kb = pre(b2) + (Date.now() + 9).toString(36);
+h.sql(`update plans set data=json_set(data,'$.pay.rcv','') where id='${b2}'`);
+await add('staff', b2, kb, 20000000, 'پذیرش'); before = all(b2);
+q = await dep('consultant', b2, 20000000, 0);
+ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && /«پرداخت‌ها»/.test(q.error || '') && /به 0 تومان برگردانید/.test(q.error || '') && all(b2) === before && await paid(b2) === 20000000, 'deposit 0 in the plan, 20M at reception, 0 → 20M: refused, still one 20M row', [q, live(b2)]);
+q = await dep('consultant', b2, 20000000);
+ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && all(b2) === before, 'the same without the previous value (stored plan says 0)', q);
+q = await dep('consultant', b2, 0, 0);
+ok(q.ok && q.same === 1 && all(b2) === before, 'deposit left at 0: nothing to do', q);
+ok(h.sql(`select count(*) n from events where plan='${b2}' and kind='dep1'`)[0].n === 0, 'no history line for these refusals');
+
+// B3) the '-f' row was deleted in «پرداخت‌ها» and the deposit posted again: payAdd names it '…-f-r1'; it is still the chain
+for (const withPrev of [1, 0]) {
+  const e = await mk('بیمار بیعانه شش' + withPrev);
+  await add('consultant', e, pre(e) + 'f', 5000000, 'مشاور'); await h.must('accountant', 'paySet', { pid: pre(e) + 'f', st: 'del', note: 'اشتباه', sendId: uuid() });
+  const r = await add('consultant', e, pre(e) + 'f', 5000000, 'مشاور');
+  ok(r.id === pre(e) + 'f-r1', 're-posted deposit gets the id …-f-r1', r);
+  q = await dep('consultant', e, 8000000, withPrev ? 5000000 : null);
+  ok(q.ok && q.from === 5000000 && q.added === 3000000 && sum(e) === 8000000 && await paid(e) === 8000000, '…-f-r1 counts as the consultation deposit (' + (withPrev ? 'with' : 'without') + ' previous value): 5M → 8M adds 3M, total 8M', [q, live(e)]);
+  q = await dep('consultant', e, 2000000, withPrev ? 8000000 : null);
+  ok(q.ok && sum(e) === 2000000 && await paid(e) === 2000000, '…-f-r1 is lowered like the first row: 8M → 2M', [q, live(e)]);
+}
 
 // C) the chain is not the previous value: refused both ways, rows untouched
 const c = await mk('بیمار بیعانه چهار');
