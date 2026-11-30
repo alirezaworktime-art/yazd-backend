@@ -10,7 +10,7 @@ same rows written, same order of side effects, same error handling, same databas
 data must never be lost. Any doubt about money or data → keep the old code.
 
 ## Layout (after the refactor)
-- `src/server/<feature>/…` (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, other-clinics,
+- `src/server/<feature>/…` (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive,
   reports, backup) + `src/server/order.json` (the order the parts are joined in) → `node tools/build-server.mjs` joins them into the
   server part of the bundle; `--check` must say `same`. `scripts/build-bundle.mjs` builds the full bundle as before.
 - Tests in `tests/<feature>/`, harness in `tests/harness/`; patch history (old SPEC files) in `docs/history/`.
@@ -30,7 +30,7 @@ data must never be lost. Any doubt about money or data → keep the old code.
    (`API_TRACE_DIR`, `scripts/fe-safety/snap.mjs`), replay it in order against the old bundle and the new bundle, each on a copy of
    the same seed database with the same fixed clock and ids; compare every response (normalised ids/timestamps) and dump-compare
    the final databases table by table (row counts, sums of money columns, full rows). Any difference blocks.
-3. 90 regression tests on old and new the same day (`node scripts/reg-all.mjs`), same failing set (Windows: e2e10-m36, t-m22,
+3. 89 regression tests on old and new the same day (`node scripts/reg-all.mjs`), same failing set (Windows: e2e10-m36, t-m22,
    t-m41b, t-m44bui; t-m27ui and t-m53a flaky).
 
 ## Method

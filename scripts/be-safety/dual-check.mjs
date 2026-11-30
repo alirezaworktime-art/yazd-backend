@@ -1,6 +1,6 @@
 // Backend safety net, quick form: build the CURRENT tree into a bundle and run tests in dual mode against a golden (old) bundle.
 //   node scripts/be-safety/dual-check.mjs <golden-bundle> [test-file …]      default tests: the three CI tests
-//   node scripts/be-safety/dual-check.mjs <golden-bundle> --all              all 90 (via scripts/reg-all.mjs)
+//   node scripts/be-safety/dual-check.mjs <golden-bundle> --all              all 89 (via scripts/reg-all.mjs)
 // Every request runs on the golden worker (the test's) and on the new one; any difference in status, body or database is listed.
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import url from 'node:url'; import { spawnSync } from 'node:child_process';
 const root = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');

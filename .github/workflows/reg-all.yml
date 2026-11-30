@@ -1,4 +1,4 @@
-# Full regression (about 90 tests) on Linux — manual only: Actions → "Full regression" → Run workflow.
+# Full regression (about 89 tests) on Linux — manual only: Actions → "Full regression" → Run workflow.
 # Same runner as on the laptop (scripts/reg-all.mjs). No secrets: the bundle is built with placeholders and the tests use synthetic records.
 # The result file tests/out/reg-linux.out is uploaded as the artifact "reg-linux".
 name: Full regression

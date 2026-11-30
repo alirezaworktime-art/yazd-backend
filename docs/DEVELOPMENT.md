@@ -22,7 +22,7 @@ The three repos must sit side by side (the scripts look for `../impyar-frontend`
 ## Tests
 ```
 npm test                     # build + tests/prosthesis/m61a/t-m61a.mjs, tests/finance/dep1, tests/finance/o3s
-npm run test:all             # build + the full regression (90 tests, ~10 min, 4 parallel streams) → tests/out/reg-all.out
+npm run test:all             # build + the full regression (89 tests, ~10 min, 4 parallel streams) → tests/out/reg-all.out
 node scripts/run-test.mjs tests/surgery/m60a/t-m60a.mjs   # one test (sets WORKER, the shim and, on Windows, CHROME)
 ```
 All three work from PowerShell, cmd, Git Bash and Linux. `test:all` runs `scripts/reg-all.mjs`, which reads the test list from
@@ -31,7 +31,7 @@ On GitHub: Actions → **Full regression** → Run workflow (Linux, manual only;
 
 Each test starts the bundle on a fresh temporary database with test passwords (`tests/harness/h/h.mjs`, `tests/harness/audit/A.mjs`),
 and uses Playwright (`playwright-core`, Chrome at `$CHROME`, `/usr/bin/google-chrome`, or on Windows the installed Chrome/Edge). `tests/harness/audit/server-clock.mjs` lets a test move the clock.
-Known failing (2026-11-26: Linux 87/90, Windows 86/90):
+Known failing (2026-11-30: Windows 85/89; 2026-11-26, before two tests left and one came: Linux 87/90, Windows 86/90):
 - `m22/t-m22.mjs` (one check), `audit/e2e10-m36.mjs`, and tests that need `$OLD` (an older bundle, not in the repo: `m41b/t-m41b.mjs`, `m51b/t-restart*.mjs`).
 - Windows only: `m44b/t-m44bui.mjs` (phone width). The tests block Google Fonts, so the page falls back to Tahoma, which exists on
   Windows but not on Linux or phones; with Tahoma the archive table is 13 px wider than a 390 px screen. Passes on Linux.

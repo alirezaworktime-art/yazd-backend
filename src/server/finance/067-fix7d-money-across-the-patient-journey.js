@@ -1,6 +1,6 @@
 /* ---- fix7d: money across the patient journey (rv4 M1–M7, B1–B5; rv2 A2 = owner R2; rv5 W2; owner R11, R12) ----
    wrapped (binding reassigned below): cleanPay0 (no), payAdd, arc6PastPay, arc6Save, arc6Sync, settleDone, refundPay, fx4Refund, fx4PaySet,
-   finInvCalc, finInvSave, finInvVoid, fx4InvVoid, fx4BalCalc, fx4Bal, fx4Lists, fx4Short, finSync, surgSave, surgStop, cashClose, expAdd, oc.
+   finInvCalc, finInvSave, finInvVoid, fx4InvVoid, fx4BalCalc, fx4Bal, fx4Lists, fx4Short, finSync, surgSave, surgStop, cashClose, expAdd.
    edited by anchor: finSync (pays SELECT gets payee; cheque collect voucher goes to the payee's bank account). */
 const FX7_AMT_MSG = 'فقط رقم بنویسید — بدون اعشار، منفی یا حرف (جداکننده‌ی هزارگان مجاز است).';
 /* fix7d M7: an amount is digits only (Persian/Arabic digits and thousand separators accepted); '' / missing is left to the caller */

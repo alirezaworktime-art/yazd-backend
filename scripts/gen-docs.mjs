@@ -2,7 +2,7 @@
 // from the built bundle. Usage: npm run build && node scripts/gen-docs.mjs
 import fs from 'node:fs'; import path from 'node:path'; import url from 'node:url'; import os from 'node:os'; import { DatabaseSync } from 'node:sqlite';
 const root = path.join(path.dirname(url.fileURLToPath(import.meta.url)), '..'), B = path.join(root, 'dist', 'worker.mjs');
-const N = ['STAFF', 'DOC', 'SURG', 'MGR', 'LAB', 'INV', 'ACC', 'OC'], L = { STAFF: 'staff (reception)', DOC: 'doctor / consultant', SURG: 'surgery', MGR: 'manager', LAB: 'lab', INV: 'inventory', ACC: 'accountant', OC: 'other clinics' };
+const N = ['STAFF', 'DOC', 'SURG', 'MGR', 'LAB', 'INV', 'ACC'], L = { STAFF: 'staff (reception)', DOC: 'doctor / consultant', SURG: 'surgery', MGR: 'manager', LAB: 'lab', INV: 'inventory', ACC: 'accountant' };
 const tmp = path.join(os.tmpdir(), 'gd-' + Date.now() + '.mjs');
 fs.writeFileSync(tmp, fs.readFileSync(B, 'utf8') + '\nexport const __R = {' + N.map(n => `${n}: ${n}_ACTIONS`).join(', ') + '};\n');
 const { __R, default: W } = await import(url.pathToFileURL(tmp)); fs.rmSync(tmp);

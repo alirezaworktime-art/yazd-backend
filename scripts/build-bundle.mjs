@@ -8,7 +8,7 @@ const av = process.argv.slice(2), ti = av.indexOf('--target'), target = ti >= 0 
 const gi = av.indexOf('--tag'), tag = gi >= 0 ? av.splice(gi, 2)[1] : ''; // release name, e.g. r1: the page gets the marker «---------- r1 (» that the deploy checks look for
 const [fe, tab, out = path.join(root, 'dist', 'worker.mjs')] = av;
 if (!fe || !tab) { console.error('usage: node scripts/build-bundle.mjs <frontend dir> <tablet dir> [out]'); process.exit(2); }
-let S = { PW_HASH: {}, BACKUP_HASH: '', IMPORT_KEY: '', SENDER: 'user@example.com', APPS_SCRIPT_DEPLOYMENT_ID: 'APPS_SCRIPT_DEPLOYMENT_ID', LF_DEF: { lfdoc: 'dev-lfdoc', lflab: 'dev-lflab' } };
+let S = { PW_HASH: {}, BACKUP_HASH: '', IMPORT_KEY: '', SENDER: 'user@example.com', APPS_SCRIPT_DEPLOYMENT_ID: 'APPS_SCRIPT_DEPLOYMENT_ID' };
 const sec = path.join(root, 'secrets', 'local.mjs'); if (fs.existsSync(sec)) S = Object.assign(S, (await import(url.pathToFileURL(sec))).default);
 const T = (f, enc) => fs.readFileSync(path.join(fe, f), enc);
 const faN = s => String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
@@ -47,5 +47,5 @@ const head = phone(fs.readFileSync(path.join(root, 'src', 'header.js'), 'utf8'))
 const codeF = path.join(root, 'secrets', 'code.txt'), CODE = fs.existsSync(codeF) ? fs.readFileSync(codeF, 'utf8') + '\n' : '';
 // the server code: src/server/<feature>/… joined in src/server/order.json order (tools/build-server.mjs); older commits: src/server.js
 const serverJs = fs.existsSync(path.join(root, 'src', 'server', 'order.json')) ? (await import(url.pathToFileURL(path.join(root, 'tools', 'build-server.mjs')))).serverSource() : fs.readFileSync(path.join(root, 'src', 'server.js'), 'utf8');
-const bundle = head + 'const ASSETS=' + JSON.stringify(A) + ';\n' + `const BACKUP_HASH='${S.BACKUP_HASH}';\n` + CODE + mail(serverJs).replace('__LF_DEF__', '{ ' + Object.entries(S.LF_DEF).map(([k, v]) => `${k}: '${v}'`).join(', ') + ' }');
+const bundle = head + 'const ASSETS=' + JSON.stringify(A) + ';\n' + `const BACKUP_HASH='${S.BACKUP_HASH}';\n` + CODE + mail(serverJs);
 fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, bundle); console.log('wrote', out, bundle.length, 'bytes');

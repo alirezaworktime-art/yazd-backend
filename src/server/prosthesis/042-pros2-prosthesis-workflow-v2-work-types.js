@@ -454,7 +454,7 @@ async function once(db, sendId, fn, act) {
   if (r && r.ok) await kvSet(db, k, JSON.stringify(r)).run(); else await db.prepare('DELETE FROM kv WHERE k=?').bind(k).run();
   return r;
 }
-/* backupAll — one definition with the patch layers pros2 (the base), oc3 (other-clinics/098: table oc_plan) and lf1 (lab/108: tables lf_case, lf_img), added in that order. */
+/* backupAll — pros2 (the base) + the tables of the two retired sections (core/059: oc_plan, lf_case, lf_img; the other oc_ tables are in the list below): their old rows stay in every backup. */
 async function backupAll(db) {
   const q = sql => db.prepare(sql).all().then(r => r.results);
   const [plans, kv, items, moves, tasks, pays, labs, appts] = await Promise.all([q('SELECT * FROM plans'), q("SELECT k, v, t FROM kv WHERE k NOT LIKE 'sid:%'"), q('SELECT * FROM inv_items'), q('SELECT * FROM inv_moves'), q('SELECT * FROM tasks'), q('SELECT * FROM pays'), q('SELECT * FROM labs'), q('SELECT * FROM appts')]);
@@ -478,7 +478,7 @@ async function backupAll(db) {
   try { await lfInit(db); if (r && r.tables) { r.tables.lf_case = (await db.prepare('SELECT * FROM lf_case').all()).results; r.tables.lf_img = (await db.prepare('SELECT * FROM lf_img').all()).results; } } catch (e) { } /* lf1 */
   return r;
 }
-/* importAll — one definition with the patch layers, in the order they run: lf1 (lab/108: the lab-feedback tables lf_case / lf_img are stored here and taken out of the request),
+/* importAll — one definition with the patch layers, in the order they run: lf1 (the retired lab-feedback tables lf_case / lf_img are stored here and taken out of the request),
    ex1 d2 (surgery/103: oc_plan is stored after the import, or after the count), ex1 d (surgery/103: a «count» request only answers the row counts), pros2 (the base). */
 async function importAll(db, req) {
   if (!Array.isArray(req.count)) { /* lf1 */

@@ -14,11 +14,11 @@ the patch history and the tests. State: **m61a** (2026-11-23).
 | Path | |
 |---|---|
 | `src/header.js` | Constants, default tariffs and settings; placeholders for secrets |
-| `src/server/<feature>/` | The API in 12 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, other-clinics, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md` |
+| `src/server/<feature>/` | The API in 11 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md` |
 | `scripts/build-bundle.mjs` | Builds the deployable bundle: header + site files (**impyar-frontend**) + APK (**impyar-tablet**) + API |
 | `secrets/` | `local.example.mjs`; the real `local.mjs` is git-ignored |
 | `ops/iran-server/` | Server setup, deploy, nightly copy, snapshots, monitor, backup scripts (addresses, ports and keys removed) |
-| `tests/<feature>/<dir>/` | The regression tests (`t-*.mjs`, ≈90, list in `tests/reg-all.sh`); output in `tests/out/` |
+| `tests/<feature>/<dir>/` | The regression tests (`t-*.mjs`, ≈89, list in `tests/reg-all.sh`); output in `tests/out/` |
 | `tests/harness/` | Test harness (`audit/A.mjs`, `h/h.mjs`, `audit/server-clock.mjs`, `m24/probe.mjs`), synthetic records. Old patch history (SPEC, generators, patch copies): `docs/history/<tag>/` |
 | `scripts/` | `build-bundle.mjs`, `dev.mjs`, `secrets-from-bundle.mjs`, `gen-docs.mjs`, `hash-password.mjs` |
 | `legacy/` | The first source tree (Oct 2026) and Google Apps Script code |

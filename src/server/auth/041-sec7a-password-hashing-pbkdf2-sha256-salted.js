@@ -21,11 +21,9 @@ async function p7Check(pw, stored, shaH) {
   if (m) { const it = Number(m[1]); if (it < 1000 || it > 1000000) return ''; return p7Eq(await p7Derive(pw, m[2], it), m[3]) ? 'p2' : ''; }
   return /^[0-9a-f]{64}$/.test(stored) && p7Eq(shaH || await sha('ipk|' + pw), stored) ? 'sha' : '';
 }
-/* p7Kv — one definition, contains layers: base (auth/041) + lf1 default lab-feedback passwords lfdoc / lflab (lab/108) */
 async function p7Kv(db) {
   const { results } = await db.prepare(`SELECT k, v FROM kv WHERE k IN (${P7_KV.map(() => '?').join(',')})`).bind(...P7_KV.map(r => 'pw:' + r)).all();
   const o = {}; results.forEach(r => { if (r.v) o[String(r.k).slice(3)] = r.v; });
-  for (const r of ['lfdoc', 'lflab']) if (!o[r]) o[r] = LF_DEF[r]; /* lf1 */
   return o;
 }
 /* login: hardcoded hash (only while the manager has not set that role's password), then kv role passwords, then personal accounts by tag.
@@ -44,9 +42,6 @@ async function p7Login(db, pw) {
     for (const u of results) { const c = await p7Check(pw, u.ph, h); if (c) { if (c === 'sha') await db.prepare('UPDATE users SET ph=?, pk=? WHERE id=?').bind(await p7Hash(pw), tag, u.id).run(); return { role: u.role, user: { id: u.id, name: u.name } }; } }
     return { role: '', user: null };
   })();
-  if (!(r && r.role)) { /* m20: until the manager sets its password, «ناظر» logs in with the first password of user «doctor» */
-    try { const s = String(pw || ''); if (s.startsWith('lf|nazer|')) { const K = await p7Kv(db); if (!K.lfnazer) { const alt = 'lf|doctor|' + s.slice(9); if (await p7Check(alt, LF_DEF.lfdoc, await sha('ipk|' + alt))) r = { role: 'lfnazer', user: null }; } } } catch (e) { }
-  }
   /* m42: a shared password that is switched off no longer opens its cartable; a personal account carries all its roles */
   if (r && r.role && !r.user) { if (M42_SHARED.includes(r.role) && (await m42Off(db))[r.role]) return { role: '', user: null }; return r; }
   if (r && r.user) { const u = await db.prepare('SELECT role, roles FROM users WHERE id=?').bind(r.user.id).first(); const R = u ? m42Roles(u) : [r.role]; r.user.roles = R.length ? R : [r.role]; if (!r.user.roles.includes(r.role)) r.role = r.user.roles[0]; }
