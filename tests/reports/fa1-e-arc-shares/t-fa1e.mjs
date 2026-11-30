@@ -145,7 +145,7 @@ try {
   ok(nRec(A) === 6 && nRec(B) === 2 && nRec(C) === 2, 'every line of every paper file has a record now', [nRec(A), nRec(B), nRec(C)]);
   const au = sql(`select * from audit where action='fa1eBack'`), info = au.length ? JSON.parse(au[0].info) : {};
   const shAll = [A, B, C].flatMap(id => linesOf(id)).flatMap(l => l.sh.rows);
-  ok(au.length === 1 && info.lines === 10 && info.files === 3 && info.share === sum(shAll, 'f') && info.payable === sum(shAll, 'p') && info.deduction === sum(shAll, 'd'), 'one audit row with the count and the totals', info);
+  ok(au.length === 1 && info.lines === 10 && info.files === 3 && info.share === sum(shAll, 'f') && info.payable === sum(shAll, 'p') && info.deduction === sum(shAll, 'd') && /10 ردیف از 3 پرونده/.test(info.note || '') && info.note.includes(Math.round(info.payable).toLocaleString('en-US')), 'one audit row with the count and the totals (also in the note the change log shows)', info);
   const after = await dr(FROM, TO), afterM = await m1(FROM, TO);
   ok(J(arcRows(after), 1e5) === J(RL, 1e5), 'the release moves no number of «گزارش پزشکان»', [arcRows(after).length, RL.length]);
   ok(afterM.docs.total === liveM.docs.total && afterM.profit === liveM.profit, '… and none of «مالی»', [afterM.docs.total, liveM.docs.total]);

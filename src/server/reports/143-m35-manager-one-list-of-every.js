@@ -90,7 +90,8 @@ async function m35Back(db) {
     if (ops.length) for (const o of (await sel()).results) { const d = parse(o.data, null), L = d && d.arc && Array.isArray(d.arc.lines) ? d.arc.lines : []; let n = 0;
       for (const l of L) { if (!l || !m35ShOk(l.sh) || !l.sh.bf) continue; n++; l.sh.rows.forEach(x => { c.share += Number(x.f) || 0; c.deduction += Number(x.d) || 0; c.payable += Number(x.p) || 0; }); }
       if (n) { c.files++; c.lines += n; } }
-    const info = JSON.stringify(Object.assign({ note: 'سهم پزشک ردیف‌های پرونده‌ی کاغذی، همان عدد گزارش پزشکان در این لحظه، روی هر ردیف ثبت شد' }, c));
+    const m = n => Math.round(n).toLocaleString('en-US'); /* the change log shows the note: the count and the totals are in it */
+    const info = JSON.stringify(Object.assign({ note: 'سهم پزشک ' + c.lines + ' ردیف از ' + c.files + ' پرونده‌ی کاغذی، همان عدد گزارش پزشکان، ثبت شد: جمع سهم ' + m(c.share) + ' · قابل پرداخت ' + m(c.payable) }, c));
     await db.batch([db.prepare(`INSERT INTO audit (at,user,role,action,target,info,ip) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM audit WHERE action='fa1eBack')`).bind(now, 'سیستم', 'system', 'fa1eBack', '', info, ''),
       db.prepare('INSERT INTO kv (k,v,t) VALUES (?,?,?) ON CONFLICT(k) DO NOTHING').bind(M35_BFK, JSON.stringify(Object.assign({ at: now }, c)), Date.now())]);
     M35_BF = true;
