@@ -124,6 +124,10 @@ async function arc6Save0(db, req, role) {
   const d = o ? (parse(o.data, {}) || {}) : null; if (o && !(d.h && d.h.arc)) return { ok: false, error: 'این پرونده از بایگانی کاغذی نیست.' };
   const a0 = (d && d.arc) || {}, old = o ? (a0.v6 ? { cost: Number(a0.cost) || 0, dc: Number(a0.dc) || 0, dd: Number(a0.dd) || 0, settled: !!a0.settled, rem: a0.rem == null ? null : Number(a0.rem) } : { cost: d.fx4c ? (Number(a0.vt) || 0) : (Number(o.total) || 0), dc: 0, dd: 0, settled: false, rem: null }) : null;
   const oldNet = old ? old.cost - old.dc - old.dd : 0;
+  /* fa1 E: the doctor share is recorded on every line now; a line that is the same as before keeps the share recorded earlier (m35ShNew, reports/143) */
+  { let X = null; try { await m35Back(db); await finInit(db); X = await m35Ctx(db); } catch (e) { console.error('fa1e ctx', e && e.message); }
+    const O = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.id) O[l.id] = l; });
+    lines.forEach(l => { try { const sh = m35ShNew(l, X, O[l.id], now); if (sh) l.sh = sh; } catch (e) { console.error('fa1e sh', e && e.message); } }); }
   if (o && oldNet !== net && Number(req.ackTotal) !== net) return { ok: false, ack: 'total', error: 'A6TOT|' + oldNet + '|' + net };
   if (!o && !req.ackDup) { /* the same patient entered before (name, mobile or national id) */
     const nn = normN(h.name), ph = a6Ph(h.phone), ni = String(h.nid || '').replace(/[^\d]/g, '');
@@ -250,6 +254,8 @@ async function arc6After(out, req, env) {
   try {
     if (!out || typeof out !== 'object' || out.ok === false) return out;
     const a = req.action, db = env.DB;
+    /* fa1 E: the recorded doctor share of a line is for the manager and the accountant only */
+    if ((a === 'get' || a === 'pdfFull') && req._role !== 'manager' && req._role !== 'accountant' && out.data && out.data.arc && Array.isArray(out.data.arc.lines)) out.data.arc.lines.forEach(l => { if (l) delete l.sh; });
     if ((a === 'get' || a === 'pdfFull') && ['doctor', 'surgery', 'lab', 'inventory'].includes(req._role) && out.data && out.data.arc && out.data.arc.v6) { const A = out.data.arc; (A.lines || []).forEach(l => { delete l.price; delete l.amt; }); ['cost', 'net', 'dc', 'dd', 'disc', 'imp', 'vt', 'rem', 'settled'].forEach(k => delete A[k]); return out; }
     if (!['payAdd', 'paySet', 'refundPay', 'settleDone', 'fx4Refund', 'fx4RefundCancel'].includes(a)) return out;
     let id = String(req.id || req.plan || '');

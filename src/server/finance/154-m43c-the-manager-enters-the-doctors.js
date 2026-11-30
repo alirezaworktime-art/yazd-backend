@@ -21,7 +21,7 @@ try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* finSuggest0 (finance/044) calls m43Init first (layer m43c) */
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
-async function m43Mat(db) { await m43Init(db);
+async function m43Mat(db) { await m43Init(db); await m35Back(db); /* fa1 E: paper-file shares are recorded before the table changes */
   const [sv, pe, sh] = await db.batch([db.prepare('SELECT id, price, rule FROM fin_svc'), db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`), db.prepare('SELECT * FROM fin_share')]);
   const R = {}; sh.results.forEach(r => { R[r.svc + '|' + r.payee] = r; }); const ops = []; let n = 0;
   for (const s of sv.results) { if (s.rule === 'clinic') continue; const def = R[s.id + '|*'];

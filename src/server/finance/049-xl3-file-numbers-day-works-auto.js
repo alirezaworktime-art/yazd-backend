@@ -252,7 +252,7 @@ async function handle(req, env) {
     case 'invMove': return once(db, req.sendId, () => invMove(db, req), 'invMove');
     case 'inv3': return inv3(db, req, role);
     case 'invItem': return invItem(db, req);
-    case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await a17Tick(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } } return list(db, role); }
+    case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await a17Tick(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } await m35Back(db); /* fa1 E: once after the release (reports/143); never throws */ } return list(db, role); }
     case 'get': return fx4Post(db, await get(db, req.id, role), 'get', role);
     case 'pdfFull': return fx4Post(db, await pdfFull(db, req.id, role), 'pdfFull', role);
     case 'queue': return fx4Post(db, await queue(db, req.ver, role, typeof req.qh === 'string' ? req.qh.slice(0, 40) : ''), 'queue', role);

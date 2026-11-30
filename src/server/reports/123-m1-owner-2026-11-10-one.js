@@ -21,7 +21,7 @@ function m1ArcSvcs(l) { // → [[service name, qty], …]
 }
 async function m1Rep0(db, req, role) {
   if (role !== 'manager' && role !== 'accountant') return { ok: false, error: 'این گزارش برای مدیر و حسابدار است.' };
-  await finInit(db);
+  await finInit(db); await m35Back(db); /* fa1 E: the shares of the paper files are recorded before the first report after the release */
   const td = tehranDay(), to = m1Day(req.to, td), from = m1Day(req.from, addDays(-29, to)); if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
   const a = tehStart(from), b = tehStart(addDays(1, to));
   const [py, iv, ex, rf, mv, sv, pe, fe] = await db.batch([
@@ -31,7 +31,6 @@ async function m1Rep0(db, req, role) {
     db.prepare(`SELECT name, amount, paidAt, method FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(a, b),
     db.prepare(`SELECT m.day, m.delta, m.val, m.cost, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.type='use' AND m.day>=? AND m.day<=?`).bind(from, to),
     db.prepare('SELECT id, name, rule FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
-  const ar = await db.prepare(`SELECT id, name, data FROM plans WHERE id LIKE 'arc-%' AND data LIKE '%"v6":1%'`).all();
   // 1) receipts
   const rcv = { total: 0, by: { cash: 0, card: 0, chq: 0, arc: 0 }, wait: 0, bounce: 0, rows: [] };
   for (const p of py.results) { const v = Number(p.amount) || 0; if (!v) continue;
@@ -51,22 +50,16 @@ async function m1Rep0(db, req, role) {
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
       if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: v.pfile || '', svc: l.name || s.name || l.svc, qty: q, amt: Number(l.amt) || 0, doc: who, fee, note }); } }
-  // 3b) paper files: every treatment line in the period, by the doctor written on that line
-  const SN = {}; sv.results.forEach(x => SN[normN(x.name)] = x); const svByName = n => SN[normN(n)] || null;
-  const payeeLoose = n => { const k = normN(n); if (!k) return null; return PN[k] || Object.values(PN).find(p => k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name)))) || null; };
-  const skip = {}; const SKIP = {};
-  for (const o of ar.results) { const d = parse(o.data, {}) || {}, a2 = d.arc || {}; if (!a2.v6 || !Array.isArray(a2.lines)) continue;
-    for (const l of a2.lines) { if (!l || !isDay(l.day) || l.day < from || l.day > to) continue; const kk = l.k + (l.ty ? ':' + l.ty : '');
-      if (SKIP[l.k]) { skip[kk] = (skip[kk] || 0) + 1; continue; }
-      if (M2_AX[l.k] && a2.only === 'i') continue; const SV = m1ArcSvcs(l); if (!SV.length) { skip[kk] = (skip[kk] || 0) + 1; continue; }
-      for (const [name, q] of SV) { const svc = svByName(name); if (!svc) { skip[name] = (skip[name] || 0) + 1; continue; }
-        let fee = 0, who = tcut(l.doc, 80), note = 'پرونده‌ی کاغذی'; const p = payeeLoose(l.doc);
-        if (svc.rule === 'clinic' && name !== 'بستن هیلینگ') note += ' — خدمت کلینیک';
-        else if (!p) { if (/پزشک کلینیک/.test(who)) note += ' — پزشک کلینیک (بدون سهم)'; else { docs.unmatched++; note += ' — پزشک مشخص نشد'; } }
-        else { const f = name === 'بستن هیلینگ' ? 160000 : (F[svc.id + '|' + p.id] || 0); who = p.name; if (f) fee = Math.round(f * q); else { docs.zero++; note += ' — تعرفه‌ای برای این پزشک ثبت نشده'; } }
-        docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
-        if (docs.rows.length < 4000) docs.rows.push({ day: l.day, no: '', pat: o.name, file: ((d.h || {}).pfile) || '', svc: svc.name, qty: q, amt: Number(l.amt) || 0, doc: who, fee, note }); } } }
-  docs.arcSkip = Object.entries(skip).map(([k, n]) => ({ k, n }));
+  // 3b) paper files: the same rows as «گزارش پزشکان» (m35Arc, reports/143) — the share here is its «قابل پرداخت», so the two pages give one number
+  { const A = await m35Arc(db, from, to, await m35Ctx(db));
+    for (const r of A.rows) { let note = 'پرونده‌ی کاغذی';
+      if (r.clinic) note += ' — خدمت کلینیک';
+      else if (r.note === M35_N_NONE) note += ' — پزشک کلینیک (بدون سهم)';
+      else if (r.note === M35_N_NODOC) { docs.unmatched++; note += ' — پزشک مشخص نشد'; }
+      else if (r.note === M35_N_NOFEE) { docs.zero++; note += ' — تعرفه‌ای برای این پزشک ثبت نشده'; }
+      const fee = r.pay; docs.total += fee; const k = r.doc || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
+      if (docs.rows.length < 4000) docs.rows.push({ day: r.day, no: '', pat: r.pat, file: r.file, svc: r.svc, qty: r.qty, amt: r.amt, doc: r.doc, fee, note }); }
+    docs.arcSkip = A.skip ? Object.entries(A.skip).map(([k, n]) => ({ k, n })) : []; }
   // 4) expenses, material, profit
   const exp = { total: 0, by: {}, rows: [] };
   for (const e of ex.results) { const v = Number(e.amount) || 0; exp.total += v; exp.by[e.cat] = (exp.by[e.cat] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: e.day, cat: e.cat, amount: v, pay: e.pay || '', note: e.note || '', by: e.by || '' }); }

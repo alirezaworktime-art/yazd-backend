@@ -8,6 +8,7 @@ async function finCatalog(db) {
 }
 async function finCatSave(db, req) {
   const t = String(req.t || ''), x = req.x || {}, ops = [];
+  if (t === 'svc' || t === 'payee' || t === 'fees') await m35Back(db); /* fa1 E: paper-file shares are recorded before the tables they were read from change */
   if (t === 'svc') { const id = (await sec6Id(db, 'fin_svc', x.id)) || 'sv' + hex(5); if (!tcut(x.name, 120)) return { ok: false, error: 'نام خدمت را بنویسید.' };
     ops.push(db.prepare('INSERT OR REPLACE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,?)').bind(id, tcut(x.name, 120), ['s', 'p', 'o'].includes(x.cat) ? x.cat : 'o', pAmt(x.price), x.rule === 'clinic' ? 'clinic' : 'doctor', Number(x.ord) || 0, x.active === false ? 0 : 1)); }
   else if (t === 'payee') { const id = (await sec6Id(db, 'fin_payee', x.id)) || 'py' + hex(5); if (!tcut(x.name, 80)) return { ok: false, error: 'نام را بنویسید.' };
