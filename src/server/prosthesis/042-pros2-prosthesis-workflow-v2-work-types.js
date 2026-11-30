@@ -230,7 +230,20 @@ async function refundList(db) {
   const r = await db.prepare(`SELECT * FROM refunds WHERE st='open' OR paidAt>=? ORDER BY st DESC, at`).bind(new Date(Date.now() - 60 * 864e5).toISOString()).all();
   return { ok: true, items: r.results };
 }
+/* refundPay — one definition with the patch layers pros2 (the base: the open refund is marked paid) and W2 (finance/073: for an open refund — not on a closed cash day unless
+   the accountant does it, and only from money the patient still has with the clinic). */
 async function refundPay(db, req) {
+  { const x = await db.prepare('SELECT * FROM refunds WHERE id=?').bind(String(req.rid || '')).first();
+    if (x && x.st === 'open') { /* W2 */
+      const role = req._r5 || req._role || '';
+      if (role !== 'accountant' && await fx7Closed(db, tehranDay())) return { ok: false, error: FX7_CLOSED(tehranDay()) };
+      const o = await getRow(db, x.plan);
+      if (o) { const a = Number(x.amount) || 0, ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(o.id).first()).s) || 0,
+          oth = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') AND id<>?`).bind(o.id, x.id).first()).s) || 0, b = await fx4Bal(db, o);
+        const real = ok - oth, cred = b.hold ? real : b.paid - b.total - (b.rfOpen - a), can = Math.max(0, Math.min(real, cred));
+        if (a > can) return { ok: false, error: 'بستانکاری فعلی بیمار ' + can + ' تومان است (پرداخت‌ها یا هزینه بعد از ثبت این استرداد تغییر کرده)؛ استرداد ' + a + ' تومانی را لغو کنید و در صورت نیاز با مبلغ درست دوباره ثبت کنید.' }; }
+    } }
+  /* the base (it reads the row again, as before) */
   const x = await db.prepare('SELECT * FROM refunds WHERE id=?').bind(String(req.rid || '')).first();
   if (!x) return { ok: false, error: 'مورد استرداد پیدا نشد.' };
   if (x.st !== 'open') return { ok: true };
@@ -238,16 +251,27 @@ async function refundPay(db, req) {
   await db.batch([db.prepare(`UPDATE refunds SET st='paid', paidAt=?, paidBy=?, method=?, upd=? WHERE id=? AND st='open'`).bind(now, tcut(req.by, 60), m, now, x.id), bump(db)]);
   return { ok: true };
 }
+/* queueAdd — one definition with the patch layers pros2 (the base) and ex1 c) (surgery/103: a new treatment course — the new file remembers the old one and the old one
+   lists the new; this part also runs when the file was already there, i.e. on a repeated send). */
 async function queueAdd(db, p, id) {
+  const prev = tcut(p && p.prev, 60); /* ex1 c): read before the patient is cleaned */
   p = cleanPatient(p);
   { const e = patErr(p); if (e) return { ok: false, error: e }; }
   id = tcut(id, 60) || uuid();
-  if (await getRow(db, id)) return { ok: true, id };
-  const now = nowIso();
-  const o = { id, name: p.name, nid: p.nid, status: 'queued', total: 0, edits: 0, createdAt: now, updatedAt: now, queue: 'waiting', queuedAt: now,
-    data: JSON.stringify({ h: { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, pOnly: p.pOnly, nophone: p.nophone ? 1 : 0, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 }, med: p.med, note: p.note, status: 'queued' }) };
-  await db.batch([putRow(db, o), bump(db)]);
-  return { ok: true, id };
+  if (!(await getRow(db, id))) {
+    const now = nowIso();
+    const o = { id, name: p.name, nid: p.nid, status: 'queued', total: 0, edits: 0, createdAt: now, updatedAt: now, queue: 'waiting', queuedAt: now,
+      data: JSON.stringify({ h: { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, pOnly: p.pOnly, nophone: p.nophone ? 1 : 0, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 }, med: p.med, note: p.note, status: 'queued' }) };
+    await db.batch([putRow(db, o), bump(db)]);
+  }
+  const r = { ok: true, id };
+  /* ex1 c) */
+  if (r && r.ok && prev && r.id && prev !== r.id) { try { const po = await getRow(db, prev), no = await getRow(db, r.id);
+    if (po && no && ['confirmed', 'modified'].includes(po.status || '')) { const nd = parse(no.data, {}) || {}, pd = parse(po.data, {}) || {}; nd.h = nd.h || {};
+      if (nd.h.prev !== po.id) { nd.h.prev = po.id; nd.h.prevJ = po.jalali || ''; pd.next = [...new Set((Array.isArray(pd.next) ? pd.next : []).concat([no.id]))].slice(-10);
+        await db.batch([db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(nd), no.id), db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(pd), po.id),
+          db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), po.id, nowIso(), '', 'staff', 'ex1Next', 'plan', 'دوره‌ی درمان تازه آغاز شد', tcut('پرونده‌ی تازه ' + no.id, 300)), bump(db)]); } } } catch (e) { console.error('ex1 prev', e && e.message); } }
+  return r;
 }
 async function queueUpdate(db, id, p) {
   p = cleanPatient(p);
@@ -263,7 +287,14 @@ async function queueUpdate(db, id, p) {
   await bump(db).run();
   return { ok: true };
 }
+/* queueReopen — one definition with the patch layers, in the order they run: fix7e (inventory/079: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
+   without surgery here), pros2 (the base), fix7a A11 (plans/064: after a reopen the still-open surgery appointments, past ones too, are closed). */
 async function queueReopen(db, id, p) {
+  /* fix7e */
+  try { const o = await getRow(db, tcut(id, 60));
+    if (o && fx7aPOnly(o) && !(p && p.pOnly)) { const sg = parse(o.surg, null) || {}; const pr = parse(o.pros, null);
+      if (pr && pr.stage && !(sg.sessions || []).some(s => Object.keys(s.imp || {}).length)) p = Object.assign({}, p || {}, { pOnly: 1 }); } } catch (e) { console.error('fix7e reopen', e && e.message); }
+  /* the base */
   p = cleanPatient(p);
   { const e = patErr(p); if (e) return { ok: false, error: e }; }
   const o = await getRow(db, tcut(id, 60));
@@ -278,7 +309,10 @@ async function queueReopen(db, id, p) {
   if (!r.meta.changes) return { ok: false, error: 'وضعیت این بیمار همین حالا عوض شد؛ دوباره امتحان کنید.' };
   await db.batch([closeTasks(db, o.id, ['book', 'fol1', 'fol4', 'fol3', 'reno'], 'طرح بازنگری شد'), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay())]);
   await bump(db).run();
-  return { ok: true, id: o.id };
+  const out = { ok: true, id: o.id };
+  /* fix7a A11 */
+  if (out && out.ok !== false && out.id) { try { const ca = await fx7aCancelSurg(db, out.id, tehranDay()); if (ca.length) await bump(db).run(); } catch (e) { console.error('fx7a reopen', e && e.message); } }
+  return out;
 }
 async function queueDelete(db, id) {
   const o = await getRow(db, id);
@@ -299,7 +333,11 @@ async function queueOpen(db, id, role) {
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   return { ok: true, id: o.id, data: role === 'doctor' ? hideMoney(parse(o.data, {}), role) : parse(o.data, {}), status: o.status, jalali: o.jalali, emailStatus: o.emailStatus, pdfName: o.fileName, edits: Number(o.edits) || 0 };
 }
+/* save — one definition with the patch layers, in the order they run: fix6b A4 (finance/057: refused when the file changed since the form was opened; the answer carries the new
+   version), pros2 (the base), m18 (2) (appointments/130: a confirmed plan whose treatments or total changed before surgery goes back to the consultant), m50a (A) (plans/163: the
+   reception task «gen», m50Gen). The three added parts run only after a real save (not on an error, not on «stale»), as before. */
 async function save(db, rec, extra) {
+  { const pre = await fx6bPre(db, rec); if (pre.err) return pre.err; } /* fix6b A4 */
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
   const now = nowIso();
@@ -320,12 +358,32 @@ async function save(db, rec, extra) {
   const ops = [putRow(db, o)];
   if (o.queue) ops.push(bump(db));
   await db.batch(ops);
-  return { ok: true, id: o.id, status: o.status };
+  const r = { ok: true, id: o.id, status: o.status };
+  if (rec && rec.data) r.ver = String(rec.data.updatedAt || ''); /* fix6b A4 */
+  /* m18 (2) */
+  try { if (r && r.ok && !r.stale && !extra && r.status === 'modified') { const o = await getRow(db, r.id), d = o ? (parse(o.data, {}) || {}) : {};
+    if (o && d.fx4chg && (!o.queue || o.queue === 'done') && !Number(o.surgN)) { await db.batch([db.prepare("UPDATE plans SET queue='consult', consultAt=? WHERE id=?").bind(nowIso(), o.id), bump(db)]); r.toConsult = 1; } } } catch (e) { }
+  /* m50a (A) */
+  try { if (r && r.ok && !r.stale && rec && rec.id && rec.data && typeof rec.data === 'object' && rec.data.h) await m50Gen(db, String(rec.id), rec.data.h, rec.name); } catch (e) { console.error('m50a gen', e && e.message); }
+  return r;
 }
 const toConsult = async (db, rec) => { const ex = rec && rec.id ? await getRow(db, String(rec.id)) : null; if (ex && ['surgery', 'surgdone', 'surgpart'].includes(ex.queue || '')) return { ok: false, error: 'این بیمار در مرحله‌ی جراحی است؛ ارسال دوباره به مشاور ممکن نیست. برای درمان تازه، طرح جدید بسازید.' }; return toConsult0(db, rec); };
 const toConsult0 = (db, rec) => save(db, rec, (o, now) => { o.queue = 'consult'; o.consultAt = now; if (!o.queuedAt) o.queuedAt = now; });
+/* confirm — one definition with the patch layers, in the order they run: fix7e (inventory/079: a patient who is already in the surgery room gets no surgery booking), fix7a A13
+   (plans/064: confirming the same plan twice is not an «edit»), fix6b A4 / A2 / A3 (finance/057: the version the form was opened with, the one-split discount mark, «sgDiff zero»),
+   pros2 (the base). The rows are read again by each part, as before. */
 async function confirm(db, req) {
   const rec = req.record;
+  /* fix7e: the consultant confirms (again) a plan of a patient who is already in the surgery room — no surgery booking task / «surgery today» appointment */
+  { const o = rec && rec.id ? await getRow(db, String(rec.id)) : null;
+    if (o && o.queue === 'surgery' && req.next) req = Object.assign({}, req, { next: '' }); }
+  /* fix7a A13: the plan as it was before this confirm */
+  const o0 = rec && rec.id ? await getRow(db, String(rec.id)) : null;
+  const d0 = o0 ? (parse(o0.data, {}) || {}) : null, was0 = fx7aConf(o0);
+  /* fix6b A4 */
+  const pre = await fx6bPre(db, rec); if (pre.err) return pre.err;
+  if (rec && rec.data && typeof rec.data === 'object') rec.data.fx6b = 1; /* A2: confirmed with the one-split discount */
+  /* the base */
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
   const now = nowIso();
@@ -353,7 +411,15 @@ async function confirm(db, req) {
   if (nx === 'book' && !hasBook) ops.push(taskIns(db, o, 'book', tehranDay(), 'نوبت جراحی (بیمار طرح را پذیرفت)')); if (nx === 'today' && !hasToday) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', tcut(hh.phone, 30), tehranDay(), '', 120, 'surg', tcut(hh.doc, 80), 'جراحی خارج نوبت', 'set', '', nowIso(), 'مشاور', ''));  const sg = String(req.sign || '');
   if (sg && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(sg) && sg.length < 300000) ops.push(db.prepare('UPDATE plans SET sign=? WHERE id=?').bind(sg, o.id));
   await db.batch(ops);
-  return { ok: true, id: o.id, emailStatus: '', emailError: '' };
+  const r = { ok: true, id: o.id, emailStatus: '', emailError: '' };
+  if (rec && rec.data) r.ver = String(rec.data.updatedAt || ''); /* fix6b A4 */
+  if (pre.sgd === 'zero') await fx6bSgZero(db, r.id, req); /* fix6b A3 */
+  /* fix7a A13 */
+  if (was0 && rec && rec.data) { try {
+      const J = v => JSON.stringify(v === undefined ? null : v), same = ['s', 'sx', 's2', 'brand', 'pay'].every(k => J(d0[k]) === J(rec.data[k])) && (Number(o0.total) || 0) === (Number(rec.total) || 0);
+      if (same) await db.prepare(`UPDATE plans SET edits=?, data=json_set(data,'$.edits',?) WHERE id=? AND json_valid(data)`).bind(Number(o0.edits) || 0, Number(o0.edits) || 0, o0.id).run();
+    } catch (e) { console.error('fx7a confirm', e && e.message); } }
+  return r;
 }
 async function setFile(db, req) {
   const sets = [], args = [];
@@ -388,6 +454,7 @@ async function once(db, sendId, fn, act) {
   if (r && r.ok) await kvSet(db, k, JSON.stringify(r)).run(); else await db.prepare('DELETE FROM kv WHERE k=?').bind(k).run();
   return r;
 }
+/* backupAll — one definition with the patch layers pros2 (the base), oc3 (other-clinics/098: table oc_plan) and lf1 (lab/108: tables lf_case, lf_img), added in that order. */
 async function backupAll(db) {
   const q = sql => db.prepare(sql).all().then(r => r.results);
   const [plans, kv, items, moves, tasks, pays, labs, appts] = await Promise.all([q('SELECT * FROM plans'), q("SELECT k, v, t FROM kv WHERE k NOT LIKE 'sid:%'"), q('SELECT * FROM inv_items'), q('SELECT * FROM inv_moves'), q('SELECT * FROM tasks'), q('SELECT * FROM pays'), q('SELECT * FROM labs'), q('SELECT * FROM appts')]);
@@ -406,9 +473,33 @@ async function backupAll(db) {
     }
     code = { files: f, bin };
   }
-  return { ok: true, at: nowIso(), app: 'implant-plan', tables: Object.assign({ plans, kv, inv_items: items, inv_moves: moves, tasks, pays, labs, appts, exp, cash, att, rxlog, wb, refunds, users, files, intake, events, audit }, FINT, INV2T, L2T), filesNext: FX5F.next, code };
+  const r = { ok: true, at: nowIso(), app: 'implant-plan', tables: Object.assign({ plans, kv, inv_items: items, inv_moves: moves, tasks, pays, labs, appts, exp, cash, att, rxlog, wb, refunds, users, files, intake, events, audit }, FINT, INV2T, L2T), filesNext: FX5F.next, code };
+  try { await oc3Init(db); r.tables.oc_plan = (await db.prepare('SELECT * FROM oc_plan').all()).results; } catch (e) { r.tables.oc_plan = []; } /* oc3 */
+  try { await lfInit(db); if (r && r.tables) { r.tables.lf_case = (await db.prepare('SELECT * FROM lf_case').all()).results; r.tables.lf_img = (await db.prepare('SELECT * FROM lf_img').all()).results; } } catch (e) { } /* lf1 */
+  return r;
 }
+/* importAll — one definition with the patch layers, in the order they run: lf1 (lab/108: the lab-feedback tables lf_case / lf_img are stored here and taken out of the request),
+   ex1 d2 (surgery/103: oc_plan is stored after the import, or after the count), ex1 d (surgery/103: a «count» request only answers the row counts), pros2 (the base). */
 async function importAll(db, req) {
+  if (!Array.isArray(req.count)) { /* lf1 */
+    const T = req.tables || {}, W = Array.isArray(req.wipe) ? req.wipe : [], C = { lf_case: ['id', 'no', 'st', 'at', 'upd', 'data'], lf_img: ['id', 'cs', 'at', 'd'] };
+    const mine = Object.keys(C).filter(t => Array.isArray(T[t]) || W.includes(t));
+    if (mine.length) { await lfInit(db); const ops = [];
+      for (const t of mine) { if (W.includes(t)) ops.push(db.prepare('DELETE FROM ' + t)); for (const o of (Array.isArray(T[t]) ? T[t] : [])) if (o && o.id) ops.push(db.prepare(`INSERT OR REPLACE INTO ${t} (${C[t].join(',')}) VALUES (${C[t].map(() => '?').join(',')})`).bind(...C[t].map(k => o[k] === undefined ? null : o[k]))); }
+      for (let i = 0; i < ops.length; i += 50) await db.batch(ops.slice(i, i + 50)); }
+    const rest = Object.assign({}, req, { tables: Object.fromEntries(Object.entries(T).filter(([t]) => !C[t])), wipe: W.filter(t => !C[t]) });
+    if (mine.length && !Object.keys(rest.tables).length && !rest.wipe.length && !Array.isArray(req.items) && !req.settings) return { ok: true, n: 0 };
+    req = rest; }
+  /* ex1 d2: the nightly copy sends oc_plan (other clinics' treatment plans); what the request says about it is read before the import */
+  const ocRows = Array.isArray((req.tables || {}).oc_plan) ? (req.tables || {}).oc_plan : null, ocWipe = Array.isArray(req.wipe) && req.wipe.includes('oc_plan');
+  const ocStore = async r => {
+    if (r && r.ok && (ocRows || ocWipe)) { try { const C = ['id', 'clinic', 'pat', 's', 'note', 'at', 'by', 'upd', 'st']; const ops = []; if (ocWipe) ops.push(db.prepare('DELETE FROM oc_plan'));
+      (ocRows || []).filter(x => x && x.id).forEach(x => ops.push(db.prepare(`INSERT OR REPLACE INTO oc_plan (${C.join(',')}) VALUES (${C.map(() => '?').join(',')})`).bind(...C.map(c => x[c] === undefined ? null : x[c]))));
+      if (ops.length) await db.batch(ops); } catch (e) { console.error('ex1 oc_plan import', e && e.message); } }
+    return r; };
+  /* ex1 d: backup copy check — the nightly job asks for the row counts (same import key, nothing imported) */
+  if (Array.isArray(req.count)) { const out = {}; for (const t of req.count.slice(0, 120)) { if (!/^[a-z_]{2,40}$/.test(String(t))) continue; try { const r = await db.prepare(`SELECT count(*) AS n FROM ${t}`).first(); out[t] = Number(r && r.n) || 0; } catch (e) { out[t] = null; } } return ocStore({ ok: true, counts: out }); }
+  /* the base */
   PW_CACHE.clear(); Q_CACHE.clear(); S_CACHE.r = null;
   await ocInit(db); const WIPE = { oc_pat: 1, oc_ses: 1, oc_pros: 1, lab_ev: 1, oc_clinic: 1, oc_work: 1, oc_pay: 1, audit: 1, plans: 1, tasks: 1, pays: 1, labs: 1, appts: 1, inv_items: 1, inv_moves: 1, inv_sup: 1, inv_cnt: 1, inv_budget: 1, inv_po: 1, inv_po_line: 1, exp: 1, cash: 1, att: 1, rxlog: 1, wb: 1, refunds: 1, users: 1, files: 1, intake: 1, events: 1, lab_dept: 1, lab_proc: 1, lab_wt: 1, lab_step: 1, lab_ret: 1, lab_file: 1, lab_acct: 1, lab_plist: 1, lab_box: 1, lab_inv: 1, lab_pay: 1, inv_asset: 1, inv_asset_log: 1, inv_kit: 1, inv_kitlog: 1, inv_loan: 1, inv_cset: 1, xl_work: 1, fx_note: 1, fin_acc: 1, fin_doc: 1, fin_line: 1, fin_svc: 1, fin_payee: 1, fin_fee: 1, fin_inv: 1, fin_bank: 1, fin_chqo: 1, fin_emp: 1, fin_payroll: 1, fin_budget: 1, fin_cost: 1 };
   await finInit(db); try { await l5Init(db); await l8Init(db); await inv3Init(db); await xl3Init(db); await fxInit(db); } catch (e) { } /* sec8 AR1 + fx1 */
@@ -448,7 +539,7 @@ async function importAll(db, req) {
   for (let i = 0; i < ops.length; i += 50) await db.batch(ops.slice(i, i + 50));
   await inv2Fill(db);
   const c = await db.prepare('SELECT COUNT(*) AS n FROM plans').first();
-  return { ok: true, count: c.n };
+  return ocStore({ ok: true, count: c.n });
 }
 
 /* failed-password lockout: 20 per 15-minute window per IP (IPv6 per /64); atomic counter so parallel requests can't reset it */
@@ -527,6 +618,8 @@ async function rxGive(db, req) {
   return { ok: true, id, at: now, items };
 }
 /* -- win-back: patients who drifted away -- */
+/* winback — one definition with the patch layers pros2 (the base list), m18 (3) (appointments/130: patients whose booking task was closed with «بیمار نمی‌آید» and who got no task or
+   appointment since) and m54a (surgery/172: healing follow-ups more than 30 days late are added; closed files leave the list), in that order. */
 async function winback(db) {
   const td = tehranDay(), now = nowIso(), y1 = new Date(Date.now() - 365 * 864e5).toISOString(), d30 = new Date(Date.now() - 30 * 864e5).toISOString();
   const [pl, rc, sn] = await db.batch([
@@ -547,7 +640,21 @@ async function winback(db) {
   }
   for (const t of rc.results) if (!skip.has(t.plan + '|recall')) out.push({ kind: 'recall', id: t.plan, name: t.name || '', phone: t.phone || '', since: t.due, info: '' });
   out.sort((a, b) => String(b.since).localeCompare(String(a.since)));
-  return { ok: true, items: out.slice(0, 5000), total: out.length, today: td };
+  const r = { ok: true, items: out.slice(0, 5000), total: out.length, today: td };
+  /* m18 (3) */
+  try { if (r && r.ok && Array.isArray(r.items)) {
+    const rows = (await db.prepare(`SELECT t.plan, t.name, t.phone, t.kind, t.info, t.doneAt, t.note FROM tasks t JOIN plans p ON p.id=t.plan WHERE t.done=1 AND t.note LIKE ? AND COALESCE(p.queue,'')<>'lost' AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.plan=t.plan AND x.created>t.doneAt) AND NOT EXISTS (SELECT 1 FROM appts a WHERE a.plan=t.plan AND a.created>t.doneAt) ORDER BY t.doneAt DESC`).bind(M18_NO + '%').all()).results;
+    const sn = (await db.prepare('SELECT plan, kind FROM wb WHERE until > ?').bind(nowIso()).all()).results, skip = new Set(sn.map(x => x.plan + '|' + x.kind)), have = new Set(r.items.map(x => x.id));
+    for (const t of rows) { const kind = (t.kind === 'book' || t.kind === 'reno') && t.info !== 'reimp' && t.info !== 'cont' ? 'nosurg' : 'pros'; /* re-implant / unfinished surgery: the patient was operated, not «جراحی نکرده» */ if (have.has(t.plan) || skip.has(t.plan + '|' + kind)) continue; have.add(t.plan);
+      r.items.push({ kind, id: t.plan, name: t.name || '', phone: t.phone || '', since: t.doneAt || '', info: String(t.note || '').slice(M18_NO.length) }); }
+    r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = Math.max(Number(r.total) || 0, r.items.length); } } catch (e) { }
+  /* m54a */
+  try { if (r && r.ok && Array.isArray(r.items)) { const S = new Set(await m54Closed(db)), have = new Set(r.items.map(x => x.id));
+    const sn = new Set((await db.prepare('SELECT plan, kind FROM wb WHERE until > ?').bind(nowIso()).all()).results.map(x => x.plan + '|' + x.kind));
+    const late = (await db.prepare(`SELECT t.plan, t.name, t.phone, MIN(t.due) due, t.kind FROM tasks t JOIN plans p ON p.id=t.plan WHERE t.done=0 AND t.kind IN ('impr','uncover') AND t.due<? AND COALESCE(p.queue,'') NOT IN ('lost','surgery','surgpart') GROUP BY t.plan`).bind(addDays(-30)).all()).results;
+    for (const t of late) { if (have.has(t.plan) || sn.has(t.plan + '|pros')) continue; r.items.push({ kind: 'pros', id: t.plan, name: t.name || '', phone: t.phone || '', since: t.due, info: 'heal' }); }
+    r.items = r.items.filter(x => !S.has(x.id)); r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = r.items.length; } } catch (e) { console.error('m54a winback', e && e.message); }
+  return r;
 }
 async function wbSnooze(db, req) {
   const kind = ['lost', 'nosurg', 'recall', 'pros'].includes(req.kind) ? req.kind : ''; if (!kind) return { ok: false, error: 'نوع نامعتبر' };
@@ -600,7 +707,9 @@ async function perf(db, req) {
 }
 /* -- simple accounting -- */
 const EXP_CAT = ['salary', 'rent', 'supply', 'lab', 'implant', 'ads', 'bills', 'equip', 'other'];
+/* expAdd — one definition with the patch layers pros2 (the base) and M7 (finance/078: the amount is checked first) */
 async function expAdd(db, req, role) {
+  { const e = fx7AmtErr(req.e && req.e.amount, 'هزینه'); if (e) return { ok: false, error: e }; } /* M7 */
   const e = req.e || {}, amount = Math.max(0, Math.min(1e13, parseInt(toEnD(e.amount).replace(/[^\d]/g, ''), 10) || 0));
   if (!isDay(e.day)) return { ok: false, error: 'تاریخ را درست وارد کنید.' }; if (!amount) return { ok: false, error: 'مبلغ را وارد کنید.' };
   { const set = await finSet(db); if (set.lockDay && e.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
@@ -619,7 +728,9 @@ async function cashDay(db, req) {
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
   return { ok: true, day, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, expected: cashIn - cashOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
 }
+/* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
 async function cashClose(db, req, role) {
+  { const e = fx7AmtErr(req.counted, 'شمارش صندوق'); if (e) return { ok: false, error: e }; } /* M7 */
   { const day0 = isDay(req.day) ? req.day : tehranDay(), set = await finSet(db); if (set.lockDay && day0 <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
     if (role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(day0).first()) return { ok: false, error: 'صندوق این روز قبلاً بسته شده است؛ بستن دوباره فقط با حسابدار ممکن است.' }; }
   const c = await cashDay(db, req), counted = Math.max(0, parseInt(toEnD(req.counted).replace(/[^\d]/g, ''), 10) || 0);
@@ -700,7 +811,14 @@ const finVoidOps = (db, id, by, note) => [db.prepare(`UPDATE fin_doc SET st='voi
 const partyOfPlan = plan => String(plan || '').startsWith('x:') ? String(plan) : 'p:' + plan;
 /* operational records → vouchers (payments, cheques received, expenses, cash close), idempotent by signature */
 let FIN_SYNC_AT = 0, FIN_FP = '';
+/* finSync — one definition with the patch layers M3 (finance/077: before the sync, the bank account of each payee and the closed period are loaded for the cheque vouchers) and pros2
+   (the base, after it). */
 async function finSync(db, force) {
+  if (!force && Date.now() - FIN_SYNC_AT < 5000) return;
+  /* M3 */
+  await fx7Init(db);
+  try { const m = {}; (await db.prepare(`SELECT name, acc FROM fin_bank WHERE kind='bank' AND active=1`).all()).results.forEach(b => { if (!m[b.name]) m[b.name] = b.acc; }); FX7_PACC = m; FX7_LOCK = (await finSet(db)).lockDay || ''; } catch (e) { }
+  /* the base (the same check again: another request may have synced during the reads above) */
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return; FIN_SYNC_AT = Date.now();
   const [f1, f2, f3, f4] = await db.batch([db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s, SUM(CASE st WHEN 'ok' THEN 1 WHEN 'bounce' THEN 2 ELSE 0 END) k FROM pays`), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(del) d, SUM(amount) s FROM exp'), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash'), db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s FROM refunds WHERE st='paid'`)]);
   const f5 = await db.prepare(`SELECT COUNT(*) n, MAX(updatedAt) u, SUM(total) t FROM plans WHERE id >= 'arc-' AND id < 'arc.'`).first(); /* perf2: paper files */

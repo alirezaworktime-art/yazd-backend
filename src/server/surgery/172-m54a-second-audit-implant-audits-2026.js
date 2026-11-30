@@ -82,11 +82,5 @@ queue0 = (orig => async function (db, v, sv, role, td) { const r = await orig.ap
       r[k] = L.filter(x => !x || !(k === 'items' ? (S.has(x.id) && !M54_ACT.includes(x.queue || '')) : (S.has(x.plan) || (x.plan === undefined && S.has(x.id))))); } } } } catch (e) { console.error('m54a closed', e && e.message); }
   return r; })(queue0);
 /* win-back */
-{ const _w54 = winback; winback = async function (db) { const r = await _w54.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items)) { const S = new Set(await m54Closed(db)), have = new Set(r.items.map(x => x.id));
-    const sn = new Set((await db.prepare('SELECT plan, kind FROM wb WHERE until > ?').bind(nowIso()).all()).results.map(x => x.plan + '|' + x.kind));
-    const late = (await db.prepare(`SELECT t.plan, t.name, t.phone, MIN(t.due) due, t.kind FROM tasks t JOIN plans p ON p.id=t.plan WHERE t.done=0 AND t.kind IN ('impr','uncover') AND t.due<? AND COALESCE(p.queue,'') NOT IN ('lost','surgery','surgpart') GROUP BY t.plan`).bind(addDays(-30)).all()).results;
-    for (const t of late) { if (have.has(t.plan) || sn.has(t.plan + '|pros')) continue; r.items.push({ kind: 'pros', id: t.plan, name: t.name || '', phone: t.phone || '', since: t.due, info: 'heal' }); }
-    r.items = r.items.filter(x => !S.has(x.id)); r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = r.items.length; } } catch (e) { console.error('m54a winback', e && e.message); }
-  return r; }; }
+/* winback: this m54a part is inside the single definition (prosthesis/042) */
 

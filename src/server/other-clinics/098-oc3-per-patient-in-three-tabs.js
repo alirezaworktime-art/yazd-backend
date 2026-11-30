@@ -63,5 +63,5 @@ async function oc3Plan(db, req, by, now) {
   return { ok: true, id, pat: p.id, n: Object.keys(secs).length };
 }
 /* the new table goes with the backup (data.json for the Cloudflare restore) */
-{ const _b = backupAll; backupAll = async function (db) { const r = await _b.apply(this, arguments); try { await oc3Init(db); r.tables.oc_plan = (await db.prepare('SELECT * FROM oc_plan').all()).results; } catch (e) { r.tables.oc_plan = []; } return r; }; }
+/* backupAll: table oc_plan is added inside the single definition (prosthesis/042) */
 

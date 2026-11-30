@@ -54,24 +54,13 @@ async function fx7aUndTidy(db, id, lost) {
   return ca;
 }
 /* A11: reopening for the plan doctor also closes past still-open surgery appointments */
-{ const _qr7 = queueReopen; queueReopen = async function (db, id) {
-  const out = await _qr7.apply(this, arguments);
-  if (out && out.ok !== false && out.id) { try { const ca = await fx7aCancelSurg(db, out.id, tehranDay()); if (ca.length) await bump(db).run(); } catch (e) { console.error('fx7a reopen', e && e.message); } }
-  return out; }; }
+/* queueReopen: this A11 part is inside the single definition (prosthesis/042) */
 /* A7a: a prosthesis-only patient is never referred to surgery */
 /* toSurgery: this A7a check is the fix7a part of the single definition (surgery/014) */
 /* A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
 /* this check is the fix7a part of the single fx3Step definition (finance/052) */
 /* A13: confirming the same plan twice (two tabs, double tap) is not an «edit» */
-{ const _cf7 = confirm; confirm = async function (db, req) {
-  const rec = req && req.record, o0 = rec && rec.id ? await getRow(db, String(rec.id)) : null;
-  const d0 = o0 ? (parse(o0.data, {}) || {}) : null, was = fx7aConf(o0);
-  const out = await _cf7.apply(this, arguments);
-  if (out && out.ok && was && rec && rec.data) { try {
-      const J = v => JSON.stringify(v === undefined ? null : v), same = ['s', 'sx', 's2', 'brand', 'pay'].every(k => J(d0[k]) === J(rec.data[k])) && (Number(o0.total) || 0) === (Number(rec.total) || 0);
-      if (same) await db.prepare(`UPDATE plans SET edits=?, data=json_set(data,'$.edits',?) WHERE id=? AND json_valid(data)`).bind(Number(o0.edits) || 0, Number(o0.edits) || 0, o0.id).run();
-    } catch (e) { console.error('fx7a confirm', e && e.message); } }
-  return out; }; }
+/* confirm: this A13 part is inside the single definition (prosthesis/042) */
 /* history titles */
 Object.assign(EV_CAT, { fx7aLeft: 'plan', fx7aBack: 'plan', fx7aName: 'plan' });
 /* evTitle: these four titles (queueOpen by the consultant, fx7aLeft, fx7aBack, fx7aName) are the fix7a part of the single definition (surgery/038) */

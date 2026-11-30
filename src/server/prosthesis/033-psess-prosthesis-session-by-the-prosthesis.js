@@ -1,5 +1,9 @@
 /* ---------- psess: prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order) ---------- */
 const L5_W = { impr: 'قالب‌گیری', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', other: 'سایر' };
+/* prosSess — the base. A long chain that stays in layers; a request passes them in this order: m61a (prosthesis/181: refused while the surgeon's opinion is awaited), m53a (plans/170:
+   after a session the surgery follow-ups are tidied, m53Pros), m47a (prosthesis/160: an order marked m47 is filled in), m23 (lab/134: impression on the surgery day and a delivery date
+   in the past ask for a confirmation), m22 (plans/133: work «deliv2» is handled there alone), pk4 (prosthesis/118: the typed works, teeth, cement, amount), lab8 (lab/084: the order
+   fields are checked / stored), fix7c (prosthesis/066: the order is checked first, the stage moves), then this base. */
 async function prosSess(db, req) {
   let o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   let pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };
