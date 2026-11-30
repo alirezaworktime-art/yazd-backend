@@ -272,7 +272,7 @@ async function finSuggest(db, req) {
     const byName = n => sv.find(x => normN(x.name) === normN(n));
     r.lines = (r.lines || []).filter(l => !(/^سدیشن/.test(l.name) && l.why === 'سدیشن' && !l.payee));
     await xl3Init(db); const W = (await db.prepare('SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at').bind(String(req.id), day).all()).results;
-    W.forEach(w => { if (!w.sname) return; r.lines.push({ svc: w.svc, name: w.sname, qty: Number(w.qty) || 1, payee: w.doc || '', init: w.init || '', why: 'کار امروز' + (w.note ? ' · ' + w.note : '') }); });
+    W.forEach(w => { if (!w.sname) return; r.lines.push({ svc: w.svc, name: w.sname, qty: Number(w.qty) || 1, payee: w.doc || '', init: w.init || '', why: 'کار امروز' + (w.note ? ' · ' + w.note : ''), ref: 'w:' + w.id /* the work's own id: the automatic invoice finds its recorded line by it */ }); });
     const ext = byName('EXT IMPLANT');
     for (const ses of (sg.sessions || [])) {
       if (tehranDay(ses.at) !== day) continue;

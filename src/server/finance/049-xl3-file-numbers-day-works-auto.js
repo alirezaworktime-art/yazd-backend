@@ -55,18 +55,26 @@ async function xlAuto(db, plan, day, by, reprice) {
     const o = await getRow(db, plan); if (!o) return; await xlFileNo(db, o);
     const sug = await finSuggest(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
-    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد') }));
+    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
     const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.find(v => v.by !== 'خودکار');
     if (human) return;
     if (!lines.length) { if (auto) await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد' WHERE id=?`).bind(auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? finVoidOps(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); return; }
-    if (auto && !reprice) { /* keep the recorded numbers of the lines that did not change */
-      const old = (parse(auto.lines, []) || []).slice(), key = l => [l.svc, l.payee, Number(l.qty), l.fee0 ? 1 : 0].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id));
-      const take = (l, same) => { const i = old.findIndex(z => z && key(z) === key(l) && (!same || z.why === tcut(l.why, 160))); return i < 0 ? null : old.splice(i, 1)[0]; };
-      const M = lines.map(l => take(l, true)); /* the same line first, so a twin line does not take its numbers */
-      lines.forEach((l, i) => { const z = M[i] || take(l, false); if (!z) return;
+    if (auto) { /* keep the recorded numbers of the lines that did not change */
+      const old = (parse(auto.lines, []) || []).slice(), key = l => [l.svc, l.payee, Number(l.qty)].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), why = l => tcut(l.why, 160);
+      /* which recorded line is which: a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
+      const idOf = l => { if (l.ref) return String(l.ref); const m = /\| دندان (\S+)/.exec(String(l.why || '')); return m ? 't:' + m[1] : ''; };
+      const pick = f => { const i = old.findIndex(z => z && f(z)); return i < 0 ? null : old.splice(i, 1)[0]; };
+      /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false) */
+      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : false) : null; });
+      /* the rest (and rows recorded before identities were kept): the same text first, then the same service, doctor and quantity */
+      lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l) && z.why === why(l)); });
+      lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l)); });
+      lines.forEach((l, i) => { if (M[i] === null && !l.ref) M[i] = pick(z => !z.ref && key(z) === key(l)); }); /* a corrected tooth number: still the same service, doctor and quantity (never the line of another day work) */
+      lines.forEach((l, i) => { const z = M[i]; if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
+        if (!z || reprice) return;
         if (sl[i].price === undefined || sl[i].price === '') { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
-        if (!z.fee0 && !cl.has(l.payee)) l.feeFix = z.fee; });
+        if (!z.fee0 && !l.fee0 && !cl.has(l.payee)) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one */ });
     }
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const r = await finInvSave(db, { by: 'خودکار', inv: { id: auto ? auto.id : '', day, plan, lines, discC: auto ? auto.discC : 0, discD: auto ? auto.discD : 0, parts: auto ? auto.parts : 0, pays: [], note: auto ? auto.note : 'ثبت خودکار از کارهای روز', pfile: auto ? auto.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
