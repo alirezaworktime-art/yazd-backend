@@ -32,7 +32,7 @@ if (cmd === 'shoot') {
   const s = new DatabaseSync(db); for (const [r, pw] of Object.entries(PW)) s.prepare("INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, 0)").run('pw:' + r, sha('ipk|' + pw)); s.close();
   const clock = path.join(dir, 'clock'); fs.writeFileSync(clock, String((T - Date.now()) / 864e5));   // server "now" = seed time
   const port = 23000 + Math.floor(Math.random() * 1500);
-  const srv = spawn(process.execPath, ['--no-warnings', path.join(root, 'patches', 'audit', 'server-clock.mjs')], { env: { ...process.env, APP_DIR: app, DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', CLOCK: clock }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = spawn(process.execPath, ['--no-warnings', path.join(root, 'tests', 'harness', 'audit', 'server-clock.mjs')], { env: { ...process.env, APP_DIR: app, DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', CLOCK: clock }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
   for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);
   const base = `http://127.0.0.1:${port}/`;

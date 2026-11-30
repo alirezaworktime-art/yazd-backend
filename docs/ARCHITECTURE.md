@@ -14,7 +14,7 @@
 The deployed file is one ES module (`dist/worker.mjs`, ~8 MB) built by `scripts/build-bundle.mjs` from:
 - `src/header.js` — constants, default tariffs/settings, secret placeholders,
 - `ASSETS` — every file of **impyar-frontend** (+ the APK of **impyar-tablet**) as `{ t: content-type, d: data, b: base64? }`,
-- `src/server.js` — the API.
+- `src/server/<feature>/…` — the API, joined in `src/server/order.json` order (`tools/build-server.mjs`).
 
 `export default { fetch }` answers `GET` with an asset and `POST /` with the API. The same file runs on Cloudflare (D1 binding `DB`)
 and on the Iran server, where `ops/iran-server/server.mjs` provides a D1-compatible object over `node:sqlite` and a Node HTTP server.
