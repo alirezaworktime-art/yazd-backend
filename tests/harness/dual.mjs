@@ -57,8 +57,12 @@ export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile, old
     if (a.status !== b.status) D.push('status ' + a.status + ' → ' + b.status);
     if (a.type !== b.type) D.push('content-type');
     if (!a.body.equals(b.body)) { let i = 0; while (i < a.body.length && a.body[i] === b.body[i]) i++; D.push(`body differs at ${i}: old «${a.body.slice(Math.max(0, i - 80), i + 120).toString()}» new «${b.body.slice(Math.max(0, i - 80), i + 120).toString()}»`); }
-    const da = dump(sq), db = dump(sq2); for (const t of new Set([...Object.keys(da), ...Object.keys(db)])) if (da[t] !== db[t]) D.push('table ' + t + (da[t] === undefined ? ' only new' : db[t] === undefined ? ' only old' : ' rows differ'));
-    if (D.length) { diffs++; log({ k, action, diffs: D }); }
+    const da = dump(sq), db = dump(sq2); for (const t of new Set([...Object.keys(da), ...Object.keys(db)])) if (da[t] !== db[t]) { let det = ''; try { const ra = JSON.parse(da[t] || '[]'), rb = JSON.parse(db[t] || '[]'); const i = ra.findIndex((r, k) => JSON.stringify(r) !== JSON.stringify(rb[k])); const k = i < 0 ? ra.length : i; det = ` (${ra.length} vs ${rb.length} rows; row ${k}: old ${JSON.stringify(ra[k]).slice(0, 400)} new ${JSON.stringify(rb[k]).slice(0, 400)})` } catch { } D.push('table ' + t + (da[t] === undefined ? ' only new' : db[t] === undefined ? ' only old' : ' rows differ') + det); }
+    // "time only": the same rows / body once timestamps are masked (the new code read the clock a different number of times)
+    const mask = x => x.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, "<ts>").replace(/\b1\d{12}\b/g, "<ms>");
+    let timeOnly = D.length > 0 && a.status === b.status && a.type === b.type && mask(a.body.toString()) === mask(b.body.toString());
+    if (timeOnly) for (const t of new Set([...Object.keys(da), ...Object.keys(db)])) if (mask(da[t] || "") !== mask(db[t] || "")) { timeOnly = false; break; }
+    if (D.length) { diffs++; log({ k, action, timeOnly, diffs: D }); }
     if (countFile) fs.writeFileSync(countFile, JSON.stringify({ requests: n, withDifferences: diffs }));
     if (a.status === 'throw') throw new Error(a.body.toString());
     return new Response(a.body, { status: a.status, headers: a.headers });

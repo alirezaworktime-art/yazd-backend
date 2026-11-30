@@ -16,9 +16,9 @@ if (!tests) { r = spawnSync(process.execPath, [path.join(root, 'scripts', 'reg-a
 else for (const t of tests) { r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-test.mjs'), t], { cwd: root, env, encoding: 'utf8' }); res.push(`${t}: ${/ALL OK/.test(r.stdout) ? 'ALL OK' : 'FAIL'}`); }
 const L = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x)) : [];
 let req = 0; for (const f of fs.readdirSync(tmp)) if (f.endsWith('.count')) req += JSON.parse(fs.readFileSync(path.join(tmp, f), 'utf8')).requests;
-const D = L.filter(x => x.diffs), W = L.filter(x => x.warning);
+const DA = L.filter(x => x.diffs), TO = DA.filter(x => x.timeOnly), D = DA.filter(x => !x.timeOnly), W = L.filter(x => x.warning);
 res.forEach(x => console.log(x));
-console.log(`dual: ${L.filter(x => x.start).length} servers, ${req} requests, ${D.length} with differences, ${W.length} warnings`);
+console.log(`dual: ${L.filter(x => x.start).length} servers, ${req} requests, ${D.length} with differences, ${TO.length} time-only (same data, clock read a different number of times), ${W.length} warnings`);
 D.slice(0, 30).forEach(x => console.log(`  #${x.k} ${x.action}: ${x.diffs.map(d => d.slice(0, 300)).join(' | ')}`)); W.slice(0, 10).forEach(x => console.log('  warning: ' + x.warning));
 console.log('log: ' + LOG);
 process.exit(D.length || W.length || res.some(x => /FAIL/.test(x)) ? 1 : 0);
