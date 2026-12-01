@@ -29,6 +29,7 @@ try {
   ok(b0.rows.filter(r => r[0] === 'arc').length >= 1 && b0.dr > 0, 'before: «گزارش پزشکان» shows the paper share from the paper lines (fa1 E)', b0);
   const sgA = await h.must('accountant', 'finSuggest', { id: P, day: OLD });
   ok(!(sgA.lines || []).some(l => /جراحی|کاشت مجدد|GBR/.test(l.name)), 'the accountant\'s invoice form suggests nothing from the paper course', sgA.lines);
+  const dbt0 = (await h.must('manager', 'm1Rep', {})).debt.total;
   const r1 = await work(P, OLD); ok(r1.ok, 'accountant adds a day work on the paper day', r1);
   const v1 = inv(P, OLD), b1 = await rep(OLD, OLD);
   ok(v1.length === 1 && v1[0].by === 'خودکار', 'one automatic invoice on that day', v1);
@@ -40,6 +41,7 @@ try {
   const wid = h.sql(`select id from xl_work where plan='${P}' and del=0`)[0].id;
   const r2 = await h.call('accountant', 'finXlWork', { op: 'del', id: wid, plan: P, by: 'حسابدار' }); ok(r2.ok, 'accountant deletes the day work', r2);
   const b2 = await rep(OLD, OLD); ok(inv(P, OLD).length === 0 && b2.dr === b0.dr && b2.m1 === b0.m1, 'after the delete: no invoice, the reports are back to the paper share', { inv: inv(P, OLD), b2 });
+  { const d2 = (await h.must('manager', 'm1Rep', {})).debt.total; ok(d2 === dbt0, 'right after the delete the debt total is back at once (the voided invoice leaves the 60 s cache of invoices outside the plan)', { dbt0, d2 }); }
 
   /* 2) a paper file still in treatment, entered today with «next stage: impression»: the prosthesis log marker (today) is not an impression done today */
   const Q = (await arc('کاغذی دو', [imp(OLD, 'LR6', 4 * M)], { open: true, type: 'fix', stage: 'impr' })).id;
