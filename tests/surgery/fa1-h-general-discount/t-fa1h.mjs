@@ -29,6 +29,15 @@ try {
     const o = {}; Object.entries({ NO, AMT, PCT }).forEach(([n, pay]) => Object.entries({ same: null, two: TWO, few: FEW, br: BR, more: MORE }).forEach(([k, ses]) => o[n + '_' + k] = mk(pay, ses)));
     o.CASH_same = mk(CASH); o.CASHAMT_same = mk({ ...CASH, ...AMT }); o.CASHPCT_same = mk({ ...CASH, ...PCT });
     o.NOPROS_NO = mk(NO, null, ''); o.NOPROS_AMT = mk(AMT, null, ''); o.NOPROS_PCT = mk(PCT, null, '');
+    /* review: 2 Korean implants 40m + GBR 6m on one tooth + crown 5m each = 56m; ses: the implants and GBR teeth each session really holds */
+    const mk2 = (pay, ses) => { const S = blankSections(); ['UR6', 'LR6'].forEach(k => S.imp.sel[k] = true); S.gbr.sel.UR6 = true;
+      S.imp.bp = { ir: '10,000,000', ko: '20,000,000', it: '25,000,000', sw: '30,000,000', rt: '21,000,000' }; S.crw.price = '5,000,000'; S.gbr.price = '6,000,000';
+      const rec = { s: S, brand: 'ko', pay, h: {} };
+      const L = ses.map(o => { const X = blankSections(), imp = {}; (o.imp || []).forEach(k => { X.imp.sel[k] = true; imp[k] = { g: 'ko' } }); (o.gbr || []).forEach(k => X.gbr.sel[k] = true); return { s: secDoc(X), imp } });
+      const T = totals(rec); return { gd: T.gd ? { d: T.gd.d, dS: T.gd.dS, dP: T.gd.dP } : null, planned: planTotal(rec), actual: surgActual(rec, L) } };
+    const P50 = { gdv: '50', gdm: 'p', gdw: 'c', gdwhy: 'x' }, ALL = [{ imp: ['UR6', 'LR6'], gbr: ['UR6'] }], ONE = [{ imp: ['UR6'], gbr: ['UR6'] }];
+    o.G_all = mk2(PCT, ALL); o.G_one = mk2(PCT, ONE); o.G_one_no = mk2(NO, ONE); o.G_gbr = mk2(PCT, [{ gbr: ['UR6'] }]); o.G_two = mk2(PCT, [ONE[0], { imp: ['LR6'] }]);
+    o.G50_all = mk2(P50, ALL); o.G50_one = mk2(P50, [{ imp: ['UR6'] }]);
     return o });
   console.log('page', JSON.stringify(r));
   // ---- the defect: planned treatment done as planned, with a general discount → no difference
@@ -49,9 +58,16 @@ try {
   ok(r.NOPROS_PCT.gd.dP === 0 && r.NOPROS_PCT.planned === 36 * M && r.NOPROS_PCT.actual === 36 * M, 'no prosthesis part, discount 10%: 36m both sides', r.NOPROS_PCT);
   // ---- a real difference stays a real difference: with a general discount it is the same amount as without one
   for (const n of ['AMT', 'PCT']) {
-    ok(r[n + '_few'].diff === r.NO_few.diff, n + ': one implant less → the same difference as without a discount (-25m)', r[n + '_few']);
     ok(r[n + '_br'].diff === r.NO_br.diff, n + ': the dearer brand → the same difference as without a discount (+10m)', r[n + '_br']);
     ok(r[n + '_more'].diff === r.NO_more.diff, n + ': one implant more → the same difference as without a discount (+25m)', r[n + '_more']) }
+  // ---- review: less prosthesis done than planned → only the discount share of the prosthesis really counted comes off (not the whole dP)
+  ok(r.AMT_few.actual === 22.3 * M && r.AMT_few.diff === -24.7 * M, 'discount 3,000,000, one implant less: real 22.3m (half of the 600,000 prosthesis share), difference -24.7m', r.AMT_few);
+  ok(r.PCT_few.actual === 20.5 * M && r.PCT_few.diff === -24.5 * M, 'discount 10%, one implant less: real 20.5m (the one crown carries 10%, not 20%), difference -24.5m', r.PCT_few);
+  ok(r.G_all.gd.dS === 4.6 * M && r.G_all.gd.dP === 1 * M && r.G_all.planned === 50.4 * M && r.G_all.actual === 50.4 * M, 'implants + GBR + crowns, 10%: planned 50.4m, real 50.4m', r.G_all);
+  ok(r.G_two.actual === 50.4 * M, 'the same in two sessions: real 50.4m', r.G_two);
+  ok(r.G_one_no.actual === 31 * M && r.G_one.actual === 25.9 * M, 'only 1 implant + its crown + GBR done (tariff 31m), 10%: real 25.9m = 31m − 4.6m − 0.5m', [r.G_one_no, r.G_one]);
+  ok(r.G_gbr.actual === 1.4 * M, 'only GBR done (no prosthesis counted), 10%: no prosthesis discount comes off (6m − 4.6m)', r.G_gbr);
+  ok(r.G50_all.actual === r.G50_all.planned && r.G50_all.planned === 28 * M && r.G50_one.actual === 0, '50%: planned treatment 28m both sides; one implant + crown: 25m − 23m − 2.5m, never below 0', [r.G50_all, r.G50_one]);
   await c.close();
   // ---- server: it records what the page sends; 0 → no pending settlement, a real difference → pending as before
   const flow = async (name, extra) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book');
