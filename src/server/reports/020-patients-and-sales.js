@@ -19,8 +19,11 @@ MR.lost = async (db, q) => {
   return { rows: Object.values(A), now: Object.values(N) };
 };
 MR.times = async (db, q) => {
-  const P = mrFilt(await mrPlans(db), q.f).filter(p => mrIn(p.cd, q));
-  const M = [['c_cons', 'پذیرش تا طرح پزشک', p => [p.arc ? '' : p.c, p.cons]], ['cons_ca', 'طرح پزشک تا تأیید بیمار', p => [p.cons, p.ca]], ['c_ca', 'پذیرش تا تأیید بیمار', p => [p.arc ? '' : p.c, p.ca]], ['ca_s1', 'تأیید تا جراحی اول', p => [p.paper ? '' : p.ca, p.s1]], /* fa1 G: a paper file has no reception / confirm day of its own, so these two waits are unknown, not zero */
+  /* fa1 O: a paper file (arc-…) has no real times — its file day, sessions, surgery end and delivery are fixed noons (arcReal, reports/013; the
+     paper form's finishedAt) and a new plan confirmed on it later starts from that day — so it is left out of every duration and of the per-doctor
+     table here (a wait of 0 days is made up, not measured); the other reports keep counting it on its real day */
+  const P = mrFilt(await mrPlans(db), q.f).filter(p => !p.arc && mrIn(p.cd, q));
+  const M = [['c_cons', 'پذیرش تا طرح پزشک', p => [p.c, p.cons]], ['cons_ca', 'طرح پزشک تا تأیید بیمار', p => [p.cons, p.ca]], ['c_ca', 'پذیرش تا تأیید بیمار', p => [p.c, p.ca]], ['ca_s1', 'تأیید تا جراحی اول', p => [p.ca, p.s1]],
     ['s1_sf', 'جراحی اول تا پایان جراحی', p => [p.s1, p.sf]], ['sf_pd', 'پایان جراحی تا تحویل پروتز', p => [p.sf, p.pdone]], ['c_pd', 'پذیرش تا تحویل پروتز', p => [p.c, p.pdone]]];
   const val = (p, fn) => { const [a, b] = fn(p); return a && b ? mrDays(a, b) : null; };
   const rows = M.map(([k, l, fn]) => Object.assign({ k, l }, mrStat(P.map(p => val(p, fn)))));
