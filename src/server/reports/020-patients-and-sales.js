@@ -20,7 +20,7 @@ MR.lost = async (db, q) => {
 };
 MR.times = async (db, q) => {
   const P = mrFilt(await mrPlans(db), q.f).filter(p => mrIn(p.cd, q));
-  const M = [['c_cons', 'پذیرش تا طرح پزشک', p => [p.c, p.cons]], ['cons_ca', 'طرح پزشک تا تأیید بیمار', p => [p.cons, p.ca]], ['c_ca', 'پذیرش تا تأیید بیمار', p => [p.c, p.ca]], ['ca_s1', 'تأیید تا جراحی اول', p => [p.ca, p.s1]],
+  const M = [['c_cons', 'پذیرش تا طرح پزشک', p => [p.c, p.cons]], ['cons_ca', 'طرح پزشک تا تأیید بیمار', p => [p.cons, p.ca]], ['c_ca', 'پذیرش تا تأیید بیمار', p => [p.paper ? '' : p.c, p.ca]], ['ca_s1', 'تأیید تا جراحی اول', p => [p.paper ? '' : p.ca, p.s1]], /* fa1 G: a paper file has no reception / confirm day of its own, so these two waits are unknown, not zero */
     ['s1_sf', 'جراحی اول تا پایان جراحی', p => [p.s1, p.sf]], ['sf_pd', 'پایان جراحی تا تحویل پروتز', p => [p.sf, p.pdone]], ['c_pd', 'پذیرش تا تحویل پروتز', p => [p.c, p.pdone]]];
   const val = (p, fn) => { const [a, b] = fn(p); return a && b ? mrDays(a, b) : null; };
   const rows = M.map(([k, l, fn]) => Object.assign({ k, l }, mrStat(P.map(p => val(p, fn)))));
@@ -32,7 +32,7 @@ MR.monthly = async (db, q) => {
   const P = mrFilt(await mrPlans(db), q.f), A = {}, ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand);
   P.forEach(p => { if (mrIn(p.cd, q)) mrAdd(A, p.cd, { recv: 1 }); const cd = mrDay(p.ca); if (p.conf && mrIn(cd, q)) mrAdd(A, cd, { conf: 1, val: p.t });
     p.ses.forEach((s, j) => { const d = mrDay(s.at); if (mrIn(d, q)) mrAdd(A, d, { ses: 1, first: j ? 0 : 1, imp: s.imp.length }); }); if (mrIn(mrDay(p.pdone), q)) mrAdd(A, mrDay(p.pdone), { pdone: 1 }); });
-  const py = await db.prepare(`SELECT plan, kind, amount, due, at FROM pays WHERE st='ok' AND kind<>'arc' AND ((kind<>'chq' AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all();
+  const py = await db.prepare(`SELECT plan, kind, amount, due, at FROM pays WHERE st='ok' AND ((kind<>'chq' AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all();
   py.results.forEach(x => { if (!all && !ids.has(x.plan)) return; mrAdd(A, x.kind === 'chq' ? x.due : mrDay(x.at), { got: Number(x.amount) || 0 }); });
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })) };
 };
