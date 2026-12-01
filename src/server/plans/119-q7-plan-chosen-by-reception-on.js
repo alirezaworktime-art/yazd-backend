@@ -11,8 +11,14 @@ async function q7Plan(db, req, role) {
      put on «نقدی کامل» before the plan was chosen (pay.m50o): the stored amount less the same cash discount unless the consultant's terms gave it to
      this plan already (j1CashOf, plans/100, decided for the chosen plan), and pay.m50o.t keeps
      the consultant's amount of the chosen plan for «طبق طرح مشاور» */
-  const N = v => Math.round(Number(v)), old = Number(o.total) || 0, hasB = !!(d.brand && d.brand !== 'ref'), sh = hasB ? j1Sheet(d, n - 1, d.brand) : 0; let total = old, pt = null, cash = null;
+  const N = v => Math.round(Number(v)), old = Number(o.total) || 0, hasB = !!(d.brand && d.brand !== 'ref'); let total = old, pt = null, cash = null;
   const cashOn = !!(d.pay.m50o && typeof d.pay.m50o === 'object');
+  /* L-old-plan-choice (owner, 2026-12-01: «the amount must follow the final treatment plan»): a plan confirmed before fa1 J has no data.q7t. For
+     plan 2+ reception's page sends the amounts of every plan (req.q7t), computed from the stored plans by the consultant's calculation (q7Tot) under
+     the consultant's terms; taken only for such a row, only when plan 1 gives back the stored total, then the path of data.q7t below */
+  let q7o = 0;
+  if (n >= 2 && !Array.isArray(d.q7t) && req.q7t != null) { const q = j1SheetIn(req.q7t, d); if (!q || !q7OldOk(d, q, n, old, hasB, cashOn)) return { ok: false, error: J1_BAD }; d.q7t = q; q7o = 1; }
+  const sh = hasB ? j1Sheet(d, n - 1, d.brand) : 0;
   const ev = await j1EvOf(db, o.id, d);
   if (n >= 2 && !(hasB ? sh : (Array.isArray(d.q7t) && d.q7t[n - 1]))) return { ok: false, error: J1_NOQ };
   if (hasB) { const want = sh ? (cashOn ? j1CashOf(d, sh, n - 1, req.parts) : sh) : old;
@@ -28,8 +34,16 @@ async function q7Plan(db, req, role) {
   d.s = all[n - 1]; d.sx = []; d.s2 = null; d.alt = { mode: 'none', text: '' }; d.pay.plater = 0; d.pay.plBy = tcut(who, 60); d.pay.plAt = now;
   if (pt) d.parts = pt; if (cash != null) d.pay.cash = cash;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
-    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut(who, 60), role, 'q7Plan', 'plan', 'طرح درمان بیمار انتخاب شد', tcut('طرح ' + n + ' از ' + all.length + ' (توسط ' + who + ') · ' + (total === old ? 'جمع طرح ' + total + ' (بدون تغییر)' : 'جمع طرح از ' + old + ' به ' + total), 300)), bump(db)]);
-  return { ok: true, pick: n, total, was: old };
+    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut(who, 60), role, 'q7Plan', 'plan', 'طرح درمان بیمار انتخاب شد', tcut('طرح ' + n + ' از ' + all.length + ' (توسط ' + who + ') · ' + (total === old ? 'جمع طرح ' + total + ' (بدون تغییر)' : 'جمع طرح از ' + old + ' به ' + total) + (q7o ? ' · مبلغ طرح‌ها از صفحه‌ی پذیرش (طرح تأییدشده پیش از fa1)' : ''), 300)), bump(db)]);
+  return { ok: true, pick: n, total, was: old, q7old: q7o || undefined };
+}
+/* L-old-plan-choice: the amounts the page sent fit the stored plan — plan n has an amount for the brand(s) it may still get, and plan 1 is the stored
+   total (with the brand; «برند بعداً»: the cheapest brand, as planTotal; «نقدی کامل»: after the same cash rule j1CashOf) */
+function q7OldOk(d, q, n, old, hasB, cashOn) {
+  const ks = hasB ? [d.brand] : PL10_B, has = x => ks.every(k => Number(x && x.t && x.t[k]) > 0);
+  if (!has(q[0]) || !has(q[n - 1])) return false;
+  const x = hasB ? Number(q[0].t[d.brand]) : Math.min(...PL10_B.map(k => Number(q[0].t[k])));
+  return x === old || (cashOn && j1CashOf(Object.assign({}, d, { q7t: q }), x, 0) === old);
 }
 STAFF_ACTIONS.q7Plan = 1;
 /* reception cannot refer to the surgeon while the plan is not chosen: the q7 part of the single fx4Gate definition (finance/053) */
