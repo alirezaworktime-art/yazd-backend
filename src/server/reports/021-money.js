@@ -5,7 +5,7 @@ async function mrPays(db, q) {
 }
 MR.rev = async (db, q) => {
   const P = mrFilt(await mrPlans(db), q.f), ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand), A = {};
-  P.forEach(p => { const d = mrDay(p.ca); if (p.conf && mrIn(d, q)) mrAdd(A, d, { val: p.t, conf: 1 }); });
+  P.forEach(p => { const d = mrDay(p.ca); if (p.conf && mrIn(d, q)) mrAdd(A, d, { val: p.t, conf: 1 }); if (p.pv != null && mrIn(p.cd, q)) mrAdd(A, p.cd, { val: p.pv, conf: 1 }); });
   (await mrPays(db, q)).forEach(x => { if (!all && !ids.has(x.plan)) return; const v = Number(x.amount) || 0, d = x.kind === 'chq' ? x.due : mrDay(x.at);
     if (x.kind === 'chq') mrAdd(A, d, x.st === 'ok' ? { chq: v } : x.st === 'bounce' ? { bounce: v } : { chqw: v }); else if (x.st === 'ok') mrAdd(A, d, x.kind === 'card' ? { card: v } : x.kind === 'arc' ? { arc: v } : { cash: v }); });
   const rf = await db.prepare(`SELECT plan, amount, paidAt FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(tehStart(q.from), tehStart(addDays(1, q.to))).all();

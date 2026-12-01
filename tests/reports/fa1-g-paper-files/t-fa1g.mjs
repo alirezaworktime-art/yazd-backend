@@ -102,4 +102,47 @@ const en = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexO
   ok(!t2.includes('پرداخت‌های پرونده‌ی کاغذی'), 'no paper row when there is no paper payment in the period', t2); }
 ok(PE.length === 0, 'no page error', PE);
 await br.close(); h.stop();
+
+/* ---- 5) review cases, on a fresh server: (a) an old-format paper file with only dated visits (no file day, no implant session) counts on the day
+        of its first visit; (b) a paper file that later gets a new confirmed plan (data.fx4c, the real confirm flow): the paper treatment stays a
+        sale of its old month, the new plan is a sale on its own confirm day, and sales + receipts still explain the debtors list ---- */
+{ const g = await start().catch(async () => { await W(3000); return start() });
+  const t0 = g.today(), d0 = n => new Date(Date.parse(t0) + n * 864e5).toISOString().slice(0, 10), OLDg = d0(-400), QA = { from: d0(-420), to: d0(-380) }, Q0 = { from: d0(-10), to: t0 };
+  const gr = (kind, per, extra) => g.must('manager', 'mgrReport', Object.assign({ kind, from: per.from, to: per.to }, extra || {}));
+  const O = await g.must('staff', 'fxArc', { id: '', by: 'منشی', arc: { name: 'کاغذی قدیمی', phone: '09139990001', nid: '', age: '50', city: 'یزد', doc: 'دکتر نمونه', file: '', imps: [], other: '', note: '', day: '', visits: [{ day: d0(-399), svc: 'روکش', cost: 2000000, paid: 0, method: 'cash' }, { day: OLDg, svc: 'ایمپلنت', cost: 5000000, paid: 3000000, method: 'cash' }], open: false } });
+  { const r = g.sql(`select substr(createdAt,1,10) c, total, surgN, json_extract(data,'$.arc.day') day, json_extract(data,'$.arc.v6') v6 from plans where id='${O.id}'`)[0];
+    ok(r.day === '' && !r.v6 && Number(r.surgN) === 0 && Number(r.total) === 7000000 && r.c >= d0(-1), 'old-format paper file stored as before: typed in today, no file day, no session, dated visits', r); }
+  const F = (await g.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'کاغذی طرح تازه', phone: '09131112233', nid: '', age: '40', city: 'یزد', doc: 'دکتر نمونه', pfile: '', lines: [imp(OLDg, 'UR5', 10000000)], pays: [cash(d0(-394), 4000000)], disc: {}, settled: false, rem: '', open: false } })).id;
+  const view = async () => { const st = await g.must('manager', 'stats', {}), S = st.S; return { st, sp: st.plans.map(r => ({ st: S[r[0]], c: String(S[r[1]] || '').slice(0, 10), d: String(S[r[2]] || '').slice(0, 10), t: r[3] })) } };
+  const conf = (sp, per) => sp.filter(p => (p.st === 'confirmed' || p.st === 'modified') && inP(p.d || p.c, per));
+  const sales = async (sp, per) => { const rv = await gr('rev', per), mo = await gr('monthly', per), sv = await gr('svc', per), c = conf(sp, per);
+    return { dashN: c.length, dashV: c.reduce((a, p) => a + p.t, 0), revN: sum(rv.rows, 'conf'), revV: sum(rv.rows, 'val'), monN: sum(mo.rows, 'conf'), monV: sum(mo.rows, 'val'), svcN: sv.plans } };
+  const same = (x, n, v) => x.dashN === n && x.revN === n && x.monN === n && x.svcN === n && x.dashV === v && x.revV === v && x.monV === v;
+  const v0 = await view(), a0 = await sales(v0.sp, QA), b0 = await sales(v0.sp, Q0);
+  ok(same(a0, 2, 17000000), 'old period: the old-format file (7M) and the paper file (10M) are confirmed plans there, in the dashboard, rev, monthly and svc', a0);
+  ok(same(b0, 0, 0), 'the period they were typed in: no confirmed plan, no value', b0);
+  { const fa = await gr('funnel', QA), fb = await gr('funnel', Q0), mo = await gr('monthly', QA), n = (x, k) => (x.rows.find(y => y.k === k) || {}).n;
+    ok(n(fa, 'recv') === 2 && n(fa, 'conf') === 2 && !n(fb, 'recv') && !n(fb, 'conf'), 'funnel: both files are received and confirmed in the old period, none in the period they were typed in', [fa.rows.map(x => [x.k, x.n]), fb.rows.map(x => [x.k, x.n])]);
+    const m = mo.rows.find(x => x.day === OLDg) || {}; ok(m.recv === 2 && m.conf === 2 && m.val === 17000000 && m.got === 3000000, 'monthly: the old-format file is on the day of its first visit, with its payment', mo.rows);
+    ok(v0.sp.filter(p => inP(p.c, QA)).length === 2 && v0.sp.filter(p => inP(p.c, Q0)).length === 0, 'dashboard: both files are received in the old period', v0.sp);
+    const ar = await gr('ar', Q0); ok((ar.rows.find(x => x.k === '4') || {}).n === 2 && sum(ar.rows, 'owe') === 4000000 + 6000000 && v0.st.debt === 10000000, 'the debt of the old-format file is aged from its visit day (not «تا ۳۰ روز»)', ar.rows); }
+  /* forty days later a new plan is confirmed on the paper file (the confirm of the consultant on the stored file) */
+  await g.travel(40); const t1 = g.today(), Q1 = { from: t1, to: t1 }, QALL = { from: d0(-420), to: t1 };
+  await g.confirm(F, 'کاغذی طرح تازه');
+  const rF = g.sql(`select total, substr(doneAt,1,10) dn, json_extract(data,'$.fx4c') c4, json_extract(data,'$.arc.vt') vt from plans where id='${F}'`)[0], TN = Number(rF.total);
+  ok(Number(rF.c4) === 1 && Number(rF.vt) === 10000000 && TN > 0 && TN !== 10000000 && rF.dn < t1, 'a new plan is confirmed on the paper file: the row keeps the paper value apart (arc.vt), its total is the new plan, doneAt is still the day it was typed in', rF);
+  const v1 = await view(), a1 = await sales(v1.sp, QA), b1 = await sales(v1.sp, Q0), c1 = await sales(v1.sp, Q1), all = await sales(v1.sp, QALL);
+  ok(JSON.stringify(a1) === JSON.stringify(a0), 'the old period reports the same confirmed plans and value as before the new plan (no past total changes)', [a0, a1]);
+  ok(same(c1, 1, TN), 'the new plan is one confirmed plan with its own value on the day it was confirmed, in the dashboard, rev, monthly and svc', c1);
+  ok(same(b1, 0, 0), 'still nothing in the period the file was typed in', b1);
+  ok(v1.sp.filter(p => p.c).length === 2 && v1.sp.length === 3, 'dashboard: the paper sale is a row without a reception day, so the patient is counted once', v1.sp);
+  { const fa = await gr('funnel', QALL), cv = await gr('conv', QALL, { p: { g: 'doc' } }), n = k => (fa.rows.find(y => y.k === k) || {}).n;
+    ok(n('recv') === 2 && n('conf') === 2 && sum(cv.rows, 'recv') === 2 && sum(cv.rows, 'conf') === 2 && sum(cv.rows, 'val') === all.revV, 'funnel / conv: two patients, and conv carries the same total value as rev', [fa.rows.map(x => [x.k, x.n]), cv.rows]);
+    const tm = await gr('times', QALL), row = k => tm.rows.find(x => x.k === k) || {};
+    ok(row('c_ca').n === 0 && row('c_cons').n === 0, 'times: the old paper day is not a reception day for the wait until the new plan', tm.rows.map(x => [x.k, x.n, x.avg])); }
+  { const ac = await g.must('accountant', 'accReport', QALL), m1 = await g.must('manager', 'm1Rep', QALL), ar = await gr('ar', QALL), rv = await gr('rev', QALL);
+    const got = sum(rv.rows, 'cash') + sum(rv.rows, 'card') + sum(rv.rows, 'chq') + sum(rv.rows, 'arc'), debt = { acc: ac.debtSum, m1: m1.debt.total, ar: sum(ar.rows, 'owe'), dash: v1.st.debt };
+    ok(all.revV === 7000000 + 10000000 + TN && got === 7000000, 'whole period: sales = both paper treatments + the new plan; receipts = the paper payments', [all, got]);
+    ok(Object.values(debt).every(x => x === all.revV - got), '«طلب از بیماران» = sales − receipts, the same in the accountant report, «مالی», «طلب کل» and the dashboard', [debt, all.revV - got]); }
+  g.stop(); }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
