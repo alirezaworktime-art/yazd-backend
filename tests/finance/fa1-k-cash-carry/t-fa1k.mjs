@@ -283,9 +283,10 @@ try {
       ok(o.ov <= 0 && o.inner === 0 && o.box[0] >= 0 && o.box[1] <= w && o.bg !== o.fg, `cash summary ${w}px ${th}: no overflow`, o);
       if (d === D1) { // rev4: the re-close with the opening message and the confirmation, inside the page
         await p.fill('#ac_open', '-5'); await p.dispatchEvent('#ac_open', 'input'); await W(150);
-        const mq = await p.evaluate(() => { const m = document.getElementById('acMsg'), R = m.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, l: Math.round(R.left), r: Math.round(R.right), sh: m.scrollHeight - m.clientHeight, fg: getComputedStyle(m).color, bg: getComputedStyle(document.body).backgroundColor } });
+        const mq = await p.evaluate(() => { const m = document.getElementById('acMsg'), R = m.getBoundingClientRect(); return { val: document.getElementById('ac_open').value, ov: document.documentElement.scrollWidth - window.innerWidth, l: Math.round(R.left), r: Math.round(R.right), sh: m.scrollHeight - m.clientHeight, fg: getComputedStyle(m).color, bg: getComputedStyle(document.body).backgroundColor } });
         await (await p.$('#acBox .fields')).screenshot({ path: join(SHOT, `cash-reclose-field-${w}-${th}.png`) }); await (await p.$('#acMsg')).screenshot({ path: join(SHOT, `cash-reclose-msg-${w}-${th}.png`) });
         ok(mq.ov <= 0 && mq.l >= 0 && mq.r <= w && mq.sh <= 1 && mq.fg !== mq.bg, `re-close opening message ${w}px ${th}: inside the page, whole text`, mq);
+        ok(mq.val === '', `typed «-5» ${w}px ${th}: the opening box is emptied, not turned into +5`, mq.val);
         await p.fill('#ac_open', '900000000'); await p.dispatchEvent('#ac_open', 'input'); await p.fill('#ac_cnt', '2000000'); await p.click('#acClose'); await W(500);
         const sq = await p.evaluate(() => { const s = document.querySelector('#uxAskSh .in'); if (!s) return null; const R = s.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, l: Math.round(R.left), r: Math.round(R.right), inner: [...s.querySelectorAll('*')].filter(e => e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX === 'visible').length } });
         if (sq) await (await p.$('#uxAskSh .in')).screenshot({ path: join(SHOT, `cash-reclose-ask-${w}-${th}.png`) });
