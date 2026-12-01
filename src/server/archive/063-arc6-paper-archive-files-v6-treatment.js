@@ -203,6 +203,7 @@ async function arc6PastPay(db, req, role) {
     if (o) {
       const d = parse(o.data, {}) || {}, paper = String(o.id).startsWith('arc-') || !!(d.h && d.h.arc), q0 = req.pay || {}, day = q0.day, td = tehranDay();
       if (isDay(day) && day < td && role !== 'accountant' && (!paper || q0.kind === 'chq') && await fx7Closed(db, day)) return { ok: false, error: FX7_CLOSED(day) };
+      if (isDay(day) && day < td && role !== 'accountant' && !paper) { const hd = await cashHold(db, day); if (hd && hd !== day) return { ok: false, error: cashHeldMsg(day, hd, 'ثبت دریافت') }; } /* fa1 K */
       if (!paper) {
         if (!isDay(day) || day >= td || day < '1990-01-01') return { ok: false, error: 'تاریخ پرداخت درست نیست.' };
         const set = await finSet(db); if (set.lockDay && day <= set.lockDay) return { ok: false, error: 'این تاریخ در دوره‌ی بسته‌شده‌ی حسابداری است (' + set.lockDay + ').' };

@@ -722,12 +722,17 @@ async function expAdd(db, req, role) {
   const e = req.e || {}, amount = Math.max(0, Math.min(1e13, parseInt(toEnD(e.amount).replace(/[^\d]/g, ''), 10) || 0));
   if (!isDay(e.day)) return { ok: false, error: 'تاریخ را درست وارد کنید.' }; if (!amount) return { ok: false, error: 'مبلغ را وارد کنید.' };
   { const set = await finSet(db); if (set.lockDay && e.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
-  if (role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(e.day).first()) return { ok: false, error: 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' };
-  await db.prepare('INSERT INTO exp (id,day,cat,amount,pay,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,0)').bind(uuid(), e.day, EXP_CAT.includes(e.cat) ? e.cat : 'other', amount, ['cash', 'card', 'bank'].includes(e.pay) ? e.pay : 'cash', tcut(e.note, 300), tcut(req.by, 60), nowIso()).run();
-  return { ok: true };
+  if (role !== 'accountant') { const hd = await cashHold(db, e.day); if (hd) return { ok: false, error: hd === e.day ? 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' : cashHeldMsg(e.day, hd, 'ثبت یا حذف هزینه‌ی') }; }
+  const pay = ['cash', 'card', 'bank'].includes(e.pay) ? e.pay : 'cash';
+  await db.prepare('INSERT INTO exp (id,day,cat,amount,pay,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,0)').bind(uuid(), e.day, EXP_CAT.includes(e.cat) ? e.cat : 'other', amount, pay, tcut(e.note, 300), tcut(req.by, 60), nowIso()).run();
+  /* fa1 K: a cash expense on a day that was not closed moves the opening of the next closed day (the accountant only: others are refused above) */
+  return { ok: true, carry: pay === 'cash' ? await cashCarry(db, e.day) : null };
 }
-async function expDel(db, req, role) { { const row = await db.prepare('SELECT day FROM exp WHERE id=?').bind(String(req.eid || '')).first(); const set = await finSet(db); if (row && set.lockDay && row.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
-  if (row && role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(row.day).first()) return { ok: false, error: 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' }; } const r = await db.prepare('UPDATE exp SET del=1 WHERE id=? AND del=0').bind(String(req.eid || '')).run(); return r.meta.changes ? { ok: true } : { ok: false, error: 'پیدا نشد.' }; }
+async function expDel(db, req, role) { const row = await db.prepare('SELECT day, pay FROM exp WHERE id=?').bind(String(req.eid || '')).first();
+  { const set = await finSet(db); if (row && set.lockDay && row.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
+    if (row && role !== 'accountant') { const hd = await cashHold(db, row.day); if (hd) return { ok: false, error: hd === row.day ? 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' : cashHeldMsg(row.day, hd, 'ثبت یا حذف هزینه‌ی') }; } }
+  const r = await db.prepare('UPDATE exp SET del=1 WHERE id=? AND del=0').bind(String(req.eid || '')).run(); if (!r.meta.changes) return { ok: false, error: 'پیدا نشد.' };
+  return { ok: true, carry: row.pay === 'cash' ? await cashCarry(db, row.day) : null }; /* fa1 K */ }
 /* fa1 C: accountant vouchers on the cash account are cash of the box too (not the vouchers finSync writes from the pays / exp / refunds rows or from the close itself, not the opening balance).
    fa1 K: x = 1 a transfer out of the box (to the bank…), x = 2 a transfer into the box, 0 any other voucher; days from..to (both included) */
 async function cashAccs(db, cashA, from, to) {
@@ -745,10 +750,13 @@ async function cashNet(db, cashA, from, to) {
   return s(pi) - s(eo) - s(ro) - t.xOut + t.xIn + t.accIn - t.accOut;
 }
 /* fa1 K (owner 2026-12-01: taking the cash to the bank must not show a shortage): the box carries over. Opening of day D = the COUNTED cash of the last closed day
-   before D + the net cash of the days between that close and D that were not closed; with no earlier close the opening is 0 (no sum of the whole history). */
-async function cashOpen(db, cashA, day) {
+   before D + the net cash of the days between that close and D that were not closed; with no earlier close the opening is 0 (no sum of the whole history), or the
+   opening the clerk counted and entered for that first close (req.opening; a first close stored with it keeps it on a re-close without one): first = true. */
+async function cashOpen(db, cashA, day, req, row) {
   const prev = await db.prepare(`SELECT day, counted FROM cash WHERE day<? ORDER BY day DESC LIMIT 1`).bind(day).first();
-  if (!prev) return { opening: 0, openDay: '', openCounted: 0, gap: null };
+  if (!prev) { const t = req && req.opening != null && String(req.opening).trim() !== '' ? Math.max(0, Math.min(1e13, parseInt(toEnD(req.opening).replace(/[^\d]/g, ''), 10) || 0)) : null;
+    const v = t != null ? t : row && row.opening != null ? Number(row.opening) || 0 : null;
+    return { opening: v || 0, openSet: v != null, first: true, openDay: '', openCounted: 0, gap: null }; }
   const g0 = addDays(1, prev.day), g1 = addDays(-1, day), net = g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0;
   return { opening: (Number(prev.counted) || 0) + net, openDay: prev.day, openCounted: Number(prev.counted) || 0, gap: g0 <= g1 ? { from: g0, to: g1, net } : null };
 }
@@ -761,9 +769,9 @@ async function cashDay(db, req) {
   const accs = await cashAccs(db, cashA, day, day), { xOut, xIn, accIn, accOut } = cashAccSum(accs);
   const sum = f => py.results.filter(p => p.st !== 'del').filter(f).reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
-  const o = await cashOpen(db, cashA, day);
+  const o = await cashOpen(db, cashA, day, req, cl.results[0]);
   /* expected = opening + cash in − cash out − transfers out of the box + transfers into the box ± other vouchers (a deposit on the same day or the next day is both right) */
-  return { ok: true, day, opening: o.opening, openDay: o.openDay, openCounted: o.openCounted, gap: o.gap, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, xOut, xIn, accIn, accOut, accX: xOut, accs,
+  return { ok: true, day, opening: o.opening, first: !!o.first, openSet: !!o.openSet, openDay: o.openDay, openCounted: o.openCounted, gap: o.gap, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, xOut, xIn, accIn, accOut, accX: xOut, accs,
     expected: o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
 }
 /* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
@@ -775,24 +783,77 @@ async function cashClose(db, req, role) {
   /* fa1 K: with the carry-over a transfer to the bank no longer pushes the expected cash below zero. Below zero is an impossible box (a count cannot be negative, so
      the close would post a surplus that does not exist): with an earlier close the records take out more than the box held; with no earlier close (opening taken as 0)
      the box held older cash (e.g. an earlier day's cash taken to the bank today) — that earlier day is closed first with its own count, then this one. */
-  if (c.expected < 0) return { ok: false, error: c.openDay ? 'طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. دریافت‌ها، هزینه‌ها، انتقال‌ها و سندهای صندوق را با حسابدار بررسی کنید.'
-    : 'صندوق تا حالا بسته نشده و موجودی اول روز صفر حساب می‌شود، ولی طبق ثبت‌ها این روز بیشتر از نقد همین روز از صندوق برداشته شده است (پول روزهای قبل)؛ صندوق بسته نمی‌شود. اول روزی را که آن پول در صندوق بود با شمارش همان روز ببندید، بعد این روز را.' };
+  /* the first close ever (no earlier close): the opening is not known from the records. Without an entered opening it is 0, which is right only for a box that held no
+     older cash; a transfer out of the box (e.g. yesterday's cash taken to the bank today) shows older cash was there, and opening 0 would turn it into a fake surplus
+     (income twice, ledger 1101 above the box): refused until the clerk enters the counted opening (0 if the box was empty) or closes the earlier day first. */
+  /* also a count above the expected cash when cash was recorded before this day (that older cash in the count would be a fake surplus too); a box with no older
+     cash record closes with opening 0 as before (a count below the expected cash is a real shortage whatever the opening: the opening is never below 0) */
+  if (c.first && !c.openSet && (c.xOut > 0 || c.expected < 0 || counted > c.expected) && await cashOlder(db, (await finSet(db)).cashAcc || '1101', c.day))
+    return { ok: false, needOpening: true, error: 'این اولین بستن صندوق است و ' + (c.xOut > 0 ? 'از صندوق به بانک یا حساب دیگر منتقل شده است' : c.expected < 0 ? 'از صندوق بیشتر از نقد همین روز برداشته شده است' : 'نقد شمرده‌شده بیشتر از نقد همین روز است') + '، پس پول روزهای قبل هم در صندوق بوده است. «موجودی اول روز» (نقد داخل صندوق در شروع این روز؛ اگر خالی بود ۰) را بنویسید، یا اول روزی را که آن پول در صندوق بود با شمارش همان روز ببندید.' };
+  if (c.expected < 0) return { ok: false, error: c.first ? 'با این موجودی اول روز، طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. موجودی اول روز و ثبت‌های این روز را بررسی کنید.'
+    : 'طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. دریافت‌ها، هزینه‌ها، انتقال‌ها و سندهای صندوق را با حسابدار بررسی کنید.' };
   /* closing a day changes the opening of the next closed day after it (its counted cash stays: it was counted); only that day, since every later day starts from its own
      close. Rows closed before fa1 K (no stored expected) are not rewritten (cashClose is the accountant's action only: ONLY in finance/049). */
   const cashA = (await finSet(db)).cashAcc || '1101';
   const nx = await db.prepare(`SELECT * FROM cash WHERE day>? ORDER BY day LIMIT 1`).bind(c.day).first();
   let nxt = null;
-  if (nx && nx.expected != null && nx.opening != null) {
+  if (nx) {
     /* the next day's opening once this close is stored: this day's count + the days between that were not closed */
-    const g0 = addDays(1, c.day), g1 = addDays(-1, nx.day), open = counted + (g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0), exp2 = Number(nx.expected) - Number(nx.opening) + open;
-    if (exp2 < 0) return { ok: false, error: 'با این شمارش، نقد مورد انتظار روز بسته‌شده‌ی بعدی کمتر از صفر می‌شود؛ صندوق بسته نمی‌شود. شمارش این روز و ثبت‌های روزهای بعد را بررسی کنید.' };
-    if (exp2 !== Number(nx.expected)) nxt = { day: nx.day, opening: open, expected: exp2, diff: (Number(nx.counted) || 0) - exp2, was: Number(nx.diff) || 0 };
+    const k = await cashCarryCalc(db, cashA, nx, c.day, counted);
+    if (k && k.expected < 0) return { ok: false, error: 'با این شمارش، نقد مورد انتظار روز بسته‌شده‌ی بعدی کمتر از صفر می‌شود؛ صندوق بسته نمی‌شود. شمارش این روز و ثبت‌های روزهای بعد را بررسی کنید.' };
+    if (k && (k.expected !== Number(nx.expected) || k.diff !== Number(nx.diff))) nxt = k;
   }
   const ops = [db.prepare('INSERT INTO cash (day,cashIn,cardIn,chqN,chqSum,cashOut,counted,diff,note,by,at,opening,xOut,xIn,accIn,accOut,expected) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET cashIn=excluded.cashIn, cardIn=excluded.cardIn, chqN=excluded.chqN, chqSum=excluded.chqSum, cashOut=excluded.cashOut, counted=excluded.counted, diff=excluded.diff, note=excluded.note, by=excluded.by, at=excluded.at, opening=excluded.opening, xOut=excluded.xOut, xIn=excluded.xIn, accIn=excluded.accIn, accOut=excluded.accOut, expected=excluded.expected')
     .bind(c.day, c.cashIn, c.cardIn, c.chqN, c.chqSum, c.cashOut, counted, counted - c.expected, tcut(req.note, 300), tcut(req.by, 60), nowIso(), c.opening, c.xOut, c.xIn, c.accIn, c.accOut, c.expected)];
   if (nxt) ops.push(db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(nxt.opening, nxt.expected, nxt.diff, nxt.day));
   await db.batch(ops);
   return { ok: true, diff: counted - c.expected, expected: c.expected, opening: c.opening, next: nxt };
+}
+/* fa1 K: a closed day's opening counts the days before it that were not closed (back to the close before them). So a record on such a gap day changes a close that is
+   already stored: only the accountant may add / change / delete it (like a record on a closed day), and the next closed day's opening / expected / diff then follow
+   (its count stays: it was counted), so ledger 1101 keeps = counted cash and the same money is never both a «کسری» and an expense.
+   cashHold: '' or the closed day that holds day d: the day itself when it is closed, or the next closed day after it when that close carries over from a close
+   before d (rows closed before fa1 K have no stored opening and never depended on other days; days before the first close are not carried). */
+async function cashHold(db, day) {
+  if (!isDay(day)) return '';
+  const r = await db.prepare(`SELECT day, opening, expected FROM cash WHERE day>=? ORDER BY day LIMIT 1`).bind(day).first();
+  if (!r) return ''; if (r.day === day) return day;
+  if (r.opening == null || r.expected == null) return '';
+  return (await db.prepare(`SELECT day FROM cash WHERE day<? LIMIT 1`).bind(day).first()) ? r.day : '';
+}
+const cashHeldMsg = (day, hd, what) => 'صندوق روز ' + ux2J(hd) + ' بسته شده و موجودی اول آن روز، نقد روز ' + ux2J(day) + ' (که بسته نشده) را هم حساب کرده است؛ ' + what + ' این روز فقط با حسابدار ممکن است.';
+/* any cash record (cash receipt, cash expense, cash refund, accountant voucher on the cash account) on a day before `day` */
+async function cashOlder(db, cashA, day) {
+  const a = tehStart(day), [p, e, r] = await db.batch([db.prepare(`SELECT 1 x FROM pays WHERE kind='cash' AND COALESCE(st,'')<>'del' AND at<? LIMIT 1`).bind(a),
+    db.prepare(`SELECT 1 x FROM exp WHERE del=0 AND pay='cash' AND day<? LIMIT 1`).bind(day), db.prepare(`SELECT 1 x FROM refunds WHERE st='paid' AND method='cash' AND paidAt<? LIMIT 1`).bind(a)]);
+  return !!(p.results.length || e.results.length || r.results.length || (await cashAccs(db, cashA, '1900-01-01', addDays(-1, day))).length);
+}
+/* the carry-over of closed row nx when the close before it is (prevDay, prevCounted): null for a row closed before fa1 K */
+async function cashCarryCalc(db, cashA, nx, prevDay, prevCounted) {
+  if (!nx || nx.expected == null || nx.opening == null) return null;
+  const g0 = addDays(1, prevDay), g1 = addDays(-1, nx.day), open = (Number(prevCounted) || 0) + (g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0), exp2 = Number(nx.expected) - Number(nx.opening) + open;
+  return { day: nx.day, opening: open, expected: exp2, diff: (Number(nx.counted) || 0) - exp2, was: Number(nx.diff) || 0 };
+}
+/* after a cash record on day d (not closed) changed: the next closed day follows; returns what moved or null */
+async function cashCarry(db, day) {
+  try {
+    if (!isDay(day) || await db.prepare(`SELECT day FROM cash WHERE day=?`).bind(day).first()) return null;
+    const nx = await db.prepare(`SELECT * FROM cash WHERE day>? ORDER BY day LIMIT 1`).bind(day).first(); if (!nx) return null;
+    const prev = await db.prepare(`SELECT day, counted FROM cash WHERE day<? ORDER BY day DESC LIMIT 1`).bind(nx.day).first(); if (!prev) return null;
+    const set = await finSet(db); if (set.lockDay && nx.day <= set.lockDay) return null;
+    const k = await cashCarryCalc(db, set.cashAcc || '1101', nx, prev.day, prev.counted);
+    if (!k || (k.opening === Number(nx.opening) && k.expected === Number(nx.expected) && k.diff === Number(nx.diff))) return null;
+    await db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.day).run(); return k;
+  } catch (e) { return null; }
+}
+/* every closed day after the accounting lock (finSync, when a cash record, a close or a voucher on the cash account changed): catches the records changed by other paths
+   (an accountant's voucher or transfer on a gap day, a payment changed on a past day); returns how many rows moved */
+async function cashCarryAll(db, cashA) {
+  const rows = (await db.prepare(`SELECT day, counted, opening, expected, diff FROM cash ORDER BY day`).all()).results, lock = (await finSet(db)).lockDay || ''; let n = 0;
+  for (let i = 1; i < rows.length; i++) { const nx = rows[i]; if (nx.opening == null || nx.expected == null || (lock && nx.day <= lock)) continue;
+    const k = await cashCarryCalc(db, cashA, nx, rows[i - 1].day, rows[i - 1].counted);
+    if (k && (k.opening !== Number(nx.opening) || k.expected !== Number(nx.expected) || k.diff !== Number(nx.diff))) { await db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.day).run(); n++; } }
+  return n;
 }
 async function accReport(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = tehStart(from), b = tehStart(addDays(1, to));
@@ -869,6 +930,7 @@ const partyOfPlan = plan => String(plan || '').startsWith('x:') ? String(plan) :
 let FIN_SYNC_AT = 0, FIN_FP = '';
 /* finSync — one definition with the patch layers M3 (finance/077: before the sync, the bank account of each payee and the closed period are loaded for the cheque vouchers) and pros2
    (the base, after it). */
+let CASH_FP = ''; /* fa1 K */
 async function finSync(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return;
   /* M3 */
@@ -878,6 +940,10 @@ async function finSync(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return; FIN_SYNC_AT = Date.now();
   const [f1, f2, f3, f4] = await db.batch([db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s, SUM(CASE st WHEN 'ok' THEN 1 WHEN 'bounce' THEN 2 ELSE 0 END) k FROM pays`), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(del) d, SUM(amount) s FROM exp'), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash'), db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s FROM refunds WHERE st='paid'`)]);
   const f5 = await db.prepare(`SELECT COUNT(*) n, MAX(updatedAt) u, SUM(total) t FROM plans WHERE id >= 'arc-' AND id < 'arc.'`).first(); /* perf2: paper files */
+  /* fa1 K: the closed days' carry-over follows the records of the days between closes (cashCarryAll), when a cash record, a close or a voucher on the cash account changed */
+  try { const cA = (await finSet(db)).cashAcc || '1101', v = await db.prepare(`SELECT COUNT(*) n, SUM(l.dr) d, SUM(l.cr) c, MAX(d.no) m FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND NOT (COALESCE(d.by,'')='خودکار' AND COALESCE(d.src,'') IN ('pay','exp','rfd','cash'))`).bind(cA).first(),
+      k = await db.prepare(`SELECT COUNT(*) n, SUM(counted) c, MAX(at) a FROM cash`).first(), cfp = JSON.stringify([f1.results[0], f2.results[0], f4.results[0], v, k, cA]);
+    if (force || cfp !== CASH_FP) { if (await cashCarryAll(db, cA)) f3.results[0] = await db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash').first(); CASH_FP = cfp; } } catch (e) { }
   const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5]);
   if (!force && fp === FIN_FP) return;
   const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY rowid LIMIT 1`).first() || {}).acc || '1103';

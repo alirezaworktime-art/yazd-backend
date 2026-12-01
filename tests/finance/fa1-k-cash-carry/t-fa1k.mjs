@@ -35,7 +35,7 @@ try {
   const vOld = await mv({ t: 'xfer', day: D1, amount: 5 * M, from: '1101', to: bank });
   c = await cd(D1); ok(c.opening === 0 && c.xOut === 5 * M && c.expected === -3 * M, 'first close day with 5M of older cash to the bank: expected −3M', c);
   let r = await close(D1, 2 * M); await sync();
-  ok(r.ok === false && /تا حالا بسته نشده/.test(r.error || '') && /اول روزی را/.test(r.error || '') && !row(D1) && docs('cash').length === 0, 'first close below zero refused with what to do (close the earlier day first), no row, no voucher', r);
+  ok(r.ok === false && r.needOpening === true && /اولین بستن صندوق/.test(r.error || '') && /موجودی اول روز/.test(r.error || '') && /اول روزی را/.test(r.error || '') && !row(D1) && docs('cash').length === 0, 'first close with older cash to the bank refused with what to do (enter the opening or close the earlier day first), no row, no voucher', r);
   // the accountant closes the earlier day with its count first: then the first day opens from it and closes with no difference
   r = await close(D0, 50 * M); await sync(); ok(r.ok && r.diff === 0 && row(D0).opening === 0, 'the earlier day closed first with its own count (50M), no difference', r);
   c = await cd(D1); ok(c.openDay === D0 && c.opening === 50 * M && c.expected === 47 * M, 'then the first day opens with 50M: 50M + 2M − 5M = 47M', c);
@@ -117,6 +117,77 @@ try {
   r = await close(D7, 400000); await sync(); ok(r.ok && r.diff === 0, 'once the records are fixed the day closes (0.4M)', r);
   ok(led(`and l.day>='${D1}'`) === 400000, 'ledger 1101 = counted cash 0.4M', led(`and l.day>='${D1}'`));
 
+  // ---- 9) review (rev3): the owner's case on the FIRST close ever, and a late record on a day before a closed day
+  const kit = async g => {
+    const nm = 'بیمار صندوق بازبینی', pid0 = await g.add(nm); await g.plan(pid0, nm); await g.confirm(pid0, nm, 'book');
+    const pay = amount => { const pid = uuid(); return g.must('consultant', 'payAdd', { id: pid0, pid, pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'مشاور', note: '' }, sendId: uuid() }).then(() => pid); };
+    const cat = await g.must('accountant', 'finCatalog', {});
+    return { pay, mv: m => g.must('accountant', 'finMove', { sendId: uuid(), m }), cd: day => g.must('accountant', 'cashDay', { day }),
+      close: (day, counted, x = {}) => g.call('accountant', 'cashClose', { day, counted, note: '', by: 'acc', ...x }), row: day => g.sql(`select * from cash where day='${day}'`)[0],
+      led: (w = '') => g.sql(`select coalesce(sum(l.dr-l.cr),0) s from fin_line l join fin_doc d on d.id=l.doc where l.live=1 and l.acc='1101' and coalesce(d.src,'')<>'open' ${w}`)[0].s,
+      docs: () => g.sql(`select d.desc, l.acc, l.dr, l.cr, d.day from fin_doc d join fin_line l on l.doc=d.id where d.src='cash' and d.st='ok' and l.live=1 order by d.no`),
+      sync: () => g.must('accountant', 'finSync', {}), bank: ((cat.banks || []).find(b => b.kind === 'bank') || {}).acc };
+  };
+  { const g = await A.start(); try { const k = await kit(g);
+    // P1: 3M received on day 0 (never closed); day 1: 5M in, yesterday's 3M to the bank. The box holds 5M.
+    await k.pay(3 * M); await g.travel(1); const E1 = g.today(); await k.pay(5 * M); await k.mv({ t: 'xfer', day: E1, amount: 3 * M, from: '1101', to: k.bank });
+    c = await k.cd(E1); ok(c.first === true && c.openSet === false && c.opening === 0 && c.xOut === 3 * M && c.expected === 2 * M, 'P1 first close day: no earlier close, opening not entered (0), expected 2M', c);
+    r = await k.close(E1, 5 * M); await k.sync();
+    ok(r.ok === false && r.needOpening === true && /موجودی اول روز/.test(r.error || '') && !k.row(E1) && k.docs().length === 0 && k.led() === 5 * M, 'P1 first close with a transfer out and no opening: refused (no fake «اضافه» to 4104), no row, ledger 1101 = 5M = box', [r, k.docs(), k.led()]);
+    r = await k.close(E1, 5 * M, { opening: '۳٬۰۰۰٬۰۰۰' }); await k.sync();
+    ok(r.ok && r.diff === 0 && r.opening === 3 * M && r.expected === 5 * M && k.docs().length === 0, 'P1 with the counted opening 3M: 3M + 5M − 3M = 5M, no difference, no voucher', [r, k.docs()]);
+    ok(k.row(E1).opening === 3 * M && k.row(E1).expected === 5 * M && k.row(E1).diff === 0 && k.led() === 5 * M, 'P1 row stores the entered opening; ledger 1101 = counted 5M', [k.row(E1), k.led()]);
+    c = await k.cd(E1); ok(c.first && c.openSet && c.opening === 3 * M && c.expected === 5 * M && c.closed.expected === 5 * M, 'P1 cashDay of the closed first day: the stored opening, live = stored', c);
+    r = await k.close(E1, 5 * M); ok(r.ok && r.diff === 0 && k.row(E1).opening === 3 * M, 'P1 re-close without an opening keeps the stored one', [r, k.row(E1)]);
+    await g.travel(1); const E2 = g.today(); c = await k.cd(E2); ok(c.first === false && c.openDay === E1 && c.opening === 5 * M, 'P1 next day opens from the count 5M', c);
+  } finally { g.stop() } }
+  { const g = await A.start(); try { const k = await kit(g);
+    // P3: older cash in the box and no transfer: a count above the day's cash would be a fake surplus too
+    await k.pay(3 * M); await g.travel(1); const E1 = g.today(); await k.pay(5 * M);
+    r = await k.close(E1, 8 * M); await k.sync();
+    ok(r.ok === false && r.needOpening === true && /نقد شمرده‌شده بیشتر/.test(r.error || '') && !k.row(E1) && k.docs().length === 0 && k.led() === 8 * M, 'P3 first close, older cash in the count, no opening: refused (no fake «اضافه»), ledger 1101 = 8M = box', [r, k.docs(), k.led()]);
+    r = await k.close(E1, 8 * M, { opening: '3000000' }); await k.sync();
+    ok(r.ok && r.diff === 0 && r.expected === 8 * M && k.docs().length === 0 && k.led() === 8 * M, 'P3 with the opening 3M: expected 8M, no difference, no voucher, ledger 1101 = counted', [r, k.docs(), k.led()]);
+  } finally { g.stop() } }
+  { const g = await A.start(); try { const k = await kit(g);
+    // P4: the first close of a box with no older cash record needs no opening (0), and a real surplus is still posted
+    const E0 = g.today(); await k.pay(5 * M); c = await k.cd(E0); ok(c.first && c.opening === 0 && c.expected === 5 * M, 'P4 first day, no older cash: opening 0', c);
+    r = await k.close(E0, 6 * M); await k.sync();
+    ok(r.ok && r.diff === M && k.docs().some(x => x.acc === '4104' && x.cr === M) && k.led() === 6 * M, 'P4 no older cash: closes with opening 0, a real 1M surplus to 4104, ledger 1101 = counted 6M', [r, k.docs(), k.led()]);
+  } finally { g.stop() } }
+  { const g = await A.start(); try { const k = await kit(g);
+    // P2: F1 closed 1M; F2 1M in (a 100k cash expense paid but not recorded); F3 1M in; F3 counted 2.9M → a real 100k shortage at that time
+    const F0 = g.today(); await g.travel(1); const F1 = g.today(); await k.pay(1 * M); r = await k.close(F1, 1 * M); ok(r.ok && r.diff === 0, 'P2 F1 closed 1M', r);
+    await g.travel(1); const F2 = g.today(); const p2 = await k.pay(1 * M); await g.travel(1); const F3 = g.today(); await k.pay(1 * M);
+    r = await k.close(F3, 2900000); await k.sync(); ok(r.ok && r.diff === -100000 && k.led() === 2900000, 'P2 F3 closed with a 100k shortage, ledger 2.9M', [r, k.led()]);
+    for (const role of ['consultant', 'manager']) { const e = await g.call(role, 'expAdd', { sendId: uuid(), e: { day: F2, cat: 'supply', amount: 100000, pay: 'cash', note: 'دیر ثبت شد' } });
+      ok(e.ok === false && /بسته شده و موجودی اول آن روز/.test(e.error || '') && /فقط با حسابدار/.test(e.error || ''), 'P2 ' + role + ': a late expense on F2 (before the closed F3) is refused with the reason', e); }
+    { const e = await g.call('consultant', 'paySet', { pid: p2, st: 'del', note: 'آزمون' }); ok(e.ok === false && /بسته شده و موجودی اول آن روز/.test(e.error || ''), 'P2 consultant cannot delete the F2 cash payment either', e); }
+    { const e = await g.call('consultant', 'expAdd', { sendId: uuid(), e: { day: F0, cat: 'supply', amount: 10000, pay: 'cash', note: 'پیش از اولین بستن' } }); ok(e.ok === true, 'P2 a day before the first close is not held (no close carries it)', e); }
+    { const e = await g.call('consultant', 'expAdd', { sendId: uuid(), e: { day: g.today(), cat: 'supply', amount: 10000, pay: 'card', note: 'امروز' } }); ok(e.ok === false, 'P2 F3 itself is closed (as before)', e); }
+    // the accountant records it: F3 follows (opening 1.9M, expected 2.9M, diff 0), the shortage voucher goes, ledger 1101 = counted
+    let e = await g.must('accountant', 'expAdd', { sendId: uuid(), e: { day: F2, cat: 'supply', amount: 100000, pay: 'cash', note: 'دیر ثبت شد' } }); await k.sync();
+    ok(e.carry && e.carry.day === F3 && e.carry.opening === 1900000 && e.carry.expected === 2900000 && e.carry.diff === 0 && e.carry.was === -100000, 'P2 accountant expAdd on F2 moves F3 (opening 1.9M, expected 2.9M, diff 0)', e);
+    ok(k.row(F3).counted === 2900000 && k.row(F3).opening === 1900000 && k.row(F3).expected === 2900000 && k.row(F3).diff === 0, 'P2 F3 row: count kept, opening / expected / diff follow', k.row(F3));
+    ok(k.docs().length === 0 && k.led(`and l.day>='${F1}'`) === 2900000, 'P2 no «کسری» left next to the expense; ledger 1101 = counted 2.9M', [k.docs(), k.led(`and l.day>='${F1}'`)]);
+    c = await k.cd(F3); ok(c.closed.diff === 0 && c.closed.expected === c.expected, 'P2 F3 screen: stored = live (no stale note)', [c.closed, c.expected]);
+    const eid = g.sql(`select id from exp where day='${F2}' and note='دیر ثبت شد'`)[0].id;
+    { const x = await g.call('consultant', 'expDel', { eid }); ok(x.ok === false && /بسته شده و موجودی اول آن روز/.test(x.error || ''), 'P2 consultant cannot delete it either', x); }
+    // an accountant's voucher on the gap day (another path): finSync brings F3 along
+    const v = await k.mv({ t: 'pay', day: F2, amount: 50000, from: '1101', acc: '6109', desc: 'پرداخت از صندوق' }); await k.sync();
+    ok(k.row(F3).opening === 1850000 && k.row(F3).diff === 50000 && k.led(`and l.day>='${F1}'`) === 2900000, 'P2 a voucher of 50k on F2: F3 opening 1.85M, diff +50k, ledger 1101 still 2.9M', [k.row(F3), k.led(`and l.day>='${F1}'`)]);
+    await g.must('accountant', 'finDocVoid', { did: v.id, note: 'آزمون' }); await k.sync();
+    ok(k.row(F3).opening === 1900000 && k.row(F3).diff === 0 && k.docs().length === 0 && k.led(`and l.day>='${F1}'`) === 2900000, 'P2 voucher voided: F3 back to diff 0', [k.row(F3), k.docs()]);
+    // the accountant deletes the expense again: the shortage comes back
+    e = await g.must('accountant', 'expDel', { eid }); await k.sync();
+    ok(e.carry && e.carry.day === F3 && e.carry.diff === -100000 && k.row(F3).diff === -100000 && k.docs().some(x => x.acc === '6110' && x.dr === 100000) && k.led(`and l.day>='${F1}'`) === 2900000, 'P2 accountant expDel: F3 shortage 100k again, ledger 1101 = counted', [e, k.row(F3), k.docs()]);
+    // a card expense on the gap day moves no cash
+    e = await g.must('accountant', 'expAdd', { sendId: uuid(), e: { day: F2, cat: 'supply', amount: 70000, pay: 'card', note: 'کارتی' } }); ok(e.carry === null && k.row(F3).diff === -100000, 'P2 a card expense on F2 does not move F3', e);
+    // the accountant deletes the F2 cash payment: F3 follows
+    e = await g.must('accountant', 'paySet', { pid: p2, st: 'del', note: 'آزمون' }); await k.sync();
+    ok(e.carry && e.carry.day === F3 && e.carry.opening === 1 * M && e.carry.expected === 2 * M && e.carry.diff === 900000 && k.led(`and l.day>='${F1}'`) === 2900000, 'P2 accountant deletes the F2 payment: F3 opening 1M, expected 2M, +0.9M; ledger 1101 = counted', [e, k.led(`and l.day>='${F1}'`)]);
+  } finally { g.stop() } }
+
   // ---- 8) the page: labels and stored values, desktop / phone, light / dark
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await br.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await ctx.route(/googleapis|gstatic/, x => x.abort());
@@ -140,13 +211,23 @@ try {
   ok(row(D8) && row(D8).diff === 0, 'closing from the page stores the day with no difference', row(D8));
   // a day before any close (D0, never closed): opening 0 with the note on older cash
   t = await view(D0); ok(t.includes('صندوق قبلاً بسته نشده است') && t.includes('اول آن روز را با شمارش همان روز ببندید') && t.includes('۵۰٬۰۰۰٬۰۰۰') && !t.includes('اختلاف'), 'never-closed day: opening 0 note, expected 50M, no difference line', t);
+  { const has = await p.$('#ac_open'); ok(!!has, 'never-closed day: the «موجودی اول روز» field of the first close is shown');
+    if (has) { await p.fill('#ac_open', '1000000'); await p.dispatchEvent('#ac_open', 'input'); await W(200); const v = await p.evaluate(() => [document.getElementById('acOpenV').textContent, document.getElementById('acExpV').textContent, document.getElementById('ac_open').value]);
+      ok(v[0].includes('۱٬۰۰۰٬۰۰۰') && v[1].includes('۵۱٬۰۰۰٬۰۰۰') && v[2] === '۱٬۰۰۰٬۰۰۰', 'typing the opening moves the opening and expected on screen (1M + 50M = 51M)', v); } }
+  t = await view(D8); ok(!(await p.$('#ac_open')), 'a day after a close has no opening field (it comes from the last count)');
   // Screenshots (closed day, old-style closed row, never-closed day):
   for (const [w, ht] of [[1400, 900], [375, 812]]) for (const th of ['light', 'dark']) {
     await p.setViewportSize({ width: w, height: ht }); await p.evaluate(x => { document.documentElement.dataset.theme = x }, th);
     for (const d of [D8, D2, D0]) { await view(d);
       const o = await p.evaluate(() => { const b = document.querySelector('#acBox .diffbox'), R = b.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, box: [Math.round(R.left), Math.round(R.right)], inner: [...b.querySelectorAll('*')].filter(e => e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX === 'visible').length, bg: getComputedStyle(b).backgroundColor, fg: getComputedStyle(b.querySelector('td')).color } });
       await (await p.$('#acBox .diffbox')).screenshot({ path: join(SHOT, `cash-${d === D8 ? 'closed-new' : d === D2 ? 'old-row' : 'never-closed'}-${w}-${th}.png`) });
-      ok(o.ov <= 0 && o.inner === 0 && o.box[0] >= 0 && o.box[1] <= w && o.bg !== o.fg, `cash summary ${w}px ${th}: no overflow`, o); } }
+      ok(o.ov <= 0 && o.inner === 0 && o.box[0] >= 0 && o.box[1] <= w && o.bg !== o.fg, `cash summary ${w}px ${th}: no overflow`, o);
+      if (d === D0) { const fl = await p.$('#ac_open');
+        const q = await p.evaluate(() => { const i = document.getElementById('ac_open'), b = i.closest('.fields'), R = b.getBoundingClientRect(), I = i.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, box: [Math.round(R.left), Math.round(R.right)], inp: [Math.round(I.left), Math.round(I.right)], fg: getComputedStyle(i.closest('label')).color, bg: getComputedStyle(i).backgroundColor, inner: [...b.querySelectorAll('*')].filter(e => e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX === 'visible').length } });
+        await (await p.$('#acBox .fields')).screenshot({ path: join(SHOT, `cash-first-open-field-${w}-${th}.png`) });
+        { const nt = await p.$('#acOpenNote'); const R = nt && await nt.boundingBox(); if (nt) await nt.screenshot({ path: join(SHOT, `cash-first-open-note-${w}-${th}.png`) });
+          ok(!!nt && R.x >= 0 && R.x + R.width <= w + 0.5, `first-close note ${w}px ${th}: inside the page`, R); }
+        ok(!!fl && q.ov <= 0 && q.inner === 0 && q.box[0] >= 0 && q.box[1] <= w && q.inp[0] >= 0 && q.inp[1] <= w && q.fg !== q.bg, `first-close opening field ${w}px ${th}: no overflow`, q); } } }
   ok(PE.length === 0, 'no page errors', PE);
   console.log('screenshots: ' + SHOT);
 } catch (e) { console.log('ERR', e.stack || e.message); bad++ }
