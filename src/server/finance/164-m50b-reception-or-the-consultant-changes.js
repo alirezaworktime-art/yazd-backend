@@ -4,7 +4,8 @@
    server accepts only the total that the cash discount explains (helpers in plans/100): «cash» = total - the discount, «plan» = the total that gives
    today's total after the discount — exactly the consultant's amount when it is known (pay.m50o.t: the total before «cash», or the
    amount of the plan reception chose meanwhile, q7Plan; else the one plan left in data.q7t). One cash rule for both
-   actions: j1Cash (plans/100). «cash» is refused when the plan is 100% cash with discount already, and after the surgery day (then m52SurgDisc). ---------- */
+   actions: j1Cash (plans/100). «cash» is refused when the plan is 100% cash with discount already, and after the surgery day (then m52SurgDisc;
+   on a paper file with a new confirmed plan, data.fx4c, only sessions done on the site count, not the paper course's, x.arc). ---------- */
 const M50_K = ['cs', 'cp', 'cash', 'n1', 'n3', 'disc', 'opt', 'mode'];
 async function m50PayMode(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
@@ -22,7 +23,7 @@ async function m50PayMode(db, req, role) {
   if (mode === 'cash') {
     if (total > old) return { ok: false, error: 'مبلغ نقدی نباید از جمع طرح بیشتر باشد؛ صفحه را تازه کنید.' };
     if (j1DiscOn(d, old)) return { ok: false, error: 'طرح مشاور خودش ۱۰۰٪ نقد با تخفیف است.' };
-    { const sg = parse(o.surg, null); if (sg && (sg.sessions || []).length) return { ok: false, error: 'بعد از روز جراحی تخفیف نقدی فقط روی پارت جراحی است؛ «نقد جراحی با تخفیف» را بزنید.' }; }
+    { const sg = parse(o.surg, null); if (sg && (sg.sessions || []).some(x => x && !(d.fx4c && x.arc))) return /* a new plan confirmed on a paper file (fx4c): the paper course's sessions (x.arc) are not its surgery */ { ok: false, error: 'بعد از روز جراحی تخفیف نقدی فقط روی پارت جراحی است؛ «نقد جراحی با تخفیف» را بزنید.' }; }
     const cq = await db.prepare("SELECT COUNT(*) c FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','ok')").bind(o.id).first();
     if (cq && Number(cq.c) > 0) return { ok: false, error: 'برای این بیمار چک ثبت شده است؛ اول چک‌ها را در «پرداخت‌ها» حذف کنید، بعد «نقدی کامل» را بزنید.' };
     const keep = {}; M50_K.forEach(k => { if (d.pay[k] !== undefined) keep[k] = d.pay[k]; }); keep.t = old; d.pay.m50o = keep; /* t: the consultant's amount, for «طبق طرح مشاور» */
