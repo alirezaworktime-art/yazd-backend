@@ -1,6 +1,8 @@
 // t-fa1j (server + page), work item fa1 J — audit integrity/1, balance/0, balance/5, integrity/4:
 // reception's three changes of a confirmed plan (m50PayMode, pl10Brand, q7Plan) take only the total the server can redo; before / after in the
 // history; «آخرین مبلغ پذیرفته‌شده» and the version follow; an older stale ctot is read right without rewriting the row.
+// Review fixes: «نقدی کامل» before the plan is chosen (q7Plan takes the cash amount, back = the consultant's amount), a fresh save from a device whose clock
+// is behind, «not under what was paid» with an open edit, the accepted amount of old rows read from the history line «جمع طرح از X به Y».
 // Run: WORKER=<bundle> node t-fa1j.mjs   (node scripts/run-test.mjs tests/finance/fa1-j-plan-total/t-fa1j.mjs)
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -81,6 +83,64 @@ try {
     const q = sub(REC.confirm[0].req, id, name); q.record.data = row(id).d; q.record.data.s.ext.sel = ['LL6']; q.record.data._v = ver(id); q.record.data.updatedAt = new Date(Date.now() + 3000).toISOString(); q.record.total = 60000000;
     const s = await h.call('consultant', 'save', { record: q.record }); const r1 = row(id), b1 = await bal(id);
     ok(s.ok && r1.total === 60000000 && b1.total === 51000000, 'an unaccepted edit (60,000,000) is still not owed: the debt stays 51,000,000', { row: r1.total, bal: b1.total }); }
+  // =========================================================== 2b) review fixes
+  const altQ = q => { q.record.data.pay.plater = 1; q.record.data.alt = { mode: 'full', text: '' }; const s2 = JSON.parse(JSON.stringify(q.record.data.s)); s2.imp.sel = s2.imp.sel.concat(['UL6']); q.record.data.sx = [s2]; q.record.data.s2 = s2; const b = q.record.data.brand; q.record.data.q7t = [{ t: { [b]: 51000000 } }, { t: { [b]: 65500000 } }] };
+  const CASH = { mode: 'cash', total: 48000000, parts: { S: 30000000, P: 21000000 } };
+  { // «نقدی کامل» before reception chooses the plan, then the plan (plan 1)
+    const name = 'نقد قبل از طرح الف', id = await mk(name); const c = await cf(id, name, altQ); ok(c.ok && row(id).q7t && row(id).q7t.length === 2, 'two plans to choose, amounts stored', c);
+    let r = await h.call('staff', 'm50PayMode', { id, ...CASH }); ok(r.ok === true && row(id).total === 48000000 && row(id).pay.plater === 1, '«نقدی کامل» while the plan is still to be chosen', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 51000000, parts: { S: 30000000, P: 21000000 } }); const r0 = row(id);
+    ok(r.ok === false && r0.total === 48000000 && r0.pay.plater === 1 && !!r0.pay.m50o, 'plan 1 with the amount without the cash discount (stale sheet) is refused; the discount stays', { r, total: r0.total });
+    r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 48000000, parts: { S: 30000000, P: 21000000 } }); const r1 = row(id);
+    ok(r.ok === true && r1.total === 48000000 && r1.pay.plater === 0 && !!r1.pay.m50o && r1.ctot === 48000000, 'plan 1 with the page amount in cash mode (48,000,000) is stored, still cash', { r, total: r1.total, ctot: r1.ctot });
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 54000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === false && row(id).total === 48000000, '«طبق طرح مشاور» with 54,000,000 (nobody computed it) is refused', r);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 51000000, parts: { S: 30000000, P: 21000000 } }); const r2 = row(id);
+    ok(r.ok === true && r2.total === 51000000 && r2.ctot === 51000000 && !r2.pay.m50o, '«طبق طرح مشاور» gives exactly the consultant amount of plan 1 (51,000,000)', { r, total: r2.total }); }
+  { // the same with plan 2
+    const name = 'نقد قبل از طرح ب', id = await mk(name); await cf(id, name, altQ); let r = await h.call('staff', 'm50PayMode', { id, ...CASH }); ok(r.ok === true, 'cash first (plan 2 file)', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 65500000, parts: { S: 44500000, P: 21000000 } }); ok(r.ok === false && row(id).total === 48000000 && row(id).pay.plater === 1, 'plan 2 at its amount without the cash discount (65,500,000) is refused in cash mode', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 62000000, parts: { S: 41000000, P: 21000000 } }); ok(r.ok === false && row(id).pay.plater === 1, 'plan 2 with another discount (62,000,000) is refused', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 62500000, parts: { S: 41500000, P: 21000000 } }); const r1 = row(id);
+    ok(r.ok === true && r1.total === 62500000 && r1.ctot === 62500000 && !!r1.pay.m50o && r1.pay.plater === 0, 'plan 2 with the cash amount (65,500,000 less 5% rounded = 62,500,000) is stored', { r, total: r1.total });
+    const e = ev(id, 'q7Plan'); ok(e.length === 1 && e[0].detail.includes('از 48000000 به 62500000'), 'history: the total before and after', e);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 66000000, parts: { S: 45000000, P: 21000000 } }); ok(r.ok === false && row(id).total === 62500000, 'back with a neighbour of the plan-2 amount (66,000,000) is refused', r);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 65500000, parts: { S: 44500000, P: 21000000 } }); const r2 = row(id);
+    ok(r.ok === true && r2.total === 65500000 && r2.ctot === 65500000 && !r2.pay.m50o, '«طبق طرح مشاور» gives exactly the consultant amount of plan 2 (65,500,000)', { r, total: r2.total }); }
+  { // cash and back before the plan is chosen: the plan is chosen afterwards as usual
+    const name = 'نقد قبل از طرح ج', id = await mk(name); await cf(id, name, altQ); await h.call('staff', 'm50PayMode', { id, ...CASH });
+    let r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 51000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === true && row(id).total === 51000000 && !row(id).pay.m50o, 'cash and back before the plan is chosen: 51,000,000', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 65500000, parts: { S: 44500000, P: 21000000 } }); ok(r.ok === true && row(id).total === 65500000, 'then plan 2 at its consultant amount', r); }
+  { // «not under what the patient paid» while a plan edit is open
+    const name = 'پرداخت و ویرایش', id = await mk(name); await h.confirm(id, name, 'book'); await pay(id, 50000000); const s = await docEdit(id, name); ok(s.ok && !!row(id).chg && row(id).ctot === 51000000, 'paid 50,000,000, the doctor saves the plan (open edit)', s);
+    const r = await h.call('staff', 'm50PayMode', { id, ...CASH }); const r1 = row(id), b = await bal(id);
+    ok(r.ok === false && /پرداخته/.test(r.error || '') && r1.total === 51000000 && r1.ctot === 51000000 && !(b.credit > 0), 'cash 48,000,000 under the 50,000,000 paid is refused also with the edit open', { r, total: r1.total, credit: b.credit }); }
+  { // the version: a device whose clock is a day behind the server saves after reception's change
+    const name = 'ساعت عقب', id = await mk(name); await h.confirm(id, name, 'book'); await h.must('staff', 'm50PayMode', { id, ...CASH }); const v1 = ver(id);
+    const day = new Date(Date.now() - 86400000).toISOString();
+    const st = await docEdit(id, name, rec => { rec.data._v = 'x'; rec.data.updatedAt = day }); ok(st.ok === false && st.stale === 1, 'a form opened on another version is still refused (stale)', st);
+    const nv = await docEdit(id, name, rec => { delete rec.data._v; rec.data.updatedAt = day }); ok(nv.stale === true && !(row(id).d.s.ext.sel || []).includes('LL6'), 'a save without the version and an older clock is dropped as before', nv);
+    const s = await docEdit(id, name, rec => { rec.data.updatedAt = day }); const r1 = row(id);
+    ok(s.ok && !s.stale && (r1.d.s.ext.sel || []).includes('LL6') && r1.v > v1 && s.ver === r1.v, 'a fresh save (its version) from the device a day behind is stored; the version moves on', { s, v1, v: r1.v });
+    const s2 = await docEdit(id, name, rec => { rec.data._v = v1; rec.data.updatedAt = day }); ok(s2.ok === false && s2.stale === 1, 'a second save with the version of before is refused', s2);
+    const s3 = await docEdit(id, name, rec => { rec.data.updatedAt = day }); ok(s3.ok && !s3.stale && row(id).v > r1.v, 'the next save of the same device with the new version is stored too', { s3, v: row(id).v }); }
+  // rows from before the fix: the edit was opened BEFORE reception's change; the history line of that change gives the accepted amount
+  const oldEv = (id, at, kind, detail) => h.sql(`insert into events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) values ('${uuid()}','${id}','${at}','منشی','staff','${kind}','fin','قدیمی','${detail}','',0)`);
+  const oldCash = (d, at, parts) => { d.pay.m50o = { opt: d.pay.opt, n1: d.pay.n1, n3: d.pay.n3, disc: d.pay.disc, mode: d.pay.mode }; Object.assign(d.pay, { cs: '100', cp: '100', cash: '', n1: '', n3: '', mode: 'cash', disc: '5', m50By: 'منشی', m50At: at }); d.parts = parts; delete d.ctotAt; return d };
+  const putRow = (id, d, total) => { try { h.sql(`update plans set total=${total}, data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`) } catch (e) { if (!/no.*(row|result|column)|not return/i.test(String(e))) throw e } };
+  { const name = 'قدیمی ج', id = await mk(name); await h.confirm(id, name, 'book'); await docEdit(id, name); await W(30); const at = new Date().toISOString(), d = oldCash(row(id).d, at, { S: 28235294, P: 19764706 });
+    putRow(id, d, 48000000); oldEv(id, at, 'm50PayMode', 'جمع طرح از 51000000 به 48000000'); await h.call('staff', 'queue', { ver: '', qh: '' });
+    const b = await bal(id), r1 = row(id); ok(b.total === 48000000 && r1.ctot === 51000000 && !r1.ctotAt, 'edit first, then the old «نقدی کامل» (history 51,000,000 to 48,000,000): the debt is 48,000,000; the row is not rewritten', { bal: b.total, ctot: r1.ctot });
+    const L = await h.call('accountant', 'fx4Lists', {}); const it = ((L.debt || []).find(x => x.id === id)) || null; ok(!it || it.total === 48000000, 'the debtors list the same', it);
+    const r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 51000000, parts: { S: 30000000, P: 21000000 } }); const r2 = row(id), b2 = await bal(id);
+    ok(r.ok === true && r2.ctot === 51000000 && b2.total === 51000000, 'back to the plan on that row: accepted amount 51,000,000', { r, ctot: r2.ctot, bal: b2.total }); }
+  { const name = 'قدیمی د', id = await mk(name); await h.confirm(id, name, 'book'); const q = sub(REC.confirm[0].req, id, name); q.record.data = row(id).d; q.record.data.s.ext.sel = ['LL6']; q.record.data._v = ver(id); q.record.data.updatedAt = new Date(Date.now() + 3000).toISOString(); q.record.total = 60000000;
+    await h.call('consultant', 'save', { record: q.record }); await W(30); const at = new Date(Date.now() + 4000).toISOString(), d = oldCash(row(id).d, at, { S: 33529412, P: 23470588 });
+    putRow(id, d, 57000000); oldEv(id, at, 'm50PayMode', 'جمع طرح از 60000000 به 57000000'); await h.call('staff', 'queue', { ver: '', qh: '' });
+    const b = await bal(id); ok(b.total === 51000000, 'an unaccepted edit (60,000,000) then the old cash (60,000,000 to 57,000,000): the accepted 51,000,000 stays owed', { bal: b.total }); }
+  { const name = 'قدیمی ه', id = await mk(name); await h.confirm(id, name, 'book'); await docEdit(id, name); await W(30); const d = row(id).d, at = new Date().toISOString();
+    Object.assign(d.pay, { blBy: 'منشی', blAt: at }); d.parts = { S: 33000000, P: 21000000 }; delete d.ctotAt;
+    putRow(id, d, 54000000); oldEv(id, at, 'pl10Brand', 'برند ایتالیایی · جمع طرح 54000000'); await h.call('staff', 'queue', { ver: '', qh: '' });
+    const b = await bal(id); ok(b.total === 51000000, 'an old brand line without the total before («جمع طرح 54000000»): not provable, the accepted amount stays 51,000,000', { bal: b.total }); }
   // =========================================================== 3) pl10Brand
   const cPage = await login('consultant'), sPage = await login('staff');
   // the consultant's page confirms a changed copy of the stored plan (the page computes the totals; api adds parts and the amounts of the plans)
@@ -138,6 +198,11 @@ try {
     const sv = await docEdit(id, name, rec => { rec.data.q7t = [{ t: { ko: 51000000 } }, { t: { ko: 1 } }] }); ok(sv.ok && row(id).q7t === undefined, 'a save cannot bring amounts of its own', { sv, q7t: row(id).q7t });
     const c2 = await cf(id, name, q => { alt(q); q.record.data.q7t = [{ t: { ko: 51000000 } }] }); ok(c2.ok && row(id).q7t === undefined, 'amounts that do not match the plans are not stored', c2);
     r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 51000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === true && row(id).total === 51000000 && row(id).pay.plater === 0, 'plan 1 with the confirmed total is stored as before', r); }
+  { // the page: «نقدی کامل» before the plan is chosen, then reception picks plan 2 in the page
+    const name = 'طرح ه', id = await mk(name); const c = await pageConfirm(id, { alt: 1 }); const cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === true && row(id).total === cash(c.total), 'cash first with the page amount', { m, want: cash(c.total) });
+    const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === cash(c.alt.ko) && !!r1.pay.m50o, 'plan 2 picked in the page in cash mode: the page amount (plan 2 less the cash discount) is stored', { s, total: r1.total, want: cash(c.alt.ko) });
+    const b = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: c.alt.ko, parts: { S: 1, P: 1 } }); ok(b.ok === true && row(id).total === c.alt.ko, 'back to the consultant amount of plan 2', { b, total: row(id).total }); }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

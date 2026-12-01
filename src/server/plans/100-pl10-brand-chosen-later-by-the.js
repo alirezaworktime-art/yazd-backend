@@ -70,24 +70,59 @@ function j1SheetIn(q, d) {
   const N = v => { const m = Math.round(Number(v)); return Number.isFinite(m) && m >= 0 && m < 1e13 ? m : 0; };
   return q.map(x => { const o = { t: {} }; PL10_B.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); return o; });
 }
+/* the page's cash discount of a total g with the terms pay (m50PayMode «نقدی کامل», and q7Plan while the file is in that mode): g less the rounded discount */
+const j1Cash = (pay, g) => g - j1Rnd(g * j1Pct(pay || {}) / 100);
+/* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them; finance/164) */
+function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; M50_K.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
+/* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already */
+const j1CashOf = (d, g) => j1DiscOn({ pay: j1Terms(d.pay), parts: d.parts }, g) ? g : j1Cash(d.pay, g);
+/* the time of reception's last change of the total (m50PayMode / pl10Brand / q7Plan) */
+const j1Act = d => { const p = (d && d.pay) || {}; return [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop() || ''; };
+/* a row written before fa1 J whose accepted amount (ctot) cannot be read from the parts: the edit was opened before reception's last change */
+const j1Need = d => !!(d && d.fx4chg && d.ctot != null && !d.ctotAt && j1Act(d) && !(String(d.fx4chg.at || '') > j1Act(d)));
+/* for such rows: reception's changes since the last confirmation, from the history the actions wrote (events) — { plan id: [{ at, x, y }] }, x / y = the
+   total before / after when the line says it (m50PayMode always did: «جمع طرح از X به Y»; pl10Brand before fa1 only «جمع طرح Y»; q7Plan before fa1 nothing) */
+async function j1Ev(db, ids) {
+  const out = {}; ids = [...new Set(ids.filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
+    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','pl10Brand','q7Plan') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
+    for (const r of rows) { const L = out[r.plan] = out[r.plan] || []; if (r.kind === 'confirm') { L.length = 0; continue; }
+      const s = String(r.detail || ''), m = s.match(/جمع طرح از (\d+) به (\d+)/), u = !m && s.match(/جمع طرح (\d+) \(بدون تغییر\)/), y = !m && !u && s.match(/جمع طرح (\d+)/);
+      L.push({ at: String(r.at || ''), x: m ? Number(m[1]) : u ? Number(u[1]) : null, y: m ? Number(m[2]) : u ? Number(u[1]) : y ? Number(y[1]) : null }); } }
+  return out;
+}
 /* «آخرین مبلغ پذیرفته‌شده» of a plan with an open edit: data.ctot — but rows written before fa1 J kept the older amount there when reception
-   changed the total after the confirmation; the two parts were rewritten by that change and add up to the amount the patient accepted */
-function j1Ctot(d) {
-  const c = Number(d.ctot) || 0, p = d.pay || {}, a = [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop();
-  if (!a || d.ctotAt || !d.parts || !(d.fx4chg && String(d.fx4chg.at || '') > a)) return c;
-  const s = (Number(d.parts.S) || 0) + (Number(d.parts.P) || 0); return s > 0 ? s : c;
+   changed the total after the confirmation. Edit opened after that change: the two parts were rewritten by it and add up to the amount the patient
+   accepted. Edit opened before it: the history ev (j1Ev) is followed from ctot — before the edit every new total was accepted, after it only a change
+   of the accepted amount itself (before = accepted); a line without the amounts there leaves ctot as it is */
+function j1Ctot(d, ev) {
+  const c = Number(d.ctot) || 0, a = j1Act(d);
+  if (!a || d.ctotAt || !d.fx4chg) return c;
+  const ch = String(d.fx4chg.at || '');
+  if (ch > a) { if (!d.parts) return c; const s = (Number(d.parts.S) || 0) + (Number(d.parts.P) || 0); return s > 0 ? s : c; }
+  if (!Array.isArray(ev) || !ev.length) return c;
+  let v = c;
+  for (const e of ev) {
+    if (e.at < ch) { v = e.y; continue; } /* no edit open: the new total was the accepted amount */
+    if (v == null || e.x == null || e.y == null) return c;
+    if (e.x === v) v = e.y;
+  }
+  return v == null || !(v > 0) ? c : v;
 }
 /* the three actions: version and accepted amount follow the new total (called before the parts / pay marks of d are rewritten).
-   The version is the page's clock at the last save, which may be ahead of the server: it only ever moves forward */
-function j1Step(d, old, total, now) {
+   The version is the page's clock at the last save, which may be ahead of the server: it only ever moves forward. ev = j1Ev of this plan for a j1Need row */
+function j1Step(d, old, total, now, ev) {
   { const v = String(d.updatedAt || ''), t = Date.parse(v); d.updatedAt = now > v || !Number.isFinite(t) ? now : new Date(t + 1).toISOString(); }
   if (d.ctot == null) return;
-  const acc = d.fx4chg ? j1Ctot(d) : old; d.ctot = acc === old ? total : acc; d.ctotAt = now; /* an open edit with its own new total: the accepted amount stays */
+  const acc = d.fx4chg ? j1Ctot(d, ev) : old; d.ctot = acc === old ? total : acc; d.ctotAt = now; /* an open edit with its own new total: the accepted amount stays */
 }
-/* a lower total may not make (more of) what the patient paid, less refunds, stand above the plan */
-async function j1Under(db, o, total) {
-  if (!(total < (Number(o.total) || 0))) return false;
-  const b0 = await fx4Bal(db, o), b1 = await fx4Bal(db, Object.assign({}, o, { total })); return b1.credit > b0.credit;
+const j1EvOf = async (db, id, d) => j1Need(d) ? ((await j1Ev(db, [id]))[id] || []) : null;
+/* a lower total may not make (more of) what the patient paid, less refunds, stand above the plan: the balance after the step (d as the action will
+   store it, accepted amount included — with an open edit the debt is the accepted amount, not the total) against the balance now */
+async function j1Under(db, o, total, d, ev) {
+  const old = Number(o.total) || 0; if (!(total < old)) return false;
+  const d1 = JSON.parse(JSON.stringify(d)); j1Step(d1, old, total, nowIso(), ev);
+  const b0 = await fx4Bal(db, o), b1 = await fx4Bal(db, Object.assign({}, o, { total, data: JSON.stringify(d1) })); return b1.credit > b0.credit;
 }
 /* reception (or the consultant) records the brand the patient chose later */
 async function pl10Brand(db, req, role) {
@@ -101,9 +136,9 @@ async function pl10Brand(db, req, role) {
   /* fa1 J: only the amount of this brand — the one the confirmation stored, else the old total + implants x the tariff difference */
   const old = Number(o.total) || 0, sh = j1Sheet(d, 0, b), bt = sh ? null : j1BrandTotals(d, old, b, (((await settings(db)).prices || {}).imp || {}).bp);
   if (sh ? total !== sh : !bt.list.some(v => Math.abs(v - total) <= bt.slack)) return { ok: false, error: J1_BAD };
-  if (await j1Under(db, o, total)) return { ok: false, error: J1_PAID };
+  const ev = await j1EvOf(db, o.id, d); if (await j1Under(db, o, total, d, ev)) return { ok: false, error: J1_PAID };
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
-  j1Step(d, old, total, now);
+  j1Step(d, old, total, now, ev);
   d.brand = b; d.pay.blater = 0; d.pay.blBy = tcut(who, 60); d.pay.blAt = now;
   if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
   if (pl10Opt3(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }

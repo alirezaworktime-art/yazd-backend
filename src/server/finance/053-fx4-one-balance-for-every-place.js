@@ -8,6 +8,7 @@ const fx4Treated = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '' && !fx
 async function fx4Bal(db, o) {
   await fx7XLoad(db);
   const [p, r] = await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
+  { const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}); if (j1Need(d)) o = Object.assign({}, o, { _j1ev: (await j1Ev(db, [o.id]))[o.id] || [] }); } /* fa1 J (plans/100): an older accepted amount read from the history */
   return fx4BalCalc(o, p.results, r.results);
 }
 /* what has to be paid (or promised by cheque) before this step */
@@ -151,6 +152,7 @@ async function fx4Lists(db, role) {
   const [pl, pa, rf] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status FROM plans`), db.prepare(`SELECT plan, kind, amount, st FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st FROM refunds')]);
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
   const debt = [], cred = [];
+  { const need = pl.results.filter(o => j1Need(parse(o.data, {}) || {})); if (need.length) { const E = await j1Ev(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J (plans/100) */
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
     const b = fx4BalCalc(o, ps, rs), d = parse(o.data, {}) || {}, ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');

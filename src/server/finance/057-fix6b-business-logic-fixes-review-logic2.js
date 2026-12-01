@@ -3,7 +3,7 @@ const FX6_STALE = 'این پرونده در این فاصله تغییر کرد�
 /* A1: the surgery login gets cs / cp = 100 when a cash-amount plan was paid in full (the discounted total), so its cost is on the same basis */
 function fx6bSurgPay(d, p) {
   const c = String(d && d.pay && d.pay.cash != null ? d.pay.cash : '').trim(); if (!c) return;
-  const C = Number(toEnD(c).replace(/[^\d]/g, '')) || 0, T = Number(d.ctot) || 0;
+  const C = Number(toEnD(c).replace(/[^\d]/g, '')) || 0, T = j1Ctot(d); /* fa1 J (plans/100): the accepted amount, read like fx4BalCalc */
   if (T > 0 && C >= T) { p.cs = '100'; p.cp = '100'; } else { p.cs = '0'; p.cp = '0'; }
 }
 /* A4: version the form was opened with (data.updatedAt) */
@@ -13,7 +13,7 @@ async function fx6bPre(db, rec) {
   const row = rec.id ? await getRow(db, String(rec.id)) : null, od = row ? (parse(row.data, {}) || {}) : {};
   if (row && typeof v === 'string' && String(od.updatedAt || '') !== v) return { err: { ok: false, stale: 1, error: FX6_STALE } };
   if (od.fx6b && rec.data.fx6b === undefined) rec.data.fx6b = od.fx6b;
-  return { row, sgd: sgd === 'zero' ? 'zero' : '' };
+  return { row, sgd: sgd === 'zero' ? 'zero' : '', fresh: !!(row && typeof v === 'string') }; /* fresh: the form was opened on the version now stored (fa1 J: save) */
 }
 /* save: the fix6b A4 part (fx6bPre before, the version tag «ver» after) is inside the single definition (prosthesis/042) */
 /* confirm: the fix6b parts (A4 version, A2 mark fx6b, A3 fx6bSgZero) are inside the single definition (prosthesis/042) */

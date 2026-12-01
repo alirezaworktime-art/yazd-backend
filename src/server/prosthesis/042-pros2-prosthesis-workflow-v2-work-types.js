@@ -337,13 +337,17 @@ async function queueOpen(db, id, role) {
    version), pros2 (the base), m18 (2) (appointments/130: a confirmed plan whose treatments or total changed before surgery goes back to the consultant), m50a (A) (plans/163: the
    reception task «gen», m50Gen). The three added parts run only after a real save (not on an error, not on «stale»), as before. */
 async function save(db, rec, extra) {
-  { const pre = await fx6bPre(db, rec); if (pre.err) return pre.err; } /* fix6b A4 */
+  const pre = await fx6bPre(db, rec); if (pre.err) return pre.err; /* fix6b A4 */
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
   const now = nowIso();
   if (rec.data.updatedAt && String(rec.data.updatedAt) > new Date(Date.now() + 120000).toISOString()) rec.data.updatedAt = now;
   let o = rec.id ? await getRow(db, rec.id) : null;
-  if (o) { const old0 = parse(o.data, {}); if (old0.updatedAt && rec.data.updatedAt && String(old0.updatedAt) > String(rec.data.updatedAt)) return { ok: true, id: o.id, status: o.status, stale: true }; }
+  /* the page's clock guard (an older form is dropped) is only for a save without the version; a save of the version now stored (fix6b A4) is fresh even when
+     the device clock is behind the stored one (fa1 J: the three actions of reception write the server clock) — its version moves past the stored one */
+  if (o) { const old0 = parse(o.data, {}); if (old0.updatedAt && rec.data.updatedAt && String(old0.updatedAt) >= String(rec.data.updatedAt)) {
+    if (!pre.fresh) { if (String(old0.updatedAt) > String(rec.data.updatedAt)) return { ok: true, id: o.id, status: o.status, stale: true }; }
+    else { const t = Date.parse(String(old0.updatedAt)); rec.data.updatedAt = Number.isFinite(t) ? new Date(t + 1).toISOString() : now; } } }
   if (o) o.status = (o.status === 'confirmed' || o.status === 'modified') ? 'modified' : 'draft';
   else o = { id: tcut(rec.id, 60) || uuid(), createdAt: now, status: 'draft', edits: 0 };
   o.name = tcut(rec.name, 200); o.nid = tcut(rec.nid, 30); o.updatedAt = now;
