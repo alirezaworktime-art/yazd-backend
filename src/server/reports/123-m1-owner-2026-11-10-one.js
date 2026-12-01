@@ -29,7 +29,7 @@ async function m1Rep0(db, req, role) {
     db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, net, fees, doc, by FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to),
     db.prepare(`SELECT id, day, cat, amount, pay, note, by FROM exp WHERE del=0 AND day>=? AND day<=? ORDER BY day`).bind(from, to),
     db.prepare(`SELECT name, amount, paidAt, method FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(a, b),
-    db.prepare(`SELECT m.day, m.delta, m.val, m.cost, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.type='use' AND m.day>=? AND m.day<=?`).bind(from, to),
+    db.prepare(`SELECT m.day, m.delta, m.val, m.cost, m.ref, m.item, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.day>=? AND m.day<=? ORDER BY m.at, m.rowid`).bind(from, to),
     db.prepare('SELECT id, name, rule FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
   // 1) receipts
   const rcv = { total: 0, by: { cash: 0, card: 0, chq: 0, arc: 0 }, wait: 0, bounce: 0, rows: [] };
@@ -65,8 +65,19 @@ async function m1Rep0(db, req, role) {
   for (const e of ex.results) { const v = Number(e.amount) || 0; exp.total += v; exp.by[e.cat] = (exp.by[e.cat] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: e.day, cat: e.cat, amount: v, pay: e.pay || '', note: e.note || '', by: e.by || '' }); }
   for (const r of rf.results) { const v = Number(r.amount) || 0; exp.total += v; exp.by['استرداد به بیمار'] = (exp.by['استرداد به بیمار'] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: tehranDay(r.paidAt), cat: 'استرداد به بیمار', amount: v, pay: r.method || '', note: r.name || '', by: '' }); }
   const mat = { total: 0, n: 0, noCost: 0, rows: [] };
-  for (const m of mv.results) { const n = -(Number(m.delta) || 0); if (n <= 0) continue; mat.n += n; const val = m.val === null || m.val === undefined ? null : -Number(m.val); if (val === null) mat.noCost += n; else mat.total += Math.round(val);
-    if (mat.rows.length < 3000) mat.rows.push({ day: m.day, item: m.kind === 'other' ? (m.name || '') : [m.b, m.sys, m.d && (m.d + (m.l ? '×' + m.l : ''))].filter(Boolean).join(' '), kind: m.kind, n, cost: val === null ? null : Math.round(val), pat: m.refName || '' }); }
+  /* fa1 F: give-backs are netted — the positive 'use' row of a session edit / manager correction and a patient's 'ret' row lower the count and the cost
+     (signed sums), and in the list they take off the latest earlier use of the same patient and item; one whose use is before the period is a minus row */
+  { const open = {}, R = [];
+    for (const m of mv.results) { const n = -(Number(m.delta) || 0); if (!n) continue; const val = m.val === null || m.val === undefined ? null : Math.round(-Number(m.val));
+      mat.n += n; if (val === null) mat.noCost += n; else mat.total += val;
+      const item = m.kind === 'other' ? (m.name || '') : [m.b, m.sys, m.d && (m.d + (m.l ? '×' + m.l : ''))].filter(Boolean).join(' '), k = (m.ref || '') + '|' + m.item;
+      if (n > 0) { const r = { day: m.day, item, kind: m.kind, n, cost: val, pat: m.refName || '' }; R.push(r); (open[k] = open[k] || []).push(r); continue; }
+      let g = -n, gv = val; const S = open[k] || [];
+      while (g > 0 && S.length) { const r = S[S.length - 1], t = Math.min(r.n, g), part = gv === null ? null : Math.round(gv * t / g);
+        r.n -= t; g -= t; if (part !== null) { r.cost = (r.cost || 0) + part; gv -= part; } if (!r.n) S.pop(); }
+      if (g > 0) R.push({ day: m.day, item: item + ' (برگشت به انبار)', kind: m.kind, n: -g, cost: gv, pat: m.refName || '' }); }
+    mat.noCost = Math.max(0, mat.noCost);
+    mat.rows = R.filter(r => r.n || r.cost).sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0)).slice(0, 3000); }
   const profit = rcv.total - docs.total - exp.total - mat.total;
   return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, rows: debt.slice(0, 500) }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
 }

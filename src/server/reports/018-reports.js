@@ -78,6 +78,8 @@ R2.flow = async (db, C, q) => {
   const a = id => A[id] || (A[id] = { item: id, oq: (O[id] || {}).q || 0, ov: (O[id] || {}).v || 0, inq: 0, inv: 0, useq: 0, usev: 0, outq: 0, outv: 0, retq: 0, retv: 0, wasteq: 0, wastev: 0, apq: 0, apv: 0, amq: 0, amv: 0 });
   Object.keys(O).forEach(id => { if (q.F.itemOk(C.I[id])) a(id); });
   M.forEach(m => { const x = a(m.item), d = Number(m.delta) || 0, v = i2V(C, m), k = I2_FK[m.type];
+    /* fa1 F: surgery use is netted — a give-back (the positive 'use' row of a session edit / correction, a patient's positive 'ret') lowers it, so the closing count holds */
+    if (m.type === 'use' || (m.type === 'ret' && d > 0)) { x.useq += -d; x.usev += -v; } else
     if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
   const rows = Object.values(A).map(x => { x.cq = x.oq + x.inq - x.useq - x.outq - x.retq - x.wasteq + x.apq - x.amq; x.cv = x.ov + x.inv - x.usev - x.outv - x.retv - x.wastev + x.apv - x.amv;
     Object.keys(x).forEach(k => { if (k !== 'item') x[k] = Math.round(x[k]); }); return x; }).filter(x => x.oq || x.cq || x.inq || x.useq || x.outq || x.retq || x.wasteq || x.apq || x.amq || x.ov || x.cv);
@@ -177,19 +179,30 @@ R2.value = async (db, C, q) => {
   return { rows, total: T, ok: rows.every(x => x.diff === 0), trunc: M.trunc };
 };
 R2.recon = async (db, C, q) => {
-  const { rows: SS } = await i2Sessions(db, q.from, q.to), M = await inv2Mv(db, C, q.from, q.to, inv2Filt({}), ['use']), K = {};
+  const { rows: SS, plans } = await i2Sessions(db, q.from, q.to), K = {};
+  const M = (await db.prepare(`SELECT * FROM inv_moves WHERE (type='use' OR (type='ret' AND COALESCE(ref,'')<>'')) AND day>=? ORDER BY at, rowid LIMIT 30000`).bind(q.from).all()).results;
   Object.values(C.I).forEach(i => { K[i.k] = i.id; });
   const E = {}, A = {}, out = [], key = (p, t, c) => p + '|' + t + '|' + c;
   SS.forEach(({ plan, s, day }) => Object.keys(s.imp || {}).forEach(t => { const m = s.imp[t] || {}, by = s.by || '';
     if (m.b && m.d && m.l) E[key(plan.id, t, 'f')] = { plan: plan.id, name: plan.name, t, c: 'f', day, by, k: invSpec({ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }).k, spec: { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l } };
     if ((m.ht === 'heal' || m.ht === 'cover') && m.b) E[key(plan.id, t, 'h')] = { plan: plan.id, name: plan.name, t, c: 'h', day, by, k: invSpec({ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }).k, spec: { kind: m.ht, b: m.b, sys: m.sys || '', d: m.hs || '-' } }; }));
-  M.forEach(m => { const i = C.I[m.item]; if (!i || !['fix', 'heal', 'cover'].includes(i.kind)) return; const t = (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], k = key(m.ref, t, i.kind === 'fix' ? 'f' : 'h');
-    (A[k] = A[k] || []).push(m); });
+  /* fa1 F: give-backs are netted before the check — a positive 'use' row (session edit m42d / manager correction m43b) or a patient's 'ret' row takes off
+     the latest earlier use of the same patient and item, in the order the rows were written (also when it comes after the period). The fixture a manager
+     correction took from the store has no tooth in its note: it belongs to the session it names and answers a «miss» of that patient and item. */
+  const open = {}, U = [], Z = {}, PM = {}, FX = /اصلاح جلسه‌ی (\d+) جراحی/; let moves = 0;
+  M.forEach(m => { const i = C.I[m.item]; if (!i || !['fix', 'heal', 'cover'].includes(i.kind)) return; const d = Number(m.delta) || 0, k = m.ref + '|' + m.item;
+    if (d > 0) { let g = d; const S = open[k] || []; while (g > 0 && S.length) { const u = S[S.length - 1], t = Math.min(u.n, g); u.n -= t; g -= t; if (!u.n) S.pop(); } return; }
+    if (m.type !== 'use') return; const u = { m, n: -d || 1 }; U.push(u); (open[k] = open[k] || []).push(u); });
+  plans.forEach(p => { PM[p.id] = p; });
+  U.forEach(({ m, n }) => { if (!n) return; const i = C.I[m.item], c = i.kind === 'fix' ? 'f' : 'h', t = (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], fx = t ? null : FX.exec(m.note || '');
+    if (fx) { const s = (((parse((PM[m.ref] || {}).surg, null) || {}).sessions) || [])[Number(fx[1]) - 1], sd = s ? tehranDay(s.savedAt || s.at) : m.day; if (sd < q.from || sd > q.to) return; moves++; (Z[m.ref + '|' + c] = Z[m.ref + '|' + c] || []).push(m); return; }
+    if (m.day > q.to) return; moves++; const k = key(m.ref, t, c); (A[k] = A[k] || []).push(m); });
   Object.keys(E).forEach(k => { const e = E[k], a = A[k]; const f = q.F; if (f.doc && e.by !== f.doc) return;
-    if (!a || !a.length) out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by });
+    if (!a || !a.length) { const z = Z[e.plan + '|' + e.c] || [], j = z.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) z.splice(j, 1); else out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by }); }
     else { const m = a.shift(); if (C.I[m.item].k !== e.k) out.push({ st: 'diff', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: m.item, doc: e.by }); if (!a.length) delete A[k]; } });
+  Object.keys(Z).forEach(k => Z[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: '', exp: null, item: m.item, doc: m.by || '' }); }));
   Object.keys(A).forEach(k => A[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], exp: null, item: m.item, doc: m.by || '' }); }));
-  return { rows: out.sort((a, b) => a.day.localeCompare(b.day)), checked: Object.keys(E).length, moves: M.filter(m => ['fix', 'heal', 'cover'].includes((C.I[m.item] || {}).kind)).length };
+  return { rows: out.sort((a, b) => a.day.localeCompare(b.day)), checked: Object.keys(E).length, moves };
 };
 R2.users = async (db, C, q) => {
   const M = await inv2Mv(db, C, q.from, q.to, q.F), A = {};
