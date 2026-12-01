@@ -34,8 +34,8 @@ try {
   await mv({ t: 'rcv', day: D, amount: 500000, to: '1101', acc: '4104', desc: 'دریافت متفرقه' });
   c = await cd(); ok(c.accIn === 500000 && c.expected === 7500000, 'misc receipt into the cash box: expected 7.5M', [c.accIn, c.expected]);
   await mv({ t: 'xfer', day: D, amount: 300000, from: bank, to: '1101' });
-  c = await cd(); ok(c.accIn === 800000 && c.expected === 7800000, 'transfer bank → cash box: expected 7.8M', [c.accIn, c.expected]);
-  ok(c.accOut === 2 * M && c.accX === 0 && c.accs.length === 3 && c.accs.every(m => !m.x), 'one line per voucher, no transfer out of the box yet', [c.accOut, c.accX, c.accs]);
+  c = await cd(); ok(c.accIn === 500000 && c.xIn === 300000 && c.expected === 7800000, 'transfer bank → cash box: expected 7.8M (fa1 K: its own total, transfers into the box)', [c.accIn, c.xIn, c.expected]);
+  ok(c.accOut === 2 * M && c.accX === 0 && c.accs.length === 3 && c.accs.filter(m => m.x === 1).length === 0 && c.accs.filter(m => m.x === 2).length === 1, 'one line per voucher, no transfer out of the box yet', [c.accOut, c.accX, c.accs]);
 
   // ---- neighbours that must not count
   await mv({ t: 'pay', day: D, amount: 700000, from: bank, acc: '6109', desc: 'از بانک' });
@@ -45,7 +45,7 @@ try {
   c = await cd(); ok(c.accOut === 2400000 && c.expected === 7400000, 'before voiding, the fifth voucher counts', [c.accOut, c.expected]);
   await h.must('accountant', 'finDocVoid', { did: v.id, note: 'اشتباه ثبت شد' });
   c = await cd();
-  ok(c.accIn === 800000 && c.accOut === 2000000 && c.expected === 7800000 && c.accs.length === 3, 'a bank payment, another day, the opening balance and a voided voucher do not count', [c.accIn, c.accOut, c.expected, c.accs.length]);
+  ok(c.accIn === 500000 && c.xIn === 300000 && c.accOut === 2000000 && c.expected === 7800000 && c.accs.length === 3, 'a bank payment, another day, the opening balance and a voided voucher do not count', [c.accIn, c.xIn, c.accOut, c.expected, c.accs.length]);
   const cy = await cd(Y); ok(cy.accOut === 900000 && cy.expected === -900000 && cy.cashIn === 0, 'the other day shows its own movement only', [cy.accOut, cy.expected]);
 
   // ---- closing with the true counted amount: no difference, no shortage / surplus voucher (the audit scenario)
@@ -71,39 +71,39 @@ try {
   ok(cl3.diff === 200000 && led(D, '6110') === 0 && led(D, '4104') === -700000, 'a real surplus of 200,000 replaces it (4104), the shortage voucher is voided', [cl3, led(D, '6110'), led(D, '4104')]);
   ok(led(D, '1101') - 5 * M === 8000000, 'ledger cash = counted cash after the surplus voucher', led(D, '1101'));
 
-  // ---- review 1+2: yesterday's cash goes to the bank today (transfer dated today) — listed, not taken off the expected cash, no fake surplus
+  // ---- review 1+2, fa1 K (carry-over): yesterday's cash goes to the bank today (transfer dated today) — taken off the carried-over opening, no fake shortage / surplus
   const docsCash = () => h.sql(`select count(*) n from fin_doc where src='cash' and st='ok'`)[0].n, inc0 = h.sql(`select coalesce(sum(dr-cr),0) s from fin_line where live=1 and acc='4104'`)[0].s, nCash0 = docsCash();
   await h.travel(1); await pay('cash', 3 * M); const D2 = (await cd()).day; ok(D2 !== D, 'the clock moved to the next day', [D, D2]);
   await mv({ t: 'xfer', day: D2, amount: 8 * M, from: '1101', to: bank, fee: 10000 });
   c = await cd(D2);
-  ok(c.cashIn === 3 * M && c.accIn === 0 && c.accOut === 0 && c.accX === 8010000 && c.expected === 3 * M, 'transfer cash box → bank (with fee): expected stays 3M, the transfer has its own total', [c.cashIn, c.accIn, c.accOut, c.accX, c.expected]);
+  ok(c.cashIn === 3 * M && c.accIn === 0 && c.accOut === 0 && c.accX === 8010000 && c.xOut === 8010000 && c.opening === 8 * M && c.expected === 2990000, 'transfer cash box → bank (with fee): opening 8M (the count of the day before) + 3M − 8.01M = 2.99M', [c.cashIn, c.accIn, c.accOut, c.accX, c.opening, c.expected]);
   ok(c.accs.length === 1 && c.accs[0].x === 1 && c.accs[0].cr === 8010000 && c.accs[0].dr === 0, 'the transfer is listed and marked', c.accs);
-  const k2 = await h.must('accountant', 'cashClose', { day: D2, counted: 3 * M, note: '' }); await h.must('accountant', 'finSync', {});
-  ok(k2.diff === 0 && docsCash() === nCash0, 'closing with the 3M really in the box: diff 0, no «بستن صندوق» voucher', [k2, docsCash(), nCash0]);
+  const k2 = await h.must('accountant', 'cashClose', { day: D2, counted: 2990000, note: '' }); await h.must('accountant', 'finSync', {});
+  ok(k2.diff === 0 && docsCash() === nCash0, 'closing with the 2.99M really in the box: diff 0, no «بستن صندوق» voucher', [k2, docsCash(), nCash0]);
   ok(h.sql(`select coalesce(sum(dr-cr),0) s from fin_line where live=1 and acc='4104'`)[0].s === inc0, 'no fake «اضافه‌ی صندوق» income (4104 unchanged)', inc0);
   ok(led(D2, '1101') === 3 * M - 8010000 && led(D2, '6110') === 0, 'ledger cash of the day = receipt − transfer, no shortage', [led(D2, '1101'), led(D2, '6110')]);
 
-  // ---- review 1+2: vouchers take more out of the box than the day has — the close is refused, nothing is stored or posted
+  // ---- review 1+2, fa1 K: vouchers take more out of the box than it holds (opening known) — the close is refused, nothing is stored or posted
   await h.travel(1); await pay('cash', 1 * M); const D3 = (await cd()).day;
   await mv({ t: 'pay', day: D3, amount: 4 * M, from: '1101', acc: '6109', desc: 'از نقد روزهای قبل' });
-  c = await cd(D3); ok(c.accOut === 4 * M && c.expected === -3 * M, 'payment larger than the cash of the day: expected −3M', [c.accOut, c.expected]);
-  for (const [role, counted] of [['accountant', 1 * M], ['accountant', 0]]) { const r = await h.call(role, 'cashClose', { day: D3, counted, note: '' }); ok(r.ok === false && /سندهای حسابداری/.test(r.error || ''), 'close refused (' + role + ', counted ' + counted + ')', r); }
+  c = await cd(D3); ok(c.accOut === 4 * M && c.opening === 2990000 && c.expected === -10000, 'payment larger than the box holds: 2.99M + 1M − 4M = −10,000', [c.accOut, c.opening, c.expected]);
+  for (const [role, counted] of [['accountant', 1 * M], ['accountant', 0]]) { const r = await h.call(role, 'cashClose', { day: D3, counted, note: '' }); ok(r.ok === false && /بیشتر از موجودی/.test(r.error || ''), 'close refused (' + role + ', counted ' + counted + ')', r); }
   await h.must('accountant', 'finSync', {});
   ok(h.sql(`select count(*) n from cash where day='${D3}'`)[0].n === 0 && docsCash() === nCash0, 'no close row and no close voucher for that day', docsCash());
   await mv({ t: 'rcv', day: D3, amount: 3 * M, to: '1101', acc: '4104', desc: 'برگشت به صندوق' });
-  const k3 = await h.must('accountant', 'cashClose', { day: D3, counted: 0, note: '' }); ok(k3.diff === 0, 'once expected is back at 0 the day closes with diff 0', k3);
+  const k3 = await h.must('accountant', 'cashClose', { day: D3, counted: 2990000, note: '' }); ok(k3.diff === 0, 'once expected is back at 2.99M the day closes with diff 0', k3);
 
-  // ---- outside the defect (must stay as before): cash expenses of the simple form above the receipts still close
+  // ---- a cash expense of the simple form with no receipt is paid from the carried-over cash
   await h.travel(1); const D4 = (await cd()).day;
   await h.must('accountant', 'expAdd', { sendId: uuid(), e: { day: D4, cat: 'supply', amount: 1 * M, pay: 'cash', note: 'خرید' } });
-  c = await cd(D4); const k4 = await h.call('accountant', 'cashClose', { day: D4, counted: 0, note: '' });
-  ok(c.expected === -1 * M && c.accOut === 0 && k4.ok === true && k4.diff === 1 * M, 'no accountant voucher: the close behaves as before', [c.expected, k4]);
+  c = await cd(D4); const k4 = await h.call('accountant', 'cashClose', { day: D4, counted: 1990000, note: '' });
+  ok(c.expected === 1990000 && c.accOut === 0 && k4.ok === true && k4.diff === 0, 'no accountant voucher: 2.99M − 1M = 1.99M, closes with no difference', [c.expected, k4]);
 
   // ---- an old voucher with empty «by» / «src» is not dropped silently
   await h.travel(1); await pay('cash', 2 * M); const D5 = (await cd()).day; await h.must('accountant', 'finSync', {});
   const dbPath = h.sql(`pragma database_list`)[0].file, exec = (q, ...a) => { const d = new DatabaseSync(dbPath); try { d.prepare(q).run(...a) } finally { d.close() } };
   for (const [src, cr] of [['pay', 300000], [null, 200000]]) { const did = uuid(); exec(`INSERT INTO fin_doc (id,no,day,desc,src,ref,sig,by,at,st) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM fin_doc),?,?,?,?,?,?,?,?)`, did, D5, 'قدیمی', src, '', '', null, new Date().toISOString(), 'ok');
     exec(`INSERT INTO fin_line (id,doc,day,acc,party,pname,dr,cr,note,live,rec) VALUES (?,?,?,?,?,?,?,?,?,?,0)`, uuid(), did, D5, '1101', '', '', 0, cr, '', 1); exec(`INSERT INTO fin_line (id,doc,day,acc,party,pname,dr,cr,note,live,rec) VALUES (?,?,?,?,?,?,?,?,?,?,0)`, uuid(), did, D5, '6109', '', '', cr, 0, '', 1); }
-  c = await cd(D5); ok(c.accOut === 500000 && c.expected === 1500000 && c.accs.length === 2, 'vouchers with empty by / src count', [c.accOut, c.expected, c.accs.length]);
+  c = await cd(D5); ok(c.accOut === 500000 && c.expected === 3490000 && c.accs.length === 2, 'vouchers with empty by / src count', [c.accOut, c.expected, c.accs.length]);
 } catch (e) { console.log('ERR', e.message); bad++ }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); h.stop(); process.exit(bad ? 1 : 0);
