@@ -12,21 +12,14 @@ async function m1Rep(db,req,role) {
   /* m5 (the base): implants used in the period */
   if (rep && r && r.ok) {
   try {
-    const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND m.day>=? ORDER BY m.at, m.rowid`).bind(r.from).all();
-    /* fa1 F: a give-back — a 'ret' row, or the positive 'use' row that a session edit (m42d) / a manager correction (m43b) writes — takes off the latest
-       earlier use of the same patient and fixture, in the order the rows were written; a give-back after the period counts too (the fixture was not used) */
-    const all = [], open = {}, TR = /دندان\s*([A-Z]{2}\d+b*)/, FX = /اصلاح جلسه‌ی (\d+) جراحی/;
-    for (const x of q.results) { const d = Number(x.delta) || 0, k = x.ref + '|' + x.item;
-      if (x.type === 'ret' || d > 0) { let g = Math.max(1, d); const S = open[k] || []; while (g > 0 && S.length) { const u = S[S.length - 1], t = Math.min(u.n, g); u.n -= t; g -= t; if (!u.n) S.pop(); } continue; }
-      if (!d) continue; const m = TR.exec(x.note || ''), u = Object.assign(x, { n: -d, tooth: m ? m[1].replace(/b+$/, '') : '' }); all.push(u); (open[k] = open[k] || []).push(u); }
-    const use = all.filter(x => x.n > 0 && x.day <= r.to).sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
-    /* fa1 F: the fixture a manager correction took from the store has no tooth in its note — it is read from the corrected session */
-    { const need = use.filter(x => !x.tooth && FX.test(x.note || '')), ids = [...new Set(need.map(x => x.ref))].slice(0, 300);
-      if (ids.length) { const P = {}; (await db.prepare('SELECT id, surg FROM plans WHERE id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids).all()).results.forEach(p => { P[p.id] = parse(p.surg, null); });
-        for (const x of need) { const ses = (((P[x.ref] || {}).sessions) || [])[Number(FX.exec(x.note)[1]) - 1], imp = (ses && ses.imp) || {};
-          const has = new Set(use.filter(y => y.ref === x.ref && y.item === x.item && y.tooth).map(y => y.tooth));
-          for (const tk of Object.keys(imp)) { const m = imp[tk] || {}, t = String(tk).replace(/b+$/, ''), s2 = m44It(m); if (has.has(t)) continue;
-            if ((m.b && m.d && m.l && invSpec({ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }).k === x.ik) || (s2 && invSpec(s2).k === x.ik)) { x.tooth = t; break; } } } } }
+    const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND (m.day>=? OR m.ref IN (${INV_BACK})) ORDER BY m.at, m.rowid`).bind(r.from, r.from).all();
+    /* fa1 F: give-backs are netted (invNet, inventory/016) — a 'ret' row, or the positive 'use' row that a session edit (m42d) / a manager correction (m43b)
+       writes, takes off the use it cancels, also a use before the period (the query brings the earlier rows of such a patient); a give-back after the
+       period counts too (the fixture was not used) */
+    const TR = /دندان\s*([A-Z]{2}\d+b*)/, P = {}, ids = [...new Set(q.results.filter(x => Number(x.delta) > 0 || /اصلاح جلسه/.test(x.note || '')).map(x => x.ref))];
+    for (let i = 0; i < ids.length; i += 80) { const part = ids.slice(i, i + 80); (await db.prepare('SELECT id, surg FROM plans WHERE id IN (' + part.map(() => '?').join(',') + ')').bind(...part).all()).results.forEach(p => { P[p.id] = ((parse(p.surg, null) || {}).sessions) || []; }); }
+    const use = invNet(q.results, x => x.ik, t => { const m = TR.exec(t); return m ? m[1].replace(/b+$/, '') : ''; }, ref => P[ref] || null)
+      .filter(u => u.m.day >= r.from && u.m.day <= r.to).map(u => Object.assign({}, u.m, { n: u.n, tooth: u.tooth })).sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
     r.imp = { n: use.reduce((a, x) => a + x.n, 0), rows: use.slice(0, 5000).map(x => { return { id: x.ref || '', second: /فیکسچر دوم/.test(x.note || '') ? 1 : 0, day: x.day, pat: x.pname || x.refName || '', file: x.fno || '', tooth: x.tooth, b: x.b || '', sys: x.sys || '', d: x.d || '', l: x.l || '', n: x.n, paper: /پرونده‌ی کاغذی/.test(x.note || '') ? 1 : 0, fail: /فیل/.test(x.note || '') ? 1 : 0 }; }) };
   } catch (e) { console.error('m5 imp', e && e.message); r.imp = { n: 0, rows: [], err: 1 }; }
   }
