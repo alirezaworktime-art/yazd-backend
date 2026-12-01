@@ -63,19 +63,26 @@ function j1BrandTotals(d, t0, b, fb) {
 }
 /* the amount of plan no. i + 1 with brand b that the consultant's confirmation stored (data.q7t); 0 = not stored */
 function j1Sheet(d, i, b) { const q = Array.isArray(d.q7t) ? d.q7t[i] : null; return q && q.t && Number(q.t[b]) > 0 ? Number(q.t[b]) : 0; }
-/* confirm: the amounts of the plans the patient may still choose («ارجاع به پذیرش»), as the consultant's page sent them — one entry per plan */
+/* confirm: the amounts of the plans the patient may still choose («ارجاع به پذیرش»), as the consultant's page sent them — one entry per plan;
+   p = that plan has a prosthesis part (j1CashOf: the consultant's terms may give the cash discount only through it) */
 function j1SheetIn(q, d) {
   const n = d ? 1 + ((Array.isArray(d.sx) && d.sx.length) ? d.sx.length : (d.s2 ? 1 : 0)) : 0;
   if (!Array.isArray(q) || q.length < 2 || q.length > 12 || q.length !== n || !(d.pay && d.pay.plater)) return null;
   const N = v => { const m = Math.round(Number(v)); return Number.isFinite(m) && m >= 0 && m < 1e13 ? m : 0; };
-  return q.map(x => { const o = { t: {} }; PL10_B.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); return o; });
+  return q.map(x => { const o = { t: {} }; PL10_B.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); if (x && (x.p === 0 || x.p === 1)) o.p = x.p; return o; });
 }
 /* the page's cash discount of a total g with the terms pay (m50PayMode «نقدی کامل», and q7Plan while the file is in that mode): g less the rounded discount */
 const j1Cash = (pay, g) => g - j1Rnd(g * j1Pct(pay || {}) / 100);
 /* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them; finance/164) */
 function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; M50_K.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
-/* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already */
-const j1CashOf = (d, g) => j1DiscOn({ pay: j1Terms(d.pay), parts: d.parts }, g) ? g : j1Cash(d.pay, g);
+/* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already.
+   Terms of 100% cash for the surgery part only (cs 100, cp under 100) gave it exactly to a plan without a prosthesis part: this is decided for
+   plan no. i + 1 itself — the mark p the consultant's confirmation stored with its amount (data.q7t), else for plan 1 its stored parts, else the
+   parts the page sends for that plan (rq) */
+function j1CashOf(d, g, i, rq) {
+  const q = Array.isArray(d.q7t) ? d.q7t[i || 0] : null, P = q && (q.p === 0 || q.p === 1) ? q.p : !i ? Number(d.parts && d.parts.P) || 0 : Number(rq && rq.P) || 0;
+  return j1DiscOn({ pay: j1Terms(d.pay), parts: { P } }, g) ? g : j1Cash(d.pay, g);
+}
 /* the time of reception's last change of the total (m50PayMode / pl10Brand / q7Plan) */
 const j1Act = d => { const p = (d && d.pay) || {}; return [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop() || ''; };
 /* a row written before fa1 J whose accepted amount (ctot) cannot be read from the parts: the edit was opened before reception's last change */

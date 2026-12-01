@@ -3,6 +3,8 @@
 // history; «آخرین مبلغ پذیرفته‌شده» and the version follow; an older stale ctot is read right without rewriting the row.
 // Review fixes: «نقدی کامل» before the plan is chosen (q7Plan takes the cash amount, back = the consultant's amount), a fresh save from a device whose clock
 // is behind, «not under what was paid» with an open edit, the accepted amount of old rows read from the history line «جمع طرح از X به Y».
+// Review 2: «نقدی کامل» first under terms of 100% cash for the surgery part only (cs 100, cp 50): whether the consultant's amount of the chosen plan
+// already has the cash discount is decided for that plan (mark p in data.q7t), not for plan 1.
 // Run: WORKER=<bundle> node t-fa1j.mjs   (node scripts/run-test.mjs tests/finance/fa1-j-plan-total/t-fa1j.mjs)
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -147,7 +149,7 @@ try {
   const pageConfirm = async (id, opt) => { await h.must('consultant', 'queueOpen', { id }); return cPage.evaluate(async ({ id, opt }) => { const j = await api('get', { id }); const r = fromDoc(id, j.data || {});
     if (opt.ref) { r.brand = 'ref'; r.pay.blater = 1 } else { r.brand = 'ko'; r.pay.blater = 0 } Object.assign(r.pay, opt.pay || {});
     if (opt.sp) { r.s.imp.ip.m43 = '1'; r.s.imp.sp = [{ k: 'UR6', b: 'Root', d: '', l: '' }] }
-    if (opt.alt) { const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); r.alt = { mode: 'full', text: '' }; r.sx = [secFrom(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1 }
+    if (opt.alt) { const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); if (opt.np) { d2.crw.sel = []; d2.crw.price = '0'; d2.crw.isel = []; d2.crw.icnt = '' } r.alt = { mode: 'full', text: '' }; r.sx = [secFrom(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1 }
     const d = toDoc(r); d.updatedAt = new Date().toISOString(); const tot = k => planTotal(Object.assign({}, r, { brand: k })), alt = k => r.sx && r.sx[0] ? planTotal(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: k })) : 0;
     const out = { total: planTotal(r), by: Object.fromEntries(BRANDS.map(b => [b.k, tot(b.k)])), alt: Object.fromEntries(BRANDS.map(b => [b.k, alt(b.k)])) };
     out.res = await api('confirm', { record: { id, data: d, name: (r.h.name || '').trim(), nid: r.h.nid || '', status: d.status, total: out.total, jalali: d.jalali || '' }, next: 'book', sendId: uuid() }); return out }, { id, opt }) };
@@ -203,6 +205,26 @@ try {
     const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === true && row(id).total === cash(c.total), 'cash first with the page amount', { m, want: cash(c.total) });
     const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === cash(c.alt.ko) && !!r1.pay.m50o, 'plan 2 picked in the page in cash mode: the page amount (plan 2 less the cash discount) is stored', { s, total: r1.total, want: cash(c.alt.ko) });
     const b = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: c.alt.ko, parts: { S: 1, P: 1 } }); ok(b.ok === true && row(id).total === c.alt.ko, 'back to the consultant amount of plan 2', { b, total: row(id).total }); }
+  { // review 2: terms cs 100 / cp 50 — plan 1 has a prosthesis (no discount in the consultant's amount), plan 2 has none (the consultant's amount of plan 2
+    // already has the discount). Cash first, then plan 2 in the page: the consultant's amount of plan 2 as it is (not discounted twice)
+    const name = 'طرح و', id = await mk(name); const c = await pageConfirm(id, { alt: 1, np: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } }); const r0 = row(id), cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    ok(c.res && c.res.ok !== false && r0.q7t && r0.q7t.length === 2 && r0.q7t[0].p === 1 && r0.q7t[1].p === 0 && r0.q7t[1].t.ko === c.alt.ko, 'confirm stores the mark p of each plan (plan 1 with a prosthesis, plan 2 without)', r0.q7t);
+    const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === true && row(id).total === cash(c.total), 'cash first (plan 1 had no discount)', { m, want: cash(c.total) });
+    let r = await h.call('staff', 'q7Plan', { id, pick: 2, total: cash(c.alt.ko), parts: { S: cash(c.alt.ko), P: 1 } }); ok(r.ok === false && row(id).pay.plater === 1 && row(id).total === cash(c.total), 'plan 2 with the discount taken twice is refused (also when the request says it has a prosthesis)', r);
+    const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === c.alt.ko && r1.pay.m50o && r1.pay.m50o.t === c.alt.ko, 'plan 2 picked in the page in cash mode: the consultant amount of plan 2 as it is', { s, total: r1.total, want: c.alt.ko, t: r1.pay.m50o && r1.pay.m50o.t });
+    const b = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: c.alt.ko, parts: { S: 1, P: 0 } }); ok(b.ok === true && row(id).total === c.alt.ko, '«طبق طرح مشاور» gives the same amount back', { b, total: row(id).total }); }
+  { // review 2: the same terms, plan 2 with a prosthesis: the consultant amount had no discount, so cash mode takes it once; the amount without it is refused
+    const name = 'طرح ز', id = await mk(name); const c = await pageConfirm(id, { alt: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } }); const r0 = row(id), cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    ok(r0.q7t && r0.q7t[1].p === 1, 'plan 2 with a prosthesis is marked p 1', r0.q7t);
+    const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === true, 'cash first', m);
+    let r = await h.call('staff', 'q7Plan', { id, pick: 2, total: c.alt.ko, parts: { S: c.alt.ko, P: 0 } }); ok(r.ok === false && row(id).pay.plater === 1, 'plan 2 without the cash discount is refused (also when the request says it has no prosthesis)', r);
+    const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === cash(c.alt.ko), 'plan 2 picked in the page: its amount less the cash discount', { s, total: r1.total, want: cash(c.alt.ko) }); }
+  { // a confirmation without the mark p (page before this fix): plan 2 is judged by the parts the page sends for it, not by plan 1
+    const name = 'طرح ح', id = await mk(name); const c = await pageConfirm(id, { alt: 1, np: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } });
+    { const r = row(id), d = r.d; d.q7t.forEach(q => delete q.p); putRow(id, d, r.total); }
+    const cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === true, 'cash first', m);
+    const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === c.alt.ko, 'without the mark: plan 2 (no prosthesis in the page parts) keeps the consultant amount', { s, total: r1.total, want: c.alt.ko }); }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
