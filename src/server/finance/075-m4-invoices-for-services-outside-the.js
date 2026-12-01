@@ -10,7 +10,7 @@ async function fx7XLoad(db) {
 /* layers: fx4 (finance/053: the patient's balance from the plan row, its payments and its refunds) + M4 (the invoices outside the plan, FX7_X, are owed too) */
 function fx4BalCalc(o, pays, rfs) {
   const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}), sg = parse(o.surg, {}) || {}, tr = fx4Treated(o);
-  let T = d.fx4chg && d.ctot != null ? Number(d.ctot) || 0 : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed */
+  let T = d.fx4chg && d.ctot != null ? j1Ctot(d) : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed (fa1 J, plans/100: an accepted amount older than reception's change of the total is read from the parts) */
   if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
   const diff = Number(sg.diff) || 0, waived = Number(sg.waived) || 0;
   let total = T + diff - waived;
