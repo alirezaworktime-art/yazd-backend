@@ -127,7 +127,7 @@ async function arc6Save0(db, req, role) {
   /* fa1 E: the doctor share is recorded on every line now; a line that is the same as before keeps the share recorded earlier (m35ShNew, reports/143) */
   { let X = null; try { await m35Back(db); await finInit(db); X = await m35Ctx(db); } catch (e) { console.error('fa1e ctx', e && e.message); }
     const O = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.id) O[l.id] = l; });
-    lines.forEach(l => { try { const sh = m35ShNew(l, X, O[l.id], now); if (sh) l.sh = sh; } catch (e) { console.error('fa1e sh', e && e.message); } }); }
+    lines.forEach(l => { try { if (!m35Shown(l, a.only)) return; /* not listed by the report: no record */ const sh = m35ShNew(l, X, O[l.id], now); if (sh) l.sh = sh; } catch (e) { console.error('fa1e sh', e && e.message); } }); }
   if (o && oldNet !== net && Number(req.ackTotal) !== net) return { ok: false, ack: 'total', error: 'A6TOT|' + oldNet + '|' + net };
   if (!o && !req.ackDup) { /* the same patient entered before (name, mobile or national id) */
     const nn = normN(h.name), ph = a6Ph(h.phone), ni = String(h.nid || '').replace(/[^\d]/g, '');

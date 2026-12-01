@@ -3,12 +3,13 @@
 // mapping table does not move the past. Rows from before the release are backfilled once with exactly what the report showed, with one audit row.
 // Run: node scripts/run-test.mjs tests/reports/fa1-e-arc-shares/t-fa1e.mjs
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
-import { PW } from '../../harness/h/h.mjs';
+import { PW } from '../../harness/h/h.mjs'; import { REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 600) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const uuid = () => crypto.randomUUID(), sha = s => crypto.createHash('sha256').update(s).digest('hex');
 /* the same server as tests/harness/h/h.mjs, but it can be started again on the same database (a new process = the release) */
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fa1e-')), app = path.join(dir, 'app'), dbf = path.join(dir, 'd.db'); fs.mkdirSync(app); fs.copyFileSync(process.env.WORKER, path.join(app, 'worker.js'));
+const exec = q => { const d = new DatabaseSync(dbf); try { d.exec('PRAGMA busy_timeout=5000'); d.exec(q) } finally { d.close() } };
 const sql = q => { const d = new DatabaseSync(dbf); try { d.exec('PRAGMA busy_timeout=5000'); return d.prepare(q).all() } finally { d.close() } };
 async function boot() {
   const port = 18000 + Math.floor(Math.random() * 2000);
@@ -145,11 +146,11 @@ try {
   ok(nRec(A) === 6 && nRec(B) === 2 && nRec(C) === 2, 'every line of every paper file has a record now', [nRec(A), nRec(B), nRec(C)]);
   const au = sql(`select * from audit where action='fa1eBack'`), info = au.length ? JSON.parse(au[0].info) : {};
   const shAll = [A, B, C].flatMap(id => linesOf(id)).flatMap(l => l.sh.rows);
-  ok(au.length === 1 && info.lines === 10 && info.files === 3 && info.share === sum(shAll, 'f') && info.payable === sum(shAll, 'p') && info.deduction === sum(shAll, 'd') && /10 ردیف از 3 پرونده/.test(info.note || '') && info.note.includes(Math.round(info.payable).toLocaleString('en-US')), 'one audit row with the count and the totals (also in the note the change log shows)', info);
+  ok(au.length === 1 && info.lines === 10 && info.files === 3 && info.share === sum(shAll, 'f') && info.payable === sum(shAll, 'p') - 4000000 && info.deduction === sum(shAll, 'd') + 4000000 && /10 ردیف از 3 پرونده/.test(info.note || '') && info.note.includes(Math.round(info.payable).toLocaleString('en-US')), 'one audit row with the count and the totals (also in the note the change log shows)', info);
   const after = await dr(FROM, TO), afterM = await m1(FROM, TO);
   ok(J(arcRows(after), 1e5) === J(RL, 1e5), 'the release moves no number of «گزارش پزشکان»', [arcRows(after).length, RL.length]);
   ok(afterM.docs.total === liveM.docs.total && afterM.profit === liveM.profit, '… and none of «مالی»', [afterM.docs.total, liveM.docs.total]);
-  ok(info.share === sum(after.rows.filter(x => x.src === 'arc'), 'fee') && info.payable === sum(after.rows.filter(x => x.src === 'arc'), 'pay') + 4000000, 'the audit totals are the shares the report shows (file C: its file-wide 4,000,000 is taken off in the report)', [info, sum(after.rows.filter(x => x.src === 'arc'), 'fee'), sum(after.rows.filter(x => x.src === 'arc'), 'pay')]);
+  ok(info.share === sum(after.rows.filter(x => x.src === 'arc'), 'fee') && info.payable === sum(after.rows.filter(x => x.src === 'arc'), 'pay') && info.deduction === sum(after.rows.filter(x => x.src === 'arc'), 'ded'), 'the audit totals are exactly what the report shows (file C: its file-wide 4,000,000 is taken off there too)', [info, sum(after.rows.filter(x => x.src === 'arc'), 'fee'), sum(after.rows.filter(x => x.src === 'arc'), 'pay')]);
   // the table changes after the backfill: the past stays
   r = await h.call('manager', 'm43Save', { rows: [{ svc: G.id, payee: ak, mode: 'a', val: '7777777' }], by: 'مدیر' }); ok(r.ok && fee(G.id, ak) === 7777777, 'the share of GBR 1 changes again');
   const after2 = await dr(FROM, TO), after2M = await m1(FROM, TO);
@@ -162,5 +163,74 @@ try {
   sql(`delete from kv where k='fa1e:back'`); await h.stop(); h = await boot(); await h.call('staff', 'list', {});
   ok(snap() === s0 && sql(`select n from audit where action='fa1eBack'`).length === 1 && sql(`select v from kv where k='fa1e:back'`).length === 1, 'even with the marker lost: no row rewritten, still one audit row, marker back');
   ok(!/fa1e (back|ctx|sh)/.test(h.log()), 'no backfill error in the server log', h.log().slice(-300));
+
+  // ---- 10) review fixes: a release that goes wrong at first, old-shape rows, lines the report does not list, a line with one fee missing
+  const IB = svc('قالبگیری پایه'), IP = svc('قالبگیری پوینتیک'), fB = fee(IB.id, ak);
+  ok(fB > 0 && !fee(IP.id, ak), 'seed: «قالبگیری پایه» has a share for the doctor, «قالبگیری پوینتیک» has none', [fB, fee(IP.id, ak)]);
+  r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { aox: 'GBR 1' } }); ok(r.ok, 'All on X is mapped to a service that has a share');
+  const PO = svc('پوینتیک'); r = await h.call('manager', 'finCatSave', { t: 'fees', x: { rows: [{ svc: PO.id, payee: ak, amount: '300000' }] } }); ok(r.ok !== false && fee(PO.id, ak) === 300000, 'a share for «پوینتیک» (old rows carry the name of the doctor on a pontic line)', r.error);
+  r = await save('', arc('بیمار کاغذی د', [L('ld-pros', 'pros', AK, 1, 3000000, {}, { ty: 'impr', teeth: ['UR1', 'UR2', 'UR3'], pt: { UR2: 'p' } }), L('ld-alv', 'alv1', AK, 1, 4000000, {}), L('ld-pon', 'pon', AK, 1, 2000000, {})])); ok(r.ok, 'paper file D (prosthesis step with base + pontic)', r); const D = r.id;
+  r = await save('', arc('بیمار کاغذی ه', [L('le-aox', 'aox', AK, 1, 90000000, {}), L('le-gbr', 'gbr1', AK, 1, 10500000, {})], { only: 'i' })); ok(r.ok, 'paper file E («فقط ایمپلنت» with an All on X line)', r); const E = r.id;
+  { const p = lineOf(D, 'ld-pros').sh; ok(p && p.rows.length === 2 && p.rows[0].s === 'قالبگیری پایه' && p.rows[0].r === 'fee' && p.rows[0].f === 2 * fB && p.rows[1].r === '' && p.rows[1].f === 0, 'one fee missing: the other service of the line is recorded, the missing one stays open', p);
+    ok(JSON.parse(sql(`select data from plans where id='${E}'`)[0].data).arc.only === 'i' && !lineOf(E, 'le-aox').sh && !!lineOf(E, 'le-gbr').sh, 'a line the report does not list gets no record', lineOf(E, 'le-aox')); }
+  /* before the release again: no record, no marker, no audit row; rows in the shape older versions stored (prosthesis n = teeth, pontic with the doctor's name) */
+  await h.stop();
+  for (const o of sql(`select id, data from plans where id like 'arc-%'`)) { const d = JSON.parse(o.data); d.arc.lines.forEach(l => { delete l.sh; if (l.id === 'ld-pros') l.n = 3; if (l.id === 'ld-pon') l.doc = AK; }); const q = new DatabaseSync(dbf); q.prepare('UPDATE plans SET data=? WHERE id=?').run(JSON.stringify(d), o.id); q.close(); }
+  sql(`delete from audit where action='fa1eBack'`); sql(`update kv set v='x' where k='fa1e:back'`);
+  h = await boot(); const P0 = await dr(FROM, TO), PM0 = await m1(FROM, TO), Q0 = arcRows(P0), aR = P0.rows.filter(x => x.src === 'arc'); /* marker still set: everything is computed = the report before the release */
+  ok(Q0.some(x => x[0] === D && x[2] === 'قالبگیری پایه' && x[10] === 2 * fB) && !Q0.some(x => x[0] === E && x[5] === 90000000), 'before the release: base share computed, the All on X line is not in the report', Q0.filter(x => x[0] === D || x[0] === E));
+  await h.stop(); sql(`delete from kv where k='fa1e:back'`);
+  /* (a) the record cannot be written: nothing may change the tables meanwhile */
+  exec(`CREATE TRIGGER fa1e_f1 BEFORE UPDATE ON plans WHEN NEW.data LIKE '%"bf":1%' BEGIN SELECT RAISE(ABORT,'boom'); END`);
+  h = await boot(); await h.call('staff', 'list', {});
+  const recN = () => sql(`select data from plans where id like 'arc-%'`).reduce((n, o) => n + JSON.parse(o.data).arc.lines.filter(l => l.sh).length, 0), mk = () => sql(`select v from kv where k='fa1e:back'`).length;
+  ok(!mk() && recN() === 0, 'failing record: nothing written, no marker', [mk(), recN()]);
+  const g0 = fee(G.id, ak), h0 = fee(H1.id, sa);
+  r = await h.call('manager', 'm43Save', { rows: [{ svc: G.id, payee: ak, mode: 'a', val: '1' }], by: 'مدیر' });
+  ok(r.ok === false && /هنوز ثبت نشده/.test(r.error || '') && fee(G.id, ak) === g0 && !sql(`select val from fin_share where svc='${G.id}' and payee='${ak}' and val=1`).length, 'share rules cannot change while the one-time record is not done', [r.ok, r.error, fee(G.id, ak)]);
+  r = await h.call('manager', 'finCatSave', { t: 'fees', x: { rows: [{ svc: H1.id, payee: sa, amount: '5' }] } }); ok(r.ok === false && fee(H1.id, sa) === h0, '… nor the fee table', [r.ok, fee(H1.id, sa)]);
+  r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { alv1: 'GBR 1' } }); ok(r.ok === false && !/alv1/.test((sql(`select v from kv where k='m35:map'`)[0] || {}).v || ''), '… nor the mapping table', r);
+  await h.call('manager', 'm43Get', {}); ok(fee(G.id, ak) === g0, 'opening the shares page writes no fee either');
+  ok(J(arcRows(await dr(FROM, TO)), 1e6) === J(Q0, 1e6), 'the report still shows the numbers of before the release');
+  /* (b) the lines are written but the audit row fails: the retry logs the real count */
+  await h.stop(); exec('DROP TRIGGER fa1e_f1'); exec(`CREATE TRIGGER fa1e_f2 BEFORE INSERT ON audit WHEN NEW.action='fa1eBack' BEGIN SELECT RAISE(ABORT,'boom'); END`);
+  h = await boot(); await h.call('staff', 'list', {}); const n1 = recN(); ok(n1 > 0 && !mk() && !sql(`select n from audit where action='fa1eBack'`).length, 'lines recorded, audit row failed: no marker yet', [n1, mk()]);
+  await h.stop(); exec('DROP TRIGGER fa1e_f2'); h = await boot();
+  /* (c) the first call of the new process changes the mapping table: the record is finished before it */
+  r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { aox: 'GBR 1', alv1: 'GBR 1' } }); ok(r.ok && r.map.alv1 === 'GBR 1' && mk() === 1, 'mapping changed as the very first call after the release', r.error);
+  { const au2 = sql(`select info from audit where action='fa1eBack'`), i2 = au2.length ? JSON.parse(au2[0].info) : {};
+    ok(au2.length === 1 && i2.lines === n1 && i2.lines === recN() && i2.lines > 0, 'one audit row with the real number of recorded lines (retry after the failed audit insert)', [i2, n1]);
+    ok(i2.share === sum(aR, 'fee') && i2.deduction === sum(aR, 'ded') && i2.payable === sum(aR, 'pay'), 'audit totals = what «گزارش پزشکان» showed before the release (lines it does not list are not counted)', [i2, sum(aR, 'fee'), sum(aR, 'ded'), sum(aR, 'pay')]);
+    ok(!lineOf(E, 'le-aox').sh && lineOf(E, 'le-gbr').sh.bf === 1, 'the All on X line of the «فقط ایمپلنت» file has no record'); }
+  { const P1 = await dr(FROM, TO), PM1 = await m1(FROM, TO);
+    ok(J(arcRows(P1), 1e6) === J(Q0, 1e6), 'the release and the mapping change right after it move no row (alv1 is still «آلوئولوپلاستی»)', arcRows(P1).filter((x, i) => J(x) !== J(Q0[i])));
+    ok(PM1.docs.total === PM0.docs.total && PM1.profit === PM0.profit, '… and no number of «مالی»', [PM1.docs.total, PM0.docs.total]); }
+  r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { aox: 'GBR 1' } }); ok(r.ok, 'mapping of alv1 back');
+  /* (d) the fee of the recorded service changes: the prosthesis line with one fee missing does not move */
+  r = await h.call('manager', 'm43Save', { rows: [{ svc: IB.id, payee: ak, mode: 'a', val: '77' }, { svc: G.id, payee: ak, mode: 'a', val: '5' }], by: 'مدیر' }); ok(r.ok && fee(IB.id, ak) === 77, 'the share of «قالبگیری پایه» changes after the release', r.error);
+  ok(J(arcRows(await dr(FROM, TO)), 1e6) === J(Q0, 1e6), 'no paper-file row moved (base share of the line with a missing pontic fee included)');
+  /* the missing fee is entered: only the open row takes it */
+  r = await h.call('manager', 'finCatSave', { t: 'fees', x: { rows: [{ svc: IP.id, payee: ak, amount: '1000000' }] } }); ok(r.ok !== false && fee(IP.id, ak) === 1000000, 'the missing pontic share is entered', r.error);
+  { const d = await dr(FROM, TO), b = row(d, D, 'قالبگیری پایه'), p = row(d, D, 'قالبگیری پوینتیک'); ok(b.fee === 2 * fB && p.fee === 1000000 && p.note === '', 'the open row shows the new share, the recorded one stays', [b.fee, p.fee, p.note]);
+    ok(sum(m1Arc(await m1(FROM, TO)), 'fee') === sum(d.rows.filter(x => x.src === 'arc'), 'pay'), '«مالی» agrees'); }
+  /* (e) reception saves the old-shape file again without touching the work: nothing recorded is replaced by today's table */
+  { const before = await dr(FROM, TO), lines = linesOf(D).map(l => { const x = JSON.parse(JSON.stringify(l)); delete x.sh; return x });
+    r = await save(D, arc('بیمار کاغذی د', lines)); ok(r.ok, 'old-shape file D saved again, nothing changed', r);
+    const p = lineOf(D, 'ld-pros'), a = lineOf(D, 'ld-alv'), po = lineOf(D, 'ld-pon');
+    ok(p.n === 1 && p.sh.bf === 1 && p.sh.rows[0].f === 2 * fB && p.sh.rows[0].u === fB && p.sh.rows[1].r === 'fee' && p.sh.rows[1].f === 1000000, 'the save normalised n (3 → 1) but the recorded base share stays; the open row is recorded now', p.sh);
+    ok(a.sh.bf === 1 && a.sh.rows[0].s === 'آلوئولوپلاستی' && po.doc === 'پزشک کلینیک' && po.sh && po.sh.bf === 1 && po.sh.doc === AK && po.sh.rows[0].f === (po.sh.rows[0].c ? 0 : 300000), 'the other lines keep their record too (the pontic line whose doctor the save rewrites as well)', [a.sh, po.doc, po.sh]);
+    ok(J(arcRows(await dr(FROM, TO)), 1e6) === J(arcRows(before), 1e6), 'no reported row moved with the save'); }
+  r = await h.call('manager', 'finCatSave', { t: 'fees', x: { rows: [{ svc: IP.id, payee: ak, amount: '2222222' }] } });
+  ok(row(await dr(FROM, TO), D, 'قالبگیری پوینتیک').fee === 1000000, 'once recorded, the pontic share does not follow the table');
+  /* (f) the consultant confirms a plan for the paper-file patient: the page sends the lines back without the record */
+  { const before = J(linesOf(D).map(l => l.sh), 1e5), g = await h.call('consultant', 'get', { id: D });
+    ok(g && g.data && g.data.arc && g.data.arc.lines.every(l => !l.sh), 'the consultant does not get the record');
+    const q = JSON.parse(JSON.stringify(REC.confirm[0].req)); delete q.action; q.record.id = D; q.record.data = Object.assign({}, q.record.data, { h: Object.assign({}, q.record.data.h, g.data.h), arc: g.data.arc, updatedAt: new Date(Date.now() + 1000).toISOString(), _v: g.data.updatedAt }); q.next = 'book'; q.sendId = uuid();
+    await h.call('consultant', 'queueOpen', { id: D }); r = await h.call('consultant', 'confirm', q); ok(r && r.ok, 'plan confirmed on the paper-file patient', r);
+    ok(J(linesOf(D).map(l => l.sh), 1e5) === before, 'the confirm keeps every recorded share of the paper file', linesOf(D).map(l => !!l.sh));
+    const g2 = await h.call('consultant', 'get', { id: D }), q2 = JSON.parse(JSON.stringify(q)); q2.record.data.arc = g2.data.arc; q2.record.data.updatedAt = new Date(Date.now() + 2000).toISOString(); q2.record.data._v = g2.data.updatedAt; q2.sendId = uuid();
+    await h.call('consultant', 'queueOpen', { id: D }); r = await h.call('consultant', 'confirm', q2); ok(r && r.ok, 'the confirmed plan is confirmed again', r);
+    ok(J(linesOf(D).map(l => l.sh), 1e5) === before, 'a second confirm keeps them too', linesOf(D).map(l => !!l.sh)); }
+  ok(!/fa1e (ctx|sh|back)/.test(h.log()), 'no error in the log of the last process', h.log().slice(-300));
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 await h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

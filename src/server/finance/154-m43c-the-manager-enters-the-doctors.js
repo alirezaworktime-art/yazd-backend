@@ -21,7 +21,7 @@ try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* finSuggest0 (finance/044) calls m43Init first (layer m43c) */
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
-async function m43Mat(db) { await m43Init(db); await m35Back(db); /* fa1 E: paper-file shares are recorded before the table changes */
+async function m43Mat(db) { await m43Init(db); if (!(await m35Back(db))) return 0; /* fa1 E: paper-file shares are recorded before the table changes; until then fin_fee is not written */
   const [sv, pe, sh] = await db.batch([db.prepare('SELECT id, price, rule FROM fin_svc'), db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`), db.prepare('SELECT * FROM fin_share')]);
   const R = {}; sh.results.forEach(r => { R[r.svc + '|' + r.payee] = r; }); const ops = []; let n = 0;
   for (const s of sv.results) { if (s.rule === 'clinic') continue; const def = R[s.id + '|*'];
@@ -35,7 +35,8 @@ async function m43Get(db) { await m43Mat(db);
   const [sv, pe, fe, sh] = await db.batch([db.prepare('SELECT * FROM fin_svc ORDER BY ord, name'), db.prepare('SELECT * FROM fin_payee ORDER BY ord, name'), db.prepare('SELECT * FROM fin_fee'), db.prepare('SELECT svc, payee, mode, val FROM fin_share')]);
   const n = await db.prepare(`SELECT COUNT(*) c FROM fin_inv WHERE st='ok' AND by='خودکار' AND day>=?`).bind(tehranDay()).first(); /* what m43Apply touches: today and later */
   return { ok: true, svc: sv.results, payees: pe.results, fees: fe.results, shares: sh.results, weekLeft: await m43Week(db), autoInv: (n && n.c) || 0, brandSvc: [M43_IR, M43_KO, M14_BR.it, M14_BR.sw, M43_RT] }; }
-async function m43Save(db, req) { await m43Init(db); const rows = (Array.isArray(req.rows) ? req.rows : []).slice(0, 2000), by = tcut(req.by, 60) || 'مدیر', now = nowIso(), ops = [];
+async function m43Save(db, req) { await m43Init(db); if (!(await m35Back(db, 1))) return { ok: false, error: M35_E_BF }; /* fa1 E: no share rule changes before the paper-file shares are recorded */
+  const rows = (Array.isArray(req.rows) ? req.rows : []).slice(0, 2000), by = tcut(req.by, 60) || 'مدیر', now = nowIso(), ops = [];
   const sv = new Set((await db.prepare('SELECT id FROM fin_svc').all()).results.map(x => x.id)), pe = new Set((await db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`).all()).results.map(x => x.id)); let n = 0;
   for (const r of rows) { const svc = tcut(r && r.svc, 40), payee = r && r.payee === '*' ? '*' : tcut(r && r.payee, 40); if (!sv.has(svc) || !(payee === '*' || pe.has(payee))) return { ok: false, error: 'خدمت یا پزشک ناشناخته است؛ صفحه را تازه کنید.' };
     const mode = r.mode === 'p' ? 'p' : r.mode === 'a' ? 'a' : '', raw = toEnD(String(r.val == null ? '' : r.val)).replace(/[^\d.]/g, ''), val = raw === '' ? NaN : Number(raw);
