@@ -37,7 +37,9 @@ await h.must('staff', 'payAdd', { id: P1, pid: cq, pay: { kind: 'chq', part: 's'
 
 const mr = (kind, per, extra) => h.must('manager', 'mgrReport', Object.assign({ kind, from: per.from, to: per.to }, extra || {}));
 const st = await h.must('manager', 'stats', {}); /* cached for a minute on the server: asked once, after everything is entered */
-const S = st.S, sp = st.plans.map(r => ({ st: S[r[0]], c: String(S[r[1]] || '').slice(0, 10), d: String(S[r[2]] || '').slice(0, 10), t: r[3], s1: String(S[r[10]] || '').slice(0, 10) }));
+/* a stored time (UTC ISO) is on its Tehran day, as the server's reports and the dashboard page (dDay) read it: between 00:00 and 03:30 Tehran the UTC date is the day before */
+const TEH = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }), tday = v => { const s = String(v || ''); return s.length <= 10 ? s : TEH.format(new Date(s)) };
+const S = st.S, sp = st.plans.map(r => ({ st: S[r[0]], c: tday(S[r[1]]), d: tday(S[r[2]]), t: r[3], s1: tday(S[r[10]]) }));
 const inP = (d, per) => !!d && d >= per.from && d <= per.to;
 const dConf = per => sp.filter(p => (p.st === 'confirmed' || p.st === 'modified') && inP(p.d || p.c, per));
 const dRecv = per => st.okd.filter(r => inP(String(r[1]).slice(0, 10), per)).reduce((a, r) => a + Number(r[2]), 0);
@@ -113,7 +115,7 @@ await br.close(); h.stop();
   { const r = g.sql(`select substr(createdAt,1,10) c, total, surgN, json_extract(data,'$.arc.day') day, json_extract(data,'$.arc.v6') v6 from plans where id='${O.id}'`)[0];
     ok(r.day === '' && !r.v6 && Number(r.surgN) === 0 && Number(r.total) === 7000000 && r.c >= d0(-1), 'old-format paper file stored as before: typed in today, no file day, no session, dated visits', r); }
   const F = (await g.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'کاغذی طرح تازه', phone: '09131112233', nid: '', age: '40', city: 'یزد', doc: 'دکتر نمونه', pfile: '', lines: [imp(OLDg, 'UR5', 10000000)], pays: [cash(d0(-394), 4000000)], disc: {}, settled: false, rem: '', open: false } })).id;
-  const view = async () => { const st = await g.must('manager', 'stats', {}), S = st.S; return { st, sp: st.plans.map(r => ({ st: S[r[0]], c: String(S[r[1]] || '').slice(0, 10), d: String(S[r[2]] || '').slice(0, 10), t: r[3] })) } };
+  const view = async () => { const st = await g.must('manager', 'stats', {}), S = st.S; return { st, sp: st.plans.map(r => ({ st: S[r[0]], c: tday(S[r[1]]), d: tday(S[r[2]]), t: r[3] })) } };
   const conf = (sp, per) => sp.filter(p => (p.st === 'confirmed' || p.st === 'modified') && inP(p.d || p.c, per));
   const sales = async (sp, per) => { const rv = await gr('rev', per), mo = await gr('monthly', per), sv = await gr('svc', per), c = conf(sp, per);
     return { dashN: c.length, dashV: c.reduce((a, p) => a + p.t, 0), revN: sum(rv.rows, 'conf'), revV: sum(rv.rows, 'val'), monN: sum(mo.rows, 'conf'), monV: sum(mo.rows, 'val'), svcN: sv.plans } };

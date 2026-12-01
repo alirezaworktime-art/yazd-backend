@@ -5,7 +5,10 @@ const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).hre
 const h = await A.start(); let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 500))); if (!c) bad++ };
 const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id };
 const pre = id => 'dep-' + id.slice(0, 36) + '-';
-const live = id => h.sql(`select id, amount, substr(at,1,10) day, note from pays where plan='${id}' and st<>'del' order by at, id`);
+// pays.at is UTC (nowIso); the server's day is tehranDay(at) (cash day, reports), so the test reads the day the same way:
+// between 00:00 and 03:30 Tehran the UTC date is still the day before
+const TEH = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' });
+const live = id => h.sql(`select id, amount, at, note from pays where plan='${id}' and st<>'del' order by at, id`).map(r => ({ id: r.id, amount: r.amount, day: TEH.format(new Date(r.at)), note: r.note }));
 const sum = id => live(id).reduce((s, r) => s + Number(r.amount), 0);
 const all = id => JSON.stringify(h.sql(`select id, amount, at, st, note from pays where plan='${id}' order by id`));
 const paid = async id => (await h.call('consultant', 'get', { id })).bal.paid;
