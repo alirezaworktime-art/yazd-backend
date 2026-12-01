@@ -85,5 +85,29 @@ try {
   ok(r.log.length === 2 && r.log.some(x => x.id === tidA && x.info.pays.sum === 5 * M && x.info.closed === 4) && r.log.some(x => x.id === tidC), 'the permanent record is still shown to the manager', r.log);
   r = await h.call('manager', 'm1Rep', { op: 'ptRest', tid: tidA, by: 'مدیر' }); ok(r.ok === false && /30/.test(r.error), 'restore after 30 days is refused as before', r);
   await h.travel(420); r = await h.call('manager', 'm1Rep', { op: 'ptTrash' }); ok(r.log.length === 2 && logRows().length === 3, 'after 450 days every record is still there', r.log);
+  // ---- review: cheques that never became money are kept apart from received payments (the reports count only st 'ok')
+  const n2 = 'چک دار نمونه', id2 = await h.add(n2); await h.plan(id2, n2); await h.confirm(id2, n2, 'book'); const now = h.sql('select at from m33_log order by at desc limit 1')[0].at;
+  h.sql(`insert into pays (id,plan,name,kind,part,amount,due,no,st,at,by,upd) values ('q1','${id2}','${n2}','chq','s',${50 * M},'2027-01-01','1','bounce','${now}','م','${now}')`);
+  h.sql(`insert into pays (id,plan,name,kind,part,amount,due,no,st,at,by,upd) values ('q2','${id2}','${n2}','chq','s',${30 * M},'2027-02-01','2','wait','${now}','م','${now}')`);
+  h.sql(`insert into pays (id,plan,name,kind,part,amount,st,at,by,upd) values ('q3','${id2}','${n2}','cash','s',${2 * M},'ok','${now}','م','${now}')`);
+  h.sql(`insert into pays (id,plan,name,kind,part,amount,st,at,by,upd) values ('q4','${id2}','${n2}','cash','s',${4 * M},null,null,null,null)`);
+  h.sql(`insert into pays (id,plan,name,kind,part,amount,st,at,by,upd) values ('q5','${id2}','${n2}','cash','s',-1500000,'ok','garbage','م','')`);
+  r = await h.call('manager', 'm1Rep', { op: 'ptDel', id: id2, by: 'مدیر تست' }); ok(r.ok && r.info.pays === 84.5 * M, 'the trash line of a file with cheques is as before (every live row)', r);
+  let q = (logRows().find(x => x.id === r.trash) || { info: {} }).info.pays || {};
+  ok(q.n === 2 && q.sum === 0.5 * M, 'received payments: only the rows the reports count as received', q);
+  ok(q.wait === 1 && q.waitSum === 30 * M && q.bounce === 1 && q.bounceSum === 50 * M && q.other === 1 && q.otherSum === 4 * M, 'waiting cheque, bounced cheque and a row without a state are each counted apart; no amount is dropped', q);
+
+  // ---- review: a delete made before m33_log existed (trash row only) gets its permanent record before the 30-day purge
+  const n3 = 'قدیمی حذف نمونه', id3 = await h.add(n3); await h.plan(id3, n3); await h.confirm(id3, n3, 'book');
+  await h.must('consultant', 'payAdd', { id: id3, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 9 * M, by: 'م', note: '' }, sendId: uuid() });
+  r = await h.call('manager', 'm1Rep', { op: 'ptDel', id: id3, by: 'مدیر قدیم' }); const tid3 = r.trash, at3 = h.sql(`select at from m33_trash where id='${tid3}'`)[0].at;
+  h.sql(`delete from m33_log where id='${tid3}'`); const nLog = logRows().length;
+  r = await h.call('manager', 'm1Rep', { op: 'ptTrash' }); let o3 = r.log.find(x => x.id === tid3) || { info: { pays: {} } };
+  ok(r.items.some(x => x.id === tid3) && o3.info.pays.n === 1 && o3.info.pays.sum === 9 * M && o3.info.late === 1 && o3.by === 'مدیر قدیم' && o3.at === at3 && o3.ini === 'ق.ح.ن.' && o3.user === '', 'an old trash row gets its record (same id, time, typed name, initials, sums) marked as built later', o3);
+  ok(logRows().length === nLog + 1 && !JSON.stringify(logRows().find(x => x.id === tid3)).includes('قدیمی'), 'one row is added, without the patient name', logRows().length);
+  r = await h.call('manager', 'm1Rep', { op: 'ptTrash' }); ok(logRows().length === nLog + 1 && n1(`select count(*) n from m33_log where id='${tid3}'`) === 1, 'rows that already have a record are not written again', logRows().length);
+  h.sql(`delete from m33_log where id='${tid3}'`); await h.travel(31);
+  r = await h.call('manager', 'm1Rep', { op: 'ptTrash' }); o3 = r.log.find(x => x.id === tid3);
+  ok(n1(`select count(*) n from m33_trash where id='${tid3}'`) === 0 && !!o3 && o3.info.pays.sum === 9 * M, 'a purge of an old trash row writes its record first: the 9,000,000 delete keeps a trace', o3);
 } catch (e) { console.log('FAIL exception ' + (e && e.stack || e)); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
