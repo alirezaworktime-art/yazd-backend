@@ -188,6 +188,50 @@ try {
     ok(e.carry && e.carry.day === F3 && e.carry.opening === 1 * M && e.carry.expected === 2 * M && e.carry.diff === 900000 && k.led(`and l.day>='${F1}'`) === 2900000, 'P2 accountant deletes the F2 payment: F3 opening 1M, expected 2M, +0.9M; ledger 1101 = counted', [e, k.led(`and l.day>='${F1}'`)]);
   } finally { g.stop() } }
 
+  // ---- 10) review (rev4)
+  { const g = await A.start(); try { const k = await kit(g);
+    // P5: 4M older cash in the box; day E 10M in, 4M taken to the bank (not yet recorded), count 10M: the first close is right with no opening.
+    // The accountant records the 4M transfer dated E later; a re-close must not book a fake 4M surplus (opening 0 was never entered).
+    await k.pay(4 * M); await g.travel(1); const E = g.today(); await k.pay(10 * M);
+    r = await k.close(E, 10 * M); await k.sync(); ok(r.ok && r.diff === 0 && k.row(E).opening === 0 && k.row(E).openIn === 0, 'P5 first close, no transfer yet, no opening entered: closes, stores opening 0 as not entered (openIn 0)', [r, k.row(E)]);
+    c = await k.cd(E); ok(c.first && c.openSet === false && c.opening === 0, 'P5 cashDay of the closed first day: the stored 0 is not an entered opening', c);
+    await k.mv({ t: 'xfer', day: E, amount: 4 * M, from: '1101', to: k.bank }); await k.sync();
+    r = await k.close(E, 10 * M); await k.sync();
+    ok(r.ok === false && r.needOpening === true && /موجودی اول روز/.test(r.error || '') && k.row(E).diff === 0 && k.docs().length === 0, 'P5 re-close after the transfer, no opening entered: refused (needOpening), no fake 4M «اضافه» to 4104, row kept', [r, k.row(E), k.docs()]);
+    r = await k.close(E, 10 * M, { opening: '4000000' }); await k.sync();
+    ok(r.ok && r.diff === 0 && r.opening === 4 * M && k.row(E).openIn === 1 && k.docs().length === 0 && k.led() === 10 * M, 'P5 re-close with the counted opening 4M: 4M + 10M − 4M = 10M, no difference, ledger 1101 = counted 10M', [r, k.row(E), k.docs(), k.led()]);
+    r = await k.close(E, 10 * M); ok(r.ok && r.diff === 0 && k.row(E).opening === 4 * M && k.row(E).openIn === 1, 'P5 a later re-close without an opening keeps the entered 4M', [r, k.row(E)]);
+    c = await k.cd(E); ok(c.openSet === true && c.opening === 4 * M, 'P5 cashDay: the entered opening is shown as entered', c);
+  } finally { g.stop() } }
+  { const g = await A.start(); try { const k = await kit(g);
+    // P6: a not-closed gap day F2 before a closed F3: card / cheque / bank records never touch the box, so reception / consultant are not held; cash still is
+    const F1 = g.today(); await k.pay(1 * M); r = await k.close(F1, 1 * M); ok(r.ok, 'P6 F1 closed', r);
+    await g.travel(1); const F2 = g.today(); await g.travel(1); const F3 = g.today(); await k.pay(1 * M); r = await k.close(F3, 2 * M); ok(r.ok && r.diff === 0, 'P6 F3 closed', r);
+    await g.travel(1); const pid0 = g.sql(`select plan from pays limit 1`)[0].plan;
+    const past = (role, kind, extra = {}) => g.call(role, 'payAdd', { id: pid0, pid: uuid(), pay: { kind, pos: '', acct: '', part: 's', amount: 500000, by: 'x', note: '', day: F2, ...extra }, sendId: uuid() });
+    for (const role of ['consultant', 'staff']) {
+      const a1 = await past(role, 'card'); ok(a1.ok === true, 'P6 ' + role + ': a card payment dated the gap day F2 is accepted', a1);
+      const a2 = await past(role, 'chq', { due: F3, no: '123456', bank: 'ملی' }); ok(a2.ok === true, 'P6 ' + role + ': a cheque dated F2 is accepted', a2);
+      const a3 = await past(role, 'cash'); ok(a3.ok === false && /بسته شده و موجودی اول آن روز/.test(a3.error || ''), 'P6 ' + role + ': a cash payment dated F2 is still held', a3); }
+    for (const pay of ['card', 'bank']) { const e = await g.call('consultant', 'expAdd', { sendId: uuid(), e: { day: F2, cat: 'supply', amount: 1000, pay, note: 'x' } }); ok(e.ok === true && e.carry === null, 'P6 consultant: a ' + pay + ' expense on F2 is accepted', e);
+      const eid = g.sql(`select id from exp where day='${F2}' and pay='${pay}' and del=0`)[0].id; const d = await g.call('consultant', 'expDel', { eid }); ok(d.ok === true, 'P6 consultant: deleting the ' + pay + ' expense on F2 is accepted', d); }
+    { const e = await g.call('consultant', 'expAdd', { sendId: uuid(), e: { day: F2, cat: 'supply', amount: 1000, pay: 'cash', note: 'x' } }); ok(e.ok === false && /بسته شده و موجودی اول آن روز/.test(e.error || ''), 'P6 consultant: a cash expense on F2 is still held', e); }
+    const cp = g.sql(`select id from pays where kind='card' and st<>'del' and at like '${F2}%' limit 1`)[0].id;
+    { const d = await g.call('consultant', 'paySet', { pid: cp, st: 'del', note: 't' }); ok(d.ok === true && d.carry === null, 'P6 consultant: deleting a card payment of F2 is accepted', d); }
+    // the closed day itself still holds every record, as before
+    for (const pay of ['card', 'cash']) { const e = await g.call('consultant', 'expAdd', { sendId: uuid(), e: { day: F3, cat: 'supply', amount: 1000, pay, note: 'x' } }); ok(e.ok === false && /صندوق آن روز بسته شده است/.test(e.error || ''), 'P6 consultant: a ' + pay + ' expense on the closed F3 is refused as before', e); }
+    { const e = await past('consultant', 'card', { day: F3 }); ok(e.ok === false, 'P6 consultant: a card payment dated the closed F3 is refused as before', e); }
+    ok(k.row(F3).diff === 0 && k.docs().length === 0, 'P6 F3 not moved by the non-cash records', [k.row(F3), k.docs()]);
+  } finally { g.stop() } }
+  { const g = await A.start(); try { const k = await kit(g);
+    // P7: the entered opening is digits only
+    await k.pay(3 * M); await g.travel(1); const E = g.today(); await k.pay(5 * M);
+    for (const op of ['-500000', '1e6', 'abc', '5.5', -500000, 1.5, '99999999999999999']) { r = await k.close(E, 8 * M, { opening: op });
+      ok(r.ok === false && r.badOpening === true && /موجودی اول روز/.test(r.error || '') && /منفی/.test(r.error || '') && !k.row(E), 'P7 opening ' + JSON.stringify(op) + ' refused with a clear message, nothing stored', [r, k.row(E)]); }
+    for (const op of ['-500000', '1e6']) { c = await k.cd(E); const c2 = await g.must('accountant', 'cashDay', { day: E, opening: op }); ok(c2.openSet === false && c2.opening === 0 && c2.expected === c.expected, 'P7 cashDay never reads ' + op + ' as an opening', c2); }
+    r = await k.close(E, 8 * M, { opening: '۳٬۰۰۰٬۰۰۰' }); ok(r.ok && r.diff === 0 && r.opening === 3 * M, 'P7 a Persian number with separators is right', r);
+  } finally { g.stop() } }
+
   // ---- 8) the page: labels and stored values, desktop / phone, light / dark
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await br.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await ctx.route(/googleapis|gstatic/, x => x.abort());
@@ -215,14 +259,39 @@ try {
     if (has) { await p.fill('#ac_open', '1000000'); await p.dispatchEvent('#ac_open', 'input'); await W(200); const v = await p.evaluate(() => [document.getElementById('acOpenV').textContent, document.getElementById('acExpV').textContent, document.getElementById('ac_open').value]);
       ok(v[0].includes('۱٬۰۰۰٬۰۰۰') && v[1].includes('۵۱٬۰۰۰٬۰۰۰') && v[2] === '۱٬۰۰۰٬۰۰۰', 'typing the opening moves the opening and expected on screen (1M + 50M = 51M)', v); } }
   t = await view(D8); ok(!(await p.$('#ac_open')), 'a day after a close has no opening field (it comes from the last count)');
+  // rev4: the re-close of a first close (D1) whose opening was never entered
+  { const typ = async v => { await p.fill('#ac_open', v); await p.dispatchEvent('#ac_open', 'input'); await W(150); return p.evaluate(() => [document.getElementById('acOpenV').textContent, document.getElementById('acExpV').textContent, document.getElementById('ac_open').value, document.getElementById('acMsg').textContent]) };
+    const fm = v => p.evaluate(x => money(x), v);
+    t = await view(D1); const c1 = await cd(D1); const v0 = await p.evaluate(() => { const i = document.getElementById('ac_open'); return i ? i.value : null });
+    ok(c1.closed && c1.first && c1.openSet === false && v0 === '', 'rev4 re-close of D1 (opening never entered): the field is empty, not a «۰» shown as entered', [v0, c1.openSet]);
+    let v = await typ('3000000'); ok(v[0] === await fm(3 * M) && v[1].includes((await fm(c1.expected - c1.opening + 3 * M)).replace(/ تومان$/, '')) && v[2] === '۳٬۰۰۰٬۰۰۰', 'rev4 typing the opening on a re-close moves the opening and expected on screen', [v, c1.expected]);
+    v = await typ(''); ok(v[0] === await fm(c1.opening) && v[1].includes((await fm(c1.expected)).replace(/ تومان$/, '')), 'rev4 an emptied field shows what the server keeps', v);
+    v = await typ('-500000'); ok(/فقط رقم/.test(v[3]) && /منفی/.test(v[3]), 'rev4 a minus in the opening is said in Persian (not silently a positive value)', v);
+    v = await typ('1e6'); ok(/فقط رقم/.test(v[3]), 'rev4 a letter in the opening is said', v);
+    v = await typ('0'); ok(v[2] === '۰' && v[0] === await fm(0), 'rev4 a typed 0 stays in the field (an empty box at the start of the day)', v);
+    // an opening far above the box: the close asks with the opening, the expected cash and the shortage it makes; cancel stores nothing
+    const before = JSON.stringify(row(D1)); await typ('900000000'); await p.fill('#ac_cnt', '2000000'); await p.click('#acClose'); await W(500);
+    const q = await p.evaluate(() => { const s = document.getElementById('uxAskSh'); return s && !s.hidden ? s.innerText : '' });
+    ok(/موجودی اول روز/.test(q) && q.includes('۹۰۰٬۰۰۰٬۰۰۰') && /کسری/.test(q) && /«نه، برگرد»/.test(q) && !/بیمار:/.test(q), 'rev4 a close with an opening far above the box asks first, with the opening and the shortage (no «بیمار:» line: the box has no patient)', q);
+    { const b = await p.$('#uxAskSh .btn.ghost'); if (b) await b.click(); await W(400); } ok(JSON.stringify(row(D1)) === before, 'rev4 cancel stores nothing', [before, row(D1)]); }
   // Screenshots (closed day, old-style closed row, never-closed day):
   for (const [w, ht] of [[1400, 900], [375, 812]]) for (const th of ['light', 'dark']) {
     await p.setViewportSize({ width: w, height: ht }); await p.evaluate(x => { document.documentElement.dataset.theme = x }, th);
-    for (const d of [D8, D2, D0]) { await view(d);
+    for (const d of [D8, D2, D0, D1]) { await view(d);
       const o = await p.evaluate(() => { const b = document.querySelector('#acBox .diffbox'), R = b.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, box: [Math.round(R.left), Math.round(R.right)], inner: [...b.querySelectorAll('*')].filter(e => e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX === 'visible').length, bg: getComputedStyle(b).backgroundColor, fg: getComputedStyle(b.querySelector('td')).color } });
-      await (await p.$('#acBox .diffbox')).screenshot({ path: join(SHOT, `cash-${d === D8 ? 'closed-new' : d === D2 ? 'old-row' : 'never-closed'}-${w}-${th}.png`) });
+      await (await p.$('#acBox .diffbox')).screenshot({ path: join(SHOT, `cash-${d === D8 ? 'closed-new' : d === D2 ? 'old-row' : d === D1 ? 'reclose-first' : 'never-closed'}-${w}-${th}.png`) });
       ok(o.ov <= 0 && o.inner === 0 && o.box[0] >= 0 && o.box[1] <= w && o.bg !== o.fg, `cash summary ${w}px ${th}: no overflow`, o);
-      if (d === D0) { const fl = await p.$('#ac_open');
+      if (d === D1) { // rev4: the re-close with the opening message and the confirmation, inside the page
+        await p.fill('#ac_open', '-5'); await p.dispatchEvent('#ac_open', 'input'); await W(150);
+        const mq = await p.evaluate(() => { const m = document.getElementById('acMsg'), R = m.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, l: Math.round(R.left), r: Math.round(R.right), sh: m.scrollHeight - m.clientHeight, fg: getComputedStyle(m).color, bg: getComputedStyle(document.body).backgroundColor } });
+        await (await p.$('#acBox .fields')).screenshot({ path: join(SHOT, `cash-reclose-field-${w}-${th}.png`) }); await (await p.$('#acMsg')).screenshot({ path: join(SHOT, `cash-reclose-msg-${w}-${th}.png`) });
+        ok(mq.ov <= 0 && mq.l >= 0 && mq.r <= w && mq.sh <= 1 && mq.fg !== mq.bg, `re-close opening message ${w}px ${th}: inside the page, whole text`, mq);
+        await p.fill('#ac_open', '900000000'); await p.dispatchEvent('#ac_open', 'input'); await p.fill('#ac_cnt', '2000000'); await p.click('#acClose'); await W(500);
+        const sq = await p.evaluate(() => { const s = document.querySelector('#uxAskSh .in'); if (!s) return null; const R = s.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, l: Math.round(R.left), r: Math.round(R.right), inner: [...s.querySelectorAll('*')].filter(e => e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX === 'visible').length } });
+        if (sq) await (await p.$('#uxAskSh .in')).screenshot({ path: join(SHOT, `cash-reclose-ask-${w}-${th}.png`) });
+        ok(!!sq && sq.ov <= 0 && sq.l >= 0 && sq.r <= w && sq.inner === 0, `re-close confirmation ${w}px ${th}: inside the page`, sq);
+        { const b = await p.$('#uxAskSh .btn.ghost'); if (b) await b.click(); await W(400); } }
+      if (d === D0 || d === D1) { const fl = await p.$('#ac_open');
         const q = await p.evaluate(() => { const i = document.getElementById('ac_open'), b = i.closest('.fields'), R = b.getBoundingClientRect(), I = i.getBoundingClientRect(); return { ov: document.documentElement.scrollWidth - window.innerWidth, box: [Math.round(R.left), Math.round(R.right)], inp: [Math.round(I.left), Math.round(I.right)], fg: getComputedStyle(i.closest('label')).color, bg: getComputedStyle(i).backgroundColor, inner: [...b.querySelectorAll('*')].filter(e => e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX === 'visible').length } });
         await (await p.$('#acBox .fields')).screenshot({ path: join(SHOT, `cash-first-open-field-${w}-${th}.png`) });
         { const nt = await p.$('#acOpenNote'); const R = nt && await nt.boundingBox(); if (nt) await nt.screenshot({ path: join(SHOT, `cash-first-open-note-${w}-${th}.png`) });

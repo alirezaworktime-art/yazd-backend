@@ -66,7 +66,9 @@ try {
   ok(led(D, '6110') === 100000 && h.sql(`select count(*) n from fin_doc where src='cash' and st='ok'`)[0].n === 1, 'the shortage voucher is posted once (6110 = 100,000)', led(D, '6110'));
   c = await cd();
   ok(c.expected === 7800000 && c.accs.length === 3 && c.closed && c.closed.diff === -100000 && c.closed.counted === 7700000, 'after the close voucher, expected and the list stay the same', [c.expected, c.accs.length, c.closed]);
-  const cl3 = await h.must('accountant', 'cashClose', { day: D, counted: 8000000, note: '' });
+  // fa1 K rev4: D is the first close and its opening was never entered; a count above the expected with older cash (Y) asks for the opening first
+  { const r = await h.call('accountant', 'cashClose', { day: D, counted: 8000000, note: '' }); ok(r.ok === false && r.needOpening === true && h.sql(`select counted from cash where day='${D}'`)[0].counted === 7700000, 'rev4: a re-close above the expected with no entered opening is refused (needOpening), row kept', r); }
+  const cl3 = await h.must('accountant', 'cashClose', { day: D, counted: 8000000, note: '', opening: '0' });
   await h.must('accountant', 'finSync', {});
   ok(cl3.diff === 200000 && led(D, '6110') === 0 && led(D, '4104') === -700000, 'a real surplus of 200,000 replaces it (4104), the shortage voucher is voided', [cl3, led(D, '6110'), led(D, '4104')]);
   ok(led(D, '1101') - 5 * M === 8000000, 'ledger cash = counted cash after the surplus voucher', led(D, '1101'));

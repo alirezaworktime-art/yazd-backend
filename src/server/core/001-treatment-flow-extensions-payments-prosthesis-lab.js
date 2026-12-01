@@ -49,7 +49,8 @@ async function extInit(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS pays_kind_st_due ON pays(kind, st, due)`)
   ]);
   /* fa1 K: a cash close stores the carry-over it was closed with (rows closed before keep these empty) */
-  for (const c of ['opening', 'xOut', 'xIn', 'accIn', 'accOut', 'expected']) { try { await db.prepare('ALTER TABLE cash ADD COLUMN ' + c + ' INTEGER').run(); } catch (e) { } }
+  /* openIn: 1 = the opening of a first close was entered by the clerk (rev4: a first close with no entered opening stores opening 0 and openIn 0) */
+  for (const c of ['opening', 'xOut', 'xIn', 'accIn', 'accOut', 'expected', 'openIn']) { try { await db.prepare('ALTER TABLE cash ADD COLUMN ' + c + ' INTEGER').run(); } catch (e) { } }
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS plans_surg_lastDay ON plans(json_extract(surg,'$.lastDay')) WHERE queue IN ('surgdone','surgpart') AND json_valid(surg)`).run(); } catch (e) { }
   await perf2Idx(db); /* perf2 */
   try { await db.prepare('PRAGMA cache_size=-65536').run(); } catch (e) { }
