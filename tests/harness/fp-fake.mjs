@@ -6,6 +6,10 @@
 //   /capture answers that code; 'nodevice'/'nodll' also make /status device false), model ('mock'), origins (allow-list, same patterns as config.json),
 //   png / w / h (a custom image instead of the synthetic one), mock (default true: like the helper's -Mock, answers only http://localhost /
 //   http://127.0.0.1 pages or no Origin; the clinic sites get /status device false + MockLocal and /capture {"ok":false,"code":"error"}). fp.captures counts captures that started (a refused origin never counts).
+//   POST /cancel ends a running capture at once with code "cancel" ({"ok":true,"cancelled":true|false}); fp.cancels counts /cancel calls,
+//   fp.cancelled the captures that ended with "cancel", fp.requests every request that reached the fake (also refused ones), fp.log the paths.
+//   Bodies of /capture and /cancel: empty or a JSON object whose optional "timeout" is a finite number >= 0 (else 400); more than one Origin
+//   header → 403; the whole request must arrive within 5 s (like the helper).
 //   CLI: node tests/harness/fp-fake.mjs [--port 17917] [--device off] [--delay 300] [--fail timeout]
 import http from 'node:http'; import zlib from 'node:zlib'; import url from 'node:url';
 
@@ -20,6 +24,8 @@ export const MSG = {
   NotFound: 'آدرس نامعتبر است.',
   BadMethod: 'روش درخواست نامعتبر است.',
   TooBig: 'درخواست خیلی بزرگ است.',
+  Cancel: 'گرفتن اثر انگشت لغو شد.',
+  Incompat: 'این اسکنر با درایور نصب‌شده سازگار نیست؛ درایور Futronic را به‌روز کنید.',
   MockLocal: 'برنامه‌ی اسکنر در حالت آزمایشی (Mock) باز است و برای بیمار اثر انگشت نمی‌گیرد. آن را ببندید و بدون Mock دوباره باز کنید.',
 };
 export const DEFAULT_ORIGINS = ['https://alavi.itpelc.ir', 'https://alavi-stage.itpelc.ir', 'https://roshantalab.impyar.ir', 'http://localhost:*', 'http://127.0.0.1:*'];
@@ -61,11 +67,18 @@ let SYNTH = null;
 const synthCapture = () => { if (!SYNTH) { const s = synth(); SYNTH = { png: 'data:image/png;base64,' + pngGray(s.g, s.w, s.h).toString('base64'), w: s.w, h: s.h, q: quality(s.g) }; } return SYNTH; };
 
 const fail = (code, error) => JSON.stringify({ ok: false, code, error });
+// the helper's body rule (Js.Body in fp-helper.ps1): empty, or a JSON object (at most 32 levels deep) whose optional "timeout" is a finite number >= 0
+export function bodyOk(text) {
+  const b = String(text || '').trim(); if (!b) return true; let v; try { v = JSON.parse(b); } catch { return false; }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const deep = (x, d) => d > 32 || (x && typeof x === 'object' && Object.values(x).some(y => deep(y, d + 1))); if (deep(v, 0)) return false; /* like the helper: at most 32 levels */
+  if (!Object.prototype.hasOwnProperty.call(v, 'timeout')) return true; const t = v.timeout; return typeof t === 'number' && Number.isFinite(t) && t >= 0;
+}
 
 export async function startFpFake(opts = {}) {
   const o = { port: 0, device: true, delay: 300, fail: null, model: 'mock', mock: true, origins: DEFAULT_ORIGINS, png: null, w: null, h: null, ...opts };
-  let busy = false;
-  const state = { captures: 0 };
+  let busy = false, cancelNow = null;
+  const state = { captures: 0, cancels: 0, cancelled: 0, requests: 0, log: [] };
   const send = (res, code, json, extra = {}) => {
     const body = json == null ? Buffer.alloc(0) : Buffer.from(json, 'utf8');
     const h = { ...(json != null ? { 'Content-Type': 'application/json; charset=utf-8' } : {}), 'Content-Length': body.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Connection: 'close', ...extra };
@@ -76,8 +89,8 @@ export async function startFpFake(opts = {}) {
     const off = !o.device || o.fail === 'nodevice' || o.fail === 'nodll';
     return JSON.stringify(off ? { ok: true, app: 'impyar-fp', v: 1, device: false, model: '', error: o.fail === 'nodll' ? MSG.NoDll : MSG.NoDevice } : { ok: true, app: 'impyar-fp', v: 1, device: true, model: o.model });
   };
-  const server = http.createServer((req, res) => {
-    const chunks = []; let size = 0, big = false;
+  const server = http.createServer({ requestTimeout: 5000, headersTimeout: 5000 }, (req, res) => {
+    const chunks = []; let size = 0, big = false; state.requests++; state.log.push(req.method + ' ' + req.url);
     const cl = req.headers['content-length'];
     if (req.headers['transfer-encoding']) return send(res, 400, fail('error', MSG.BadRequest));
     if (cl !== undefined && (!/^[0-9]+$/.test(cl))) return send(res, 400, fail('error', MSG.BadRequest));
@@ -88,38 +101,38 @@ export async function startFpFake(opts = {}) {
       const host = String(req.headers.host || '').toLowerCase(), port = server.address().port;
       if (host !== '127.0.0.1:' + port && host !== 'localhost:' + port) return send(res, 403, fail('error', MSG.Forbidden));
       const hasOrigin = req.headers.origin !== undefined, origin = String(req.headers.origin || '').trim();
+      let nOrigin = 0; for (let i = 0; i < req.rawHeaders.length; i += 2) if (req.rawHeaders[i].toLowerCase() === 'origin') nOrigin++;
+      if (nOrigin > 1) return send(res, 403, fail('error', MSG.Forbidden));
       if (hasOrigin && !originAllowed(origin, o.origins)) return send(res, 403, fail('error', MSG.Forbidden));
       const local = !hasOrigin || localOrigin(origin);
       const cors = hasOrigin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
       const path = req.url.split('?')[0];
-      if (path !== '/status' && path !== '/capture') return send(res, 404, fail('error', MSG.NotFound), cors);
+      if (path !== '/status' && path !== '/capture' && path !== '/cancel') return send(res, 404, fail('error', MSG.NotFound), cors);
       if (req.method === 'OPTIONS') return send(res, 204, null, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Max-Age': '600' });
       if (path === '/status') { if (req.method !== 'GET') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'GET, OPTIONS' }); return send(res, 200, statusJson(local), cors); }
       if (req.method !== 'POST') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'POST, OPTIONS' });
-      const b = Buffer.concat(chunks).toString('utf8').trim();
-      if (b.length) {
-        if (!b.startsWith('{') || !b.endsWith('}')) return send(res, 400, fail('error', MSG.BadRequest), cors);
-        if (b.includes('"timeout"') && !/"timeout"\s*:\s*([0-9]{1,9})(\.[0-9]+)?\s*[,}]/.test(b)) return send(res, 400, fail('error', MSG.BadRequest), cors);
-      }
+      if (!bodyOk(Buffer.concat(chunks).toString('utf8'))) return send(res, 400, fail('error', MSG.BadRequest), cors);
+      if (path === '/cancel') { state.cancels++; const running = !!cancelNow; if (running) cancelNow(); return send(res, 200, JSON.stringify({ ok: true, cancelled: running }), cors); }
       if (o.mock && !local) return send(res, 200, fail('error', MSG.MockLocal), cors);
       if (busy || o.fail === 'busy') return send(res, 200, fail('busy', MSG.Busy), cors);
       busy = true; state.captures++;
       try {
         if (!o.device || o.fail === 'nodevice') return send(res, 200, fail('nodevice', MSG.NoDevice), cors);
         if (o.fail === 'nodll') return send(res, 200, fail('nodll', MSG.NoDll), cors);
-        await new Promise(r => setTimeout(r, o.delay));
+        const cut = await new Promise(r => { const t = setTimeout(() => r(false), o.delay); cancelNow = () => { clearTimeout(t); r(true); }; });
+        cancelNow = null; if (cut) { state.cancelled++; return send(res, 200, fail('cancel', MSG.Cancel), cors); }
         if (o.fail === 'timeout') return send(res, 200, fail('timeout', MSG.Timeout), cors);
         if (o.fail === 'error') return send(res, 200, fail('error', MSG.Error), cors);
         const c = o.png ? { png: o.png, w: o.w, h: o.h, q: null } : synthCapture();
         return send(res, 200, JSON.stringify({ ok: true, png: c.png, w: c.w, h: c.h, q: c.q }), cors);
-      } finally { busy = false; }
+      } finally { busy = false; cancelNow = null; }
     });
   });
   await new Promise((r, j) => { server.once('error', j); server.listen(o.port, '127.0.0.1', r); });
   const port = server.address().port;
   return {
     port, url: 'http://127.0.0.1:' + port, server,
-    get captures() { return state.captures; },
+    get captures() { return state.captures; }, get cancels() { return state.cancels; }, get cancelled() { return state.cancelled; }, get requests() { return state.requests; }, get log() { return state.log; },
     set(n) { Object.assign(o, n); },
     close: () => new Promise(r => { server.closeAllConnections?.(); server.close(() => r()); }),
   };

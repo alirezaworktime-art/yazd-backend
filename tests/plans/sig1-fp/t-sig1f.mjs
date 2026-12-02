@@ -7,6 +7,12 @@
 // pixel-identical to the drawing code before sig1. Screenshots of the sheet (1400x900, 375x812, 1920x1080, light and dark) and of the PDF areas.
 // Review rev-sig1-helper: on a non-local https page a helper in test mode never gives a print (helper: device false + «حالت آزمایشی»; an older
 // helper still answering model "mock": refused by the page); a real scanner works there; a local test page still uses -Mock.
+// Review fixes (sig1): (1) a device that never used the scanner sends no request to 127.0.0.1 when the sheet opens (Chrome / Edge would show the
+// «Local Network Access» prompt on every tablet and PC without a scanner): the box shows «گرفتن اثر انگشت» and a note about the one-time «اجازه»;
+// the helper is asked only on a press, and on open only on a device that reached it before (localStorage fpUsed). (2) A plan opened from the
+// queue (qOpen, no sign / fprint in the record) and finalized again: the patient PDF still carries the saved signature and fingerprint (fetched
+// before buildPDF), which are not sent back with the confirm. (7a) A capture still running when the sheet is closed, hidden or opened again is
+// cancelled at the helper (POST /cancel).
 // Run: WORKER=<bundle> node t-sig1f.mjs   (node scripts/run-test.mjs tests/plans/sig1-fp/t-sig1f.mjs)
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -30,7 +36,7 @@ const G2 = (() => { const w = 256, hh = 360, g = new Uint8Array(w * hh); for (le
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const PE = [];
 const login = async (vw, vh, o = {}) => { const c = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: o.dark ? 'dark' : 'light' }); await c.route(/googleapis|gstatic/, r => r.abort());
-  await c.addInitScript(u => { try { localStorage.setItem('fpUrl', u) } catch (e) {} }, o.fpUrl || fp.url);
+  await c.addInitScript(([u, used]) => { try { localStorage.setItem('fpUrl', u); if (used) localStorage.setItem('fpUsed', '1') } catch (e) {} }, [o.fpUrl || fp.url, !!o.fpUsed]);
   const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.dismiss());
   await p.goto(h.url); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', A.PW.consultant); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
   if (o.dark) await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); return { c, p } };
@@ -46,13 +52,20 @@ try {
   const N1 = 'بیمار آزمایشی اثرانگشت', N2 = 'بیمار آزمایشی بی‌اثر', N3 = 'بیمار آزمایشی نما';
   const id1 = await h.add(N1); await h.plan(id1, N1); const id2 = await h.add(N2); await h.plan(id2, N2); const id3 = await h.add(N3); await h.plan(id3, N3);
   // ---------- 1) the box on the sheet: helper absent, device off, capture, timeout, retake
-  { const { c, p } = await login(1400, 900, { fpUrl: DEAD }); await sheet(p, id1); await W(1500);
-    let s = await st(p); ok(/باز نیست/.test(s.t) && /start-fp-helper/.test(s.t) && !s.spin && !s.img, 'helper absent: a short Persian note how to start it', s);
+  { const FPQ = []; const { c, p } = await login(1400, 900, { fpUrl: DEAD }); c.on('request', r => { if (/^http:\/\/(127\.0\.0\.1|localhost):\d+\/(status|capture|cancel)/.test(r.url()) && !r.url().startsWith(h.url)) FPQ.push(r.url()) });
+    const req0 = fp.requests; await sheet(p, id1); await W(1500);
+    let s = await st(p); ok(FPQ.length === 0 && fp.requests === req0 && /گرفتن اثر انگشت/.test(s.t) && /اجازه/.test(s.t) && s.btn === 'گرفتن اثر انگشت' && !s.spin && !s.img, '(1) a device that never used the scanner: no request to 127.0.0.1 on open; the note says to press «گرفتن اثر انگشت» and allow Chrome once', { s, FPQ });
+    ok(await p.evaluate(() => localStorage.getItem('fpUsed')) === null, '(1) nothing remembered yet (fpUsed)');
+    await p.click('#sgnClose'); await W(300); await sheet(p, id1); await W(1200); s = await st(p); ok(FPQ.length === 0, '(1) opened again: still no request', FPQ);
+    await p.click('#fpGo'); await W(3500); s = await st(p); ok(FPQ.length >= 1 && /باز نیست/.test(s.t) && /start-fp-helper/.test(s.t) && !s.spin && !s.img, 'pressed, helper absent: a short Persian note how to start it', { s, FPQ });
+    ok(await p.evaluate(() => localStorage.getItem('fpUsed')) === null, '(1) no helper answered: the device is still not marked (no automatic request later)');
+    await p.click('#sgnClose'); await W(300); FPQ.length = 0; await sheet(p, id1); await W(1200); ok(FPQ.length === 0, '(1) still no automatic request after a press without a helper', FPQ);
     ok(await p.evaluate(() => { const b = $('fpBox'); return !!b && b.offsetParent && /اثر انگشت/.test(b.textContent) && $('fpFinger').value === 'شست راست' }), 'the «اثر انگشت» box is on the sheet, finger «شست راست» by default');
     await p.click('#fpGo'); await W(3500); s = await st(p); ok(/start-fp-helper/.test(s.t) && !s.img && fp.captures === 0, 'capture with no helper: the same note, nothing captured', s);
     await p.evaluate(u => localStorage.setItem('fpUrl', u), fp.url); fp.set({ device: false });
     await p.click('#fpGo'); await W(1200); s = await st(p); ok(s.t === MSG.NoDevice && /err/.test(s.k) && !s.img && fp.captures === 0, 'device off: the helper\'s Persian error, no capture', s);
-    await p.click('#sgnClose'); await W(300); await sheet(p, id1); await W(800); s = await st(p); ok(s.t === MSG.NoDevice, 'device off: shown when the sheet opens', s);
+    ok(await p.evaluate(() => localStorage.getItem('fpUsed')) === '1', '(1) the helper answered once: this device is remembered (fpUsed)');
+    await p.click('#sgnClose'); await W(300); const rq1 = fp.requests; await sheet(p, id1); await W(800); s = await st(p); ok(s.t === MSG.NoDevice && fp.requests > rq1, 'device off: shown when the sheet opens (a device that used the scanner asks on open)', s);
     fp.set({ device: true, delay: 1500 }); await p.click('#fpGo'); await W(500); s = await st(p);
     ok(/انگشت را روی دستگاه بگذارید/.test(s.t) && s.spin && s.dis, 'capturing: spinner and «انگشت را روی دستگاه بگذارید», button disabled', s);
     await p.screenshot({ path: path.join(SHOT, 'fp-waiting-1400.png') });
@@ -74,6 +87,31 @@ try {
     await p.screenshot({ path: path.join(SHOT, 'fp-saved-1400.png') });
     await p.click('#sgnSkip'); await W(4000); const row2 = h.sql(`select fprint, fprintF from plans where id='${id1}'`)[0];
     ok(row2 && row2.fprint === row.fprint && row2.fprintF === 'اشاره راست', '«ادامه با امضای قبلی» without a new fingerprint keeps the saved one', row2 && (row2.fprint || '').length);
+    // (7a) a capture still running when the sheet is closed («انصراف»), hidden (Esc / another way) or opened again: cancelled at the helper
+    fp.set({ fail: null, png: null, w: null, h: null, device: true, delay: 6000 });
+    for (const how of ['close', 'hide', 'reopen']) {
+      await sheet(p, id2); await W(600); const k0 = fp.cancels, x0 = fp.cancelled, c0 = fp.captures; await p.click('#fpGo'); await W(700);
+      ok(fp.captures === c0 + 1, '(7a) ' + how + ': a capture is running', fp.captures - c0); const t0 = Date.now();
+      if (how === 'close') await p.click('#sgnClose'); else if (how === 'hide') await p.evaluate(() => { $('sgnSheet').hidden = true }); else await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) });
+      for (let i = 0; i < 30 && fp.cancelled === x0; i++) await W(100);
+      ok(fp.cancels === k0 + 1 && fp.cancelled === x0 + 1 && Date.now() - t0 < 2500, '(7a) ' + how + ' during a capture: POST /cancel ends it at the helper at once', { cancels: fp.cancels - k0, cancelled: fp.cancelled - x0, ms: Date.now() - t0 });
+      s = await st(p); if (how === 'reopen') ok(!s.dis && !s.spin && !s.img, '(7a) reopened: the box is ready again (no spinner, button enabled)', s);
+      await p.evaluate(() => { if (!$('sgnSheet').hidden) $('sgnClose').click() }); await W(300) }
+    fp.set({ delay: 300 }); { const k0 = fp.cancels; await sheet(p, id2); await W(600); await p.click('#sgnClose'); await W(500); ok(fp.cancels === k0, '(7a) closing the sheet with no capture running sends no /cancel', fp.cancels - k0) }
+    // (2) the plan opened from the queue (qOpen + meta(): neither sign nor fprint in the record) and finalized again: the patient PDF carries the
+    // saved signature and fingerprint; they are not sent back with the confirm; the server keeps them
+    { const Q = await p.evaluate(async id => { const j = await api('get', { id }); QITEMS.push({ id, queue: 'consulting', status: 'confirmed', jalali: j.jalali || '', name: (j.data && j.data.h && j.data.h.name) || 'بیمار آزمایشی', data: j.data });
+        await qOpen({ disabled: false, dataset: { qopen: id }, classList: { add() { }, remove() { } } }); await new Promise(r => setTimeout(r, 1500));
+        return { id: F.id, sign: !!F.sign, fp: !!F.fprint, status: F.status } }, id1);
+      ok(Q.id === id1 && !Q.sign && !Q.fp && Q.status === 'confirmed', '(2) opened from the queue: the record carries no signature and no fingerprint (the reviewed path)', Q);
+      await p.evaluate(() => { window.__pdf = []; window.__enq = null; const b = buildPDF; window.__b = b; buildPDF = async (r, m) => { window.__pdf.push({ sign: r.sign || '', fp: r.fprint || '', f: r.fprintF || '' }); return b(r, m) }; const e = enqueue; window.__e = e; enqueue = x => { if (x && x.kind === 'confirm') window.__enq = JSON.parse(JSON.stringify(x.payload)); return e(x) } });
+      await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(800); await p.click('#sgnSkip'); await W(5000);
+      const P2 = await p.evaluate(() => ({ pdf: window.__pdf, enq: window.__enq && { sign: window.__enq.sign, fprint: window.__enq.fprint, fprintF: window.__enq.fprintF }, after: { sign: F && 'sign' in F, fp: F && 'fprint' in F } }));
+      await p.evaluate(() => { buildPDF = window.__b; enqueue = window.__e });
+      ok(P2.pdf.length === 1 && P2.pdf[0].sign === row.sign && P2.pdf[0].fp === row.fprint && P2.pdf[0].f === 'اشاره راست', '(2) queue path: the patient PDF is built with the saved signature and fingerprint (and its finger)', P2.pdf.map(x => ({ s: x.sign.length, fp: x.fp.length, f: x.f })));
+      ok(P2.enq && P2.enq.sign === '' && P2.enq.fprint === '' && P2.enq.fprintF === '', '(2) queue path: they are not sent back with the confirm (unchanged)', P2.enq);
+      const row3 = h.sql(`select status, sign, fprint, fprintF from plans where id='${id1}'`)[0];
+      ok(row3 && row3.status === 'confirmed' && row3.sign === row.sign && row3.fprint === row.fprint && row3.fprintF === 'اشاره راست', '(2) queue path: the server still keeps them', row3 && { s: (row3.sign || '').length, fp: (row3.fprint || '').length }) }
     // a patient without a fingerprint: finalizing works exactly as before
     const cap0 = fp.captures; await sheet(p, id2); await fsSign(p); await p.click('#sgnOk'); await W(5000);
     const r2 = h.sql(`select status, sign, fprint, fprintF from plans where id='${id2}'`)[0]; ok(r2 && r2.status === 'confirmed' && !!r2.sign && !r2.fprint && !r2.fprintF && fp.captures === cap0, 'without a fingerprint: finalized with the signature only', r2 && { st: r2.status, fp: r2.fprint });
@@ -143,9 +181,10 @@ try {
     const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.dismiss());
     await p.goto(SITE + '/'); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', A.PW.consultant); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
     ok(await p.evaluate(() => location.origin) === SITE, 'the page runs on a non-local https origin (' + SITE + ')');
-    await sheet(p, id2); await W(1200); let s = await st(p);
-    ok(s.t === MSG.MockLocal && /err/.test(s.k) && !s.img, '(a) helper in -Mock mode, clinic site: «برنامه‌ی اسکنر در حالت آزمایشی (Mock) باز است…», not «اسکنر آماده است»', s);
-    await p.click('#fpGo'); await W(1200); s = await st(p); ok(s.t === MSG.MockLocal && !s.img && !s.cur && fpS.captures === 0, '(a) «گرفتن اثر انگشت»: nothing captured', { s, n: fpS.captures });
+    const rq = fpS.requests; await sheet(p, id2); await W(1200); let s = await st(p);
+    ok(fpS.requests === rq && /اجازه/.test(s.t), '(1) the clinic site on a device that never used the scanner: no request on open', { s, n: fpS.requests - rq });
+    await p.click('#fpGo'); await W(1200); s = await st(p);
+    ok(s.t === MSG.MockLocal && /err/.test(s.k) && !s.img && !s.cur && fpS.captures === 0, '(a) helper in -Mock mode, clinic site: «برنامه‌ی اسکنر در حالت آزمایشی (Mock) باز است…», not «اسکنر آماده است»; nothing captured', { s, n: fpS.captures });
     fpS.set({ mock: false, model: 'mock' }); await p.click('#fpGo'); await W(1500); s = await st(p);
     ok(s.t === MSG.MockLocal && !s.img && !s.cur && fpS.captures === 0, '(b) an older helper answering model "mock" to the clinic site: the page refuses it, nothing captured', { s, n: fpS.captures });
     await p.click('#sgnSkip'); await W(4000); const rowM = h.sql(`select status, fprint from plans where id='${id2}'`)[0];
@@ -154,7 +193,7 @@ try {
     await p.click('#fpGo'); await W(1500); s = await st(p); ok(s.img && s.t === 'اثر انگشت گرفته شد.' && fpS.captures === 1, '(c) a real scanner on the clinic site: captured as before', { s, n: fpS.captures });
     await p.click('#sgnClose'); await W(300); await c.close(); await fpS.close() }
   // the same page on http://127.0.0.1 (a test page on this PC) still uses -Mock
-  { const { c, p } = await login(1400, 900); fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true }); await sheet(p, id2); await W(1000); let s = await st(p);
+  { const { c, p } = await login(1400, 900, { fpUsed: true }); fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true }); await sheet(p, id2); await W(1000); let s = await st(p);
     ok(s.t === 'اسکنر آماده است.', 'a local test page (http://127.0.0.1) with -Mock: «اسکنر آماده است.»', s); await p.click('#sgnClose'); await W(200); await c.close() }
   // ---------- 4) screenshots of the sheet with a fingerprint: 1400x900, 375x812, 1920x1080; light and dark
   fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true });
