@@ -12,6 +12,8 @@
 // swallowed, signed or not); the signer line of the full-screen view shows the whole name and relation of a guardian (wrapped, no ellipsis) at
 // 375 px and wider; every control of the sheet scrolled into view (focus / scrollIntoView) stops above the sticky button bar, guardian on and
 // off, at every size; a consent text longer than its box fades out at the bottom edge (no half line looks cut) and the fade goes once scrolled to the end.
+// Review rev-sigp1: a message of the sheet (no signature, no guardian name) is scrolled into view whole above the sticky button bar, also when it
+// makes the sheet scroll or the sheet already scrolls (375x812, 360x640, 390x844, 1280x720, 1400x900, 1920x1080; guardian on and off; top / end).
 // Run: WORKER=<bundle> node t-sig1s.mjs   (node scripts/run-test.mjs tests/plans/sig1-sign/t-sig1s.mjs)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -167,6 +169,30 @@ try {
         ell: cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap', lines: Math.round(r.height / lh), below: r.top >= $('sgfArea').querySelector('.sgfLine').getBoundingClientRect().top, px: parseFloat(cs.fontSize) } });
     ok(n.text === NAME + ' (' + REL + ')' && n.fits && n.inside && !n.ell && n.below && n.px >= 13, tag + ': full screen, guardian: the whole name and relation under the line (' + n.lines + ' line(s)), nothing cut, no ellipsis', n);
     await shot(p, 'guard-fs-' + tag); await p.click('#sgfCancel'); await W(300); await c.close() }
+  // ---------- 2c) review rev-sigp1 (sig1 fix): a message of the sheet («بیمار هنوز امضا نکرده.», «نام ولی / قیم را بنویسید.») is shown whole
+  // above the sticky button bar when it appears, also when it makes the sheet scroll or the sheet already scrolls (guardian on, short phones);
+  // pressed with the sheet at its top and scrolled to its end
+  for (const [vw, vh, dark] of [[375, 812, false], [375, 812, true], [360, 640, false], [360, 640, true], [390, 844, false], [1280, 720, false], [1400, 900, false], [1920, 1080, true]]) for (const guard of [false, true]) {
+    const tag = (dark ? 'dark-' : 'light-') + vw + 'x' + vh + (guard ? '-guardian' : '-self'); const { c, p } = await login(vw, vh, { dark, touch: vw < 500 });
+    await p.evaluate(async id => { openForm(await fetchRecord(id)); }, id3); await W(1000); await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(700);
+    if (guard) { await p.click('#sgnSheet [data-ex1g="1"]'); await W(200) }
+    const mv = () => p.evaluate(() => { const m = $('sgnMsg'), r = m.getBoundingClientRect(), I = document.querySelector('#sgnSheet>.in'), b = I.querySelector(':scope>.btns:last-child').getBoundingClientRect(), ir = I.getBoundingClientRect();
+      return { t: m.textContent, top: Math.round(r.top), bot: Math.round(r.bottom), bar: Math.round(b.top), it: Math.round(ir.top), seen: r.height > 0 && r.bottom <= b.top + .5 && r.top >= ir.top - .5, cut: m.scrollWidth > m.clientWidth + 1 || m.scrollHeight > m.clientHeight + 1,
+        open: !$('sgnSheet').hidden, sw: document.documentElement.scrollWidth <= innerWidth && I.scrollWidth <= I.clientWidth } });
+    const clr = () => p.evaluate(() => { $('sgnMsg').className = 'msg'; $('sgnMsg').textContent = '' });
+    for (const at of ['top', 'end']) {
+      await clr(); await W(100); await p.evaluate(at => { const I = document.querySelector('#sgnSheet>.in'); I.scrollTop = at === 'top' ? 0 : I.scrollHeight }, at); await W(150);
+      await p.click('#sgnOk'); await W(400); const m = await mv();
+      ok(m.open && m.t === 'بیمار هنوز امضا نکرده.' && m.seen && !m.cut && m.sw, tag + ' (' + at + '): «بیمار هنوز امضا نکرده.» shown whole above the button bar', m);
+      if (at === 'top' && vw === 375 && !guard) await shot(p, 'msg-' + tag) }
+    if (guard) { // signed, guardian name empty: the guardian message, not the finalize
+      await p.evaluate(() => { const c = $('sgnPad'); M21.pen = 0; M21.act = null; ev(c, 'pointerdown', 51, 'mouse', .1, .3); line(c, 51, 'mouse', .4, .1, .5); ev(c, 'pointerup', 51, 'mouse', .5, .4) }); await W(200);
+      for (const at of ['top', 'end']) {
+        await clr(); await W(100); await p.evaluate(at => { const I = document.querySelector('#sgnSheet>.in'); I.scrollTop = at === 'top' ? 0 : I.scrollHeight }, at); await W(150);
+        await p.click('#sgnOk'); await W(400); const m = await mv();
+        ok(m.open && m.t === 'نام ولی / قیم را بنویسید.' && m.seen && !m.cut && m.sw, tag + ' (' + at + '): «نام ولی / قیم را بنویسید.» shown whole above the button bar', m) }
+      if (vw === 360) await shot(p, 'msg-' + tag) }
+    await c.close() }
   // ---------- 3) screenshots: 1400x900, 375x812, 1920x1080; light and dark
   for (const dark of [false, true]) for (const [vw, vh] of [[1400, 900], [375, 812], [1920, 1080]]) {
     const tag = (dark ? 'dark-' : 'light-') + vw + 'x' + vh; const { c, p } = await login(vw, vh, { dark, touch: vw < 500 });
