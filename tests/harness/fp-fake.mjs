@@ -10,6 +10,8 @@
 //   fp.cancelled the captures that ended with "cancel", fp.requests every request that reached the fake (also refused ones), fp.log the paths.
 //   Bodies of /capture and /cancel: empty or a JSON object whose optional "timeout" is a finite number >= 0 (else 400); more than one Origin
 //   header → 403; the whole request must arrive within 5 s (like the helper).
+//   statusDelay (ms) / statusDelayCount (default all): the first statusDelayCount answers of /status wait statusDelay ms first, like Chrome holding
+//   the first request on its one-time «اجازه» (Local Network Access) prompt while the clerk reads it; fp.statusDelayed counts them.
 //   CLI: node tests/harness/fp-fake.mjs [--port 17917] [--device off] [--delay 300] [--fail timeout]
 import http from 'node:http'; import zlib from 'node:zlib'; import url from 'node:url';
 
@@ -76,9 +78,9 @@ export function bodyOk(text) {
 }
 
 export async function startFpFake(opts = {}) {
-  const o = { port: 0, device: true, delay: 300, fail: null, model: 'mock', mock: true, origins: DEFAULT_ORIGINS, png: null, w: null, h: null, ...opts };
+  const o = { port: 0, device: true, delay: 300, fail: null, model: 'mock', mock: true, origins: DEFAULT_ORIGINS, png: null, w: null, h: null, statusDelay: 0, statusDelayCount: Infinity, ...opts };
   let busy = false, cancelNow = null;
-  const state = { captures: 0, cancels: 0, cancelled: 0, requests: 0, log: [] };
+  const state = { captures: 0, cancels: 0, cancelled: 0, requests: 0, statusDelayed: 0, log: [] };
   const send = (res, code, json, extra = {}) => {
     const body = json == null ? Buffer.alloc(0) : Buffer.from(json, 'utf8');
     const h = { ...(json != null ? { 'Content-Type': 'application/json; charset=utf-8' } : {}), 'Content-Length': body.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Connection: 'close', ...extra };
@@ -109,7 +111,9 @@ export async function startFpFake(opts = {}) {
       const path = req.url.split('?')[0];
       if (path !== '/status' && path !== '/capture' && path !== '/cancel') return send(res, 404, fail('error', MSG.NotFound), cors);
       if (req.method === 'OPTIONS') return send(res, 204, null, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Max-Age': '600' });
-      if (path === '/status') { if (req.method !== 'GET') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'GET, OPTIONS' }); return send(res, 200, statusJson(local), cors); }
+      if (path === '/status') { if (req.method !== 'GET') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'GET, OPTIONS' });
+        if (o.statusDelay > 0 && state.statusDelayed < o.statusDelayCount) { state.statusDelayed++; await new Promise(r => setTimeout(r, o.statusDelay)); if (res.destroyed || res.writableEnded) return; }
+        return send(res, 200, statusJson(local), cors); }
       if (req.method !== 'POST') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'POST, OPTIONS' });
       if (!bodyOk(Buffer.concat(chunks).toString('utf8'))) return send(res, 400, fail('error', MSG.BadRequest), cors);
       if (path === '/cancel') { state.cancels++; const running = !!cancelNow; if (running) cancelNow(); return send(res, 200, JSON.stringify({ ok: true, cancelled: running }), cors); }
@@ -132,7 +136,7 @@ export async function startFpFake(opts = {}) {
   const port = server.address().port;
   return {
     port, url: 'http://127.0.0.1:' + port, server,
-    get captures() { return state.captures; }, get cancels() { return state.cancels; }, get cancelled() { return state.cancelled; }, get requests() { return state.requests; }, get log() { return state.log; },
+    get captures() { return state.captures; }, get cancels() { return state.cancels; }, get cancelled() { return state.cancelled; }, get requests() { return state.requests; }, get statusDelayed() { return state.statusDelayed; }, get log() { return state.log; },
     set(n) { Object.assign(o, n); },
     close: () => new Promise(r => { server.closeAllConnections?.(); server.close(() => r()); }),
   };

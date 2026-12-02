@@ -13,6 +13,9 @@
 // queue (qOpen, no sign / fprint in the record) and finalized again: the patient PDF still carries the saved signature and fingerprint (fetched
 // before buildPDF), which are not sent back with the confirm. (7a) A capture still running when the sheet is closed, hidden or opened again is
 // cancelled at the helper (POST /cancel).
+// Review rev-sigp2-1: the first press on a device is the first contact with the helper, and Chrome holds that request on its one-time «اجازه»
+// (Local Network Access) prompt until the clerk answers. A press therefore waits up to a minute for /status (fp-fake statusDelay 4 s stands in for
+// the prompt): no false «برنامه‌ی اسکنر … باز نیست» while waiting, a line about Chrome's «اجازه» after a moment, then the capture as usual.
 // Run: WORKER=<bundle> node t-sig1f.mjs   (node scripts/run-test.mjs tests/plans/sig1-fp/t-sig1f.mjs)
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -195,6 +198,24 @@ try {
   // the same page on http://127.0.0.1 (a test page on this PC) still uses -Mock
   { const { c, p } = await login(1400, 900, { fpUsed: true }); fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true }); await sheet(p, id2); await W(1000); let s = await st(p);
     ok(s.t === 'اسکنر آماده است.', 'a local test page (http://127.0.0.1) with -Mock: «اسکنر آماده است.»', s); await p.click('#sgnClose'); await W(200); await c.close() }
+  // ---------- 1b) review rev-sigp2-1: the first press waits for Chrome's «اجازه» prompt (fp-fake holds the first /status 4 s), never a false «باز نیست»
+  for (const dark of [false, true]) for (const [vw, vh] of [[1400, 900], [375, 812], [1920, 1080]]) {
+    const tag = (dark ? 'dark-' : 'light-') + vw + 'x' + vh; const { c, p } = await login(vw, vh, { dark });
+    fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true, statusDelay: 4000, statusDelayCount: fp.statusDelayed + 1 });
+    const rq = fp.requests, cap = fp.captures; await sheet(p, id3); await W(600); let s = await st(p);
+    ok(fp.requests === rq && /اجازه/.test(s.t), tag + ' (1b) first time on this device: no request on open', { s, n: fp.requests - rq });
+    await p.click('#fpGo'); const T0 = Date.now(), at = async ms => { const d = T0 + ms - Date.now(); if (d > 0) await W(d); return st(p) };
+    s = await at(900); ok(s.t === 'در حال بررسی اسکنر…' && s.spin && s.dis, tag + ' (1b) pressed: «در حال بررسی اسکنر…» with the spinner, button disabled', s);
+    s = await at(2500); await p.evaluate(() => $('fpBox').scrollIntoView({ block: 'center' })); await W(100);
+    const f = await p.evaluate(() => { const st = $('fpStat'), b = $('fpBox').getBoundingClientRect(), r = st.getBoundingClientRect(), I = document.querySelector('#sgnSheet .in');
+      return { fit: st.scrollWidth <= st.clientWidth + 1 && r.left >= b.left - .5 && r.right <= b.right + .5 && r.bottom <= b.bottom + .5, sw: [document.documentElement.scrollWidth, innerWidth, I.scrollWidth, I.clientWidth] } });
+    ok(/اجازه/.test(s.t) && /Allow/.test(s.t) && !/باز نیست/.test(s.t) && s.spin && s.dis && fp.statusDelayed > 0, tag + ' (1b) still waiting at 2.5 s: a line about the Chrome «اجازه» prompt, not «برنامه‌ی اسکنر … باز نیست»', s);
+    ok(f.fit && f.sw[0] <= f.sw[1] && f.sw[2] <= f.sw[3], tag + ' (1b) the waiting line fits its box, no horizontal scroll', f);
+    await p.screenshot({ path: path.join(SHOT, 'sheet-lna-wait-' + tag + '.png') });
+    s = await at(3600); ok(!/باز نیست|start-fp-helper/.test(s.t) && s.spin, tag + ' (1b) at 3.6 s (old timeout passed): still waiting, no «باز نیست»', s);
+    s = await at(6500); ok(s.img && s.t === 'اثر انگشت گرفته شد.' && fp.captures === cap + 1 && !s.dis, tag + ' (1b) once allowed: the helper answers and the print is captured', { s, n: fp.captures - cap });
+    ok(await p.evaluate(() => localStorage.getItem('fpUsed')) === '1', tag + ' (1b) this device is remembered (fpUsed)');
+    fp.set({ statusDelay: 0 }); await p.click('#sgnClose'); await W(200); await c.close() }
   // ---------- 4) screenshots of the sheet with a fingerprint: 1400x900, 375x812, 1920x1080; light and dark
   fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true });
   for (const dark of [false, true]) for (const [vw, vh] of [[1400, 900], [375, 812], [1920, 1080]]) {
