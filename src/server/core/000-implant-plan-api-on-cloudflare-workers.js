@@ -236,12 +236,12 @@ async function pdfFull(db, id, role) {
   if (!PDF_ROLES[role]) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
   const r = await get(db, id, role);
   if (r.ok && r.data && (role === 'surgery' || role === 'doctor')) r.data = hideMoney(r.data, role, true);
-  if (r.ok) { r.tok = ''; r.link = false; r.sign = ''; if (role === 'surgery' || role === 'doctor') { r.pays = []; r.total = 0; r.refunds = []; r.nofin = 1; } }
+  if (r.ok) { r.tok = ''; r.link = false; r.sign = ''; r.fprint = ''; r.fprintF = ''; if (role === 'surgery' || role === 'doctor') { r.pays = []; r.total = 0; r.refunds = []; r.nofin = 1; } }
   return r;
 }
 async function get(db, id, role) {
   const r = await get0(db, id);
-  if (r.ok && role === 'surgery') { r.pays = []; r.refunds = []; r.tok = ''; r.sign = ''; r.link = false; r.total = 0; }
+  if (r.ok && role === 'surgery') { r.pays = []; r.refunds = []; r.tok = ''; r.sign = ''; r.fprint = ''; r.fprintF = ''; r.link = false; r.total = 0; }
   if (r.ok && role === 'doctor') { r.pays = []; r.refunds = []; r.tok = ''; r.link = false; }
   if (r.ok && (role === 'surgery' || role === 'doctor') && r.data) r.data = hideMoney(r.data, role);
   if (r.ok && (role === 'surgery' || role === 'doctor') && r.data && r.data.arc && Array.isArray(r.data.arc.visits)) r.data.arc.visits = r.data.arc.visits.map(v => Object.assign({}, v, { cost: 0, paid: 0 })); /* fx2 */
@@ -261,5 +261,5 @@ async function get0(db, id) {
     surg: parse(o.surg, null), surgN: Number(o.surgN) || 0, settle: o.settle || '', queue: o.queue || '', photo: o.photo || '',
     createdAt: o.createdAt || '', updatedAt: o.updatedAt || '', queuedAt: o.queuedAt || '', surgAt: o.surgAt || '', doneAt: o.doneAt || '', total: Number(o.total) || 0, files: fl.results, tasks: t.results,
     pays: py.results, labs: lb.results.map(l => Object.assign({}, l, { data: parse(l.data, {}), log: parse(l.log, []) })), appts: ap.results,
-    pros: parse(o.pros, null), lost: parse(o.lost, null), link: !!o.tok, tok: o.tok || '', sign: o.sign || '' };
+    pros: parse(o.pros, null), lost: parse(o.lost, null), link: !!o.tok, tok: o.tok || '', sign: o.sign || '', fprint: o.fprint || '', fprintF: o.fprintF || '' }; /* sig1: fingerprint next to the signature */
 }

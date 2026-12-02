@@ -8,7 +8,7 @@ const addDays = (n, from) => tehranDay((from ? Date.parse(from + 'T12:00:00Z') :
 const addMonths = (n, from) => { const [y, m, dd] = (from || tehranDay(Date.now())).split('-').map(Number); const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate(); return tehranDay(Date.UTC(y, m - 1 + n, Math.min(dd, last), 12)); };
 const lbump = db => kvSet(db, 'lver', String(Date.now()));
 async function extInit(db) {
-  for (const c of ['pros TEXT', 'sign TEXT', 'tok TEXT', 'snap TEXT', 'lost TEXT']) { try { await db.prepare('ALTER TABLE plans ADD COLUMN ' + c).run(); } catch (e) { } }
+  for (const c of ['pros TEXT', 'sign TEXT', 'tok TEXT', 'snap TEXT', 'lost TEXT', 'fprint TEXT', 'fprintF TEXT']) { try { await db.prepare('ALTER TABLE plans ADD COLUMN ' + c).run(); } catch (e) { } }
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS pays (id TEXT PRIMARY KEY, plan TEXT, name TEXT, kind TEXT, part TEXT, amount INTEGER, due TEXT, no TEXT, bank TEXT, st TEXT, at TEXT, by TEXT, note TEXT, upd TEXT)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS pays_plan ON pays(plan)`),
