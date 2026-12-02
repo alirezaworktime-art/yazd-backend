@@ -4,7 +4,8 @@
 //   const fp = await startFpFake({ port: 0, device: true, delay: 300, fail: null });   // fp.url, fp.port, fp.captures, fp.set({...}), await fp.close()
 //   options: device (false: /status device false, /capture nodevice), delay (ms before a capture answers), fail ('nodevice'|'nodll'|'timeout'|'busy'|'error':
 //   /capture answers that code; 'nodevice'/'nodll' also make /status device false), model ('mock'), origins (allow-list, same patterns as config.json),
-//   png / w / h (a custom image instead of the synthetic one). fp.captures counts captures that started (a refused origin never counts).
+//   png / w / h (a custom image instead of the synthetic one), mock (default true: like the helper's -Mock, answers only http://localhost /
+//   http://127.0.0.1 pages or no Origin; the clinic sites get /status device false + MockLocal and /capture {"ok":false,"code":"error"}). fp.captures counts captures that started (a refused origin never counts).
 //   CLI: node tests/harness/fp-fake.mjs [--port 17917] [--device off] [--delay 300] [--fail timeout]
 import http from 'node:http'; import zlib from 'node:zlib'; import url from 'node:url';
 
@@ -19,9 +20,11 @@ export const MSG = {
   NotFound: 'آدرس نامعتبر است.',
   BadMethod: 'روش درخواست نامعتبر است.',
   TooBig: 'درخواست خیلی بزرگ است.',
+  MockLocal: 'برنامه‌ی اسکنر در حالت آزمایشی (Mock) باز است و برای بیمار اثر انگشت نمی‌گیرد. آن را ببندید و بدون Mock دوباره باز کنید.',
 };
 export const DEFAULT_ORIGINS = ['https://alavi.itpelc.ir', 'https://alavi-stage.itpelc.ir', 'https://roshantalab.impyar.ir', 'http://localhost:*', 'http://127.0.0.1:*'];
 
+export const localOrigin = origin => /^http:\/\/(localhost|127[.]0[.]0[.]1)(:[0-9]{1,5})?$/.test(String(origin || '').trim().toLowerCase());
 export function originAllowed(origin, list = DEFAULT_ORIGINS) {
   if (!origin) return false; const o = String(origin).trim().toLowerCase();
   return list.some(a0 => { const a = String(a0 || '').trim().toLowerCase().replace(/\/+$/, ''); if (!a) return false;
@@ -60,7 +63,7 @@ const synthCapture = () => { if (!SYNTH) { const s = synth(); SYNTH = { png: 'da
 const fail = (code, error) => JSON.stringify({ ok: false, code, error });
 
 export async function startFpFake(opts = {}) {
-  const o = { port: 0, device: true, delay: 300, fail: null, model: 'mock', origins: DEFAULT_ORIGINS, png: null, w: null, h: null, ...opts };
+  const o = { port: 0, device: true, delay: 300, fail: null, model: 'mock', mock: true, origins: DEFAULT_ORIGINS, png: null, w: null, h: null, ...opts };
   let busy = false;
   const state = { captures: 0 };
   const send = (res, code, json, extra = {}) => {
@@ -68,7 +71,8 @@ export async function startFpFake(opts = {}) {
     const h = { ...(json != null ? { 'Content-Type': 'application/json; charset=utf-8' } : {}), 'Content-Length': body.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Connection: 'close', ...extra };
     res.writeHead(code, h); res.end(body);
   };
-  const statusJson = () => {
+  const statusJson = local => {
+    if (o.mock && !local) return JSON.stringify({ ok: true, app: 'impyar-fp', v: 1, device: false, model: 'mock', error: MSG.MockLocal });
     const off = !o.device || o.fail === 'nodevice' || o.fail === 'nodll';
     return JSON.stringify(off ? { ok: true, app: 'impyar-fp', v: 1, device: false, model: '', error: o.fail === 'nodll' ? MSG.NoDll : MSG.NoDevice } : { ok: true, app: 'impyar-fp', v: 1, device: true, model: o.model });
   };
@@ -85,17 +89,19 @@ export async function startFpFake(opts = {}) {
       if (host !== '127.0.0.1:' + port && host !== 'localhost:' + port) return send(res, 403, fail('error', MSG.Forbidden));
       const hasOrigin = req.headers.origin !== undefined, origin = String(req.headers.origin || '').trim();
       if (hasOrigin && !originAllowed(origin, o.origins)) return send(res, 403, fail('error', MSG.Forbidden));
+      const local = !hasOrigin || localOrigin(origin);
       const cors = hasOrigin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
       const path = req.url.split('?')[0];
       if (path !== '/status' && path !== '/capture') return send(res, 404, fail('error', MSG.NotFound), cors);
       if (req.method === 'OPTIONS') return send(res, 204, null, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Max-Age': '600' });
-      if (path === '/status') { if (req.method !== 'GET') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'GET, OPTIONS' }); return send(res, 200, statusJson(), cors); }
+      if (path === '/status') { if (req.method !== 'GET') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'GET, OPTIONS' }); return send(res, 200, statusJson(local), cors); }
       if (req.method !== 'POST') return send(res, 405, fail('error', MSG.BadMethod), { ...cors, Allow: 'POST, OPTIONS' });
       const b = Buffer.concat(chunks).toString('utf8').trim();
       if (b.length) {
         if (!b.startsWith('{') || !b.endsWith('}')) return send(res, 400, fail('error', MSG.BadRequest), cors);
         if (b.includes('"timeout"') && !/"timeout"\s*:\s*([0-9]{1,9})(\.[0-9]+)?\s*[,}]/.test(b)) return send(res, 400, fail('error', MSG.BadRequest), cors);
       }
+      if (o.mock && !local) return send(res, 200, fail('error', MSG.MockLocal), cors);
       if (busy || o.fail === 'busy') return send(res, 200, fail('busy', MSG.Busy), cors);
       busy = true; state.captures++;
       try {

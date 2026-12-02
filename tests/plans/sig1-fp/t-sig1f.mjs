@@ -5,6 +5,8 @@
 // role), kept by a re-finalize without a new one, copied by backup / import. PDF (buildPDF): the fingerprint next to the signature on the same page
 // (signature block and consent page), labelled «اثر انگشت», aspect kept, not over the signature; without a fingerprint the PDF pages are
 // pixel-identical to the drawing code before sig1. Screenshots of the sheet (1400x900, 375x812, 1920x1080, light and dark) and of the PDF areas.
+// Review rev-sig1-helper: on a non-local https page a helper in test mode never gives a print (helper: device false + «حالت آزمایشی»; an older
+// helper still answering model "mock": refused by the page); a real scanner works there; a local test page still uses -Mock.
 // Run: WORKER=<bundle> node t-sig1f.mjs   (node scripts/run-test.mjs tests/plans/sig1-fp/t-sig1f.mjs)
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -16,7 +18,7 @@ const BK = 'sig1-backup-key', IK = 'sig1importkey';
   src = src.replace(/const IMPORT_KEY='[^']*';/, `const IMPORT_KEY='${IK}';`);
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sig1f-')), 'worker.mjs'); fs.writeFileSync(f, src); process.env.WORKER = f; }
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href);
-const { startFpFake, MSG, pngGray } = await import(new URL('../../harness/fp-fake.mjs', import.meta.url).href);
+const { startFpFake, MSG, pngGray, DEFAULT_ORIGINS } = await import(new URL('../../harness/fp-fake.mjs', import.meta.url).href);
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n); const W = ms => new Promise(r => setTimeout(r, ms));
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const SHOT = process.env.SHOTS || path.join(os.tmpdir(), 'sig1f-shots'); try { fs.mkdirSync(SHOT, { recursive: true }) } catch (e) {}
@@ -129,6 +131,31 @@ try {
     ok(P.blk.every(Boolean), 'signature block and consent block without a fingerprint: same pixels and heights as before', P.blk);
     for (const [k, u] of Object.entries(P.crops || {})) if (u) fs.writeFileSync(path.join(SHOT, 'pdf-' + k + '.png'), Buffer.from(u.split(',')[1], 'base64'));
     await c.close() }
+  // ---------- 3b) a helper in test mode (-Mock) and the clinic site (review rev-sig1-helper): the page is served from a non-local https origin
+  // (https://clinic.test, every request answered by the test server through the browser; nothing leaves this PC). A synthetic print never reaches a
+  // real patient: (a) the helper itself refuses the site (device false + «حالت آزمایشی»), (b) an older helper that still answers model "mock" is refused
+  // by the page, (c) a real scanner (model FS80H) on the same site captures as before.
+  { const SITE = 'https://clinic.test'; const fpS = await startFpFake({ port: 0, delay: 100, origins: [...DEFAULT_ORIGINS, SITE] });
+    const c = await br.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort());
+    try { await c.grantPermissions(['local-network-access'], { origin: SITE }) } catch (e) { /* a Chrome without Local Network Access asks nothing */ } /* the clerk's «Allow» of README-fa.md */
+    await c.route(SITE + '/**', async r => { const u = new URL(r.request().url()); const resp = await r.fetch({ url: h.url.slice(0, -1) + u.pathname + u.search }); await r.fulfill({ response: resp }) });
+    await c.addInitScript(u => { try { localStorage.setItem('fpUrl', u) } catch (e) {} }, fpS.url);
+    const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.dismiss());
+    await p.goto(SITE + '/'); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', A.PW.consultant); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
+    ok(await p.evaluate(() => location.origin) === SITE, 'the page runs on a non-local https origin (' + SITE + ')');
+    await sheet(p, id2); await W(1200); let s = await st(p);
+    ok(s.t === MSG.MockLocal && /err/.test(s.k) && !s.img, '(a) helper in -Mock mode, clinic site: «برنامه‌ی اسکنر در حالت آزمایشی (Mock) باز است…», not «اسکنر آماده است»', s);
+    await p.click('#fpGo'); await W(1200); s = await st(p); ok(s.t === MSG.MockLocal && !s.img && !s.cur && fpS.captures === 0, '(a) «گرفتن اثر انگشت»: nothing captured', { s, n: fpS.captures });
+    fpS.set({ mock: false, model: 'mock' }); await p.click('#fpGo'); await W(1500); s = await st(p);
+    ok(s.t === MSG.MockLocal && !s.img && !s.cur && fpS.captures === 0, '(b) an older helper answering model "mock" to the clinic site: the page refuses it, nothing captured', { s, n: fpS.captures });
+    await p.click('#sgnSkip'); await W(4000); const rowM = h.sql(`select status, fprint from plans where id='${id2}'`)[0];
+    ok(rowM && rowM.status === 'confirmed' && !rowM.fprint, '(b) finalized: no fingerprint saved with the plan', rowM && { status: rowM.status, fp: (rowM.fprint || '').length });
+    fpS.set({ mock: false, model: 'FS80H' }); await sheet(p, id2); await W(1200); s = await st(p); ok(s.t === 'اسکنر آماده است.' && /ok/.test(s.k), '(c) a real scanner on the clinic site: «اسکنر آماده است.»', s);
+    await p.click('#fpGo'); await W(1500); s = await st(p); ok(s.img && s.t === 'اثر انگشت گرفته شد.' && fpS.captures === 1, '(c) a real scanner on the clinic site: captured as before', { s, n: fpS.captures });
+    await p.click('#sgnClose'); await W(300); await c.close(); await fpS.close() }
+  // the same page on http://127.0.0.1 (a test page on this PC) still uses -Mock
+  { const { c, p } = await login(1400, 900); fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true }); await sheet(p, id2); await W(1000); let s = await st(p);
+    ok(s.t === 'اسکنر آماده است.', 'a local test page (http://127.0.0.1) with -Mock: «اسکنر آماده است.»', s); await p.click('#sgnClose'); await W(200); await c.close() }
   // ---------- 4) screenshots of the sheet with a fingerprint: 1400x900, 375x812, 1920x1080; light and dark
   fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true });
   for (const dark of [false, true]) for (const [vw, vh] of [[1400, 900], [375, 812], [1920, 1080]]) {

@@ -2,7 +2,8 @@
 // tests/harness/fp-fake.mjs. On Windows the REAL helper runs (Windows PowerShell 5.1, -Mock on free ports) and is checked against the fixed contract:
 // /status, /capture (PNG, w/h, q), CORS allow / deny (403, nothing captured), preflight incl. Private-Network, busy, bad requests, Host guard,
 // 127.0.0.1 only, config.json editing, no-DLL / wrong-bitness / wrong-DLL messages in 64-bit and 32-bit PowerShell; then fp-fake must give the same
-// JSON bytes and headers. On other systems (CI Linux) only fp-fake is checked and the helper part prints a skip note.
+// JSON bytes and headers. Review rev-sig1-helper: -Mock (or "mock": true in config.json) answers only http://localhost / http://127.0.0.1 pages
+// (or no Origin); the clinic sites get /status device false with the Persian «حالت آزمایشی» message and /capture {"ok":false,"code":"error"} at once. On other systems (CI Linux) only fp-fake is checked and the helper part prints a skip note.
 // run: node scripts/run-test.mjs tests/devices/sig1-fp-helper/t-sig1h.mjs   (FRONTEND=<path of impyar-frontend> to override ../impyar-frontend)
 import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import url from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
@@ -15,7 +16,8 @@ const WIN = process.platform === 'win32', WINDIR = process.env.WINDIR || 'C:\\Wi
 let fails = 0, checks = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log('FAIL ' + m); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const OK_ORIGIN = 'https://alavi.itpelc.ir';
+const OK_ORIGIN = 'http://localhost:8788'; // a local test page: the only kind of page -Mock answers
+const LIVE = ['https://alavi.itpelc.ir', 'https://alavi-stage.itpelc.ir', 'https://roshantalab.impyar.ir']; // clinic sites: allowed, but never served by -Mock
 
 function req(port, { method = 'GET', p = '/status', headers = {}, body = null } = {}) {
   return new Promise(res => {
@@ -103,6 +105,19 @@ async function scenario(port, who) {
   const evn = await capture(port, 'null'); ok(evn.status === 403, `${who}: capture from Origin null → 403`);
   const [a, b] = await Promise.all([capture(port, 'https://evil.example'), (async () => { await sleep(20); return capture(port); })()]);
   ok(a.status === 403 && jparse(b.text)?.ok === true, `${who}: a refused capture never holds the scanner (${a.status} / ${b.text.slice(0, 60)})`);
+  // -Mock never serves the clinic sites (sig1 review: a synthetic print must not reach a real patient's consent PDF): status device false with
+  // the Persian «حالت آزمایشی» message, capture refused at once without an image; CORS is still echoed so the page can show the message
+  for (const o of LIVE) {
+    const st = await req(port, { headers: { Origin: o } }); R.mockLive = st;
+    ok(st.status === 200 && st.headers['access-control-allow-origin'] === o && st.text === JSON.stringify({ ok: true, app: 'impyar-fp', v: 1, device: false, model: 'mock', error: MSG.MockLocal }), `${who}: -Mock, Origin ${o}: status device false + «حالت آزمایشی» (${st.status} ${st.text.slice(0, 90)})`);
+    const pf = await req(port, { method: 'OPTIONS', p: '/capture', headers: { Origin: o, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Private-Network': 'true' } });
+    ok(pf.status === 204 && pf.headers['access-control-allow-origin'] === o, `${who}: -Mock, ${o}: preflight still 204 (${pf.status})`);
+    const cc = await capture(port, o); R.mockLiveCap = cc;
+    ok(cc.status === 200 && cc.headers['access-control-allow-origin'] === o && cc.text === JSON.stringify({ ok: false, code: 'error', error: MSG.MockLocal }) && cc.ms < 500, `${who}: -Mock, ${o}: capture refused at once, no image (${cc.status}, ${cc.ms} ms, ${cc.text.slice(0, 70)})`);
+  }
+  for (const o of ['http://localhost', 'http://127.0.0.1:8080']) { const r = await req(port, { headers: { Origin: o } }); ok(jparse(r.text)?.device === true, `${who}: -Mock, local page ${o}: device true`); }
+  const [l1, l2] = await Promise.all([capture(port, LIVE[0]), (async () => { await sleep(20); return capture(port); })()]);
+  ok(jparse(l1.text)?.ok === false && jparse(l2.text)?.ok === true, `${who}: a refused -Mock capture never holds the scanner (${l1.text.slice(0, 40)} / ${l2.text.slice(0, 40)})`);
   // busy: one at a time
   const [b1, b2] = await Promise.all([capture(port), (async () => { await sleep(150); return capture(port); })()]);
   const k1 = jparse(b1.text), k2 = jparse(b2.text); R.busy = b2;
@@ -136,11 +151,13 @@ async function scenario(port, who) {
 
 async function main() {
   // the fake on its own (every OS)
-  const fake = await startFpFake({ delay: 600 });
+  const fake = await startFpFake({ delay: 600 }); let r0;
   const F = await scenario(fake.port, 'fp-fake');
-  const before = fake.captures; await capture(fake.port, 'https://evil.example'); await req(fake.port, { method: 'OPTIONS', p: '/capture', headers: { Origin: 'https://evil.example' } });
+  const before = fake.captures; await capture(fake.port, 'https://evil.example'); await capture(fake.port, LIVE[0]); await req(fake.port, { method: 'OPTIONS', p: '/capture', headers: { Origin: 'https://evil.example' } });
   ok(fake.captures === before, `fp-fake: refused origins never start a capture (${before} → ${fake.captures})`);
-  fake.set({ device: false });
+  fake.set({ mock: false, delay: 50 }); r0 = await capture(fake.port, LIVE[0]); ok(jparse(r0.text)?.ok === true && r0.headers['access-control-allow-origin'] === LIVE[0], 'fp-fake mock:false (a real scanner): the clinic site captures');
+  r0 = await req(fake.port, { headers: { Origin: LIVE[0] } }); ok(jparse(r0.text)?.device === true && jparse(r0.text)?.model === 'mock', 'fp-fake mock:false: clinic site status device true');
+  fake.set({ mock: true, device: false });
   let r = await req(fake.port); ok(r.text === JSON.stringify({ ok: true, app: 'impyar-fp', v: 1, device: false, model: '', error: MSG.NoDevice }), `fp-fake: device off status (${r.text})`);
   r = await capture(fake.port); ok(r.text === JSON.stringify({ ok: false, code: 'nodevice', error: MSG.NoDevice }), 'fp-fake: device off → nodevice');
   for (const code of ['nodll', 'timeout', 'busy', 'error']) { fake.set({ device: true, fail: code, delay: 50 }); r = await capture(fake.port); const j = jparse(r.text);
@@ -162,7 +179,7 @@ async function main() {
   ok(cfg && cfg.port === 17917 && cfg.mock === false && JSON.stringify(cfg.allowedOrigins) === JSON.stringify(['https://alavi.itpelc.ir', 'https://alavi-stage.itpelc.ir', 'https://roshantalab.impyar.ir', 'http://localhost:*', 'http://127.0.0.1:*']), 'config.json defaults (port 17917, origins, mock false)');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sig1h-')); const ownCfg = path.join(tmp, 'config.json');
-  fs.writeFileSync(ownCfg, JSON.stringify({ port: 1, allowedOrigins: ['https://only.test'], mock: true, mockDelayMs: 100 }));
+  fs.writeFileSync(ownCfg, JSON.stringify({ port: 1, allowedOrigins: ['https://only.test', 'http://127.0.0.1:*'], mock: true, mockDelayMs: 100 }));
   const PS32 = path.join(WINDIR, 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const [M, C, D1, D2, D3, Z1, Z2] = await Promise.all([
     startHelper(['-Mock', '-MockDelayMs', '600']),
@@ -174,14 +191,14 @@ async function main() {
     fs.existsSync(PS32) ? startHelper(['-DllPath', path.join(WINDIR, 'Sysnative', 'version.dll')], { ps: PS32 }) : null,
   ]);
   try {
-    ok(/listening on http:\/\/127\.0\.0\.1:\d+ \(mock\) bits 64/.test(M.out()), 'helper -Mock started in 64-bit PowerShell: ' + M.out().slice(0, 200));
+    ok(/listening on http:\/\/127\.0\.0\.1:\d+ \(mock: only for http:\/\/localhost \/ http:\/\/127\.0\.0\.1 test pages\) bits 64/.test(M.out()), 'helper -Mock started in 64-bit PowerShell: ' + M.out().slice(0, 200));
     const H = await scenario(M.port, 'helper');
     // byte compatibility with fp-fake
     ok(H.status.text === F.status.text, 'fp-fake = helper: status bytes');
     ok(shape(jparse(H.capture.text)) === shape(jparse(F.capture.text)), `fp-fake = helper: capture shape (${shape(jparse(F.capture.text))})`);
     ok(jparse(H.capture.text).w === jparse(F.capture.text).w && jparse(H.capture.text).h === jparse(F.capture.text).h, 'fp-fake = helper: synthetic size');
-    for (const k of ['busy', 'forbidden', 'n404', 'mDELETE/status', 'mGET/capture', 'bad']) ok(H[k].text === F[k].text && H[k].status === F[k].status, `fp-fake = helper: ${k} (${H[k].text.slice(0, 60)} | ${F[k].text.slice(0, 60)})`);
-    for (const k of ['status', 'preflight', 'capture', 'busy', 'forbidden', 'n404', 'mDELETE/status', 'mPUT/capture']) ok(corsOf(H[k]) === corsOf(F[k]), `fp-fake = helper: headers of ${k} (${corsOf(H[k])} | ${corsOf(F[k])})`);
+    for (const k of ['busy', 'forbidden', 'n404', 'mDELETE/status', 'mGET/capture', 'bad', 'mockLive', 'mockLiveCap']) ok(H[k].text === F[k].text && H[k].status === F[k].status, `fp-fake = helper: ${k} (${H[k].text.slice(0, 60)} | ${F[k].text.slice(0, 60)})`);
+    for (const k of ['status', 'preflight', 'capture', 'busy', 'forbidden', 'n404', 'mDELETE/status', 'mPUT/capture', 'mockLive', 'mockLiveCap']) ok(corsOf(H[k]) === corsOf(F[k]), `fp-fake = helper: headers of ${k} (${corsOf(H[k])} | ${corsOf(F[k])})`);
     // robust to bad requests on the real socket
     for (const g of ['HELLO\r\n\r\n', 'GET\r\n\r\n', 'GET /status HTTP/2\r\n\r\n', 'GET status HTTP/1.1\r\n\r\n', `GET /status HTTP/1.1\r\nHost 127.0.0.1\r\n\r\n`, `POST /capture HTTP/1.1\r\nHost: 127.0.0.1:${M.port}\r\nContent-Length: abc\r\n\r\n`]) {
       const out = await raw(M.port, g); ok(/^HTTP\/1\.1 400 /.test(out), `helper: garbage ${JSON.stringify(g.slice(0, 24))} → 400 (${out.slice(0, 20)})`); }
@@ -204,22 +221,26 @@ async function main() {
     ok((await req(M.port)).status === 200, 'helper: the first copy keeps running');
 
     // config.json: own port overridden by -Port, own origins, mock from the config
-    ok(/\(mock\)/.test(C.out()), 'config mock:true → mock mode: ' + C.out().slice(0, 120));
+    ok(/\(mock[:)]/.test(C.out()), 'config mock:true → mock mode: ' + C.out().slice(0, 120));
     r = await req(C.port, { headers: { Origin: 'https://only.test' } }); ok(r.status === 200 && r.headers['access-control-allow-origin'] === 'https://only.test', 'config origins: https://only.test allowed');
     for (const o of [OK_ORIGIN, 'http://localhost:5173']) { r = await req(C.port, { headers: { Origin: o } }); ok(r.status === 403, `config origins: ${o} no longer allowed (${r.status})`); }
-    r = await capture(C.port, 'https://only.test'); ok(jparse(r.text)?.ok === true && r.ms < 2000, `config mockDelayMs 100 (${r.ms} ms)`);
+    r = await capture(C.port, 'http://127.0.0.1:9000'); ok(jparse(r.text)?.ok === true && r.ms < 2000, `config mockDelayMs 100 (${r.ms} ms)`);
+    r = await capture(C.port, 'https://only.test'); ok(r.status === 200 && r.text === JSON.stringify({ ok: false, code: 'error', error: MSG.MockLocal }), `config mock:true (stays across reboots): an allowed site that is not local still gets no synthetic print (${r.text.slice(0, 60)})`);
+    r = await req(C.port, { headers: { Origin: 'https://only.test' } }); ok(jparse(r.text)?.device === false && jparse(r.text)?.error === MSG.MockLocal, 'config mock:true: that site sees device false + «حالت آزمایشی»');
 
     // real mode without a Futronic DLL
     r = await req(D1.port, { headers: { Origin: OK_ORIGIN } }); let j = jparse(r.text);
     ok(r.status === 200 && j && j.ok === true && j.app === 'impyar-fp' && j.v === 1 && j.device === false && j.model === '' && /ftrScanAPI\.dll/.test(j.error) && /[\u0600-\u06ff]/.test(j.error), `no DLL at dllPath: status device false + Persian error (${r.text})`);
     ok(shape(j) === 'ok:boolean,app:string,v:number,device:boolean,model:string,error:string', `device-false status keys (${shape(j)})`);
+    r = await req(D1.port, { headers: { Origin: LIVE[0] } }); j = jparse(r.text); ok(r.status === 200 && r.headers['access-control-allow-origin'] === LIVE[0] && j?.device === false && /ftrScanAPI[.]dll/.test(j.error) && j.error !== MSG.MockLocal, 'real mode (no -Mock) answers the clinic site itself: the real reason (no DLL), not «حالت آزمایشی»');
+    r = await capture(D1.port, LIVE[0]); ok(jparse(r.text)?.code === 'nodll', 'real mode: the clinic site capture goes to the device (nodll here)');
     r = await capture(D1.port); j = jparse(r.text); ok(j && j.ok === false && j.code === 'nodll' && /[\u0600-\u06ff]/.test(j.error), `no DLL: capture → nodll (${r.text})`);
     ok(shape(j) === 'ok:boolean,code:string,error:string', 'nodll keys');
     r = await capture(D2.port); j = jparse(r.text); ok(j && j.code === 'nodll' && /۳۲/.test(j.error) && /start-fp-helper-32\.cmd/.test(j.error), `32-bit DLL in 64-bit PowerShell → run the 32-bit launcher (${r.text})`);
     r = await req(D2.port); ok(/start-fp-helper-32\.cmd/.test(jparse(r.text)?.error || ''), 'the same message in /status');
     r = await capture(D3.port); j = jparse(r.text); ok(j && j.code === 'nodll' && j.error === 'فایل ftrScanAPI.dll درست نیست. درایور Futronic را دوباره نصب کنید.', `a DLL without the ftrScan functions → not the right file (${r.text})`);
     if (Z1) {
-      ok(/\(mock\) bits 32/.test(Z1.out()), '32-bit PowerShell runs the helper: ' + Z1.out().slice(0, 120));
+      ok(/\(mock[^)]*\) bits 32/.test(Z1.out()), '32-bit PowerShell runs the helper: ' + Z1.out().slice(0, 120));
       r = await capture(Z1.port); j = jparse(r.text); ok(j?.ok === true && isPng(j.png)?.w === 320, '32-bit helper: mock capture');
       r = await capture(Z2.port); j = jparse(r.text); ok(j && j.code === 'nodll' && /۶۴/.test(j.error) && /start-fp-helper\.cmd/.test(j.error), `64-bit DLL in 32-bit PowerShell → run the 64-bit launcher (${r.text})`);
     } else console.log('note: no 32-bit Windows PowerShell on this PC, 32-bit checks skipped');

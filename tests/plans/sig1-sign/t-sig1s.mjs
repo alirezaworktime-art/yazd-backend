@@ -4,6 +4,10 @@
 // is shown in the small pad and the saved signature (F.sign → plans.sign) is a PNG cropped to the ink at a higher resolution than before (old:
 // always 600 x 200); every old behaviour of the sheet stays (sgnOk needs a signature, «ثبت نهایی بدون امضا», «ادامه با امضای قبلی», guardian, clear, close).
 // Screenshots of the sheet and the full-screen view: 1400x900, 375x812 and 1920x1080 (pen display), light and dark; no horizontal scroll, no page errors.
+// Review rev-sig1-screen: on open the sheet does not scroll; «امضا در صفحه‌ی کامل» is on the pad (big in the middle, a round icon in the top corner
+// once signed, never over the ink) and the «اثر انگشت» box is visible above the sticky button bar (beside the pad on wide screens); the bar reaches
+// the bottom edge of the sheet (nothing shows under it, also when a short window makes the sheet scroll); a signature drawn on the small pad is the
+// ink cropped at the pad's own 900x300 resolution, not shrunk to 600x200.
 // Run: WORKER=<bundle> node t-sig1s.mjs   (node scripts/run-test.mjs tests/plans/sig1-sign/t-sig1s.mjs)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -93,8 +97,11 @@ try {
     // drawing on the small pad itself still works (old behaviour)
     await p.evaluate(() => { const c = $('sgnPad'); M21.pen = 0; M21.act = null; ev(c, 'pointerdown', 41, 'mouse', .1, .2); line(c, 41, 'mouse', .2, .1, .3); ev(c, 'pointerup', 41, 'mouse', .3, .2) });
     s = await p.evaluate(() => ({ full: !!SG.full, ink: ink($('sgnPad'), .2, .2), sd: signData().length })); ok(!s.full && s.ink && s.sd > 100, 'drawing on the small pad still draws; the signature is then the small pad (as before)', s);
+    { const x = await imgInfo(p, await p.evaluate(() => signData())); ok(x && x.png && x.w <= 900 && x.h <= 300 && !(x.w === 600 && x.h === 200) && x.ink.every(m => m <= 20), 'small-pad signature: the ink cropped at the pad own resolution (up to 900x300), no longer shrunk to 600x200: ' + (x && x.w + 'x' + x.h + ' margins ' + x.ink), x) }
+    ok(await p.evaluate(() => (document.querySelector('#sgnSheet .sigpad').classList.contains('sg1has'))), 'with a signature the pad keeps a small «امضا در صفحه‌ی کامل» in its corner (sg1has)');
     // «پاک کردن امضا» clears both
     await p.click('#sgnClear'); await W(200); s = await p.evaluate(() => ({ pad: inkN($('sgnPad')), drawn: SG.drawn, full: !!SG.full, st: SGF.strokes.length })); ok(s.pad === 0 && !s.drawn && !s.full && s.st === 0, '«پاک کردن امضا» clears the pad and the full-screen ink', s);
+    ok(await p.evaluate(() => !(document.querySelector('#sgnSheet .sigpad').classList.contains('sg1has'))), 'after «پاک کردن امضا» the big «امضا در صفحه‌ی کامل» is back in the middle of the pad');
     // sign again and finalize
     await p.click('#sgnFullBtn'); await W(500); for (let k = 0; k < 3; k++) await mdraw(p, zig(.25 + k * .05, .55, 10)); await p.click('#sgfOk'); await W(300);
     const sent = await p.evaluate(() => SG.full); await p.click('#sgnOk'); await W(5000);
@@ -135,16 +142,43 @@ try {
   for (const dark of [false, true]) for (const [vw, vh] of [[1400, 900], [375, 812], [1920, 1080]]) {
     const tag = (dark ? 'dark-' : 'light-') + vw + 'x' + vh; const { c, p } = await login(vw, vh, { dark, touch: vw < 500 });
     await p.evaluate(async id => { openForm(await fetchRecord(id)); }, id3); await W(1000); await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(700);
-    let s = await p.evaluate(() => { const I = document.querySelector('#sgnSheet .in'), b = $('sgnFullBtn').getBoundingClientRect(), f = $('fpBox').getBoundingClientRect(), pad = document.querySelector('#sgnSheet .sigpad').getBoundingClientRect(), ir = I.getBoundingClientRect();
-      const inside = r => r.left >= ir.left - .5 && r.right <= ir.right + .5; return { sw: [document.documentElement.scrollWidth, innerWidth], isw: [I.scrollWidth, I.clientWidth], inside: inside(b) && inside(f) && inside(pad), order: pad.bottom <= b.top + .5 && b.bottom <= f.top + .5, bh: b.height } });
-    ok(s.sw[0] <= s.sw[1] && s.isw[0] <= s.isw[1] && s.inside && s.order && s.bh >= 44, tag + ': sheet: pad, full-screen button, fingerprint box inside the sheet, in order; no horizontal scroll', s);
-    await p.evaluate(() => $('sgnFullBtn').scrollIntoView({ block: 'center' })); await W(150); await shot(p, 'sheet-' + tag);
+    // on open (review rev-sig1-screen): the sheet does not scroll; the full-screen button (on the pad) and the fingerprint box are visible above
+    // the sticky button bar; nothing of the sheet shows below that bar; the pad and the fingerprint box sit side by side on wide screens
+    const lay = () => p.evaluate(() => { const I = document.querySelector('#sgnSheet .in'), bar = document.querySelector('#sgnSheet .in>.btns:last-child').getBoundingClientRect(), ir = I.getBoundingClientRect(), R = e => e.getBoundingClientRect();
+      const b = R($('sgnFullBtn')), f = R($('fpBox')), pad = R(document.querySelector('#sgnSheet .sigpad')), cv = R($('sgnPad')), ct = R($('sgnTxt')), fs = [...$('fpBox').querySelectorAll('#fpStat,#fpGo,#fpFinger,#fpPrev,b')].map(R);
+      const inside = (r, o) => r.left >= o.left - .5 && r.right <= o.right + .5 && r.top >= o.top - .5 && r.bottom <= o.bottom + .5;
+      const hit = (r, el) => { const e = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!e && el.contains(e) };
+      return { sw: [document.documentElement.scrollWidth, innerWidth], isw: [I.scrollWidth, I.clientWidth], ish: [I.scrollHeight, I.clientHeight], top: I.scrollTop,
+        btnOnPad: inside(b, cv), btnSeen: b.bottom <= bar.top + .5 && b.top >= ir.top && hit(b, $('sgnFullBtn')), bh: b.height,
+        fpSeen: f.bottom <= bar.top + .5 && f.top >= ir.top && inside(f, ir) && fs.every(r => inside(r, f)) && hit(R($('fpGo')), $('fpGo')),
+        padSeen: pad.bottom <= bar.top + .5 && inside(pad, ir), below: Math.round(ir.bottom - bar.bottom), side: Math.abs(pad.top - f.top) < 1 && (f.right <= pad.left + .5 || pad.right <= f.left + .5),
+        stacked: pad.bottom <= f.top + .5, consent: Math.round(ct.height), consentOk: ct.top >= ir.top && ct.bottom <= pad.top } });
+    let s = await lay();
+    ok(s.sw[0] <= s.sw[1] && s.isw[0] <= s.isw[1], tag + ': no horizontal scroll', s);
+    ok(s.ish[0] <= s.ish[1] + 1 && s.top === 0, tag + ': the sheet fits the screen on open (no scrolling inside the sheet, as before sig1)', s);
+    ok(s.btnOnPad && s.btnSeen && s.bh >= 44, tag + ': «امضا در صفحه‌ی کامل» is on the pad and visible on open (above the button bar, nothing over it)', s);
+    ok(s.fpSeen && s.padSeen, tag + ': the pad and the whole «اثر انگشت» box are visible on open, above the button bar', s);
+    ok(Math.abs(s.below) <= 1, tag + ': the button bar reaches the bottom edge of the sheet (no strip of the sheet below it)', s);
+    ok(vw >= 1000 ? s.side : s.stacked, tag + (vw >= 1000 ? ': wide screen: pad and fingerprint box side by side' : ': narrow screen: fingerprint box under the pad'), s);
+    ok(s.consent >= 90 && s.consentOk, tag + ': the consent text keeps at least a few lines (it scrolls by itself)', s);
+    await shot(p, 'sheet-' + tag);
+    // a sheet that has to scroll (a short window): the bar still covers the bottom edge, nothing shows under it
+    if (vw !== 375) { await p.setViewportSize({ width: vw, height: 560 }); await W(300); const t = await lay(); ok(Math.abs(t.below) <= 1 && t.isw[0] <= t.isw[1], tag + ' at height 560 (the sheet scrolls): nothing of the sheet below the button bar', t);
+      await p.evaluate(() => { const I = document.querySelector('#sgnSheet .in'); I.scrollTop = I.scrollHeight }); await W(200); const t2 = await lay(); ok(Math.abs(t2.below) <= 1, tag + ' at height 560, scrolled to the end: the bar is still at the bottom edge', t2);
+      await shot(p, 'sheet-short-' + tag); await p.setViewportSize({ width: vw, height: vh }); await W(300); await p.evaluate(() => { document.querySelector('#sgnSheet .in').scrollTop = 0 }) }
     await p.click('#sgnFullBtn'); await W(600); await mdraw(p, zig(.3, .58, 9)); await W(100);
     s = await p.evaluate(() => { const o = $('sgnFS'), hit = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && o.contains(e) }, B = ['sgfOk', 'sgfClear', 'sgfCancel'].map(i => $(i).getBoundingClientRect()), a = $('sgfArea').getBoundingClientRect(), n = $('sgfName').getBoundingClientRect(), c = $('sgnFull');
       return { cover: hit(1, 1) && hit(innerWidth - 2, innerHeight - 2) && hit(innerWidth - 2, 1) && hit(1, innerHeight - 2), btns: B.every(r => r.left >= -.5 && r.top >= -.5 && r.right <= innerWidth + .5 && r.bottom <= innerHeight + .5 && r.height >= 44), overlap: B.some((r, i) => B.some((q, j) => j > i && r.left < q.right - .5 && q.left < r.right - .5 && r.top < q.bottom - .5 && q.top < r.bottom - .5)),
         name: n.right <= a.right + .5 && n.left >= a.left - .5 && n.bottom <= a.bottom, sw: [document.documentElement.scrollWidth, innerWidth], area: a.height, cres: c.width >= a.width - 1, ink: inkN(c) } });
     ok(s.cover && s.btns && !s.overlap && s.name && s.sw[0] <= s.sw[1] && s.area > 200 && s.cres && s.ink > 500, tag + ': full screen covers the viewport, buttons inside and apart, name under the line, drawing works', s);
-    await shot(p, 'fs-' + tag); await p.click('#sgfOk'); await W(300); await p.locator('#sgnPad').scrollIntoViewIfNeeded(); await shot(p, 'sheet-signed-' + tag);
+    await shot(p, 'fs-' + tag); await p.click('#sgfOk'); await W(300);
+    s = await p.evaluate(() => { const b = $('sgnFullBtn').getBoundingClientRect(), c = $('sgnPad').getBoundingClientRect(), I = document.querySelector('#sgnSheet .in'), bar = document.querySelector('#sgnSheet .in>.btns:last-child').getBoundingClientRect();
+      return { has: (document.querySelector('#sgnSheet .sigpad').classList.contains('sg1has')), inPad: b.left >= c.left - .5 && b.right <= c.right + .5 && b.top >= c.top - .5 && b.bottom <= c.bottom + .5, corner: b.top <= c.top + 14 && b.width < c.width * .2 && b.height >= 36 && Math.abs(b.width - b.height) < 2, seen: b.bottom <= bar.top + .5, ish: [I.scrollHeight, I.clientHeight],
+        clear: (() => { const cv = $('sgnPad'), kx = cv.width / c.width, ky = cv.height / c.height, x0 = Math.max(0, Math.floor((b.left - c.left) * kx)), y0 = Math.max(0, Math.floor((b.top - c.top) * ky)), w = Math.ceil(b.width * kx), h = Math.ceil(b.height * ky), d = cv.getContext('2d').getImageData(x0, y0, w, h).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 16) n++; return n === 0 })(),
+        label: $('sgnFullBtn').textContent.trim() === 'امضا در صفحه‌ی کامل' && $('sgnFullBtn').title === 'امضا در صفحه‌ی کامل' } });
+    ok(s.has && s.inPad && s.corner && s.seen && s.label && s.ish[0] <= s.ish[1] + 1, tag + ': signed: a round «امضا در صفحه‌ی کامل» icon in the top corner of the pad (name kept for screen readers); still no scrolling', s);
+    ok(s.clear, tag + ': signed: no ink under that icon (the ink is drawn beside it)', s);
+    await shot(p, 'sheet-signed-' + tag);
     await c.close() }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
