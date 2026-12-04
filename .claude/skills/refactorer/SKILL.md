@@ -1,6 +1,6 @@
 ---
 name: refactorer
-description: Refactor the impyar backend (the worker server: src/ → one bundle) without changing behaviour — feature folders instead of one big file, no patch layers (functions re-assigned to wrap earlier ones), no dead or duplicate code — proven by a byte-identical build (structure step) and by replaying the same requests on the old and new server and comparing every response and the final database (layer step), plus the 90 regression tests. Use for any cleanup, restructuring or "remove patches" work in the backend; for the page use the refactorer skill in impyar-frontend.
+description: Refactor the impyar backend (the worker server: src/ → one bundle) without changing behaviour — feature folders instead of one big file, no patch layers (functions re-assigned to wrap earlier ones), no dead or duplicate code — proven by a byte-identical build (structure step) and by replaying the same requests on the old and new server and comparing every response and the final database (layer step), plus the 90 regression tests. Use for any cleanup, restructuring or "remove patches" work in the backend; for the page use the refactorer skill in yazd-frontend.
 ---
 
 # Refactorer — backend (impyar)

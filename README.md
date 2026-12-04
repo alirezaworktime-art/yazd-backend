@@ -1,4 +1,4 @@
-# impyar-backend
+# yazd-backend
 
 API server of the Yazd implant clinic treatment-plan system (طرح درمان ایمپلنت یزد), its build, operations scripts,
 the patch history and the tests. State: **m61a** (2026-11-23).
@@ -15,7 +15,7 @@ the patch history and the tests. State: **m61a** (2026-11-23).
 |---|---|
 | `src/header.js` | Constants, default tariffs and settings; placeholders for secrets |
 | `src/server/<feature>/` | The API in 11 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md` |
-| `scripts/build-bundle.mjs` | Builds the deployable bundle: header + site files (**impyar-frontend**) + APK (**impyar-tablet**) + API |
+| `scripts/build-bundle.mjs` | Builds the deployable bundle: header + site files (**yazd-frontend**) + APK (**yazd-tablet**) + API |
 | `secrets/` | `local.example.mjs`; the real `local.mjs` is git-ignored |
 | `ops/iran-server/` | Server setup, deploy, nightly copy, snapshots, monitor, backup scripts (addresses, ports and keys removed) |
 | `tests/<feature>/<dir>/` | The regression tests (`t-*.mjs`, ≈89, list in `tests/reg-all.sh`); output in `tests/out/` |
@@ -30,7 +30,7 @@ the patch history and the tests. State: **m61a** (2026-11-23).
 
 ## Build
 ```
-node scripts/build-bundle.mjs ../impyar-frontend ../impyar-tablet dist/worker.mjs
+node scripts/build-bundle.mjs ../yazd-frontend ../yazd-tablet dist/worker.mjs
 ```
 With `secrets/local.mjs` filled in, the output is the same code that runs live (verified byte-for-byte for m61a,
 apart from the placeholder clinic phone in the defaults). Without it the bundle has no passwords.

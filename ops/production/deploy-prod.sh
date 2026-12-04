@@ -40,24 +40,24 @@ flock -n 9 || { echo "another production deploy is running: waiting for it (max 
 TS=$(date +%Y%m%d-%H%M%S)
 
 # ---- 1. sources (nothing on the server changes in this step); wait until the three production branches stop changing
-tips() { local r b; for r in impyar-backend impyar-frontend impyar-tablet; do b=BR_${r#impyar-}; b=${!b:-$BRANCH}
+tips() { local r b; for r in yazd-backend yazd-frontend yazd-tablet; do b=BR_${r#yazd-}; b=${!b:-$BRANCH}
   [ -d $D/src/$r/.git ] || git clone -q $GH/$r.git $D/src/$r
   git -C $D/src/$r fetch -q --prune origin || return 1; printf '%s ' "$(git -C $D/src/$r rev-parse -q --verify origin/$b || echo none)"; done; }
 T1=$(tips) || fail "cannot fetch the repos"
 for i in 1 2 3 4 5; do [ "$STABLE" -gt 0 ] || break
   echo "waiting ${STABLE}s for other merges (the three repos are deployed together)"; sleep $STABLE
   T2=$(tips) || fail "cannot fetch the repos"; [ "$T1" = "$T2" ] && break; T1=$T2; done
-for r in impyar-backend impyar-frontend impyar-tablet; do
-  d=$D/src/$r; b=BR_${r#impyar-}; b=${!b:-$BRANCH}
+for r in yazd-backend yazd-frontend yazd-tablet; do
+  d=$D/src/$r; b=BR_${r#yazd-}; b=${!b:-$BRANCH}
   git -C $d rev-parse -q --verify origin/$b >/dev/null || fail "$r has no branch '$b'"
   git -C $d checkout -q -f --detach origin/$b; git -C $d clean -qfdx -e secrets/
   echo "$r $b $(git -C $d rev-parse --short HEAD) $(git -C $d log -1 --format=%s | cut -c1-70)"
 done
-FE=$D/src/impyar-frontend; B=$D/src/impyar-backend; TB=$D/src/impyar-tablet
-[ -f $FE/tools/build.mjs ] && [ -f $FE/tools/assets.mjs ] || fail "impyar-frontend 'production' is older than the src/ layout: merge its staging into production first"
-[ -s $TB/dist/implant-plan.apk ] || fail "impyar-tablet has no dist/implant-plan.apk"
-$N $FE/tools/build.mjs --check >>$PRIV 2>&1 || { echo "impyar-frontend: committed pages differ from src/ — rebuilding them from src/"; $N $FE/tools/build.mjs >>$PRIV 2>&1 || fail "frontend rebuild failed (details on the server)"; }
-HEADS=$(for r in impyar-backend impyar-frontend impyar-tablet; do printf '%s ' "$(git -C $D/src/$r rev-parse HEAD)"; done | sed 's/ $//')
+FE=$D/src/yazd-frontend; B=$D/src/yazd-backend; TB=$D/src/yazd-tablet
+[ -f $FE/tools/build.mjs ] && [ -f $FE/tools/assets.mjs ] || fail "yazd-frontend 'production' is older than the src/ layout: merge its staging into production first"
+[ -s $TB/dist/implant-plan.apk ] || fail "yazd-tablet has no dist/implant-plan.apk"
+$N $FE/tools/build.mjs --check >>$PRIV 2>&1 || { echo "yazd-frontend: committed pages differ from src/ — rebuilding them from src/"; $N $FE/tools/build.mjs >>$PRIV 2>&1 || fail "frontend rebuild failed (details on the server)"; }
+HEADS=$(for r in yazd-backend yazd-frontend yazd-tablet; do printf '%s ' "$(git -C $D/src/$r rev-parse HEAD)"; done | sed 's/ $//')
 LIVE=$(md5sum $APP/worker.js 2>/dev/null | cut -d' ' -f1 || true)
 DO_IRAN=1; DO_CF=$CF
 [ "${FORCE:-0}" != 1 ] && [ "$HEADS" = "$(cat $R/deployed.txt 2>/dev/null)" ] && [ -n "$LIVE" ] && [ "$LIVE" = "$(cat $R/deployed.md5 2>/dev/null)" ] && DO_IRAN=0
@@ -185,7 +185,7 @@ else echo "Yazd already runs these commits"; fi
 
 # ---- 7. Cloudflare copy (only after Yazd is healthy)
 if [ $DO_CF = 1 ]; then
-  CFP=$B/ops/production/cf-put.mjs; [ -s $CFP ] || fail "Cloudflare: no ops/production/cf-put.mjs in impyar-backend"
+  CFP=$B/ops/production/cf-put.mjs; [ -s $CFP ] || fail "Cloudflare: no ops/production/cf-put.mjs in yazd-backend"
   [ -n "$TOK" ] || fail "Cloudflare: no API token (secret CF_API_TOKEN) — Yazd is deployed, the Cloudflare copy is not"
   [ -s $D/secrets/cf-account ] || fail "Cloudflare: no secrets/cf-account on the server — Yazd is deployed, the Cloudflare copy is not"
   cfp() { CF_TOKEN=$TOK CF_ACCOUNT=$(tr -d ' \r\n' < $D/secrets/cf-account) $N $CFP "$@" >>$PRIV 2>&1; }
