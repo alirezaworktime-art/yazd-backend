@@ -18,11 +18,14 @@ async function mrPlans(db) {
   const EV = {}; for (const e of ev.results) { const x = EV[e.plan] || (EV[e.plan] = {}); x[e.kind] = e.at; if (e.kind === 'confirm') x.cby = e.user || ''; }
   return pl.results.map((o, i) => {
     const d = parse(o.data, {}) || {}, h = d.h || {}, sg = parse(o.surg, null) || {}, pr = parse(o.pros, null), lost = parse(o.lost, null), e = EV[o.id] || {};
-    const conf = (o.status === 'confirmed' || o.status === 'modified') && !(String(o.id).startsWith('arc-') && !d.fx4c); /* fix6b A6 */
-    const ses = (sg.sessions || []).map(s => ({ at: s.savedAt || '', by: s.by || '', imp: Object.values(s.imp || {}).filter(m => m && m.b).map(m => ({ b: m.b, sys: m.sys || '', d: m.d || '', l: m.l || '' })) }));
-    const plog = pr && Array.isArray(pr.log) ? pr.log : [], pdone = (plog.filter(x => x && x.k === 'done')[0] || {}).at || (pr && pr.stage === 'done' ? pr.at : '');
+    /* fa1 G: a paper file is a confirmed plan like any other, on its real day (arcReal, reports/013) */
+    /* «arc» = any paper file (its «c» is the file's day, not a reception); «pv» = the paper treatment of a file with a later confirmed plan: a sale of its own on «cd» (arcReal.sale) */
+    const R = arcReal(o, d, sg, pr), paper = !!(R && R.own), cAt = R ? R.at : (o.createdAt || '');
+    const conf = o.status === 'confirmed' || o.status === 'modified';
+    const ses = (sg.sessions || []).map(s => ({ at: R ? R.ses(s) : (s.savedAt || ''), by: s.by || '', imp: Object.values(s.imp || {}).filter(m => m && m.b).map(m => ({ b: m.b, sys: m.sys || '', d: m.d || '', l: m.l || '' })) }));
+    const plog = pr && Array.isArray(pr.log) ? pr.log : [], pdone = (R && R.pdone) || (plog.filter(x => x && x.k === 'done')[0] || {}).at || (pr && pr.stage === 'done' ? pr.at : '');
     const secs = {}; Object.entries(d.s || {}).forEach(([k, v]) => { const n = mrSelN(v); if (n || (v && v.on)) secs[k] = n; });
-    return { i, id: o.id, st: o.status || '', c: o.createdAt || '', cd: mrDay(o.createdAt), conf, ca: conf ? (e.confirm || o.doneAt || '') : '', cons: o.consultAt || e.toConsult || '', cby: e.cby || '',
+    return { i, id: o.id, st: o.status || '', c: cAt, cd: mrDay(cAt), conf, paper, arc: !!R, pv: R ? R.sale : null, ca: conf ? (paper ? R.at : (e.confirm || o.doneAt || '')) : '', cons: o.consultAt || e.toConsult || '', cby: e.cby || '',
       doc: String(h.doc || '').trim(), asst: String(h.asst || '').trim(), city: String(h.city || '').trim(), ref: String(h.ref || '').trim(), age: mrAge(h.age), brand: d.brand || '',
       t: Number(o.total) || 0, diff: Number(sg.diff) || 0, sn: Number(o.surgN) || 0, s1: (ses[0] || {}).at || '', sf: sg.finishedAt || '', ses, settle: o.settle || '', q: o.queue || '',
       pr, pdone, lost, secs, impPlan: secs.imp || 0 };

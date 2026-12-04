@@ -78,6 +78,8 @@ R2.flow = async (db, C, q) => {
   const a = id => A[id] || (A[id] = { item: id, oq: (O[id] || {}).q || 0, ov: (O[id] || {}).v || 0, inq: 0, inv: 0, useq: 0, usev: 0, outq: 0, outv: 0, retq: 0, retv: 0, wasteq: 0, wastev: 0, apq: 0, apv: 0, amq: 0, amv: 0 });
   Object.keys(O).forEach(id => { if (q.F.itemOk(C.I[id])) a(id); });
   M.forEach(m => { const x = a(m.item), d = Number(m.delta) || 0, v = i2V(C, m), k = I2_FK[m.type];
+    /* fa1 F: surgery use is netted — a give-back (the positive 'use' row of a session edit / correction, a patient's positive 'ret') lowers it, so the closing count holds */
+    if (m.type === 'use' || (m.type === 'ret' && d > 0)) { x.useq += -d; x.usev += -v; } else
     if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
   const rows = Object.values(A).map(x => { x.cq = x.oq + x.inq - x.useq - x.outq - x.retq - x.wasteq + x.apq - x.amq; x.cv = x.ov + x.inv - x.usev - x.outv - x.retv - x.wastev + x.apv - x.amv;
     Object.keys(x).forEach(k => { if (k !== 'item') x[k] = Math.round(x[k]); }); return x; }).filter(x => x.oq || x.cq || x.inq || x.useq || x.outq || x.retq || x.wasteq || x.apq || x.amq || x.ov || x.cv);
@@ -177,19 +179,28 @@ R2.value = async (db, C, q) => {
   return { rows, total: T, ok: rows.every(x => x.diff === 0), trunc: M.trunc };
 };
 R2.recon = async (db, C, q) => {
-  const { rows: SS } = await i2Sessions(db, q.from, q.to), M = await inv2Mv(db, C, q.from, q.to, inv2Filt({}), ['use']), K = {};
+  const { rows: SS, plans } = await i2Sessions(db, q.from, q.to), K = {};
+  const M = (await db.prepare(`SELECT * FROM inv_moves WHERE (type='use' OR (type='ret' AND COALESCE(ref,'')<>'')) AND (day>=? OR ref IN (${INV_BACK})) ORDER BY at, rowid LIMIT 30000`).bind(q.from, q.from).all()).results;
   Object.values(C.I).forEach(i => { K[i.k] = i.id; });
   const E = {}, A = {}, out = [], key = (p, t, c) => p + '|' + t + '|' + c;
   SS.forEach(({ plan, s, day }) => Object.keys(s.imp || {}).forEach(t => { const m = s.imp[t] || {}, by = s.by || '';
     if (m.b && m.d && m.l) E[key(plan.id, t, 'f')] = { plan: plan.id, name: plan.name, t, c: 'f', day, by, k: invSpec({ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }).k, spec: { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l } };
     if ((m.ht === 'heal' || m.ht === 'cover') && m.b) E[key(plan.id, t, 'h')] = { plan: plan.id, name: plan.name, t, c: 'h', day, by, k: invSpec({ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }).k, spec: { kind: m.ht, b: m.b, sys: m.sys || '', d: m.hs || '-' } }; }));
-  M.forEach(m => { const i = C.I[m.item]; if (!i || !['fix', 'heal', 'cover'].includes(i.kind)) return; const t = (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], k = key(m.ref, t, i.kind === 'fix' ? 'f' : 'h');
-    (A[k] = A[k] || []).push(m); });
+  /* fa1 F: give-backs are netted before the check (invNet, inventory/016) — a positive 'use' row (session edit m42d / manager correction m43b) or a
+     patient's 'ret' row takes off the use it cancels, also when it comes after the period or the use is before it. The fixture a manager correction took from the store has
+     no tooth in its note: it belongs to the session it names and answers a «miss» of that patient and item, one per unit. */
+  const Z = {}, PM = {}, SG = {}; let moves = 0;
+  plans.forEach(p => { PM[p.id] = p; });
+  const ses = ref => (ref in SG ? SG[ref] : (SG[ref] = PM[ref] ? (((parse(PM[ref].surg, null) || {}).sessions) || []) : null));
+  invNet(M.filter(m => { const i = C.I[m.item]; return i && ['fix', 'heal', 'cover'].includes(i.kind); }), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ses).forEach(u => { const m = u.m, c = C.I[m.item].kind === 'fix' ? 'f' : 'h';
+    if (u.fx && !(m.note || '').match(/(UR|UL|LR|LL)[1-8]/)) { const s = (ses(m.ref) || [])[u.fx - 1], sd = s ? tehranDay(s.savedAt || s.at) : m.day; if (sd < q.from || sd > q.to) return; moves += u.n; const z = Z[m.ref + '|' + c] = Z[m.ref + '|' + c] || []; for (let i = 0; i < u.n; i++) z.push(m); return; }
+    if (m.day < q.from || m.day > q.to) return; moves += u.n; const k = key(m.ref, u.tooth, c); A[k] = A[k] || []; for (let i = 0; i < u.n; i++) A[k].push(m); });
   Object.keys(E).forEach(k => { const e = E[k], a = A[k]; const f = q.F; if (f.doc && e.by !== f.doc) return;
-    if (!a || !a.length) out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by });
+    if (!a || !a.length) { const z = Z[e.plan + '|' + e.c] || [], j = z.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) z.splice(j, 1); else out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by }); }
     else { const m = a.shift(); if (C.I[m.item].k !== e.k) out.push({ st: 'diff', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: m.item, doc: e.by }); if (!a.length) delete A[k]; } });
+  Object.keys(Z).forEach(k => Z[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: '', exp: null, item: m.item, doc: m.by || '' }); }));
   Object.keys(A).forEach(k => A[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], exp: null, item: m.item, doc: m.by || '' }); }));
-  return { rows: out.sort((a, b) => a.day.localeCompare(b.day)), checked: Object.keys(E).length, moves: M.filter(m => ['fix', 'heal', 'cover'].includes((C.I[m.item] || {}).kind)).length };
+  return { rows: out.sort((a, b) => a.day.localeCompare(b.day)), checked: Object.keys(E).length, moves };
 };
 R2.users = async (db, C, q) => {
   const M = await inv2Mv(db, C, q.from, q.to, q.F), A = {};

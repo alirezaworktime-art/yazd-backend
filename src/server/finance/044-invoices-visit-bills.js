@@ -1,4 +1,6 @@
 /* ---- invoices (visit bills) ---- */
+/* fa1 N: the prosthesis-log rows a paper file's form writes (entry / edit: «the next stage is X», not work done that day) — never invoice lines */
+const A6_LOGN = /^(ورود از پرونده‌ی کاغذی|ویرایش پرونده‌ی کاغذی|پرونده‌ی کاغذی؛)/;
 /* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
    base) + m11 (surgery/127: the pontics of that day's surgery sessions get one pontic line for the surgeon; an error there is swallowed) */
 async function finSuggest0(db, req) {
@@ -11,8 +13,8 @@ async function finSuggest0(db, req) {
   const out = [], add = (svc, qty, who, why) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '')); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why }); };
   const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   for (const ses of (sg.sessions || [])) {
-    if (tehranDay(ses.at) !== day) continue;
-    surgeon = payee(ses.by) || surgeon0;
+    if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
+    surgeon =payee(ses.by) || surgeon0;
     const BR = { it: 'هزینه جراحی ایتالیایی', ko: 'هزینه جراحی کره ای', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' }; /* m43c: every brand group on its own row */
     Object.entries(ses.imp || {}).forEach(([k, m]) => { const x = byName(BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای') || byName('هزینه جراحی کره ای'); if (!x) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
       out.push({ svc: x.id, name: x.name, qty: 1, payee: surgeon ? surgeon.id : '', fee0: rs === 'new' ? 0 : 1, why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }); });
@@ -23,7 +25,7 @@ async function finSuggest0(db, req) {
     if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری'); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن'); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن');
   }
   if (pr && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
-    pr.log.filter(l => tehranDay(l.at) === day).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '';
+    pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '';
       if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری'); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری'); }
       if (l.k === 'deliv') { add('تحویل ' + re + 'پایه', na, who, 'تحویل پروتز'); if (np) add('تحویل ' + re + 'پوینتیک', np, who, 'تحویل پروتز'); }
       if (l.k === 'tryin') add('امتحان رزین', 1, who, 'امتحان پروتز'); if (l.k === 'rabt') add('امتحان رزین اباتمنت', 1, who, 'امتحان پروتز'); });
@@ -36,7 +38,7 @@ async function finSuggest0(db, req) {
   try {
     const o = await getRow(db, req.id); if (!o) return r; const day = isDay(req.day) ? req.day : tehranDay(), sg = parse(o.surg, {}) || {}, d = parse(o.data, {}) || {}, h = d.h || {}, s = await settings(db);
     let n = 0, by = '';
-    for (const ses of (sg.sessions || [])) { if (tehranDay(ses.at) !== day) continue; const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; } }
+    for (const ses of (sg.sessions || [])) { if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N */ const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; } }
     if (!n) return r;
     const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
     const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if (!svc || r.lines.some(l => l.svc === svc.id)) return r;
@@ -58,6 +60,7 @@ async function finInvCalc(db, x) {
     const fee0 = l.fee0 ? 1 : 0, fx = l.feeFix !== undefined && l.feeFix !== '' && l.feeFix !== null ? pAmt(l.feeFix) : null, clin = !p || p.kind === 'clinic';
     const fee = fee0 || clin ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + p.id] || 0) * q);
     const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
+    if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
     if (fx !== null && clin) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
     lines.push(ln);
   }
@@ -117,6 +120,10 @@ async function finInvSave(db, req, role) {
   if (old && set.lockDay && old.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
   if (old && (role === 'staff' || role === 'consultant') && old.by !== 'خودکار') return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
   const party = partyOfPlan(plan), id = old ? old.id : (tcut(x.sendId, 60) || uuid());
+  /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
+  if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)
+    && ['total', 'discC', 'discD', 'parts', 'net', 'fees'].every(k => (Number(old[k]) || 0) === c[k]) && (old.note || '') === tcut(x.note, 500) && (old.nid || '') === tcut(x.nid, 20) && (old.phone || '') === tcut(x.phone, 30) && (old.pfile || '') === tcut(x.pfile, 30)
+    && (old.doc ? !!(await db.prepare(`SELECT id FROM fin_doc WHERE id=? AND st<>'void'`).bind(old.doc).first()) : !c.net && !c.fees)) return { ok: true, id, same: true };
   if (!old && x.sendId && await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(id).first()) return { ok: true, id, dup: true };
   const inc = {}; c.lines.forEach(l => { const a = l.cat === 's' ? '4101' : l.cat === 'p' ? '4102' : '4105'; inc[a] = (inc[a] || 0) + l.amt; });
   const L = [];

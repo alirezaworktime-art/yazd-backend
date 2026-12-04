@@ -4,14 +4,31 @@
    - higher: one more row «بیعانه (تکمیلی)» for the difference, today (the first day's cash report stays as it was);
    - lower / 0: the newest deposit rows are voided with the usual guards (closed cash day, locked period, refunds) and a
      corrected row with the remainder keeps the original date; if anything fails, every voided row is put back.
-   The debt follows by itself (fx4Bal counts pays). Roles: consultant, manager, reception. Written to the patient history. */
+   The debt follows by itself (fx4Bal counts pays). Roles: consultant, manager, reception. Written to the patient history.
+   fa1 (audit payments/0): only the consultation-deposit chain is counted and changed ('dep-<id36>-f' and depEdit's own
+   '-x…' / '-c…' rows); reception's «فقط بیعانه» rows ('dep-<id36>-<8 chars>') are other money and are never touched.
+   req.prev = the plan's deposit before the edit: if the chain is neither the new amount nor prev, nothing is changed.
+   A page that sends no prev (a tab from before fa1) and a patient who never had a chain row: prev is the deposit stored in the plan.
+   A row re-entered after a delete ('…-f-r1', payAdd fx3) is the chain too. No live chain row but another live «بیعانه» row of this
+   patient (reception's): a deposit typed in the plan is refused, it would be the same money a second time. */
 async function depEdit(db, req, role) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const amt = Number(req.amount); if (!Number.isFinite(amt) || amt < 0 || amt !== Math.floor(amt)) return { ok: false, error: 'مبلغ بیعانه درست نیست.' };
-  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = tcut((req.pay || {}).by, 40) || '';
-  const rows = (await db.prepare(`SELECT * FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq' AND substr(id,1,?)=? AND note LIKE '%بیعانه%' ORDER BY at, id`).bind(o.id, pre.length, pre).all()).results || [];
+  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = tcut((req.pay || {}).by, 40) || '', chain = r => /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length));
+  const rows = ((await db.prepare(`SELECT * FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq' AND substr(id,1,?)=? AND note LIKE '%بیعانه%' ORDER BY at, id`).bind(o.id, pre.length, pre).all()).results || []).filter(r => chain(r));
   const old = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0), d = amt - old;
   if (!d) return { ok: true, same: 1, from: old, to: amt };
+  let prev = null, other = 0;
+  if (req.prev != null) { prev = Number(req.prev); if (!Number.isFinite(prev) || prev < 0 || prev !== Math.floor(prev)) return { ok: false, error: 'مبلغ بیعانه درست نیست.' }; }
+  if (!rows.length) { /* nothing live on the chain: look at every deposit-id row of this patient, voided ones too */
+    const all = (await db.prepare(`SELECT id, st, amount, note FROM pays WHERE plan=? AND kind<>'chq' AND substr(id,1,?)=?`).bind(o.id, pre.length, pre).all()).results || [];
+    if (prev == null && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } prev = parseInt(toEnD(pd.rcv).replace(/[^\d]/g, ''), 10) || 0; }
+    other = all.filter(r => r.st !== 'del' && !chain(r) && String(r.note || '').includes('بیعانه')).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  }
+  if (prev != null) { /* the deposit was recorded another way: changing rows here would lose or double count money */
+    if (old !== prev) return { ok: false, error: 'بیعانه‌ی ثبت‌شده‌ی مشاوره (' + evMoney(old) + ') با بیعانه‌ی قبلی طرح (' + evMoney(prev) + ') یکی نیست. مبلغ بیعانه را به ' + evMoney(prev) + ' برگردانید و دریافتی را در «پرداخت‌ها» اصلاح کنید.' };
+  }
+  if (other > 0) return { ok: false, error: 'بیعانه‌ی این بیمار قبلاً جدا از مشاوره ثبت شده است (' + evMoney(other) + ') و دوباره ثبت نمی‌شود. مبلغ بیعانه را ' + (prev != null ? 'به ' + evMoney(prev) + ' ' : '') + 'برگردانید و دریافتی تازه را در «پرداخت‌ها» ثبت کنید.' };
   const done = async (txt, extra) => { FIN_SYNC_AT = 0; FIN_FP = ''; await bump(db).run(); try { await fx7Ev(db, o.id, 'dep1', 'بیعانه اصلاح شد', evMoney(old) + ' → ' + evMoney(amt) + (txt ? ' — ' + txt : ''), by, role).run(); } catch (e) { } return Object.assign({ ok: true, from: old, to: amt }, extra); };
   if (d > 0) {
     const r = await payAdd(db, { id: o.id, pid: pre + 'x' + Date.now().toString(36), pay: Object.assign({}, req.pay || {}, { amount: d, part: 's', note: 'بیعانه (تکمیلی)' }) });

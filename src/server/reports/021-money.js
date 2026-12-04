@@ -1,12 +1,13 @@
 /* ---- money ---- */
+/* fa1 G: the payments of paper files (kind 'arc', dated on their real day) are receipts like the others — the same rows as «مالی» (m1Rep) and the dashboard */
 async function mrPays(db, q) {
-  return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos FROM pays WHERE st<>'del' AND kind<>'arc' AND ((kind<>'chq' AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all()).results;
+  return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos FROM pays WHERE st<>'del' AND ((kind<>'chq' AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all()).results;
 }
 MR.rev = async (db, q) => {
   const P = mrFilt(await mrPlans(db), q.f), ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand), A = {};
-  P.forEach(p => { const d = mrDay(p.ca); if (p.conf && mrIn(d, q)) mrAdd(A, d, { val: p.t, conf: 1 }); });
+  P.forEach(p => { const d = mrDay(p.ca); if (p.conf && mrIn(d, q)) mrAdd(A, d, { val: p.t, conf: 1 }); if (p.pv != null && mrIn(p.cd, q)) mrAdd(A, p.cd, { val: p.pv, conf: 1 }); });
   (await mrPays(db, q)).forEach(x => { if (!all && !ids.has(x.plan)) return; const v = Number(x.amount) || 0, d = x.kind === 'chq' ? x.due : mrDay(x.at);
-    if (x.kind === 'chq') mrAdd(A, d, x.st === 'ok' ? { chq: v } : x.st === 'bounce' ? { bounce: v } : { chqw: v }); else if (x.st === 'ok') mrAdd(A, d, x.kind === 'card' ? { card: v } : { cash: v }); });
+    if (x.kind === 'chq') mrAdd(A, d, x.st === 'ok' ? { chq: v } : x.st === 'bounce' ? { bounce: v } : { chqw: v }); else if (x.st === 'ok') mrAdd(A, d, x.kind === 'card' ? { card: v } : x.kind === 'arc' ? { arc: v } : { cash: v }); });
   const rf = await db.prepare(`SELECT plan, amount, paidAt FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(tehStart(q.from), tehStart(addDays(1, q.to))).all();
   rf.results.forEach(x => { if (!all && !ids.has(x.plan)) return; mrAdd(A, mrDay(x.paidAt), { ref: Number(x.amount) || 0 }); });
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })) };
@@ -17,8 +18,8 @@ MR.paym = async (db, q) => {
   L.forEach(x => { const v = Number(x.amount) || 0; mrAdd(K, x.kind, { n: 1, sum: v }); if (x.kind === 'card') mrAdd(TM, x.pos ? (T[x.pos] || 'کارتخوان حذف‌شده') : 'بدون کارتخوان', { n: 1, sum: v }); mrAdd(PT, x.part === 'p' ? 'پروتز' : x.part === 's' ? 'جراحی' : 'سایر', { n: 1, sum: v }); });
   return { kinds: Object.values(K), pos: Object.values(TM), parts: Object.values(PT) };
 };
-MR.ar = async (db, q) => { /* fx5: same balance as debtors (fx4Lists) */
-  const P = mrFilt(await mrPlans(db), q.f).filter(p => p.conf), td = tehranDay(), M = {}; P.forEach(p => { M[p.id] = p; });
+MR.ar = async (db, q) => { /* fx5: same balance as debtors (fx4Lists); fa1 G: every debtor of that list (paper files too), so «طلب کل» is its sum */
+  const P = mrFilt(await mrPlans(db), q.f), td = tehranDay(), M = {}; P.forEach(p => { M[p.id] = p; });
   const { debt } = await fx4Lists(db, 'manager');
   const B = [['0', 'تا ۳۰ روز', 30], ['1', '۳۱ تا ۹۰ روز', 90], ['2', '۹۱ تا ۱۸۰ روز', 180], ['3', '۱۸۱ تا ۳۶۵ روز', 365], ['4', 'بیش از یک سال', 1e9]], A = {}, D = {};
   debt.forEach(x => { const p = M[x.id]; if (!p) return; const owe = x.rest, age = mrDays(p.ca || p.c, new Date().toISOString()) || 0, b = B.find(y => age <= y[2]);
@@ -49,7 +50,9 @@ MR.pl = async (db, q) => {
   (await mrPays(db, q)).forEach(x => { if (x.st !== 'ok') return; mrAdd(A, x.kind === 'chq' ? x.due : mrDay(x.at), { got: Number(x.amount) || 0 }); });
   (await db.prepare(`SELECT amount, paidAt FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(tehStart(q.from), tehStart(addDays(1, q.to))).all()).results.forEach(x => mrAdd(A, mrDay(x.paidAt), { ref: Number(x.amount) || 0 }));
   (await db.prepare(`SELECT day, cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(q.from, q.to).all()).results.forEach(x => { const v = Number(x.amount) || 0; mrAdd(A, x.day, { exp: v, ['e_' + x.cat]: v }); mrAdd(C, x.cat, { sum: v, n: 1 }); });
-  try { (await db.prepare(`SELECT day, val FROM inv_moves WHERE type='use' AND day>=? AND day<=?`).bind(q.from, q.to).all()).results.forEach(x => mrAdd(A, x.day, { mat: Math.abs(Number(x.val) || 0) })); } catch (e) { }
+  /* fa1 F: signed, not ABS — a fixture given back (the positive 'use' row of a session edit / correction, or a patient's 'ret') lowers the material cost;
+     the same rows and the same rule as «مالی» (invMatNet, inventory/016), so the two pages give one number */
+  try { invMatNet((await invMatQ(db, q.from, q.to).all()).results, q.from).rows.forEach(x => mrAdd(A, x.day, { mat: x.cost || 0 })); } catch (e) { }
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), cats: Object.values(C) };
 };
 async function mrInv(db, q) {

@@ -3,7 +3,7 @@ const M14_SVC = { ext: 'EXT IMPLANT', gbr: 'GBR 1', sin_o: 'سینوس باز 1'
 const M14_BR = { ko: 'هزینه جراحی کره ای', it: 'هزینه جراحی ایتالیایی', sw: 'هزینه جراحی سویسی' };
 const m14N = v => Number(String(v == null ? '' : v).replace(/[^\d]/g, '')) || 0;
 async function m14Sync(db) {
-  await finInit(db); const s = await settings(db);
+  await finInit(db); await m35Back(db); /* fa1 E: before new doctors' names reach the payees */ const s = await settings(db);
   const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee')]);
   const ops = [], add = [], L = a => Array.isArray(a) ? a : String(a || '').split(/\n+/);
   const has = n => { const k = normN(n); return !k || pe.results.some(p => normN(p.name) === k) || add.some(x => normN(x[0]) === k); };

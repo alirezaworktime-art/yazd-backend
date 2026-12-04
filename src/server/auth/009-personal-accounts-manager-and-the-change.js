@@ -74,6 +74,8 @@ async function auditLog(db, req, out) {
   if (req.action === 'lab5') { put('op', tcut(req.op, 20)); if (req.lid) put('lid', tcut(req.lid, 60)); if (req.reason) put('reason', tcut(req.reason, 80)); if (req.amount) put('amount', tcut(req.amount, 20)); if (req.x && req.x.name) put('name', tcut(req.x.name, 60)); }
   if (req.file && typeof req.file === 'object') put('file', { kind: req.file.kind, name: tcut(req.file.name, 60) });
   if (req.settings && typeof req.settings === 'object') put('settings', Object.keys(req.settings).slice(0, 20));
+  if (req.action === 'm43Apply') { put('note', tcut(out.note, 200)); put('from', isDay(req.from) ? req.from : ''); put('to', isDay(req.to) ? req.to : ''); put('n', out.changed); } /* the mass re-pricing: count and totals before / after */
+  if (['m50PayMode', 'pl10Brand', 'q7Plan'].includes(req.action)) put('total', { from: out.was, to: out.total }); /* fa1 J: the plan total before and after */ if (req.action === 'q7Plan' && out.q7old) put('q7old', 1); /* L-old-plan-choice: the amounts came from reception's page */
   if (out && out.pay && typeof out.pay === 'object') put('payRow', out.pay);
   if (req.u && typeof req.u === 'object') put('user', { name: tcut(req.u.name, 40), role: req.u.role, active: req.u.active, pw: req.u.pw ? 'تغییر کرد' : undefined });
   const target = tcut(req.id || req.lid || req.aid || req.pid || req.fid || (req.record && req.record.id) || (out && out.id) || '', 60);

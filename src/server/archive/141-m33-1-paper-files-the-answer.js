@@ -16,9 +16,11 @@
   return r; }; }
 
 let M33_READY = false;
-async function m33Init(db) { if (M33_READY) return; await db.prepare('CREATE TABLE IF NOT EXISTS m33_trash (id TEXT PRIMARY KEY, plan TEXT, name TEXT, file TEXT, at TEXT, by TEXT, info TEXT, data TEXT)').run(); M33_READY = true; }
+/* fa1 I: m33_log is the permanent record of every full delete (who, when, file number, initials, the money rows taken out); nothing ever deletes its rows, and backupAll / importAll (prosthesis/042) carry it */
+async function m33Init(db) { if (M33_READY) return; await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS m33_trash (id TEXT PRIMARY KEY, plan TEXT, name TEXT, file TEXT, at TEXT, by TEXT, info TEXT, data TEXT)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS m33_log (id TEXT PRIMARY KEY, at TEXT, by TEXT, user TEXT, role TEXT, plan TEXT, file TEXT, ini TEXT, info TEXT, restAt TEXT, restBy TEXT)')]); M33_READY = true; }
 const M33_DAYS = 30;
-const M33_SKIP = { m33_trash: 1, inv_moves: 1, audit: 1, kv: 1, plans: 1 };
+const M33_SKIP = { m33_trash: 1, m33_log: 1, inv_moves: 1, audit: 1, kv: 1, plans: 1 };
 /* every table with a «plan» column; lab rows by lab id; file chunks by file id; accounting documents of the patient's invoices */
 function m33Cols(sql) { const a = String(sql || ''), i = a.indexOf('('), j = a.lastIndexOf(')'); if (i < 0 || j < i) return []; const body = a.slice(i + 1, j), out = []; let d = 0, cur = '';
   for (const ch of body) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && d === 0) { out.push(cur); cur = '' } else cur += ch } out.push(cur);
@@ -49,17 +51,39 @@ function m33Info(S) { const n = {}; for (const t of Object.keys(S)) if (!t.start
   const pays = (S.pays || []).filter(p => p.st !== 'del').reduce((a, p) => a + (Number(p.amount) || 0), 0), stock = (S._stock || []).reduce((a, x) => a + x.n, 0);
   const txt = Object.keys(M33_LB).filter(t => n[t]).map(t => M33_LB[t] + ': ' + n[t]); if (stock) txt.push('فیکسچر برگشتی به انبار: ' + stock);
   return { n, pays, stock, txt }; }
-async function m33Purge(db) { const cut = new Date(Date.now() - M33_DAYS * 864e5).toISOString(); await db.prepare('DELETE FROM m33_trash WHERE at < ?').bind(cut).run(); }
+/* fa1 I: the money a full delete takes out, for the permanent record — received payments (st 'ok', as the reports count them) apart from waiting / bounced cheques and
+   rows with any other state, paid / unpaid refunds, invoices and vouchers (count and sum), and how many of those rows are on a closed cash day or in the locked accounting period */
+async function m33Money(db, S) {
+  const num = v => Number(v) || 0, sum = (a, k) => a.reduce((s, r) => s + num(r[k]), 0), day = v => { try { return tehranDay(v) } catch (e) { return '' } };
+  const pays = (S.pays || []).filter(p => p.st !== 'del'), pk = st => pays.filter(p => (st ? p.st === st : !['ok', 'wait', 'bounce'].includes(p.st))), pOk = pk('ok'), pW = pk('wait'), pB = pk('bounce'), pX = pk(''), rf = (S.refunds || []).filter(r => r.st === 'paid'), rfo = (S.refunds || []).filter(r => r.st !== 'paid' && r.st !== 'cancel'),
+    inv = (S.fin_inv || []).filter(v => v.st !== 'void'), docs = (S.fin_doc || []).filter(d => d.st !== 'void'), live = new Set(docs.map(d => d.id));
+  const days = pays.map(p => day(p.at)).concat(rf.map(r => day(r.paidAt || r.at)), inv.map(v => v.day), docs.map(d => d.day)).filter(isDay), uniq = [...new Set(days)], cl = new Set();
+  for (let i = 0; i < uniq.length; i += 80) { const s = uniq.slice(i, i + 80); (await db.prepare(`SELECT day FROM cash WHERE day IN (${s.map(() => '?').join(',')})`).bind(...s).all()).results.forEach(r => cl.add(r.day)); }
+  let lockDay = ''; try { lockDay = (await finSet(db)).lockDay || ''; } catch (e) { }
+  return { pays: { n: pOk.length, sum: sum(pOk, 'amount'), wait: pW.length, waitSum: sum(pW, 'amount'), bounce: pB.length, bounceSum: sum(pB, 'amount'), other: pX.length, otherSum: sum(pX, 'amount') }, refunds: { n: rf.length, sum: sum(rf, 'amount'), open: rfo.length, openSum: sum(rfo, 'amount') }, inv: { n: inv.length, sum: sum(inv, 'net') },
+    docs: { n: docs.length, sum: sum((S.fin_line || []).filter(l => live.has(l.doc) && num(l.live) === 1), 'dr') }, closed: days.filter(d => cl.has(d)).length, locked: lockDay ? days.filter(d => d <= lockDay).length : 0, lockDay }; }
+const m33Ini = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
+/* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
+   closed day / locked period were looked up now and the kind of login is not known */
+async function m33Purge(db) { const cut = new Date(Date.now() - M33_DAYS * 864e5).toISOString();
+  const { results: old } = await db.prepare('SELECT t.id, t.plan, t.name, t.file, t.at, t.by, t.data FROM m33_trash t LEFT JOIN m33_log l ON l.id=t.id WHERE l.id IS NULL').all();
+  for (const t of old || []) { const I = await m33Money(db, parse(t.data, {}) || {}); I.late = 1;
+    await db.prepare('INSERT OR IGNORE INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(t.id, t.at || '', t.by || '', '', '', t.plan || '', t.file || '', m33Ini(t.name), JSON.stringify(I), '', '').run(); }
+  await db.prepare('DELETE FROM m33_trash WHERE at < ?').bind(cut).run(); }
 async function m33Op(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'حذف کامل پرونده فقط با مدیر است.' };
   await m33Init(db); const op = req.op, by = tcut(req.by, 60) || 'مدیر';
   if (op === 'ptTrash') { await m33Purge(db); const { results } = await db.prepare('SELECT id, plan, name, file, at, by, info FROM m33_trash ORDER BY at DESC LIMIT 300').all();
-    return { ok: true, days: M33_DAYS, items: (results || []).map(r => Object.assign({ id: r.id, plan: r.plan, name: r.name, file: r.file, at: r.at, by: r.by }, { info: parse(r.info, {}) || {} })) }; }
+    /* fa1 I: the permanent record of the deletes that were not put back (a restored file has everything again; its row stays in m33_log with restAt) */
+    const { results: lg } = await db.prepare("SELECT id, at, by, user, file, ini, info FROM m33_log WHERE COALESCE(restAt,'')='' ORDER BY at DESC LIMIT 300").all();
+    return { ok: true, days: M33_DAYS, items: (results || []).map(r => Object.assign({ id: r.id, plan: r.plan, name: r.name, file: r.file, at: r.at, by: r.by }, { info: parse(r.info, {}) || {} })),
+      log: (lg || []).map(r => ({ id: r.id, at: r.at, by: r.by, user: r.user || '', file: r.file || '', ini: r.ini || '', info: parse(r.info, {}) || {} })) }; }
   if (op === 'ptInfo' || op === 'ptDel') {
     const id = tcut(req.id, 80), o = id ? await getRow(db, id) : null; if (!o) return { ok: false, error: 'این پرونده پیدا نشد (شاید همین حالا حذف شده).' };
     const S = await m33Collect(db, id), I = m33Info(S), x = parse(o.data, {}) || {}, h = x.h || {}, file = tcut(h.file || h.pfile || '', 20);
     if (op === 'ptInfo') return { ok: true, name: o.name || '', file, info: I };
     const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
+    ops.push(db.prepare('INSERT INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(tid, now, by, req._user ? tcut(req._user.name, 60) : '', tcut(req._role || role, 20), id, file, m33Ini(o.name), JSON.stringify(await m33Money(db, S)), '', ''));
     const del = (t, col, v) => { for (let i = 0; i < v.length; i += 80) { const s = v.slice(i, i + 80); ops.push(db.prepare(`DELETE FROM ${t} WHERE ${col} IN (${s.map(() => '?').join(',')})`).bind(...s)); } };
     for (const t of Object.keys(S)) { if (t.startsWith('_') || !Array.isArray(S[t]) || !S[t].length) continue;
       if (t === 'lab_fchunk') { del(t, 'fid', [...new Set(S[t].map(r => r.fid))]); continue }
@@ -80,7 +104,7 @@ async function m33Op(db, req, role) {
     for (const k of (S._kv || [])) ops.push(kvSet(db, k.k, k.v));
     for (const m of (S._stock || [])) ops.push(...invMoveOps(db, m.item, -m.n, 'use', by, 'بازگردانی پرونده‌ی حذف‌شده', t.plan, t.name || '', {}));
     if ((S._stock || []).length) ops.push(invBump(db));
-    ops.push(db.prepare('DELETE FROM m33_trash WHERE id=?').bind(tid), bump(db));
+    ops.push(db.prepare('DELETE FROM m33_trash WHERE id=?').bind(tid), db.prepare('UPDATE m33_log SET restAt=?, restBy=? WHERE id=?').bind(nowIso(), by, tid), bump(db));
     for (let i = 0; i < ops.length; i += 400) await db.batch(ops.slice(i, i + 400));
     return { ok: true, id: t.plan, name: t.name || '', skipped }; }
   return { ok: false, error: 'عملیات نامعتبر.' };

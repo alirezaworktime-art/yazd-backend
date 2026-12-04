@@ -12,11 +12,15 @@ async function m1Rep(db,req,role) {
   /* m5 (the base): implants used in the period */
   if (rep && r && r.ok) {
   try {
-    const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND m.day>=? AND m.day<=? ORDER BY m.day, m.at`).bind(r.from, r.to).all();
-    const use = [], back = {};
-    for (const x of q.results) { if (x.type === 'ret') { const k = x.ref + '|' + x.item; back[k] = (back[k] || 0) + Math.max(1, Number(x.delta) || 1); continue; } const n = -(Number(x.delta) || 0); if (n <= 0) continue; use.push(Object.assign(x, { n })); }
-    for (let i = use.length - 1; i >= 0; i--) { const x = use[i], k = x.ref + '|' + x.item; if (back[k] > 0) { back[k] -= x.n; use.splice(i, 1); } }
-    r.imp = { n: use.reduce((a, x) => a + x.n, 0), rows: use.slice(0, 5000).map(x => { const t = /دندان\s*([A-Z]{2}\d+b*)/.exec(x.note || ''); return { id: x.ref || '', second: /فیکسچر دوم/.test(x.note || '') ? 1 : 0, day: x.day, pat: x.pname || x.refName || '', file: x.fno || '', tooth: t ? t[1].replace(/b+$/, '') : '', b: x.b || '', sys: x.sys || '', d: x.d || '', l: x.l || '', n: x.n, paper: /پرونده‌ی کاغذی/.test(x.note || '') ? 1 : 0, fail: /فیل/.test(x.note || '') ? 1 : 0 }; }) };
+    const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND (m.day>=? OR m.ref IN (${INV_BACK})) ORDER BY m.at, m.rowid`).bind(r.from, r.from).all();
+    /* fa1 F: give-backs are netted (invNet, inventory/016) — a 'ret' row, or the positive 'use' row that a session edit (m42d) / a manager correction (m43b)
+       writes, takes off the use it cancels, also a use before the period (the query brings the earlier rows of such a patient); a give-back after the
+       period counts too (the fixture was not used) */
+    const TR = /دندان\s*([A-Z]{2}\d+b*)/, P = {}, ids = [...new Set(q.results.filter(x => Number(x.delta) > 0 || /اصلاح جلسه/.test(x.note || '')).map(x => x.ref))];
+    for (let i = 0; i < ids.length; i += 80) { const part = ids.slice(i, i + 80); (await db.prepare('SELECT id, surg FROM plans WHERE id IN (' + part.map(() => '?').join(',') + ')').bind(...part).all()).results.forEach(p => { P[p.id] = ((parse(p.surg, null) || {}).sessions) || []; }); }
+    const use = invNet(q.results, x => x.ik, t => { const m = TR.exec(t); return m ? m[1].replace(/b+$/, '') : ''; }, ref => P[ref] || null)
+      .filter(u => u.m.day >= r.from && u.m.day <= r.to).map(u => Object.assign({}, u.m, { n: u.n, tooth: u.tooth })).sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
+    r.imp = { n: use.reduce((a, x) => a + x.n, 0), rows: use.slice(0, 5000).map(x => { return { id: x.ref || '', second: /فیکسچر دوم/.test(x.note || '') ? 1 : 0, day: x.day, pat: x.pname || x.refName || '', file: x.fno || '', tooth: x.tooth, b: x.b || '', sys: x.sys || '', d: x.d || '', l: x.l || '', n: x.n, paper: /پرونده‌ی کاغذی/.test(x.note || '') ? 1 : 0, fail: /فیل/.test(x.note || '') ? 1 : 0 }; }) };
   } catch (e) { console.error('m5 imp', e && e.message); r.imp = { n: 0, rows: [], err: 1 }; }
   }
   /* m49a: each row carries the kind of the fixture (new / redo / fail), read from the surgery session of that tooth */

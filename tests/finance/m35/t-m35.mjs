@@ -47,7 +47,10 @@ const by = {}; r.rows.filter(z => !z.clinic).forEach(z => { by[z.doc] = (by[z.do
 // ---- mapping
 r = await h.call('manager', 'm1Rep', { op: 'drMap' }); ok(r.ok && r.map.unc === 'آنکاوری' && r.keys.includes('gbr1'), 'mapping table', r.map && r.map.unc);
 r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { alv1: 'هزینه هلینگ' } }); ok(r.ok && r.map.alv1 === 'هزینه هلینگ', 'mapping changed', r);
-r = await get(); ok(r.rows.some(z => z.pat === 'بیمار الف' && z.svc === 'هزینه هلینگ') && !r.rows.some(z => z.pat === 'بیمار الف' && z.svc === 'آلوئولوپلاستی'), 'report follows the new mapping');
+// fa1 E (owner): the share of recorded work stays fixed — a mapping change counts for work entered or edited from now on
+r = await get(); ok(r.rows.some(z => z.pat === 'بیمار الف' && z.svc === 'آلوئولوپلاستی' && z.fee === 20000000) && !r.rows.some(z => z.pat === 'بیمار الف' && z.svc === 'هزینه هلینگ'), 'recorded work keeps its service and share after a mapping change');
+r = await h.call('staff', 'fxArc', { id: '', by: 'م', ackDup: 1, ackFile: 1, arc: arc('بیمار تطبیق', [L('alv1', 'د. اکبر پور', 1, 4000000, {})]) }); ok(r.ok, 'paper file entered after the mapping change', r);
+r = await get(); ok(r.rows.some(z => z.pat === 'بیمار تطبیق' && z.svc === 'هزینه هلینگ') && !r.rows.some(z => z.pat === 'بیمار تطبیق' && z.svc === 'آلوئولوپلاستی'), 'new work follows the new mapping');
 r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { alv1: 'چیز ناموجود' } }); ok(r.ok === false, 'an unknown service is refused', r);
 await h.call('manager', 'm1Rep', { op: 'drMapSave', map: {} });
 // ---- tariffs: the manager may save service prices and doctor tariffs (only those)

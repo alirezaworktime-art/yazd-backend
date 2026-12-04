@@ -26,11 +26,12 @@ async function paySet(db, req, role) {
   if (!row) return { ok: false, error: 'این پرداخت پیدا نشد.' };
   if (row.st === 'del') return { ok: false, error: 'این پرداخت قبلاً حذف شده است.' };
   { const set = await finSet(db); if (set.lockDay && tehranDay(row.at) <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
-  if (role !== 'accountant') { const cl = await db.prepare('SELECT day FROM cash WHERE day=?').bind(tehranDay(row.at)).first(); if (cl) return { ok: false, error: 'صندوق آن روز بسته شده است؛ تغییر یا حذف این پرداخت فقط با حسابدار ممکن است.' }; }
+  if (role !== 'accountant') { const d0 = tehranDay(row.at), hd = await cashHold(db, d0, row.kind === 'cash'); if (hd) return { ok: false, error: hd === d0 ? 'صندوق آن روز بسته شده است؛ تغییر یا حذف این پرداخت فقط با حسابدار ممکن است.' : cashHeldMsg(d0, hd, 'تغییر یا حذف پرداخت') }; } /* fa1 K: also a day before a closed day that carries it */
   const r = await db.prepare('UPDATE pays SET st=?, upd=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
   if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
   await bump(db).run();
-  return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
+  const carry = row.kind === 'cash' ? await cashCarry(db, tehranDay(row.at)) : null; /* fa1 K: the next closed day follows */
+  return { ok: true, carry, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }
 

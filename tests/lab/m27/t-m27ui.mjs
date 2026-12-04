@@ -1,14 +1,24 @@
-// t-m27ui: «برون‌سپاری دپارتمان» from the workbench row menu, the badge, and the list «دپارتمان‌های برون‌سپاری‌شده». Run: WORKER=<bundle> node t-m27ui.mjs
+// t-m27ui: «برون‌سپاری دپارتمان» from the workbench row menu, the badge, and the list «دپارتمان‌های برون‌سپاری‌شده». Run: node scripts/run-test.mjs tests/lab/m27/t-m27ui.mjs
+// fa1 Q: the order is started with the old work type 990001, which a fresh site no longer has (m36); only lab-old-shim makes it (and the referral).
+// The full regression loads that shim with --import, run-test.mjs / npm test did not → labStart answered «نوع کار را انتخاب کنید.», the order had no
+// step, the row menu had no «برون‌سپاری دپارتمان» and the click timed out (on any date). The test loads the shim itself now (same URL as --import:
+// evaluated once), checks that the order really started, and with NIGHT_OFF (tests/harness/night-clock.mjs) the browser gets the same shifted clock
+// (an init script like night-clock.mjs; Playwright's clock.install keeps the real time when the test's own Date is shifted into the past).
+// Two races of the page showed up as random FAILs («همه» …, «badge gone …»), see fa1 Q in m27-like-lab-s-own.js: the lab poll redrew the list
+// and reset an unsent filter; after «برگشت» from the list the workbench kept the old badge until the next poll.
+import '../m39/lab-old-shim.mjs';
 import { h, A, W, chromium, mk } from '../../harness/m24/probe.mjs';
 let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 600))); if (!c) bad++ };
 const a = await mk('الف برون‌سپار', true);
+ok(h.sql(`select st from labs where id='${a}'`)[0].st === 'making' && h.sql(`select count(*) n from lab_step where lab='${a}'`)[0].n > 0, 'the order is started (lab steps exist)', [h.sql(`select st from labs where id='${a}'`), h.sql(`select count(*) n from lab_step where lab='${a}'`)]);
 const O = () => JSON.parse(h.sql(`select data from labs where id='${a}'`)[0].data).outs || {};
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const login = async (vw) => { const c = await b.newContext({ viewport: { width: vw, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.PE = []; p.on('pageerror', e => p.PE.push(e.message));
+const login = async (vw) => { const c = await b.newContext({ viewport: { width: vw, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); if (globalThis.__nightClock) await c.addInitScript(d => { const RD = Date; Date = class extends RD { constructor(...a) { if (a.length === 0) super(RD.now() + d); else super(...a) } static now() { return RD.now() + d } } }, globalThis.__nightClock); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.PE = []; p.on('pageerror', e => p.PE.push(e.message));
   await p.goto(h.url); await p.click('[data-lrole="lab"]'); await p.fill('#lg_pw', A.PW.lab); await p.click('#lgGo'); await W(3500); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
 const menu = async p => { await p.evaluate(id => { const bt = document.querySelector(`#viewLab [data-l6b="more"][data-lid="${id}"]`); bt.click() }, a); await W(600); return p.evaluate(() => { const s = document.getElementById('l6MenuSh'); return s && !s.hidden ? [...s.querySelectorAll('.l6mbtn button')].map(x => x.textContent.trim()) : null }) };
 try {
   const p = await login(1500);
+  if (globalThis.__nightClock) { const bd = await p.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date())); ok(bd === h.today(), 'night clock: server, test and browser on the same Tehran day ' + h.today(), [bd, h.today()]); }
   ok(await p.evaluate(() => /---------- m27 \(/.test(document.documentElement.innerHTML)), 'm27 marker in the page');
   await p.evaluate(() => l5Go('bench')); await W(2500);
   ok(await p.evaluate(id => !!document.querySelector(`#viewLab [data-l6b="more"][data-lid="${id}"]`), a), 'the order is on the workbench');

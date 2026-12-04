@@ -337,13 +337,17 @@ async function queueOpen(db, id, role) {
    version), pros2 (the base), m18 (2) (appointments/130: a confirmed plan whose treatments or total changed before surgery goes back to the consultant), m50a (A) (plans/163: the
    reception task «gen», m50Gen). The three added parts run only after a real save (not on an error, not on «stale»), as before. */
 async function save(db, rec, extra) {
-  { const pre = await fx6bPre(db, rec); if (pre.err) return pre.err; } /* fix6b A4 */
+  const pre = await fx6bPre(db, rec); if (pre.err) return pre.err; /* fix6b A4 */
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
   const now = nowIso();
   if (rec.data.updatedAt && String(rec.data.updatedAt) > new Date(Date.now() + 120000).toISOString()) rec.data.updatedAt = now;
   let o = rec.id ? await getRow(db, rec.id) : null;
-  if (o) { const old0 = parse(o.data, {}); if (old0.updatedAt && rec.data.updatedAt && String(old0.updatedAt) > String(rec.data.updatedAt)) return { ok: true, id: o.id, status: o.status, stale: true }; }
+  /* the page's clock guard (an older form is dropped) is only for a save without the version; a save of the version now stored (fix6b A4) is fresh even when
+     the device clock is behind the stored one (fa1 J: the three actions of reception write the server clock) — its version moves past the stored one */
+  if (o) { const old0 = parse(o.data, {}); if (old0.updatedAt && rec.data.updatedAt && String(old0.updatedAt) >= String(rec.data.updatedAt)) {
+    if (!pre.fresh) { if (String(old0.updatedAt) > String(rec.data.updatedAt)) return { ok: true, id: o.id, status: o.status, stale: true }; }
+    else { const t = Date.parse(String(old0.updatedAt)); rec.data.updatedAt = Number.isFinite(t) ? new Date(t + 1).toISOString() : now; } } }
   if (o) o.status = (o.status === 'confirmed' || o.status === 'modified') ? 'modified' : 'draft';
   else o = { id: tcut(rec.id, 60) || uuid(), createdAt: now, status: 'draft', edits: 0 };
   o.name = tcut(rec.name, 200); o.nid = tcut(rec.nid, 30); o.updatedAt = now;
@@ -351,7 +355,9 @@ async function save(db, rec, extra) {
   rec.data.status = o.status;
   const old = parse(o.data, {});
   fxKeep(old, rec.data); /* fx1 */
-  { if (old.arc) rec.data.arc = old.arc; else delete rec.data.arc; if (old.parts) rec.data.parts = old.parts; else delete rec.data.parts; if (old.ctot != null) rec.data.ctot = old.ctot; else delete rec.data.ctot; rec.data.h = rec.data.h || {}; if (old.h && old.h.file) rec.data.h.file = old.h.file; else if (old.h) delete rec.data.h.file; } /* fx5: money split, paper debt and file number are written only by confirm / fxArc / fxFile */
+  { if (old.arc) rec.data.arc = old.arc; else delete rec.data.arc; if (old.parts) rec.data.parts = old.parts; else delete rec.data.parts; if (old.ctot != null) rec.data.ctot = old.ctot; else delete rec.data.ctot; if (old.ctotAt) rec.data.ctotAt = old.ctotAt; else delete rec.data.ctotAt;
+    if (old.q7t && ['s', 'sx', 's2', 'alt', 'brand', 'pay'].every(k => JSON.stringify(old[k] === undefined ? null : old[k]) === JSON.stringify(rec.data[k] === undefined ? null : rec.data[k]))) rec.data.q7t = old.q7t; else delete rec.data.q7t; /* fa1 J: the stored amounts of the plans to choose from live only as long as those plans */
+    rec.data.h = rec.data.h || {}; if (old.h && old.h.file) rec.data.h.file = old.h.file; else if (old.h) delete rec.data.h.file; } /* fx5: money split, paper debt and file number are written only by confirm / fxArc / fxFile */
   if (o.status === 'modified') { const ch = ['s', 'sx', 's2', 'brand'].some(k => JSON.stringify(old[k] === undefined ? null : old[k]) !== JSON.stringify(rec.data[k] === undefined ? null : rec.data[k])) || (Number(rec.total) || 0) !== (Number(o.total) || 0); if (old.fx4chg) rec.data.fx4chg = old.fx4chg; else if (ch) rec.data.fx4chg = { at: now }; else delete rec.data.fx4chg; if (old.fx4c) rec.data.fx4c = old.fx4c; } /* fx4: a confirmed plan changed after the patient signed */
   if (!(old.updatedAt && rec.data.updatedAt && String(old.updatedAt) > String(rec.data.updatedAt))) { o.data = JSON.stringify(rec.data); o.total = Number(rec.total) || 0; }
   if (extra) extra(o, now);
@@ -398,8 +404,9 @@ async function confirm(db, req) {
   o.updatedAt = now; o.emailStatus = ''; o.emailError = '';
   rec.data.status = 'confirmed'; rec.data.edits = o.edits;
   { const od = parse(o.data, {}) || {}; if (od.arc && od.h && od.h.arc && !od.fx4c) { rec.data.arc = Object.assign({}, od.arc, rec.data.arc || {}); if (rec.data.arc.vt == null) rec.data.arc.vt = (req._prev && Number(req._prev.total)) || 0; } /* fx4 */
+    if (rec.data.arc && typeof rec.data.arc === 'object') m35ShKeep(od.arc, rec.data.arc); /* fa1 E: the page sends the lines of a paper file back without the recorded doctor share (first confirm and every later one) */
     const pt = rec.data.parts; if (pt && typeof pt === 'object') { const S0 = Math.max(0, Number(pt.S) || 0), P0 = Math.max(0, Number(pt.P) || 0), T0 = Number(o.total) || 0; if (S0 + P0 > 0 && T0) { const s2 = Math.round(S0 * T0 / (S0 + P0)); rec.data.parts = { S: s2, P: T0 - s2 }; } else delete rec.data.parts; }
-    rec.data.fx4c = 1; delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; { const od5 = parse(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
+    rec.data.fx4c = 1; delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; { const q = j1SheetIn(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J (plans/100) */ { const od5 = parse(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
   fxKeep(parse(o.data, {}) || {}, rec.data); /* fx1 */
   o.data = JSON.stringify(rec.data);
   const ops = [putRow(db, o), bump(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3'], 'طرح تأیید شد')];
@@ -410,6 +417,7 @@ async function confirm(db, req) {
   const hasBook = nx === 'book' && await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(o.id).first(); const hasToday = nx === 'today' && await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='surg' AND day=? AND st='set'`).bind(o.id, tehranDay()).first();
   if (nx === 'book' && !hasBook) ops.push(taskIns(db, o, 'book', tehranDay(), 'نوبت جراحی (بیمار طرح را پذیرفت)')); if (nx === 'today' && !hasToday) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', tcut(hh.phone, 30), tehranDay(), '', 120, 'surg', tcut(hh.doc, 80), 'جراحی خارج نوبت', 'set', '', nowIso(), 'مشاور', ''));  const sg = String(req.sign || '');
   if (sg && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(sg) && sg.length < 300000) ops.push(db.prepare('UPDATE plans SET sign=? WHERE id=?').bind(sg, o.id));
+  { const fpv = String(req.fprint || ''); if (fpv && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(fpv) && fpv.length < 300000) ops.push(db.prepare('UPDATE plans SET fprint=?, fprintF=? WHERE id=?').bind(fpv, tcut(String(req.fprintF || ''), 30), o.id)); } /* sig1: the patient's fingerprint (optional; none sent = the saved one stays, like sign) */
   await db.batch(ops);
   const r = { ok: true, id: o.id, emailStatus: '', emailError: '' };
   if (rec && rec.data) r.ver = String(rec.data.updatedAt || ''); /* fix6b A4 */
@@ -475,6 +483,7 @@ async function backupAll(db) {
   }
   const r = { ok: true, at: nowIso(), app: 'implant-plan', tables: Object.assign({ plans, kv, inv_items: items, inv_moves: moves, tasks, pays, labs, appts, exp, cash, att, rxlog, wb, refunds, users, files, intake, events, audit }, FINT, INV2T, L2T), filesNext: FX5F.next, code };
   try { await oc3Init(db); r.tables.oc_plan = (await db.prepare('SELECT * FROM oc_plan').all()).results; } catch (e) { r.tables.oc_plan = []; } /* oc3 */
+  try { await m33Init(db); r.tables.m33_log = (await db.prepare('SELECT * FROM m33_log').all()).results; } catch (e) { r.tables.m33_log = []; } /* fa1 I: the permanent record of full deletes */
   try { await lfInit(db); if (r && r.tables) { r.tables.lf_case = (await db.prepare('SELECT * FROM lf_case').all()).results; r.tables.lf_img = (await db.prepare('SELECT * FROM lf_img').all()).results; } } catch (e) { } /* lf1 */
   return r;
 }
@@ -502,7 +511,7 @@ async function importAll(db, req) {
   /* the base */
   PW_CACHE.clear(); Q_CACHE.clear(); S_CACHE.r = null;
   await ocInit(db); const WIPE = { oc_pat: 1, oc_ses: 1, oc_pros: 1, lab_ev: 1, oc_clinic: 1, oc_work: 1, oc_pay: 1, audit: 1, plans: 1, tasks: 1, pays: 1, labs: 1, appts: 1, inv_items: 1, inv_moves: 1, inv_sup: 1, inv_cnt: 1, inv_budget: 1, inv_po: 1, inv_po_line: 1, exp: 1, cash: 1, att: 1, rxlog: 1, wb: 1, refunds: 1, users: 1, files: 1, intake: 1, events: 1, lab_dept: 1, lab_proc: 1, lab_wt: 1, lab_step: 1, lab_ret: 1, lab_file: 1, lab_acct: 1, lab_plist: 1, lab_box: 1, lab_inv: 1, lab_pay: 1, inv_asset: 1, inv_asset_log: 1, inv_kit: 1, inv_kitlog: 1, inv_loan: 1, inv_cset: 1, xl_work: 1, fx_note: 1, fin_acc: 1, fin_doc: 1, fin_line: 1, fin_svc: 1, fin_payee: 1, fin_fee: 1, fin_inv: 1, fin_bank: 1, fin_chqo: 1, fin_emp: 1, fin_payroll: 1, fin_budget: 1, fin_cost: 1 };
-  await finInit(db); try { await l5Init(db); await l8Init(db); await inv3Init(db); await xl3Init(db); await fxInit(db); } catch (e) { } /* sec8 AR1 + fx1 */
+  await finInit(db); try { await l5Init(db); await l8Init(db); await inv3Init(db); await xl3Init(db); await fxInit(db); } catch (e) { } /* sec8 AR1 + fx1 */ try { await m33Init(db); } catch (e) { } /* fa1 I */
   const wipe = (Array.isArray(req.wipe) ? req.wipe : []).filter(t => typeof t === 'string' && Object.prototype.hasOwnProperty.call(WIPE, t));
   if (wipe.length) await db.batch(wipe.map(t => db.prepare(`DELETE FROM ${t}`)));
   const items = Array.isArray(req.items) ? req.items : (Array.isArray((req.tables || {}).plans) ? req.tables.plans : []);
@@ -516,7 +525,7 @@ async function importAll(db, req) {
   (Array.isArray(T.inv_items) ? T.inv_items : []).filter(r => r && r.id).forEach(r => ops.push(ins('inv_items', ICOL, r)));
   (Array.isArray(T.inv_moves) ? T.inv_moves : []).filter(r => r && r.id).forEach(r => ops.push(ins('inv_moves', MCOL, r)));
   (Array.isArray(T.tasks) ? T.tasks : []).filter(r => r && r.id).forEach(r => ops.push(ins('tasks', ['id', 'plan', 'name', 'phone', 'kind', 'due', 'done', 'doneAt', 'note', 'by', 'created', 'info'], r)));
-  items.filter(o => o && o.id).forEach(o => { const ex = ['photo', 'pros', 'sign', 'tok', 'snap', 'lost', 'pref'].filter(c => o[c] !== undefined && o[c] !== null && o[c] !== '');
+  items.filter(o => o && o.id).forEach(o => { const ex = ['photo', 'pros', 'sign', 'tok', 'snap', 'lost', 'pref', 'fprint', 'fprintF'].filter(c => o[c] !== undefined && o[c] !== null && o[c] !== '');
     if (ex.length) ops.push(db.prepare(`UPDATE plans SET ${ex.map(c => c + '=?').join(', ')} WHERE id=?`).bind(...ex.map(c => String(o[c])), o.id)); });
   const TB = { pays: ['id', 'plan', 'name', 'kind', 'part', 'amount', 'due', 'no', 'bank', 'st', 'at', 'by', 'note', 'upd', 'pos', 'meth'], labs: ['id', 'plan', 'name', 'st', 'data', 'due', 'created', 'upd', 'log', 'no'],
     appts: ['id', 'plan', 'name', 'phone', 'day', 'time', 'dur', 'kind', 'doc', 'note', 'st', 'sms', 'created', 'by', 'task', 'onl', 'ref', 'refBy'] };
@@ -528,13 +537,14 @@ async function importAll(db, req) {
     refunds: ['id', 'plan', 'name', 'amount', 'note', 'st', 'by', 'at', 'paidAt', 'paidBy', 'method', 'upd'], users: ['id', 'name', 'role', 'ph', 'pk', 'active', 'created', 'upd', 'by', 'lab'],
     files: ['id', 'plan', 'kind', 'name', 'mime', 'size', 'thumb', 'data', 'note', 'at', 'by', 'del'], events: ['id', 'plan', 'at', 'user', 'role', 'kind', 'cat', 'title', 'detail', 'undo', 'undone'] });
   Object.assign(TB, { lab_dept: ['id', 'name', 'flags', 'active', 'sort'], lab_proc: ['id', 'name', 'steps', 'active'], lab_wt: ['id', 'name', 'proc', 'active', 'sort'], lab_step: ['id', 'lab', 'idx', 'dept', 'dname', 'grp', 'st', 'asg', 'asg_name', 'acc_by', 'acc_name', 'acc_at', 'done_by', 'done_name', 'done_at', 'note'], lab_ret: ['id', 'lab', 'plan', 'at', 'day', 'kind', 'dept', 'dname', 'suser', 'designer', 'reason', 'by', 'wt', 'no', 'name'], lab_file: ['id', 'lab', 'plan', 'kind', 'name', 'size', 'gz', 'n', 'done', 'by', 'uid', 'role', 'at', 'del'] });
+  TB.m33_log = ['id', 'at', 'by', 'user', 'role', 'plan', 'file', 'ini', 'info', 'restAt', 'restBy']; /* fa1 I: never in WIPE — an import only adds or refreshes these rows */
   Object.assign(TB, { inv_sup: ['id', 'name', 'phone', 'note', 'act', 'at'], inv_cnt: ['id', 'at', 'day', 'by', 'note', 'lines'], inv_po: ['id', 'no', 'sup', 'day', 'due', 'st', 'note', 'by', 'at'], inv_po_line: ['id', 'po', 'item', 'qty', 'price'] });
   (Array.isArray(T.inv_budget) ? T.inv_budget : []).filter(r => r && r.month && r.grp).forEach(r => ops.push(ins('inv_budget', ['month', 'grp', 'amount'], r)));
   (Array.isArray(T.intake) ? T.intake : []).filter(r => r && r.tok).forEach(r => ops.push(ins('intake', ['tok', 'created', 'exp', 'st', 'name', 'phone', 'data', 'sign', 'plan', 'by', 'filledAt'], r)));
   Object.keys(TB).forEach(tb => (Array.isArray(T[tb]) ? T[tb] : []).filter(r => r && r.id).forEach(r => ops.push(ins(tb, TB[tb], r))));
   Object.keys(FIN_TB).forEach(tb => (Array.isArray(T[tb]) ? T[tb] : []).filter(r => r && r[FIN_TB[tb][0]] != null).forEach(r => ops.push(ins(tb, FIN_TB[tb], r))));
   (Array.isArray(T.audit) ? T.audit : []).filter(r => r && r.n != null).forEach(r => ops.push(ins('audit', ['n', 'at', 'user', 'role', 'action', 'target', 'info', 'ip'], r)));
-  (Array.isArray(T.cash) ? T.cash : []).filter(r => r && r.day).forEach(r => ops.push(ins('cash', ['day', 'cashIn', 'cardIn', 'chqN', 'chqSum', 'cashOut', 'counted', 'diff', 'note', 'by', 'at'], r)));
+  (Array.isArray(T.cash) ? T.cash : []).filter(r => r && r.day).forEach(r => ops.push(ins('cash', ['day', 'cashIn', 'cardIn', 'chqN', 'chqSum', 'cashOut', 'counted', 'diff', 'note', 'by', 'at', 'opening', 'xOut', 'xIn', 'accIn', 'accOut', 'expected', 'openIn'] /* fa1 K */, r)));
   ops.push(bump(db));
   for (let i = 0; i < ops.length; i += 50) await db.batch(ops.slice(i, i + 50));
   await inv2Fill(db);
@@ -713,30 +723,143 @@ async function expAdd(db, req, role) {
   const e = req.e || {}, amount = Math.max(0, Math.min(1e13, parseInt(toEnD(e.amount).replace(/[^\d]/g, ''), 10) || 0));
   if (!isDay(e.day)) return { ok: false, error: 'تاریخ را درست وارد کنید.' }; if (!amount) return { ok: false, error: 'مبلغ را وارد کنید.' };
   { const set = await finSet(db); if (set.lockDay && e.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
-  if (role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(e.day).first()) return { ok: false, error: 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' };
-  await db.prepare('INSERT INTO exp (id,day,cat,amount,pay,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,0)').bind(uuid(), e.day, EXP_CAT.includes(e.cat) ? e.cat : 'other', amount, ['cash', 'card', 'bank'].includes(e.pay) ? e.pay : 'cash', tcut(e.note, 300), tcut(req.by, 60), nowIso()).run();
-  return { ok: true };
+  const pay = ['cash', 'card', 'bank'].includes(e.pay) ? e.pay : 'cash';
+  if (role !== 'accountant') { const hd = await cashHold(db, e.day, pay === 'cash'); if (hd) return { ok: false, error: hd === e.day ? 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' : cashHeldMsg(e.day, hd, 'ثبت یا حذف هزینه‌ی') }; }
+  await db.prepare('INSERT INTO exp (id,day,cat,amount,pay,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,0)').bind(uuid(), e.day, EXP_CAT.includes(e.cat) ? e.cat : 'other', amount, pay, tcut(e.note, 300), tcut(req.by, 60), nowIso()).run();
+  /* fa1 K: a cash expense on a day that was not closed moves the opening of the next closed day (the accountant only: others are refused above) */
+  return { ok: true, carry: pay === 'cash' ? await cashCarry(db, e.day) : null };
 }
-async function expDel(db, req, role) { { const row = await db.prepare('SELECT day FROM exp WHERE id=?').bind(String(req.eid || '')).first(); const set = await finSet(db); if (row && set.lockDay && row.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
-  if (row && role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(row.day).first()) return { ok: false, error: 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' }; } const r = await db.prepare('UPDATE exp SET del=1 WHERE id=? AND del=0').bind(String(req.eid || '')).run(); return r.meta.changes ? { ok: true } : { ok: false, error: 'پیدا نشد.' }; }
+async function expDel(db, req, role) { const row = await db.prepare('SELECT day, pay FROM exp WHERE id=?').bind(String(req.eid || '')).first();
+  { const set = await finSet(db); if (row && set.lockDay && row.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
+    if (row && role !== 'accountant') { const hd = await cashHold(db, row.day, row.pay === 'cash'); if (hd) return { ok: false, error: hd === row.day ? 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' : cashHeldMsg(row.day, hd, 'ثبت یا حذف هزینه‌ی') }; } }
+  const r = await db.prepare('UPDATE exp SET del=1 WHERE id=? AND del=0').bind(String(req.eid || '')).run(); if (!r.meta.changes) return { ok: false, error: 'پیدا نشد.' };
+  return { ok: true, carry: row.pay === 'cash' ? await cashCarry(db, row.day) : null }; /* fa1 K */ }
+/* fa1 C: accountant vouchers on the cash account are cash of the box too (not the vouchers finSync writes from the pays / exp / refunds rows or from the close itself, not the opening balance).
+   fa1 K: x = 1 a transfer out of the box (to the bank…), x = 2 a transfer into the box, 0 any other voucher; days from..to (both included) */
+async function cashAccs(db, cashA, from, to) {
+  return (await db.prepare(`SELECT d.no, d.desc, SUM(l.dr) dr, SUM(l.cr) cr, CASE WHEN d.src='xfer' AND SUM(l.cr)>SUM(l.dr) THEN 1 WHEN d.src='xfer' AND SUM(l.dr)>SUM(l.cr) THEN 2 ELSE 0 END x FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND l.day>=? AND l.day<=? AND COALESCE(d.src,'')<>'open' AND NOT (COALESCE(d.by,'')='خودکار' AND COALESCE(d.src,'') IN ('pay','exp','rfd','cash')) GROUP BY d.id ORDER BY d.no`).bind(cashA, from, to).all()).results;
+}
+function cashAccSum(accs) { const n = v => Number(v) || 0, t = { xOut: 0, xIn: 0, accIn: 0, accOut: 0 };
+  for (const m of accs) { if (m.x === 1) t.xOut += n(m.cr) - n(m.dr); else if (m.x === 2) t.xIn += n(m.dr) - n(m.cr); else { t.accIn += n(m.dr); t.accOut += n(m.cr); } } return t; }
+/* fa1 K: the net cash of the box over days that were not closed (from..to): cash receipts − cash expenses − cash refunds − transfers out + transfers in ± other vouchers */
+async function cashNet(db, cashA, from, to) {
+  const a = tehStart(from), b = tehStart(addDays(1, to));
+  const [pi, eo, ro] = await db.batch([db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE kind='cash' AND COALESCE(st,'')<>'del' AND at>=? AND at<?`).bind(a, b),
+    db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM exp WHERE del=0 AND pay='cash' AND day>=? AND day<=?`).bind(from, to),
+    db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE st='paid' AND method='cash' AND paidAt>=? AND paidAt<?`).bind(a, b)]);
+  const t = cashAccSum(await cashAccs(db, cashA, from, to)), s = r => Number((r.results[0] || {}).s) || 0;
+  return s(pi) - s(eo) - s(ro) - t.xOut + t.xIn + t.accIn - t.accOut;
+}
+/* fa1 K (owner 2026-12-01: taking the cash to the bank must not show a shortage): the box carries over. Opening of day D = the COUNTED cash of the last closed day
+   before D + the net cash of the days between that close and D that were not closed; with no earlier close the opening is 0 (no sum of the whole history), or the
+   opening the clerk counted and entered for that first close (req.opening; a first close stored with it keeps it on a re-close without one): first = true. */
+async function cashOpen(db, cashA, day, req, row) {
+  const prev = await db.prepare(`SELECT day, counted FROM cash WHERE day<? ORDER BY day DESC LIMIT 1`).bind(day).first();
+  if (!prev) { const t = req && req.opening != null && String(req.opening).trim() !== '' && !fx7AmtErr(req.opening, '') ? Math.max(0, Math.min(1e13, parseInt(toEnD(req.opening).replace(/[^\d]/g, ''), 10) || 0)) : null;
+    /* rev4: a stored opening counts as entered only when the clerk entered it (openIn = 1); a first close without one stored 0 that nobody counted */
+    const v = t != null ? t : row && row.opening != null && Number(row.openIn) === 1 ? Number(row.opening) || 0 : null;
+    return { opening: v || 0, openSet: v != null, first: true, openDay: '', openCounted: 0, gap: null }; }
+  const g0 = addDays(1, prev.day), g1 = addDays(-1, day), net = g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0;
+  return { opening: (Number(prev.counted) || 0) + net, openDay: prev.day, openCounted: Number(prev.counted) || 0, gap: g0 <= g1 ? { from: g0, to: g1, net } : null };
+}
 async function cashDay(db, req) {
   const day = isDay(req.day) ? req.day : tehranDay(), a = tehStart(day), b = tehStart(addDays(1, day));
   const [py, ex, cl] = await db.batch([db.prepare(`SELECT kind, amount, st, name, at, by, pos FROM pays WHERE at>=? AND at<? ORDER BY at`).bind(a, b),
     db.prepare(`SELECT * FROM exp WHERE day=? AND del=0 ORDER BY at`).bind(day), db.prepare(`SELECT * FROM cash WHERE day=?`).bind(day)]);
   const rfc = (await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE st='paid' AND method='cash' AND paidAt>=? AND paidAt<?`).bind(a, b).first() || {}).s || 0;
+  await finInit(db); const cashA = (await finSet(db)).cashAcc || '1101';
+  const accs = await cashAccs(db, cashA, day, day), { xOut, xIn, accIn, accOut } = cashAccSum(accs);
   const sum = f => py.results.filter(p => p.st !== 'del').filter(f).reduce((s, p) => s + (Number(p.amount) || 0), 0);
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
-  return { ok: true, day, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, expected: cashIn - cashOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
+  const o = await cashOpen(db, cashA, day, req, cl.results[0]);
+  /* expected = opening + cash in − cash out − transfers out of the box + transfers into the box ± other vouchers (a deposit on the same day or the next day is both right) */
+  return { ok: true, day, opening: o.opening, first: !!o.first, openSet: !!o.openSet, openDay: o.openDay, openCounted: o.openCounted, gap: o.gap, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, xOut, xIn, accIn, accOut, accX: xOut, accs,
+    expected: o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
 }
 /* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
 async function cashClose(db, req, role) {
   { const e = fx7AmtErr(req.counted, 'شمارش صندوق'); if (e) return { ok: false, error: e }; } /* M7 */
+  /* rev4: the entered opening is digits only (no "-500000" read as 500000, no "1e6" read as 16) and at most 1e13 */
+  if (req.opening != null && String(req.opening).trim() !== '') { const e = fx7AmtErr(req.opening, 'موجودی اول روز');
+    if (e || parseInt(toEnD(req.opening).replace(/[^\d]/g, ''), 10) > 1e13) return { ok: false, badOpening: true, error: e || 'مبلغ «موجودی اول روز» درست نیست؛ ' + FX7_AMT_MSG }; }
   { const day0 = isDay(req.day) ? req.day : tehranDay(), set = await finSet(db); if (set.lockDay && day0 <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
     if (role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(day0).first()) return { ok: false, error: 'صندوق این روز قبلاً بسته شده است؛ بستن دوباره فقط با حسابدار ممکن است.' }; }
   const c = await cashDay(db, req), counted = Math.max(0, parseInt(toEnD(req.counted).replace(/[^\d]/g, ''), 10) || 0);
-  await db.prepare('INSERT INTO cash (day,cashIn,cardIn,chqN,chqSum,cashOut,counted,diff,note,by,at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET cashIn=excluded.cashIn, cardIn=excluded.cardIn, chqN=excluded.chqN, chqSum=excluded.chqSum, cashOut=excluded.cashOut, counted=excluded.counted, diff=excluded.diff, note=excluded.note, by=excluded.by, at=excluded.at')
-    .bind(c.day, c.cashIn, c.cardIn, c.chqN, c.chqSum, c.cashOut, counted, counted - c.expected, tcut(req.note, 300), tcut(req.by, 60), nowIso()).run();
-  return { ok: true, diff: counted - c.expected };
+  /* fa1 K: with the carry-over a transfer to the bank no longer pushes the expected cash below zero. Below zero is an impossible box (a count cannot be negative, so
+     the close would post a surplus that does not exist): with an earlier close the records take out more than the box held; with no earlier close (opening taken as 0)
+     the box held older cash (e.g. an earlier day's cash taken to the bank today) — that earlier day is closed first with its own count, then this one. */
+  /* the first close ever (no earlier close): the opening is not known from the records. Without an entered opening it is 0, which is right only for a box that held no
+     older cash; a transfer out of the box (e.g. yesterday's cash taken to the bank today) shows older cash was there, and opening 0 would turn it into a fake surplus
+     (income twice, ledger 1101 above the box): refused until the clerk enters the counted opening (0 if the box was empty) or closes the earlier day first. */
+  /* also a count above the expected cash when cash was recorded before this day (that older cash in the count would be a fake surplus too); a box with no older
+     cash record closes with opening 0 as before (a count below the expected cash is a real shortage whatever the opening: the opening is never below 0) */
+  if (c.first && !c.openSet && (c.xOut > 0 || c.expected < 0 || counted > c.expected) && await cashOlder(db, (await finSet(db)).cashAcc || '1101', c.day))
+    return { ok: false, needOpening: true, error: 'این اولین بستن صندوق است و ' + (c.xOut > 0 ? 'از صندوق به بانک یا حساب دیگر منتقل شده است' : c.expected < 0 ? 'از صندوق بیشتر از نقد همین روز برداشته شده است' : 'نقد شمرده‌شده بیشتر از نقد همین روز است') + '، پس پول روزهای قبل هم در صندوق بوده است. «موجودی اول روز» (نقد داخل صندوق در شروع این روز؛ اگر خالی بود ۰) را بنویسید، یا اول روزی را که آن پول در صندوق بود با شمارش همان روز ببندید.' };
+  if (c.expected < 0) return { ok: false, error: c.first ? 'با این موجودی اول روز، طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. موجودی اول روز و ثبت‌های این روز را بررسی کنید.'
+    : 'طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. دریافت‌ها، هزینه‌ها، انتقال‌ها و سندهای صندوق را با حسابدار بررسی کنید.' };
+  /* closing a day changes the opening of the next closed day after it (its counted cash stays: it was counted); only that day, since every later day starts from its own
+     close. Rows closed before fa1 K (no stored expected) are not rewritten (cashClose is the accountant's action only: ONLY in finance/049). */
+  const cashA = (await finSet(db)).cashAcc || '1101';
+  const nx = await db.prepare(`SELECT * FROM cash WHERE day>? ORDER BY day LIMIT 1`).bind(c.day).first();
+  let nxt = null;
+  if (nx) {
+    /* the next day's opening once this close is stored: this day's count + the days between that were not closed */
+    const k = await cashCarryCalc(db, cashA, nx, c.day, counted);
+    if (k && k.expected < 0) return { ok: false, error: 'با این شمارش، نقد مورد انتظار روز بسته‌شده‌ی بعدی کمتر از صفر می‌شود؛ صندوق بسته نمی‌شود. شمارش این روز و ثبت‌های روزهای بعد را بررسی کنید.' };
+    if (k && (k.expected !== Number(nx.expected) || k.diff !== Number(nx.diff))) nxt = k;
+  }
+  const ops = [db.prepare('INSERT INTO cash (day,cashIn,cardIn,chqN,chqSum,cashOut,counted,diff,note,by,at,opening,xOut,xIn,accIn,accOut,expected,openIn) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET cashIn=excluded.cashIn, cardIn=excluded.cardIn, chqN=excluded.chqN, chqSum=excluded.chqSum, cashOut=excluded.cashOut, counted=excluded.counted, diff=excluded.diff, note=excluded.note, by=excluded.by, at=excluded.at, opening=excluded.opening, xOut=excluded.xOut, xIn=excluded.xIn, accIn=excluded.accIn, accOut=excluded.accOut, expected=excluded.expected, openIn=excluded.openIn')
+    .bind(c.day, c.cashIn, c.cardIn, c.chqN, c.chqSum, c.cashOut, counted, counted - c.expected, tcut(req.note, 300), tcut(req.by, 60), nowIso(), c.opening, c.xOut, c.xIn, c.accIn, c.accOut, c.expected, c.first ? (c.openSet ? 1 : 0) : null)];
+  if (nxt) ops.push(db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(nxt.opening, nxt.expected, nxt.diff, nxt.day));
+  await db.batch(ops);
+  return { ok: true, diff: counted - c.expected, expected: c.expected, opening: c.opening, next: nxt };
+}
+/* fa1 K: a closed day's opening counts the days before it that were not closed (back to the close before them). So a record on such a gap day changes a close that is
+   already stored: only the accountant may add / change / delete it (like a record on a closed day), and the next closed day's opening / expected / diff then follow
+   (its count stays: it was counted), so ledger 1101 keeps = counted cash and the same money is never both a «کسری» and an expense.
+   cashHold: '' or the closed day that holds day d: the day itself when it is closed, or the next closed day after it when that close carries over from a close
+   before d (rows closed before fa1 K have no stored opening and never depended on other days; days before the first close are not carried). */
+async function cashHold(db, day, cash = true) {
+  if (!isDay(day)) return '';
+  const r = await db.prepare(`SELECT day, opening, expected FROM cash WHERE day>=? ORDER BY day LIMIT 1`).bind(day).first();
+  if (!r) return ''; if (r.day === day) return day;
+  if (!cash) return ''; /* rev4: a card / cheque / bank record never touches the box, so only a cash record of a gap day is held (a closed day itself holds every record, as before) */
+  if (r.opening == null || r.expected == null) return '';
+  return (await db.prepare(`SELECT day FROM cash WHERE day<? LIMIT 1`).bind(day).first()) ? r.day : '';
+}
+const cashHeldMsg = (day, hd, what) => 'صندوق روز ' + ux2J(hd) + ' بسته شده و موجودی اول آن روز، نقد روز ' + ux2J(day) + ' (که بسته نشده) را هم حساب کرده است؛ ' + what + ' این روز فقط با حسابدار ممکن است.';
+/* any cash record (cash receipt, cash expense, cash refund, accountant voucher on the cash account) on a day before `day` */
+async function cashOlder(db, cashA, day) {
+  const a = tehStart(day), [p, e, r] = await db.batch([db.prepare(`SELECT 1 x FROM pays WHERE kind='cash' AND COALESCE(st,'')<>'del' AND at<? LIMIT 1`).bind(a),
+    db.prepare(`SELECT 1 x FROM exp WHERE del=0 AND pay='cash' AND day<? LIMIT 1`).bind(day), db.prepare(`SELECT 1 x FROM refunds WHERE st='paid' AND method='cash' AND paidAt<? LIMIT 1`).bind(a)]);
+  return !!(p.results.length || e.results.length || r.results.length || (await cashAccs(db, cashA, '1900-01-01', addDays(-1, day))).length);
+}
+/* the carry-over of closed row nx when the close before it is (prevDay, prevCounted): null for a row closed before fa1 K */
+async function cashCarryCalc(db, cashA, nx, prevDay, prevCounted) {
+  if (!nx || nx.expected == null || nx.opening == null) return null;
+  const g0 = addDays(1, prevDay), g1 = addDays(-1, nx.day), open = (Number(prevCounted) || 0) + (g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0), exp2 = Number(nx.expected) - Number(nx.opening) + open;
+  return { day: nx.day, opening: open, expected: exp2, diff: (Number(nx.counted) || 0) - exp2, was: Number(nx.diff) || 0 };
+}
+/* after a cash record on day d (not closed) changed: the next closed day follows; returns what moved or null */
+async function cashCarry(db, day) {
+  try {
+    if (!isDay(day) || await db.prepare(`SELECT day FROM cash WHERE day=?`).bind(day).first()) return null;
+    const nx = await db.prepare(`SELECT * FROM cash WHERE day>? ORDER BY day LIMIT 1`).bind(day).first(); if (!nx) return null;
+    const prev = await db.prepare(`SELECT day, counted FROM cash WHERE day<? ORDER BY day DESC LIMIT 1`).bind(nx.day).first(); if (!prev) return null;
+    const set = await finSet(db); if (set.lockDay && nx.day <= set.lockDay) return null;
+    const k = await cashCarryCalc(db, set.cashAcc || '1101', nx, prev.day, prev.counted);
+    if (!k || (k.opening === Number(nx.opening) && k.expected === Number(nx.expected) && k.diff === Number(nx.diff))) return null;
+    await db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.day).run(); return k;
+  } catch (e) { return null; }
+}
+/* every closed day after the accounting lock (finSync, when a cash record, a close or a voucher on the cash account changed): catches the records changed by other paths
+   (an accountant's voucher or transfer on a gap day, a payment changed on a past day); returns how many rows moved */
+async function cashCarryAll(db, cashA) {
+  const rows = (await db.prepare(`SELECT day, counted, opening, expected, diff FROM cash ORDER BY day`).all()).results, lock = (await finSet(db)).lockDay || ''; let n = 0;
+  for (let i = 1; i < rows.length; i++) { const nx = rows[i]; if (nx.opening == null || nx.expected == null || (lock && nx.day <= lock)) continue;
+    const k = await cashCarryCalc(db, cashA, nx, rows[i - 1].day, rows[i - 1].counted);
+    if (k && (k.opening !== Number(nx.opening) || k.expected !== Number(nx.expected) || k.diff !== Number(nx.diff))) { await db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.day).run(); n++; } }
+  return n;
 }
 async function accReport(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = tehStart(from), b = tehStart(addDays(1, to));
@@ -813,6 +936,7 @@ const partyOfPlan = plan => String(plan || '').startsWith('x:') ? String(plan) :
 let FIN_SYNC_AT = 0, FIN_FP = '';
 /* finSync — one definition with the patch layers M3 (finance/077: before the sync, the bank account of each payee and the closed period are loaded for the cheque vouchers) and pros2
    (the base, after it). */
+let CASH_FP = ''; /* fa1 K */
 async function finSync(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return;
   /* M3 */
@@ -822,6 +946,10 @@ async function finSync(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return; FIN_SYNC_AT = Date.now();
   const [f1, f2, f3, f4] = await db.batch([db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s, SUM(CASE st WHEN 'ok' THEN 1 WHEN 'bounce' THEN 2 ELSE 0 END) k FROM pays`), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(del) d, SUM(amount) s FROM exp'), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash'), db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s FROM refunds WHERE st='paid'`)]);
   const f5 = await db.prepare(`SELECT COUNT(*) n, MAX(updatedAt) u, SUM(total) t FROM plans WHERE id >= 'arc-' AND id < 'arc.'`).first(); /* perf2: paper files */
+  /* fa1 K: the closed days' carry-over follows the records of the days between closes (cashCarryAll), when a cash record, a close or a voucher on the cash account changed */
+  try { const cA = (await finSet(db)).cashAcc || '1101', v = await db.prepare(`SELECT COUNT(*) n, SUM(l.dr) d, SUM(l.cr) c, MAX(d.no) m FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND NOT (COALESCE(d.by,'')='خودکار' AND COALESCE(d.src,'') IN ('pay','exp','rfd','cash'))`).bind(cA).first(),
+      k = await db.prepare(`SELECT COUNT(*) n, SUM(counted) c, MAX(at) a FROM cash`).first(), cfp = JSON.stringify([f1.results[0], f2.results[0], f4.results[0], v, k, cA]);
+    if (force || cfp !== CASH_FP) { if (await cashCarryAll(db, cA)) f3.results[0] = await db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash').first(); CASH_FP = cfp; } } catch (e) { }
   const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5]);
   if (!force && fp === FIN_FP) return;
   const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY rowid LIMIT 1`).first() || {}).acc || '1103';

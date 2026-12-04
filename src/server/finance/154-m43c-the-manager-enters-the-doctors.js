@@ -21,7 +21,7 @@ try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* finSuggest0 (finance/044) calls m43Init first (layer m43c) */
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
-async function m43Mat(db) { await m43Init(db);
+async function m43Mat(db) { await m43Init(db); if (!(await m35Back(db))) return 0; /* fa1 E: paper-file shares are recorded before the table changes; until then fin_fee is not written */
   const [sv, pe, sh] = await db.batch([db.prepare('SELECT id, price, rule FROM fin_svc'), db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`), db.prepare('SELECT * FROM fin_share')]);
   const R = {}; sh.results.forEach(r => { R[r.svc + '|' + r.payee] = r; }); const ops = []; let n = 0;
   for (const s of sv.results) { if (s.rule === 'clinic') continue; const def = R[s.id + '|*'];
@@ -33,9 +33,10 @@ async function m43Mat(db) { await m43Init(db);
 const m43Week = async db => { const t = Date.parse((await kvGet(db, 'm43Start')) || ''); return Number.isFinite(t) ? Math.max(0, Math.ceil((t + 7 * 864e5 - Date.now()) / 864e5)) : 0; };
 async function m43Get(db) { await m43Mat(db);
   const [sv, pe, fe, sh] = await db.batch([db.prepare('SELECT * FROM fin_svc ORDER BY ord, name'), db.prepare('SELECT * FROM fin_payee ORDER BY ord, name'), db.prepare('SELECT * FROM fin_fee'), db.prepare('SELECT svc, payee, mode, val FROM fin_share')]);
-  const n = await db.prepare(`SELECT COUNT(*) c FROM fin_inv WHERE st='ok' AND by='خودکار'`).first();
+  const n = await db.prepare(`SELECT COUNT(*) c FROM fin_inv WHERE st='ok' AND by='خودکار' AND day>=?`).bind(tehranDay()).first(); /* what m43Apply touches: today and later */
   return { ok: true, svc: sv.results, payees: pe.results, fees: fe.results, shares: sh.results, weekLeft: await m43Week(db), autoInv: (n && n.c) || 0, brandSvc: [M43_IR, M43_KO, M14_BR.it, M14_BR.sw, M43_RT] }; }
-async function m43Save(db, req) { await m43Init(db); const rows = (Array.isArray(req.rows) ? req.rows : []).slice(0, 2000), by = tcut(req.by, 60) || 'مدیر', now = nowIso(), ops = [];
+async function m43Save(db, req) { await m43Init(db); if (!(await m35Back(db, 1))) return { ok: false, error: M35_E_BF }; /* fa1 E: no share rule changes before the paper-file shares are recorded */
+  const rows = (Array.isArray(req.rows) ? req.rows : []).slice(0, 2000), by = tcut(req.by, 60) || 'مدیر', now = nowIso(), ops = [];
   const sv = new Set((await db.prepare('SELECT id FROM fin_svc').all()).results.map(x => x.id)), pe = new Set((await db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`).all()).results.map(x => x.id)); let n = 0;
   for (const r of rows) { const svc = tcut(r && r.svc, 40), payee = r && r.payee === '*' ? '*' : tcut(r && r.payee, 40); if (!sv.has(svc) || !(payee === '*' || pe.has(payee))) return { ok: false, error: 'خدمت یا پزشک ناشناخته است؛ صفحه را تازه کنید.' };
     const mode = r.mode === 'p' ? 'p' : r.mode === 'a' ? 'a' : '', raw = toEnD(String(r.val == null ? '' : r.val)).replace(/[^\d.]/g, ''), val = raw === '' ? NaN : Number(raw);
@@ -46,14 +47,19 @@ async function m43Save(db, req) { await m43Init(db); const rows = (Array.isArray
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   const mat = await m43Mat(db); req.note = n + ' ردیف سهم پزشک';
   return Object.assign(await m43Get(db), { saved: n, mat }); }
-/* earlier automatic invoices are built again with today's tariffs and shares (hand-made invoices and closed days are left) */
-async function m43Apply(db, req) { await m43Init(db); const after = tcut(req.after, 80), lim = 25;
-  const { results } = await db.prepare(`SELECT id, plan, day FROM fin_inv WHERE st='ok' AND by='خودکار' AND id>? ORDER BY id LIMIT ?`).bind(after, lim).all(); let done = 0, skip = 0;
-  for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await fx7Closed(db, v.day)) { skip++; continue; } await xlAuto(db, v.plan, v.day, 'خودکار'); done++; } catch (e) { skip++; console.error('m43 apply', e && e.message); } }
+/* automatic invoices are built again with today's tariffs and shares (hand-made invoices and closed days are left). Recorded days stay fixed (owner):
+   without an explicit date range (from / to) only the invoices of today and later are touched; what it changed is written to the change log */
+async function m43Apply(db, req) { await m43Init(db); const after = tcut(req.after, 80), lim = 25, from = isDay(req.from) ? req.from : tehranDay(), to = isDay(req.to) ? req.to : '';
+  const { results } = await db.prepare(`SELECT id, plan, day FROM fin_inv WHERE st='ok' AND by='خودکار' AND day>=? AND (?='' OR day<=?) AND id>? ORDER BY id LIMIT ?`).bind(from, to, to, after, lim).all(); let done = 0, skip = 0;
+  const row = id => db.prepare('SELECT st, doc, total, fees FROM fin_inv WHERE id=?').bind(id).first(), amt = (v, k) => v && v.st === 'ok' ? Number(v[k]) || 0 : 0, c = { n: 0, t0: 0, t1: 0, f0: 0, f1: 0 };
+  for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await fx7Closed(db, v.day)) { skip++; continue; } const a = await row(v.id); await xlAuto(db, v.plan, v.day, 'خودکار', true); done++;
+    const b = await row(v.id); if (a && b && (a.doc !== b.doc || a.st !== b.st)) { c.n++; c.t0 += amt(a, 'total'); c.t1 += amt(b, 'total'); c.f0 += amt(a, 'fees'); c.f1 += amt(b, 'fees'); } } catch (e) { skip++; console.error('m43 apply', e && e.message); } }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
-  return { ok: true, done, skip, next: results.length === lim ? results[results.length - 1].id : '' }; }
+  const m = n => Math.round(n).toLocaleString('en-US'), out = { ok: true, done, skip, changed: c.n, next: results.length === lim ? results[results.length - 1].id : '' };
+  if (c.n) out.note = c.n + ' صورتحساب خودکار با تعرفه و سهم امروز دوباره ساخته شد: جمع از ' + m(c.t0) + ' به ' + m(c.t1) + ' · سهم پزشک از ' + m(c.f0) + ' به ' + m(c.f1); else out.same = true; /* nothing changed: no row in the change log */
+  return out; }
 /* a changed patient tariff moves the percent shares with it: m43Mat is called at the end of m14Sync (finance/129) and of finCatSave (finance/043) */
-Object.assign(MGR_ACTIONS, { m43Get: 1, m43Save: 1, m43Apply: 1 }); AUDIT_SKIP.m43Get = 1; AUDIT_SKIP.m43Apply = 1;
+Object.assign(MGR_ACTIONS, { m43Get: 1, m43Save: 1, m43Apply: 1 }); AUDIT_SKIP.m43Get = 1;
 { const _ar43c = arc6Route; arc6Route = async function (db, req, role) {
   if (req && ['m43Get', 'm43Save', 'm43Apply'].includes(req.action)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };
     return req.action === 'm43Get' ? m43Get(db) : req.action === 'm43Save' ? m43Save(db, req) : m43Apply(db, req); }
