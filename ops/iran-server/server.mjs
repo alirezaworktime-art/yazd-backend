@@ -65,10 +65,25 @@ const worker = (await import(pathToFileURL(RUN).href + '?t=' + Date.now())).defa
 const env = { DB };
 console.log(`implant-plan: db=${DBF} import=${KEY ? 'ON' : 'off'} backup=${BH ? 'on' : 'off'}`);
 
+/* ---------- stt1: the page's voice-to-text files (/stt/<name>), read from APP/stt (put there by ops/iran-server/stt-install.sh) ---------- */
+// static files only (the browser turns speech into text by itself; no voice ever reaches this server). Exact names, no sub-folders.
+const STT = path.join(APP, 'stt'), STT_T = { '.js': 'application/javascript; charset=utf-8', '.gz': 'application/gzip' };
+function sttFile(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  const m = /^\/stt\/([a-z0-9][a-z0-9._-]{0,63})(?:\?.*)?$/.exec(req.url || ''); if (!m || m[1].includes('..') || m[1] === 'MANIFEST') return false;
+  const f = path.join(STT, m[1]); let st; try { st = fs.lstatSync(f); } catch { return false; }
+  if (!st.isFile()) return false;
+  res.writeHead(200, { 'Content-Type': STT_T[path.extname(f)] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000' });
+  if (req.method === 'HEAD') { res.end(); return true; }
+  fs.createReadStream(f).on('error', () => res.destroy()).pipe(res); return true;
+}
+
 /* ---------- http ---------- */
 const MAX = 25 * 1024 * 1024;
 http.createServer(async (req, res) => {
   try {
+    if (sttFile(req, res)) return;
     const chunks = []; let size = 0;
     for await (const c of req) { size += c.length; if (size > MAX) { res.writeHead(413).end(); return; } chunks.push(c); }
     const h = new Headers();

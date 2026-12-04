@@ -136,6 +136,8 @@ if [ $DO_IRAN = 1 ]; then
   if [ -f $B/ops/iran-server/server.mjs ] && ! cmp -s $B/ops/iran-server/server.mjs $APP/server.mjs; then
     [ -f $APP/server.mjs ] && { SB=$BK/server-before-$TAG-$TS.mjs; cp $APP/server.mjs $SB; }
     install -o $RUN_USER -g $RUN_USER -m 644 $B/ops/iran-server/server.mjs $APP/server.mjs || rollback "could not install server.mjs"; echo "server.mjs updated"; fi
+  # stt1: the page's voice-to-text files (static files only); the site works without them, so this step never stops a deploy
+  if [ -f $B/ops/iran-server/stt-install.sh ]; then bash $B/ops/iran-server/stt-install.sh $FE $APP $RUN_USER || echo "note: voice to text files not installed (the site works without them)"; fi
   install -o $RUN_USER -g $RUN_USER -m 644 $OUT $APP/worker.js || rollback "could not install the worker"
   [ "${TEST_BREAK:-0}" = 1 ] && echo "this is not javascript" >> $APP/worker.js   # tests only (deploy.conf), never set on production
   T0=$(date '+%F %T'); restart

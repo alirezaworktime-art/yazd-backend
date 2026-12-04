@@ -46,6 +46,8 @@ echo "built $TAG md5 $NEW (running: ${LIVE:-none})"
 
 CRIT=1   # from here to the health check (and rollback) the run is not stopped halfway
 install $IO -m 644 $B/ops/iran-server/server.mjs $S/app/server.mjs
+# stt1: the page's voice-to-text files (static files only); the site works without them, so this step never stops a deploy
+bash $B/ops/iran-server/stt-install.sh $FE $S/app $( [ "$(id -u)" = 0 ] && echo implantstg ) || echo "note: voice to text files not installed (the site works without them)"
 DB=$S/data/implant.db
 Q="select 'plans',count(*) from plans union all select 'pays',count(*)||'/'||coalesce(sum(amount),0) from pays"
 C1=$( [ -f $DB ] && sqlite3 $DB "$Q" 2>/dev/null | tr '\n' ' ' || echo empty)
