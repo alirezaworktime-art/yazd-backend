@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-const BE = path.resolve(here, '../../..'), FE = path.resolve(BE, '../impyar-frontend');
+const BE = path.resolve(here, '../../..'), FE = path.resolve(BE, '../yazd-frontend');
 const req = createRequire(process.env.NODE_TOOLS || path.join(BE, 'package.json')); const { chromium } = req('playwright-core');
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n); const W = ms => new Promise(r => setTimeout(r, ms));
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };

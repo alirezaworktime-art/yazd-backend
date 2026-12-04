@@ -1,14 +1,14 @@
 #!/bin/bash
-# stt1: install the page's voice-to-text files: impyar-frontend/static/stt → <app>/stt (served by server.mjs at /stt/<name>).
-#   bash stt-install.sh <impyar-frontend dir> <app dir> [owner]
+# stt1: install the page's voice-to-text files: yazd-frontend/static/stt → <app>/stt (served by server.mjs at /stt/<name>).
+#   bash stt-install.sh <yazd-frontend dir> <app dir> [owner]
 # Every file listed in MANIFEST ("<sha256>  <name>") is copied, or joined from its <name>.partNN pieces (GitHub keeps files under
 # 50 MB), and must match its sha256. The new folder replaces the old one only when every file is right; nothing else is touched.
 # Exit 0 = installed or already installed (or the frontend has no such files); exit 1 = not installed (the old folder stays).
 # The site works without these files (only the microphone button of the note boxes then says it could not get ready).
 set -euo pipefail
-FE=${1:?impyar-frontend dir}; APP=${2:?app dir}; OWN=${3:-}
+FE=${1:?yazd-frontend dir}; APP=${2:?app dir}; OWN=${3:-}
 SRC=$FE/static/stt; DST=$APP/stt; NEW=$APP/.stt.new; OLD=$APP/.stt.old
-[ -s "$SRC/MANIFEST" ] || { echo "stt: impyar-frontend has no static/stt/MANIFEST — voice to text files not installed"; exit 0; }
+[ -s "$SRC/MANIFEST" ] || { echo "stt: yazd-frontend has no static/stt/MANIFEST — voice to text files not installed"; exit 0; }
 if [ -d "$DST" ] && cmp -s "$SRC/MANIFEST" "$DST/MANIFEST" && (cd "$DST" && sha256sum --quiet --strict -c MANIFEST >/dev/null 2>&1); then
   echo "stt: voice to text files already installed and checked"; exit 0; fi
 rm -rf "$NEW"; mkdir -p "$NEW"; trap 'rm -rf "$NEW"' EXIT   # a half-built copy never stays (also when cp/cat/chown fail)

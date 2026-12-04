@@ -31,7 +31,7 @@ if [ -f $FE/tools/build.mjs ] && ! $N $FE/tools/build.mjs --check >/dev/null 2>&
 HEADS=$(for r in yazd-backend yazd-frontend yazd-tablet; do printf '%s ' "$(git -C $S/src/$r rev-parse HEAD)"; done | sed 's/ $//')
 if [ -f $S/app/worker.js ] && [ "$HEADS" = "$(cat $S/run/deployed.txt 2>/dev/null)" ] && [ "${FORCE:-0}" != 1 ]; then
   # stt1: an earlier run may not have installed the voice-to-text files: try again (quick when they are there; never stops a deploy)
-  [ -f $S/src/impyar-backend/ops/iran-server/stt-install.sh ] && { bash $S/src/impyar-backend/ops/iran-server/stt-install.sh $FE $S/app $( [ "$(id -u)" = 0 ] && echo implantstg ) || echo "note: voice to text files not installed (the site works without them)"; }
+  [ -f $S/src/yazd-backend/ops/iran-server/stt-install.sh ] && { bash $S/src/yazd-backend/ops/iran-server/stt-install.sh $FE $S/app $( [ "$(id -u)" = 0 ] && echo implantstg ) || echo "note: voice to text files not installed (the site works without them)"; }
   echo "staging already runs exactly these commits (an earlier deploy took them): nothing to do"; echo "live md5: $(md5sum $S/app/worker.js | cut -d' ' -f1)"; echo STAGING-DEPLOY-DONE; exit 0
 fi
 B=$S/src/yazd-backend
