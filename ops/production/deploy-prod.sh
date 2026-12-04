@@ -62,6 +62,8 @@ LIVE=$(md5sum $APP/worker.js 2>/dev/null | cut -d' ' -f1 || true)
 DO_IRAN=1; DO_CF=$CF
 [ "${FORCE:-0}" != 1 ] && [ "$HEADS" = "$(cat $R/deployed.txt 2>/dev/null)" ] && [ -n "$LIVE" ] && [ "$LIVE" = "$(cat $R/deployed.md5 2>/dev/null)" ] && DO_IRAN=0
 [ "${FORCE:-0}" != 1 ] && [ "$CF" = 1 ] && [ "$HEADS" = "$(cat $R/cf-deployed.txt 2>/dev/null)" ] && DO_CF=0
+# stt1: an earlier run of these same commits may not have installed the voice-to-text files: try again (quick when they are there; never stops a deploy)
+if [ $DO_IRAN = 0 ] && [ -f $B/ops/iran-server/stt-install.sh ]; then bash $B/ops/iran-server/stt-install.sh $FE $APP $RUN_USER || echo "note: voice to text files not installed (the site works without them)"; fi
 if [ $DO_IRAN = 0 ] && [ $DO_CF = 0 ]; then echo "production already runs exactly these commits: nothing to do"; echo PROD-DEPLOY-DONE; exit 0; fi
 
 # ---- 2. database

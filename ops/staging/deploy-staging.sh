@@ -30,6 +30,8 @@ FE=$S/src/impyar-frontend   # the frontend's pages are built from its src/: if t
 if [ -f $FE/tools/build.mjs ] && ! $N $FE/tools/build.mjs --check >/dev/null 2>&1; then echo "impyar-frontend: committed pages differ from src/ — rebuilding them from src/"; $N $FE/tools/build.mjs; fi
 HEADS=$(for r in impyar-backend impyar-frontend impyar-tablet; do printf '%s ' "$(git -C $S/src/$r rev-parse HEAD)"; done | sed 's/ $//')
 if [ -f $S/app/worker.js ] && [ "$HEADS" = "$(cat $S/run/deployed.txt 2>/dev/null)" ] && [ "${FORCE:-0}" != 1 ]; then
+  # stt1: an earlier run may not have installed the voice-to-text files: try again (quick when they are there; never stops a deploy)
+  [ -f $S/src/impyar-backend/ops/iran-server/stt-install.sh ] && { bash $S/src/impyar-backend/ops/iran-server/stt-install.sh $FE $S/app $( [ "$(id -u)" = 0 ] && echo implantstg ) || echo "note: voice to text files not installed (the site works without them)"; }
   echo "staging already runs exactly these commits (an earlier deploy took them): nothing to do"; echo "live md5: $(md5sum $S/app/worker.js | cut -d' ' -f1)"; echo STAGING-DEPLOY-DONE; exit 0
 fi
 B=$S/src/impyar-backend

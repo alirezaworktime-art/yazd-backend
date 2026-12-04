@@ -11,7 +11,7 @@ SRC=$FE/static/stt; DST=$APP/stt; NEW=$APP/.stt.new; OLD=$APP/.stt.old
 [ -s "$SRC/MANIFEST" ] || { echo "stt: impyar-frontend has no static/stt/MANIFEST — voice to text files not installed"; exit 0; }
 if [ -d "$DST" ] && cmp -s "$SRC/MANIFEST" "$DST/MANIFEST" && (cd "$DST" && sha256sum --quiet --strict -c MANIFEST >/dev/null 2>&1); then
   echo "stt: voice to text files already installed and checked"; exit 0; fi
-rm -rf "$NEW"; mkdir -p "$NEW"
+rm -rf "$NEW"; mkdir -p "$NEW"; trap 'rm -rf "$NEW"' EXIT   # a half-built copy never stays (also when cp/cat/chown fail)
 bad() { echo "stt: $* — voice to text files not installed (the previous ones stay)"; rm -rf "$NEW"; exit 1; }
 while read -r h n rest; do
   [ -n "${h:-}" ] || continue

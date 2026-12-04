@@ -11,6 +11,12 @@
 //    stops; readonly boxes, the Android app shell (window.ImplantApp) and pages without the microphone API show nothing; a refused
 //    microphone gives a clear message; every request made for voice to text goes to the site itself (no voice, no file elsewhere);
 //    the model is kept by the browser (a second use downloads nothing). Screenshots 1400x900, 375x812, 1920x1080, light and dark.
+// 4) review fixes: the host closes the file of a cut download and allows at most 8 model downloads per address / 12 at once (503 above;
+//    the small engine file is never limited),
+//    nginx is told not to keep a copy on disk; deploy fast paths retry the install; the button shows only where /stt/ is really served;
+//    a model that fails to load gives a message and a new press tries again; nothing (a fixed bar) is ever under the button; a box
+//    scrolled half out of its sheet keeps the button in its visible part; the RTL scrollbar stays free; a box hidden while listening
+//    stops listening; Alt+M toggles; an error stays while the model downloads in the background; dark red button contrast >= 3.
 // Run: WORKER=<bundle> node t-stt1.mjs   (node scripts/run-test.mjs tests/plans/stt1-voice/t-stt1.mjs)
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
@@ -46,6 +52,12 @@ try {
     fs.writeFileSync(path.join(s2, 'MANIFEST'), '0'.repeat(64) + '  ../worker.js\n'); r = sh(INST, fe2, app); ok(r.code === 1 && /bad line/.test(r.out), 'a MANIFEST name with a path: refused', r.out);
     fs.rmSync(path.join(s2, 'MANIFEST')); r = sh(INST, fe2, app); ok(r.code === 0 && /no static\/stt\/MANIFEST/.test(r.out) && fs.existsSync(path.join(app, 'stt/vosk-0.0.8.js')), 'a frontend without the files: a note, nothing removed', r.out);
   }
+  { const dp = fs.readFileSync(path.join(BE, 'ops/production/deploy-prod.sh'), 'utf8'), ds = fs.readFileSync(path.join(BE, 'ops/staging/deploy-staging.sh'), 'utf8');
+    const a = dp.indexOf('if [ $DO_IRAN = 0 ] && [ -f $B/ops/iran-server/stt-install.sh ]'), b = dp.indexOf('nothing to do"; echo PROD-DEPLOY-DONE');
+    ok(a > 0 && a < b && /stt-install\.sh [^\n]*\|\| echo "note/.test(dp.slice(a, b)), 'production: the same commits again still retry the voice files (never stopping the deploy)');
+    const c2 = ds.indexOf('stt-install.sh $FE $S/app'), d2 = ds.indexOf('nothing to do"; echo "live md5');
+    ok(c2 > 0 && c2 < d2 && (ds.match(/stt-install\.sh \$FE \$S\/app[^\n]*\|\| echo "note/g) || []).length === 2, 'staging: the same, on its fast path too');
+    ok(/trap 'rm -rf "\$NEW"' EXIT/.test(fs.readFileSync(INST, 'utf8')), 'stt-install: a half-built copy is always removed (trap)'); }
   // ---------- 2) the real Yazd host
   fs.copyFileSync(process.env.WORKER, path.join(app, 'worker.js'));
   const port = 21000 + Math.floor(Math.random() * 2000), db = path.join(dir, 'd.db'), url = `http://127.0.0.1:${port}/`;
@@ -62,6 +74,20 @@ try {
   x = await fetch(url + 'stt/fa-0.42.tar.gz'); body = Buffer.from(await x.arrayBuffer());
   ok(x.status === 200 && x.headers.get('content-type') === 'application/gzip' && crypto.createHash('sha256').update(body).digest('hex') === MAN['fa-0.42.tar.gz'], 'GET /stt/fa-0.42.tar.gz: the model, byte-exact', [x.status, x.headers.get('content-type'), body.length]);
   x = await fetch(url + 'stt/fa-0.42.tar.gz', { method: 'HEAD' }); ok(x.status === 200 && +x.headers.get('content-length') === body.length, 'HEAD: size, no body', [x.status, x.headers.get('content-length')]);
+  x = await fetch(url + 'stt/vosk-0.0.8.js'); await x.arrayBuffer(); ok(x.headers.get('x-accel-buffering') === 'no', 'nginx is told not to keep a copy of the download on disk (X-Accel-Buffering: no)', x.headers.get('x-accel-buffering'));
+  { const http = await import('node:http');
+    const open = (ip, keep) => new Promise(res => { const q = http.get(url + 'stt/fa-0.42.tar.gz', { headers: { 'x-real-ip': ip } }, rs => { if (rs.statusCode !== 200 || !keep) { rs.resume(); rs.on('end', () => res({ code: rs.statusCode, ra: rs.headers['retry-after'] })); rs.on('error', () => res({ code: rs.statusCode })); return } rs.once('data', () => { rs.pause(); res({ code: 200, q, rs }) }) }); q.on('error', () => res({ code: 0 })) });
+    for (let i = 0; i < 6; i++) { const a = await open('7.7.7.7', true); a.q && a.q.destroy() } await W(400);
+    const pids = process.platform === 'linux' ? fs.readdirSync('/proc/' + srv.pid + '/fd').length : -1;
+    const held = []; for (let i = 0; i < 8; i++) held.push(await open('9.9.9.9', true));
+    ok(held.every(h => h.code === 200), 'six cut downloads leave nothing held: eight new model downloads from one address start', held.map(h => h.code));
+    const ninth = await open('9.9.9.9', false); ok(ninth.code === 503 && ninth.ra === '20', 'a 9th model download at once from the same address: 503, Retry-After 20', ninth);
+    const js = await new Promise(res => http.get(url + 'stt/vosk-0.0.8.js', { headers: { 'x-real-ip': '9.9.9.9' } }, rs => { rs.resume(); rs.on('end', () => res(rs.statusCode)) })); ok(js === 200, '… the small engine file is still served to that address', js);
+    const other = await open('8.8.8.8', true); ok(other.code === 200, 'another device can still download', other.code); other.q && other.q.destroy();
+    if (pids >= 0) { const fd2 = fs.readdirSync('/proc/' + srv.pid + '/fd').length; ok(fd2 - pids <= 20, 'open files of the host: only the held downloads', [pids, fd2]) }
+    for (const h of held) h.q && h.q.destroy(); await W(400);
+    const again = await open('9.9.9.9', false); ok(again.code === 200, 'cut downloads free their place: the device can download again', again.code);
+  }
   x = await fetch(url + 'stt/vosk-0.0.8.js?v=1'); ok(x.status === 200, 'a query string is ignored', x.status);
   for (const u of ['stt/MANIFEST', 'stt/', 'stt', 'stt/nope.js', 'stt/..%2fworker.js', 'stt/%2e%2e/worker.js', 'stt/a/b.js', 'stt/.stt.new', 'stt/Vosk-0.0.8.js', 'stt//vosk-0.0.8.js']) {
     x = await fetch(url + u); const t = await x.text(); ok(x.status === 404 && !t.includes('LoadVosk') && !t.includes('ASSETS'), 'not served: /' + u, [x.status, t.slice(0, 60)]); }
@@ -72,7 +98,7 @@ try {
   const wav = path.join(dir, 'test.wav');
   // the test recording of the original model (vosk-model-small-fa-0.42/test/test.wav, Apache-2.0; not shipped in static/stt)
   const WAV = process.env.STT_WAV || path.join(here, 'test-fa.wav'); ok(fs.existsSync(WAV), 'the Persian test recording is there (tests/plans/stt1-voice/test-fa.wav)', WAV); fs.copyFileSync(WAV, wav);
-  br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + wav, '--autoplay-policy=no-user-gesture-required'] });
+  br = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'], executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + wav, '--autoplay-policy=no-user-gesture-required'] });
   const PE = [];
   const login = async (vw, vh, o = {}) => {
     const c = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: o.dark ? 'dark' : 'light', hasTouch: !!o.touch });
@@ -130,6 +156,18 @@ try {
     ok((await geo(p2)).rec && !tips.some(s => /٪/.test(s)), 'next page load on this device: ready without the download progress', tips.slice(0, 3));
     await p2.click('.stt1b'); await W(1600); await p2.close();
     await c.close(); }
+  // ---- a2) a Save pressed while still speaking: the words heard so far are already in the box when its click runs; no word twice
+  { const { c, p } = await login(1400, 900); await openRc(p);
+    await p.evaluate(() => { const t = document.getElementById('rc_note'); t.value = 'شروع'; t.setSelectionRange(4, 4);
+      const b = document.createElement('button'); b.id = '__save'; b.textContent = 'ذخیره'; b.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:99999'; b.onclick = () => { window.__saved = document.getElementById('rc_note').value }; document.body.appendChild(b) });
+    await p.click('.stt1b'); let g = await waitFor(p, g => g.rec, 20000);
+    let heardP = ''; for (let i = 0; i < 60; i++) { g = await geo(p); if (g.rec && /[؀-ۿ]{2,}/.test(g.tip) && !/بگویید/.test(g.tip)) { heardP = g.tip; break } await W(100) }
+    await p.click('#__save'); const sv = await p.evaluate(() => window.__saved); await W(4500);
+    const fin = await p.evaluate(() => document.getElementById('rc_note').value);
+    ok(heardP && sv.length > 'شروع'.length + 2 && /^شروع [؀-ۿ]/.test(sv), 'Save pressed while speaking: the words heard so far are in the box when Save runs', { heardP, sv });
+    const w = fin.replace(/^شروع /, '').split(' '), dup = w.some((x, i) => i > 0 && x === w[i - 1] && x.length > 1);
+    ok(/^شروع [؀-ۿ]/.test(fin) && !dup && fin.length >= sv.length - 3, '… then the final form replaces them, nothing twice', { sv, fin });
+    await c.close(); }
   // ---- b) 375x812 phone (touch) and 1920x1080 (zoomed page), dark: the button stays in the box
   for (const [vw, vh, dark] of [[375, 812, false], [375, 812, true], [1920, 1080, false], [1920, 1080, true]]) {
     const { c, p } = await login(vw, vh, { dark, touch: vw < 500 }); await openRc(p);
@@ -138,6 +176,9 @@ try {
     await p.click('.stt1b'); const g2 = await waitFor(p, g => g.rec, 20000); ok(g2.rec && g2.inside, `${vw}x${vh}${dark ? ' dark' : ''}: listening, the button still in place`, g2);
     const tipBox = await p.evaluate(() => { const t = document.querySelector('.stt1t'); if (!t || t.hidden) return null; const r = t.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round) });
     ok(!tipBox || (tipBox[0] >= 0 && tipBox[2] <= vw && tipBox[1] >= 0 && tipBox[3] <= vh), `${vw}x${vh}${dark ? ' dark' : ''}: the status line is fully on screen`, tipBox);
+    { await W(500); const cr = await p.evaluate(() => { const b = document.querySelector('.stt1b'), cs = getComputedStyle(b); const L = s => { const m = s.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2] };
+        const a = L(cs.color), bg = L(cs.backgroundColor); return (Math.max(a, bg) + 0.05) / (Math.min(a, bg) + 0.05) });
+      ok(cr >= 3, `${vw}x${vh}${dark ? ' dark' : ''}: the stop sign on the red button is clear (contrast ${cr.toFixed(1)} >= 3)`, cr); }
     await p.screenshot({ path: path.join(SHOT, `listen-${vw}${dark ? '-dark' : ''}.png`) });
     await p.click('.stt1b'); await W(1700); await c.close(); }
   // ---- c) where it must not show
@@ -153,7 +194,64 @@ try {
   { const { c, p } = await login(1400, 900, { init: () => { const md = navigator.mediaDevices; md.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')) } }); await openRc(p);
     await p.click('.stt1b'); const g = await waitFor(p, g => /اجازه‌ی میکروفون داده نشد/.test(g.tip), 20000);
     ok(/اجازه‌ی میکروفون داده نشد/.test(g.tip) && !g.rec && !g.busy, 'a refused microphone: «اجازه‌ی میکروفون داده نشد …», the button back to normal', g);
+    await W(2500); const g3 = await geo(p); ok(/اجازه‌ی میکروفون داده نشد/.test(g3.tip), '… the message stays (the background download does not overwrite it)', g3.tip);
     await p.screenshot({ path: path.join(SHOT, 'refused-1400.png') }); await c.close(); }
+  // ---- d) where /stt/ is not really served (a copy without the files, or one that answers with a page)
+  for (const [nm, f] of [['404', r => r.fulfill({ status: 404, body: 'no' })], ['a page instead of the file', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' })]]) {
+    const c = await br.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fa-IR' }); await c.route('**/stt/vosk-0.0.8.js', f);
+    const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss());
+    await p.goto(url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', PW.staff); await p.click('#lgGo'); await W(2500);
+    await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(e => e.remove())); await openRc(p);
+    const g = await geo(p); ok(!g.on && !g.shown && g.pad !== '48px', 'a site copy whose /stt/ gives ' + nm + ': no button, no free corner', g); await c.close(); }
+  { const c = await br.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fa-IR' }); await c.addInitScript(() => { localStorage.setItem('stt1.ok', '1') });
+    await c.route('**/stt/vosk-0.0.8.js', r => r.request().method() === 'HEAD' ? r.fulfill({ status: 502, body: 'bad gateway' }) : r.continue());
+    const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss());
+    await p.goto(url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', PW.staff); await p.click('#lgGo'); await W(2500);
+    await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(e => e.remove())); await openRc(p);
+    const g = await geo(p); ok(g.on && g.shown, 'the check answers 502 (a restart during a deploy) on a device that had it: the button stays', g); await c.close(); }
+  // ---- e) the model fails to load: a message, and a new press tries again
+  { const { c, p } = await login(1400, 900);
+    let bad = true; await c.route('**/stt/fa-0.42.tar.gz', r => bad ? r.fulfill({ status: 200, contentType: 'application/gzip', body: Buffer.from('not a model') }) : r.continue());
+    await p.evaluate(() => { localStorage.setItem('stt1.fa-0.42', '1') }); /* skip the page's own download: the engine itself gets the broken file */
+    await openRc(p); await p.click('.stt1b'); let g = await waitFor(p, g => /ممکن نشد/.test(g.tip), 60000);
+    ok(/آماده‌سازی تبدیل صدا ممکن نشد/.test(g.tip) && !g.busy && !g.rec, 'a model that cannot be read: «آماده‌سازی تبدیل صدا ممکن نشد …», the button back to normal', g);
+    bad = false; await p.click('.stt1b'); g = await waitFor(p, g => g.rec, 60000); ok(g.rec, '… a new press tries again and listens', g);
+    await p.keyboard.press('Alt+KeyM'); g = await waitFor(p, g => !g.rec && !g.busy, 5000); ok(!g.rec && g.shown, 'Alt+M in the box stops listening', g);
+    await p.keyboard.press('Alt+KeyM'); g = await waitFor(p, g => g.rec, 15000); ok(g.rec, 'Alt+M starts it again', g);
+    // the box is hidden while listening (a sheet closed by code, the focus not moved): listening stops, the microphone is released
+    await p.evaluate(() => { window.__live = () => 0; const t = document.getElementById('rc_note'); t.style.display = 'none' }); g = await waitFor(p, g => !g.rec && !g.busy, 4000);
+    ok(!g.rec && !g.shown, 'a box hidden while listening: listening stops, no button left on screen', g);
+    await p.evaluate(() => { document.getElementById('rc_note').style.display = '' }); await c.close(); }
+  // ---- f) the button's place: nothing over it, the visible part of a scrolled box, the RTL scrollbar free
+  { const { c, p } = await login(1400, 900); await openRc(p);
+    const at = () => p.evaluate(() => { const b = document.querySelector('.stt1b'), t = document.getElementById('rc_note'); const r = t.getBoundingClientRect(), q = b && !b.hidden ? b.getBoundingClientRect() : null;
+      const bar = document.getElementById('__bar'), br2 = bar && bar.getBoundingClientRect(); let sc = t.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+      return { q: q && [q.left, q.top, q.right, q.bottom].map(Math.round), t: [r.left, r.top, r.right, r.bottom].map(Math.round), bar: br2 && [br2.left, br2.top, br2.right, br2.bottom].map(Math.round), sc: sc && sc.tagName !== 'HTML' ? [sc.getBoundingClientRect().top, sc.getBoundingClientRect().bottom].map(Math.round) : null,
+        hits: [5, 11, 17, 23, 29, 35, 41].map(d => { const e = document.elementsFromPoint(r.left + 25, r.top + d).filter(e => e !== b)[0]; return d + ':' + (e ? e.tagName + '#' + e.id + '.' + e.className : '-') }),
+        sb: t.offsetWidth - t.clientWidth - (parseFloat(getComputedStyle(t).borderLeftWidth) || 0) - (parseFloat(getComputedStyle(t).borderRightWidth) || 0), k: (window.ZM && ZM()) || 1 } });
+    await p.evaluate(() => { const t = document.getElementById('rc_note'), r = t.getBoundingClientRect(); const d = document.createElement('div'); d.id = '__bar';
+      d.style.cssText = 'position:fixed;z-index:50;background:#888;left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:80px;height:30px'; document.body.appendChild(d) }); await W(1200);
+    let a = await at(); const over = a.q && a.bar && !(a.q[2] <= a.bar[0] || a.q[0] >= a.bar[2] || a.q[3] <= a.bar[1] || a.q[1] >= a.bar[3]);
+    ok(!over && (!a.q || (a.q[1] >= a.t[1] && a.q[3] <= a.t[3])), 'a fixed bar over the box\'s corner: the button never on it (moved down inside the box, or hidden)', a);
+    await p.screenshot({ path: path.join(SHOT, 'covered-1400.png') });
+    await p.evaluate(() => document.getElementById('__bar').remove()); await W(1200); a = await at(); ok(a.q && a.q[1] - a.t[1] <= 8, '… bar gone: back in the corner', a);
+    // a box with many lines: the RTL scrollbar (left) stays free
+    await p.evaluate(() => { const t = document.getElementById('rc_note'); t.value = Array.from({ length: 40 }, (_, i) => 'خط ' + i).join('\n'); t.style.height = '90px'; t.style.maxHeight = '90px'; t.dispatchEvent(new Event('input', { bubbles: true })); t.scrollTop = 0 }); await W(600);
+    a = await at(); ok(a.sb > 0 && a.q && a.q[0] >= a.t[0] + a.sb * a.k, 'a long note: the button is right of the left scrollbar, not on it', a);
+    await p.screenshot({ path: path.join(SHOT, 'scrollbar-1400.png') });
+    await p.evaluate(() => { const t = document.getElementById('rc_note'); t.value = '' }); await c.close(); }
+  { const { c, p } = await login(375, 812, { touch: true }); await openRc(p);
+    const r = await p.evaluate(() => { const t = document.getElementById('rc_note'); let sc = t.parentElement; while (sc && !/auto|scroll/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+      if (!sc || sc === document.documentElement || sc === document.body) return null; const sp = document.createElement('div'); sp.id = '__sp'; sp.style.height = '1200px'; t.parentElement.insertBefore(sp, t); t.parentElement.insertBefore(sp.cloneNode(), t.nextSibling);
+      sc = t.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+      if (!sc || sc === document.documentElement || sc === document.body) return null;
+      const st = sc.getBoundingClientRect(), s0 = sc.scrollTop; sc.scrollTop += t.getBoundingClientRect().top - st.top + 30; window.__scd = [sc.className, s0, sc.scrollTop, sc.scrollHeight, sc.clientHeight]; return document.activeElement === t });
+    if (r) { await W(800); const a = await p.evaluate(() => { const b = document.querySelector('.stt1b'), t = document.getElementById('rc_note'); let sc = t.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+        const s = sc.getBoundingClientRect(), q = b && !b.hidden ? b.getBoundingClientRect() : null, tr = t.getBoundingClientRect(); return { scd: window.__scd, q: q && [q.top, q.bottom].map(Math.round), s: [s.top, s.bottom].map(Math.round), t: [tr.top, tr.bottom].map(Math.round) } });
+      ok(a.t[0] < a.s[0] && (!a.q || (a.q[0] >= a.s[0] && a.q[1] <= Math.min(a.s[1], a.t[1]))), 'a box scrolled half out of its sheet: the button stays in the part that is on screen', a);
+      await p.screenshot({ path: path.join(SHOT, 'scrolled-375.png') }); }
+    else ok(true, 'the note box has no scrolling sheet here (nothing to check)');
+    await c.close(); }
   ok(PE.length === 0, 'no page errors', PE);
   console.log('screenshots: ' + SHOT);
 } catch (e) { console.log('ERR ' + (e && e.stack || e).toString().slice(0, 600)); bad++ }
