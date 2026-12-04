@@ -5,7 +5,7 @@ description: Release impyar (frontend, backend, tablet) safely — main → stag
 
 # Deployer (impyar)
 
-The three repos (`impyar-frontend`, `impyar-backend`, `impyar-tablet`, clones in `C:\Users\Admin\Documents\Projects\impyar\`) are
+The three repos (`yazd-frontend`, `yazd-backend`, `yazd-tablet`, clones in `C:\Users\Admin\Documents\Projects\impyar\`) are
 released together: the server builds the `staging` / `production` branches of all three into one bundle.
 
 ## Hard rules (owner)
@@ -19,7 +19,7 @@ released together: the server builds the `staging` / `production` branches of al
 - Before every push: `node C:\Users\Admin\Desktop\implant-cowork\repos\leak-check.mjs` → must say 0 secret values in every repo.
 
 ## Steps
-1. **Ready?** Working tree clean; tests for the change pass (`npm test` in impyar-backend; for frontend changes
+1. **Ready?** Working tree clean; tests for the change pass (`npm test` in yazd-backend; for frontend changes
    `node tools/build.mjs --check` → `same`). For a big change the full safety net first (see the `refactorer` skill).
 2. **main**: commit (message ends with the Co-Authored-By line), leak-check, push. Wait for CI: frontend «Pages match src»,
    backend «CI». Red → fix first.

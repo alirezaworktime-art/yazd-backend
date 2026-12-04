@@ -13,7 +13,7 @@
 ## One bundle, three sources
 The deployed file is one ES module (`dist/worker.mjs`, ~8 MB) built by `scripts/build-bundle.mjs` from:
 - `src/header.js` — constants, default tariffs/settings, secret placeholders,
-- `ASSETS` — every file of **impyar-frontend** (+ the APK of **impyar-tablet**) as `{ t: content-type, d: data, b: base64? }`,
+- `ASSETS` — every file of **yazd-frontend** (+ the APK of **yazd-tablet**) as `{ t: content-type, d: data, b: base64? }`,
 - `src/server/<feature>/…` — the API, joined in `src/server/order.json` order (`tools/build-server.mjs`).
 
 `export default { fetch }` answers `GET` with an asset and `POST /` with the API. The same file runs on Cloudflare (D1 binding `DB`)
@@ -33,7 +33,7 @@ treatment plan, surgery sessions and prosthesis are JSON columns (`data`, `surg`
 Lab: `labs`, `lab_*`. Stock: `inv_*`. Appointments: `appts`; work queue / reminders: `tasks` (kind + due).
 
 ## Front end
-`impyar-frontend/index.html` is the whole app (vanilla JS), built from `impyar-frontend/src/` by its `tools/build.mjs` (files by feature, joined in run order; see its `docs/STRUCTURE.md`). The site files for the bundle come from impyar-frontend `tools/assets.mjs`. Globals and functions are extended the same way as on the server
+`yazd-frontend/index.html` is the whole app (vanilla JS), built from `yazd-frontend/src/` by its `tools/build.mjs` (files by feature, joined in run order; see its `docs/STRUCTURE.md`). The site files for the bundle come from yazd-frontend `tools/assets.mjs`. Globals and functions are extended the same way as on the server
 (wrappers in later `<script>` blocks: one block per patch, marked `---------- mNN (`). PDFs are drawn on a canvas and written by the app.
 Offline: drafts and the surgery-day queue in `localStorage`; service worker for the app shell.
 

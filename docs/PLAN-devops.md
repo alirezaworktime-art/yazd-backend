@@ -5,7 +5,7 @@ Rule while this plan runs: the live product and everything old keep working exac
 no change to features or to the built server/page code.
 
 ## Goal
-One source of truth: the three repos **impyar-backend**, **impyar-frontend**, **impyar-tablet**.
+One source of truth: the three repos **yazd-backend**, **yazd-frontend**, **yazd-tablet**.
 After a successful deploy built from these repos, all work happens here; the old patch method and the old repo
 `implant-plan` become archive only.
 
@@ -13,7 +13,7 @@ After a successful deploy built from these repos, all work happens here; the old
 | | State |
 |---|---|
 | Live | patch release **m61a** (Iran server primary, Cloudflare copy overwritten every night) |
-| Repos | snapshot of m61a; renamed to impyar-* (2026-11-26) |
+| Repos | snapshot of m61a; renamed to impyar-* (2026-11-26), then yazd-* (2026-12-04) |
 | Drift (repo build vs live m61a) | **none in code**: header, server, every page byte-identical (one comment in `src/server.js` aside). Differences: tablet APK (repo 2.0, live 1.0) — the first deploy from the repos ships 2.0 (owner decision) |
 | Embedded source copy (`CODE`, used by the daily backup) | put back by the build from `secrets/code.txt` (laptop only, git-ignored; `scripts/code-from-bundle.mjs`) |
 | Line endings | `.gitattributes` forces LF; Windows and Linux builds are byte-identical |
@@ -40,13 +40,13 @@ After a successful deploy built from these repos, all work happens here; the old
   Environment `staging` (staging branch only). Setup: `ops/staging/setup-staging.sh`. The old staging (demo.impyar.ir on the
   clinics server) is switched off; its files are kept.
 - Deploy: every push to `staging` in **any** of the three repos runs `.github/workflows/staging-deploy.yml` (frontend and
-  tablet call it from impyar-backend `staging`). The server part runs detached (`ops/staging/run-deploy.sh` →
+  tablet call it from yazd-backend `staging`). The server part runs detached (`ops/staging/run-deploy.sh` →
   `deploy-staging.sh`): fetch the three `staging` branches, build there, same checks as production, rollback if unhealthy.
 - Newest push wins: in the same repo GitHub cancels the older run; across repos the newer deploy stops the older one on the
   server — at once while building (nothing changed), or after the short install → health/rollback window. A stopped run
   ends SUPERSEDED (green). A run whose commits are already live does nothing. Tested 2026-11-26 (frontend + tablet
   5 s apart → one real deploy with both).
-- Merging into `staging` stays manual (owner in VS Code, or Claude when asked). Merge impyar-backend first when its
+- Merging into `staging` stays manual (owner in VS Code, or Claude when asked). Merge yazd-backend first when its
   deploy scripts changed (the workflow checks and fails loudly otherwise).
 - Releasing a change: commit to `main` → merge into `staging` → check https://alavi-stage.itpelc.ir → then production.
 - To do: a real `staging.impyar.ir` once the impyar.ir DNS (ArvanCloud) is reachable; then move staging there.

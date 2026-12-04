@@ -72,7 +72,7 @@ if [ "$CF" = 1 ] && [ -f $R/last-cf.env ]; then
   . $R/last-cf.env
   if [ "${CF_TAG:-}" = "$TAG" ] && [ -f "${CB:-}" ]; then
     [ -n "$TOK" ] || fail "Yazd rolled back; Cloudflare NOT rolled back (no API token)"
-    CFP=$D/src/impyar-backend/ops/production/cf-put.mjs
+    CFP=$D/src/yazd-backend/ops/production/cf-put.mjs
     CF_TOKEN=$TOK CF_ACCOUNT=$(tr -d ' \r\n' < $D/secrets/cf-account) $N $CFP put $CB >>$PRIV 2>&1 || fail "Yazd rolled back; Cloudflare upload of the previous worker failed"
     PM=$(grep -o -- '<!-- ---------- [^ ]* (' $CB | tail -1 || true); ok=0
     for i in $(seq 1 12); do [ "$(curl -s -m 15 -o /dev/null -w '%{http_code}' $CF_URL/health || true)" = 200 ] && [ "$(curl -s -m 30 $CF_URL/ | grep -c -- "${PM:-</html>}" || true)" -gt 0 ] && { ok=1; break; }; sleep 5; done

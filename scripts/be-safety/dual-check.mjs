@@ -6,7 +6,7 @@ import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'
 const root = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const [golden, ...rest] = process.argv.slice(2); if (!golden) { console.error('usage: dual-check.mjs <golden-bundle> [tests… | --all]'); process.exit(2); }
 const G = path.resolve(golden), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dual-')), NEW = path.join(tmp, 'new.mjs'), LOG = path.join(tmp, 'log.jsonl');
-const fe = path.join(root, '..', 'impyar-frontend'), tab = path.join(root, '..', 'impyar-tablet');
+const fe = path.join(root, '..', 'yazd-frontend'), tab = path.join(root, '..', 'yazd-tablet');
 let r = spawnSync(process.execPath, [path.join(root, 'scripts', 'build-bundle.mjs'), fe, tab, NEW], { encoding: 'utf8' }); if (r.status) { console.error(r.stderr); process.exit(1); }
 r = spawnSync(process.execPath, ['--check', NEW], { encoding: 'utf8' }); if (r.status) { console.error('new bundle does not parse:\n' + r.stderr.slice(0, 2000)); process.exit(1); }
 const env = { ...process.env, WORKER: G, DUAL_ORIG: G, DUAL_WORKER: NEW, DUAL_LOG: LOG };
