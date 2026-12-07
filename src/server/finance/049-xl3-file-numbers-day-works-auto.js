@@ -236,6 +236,7 @@ async function handle(req, env) {
   { const a6 = await arc6Route(db, req, role); if (a6) return a6; } /* arc6 */
   req._r5 = role; if (FX3_G[req.action]) { const g = await fx4Gate(db, req, role); if (g) return g; } /* fx4 */
   switch (req.action) {
+    case 'stt2': return stt2(db, req, role); /* stt2: voice to text terms (core/184) */
     case 'ping': { const noQ = role === 'inventory' || role === 'lab' || role === 'accountant';
       const [s, q] = await Promise.all([settings(db), noQ ? { ok: true, ver: '0', items: [] } : queue(db, '', role)]);
       if (role === 'inventory' || role === 'surgery' || role === 'lab') { s.prices = {}; } if (role === 'lab' || role === 'inventory') { s.recep = []; s.consent = ''; s.recipient = ''; s.docs = []; s.assts = []; s.surgeon = ''; if (role === 'lab') s.catalog = []; } return { ok: true, role, user: req._user ? req._user.name : '', settings: s, sender: (role === 'doctor' || role === 'consultant' || role === 'staff') ? SENDER : '', queue: q }; }
