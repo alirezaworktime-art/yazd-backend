@@ -3,7 +3,7 @@
 # branches of all three repos, builds, backs up the database and the worker, deploys, checks health / marker / md5 / that no
 # payment or plan was lost, rolls back if anything fails, keeps the last 10 backups, then updates and checks Cloudflare.
 # Runs on: every push to 'production' here (= a merge of 'staging' into 'production'; the branch is protected: no direct
-# push, pull requests only from 'staging'); every push to 'production' in impyar-frontend / impyar-tablet (their small
+# push, pull requests only from 'staging'); every push to 'production' in yazd-frontend / yazd-tablet (their small
 # workflow calls this one); the Run button on the production branch, which also offers: preflight (checks everything,
 # changes nothing), rollback-code (site + Cloudflare back to before the last deploy) and rollback-all (the same and the
 # database from just before the last deploy; entries made since are removed from it, a safety copy is kept).
@@ -61,7 +61,7 @@ jobs:
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
           printf 'Host prod\n  HostName %s\n  Port %s\n  User root\n  IdentityFile ~/.ssh/prod_key\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ConnectTimeout 30\n  ServerAliveInterval 30\n  ServerAliveCountMax 10\n' "$HOST" "$PORT" > ~/.ssh/config
       - uses: actions/checkout@v4
-        with: { repository: alirezaworktime-art/impyar-backend, ref: production, path: impyar-backend }
+        with: { repository: alirezaworktime-art/yazd-backend, ref: production, path: yazd-backend }
       - name: Deploy on the Yazd server
         env:
           CFT: ${{ secrets.CF_API_TOKEN }}
@@ -78,8 +78,8 @@ jobs:
           esac
           echo "action: $ACT"
           for f in run-deploy.sh deploy-prod.sh preflight-prod.sh rollback-prod.sh; do
-            [ -s impyar-backend/ops/production/$f ] || { echo "impyar-backend 'production' has no ops/production/$f — merge impyar-backend staging into production first"; exit 1; }
-            tr -d '\r' < impyar-backend/ops/production/$f | ssh prod "mkdir -p /opt/implant/deploy/run && cat > /opt/implant/deploy/run/$f.new && [ -s /opt/implant/deploy/run/$f.new ] && mv /opt/implant/deploy/run/$f.new /opt/implant/deploy/run/$f" || exit 1
+            [ -s yazd-backend/ops/production/$f ] || { echo "yazd-backend 'production' has no ops/production/$f — merge yazd-backend staging into production first"; exit 1; }
+            tr -d '\r' < yazd-backend/ops/production/$f | ssh prod "mkdir -p /opt/implant/deploy/run && cat > /opt/implant/deploy/run/$f.new && [ -s /opt/implant/deploy/run/$f.new ] && mv /opt/implant/deploy/run/$f.new /opt/implant/deploy/run/$f" || exit 1
           done
           ID=${{ github.run_id }}-${{ github.run_attempt }}-${{ github.event.repository.name }}
           printf '%s\n' "${CFT:-}" | ssh prod "bash /opt/implant/deploy/run/run-deploy.sh $ID $SC $ARG"; rc=$?

@@ -1,5 +1,5 @@
 // Builds the single worker bundle (site + API) that runs on the Iran server (Node + node:sqlite D1 shim) and on Cloudflare.
-// Usage: node scripts/build-bundle.mjs <path-to-impyar-frontend> <path-to-impyar-tablet> [out=dist/worker.mjs] [--target iran|cloudflare]
+// Usage: node scripts/build-bundle.mjs <path-to-yazd-frontend> <path-to-yazd-tablet> [out=dist/worker.mjs] [--target iran|cloudflare]
 // --target cloudflare uses IMPORT_KEY_CF (the key the nightly Iran → Cloudflare copy uses); iran (default) uses IMPORT_KEY (keep '').
 // Secrets come from secrets/local.mjs (git-ignored); without it the bundle has no passwords (nobody can log in).
 import fs from 'node:fs'; import path from 'node:path'; import url from 'node:url';
@@ -17,8 +17,8 @@ const mail = t => t.split('sender@example.com').join(S.SENDER || 'sender@example
 const gas = t => mail(phone(S.APPS_SCRIPT_DEPLOYMENT_ID ? t.split('APPS_SCRIPT_DEPLOYMENT_ID').join(S.APPS_SCRIPT_DEPLOYMENT_ID) : t));
 const H = 'text/html; charset=utf-8', J = 'text/javascript; charset=utf-8', P = 'image/png';
 const txt = (t, d) => ({ t, d, b: 0 }), bin = (t, buf) => ({ t, d: buf.toString('base64'), b: 1 });
-// the site files come from impyar-frontend (tools/assets.mjs knows its pages, routes and build-time values); the tablet
-// app from impyar-tablet. Frontend commits from before the src/ split have no tools/assets.mjs: the old layout below.
+// the site files come from yazd-frontend (tools/assets.mjs knows its pages, routes and build-time values); the tablet
+// app from yazd-tablet. Frontend commits from before the src/ split have no tools/assets.mjs: the old layout below.
 const feTool = path.join(fe, 'tools', 'assets.mjs'), apk = bin('application/vnd.android.package-archive', fs.readFileSync(path.join(tab, 'dist', 'implant-plan.apk')));
 let A;
 if (fs.existsSync(feTool)) A = (await import(url.pathToFileURL(feTool))).siteAssets({ values: S, tag, apk });

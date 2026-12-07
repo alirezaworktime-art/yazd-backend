@@ -1,6 +1,6 @@
 # Deploy the staging copy (https://alavi-stage.itpelc.ir). The server fetches the 'staging' branches of all three repos, builds,
 # deploys, checks health and rolls back if unhealthy (ops/staging/deploy-staging.sh).
-# Runs on: every push to 'staging' here; every push to 'staging' in impyar-frontend / impyar-tablet (their own small
+# Runs on: every push to 'staging' here; every push to 'staging' in yazd-frontend / yazd-tablet (their own small
 # workflow calls this one); the Run button. The newest push wins: in the same repo GitHub cancels the older run
 # (cancel-in-progress); across repos the server stops the older deploy. The server part runs detached
 # (ops/staging/run-deploy.sh), so a cancelled run never leaves staging half-deployed: an older deploy stops at once while
@@ -46,13 +46,13 @@ jobs:
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
           printf 'Host stg\n  HostName %s\n  Port %s\n  User %s\n  IdentityFile ~/.ssh/staging_key\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ConnectTimeout 30\n  ServerAliveInterval 30\n' "$HOST" "$PORT" "${SSHU:-root}" > ~/.ssh/config
       - uses: actions/checkout@v4
-        with: { repository: alirezaworktime-art/impyar-backend, ref: staging, path: impyar-backend }
+        with: { repository: alirezaworktime-art/yazd-backend, ref: staging, path: yazd-backend }
       - name: Deploy on the staging server
         run: |
           set -euo pipefail
           for f in deploy-staging.sh run-deploy.sh; do
-            [ -s impyar-backend/ops/staging/$f ] || { echo "impyar-backend 'staging' has no ops/staging/$f — merge impyar-backend main into staging first"; exit 1; }
-            tr -d '\r' < impyar-backend/ops/staging/$f | ssh stg "cat > /opt/implant-staging/run/$f.new && [ -s /opt/implant-staging/run/$f.new ] && mv /opt/implant-staging/run/$f.new /opt/implant-staging/run/$f"
+            [ -s yazd-backend/ops/staging/$f ] || { echo "yazd-backend 'staging' has no ops/staging/$f — merge yazd-backend main into staging first"; exit 1; }
+            tr -d '\r' < yazd-backend/ops/staging/$f | ssh stg "cat > /opt/implant-staging/run/$f.new && [ -s /opt/implant-staging/run/$f.new ] && mv /opt/implant-staging/run/$f.new /opt/implant-staging/run/$f"
           done
           ssh stg "bash /opt/implant-staging/run/run-deploy.sh ${{ github.run_id }}-${{ github.run_attempt }}-${{ github.event.repository.name }}"
       - name: Check from outside

@@ -3,17 +3,17 @@
 Requirements: **Node.js 24+** (`node:sqlite`), git, Chrome for the browser tests.
 
 ```
-git clone https://github.com/alirezaworktime-art/impyar-backend
-git clone https://github.com/alirezaworktime-art/impyar-frontend
-git clone https://github.com/alirezaworktime-art/impyar-tablet
-cd impyar-backend && npm install
+git clone https://github.com/alirezaworktime-art/yazd-backend
+git clone https://github.com/alirezaworktime-art/yazd-frontend
+git clone https://github.com/alirezaworktime-art/yazd-tablet
+cd yazd-backend && npm install
 npm run dev          # builds and serves http://127.0.0.1:8787/ on dev-data/dev.db; prints development passwords per role
 npm run dev:fresh    # same on an empty database
 ```
-The three repos must sit side by side (the scripts look for `../impyar-frontend` and `../impyar-tablet`).
+The three repos must sit side by side (the scripts look for `../yazd-frontend` and `../yazd-tablet`).
 
 ## Change something
-- Page: edit the file under `impyar-frontend/src/` (see its `docs/STRUCTURE.md`), run `node tools/build.mjs` there, restart `npm run dev`, reload. Never edit the generated root pages.
+- Page: edit the file under `yazd-frontend/src/` (see its `docs/STRUCTURE.md`), run `node tools/build.mjs` there, restart `npm run dev`, reload. Never edit the generated root pages.
 - API: edit the file under `src/server/<feature>/` (see `docs/SERVER-STRUCTURE.md`); a new file goes into `src/server/order.json` at the place it must run. A new action: write the function, add it to the role maps (`STAFF_ACTIONS.x = 1` …) and hook it into `arc6Route`
   (see the newest files in `src/server/` for many examples).
 - Tables: `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE … ADD COLUMN` inside the server (no migration tool); keep it idempotent.
@@ -60,9 +60,9 @@ One-time setup and bootstrap: `ops/production/setup-prod.sh` (header). Old way (
 
 Ask the owner before every change and every release. Never commit passwords, keys or patient data. After a release: md5 of the
 deployed file, version marker on both addresses, service status, error count; keep the previous bundle for rollback.
-`secrets/local.mjs` (git-ignored) holds the real values; `node scripts/secrets-from-bundle.mjs <iran bundle> <cf bundle> ../impyar-frontend`
+`secrets/local.mjs` (git-ignored) holds the real values; `node scripts/secrets-from-bundle.mjs <iran bundle> <cf bundle> ../yazd-frontend`
 recreates it from deployed bundles and checks that the repos rebuild them exactly. `--target cloudflare` builds the Cloudflare copy.
 
 ## History
-`docs/history/mNN/SPEC.md` explains every change from m17 to m61a (Persian). The code in `src/` and in **impyar-frontend** already contains
+`docs/history/mNN/SPEC.md` explains every change from m17 to m61a (Persian). The code in `src/` and in **yazd-frontend** already contains
 all of them; the patch files are kept for history and for their tests.

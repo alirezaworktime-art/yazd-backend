@@ -18,7 +18,7 @@ exec 9>$S/run/deploy.lock; flock -w 300 9 || { echo "the older deploy did not st
 echo $$ > $P
 TS=$(date +%Y%m%d-%H%M%S)
 
-for r in impyar-backend impyar-frontend impyar-tablet; do
+for r in yazd-backend yazd-frontend yazd-tablet; do
   d=$S/src/$r
   [ -d $d/.git ] || git clone -q $GH/$r.git $d
   git -C $d fetch -q --prune origin
@@ -26,19 +26,21 @@ for r in impyar-backend impyar-frontend impyar-tablet; do
   git -C $d checkout -q -f --detach origin/$BR; git -C $d clean -qfdx -e secrets/
   echo "$r $(git -C $d rev-parse --short HEAD) $(git -C $d log -1 --format=%s | cut -c1-70)"
 done
-FE=$S/src/impyar-frontend   # the frontend's pages are built from its src/: if the committed pages do not match, rebuild them here
-if [ -f $FE/tools/build.mjs ] && ! $N $FE/tools/build.mjs --check >/dev/null 2>&1; then echo "impyar-frontend: committed pages differ from src/ — rebuilding them from src/"; $N $FE/tools/build.mjs; fi
-HEADS=$(for r in impyar-backend impyar-frontend impyar-tablet; do printf '%s ' "$(git -C $S/src/$r rev-parse HEAD)"; done | sed 's/ $//')
+FE=$S/src/yazd-frontend   # the frontend's pages are built from its src/: if the committed pages do not match, rebuild them here
+if [ -f $FE/tools/build.mjs ] && ! $N $FE/tools/build.mjs --check >/dev/null 2>&1; then echo "yazd-frontend: committed pages differ from src/ — rebuilding them from src/"; $N $FE/tools/build.mjs; fi
+HEADS=$(for r in yazd-backend yazd-frontend yazd-tablet; do printf '%s ' "$(git -C $S/src/$r rev-parse HEAD)"; done | sed 's/ $//')
 if [ -f $S/app/worker.js ] && [ "$HEADS" = "$(cat $S/run/deployed.txt 2>/dev/null)" ] && [ "${FORCE:-0}" != 1 ]; then
+  # stt1: an earlier run may not have installed the voice-to-text files: try again (quick when they are there; never stops a deploy)
+  [ -f $S/src/yazd-backend/ops/iran-server/stt-install.sh ] && { bash $S/src/yazd-backend/ops/iran-server/stt-install.sh $FE $S/app $( [ "$(id -u)" = 0 ] && echo implantstg ) || echo "note: voice to text files not installed (the site works without them)"; }
   echo "staging already runs exactly these commits (an earlier deploy took them): nothing to do"; echo "live md5: $(md5sum $S/app/worker.js | cut -d' ' -f1)"; echo STAGING-DEPLOY-DONE; exit 0
 fi
-B=$S/src/impyar-backend
+B=$S/src/yazd-backend
 mkdir -p $B/secrets; cp $S/secrets/local.mjs $B/secrets/local.mjs; [ -f $S/secrets/code.txt ] && cp $S/secrets/code.txt $B/secrets/code.txt
 chmod 600 $B/secrets/*
 
 TAG=stg-$(git -C $B rev-parse --short HEAD)
 OUT=$S/backups/worker-$TS.mjs
-$N $B/scripts/build-bundle.mjs $S/src/impyar-frontend $S/src/impyar-tablet $OUT --target iran --tag $TAG
+$N $B/scripts/build-bundle.mjs $S/src/yazd-frontend $S/src/yazd-tablet $OUT --target iran --tag $TAG
 $N --check $OUT
 grep -q "^const IMPORT_KEY='';" $OUT || { echo "bundle has an import key: refused"; exit 1; }
 NEW=$(md5sum $OUT | cut -d' ' -f1); LIVE=$(md5sum $S/app/worker.js 2>/dev/null | cut -d' ' -f1 || true)
@@ -46,6 +48,8 @@ echo "built $TAG md5 $NEW (running: ${LIVE:-none})"
 
 CRIT=1   # from here to the health check (and rollback) the run is not stopped halfway
 install $IO -m 644 $B/ops/iran-server/server.mjs $S/app/server.mjs
+# stt1: the page's voice-to-text files (static files only); the site works without them, so this step never stops a deploy
+bash $B/ops/iran-server/stt-install.sh $FE $S/app $( [ "$(id -u)" = 0 ] && echo implantstg ) || echo "note: voice to text files not installed (the site works without them)"
 DB=$S/data/implant.db
 Q="select 'plans',count(*) from plans union all select 'pays',count(*)||'/'||coalesce(sum(amount),0) from pays"
 C1=$( [ -f $DB ] && sqlite3 $DB "$Q" 2>/dev/null | tr '\n' ' ' || echo empty)

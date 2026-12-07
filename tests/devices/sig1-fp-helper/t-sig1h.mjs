@@ -1,4 +1,4 @@
-// sig1-h: the Windows fingerprint helper impyar-frontend/tools/fp-helper/fp-helper.ps1 (Futronic scanner, 127.0.0.1:17917) and its Node twin
+// sig1-h: the Windows fingerprint helper yazd-frontend/tools/fp-helper/fp-helper.ps1 (Futronic scanner, 127.0.0.1:17917) and its Node twin
 // tests/harness/fp-fake.mjs. On Windows the REAL helper runs (Windows PowerShell 5.1, -Mock on free ports) and is checked against the fixed contract:
 // /status, /capture (PNG, w/h, q), CORS allow / deny (403, nothing captured), preflight incl. Private-Network, busy, bad requests, Host guard,
 // 127.0.0.1 only, config.json editing, no-DLL / wrong-bitness / wrong-DLL messages in 64-bit and 32-bit PowerShell; then fp-fake must give the same
@@ -9,13 +9,13 @@
 // helper (whole-request deadline 5 s, at most 24 readers); the scanner loop (-SelfTest, scripted ftrScanAPI answers) keeps waiting on the Futronic
 // "no finger / moving finger / no frame" codes and ends only on real device errors (Persian messages); install-startup.ps1 / uninstall-startup.ps1
 // keep the "Run with PowerShell" window open with «برای بستن Enter را بزنید» at the end and on errors.
-// run: node scripts/run-test.mjs tests/devices/sig1-fp-helper/t-sig1h.mjs   (FRONTEND=<path of impyar-frontend> to override ../impyar-frontend)
+// run: node scripts/run-test.mjs tests/devices/sig1-fp-helper/t-sig1h.mjs   (FRONTEND=<path of yazd-frontend> to override ../yazd-frontend)
 import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import url from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { startFpFake, MSG } from '../../harness/fp-fake.mjs';
 
 const here = path.dirname(url.fileURLToPath(import.meta.url)), root = path.resolve(here, '..', '..', '..');
-const FE = process.env.FRONTEND ? path.resolve(process.env.FRONTEND) : path.resolve(root, '..', 'impyar-frontend');
+const FE = process.env.FRONTEND ? path.resolve(process.env.FRONTEND) : path.resolve(root, '..', 'yazd-frontend');
 const DIR = path.join(FE, 'tools', 'fp-helper'), PS1 = path.join(DIR, 'fp-helper.ps1');
 const WIN = process.platform === 'win32', WINDIR = process.env.WINDIR || 'C:\\Windows';
 let fails = 0, checks = 0;

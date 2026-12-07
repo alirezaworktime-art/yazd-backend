@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
@@ -75,10 +76,36 @@ const env = { DB };
 if (process.env.DUAL_WORKER) worker = await (await import(new URL('../dual.mjs', import.meta.url).href)).dual({ worker, env, sq, makeDB, dbFile: DBF, prep, runFile: RUN + '.dual.mjs', oldRaw });
 console.log(`implant-plan: db=${DBF} import=${process.env.IMPORT_KEY ? 'ON' : 'off'} backup=${process.env.BACKUP_HASH ? 'on' : 'off'}`);
 
+/* ---------- stt1: the page's voice-to-text files (/stt/<name>), read from APP/stt (put there by ops/iran-server/stt-install.sh) ---------- */
+// static files only (the browser turns speech into text by itself; no voice ever reaches this server). Exact names, no sub-folders.
+const STT = path.join(APP, 'stt'), STT_T = { '.js': 'application/javascript; charset=utf-8', '.gz': 'application/gzip' };
+/* the 53 MB model: at most 12 downloads at once, 8 from one address (a clinic's devices share one); a stalled download is dropped after 60 s */
+const sttN = new Map(); let sttAll = 0;
+function sttFile(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  const m = /^\/stt\/([a-z0-9][a-z0-9._-]{0,63})(?:\?.*)?$/.exec(req.url || ''); if (!m || m[1].includes('..') || m[1] === 'MANIFEST') return false;
+  const f = path.join(STT, m[1]); let st; try { st = fs.lstatSync(f); } catch { return false; }
+  if (!st.isFile()) return false;
+  const hs = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000' };
+  if (req.method === 'HEAD') { res.writeHead(200, { ...hs, 'Content-Type': STT_T[path.extname(f)] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' }); res.end(); return true; }
+  const peer = String(req.socket.remoteAddress || ''), local = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
+  const ip = String((local && req.headers['x-real-ip']) || peer), n = sttN.get(ip) || 0;
+  const big = st.size > 8 * 1048576;
+  if (big && (sttAll >= 12 || n >= 8)) { res.writeHead(503, { ...hs, 'Retry-After': '20', 'Cache-Control': 'no-store', 'Content-Type': 'text/plain' }); res.end('busy'); return true; }
+  let done = !big; if (big) { sttAll++; sttN.set(ip, n + 1); }
+  const free = () => { if (done) return; done = true; sttAll--; const k = (sttN.get(ip) || 1) - 1; if (k > 0) sttN.set(ip, k); else sttN.delete(ip); };
+  res.writeHead(200, { ...hs, 'Content-Type': STT_T[path.extname(f)] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Accel-Buffering': 'no' }); /* nginx streams it instead of keeping a copy on disk */
+  res.setTimeout(60000, () => res.destroy());
+  pipeline(fs.createReadStream(f), res, free); /* closes the file when the download ends or is cut */
+  res.on('close', free); return true;
+}
+
 /* ---------- http ---------- */
 const MAX = 25 * 1024 * 1024;
 http.createServer(async (req, res) => {
   try {
+    if (sttFile(req, res)) return;
     const chunks = []; let size = 0;
     for await (const c of req) { size += c.length; if (size > MAX) { res.writeHead(413).end(); return; } chunks.push(c); }
     const h = new Headers();

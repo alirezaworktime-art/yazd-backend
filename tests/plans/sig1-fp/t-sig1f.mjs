@@ -1,5 +1,5 @@
 // t-sig1f (page + server), work item sig1 — the patient's fingerprint next to the consent signature, with the fake helper tests/harness/fp-fake.mjs
-// (same contract as impyar-frontend/tools/fp-helper). Consent sheet box «اثر انگشت»: helper absent (Persian note how to start it), device off (its
+// (same contract as yazd-frontend/tools/fp-helper). Consent sheet box «اثر انگشت»: helper absent (Persian note how to start it), device off (its
 // error), capture (spinner, «انگشت را روی دستگاه بگذارید», thumbnail), timeout, «دوباره» (retake), finger select; optional: finalizing without it works.
 // Server: plans.fprint / plans.fprintF stored with the confirm, returned by get like sign, hidden where sign is hidden (surgery; pdfFull for every
 // role), kept by a re-finalize without a new one, copied by backup / import. PDF (buildPDF): the fingerprint next to the signature on the same page

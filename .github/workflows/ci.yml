@@ -5,15 +5,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { path: impyar-backend }
+        with: { path: yazd-backend }
       - uses: actions/checkout@v4
-        with: { repository: alirezaworktime-art/impyar-frontend, path: impyar-frontend }
+        with: { repository: alirezaworktime-art/yazd-frontend, path: yazd-frontend }
       - uses: actions/checkout@v4
-        with: { repository: alirezaworktime-art/impyar-tablet, path: impyar-tablet }
+        with: { repository: alirezaworktime-art/yazd-tablet, path: yazd-tablet }
       - uses: actions/setup-node@v4
         with: { node-version: '24' }
       - name: Build and test
-        working-directory: impyar-backend
+        working-directory: yazd-backend
         run: |
           npm install --no-audit --no-fund
           npm test

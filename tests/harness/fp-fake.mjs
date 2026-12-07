@@ -1,5 +1,5 @@
 // sig1: fake fingerprint helper for page tests on any OS — the same contract, JSON bytes and headers as
-// impyar-frontend/tools/fp-helper/fp-helper.ps1 (checked by tests/devices/sig1-fp-helper/t-sig1h.mjs against the real helper in -Mock mode).
+// yazd-frontend/tools/fp-helper/fp-helper.ps1 (checked by tests/devices/sig1-fp-helper/t-sig1h.mjs against the real helper in -Mock mode).
 //   import { startFpFake } from '../../harness/fp-fake.mjs';
 //   const fp = await startFpFake({ port: 0, device: true, delay: 300, fail: null });   // fp.url, fp.port, fp.captures, fp.set({...}), await fp.close()
 //   options: device (false: /status device false, /capture nodevice), delay (ms before a capture answers), fail ('nodevice'|'nodll'|'timeout'|'busy'|'error':
