@@ -75,7 +75,7 @@ async function fx5After(out, req, env, b) {
     if (a === 'apptSet' && b && b.ap) {
       const ap = b.ap, t = ap.task ? await db.prepare('SELECT id, kind FROM tasks WHERE id=?').bind(ap.task).first() : null;
       if (t && t.kind === 'book') { const o = ap.plan ? await getRow(db, ap.plan) : null;
-        if (req.st === 'set' || (o && (Number(o.surgN) > 0 || ['surgery', 'surgdone', 'surgpart'].includes(o.queue || '')) && !(o.queue === 'surgdone' && ['noshow', 'cancel'].includes(req.st)) /* audit2 #24 */)) await db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(nowIso(), t.id).run(); }
+        if (req.st === 'set' || (o && (Number(o.surgN) > 0 || ['surgery', 'surgdone', 'surgpart'].includes(o.queue || '')) && !(['surgdone', 'surgpart'].includes(o.queue || '') && ['noshow', 'cancel'].includes(req.st)) /* audit2 #24: an operated / partly operated patient keeps the booking task of a missed visit */)) await db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(nowIso(), t.id).run(); }
       if (ap.plan) await fx5Tidy(db, ap.plan);
     }
     if (['sendDoc', 'prosSess', 'prosSet', 'prosAct', 'labNew', 'apptSave'].includes(a)) { const pid = String(req.id || req.plan || (req.appt && req.appt.plan) || ''); if (pid) await fx5Tidy(db, pid); }

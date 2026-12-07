@@ -171,6 +171,7 @@ async function evSnap(db, plan) {
 }
 function evDiffSnap(b, a) {
   const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {}, q: b.q !== undefined && a.q !== undefined && b.q !== a.q ? b.q : undefined };
+  if (u.q !== undefined) u.q1 = a.q; /* audit2 review: the place right after the change — an undo restores it only while it is still so */
   for (const k in b.labd || {}) if (a.labd && k in a.labd && b.labd[k] !== a.labd[k]) u.labd[k] = b.labd[k];
   for (const k in b.tasks) if (k in a.tasks && (b.tasks[k][0] !== a.tasks[k][0])) u.tasks[k] = b.tasks[k];
   for (const k in b.appts) if (k in a.appts && b.appts[k] !== a.appts[k]) u.appts[k] = b.appts[k];
@@ -195,11 +196,15 @@ async function evUndo(db, req) {
   if (e.undone) return { ok: false, error: 'قبلاً برگردانده شده است.' };
   if (Date.now() - Date.parse(e.at) > 864e5) return { ok: false, error: 'بیش از یک روز گذشته؛ دیگر قابل برگرداندن نیست.' };
   const u = parse(e.undo, null); if (!u) return { ok: false, error: 'اطلاعات برگرداندن ناقص است.' };
+  if (typeof u.q === 'string' && u.q && typeof u.q1 === 'string' && (await evSnap(db, u.plan)).q !== u.q1) return { ok: false, error: EV_QMOVED };
   const ops = await evUndoOps(db, u, req.by, e.at);
+  /* audit2 review: the «returned to booking» line written inside the same change (fx5SurgCancel) is undone with it */
+  if (typeof u.q === 'string' && u.q) ops.push(db.prepare("UPDATE events SET undone=1 WHERE plan=? AND kind='fx5sc' AND undone=0 AND at>=? AND at<=?").bind(u.plan, new Date(Date.parse(e.at) - 5000).toISOString(), e.at));
   ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(e.id), bump(db), lbump(db));
   await db.batch(ops);
   return { ok: true, title: e.title, id: u.plan };
 }
+const EV_QMOVED = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
 /* the statements that put back what a snapshot diff (evDiffSnap) recorded; at = when the change was made */
 async function evUndoOps(db, u, by, at) {
   const ops = [];
@@ -215,8 +220,10 @@ async function evUndoOps(db, u, by, at) {
   else if (u.stage !== undefined && u.stage !== null) { const o = await getRow(db, u.plan); const pr = o ? parse(o.pros, null) : null; if (pr) { pr.log = (pr.log || []).filter(x => !(x.k === pr.stage && Date.parse(x.at) >= Date.parse(at) - 5000)); pr.stage = u.stage; pr.at = nowIso(); pr.log.push({ k: u.stage, at: pr.at, by: tcut(by, 60), note: 'برگردانده شد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), u.plan)); } }
   if (typeof u.q === 'string' && u.q) { /* audit2 #15: queue, surgAt and surg.fx7back / surg.finished as they were */
     const [q, sat, back, fin] = parse(u.q, []) || [], o = await getRow(db, u.plan);
-    if (o && typeof q === 'string') { const sg = parse(o.surg, null) || {}; if (back === null) delete sg.fx7back; else sg.fx7back = back; if (fin === null) delete sg.finished; else sg.finished = fin;
-      ops.push(db.prepare('UPDATE plans SET queue=?, surgAt=?, surg=? WHERE id=?').bind(q, sat || '', JSON.stringify(sg), u.plan)); } }
+    const cq = o ? (() => { const g = parse(o.surg, null) || {}; return JSON.stringify([o.queue || '', o.surgAt || '', g.fx7back === undefined ? null : g.fx7back, g.finished === undefined ? null : g.finished]); })() : '';
+    if (o && typeof q === 'string' && (typeof u.q1 !== 'string' || cq === u.q1)) { /* audit2 review: not over a later change of the place */
+      const sg0 = parse(o.surg, null), sg = sg0 || {}; if (back === null) delete sg.fx7back; else sg.fx7back = back; if (fin === null) delete sg.finished; else sg.finished = fin;
+      ops.push(db.prepare('UPDATE plans SET queue=?, surgAt=?, surg=? WHERE id=?').bind(q, sat || '', !sg0 && !Object.keys(sg).length ? o.surg : JSON.stringify(sg), u.plan)); } } /* no surg data before: kept as it was (NULL stays NULL) */
   return ops;
 }
 /* one-time: rebuild history from the audit table */
