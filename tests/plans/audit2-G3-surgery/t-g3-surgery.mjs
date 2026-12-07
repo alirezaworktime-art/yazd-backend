@@ -9,6 +9,10 @@
 //      booking task when it is due
 //  #35 «ادامه نمی‌دهد» after a done uncovering starts the prosthesis at the impression, with the impression task
 //      (page: reception's patient file of every «ادامه‌ی جراحی» patient has «ادامه‌ی جراحی نمی‌دهد»)
+//  review: #22 an overdue later uncover task is not closed by the other tooth's stage; #20 the removal line is «fail» (no bill line), a removal on
+//      the re-implant day books again, an older run's removal books nothing, the other removed tooth gets its booking back after a re-implant;
+//      #23 a pontic tooth is not listed for the re-implant; #34 a renewed hold is asked again; #35 one uncovering line, an undone uncovering does
+//      not start the prosthesis at the impression, the stop's impression line is on the uncovering day (not on the stop day's bill)
 // Run: node scripts/run-test.mjs tests/plans/audit2-G3-surgery/t-g3-surgery.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -24,6 +28,7 @@ const surg = (id, name, opt) => h.call('surgery', 'surgSave', surgQ(id, name, op
 const row = id => h.sql(`select queue, surg, pros, settle from plans where id='${id}'`)[0];
 const pros = id => { const p = row(id).pros; return p ? JSON.parse(p) : null; };
 const open = (id, kind) => h.tasks(id).filter(t => !t.done && (!kind || t.kind === kind));
+const tehranOf = s => s ? new Date(Date.parse(s) + 3.5 * 3600e3).toISOString().slice(0, 10) : '';
 const addD = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const kv = k => { const r = h.sql(`select v from kv where k='${k}'`)[0]; return r ? JSON.parse(r.v) : null; };
 const blk = async f => { try { await f(); } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 400)); } };
@@ -190,6 +195,91 @@ try {
     await surg(id, n, { finish: false, unc: 3, ht: 'cover' }); await h.travel(10);
     const r = await stop(id), p = pros(id);
     ok(r.ok && p && p.stage === 'heal' && !open(id, 'impr').length, '#35 stop with nothing uncovered: healing (unchanged)', [p, open(id)]);
+  });
+  /* ================= review ================= */
+  await blk(async () => { // #22 review: LR6 moves on (impression → lab) after UR6's uncover day has passed — UR6's uncover task / visit stay open
+    const n = 'آزمایشی دو جلسه دیرکرد', id = await mk(n);
+    await surg(id, n, { finish: false, unc: 3, imp: { LR6: IMP('cover', 'new') } });
+    await h.travel(45); await h.must('staff', 'toSurgery', { id });
+    await surg(id, n, { finish: true, unc: 3, imp: { UR6: IMP('cover', 'new') } });
+    await h.travel(47); const u1 = open(id, 'uncover').find(t => t.info === 'LR6'), a1 = h.appts(id).find(a => a.task === u1.id);
+    await h.must('staff', 'apptSet', { aid: a1.id, st: 'done', doc: 'دکتر' });
+    await h.travel(50); const u2 = h.tasks(id).find(t => t.kind === 'uncover' && t.info === 'UR6');
+    ok(u2 && !u2.done && u2.due < h.today(), '#22 review: UR6 uncover task overdue and open', u2);
+    const r = await h.call('surgery', 'prosSess', { id, work: 'impr', ty: 'impr', pt: { LR6: 'a' }, by: 'دکتر', sendId: uuid() });
+    const u2b = h.tasks(id).find(t => t.id === u2.id), a2 = h.appts(id).find(a => a.task === u2.id);
+    ok(r.ok && pros(id).stage !== 'impr' && !u2b.done && a2 && a2.st === 'set', '#22 review: LR6 impression (stage moves) does not close the overdue UR6 uncover task / visit', [r, pros(id) && pros(id).stage, u2b, a2]);
+  });
+  await blk(async () => { // #20 review: the failure line is not a stage line (no bill line); a removal on the re-implant day books again
+    const n = 'آزمایشی فیل دوباره', id = await mk(n), t0 = h.today();
+    await surg(id, n, { finish: true, imp: { UR6: IMP('heal', 'fail') } });
+    const lg = (pros(id).log || []).slice(-1)[0] || {};
+    ok(lg.k === 'fail', '#20 review: the removal line has key «fail»', lg);
+    const fs = await h.call('accountant', 'finSuggest', { id, day: t0 });
+    ok(fs && fs.ok && !(fs.lines || []).some(l => /قالبگیری|تحویل|امتحان رزین/.test(l.name)), '#20 review: no prosthesis bill line for the removal', fs && fs.lines);
+    await h.travel(92); const bt = open(id, 'book')[0]; await h.appt(id, n, 'surg', h.today(), bt.id); await h.must('staff', 'toSurgery', { id });
+    ok(!open(id, 'book').length, '#20 review: toSurgery closed the booking', open(id));
+    const r = await surg(id, n, { finish: true, imp: { UR6: IMP('heal', 'fail') } }), p = pros(id), bk = open(id, 'book');
+    ok(r.ok && p.stage === 'fail' && p.fail && tehranOf(p.fail.removed) === h.today() && p.fail.due >= addD(h.today(), 85), '#20 review: removed again — the failure is removed today, due ~3 months', p && p.fail);
+    ok(bk.length === 1 && bk[0].info === 'reimp' && bk[0].due >= addD(h.today(), 85), '#20 review: removed again — a new re-implant booking', bk);
+  });
+  await blk(async () => { // #20 review: a removal of an older surgery run (no failure record, as before the fix) is not booked by a later extra session
+    const n = 'آزمایشی فیل قدیمی', id = await mk(n);
+    await surg(id, n, { finish: true, imp: { UR6: IMP('heal', 'fail'), LR6: IMP('heal', 'new') } });
+    const p0 = pros(id); p0.fails = []; h.sql(`update plans set pros='${JSON.stringify(p0).replace(/'/g, "''")}' where id='${id}'`); h.sql(`update tasks set done=1 where plan='${id}' and kind='book'`);
+    await h.travel(20); await h.must('staff', 'toSurgery', { id });
+    const r = await surg(id, n, { finish: true, imp: { LL6: IMP('heal', 'new') } }), p = pros(id);
+    ok(r.ok && !(p.fails || []).length && !open(id, 'book').length, '#20 review: an older run\'s removal makes no booking / failure', [p && p.fails, open(id)]);
+  });
+  await blk(async () => { // #20 review: two removed failures, one re-implanted: the other gets its booking back (toSurgery closed it)
+    const n = 'آزمایشی دو فیل', id = await mk(n);
+    await surg(id, n, { finish: true, ht: 'heal', imp: { LR6: IMP('heal', 'new'), UR6: IMP('heal', 'new'), LL6: IMP('heal', 'new') } }); await h.travel(30);
+    await h.must('surgery', 'prosAct', { id, op: 'fail', cont: 1, removed: 1, months: 3, teeth: ['LR6'], note: 'لق', by: 'دکتر علویکیا', sendId: uuid() });
+    await h.must('surgery', 'prosAct', { id, op: 'fail', cont: 1, removed: 1, months: 3, teeth: ['UR6'], note: 'لق', by: 'دکتر علویکیا', sendId: uuid() });
+    ok(open(id, 'book').length === 2, '#20 review: two re-implant bookings', open(id, 'book'));
+    await h.travel(92); const bk = open(id, 'book')[0]; await h.appt(id, n, 'surg', h.today(), bk.id); await h.must('staff', 'toSurgery', { id });
+    await surg(id, n, { finish: true, imp: { LR6: IMP('heal', 'new') } }); const b2 = open(id, 'book'), p = pros(id);
+    ok((p.fails || []).some(f => (f.teeth || []).includes('LR6') && f.end) && (p.fails || []).some(f => (f.teeth || []).includes('UR6') && !f.end), '#20 review: LR6 ended, UR6 still waits', p.fails);
+    ok(b2.length === 1 && b2[0].info === 'reimp' && /UR6/.test(h.sql(`select note from tasks where id='${b2[0].id}'`)[0].note), '#20 review: UR6 gets its re-implant booking back', b2);
+  });
+  await blk(async () => { // #23 review: a removed failure made a pontic (m61 pon) waits for no re-implant: not in «پروتز بی‌نوبت»
+    const n = 'آزمایشی پونتیک', id = await mk(n);
+    await surg(id, n, { finish: true, ht: 'heal', imp: { LR6: IMP('heal', 'new'), UR6: IMP('heal', 'new'), LL6: IMP('heal', 'new') } }); await h.travel(30);
+    await h.must('surgery', 'prosAct', { id, op: 'fail', cont: 1, removed: 1, months: 3, teeth: ['UR6'], note: 'لق', by: 'دکتر علویکیا', sendId: uuid() });
+    await h.must('surgery', 'm61', { op: 'pon', id, teeth: ['UR6'], by: 'دکتر' });
+    const bk = open(id, 'book')[0]; await h.must('staff', 'taskDone', { id: bk.id, how: 'no', why: 'پونتیک شد', by: 'منشی' }); await h.travel(70);
+    const q = await h.call('staff', 'queue', { ver: '', qh: '' });
+    ok(!(q.pidle || []).some(x => x.id === id && x.stage === 'reimp'), '#23 review: a pontic tooth is not listed for the re-implant', (q.pidle || []).filter(x => x.id === id));
+  });
+  await blk(async () => { // #34 review: a renewed hold is asked about again (no old «ask»)
+    const n = 'آزمایشی ناتمام دوباره', id = await mk(n);
+    await surg(id, n, { finish: false, unc: 3, ht: 'heal' });
+    await h.must('staff', 'taskDone', { id: open(id, 'book')[0].id, how: 'no', why: 'فعلا نمی‌آید', by: 'منشی' });
+    await h.travel(105); await h.call('staff', 'queue', { ver: '', qh: '' });
+    ok(kv('m53impr:' + id) && kv('m53impr:' + id).ask, '#34 review: asked once', kv('m53impr:' + id));
+    const b2 = open(id, 'book')[0]; await h.appt(id, n, 'surg', h.today(), b2.id); await h.must('staff', 'toSurgery', { id });
+    await surg(id, n, { finish: false, unc: 3, imp: { LL6: IMP('heal', 'new') } });
+    const k = kv('m53impr:' + id); ok(k && k.due && !k.ask, '#34 review: the renewed hold has no old «ask»', k);
+  });
+  await blk(async () => { // #35 review: uncover task «انجام شد» while the surgery is open: one uncovering line; undone → the stop does not start at the impression
+    const n = 'آزمایشی آنکاوری برگشت', id = await mk(n);
+    await surg(id, n, { finish: false, unc: 3, ht: 'cover' }); await h.travel(95);
+    const ut = open(id, 'uncover')[0]; await h.must('staff', 'taskDone', { id: ut.id, how: 'did', by: 'منشی' });
+    const p1 = pros(id), nl = ((p1 && p1.log) || []).filter(l => /^آنکاوری — دندان/.test(l.note || '')).length;
+    ok(kv('m53impr:' + id) && kv('m53impr:' + id).unc && nl === 1, '#35 review: held by the uncovering, one uncovering line', [kv('m53impr:' + id), p1 && p1.log]);
+    const u = await h.call('staff', 'taskDone', { id: ut.id, undo: 1 });
+    ok(u && u.ok !== false && !h.appts(id).some(a => a.kind === 'uncover' && a.st === 'done'), '#35 review: the uncovering is undone', [u, h.appts(id).filter(a => a.kind === 'uncover')]);
+    const r = await stop(id), p = pros(id);
+    ok(r.ok && p && p.stage === 'heal' && !open(id, 'impr').length && !kv('m53impr:' + id), '#35 review: after the undo the stop starts at healing, no impression task', [p && p.stage, open(id), kv('m53impr:' + id)]);
+  });
+  await blk(async () => { // #35 review: the stop's impression line is dated on the uncovering day, not a line of the stop day's bill
+    const n = 'آزمایشی آنکاوری قبض', id = await mk(n);
+    await surg(id, n, { finish: false, unc: 3, ht: 'cover' }); await h.travel(95);
+    const uc = h.appts(id).find(x => x.kind === 'uncover' && x.st === 'set'), ud = uc.day <= h.today() ? uc.day : h.today(); await h.must('staff', 'apptSet', { aid: uc.id, st: 'done', doc: 'دکتر' });
+    await h.travel(5); const r = await stop(id), p = pros(id), li = (p.log || []).find(l => l.k === 'impr');
+    ok(r.ok && p.stage === 'impr' && li && tehranOf(li.at) === ud, '#35 review: impression stage line on the uncovering day', li);
+    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() });
+    ok(fs && fs.ok && !(fs.lines || []).some(l => /قالبگیری/.test(l.name)), '#35 review: no impression line in the stop day\'s bill', fs && fs.lines);
   });
 } catch (e) { bad++; console.log('ERR', e && e.stack || e) } finally { h.stop() }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

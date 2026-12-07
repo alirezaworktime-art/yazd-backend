@@ -210,7 +210,7 @@ async function pr2Idle(db, td) {
   // an open task hides the patient only when it is the task for the step they need
   const covered = (plan, need, kind) => (TK[plan] || []).some(x => x.kind === 'labready' ? PR2_TEST.includes(need) || need === 'deliv' : x.kind === 'impr' ? need === 'impr' : x.kind === 'pfail' ? need === 'fail' : x.kind === 'repair' ? need === 'repair' : x.kind === 'book' ? need === 'reimp' : x.kind === 'reno' ? (x.info === kind || (kind === 'rabt' && x.info === 'rscr')) : false);
   const out = [];
-  const rf = pr => (pr.fails || []).some(f => f && f.cont && f.removed && !f.end); /* audit2 #23 */
+  const rfOf = f => f && f.cont && f.removed && !f.end && !f.pon && !f.wo, rf = pr => (pr.fails || []).some(rfOf); /* audit2 #23 (review: a tooth made a pontic / left out by m61 waits for nothing) */
   for (const o of pl) {
     if (o._rf || pr2InDis(o)) continue;
     const pr = parse(o.pros, {}) || {}, st = pr.stage, days = pr.at ? Math.floor((Date.now() - Date.parse(pr.at)) / 864e5) : 0, phone = ((parse(o.data, {}).h) || {}).phone || '';
@@ -225,7 +225,7 @@ async function pr2Idle(db, td) {
   for (const o of pl) {
     if (inOut.has(o.id) || pr2InDis(o)) continue; const pr = parse(o.pros, {}) || {}; if (pr.stage === 'fail' || !rf(pr)) continue;
     if (covered(o.id, 'reimp', 'surg') || ['surg', 'tooth', 'soft'].some(k => FA.has(o.id + '|' + k))) continue;
-    const f = (pr.fails || []).filter(x => x && x.cont && x.removed && !x.end).sort((a, b) => String(a.removed).localeCompare(String(b.removed)))[0] || {};
+    const f = (pr.fails || []).filter(rfOf).sort((a, b) => String(a.removed).localeCompare(String(b.removed)))[0] || {};
     out.push({ id: o.id, name: o.name, phone: ((parse(o.data, {}).h) || {}).phone || '', stage: 'reimp', days: f.removed ? Math.floor((Date.now() - Date.parse(f.removed)) / 864e5) : 0, kind: 'surg', type: pr2Type(pr), rk: '' });
   }
   return out;

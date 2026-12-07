@@ -90,6 +90,8 @@ async function m61(db, req, role) {
       const r = await prosAct0(db, { id: o.id, op: 'fail', teeth: h.teeth, cont: dec === 'stop' ? 0 : 1, removed: !!req.removed, months: req.months, note: tcut(req.note, 300) || L[dec], by });
       if (r && r.ok === false) return r;
       const p2 = parse((await getRow(db, o.id)).pros, null) || {}; Object.keys(pr).forEach(k => { delete pr[k]; }); Object.assign(pr, p2);
+      /* audit2 review: «بدون این دندان» — the failure waits for no re-implant (as f.pon for «پونتیک»): not listed / re-booked for it */
+      if (dec === 'wo') (pr.fails || []).forEach(f => { if (f && f.cont && !f.end && (f.teeth || []).some(k => h.teeth.includes(k))) f.wo = 1; });
     }
     pr.hold = null; delete pr.hold; pr.holds = (pr.holds || []).concat([Object.assign({}, h, { end: now, dec, decBy: by })]).slice(-10);
     await save('نظر جراح (' + by + '): ' + L[dec] + ' — دندان ' + h.teeth.join('، ') + (req.note ? ' — ' + tcut(req.note, 200) : ''));

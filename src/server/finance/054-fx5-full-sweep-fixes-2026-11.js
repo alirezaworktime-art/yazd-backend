@@ -20,9 +20,13 @@ async function fx5Tidy(db, planId) {
   const later = t => t.kind !== 'suture' && AK.some(u => u.kind === t.kind && u.id !== t.id && String(u.created || '') < String(t.created || ''));
   const uncT = new Set(Object.keys(pr.unc || {})); A.forEach(a => { if (a.kind === 'uncover') TH(a.info).forEach(k => uncT.add(k)); });
   const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); return tT.length && aT.length ? tT.every(k => aT.includes(k)) : String(t.due || '') <= a.day; };
+  /* audit2 review: the stage closes a later session's task that names its teeth only when those teeth are done (uncovering: uncovered; impression: their
+     per-tooth stage is past the impression) — not by its due day; the due day is used only when the task names no teeth */
+  const P = pr.stage ? pr2Path(pr2Type(pr)) : [], iI = P.indexOf('impr'), ts = pr.ts && typeof pr.ts === 'object' ? pr.ts : {};
+  const tDone = (t, tT) => t.kind === 'uncover' ? tT.every(k => uncT.has(k)) : tT.every(k => iI >= 0 && P.indexOf(ts[k]) > iI);
   for (const t of T) {
     const td = tehranDay(t.created) || '0000-00-00', lv = FX5_LV[t.kind], lt = later(t), tT = TH(t.info);
-    const hit = A.some(a => FX5_LV[a.kind] >= lv && a.day >= td && (!lt || covers(a, t))) || (prLv >= lv && String(pr.at || '') >= String(t.created || '') && (!lt || String(t.due || '') <= today || (tT.length > 0 && tT.every(k => uncT.has(k)))));
+    const hit = A.some(a => FX5_LV[a.kind] >= lv && a.day >= td && (!lt || covers(a, t))) || (prLv >= lv && String(pr.at || '') >= String(t.created || '') && (!lt || (tT.length ? tDone(t, tT) : String(t.due || '') <= today)));
     if (!hit) continue;
     ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, 'انجام شد (مرحله‌ی بعد ثبت شد)', t.id), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id));
   }
@@ -113,7 +117,7 @@ async function fx5SurgCancel(db, req, role) {
   else if (to === 'surgpart') { if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'book', td, 'cont')); title = 'جلسه‌ی امروز جراحی انجام نشد؛ بیمار به «ادامه‌ی جراحی» برگشت'; }
   else { title = 'جلسه‌ی اضافه‌ی جراحی انجام نشد؛ بیمار به «جراحی‌شده» برگشت';
     /* audit2 #23: a re-implant that did not happen keeps its booking (toSurgery closed it): an open removed failure gets the «reimp» booking task again */
-    const pr = parse(o.pros, null) || {}, rf = (pr.stage === 'fail' && pr.fail && pr.fail.removed) || (pr.fails || []).some(f => f && f.cont && f.removed && !f.end);
+    const pr = parse(o.pros, null) || {}, rf = (pr.stage === 'fail' && pr.fail && pr.fail.removed) || (pr.fails || []).some(f => f && f.cont && f.removed && !f.end && !f.pon && !f.wo); /* review: not a tooth made a pontic / left out (m61) */
     if (rf && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) { ops.push(taskIns(db, o, 'book', td, 'reimp')); title += '؛ نوبت‌دهی کاشت دوباره برگشت'; } }
   ops.push(db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'fx5sc', 'plan', title, tcut(why, 500)), bump(db));
   await db.batch(ops);

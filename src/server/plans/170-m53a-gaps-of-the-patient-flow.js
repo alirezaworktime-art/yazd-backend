@@ -18,11 +18,15 @@ const m53Teeth = (a, b) => [...new Set(String(a || '').split(',').concat(String(
 async function m53Hold(db, id) {
   const t = await db.prepare(`SELECT id, due, info FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(id).first(); if (!t) return;
   const k = parse(await kvGet(db, 'm53impr:' + id), null) || {}, due = k.due && k.due > t.due ? k.due : t.due;
-  await db.batch([kvSet(db, 'm53impr:' + id, JSON.stringify(Object.assign({}, k, { due, info: m53Teeth(k.info, t.info) }))), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id), db.prepare('DELETE FROM tasks WHERE id=?').bind(t.id), bump(db)]);
+  /* audit2 review: a renewed hold is asked about again (m53Tick «ask» is dropped), and it is no longer only an uncovering's hold («unc» dropped) */
+  const { ask, unc, ...k0 } = k;
+  await db.batch([kvSet(db, 'm53impr:' + id, JSON.stringify(Object.assign({}, k0, { due, info: m53Teeth(k.info, t.info) }))), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id), db.prepare('DELETE FROM tasks WHERE id=?').bind(t.id), bump(db)]);
 }
 async function m53Release(db, id) {
   const k = parse(await kvGet(db, 'm53impr:' + id), null); if (!k || !k.due) return;
   const o = await getRow(db, id), ops = [db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id)];
+  /* audit2 review: a hold made only by an uncovering (m53UncHold) that was undone since (no done uncovering visit, no uncovered teeth) brings nothing back */
+  if (k.unc && !(await m53UncLive(db, o))) { ops.push(bump(db)); await db.batch(ops); return; }
   const t = await db.prepare(`SELECT id, due, info FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(id).first();
   if (t) { const due = t.due > k.due ? t.due : k.due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(due, m53Teeth(k.info, t.info), t.id), db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set'`).bind(due, t.id)); }
   else if (o) { const tid = uuid(), now = nowIso(), h = (parse(o.data, {}) || {}).h || {}, ph = tcut(h.phone, 30);
@@ -38,8 +42,16 @@ async function m53UncHold(db, o, a, aid, by) {
   const T = String((tk && tk.info) || '').split(',').map(x => x.trim()).filter(k => /^[UL][RL][1-8]$/.test(k)).slice(0, 32), td = tehranDay();
   let due = addDays(14); if (new Date(due + 'T12:00:00Z').getUTCDay() === 5) due = addDays(15);
   const k = parse(await kvGet(db, 'm53impr:' + o.id), null) || {};
-  await db.batch([kvSet(db, 'm53impr:' + o.id, JSON.stringify(Object.assign({}, k, { due: k.due && k.due > due ? k.due : due, info: m53Teeth(k.info, T.join(',')), uday: k.uday || td }))), bump(db)]);
-  if (T.length) await p5Unc(db, o.id, T, by);
+  /* audit2 review: a new hold is asked about again («ask» dropped); «unc» marks a hold made only by this uncovering, checked by m53Release / surgStop */
+  const { ask, ...k0 } = k, nu = !k.due || !!k.unc;
+  await db.batch([kvSet(db, 'm53impr:' + o.id, JSON.stringify(Object.assign({}, k0, { due: k.due && k.due > due ? k.due : due, info: m53Teeth(k.info, T.join(',')), uday: k.uday || td }, nu ? { unc: 1 } : {}))), bump(db)]);
+  if (T.length) await p5Unc(db, o.id, T, by); /* p5Unc skips teeth already recorded today (the caller records them too) */
+}
+/* audit2 review: an uncovering is still on record — a done uncovering visit, or uncovered teeth in the prosthesis record */
+async function m53UncLive(db, o) {
+  if (!o) return false; const p = parse(o.pros, null);
+  if (p && p.unc && Object.keys(p.unc).length) return true;
+  return !!(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='uncover' AND st='done' LIMIT 1").bind(o.id).first());
 }
 /* surgSave: the m53a part (m53Hold / m53Release after a saved session) is inside the single definition (surgery/024) */
 /* surgStop: the m53a part (m53Release) is inside the single definition (surgery/038) */

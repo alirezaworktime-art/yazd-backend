@@ -77,8 +77,11 @@ async function p5AfterSurg(db, req) {
     let ch = false; const now = nowIso();
     pr.fails.forEach(f => { if (f.cont && !f.end && (f.teeth || []).some(k => placed.has(k))) { f.end = now; f.res = 'reimp'; ch = true; } });
     if (!ch) break pa5;
-    const left = pr.fails.some(f => f.cont && f.removed && !f.end); /* audit2 #20: another removed tooth still waits for its re-implant: its booking stays */
-    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), ...(left ? [] : [db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book' AND info='reimp'`).bind(now, 'کاشت دوباره انجام شد', o.id)]), bump(db)]);
+    const L = pr.fails.filter(f => f && f.cont && f.removed && !f.end && !f.pon && !f.wo), left = L.length > 0; /* audit2 #20: another removed tooth still waits for its re-implant: its booking stays */
+    /* audit2 review: toSurgery closed every booking task — the tooth still waiting gets its re-implant booking again (its own due day, not before today) */
+    let rb = []; if (left && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) { const f0 = L.slice().sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')))[0], td = tehranDay();
+      rb = p5ReimpOps(db, o, pr, f0.months || 3, (req.session || {}).by || '', [...new Set(L.flatMap(f => f.teeth || []))], f0.due && f0.due > td ? f0.due : td).ops; }
+    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), ...(left ? rb : [db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book' AND info='reimp'`).bind(now, 'کاشت دوباره انجام شد', o.id)]), bump(db)]);
   }
   /* fix7c A3: re-implant after a partial failure — the tooth is back on the chart; a delivered case reopens at the healing stage */
   if (!p0 || !Array.isArray(p0.fails)) return;
@@ -134,8 +137,8 @@ async function prosAct0(db, req) {
   }
   return r;
 }
-function p5ReimpOps(db, o, pr, months, by, teeth) {
-  const due = addMonths(months), id = uuid(), ops = [];
+function p5ReimpOps(db, o, pr, months, by, teeth, due0) { /* due0: a given due day (a booking given back), else months ahead */
+  const due = due0 || addMonths(months), id = uuid(), ops = [];
   ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)').bind(id, o.id, o.name || '', tcut((parse(o.data, {}).h || {}).phone, 30), 'book', due, 'کاشت دوباره' + (teeth && teeth.length ? ' — دندان ' + teeth.join('، ') : '') + ' · ' + pr2N(months) + ' ماه بعد از برداشتن', tcut(by, 60), nowIso(), 'reimp'));
   return { ops, due };
 }
@@ -255,7 +258,8 @@ async function apptSet(db, req) {
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Set(); (sg.sessions || []).forEach(s => Object.keys(s.imp || {}).forEach(k => all.add(k)));
-  const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v)); if (!T.length) return; const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(by, 60) }; });
+  const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && tehranDay(pr.unc[v].at) === td)); if (!T.length) return; /* audit2 review: already recorded today (two callers of one uncovering) — no second line */
+  const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(by, 60) }; });
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
 }
