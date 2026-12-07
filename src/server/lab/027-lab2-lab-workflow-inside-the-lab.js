@@ -30,7 +30,7 @@ async function l2Init(db) {
     for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   }
   { const r = await db.prepare('SELECT id FROM labs WHERE no IS NULL ORDER BY created').all();
-    if (r.results.length) { let n = Number((await db.prepare('SELECT MAX(no) m FROM labs').first() || {}).m) || 1000; await db.batch(r.results.map(x => db.prepare('UPDATE labs SET no=? WHERE id=?').bind(++n, x.id))); } }
+    if (r.results.length) { let n = Math.max(Number((await db.prepare('SELECT MAX(no) m FROM labs').first() || {}).m) || 1000, await m33Hw(db, 'labs')); /* audit2 #13 */ await db.batch(r.results.map(x => db.prepare('UPDATE labs SET no=? WHERE id=?').bind(++n, x.id))); } }
   L2_READY = true;
 }
 const l2bump = db => kvSet(db, 'l2ver', String(Date.now()));

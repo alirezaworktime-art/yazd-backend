@@ -25,7 +25,7 @@ try { L6_STAT.mrj = "json_extract(l.data,'$.mrj') IS NOT NULL"; } catch (e) { co
     if (!free && payer === 'acct' && !d.acct) return { ok: false, error: 'طرف حساب این سفارش مشخص نیست؛ پرداخت‌کننده را «لابراتوار» بگذارید یا اول طرف حساب سفارش را تعیین کنید.' };
     const ops = []; let inv = '';
     if (!free && payer === 'acct') { inv = uuid(); const t = 'هزینه‌ی مرجوعی سفارش ' + (l.no || '');
-      ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_inv),?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0)`).bind(inv, l.id, String(d.acct), now, tehranDay(), JSON.stringify([{ t, q: 1, u: 'item', p: cost, b: 0, amt: cost }]), cost, cost, t, tcut(me.name, 60), now)); }
+      ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct) VALUES (?,${m33NoNext('lab_inv')},?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0)`).bind(inv, l.id, String(d.acct), now, tehranDay(), JSON.stringify([{ t, q: 1, u: 'item', p: cost, b: 0, amt: cost }]), cost, cost, t, tcut(me.name, 60), now)); }
     d.mrj = { at: now, by: tcut(me.name, 60), free: free ? 1 : 0, cost, payer: free ? '' : payer, note, inv };
     log.push({ st: '', at: now, by: tcut(me.name, 60), note: 'مرجوع سفارش: ' + (free ? 'بازگشت رایگان' : 'هزینه ' + cost + ' — پرداخت‌کننده: ' + (payer === 'lab' ? 'لابراتوار' : (d.acctName || 'طرف حساب'))) + (note ? ' — ' + note : ''), lab: 1 });
     ops.push(db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db));
