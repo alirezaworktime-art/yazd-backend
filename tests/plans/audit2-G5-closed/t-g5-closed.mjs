@@ -186,10 +186,13 @@ try {
     const o = await h.must('staff', 'm54Close', { id, op: 'open', by: 'منشی' });
     ok(o.back.t === 1 && open(id, 'book').some(t => t.id === bk.id), 'rv: old-style close: its book task comes back', [o, h.tasks(id)]);
     ok(/قدیمی/.test((evs(id).slice(-1)[0] || {}).detail || ''), 'rv: old-style close: history says the appointments stay', evs(id));
-    // a payok already allowed while closed stays closed
+    // a payok already allowed while closed stays closed — since audit2 #10 (M4) a close leaves money tasks open, so this is a close from before
+    // #10 that closed the payok (the task closed by the close and listed in c.t, as such a close left it)
     const nm2 = 'آزمایشی بسته بازبین ط', id2 = await mk(nm2);
     h.sql(`insert into tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) values ('${uuid()}','${id2}','آزمایشی','09130000000','payok','${h.today()}',0,'','','','${new Date().toISOString()}','surg')`);
     await close(id2, 'other', 'اشتباه'); h.sql(`insert into kv (k,v) values ('fx4ok:${id2}:surg','{"at":"x","why":"t"}')`);
+    { const k = JSON.parse(h.sql(`select v from kv where k='m54c:${id2}'`)[0].v), pk = open(id2, 'payok')[0]; ok(pk, 'rv: (#10) the close left the payok open', h.tasks(id2));
+      h.sql(`update tasks set done=1, doneAt='${k.at}', note='پرونده بسته شد: سایر' where id='${pk.id}'`); k.t.push([pk.id, '', k.at]); h.sql(`update kv set v='${JSON.stringify(k).replace(/'/g, "''")}' where k='m54c:${id2}'`); }
     await h.must('staff', 'm54Close', { id: id2, op: 'open', by: 'منشی' });
     ok(!open(id2, 'payok').length && open(id2, 'book').length === 1, 'rv: payok already allowed is not put back; book is', h.tasks(id2));
   });

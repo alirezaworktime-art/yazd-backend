@@ -1,0 +1,119 @@
+// t-m4-closed-money: audit2 group M4 — report item #10 (raw 32). Fake patients only.
+//  #10 closing a file (m54Close) never hides or stops money work:
+//      - m54Close {op:'check'} (read only, not in the change log) tells the page what is still open: waiting / bounced cheques, open refund, debt
+//      - closing leaves money tasks (collect, chqdue, payok, payokl, paylost) open; other tasks are closed as before
+//      - queue0 keeps the money lists of a closed file (consultant chq / rfd, reception settle, money tasks), each row marked m54cl; the card and
+//        non-money work stay out of the lists as before
+//      - the tick still makes the overdue-cheque task (chqdue) and the «payok» reminder (payokl) for a closed file; neither reopens it
+//      - money amounts never change
+//      - page: the close sheet shows the warning first (no refusal) and the closed-file mark on a money task; 1400 / 375, light / dark
+// Run: node scripts/run-test.mjs tests/plans/audit2-M4-closed-money/t-m4-closed-money.mjs
+import { createRequire } from 'node:module';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid } = A;
+const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
+const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
+const blk = async f => { try { await f(); } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 600)); } };
+const day = n => new Date(Date.now() + (h.off() + n) * 864e5 + 3.5 * 36e5).toISOString().slice(0, 10);
+const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id };
+const chq = (id, amount, due, no) => h.must('consultant', 'payAdd', { id, pid: 'm4-' + uuid(), pay: { kind: 'chq', amount, due, no, bank: 'ملی', part: 's', by: 'مشاور', note: 'قسط' }, sendId: uuid() });
+const task = (id, kind, info = '', ago = 0, due = '') => h.sql(`insert into tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) values ('${uuid()}','${id}',(select name from plans where id='${id}'),'09130000000','${kind}','${due || h.today()}',0,'','','','${new Date(Date.now() + (h.off() - ago) * 864e5).toISOString()}','${info}')`);
+const close = (id, reason = 'done') => h.must('staff', 'm54Close', { id, op: 'close', reason, note: '', by: 'منشی' });
+const check = id => h.must('staff', 'm54Close', { id, op: 'check' });
+const isClosed = id => h.sql(`select k from kv where k='m54c:${id}'`).length === 1;
+const open = (id, kind) => h.tasks(id).filter(t => !Number(t.done) && (!kind || t.kind === kind));
+const money = () => h.sql(`select (select count(*) from pays) n, (select coalesce(sum(amount),0) from pays) s, (select group_concat(st) from pays) g, (select coalesce(sum(amount),0) from refunds) r, (select group_concat(st) from refunds) rg`)[0];
+const q = role => h.call(role, 'queue', { ver: '', qh: '' });
+const N = ['آزمایشی مالی بسته الف', 'آزمایشی مالی بسته ب', 'آزمایشی مالی بسته ج', 'آزمایشی مالی بسته د', 'آزمایشی مالی بسته ه'];
+try {
+  const m0 = money();
+  /* ================= the sheet's check, the close, the lists ================= */
+  let idA = '', idC = '';
+  await blk(async () => {
+    const id = idA = await mk(N[0]), ctl = idC = await mk(N[1]);
+    await chq(id, 15000000, day(3), '111222'); await chq(ctl, 15000000, day(3), '333444');
+    task(id, 'collect', 'مانده'); task(id, 'payok', 'surg', 4);
+    h.sql(`insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values ('${uuid()}','${id}','${N[0]}',2000000,'استرداد آزمایشی','open','مشاور','${new Date().toISOString()}','','','','')`);
+    const mA = money(), au0 = h.sql(`select count(*) n from audit`)[0].n, ev0 = h.sql(`select count(*) n from events where plan='${id}'`)[0].n;
+    const c = await check(id);
+    ok(c.w && c.w.chq === 1 && c.w.chqS === 15000000 && c.w.bnc === 0 && c.w.rfd === 1 && c.w.rfdS === 2000000, '#10 check: 1 waiting cheque (15,000,000) and the open refund (2,000,000)', c);
+    ok(c.w && c.w.debt > 0, '#10 check: the debt as the debtors list counts it (paid / cheque given, rest > 0)', c);
+    ok(!isClosed(id) && h.sql(`select count(*) n from audit`)[0].n === au0 && h.sql(`select count(*) n from events where plan='${id}'`)[0].n === ev0, '#10 check: changes nothing, no change-log / history line');
+    const cs = await h.call('surgery', 'm54Close', { id, op: 'check' }); ok(cs.ok === false && !cs.w, '#10 check: surgery role refused as before (no wider access)', cs);
+    const cc = await h.call('consultant', 'm54Close', { id, op: 'check' }); ok(cc.ok && cc.w && cc.w.chq === 1, '#10 check: consultant may check (as he may close)', cc);
+    const bk = open(id, 'book'); ok(bk.length === 1, 'setup: the patient has an open booking task', h.tasks(id));
+    const r = await close(id); ok(r.c && isClosed(id), '#10 close is not refused with an open cheque / refund / debt', r);
+    ok(open(id, 'collect').length === 1 && open(id, 'payok').length === 1, '#10 close: money tasks (collect, payok) stay open', h.tasks(id));
+    ok(!open(id, 'book').length, 'close: the booking task is closed as before', h.tasks(id));
+    const k = JSON.parse(h.sql(`select v from kv where k='m54c:${id}'`)[0].v); ok(!k.t.some(x => open(id).some(t => t.id === x[0])), 'close: the open money tasks are not in the close list', k.t);
+    const qc = await q('consultant'), qs = await q('staff');
+    const cr = (qc.chq || []).filter(x => x.plan === id), rr = (qc.rfd || []).filter(x => x.plan === id);
+    ok(cr.length === 1 && cr[0].m54cl === 1 && Number(cr[0].amount) === 15000000, '#10 lists: the cheque stays in the consultant\'s cheques, marked closed', qc.chq);
+    ok(rr.length === 1 && rr[0].m54cl === 1, '#10 lists: the open refund stays in the consultant\'s refunds, marked closed', qc.rfd);
+    const tk = (qs.tasks || []).filter(x => x.plan === id);
+    ok(tk.some(x => x.kind === 'collect' && x.m54cl === 1) && tk.some(x => x.kind === 'payok' && x.m54cl === 1), '#10 lists: reception sees the money tasks, marked closed', tk);
+    ok(!tk.some(x => x.kind === 'book') && !(qs.items || []).some(x => x.id === id), 'lists: no card and no booking work for the closed file (as before)', tk);
+    ok((qc.chq || []).some(x => x.plan === ctl && !x.m54cl) && !(qs.tasks || []).some(x => x.plan === ctl && x.m54cl), 'lists: an open file is not marked', qc.chq);
+    const w = await h.where(id); ok(w.includes('consultant:chq') && w.includes('consultant:rfd') && w.includes('staff:tasks') && !w.includes('staff:card'), '#10 where: chq, rfd, money tasks; no card', w);
+    const mB = money(); ok(mA.n === mB.n && mA.s === mB.s && mA.g === mB.g && mA.r === mB.r && mA.rg === mB.rg, '#10 money unchanged by check / close', [mA, mB]);
+  });
+  /* ================= the tick: chqdue / payokl for a closed file, no reopen ================= */
+  await blk(async () => {
+    const id = idA, ctl = idC; const mA = money();
+    await h.travel(8); for (const r of ['staff', 'consultant', 'manager']) await q(r);
+    ok(open(id, 'chqdue').length === 1, '#10 tick: the overdue-cheque task is made for the closed file', h.tasks(id));
+    ok(open(ctl, 'chqdue').length === 1, 'tick: and for the open control file (as before)', h.tasks(ctl));
+    ok(open(id, 'payokl').length === 1, '#10 tick: the «payok» reminder (payokl) is made for the closed file', h.tasks(id));
+    ok(isClosed(id), '#10 tick: an automatic money reminder does not reopen the file', JSON.parse(h.sql(`select v from kv where k='m54closed'`)[0].v));
+    const ev = h.sql(`select title from events where plan='${id}' and kind='m54Close'`); ok(!ev.some(e => /باز شد/.test(e.title)), 'tick: no reopen history line', ev);
+    const qs = await q('staff'), tk = (qs.tasks || []).filter(x => x.plan === id);
+    ok(tk.some(x => x.kind === 'chqdue' && x.m54cl === 1) && tk.some(x => x.kind === 'payokl' && x.m54cl === 1), '#10 lists: reception sees chqdue / payokl of the closed file', tk);
+    await h.travel(8); await q('staff'); ok(open(id, 'chqdue').length === 1, 'tick: one chqdue, not one per week while it is open', h.tasks(id).filter(t => t.kind === 'chqdue'));
+    const mB = money(); ok(mA.n === mB.n && mA.s === mB.s && mA.g === mB.g, '#10 money unchanged by the tick', [mA, mB]);
+    const o = await h.must('staff', 'm54Close', { id, op: 'open', by: 'منشی' }); ok(o.back && !isClosed(id), 'open: the file opens', o);
+    ok(open(id, 'chqdue').length === 1 && open(id, 'collect').length === 1 && open(id, 'payok').length === 1, 'open: money tasks not doubled', h.tasks(id));
+    const qs2 = await q('staff'); ok(!(qs2.tasks || []).some(x => x.plan === id && x.m54cl), 'open: rows no longer marked closed', (qs2.tasks || []).filter(x => x.plan === id));
+  });
+  /* ================= bounced cheque, settlement list, a file without open money ================= */
+  await blk(async () => {
+    const id = await mk(N[2]); await chq(id, 9000000, day(1), '555666'); h.sql(`update pays set st='bounce' where plan='${id}' and kind='chq'`);
+    const c = await check(id); ok(c.w.bnc === 1 && c.w.bncS === 9000000 && c.w.chq === 0, '#10 check: the bounced cheque', c);
+    await close(id, 'moved'); const qc = await q('consultant'); ok((qc.chq || []).some(x => x.plan === id && x.st === 'bounce' && x.m54cl === 1), '#10 lists: the bounced cheque of a closed file stays', qc.chq);
+    const id2 = await mk(N[3]); h.sql(`update plans set settle='pending', surg='{"diff":5000000,"finishedAt":"2026-01-01T08:00:00.000Z"}' where id='${id2}'`);
+    await h.must('staff', 'm54Close', { id: id2, op: 'close', reason: 'else', note: '', by: 'منشی' });
+    const qs = await q('staff'); const st = (qs.settle || []).filter(x => x.id === id2); ok(st.length === 1 && st[0].m54cl === 1 && st[0].diff === 5000000, '#10 lists: reception\'s surgery-cost settlement stays for a closed file', qs.settle);
+    const id3 = await mk(N[4]); const c3 = await check(id3); ok(c3.w && !c3.w.chq && !c3.w.bnc && !c3.w.rfd && !c3.w.debt, 'check: a file with nothing open in money gives zeros (no warning)', c3);
+  });
+  { const m1 = money(); ok(Number(m1.s) === Number(m0.s) + 15000000 * 2 + 9000000 && Number(m1.r) === Number(m0.r) + 2000000, 'money: only the test cheques / refund were added; no amount lost', [m0, m1]); }
+  /* ================= page ================= */
+  const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const login = async (role, vw = 1400, vh = 900, dark = false) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };
+  const shot = (p, n) => p.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m4-' + n + '.png' });
+  const fits = p => p.evaluate(() => { const s = [...document.querySelectorAll('#m54ClSh .in, #m54ClW')].filter(x => x.offsetParent); return document.documentElement.scrollWidth <= innerWidth + 1 && s.every(i => i.scrollWidth <= i.clientWidth + 1) });
+  try {
+    for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) { await blk(async () => {
+      const tag = vw + (dark ? '-dark' : '-light'), nm = 'آزمایشی صفحه مالی ' + tag, id = await mk(nm), nm0 = 'آزمایشی صفحه بی‌حساب ' + tag, id0 = await mk(nm0);
+      await chq(id, 12000000, day(5), '7788' + vw); task(id, 'collect', 'مانده', 0, new Date(Date.now() - 864e5 + 3.5 * 36e5).toISOString().slice(0, 10)); /* due yesterday on the browser's own clock (the server's runs ahead) */
+      const { cx, p } = await login('staff', vw, vh, dark);
+      await p.evaluate(([i, n]) => openFile(i, n), [id, nm]); await W(2500);
+      await p.click('#m54CloseB'); await W(1500);
+      const v = await p.evaluate(() => { const w = document.getElementById('m54ClW'), g = document.getElementById('m54CloseGo'); return { t: w ? w.textContent : '', cls: w ? w.className : '', dis: g ? g.disabled : null } });
+      ok(/حساب باز دارد/.test(v.t) && /چک در انتظار وصول/.test(v.t) && /۱۲٬۰۰۰٬۰۰۰ تومان/.test(v.t) && /بدهی بیمار/.test(v.t) && /m54w on/.test(v.cls), 'page ' + tag + ': close sheet warns first: waiting cheque with amount, debt', v);
+      ok(v.dis === false, 'page ' + tag + ': warning only — «بستن پرونده» can be pressed', v);
+      ok(await fits(p), 'page ' + tag + ': close sheet fits (no side scroll)'); await shot(p, 'warn-' + tag);
+      await p.selectOption('#m54Why', 'done'); await p.click('#m54CloseGo'); await W(1500);
+      ok(isClosed(id) && open(id, 'collect').length === 1, 'page ' + tag + ': closed from the page; collect stays open', h.tasks(id));
+      await p.evaluate(() => { try { pollQ(true) } catch (e) { } }); await W(2500);
+      const mk4 = await p.evaluate(n => { const L = [...document.querySelectorAll('.item.task')].filter(x => x.textContent.includes(n)); return L.map(x => ({ t: x.textContent, vis: !!x.offsetParent })) }, nm);
+      ok(mk4.length && mk4.every(x => /پرونده بسته است؛ این کار مالی باز می‌ماند/.test(x.t)), 'page ' + tag + ': reception task of the closed file shows the closed mark', mk4);
+      await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => { x.hidden = true })); /* the patient file and the close sheet */
+      await p.click('[data-tile="fol"]').catch(() => null); await W(800);
+      const el = await p.$(`.item.task:has-text("${nm}")`); ok(el && await el.isVisible(), 'page ' + tag + ': the money task of the closed file is shown under «پیگیری‌ها»'); if (el && await el.isVisible()) { await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m4-task-' + tag + '.png' }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page ' + tag + ': task list fits'); }
+      await p.evaluate(([i, n]) => openFile(i, n), [id0, nm0]); await W(2500); await p.click('#m54CloseB'); await W(1500);
+      const v0 = await p.evaluate(() => { const w = document.getElementById('m54ClW'); return { t: w ? w.textContent : '', cls: w ? w.className : '' } });
+      ok(/ندارد/.test(v0.t) && /m54w ok/.test(v0.cls), 'page ' + tag + ': no open money → a quiet line, no warning', v0); await shot(p, 'nowarn-' + tag);
+      await cx.close(); }); }
+    ok(!PE.length, 'no page errors', PE);
+  } finally { await br.close(); }
+} catch (e2) { console.log('ERR', String(e2 && e2.stack || e2).slice(0, 900)); bad++ }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
