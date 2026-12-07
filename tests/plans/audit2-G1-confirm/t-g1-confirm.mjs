@@ -4,6 +4,10 @@
 //  #29 confirm runs m50Gen like save (reception task «gen» for «ویزیت دندانپزشک عمومی» / «ارجاع به پزشک دیگر»)
 //  #30 a corrected mobile reaches the open tasks, the coming appointments, reception's task cards and the next recall task
 //  #33 a plan changed after surgery: consultant task «reconf» (closed by confirm), badge on the reception / surgery cards; the fx4 gate stays
+//  review: a lost prosthesis-only patient re-confirmed from the archive (with or without «نوبت روزهای بعد») gets no second impression task / appointment;
+//      an appointment's own number (a companion's) is kept when the plan's mobile changes; a paper-file edit of the mobile reaches the coming appointments;
+//      plans changed after surgery before «reconf» existed get the task from the daily tick (once); «reconf» has a Persian label; the re-confirm sheet of a
+//      signed plan hides «فکر کند» / «پشیمان شد» (the server refuses both)
 // Run: node scripts/run-test.mjs tests/plans/audit2-G1-confirm/t-g1-confirm.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -69,7 +73,42 @@ try {
     await reopen(id); await h.plan(id, name); await conf(id, name, '');
     ok(open(id, 'impr').length === 1 && !open(id, 'book').length, '#14 pOnly re-confirm → still one impression task, no surgery booking', open(id));
   }
-  /* ================= #29 ================= */
+  { // review: prosthesis only, lost → the impression task closed by the انصراف (fix7a pause: «انصراف؛ نوبت نگرفت»; fix7c: F7C_LOSTN + cancelled appointment in
+    // pros.f7cCa) comes back after the confirm → an archive re-confirm, with «نوبت روزهای بعد» or none, makes no second impression task / appointment
+    const dayF = new Date(Date.parse(h.today()) + 6 * 864e5).toISOString().slice(0, 10);
+    for (const [tag, next, withAppt, dead] of [['pause-book', 'book', false, false], ['pause-none', '', false, false], ['pause-book+appt', 'book', true, false], ['dead-book', 'book', true, true], ['dead-none', '', true, true], ['dead-book-noappt', 'book', false, true]]) {
+      const name = 'آزمایشی پروتز انصراف ' + tag, id = await h.add(name, { pOnly: 1 }); await h.plan(id, name); await conf(id, name, 'book');
+      let aid = ''; if (withAppt) { await h.appt(id, name, 'impr', dayF); aid = h.sql(`select id from appts where plan='${id}' and kind='impr'`)[0].id; }
+      if (!dead) await h.must('staff', 'bookLost', { id, by: 'منشی' });
+      else { // the state f7cLostSync's «dead» branch leaves (prosthesis/066): tasks closed F7C_LOSTN, the impression appointment cancelled and listed in pros.f7cCa
+        const pr = JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros); if (aid) pr.f7cCa = [aid];
+        h.sql(`update plans set queue='lost', pros='${JSON.stringify(pr)}' where id='${id}'`); h.sql(`update tasks set done=1, doneAt='${new Date().toISOString()}', note='انصراف بیمار (فقط پروتز)' where plan='${id}' and kind='impr' and done=0`);
+        if (aid) h.sql(`update appts set st='cancel' where id='${aid}'`); qbump(); }
+      ok(S0(id).queue === 'lost' && !open(id, 'impr').length, '#14 review pOnly ' + tag + ': lost, impression task closed', [S0(id), h.tasks(id)]);
+      if (tag === 'dead-book') { // the page: no outcome sheet for this re-confirm (the impression work comes back by itself)
+        ids.PDB = { id, name }; continue; }
+      T0 += 5000; await conf(id, name, next, d => { d.h.pOnly = 1 });
+      const ap = h.sql(`select count(*) n from appts where plan='${id}' and kind='impr' and st='set'`)[0].n;
+      ok(S0(id).queue === 'done' && open(id, 'impr').length === 1 && ap === (withAppt ? 1 : 0),
+        '#14 review pOnly ' + tag + ': re-confirm → exactly one open impression task' + (withAppt ? ', its appointment back, none added' : ''), [S0(id), open(id), h.appts(id)]);
+    }
+  }
+  { // review #30: an appointment's own number (a companion's) stays; a paper-file edit of the mobile reaches the coming appointments
+    const name = 'آزمایشی همراه', id = await h.add(name); await h.plan(id, name); await conf(id, name, 'book'); const ph0 = planH(id).phone, COMP = '09121112233';
+    const day7 = new Date(Date.parse(h.today()) + 7 * 864e5).toISOString().slice(0, 10);
+    for (const ph of [ph0, COMP]) await h.must('staff', 'apptSave', { appt: { plan: id, name, phone: ph, day: day7, time: ph === COMP ? '11:00' : '10:00', dur: '30', kind: 'chk', doc: 'دکتر', note: '', by: 'منشی', onl: '0' }, aid: '', task: '', sendId: uuid() });
+    const NEW = '09136660011', g = await h.must('consultant', 'get', { id }); const data = g.data; data.h.phone = NEW; data.updatedAt = new Date(Date.now() + 450000).toISOString(); data._v = ver(id);
+    await h.must('consultant', 'save', { record: { id, name, nid: data.h.nid, total: g.total, data } });
+    const A2 = h.sql(`select phone, time from appts where plan='${id}' and day='${day7}' order by time`);
+    ok(A2.length === 2 && A2[0].phone === NEW && A2[1].phone === COMP, '#30 review: the appointment with the old number gets the new one; the number of a companion stays', A2);
+    const M = 1000000, AK = 'د. اکبر پور', PHA = '09137001122', arc = { v6: 1, name: 'آزمایشی کاغذی تلفن', phone: PHA, nid: '', age: '40', city: 'یزد', doc: AK, pfile: '', disc: {}, settled: false, rem: '', open: false,
+      lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day: new Date(Date.parse(h.today()) - 200 * 864e5).toISOString().slice(0, 10), doc: AK, teeth: ['UR5'], n: 1, price: 10 * M, imp: { UR5: { b: 'Root', d: '4', l: '10' } } }], pays: [] };
+    const pid = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc })).id;
+    await h.must('staff', 'apptSave', { appt: { plan: pid, name: arc.name, phone: PHA, day: day7, time: '12:00', dur: '30', kind: 'chk', doc: 'دکتر', note: '', by: 'منشی', onl: '0' }, aid: '', task: '', sendId: uuid() });
+    const PHB = '09137003344'; const e = await h.call('staff', 'fxArc', { id: pid, by: 'منشی', ackDup: 1, ackFile: 1, arc: Object.assign({}, arc, { phone: PHB }) });
+    ok(e && e.ok && planH(pid).phone === PHB && h.sql(`select phone from appts where plan='${pid}' and st='set'`)[0].phone === PHB, '#30 review: a paper-file edit of the mobile reaches the coming appointment', [e, h.appts(pid)]);
+  }
+  /* ================= #29 ================= */  /* ================= #29 ================= */
   { const name = 'آزمایشی عمومی', id = await h.add(name); await h.plan(id, name);
     await conf(id, name, 'book', d => { d.h.gen = 1; d.h.genN = 'جرم‌گیری'; d.h.rdoc = 1; d.h.rdocN = 'دکتر ارتودنسی' });
     const g = open(id, 'gen'); ok(g.length === 1 && /جرم‌گیری/.test(g[0].info) && /ارتودنسی/.test(g[0].info), '#29 confirm with «عمومی» + «ارجاع» ticked → one reception task «gen»', open(id));
@@ -121,12 +160,23 @@ try {
     const qs2 = await h.call('staff', 'queue', { ver: '' }); ok(!((qs2.items || []).find(x => x.id === id) || {}).fx4w, '#33 mark gone after the re-confirmation');
     const t3 = await h.call('staff', 'toSurgery', { id, payAck: 'تست' }); ok(!(t3.ok === false && /مشاور باید طرح تازه/.test(t3.error || '')), '#33 after the re-confirmation the next surgery is no longer held by the change', t3);
   }
+  { // review #33: a plan changed after surgery that has no «reconf» task (older data) gets it from the daily tick, once
+    const id = ids.S2 = await h.add('آزمایشی قدیمی'); const name = 'آزمایشی قدیمی'; await h.plan(id, name); await conf(id, name, 'book'); await surgTo(id, name, false);
+    const g = await h.must('doctor', 'get', { id }); const d = g.data; d._v = ver(id); d.s.imp.sel = (Array.isArray(d.s.imp.sel) ? d.s.imp.sel : Object.keys(d.s.imp.sel || {})).concat(['UL6']); d.updatedAt = new Date(Date.now() + 800000).toISOString();
+    await h.must('doctor', 'save', { record: { id, data: d, name, nid: '', status: d.status, total: 1 } });
+    h.sql(`delete from tasks where plan='${id}' and kind='reconf'`); h.sql(`delete from kv where k='a2reconf'`); qbump();
+    await h.call('staff', 'queue', { ver: '' }); ok(open(id, 'reconf').length === 1, '#33 review: the tick makes the missing «reconf» task', open(id));
+    await h.call('consultant', 'queue', { ver: '' }); ok(open(id, 'reconf').length === 1, '#33 review: a second queue read makes no second task', open(id));
+    ok(h.sql(`select count(*) n from tasks t join plans p on p.id=t.plan where t.kind='reconf' and t.done=0 and not (p.status='modified' and json_extract(p.data,'$.fx4chg') is not null)`)[0].n === 0, '#33 review: no «reconf» task on a plan without a change waiting', 0);
+    T0 += 950000; await conf(id, name, ''); ok(!open(id, 'reconf').length, '#33 review: the re-confirmation closes the task made by the tick', open(id));
+  }
   /* ================= page ================= */
   { const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }); const PE = [];
     const login = async (role, vw, vh, dark) => { const c = await b.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); if (dark) await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); return { c, p } };
     const shot = (p, f) => p.screenshot({ path: (process.env.SHOTS || (process.env.TEMP || '/tmp')) + '/g1-' + f + '.png' });
     // a fresh re-confirm case (reopen → doctor → consultant)
     const name = 'آزمایشی صفحه', id = await h.add(name); await h.plan(id, name); await conf(id, name, 'book'); await reopen(id); await h.plan(id, name);
+    const nSg = 'آزمایشی امضاشده', idSg = await h.add(nSg); await h.plan(idSg, nSg); await conf(idSg, nSg, 'book'); await h.must('staff', 'bookLost', { id: idSg, by: 'منشی' }); // signed + lost: re-confirm from the archive
     const name2 = 'آزمایشی ثبت‌شده', id2 = await h.add(name2); await h.plan(id2, name2); await conf(id2, name2, 'book'); // done + booked: a plain edit
     for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) {
       const tag = vw + (dark ? '-dark' : '-light'); const { c, p } = await login('consultant', vw, vh, dark);
@@ -138,7 +188,22 @@ try {
         return { sw: document.documentElement.scrollWidth, iw: innerWidth, l: r.left, r: r.right, btn } });
       ok(lay.sw <= lay.iw + 1 && lay.btn.every(([l, r, w, hh]) => l >= -1 && r <= lay.iw + 1 && w > 40 && hh > 20), '#14 page ' + tag + ': the sheet fits, no sideways scroll', lay);
       await shot(p, 'out-' + tag);
+      { const sg = h.sql(`select status, json_extract(data,'$.fx4chg') c from plans where id='${id}'`)[0], signed = sg.status === 'confirmed' || (sg.status === 'modified' && !sg.c);
+        const vis = await p.evaluate(() => [...document.querySelectorAll('#outSheet [data-out]')].filter(b => b.offsetParent && !b.hidden).map(b => b.dataset.out).join(','));
+        ok(vis === (signed ? 'book,today' : 'book,today,think,lost'), '#14 review page ' + tag + ': ' + (signed ? 'a signed plan shows only the two accepted outcomes (the server refuses «فکر کند» / «پشیمان شد»)' : 'all four outcomes'), [vis, sg]); }
       await p.click('#outClose'); await W(300);
+      ok(await p.evaluate(() => [...document.querySelectorAll('#outSheet [data-out]')].every(b => !b.hidden)), '#14 review page ' + tag + ': closing the sheet shows all four again (a first confirm)', 0);
+      { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, idSg); await W(1500); await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
+        const vis = await p.evaluate(() => !document.getElementById('outSheet').hidden && [...document.querySelectorAll('#outSheet [data-out]')].filter(b => b.offsetParent && !b.hidden).map(b => b.dataset.out).join(','));
+        ok(vis === 'book,today' && S0(idSg).status === 'confirmed', '#14 review page ' + tag + ': archive re-confirm of a signed plan: sheet with only «نوبت روزهای بعد» / «جراحی امروز»', [vis, S0(idSg)]);
+        const lay = await p.evaluate(() => { const r = [...document.querySelectorAll('#outSheet [data-out]')].filter(b => !b.hidden).map(x => x.getBoundingClientRect()); return { sw: document.documentElement.scrollWidth, iw: innerWidth, ok: r.every(q => q.left >= -1 && q.right <= innerWidth + 1 && q.height > 20) } });
+        ok(lay.ok && lay.sw <= lay.iw + 1, '#14 review page ' + tag + ': the two-button sheet fits', lay); await shot(p, 'out2-' + tag);
+        await p.click('#outClose'); await W(300); }
+      if (ids.PDB) { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, ids.PDB.id); await W(1500);
+        await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
+        ok(await p.evaluate(() => document.getElementById('outSheet').hidden), '#14 review page ' + tag + ': a lost prosthesis-only patient whose impression work comes back asks no outcome', 0);
+        await p.evaluate(() => { ['sgnSheet', 'pkSheet'].forEach(x => { const e = document.getElementById(x); if (e) e.hidden = true }) }); }
+      ok(await p.evaluate(() => !!(TLBL.reconf && /تأیید دوباره/.test(TLBL.reconf[0]) && TGRP.reconf)), '#33 review page ' + tag + ': task «reconf» has a Persian label', await p.evaluate(() => TLBL.reconf));
       // control: a done + booked patient → no outcome sheet (the edit goes on to signing)
       await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id2); await W(1500);
       await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
@@ -169,6 +234,12 @@ try {
     { const { c, p } = await login('surgery', 375, 812, false); await p.evaluate(() => { QITEMS = QITEMS.concat([{ id: 'x1', name: 'آزمایشی کارت', queue: 'surgery', surgAt: new Date().toISOString(), surgN: 1, fx4w: 1 }]); renderSurgQ() }); await W(300);
       const s = await p.evaluate(() => { const b = document.querySelector('#qList .fx4w'); const r = b && b.getBoundingClientRect(); return { b: !!b, r: r ? [r.left, r.right] : null, iw: innerWidth } });
       ok(s.b && s.r[0] >= -1 && s.r[1] <= s.iw + 1, '#33 page: the surgery card shows the badge (375px)', s); await c.close(); }
+    { const { c, p } = await login('staff', 1400, 900, false); ok(await p.evaluate(() => !!(TLBL.reconf && /تأیید دوباره/.test(TLBL.reconf[0]))), '#33 review page: reception has the «reconf» label too (file history, archive calendar)', 0);
+      const fh = await p.evaluate(async id => { try { const j = await api('get', { id }); return (j.tasks || []).filter(t => t.kind === 'reconf').map(t => (TLBL[t.kind] || [t.kind])[0]) } catch (e) { return String(e) } }, ids.S);
+      ok(Array.isArray(fh) && fh.length && fh.every(x => /^تأیید دوباره/.test(x)), '#33 review page: the closed «reconf» task of the file is labelled in Persian, not «reconf»', fh); await c.close(); }
+    // the server answer for the lost prosthesis-only patient after the page left it: «نوبت روزهای بعد» doubles nothing
+    { const { id, name } = ids.PDB; T0 += 5000; await conf(id, name, 'book', d => { d.h.pOnly = 1 });
+      ok(open(id, 'impr').length === 1 && h.sql(`select count(*) n from appts where plan='${id}' and kind='impr' and st='set'`)[0].n === 1, '#14 review pOnly dead-book: re-confirm «نوبت روزهای بعد» → one impression task, the appointment back, none added', [open(id), h.appts(id)]); }
     ok(!PE.length, 'page: no page errors', PE);
     await b.close();
   }

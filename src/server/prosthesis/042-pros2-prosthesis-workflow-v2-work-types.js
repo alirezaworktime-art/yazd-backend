@@ -297,7 +297,7 @@ async function queueUpdate(db, id, p) {
   const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, updatedAt=? WHERE id=? AND queue='waiting'`).bind(p.name, p.nid, JSON.stringify(d), now, id).run();
   if (!r.meta.changes) return { ok: false, error: 'پزشک پرونده را باز کرده؛ دیگر قابل ویرایش نیست.' };
   await bump(db).run();
-  try { if (String(((parse(o.data, {}) || {}).h || {}).phone || '') !== String(p.phone || '')) await phSync(db, o.id); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
+  try { const ph0 = String(((parse(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
   return { ok: true };
 }
 /* queueReopen — one definition with the patch layers, in the order they run: fix7e (inventory/079: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
@@ -323,7 +323,7 @@ async function queueReopen(db, id, p) {
   await db.batch([closeTasks(db, o.id, ['book', 'fol1', 'fol4', 'fol3', 'reno'], 'طرح بازنگری شد'), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay())]);
   await bump(db).run();
   const out = { ok: true, id: o.id };
-  try { if (ph0 !== String(p.phone || '')) await phSync(db, o.id); } catch (e) { console.error('phSync queueReopen', e && e.message); } /* audit2 #30 */
+  try { if (ph0 !== String(p.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync queueReopen', e && e.message); } /* audit2 #30 */
   /* fix7a A11 */
   if (out && out.ok !== false && out.id) { try { const ca = await fx7aCancelSurg(db, out.id, tehranDay()); if (ca.length) await bump(db).run(); } catch (e) { console.error('fx7a reopen', e && e.message); } }
   return out;
@@ -390,7 +390,7 @@ async function save(db, rec, extra) {
   /* m50a (A) */
   try { if (r && r.ok && !r.stale && rec && rec.id && rec.data && typeof rec.data === 'object' && rec.data.h) await m50Gen(db, String(rec.id), rec.data.h, rec.name); } catch (e) { console.error('m50a gen', e && e.message); }
   /* audit2 #30: a corrected mobile reaches the open tasks and the coming appointments */
-  try { if (r && r.ok && !r.stale && rec.data.h && String((old.h || {}).phone || '') !== String(rec.data.h.phone || '')) await phSync(db, r.id); } catch (e) { console.error('phSync save', e && e.message); }
+  try { if (r && r.ok && !r.stale && rec.data.h && String((old.h || {}).phone || '') !== String(rec.data.h.phone || '')) await phSync(db, r.id, (old.h || {}).phone); } catch (e) { console.error('phSync save', e && e.message); }
   return r;
 }
 const toConsult = async (db, rec) => { const ex = rec && rec.id ? await getRow(db, String(rec.id)) : null; if (ex && ['surgery', 'surgdone', 'surgpart'].includes(ex.queue || '')) return { ok: false, error: 'این بیمار در مرحله‌ی جراحی است؛ ارسال دوباره به مشاور ممکن نیست. برای درمان تازه، طرح جدید بسازید.' }; return toConsult0(db, rec); };
@@ -398,6 +398,23 @@ const toConsult0 = (db, rec) => save(db, rec, (o, now) => { o.queue = 'consult';
 /* confirm — one definition with the patch layers, in the order they run: fix7e (inventory/079: a patient who is already in the surgery room gets no surgery booking), fix7a A13
    (plans/064: confirming the same plan twice is not an «edit»), fix6b A4 / A2 / A3 (finance/057: the version the form was opened with, the one-split discount mark, «sgDiff zero»),
    pros2 (the base). The rows are read again by each part, as before. */
+/* audit2 G1 review: an open impression task, or one f7cLostSync (prosthesis/066) opens again after this confirm: closed F7C_LOSTN (its own انصراف), or
+   closed «انصراف؛ نوبت نگرفت» since fix7a's pause of the case (pause note F7C_A7N) */
+async function a2PoTask(db, o) { const pr = parse(o && o.pros, null), pz = pr && pr.stage === 'pause' && pr.pause && pr.pause.note === F7C_A7N ? String(pr.pause.at || '') : null;
+  return !!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND (done=0 OR note=?${pz !== null ? " OR (done=1 AND note='انصراف؛ نوبت نگرفت' AND doneAt>=?)" : ''}) LIMIT 1`).bind(o.id, F7C_LOSTN, ...(pz !== null ? [pz] : [])).first()); }
+/* audit2 G1 review: an impression appointment of day d0..d1 that fix7c cancelled when the prosthesis-only patient left (pros.f7cCa) and puts back after this confirm */
+async function a2PoBack(db, o, d0, d1) { const pr = parse(o && o.pros, null), ca = pr && Array.isArray(pr.f7cCa) ? pr.f7cCa.map(String) : [];
+  return !!(ca.length && await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND st='cancel' AND day>=? AND day<=? AND id IN (SELECT value FROM json_each(?))`).bind(o.id, d0, d1, JSON.stringify(ca)).first()); }
+/* audit2 #33 (G1 review): plans changed after surgery before the task «reconf» existed (or by any path that made none) get it, once a day from the queue
+   tick, so the consultant's «تأیید دوباره‌ی طرح» list has them; idempotent (one open task per plan); a closed file (m54Close) is left alone */
+async function a2ReconfFill(db) {
+  const td = tehranDay(); if ((await kvGet(db, 'a2reconf')) === td) return;
+  const CL = new Set(await m54Closed(db));
+  const r = (await db.prepare(`SELECT id, name, data FROM plans p WHERE status='modified' AND json_valid(data) AND json_extract(data,'$.fx4chg') IS NOT NULL
+    AND (IFNULL(CAST(surgN AS INTEGER),0)>0 OR queue IN ('surgery','surgpart','surgdone')) AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.plan=p.id AND t.kind='reconf' AND t.done=0) LIMIT 500`).all()).results.filter(x => !CL.has(x.id));
+  const ops = r.map(o => taskIns(db, o, 'reconf', td, 'طرح بعد از جراحی تغییر کرد؛ تأیید دوباره')); ops.push(kvSet(db, 'a2reconf', td)); if (r.length) ops.push(bump(db));
+  await db.batch(ops);
+}
 async function confirm(db, req) {
   const rec = req.record;
   /* fix7e: the consultant confirms (again) a plan of a patient who is already in the surgery room — no surgery booking task / «surgery today» appointment */
@@ -432,8 +449,10 @@ async function confirm(db, req) {
   const ops = [putRow(db, o), bump(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf'], 'طرح تأیید شد')];
   const nx0 = String(req.next || ''), hh = (rec.data && rec.data.h) || {}, PO = !!hh.pOnly, nx = PO ? '' : nx0;
   if (PO) { { const now4 = nowIso(), t4 = l4PrType(rec.data); ops.push(db.prepare(`UPDATE plans SET pros=? WHERE id=? AND (pros IS NULL OR pros='')`).bind(JSON.stringify({ stage: 'impr', at: now4, type: t4, pOnly: 1, log: [{ k: 'impr', at: now4, by: 'مشاور', note: 'فقط پروتز (ایمپلنت در جای دیگر)؛ طرح تأیید شد' }] }), o.id)); }
-    if (nx0 === 'book' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(o.id).first())) ops.push(taskIns(db, o, 'impr', tehranDay(), 'قالب‌گیری (فقط پروتز؛ طرح پذیرفته شد)'));
-    if (nx0 === 'today' && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND day=? AND st='set'`).bind(o.id, tehranDay()).first())) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', tcut(hh.phone, 30), tehranDay(), '', 30, 'impr', tcut(hh.doc, 80), 'قالب‌گیری امروز (فقط پروتز)', 'set', '', nowIso(), 'مشاور', '')); }
+    /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from fix7c (prosthesis/066, after confirm), the impression tasks and
+       appointments its انصراف closed (a2PoTask / a2PoBack): those count as already there, so nothing is doubled */
+    if (nx0 === 'book' && !(await a2PoTask(db, o)) && !(await a2PoBack(db, o, tehranDay(), '9999-12-31'))) ops.push(taskIns(db, o, 'impr', tehranDay(), 'قالب‌گیری (فقط پروتز؛ طرح پذیرفته شد)'));
+    if (nx0 === 'today' && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND day=? AND st='set'`).bind(o.id, tehranDay()).first()) && !(await a2PoBack(db, o, tehranDay(), tehranDay()))) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', tcut(hh.phone, 30), tehranDay(), '', 30, 'impr', tcut(hh.doc, 80), 'قالب‌گیری امروز (فقط پروتز)', 'set', '', nowIso(), 'مشاور', '')); }
   const hasBook = nx === 'book' && await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(o.id).first(); const hasToday = nx === 'today' && await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='surg' AND day=? AND st='set'`).bind(o.id, tehranDay()).first();
   if (nx === 'book' && !hasBook) ops.push(taskIns(db, o, 'book', tehranDay(), 'نوبت جراحی (بیمار طرح را پذیرفت)')); if (nx === 'today' && !hasToday) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', tcut(hh.phone, 30), tehranDay(), '', 120, 'surg', tcut(hh.doc, 80), 'جراحی خارج نوبت', 'set', '', nowIso(), 'مشاور', ''));
   /* audit2 #14: a re-confirm without an outcome (the page showed no outcome sheet, or another client) of a patient who came back through a cartable — reception's
@@ -444,8 +463,8 @@ async function confirm(db, req) {
       if (!Number(o.surgN) && !(Array.isArray(sgs) && sgs.length) && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(o.id).first())
         && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind IN ('surg','tooth','soft') AND st='set' AND day>=?`).bind(o.id, td).first())) ops.push(taskIns(db, o, 'book', td, 'نوبت جراحی (بیمار طرح را پذیرفت)')); }
     else { const pr = parse(o.pros, null);
-      if ((!pr || !pr.stage || pr.stage === 'impr') && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND (done=0 OR note IN (?,?))`).bind(o.id, F7C_LOSTN, 'انصراف؛ نوبت نگرفت').first())
-        && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND st='set' AND day>=?`).bind(o.id, td).first())) ops.push(taskIns(db, o, 'impr', td, 'قالب‌گیری (فقط پروتز؛ طرح پذیرفته شد)')); } }
+      if ((!pr || !pr.stage || pr.stage === 'impr') && !(await a2PoTask(db, o))
+        && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND st='set' AND day>=?`).bind(o.id, td).first()) && !(await a2PoBack(db, o, td, '9999-12-31'))) ops.push(taskIns(db, o, 'impr', td, 'قالب‌گیری (فقط پروتز؛ طرح پذیرفته شد)')); } }
   const sg = String(req.sign || '');
   if (sg && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(sg) && sg.length < 300000) ops.push(db.prepare('UPDATE plans SET sign=? WHERE id=?').bind(sg, o.id));
   { const fpv = String(req.fprint || ''); if (fpv && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(fpv) && fpv.length < 300000) ops.push(db.prepare('UPDATE plans SET fprint=?, fprintF=? WHERE id=?').bind(fpv, tcut(String(req.fprintF || ''), 30), o.id)); } /* sig1: the patient's fingerprint (optional; none sent = the saved one stays, like sign) */
@@ -454,7 +473,7 @@ async function confirm(db, req) {
   /* audit2 #29: the reception task «gen» (general-dentist visit / referral to another doctor) follows the ticks of the confirmed plan, as after a save (m50a) */
   try { if (rec.data.h) await m50Gen(db, String(o.id), rec.data.h, rec.name); } catch (e) { console.error('m50a confirm', e && e.message); }
   /* audit2 #30: a corrected mobile reaches the open tasks and the coming appointments */
-  try { if (String(((d0 && d0.h) || {}).phone || '') !== String(hh.phone || '')) await phSync(db, o.id); } catch (e) { console.error('phSync confirm', e && e.message); }
+  try { if (String(((d0 && d0.h) || {}).phone || '') !== String(hh.phone || '')) await phSync(db, o.id, ((d0 && d0.h) || {}).phone); } catch (e) { console.error('phSync confirm', e && e.message); }
   if (rec && rec.data) r.ver = String(rec.data.updatedAt || ''); /* fix6b A4 */
   if (pre.sgd === 'zero') await fx6bSgZero(db, r.id, req); /* fix6b A3 */
   /* fix7a A13 */

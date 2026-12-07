@@ -164,7 +164,7 @@ async function arc6Save0(db, req, role) {
   const sessions = a6Sessions(lines, now, h.doc);
   let money = a6Money(old, { cost, dc: DQ.dc, dd: DQ.dd, settled, rem }); if (pc.add + pc.upd + pc.del) money = [money, 'پرداخت‌های قبلی: ' + [pc.add ? pc.add + ' افزوده' : '', pc.upd ? pc.upd + ' ویرایش' : '', pc.del ? pc.del + ' حذف' : ''].filter(Boolean).join('، ')].filter(Boolean).join(' · ');
   if (o) { /* edit: patient data, treatment lines, money; sessions done later on the site stay */
-    d.h = Object.assign(d.h || {}, h, { arc: 1 }); if (!h.pfile) delete d.h.pfile;
+    const ph0 = String((d.h || {}).phone || ''); d.h = Object.assign(d.h || {}, h, { arc: 1 }); if (!h.pfile) delete d.h.pfile;
     const a8 = await arc8Stage(db, o, a0, a, lines, h, who, now, td); if (a8.err) return { ok: false, error: a8.err }; d.arc = Object.assign(arc, { at: a0.at || now, by: a0.by || '', upd: now, updBy: who, open: a8.open, type: a8.type, stage: a8.stage });
     const sg0 = parse(o.surg, null), keep = ((sg0 && sg0.sessions) || []).filter(x => x && !x.arc);
     const all = sessions.concat(keep).sort((p, q) => String(p.at) < String(q.at) ? -1 : 1).map((x, i) => Object.assign(x, { n: i + 1 }));
@@ -172,6 +172,7 @@ async function arc6Save0(db, req, role) {
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', all.length, now, o.id), ...pops, bump(db)]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(net, o.id).run();
     await arc6Sync(db, o.id); FIN_FP = ''; FIN_SYNC_AT = 0;
+    try { if (ph0 !== String(h.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); } /* audit2 #30 */
     return { ok: true, id: o.id, edit: 1, money };
   }
   const open = !!a.open, type = PR2_TYPES.includes(a.type) ? a.type : 'fix', P = pr2Path(type);

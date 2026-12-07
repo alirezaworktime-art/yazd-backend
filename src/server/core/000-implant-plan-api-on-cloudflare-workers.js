@@ -130,6 +130,7 @@ const qHash = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h 
    and fix6b (finance/057 A4: version tag _v), applied in their old order. The «same» answers skip every added part after the tick, as before. */
 async function queue(db, ver, role, qh) {
   try { await fx7aTick(db); } catch (e) { console.error('fx7a tick', e && e.message); } /* fix7a */
+  try { await a2ReconfFill(db); } catch (e) { console.error('a2 reconf', e && e.message); } /* audit2 #33 */
   const v = (await kvGet(db, 'qver')) || '0', sv = (await kvGet(db, 'sver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v, sv };
   const td = tehranDay(), ck = role + '|' + v + '|' + td, hit = Q_CACHE.get(ck);

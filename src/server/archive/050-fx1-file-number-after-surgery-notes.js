@@ -116,13 +116,14 @@ async function fxArc0(db, req, role) {
   if (req.id) { /* edit an archived file: patient data, implants, other treatments, note (the prosthesis continues in its own flow) */
     const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
     const d = parse(o.data, {}) || {}; if (!(d.h && d.h.arc)) return { ok: false, error: 'این پرونده از بایگانی کاغذی نیست.' };
-    const a0 = d.arc || {}; d.h = Object.assign(d.h, h, { arc: 1 }); if (!h.file) delete d.h.file;
+    const a0 = d.arc || {}, ph0 = String((d.h || {}).phone || ''); d.h = Object.assign(d.h, h, { arc: 1 }); if (!h.file) delete d.h.file;
     d.arc = Object.assign(arc, { at: a0.at || now, by: a0.by || '', upd: now, updBy: who });
     const sg0 = parse(o.surg, null), keep = ((sg0 && sg0.sessions) || []).filter(x => x && !x.arc); /* sessions done later on the site stay */
     let sg = surg ? Object.assign({}, sg0 || {}, keep.length ? { sessions: surg.sessions } : surg, { dis: (sg0 && sg0.dis) || surg.dis }) : (keep.length ? Object.assign({}, sg0) : null);
     if (sg) { sg.sessions = (surg ? surg.sessions : []).concat(keep).map((x, i) => Object.assign(x, { n: i + 1 })); if (keep.length) sg.lastDay = [sg.lastDay || '', ...keep.map(x => tehranDay(x.at))].sort().pop(); }
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', sg ? (sg.sessions || []).length : 0, now, o.id), bump(db), ...(await fileOps())]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(aTotal, o.id).run(); if (!req._arcSame) { await db.batch(fx2PayOps(db, Object.assign({}, o, { name: h.name }), visits, who, now)); FIN_FP = ''; FIN_SYNC_AT = 0; /* perf2: the next accounting read posts it */ } /* fx2 + fx4 */
+    try { if (ph0 !== String(h.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync fxArc', e && e.message); } /* audit2 #30 */
     return { ok: true, id: o.id, edit: 1 };
   }
   const open = !!a.open, type = PR2_TYPES.includes(a.type) ? a.type : 'fix', P = pr2Path(type);

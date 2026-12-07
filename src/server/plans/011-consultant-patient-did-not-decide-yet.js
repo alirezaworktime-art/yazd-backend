@@ -23,10 +23,11 @@ async function bookLost(db, req) {
     const lost2 = parse(o2.lost, {}) || {}; const past = await fx7aCancelSurg(db, o2.id, tehranDay());
     if (past.length) lost2.ca = (Array.isArray(lost2.ca) ? lost2.ca : []).concat(past).slice(0, 20);
     const tk = (await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND kind IN ('impr','reno','labready','uncover')`).bind(o2.id).all()).results.map(x => x.id);
-    const ops = tk.map(x => db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='انصراف؛ نوبت نگرفت' WHERE id=?`).bind(nowIso(), x));
+    const tN = nowIso(); /* audit2 G1 review: one time for the closed tasks and the pause, so fix7c (prosthesis/066: doneAt>=pause.at) always opens them again */
+    const ops = tk.map(x => db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='انصراف؛ نوبت نگرفت' WHERE id=?`).bind(tN, x));
     if (tk.length) lost2.f7t = tk.slice(0, 40);
     const pr = parse(o2.pros, null);
-    if (pr && fx7aPOnly(o2) && !['done', 'pause'].includes(pr.stage)) { lost2.f7p = o2.pros; const now = nowIso(); pr.prev = pr.stage; pr.pause = { at: now, by: tcut(req.by, 60), stop: now, stopBy: tcut(req.by, 60), note: 'انصراف بیمار «فقط پروتز»' }; pr.stage = 'pause'; pr.at = now; (pr.log = pr.log || []).push({ k: 'pause', at: now, by: tcut(req.by, 60) || 'منشی', note: 'بیمار «فقط پروتز» انصراف داد؛ درمان پروتز ادامه نمی‌یابد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o2.id)); }
+    if (pr && fx7aPOnly(o2) && !['done', 'pause'].includes(pr.stage)) { lost2.f7p = o2.pros; const now = tN; pr.prev = pr.stage; pr.pause = { at: now, by: tcut(req.by, 60), stop: now, stopBy: tcut(req.by, 60), note: 'انصراف بیمار «فقط پروتز»' }; pr.stage = 'pause'; pr.at = now; (pr.log = pr.log || []).push({ k: 'pause', at: now, by: tcut(req.by, 60) || 'منشی', note: 'بیمار «فقط پروتز» انصراف داد؛ درمان پروتز ادامه نمی‌یابد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o2.id)); }
     ops.push(db.prepare('UPDATE plans SET lost=? WHERE id=?').bind(JSON.stringify(lost2), o2.id), bump(db));
     await db.batch(ops);
   } catch (e) { console.error('fx7a bookLost', e && e.message); }
