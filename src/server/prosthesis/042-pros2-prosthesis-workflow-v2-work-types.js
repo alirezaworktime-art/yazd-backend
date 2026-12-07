@@ -42,7 +42,7 @@ async function prosAct00(db, req) {
   pr.log = pr.log || []; pr.type = pr2Type(pr);
   const op = String(req.op || ''), by = tcut(req.by, 60), now = nowIso(), td = tehranDay(), t = pr.type, st = pr.stage, note = tcut(req.note, 300);
   const ops = [], L = (k, n, x) => { pr.log.push(Object.assign({ k, at: now, by, note: n || '' }, x || {})); pr.log = pr.log.slice(-80); };
-  const go = (ns, n, x) => { pr.stage = ns; pr.at = now; delete pr.wait; L(ns, n, x); };
+  const go = (ns, n, x) => { pr.stage = ns; pr.at = now; delete pr.wait; m61Up(pr); L(ns, n, x); };
   const openLab = async () => db.prepare(`SELECT * FROM labs WHERE plan=? AND st NOT IN ('done','cancel') ORDER BY created DESC LIMIT 1`).bind(o.id).first();
   const labUpd = (l, st2, d, lnote) => { const lg = parse(l.log, []); lg.push({ st: st2, at: now, by, note: lnote, lab: 0 }); ops.push(db.prepare('UPDATE labs SET st=?, data=?, upd=?, log=? WHERE id=?').bind(st2, JSON.stringify(d), now, JSON.stringify(lg.slice(-80)), l.id), lbump(db)); };
   const before = ['done', 'fail', 'pause'];
@@ -179,7 +179,7 @@ async function pr2ApptDone(db, a, aid, doc) {
   if (a.kind === 'uncover' && (st === 'heal' || st === 'tmpd')) { ns = 'impr'; note = 'آنکاوری انجام شد؛ نوبت قالب‌گیری'; }
   else if (a.kind === 'impr' && ['heal', 'tmpd', 'impr'].includes(st)) { const n = pr2Next(t, 'impr'); ns = n.st; note = n.st === 'lab' ? 'قالب گرفته شد؛ منتظر سفارش لابراتوار' : 'قالب گرفته شد؛ مرحله‌ی بعد: ' + pr2L(n.st); }
   else if (a.kind === 'deliv' && st === 'tmpx') { ns = 'heal'; note = 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت'; }
-  else if (a.kind === 'deliv' && !['tmpd', 'heal'].includes(st)) { ns = 'done'; note = 'پروتز تحویل شد'; }
+  else if (a.kind === 'deliv' && !['tmpd', 'heal'].includes(st)) { if (!(await m61DelivPart(db, o, pr, null, by, 'نوبت تحویل انجام شد'))) { ns = 'done'; note = 'پروتز تحویل شد'; } } /* audit2 #18 */
   if (ns) { try { await prosSet(db, { id: a.plan, stage: ns, by, note, _auto: 1 }); } catch (e) { } }
   if (ns === 'impr' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(a.plan).first())) {
     let due = addDays(14); if (new Date(due + 'T12:00:00Z').getUTCDay() === 5) due = addDays(15); const tid = uuid(), now = nowIso();

@@ -1,7 +1,7 @@
 /* ---- pk4 (owner request, 2026-11-09): prosthesis session = the 12 step types of the paper file; teeth (abutment / pontic), «مجدد» free, cement brand, amount for accounting ---- */
 const PK4_TY = { impr: 'قالب‌گیری ایمپلنت', crimpr: 'قالب‌گیری روکش دندانی', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', cem: 'چسب مجدد', fix: 'اصلاح روکش', ng: 'قالب‌گیری نایت‌گارد', essix: 'قالب‌گیری Essix', pmma: 'قالب‌گیری PMMA', sgd: 'قالب‌گیری سرجیکال گاید', pmmail: 'قالب‌گیری PMMA ایمدیت لود' };
 const PK4_TEETH = { impr: 1, crimpr: 1, rscr: 1, rabt: 1, deliv: 1 }, PK4_CEM = { kerr: 'Kerr', gc: 'GC', pc: 'PC' };
-Object.keys(PK4_TY).forEach(k => { L5_W[k] = PK4_TY[k]; }); delete L5_W.other;
+Object.keys(PK4_TY).forEach(k => { L5_W[k] = PK4_TY[k]; }); /* audit2 #32: «سایر» stays (a note-only session, no accounting line: not a pk4 type) */
 const pk4Num = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
 const pk4Pt = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const pk4Roles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };

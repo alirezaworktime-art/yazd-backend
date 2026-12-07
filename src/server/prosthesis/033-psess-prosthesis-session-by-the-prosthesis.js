@@ -26,7 +26,7 @@ async function prosSess(db, req) {
     else msg = 'مرحله‌ی فعلی پروتز «تست» نیست؛ جلسه فقط در پرونده ثبت شد.';
   } else if (work === 'deliv') {
     if (pr.stage === 'tmpx') await prosSet(db, { id: o.id, stage: 'heal', by, note: 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت' + (note ? ' — ' + note : '') }); /* sec8 P1 */
-    else if (!['done', 'tmpd', 'heal'].includes(pr.stage)) await prosSet(db, { id: o.id, stage: 'done', by, note: 'تحویل روکش' + (note ? ' — ' + note : '') });
+    else if (!['done', 'tmpd', 'heal'].includes(pr.stage) && !(await m61DelivPart(db, o, pr, req.pt, by, note))) await prosSet(db, { id: o.id, stage: 'done', by, note: 'تحویل روکش' + (note ? ' — ' + note : '') }); /* audit2 #18: other live teeth still behind → only these teeth */
   }
   /* h9b: a lab order (the work-order sheet) can go with every work of the session; with «اصلاح» it joins the reopened order */
   if (work !== 'impr' && req.order && typeof req.order === 'object') {
@@ -43,7 +43,7 @@ async function prosSess(db, req) {
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: ' + L5_W[work] + (res ? (res === 'ok' ? ' — تأیید' : ' — اصلاح') : '') + (note ? ' — ' + note : '') + (lid ? ' · سفارش لابراتوار ثبت شد' : '') }]).slice(-80);
   ops.push(db.prepare('UPDATE plans SET pros=?, pref=NULL WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db));
   await db.batch(ops);
-  return { ok: true, lid, msg, stage: pr.stage };
+  return { ok: true, lid, msg, stage: pr.stage, ts: pr.ts || null };
 }
 async function l5Today(db, td) {
   const { results } = await db.prepare(`SELECT id, name, pros FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.lastSess.day')=?`).bind(td).all();
