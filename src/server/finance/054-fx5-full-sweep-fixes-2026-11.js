@@ -10,7 +10,7 @@ async function fx5Tidy(db, planId) {
   const base = async () => { /* fx5 (base): close the open suture / uncover / impression tasks whose step (or a later one) is done */
   const o = await getRow(db, String(planId || '')); if (!o) return;
   const T = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results; if (!T.length) return;
-  const A = (await db.prepare(`SELECT id, kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
+  const A = (await db.prepare(`SELECT id, kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr') AND day<=?`).bind(o.id, tehranDay()).all()).results; /* audit2 #16: not a future day */
   const pr = parse(o.pros, null) || {}, st = pr.stage || '', prLv = st === 'impr' ? 2 : (st && !['heal', 'impr', 'fail', 'pause'].includes(st)) ? 3 : 0, now = nowIso(), ops = [];
   for (const t of T) {
     const td = tehranDay(t.created) || '0000-00-00', lv = FX5_LV[t.kind];
@@ -27,7 +27,7 @@ async function fx5Tidy(db, planId) {
   const r = await base();
   for (const t of keep) {
     const cur = await db.prepare('SELECT done, note FROM tasks WHERE id=?').bind(t.id).first(); if (!cur || !Number(cur.done) || cur.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;
-    if (await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='suture' AND st='done' AND day>=?").bind(pid, tehranDay(t.created) || '0000-00-00').first()) continue;
+    if (await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='suture' AND st='done' AND day>=? AND day<=?").bind(pid, tehranDay(t.created) || '0000-00-00', td).first()) continue; /* audit2 #16 */
     await db.batch([db.prepare("UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?").bind(t.id), db.prepare("UPDATE appts SET st='set' WHERE task=? AND st='cancel'").bind(t.id)]);
   }
   return r;
@@ -40,7 +40,7 @@ async function fx5Tidy(db, planId) {
   const AP = (await db.prepare(`SELECT id, task FROM appts WHERE plan=? AND st='set' AND task IS NOT NULL`).bind(o.id).all()).results;
   const r = await withB2();
   const after = new Map((await db.prepare(`SELECT id, done, note FROM tasks WHERE plan=? AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results.map(x => [x.id, x]));
-  const A = (await db.prepare(`SELECT kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results;
+  const A = (await db.prepare(`SELECT kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr') AND day<=?`).bind(o.id, tehranDay()).all()).results; /* audit2 #16 */
   const pr = parse(o.pros, null) || {}, st = pr.stage || '', lv = st === 'impr' ? 2 : (st && !['heal', 'impr', 'fail', 'pause', 'tmpx', 'tmpd'].includes(st)) ? 3 : 0, ops = [];
   for (const t of T) {
     const x = after.get(t.id); if (!x || !Number(x.done) || x.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;
@@ -67,7 +67,7 @@ async function fx5After(out, req, env, b) {
     if (a === 'apptSet' && b && b.ap) {
       const ap = b.ap, t = ap.task ? await db.prepare('SELECT id, kind FROM tasks WHERE id=?').bind(ap.task).first() : null;
       if (t && t.kind === 'book') { const o = ap.plan ? await getRow(db, ap.plan) : null;
-        if (req.st === 'set' || (o && (Number(o.surgN) > 0 || ['surgery', 'surgdone', 'surgpart'].includes(o.queue || '')))) await db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(nowIso(), t.id).run(); }
+        if (req.st === 'set' || (o && (Number(o.surgN) > 0 || ['surgery', 'surgdone', 'surgpart'].includes(o.queue || '')) && !(o.queue === 'surgdone' && ['noshow', 'cancel'].includes(req.st)) /* audit2 #24 */)) await db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(nowIso(), t.id).run(); }
       if (ap.plan) await fx5Tidy(db, ap.plan);
     }
     if (['sendDoc', 'prosSess', 'prosSet', 'prosAct', 'labNew', 'apptSave'].includes(a)) { const pid = String(req.id || req.plan || (req.appt && req.appt.plan) || ''); if (pid) await fx5Tidy(db, pid); }
