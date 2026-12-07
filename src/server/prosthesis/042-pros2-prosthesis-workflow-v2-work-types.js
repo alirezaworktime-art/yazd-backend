@@ -42,7 +42,7 @@ async function prosAct00(db, req) {
   pr.log = pr.log || []; pr.type = pr2Type(pr);
   const op = String(req.op || ''), by = tcut(req.by, 60), now = nowIso(), td = tehranDay(), t = pr.type, st = pr.stage, note = tcut(req.note, 300);
   const ops = [], L = (k, n, x) => { pr.log.push(Object.assign({ k, at: now, by, note: n || '' }, x || {})); pr.log = pr.log.slice(-80); };
-  const go = (ns, n, x) => { pr.stage = ns; pr.at = now; delete pr.wait; m61Up(pr); L(ns, n, x); };
+  const go = (ns, n, x) => { const pv = pr.stage; pr.stage = ns; pr.at = now; delete pr.wait; m61Up(pr, pv); L(ns, n, x); };
   const openLab = async () => db.prepare(`SELECT * FROM labs WHERE plan=? AND st NOT IN ('done','cancel') ORDER BY created DESC LIMIT 1`).bind(o.id).first();
   const labUpd = (l, st2, d, lnote) => { const lg = parse(l.log, []); lg.push({ st: st2, at: now, by, note: lnote, lab: 0 }); ops.push(db.prepare('UPDATE labs SET st=?, data=?, upd=?, log=? WHERE id=?').bind(st2, JSON.stringify(d), now, JSON.stringify(lg.slice(-80)), l.id), lbump(db)); };
   const before = ['done', 'fail', 'pause'];
