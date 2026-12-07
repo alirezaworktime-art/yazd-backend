@@ -33,7 +33,7 @@ async function taskDone(db, req) {
   await db.prepare(`UPDATE appts SET st=? WHERE task=? AND st IN ('set','done')`).bind(req.undo ? 'set' : 'done', String(req.id || '')).run();
   if (tk && tk.kind === 'fol4' && !req.undo) { const po = await getRow(db, tk.plan); if (po && po.queue === 'undecided' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='fol3' AND done=0`).bind(tk.plan).first())) await taskIns(db, po, 'fol3', addDays(60), (parse(po.lost, {}) || {}).r || '').run(); }
   if (tk && tk.kind === 'recall' && !req.undo && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(tk.plan).first()))
-    await db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(uuid(), tk.plan, tk.name, tk.phone, 'recall', addMonths(12, isDay(tk.due) && tk.due > addMonths(-1) ? tk.due : undefined), nowIso(), 'چکاپ سالانه').run();
+    await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(tk.due) && tk.due > addMonths(-1) ? tk.due : undefined), 'چکاپ سالانه', tk.phone).run(); /* audit2 #30: taskIns takes the plan's current mobile */
   await bump(db).run();
   return { ok: true };
 }

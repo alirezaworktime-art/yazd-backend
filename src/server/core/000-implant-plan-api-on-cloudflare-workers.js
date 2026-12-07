@@ -172,6 +172,7 @@ async function queue0(db, v, sv, role, td) {
       status: o.status, queue: o.queue, queuedAt: o.queuedAt || '', doneAt: o.doneAt || '', consultAt: o.consultAt || '',
       jalali: o.jalali, emailStatus: o.emailStatus, pdfName: o.fileName, edits: Number(o.edits) || 0,
       surgAt: o.surgAt || '', surgN: Number(o.surgN) || 0, settle: o.settle || '' };
+    if (o.status === 'modified' && d.fx4chg) it.fx4w = 1; /* audit2 #33: changed after it was confirmed; the consultant has to confirm it again */
     if (role === 'surgery') it.data = d;
     if (role === 'staff' && (o.queue === 'surgdone' || o.queue === 'surgpart')) { const g = parse(o.surg, {}) || {}; it.sg = { lastDay: g.lastDay || '', dis: g.dis || null, rxAt: '' }; }
     else if (role !== 'staff' && role !== 'manager' && o.queue !== 'done') it.data = d;
@@ -183,7 +184,9 @@ async function queue0(db, v, sv, role, td) {
   const extra = {};
   if (role === 'staff') { const ids = items.filter(x => x.sg).map(x => x.id); if (ids.length) { const rx = await db.prepare(`SELECT plan, MAX(at) at FROM rxlog WHERE plan IN (${ids.map(() => '?').join(',')}) GROUP BY plan`).bind(...ids).all(); const m = {}; rx.results.forEach(r => m[r.plan] = r.at); items.forEach(x => { if (x.sg) x.sg.rxAt = m[x.id] || ''; }); } }
   if (role === 'staff' || role === 'consultant') {
-    const t = await db.prepare(`SELECT id, plan, name, phone, kind, due, done, doneAt, note, info FROM tasks WHERE (done=0 AND due<=?) OR doneAt>=? ORDER BY due`).bind(addDays(60), new Date(Date.now() - 864e5).toISOString()).all();
+    /* audit2 #30: the phone is the plan's current mobile (a number corrected after the task was made); #33: fx4w = the plan changed after it was confirmed and waits for the consultant */
+    const t = await db.prepare(`SELECT t.id, t.plan, t.name, COALESCE(substr(NULLIF(json_extract(p.data,'$.h.phone'),''),1,30), t.phone) phone, t.kind, t.due, t.done, t.doneAt, t.note, t.info, (p.status='modified' AND json_extract(p.data,'$.fx4chg') IS NOT NULL) fx4w FROM tasks t LEFT JOIN plans p ON p.id=t.plan AND json_valid(p.data) WHERE (t.done=0 AND t.due<=?) OR t.doneAt>=? ORDER BY t.due`).bind(addDays(60), new Date(Date.now() - 864e5).toISOString()).all();
+    t.results.forEach(x => { if (!Number(x.fx4w)) delete x.fx4w; else x.fx4w = 1; });
     extra.tasks = t.results.filter(x => role === 'consultant' ? CONS_KINDS[x.kind] : true);
   }
   if (role === 'staff' || role === 'surgery' || role === 'manager') {

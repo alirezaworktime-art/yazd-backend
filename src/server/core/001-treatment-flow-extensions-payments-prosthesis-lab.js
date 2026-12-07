@@ -1,5 +1,5 @@
 /* ---------- treatment-flow extensions: payments, prosthesis + lab, appointments, recall, undecided plans, consent, patient link, dashboard ---------- */
-const CONS_KINDS = {};
+const CONS_KINDS = { reconf: 1 }; /* audit2 #33: the consultant gets the task «reconf» (a plan changed after surgery waits for the re-confirmation) */
 const LAB_ST = ['new', 'recv', 'making', 'ready', 'redo', 'done', 'cancel'];
 const PROS_ST = ['tmpd', 'tmpx', 'heal', 'impr', 'jig', 'lab', 'rabt', 'frame', 'bite', 'tryin', 'deliv', 'done', 'fail', 'pause'];
 const APPT_KINDS = ['visit', 'postop', 'surg', 'uncover', 'impr', 'tryin', 'deliv', 'suture', 'check', 'other', 'tooth', 'soft', 'rscr', 'rabt', 'chks', 'chkp', 'rpr', 'rmv', 'pother']; const SURG_AK = ['surg', 'uncover', 'tooth', 'soft'];
