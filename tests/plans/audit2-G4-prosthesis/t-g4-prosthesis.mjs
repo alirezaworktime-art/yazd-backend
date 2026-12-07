@@ -208,20 +208,21 @@ try {
     await p.evaluate(([id, n]) => m61Open(id, n), [x1, N2[0]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="ev"][data-v="prob"]'); await W(150); await p.fill('#m61prob', 'درد خفیف'); s = await save(p); pr = P(x1);
     ok(!s.open && pr.sess.length === 3 && /درد خفیف/.test(pr.lastSess.note), '#32 page: a problem-only session saved', { msg: s.msg, l: pr.lastSess });
-    // #32 retry: session + a failure the server refuses («بدون این دندان» on every implant), then «توقف»: one session, failure recorded
+    // #32 retry: a failure the server refuses («بدون این دندان» on every implant; audit2 M2 #6: no longer offered, refused before the session), then «توقف»: one session, failure recorded
     await p.evaluate(([id, n]) => m61Open(id, n), [x2, N2[1]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');
     for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(150); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(150); }
-    await p.click('#m61Sheet [data-m61g="fo"][data-v="wo"]'); await W(150); s = await save(p);
-    ok(s.open && /توقف/.test(s.msg) && (P(x2).sess || []).length === 1, '#32 page: first save — session stored, failure refused with the reason', { msg: s.msg, n: (P(x2).sess || []).length });
+    await p.evaluate(() => { M61.fo = 'wo' }); s = await save(p);
+    ok(s.open && /توقف/.test(s.msg) && (P(x2).sess || []).length === 0, '#32 page: first save — failure refused with the reason, before the session', { msg: s.msg, n: (P(x2).sess || []).length });
     await p.click('#m61Sheet [data-m61g="fo"][data-v="stop"]'); await W(150); s = await save(p); pr = P(x2);
     ok(!s.open && (pr.sess || []).length === 1 && pr.stage === 'fail', '#32 page: second save — the session is not repeated, failure «توقف» recorded', { msg: s.msg, n: (pr.sess || []).length, st: pr.stage });
-    // R3: a step already saved whose choices were changed since is not sent again with the new ones: a clear message
+    // R3: a step already saved whose choices were changed since is not sent again with the new ones: a clear message (a later step refused once: the next step)
     const x6 = RV[6]; await p.evaluate(([id, n]) => m61Open(id, n), [x6, NR[6]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');
-    for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(150); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(150); }
-    await p.click('#m61Sheet [data-m61g="fo"][data-v="wo"]'); await W(150); s = await save(p);
-    await p.fill('#m61note', 'معاینه‌ی دوم'); await p.click('#m61Sheet [data-m61g="fo"][data-v="stop"]'); await W(150); s = await save(p); pr = P(x6);
+    if (!(await p.evaluate(() => !!(M61 && M61.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
+    let nx1 = 0; const rtN = (r, rq) => { let b = {}; try { b = JSON.parse(rq.postData() || '{}') } catch (e) { } if (rq.method() === 'POST' && b.action === 'm61' && b.op === 'next' && !nx1++) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای آزمون' }) }); return r.fallback() };
+    await p.route('**', rtN); s = await save(p); await p.unroute('**', rtN);
+    await p.fill('#m61note', 'معاینه‌ی دوم'); s = await save(p); pr = P(x6);
     ok(s.open && /انتخاب‌های قبلی ثبت شده/.test(s.msg) && (pr.sess || []).length === 1 && /معاینه$/.test(pr.lastSess.note) && pr.stage !== 'fail', 'R3 page: changed choices of a saved step — clear message, nothing sent twice', { msg: s.msg, n: (pr.sess || []).length, st: pr.stage });
     await p.click('#m61Sheet [data-m61x]'); await W(200);
     // R1: the sheet opened before the stage moved elsewhere; a save of the next step only does not pull the patient back
