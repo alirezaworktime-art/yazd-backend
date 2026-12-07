@@ -127,12 +127,13 @@ try {
   });
   /* ================= #32 (server) ================= */
   await blk(async () => {
+    { const pu = P(u); pu.stage = 'impr'; pu.map = PT(u); setP(u, pu); } /* audit2 final review: at impr a «سایر» session must bill nothing */
     const r = await h.call('surgery', 'prosSess', { id: u, pt: PT(u), work: 'other', note: 'پیچ شل بود؛ سفت شد', by: 'دکتر', sendId: uuid() }), p = P(u);
     ok(r && r.ok && (p.sess || []).length === 1 && p.lastSess.work === 'other' && /پیچ شل/.test(p.lastSess.note), '#32 work «سایر» saved', { r, s: p.lastSess });
     const r0 = await h.call('surgery', 'prosSess', { id: u, pt: PT(u), work: 'other', note: '', by: 'دکتر', sendId: uuid() });
     ok(r0 && r0.ok === false && (P(u).sess || []).length === 1, '#32 «سایر» without a note still asks for it', r0);
     const fs = await h.call('staff', 'finSuggest', { id: u, day: h.today() }); const lines = JSON.stringify(fs || {});
-    ok(!/سایر/.test(lines), '#32 no accounting line for «سایر»', (fs && (fs.lines || [])).slice ? fs.lines : fs);
+    ok(!/سایر|قالبگیری|تحویل|امتحان رزین/.test(lines) && P(u).stage, '#32 no accounting line for «سایر»', (fs && (fs.lines || [])).slice ? fs.lines : fs);
     const sid = uuid(), q = { op: 'next', id: u, st: 'tryin', days: 14, by: 'دکتر', sendId: sid };
     const n1 = await h.must('surgery', 'm61', q), n2 = await h.must('surgery', 'm61', q);
     ok(n1.ok && n2.ok && JSON.stringify(n1.nxt) === JSON.stringify(n2.nxt) && open(u).filter(t => t.kind === 'reno' && t.info === 'tryin').length === 1, '#32 the same m61 step sent twice (same sendId): done once', { n1, n2 });

@@ -1,6 +1,8 @@
 /* ---- invoices (visit bills) ---- */
 /* fa1 N: the prosthesis-log rows a paper file's form writes (entry / edit: «the next stage is X», not work done that day) — never invoice lines */
 const A6_LOGN = /^(ورود از پرونده‌ی کاغذی|ویرایش پرونده‌ی کاغذی|پرونده‌ی کاغذی؛)/;
+/* audit2: a note-only «سایر» prosthesis session and a partial crown delivery (m61DelivPart) are logged at the current stage but are never a billable step */
+const A2_NOBILL = /^(جلسه‌ی پروتز: سایر|تحویل روکش دندان )/;
 /* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
    base) + m11 (surgery/127: the pontics of that day's surgery sessions get one pontic line for the surgeon; an error there is swallowed) */
 async function finSuggest0(db, req) {
@@ -25,7 +27,7 @@ async function finSuggest0(db, req) {
     if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری'); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن'); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن');
   }
   if (pr && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
-    pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '';
+    pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || '')) && !A2_NOBILL.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '';
       if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری'); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری'); }
       if (l.k === 'deliv') { add('تحویل ' + re + 'پایه', na, who, 'تحویل پروتز'); if (np) add('تحویل ' + re + 'پوینتیک', np, who, 'تحویل پروتز'); }
       if (l.k === 'tryin') add('امتحان رزین', 1, who, 'امتحان پروتز'); if (l.k === 'rabt') add('امتحان رزین اباتمنت', 1, who, 'امتحان پروتز'); });

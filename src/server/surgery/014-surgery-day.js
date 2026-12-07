@@ -125,7 +125,7 @@ async function surgSave0(db, req) {
 /* audit2 #20: the implants removed on a surgery day («فیل اولیه — برداشته شد») and not placed again in a later session (gone), and the ones that stayed (kept) */
 /* audit2 review: since = the end of the previous surgery run (surg.finishedAt before this one): «gone» is only a tooth whose last record is in a session
    saved after it — a removal of an older run (or from before this fix) never makes a booking again */
-function sgRemoved(sg, since) { const st = {}, cur = {}; ((sg && sg.sessions) || []).forEach(s => { const c = !since || String((s && s.savedAt) || '') > since; Object.keys((s && s.imp) || {}).forEach(k => { const m = s.imp[k] || {}; st[k] = m.rs === 'fail' && !Number(m.rep) ? 'gone' : 'kept'; cur[k] = c; }); });
+function sgRemoved(sg, since) { const st = {}, cur = {}; ((sg && sg.sessions) || []).forEach(s => { const c = !(s && s.arc) && (!since || String((s && s.savedAt) || '') > since); /* audit2: a paper-archive session is never part of this run */ Object.keys((s && s.imp) || {}).forEach(k => { const m = s.imp[k] || {}; st[k] = m.rs === 'fail' && !Number(m.rep) ? 'gone' : 'kept'; cur[k] = c; }); });
   const K = Object.keys(st); return { gone: K.filter(k => st[k] === 'gone' && cur[k]), kept: K.filter(k => st[k] === 'kept') }; }
 /* audit2 #20: when the surgery ends (last session or «ادامه نمی‌دهد») a removed implant gets the re-implant booking (as p5ReimpOps: «book» / «reimp», 3 months)
    and is recorded as a removed failure in pros.fails, so it is not in the prosthesis map; with no implant left the prosthesis does not start — the record is
