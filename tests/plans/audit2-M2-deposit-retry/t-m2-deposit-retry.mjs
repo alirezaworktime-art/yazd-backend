@@ -141,6 +141,7 @@ try {
   const ftAll = async p => { for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(120); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(120); } };
   const sg = await login('surgery'); const p = sg.p;
   const N6 = ['آزمایشی ادامه یک', 'آزمایشی ادامه دو', 'آزمایشی ادامه سه', 'آزمایشی ادامه چهار', 'آزمایشی ادامه پنج', 'آزمایشی ادامه شش'];
+  reopen(); /* whatever happened above, the cash day is open here */
   const X = []; for (const n of N6) X.push(await toTryin(n));
   await blk(async () => { /* every implant failed: no «پونتیک» / «بدون این دندان»; an old choice of them is refused before the session */
     const id = X[0]; await openM(p, id, N6[0]); await tryin(p); await ftAll(p);
