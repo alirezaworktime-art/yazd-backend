@@ -67,9 +67,9 @@ async function m42dEdit(db, req, role) {
   await db.batch(ops);
   const B2 = await m42dSnap(db, id); /* the patient without this session, with what others did since: the new «before» */
   /* the corrected session, through the normal path */
-  const req2 = { id, session: Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }), finish: !!req.finish, actual: req.actual, planned: req.planned, brand: req.brand, by: req.by, _role: req._role, _user: req._user };
+  const req2 = { id, session: Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }), finish: !!req.finish, actual: req.actual, planned: req.planned, cq: req.cq /* audit2 #1 */, brand: req.brand, by: req.by, _role: req._role, _user: req._user };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
-  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: as.actual, planned: as.planned, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user }); } catch (e) { console.error('m42d restore', e && e.message); }
+  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: as.actual, planned: as.planned, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, [SG_SRV]: 1 /* audit2 #1: the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { }
     try { const post = await m42dSnap(db, id); if (B2 && post) await db.prepare('UPDATE surg_snap SET before=?, after=? WHERE pid=? AND n=?').bind(JSON.stringify(B2), JSON.stringify(post), id, n).run(); } catch (e) { console.error('m42d resnap', e && e.message); }
     return { ok: false, error: ((r && r.error) || 'ویرایش ثبت نشد.') + (rr && rr.ok !== false ? ' جلسه‌ی قبلی بدون تغییر ماند.' : ' جلسه‌ی قبلی هم برنگشت؛ همین حالا به مدیر خبر بدهید.') }; }

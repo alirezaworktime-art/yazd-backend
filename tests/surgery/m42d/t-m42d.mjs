@@ -38,7 +38,8 @@ try {
   r = await h.call('surgery', 'surgEdit', { ...q2, n: 1 }); ok(r.ok, 'edit: one implant removed', r);
   let d = diff(S1, stock()); ok(Object.keys(d).length >= 1 && Object.values(d).every(v => v > 0) && dropItems.every(i => d[i] > 0), 'the removed implant\'s fixture (and its part) went back to the store', { d, dropItems });
   P = plan(id); ok(!P.sg.sessions[0].imp[drop] && Object.keys(P.sg.sessions[0].imp).length === nImp - 1 && P.sg.sessions[0].edited.c === 2, 'the stored session has one implant less', Object.keys(P.sg.sessions[0].imp));
-  ok(P.sg.actual === q2.actual, 'the surgery amount follows the edit', [P.sg.actual, q2.actual]);
+  { const T = Number(h.sql(`select total from plans where id='${id}'`)[0].total), U = Number(JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data).pay.unc) || 0; /* audit2 #1: the server counts from the stored plan: the tablet's difference + the uncover fee of the dropped implant */
+  ok(P.sg.actual === T + q2.actual - Number(q2.planned) - U, 'the surgery amount follows the edit', [P.sg.actual, q2.actual, T, U]); }
   // ---- D: put it back with another size
   const q3 = body(id, n1, false); q3.session.imp[drop] = Object.assign({}, q3.session.imp[drop], { d: '5', l: '8' });
   r = await h.call('surgery', 'surgEdit', { ...q3, n: 1 }); ok(r.ok, 'edit: implant back with another size', r);
@@ -66,18 +67,18 @@ try {
   ok(h.sql(`select count(*) c from tasks where plan='${id}' and kind='book' and done=0`)[0].c === 1, 'one open «نوبت ادامه‌ی جراحی» task (not two)', tsig(id));
   ok(used(id) === U1, 'stock use still equals one session', [used(id), U1]);
   // ---- money: extra cost goes to settlement and comes back
-  const n2 = 'بیمار دو', id2 = await mk(n2); const qa = body(id2, n2, true); const planned = Number(h.sql(`select total from plans where id='${id2}'`)[0].total); qa.actual = planned + 2000000;
+  const n2 = 'بیمار دو', id2 = await mk(n2); const qa = body(id2, n2, true); const planned = Number(h.sql(`select total from plans where id='${id2}'`)[0].total); qa.actual = planned + 2000000; qa.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */
   r = await h.call('surgery', 'surgSave', qa); let P2 = plan(id2); ok(r.ok && P2.settle === 'pending' && P2.sg.diff === 2000000, 'finished with 2,000,000 more → «منتظر تسویه»', { s: P2.settle, d: P2.sg.diff });
-  const qb2 = body(id2, n2, true); qb2.actual = planned; r = await h.call('surgery', 'surgEdit', { ...qb2, n: 1 }); P2 = plan(id2); ok(r.ok && P2.sg.diff === 0 && P2.settle !== 'pending', 'edit to the planned amount → nothing left to settle', { s: P2.settle, d: P2.sg.diff });
-  const qc2 = body(id2, n2, true); qc2.actual = planned + 500000; r = await h.call('surgery', 'surgEdit', { ...qc2, n: 1 }); P2 = plan(id2); ok(r.ok && P2.sg.diff === 500000 && P2.settle === 'pending', 'edit that raises the amount → back to «منتظر تسویه»', { s: P2.settle, d: P2.sg.diff });
+  const qb2 = body(id2, n2, true); qb2.actual = planned; qb2.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */ r = await h.call('surgery', 'surgEdit', { ...qb2, n: 1 }); P2 = plan(id2); ok(r.ok && P2.sg.diff === 0 && P2.settle !== 'pending', 'edit to the planned amount → nothing left to settle', { s: P2.settle, d: P2.sg.diff });
+  const qc2 = body(id2, n2, true); qc2.actual = planned + 500000; qc2.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */ r = await h.call('surgery', 'surgEdit', { ...qc2, n: 1 }); P2 = plan(id2); ok(r.ok && P2.sg.diff === 500000 && P2.settle === 'pending', 'edit that raises the amount → back to «منتظر تسویه»', { s: P2.settle, d: P2.sg.diff });
   // ---- a settlement recorded in between is kept
   r = await h.call('staff', 'settleDone', { id: id2, pays: [{ kind: 'cash', amount: 500000, part: 's', pos: '', acct: '', note: '', by: 'منشی' }], by: 'منشی', sendId: uuid() }); P2 = plan(id2);
   ok(r.ok && P2.settle === 'done' && Number(P2.sg.settledDiff) === 500000, 'reception settles the 500,000', { r: r.ok || r.error, s: P2.settle, sd: P2.sg.settledDiff });
   const paid0 = h.sql(`select coalesce(sum(amount),0) s from pays where plan='${id2}' and st='ok'`)[0].s;
-  const qd2 = body(id2, n2, true); qd2.actual = planned + 800000; r = await h.call('surgery', 'surgEdit', { ...qd2, n: 1 }); P2 = plan(id2);
+  const qd2 = body(id2, n2, true); qd2.actual = planned + 800000; qd2.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */ r = await h.call('surgery', 'surgEdit', { ...qd2, n: 1 }); P2 = plan(id2);
   ok(r.ok && P2.sg.diff === 800000 && Number(P2.sg.settledDiff) === 500000 && P2.settle === 'pending', 'edit after settlement: the settled 500,000 is kept and only the new 300,000 waits in «منتظر تسویه»', { s: P2.settle, d: P2.sg.diff, sd: P2.sg.settledDiff });
   ok(h.sql(`select coalesce(sum(amount),0) s from pays where plan='${id2}' and st='ok'`)[0].s === paid0, 'payments are untouched by the edit');
-  const qe2 = body(id2, n2, true); qe2.actual = planned + 500000; r = await h.call('surgery', 'surgEdit', { ...qe2, n: 1 }); P2 = plan(id2);
+  const qe2 = body(id2, n2, true); qe2.actual = planned + 500000; qe2.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */ r = await h.call('surgery', 'surgEdit', { ...qe2, n: 1 }); P2 = plan(id2);
   ok(r.ok && P2.sg.diff === 500000 && P2.settle === 'done', 'edit back to the settled amount → settled again', { s: P2.settle, d: P2.sg.diff, sd: P2.sg.settledDiff });
   { const tb = await h.call('accountant', 'finTrial', {}); ok(tb && tb.ok !== false, 'accounting still answers after the edits (trial balance)', tb && tb.error);
     const rows = (tb && (tb.rows || tb.items)) || []; const dr = rows.reduce((a, x) => a + (Number(x.dr) || 0), 0), cr = rows.reduce((a, x) => a + (Number(x.cr) || 0), 0); ok(!rows.length || Math.abs(dr - cr) < 1, 'trial balance: debit = credit', { dr, cr, n: rows.length }) }

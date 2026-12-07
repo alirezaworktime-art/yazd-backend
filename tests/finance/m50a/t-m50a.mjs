@@ -26,7 +26,7 @@ try {
   r = await h.call('staff', 'q9Allow', { id: b1, reason: 'تأیید مدیریت در آزمون' }); ok(r.ok === true && r.short > 0, 'management allows the referral', r); await h.must('staff', 'toSurgery', { id: b1 });
   r = await h.call('surgery', 'surgSave', body(b1, true)); ok(r.ok === true, 'operated before paying', r);
   const b2 = await pre('نمونه اختلاف'); await h.must('consultant', 'payAdd', { id: b2, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id: b2 });
-  const q2 = body(b2, true), tot2 = Number(h.sql(`select total from plans where id='${b2}'`)[0].total); q2.actual = tot2 + 3000000; r = await h.call('surgery', 'surgSave', q2);
+  const q2 = body(b2, true), tot2 = Number(h.sql(`select total from plans where id='${b2}'`)[0].total); q2.session.oth = [{ t: 'درمان آزمون', amt: 3000000 }]; q2.actual = tot2 + 3000000; q2.planned = tot2; /* audit2 #1: real extra work of 3,000,000 (the server and reception's settlement count it from the full record) */ r = await h.call('surgery', 'surgSave', q2);
   const s2 = h.sql(`select settle, surg from plans where id='${b2}'`)[0], d2 = (JSON.parse(s2.surg).diff || 0); ok(r.ok === true && s2.settle === 'pending' && d2 === 3000000, 'a surgery 3,000,000 above the plan waits for settlement', { settle: s2.settle, d2 });
   const Q = await h.call('staff', 'queue', {}); const it1 = (Q.items || []).find(x => x.id === b1), it2 = (Q.items || []).find(x => x.id === b2);
   ok(it1 && it1.owe > 0, 'reception queue: the unpaid operated patient carries the open amount', it1 && { owe: it1.owe, sg: it1.sg }); ok(it2 && !(it2.owe > 3000000), 'the paid patient owes at most the difference', it2 && it2.owe);

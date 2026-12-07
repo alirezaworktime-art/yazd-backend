@@ -26,7 +26,11 @@ async function finSuggest0(db, req) {
     if (cnt('alv')) add('آلوئولوپلاستی', 1, surgeon, 'آلوئولوپلاستی'); if (cnt('fgg')) add('FGG', 1, surgeon, 'FGG'); if (cnt('surg') || (S.surg && (S.surg.isel || []).length)) add('دندان نهفته', 1, surgeon, 'جراحی نهفته');
     if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری'); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن'); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن');
   }
-  if (pr && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
+  /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
+     it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines (surgery/024),
+     an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */
+  const prReal = !!(pr && Array.isArray(pr.sess) && pr.sess.some(z => z && z.work && z.work !== 'other' && tehranDay(z.at) === day));
+  if (prReal && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
     pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || '')) && !A2_NOBILL.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '';
       if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری'); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری'); }
       if (l.k === 'deliv') { add('تحویل ' + re + 'پایه', na, who, 'تحویل پروتز'); if (np) add('تحویل ' + re + 'پوینتیک', np, who, 'تحویل پروتز'); }
@@ -82,6 +86,7 @@ async function finInvCalc(db, x) {
    lines of an automatic invoice (each one: an error is only logged); M5 / M7 (finance/076) checks the amounts and the closed cash day, maps the
    payments, and after the base drops the cache FX7_X and fixes transfers; invoices (the base) writes the invoice, its document and the payments. */
 async function finInvSave(db, req, role) {
+  if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
   /* pk4: the automatic invoice drops the price — put the typed amount of a prosthesis session (or 0 for a redo) back */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && Array.isArray(x.lines)) x.lines.forEach(l => { const m = /#pk4:amt=(\d+)/.exec(String(l && l.why || '')); if (m) { const a = Number(m[1]), q = Math.max(1, Number(l.qty) || 1); l.price = Math.round(a / q); l.amtFix = a; if (!a) l.fee0 = 1; } }); } catch (e) { console.error('pk4 finInvSave', e && e.message); }
   /* pk2: the automatic invoice drops the price — put the typed re-implant tariff back by tooth */
@@ -93,7 +98,7 @@ async function finInvSave(db, req, role) {
     const o = await getRow(db, x.plan), d = o ? (parse(o.data, {}) || {}) : {}; const g = o ? pk1Gd(d) : null, sg = o ? pk1Sgd(d) : null;
     if (sg && Array.isArray(x.lines)) { const sid = await pk1SgdSvc(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
     if (g) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
-      const others = (await db.prepare(`SELECT id, discC, discD FROM fin_inv WHERE plan=? AND st='ok' AND by='خودکار' AND note LIKE ?`).bind(x.plan, '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id);
+      const others = (await db.prepare(`SELECT id, discC, discD FROM fin_inv WHERE plan=? AND st='ok' AND (by='خودکار' OR day=?) AND note LIKE ?`).bind(x.plan, String(x.day || ''), '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2: a person's form of the same day that kept the discount counts too */
       const used = others.reduce((a, v) => a + (Number(v.discC) || 0) + (Number(v.discD) || 0), 0), rem = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
@@ -112,6 +117,17 @@ async function finInvSave(db, req, role) {
   let plan = tcut(x.plan, 60), pname = tcut(x.pname, 120);
   if (plan) { const o = await getRow(db, plan); if (!o) return { ok: false, error: 'بیمار پیدا نشد.' }; pname = o.name || pname; }
   else { if (!pname) return { ok: false, error: 'نام بیمار را بنویسید.' }; plan = 'x:' + normN(pname).slice(0, 40) + ':' + String(x.phone || x.nid || '').replace(/[^\d]/g, '').slice(-10); }
+  if (role === 'staff' || role === 'consultant') { /* audit2 #4 (raw 37): reception / consultant write only today's form; of a recorded invoice only today's
+       automatic one of the same patient and day. Each line's price is the recorded one (same service; its amount too when the quantity is unchanged) or
+       the tariff — never the request's; only a service without a tariff (price 0, e.g. «خدمات ۳») takes the typed amount. */
+    const td = tehranDay(); if (day !== td) return { ok: false, error: 'صورتحساب روزهای دیگر را فقط حسابدار ثبت یا ویرایش می‌کند.' };
+    const o0 = x.id ? await db.prepare('SELECT by, day, plan, lines FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
+    if (o0 && (o0.by !== 'خودکار' || o0.day !== td || o0.plan !== plan)) return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
+    const SV = {}; (await db.prepare('SELECT id, price FROM fin_svc').all()).results.forEach(r => { SV[r.id] = Number(r.price) || 0; });
+    const rec = o0 ? (parse(o0.lines, []) || []).filter(Boolean) : [], q0 = v => Math.max(0, Math.min(999, Number(String(v).replace(/[^\d.]/g, '')) || 0));
+    x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; let i = rec.findIndex(z => z.svc === l.svc && z.payee === l.payee); if (i < 0) i = rec.findIndex(z => z.svc === l.svc);
+      if (i >= 0) { const z = rec.splice(i, 1)[0]; return Object.assign({}, l, { price: z.price, amtFix: q0(l.qty) === Number(z.qty) ? z.amt : undefined }); }
+      return SV[l.svc] > 0 ? Object.assign({}, l, { price: '', amtFix: undefined }) : l; }); }
   if (role === 'staff' || role === 'consultant') { /* sec8 X1 */ let z = new Set(); try { const sg = plan.startsWith('x:') ? null : await finSuggest(db, { id: plan, day }); z = new Set(((sg && sg.lines) || []).filter(l => l && l.fee0).map(l => l.svc)); } catch (e) { }
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => Object.assign({}, l, { feeFix: undefined, fee0: l && z.has(l.svc) ? 1 : 0 })); }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };
@@ -149,7 +165,7 @@ async function finInvSave(db, req, role) {
   ops.push(bump(db));
   for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60));
   FIN_SYNC_AT = 0; FIN_FP = '';
-  return { ok: true, id };
+  return { ok: true, id, was: old ? Number(old.total) || 0 : null, total: c.total }; /* audit2 #4: the totals before / after go to the change log */
   })(Object.assign({}, req, { inv: Object.assign({}, x, { pays }) })); FX7_X = null;
   if (out && out.ok && x.plan) { try { await fx7FixXfer(db, String(x.plan)); } catch (z) { } }
   return out;
