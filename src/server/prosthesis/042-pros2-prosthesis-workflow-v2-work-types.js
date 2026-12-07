@@ -166,7 +166,8 @@ async function prosAct1(db, req) {
 }
 // appointment «انجام شد» → prosthesis: impression/delivery/uncover advance; tests and repair visits wait for the doctor's decision
 async function pr2ApptDone(db, a, aid, doc) {
-  const o = await getRow(db, a.plan); const pr = o ? parse(o.pros, null) : null; if (!o || !pr || !pr.stage) return;
+  const o = await getRow(db, a.plan); const pr = o ? parse(o.pros, null) : null;
+  if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await m53UncHold(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; } /* audit2 #35 */
   const t = pr2Type(pr), st = pr.stage, by = doc || a.doc || 'ثبت نوبت';
   if (a.kind === 'rmv') { if (st === 'fail') await prosAct0(db, { id: a.plan, op: 'reimp', by, note: 'نوبت برداشتن ایمپلنت انجام شد' }); return; }
   if ((PR2_TEST.includes(st) || (st === 'done' && pr.repair && !pr.repair.lab)) && PR2_APK.includes(a.kind)) {
@@ -197,6 +198,8 @@ async function pr2Busy(db, td) {
 // staff: prosthesis patients who need an appointment (one place each; tasks, booked visits and pending decisions excluded)
 async function pr2Idle(db, td) {
   const pl = (await db.prepare(`SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.stage') IN ('tmpx','impr','jig','lab','rabt','frame','bite','tryin','deliv','fail') AND COALESCE(queue,'') NOT IN ('lost') UNION ALL SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.repair') IS NOT NULL)=1 AND COALESCE(json_extract(pros,'$.stage'),'')='done' AND COALESCE(queue,'') NOT IN ('lost')`).all()).results; /* perf2 */
+  /* audit2 #23: a removed failure (some abutments; «ادامه» or a surgery-day removal) waiting for its re-implant, at any stage */
+  const seen = new Set(pl.map(o => o.id)); (await db.prepare(`SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_type(pros,'$.fails')='array' AND COALESCE(queue,'') NOT IN ('lost')`).all()).results.forEach(o => { if (!seen.has(o.id)) { seen.add(o.id); o._rf = 1; pl.push(o); } });
   if (!pl.length) return [];
   const ids = pl.map(o => o.id), q = ids.map(() => '?').join(',');
   const [ol, ap, tk] = await db.batch([db.prepare(`SELECT DISTINCT plan FROM labs WHERE st NOT IN ('done','cancel') AND plan IN (${q})`).bind(...ids),
@@ -207,14 +210,23 @@ async function pr2Idle(db, td) {
   // an open task hides the patient only when it is the task for the step they need
   const covered = (plan, need, kind) => (TK[plan] || []).some(x => x.kind === 'labready' ? PR2_TEST.includes(need) || need === 'deliv' : x.kind === 'impr' ? need === 'impr' : x.kind === 'pfail' ? need === 'fail' : x.kind === 'repair' ? need === 'repair' : x.kind === 'book' ? need === 'reimp' : x.kind === 'reno' ? (x.info === kind || (kind === 'rabt' && x.info === 'rscr')) : false);
   const out = [];
+  const rf = pr => (pr.fails || []).some(f => f && f.cont && f.removed && !f.end); /* audit2 #23 */
   for (const o of pl) {
-    if (pr2InDis(o)) continue;
+    if (o._rf || pr2InDis(o)) continue;
     const pr = parse(o.pros, {}) || {}, st = pr.stage, days = pr.at ? Math.floor((Date.now() - Date.parse(pr.at)) / 864e5) : 0, phone = ((parse(o.data, {}).h) || {}).phone || '';
     if (st === 'lab') { if (!OL.has(o.id) && days >= 3) out.push({ id: o.id, name: o.name, phone, stage: 'lab', days }); continue; }
     const need = st === 'done' ? 'repair' : st === 'fail' ? (pr.fail && pr.fail.removed ? 'reimp' : 'fail') : st, kind = PR2_AK[need];
     if (pr.wait || covered(o.id, need, kind) || (need === 'repair' && pr.repair && pr.repair.lab)) continue;
     if (FA.has(o.id + '|' + kind) || (kind === 'rabt' && FA.has(o.id + '|rscr'))) continue;
     out.push({ id: o.id, name: o.name, phone, stage: need, days, kind, type: pr2Type(pr), rk: need === 'repair' && pr.repair ? pr.repair.kind : '' });
+  }
+  /* audit2 #23: one place each — a patient not listed for his stage is listed for the re-implant when no booking task and no future surgery visit covers it */
+  const inOut = new Set(out.map(x => x.id));
+  for (const o of pl) {
+    if (inOut.has(o.id) || pr2InDis(o)) continue; const pr = parse(o.pros, {}) || {}; if (pr.stage === 'fail' || !rf(pr)) continue;
+    if (covered(o.id, 'reimp', 'surg') || ['surg', 'tooth', 'soft'].some(k => FA.has(o.id + '|' + k))) continue;
+    const f = (pr.fails || []).filter(x => x && x.cont && x.removed && !x.end).sort((a, b) => String(a.removed).localeCompare(String(b.removed)))[0] || {};
+    out.push({ id: o.id, name: o.name, phone: ((parse(o.data, {}).h) || {}).phone || '', stage: 'reimp', days: f.removed ? Math.floor((Date.now() - Date.parse(f.removed)) / 864e5) : 0, kind: 'surg', type: pr2Type(pr), rk: '' });
   }
   return out;
 }

@@ -73,11 +73,12 @@ async function p5AfterSurg(db, req) {
   pa5: {
     const o = await getRow(db, req.id); if (!o || !o.pros) break pa5;
     const pr = parse(o.pros, null); if (!pr || !Array.isArray(pr.fails)) break pa5;
-    const placed = new Set(Object.keys((req.session || {}).imp || {})); if (!placed.size) break pa5;
+    const IM = (req.session || {}).imp || {}, placed = new Set(Object.keys(IM).filter(k => !((IM[k] || {}).rs === 'fail' && !Number((IM[k] || {}).rep)))); if (!placed.size) break pa5; /* audit2 #20: a tooth removed again is not placed */
     let ch = false; const now = nowIso();
     pr.fails.forEach(f => { if (f.cont && !f.end && (f.teeth || []).some(k => placed.has(k))) { f.end = now; f.res = 'reimp'; ch = true; } });
     if (!ch) break pa5;
-    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book' AND info='reimp'`).bind(now, 'کاشت دوباره انجام شد', o.id), bump(db)]);
+    const left = pr.fails.some(f => f.cont && f.removed && !f.end); /* audit2 #20: another removed tooth still waits for its re-implant: its booking stays */
+    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), ...(left ? [] : [db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book' AND info='reimp'`).bind(now, 'کاشت دوباره انجام شد', o.id)]), bump(db)]);
   }
   /* fix7c A3: re-implant after a partial failure — the tooth is back on the chart; a delivered case reopens at the healing stage */
   if (!p0 || !Array.isArray(p0.fails)) return;

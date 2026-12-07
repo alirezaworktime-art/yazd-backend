@@ -19,7 +19,18 @@ async function surgStop(db, req) {
       const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
       const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
         db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
-      if (!o.pros && (sg.sessions || []).some(x => Object.keys(x.imp || {}).length)) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت')), o.id));
+      const gone = sgRemoved(sg); let prW = null; /* audit2 #20: an implant removed on a surgery day is not a prosthesis abutment */
+      if (!o.pros && gone.kept.length) { prW = pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت');
+        /* audit2 #35: the implants were already uncovered (a done uncovering visit while the surgery was open): the prosthesis starts at the impression,
+           and the impression task comes back with m53Release below (held by m53UncHold, or made here from the done visit) */
+        const k53 = parse(await kvGet(db, 'm53impr:' + o.id), null) || {}, ua = await db.prepare("SELECT MAX(day) d FROM appts WHERE plan=? AND kind='uncover' AND st='done' AND day<=?").bind(o.id, tehranDay()).first();
+        const uDay = k53.uday || (ua && ua.d) || (stash && stash.unc && Object.keys(stash.unc).length ? tehranDay() : '');
+        if (uDay && ['heal', 'tmpd'].includes(prW.stage)) { prW.stage = 'impr'; prW.ready = tehranDay(); prW.log = (prW.log || []).concat([{ k: 'impr', at: now, by, note: 'آنکاوری قبلاً انجام شده؛ نوبت قالب‌گیری' }]).slice(-80);
+          if (!k53.due && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='impr' AND done=0").bind(o.id).first())) { let due = addDays(14, uDay); if (due < tehranDay()) due = tehranDay(); due = fx7bFri(due);
+            const ut = await db.prepare("SELECT info FROM tasks WHERE plan=? AND kind='uncover' AND done=1 ORDER BY doneAt DESC LIMIT 1").bind(o.id).first();
+            ops.push(kvSet(db, 'm53impr:' + o.id, JSON.stringify({ due, info: String((ut && ut.info) || '').split(',').filter(k => /^[UL][RL][1-8]$/.test(k)).join(','), uday: uDay }))); } } }
+      const e = await sgGoneOps(db, o, prW || (o.pros ? parse(o.pros, null) : null), gone.gone, by, null, true); ops.push(...e.ops); if (e.pr) prW = e.pr;
+      if (prW) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(prW), o.id));
       await db.batch(ops);
       r = { ok: true, settle };
     }

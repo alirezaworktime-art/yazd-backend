@@ -55,6 +55,18 @@ async function m53Tick(db) {
   await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='pweek' AND due<?`).bind(now, M53_OLD, addDays(-30)));
   if (ch) await db.batch([bump(db)]);
   }
+  /* audit2 #34: an impression held for an unfinished surgery (m53a (3)) does not wait for ever: once it is due, a patient still «ادامه‌ی جراحی» with no booking
+     task and no surgery visit booked (the «ادامه‌ی جراحی» task was closed with «بیمار نمی‌آید») gets that booking task once more — reception books the next
+     session or presses «ادامه نمی‌دهد», which stops the surgery and brings the impression back */
+  {
+  const td = tehranDay(); let ch = 0; const CS = new Set(await m54Closed(db));
+  const H = (await db.prepare(`SELECT k, v FROM kv WHERE k LIKE 'm53impr:%' LIMIT 300`).all()).results;
+  for (const x of H) { const k = parse(x.v, null), id = String(x.k).slice(8); if (!k || !k.due || k.due > td || k.ask || CS.has(id)) continue;
+    const o = await db.prepare('SELECT id, name, data, queue FROM plans WHERE id=?').bind(id).first(); if (!o || o.queue !== 'surgpart') continue;
+    if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(id).first() || await db.prepare("SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')").bind(id, td).first()) continue;
+    await db.batch([taskIns(db, o, 'book', td, 'cont'), kvSet(db, x.k, JSON.stringify(Object.assign({}, k, { ask: td })))]); ch++; }
+  if (ch) await db.batch([bump(db)]);
+  }
   /* m54a: W1 cheque past due (chqdue), W3 payok open 3 days (payokl), closed files */
   {
   const td = tehranDay(), now = nowIso(); let ch = 0; const run = async st => { const r = await st.run(); ch += (r && r.meta && r.meta.changes) || 0; };

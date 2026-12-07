@@ -9,12 +9,20 @@ const FX5_LV = { suture: 1, uncover: 2, impr: 3 };
 async function fx5Tidy(db, planId) {
   const base = async () => { /* fx5 (base): close the open suture / uncover / impression tasks whose step (or a later one) is done */
   const o = await getRow(db, String(planId || '')); if (!o) return;
-  const T = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results; if (!T.length) return;
-  const A = (await db.prepare(`SELECT id, kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr') AND day<=?`).bind(o.id, tehranDay()).all()).results; /* audit2 #16: not a future day */
+  const T = (await db.prepare(`SELECT id, kind, created, due, info FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results; if (!T.length) return;
+  const A = (await db.prepare(`SELECT a.id, a.kind, a.day, COALESCE(k.info,'') info FROM appts a LEFT JOIN tasks k ON k.id=a.task WHERE a.plan=? AND a.st='done' AND a.kind IN ('suture','uncover','impr') AND a.day<=?`).bind(o.id, tehranDay()).all()).results; /* audit2 #16: not a future day */
   const pr = parse(o.pros, null) || {}, st = pr.stage || '', prLv = st === 'impr' ? 2 : (st && !['heal', 'impr', 'fail', 'pause'].includes(st)) ? 3 : 0, now = nowIso(), ops = [];
+  /* audit2 #22: an uncovering / impression task of a later session (another task of its kind was made before it) closes only for its own teeth: a done visit
+     whose task names all its teeth, or (teeth unknown) a done visit on or after its due day; the stage closes it only when it is due or its teeth were
+     uncovered (pros.unc / a done uncovering of those teeth) */
+  const TH = s => String(s || '').split(',').map(x => x.trim()).filter(k => /^[UL][RL][1-8]$/.test(k)), today = tehranDay();
+  const AK = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND kind IN ('uncover','impr')`).bind(o.id).all()).results;
+  const later = t => t.kind !== 'suture' && AK.some(u => u.kind === t.kind && u.id !== t.id && String(u.created || '') < String(t.created || ''));
+  const uncT = new Set(Object.keys(pr.unc || {})); A.forEach(a => { if (a.kind === 'uncover') TH(a.info).forEach(k => uncT.add(k)); });
+  const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); return tT.length && aT.length ? tT.every(k => aT.includes(k)) : String(t.due || '') <= a.day; };
   for (const t of T) {
-    const td = tehranDay(t.created) || '0000-00-00', lv = FX5_LV[t.kind];
-    const hit = A.some(a => FX5_LV[a.kind] >= lv && a.day >= td) || (prLv >= lv && String(pr.at || '') >= String(t.created || ''));
+    const td = tehranDay(t.created) || '0000-00-00', lv = FX5_LV[t.kind], lt = later(t), tT = TH(t.info);
+    const hit = A.some(a => FX5_LV[a.kind] >= lv && a.day >= td && (!lt || covers(a, t))) || (prLv >= lv && String(pr.at || '') >= String(t.created || '') && (!lt || String(t.due || '') <= today || (tT.length > 0 && tT.every(k => uncT.has(k)))));
     if (!hit) continue;
     ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, 'انجام شد (مرحله‌ی بعد ثبت شد)', t.id), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id));
   }
@@ -103,7 +111,10 @@ async function fx5SurgCancel(db, req, role) {
   let title;
   if (to === 'done') { ops.push(closeTasks(db, o.id, ['book'], 'جایگزین شد'), taskIns(db, o, 'book', td, tcut('جراحی انجام نشد: ' + why, 300))); title = 'جراحی انجام نشد؛ بیمار به نوبت‌دهی برگشت'; }
   else if (to === 'surgpart') { if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'book', td, 'cont')); title = 'جلسه‌ی امروز جراحی انجام نشد؛ بیمار به «ادامه‌ی جراحی» برگشت'; }
-  else title = 'جلسه‌ی اضافه‌ی جراحی انجام نشد؛ بیمار به «جراحی‌شده» برگشت';
+  else { title = 'جلسه‌ی اضافه‌ی جراحی انجام نشد؛ بیمار به «جراحی‌شده» برگشت';
+    /* audit2 #23: a re-implant that did not happen keeps its booking (toSurgery closed it): an open removed failure gets the «reimp» booking task again */
+    const pr = parse(o.pros, null) || {}, rf = (pr.stage === 'fail' && pr.fail && pr.fail.removed) || (pr.fails || []).some(f => f && f.cont && f.removed && !f.end);
+    if (rf && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) { ops.push(taskIns(db, o, 'book', td, 'reimp')); title += '؛ نوبت‌دهی کاشت دوباره برگشت'; } }
   ops.push(db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'fx5sc', 'plan', title, tcut(why, 500)), bump(db));
   await db.batch(ops);
   return { ok: true, back: to };
