@@ -3,6 +3,16 @@
 const A6_LOGN = /^(ورود از پرونده‌ی کاغذی|ویرایش پرونده‌ی کاغذی|پرونده‌ی کاغذی؛)/;
 /* audit2: a note-only «سایر» prosthesis session and a partial crown delivery (m61DelivPart) are logged at the current stage but are never a billable step */
 const A2_NOBILL = /^(جلسه‌ی پروتز: سایر|تحویل روکش دندان )/;
+/* audit2 M1 review: the day this release first ran (kv «m1from», set once). Days before it keep the old rules (a person's form stops the automatic
+   invoice; prosthesis log rows bill as before), so a rebuild never changes a day recorded under the old code. */
+async function m1From(db) {
+  const td = tehranDay(); try { let v = await kvGet(db, 'm1from'); if (!isDay(v)) { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('m1from', td, Date.now()).run(); v = await kvGet(db, 'm1from'); } return isDay(v) ? v : td; } catch (e) { return td; }
+}
+/* audit2 M1 review: fin_inv.cov — on a person's form that replaced an automatic invoice, the automatic lines the person reviewed ({svc,id,qty}); additive, idempotent */
+let M1_INIT = false;
+async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cov TEXT').run(); } catch (e) { } M1_INIT = true; }
+/* which recorded line is which: a day work by its own id, an implant by its tooth (xlAuto and the cover of a person's form) */
+function xlLineId(l) { if (!l) return ''; if (l.ref) return String(l.ref); const m = /\| دندان (\S+)/.exec(String(l.why || '')); return m ? 't:' + m[1] : ''; }
 /* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
    base) + m11 (surgery/127: the pontics of that day's surgery sessions get one pontic line for the surgeon; an error there is swallowed) */
 async function finSuggest0(db, req) {
@@ -29,7 +39,7 @@ async function finSuggest0(db, req) {
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
      it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines (surgery/024),
      an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */
-  const prReal = !!(pr && Array.isArray(pr.sess) && pr.sess.some(z => z && z.work && z.work !== 'other' && tehranDay(z.at) === day));
+  const prReal = !!(pr && Array.isArray(pr.sess) && pr.sess.some(z => z && z.work && z.work !== 'other' && tehranDay(z.at) === day)) || (pr && day < await m1From(db)); /* audit2 M1 review: a day before this release keeps its old lines */
   if (prReal && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
     pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || '')) && !A2_NOBILL.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '';
       if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری'); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری'); }
@@ -98,7 +108,7 @@ async function finInvSave(db, req, role) {
     const o = await getRow(db, x.plan), d = o ? (parse(o.data, {}) || {}) : {}; const g = o ? pk1Gd(d) : null, sg = o ? pk1Sgd(d) : null;
     if (sg && Array.isArray(x.lines)) { const sid = await pk1SgdSvc(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
     if (g) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
-      const others = (await db.prepare(`SELECT id, discC, discD FROM fin_inv WHERE plan=? AND st='ok' AND (by='خودکار' OR day=?) AND note LIKE ?`).bind(x.plan, String(x.day || ''), '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2: a person's form of the same day that kept the discount counts too */
+      const others = (await db.prepare(`SELECT id, discC, discD FROM fin_inv WHERE plan=? AND st='ok' AND note LIKE ?`).bind(x.plan, '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
       const used = others.reduce((a, v) => a + (Number(v.discC) || 0) + (Number(v.discD) || 0), 0), rem = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
@@ -112,7 +122,7 @@ async function finInvSave(db, req, role) {
   for (const p of P) if (p.kind === 'card' && !p.pos && !FIN1_ACC.includes(p.acct)) return { ok: false, error: 'کارتخوان (یا حساب کارت‌به‌کارت) را انتخاب کنید.' };
   const pays = []; for (const p of (Array.isArray(x.pays) ? x.pays : [])) pays.push(await fx7MapPay(db, p));
   const out = await (async req => { /* invoices (base); it works on a copy of the request whose pays are the mapped ones */
-  const x = req.inv || {}, set = await finSet(db), day = isDay(x.day) ? x.day : '';
+  const x = req.inv || {}, set = await finSet(db), day = isDay(x.day) ? x.day : ''; let SUG = null; await m1Init(db);
   if (!day) return { ok: false, error: 'تاریخ صورتحساب را درست بنویسید.' };
   let plan = tcut(x.plan, 60), pname = tcut(x.pname, 120);
   if (plan) { const o = await getRow(db, plan); if (!o) return { ok: false, error: 'بیمار پیدا نشد.' }; pname = o.name || pname; }
@@ -125,10 +135,23 @@ async function finInvSave(db, req, role) {
     if (o0 && (o0.by !== 'خودکار' || o0.day !== td || o0.plan !== plan)) return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
     const SV = {}; (await db.prepare('SELECT id, price FROM fin_svc').all()).results.forEach(r => { SV[r.id] = Number(r.price) || 0; });
     const rec = o0 ? (parse(o0.lines, []) || []).filter(Boolean) : [], q0 = v => Math.max(0, Math.min(999, Number(String(v).replace(/[^\d.]/g, '')) || 0));
+    /* audit2 M1 review: a service the server prices itself (guide, re-implant, prosthesis session: ids svpk*, tariff 0) is never free-priced — it takes the
+       price of today's suggestion line of the same service, and without one only the accountant records it */
+    try { SUG = plan.startsWith('x:') ? null : await finSuggest(db, { id: plan, day }); } catch (e) { SUG = null; }
+    const sl = ((SUG && SUG.lines) || []).filter(Boolean).slice(); let bad = '';
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; let i = rec.findIndex(z => z.svc === l.svc && z.payee === l.payee); if (i < 0) i = rec.findIndex(z => z.svc === l.svc);
       if (i >= 0) { const z = rec.splice(i, 1)[0]; return Object.assign({}, l, { price: z.price, amtFix: q0(l.qty) === Number(z.qty) ? z.amt : undefined }); }
-      return SV[l.svc] > 0 ? Object.assign({}, l, { price: '', amtFix: undefined }) : l; }); }
-  if (role === 'staff' || role === 'consultant') { /* sec8 X1 */ let z = new Set(); try { const sg = plan.startsWith('x:') ? null : await finSuggest(db, { id: plan, day }); z = new Set(((sg && sg.lines) || []).filter(l => l && l.fee0).map(l => l.svc)); } catch (e) { }
+      if (SV[l.svc] > 0) return Object.assign({}, l, { price: '', amtFix: undefined });
+      if (/^svpk/.test(String(l.svc || ''))) { const k = sl.findIndex(z => z.svc === l.svc); if (k < 0) { bad = bad || String(l.svc); return l; } const z = sl.splice(k, 1)[0];
+        const pz = z.price !== undefined && z.price !== '' ? Number(z.price) || 0 : 0, mz = /#pk4:amt=(\d+)/.exec(String(z.why || '')), az = z.amtFix !== undefined && z.amtFix !== '' ? Number(z.amtFix) : mz ? Number(mz[1]) : NaN;
+        return Object.assign({}, l, { price: pz, amtFix: Number.isFinite(az) && q0(l.qty) === Number(z.qty) ? az : undefined }); }
+      return l; });
+    if (bad) return { ok: false, error: 'این خدمت را سامانه از کار انجام‌شده قیمت می‌گذارد؛ ثبت آن بدون کار امروز فقط با حسابدار است.' };
+    /* audit2 M1 review: the discounts stay the recorded ones; only the 5% cash discount the owner allows reception can be added on top */
+    { const cap = (o0 ? (await db.prepare('SELECT discC, discD FROM fin_inv WHERE id=?').bind(String(x.id)).first()) : null) || { discC: 0, discD: 0 }, c0 = await finInvCalc(db, x); /* the discounts as the invoice will store them */
+      const lim = (Number(cap.discC) || 0) + (Number(cap.discD) || 0) + (c0.err ? 0 : Math.round((c0.total || 0) * 0.05)), dd = c0.err ? 0 : (Number(c0.discC) || 0) + (Number(c0.discD) || 0);
+      if (dd > lim) return { ok: false, error: 'تخفیف بیش از ۵٪ نقدی را فقط حسابدار ثبت می‌کند.' }; } }
+  if (role === 'staff' || role === 'consultant') { /* sec8 X1 */ let z = new Set(); try { const sg = plan.startsWith('x:') ? null : (SUG || await finSuggest(db, { id: plan, day })); z = new Set(((sg && sg.lines) || []).filter(l => l && l.fee0).map(l => l.svc)); } catch (e) { }
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => Object.assign({}, l, { feeFix: undefined, fee0: l && z.has(l.svc) ? 1 : 0 })); }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };
   if (!c.lines.length && !c.parts) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };
@@ -155,8 +178,11 @@ async function finInvSave(db, req, role) {
   if (r.error) return { ok: false, error: r.error };
   const ops = old && old.doc ? finVoidOps(db, old.doc, req.by, 'ویرایش صورتحساب') : [];
   ops.push(...r.ops);
-  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?)`)
-    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id));
+  /* audit2 M1 review: a person's form that replaces the automatic invoice keeps what that invoice held (cov) — the lines the person removed or reduced
+     are never billed again by a later automatic invoice of the day; an automatic invoice has none */
+  const cov = req.by === 'خودکار' ? null : old && old.cov ? old.cov : old && old.by === 'خودکار' ? JSON.stringify((parse(old.lines, []) || []).filter(z => z && z.svc).map(z => ({ svc: z.svc, id: xlLineId(z), qty: Number(z.qty) || 0 }))) : null;
+  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?)`)
+    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await posInit(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
   const pays = (Array.isArray(x.pays) ? x.pays : []).slice(0, 20);
@@ -165,9 +191,12 @@ async function finInvSave(db, req, role) {
   ops.push(bump(db));
   for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60));
   FIN_SYNC_AT = 0; FIN_FP = '';
-  return { ok: true, id, was: old ? Number(old.total) || 0 : null, total: c.total }; /* audit2 #4: the totals before / after go to the change log */
+  return { ok: true, id, was: old ? Number(old.total) || 0 : null, total: c.total, wasNet: old ? Number(old.net) || 0 : null, net: c.net }; /* audit2 #4 (+ review: net): the totals before / after go to the change log */
   })(Object.assign({}, req, { inv: Object.assign({}, x, { pays }) })); FX7_X = null;
   if (out && out.ok && x.plan) { try { await fx7FixXfer(db, String(x.plan)); } catch (z) { } }
+  /* audit2 M1 review: a person's form on a day that already has an automatic invoice: the automatic one is reduced (or voided) at once, so the same work
+     is never billed twice (xlAuto keeps the old rule for days before this release) */
+  if (out && out.ok && !out.same && !out.dup && req.by !== 'خودکار' && x.plan && !String(x.plan).startsWith('x:') && isDay(x.day)) { try { await xlAuto(db, String(x.plan), x.day, req.by); } catch (z) { console.error('m1 xlAuto', z && z.message); } }
   return out;
 }
 /* finInvVoid (with the M5 layer) is defined in finance/076-m5 */

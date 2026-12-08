@@ -110,7 +110,7 @@ async function evTitle(db, req, out) {
     case 'bookLost': return ['انصراف داد؛ به بایگانی رفت', 'نوبت‌های جراحی آینده لغو شد'];
     case 'bookUndo': return ['انصراف برگردانده شد', ''];
     case 'toSurgery': return ['به جراحی ارجاع شد', ''];
-    case 'surgSave': { const n = out && out.n; return [(req.finish ? 'جلسه‌ی جراحی ' + n + ' ثبت و درمان جراحی تمام شد' : 'جلسه‌ی جراحی ' + n + ' ثبت شد'), [req.session && req.session.by ? 'جراح: ' + req.session.by : '', 'هزینه‌ی واقعی ' + evMoney(req.actual), out && out.settle === 'pending' ? 'اختلاف هزینه دارد؛ منتظر تسویه' : ''].filter(Boolean).join(' · ')]; }
+    case 'surgSave': { const n = out && out.n, sv = out && out[SG_OUT]; /* audit2 M1 review: the amount the server stored (an estimate is marked) */ return [(req.finish ? 'جلسه‌ی جراحی ' + n + ' ثبت و درمان جراحی تمام شد' : 'جلسه‌ی جراحی ' + n + ' ثبت شد'), [req.session && req.session.by ? 'جراح: ' + req.session.by : '', 'هزینه‌ی واقعی ' + evMoney(sv ? sv.actual : req.actual) + (sv && sv.est ? ' (برآورد)' : ''),out && out.settle === 'pending' ? 'اختلاف هزینه دارد؛ منتظر تسویه' : ''].filter(Boolean).join(' · ')]; }
     case 'surgStop': return ['جراحی ناتمام بسته شد (بیمار ادامه نداد)', out && out.settle === 'pending' ? 'منتظر تسویه' : ''];
     case 'settleDone': { const P = Array.isArray(req.pays) ? req.pays : []; const s = P.reduce((x, p) => x + (Number(String(p.amount).replace(/[^\d]/g, '')) || 0), 0); return ['تسویه‌ی اختلاف هزینه', [P.length ? 'دریافت ' + evMoney(s) + ' (' + P.map(p => EV_PAYK[p.kind] || p.kind).join('، ') + ')' : '', req.refund ? 'استرداد ' + evMoney(req.refund.amount) + ' به بیمار (حسابداری)' : '', req.note].filter(Boolean).join(' · ')]; }
     case 'discharge': return ['ترخیص شد', req.note || ''];
@@ -244,7 +244,7 @@ async function evBackfill(db) {
     if (r.action === 'apptSet' && i.st) title = 'نوبت: ' + (EV_AST[i.st] || i.st);
     if (r.action === 'prosSet' && i.stage) title = 'مرحله‌ی پروتز: ' + (EV_PR[i.stage] || i.stage);
     if (r.action === 'labSet' && i.st) title = 'لابراتوار: ' + (EV_LB[i.st] || i.st);
-    if (r.action === 'surgSave') { title = i.finish ? 'جلسه‌ی جراحی ثبت و درمان جراحی تمام شد' : 'جلسه‌ی جراحی ثبت شد'; if (i.actual) detail = 'هزینه‌ی واقعی ' + evMoney(i.actual); }
+    if (r.action === 'surgSave') { title = i.finish ? 'جلسه‌ی جراحی ثبت و درمان جراحی تمام شد' : 'جلسه‌ی جراحی ثبت شد'; if (i.actual) detail = 'هزینه‌ی واقعی ' + evMoney(i.actual) + (i.est ? ' (برآورد)' : ''); /* audit2 M1 review: the change log holds the stored amount */ }
     if (r.action === 'confirm' && i.next) detail = { book: 'نوبت جراحی بعداً', today: 'جراحی همین امروز' }[i.next] || '';
     if (r.action === 'taskDone' && i.undo) title = 'انجام کار برگردانده شد';
     if (i.note && !detail) detail = String(i.note).slice(0, 200);

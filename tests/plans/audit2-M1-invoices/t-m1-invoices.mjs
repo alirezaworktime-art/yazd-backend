@@ -4,6 +4,9 @@
 //  #2 a person's invoice of the day is never touched and the later work of that day goes on a separate automatic invoice (nothing lost, nothing twice)
 //  #3 a stage move (uncovery appointment done → «impr») is not billed; the real prosthesis session is billed once; an older untyped session keeps its lines
 //  #4 reception / consultant edit only today's automatic invoice of the same patient; prices come from the tariff / recorded line; totals in the change log
+//  review: a system-priced service (guide / pk4 / re-implant) is never free-priced; lines a person removed are not billed again; a person's form made after
+//     the automatic invoice reduces it at once; part of a fixed-total pk4 line keeps its share only; days before this release keep the old rules; reception's
+//     recount is taken only for an estimate and within the hidden amounts; history / change log hold the stored surgery cost; net in the change log
 // Run: node scripts/run-test.mjs tests/plans/audit2-M1-invoices/t-m1-invoices.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -40,6 +43,10 @@ try {
     const id = await mk('آزمایشی جراحی کامل'); const r = await h.call('surgery', 'surgSave', surgQ(id)); const s = SG(id);
     ok(r.ok && s.planned === 51000000 && s.actual === 51000000 && s.diff === 0 && s.settle !== 'pending', '#1 recorded tablet session (50,000,000 / 50,000,000 without the uncover fee): no false difference, total 51,000,000', [r.ok, s.planned, s.actual, s.diff, s.settle]);
     const g = await h.call('surgery', 'get', { id }); ok(g && g.ok && !(g.data && g.data.pay && ('unc' in g.data.pay || 'gdv' in g.data.pay || 'cash' in g.data.pay)), '#1 the surgery login still gets no money keys', g && g.data && g.data.pay);
+    ok(r && r.actual === undefined, 'review: the surgery login\'s answer carries no stored amount', r);
+    const au = h.sql(`select info from audit where action='surgSave' and target='${id}' order by at desc limit 1`)[0], ai = au ? JSON.parse(au.info) : {};
+    const ev = h.sql(`select detail from events where plan='${id}' and kind='surgSave'`).map(v => v.detail).join(' / ');
+    ok(ai.actual === 51000000 && ai.est === 1 && /51,000,000/.test(ev) && /برآورد/.test(ev) && !/50,000,000/.test(ev), 'review: change log and patient history hold the stored cost 51,000,000 (estimate)', [ai, ev]);
   });
   await blk(async () => {
     const name = 'آزمایشی تخفیف کلی'; const id = await mk(name, async id => { const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action;
@@ -58,6 +65,11 @@ try {
     const sd = await staff.p.evaluate(async id => { try { return await api('settleDone', { id, pays: [], refund: null, note: 'آزمون تسویه', by: 'منشی' }) } catch (e) { return { err: e.message } } }, id);
     const s2 = SG(id); ok(sd && sd.ok && s2.actual === f.actual && s2.settledDiff === f.actual - s.total && s2.settle === 'done' && !s2.est, '#1 reception\'s settlement counts the surgery cost again from the full record', [sd, s2.actual, s2.settledDiff, s2.settle]);
     ok(h.sql(`select count(*) n from events where plan='${id}' and kind='fx5ac'`)[0].n === 1, '#1 the recount is in the patient history');
+  });
+  await blk(async () => { /* review: a forged reception amount is not taken */
+    const id = await mk('آزمایشی تسویه ساختگی'); const t = await tab(id, ['UR6']); await save(id, t); const s = SG(id);
+    const sd = await h.call('staff', 'settleDone', { id, actual: 0, pays: [], refund: null, note: 'آزمون', by: 'منشی' }); const s2 = SG(id);
+    ok(s.settle === 'pending' && sd.ok && s2.actual === s.actual && s2.settledDiff === s.diff && h.sql(`select count(*) n from events where plan='${id}' and kind='fx5ac'`)[0].n === 0, 'review: reception\'s forged amount 0 is not taken; the stored cost stays', [sd, s.actual, s2.actual, s2.settledDiff, s.diff]);
   });
 
   /* ================= #2 a person's invoice and the automatic one ================= */
@@ -82,6 +94,28 @@ try {
     const id = await mk('آزمایشی صورتحساب شاهد'); await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id);
     ok(L.length === 1 && L[0].by === 'خودکار' && L[0].total === 15000000, '#2 control: one automatic invoice of 15,000,000', L.map(v => [v.by, v.total]));
   });
+  const lnQ = L => L.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, ref: l.ref }));
+  await blk(async () => { /* review: a line the accountant removed from the automatic invoice is not billed again by later work */
+    const id = await mk('آزمایشی حذف ردیف'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ext = a.lines.find(l => l.name === 'EXT IMPLANT');
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines.filter(l => l !== ext)), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون کشیدن' } });
+    const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }); const L = inv(id).filter(v => v.st === 'ok'), na = L.filter(v => v.by === 'خودکار');
+    ok(e.ok && w.ok && !!ext && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && !L.flatMap(v => v.lines).some(l => l.name === 'EXT IMPLANT') && sum(L) === 10000000 + g2.price, 'review: the removed line stays removed; only the new day work is billed', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
+  });
+  await blk(async () => { /* review: a person's new form after the automatic invoice reduces it at once */
+    const id = await mk('آزمایشی فرم بعد از خودکار'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0];
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ(a.lines).map(l => Object.assign(l, { ref: undefined })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم دستی' } });
+    const L = inv(id), live = L.filter(v => v.st === 'ok');
+    ok(e.ok && live.length === 1 && live[0].by !== 'خودکار' && sum(live) === 15000000 && L.find(v => v.id === a.id).st === 'void', 'review: the automatic invoice is voided; each line is billed once (15,000,000)', L.map(v => [v.by, v.st, v.total]));
+  });
+  await blk(async () => { /* review: a day before this release keeps the old rule (a person's form stops the automatic invoice) */
+    const k0 = h.sql(`select v from kv where k='m1from'`)[0]; ok(k0 && /^\d{4}-\d\d-\d\d$/.test(k0.v), 'review: the release day is kept (kv m1from)', k0);
+    h.sql(`update kv set v='2099-01-01' where k='m1from'`);
+    try { const id = await mk('آزمایشی روز قدیم'), ct = svc('CT scan') || h.sql(`select id from fin_svc where rule='clinic' limit 1`)[0];
+      const m = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { day: h.today(), plan: id, lines: [{ svc: ct.id, qty: 1, payee: clinic(), init: clinic() }], pays: [] } });
+      await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id).filter(v => v.st === 'ok');
+      ok(m.ok && L.length === 1 && L[0].by !== 'خودکار', 'review: old day — no separate automatic invoice is written beside the person\'s form', L.map(v => [v.by, v.total])); }
+    finally { h.sql(`update kv set v='${k0.v}' where k='m1from'`); }
+  });
 
   /* ================= #4 reception / consultant edits ================= */
   await blk(async () => {
@@ -89,7 +123,8 @@ try {
     let r = await h.call('consultant', 'finInvSave', { by: 'مشاور', inv: { id: a.id, day: a.day, plan: id, lines: L.map(l => Object.assign({}, l, { price: 1000, amtFix: 1000 })), discC: 0, discD: 0, parts: 0, pays: [], note: '' } });
     let b = inv(id)[0]; ok(r.ok && b.total === 15000000 && b.lines.every((l, i) => l.amt === a.lines[i].amt && l.price === a.lines[i].price), '#4 today\'s automatic invoice: the consultant\'s typed prices are not taken (recorded prices stay)', [r, b.total, b.lines.map(l => l.amt)]);
     const au = h.sql(`select info from audit where action='finInvSave' and role='consultant' order by at desc limit 1`)[0]; const ai = au ? JSON.parse(au.info) : {};
-    ok(ai.total && ai.total.from === 15000000 && ai.total.to === 15000000, '#4 change log has the total before and after', ai);
+    ok(ai.total && ai.total.from === 15000000 && ai.total.to === 15000000 && ai.net && ai.net.from === 15000000 && ai.net.to === 15000000, '#4 change log has the total and net before and after', ai);
+
     const id2 = await mk('آزمایشی صورتحساب گذشته'); await h.must('surgery', 'surgSave', surgQ(id2)); const c = inv(id2)[0], C = c.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why, price: 1000 }));
     /* today: reception adds a service with a tariff (typed price ignored) and a service without a tariff (typed amount taken) */
     const g2 = svc('GBR 2'), x3 = svc('خدمات 3');
@@ -106,6 +141,27 @@ try {
     r = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: c.id, day: c.day, plan: id2, lines: C, discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
     ok(r.ok && inv(id2).find(v => v.id === c.id).total === 3000, '#4 the accountant keeps the right to correct a past invoice', r);
     await h.travel(-40);
+  });
+
+  await blk(async () => { /* review: reception's discount on today's automatic invoice: at most the 5% cash discount */
+    const id = await mk('آزمایشی تخفیف منشی'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], L = lnQ(a.lines);
+    let r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: 5000000, discD: 0, parts: 0, pays: [], note: '' } });
+    ok(r.ok === false && inv(id)[0].net === 15000000, 'review: reception cannot give a discount above 5% cash', r);
+    r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: 750000, discD: 0, parts: 0, pays: [], note: '' } });
+    ok(r.ok && inv(id).filter(v => v.st === 'ok').length === 1 && inv(id)[0].net === 14250000, 'review: reception can give the 5% cash discount (no second invoice)', [r, inv(id).map(v => [v.by, v.st, v.net])]);
+  });
+  await blk(async () => { /* review: the surgical guide (a system-priced service) is never free-priced */
+    const name = 'آزمایشی گاید'; const id = await mk(name, async id => { const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action;
+      Object.assign(q.record.data.pay, { sgdj: 'U', sgda: '2,000,000' });
+      q.record.total = await cons.p.evaluate(d => planTotal(fromDoc('x', d)), q.record.data); q.record.data.updatedAt = new Date(Date.now() + h.off() * 864e5).toISOString(); q.next = 'book'; q.sendId = uuid(); await h.must('consultant', 'queueOpen', { id });
+      q.record.data._v = h.sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0].v; await h.must('consultant', 'confirm', q); });
+    await h.must('surgery', 'surgSave', surgQ(id)); const gl = inv(id)[0].lines.find(l => l.svc === 'svpk1sgd');
+    ok(!!gl && gl.amt === 2000000, 'review: setup — the automatic invoice bills the guide 2,000,000', inv(id).map(v => v.lines.map(l => l.name + ' ' + l.amt)));
+    const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: h.today(), plan: id, lines: [{ svc: 'svpk1sgd', payee: docP(), qty: 1, price: 1000, amtFix: 1000 }], pays: [] } });
+    const live = inv(id).filter(v => v.st === 'ok'), G = live.flatMap(v => v.lines).filter(l => l.svc === 'svpk1sgd'), mine = live.find(v => v.id === r.id);
+    ok(r.ok && mine && mine.lines[0].amt === 2000000 && G.length === 1 && G[0].amt === 2000000, 'review: reception\'s guide at 1,000 is repriced 2,000,000 and billed once', [r, live.map(v => [v.by, v.lines.map(l => l.name + ' ' + l.amt)])]);
+    const r2 = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: h.today(), plan: pidTwo, lines: [{ svc: 'svpk1sgd', payee: docP(), qty: 1, price: 1000 }], pays: [] } });
+    ok(r2.ok === false, 'review: a guide line without a guide that day is refused for reception', r2);
   });
 
   /* ================= #3 prosthesis billing only from real sessions ================= */
@@ -131,7 +187,19 @@ try {
     await h.travel(1); const p3 = JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros), now3 = new Date(Date.now() + h.off() * 864e5).toISOString();
     p3.log = p3.log.concat([{ k: 'deliv', at: now3, by: 'دکتر', note: 'مرحله‌ی بعد' }, { k: 'tryin', at: now3, by: 'دکتر', note: 'برگردانده شد' }]); h.sql(`update plans set pros='${JSON.stringify(p3).replace(/'/g, "''")}' where id='${id}'`);
     fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }); ok(fs.ok && !fs.lines.some(l => /قالبگیری|تحویل|امتحان رزین/.test(l.name)), '#3 a stage move / undo with no session is not billed', fs.lines && fs.lines.map(l => l.name));
+    const k0 = h.sql(`select v from kv where k='m1from'`)[0].v; h.sql(`update kv set v='2099-01-01' where k='m1from'`);
+    try { fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }); ok(fs.ok && fs.lines.some(l => /^تحویل پایه$/.test(l.name)), 'review: a day before this release keeps its log-based prosthesis lines', fs.lines && fs.lines.map(l => l.name)); }
+    finally { h.sql(`update kv set v='${k0}' where k='m1from'`); }
     await h.travel(-106);
+  });
+  await blk(async () => { /* review: a person's form holding part of a typed pk4 session: the automatic line keeps only its share */
+    const n = 'آزمایشی پروتز نیمه', id = await mk(n); await h.must('surgery', 'surgSave', surgQ(id)); await h.travel(100);
+    try { const im = svc('قالبگیری پایه'); ok(!!im, 'review: setup — service «قالبگیری پایه»');
+      const m = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { day: h.today(), plan: id, lines: [{ svc: im.id, qty: 1, payee: docP(), price: 2000000 }], pays: [] } });
+      await h.must('surgery', 'prosSess', { id, work: 'impr', ty: 'impr', pt: { UR6: 'a', LR6: 'a' }, amt: 6000000, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' }, by: 'دکتر', sendId: uuid() });
+      const L = inv(id).filter(v => v.day === h.today() && v.st === 'ok'), au = L.find(v => v.by === 'خودکار'), al = au ? au.lines.find(l => l.svc === im.id) : null;
+      ok(m.ok && al && al.qty === 1 && al.amt === 3000000 && sum(L) === 2000000 + 3000000, 'review: 2 abutments for 6,000,000, the person\'s form holds 1 — the automatic line bills 1 for 3,000,000', L.map(v => [v.by, v.total, v.lines.map(l => l.name + ' ×' + l.qty + ' ' + l.amt)])); }
+    finally { await h.travel(-100); }
   });
 
   /* ================= page: the reception form (1400 / 375, light / dark) ================= */
@@ -139,7 +207,7 @@ try {
     const tag = vw + (dark ? '-dark' : '-light'); const { cx, p } = await login('staff', vw, vh, dark);
     await p.evaluate(([i, d]) => xfOpenId(i, d), [pidTwo, h.today()]); await W(1500);
     const v = await p.evaluate(() => { const s = document.getElementById('fiSheet'); return { open: s && !s.hidden, t: s ? s.textContent : '', amtIn: s ? s.querySelectorAll('[data-fil="amt"]').length : -1 } });
-    ok(v.open && /صورتحساب دارد/.test(v.t) && v.amtIn === 0, 'page ' + tag + ': the form says the day has another invoice; amounts of tariff / recorded lines are not typed by reception', [v.open, v.amtIn, v.t.slice(0, 200)]);
+    ok(v.open && /صورتحساب دارد/.test(v.t) && /\(خودکار\) باز شده/.test(v.t) && v.amtIn === 0, 'page ' + tag + ': reception opens the automatic invoice; the form says the day has other invoices; amounts of tariff / recorded lines are not typed', [v.open, v.amtIn, v.t.slice(0, 200)]);
     /* the form's wide tables scroll sideways inside the sheet at 375 px (as before this change); the new note itself must wrap inside the sheet */
     const nf = await p.evaluate(() => { const n = [...document.querySelectorAll('#fiSheet p.note')].find(x => /صورتحساب دارد/.test(x.textContent)), s = document.querySelector('#fiSheet .in'); if (!n || !s) return false; const a = n.getBoundingClientRect(), b = s.getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth + 1 && n.scrollWidth <= n.clientWidth + 1 && a.right <= b.right + 1 && a.left >= b.left - 1 });
     ok(nf, 'page ' + tag + ': no side scroll of the page; the note wraps inside the sheet'); await shot(p, 'xform-' + tag); await cx.close(); }); }
