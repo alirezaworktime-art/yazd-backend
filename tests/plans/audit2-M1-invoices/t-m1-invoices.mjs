@@ -7,6 +7,8 @@
 //  review: a system-priced service (guide / pk4 / re-implant) is never free-priced; lines a person removed are not billed again; a person's form made after
 //     the automatic invoice reduces it at once; part of a fixed-total pk4 line keeps its share only; days before this release keep the old rules; reception's
 //     recount is taken only for an estimate and within the hidden amounts; history / change log hold the stored surgery cost; net in the change log
+//  money R1: #1/#7 a changed brand group is not billed twice; #2 voiding a person's form bills the day's work again; #10 a past day work is deleted only by
+//     the accountant; #11 the consultant's global discount stays a total discount in the doctors' report after reception saves the automatic invoice
 // Run: node scripts/run-test.mjs tests/plans/audit2-M1-invoices/t-m1-invoices.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -115,6 +117,67 @@ try {
       await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id).filter(v => v.st === 'ok');
       ok(m.ok && L.length === 1 && L[0].by !== 'خودکار', 'review: old day — no separate automatic invoice is written beside the person\'s form', L.map(v => [v.by, v.total])); }
     finally { h.sql(`update kv set v='${k0.v}' where k='m1from'`); }
+  });
+
+  /* ================= audit2 money R1 ================= */
+  await blk(async () => { /* R1 #1/#7: an implant on a person's form whose brand group changes later is not billed again */
+    const id = await mk('آزمایشی تغییر گروه برند'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0];
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), discC: 100000, discD: 0, parts: 0, pays: [], note: 'تخفیف حسابدار' } });
+    const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg), ses = sg.sessions[sg.sessions.length - 1], k = Object.keys(ses.imp)[0], g0 = ses.imp[k].g;
+    ses.imp[k].g = g0 === 'sw' ? 'it' : 'sw'; h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
+    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), nl = fs.lines.find(l => new RegExp('دندان ' + k + '$').test(l.why || '')), ol = a.lines.find(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
+    ok(e.ok && nl && ol && nl.svc !== ol.svc, 'R1 #1 setup: tooth ' + k + ' now suggests another service than the person\'s form holds', [e, nl && nl.name, ol && ol.name]);
+    const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
+    const L = inv(id).filter(v => v.st === 'ok'), na = L.filter(v => v.by === 'خودکار'), T = L.flatMap(v => v.lines).filter(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
+    ok(w.ok && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && T.length === 1 && sum(L) === 15000000 + g2.price, 'R1 #1/#7: the tooth stays billed once (on the person\'s form); only the new day work goes on the automatic invoice', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
+  });
+  await blk(async () => { /* R1 #2: voiding the person's form puts the day's work back on the automatic invoice */
+    const id = await mk('آزمایشی ابطال فرم دستی'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0];
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ(a.lines).map(l => Object.assign(l, { ref: undefined })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم دستی' } });
+    const H = inv(id).find(v => v.id === e.id); ok(e.ok && H && inv(id).find(v => v.id === a.id).st === 'void', 'R1 #2 setup: the person\'s form voided the automatic invoice');
+    const vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }); const L = inv(id).filter(v => v.st === 'ok');
+    ok(vd.ok && vd.auto && L.length === 1 && L[0].by === 'خودکار' && L[0].id === vd.auto && sum(L) === 15000000 && L[0].lines.length === a.lines.length, 'R1 #2: after the void the work is billed again on the automatic invoice (15,000,000)', [vd, L.map(v => [v.by, v.total])]);
+    const doc = h.sql(`select doc from fin_inv where id='${vd.auto}'`)[0].doc, dl = doc ? h.sql(`select count(*) n from fin_doc where id='${doc}' and st<>'void'`)[0].n : 0;
+    ok(dl === 1, 'R1 #2: the new automatic invoice has its live voucher', doc);
+    /* voiding an automatic invoice itself does not rebuild it */
+    const v2 = await h.call('accountant', 'finInvVoid', { iid: vd.auto, note: 'آزمون', by: 'حسابدار تست' }); ok(v2.ok && !v2.auto && inv(id).filter(v => v.st === 'ok').length === 0, 'R1 #2: voiding the automatic invoice itself is not undone', v2);
+  });
+  await blk(async () => { /* R1 #2: a day before this release keeps the old rule (no rebuild) */
+    const k0 = h.sql(`select v from kv where k='m1from'`)[0].v;
+    try { const id = await mk('آزمایشی ابطال روز قدیم'), ct = svc('CT scan') || h.sql(`select id from fin_svc where rule='clinic' limit 1`)[0];
+      const m = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { day: h.today(), plan: id, lines: [{ svc: ct.id, qty: 1, payee: clinic(), init: clinic() }], pays: [] } });
+      h.sql(`update kv set v='2099-01-01' where k='m1from'`);
+      const vd = await h.call('accountant', 'finInvVoid', { iid: m.id, note: 'آزمون', by: 'حسابدار تست' });
+      ok(m.ok && vd.ok && !vd.auto && inv(id).filter(v => v.st === 'ok').length === 0, 'R1 #2: old day — the void does not write an automatic invoice', [vd, inv(id).map(v => [v.by, v.st])]); }
+    finally { h.sql(`update kv set v='${k0}' where k='m1from'`); }
+  });
+  await blk(async () => { /* R1 #10: a day work of another day is deleted only by the accountant */
+    const id = await mk('آزمایشی حذف کار روز گذشته'), g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
+    const wid = w.works[0].id, d0 = h.today(), t0 = sum(inv(id).filter(v => v.st === 'ok')); await h.travel(3);
+    try { for (const role of ['staff', 'consultant', 'surgery']) { const r = await h.call(role, 'finXlWork', { op: 'del', plan: id, id: wid, by: role });
+        ok(r.ok === false && h.sql(`select del from xl_work where id='${wid}'`)[0].del === 0 && sum(inv(id).filter(v => v.st === 'ok')) === t0, 'R1 #10: ' + role + ' cannot delete a work of 3 days ago', r); }
+      const r = await h.call('accountant', 'finXlWork', { op: 'del', plan: id, id: wid, day: d0, by: 'حسابدار تست' }); const L = inv(id).filter(v => v.st === 'ok' && v.day === d0);
+      ok(r.ok && h.sql(`select del from xl_work where id='${wid}'`)[0].del === 1 && !L.flatMap(v => v.lines).some(l => l.svc === g2.id), 'R1 #10: the accountant still can', [r, L.map(v => v.lines.map(l => l.name))]); }
+    finally { await h.travel(-3); }
+    const w2 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }), r2 = await h.call('staff', 'finXlWork', { op: 'del', plan: id, id: w2.works.find(x => x.svc === g2.id).id, by: 'منشی' });
+    ok(r2.ok, 'R1 #10: reception still deletes today\'s work', r2);
+  });
+  await blk(async () => { /* R1 #11: the consultant's global discount (w=t) stays a total discount in the doctors' report when reception saves the automatic invoice */
+    const name = 'آزمایشی تخفیف کلی مشترک'; const id = await mk(name, async id => { const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action;
+      Object.assign(q.record.data.pay, { gdv: '3,000,000', gdm: 'a', gdw: 't', gdAmt: 3000000, gdwhy: 'تخفیف آزمون' });
+      q.record.total = await cons.p.evaluate(d => planTotal(fromDoc('x', d)), q.record.data); q.record.data.updatedAt = new Date(Date.now() + h.off() * 864e5).toISOString(); q.next = 'book'; q.sendId = uuid(); await h.must('consultant', 'queueOpen', { id });
+      q.record.data._v = h.sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0].v; await h.must('consultant', 'confirm', q); });
+    await h.must('surgery', 'surgSave', surgQ(id)); const a = h.sql(`select id, day, lines, discC, discD, note, by from fin_inv where plan='${id}' and st='ok'`)[0];
+    const rows = async () => ((await h.call('manager', 'm1Rep', { op: 'drRep', from: h.today(), to: h.today() })).rows || []).filter(r => r.plan === id);
+    const R0 = await rows(), ded0 = R0.reduce((s, r) => s + r.ded, 0), pay0 = R0.reduce((s, r) => s + r.pay, 0);
+    ok(a && a.by === 'خودکار' && /تخفیف کلی مشاور/.test(a.note) && a.discC + a.discD > 0 && R0.some(r => r.dT > 0), 'R1 #11 setup: the automatic invoice carries the global discount as a total discount', [a && a.by, a && a.discC, a && a.discD, R0.map(r => [r.dT, r.ded])]);
+    const s1 = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(JSON.parse(a.lines)), discC: a.discC, discD: a.discD, parts: 0, pays: [], note: a.note } });
+    const R1 = await rows(), b = h.sql(`select by, discC, discD from fin_inv where id='${a.id}'`)[0];
+    ok(s1.ok && b.by === 'منشی' && R1.reduce((s, r) => s + r.ded, 0) === ded0 && R1.reduce((s, r) => s + r.pay, 0) === pay0 && R1.reduce((s, r) => s + r.dT, 0) === a.discC + a.discD, 'R1 #11: reception saves the automatic invoice unchanged — the doctor\'s deduction and payable stay the same', [b, ded0, pay0, R1.map(r => [r.dT, r.dC, r.dD, r.ded, r.pay])]);
+    const tot = h.sql(`select total from fin_inv where id='${a.id}'`)[0].total, x = Math.floor(tot * 0.04);
+    const s2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(JSON.parse(a.lines)), discC: a.discC + x, discD: a.discD, parts: 0, pays: [], note: a.note } });
+    const R2 = await rows();
+    ok(s2.ok && R2.reduce((s, r) => s + r.ded, 0) === ded0 && R2.reduce((s, r) => s + r.dC, 0) === x && R2.reduce((s, r) => s + r.dT, 0) === a.discC + a.discD, 'R1 #11: a further clinic discount (accountant) is the clinic\'s own; the global discount stays a total discount; the doctor\'s deduction is unchanged', [s2, x, R2.map(r => [r.dT, r.dC, r.dD, r.ded])]);
   });
 
   /* ================= #4 reception / consultant edits ================= */

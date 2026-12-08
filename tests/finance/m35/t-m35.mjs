@@ -44,6 +44,19 @@ r = await get(); x = r.rows.find(y => y.pat === 'بیمار د');
 ok(x && x.dT === 1000000 && x.dD === 0 && x.dC === 0 && x.ded === 500000 && x.pay === 10000000, 'consultant total discount → doctor −50%', x);
 // ---- totals per doctor
 const by = {}; r.rows.filter(z => !z.clinic).forEach(z => { by[z.doc] = (by[z.doc] || 0) + z.pay }); ok(by['د. اکبر پور'] === 20000000 + 20000000 + (10500000 - b1.dD) + 10000000 && by['د.صادقی'] === 7000000 + (8000000 - b2.dD) && by['د.علوی کیا'] === 8500000, 'payable sums per doctor', by);
+// ---- audit2 money R1 (#11): the same bill saved by a person (by is no longer «خودکار»): a day from m1from on keeps the total discount; an older day the old rule
+{ const pid3 = await h.add('بیمار ه'); h.sql(`update plans set data=json_set(data,'$.pay',json('{"gdAmt":"1000000","gdw":"t","gdwhy":"x"}')) where id='${pid3}'`);
+  h.sql(`insert into fin_inv (id, no, day, plan, pname, pfile, lines, total, discC, discD, parts, net, fees, note, by, st) values ('ivpk1m', 9002, '${D2}', '${pid3}', 'بیمار ه', '', '${gl}', 10500000, 0, 1000000, 0, 9500000, 9500000, 'ثبت خودکار از کارهای روز · تخفیف کلی مشاور (x): 1000000', 'منشی', 'ok')`);
+  const k0 = (h.sql(`select v from kv where k='m1from'`)[0] || {}).v; const one = async () => (await get()).rows.find(y => y.pat === 'بیمار ه');
+  try {
+    h.sql(`insert or replace into kv (k, v, t) values ('m1from', '${day(0)}', 0)`); x = await one();
+    ok(x && x.dT === 0 && x.dD === 1000000 && x.ded === 1000000, 'R1 #11: a day before m1from keeps the old rule for a person\'s bill (doctor discount from the doctor)', x);
+    h.sql(`update kv set v='${D1}' where k='m1from'`); x = await one();
+    ok(x && x.dT === 1000000 && x.dD === 0 && x.dC === 0 && x.ded === 500000 && x.pay === 10000000, 'R1 #11: from m1from the person\'s bill keeps the consultant total discount (doctor −50%)', x);
+    h.sql(`update fin_inv set discC=200000, net=9300000 where id='ivpk1m'`); x = await one();
+    ok(x && x.dT === 1000000 && x.dC === 200000 && x.dD === 0 && x.ded === 500000 && x.net === 9300000, 'R1 #11: a further clinic discount on top is the clinic\'s own; the doctor still bears half of the total discount only', x);
+  } finally { if (k0) h.sql(`update kv set v='${k0}' where k='m1from'`); else h.sql(`delete from kv where k='m1from'`); }
+  h.sql(`update fin_inv set st='void' where id='ivpk1m'`); }
 // ---- mapping
 r = await h.call('manager', 'm1Rep', { op: 'drMap' }); ok(r.ok && r.map.unc === 'آنکاوری' && r.keys.includes('gbr1'), 'mapping table', r.map && r.map.unc);
 r = await h.call('manager', 'm1Rep', { op: 'drMapSave', map: { alv1: 'هزینه هلینگ' } }); ok(r.ok && r.map.alv1 === 'هزینه هلینگ', 'mapping changed', r);

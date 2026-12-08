@@ -121,12 +121,21 @@ async function m35Rows(db, from, to) {
   const A = await m35Arc(db, from, to, X), rows = A.rows, skip = A.skip;
   /* (b) visit bills */
   const plans = {}; for (const v of iv.results) { if (v.plan && !plans[v.plan]) plans[v.plan] = 1; }
+  const m1f = await m1From(db);
   const gdOf = {}; for (const id of Object.keys(plans)) { try { const o = await getRow(db, id); if (o) { const g = pk1Gd(parse(o.data, {}) || {}); if (g) gdOf[id] = g.w; } } catch (e) { } }
   for (const v of iv.results) { const L = (parse(v.lines, []) || []).filter(l => l && Number(l.qty) > 0); if (!L.length) continue;
-    const tot = (typeof PK1_TAG !== 'undefined' && v.by === 'خودکار' && String(v.note || '').includes(PK1_TAG) && gdOf[v.plan] === 't');
+    const tag = typeof PK1_TAG !== 'undefined' && String(v.note || '').includes(PK1_TAG) && gdOf[v.plan] === 't';
+    /* audit2 money R1 (#11): the consultant's global discount stays a total discount when a person saves the automatic invoice (by is no longer «خودکار»):
+       from m1from on, the tag and its recorded amount in the note are the signal; only a discount above that amount is the person's own (clinic / doctor
+       as recorded). Days before m1from keep the old rule (only an automatic invoice). */
+    const tot = tag && (v.by === 'خودکار' || v.day >= m1f);
     const discC = Number(v.discC) || 0, discD = Number(v.discD) || 0;
     const amts = L.map(l => Number(l.amt) || 0), fees = L.map(l => Number(l.fee) || 0);
-    const tS = tot ? m35Split(discC + discD, amts) : amts.map(() => 0), cS = tot ? amts.map(() => 0) : m35Split(discC, amts), dS = tot ? amts.map(() => 0) : m35Split(discD, fees);
+    let pkT = discC + discD, xC = 0, xD = 0;
+    if (tot && v.by !== 'خودکار') { const mm = [...String(v.note).split(PK1_TAG).pop().split(' · ')[0].matchAll(/:\s*(\d+)/g)].pop(), T = mm ? Number(mm[1]) : pkT;
+      pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
+      const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
+    const tS = tot ? m35Split(pkT, amts) : amts.map(() => 0), cS = tot ? m35Split(xC, amts) : m35Split(discC, amts), dS = tot ? m35Split(xD, fees) : m35Split(discD, fees);
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';
       const dName = clinic ? (l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name;
       rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: v.pfile || '', svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,

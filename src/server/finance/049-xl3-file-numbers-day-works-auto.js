@@ -39,6 +39,8 @@ async function finXlWork(db, req, role) {
     if (role === 'manager') return { ok: false, error: 'ورود مدیر فقط برای دیدن است.' };
     const w = await db.prepare('SELECT * FROM xl_work WHERE id=? AND plan=?').bind(String(req.id || ''), plan).first(); if (!w) return { ok: false, error: 'پیدا نشد.' };
     if (lk8 && w.day <= lk8) return { ok: false, error: 'دوره‌ی حسابداری این روز بسته شده است.' }; /* sec8 AR2 */
+    /* audit2 money R1 (#10): like finInvSave — reception, the consultant and the surgery login change only today's works; another day only the accountant */
+    if (role !== 'accountant' && w.day !== tehranDay()) return { ok: false, error: 'کار روزهای دیگر را فقط حسابدار حذف می‌کند.' };
     await db.prepare('UPDATE xl_work SET del=1 WHERE id=?').bind(w.id).run();
     await xlAuto(db, plan, w.day, req.by);
   }
@@ -76,6 +78,11 @@ async function xlAuto(db, plan, day, by, reprice) {
       const take = (n, f) => { for (const z of pool) { if (n <= 0) break; if (z.left <= 0 || !f(z)) continue; const t = Math.min(n, z.left); z.left -= t; n -= t; } return n; };
       const need = lines.map(l => Number(l.qty) || 0);
       lines.forEach((l, i) => { const id = idOf(l); if (id) need[i] = take(need[i], z => z.svc === l.svc && z.id === id); });
+      /* audit2 money R1 (#1/#7): the same work whose service changed after the person's form took it (an implant moved to another brand group, a day work
+         whose service was edited) is still that form's line — matched by identity alone. Only a form line whose service no work of that identity has now
+         is used, so two different services of one tooth never take each other's line; the person's form is never touched, nothing is billed twice. */
+      const has = new Set(lines.map(l => idOf(l) + '|' + l.svc));
+      lines.forEach((l, i) => { const id = idOf(l); if (id && need[i] > 0) need[i] = take(need[i], z => z.id === id && !has.has(z.id + '|' + z.svc)); });
       lines.forEach((l, i) => { need[i] = take(need[i], z => z.svc === l.svc && (!z.id || !ids.has(z.id))); });
       /* audit2 M1 review: a line with a fixed total (a typed prosthesis session amount «#pk4:amt=», the consultant's guide price) keeps only its share for
          the rest of the quantity — never the whole amount again */
