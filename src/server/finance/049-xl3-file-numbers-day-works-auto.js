@@ -150,9 +150,9 @@ async function finXlSheet(db, req) {
     const PD8 = new Set(); /* sec8 X7 */
     for (const v of inv) { const H = hdr(v), L = parse(v.lines, []), byDoc = {};
       L.forEach(l => { const dn = l.pname || 'کلینیک'; const m = byDoc[dn] = byDoc[dn] || {}; m[l.name] = (m[l.name] || 0) + (Number(l.qty) || 0); });
-      const pd8 = v.plan + '|' + v.day, P = PD8.has(pd8) ? [] : pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day); PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
-      const bal = v.plan ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };
-      const prevD = bal.b > 0 ? bal.b : 0, prevC = bal.b < 0 ? -bal.b : 0;
+      const pd8 = v.plan + '|' + v.day, once = !PD8.has(pd8) && Object.keys(byDoc).length > 0, P = once ? pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day) : []; if (once) PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
+      const bal = v.plan && once ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };
+      const prevD = bal.b > 0 ? bal.b : 0, prevC = bal.b < 0 ? -bal.b : 0; /* audit2-money R2 #8: the balance before the day and the day's payments once per patient per day (on its first invoice with rows); later invoices of that day carry 0, so «مانده نسیه» sums right */
       let first = true;
       Object.entries(byDoc).forEach(([dn, m]) => { const r = { day: v.day, no: v.no, inv: v.id, plan: v.plan, file: H.file, nid: H.nid, name: H.name, phone: H.phone, doc: dn, c: m, by: v.by };
         if (first) Object.assign(r, { total: v.total, discC: v.discC, discD: v.discD, remC: 0, parts: v.parts, prevD, prevC, cash, chq, rem: v.total - v.discC - 0 - v.discD + v.parts + prevD - prevC - cash - chq }); first = false; rows.push(r); }); }

@@ -9,6 +9,7 @@
 //     recount is taken only for an estimate and within the hidden amounts; history / change log hold the stored surgery cost; net in the change log
 //  money R1: #1/#7 a changed brand group is not billed twice; #2 voiding a person's form bills the day's work again; #10 a past day work is deleted only by
 //     the accountant; #11 the consultant's global discount stays a total discount in the doctors' report after reception saves the automatic invoice
+//  money R2: #8 Excel sheet «2» counts the balance before the day and the day's payments once per patient per day (two invoices of one day)
 // Run: node scripts/run-test.mjs tests/plans/audit2-M1-invoices/t-m1-invoices.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -263,6 +264,29 @@ try {
       const L = inv(id).filter(v => v.day === h.today() && v.st === 'ok'), au = L.find(v => v.by === 'خودکار'), al = au ? au.lines.find(l => l.svc === im.id) : null;
       ok(m.ok && al && al.qty === 1 && al.amt === 3000000 && sum(L) === 2000000 + 3000000, 'review: 2 abutments for 6,000,000, the person\'s form holds 1 — the automatic line bills 1 for 3,000,000', L.map(v => [v.by, v.total, v.lines.map(l => l.name + ' ×' + l.qty + ' ' + l.amt)])); }
     finally { await h.travel(-100); }
+  });
+
+  await blk(async () => { /* R2 #8: Excel sheet «2» counts the balance before the day and the day's payments once per patient per day */
+    const id = await mk('آزمایشی شیت دو دو صورتحساب'), id1 = await mk('آزمایشی شیت دو یک صورتحساب'), ct = svc('CT scan') || h.sql(`select id, name, price from fin_svc where rule='clinic' limit 1`)[0], g2 = svc('GBR 2');
+    const party = pl => h.sql(`select party from fin_inv where plan='${pl}' and st='ok' limit 1`)[0].party;
+    const led = (pl, d, op) => { const r = h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party='${party(pl)}' and day${op}'${d}'`)[0]; return Number(r.b) || 0 };
+    await h.travel(1);
+    try { const d1 = h.today();
+      const m = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { day: d1, plan: id, lines: [{ svc: ct.id, qty: 1, payee: clinic(), init: clinic() }], pays: [] } });
+      await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'م', note: '' }, sendId: uuid() });
+      const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
+      const w1 = await h.call('staff', 'finXlWork', { op: 'add', plan: id1, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
+      const L = inv(id).filter(v => v.st === 'ok' && v.day === d1), L1 = inv(id1).filter(v => v.st === 'ok' && v.day === d1);
+      ok(m.ok && w.ok && w1.ok && L.length === 2 && L1.length === 1, 'R2 #8 setup: two invoices of one patient on one day (person form + automatic); one invoice of another', [m, w.ok, w1.ok, L.map(v => [v.by, v.total]), L1.length]);
+      const x = await h.call('accountant', 'finXlSheet', { kind: 's2', from: d1, to: d1 }); const R = (x.rows || []).filter(r => r.plan === id), R1 = (x.rows || []).filter(r => r.plan === id1);
+      const S = (A, k) => A.reduce((a, r) => a + (Number(r[k]) || 0), 0), withPrev = R.filter(r => r.prevD || r.prevC), withCash = R.filter(r => r.cash || r.chq);
+      const p0 = led(id, d1, '<'), p1 = led(id, d1, '<=');
+      ok(x.ok && p0 !== 0 && withPrev.length === 1 && S(R, 'prevD') - S(R, 'prevC') === p0, 'R2 #8: the balance before the day is on one row only and equals the ledger (' + p0 + ')', [p0, R.map(r => [r.inv, r.prevD, r.prevC])]);
+      ok(withCash.length === 1 && S(R, 'cash') === 5000000, 'R2 #8: the payment of the day is on one row only (5,000,000)', R.map(r => [r.inv, r.cash, r.chq]));
+      ok(S(R, 'rem') === p1, 'R2 #8: the summed «مانده نسیه» of the patient = the ledger at the end of the day (' + p1 + ')', [S(R, 'rem'), p1, R.map(r => [r.inv, r.total, r.prevD, r.prevC, r.cash, r.rem])]);
+      const v1 = L1[0], q0 = led(id1, d1, '<'), q1 = led(id1, d1, '<='), r1 = R1.find(r => r.total !== undefined);
+      ok(R1.length >= 1 && r1 && r1.prevD === (q0 > 0 ? q0 : 0) && r1.prevC === (q0 < 0 ? -q0 : 0) && r1.rem === v1.total + r1.prevD - r1.prevC - r1.cash - r1.chq && S(R1, 'rem') === q1, 'R2 #8 control: a single invoice keeps the old row (balance before the day, rem = ledger)', [q0, q1, R1]); }
+    finally { await h.travel(-1); }
   });
 
   /* ================= page: the reception form (1400 / 375, light / dark) ================= */
