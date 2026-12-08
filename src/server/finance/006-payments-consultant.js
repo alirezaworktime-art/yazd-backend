@@ -10,16 +10,22 @@ const PAY_CHQ_OTHER = 'چکی با همین سررسید و مبلغ قبلاً 
 const payChqOther = (e, p) => p.kind === 'chq' && (String(e.no || '') !== p.no || String(e.bank || '') !== p.bank || String(e.part || '') !== p.part);
 /* payAdd — one definition, contains layers, in the order they run: q10 (finance/121: typed cheque payee), M7 / M2 / M3 (finance/068: amount check,
    closed cash day, card-to-card / cheque fields), payments (the base), m18 (appointments/130: «وصول مانده» closes when nothing is left).
-   A refusal of q10 / M7 / M2 returns at once: the later parts only act on an answer with ok. */
+   A refusal of q10 / M7 / M2 returns at once: the later parts only act on an answer with ok.
+   audit2 M2 review: the consultation deposit 'dep-<id36>-f' (pl10Dep, kept in the page's send queue and sent again until recorded) is written only while
+   the deposit has no row of its own: a chain row of depEdit ('-x…' / '-c…', any state) or a '-f' voided by depEdit answers dup (never a second deposit);
+   a live «بیعانه» row of another kind (reception's) refuses it (the same money twice); every refusal of it is kept in the patient history (depmiss),
+   so the patient file keeps warning. */
 async function payAdd(db, req) {
+  const depF = !!req && req.id != null && String(req.pid || '') === 'dep-' + String(req.id).slice(0, 36) + '-f';
+  const miss = async r => { if (depF && r && r.ok === false && !/پیدا نشد/.test(String(r.error || ''))) { try { await fx7Ev(db, String(req.id), 'depmiss', 'بیعانه‌ی مشاوره ثبت نشد', evMoney((req.pay || {}).amount) + ' — ' + String(r.error || ''), (req.pay || {}).by || '', req._r5 || req._role || '').run(); } catch (e) { } } return r; };
   /* q10 */
-  { const e = q10Payee(req); if (e) return { ok: false, error: e }; }
+  { const e = q10Payee(req); if (e) return miss({ ok: false, error: e }); }
   /* M7 (amount), M2 (closed cash day: only the accountant, or a resend of a payment that exists) */
   await fx7Init(db);
-  { const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e }; }
+  { const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return miss({ ok: false, error: e }); }
   const role = req._r5 || req._role || '';
   const ex = req.pid ? await db.prepare('SELECT st FROM pays WHERE id=?').bind(tcut(req.pid, 60)).first() : null;
-  if (role !== 'accountant' && !(ex && ex.st !== 'del') && await fx7Closed(db, tehranDay())) return { ok: false, error: FX7_CLOSED(tehranDay()) };
+  if (role !== 'accountant' && !(ex && ex.st !== 'del') && await fx7Closed(db, tehranDay())) return miss({ ok: false, error: FX7_CLOSED(tehranDay()) });
   const q = await fx7MapPay(db, req.pay);
   const r = await (async req => { /* payments (base); it works on a copy of the request whose pay is the mapped one */
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -29,7 +35,15 @@ async function payAdd(db, req) {
   if (p.kind === 'chq' && !p.due) return { ok: false, error: 'تاریخ سررسید چک را درست وارد کنید.' }; { const e1 = id1Chq(p); if (e1) return { ok: false, error: e1 }; }
   if (p.pos) { await posInit(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(p.pos).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; }
   const now = nowIso(); let id = tcut(req.pid, 60) || uuid();
-  { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
+  { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part, note FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
+    if (depF) { /* audit2 M2 review: the consultation deposit (see above) */
+      const pre = id.slice(0, -1), oth = (await db.prepare("SELECT id, st, kind, amount, note FROM pays WHERE plan=? AND id<>? AND (substr(id,1,?)=? OR (st<>'del' AND kind<>'chq' AND note LIKE '%بیعانه%'))").bind(o.id, id, pre.length, pre).all()).results || [];
+      const ch = oth.filter(r => String(r.id).startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length)));
+      if (ex0 && ex0.st === 'del' && (ch.length || /^اصلاح بیعانه/.test(String(ex0.note || '')))) return { ok: true, id, dup: true, skipped: 1 };
+      if (ex0 && ex0.st !== 'del' && ex0.plan === o.id) return { ok: true, id, dup: true }; /* recorded; a later plan amount is depEdit's work, not a second deposit */
+      if (!ex0 && ch.length) return { ok: true, id: ch[0].id, dup: true, skipped: 1 };
+      const rc = oth.filter(r => r.st !== 'del' && r.kind !== 'chq' && String(r.note || '').includes('بیعانه') && !ch.includes(r)).reduce((t, r) => t + (Number(r.amount) || 0), 0);
+      if (!ex0 && rc > 0) return { ok: false, error: 'بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است (' + evMoney(rc) + ')؛ بیعانه‌ی مشاوره خودکار ثبت نشد تا یک پول دو بار شمرده نشود. حسابدار بررسی کند و اگر جداست در «پرداخت‌ها» ثبت کند.' }; }
     if (ex0 && ex0.st === 'del') { const base = id.slice(0, 48); id = ''; for (let k = 1; k < 40 && !id; k++) { const c = base + '-r' + k, e = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part FROM pays WHERE id=?').bind(c).first(); if (!e) id = c; else if (e.st !== 'del') { if (e.plan === o.id && e.kind === p.kind && Number(e.amount) === p.amount && String(e.due || '') === String(p.due || '')) { if (payChqOther(e, p)) return { ok: false, error: PAY_CHQ_OTHER }; return { ok: true, id: c, dup: true }; } return { ok: false, error: 'این پرداخت قبلاً دوباره ثبت شده است؛ صفحه را تازه کنید.' }; } } if (!id) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' }; } /* fx4: the same id on every resend */
     else if (ex0 && (ex0.plan !== o.id || ex0.kind !== p.kind || Number(ex0.amount) !== p.amount || String(ex0.due || '') !== String(p.due || ''))) return { ok: false, error: 'این پرداخت قبلاً با مبلغ یا نوع دیگری ثبت شده است؛ صفحه را تازه کنید و دوباره ثبت کنید.' };
     else if (ex0 && payChqOther(ex0, p)) return { ok: false, error: PAY_CHQ_OTHER };
@@ -40,6 +54,7 @@ async function payAdd(db, req) {
   if (!ins.meta.changes) { const ex = await db.prepare('SELECT plan, kind, no, bank, part FROM pays WHERE id=?').bind(id).first(); if (!ex || ex.plan !== o.id || ex.kind !== p.kind) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ دوباره ثبت کنید.' }; if (payChqOther(ex, p)) return { ok: false, error: PAY_CHQ_OTHER }; return { ok: true, id, dup: true }; }
   return { ok: true, id };
   })(Object.assign({}, req, { pay: q }));
+  if (r && r.ok === false) await miss(r);
   /* M3: the card-to-card / cheque columns of a newly written payment; an error there is swallowed */
   if (r && r.ok && !r.dup && r.id) { try { await fx7PayCols(db, r.id, q).run(); } catch (x) { } }
   /* m18 (4): «وصول مانده» closes when nothing is left to collect (cheques in hand count as paid, as everywhere); an error there is swallowed */

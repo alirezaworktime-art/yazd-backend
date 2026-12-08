@@ -6,6 +6,10 @@
 //  #6 «ادامه درمان» (m61Save): the failure choice is checked before anything is recorded («پونتیک» / «بدون این دندان» are not offered when every
 //     live implant failed; a failure without a choice); a save repeated after a later step failed (fail / ts / next / network) never records the
 //     prosthesis session twice and never bills it twice (finSuggest)
+//  review: fill only for the consultant, only while the live payments are less than the deposit and only after a yes; payAdd of the queued
+//     'dep-<id36>-f' never doubles a deposit depEdit already handled (raise / lower) and refuses beside reception's «بیعانه» (history: depmiss);
+//     a reopened collection sheet never queues the deposit again; a temporary server error is retried; a stale confirm leaves a red bar;
+//     no correction while the plan waits in the queue; «ادامه درمان» closed and reopened after a partial save records nothing twice
 // Run: node scripts/run-test.mjs tests/plans/audit2-M2-deposit-retry/t-m2-deposit-retry.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -55,14 +59,50 @@ try {
     r = await h.call('consultant', 'depEdit', Object.assign({ sendId: uuid() }, body, { id: id3, amount: 7000000, prev: 7000000 })); ok(r.ok === false && pays(id3).length === 0, '#5 fill only with the deposit stored in the plan', r);
   });
 
+  /* ================= review: server guards ================= */
+  await blk(async () => {
+    const dep = (role, id, amount, prev, extra = {}) => h.call(role, 'depEdit', Object.assign({ id, amount, prev, pay: { kind: 'cash', pos: '', acct: '', by: 'م' }, sendId: uuid() }, extra));
+    const qf = (id, amount = 5000000) => h.call('consultant', 'payAdd', { id, pid: 'dep-' + id.slice(0, 36) + '-f', pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'مشاور', note: 'بیعانه' }, sendId: uuid() });
+    const ev = id => h.sql(`select count(*) n from events where plan='${id}' and kind='depmiss'`)[0].n;
+    // fill never beside money already in the file under another note
+    const n1 = 'آزمایشی بیعانه حسابدار', a1 = await h.add(n1); await h.plan(a1, n1); await h.confirm(a1, n1, 'book');
+    await h.must('accountant', 'payAdd', { id: a1, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'حسابدار', note: 'دریافت نقد' }, sendId: uuid() });
+    let r = await dep('consultant', a1, 5000000, 5000000, { fill: 1 }); ok(r.ok === false && pays(a1).length === 1, 'review: fill refused when the live payments already reach the deposit (accountant row «دریافت نقد»)', [r, pays(a1)]);
+    const n2 = 'آزمایشی بیعانه نقش', a2 = await h.add(n2); await h.plan(a2, n2); await h.confirm(a2, n2, 'book');
+    for (const role of ['staff', 'manager']) { r = await dep(role, a2, 5000000, 5000000, { fill: 1 }); ok(r.ok === false && pays(a2).length === 0, 'review: fill only for the consultant (' + role + ' refused)', r); }
+    // queued -f after depEdit raised the deposit (chain -x): dup, nothing written
+    const n3 = 'آزمایشی بیعانه افزایش', a3 = await h.add(n3); await h.plan(a3, n3); await h.confirm(a3, n3, 'book');
+    await h.sql(`update plans set data=json_set(data,'$.pay.rcv','0') where id='${a3}'`);
+    r = await dep('consultant', a3, 2000000, 0); ok(r.ok && depRows(a3).length === 1 && /-x/.test(depRows(a3)[0].id), 'review setup: depEdit from 0 adds the chain row -x', [r, depRows(a3)]);
+    r = await qf(a3); ok(r.ok && r.dup && depRows(a3).length === 1, 'review: the queued -f after a depEdit chain row answers dup, no second deposit', [r, depRows(a3)]);
+    // queued -f after depEdit lowered it (-f voided by depEdit): dup, never re-entered as -f-r1
+    const n4 = 'آزمایشی بیعانه کاهش', a4 = await h.add(n4); await h.plan(a4, n4); await h.confirm(a4, n4, 'book'); await qf(a4);
+    r = await dep('consultant', a4, 2000000, 5000000); const live4 = () => pays(a4).filter(x => x.st !== 'del').reduce((t, x) => t + x.amount, 0);
+    ok(r.ok && live4() === 2000000, 'review setup: depEdit 5M → 2M', [r, pays(a4)]);
+    r = await qf(a4); ok(r.ok && r.dup && live4() === 2000000 && !pays(a4).some(x => /-f-r1$/.test(x.id)), 'review: the queued -f after depEdit lowered it answers dup (no -f-r1, still 2M)', [r, pays(a4)]);
+    r = await qf(a4, 7000000); ok(r.ok && r.dup && live4() === 2000000, 'review: -f with another amount on a handled chain: dup, nothing written', r);
+    // queued -f beside reception's own «بیعانه»: refused (the same money twice), kept in the history
+    const n5 = 'آزمایشی بیعانه پذیرش دو', a5 = await h.add(n5); await h.plan(a5, n5); await h.confirm(a5, n5, 'book');
+    await h.must('staff', 'payAdd', { id: a5, pid: 'dep-' + a5.slice(0, 36) + '-ab12cd34', pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'منشی', note: 'بیعانه' }, sendId: uuid() });
+    r = await qf(a5); ok(r.ok === false && /جدا از مشاوره/.test(r.error) && pays(a5).length === 1 && ev(a5) === 1, 'review: -f beside reception\'s «بیعانه» refused and kept in the history (depmiss)', [r, ev(a5)]);
+    // a closed-day refusal of -f is in the history; an accountant-deleted -f (no depEdit) keeps the old re-entry
+    const n6 = 'آزمایشی بیعانه تاریخچه', a6 = await h.add(n6); await h.plan(a6, n6); await h.confirm(a6, n6, 'book');
+    close(); r = await qf(a6); reopen(); ok(r.ok === false && ev(a6) === 1 && pays(a6).length === 0, 'review: closed-day refusal of the deposit kept in the history', [r, ev(a6)]);
+    r = await qf(a6); await h.must('accountant', 'paySet', { pid: 'dep-' + a6.slice(0, 36) + '-f', st: 'del', note: 'اشتباه', sendId: uuid() }); r = await qf(a6);
+    ok(r.ok && /-f-r1$/.test(r.id), 'review: an accountant-deleted -f is re-entered as before (-f-r1)', r);
+  });
+
   /* ================= pages ================= */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw = 1400, vh = 900, dark = false) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); if (dark) await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); return { cx, p } };
   const shot = (p, n) => p.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m2-' + n + '.png' });
   const act = rq => { try { return JSON.parse(rq.postData() || '{}') } catch (e) { return {} } };
   /* the consultant's confirm (no signature sheet): the form with deposit 10,000,000 cash, outcome «نوبت بعد» */
-  const confirmUI = async (p, id, amt = '10000000') => { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1300);
-    return p.evaluate(async amt => { F.pay.rcv = amt; F.pay.mt = 'cash'; F.pay.rk = 'dep'; F._next = 'book'; await finalize($('confirmBtn')); return { form: !$('viewForm').hidden && !!F.id, note: ($('editNote') || {}).hidden ? '' : ($('editNote') || {}).textContent || '' } }, amt) };
+  const confirmUI = async (p, id, amt = '10000000', ans = 'ok') => { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1300);
+    await p.evaluate(amt => { F.pay.rcv = amt; F.pay.mt = 'cash'; F.pay.rk = 'dep'; F._next = 'book'; window.__ask = ''; window.__done = 0; finalize($('confirmBtn')).finally(() => { window.__done = 1 }) }, amt);
+    for (let i = 0; i < 80; i++) { const a = await p.evaluate(() => { const s = $('uxAskSh'); return s && !s.hidden ? ($('uxAskT') || {}).textContent + ' | ' + (s.querySelector('.uxmsg') || {}).textContent : '' }); if (a) { await p.evaluate(([a, ans]) => { window.__ask = a; $(ans === 'ok' ? 'uxAskOk' : 'uxAskNo').click() }, [a, ans]); }
+      if (await p.evaluate(() => window.__done)) break; await W(150); }
+    return p.evaluate(() => ({ form: !$('viewForm').hidden && !!F.id, ask: window.__ask, note: ($('editNote') || {}).hidden ? '' : ($('editNote') || {}).textContent || '' })) };
   const waitQ = async (p, f, n = 60) => { for (let i = 0; i < n; i++) { if (await f()) return true; await W(250); } return false };
   const qDep = p => p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => ({ id: o.id, err: o.err || '' })));
   const qConf = p => p.evaluate(() => OUTBOX.filter(o => o.kind === 'confirm').length);
@@ -109,13 +149,49 @@ try {
     const f = await cons.p.evaluate(() => ({ open: !$('pfSheet').hidden, w: ($('pfDepW') || {}).textContent || '', bar: $('obBar').hidden || !/ثبت نشد/.test($('obBar').textContent) }));
     ok(f.open && /ثبت نشده است/.test(f.w) && /همان مبلغ/.test(f.w) && f.bar, '#5 page: the bar opens the patient file; the file warns how to record it; the bar is dismissed', f);
     await cons.p.evaluate(() => { $('pfSheet').hidden = true });
-    // the same deposit typed again on the confirmed plan → recorded now (fill)
+    // the same deposit typed again on the confirmed plan: the consultant is asked; «نه» records nothing, «بله» records it (fill)
+    const s1 = await confirmUI(cons.p, id, '10000000', 'no'); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0);
+    ok(!s1.form && /بیعانه/.test(s1.ask) && /۱۰٬۰۰۰٬۰۰۰|10,000,000/.test(s1.ask) && /اسکناس/.test(s1.ask) && depRows(id).length === 0, 'review: re-confirm asks first (amount, method); «نه» records nothing', { s1, d: depRows(id) });
     const s2 = await confirmUI(cons.p, id); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0);
     const d = depRows(id); ok(!s2.form && d.length === 1 && d[0].amount === 10000000 && d[0].id.endsWith('-f'), '#5 page: re-confirm with the same deposit records the missing deposit once', { s2, d });
     await cons.p.evaluate(async ([i, nm]) => openFile(i, nm), [id, nmRef]); await W(1500);
     ok(await cons.p.evaluate(() => !$('pfDepW')), '#5 page: the patient file warning is gone once recorded');
     await cons.p.evaluate(() => { $('pfSheet').hidden = true });
     const s3 = await confirmUI(cons.p, id); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0); ok(!s3.form && depRows(id).length === 1, '#5 page: a further re-confirm adds nothing', depRows(id));
+  });
+  /* review: pages */
+  await blk(async () => { /* the money is in the file under another note: a re-confirm never asks, never records */
+    const name = 'آزمایشی بیعانه یادداشت دیگر', id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book');
+    await h.must('accountant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'حسابدار', note: 'نقد' }, sendId: uuid() });
+    const s = await confirmUI(cons.p, id, '5000000'); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0);
+    ok(!s.form && !s.ask && pays(id).length === 1, 'review page: payment under another note ≥ deposit — re-confirm asks nothing and adds no row', { s, p: pays(id) });
+  });
+  await blk(async () => { /* a temporary server error is retried; a reopened collection sheet queues nothing */
+    const name = 'آزمایشی بیعانه خطای موقت', id = await h.add(name); await h.plan(id, name);
+    let n = 0; const rt = (r, rq) => { if (rq.method() === 'POST' && act(rq).action === 'payAdd' && n < 1) { n++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای سرور؛ چند لحظه بعد دوباره امتحان کنید. (کد آزمون)' }) }) } return r.fallback() };
+    await cons.p.route('**', rt); const s = await confirmUI(cons.p, id); ok(!s.form, 'review page: confirm sent', s);
+    await waitQ(cons.p, async () => st(id) === 'confirmed' && n >= 1 && (await qDep(cons.p)).some(o => o.err));
+    ok(pays(id).length === 0 && (await qDep(cons.p)).length === 1 && await cons.p.evaluate(() => !OB_DEPERR.length), 'review page: a temporary server error keeps the deposit in the queue (no red bar)', { q: await qDep(cons.p), n });
+    await cons.p.unroute('**', rt); await cons.p.evaluate(() => processOutbox()); await waitQ(cons.p, async () => depRows(id).length > 0 && (await qDep(cons.p)).length === 0);
+    ok(depRows(id).length === 1 && depRows(id)[0].amount === 10000000, 'review page: retried and recorded once', depRows(id));
+    await cons.p.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(600);
+    ok((await qDep(cons.p)).length === 0 && depRows(id).length === 1, 'review page: a reopened collection sheet (m50b / m52a / q7) queues no deposit', await qDep(cons.p));
+    // no correction while the plan or its deposit waits in the queue
+    await cons.p.evaluate(id => { OUTBOX.push({ kind: 'dep', id, role: 'آزمون', name: 'x', payload: { pay: { amount: 1 } }, at: Date.now() }) }, id);
+    const s2 = await confirmUI(cons.p, id, '12000000'); await cons.p.evaluate(id => { OUTBOX = OUTBOX.filter(o => o.role !== 'آزمون'); saveOutbox() }, id);
+    ok(s2.form && /صف ارسال/.test(s2.note) && depRows(id).length === 1 && depRows(id)[0].amount === 10000000, 'review page: a correction waits while this plan is still in the send queue (form open, nothing written)', { s2, d: depRows(id) });
+    await cons.p.evaluate(() => { dirty = false; leaveForm('') });
+    // a stale confirm that drops the deposit job leaves the lasting red bar
+    const bar = await cons.p.evaluate(id => { OB_DEPERR = []; OUTBOX.push({ kind: 'dep', id, role: 'آزمون', name: 'بیمار آزمون', payload: { pay: { amount: 3000000 } }, at: Date.now() }); fx6bKeep({ id, data: {} }, true); const r = OB_DEPERR.slice(); OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); try { localStorage.removeItem(FX6_SK + id) } catch (e) { } obBar(); return { r, q: OUTBOX.filter(o => o.role === 'آزمون').length } }, id);
+    ok(bar.r.length === 1 && bar.r[0].amt === 3000000 && /نسخه‌ی قدیمی/.test(bar.r[0].err) && bar.q === 0, 'review page: a stale confirm drops the deposit job with a lasting red-bar entry', bar);
+  });
+  await blk(async () => { /* the accountant's warning: check with the consultant first; a server refusal (depmiss) keeps the warning even when other payments reached the amount */
+    const name = 'آزمایشی بیعانه هشدار حسابدار', id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book');
+    close(); await h.call('consultant', 'payAdd', { id, pid: 'dep-' + id.slice(0, 36) + '-f', pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'مشاور', note: 'بیعانه' }, sendId: uuid() }); reopen();
+    await h.must('accountant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 'p', amount: 6000000, by: 'حسابدار', note: 'پروتز' }, sendId: uuid() });
+    const { cx, p } = await login('accountant'); await p.evaluate(async ([i, nm]) => openFile(i, nm), [id, name]); await W(2200);
+    const w = await p.evaluate(() => ($('pfDepW') || {}).textContent || ''); ok(/ثبت نشده است/.test(w) && /هماهنگ/.test(w) && /صندوق/.test(w), 'review page: accountant — warning kept by the history refusal, says check with the consultant first', w);
+    await cx.close();
   });
   /* #5 the warning and the bar at 1400 / 375, light / dark */
   const nmW = 'آزمایشی بیعانه هشدار', idW = await h.add(nmW); await h.plan(idW, nmW); await h.confirm(idW, nmW, 'book'); /* deposit 5,000,000 in the plan, no row */
@@ -140,7 +216,7 @@ try {
   const tryin = async p => { await p.click('#m61Sheet [data-m61g="work"][data-v="tryin"]'); await W(150) };
   const ftAll = async p => { for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(120); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(120); } };
   const sg = await login('surgery'); const p = sg.p;
-  const N6 = ['آزمایشی ادامه یک', 'آزمایشی ادامه دو', 'آزمایشی ادامه سه', 'آزمایشی ادامه چهار', 'آزمایشی ادامه پنج', 'آزمایشی ادامه شش'];
+  const N6 = ['آزمایشی ادامه یک', 'آزمایشی ادامه دو', 'آزمایشی ادامه سه', 'آزمایشی ادامه چهار', 'آزمایشی ادامه پنج', 'آزمایشی ادامه شش', 'آزمایشی ادامه هفت'];
   reopen(); /* whatever happened above, the cash day is open here */
   const X = []; for (const n of N6) X.push(await toTryin(n));
   await blk(async () => { /* every implant failed: no «پونتیک» / «بدون این دندان»; an old choice of them is refused before the session */
@@ -172,6 +248,18 @@ try {
     if (nm === 'next') ok(pr.nxt && pr.nxt.st === 'deliv' && h.tasks(id).filter(t => !t.done && t.kind === 'reno').length === 1, '#6 page: next step recorded once', { nxt: pr.nxt });
     if (nm.startsWith('fail')) ok(pr.stage === 'fail' && pr.fail && (pr.log || []).filter(g => g.k === 'fail').length === 1, '#6 page: the failure recorded once', { st: pr.stage, fail: pr.fail, log: (pr.log || []).map(g => g.k) });
   }); }
+  await blk(async () => { /* review: the session saved, the next step refused, the sheet closed and opened again : one session, one line */
+    const id = X[6]; await openM(p, id, N6[6]); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    const rt = once(b => b.action === 'm61' && b.op === 'next', 'err'); await p.route('**', rt); let s = await save(p); await p.unroute('**', rt);
+    ok(s.open && rscr(id) === 1, 'review page: next refused — session stored once', { msg: s.msg, n: rscr(id) });
+    await p.click('#m61Sheet [data-m61x]'); await W(300);
+    await openM(p, id, N6[6]); s = await S(p); ok(/ثبت قبلی امروز/.test(s.msg) && /جلسه/.test(s.msg), 'review page: the reopened sheet says what is already recorded today', s.msg);
+    await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    s = await save(p); const pr = P(id);
+    ok(!s.open && rscr(id) === 1 && await bill(id) === 1 && pr.nxt && pr.nxt.st === 'deliv', 'review page: closed + opened + saved again — one session, one invoice line, next step recorded', { msg: s.msg, n: rscr(id), b: await bill(id), nxt: pr.nxt });
+    ok(await p.evaluate(id => !localStorage.getItem('m61Did:' + id), id), 'review page: the kept steps are cleared after the full save');
+    const w = await p.evaluate(() => { const m = $('m61Msg'); return m ? m.scrollWidth <= m.clientWidth + 1 : true }); ok(w, 'review page: message fits');
+  });
   await sg.cx.close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e2) { console.log('ERR', String(e2 && e2.stack || e2).slice(0, 900)); bad++ }

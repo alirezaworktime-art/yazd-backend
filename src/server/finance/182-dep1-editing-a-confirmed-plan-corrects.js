@@ -13,7 +13,8 @@
    patient (reception's): a deposit typed in the plan is refused, it would be the same money a second time.
    audit2 #5 (M2): the consultation deposit of the first confirm was never recorded (cash day closed, network): req.fill with the same amount as the plan
    (prev = amount = the deposit stored in the plan) and no chain row ever (live or voided) records it now as the chain's first row 'dep-<id36>-f',
-   with the usual payAdd guards (closed cash day …); reception's own «بیعانه» rows still refuse it. */
+   with the usual payAdd guards (closed cash day …); reception's own «بیعانه» rows still refuse it. audit2 M2 review: fill only for the consultant and only
+   while the plan's live non-cheque payments are less than the deposit (else the money may be in the file under another note: the old refusal). */
 async function depEdit(db, req, role) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const amt = Number(req.amount); if (!Number.isFinite(amt) || amt < 0 || amt !== Math.floor(amt)) return { ok: false, error: 'مبلغ بیعانه درست نیست.' };
@@ -26,7 +27,9 @@ async function depEdit(db, req, role) {
   if (!rows.length) { /* nothing live on the chain: look at every deposit-id row of this patient, voided ones too */
     const all = (await db.prepare(`SELECT id, st, amount, note FROM pays WHERE plan=? AND kind<>'chq' AND substr(id,1,?)=?`).bind(o.id, pre.length, pre).all()).results || [];
     if (prev == null && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } prev = parseInt(toEnD(pd.rcv).replace(/[^\d]/g, ''), 10) || 0; }
-    else if (req.fill && prev === amt && amt > 0 && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } fill = (parseInt(toEnD(pd.rcv).replace(/[^\d]/g, ''), 10) || 0) === amt; }
+    else if (req.fill && role === 'consultant' && prev === amt && amt > 0 && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } fill = (parseInt(toEnD(pd.rcv).replace(/[^\d]/g, ''), 10) || 0) === amt;
+      /* audit2 M2 review: never when the plan's live payments (no cheques) already reach the deposit: it may be in the file under another note */
+      if (fill) { const pd2 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq'").bind(o.id).first(); if ((Number(pd2 && pd2.s) || 0) >= amt) fill = false; } }
     other = all.filter(r => r.st !== 'del' && !chain(r) && String(r.note || '').includes('بیعانه')).reduce((s, r) => s + (Number(r.amount) || 0), 0);
   }
   if (prev != null && !fill) { /* the deposit was recorded another way: changing rows here would lose or double count money */

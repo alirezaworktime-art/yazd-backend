@@ -223,7 +223,7 @@ try {
     let nx1 = 0; const rtN = (r, rq) => { let b = {}; try { b = JSON.parse(rq.postData() || '{}') } catch (e) { } if (rq.method() === 'POST' && b.action === 'm61' && b.op === 'next' && !nx1++) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای آزمون' }) }); return r.fallback() };
     await p.route('**', rtN); s = await save(p); await p.unroute('**', rtN);
     await p.fill('#m61note', 'معاینه‌ی دوم'); s = await save(p); pr = P(x6);
-    ok(s.open && /انتخاب‌های قبلی ثبت شده/.test(s.msg) && (pr.sess || []).length === 1 && /معاینه$/.test(pr.lastSess.note) && pr.stage !== 'fail', 'R3 page: changed choices of a saved step — clear message, nothing sent twice', { msg: s.msg, n: (pr.sess || []).length, st: pr.stage });
+    ok(s.open && /با انتخاب‌های دیگری ثبت شده/.test(s.msg) && (pr.sess || []).length === 1 && /معاینه$/.test(pr.lastSess.note) && pr.stage !== 'fail', 'R3 page: changed choices of a saved step — clear message, nothing sent twice', { msg: s.msg, n: (pr.sess || []).length, st: pr.stage });
     await p.click('#m61Sheet [data-m61x]'); await W(200);
     // R1: the sheet opened before the stage moved elsewhere; a save of the next step only does not pull the patient back
     const x5 = RV[7]; await h.must('surgery', 'prosSess', { id: x5, work: 'impr', pt: PT(x5), note: 'قالب', by: 'دکتر', sendId: uuid() }); await h.must('surgery', 'm61', { op: 'ts', id: x5, ts: {}, by: 'دکتر' });
