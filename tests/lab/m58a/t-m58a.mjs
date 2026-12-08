@@ -30,7 +30,8 @@ try {
   ok((pr.log || []).some(g => String(g.note).includes(long)), 'the work is in the steps log (PDF «مراحل ثبت‌شده»)', pr.log);
   // 3) PDF of the file: the full note is there
   const pdf = await p.evaluate(async id => { const j = await api('get', { id }); const T = []; const _t = textBlock; textBlock = function (t, L) { T.push([t, (L || []).join(' | ')]); return _t.apply(this, arguments) }; try { ffProsBlocks(j, '2099-01-01') } finally { textBlock = _t } return T }, p1);
-  ok(pdf.some(([t, l]) => t === 'مراحل ثبت‌شده') && pdf.some(([t, l]) => t === 'توضیح کامل مراحل' && l.includes(long)), 'PDF: steps table + the full doctor note', pdf);
+  // pdf2: the steps table is titled «مراحل و سفارش‌های لابراتوار» (steps and lab orders in one date-ordered table)
+  ok(pdf.some(([t, l]) => t === 'مراحل و سفارش‌های لابراتوار') && pdf.some(([t, l]) => t === 'توضیح کامل مراحل' && l.includes(long)), 'PDF: steps table + the full doctor note', pdf);
   // 4) «سفارش لابراتوار» from the card opens the lab order only
   await p.evaluate(id => { const d = $('m58t'); d.innerHTML = pdCard(id, 'بیمار سفارش', 'x', { stage: 'impr' }) }, p2); await p.click('#m58t [data-m58lab]'); await W(2000);
   s = await st(p); const pm = await p.evaluate(() => { const v = e => !!e && e.offsetParent !== null; return v(document.querySelector('#pmSheet')) || [...document.querySelectorAll('.sheet')].some(x => !x.hidden && /پایه/.test(x.textContent) && x.id !== 'pfSheet') });

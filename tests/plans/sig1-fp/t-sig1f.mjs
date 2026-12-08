@@ -1,8 +1,8 @@
 // t-sig1f (page + server), work item sig1 — the patient's fingerprint next to the consent signature, with the fake helper tests/harness/fp-fake.mjs
 // (same contract as yazd-frontend/tools/fp-helper). Consent sheet box «اثر انگشت»: helper absent (Persian note how to start it), device off (its
 // error), capture (spinner, «انگشت را روی دستگاه بگذارید», thumbnail), timeout, «دوباره» (retake), finger select; optional: finalizing without it works.
-// Server: plans.fprint / plans.fprintF stored with the confirm, returned by get like sign, hidden where sign is hidden (surgery; pdfFull for every
-// role), kept by a re-finalize without a new one, copied by backup / import. PDF (buildPDF): the fingerprint next to the signature on the same page
+// Server: plans.fprint / plans.fprintF stored with the confirm, returned by get like sign, hidden where sign is hidden (surgery; pdfFull gives them
+// like get since pdf2), kept by a re-finalize without a new one, copied by backup / import. PDF (buildPDF): the fingerprint next to the signature on the same page
 // (signature block and consent page), labelled «اثر انگشت», aspect kept, not over the signature; without a fingerprint the PDF pages are
 // pixel-identical to the drawing code before sig1. Screenshots of the sheet (1400x900, 375x812, 1920x1080, light and dark) and of the PDF areas.
 // Review rev-sig1-helper: on a non-local https page a helper in test mode never gives a print (helper: device false + «حالت آزمایشی»; an older
@@ -122,7 +122,9 @@ try {
     let j = await h.call('consultant', 'get', { id: id1 }); ok(j.ok && j.fprint === row.fprint && j.fprintF === 'اشاره راست', 'get (consultant): fingerprint and finger returned with the signature', { fp: (j.fprint || '').length, f: j.fprintF });
     for (const role of ['staff', 'manager', 'doctor', 'accountant']) { j = await h.call(role, 'get', { id: id1 }); if (j.ok) ok(!!j.fprint === !!j.sign && (j.fprint ? j.fprint === row.fprint : true), `get (${role}): the fingerprint is shown exactly where the signature is`, { sign: !!j.sign, fp: !!j.fprint }) }
     j = await h.call('surgery', 'get', { id: id1 }); ok(j.ok && j.fprint === '' && j.fprintF === '' && j.sign === '', 'get (surgery): fingerprint hidden like the signature', { ok: j.ok, fp: j.fprint, sign: j.sign });
-    for (const role of ['doctor', 'surgery', 'consultant']) { j = await h.call(role, 'pdfFull', { id: id1 }); ok(j.ok && j.fprint === '' && j.sign === '', `pdfFull (${role}): fingerprint hidden like the signature`, { ok: j.ok, fp: j.fprint, e: j.error }) }
+    // pdf2 (owner 2026-12-08): the full PDF has the consent page with the signature and fingerprint, so pdfFull gives them like get (not to surgery)
+    j = await h.call('surgery', 'pdfFull', { id: id1 }); ok(j.ok && j.fprint === '' && j.sign === '', 'pdfFull (surgery): fingerprint hidden like the signature', { ok: j.ok, fp: j.fprint, e: j.error });
+    for (const role of ['doctor', 'consultant']) { const g = await h.call(role, 'get', { id: id1 }); j = await h.call(role, 'pdfFull', { id: id1 }); ok(j.ok && j.fprint && j.fprint === g.fprint && j.sign === g.sign && j.fprintF === g.fprintF, `pdfFull (${role}): signature and fingerprint as get gives them (pdf2)`, { ok: j.ok, fp: (j.fprint || '').length, e: j.error }) }
     j = await post({ action: 'backup', key: BK }); const plans = j.items || (j.tables && j.tables.plans) || j.plans || []; const bp = plans.find(x => x.id === id1);
     ok(bp && bp.fprint === row.fprint && bp.fprintF === 'اشاره راست', 'backup carries plans.fprint / fprintF', bp ? { fp: (bp.fprint || '').length, f: bp.fprintF } : Object.keys(j));
     const r = await post({ action: 'import', key: IK, wipe: ['plans'], items: plans }); const back = h.sql(`select fprint, fprintF, sign from plans where id='${id1}'`)[0];

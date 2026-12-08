@@ -242,7 +242,8 @@ async function pdfFull(db, id, role) {
   if (!PDF_ROLES[role]) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
   const r = await get(db, id, role);
   if (r.ok && r.data && (role === 'surgery' || role === 'doctor')) r.data = hideMoney(r.data, role, true);
-  if (r.ok) { r.tok = ''; r.link = false; r.sign = ''; r.fprint = ''; r.fprintF = ''; if (role === 'surgery' || role === 'doctor') { r.pays = []; r.total = 0; r.refunds = []; r.nofin = 1; } }
+  /* pdf2: the consent page of the full PDF carries the signature and fingerprint wherever get gives them (get hides them from surgery) */
+  if (r.ok) { r.tok = ''; r.link = false; if (role === 'surgery' || role === 'doctor') { r.pays = []; r.total = 0; r.refunds = []; r.nofin = 1; } }
   return r;
 }
 async function get(db, id, role) {
