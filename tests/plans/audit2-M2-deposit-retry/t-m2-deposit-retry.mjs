@@ -89,7 +89,39 @@ try {
     const n6 = 'آزمایشی بیعانه تاریخچه', a6 = await h.add(n6); await h.plan(a6, n6); await h.confirm(a6, n6, 'book');
     close(); r = await qf(a6); reopen(); ok(r.ok === false && ev(a6) === 1 && pays(a6).length === 0, 'review: closed-day refusal of the deposit kept in the history', [r, ev(a6)]);
     r = await qf(a6); await h.must('accountant', 'paySet', { pid: 'dep-' + a6.slice(0, 36) + '-f', st: 'del', note: 'اشتباه', sendId: uuid() }); r = await qf(a6);
-    ok(r.ok && /-f-r1$/.test(r.id), 'review: an accountant-deleted -f is re-entered as before (-f-r1)', r);
+    ok(r.ok && /-f-r1$/.test(r.id), 'review: an accountant-deleted -f with no other «بیعانه» row is re-entered as before (-f-r1)', r);
+    // R3 #3: the -f deleted and the money entered again by hand as «بیعانه»: the late queued -f is refused (depmiss), never -f-r1
+    const n7 = 'آزمایشی بیعانه حذف و دستی', a7 = await h.add(n7); await h.plan(a7, n7); await h.confirm(a7, n7, 'book'); await qf(a7);
+    await h.must('accountant', 'paySet', { pid: 'dep-' + a7.slice(0, 36) + '-f', st: 'del', note: 'اشتباه', sendId: uuid() });
+    await h.must('accountant', 'payAdd', { id: a7, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'حسابدار', note: 'بیعانه' }, sendId: uuid() });
+    r = await qf(a7); const live7 = pays(a7).filter(x => x.st !== 'del');
+    ok(r.ok === false && /جدا از مشاوره/.test(r.error) && !pays(a7).some(x => /-f-r1$/.test(x.id)) && live7.length === 1 && live7[0].amount === 5000000 && ev(a7) === 1, 'R3 #3: deleted -f + a live manual «بیعانه»: the late -f refused, kept in the history, no -f-r1 (5M once)', [r, pays(a7), ev(a7)]);
+    // R3 #9: the queued deposit is recorded on the day the money was received; that day's closed cash day refuses it
+    const tday = d => new Date(Date.parse(d) + 3.5 * 36e5).toISOString().slice(0, 10);
+    const yd = new Date(Date.now() + h.off() * 864e5 + 3.5 * 36e5 - 864e5).toISOString().slice(0, 10), td0 = h.today();
+    const qa = (id, rcvAt) => h.call('consultant', 'payAdd', { id, pid: 'dep-' + id.slice(0, 36) + '-f', rcvAt, pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'مشاور', note: 'بیعانه' }, sendId: uuid() });
+    const at19 = new Date(Date.parse(yd + 'T19:30:00+03:30')).toISOString();
+    const n8 = 'آزمایشی بیعانه روز دریافت', a8 = await h.add(n8); await h.plan(a8, n8); await h.confirm(a8, n8, 'book');
+    r = await qa(a8, at19); let d8 = depRows(a8);
+    ok(r.ok && d8.length === 1 && tday(d8[0].at) === yd && d8[0].at === at19, 'R3 #9: deposit received yesterday 19:30, sent today: recorded on yesterday (the receipt time)', [r, d8, yd]);
+    const n9 = 'آزمایشی بیعانه روز بسته', a9 = await h.add(n9); await h.plan(a9, n9); await h.confirm(a9, n9, 'book');
+    h.sql(`insert or ignore into cash (day) values ('${yd}')`); r = await qa(a9, at19); h.sql(`delete from cash where day='${yd}'`);
+    ok(r.ok === false && /صندوق روز/.test(r.error) && !/امروز/.test(r.error) && pays(a9).length === 0 && ev(a9) === 1, 'R3 #9: the receipt day closed (today open): refused with that day in the message, nothing on today, kept in the history', [r, pays(a9)]);
+    close(); r = await qa(a9, at19); reopen(); d8 = depRows(a9);
+    ok(r.ok && d8.length === 1 && tday(d8[0].at) === yd, 'R3 #9: today closed but the receipt day open: recorded on the receipt day', [r, d8]);
+    const n10 = 'آزمایشی بیعانه ساعت جلو', a10 = await h.add(n10); await h.plan(a10, n10); await h.confirm(a10, n10, 'book');
+    r = await qa(a10, new Date(Date.now() + h.off() * 864e5 + 2 * 864e5).toISOString()); ok(r.ok === false && /جلوتر/.test(r.error) && pays(a10).length === 0, 'R3 #9: a receipt day in the future (wrong clock): refused, never moved to today', r);
+    r = await qa(a10, 'x'); ok(r.ok === false && pays(a10).length === 0, 'R3 #9: an unreadable receipt time is refused', r);
+    r = await qa(a10, ''); d8 = depRows(a10); ok(r.ok && d8.length === 1 && tday(d8[0].at) === td0, 'R3 #9: no receipt time (older page): today, as before', [r, d8]);
+  });
+  /* ================= R3 #4: server — the same «ادامه درمان» session (same key) twice the same day: one session, one invoice line ================= */
+  await blk(async () => {
+    const id = await toTryin('آزمایشی ادامه کلید'), pt = PT(id), dk = 'm61|' + h.today() + '|abc123def';
+    const b = { id, work: 'rscr', result: 'redo', pt, note: 'اصلاح رنگ', by: 'دکتر الف' };
+    let r = await h.call('surgery', 'prosSess', Object.assign({ dk, sendId: uuid() }, b)); ok(r.ok && !r.dup && rscr(id) === 1, 'R3 #4 setup: first session recorded', r);
+    r = await h.call('doctor', 'prosSess', Object.assign({ dk, sendId: uuid() }, b, { by: 'مدیر' })); ok(r.ok && r.dup1 && rscr(id) === 1 && await bill(id) === 1, 'R3 #4: the same key from another login (new sendId): not recorded again, one invoice line', [r, rscr(id), await bill(id)]);
+    r = await h.call('surgery', 'prosSess', Object.assign({ dk: 'm61|' + h.today() + '|zzz999', sendId: uuid() }, b, { note: 'اصلاح دوم' })); ok(r.ok && !r.dup1 && rscr(id) === 2, 'R3 #4: a different session the same day (another key) is recorded', [r, rscr(id)]);
+    r = await h.call('surgery', 'prosSess', Object.assign({ sendId: uuid() }, b, { note: 'بدون کلید' })); ok(r.ok && rscr(id) === 3, 'R3 #4: a request without a key works as before', [r, rscr(id)]);
   });
 
   /* ================= pages ================= */
@@ -123,6 +155,7 @@ try {
     const s = await confirmUI(cons.p, id); ok(!s.form, '#5 page: open cash day — the form closes as before', s);
     const got = await waitQ(cons.p, async () => st(id) === 'confirmed' && n >= 2 && (await qDep(cons.p)).some(o => o.err));
     ok(got && pays(id).length === 0, '#5 page: deposit not sent (network) — kept in the queue with an error, after the confirm', { st: st(id), n, q: await qDep(cons.p) });
+    const ra = await cons.p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => o.payload.rcvAt)); ok(ra.length === 1 && Date.parse(ra[0]) <= Date.now() && Date.now() - Date.parse(ra[0]) < 300000, 'R3 #9 page: the queued deposit carries the time the money was received', ra);
     const bar = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
     ok(bar.v && /بیعانه/.test(bar.t), '#5 page: the send bar says a deposit is waiting', bar);
     await cons.p.evaluate(async ([i, nm]) => openFile(i, nm), [id, name]); await W(1500);
@@ -158,6 +191,20 @@ try {
     ok(await cons.p.evaluate(() => !$('pfDepW')), '#5 page: the patient file warning is gone once recorded');
     await cons.p.evaluate(() => { $('pfSheet').hidden = true });
     const s3 = await confirmUI(cons.p, id); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0); ok(!s3.form && depRows(id).length === 1, '#5 page: a further re-confirm adds nothing', depRows(id));
+  });
+  /* R3 #9 page: a deposit job of an older page (no rcvAt) queued yesterday: recorded on yesterday; yesterday closed: the lasting red bar names that day */
+  await blk(async () => {
+    const yd = new Date(Date.now() + 3.5 * 36e5 - 864e5).toISOString().slice(0, 10), tday = d => new Date(Date.parse(d) + 3.5 * 36e5).toISOString().slice(0, 10);
+    const job = (id, nm, amt) => cons.p.evaluate(([id, nm, amt]) => { OB_DEPERR = []; OUTBOX.push({ kind: 'dep', id, role: ROLE, name: nm, at: Date.now() - 864e5, payload: { id, pid: 'dep-' + id.slice(0, 36) + '-f', _ux8: 1, pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: amt, by: 'مشاور', note: 'بیعانه' } } }); saveOutbox(); processOutbox() }, [id, nm, amt]);
+    const n1 = 'آزمایشی بیعانه صف دیروز بسته', i1 = await h.add(n1); await h.plan(i1, n1); await h.confirm(i1, n1, 'book');
+    h.sql(`insert or ignore into cash (day) values ('${yd}')`); await job(i1, n1, 4000000);
+    const got = await waitQ(cons.p, async () => (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => OB_DEPERR.length > 0)); h.sql(`delete from cash where day='${yd}'`);
+    const bar = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
+    ok(got && pays(i1).length === 0 && bar.v && /ثبت نشد/.test(bar.t) && /صندوق روز/.test(bar.t), 'R3 #9 page: the receipt day closed — not recorded on another day, lasting red bar names the day', { got, bar, p: pays(i1) });
+    await cons.p.evaluate(() => { OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); obBar() });
+    const n2 = 'آزمایشی بیعانه صف دیروز', i2 = await h.add(n2); await h.plan(i2, n2); await h.confirm(i2, n2, 'book'); await job(i2, n2, 4000000);
+    await waitQ(cons.p, async () => depRows(i2).length > 0 && (await qDep(cons.p)).length === 0); const d = depRows(i2);
+    ok(d.length === 1 && d[0].amount === 4000000 && tday(d[0].at) === yd, 'R3 #9 page: an older queued job without rcvAt is recorded on the day it was queued', { d, yd });
   });
   /* review: pages */
   await blk(async () => { /* the money is in the file under another note: a re-confirm never asks, never records */
@@ -259,6 +306,16 @@ try {
     ok(!s.open && rscr(id) === 1 && await bill(id) === 1 && pr.nxt && pr.nxt.st === 'deliv', 'review page: closed + opened + saved again — one session, one invoice line, next step recorded', { msg: s.msg, n: rscr(id), b: await bill(id), nxt: pr.nxt });
     ok(await p.evaluate(id => !localStorage.getItem('m61Did:' + id), id), 'review page: the kept steps are cleared after the full save');
     const w = await p.evaluate(() => { const m = $('m61Msg'); return m ? m.scrollWidth <= m.clientWidth + 1 : true }); ok(w, 'review page: message fits');
+  });
+  await blk(async () => { /* R3 #4 page: the session saved, next refused; the kept steps lost (another login / another device); saved again: one session, one line */
+    const nm = 'آزمایشی ادامه هشت', id = await toTryin(nm); await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    let sent = null; const spy = rq => { const b = act(rq); if (rq.method() === 'POST' && b.action === 'prosSess') sent = b.dk || '' }; p.on('request', spy);
+    const rt = once(b => b.action === 'm61' && b.op === 'next', 'err'); await p.route('**', rt); let s = await save(p); await p.unroute('**', rt);
+    ok(s.open && rscr(id) === 1 && /^m61\|/.test(sent || ''), 'R3 #4 page: next refused — session stored once, sent with its key', { msg: s.msg, n: rscr(id), sent });
+    await p.click('#m61Sheet [data-m61x]'); await W(300); await p.evaluate(id => localStorage.removeItem('m61Did:' + id), id);
+    await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    s = await save(p); const t = await p.evaluate(() => $('toast').textContent); p.off('request', spy); const pr = P(id);
+    ok(!s.open && rscr(id) === 1 && await bill(id) === 1 && pr.nxt && pr.nxt.st === 'deliv' && /قبلاً ثبت شده/.test(t), 'R3 #4 page: saved again without the device memory — no second session or invoice line, says it was recorded already', { msg: s.msg, n: rscr(id), b: await bill(id), t });
   });
   await sg.cx.close();
   ok(!PE.length, 'no page errors', PE);

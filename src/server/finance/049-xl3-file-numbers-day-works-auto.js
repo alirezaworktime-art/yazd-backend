@@ -338,7 +338,7 @@ async function handle(req, env) {
     case 'prosRef': return prosRef(db, req, role);
     case 'apptRef': return apptRef(db, req, role);
     case 'sendDoc': return sendDoc(db, req, role);
-    case 'prosSess': { const r = await once(db, req.sendId || req.lid, () => prosSess(db, req), 'prosSess'); if (r && r.ok) await xlAuto(db, String(req.id || ''), tehranDay(), req.by); return r; }
+    case 'prosSess': { const r = await once(db, req.sendId || req.lid, async () => (await prosDup(db, req)) || prosSess(db, req), 'prosSess'); if (r && r.ok && !r.dup1) await xlAuto(db, String(req.id || ''), tehranDay(), req.by); return r; }
     case 'labStart': return lab4Start(db, req);
     case 'labStep': return labStep(db, req);
     case 'labOrder': return labOrder(db, req, role);
