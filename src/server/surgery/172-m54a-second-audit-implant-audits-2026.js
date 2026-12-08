@@ -3,6 +3,10 @@
    win-back: (W2) an impression / uncovering task 30 days overdue puts the patient in «بازگشت بیماران»;
    (W4) m54Close {id, op: close|open, reason, note}: a file is closed with a reason — its open tasks are closed, future appointments cancelled and
         it leaves the lists; it opens again by itself when the patient is sent into a queue again. Kept in kv (m54c:<id>, index m54closed);
+        audit2 #26 / #27 (owner, 2026-12-07): closing stores which tasks it closed (c.t: [id, note, closed at]) and which future appointments it cancelled
+        (c.a: [id, day, kind]); «باز کردن» and the automatic reopen (m54Reopen) put them back. The file reopens by itself, with a history line, when
+        a new appointment, referral, lab order, prosthesis session, problem (prosAct repair / fail) or task is recorded for it (m54Auto, called once
+        per request next to the history log), and when its yearly / 6-month checkup («recall», kept open by «درمان تمام شد») falls due (tick);
    extra fields, kept in kv and never in the plan: m54Pat {id, op: get|set, x} (patient, medical, cheque owner, warranty, satisfaction, complaint),
    m54Surg {id, n, x} (per surgery session: anaesthesia, complication, graft / membrane lot, per implant lot / expiry / torque / ISQ / bone). ---------- */
 const M54_WHY = { done: 'درمان تمام شد', dead: 'فوت بیمار', moved: 'مهاجرت / جابه‌جایی', else: 'ادامه‌ی درمان در جای دیگر', other: 'سایر' };
@@ -14,17 +18,81 @@ async function m54Close(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const id = String(req.id || ''), op = String(req.op || ''), o = await getRow(db, id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const L = await m54Closed(db), who = m54Who(req, role), now = nowIso(), cur = parse(await kvGet(db, 'm54c:' + id), null);
-  if (op === 'open') { if (!cur) return { ok: true, same: 1 };
-    await db.batch([db.prepare('DELETE FROM kv WHERE k=?').bind('m54c:' + id), kvSet(db, 'm54closed', JSON.stringify(L.filter(x => x !== id))), m54Ev(db, id, who, role, 'm54Close', 'پرونده دوباره باز شد', ''), bump(db)]); return { ok: true, c: null }; }
+  if (op === 'open') { if (!cur) return { ok: true, same: 1 }; const back = await m54Reopen(db, id, who, role, ''); return { ok: true, c: null, back }; }
   if (op !== 'close') return { ok: false, error: 'درخواست درست نیست.' };
   if (M54_ACT.includes(o.queue || '')) return { ok: false, error: 'این بیمار همین الان در صف پزشک، مشاور یا اتاق جراحی است؛ اول کار او را تمام کنید.' };
   const reason = Object.prototype.hasOwnProperty.call(M54_WHY, req.reason) ? req.reason : ''; if (!reason) return { ok: false, error: 'دلیل بستن پرونده را انتخاب کنید.' };
   const note = tcut(req.note, 300); if (reason === 'other' && note.length < 3) return { ok: false, error: 'برای «سایر» دلیل را بنویسید.' };
   const c = { at: now, by: who, reason, why: M54_WHY[reason], note }, txt = 'پرونده بسته شد: ' + M54_WHY[reason];
-  await db.batch([kvSet(db, 'm54c:' + id, JSON.stringify(c)), kvSet(db, 'm54closed', JSON.stringify(L.filter(x => x !== id).concat([id]).slice(-5000))),
-    db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0').bind(now, txt, id), db.prepare("UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=?").bind(id, tehranDay()),
+  /* audit2 #27: what the close shuts is written down, so an open can put it back; audit2 #26: «درمان تمام شد» keeps the checkup («recall») open — it reopens the file when due */
+  const T = (await db.prepare('SELECT id, kind, note FROM tasks WHERE plan=? AND done=0').bind(id).all()).results.filter(x => !(reason === 'done' && x.kind === 'recall'));
+  const A = (await db.prepare("SELECT id, day, kind FROM appts WHERE plan=? AND st='set' AND day>=?").bind(id, tehranDay()).all()).results;
+  const T0 = cur && !Array.isArray(cur.t) ? (await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=1 AND doneAt=? AND note LIKE 'پرونده بسته شد:%'").bind(id, String(cur.at || '')).all()).results.map(x => [x.id, '', cur.at]) : []; /* a close from before the list */
+  const k = Object.assign({}, c, { t: ((cur && Array.isArray(cur.t)) ? cur.t.map(x => Array.isArray(x) && x.length < 3 ? x.concat([cur.at]) : x) : T0).concat(T.map(x => [x.id, x.note || '', now])),
+    a: ((cur && Array.isArray(cur.a)) ? cur.a : []).concat(A.map(x => [x.id, x.day, x.kind])) }); /* closed again while closed: what the first close shut stays listed */
+  await db.batch([kvSet(db, 'm54c:' + id, JSON.stringify(k)), kvSet(db, 'm54closed', JSON.stringify(L.filter(x => x !== id).concat([id]).slice(-5000))),
+    ...T.map(x => db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, txt, x.id)), ...A.map(x => db.prepare("UPDATE appts SET st='cancel' WHERE id=? AND st='set'").bind(x.id)),
     m54Ev(db, id, who, role, 'm54Close', txt, note), bump(db)]);
   return { ok: true, c };
+}
+/* audit2 #27: open a closed file and put back what its close shut — tasks it closed (only those still as the close left them) open again; cancelled
+   appointments whose day is today or later are set again; one whose day has passed gets a booking task (surgery kinds: «book», others: «reno» of that kind)
+   unless its own task came back or one is already open. why = '' for «باز کردن», else the automatic reason for the history line. null = was not closed.
+   review: nothing is put back twice — an appointment / booking task whose group («book» for surgery kinds, else «reno:<kind>») a set appointment from today on
+   already covers, or a task of which an open one (same kind; same info except «book») exists, stays as it is; a patient who needs no surgery booking (fx7aNoBook,
+   as apptSet: «فقط پروتز» and «جراحی شده» keep it) gets no «book» task, a «lost» one no «reno»; a patient in a queue again (cartable / surgery) gets back
+   none of what queueReopen / toSurgery close (book, reno, fol*, surgery appointments); stale money reminders (payok already allowed, chqdue without an overdue
+   cheque, payokl) stay closed — the tick makes them again if needed. mode 'mark' (the checkup tick): only the mark and the history line.
+   A close from before this change (no list) puts back its tasks found by the close's own time and note; its appointments cannot be told apart and stay.
+   The mark is removed last, so a failure half way leaves the file closed with its list. */
+const M54_SG = ['surg', 'tooth', 'soft'], m54Grp = k => M54_SG.includes(k) ? 'book' : 'reno:' + k, M54_CQ = ['waiting', 'reviewing', 'consult', 'consulting', 'surgery'];
+async function m54Reopen(db, id, who, role, why, mode) {
+  const cur = parse(await kvGet(db, 'm54c:' + id), null); if (!cur) return null;
+  const td = tehranDay(), back = { t: 0, a: 0, k: 0 }, n = async st => { const r = await st.run(); return (r && r.meta && r.meta.changes) || 0; };
+  const o = await getRow(db, id), q = (o && o.queue) || '', inQ = M54_CQ.includes(q), legacy = !Array.isArray(cur.t);
+  let nb = fx7aNoBook(o); if (nb === 'ponly' || (nb === 'surgery' && q === 'surgdone')) nb = '';
+  const noBook = !!nb || inQ, noReno = nb === 'lost' || inQ;
+  if (mode !== 'mark') {
+    /* set appointments from today on (the one that reopened the file too) cover their group */
+    const fut = new Set((await db.prepare("SELECT kind FROM appts WHERE plan=? AND st='set' AND day>=?").bind(id, td).all()).results.map(x => m54Grp(x.kind)));
+    const lost = [], cov = new Set(fut); /* cov: fut + the groups put back here — they cover tasks and lost appointments, not other appointments */
+    for (const x of Array.isArray(cur.a) ? cur.a : []) { if (!Array.isArray(x) || !x[0]) continue; const ap = await db.prepare('SELECT id, day, kind, task, st FROM appts WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!ap || ap.st !== 'cancel') continue;
+      if (fut.has(m54Grp(ap.kind)) || (M54_SG.includes(ap.kind) && inQ)) continue;
+      if (ap.day >= td) { const c = await n(db.prepare("UPDATE appts SET st='set' WHERE id=? AND st='cancel'").bind(ap.id)); back.a += c; if (c) cov.add(m54Grp(ap.kind)); } else lost.push(ap); }
+    const T = legacy ? (await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=1 AND doneAt=? AND note LIKE 'پرونده بسته شد:%'").bind(id, String(cur.at || '')).all()).results.map(x => [x.id, '', cur.at]) : cur.t;
+    for (const x of T) { if (!Array.isArray(x) || !x[0]) continue; const tk = await db.prepare('SELECT id, kind, info FROM tasks WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!tk) continue;
+      if (tk.kind === 'book' && (noBook || cov.has('book'))) continue;
+      if (tk.kind === 'reno' && (noReno || cov.has('reno:' + tk.info))) continue;
+      if (inQ && ['fol1', 'fol3', 'fol4'].includes(tk.kind)) continue;
+      if (tk.kind === 'payokl' || (tk.kind === 'payok' && await kvGet(db, 'fx4ok:' + id + ':' + tk.info))) continue;
+      if (tk.kind === 'chqdue' && !(await db.prepare("SELECT id FROM pays WHERE plan=? AND kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? LIMIT 1").bind(id, td).first())) continue;
+      if (await db.prepare(tk.kind === 'book' ? "SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?" : "SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>? AND COALESCE(info,'')=?").bind(...(tk.kind === 'book' ? [id, tk.kind, tk.id] : [id, tk.kind, tk.id, tk.info || ''])).first()) continue;
+      back.t += await n(db.prepare("UPDATE tasks SET done=0, doneAt='', note=? WHERE id=? AND plan=? AND done=1 AND doneAt=?").bind(tcut(x[1] || '', 500), tk.id, id, x[2] || cur.at)); }
+    for (const ap of lost) { if (!o) break; const sg = M54_SG.includes(ap.kind); if ((sg ? noBook : noReno) || cov.has(m54Grp(ap.kind))) continue; if (ap.task && await db.prepare('SELECT id FROM tasks WHERE id=? AND done=0').bind(ap.task).first()) continue;
+      const kind = sg ? 'book' : 'reno', info = sg ? (q === 'surgpart' ? 'cont' : 'cancel') : ap.kind;
+      if (await db.prepare(sg ? "SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0" : "SELECT id FROM tasks WHERE plan=? AND kind='reno' AND done=0 AND info=?").bind(...(sg ? [id] : [id, ap.kind])).first()) continue;
+      back.k += await n(taskIns(db, o, kind, td, info)); }
+  }
+  const det = [back.t ? back.t + ' کار باز شد' : '', back.a ? back.a + ' نوبت دوباره ثبت شد' : '', back.k ? back.k + ' کار نوبت‌دهی برای نوبت گذشته' : '', legacy && mode !== 'mark' ? 'نوبت‌های لغوشده‌ی بستن قدیمی خودکار برنمی‌گردند' : ''].filter(Boolean).join(' · ');
+  await db.batch([db.prepare('DELETE FROM kv WHERE k=?').bind('m54c:' + id), kvSet(db, 'm54closed', JSON.stringify((await m54Closed(db)).filter(x => x !== id))),
+    m54Ev(db, id, who, role || 'system', 'm54Close', why ? 'پرونده خودکار دوباره باز شد: ' + why : 'پرونده دوباره باز شد', det), bump(db)]);
+  return back;
+}
+/* audit2 #26: once per request (finance/183, before the history line): new work recorded for a closed file opens it again. out.m54re = the plan, for the page.
+   review: an edit of a past appointment (apptSave with aid) and automatic money reminders (payok, payokl, chqdue, collect, paylost, nodis) do not reopen it */
+const M54_RE = { apptSave: 'نوبت ثبت شد', sendDoc: 'ارسال به پزشک', apptRef: 'ارجاع نوبت به پزشک', prosRef: 'ارجاع به پزشک پروتز', labNew: 'سفارش لابراتوار ثبت شد', lab4New: 'سفارش لابراتوار ثبت شد', prosSess: 'جلسه‌ی پروتز ثبت شد', m61: 'ادامه‌ی درمان پروتز ثبت شد' };
+const M54_MONEY = ['payok', 'payokl', 'chqdue', 'collect', 'paylost', 'nodis'];
+async function m54Auto(db, req, out, t0) {
+  if (!req || !req._role || !out || typeof out !== 'object' || out.ok === false || out.same || out.stale || out.dup) return;
+  const a = String(req.action || ''); if (a === 'm54Close' || a === 'm54Pat' || a === 'evUndo') return;
+  const L = await m54Closed(db); if (!L.length) return;
+  const plan = await evPlanOf(db, req, out); if (!plan || !L.includes(plan)) return;
+  let why = (['apptRef', 'prosRef'].includes(a) && req.op === 'clear') ? '' : (M54_RE[a] || '');
+  if (why && a === 'apptSave' && tcut(req.aid, 60)) { const ap = await db.prepare('SELECT day FROM appts WHERE id=?').bind(tcut(req.aid, 60)).first(); if (!ap || !(ap.day >= tehranDay())) why = ''; }
+  if (!why && a === 'prosAct' && ['repair', 'fail'].includes(String(req.op || ''))) why = req.op === 'repair' ? 'مشکل بعد از تحویل ثبت شد' : 'شکست ایمپلنت ثبت شد';
+  if (!why && t0 && await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND created>=? AND kind NOT IN (${M54_MONEY.map(() => '?').join(',')}) LIMIT 1`).bind(plan, t0, ...M54_MONEY).first()) why = 'کار تازه ثبت شد';
+  if (!why) return;
+  const r = await m54Reopen(db, plan, (req._user && req._user.name) || (typeof req.by === 'string' && req.by.trim()) || '', req._role, why); if (r) out.m54re = plan;
 }
 STAFF_ACTIONS.m54Pat = 1; STAFF_ACTIONS.m54Surg = 1; STAFF_ACTIONS.m54Close = 1; SURG_ACTIONS.m54Pat = 1; SURG_ACTIONS.m54Surg = 1; DOC_ACTIONS.m54Pat = 1; DOC_ACTIONS.m54Surg = 1; MGR_ACTIONS.m54Pat = 1; ACC_ACTIONS.m54Pat = 1; AUDIT_SKIP.m54Pat = 1;
 { const _ar54 = arc6Route; arc6Route = async function (db, req, role) { const a = req && req.action;
@@ -55,13 +123,34 @@ async function m53Tick(db) {
   await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='pweek' AND due<?`).bind(now, M53_OLD, addDays(-30)));
   if (ch) await db.batch([bump(db)]);
   }
+  /* audit2 #34: an impression held for an unfinished surgery (m53a (3)) does not wait for ever: once it is due, a patient still «ادامه‌ی جراحی» with no booking
+     task and no surgery visit booked (the «ادامه‌ی جراحی» task was closed with «بیمار نمی‌آید») gets that booking task once more — reception books the next
+     session or presses «ادامه نمی‌دهد», which stops the surgery and brings the impression back */
+  {
+  const td = tehranDay(); let ch = 0; const CS = new Set(await m54Closed(db));
+  const H = (await db.prepare(`SELECT k, v FROM kv WHERE k LIKE 'm53impr:%' LIMIT 300`).all()).results;
+  for (const x of H) { const k = parse(x.v, null), id = String(x.k).slice(8); if (!k || !k.due || k.due > td || k.ask || CS.has(id)) continue;
+    const o = await db.prepare('SELECT id, name, data, queue FROM plans WHERE id=?').bind(id).first(); if (!o || o.queue !== 'surgpart') continue;
+    if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(id).first() || await db.prepare("SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')").bind(id, td).first()) continue;
+    await db.batch([taskIns(db, o, 'book', td, 'cont'), kvSet(db, x.k, JSON.stringify(Object.assign({}, k, { ask: td })))]); ch++; }
+  if (ch) await db.batch([bump(db)]);
+  }
   /* m54a: W1 cheque past due (chqdue), W3 payok open 3 days (payokl), closed files */
   {
   const td = tehranDay(), now = nowIso(); let ch = 0; const run = async st => { const r = await st.run(); ch += (r && r.meta && r.meta.changes) || 0; };
   const wk = new Date(Date.now() - 7 * 864e5).toISOString(), d3 = new Date(Date.now() - 3 * 864e5).toISOString();
   /* closed files: back in a queue → open again; otherwise nothing is made for them */
   let CL = await m54Closed(db); if (CL.length) { const back = (await db.prepare(`SELECT id FROM plans WHERE queue IN ('waiting','reviewing','consult','consulting','surgery') AND id IN (${CL.map(() => '?').join(',')})`).bind(...CL).all()).results.map(x => x.id);
-    if (back.length) { CL = CL.filter(x => !back.includes(x)); const ops = back.map(id => db.prepare('DELETE FROM kv WHERE k=?').bind('m54c:' + id)); ops.push(kvSet(db, 'm54closed', JSON.stringify(CL))); await db.batch(ops); ch++; } }
+    /* audit2 review: through m54Reopen, so what the close shut is put back (in a queue: not the booking work queueReopen / toSurgery close) and a history line is written */
+    for (const id of back) { if (await m54Reopen(db, id, '', 'system', 'بیمار دوباره در صف است')) ch++; else { await db.batch([kvSet(db, 'm54closed', JSON.stringify((await m54Closed(db)).filter(x => x !== id)))]); ch++; } }
+    if (back.length) CL = await m54Closed(db); }
+  /* audit2 #26: a closed file whose checkup («recall») falls due opens again, so the yearly chain goes on; only a checkup due after the close day (one already
+     overdue when the file was closed does not undo the close at once); only the mark comes back, not booking work for long-past appointments */
+  if (CL.length) { const due = [];
+    for (const x of (await db.prepare(`SELECT plan, MAX(due) d FROM tasks WHERE kind='recall' AND done=0 AND due<=? AND plan IN (SELECT value FROM json_each(?)) GROUP BY plan`).bind(td, JSON.stringify(CL)).all()).results) {
+      const c = parse(await kvGet(db, 'm54c:' + x.plan), null); if (c && x.d > (tehranDay(c.at) || '')) due.push(x.plan); }
+    for (const id of due) if (await m54Reopen(db, id, '', 'system', 'زمان چکاپ رسید', 'mark')) ch++;
+    if (due.length) CL = await m54Closed(db); }
   const CS = new Set(CL);
   /* W1 */
   const cq = (await db.prepare(`SELECT plan, COUNT(*) n, MIN(due) d FROM pays WHERE kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? GROUP BY plan LIMIT 300`).bind(addDays(-3)).all()).results.filter(x => !CS.has(x.plan));

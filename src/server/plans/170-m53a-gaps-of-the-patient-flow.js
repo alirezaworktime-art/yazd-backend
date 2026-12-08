@@ -18,11 +18,15 @@ const m53Teeth = (a, b) => [...new Set(String(a || '').split(',').concat(String(
 async function m53Hold(db, id) {
   const t = await db.prepare(`SELECT id, due, info FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(id).first(); if (!t) return;
   const k = parse(await kvGet(db, 'm53impr:' + id), null) || {}, due = k.due && k.due > t.due ? k.due : t.due;
-  await db.batch([kvSet(db, 'm53impr:' + id, JSON.stringify({ due, info: m53Teeth(k.info, t.info) })), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id), db.prepare('DELETE FROM tasks WHERE id=?').bind(t.id), bump(db)]);
+  /* audit2 review: a renewed hold is asked about again (m53Tick «ask» is dropped), and it is no longer only an uncovering's hold («unc» dropped) */
+  const { ask, unc, ...k0 } = k;
+  await db.batch([kvSet(db, 'm53impr:' + id, JSON.stringify(Object.assign({}, k0, { due, info: m53Teeth(k.info, t.info) }))), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id), db.prepare('DELETE FROM tasks WHERE id=?').bind(t.id), bump(db)]);
 }
 async function m53Release(db, id) {
   const k = parse(await kvGet(db, 'm53impr:' + id), null); if (!k || !k.due) return;
   const o = await getRow(db, id), ops = [db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id)];
+  /* audit2 review: a hold made only by an uncovering (m53UncHold) that was undone since (no done uncovering visit, no uncovered teeth) brings nothing back */
+  if (k.unc && !(await m53UncLive(db, o))) { ops.push(bump(db)); await db.batch(ops); return; }
   const t = await db.prepare(`SELECT id, due, info FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(id).first();
   if (t) { const due = t.due > k.due ? t.due : k.due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(due, m53Teeth(k.info, t.info), t.id), db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set'`).bind(due, t.id)); }
   else if (o) { const tid = uuid(), now = nowIso(), h = (parse(o.data, {}) || {}).h || {}, ph = tcut(h.phone, 30);
@@ -30,18 +34,44 @@ async function m53Release(db, id) {
       db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', ph, k.due, '', 30, 'impr', tcut(h.doc, 80), 'قالب‌گیری', 'set', '', now, 'خودکار', tid)); }
   ops.push(bump(db)); await db.batch(ops);
 }
+/* audit2 #35: an uncovering done while the surgery is not finished (no prosthesis record yet): the impression (14 days later) is held the same way, with
+   the uncovered teeth and the day (uday); m53Release brings it back when the surgery is finished or stopped, and surgStop then starts the prosthesis at it */
+async function m53UncHold(db, o, a, aid, by) {
+  const ap = aid ? await db.prepare('SELECT task FROM appts WHERE id=?').bind(String(aid)).first() : null, tid = (a && a.task) || (ap && ap.task) || '';
+  const tk = tid ? await db.prepare('SELECT info FROM tasks WHERE id=?').bind(String(tid)).first() : null;
+  const T = String((tk && tk.info) || '').split(',').map(x => x.trim()).filter(k => /^[UL][RL][1-8]$/.test(k)).slice(0, 32), td = tehranDay();
+  let due = addDays(14); if (new Date(due + 'T12:00:00Z').getUTCDay() === 5) due = addDays(15);
+  const k = parse(await kvGet(db, 'm53impr:' + o.id), null) || {};
+  /* audit2 review: a new hold is asked about again («ask» dropped); «unc» marks a hold made only by this uncovering, checked by m53Release / surgStop */
+  const { ask, ...k0 } = k, nu = !k.due || !!k.unc;
+  await db.batch([kvSet(db, 'm53impr:' + o.id, JSON.stringify(Object.assign({}, k0, { due: k.due && k.due > due ? k.due : due, info: m53Teeth(k.info, T.join(',')), uday: k.uday || td }, nu ? { unc: 1 } : {}))), bump(db)]);
+  if (T.length) await p5Unc(db, o.id, T, by); /* p5Unc skips teeth already recorded today (the caller records them too) */
+}
+/* audit2 review: an uncovering is still on record — a done uncovering visit, or uncovered teeth in the prosthesis record */
+async function m53UncLive(db, o) {
+  if (!o) return false; const p = parse(o.pros, null);
+  if (p && p.unc && Object.keys(p.unc).length) return true;
+  return !!(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='uncover' AND st='done' LIMIT 1").bind(o.id).first());
+}
 /* surgSave: the m53a part (m53Hold / m53Release after a saved session) is inside the single definition (surgery/024) */
 /* surgStop: the m53a part (m53Release) is inside the single definition (surgery/038) */
 /* (4) + (5) */
-async function m53Pros(db, id) {
+/* audit2 #25: st0 = the prosthesis stage before the session, work = its work. The delivery of an immediate temporary (stage tmpx / tmpd), or a session in
+   the first ~3 weeks after the surgery that is not an impression or later (a check, a repair …), is not «prosthesis work started»: the post-op calls and
+   the suture visit stay */
+const M53_REAL = ['impr', 'crimpr', 'rscr', 'rabt', 'deliv'];
+async function m53Pros(db, id, st0, work) {
   const o = await getRow(db, id); if (!o) return; const sg = parse(o.surg, null), ops = [];
-  const open = await db.prepare(`SELECT COUNT(*) c FROM tasks WHERE plan=? AND done=0 AND kind IN ('numb','week','suture')`).bind(id).first();
+  const early = ['tmpx', 'tmpd'].includes(st0 || '') || (!M53_REAL.includes(work || '') && !!(sg && sg.lastDay && String(sg.lastDay) > addDays(-21)));
+  const open = early ? null : await db.prepare(`SELECT COUNT(*) c FROM tasks WHERE plan=? AND done=0 AND kind IN ('numb','week','suture')`).bind(id).first();
   if (open && Number(open.c) > 0) ops.push(closeTasks(db, id, ['numb', 'week', 'suture'], M53_PROS), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND kind='suture' AND task IN (SELECT id FROM tasks WHERE plan=? AND kind='suture')`).bind(id, id));
   if (sg && !sg.arc && (sg.sessions || []).length) { const pend = o.settle === 'pending', nd = !sg.dis && sg.lastDay && String(sg.lastDay) >= addDays(-60);
     if ((pend || nd) && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='nodis' AND done=0").bind(id).first())) ops.push(taskIns(db, o, 'nodis', tehranDay(), pend ? 'اختلاف هزینه‌ی جراحی تسویه نشده' + (nd ? ' و ترخیص ثبت نشده' : '') : 'ترخیص ثبت نشده')); }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
-{ const _p53 = prosSess; prosSess = async function (db, req) { const r = await _p53.apply(this, arguments);
-  try { if (r && r.ok !== false && req && req.id) await m53Pros(db, String(req.id)); } catch (e) { console.error('m53a pros', e && e.message); }
+{ const _p53 = prosSess; prosSess = async function (db, req) {
+  let st0 = ''; try { const o0 = req && req.id ? await getRow(db, String(req.id)) : null, p0 = o0 ? parse(o0.pros, null) : null; st0 = (p0 && p0.stage) || ''; } catch (e) { } /* audit2 #25 */
+  const r = await _p53.apply(this, arguments);
+  try { if (r && r.ok !== false && req && req.id) await m53Pros(db, String(req.id), st0, String(req.work || '')); } catch (e) { console.error('m53a pros', e && e.message); }
   return r; }; }
 

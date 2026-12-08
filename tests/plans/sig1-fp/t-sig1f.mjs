@@ -1,8 +1,8 @@
 // t-sig1f (page + server), work item sig1 — the patient's fingerprint next to the consent signature, with the fake helper tests/harness/fp-fake.mjs
 // (same contract as yazd-frontend/tools/fp-helper). Consent sheet box «اثر انگشت»: helper absent (Persian note how to start it), device off (its
 // error), capture (spinner, «انگشت را روی دستگاه بگذارید», thumbnail), timeout, «دوباره» (retake), finger select; optional: finalizing without it works.
-// Server: plans.fprint / plans.fprintF stored with the confirm, returned by get like sign, hidden where sign is hidden (surgery; pdfFull for every
-// role), kept by a re-finalize without a new one, copied by backup / import. PDF (buildPDF): the fingerprint next to the signature on the same page
+// Server: plans.fprint / plans.fprintF stored with the confirm, returned by get like sign, hidden where sign is hidden (surgery; pdfFull gives them
+// like get since pdf2), kept by a re-finalize without a new one, copied by backup / import. PDF (buildPDF): the fingerprint next to the signature on the same page
 // (signature block and consent page), labelled «اثر انگشت», aspect kept, not over the signature; without a fingerprint the PDF pages are
 // pixel-identical to the drawing code before sig1. Screenshots of the sheet (1400x900, 375x812, 1920x1080, light and dark) and of the PDF areas.
 // Review rev-sig1-helper: on a non-local https page a helper in test mode never gives a print (helper: device false + «حالت آزمایشی»; an older
@@ -27,7 +27,7 @@ const BK = 'sig1-backup-key', IK = 'sig1importkey';
   src = src.replace(/const IMPORT_KEY='[^']*';/, `const IMPORT_KEY='${IK}';`);
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sig1f-')), 'worker.mjs'); fs.writeFileSync(f, src); process.env.WORKER = f; }
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href);
-const { startFpFake, MSG, pngGray, DEFAULT_ORIGINS } = await import(new URL('../../harness/fp-fake.mjs', import.meta.url).href);
+const { startFpFake, MSG, pngGray, synth, DEFAULT_ORIGINS } = await import(new URL('../../harness/fp-fake.mjs', import.meta.url).href);
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n); const W = ms => new Promise(r => setTimeout(r, ms));
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const SHOT = process.env.SHOTS || path.join(os.tmpdir(), 'sig1f-shots'); try { fs.mkdirSync(SHOT, { recursive: true }) } catch (e) {}
@@ -122,7 +122,9 @@ try {
     let j = await h.call('consultant', 'get', { id: id1 }); ok(j.ok && j.fprint === row.fprint && j.fprintF === 'اشاره راست', 'get (consultant): fingerprint and finger returned with the signature', { fp: (j.fprint || '').length, f: j.fprintF });
     for (const role of ['staff', 'manager', 'doctor', 'accountant']) { j = await h.call(role, 'get', { id: id1 }); if (j.ok) ok(!!j.fprint === !!j.sign && (j.fprint ? j.fprint === row.fprint : true), `get (${role}): the fingerprint is shown exactly where the signature is`, { sign: !!j.sign, fp: !!j.fprint }) }
     j = await h.call('surgery', 'get', { id: id1 }); ok(j.ok && j.fprint === '' && j.fprintF === '' && j.sign === '', 'get (surgery): fingerprint hidden like the signature', { ok: j.ok, fp: j.fprint, sign: j.sign });
-    for (const role of ['doctor', 'surgery', 'consultant']) { j = await h.call(role, 'pdfFull', { id: id1 }); ok(j.ok && j.fprint === '' && j.sign === '', `pdfFull (${role}): fingerprint hidden like the signature`, { ok: j.ok, fp: j.fprint, e: j.error }) }
+    // pdf2 (owner 2026-12-08): the full PDF has the consent page with the signature and fingerprint, so pdfFull gives them like get (not to surgery)
+    j = await h.call('surgery', 'pdfFull', { id: id1 }); ok(j.ok && j.fprint === '' && j.sign === '', 'pdfFull (surgery): fingerprint hidden like the signature', { ok: j.ok, fp: j.fprint, e: j.error });
+    for (const role of ['doctor', 'consultant']) { const g = await h.call(role, 'get', { id: id1 }); j = await h.call(role, 'pdfFull', { id: id1 }); ok(j.ok && j.fprint && j.fprint === g.fprint && j.sign === g.sign && j.fprintF === g.fprintF, `pdfFull (${role}): signature and fingerprint as get gives them (pdf2)`, { ok: j.ok, fp: (j.fprint || '').length, e: j.error }) }
     j = await post({ action: 'backup', key: BK }); const plans = j.items || (j.tables && j.tables.plans) || j.plans || []; const bp = plans.find(x => x.id === id1);
     ok(bp && bp.fprint === row.fprint && bp.fprintF === 'اشاره راست', 'backup carries plans.fprint / fprintF', bp ? { fp: (bp.fprint || '').length, f: bp.fprintF } : Object.keys(j));
     const r = await post({ action: 'import', key: IK, wipe: ['plans'], items: plans }); const back = h.sql(`select fprint, fprintF, sign from plans where id='${id1}'`)[0];
@@ -231,6 +233,49 @@ try {
     const s2 = await p.evaluate(() => { const st = $('fpStat'), b = $('fpBox').getBoundingClientRect(), r = st.getBoundingClientRect(); return { t: st.textContent, fit: st.scrollWidth <= st.clientWidth + 1 && r.bottom <= b.bottom + .5, nw: [...st.querySelectorAll('.sg1nw')].every(x => x.getClientRects().length === 1) } });
     ok(/start-fp-helper/.test(s2.t) && s2.fit && s2.nw, tag + ': the «helper absent» note fits its box; the file name is never split', s2);
     await p.screenshot({ path: path.join(SHOT, 'sheet-nohelper-' + tag + '.png') }); await c.close() }
+  // ---------- 5) polarity (owner 2026-12-08): the real scanner gives white ridges on a black box. A new capture is saved black on white;
+  // a print already saved white on black is shown and printed black on white without rewriting it; a light image is left as it is.
+  { const S = synth(), DG = new Uint8Array(S.g.length); for (let i = 0; i < DG.length; i++) DG[i] = 255 - S.g[i];
+    const DARK = 'data:image/png;base64,' + pngGray(DG, S.w, S.h).toString('base64');
+    const lum = (p, u) => p.evaluate(async u => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data, w = c.width, hh = c.height;
+      let bs = 0, bn = 0, dk = 0; for (let y = 0; y < hh; y++) for (let k = 0; k < w; k++) { const i = (y * w + k) * 4, v = d[i]; if (y < 8 || y >= hh - 8 || k < 8 || k >= w - 8) { bs += v; bn++ } if (v < 100) dk++ } return { border: Math.round(bs / bn), darkPx: dk, w, h: hh } }, u);
+    const { c, p } = await login(1400, 900); fp.set({ fail: null, png: DARK, w: S.w, h: S.h, delay: 100, device: true });
+    await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id3); await W(1000); await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(900);
+    await p.click('#fpGo'); await W(1500); let s = await st(p); const cur = await p.evaluate(() => FP.cur); let L = await lum(p, cur), L0 = await lum(p, DARK);
+    ok(L0.border < 30, '(5) the test image is white ridges on a black box like the scanner', L0);
+    ok(s.img && s.t === 'اثر انگشت گرفته شد.' && L.border > 225 && L.darkPx > 5000 && L.w === 320 && L.h === 480, '(5a) new capture from a black box: saved black ridges on white (same size)', { s: s.t, L });
+    ok(s.src === cur, '(5a) the thumbnail shows exactly what is saved', s.src.length);
+    await p.evaluate(() => { $('fpBox').scrollIntoView({ block: 'center' }) }); await W(200); await p.screenshot({ path: path.join(SHOT, 'fp-black-1400.png') });
+    fp.set({ png: G2.png, w: G2.w, h: G2.h }); await p.click('#fpGo'); await W(1500); const cur2 = await p.evaluate(() => FP.cur), L2 = await lum(p, cur2);
+    ok(L2.border > 225 && L2.w === 256, '(5b) a light image stays light (not inverted)', L2);
+    await p.click('#sgnClose'); await W(300);
+    // an old print saved white on black (before this fix): data untouched, shown and printed black on white
+    const before = h.sql(`select fprint from plans where id='${id1}'`)[0].fprint; h.sql(`update plans set fprint='${DARK}' where id='${id1}'`);
+    await sheet(p, id1); await W(1000); s = await st(p); L = await lum(p, s.src);
+    ok(s.img && s.src !== DARK && L.border > 225 && L.darkPx > 5000, '(5c) old print saved on black: the sheet shows it black on white', L);
+    await p.evaluate(() => { $('fpBox').scrollIntoView({ block: 'center' }) }); await W(200); await p.screenshot({ path: path.join(SHOT, 'fp-old-black-shown-1400.png') });
+    await p.click('#sgnClose'); await W(300);
+    const Q = await p.evaluate(async id => { const calls = []; const di = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (im, ...a) { if (this.canvas && this.canvas.width === PW) calls.push(im && im.src || ''); return di.call(this, im, ...a) }; /* page canvases only (fpNorm draws the raw image on its own small canvas) */
+      try { const r = await fetchRecord(id), u = await fpNorm(r.fprint); calls.length = 0; await buildPDF(r, { jalali: '۱۴۰۵/۰۹/۱۷' }); const a = calls.filter(x => x === u).length, raw = calls.filter(x => x === r.fprint).length;
+        calls.length = 0; const B = await ffConsentBlocks({ jalali: '۱۴۰۵/۰۹/۱۷', sign: r.sign, fprint: r.fprint, fprintF: '' }, r); const cv = document.createElement('canvas'); cv.width = PW; cv.height = 2400; const x = cv.getContext('2d'); let t = 0; for (const b of B) { try { b.draw(x, t) } catch (e) {} t += b.h || 0 }
+        return { a, raw, b: calls.filter(x => x === u).length, braw: calls.filter(x => x === r.fprint).length, u } } finally { CanvasRenderingContext2D.prototype.drawImage = di } }, id1);
+    L = await lum(p, Q.u); ok(Q.a === 2 && Q.raw === 0 && L.border > 225, '(5d) plan PDF: the old print is drawn black on white (both places), the black box never', { a: Q.a, raw: Q.raw, L });
+    ok(Q.b === 1 && Q.braw === 0, '(5d) full patient-file PDF (consent page): black on white too', { b: Q.b, braw: Q.braw });
+    const after = h.sql(`select fprint from plans where id='${id1}'`)[0].fprint; ok(after === DARK, '(5e) the stored print itself is not rewritten by showing or printing it', after === DARK);
+    // (5f) reopening the sheet with another saved print: the previous thumbnail is cleared at once (never another patient's print on screen)
+    const F5 = await p.evaluate(u => { $('fpImg').src = u; $('fpImg').hidden = false; fpShow('data:image/png;base64,' + u.split(',')[1]); return { src: $('fpImg').getAttribute('src'), hid: $('fpImg').hidden } }, cur);
+    ok(F5.src === null && F5.hid === true, '(5f) a saved print being prepared: the old thumbnail is removed synchronously', F5); await W(500);
+    ok(await p.evaluate(() => !$('fpImg').hidden && !!$('fpImg').getAttribute('src')), '(5f) then the saved print appears');
+    // (5g) a finger covering the whole frame (border neither clearly dark nor light): a capture follows this device's last clear capture;
+    // a saved print in that case is shown as it is
+    const FG = new Uint8Array(S.w * S.h); for (let y = 0; y < S.h; y++) for (let x = 0; x < S.w; x++) FG[y * S.w + x] = Math.round(128 + 120 * Math.sin(Math.hypot(x - 160, y - 240) / 2.5));
+    const FULL = 'data:image/png;base64,' + pngGray(FG, S.w, S.h).toString('base64'); const LF = await lum(p, FULL);
+    ok(LF.border >= 100 && LF.border <= 156, '(5g) test image: border is ambiguous', LF);
+    const G = await p.evaluate(async u => { const r = {}; localStorage.setItem('fpPol', 'dark'); r.capDark = (await fpImage(u)).url; localStorage.setItem('fpPol', 'light'); r.capLight = (await fpImage(u)).url; r.saved = await fpNorm(u); localStorage.setItem('fpPol', 'dark'); return r }, FULL);
+    const px = (p, u) => p.evaluate(async u => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return Array.from(x.getImageData(160, 240, 1, 1).data.slice(0, 1))[0] }, u);
+    const v0 = await px(p, FULL), vD = await px(p, G.capDark), vL = await px(p, G.capLight);
+    ok(Math.abs(vD - (255 - v0)) < 12 && Math.abs(vL - v0) < 12 && G.saved === FULL, '(5g) unsure frame: inverted when this device gives black boxes, untouched when it gives light ones; a saved one shown as it is', { v0, vD, vL, savedSame: G.saved === FULL });
+    h.sql(`update plans set fprint='${before}' where id='${id1}'`); await c.close() }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 await br.close(); await fp.close(); h.stop(); console.log('shots: ' + SHOT); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -61,6 +61,8 @@ async function settings(db) {
   out.invPwSet = !!(await kvGet(db, 'pw:inventory'));
   out.labPwSet = !!(await kvGet(db, 'pw:lab'));
   out.mgrPwSet = !!(await kvGet(db, 'pw:manager'));
+  /* stgpw: a manager can already log in (shared password or a personal account) — the consultant's one-time «رمز ورود مدیر» box is then hidden */
+  out.mgrAny = out.mgrPwSet || !!(await db.prepare(`SELECT 1 FROM users WHERE role='manager' AND active=1`).first());
   out.staffPwSet = !!(await kvGet(db, 'pw:staff'));
   out.docPwSet = !!(await kvGet(db, 'pw:doctor'));
   out.consPwSet = !!(await kvGet(db, 'pw:consultant'));
@@ -130,6 +132,7 @@ const qHash = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h 
    and fix6b (finance/057 A4: version tag _v), applied in their old order. The «same» answers skip every added part after the tick, as before. */
 async function queue(db, ver, role, qh) {
   try { await fx7aTick(db); } catch (e) { console.error('fx7a tick', e && e.message); } /* fix7a */
+  try { await a2ReconfFill(db); } catch (e) { console.error('a2 reconf', e && e.message); } /* audit2 #33 */
   const v = (await kvGet(db, 'qver')) || '0', sv = (await kvGet(db, 'sver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v, sv };
   const td = tehranDay(), ck = role + '|' + v + '|' + td, hit = Q_CACHE.get(ck);
@@ -172,6 +175,7 @@ async function queue0(db, v, sv, role, td) {
       status: o.status, queue: o.queue, queuedAt: o.queuedAt || '', doneAt: o.doneAt || '', consultAt: o.consultAt || '',
       jalali: o.jalali, emailStatus: o.emailStatus, pdfName: o.fileName, edits: Number(o.edits) || 0,
       surgAt: o.surgAt || '', surgN: Number(o.surgN) || 0, settle: o.settle || '' };
+    if (o.status === 'modified' && d.fx4chg) it.fx4w = 1; /* audit2 #33: changed after it was confirmed; the consultant has to confirm it again */
     if (role === 'surgery') it.data = d;
     if (role === 'staff' && (o.queue === 'surgdone' || o.queue === 'surgpart')) { const g = parse(o.surg, {}) || {}; it.sg = { lastDay: g.lastDay || '', dis: g.dis || null, rxAt: '' }; }
     else if (role !== 'staff' && role !== 'manager' && o.queue !== 'done') it.data = d;
@@ -183,7 +187,9 @@ async function queue0(db, v, sv, role, td) {
   const extra = {};
   if (role === 'staff') { const ids = items.filter(x => x.sg).map(x => x.id); if (ids.length) { const rx = await db.prepare(`SELECT plan, MAX(at) at FROM rxlog WHERE plan IN (${ids.map(() => '?').join(',')}) GROUP BY plan`).bind(...ids).all(); const m = {}; rx.results.forEach(r => m[r.plan] = r.at); items.forEach(x => { if (x.sg) x.sg.rxAt = m[x.id] || ''; }); } }
   if (role === 'staff' || role === 'consultant') {
-    const t = await db.prepare(`SELECT id, plan, name, phone, kind, due, done, doneAt, note, info FROM tasks WHERE (done=0 AND due<=?) OR doneAt>=? ORDER BY due`).bind(addDays(60), new Date(Date.now() - 864e5).toISOString()).all();
+    /* audit2 #30: the phone is the plan's current mobile (a number corrected after the task was made); #33: fx4w = the plan changed after it was confirmed and waits for the consultant */
+    const t = await db.prepare(`SELECT t.id, t.plan, t.name, COALESCE(substr(NULLIF(json_extract(p.data,'$.h.phone'),''),1,30), t.phone) phone, t.kind, t.due, t.done, t.doneAt, t.note, t.info, (p.status='modified' AND json_extract(p.data,'$.fx4chg') IS NOT NULL) fx4w FROM tasks t LEFT JOIN plans p ON p.id=t.plan AND json_valid(p.data) WHERE (t.done=0 AND t.due<=?) OR t.doneAt>=? ORDER BY t.due`).bind(addDays(60), new Date(Date.now() - 864e5).toISOString()).all();
+    t.results.forEach(x => { if (!Number(x.fx4w)) delete x.fx4w; else x.fx4w = 1; });
     extra.tasks = t.results.filter(x => role === 'consultant' ? CONS_KINDS[x.kind] : true);
   }
   if (role === 'staff' || role === 'surgery' || role === 'manager') {
@@ -236,7 +242,8 @@ async function pdfFull(db, id, role) {
   if (!PDF_ROLES[role]) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
   const r = await get(db, id, role);
   if (r.ok && r.data && (role === 'surgery' || role === 'doctor')) r.data = hideMoney(r.data, role, true);
-  if (r.ok) { r.tok = ''; r.link = false; r.sign = ''; r.fprint = ''; r.fprintF = ''; if (role === 'surgery' || role === 'doctor') { r.pays = []; r.total = 0; r.refunds = []; r.nofin = 1; } }
+  /* pdf2: the consent page of the full PDF carries the signature and fingerprint wherever get gives them (get hides them from surgery) */
+  if (r.ok) { r.tok = ''; r.link = false; if (role === 'surgery' || role === 'doctor') { r.pays = []; r.total = 0; r.refunds = []; r.nofin = 1; } }
   return r;
 }
 async function get(db, id, role) {

@@ -14,12 +14,26 @@ async function surgStop(db, req) {
       const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break base; }
       if (o.queue !== 'surgpart') { r = { ok: false, error: 'این بیمار جراحی ناتمام ندارد.' }; break base; }
       const sg = parse(o.surg, null) || {}, now = nowIso(), by = tcut(req.by, 60);
+      const fin0 = String(sg.finishedAt || ''); /* audit2 review: only this run's sessions count for sgRemoved */
       sg.finished = true; sg.finishedAt = now; sg.stopped = { at: now, by, note: tcut(req.note, 300) || 'بیمار جلسه‌های بعد را ادامه نداد' };
       const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0);
       const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
       const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
         db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
-      if (!o.pros && (sg.sessions || []).some(x => Object.keys(x.imp || {}).length)) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت')), o.id));
+      const gone = sgRemoved(sg, fin0); let prW = null; /* audit2 #20: an implant removed on a surgery day is not a prosthesis abutment */
+      if (!o.pros && gone.kept.length) { prW = pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت');
+        /* audit2 #35: the implants were already uncovered (a done uncovering visit while the surgery was open): the prosthesis starts at the impression,
+           and the impression task comes back with m53Release below (held by m53UncHold, or made here from the done visit) */
+        const k53 = parse(await kvGet(db, 'm53impr:' + o.id), null) || {}, ua = await db.prepare("SELECT MAX(day) d FROM appts WHERE plan=? AND kind='uncover' AND st='done' AND day<=?").bind(o.id, tehranDay()).first();
+        /* audit2 review: k53.uday alone is not proof (an undone uncovering leaves it): a done uncovering visit, or uncovered teeth in the record set aside */
+        const uDay = (ua && ua.d) || (stash && stash.unc && Object.keys(stash.unc).length ? (k53.uday || tehranDay()) : '');
+        /* the stage line is dated on the uncovering day, as in the normal flow — not a line of today's visit bill (finSuggest0 bills «impr» lines of the day) */
+        if (uDay && ['heal', 'tmpd'].includes(prW.stage)) { prW.stage = 'impr'; prW.ready = tehranDay(); prW.log = (prW.log || []).concat([{ k: 'impr', at: uDay < tehranDay() ? uDay + 'T08:30:00.000Z' : now, by, note: 'آنکاوری قبلاً انجام شده؛ نوبت قالب‌گیری' }]).slice(-80);
+          if (!k53.due && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='impr' AND done=0").bind(o.id).first())) { let due = addDays(14, uDay); if (due < tehranDay()) due = tehranDay(); due = fx7bFri(due);
+            const ut = await db.prepare("SELECT info FROM tasks WHERE plan=? AND kind='uncover' AND done=1 ORDER BY doneAt DESC LIMIT 1").bind(o.id).first();
+            ops.push(kvSet(db, 'm53impr:' + o.id, JSON.stringify({ due, info: String((ut && ut.info) || '').split(',').filter(k => /^[UL][RL][1-8]$/.test(k)).join(','), uday: uDay }))); } } }
+      const e = await sgGoneOps(db, o, prW || (o.pros ? parse(o.pros, null) : null), gone.gone, by, null, true); ops.push(...e.ops); if (e.pr) prW = e.pr;
+      if (prW) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(prW), o.id));
       await db.batch(ops);
       r = { ok: true, settle };
     }
@@ -152,12 +166,15 @@ async function events(db, req, role) {
 }
 /* snapshot around a mutation, so it can be undone as a whole */
 async function evSnap(db, plan) {
-  const [o, t, a, l] = await db.batch([db.prepare('SELECT pros FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan)]);
-  const pr = o.results[0] ? parse(o.results[0].pros, null) : null;
-  return { pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
+  const [o, t, a, l] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan)]);
+  const pr = o.results[0] ? parse(o.results[0].pros, null) : null, o0 = o.results[0], sg = o0 ? parse(o0.surg, null) || {} : null;
+  /* audit2 #15: the plan's place (queue, surgAt and the two surg keys fx5SurgCancel changes), so an undo puts the patient back where he was */
+  const q = o0 ? JSON.stringify([o0.queue || '', o0.surgAt || '', sg.fx7back === undefined ? null : sg.fx7back, sg.finished === undefined ? null : sg.finished]) : '';
+  return { q, pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
 }
 function evDiffSnap(b, a) {
-  const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {} };
+  const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {}, q: b.q !== undefined && a.q !== undefined && b.q !== a.q ? b.q : undefined };
+  if (u.q !== undefined) u.q1 = a.q; /* audit2 review: the place right after the change — an undo restores it only while it is still so */
   for (const k in b.labd || {}) if (a.labd && k in a.labd && b.labd[k] !== a.labd[k]) u.labd[k] = b.labd[k];
   for (const k in b.tasks) if (k in a.tasks && (b.tasks[k][0] !== a.tasks[k][0])) u.tasks[k] = b.tasks[k];
   for (const k in b.appts) if (k in a.appts && b.appts[k] !== a.appts[k]) u.appts[k] = b.appts[k];
@@ -182,6 +199,17 @@ async function evUndo(db, req) {
   if (e.undone) return { ok: false, error: 'قبلاً برگردانده شده است.' };
   if (Date.now() - Date.parse(e.at) > 864e5) return { ok: false, error: 'بیش از یک روز گذشته؛ دیگر قابل برگرداندن نیست.' };
   const u = parse(e.undo, null); if (!u) return { ok: false, error: 'اطلاعات برگرداندن ناقص است.' };
+  if (typeof u.q === 'string' && u.q && typeof u.q1 === 'string' && (await evSnap(db, u.plan)).q !== u.q1) return { ok: false, error: EV_QMOVED };
+  const ops = await evUndoOps(db, u, req.by, e.at);
+  /* audit2 review: the «returned to booking» line written inside the same change (fx5SurgCancel) is undone with it */
+  if (typeof u.q === 'string' && u.q) ops.push(db.prepare("UPDATE events SET undone=1 WHERE plan=? AND kind='fx5sc' AND undone=0 AND at>=? AND at<=?").bind(u.plan, new Date(Date.parse(e.at) - 5000).toISOString(), e.at));
+  ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(e.id), bump(db), lbump(db));
+  await db.batch(ops);
+  return { ok: true, title: e.title, id: u.plan };
+}
+const EV_QMOVED = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
+/* the statements that put back what a snapshot diff (evDiffSnap) recorded; at = when the change was made */
+async function evUndoOps(db, u, by, at) {
   const ops = [];
   for (const id of u.newTasks || []) ops.push(db.prepare('DELETE FROM tasks WHERE id=?').bind(id));
   for (const id of u.newAppts || []) ops.push(db.prepare('DELETE FROM appts WHERE id=?').bind(id));
@@ -190,12 +218,16 @@ async function evUndo(db, req) {
   for (const id in u.labs || {}) ops.push(db.prepare('UPDATE labs SET st=?, upd=? WHERE id=?').bind(u.labs[id], nowIso(), id));
   for (const id in u.labd || {}) ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(u.labd[id], id));
   if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); const cur = o ? parse(o.pros, null) : null, pb = u.pros ? parse(u.pros, null) : null;
-    if (pb && o) { pb.log = ((cur && cur.log) || []).concat([{ k: pb.stage, at: nowIso(), by: tcut(req.by, 60), note: 'برگردانده شد' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pb), u.plan)); }
+    if (pb && o) { pb.log = ((cur && cur.log) || []).concat([{ k: pb.stage, at: nowIso(), by: tcut(by, 60), note: 'برگردانده شد' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pb), u.plan)); }
     else if (!pb && o) ops.push(db.prepare('UPDATE plans SET pros=NULL WHERE id=?').bind(u.plan)); }
-  else if (u.stage !== undefined && u.stage !== null) { const o = await getRow(db, u.plan); const pr = o ? parse(o.pros, null) : null; if (pr) { pr.log = (pr.log || []).filter(x => !(x.k === pr.stage && Date.parse(x.at) >= Date.parse(e.at) - 5000)); pr.stage = u.stage; pr.at = nowIso(); pr.log.push({ k: u.stage, at: pr.at, by: tcut(req.by, 60), note: 'برگردانده شد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), u.plan)); } }
-  ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(e.id), bump(db), lbump(db));
-  await db.batch(ops);
-  return { ok: true, title: e.title, id: u.plan };
+  else if (u.stage !== undefined && u.stage !== null) { const o = await getRow(db, u.plan); const pr = o ? parse(o.pros, null) : null; if (pr) { pr.log = (pr.log || []).filter(x => !(x.k === pr.stage && Date.parse(x.at) >= Date.parse(at) - 5000)); pr.stage = u.stage; pr.at = nowIso(); pr.log.push({ k: u.stage, at: pr.at, by: tcut(by, 60), note: 'برگردانده شد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), u.plan)); } }
+  if (typeof u.q === 'string' && u.q) { /* audit2 #15: queue, surgAt and surg.fx7back / surg.finished as they were */
+    const [q, sat, back, fin] = parse(u.q, []) || [], o = await getRow(db, u.plan);
+    const cq = o ? (() => { const g = parse(o.surg, null) || {}; return JSON.stringify([o.queue || '', o.surgAt || '', g.fx7back === undefined ? null : g.fx7back, g.finished === undefined ? null : g.finished]); })() : '';
+    if (o && typeof q === 'string' && (typeof u.q1 !== 'string' || cq === u.q1)) { /* audit2 review: not over a later change of the place */
+      const sg0 = parse(o.surg, null), sg = sg0 || {}; if (back === null) delete sg.fx7back; else sg.fx7back = back; if (fin === null) delete sg.finished; else sg.finished = fin;
+      ops.push(db.prepare('UPDATE plans SET queue=?, surgAt=?, surg=? WHERE id=?').bind(q, sat || '', !sg0 && !Object.keys(sg).length ? o.surg : JSON.stringify(sg), u.plan)); } } /* no surg data before: kept as it was (NULL stays NULL) */
+  return ops;
 }
 /* one-time: rebuild history from the audit table */
 async function evBackfill(db) {

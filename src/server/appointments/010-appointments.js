@@ -21,10 +21,11 @@ async function apptSave(db, req) {
   const kind = String(a.kind || ''), aid = tcut(req.aid, 60), task = tcut(req.task, 60);
   if (task && !aid) {
     const ex = await db.prepare(`SELECT id, day, time FROM appts WHERE task=? AND st='set'`).bind(task).first();
-    if (ex && (ex.day !== String(a.day || '') || ex.time !== String(a.time || ''))) return { ok: false, error: 'همکارتان همین حالا برای این بیمار نوبت داده است: ' + ex.day + (ex.time ? ' ساعت ' + ex.time : '') + '. اگر باید جابه‌جا شود، از تقویم همان نوبت را ویرایش کنید.', aid: ex.id };
+    /* audit2 #28: an automatic placeholder (no time yet) is not a colleague's booking: the booking below reuses it */
+    if (ex && ex.time && (ex.day !== String(a.day || '') || ex.time !== String(a.time || ''))) return { ok: false, error: 'همکارتان همین حالا برای این بیمار نوبت داده است: ' + pr2J(ex.day) + ' ساعت ' + ex.time + '. اگر باید جابه‌جا شود، از تقویم همان نوبت را ویرایش کنید.', aid: ex.id };
     if (!ex) { const tk = await db.prepare('SELECT kind, done, plan FROM tasks WHERE id=?').bind(task).first();
       if (tk && Number(tk.done) && tk.kind === 'book') { const fu = await db.prepare(`SELECT id, day, time FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft') ORDER BY day LIMIT 1`).bind(tk.plan, tehranDay()).first();
-        if (fu) return { ok: false, error: 'برای این بیمار نوبت جراحی داده شده است: ' + fu.day + (fu.time ? ' ساعت ' + fu.time : '') + '. اگر باید جابه‌جا شود، از تقویم همان نوبت را ویرایش کنید.', aid: fu.id }; } }
+        if (fu) return { ok: false, error: 'برای این بیمار نوبت جراحی داده شده است: ' + pr2J(fu.day) + (fu.time ? ' ساعت ' + fu.time : '') + '. اگر باید جابه‌جا شود، از تقویم همان نوبت را ویرایش کنید.', aid: fu.id }; } }
   }
   if (o && FX7A_BK.includes(kind) && !req.force) {
     let why = fx7aNoBook(o); if (why === 'surgery' && o.queue === 'surgdone') why = '';
@@ -48,7 +49,7 @@ async function apptSave(db, req) {
   if (old8 && old8.day !== a.day) await l3ClearAppt(db, id); /* sec8 P2 */
   if (req.task) { const tk = await db.prepare('SELECT * FROM tasks WHERE id=?').bind(tcut(req.task, 60)).first();
     if (tk && tk.kind === 'recall' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(tk.plan).first()))
-      await db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(uuid(), tk.plan, tk.name, tk.phone, 'recall', addMonths(12, isDay(a.day) ? a.day : undefined), nowIso(), 'چکاپ سالانه').run(); }
+      await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(a.day) ? a.day : undefined), 'چکاپ سالانه', tk.phone).run(); } /* audit2 #30: taskIns takes the plan's current mobile */
   if (a.plan) { if (['surg', 'tooth', 'soft'].includes(a.kind)) await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book'`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan).run();
     else await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='reno' AND info=?`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan, a.kind).run(); }
   const day = await db.prepare(`SELECT COUNT(*) AS n FROM appts WHERE day=? AND kind='surg' AND st<>'cancel'`).bind(a.day).first();
@@ -100,6 +101,7 @@ async function apptSet0(db, req) {
   /* fix7a: after */
   if (out && out.ok !== false && a && a.plan) {
     try { const o = await getRow(db, a.plan); let why = fx7aNoBook(o); if (why === 'ponly') why = ''; /* prosthesis-only: reno for its prosthesis visits stays */
+      if (why === 'surgery' && o.queue === 'surgdone') why = ''; /* audit2 #24: as in apptSave — a re-implant / extra surgery of an operated patient keeps its booking task */
       if (why) { const kinds = why === 'lost' ? ['book', 'reno'] : ['book'];
         const nw = (await db.prepare(`SELECT id, kind FROM tasks WHERE plan=? AND done=0 AND kind IN (${kinds.map(() => '?').join(',')})`).bind(a.plan, ...kinds).all()).results.filter(x => !before.has(x.id) || ['lost', 'undecided'].includes(why) && x.kind === 'book');
         if (nw.length) await db.batch([...nw.map(x => db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0`).bind(nowIso(), 'نوبت‌دهی لازم نیست: ' + (FX7A_WHY[why] || ''), x.id)), bump(db)]); }

@@ -290,7 +290,7 @@ async function handle(req, env) {
     case 'paySet': return fx4PaySet(db, req, role);
     case 'prosSet': return prosSet(db, req);
     case 'prosMap': return prosMap(db, req);
-    case 'prosAct': return prosAct(db, req);
+    case 'prosAct': return req.sendId ? once(db, req.sendId, () => prosAct(db, req), 'prosAct') : prosAct(db, req); /* audit2 #32: a retried «ادامه درمان» */
     case 'fileAdd': return once(db, req.sendId, () => fileAdd(db, req), 'fileAdd');
     case 'fileGet': return fileGet(db, req);
     case 'fileDel': return fileDel(db, req);

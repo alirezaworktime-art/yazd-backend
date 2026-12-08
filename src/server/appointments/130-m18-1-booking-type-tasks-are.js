@@ -6,7 +6,8 @@ async function taskDone(db, req) {
   { const t = await db.prepare('SELECT id, plan, kind, done, due FROM tasks WHERE id=?').bind(String((req && req.id) || '')).first();
     if (t && !t.done && M18_BOOK.includes(t.kind)) {
       if (req.how === 'later') { const n = Math.round(Number(req.days)); if (!(n >= 1 && n <= 90)) return { ok: false, error: 'روز پیگیری را انتخاب کنید (۱ تا ۹۰ روز بعد).' };
-        const due = addDays(n); await db.batch([db.prepare('UPDATE tasks SET due=? WHERE id=? AND done=0').bind(due, t.id), bump(db)]); return { ok: true, later: due }; }
+        const due = addDays(n); await db.batch([db.prepare('UPDATE tasks SET due=? WHERE id=? AND done=0').bind(due, t.id),
+          db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set' AND COALESCE(time,'')=''`).bind(due, t.id) /* audit2 #16: the automatic visit (no time yet) moves with it */, bump(db)]); return { ok: true, later: due }; }
       if (req.how === 'no') { const why = tcut(req.why, 150).trim(); if (why.length < 3) return { ok: false, error: 'دلیل نیامدن بیمار را بنویسید.' }; req = Object.assign({}, req, { note: M18_NO + why }); }
       else if (!(req.how === 'did' && (t.kind === 'suture' || t.kind === 'uncover'))) /* «did»: the visit really happened */
         return { ok: false, error: 'این کار با «انجام شد» بسته نمی‌شود تا بیمار گم نشود: نوبت بدهید، یا «بیمار نمی‌آید» را با دلیل ثبت کنید، یا روز پیگیری را عوض کنید. (اگر این پیام را می‌بینید صفحه را تازه کنید.)' };
@@ -25,15 +26,53 @@ async function taskDone(db, req) {
     if (t && t.plan && ['numb', 'week', 'suture', 'uncover', 'impr'].includes(t.kind)) { const sameDay = t.kind === 'numb' || t.kind === 'week';
       const ex = await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?' + (sameDay ? ' AND due=?' : '')).bind(...[t.plan, t.kind, String(req.id || '')].concat(sameDay ? [t.due] : [])).first();
       if (ex) return { ok: false, error: 'برای این بیمار همین کار یک مورد باز دیگر دارد؛ برگرداندن لازم نیست.' }; } }
+  /* audit2 #16 / #21: an undo puts back exactly what the close changed (recorded below); later changes are not overwritten */
+  const tid = String(req.id || ''), UK = 'm18u:' + tid, t1 = await db.prepare('SELECT plan, kind, done, doneAt, info, name, phone FROM tasks WHERE id=?').bind(tid).first();
+  let rec = req.undo && t1 && Number(t1.done) ? parse(await kvGet(db, UK), null) : null;
+  if (rec && rec.doneAt !== String(t1.doneAt || '')) { rec = null; await db.prepare('DELETE FROM kv WHERE k=?').bind(UK).run(); } /* audit2 review: a record of an earlier close (the task was reopened another way since) is not this close's */
+  if (rec && rec.u) { const u = rec.u, cs = await evSnap(db, t1.plan);
+    /* audit2 review: the prosthesis record and the patient's place are put back only while they are exactly as this close left them */
+    if (u.pros !== undefined && u.pros !== null && typeof rec.p1 === 'string' && cs.pros !== rec.p1) return { ok: false, error: 'پرونده‌ی پروتز بیمار بعد از این تغییر کرده است؛ برگرداندن ممکن نیست.' };
+    if (typeof u.q === 'string' && u.q && cs.q !== (typeof u.q1 === 'string' ? u.q1 : cs.q)) return { ok: false, error: EV_QMOVED };
+    for (const x of u.newTasks || []) { const n = await db.prepare('SELECT done FROM tasks WHERE id=?').bind(x).first(); if (n && Number(n.done)) return { ok: false, error: 'کار بعدیِ این مورد هم انجام شده است؛ برگرداندن ممکن نیست.' }; }
+    for (const x of u.newAppts || []) { const n = await db.prepare("SELECT st, COALESCE(time,'') time FROM appts WHERE id=?").bind(x).first(); if (n && (n.st !== 'set' || n.time)) return { ok: false, error: 'برای مرحله‌ی بعد نوبت داده شده است؛ برگرداندن ممکن نیست.' }; }
+    if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, t1.plan), pr = o ? parse(o.pros, null) : null; if ((pr ? pr.stage : null) !== rec.stage) return { ok: false, error: 'مرحله‌ی پروتز بیمار بعد از این عوض شده است؛ برگرداندن ممکن نیست.' }; } }
+  const snap0 = !req.undo && t1 && t1.plan && !Number(t1.done) ? await evSnap(db, t1.plan) : null;
+  const day0 = snap0 ? Object.fromEntries((await db.prepare('SELECT id, day FROM appts WHERE task=?').bind(tid).all()).results.map(x => [x.id, x.day])) : {};
   /* lab7: the task itself */
   if (req.undo) { const t0 = await db.prepare('SELECT plan FROM tasks WHERE id=?').bind(String(req.id || '')).first(); if (t0 && t0.plan) { const pq = await db.prepare('SELECT queue FROM plans WHERE id=?').bind(t0.plan).first(); if (pq && pq.queue === 'lost') return { ok: false, error: 'بیمار انصراف داده؛ از «برگرداندن انصراف» استفاده کنید' }; } }
   const r = await db.prepare(`UPDATE tasks SET done=?, doneAt=?, note=?, by=? WHERE id=?`).bind(req.undo ? 0 : 1, req.undo ? '' : nowIso(), tcut(req.note, 300), tcut(req.by, 60), String(req.id || '')).run();
   if (!r.meta.changes) return { ok: false, error: 'این مورد پیدا نشد.' };
   const tk = await db.prepare('SELECT * FROM tasks WHERE id=?').bind(String(req.id || '')).first();
-  await db.prepare(`UPDATE appts SET st=? WHERE task=? AND st IN ('set','done')`).bind(req.undo ? 'set' : 'done', String(req.id || '')).run();
+  if (req.undo) {
+    if (rec && rec.u) { const u = rec.u, cur = new Map((await db.prepare('SELECT id, st, day FROM appts WHERE plan=?').bind(t1.plan).all()).results.map(x => [x.id, x]));
+      for (const k of Object.keys(u.appts || {})) { const c = cur.get(k); if (!c || c.st !== (rec.ast || {})[k]) delete u.appts[k]; } /* changed again since: left as it is */
+      const cs = await evSnap(db, t1.plan); /* audit2 review: the same for tasks and lab orders */
+      for (const k of Object.keys(u.tasks || {})) if (!rec.tst || !(k in cs.tasks) || String(cs.tasks[k][0]) !== String(rec.tst[k])) delete u.tasks[k];
+      for (const k of Object.keys(u.labs || {})) if (!rec.lst || cs.labs[k] !== rec.lst[k]) delete u.labs[k];
+      for (const k of Object.keys(u.labd || {})) if (!rec.ldt || cs.labd[k] !== rec.ldt[k]) delete u.labd[k];
+      const ops = await evUndoOps(db, u, req.by, rec.at);
+      for (const k in rec.days || {}) { const c = cur.get(k); if (c && c.day === (rec.dnew || {})[k]) ops.push(db.prepare('UPDATE appts SET day=? WHERE id=?').bind(rec.days[k], k)); }
+      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); }
+    else await db.prepare(`UPDATE appts SET st='set' WHERE task=? AND st='done'`).bind(tid).run(); /* closed before this record existed */
+  } else if (req.how === 'no') await db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(tid).run(); /* audit2 #16: the patient is not coming: the visit did not happen */
+  else if (req.how === 'did') { /* audit2 #16: the visit happened today — an automatic visit of a later day is not left «done» in the future */
+    const td = tehranDay(); await db.prepare(`UPDATE appts SET st='done', day=CASE WHEN day>? THEN ? ELSE day END WHERE task=? AND st='set'`).bind(td, td, tid).run();
+    if (tk && tk.kind === 'uncover' && tk.plan) { /* audit2 #21: the same follow-up as a done uncovering appointment (apptSet): prosthesis heal → impression with its task and visit, the uncovered teeth, the tidy */
+      const ap = await db.prepare(`SELECT id, doc FROM appts WHERE task=? AND st='done' ORDER BY day DESC LIMIT 1`).bind(tid).first(), by = tcut(req.by, 60);
+      try { await pr2ApptDone(db, { plan: tk.plan, name: tk.name, phone: tk.phone, kind: 'uncover', doc: (ap && ap.doc) || '' }, ap ? ap.id : '', by);
+        await p5Unc(db, tk.plan, String(tk.info || '').split(',').map(x => x.trim()).filter(Boolean), (ap && ap.doc) || by); await fx5Tidy(db, tk.plan); } catch (e) { console.error('taskDone uncover', e && e.message); } } }
+  else await db.prepare(`UPDATE appts SET st='done' WHERE task=? AND st='set'`).bind(tid).run();
+  if (snap0) { const snap1 = await evSnap(db, t1.plan), u = Object.assign(evDiffSnap(snap0, snap1), { plan: t1.plan }); delete u.tasks[tid];
+    const tst = {}, lst = {}, ldt = {}; for (const k in u.tasks) tst[k] = snap1.tasks[k][0]; for (const k in u.labs) lst[k] = snap1.labs[k]; for (const k in u.labd) ldt[k] = snap1.labd[k];
+    const days = {}, dnew = {}; if (req.how === 'did') for (const x of (await db.prepare('SELECT id, day FROM appts WHERE task=?').bind(tid).all()).results) { const p = day0[x.id]; if (p && p !== x.day) { days[x.id] = p; dnew[x.id] = x.day; } }
+    if (u.newTasks.length || u.newAppts.length || Object.keys(u.tasks).length || Object.keys(u.appts).length || Object.keys(u.labs).length || Object.keys(u.labd).length || u.pros !== undefined || u.q !== undefined || Object.keys(days).length) {
+      const pr = await getRow(db, t1.plan), ps = pr ? parse(pr.pros, null) : null, ast = {}; for (const k in u.appts) ast[k] = snap1.appts[k];
+      await db.batch([kvSet(db, UK, JSON.stringify({ at: nowIso(), doneAt: String((tk && tk.doneAt) || ''), u, ast, tst, lst, ldt, p1: snap1.pros, days, dnew, stage: ps ? ps.stage : null })), db.prepare("DELETE FROM kv WHERE k LIKE 'm18u:%' AND t<?").bind(Date.now() - 60 * 864e5)]); }
+    else await db.prepare('DELETE FROM kv WHERE k=?').bind(UK).run(); /* audit2 review: nothing to put back for this close — an older record does not survive it */ }
   if (tk && tk.kind === 'fol4' && !req.undo) { const po = await getRow(db, tk.plan); if (po && po.queue === 'undecided' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='fol3' AND done=0`).bind(tk.plan).first())) await taskIns(db, po, 'fol3', addDays(60), (parse(po.lost, {}) || {}).r || '').run(); }
   if (tk && tk.kind === 'recall' && !req.undo && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(tk.plan).first()))
-    await db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(uuid(), tk.plan, tk.name, tk.phone, 'recall', addMonths(12, isDay(tk.due) && tk.due > addMonths(-1) ? tk.due : undefined), nowIso(), 'چکاپ سالانه').run();
+    await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(tk.due) && tk.due > addMonths(-1) ? tk.due : undefined), 'چکاپ سالانه', tk.phone).run(); /* audit2 #30: taskIns takes the plan's current mobile */
   await bump(db).run();
   return { ok: true };
 }
