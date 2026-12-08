@@ -10,7 +10,8 @@
    audit2 #10 (M4): closing never stops money work — money tasks (M54_MT: collect, chqdue, payok, payokl, paylost) stay open, the tick still makes chqdue /
         payokl for a closed file (an automatic money reminder does not reopen it, m54Auto), and queue0 keeps the money lists (consultant chq / rfd, reception
         settle, money tasks) of a closed file, each row marked m54cl; m54Close {op: 'check'} (read only) gives the page what is still open — waiting / bounced
-        cheques, open refunds, debt (the fx4 debtors rule) — so the close sheet warns first (it does not refuse);
+        cheques, open refunds, debt (the fx4 debtors rule) — so the close sheet warns first (it does not refuse); review: «nodis» counts as a money task while
+        the surgery-cost difference is open (plan settle 'pending', m54IsMT); files closed before #10 get their money tasks back once (tick, kv m54mt10);
    extra fields, kept in kv and never in the plan: m54Pat {id, op: get|set, x} (patient, medical, cheque owner, warranty, satisfaction, complaint),
    m54Surg {id, n, x} (per surgery session: anaesthesia, complication, graft / membrane lot, per implant lot / expiry / torque / ISQ / bone). ---------- */
 const M54_WHY = { done: 'درمان تمام شد', dead: 'فوت بیمار', moved: 'مهاجرت / جابه‌جایی', else: 'ادامه‌ی درمان در جای دیگر', other: 'سایر' };
@@ -19,6 +20,8 @@ const m54Who = (req, role) => tcut((req._user && req._user.name) || req.by || ({
 const m54Ev = (db, id, who, role, kind, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, nowIso(), who, role, kind, 'file', title, tcut(detail || '', 300));
 const m54Closed = async db => { const a = parse(await kvGet(db, 'm54closed'), null); return Array.isArray(a) ? a : []; };
 const M54_MT = ['collect', 'chqdue', 'payok', 'payokl', 'paylost']; /* audit2 #10: money tasks — a close leaves them open, closed-file lists keep them */
+/* audit2 #10 review: «nodis» is a money task only while the surgery-cost difference is open (settle 'pending'); «ترخیص ثبت نشده» alone closes as before */
+const m54IsMT = (kind, settle) => M54_MT.includes(kind) || (kind === 'nodis' && settle === 'pending');
 /* audit2 #10: what is still open in money for this file (read only): waiting / bounced cheques, open refunds, debt as the fx4 debtors list counts it */
 async function m54Money(db, o) {
   const [c, f] = await db.batch([db.prepare("SELECT st, COUNT(*) n, COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','bounce') GROUP BY st").bind(o.id), db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='open'").bind(o.id)]);
@@ -39,7 +42,7 @@ async function m54Close(db, req, role) {
   const note = tcut(req.note, 300); if (reason === 'other' && note.length < 3) return { ok: false, error: 'برای «سایر» دلیل را بنویسید.' };
   const c = { at: now, by: who, reason, why: M54_WHY[reason], note }, txt = 'پرونده بسته شد: ' + M54_WHY[reason];
   /* audit2 #27: what the close shuts is written down, so an open can put it back; audit2 #26: «درمان تمام شد» keeps the checkup («recall») open — it reopens the file when due */
-  const T = (await db.prepare('SELECT id, kind, note FROM tasks WHERE plan=? AND done=0').bind(id).all()).results.filter(x => !(reason === 'done' && x.kind === 'recall') && !M54_MT.includes(x.kind)); /* audit2 #10: money tasks stay open */
+  const T = (await db.prepare('SELECT id, kind, note FROM tasks WHERE plan=? AND done=0').bind(id).all()).results.filter(x => !(reason === 'done' && x.kind === 'recall') && !m54IsMT(x.kind, o.settle || '')); /* audit2 #10: money tasks stay open */
   const A = (await db.prepare("SELECT id, day, kind FROM appts WHERE plan=? AND st='set' AND day>=?").bind(id, tehranDay()).all()).results;
   const T0 = cur && !Array.isArray(cur.t) ? (await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=1 AND doneAt=? AND note LIKE 'پرونده بسته شد:%'").bind(id, String(cur.at || '')).all()).results.map(x => [x.id, '', cur.at]) : []; /* a close from before the list */
   const k = Object.assign({}, c, { t: ((cur && Array.isArray(cur.t)) ? cur.t.map(x => Array.isArray(x) && x.length < 3 ? x.concat([cur.at]) : x) : T0).concat(T.map(x => [x.id, x.note || '', now])),
@@ -165,6 +168,26 @@ async function m53Tick(db) {
       const c = parse(await kvGet(db, 'm54c:' + x.plan), null); if (c && x.d > (tehranDay(c.at) || '')) due.push(x.plan); }
     for (const id of due) if (await m54Reopen(db, id, '', 'system', 'زمان چکاپ رسید', 'mark')) ch++;
     if (due.length) CL = await m54Closed(db); }
+  /* audit2 #10 review: a close made before #10 closed the file's money tasks too; once (kv m54mt10) each such task the close left as it was is put back open,
+     with m54Reopen's guards (no payokl; no payok already allowed; no chqdue without an overdue cheque; none of which an open one of the same kind / info
+     exists). The file stays closed; its list loses the tasks put back (a close from before the list is found by its time and note, so it needs no change);
+     one history line per file. Before W1 / W3, so they see the open tasks. */
+  if (CL.length && !(await kvGet(db, 'm54mt10'))) {
+    for (const id of CL) {
+      const cur = parse(await kvGet(db, 'm54c:' + id), null); if (!cur) continue;
+      const settle = ((await db.prepare('SELECT settle FROM plans WHERE id=?').bind(id).first()) || {}).settle || '', legacy = !Array.isArray(cur.t);
+      const T = legacy ? (await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=1 AND doneAt=? AND note LIKE 'پرونده بسته شد:%'").bind(id, String(cur.at || '')).all()).results.map(x => [x.id, '', cur.at]) : cur.t;
+      const got = new Set();
+      for (const x of T) { if (!Array.isArray(x) || !x[0]) continue; const tk = await db.prepare('SELECT id, kind, info FROM tasks WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!tk || !m54IsMT(tk.kind, settle)) continue;
+        if (tk.kind === 'payokl' || (tk.kind === 'payok' && await kvGet(db, 'fx4ok:' + id + ':' + tk.info))) continue;
+        if (tk.kind === 'chqdue' && !(await db.prepare("SELECT id FROM pays WHERE plan=? AND kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? LIMIT 1").bind(id, td).first())) continue;
+        if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>? AND COALESCE(info,'')=?").bind(id, tk.kind, tk.id, tk.info || '').first()) continue;
+        const r = await db.prepare("UPDATE tasks SET done=0, doneAt='', note=? WHERE id=? AND plan=? AND done=1 AND doneAt=?").bind(tcut(x[1] || '', 500), tk.id, id, x[2] || cur.at).run();
+        if (r && r.meta && r.meta.changes) got.add(String(tk.id)); }
+      if (!got.size) continue;
+      await db.batch([...(legacy ? [] : [kvSet(db, 'm54c:' + id, JSON.stringify(Object.assign({}, cur, { t: cur.t.filter(x => !(Array.isArray(x) && got.has(String(x[0])))) })))]),
+        m54Ev(db, id, '', 'system', 'm54Close', 'کارهای مالی پرونده‌ی بسته دوباره باز شد', got.size + ' کار مالی باز شد؛ پرونده بسته می‌ماند')]); ch++; }
+    await db.batch([kvSet(db, 'm54mt10', JSON.stringify({ at: now }))]); }
   /* W1 */
   const cq = (await db.prepare(`SELECT plan, COUNT(*) n, MIN(due) d FROM pays WHERE kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? GROUP BY plan LIMIT 300`).bind(addDays(-3)).all()).results; /* audit2 #10: closed files too */
   if (cq.length) { const H = new Set((await db.prepare(`SELECT plan FROM tasks WHERE kind='chqdue' AND (done=0 OR created>=?)`).bind(wk).all()).results.map(t => t.plan));
@@ -179,13 +202,14 @@ async function m53Tick(db) {
 }
 /* closed files leave the lists (cards of patients who are in a queue again stay); audit2 #10: money lists stay — the consultant's cheques (chq) and refunds
    (rfd), reception's surgery-cost settlement (settle) and money tasks (M54_MT) — with m54cl: 1, so the page can say the file is closed */
-const M54_KEEP = { chq: 1, rfd: 1, settle: 1 };
+const M54_KEEP = { chq: 1, rfd: 1, settle: 1 }; /* review: a «nodis» task stays only while its plan's surgery-cost difference is open (m54IsMT) */
 queue0 = (orig => async function (db, v, sv, role, td) { const r = await orig.apply(this, arguments);
   try { if (r && r.ok) { const CL = await m54Closed(db); if (CL.length) { const S = new Set(CL);
+    const PS = Array.isArray(r.tasks) && r.tasks.some(x => x && x.kind === 'nodis' && S.has(x.plan)) ? new Set((await db.prepare("SELECT id FROM plans WHERE COALESCE(settle,'')='pending' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(CL)).all()).results.map(x => x.id)) : new Set();
     for (const k of Object.keys(r)) { const L = r[k]; if (!Array.isArray(L) || !L.length || typeof L[0] !== 'object' || !L[0]) continue;
       r[k] = L.filter(x => { if (!x) return true; if (k === 'items') return !(S.has(x.id) && !M54_ACT.includes(x.queue || ''));
         const cl = S.has(x.plan) || (x.plan === undefined && S.has(x.id)); if (!cl) return true;
-        if (M54_KEEP[k] || (k === 'tasks' && M54_MT.includes(x.kind))) { x.m54cl = 1; return true; } return false; }); } } } } catch (e) { console.error('m54a closed', e && e.message); }
+        if (M54_KEEP[k] || (k === 'tasks' && m54IsMT(x.kind, PS.has(x.plan) ? 'pending' : ''))) { x.m54cl = 1; return true; } return false; }); } } } } catch (e) { console.error('m54a closed', e && e.message); }
   return r; })(queue0);
 /* win-back */
 /* winback: this m54a part is inside the single definition (prosthesis/042) */

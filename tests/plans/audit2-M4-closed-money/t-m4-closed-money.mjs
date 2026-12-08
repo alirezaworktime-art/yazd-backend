@@ -84,6 +84,54 @@ try {
     const qs = await q('staff'); const st = (qs.settle || []).filter(x => x.id === id2); ok(st.length === 1 && st[0].m54cl === 1 && st[0].diff === 5000000, '#10 lists: reception\'s surgery-cost settlement stays for a closed file', qs.settle);
     const id3 = await mk(N[4]); const c3 = await check(id3); ok(c3.w && !c3.w.chq && !c3.w.bnc && !c3.w.rfd && !c3.w.debt, 'check: a file with nothing open in money gives zeros (no warning)', c3);
   });
+  /* ================= review: files closed before #10 get their money tasks back once (tick, kv m54mt10); nodis while the cost difference is open ================= */
+  await blk(async () => {
+    const mA = money(), ev = id => h.sql(`select title, detail from events where plan='${id}' and kind='m54Close' order by at`), kv = id => JSON.parse(h.sql(`select v from kv where k='m54c:${id}'`)[0].v);
+    const setKv = (id, k) => h.sql(`update kv set v='${JSON.stringify(k).replace(/'/g, "''")}' where k='m54c:${id}'`);
+    const oldClose = (id, kinds, note = '') => { const k = kv(id); for (const t of open(id).filter(t => kinds.includes(t.kind))) { h.sql(`update tasks set done=1, doneAt='${k.at}', note='پرونده بسته شد: درمان تمام شد' where id='${t.id}'`); if (Array.isArray(k.t)) k.t.push([t.id, note, k.at]); } setKv(id, k); };
+    const P = ['آزمایشی مالی قدیم الف', 'آزمایشی مالی قدیم ب', 'آزمایشی مالی قدیم ج', 'آزمایشی مالی قدیم د', 'آزمایشی مالی قدیم ه', 'آزمایشی مالی قدیم و'];
+    /* P1: a close with the list (#27) from before #10: collect + payok closed and listed */
+    const p1 = await mk(P[0]); task(p1, 'collect', 'مانده'); task(p1, 'payok', 'surg', 4); await close(p1); oldClose(p1, ['collect', 'payok'], 'یادداشت قبلی');
+    /* P2: a close from before the list (legacy): collect closed, found by time and note */
+    const p2 = await mk(P[1]); task(p2, 'collect', 'مانده'); await close(p2); oldClose(p2, ['collect']); { const k = kv(p2); delete k.t; delete k.a; setKv(p2, k); }
+    /* P3: guards — payok already allowed, chqdue without an overdue cheque, collect beside an open one of the same info */
+    const p3 = await mk(P[2]); task(p3, 'payok', 'surg'); task(p3, 'chqdue', '1 چک'); task(p3, 'collect', 'مانده'); await close(p3); oldClose(p3, ['payok', 'chqdue', 'collect']);
+    h.sql(`insert into kv (k,v) values ('fx4ok:${p3}:surg','{"at":"x","why":"t"}')`); task(p3, 'collect', 'مانده');
+    /* P4: nodis with the surgery-cost difference open; P5: nodis without it (discharge only) */
+    const p4 = await mk(P[3]); h.sql(`update plans set settle='pending', surg='{"diff":4000000,"finishedAt":"2026-01-01T08:00:00.000Z"}' where id='${p4}'`); task(p4, 'nodis', 'اختلاف هزینه‌ی جراحی تسویه نشده'); await close(p4); oldClose(p4, ['nodis']);
+    const p5 = await mk(P[4]); task(p5, 'nodis', 'ترخیص ثبت نشده'); await close(p5); oldClose(p5, ['nodis']);
+    const closedT = id => h.sql(`select id from tasks where plan='${id}' and done=1 and note like 'پرونده بسته شد:%'`);
+    ok(closedT(p1).length >= 3 && !open(p1, 'collect').length && !open(p2, 'collect').length, 'setup: old-style closes shut the money tasks', [h.tasks(p1), h.tasks(p2)]);
+    h.sql(`delete from kv where k='m54mt10'`);
+    await h.travel(1); for (const r of ['staff', 'consultant', 'manager']) await q(r);
+    ok(h.sql(`select count(*) n from kv where k='m54mt10'`)[0].n === 1, 'review backfill: runs once (flag set)');
+    const c1 = open(p1, 'collect'), k1 = kv(p1);
+    ok(c1.length === 1 && h.sql(`select note from tasks where id='${c1[0].id}'`)[0].note === 'یادداشت قبلی' && open(p1, 'payok').length === 1, 'review backfill: list close — collect (with its saved note) and payok open again', h.tasks(p1));
+    ok(isClosed(p1) && !open(p1, 'book').length, 'review backfill: the file stays closed; non-money work stays closed', h.tasks(p1));
+    ok(!k1.t.some(x => [c1[0].id, open(p1, 'payok')[0].id].includes(x[0])) && k1.t.some(x => h.tasks(p1).some(t => t.id === x[0] && t.kind === 'book')), 'review backfill: the list loses the tasks put back, keeps the book task', k1.t);
+    ok(open(p1, 'payokl').length === 1, 'review backfill: W3 then makes payokl for the reopened payok', h.tasks(p1));
+    ok(ev(p1).some(e => e.title === 'کارهای مالی پرونده‌ی بسته دوباره باز شد' && /^2 کار مالی/.test(e.detail)), 'review backfill: one history line', ev(p1));
+    ok(open(p2, 'collect').length === 1 && isClosed(p2) && !Array.isArray(kv(p2).t), 'review backfill: legacy close — collect open again, close record untouched', [h.tasks(p2), kv(p2)]);
+    ok(!open(p3, 'payok').length && !open(p3, 'chqdue').length && open(p3, 'collect').length === 1 && !ev(p3).some(e => /مالی/.test(e.title)), 'review backfill: guards — allowed payok, chqdue without overdue cheque, a second collect stay closed; no history line', h.tasks(p3));
+    ok(open(p4, 'nodis').length === 1 && !open(p5, 'nodis').length, 'review backfill: nodis back only while the cost difference is open', [h.tasks(p4), h.tasks(p5)]);
+    const qs = await q('staff'), tk = (qs.tasks || []).filter(x => [p1, p2, p4].includes(x.plan));
+    ok(tk.some(x => x.plan === p1 && x.kind === 'collect' && x.m54cl === 1) && tk.some(x => x.plan === p2 && x.kind === 'collect' && x.m54cl === 1) && tk.some(x => x.plan === p4 && x.kind === 'nodis' && x.m54cl === 1), 'review backfill: reception sees them, marked closed', tk);
+    ok(!(qs.tasks || []).some(x => x.plan === p5), 'review: no nodis row of a closed file without an open cost difference', (qs.tasks || []).filter(x => x.plan === p5));
+    /* once only: another old-style close after the flag is not touched */
+    const p6 = await mk(P[5]); task(p6, 'collect', 'مانده'); await close(p6); oldClose(p6, ['collect']); await h.travel(1); await q('staff');
+    ok(!open(p6, 'collect').length, 'review backfill: once only (flag) — later runs change nothing', h.tasks(p6));
+    /* «باز کردن» afterwards: nothing doubled, the book work comes back */
+    const o1 = await h.must('staff', 'm54Close', { id: p1, op: 'open', by: 'منشی' }); ok(!isClosed(p1) && open(p1, 'collect').length === 1 && open(p1, 'payok').length === 1 && open(p1, 'book').length === 1, 'review: open after the backfill — money not doubled, book back', [o1, h.tasks(p1)]);
+    const o2 = await h.must('staff', 'm54Close', { id: p2, op: 'open', by: 'منشی' }); ok(!isClosed(p2) && open(p2, 'collect').length === 1 && open(p2, 'book').length === 1, 'review: legacy open after the backfill — collect single, book back', [o2, h.tasks(p2)]);
+    /* new closes: nodis stays open with the cost difference open, closes without it */
+    const n4 = (await mk('آزمایشی مالی nodis الف')), n5 = (await mk('آزمایشی مالی nodis ب'));
+    h.sql(`update plans set settle='pending', surg='{"diff":3000000,"finishedAt":"2026-01-01T08:00:00.000Z"}' where id='${n4}'`); task(n4, 'nodis', 'اختلاف هزینه‌ی جراحی تسویه نشده'); task(n5, 'nodis', 'ترخیص ثبت نشده');
+    await close(n4); await close(n5);
+    ok(open(n4, 'nodis').length === 1 && !kv(n4).t.some(x => h.tasks(n4).some(t => t.id === x[0] && t.kind === 'nodis')), 'review close: nodis with the cost difference open stays open, not in the list', [h.tasks(n4), kv(n4)]);
+    ok(!open(n5, 'nodis').length && kv(n5).t.some(x => h.tasks(n5).some(t => t.id === x[0] && t.kind === 'nodis')), 'review close: discharge-only nodis closes as before (listed)', [h.tasks(n5), kv(n5)]);
+    const qs2 = await q('staff'); ok((qs2.tasks || []).some(x => x.plan === n4 && x.kind === 'nodis' && x.m54cl === 1), 'review lists: nodis of a closed file with the cost difference open is shown, marked', (qs2.tasks || []).filter(x => x.plan === n4));
+    const mB = money(); ok(mA.n === mB.n && mA.s === mB.s && mA.g === mB.g && mA.r === mB.r, 'review: money unchanged by the backfill', [mA, mB]);
+  });
   { const m1 = money(); ok(Number(m1.s) === Number(m0.s) + 15000000 * 2 + 9000000 && Number(m1.r) === Number(m0.r) + 2000000, 'money: only the test cheques / refund were added; no amount lost', [m0, m1]); }
   /* ================= page ================= */
   const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -109,6 +157,11 @@ try {
       await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => { x.hidden = true })); /* the patient file and the close sheet */
       await p.click('[data-tile="fol"]').catch(() => null); await W(800);
       const el = await p.$(`.item.task:has-text("${nm}")`); ok(el && await el.isVisible(), 'page ' + tag + ': the money task of the closed file is shown under «پیگیری‌ها»'); if (el && await el.isVisible()) { await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m4-task-' + tag + '.png' }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page ' + tag + ': task list fits'); }
+      /* review: a money task of a closed file done today (queue0 still returns it) does not say it stays open */
+      await h.must('staff', 'taskDone', { id: open(id, 'collect')[0].id, by: 'منشی' }); await p.evaluate(() => { try { pollQ(true) } catch (e) { } }); await W(2500);
+      await p.evaluate(() => { const b = document.querySelector('[data-tdall="fc"]'); if (b) b.click() }); await W(500);
+      const dn4 = await p.evaluate(n => [...document.querySelectorAll('.item.task.done')].filter(x => x.textContent.includes(n)).map(x => x.textContent), nm);
+      ok(dn4.length === 1 && /انجام شد/.test(dn4[0]) && !/باز می‌ماند/.test(dn4[0]), 'page ' + tag + ': a done money task of the closed file shows «انجام شد» without the stays-open line', dn4);
       await p.evaluate(([i, n]) => openFile(i, n), [id0, nm0]); await W(2500); await p.click('#m54CloseB'); await W(1500);
       const v0 = await p.evaluate(() => { const w = document.getElementById('m54ClW'); return { t: w ? w.textContent : '', cls: w ? w.className : '' } });
       ok(/ندارد/.test(v0.t) && /m54w ok/.test(v0.cls), 'page ' + tag + ': no open money → a quiet line, no warning', v0); await shot(p, 'nowarn-' + tag);
