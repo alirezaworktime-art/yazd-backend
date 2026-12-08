@@ -7,7 +7,9 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 // a copy of the bundle with test-only backup / import keys (random per run)
 const IK = 'tk' + crypto.randomBytes(8).toString('hex'), BK = 'bk' + crypto.randomBytes(8).toString('hex');
 { let src = fs.readFileSync(process.env.WORKER, 'utf8'); src = /const BACKUP_HASH='[0-9a-f]*';/.test(src) ? src.replace(/const BACKUP_HASH='[0-9a-f]*';/, `const BACKUP_HASH='${sha('ipk-bk|' + BK)}';`) : `const BACKUP_HASH='${sha('ipk-bk|' + BK)}';\n` + src;
-  src = src.replace(/const IMPORT_KEY='[^']*';/, `const IMPORT_KEY='${IK}';`); const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'm3w-')), 'worker.mjs'); fs.writeFileSync(f, src); process.env.WORKER = f; }
+  src = src.replace(/const IMPORT_KEY='[^']*';/, `const IMPORT_KEY='${IK}';`); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'm3w-')), f = path.join(dir, 'worker.mjs'); fs.writeFileSync(f, src); process.env.WORKER = f;
+  /* review: the same bundle with a 2000-byte file budget, for the one-budget backup test */
+  if (!/const FX5_FILE_BUDGET = 120e6;/.test(src)) throw new Error('FX5_FILE_BUDGET not found'); const fs2 = path.join(dir, 'worker-small.mjs'); fs.writeFileSync(fs2, src.replace(/const FX5_FILE_BUDGET = 120e6;/, 'const FX5_FILE_BUDGET = 2000;')); process.env.WORKER_SMALL = fs2; }
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid, REC } = A;
 const h = await A.start(); let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 600))); if (!c) bad++ };
 const W = ms => new Promise(r => setTimeout(r, ms)); const J = x => JSON.stringify(x);
@@ -73,6 +75,25 @@ try {
   ok(!h.sql(`select no from lab_ev where lab='${PC.lid}'`).some(r => r.no != null && String(r.no) !== String(NC2.lab[0])), '#13 the restored lab history rows carry the new lab number', h.sql(`select no from lab_ev where lab='${PC.lid}'`));
   ok(cash(PC.id) === MC, '#13 the restored money rows keep their amounts (payments, invoices, voucher lines)', [MC, cash(PC.id)]);
 
+  /* ---------------- #7 review: invoice / recorded work / refund / prescription / online form also keep the admission; qdOk on the queue ---------------- */
+  { const sqlite = await import('node:sqlite'); const dbf = h.sql(`select file from pragma_database_list where name='main'`)[0].file; const K = {};
+    for (const t of ['fin_inv', 'xl_work', 'refunds', 'rxlog', 'intake']) K[t] = await h.add('پذیرش با ' + t);
+    const d = new sqlite.DatabaseSync(dbf); const now = new Date().toISOString();
+    d.prepare(`INSERT INTO fin_inv (id,no,day,plan,total,st) VALUES ('qi1',(SELECT COALESCE(MAX(no),0)+1 FROM fin_inv),?,?,1500000,'ok')`).run(D, K.fin_inv);
+    d.prepare(`INSERT INTO xl_work (id,plan,day,svc,qty,doc,by,at,del) VALUES ('qx1',?,?,?,1,'دکتر','منشی',?,0)`).run(K.xl_work, D, sv, now);
+    d.prepare(`INSERT INTO refunds (id,plan,name,amount,st,by,at) VALUES ('qr1',?,'پذیرش با refunds',700000,'open','منشی',?)`).run(K.refunds, now);
+    d.prepare(`INSERT INTO rxlog (id,plan,at,by,items) VALUES ('qrx1',?,?,'منشی','[]')`).run(K.rxlog, now);
+    d.prepare(`INSERT INTO intake (tok,created,st,name,plan,filledAt) VALUES ('qtk1',?,'used','پذیرش با intake',?,?)`).run(now, K.intake, now); d.close();
+    const idU = await h.add('پذیرش دست‌نخورده'), idFl = await h.add('پذیرش با فایل'); await fileAdd(idFl); /* the last add / fileAdd bump the version */
+    const q = await h.call('staff', 'queue', { ver: '', qh: '' }), it = id => (q.items || []).find(x => x.id === id) || {};
+    ok(it(idU).qdOk === 1 && it(idFl).qdOk === 0 && Object.values(K).every(id => it(id).qdOk === 0) && it(idB).qdOk === 0, '#7 review: the queue marks qdOk (1 only on the untouched admission; 0 with a file, invoice, work, refund, prescription or online form)', Object.fromEntries(Object.entries(Object.assign({ idU, idFl, idB }, K)).map(([k, v]) => [k, it(v).qdOk])));
+    const mq = await h.call('manager', 'queue', { ver: '', qh: '' }); ok((mq.items || []).find(x => x.id === idU)?.qdOk === 1, '#7 review: the manager\'s queue carries qdOk too', 0);
+    for (const t of Object.keys(K)) { const r = await del(K[t]); ok(!r.ok && r.error === MSG && rows(K[t]).p === 1, `#7 review: an admission with a ${t} row is refused and kept`, r); }
+    ok(n1(`select count(*) n from fin_inv where id='qi1'`) === 1 && n1(`select sum(amount) n from refunds where id='qr1'`) === 700000 && n1(`select count(*) n from intake where tok='qtk1' and plan='${K.intake}'`) === 1, '#7 review: the invoice, refund and online form stay with their admission', 0);
+    const r = await del(idU); ok(r.ok && rows(idU).p === 0, '#7 review: the untouched admission is still deleted', r);
+    const n0 = await h.add('یادداشت تازه'); const q1 = await h.call('staff', 'queue', { ver: '', qh: '' }); await h.must('staff', 'fxNote', { id: n0, op: 'add', text: 'یادداشت', author: 'منشی', stage: 'plan', by: 'منشی' });
+    const q2 = await h.call('staff', 'queue', { ver: q1.ver, qh: q1.qh }); ok(!q2.same && (q2.items || []).find(x => x.id === n0)?.qdOk === 0, '#7 review: a note on a waiting admission refreshes the queue at once (qdOk 0)', [q1.ver, q2.ver, q2.same]); }
+
   /* ---------------- #9 backup → wipe → import round trip ---------------- */
   const bk0 = await h.call(null, 'backup', { key: BK }); ok(bk0.ok, '#9 backup answers with the test key', bk0.error);
   const DBF = h.sql(`select file from pragma_database_list where name='main'`)[0].file;
@@ -124,17 +145,32 @@ try {
   ok(imp3.ok && all(DBF3, 'pays').rows.length === all(DBF, 'pays').rows.length && all(DBF3, 'plans').rows.length === all(DBF, 'plans').rows.length && J(money(DBF3).p) === J(money(DBF).p), '#9 an old-format backup still imports (plans and payments complete)', imp3);
   // the lab file chunks also page with part 'fchunk'
   { const p1 = await h.call(null, 'backup', { key: BK, part: 'fchunk', max: 1 }); ok(p1.ok && (p1.tables.lab_fchunk || []).length >= 1, '#9 backup part «fchunk» pages the lab file chunks', p1); }
+  /* review: files, lab chunks and the trash share ONE budget (2000 bytes in this bundle); the rest pages with part fchunk / trash; a restore never wipes lab_fchunk */
+  { const W0 = process.env.WORKER; process.env.WORKER = process.env.WORKER_SMALL; const h4 = await A.start(); servers.push(h4); process.env.WORKER = W0;
+    const b0 = await h4.call(null, 'backup', { key: BK }); ok(b0.ok, 'review setup: small-budget server answers the backup', b0.error);
+    const DB4 = h4.sql(`select file from pragma_database_list where name='main'`)[0].file, now = new Date().toISOString(), x = n => 'Q'.repeat(n);
+    { const d = new sqlite.DatabaseSync(DB4); d.prepare(`INSERT INTO files (id,plan,kind,name,mime,size,data,at,by,del) VALUES ('fl1','p1','xray','a.png','image/png',1500,?,?,'منشی',0)`).run(x(1500), now);
+      for (let i = 0; i < 3; i++) d.prepare(`INSERT OR REPLACE INTO lab_fchunk (fid,i,d) VALUES ('fA',?,?)`).run(i, x(400));
+      for (const id of ['t1', 't2']) d.prepare(`INSERT INTO m33_trash (id,plan,name,file,at,by,info,data) VALUES (?,?,'حذف‌شده','1',?,'مدیر','{}',?)`).run(id, 'pl-' + id, now, '"' + x(298) + '"');
+      d.close(); }
+    const b = await h4.call(null, 'backup', { key: BK }), T4 = b.tables || {}, big = (T4.files || []).reduce((a, r) => a + String(r.data || '').length, 0) + (T4.lab_fchunk || []).reduce((a, r) => a + String(r.d || '').length, 0) + (T4.m33_trash || []).reduce((a, r) => a + String(r.data || '').length, 0);
+    ok(b.ok && big <= 2000 && (T4.files || []).length === 1 && (T4.lab_fchunk || []).length === 1 && b.fchunkNext === 'fA|0' && !(T4.m33_trash || []).length && b.trashNext === '^', 'review: the main backup stays inside one budget (files 1500 + one 400 chunk; the trash waits for its part)', { big, f: (T4.files || []).length, c: (T4.lab_fchunk || []).length, fn: b.fchunkNext, t: (T4.m33_trash || []).length, tn: b.trashNext });
+    const pc = await h4.call(null, 'backup', { key: BK, part: 'fchunk', after: b.fchunkNext }), pt = await h4.call(null, 'backup', { key: BK, part: 'trash', after: b.trashNext });
+    ok(pc.ok && (pc.tables.lab_fchunk || []).map(r => r.i).join() === '1,2' && !pc.next && pt.ok && (pt.tables.m33_trash || []).map(r => r.id).join() === 't1,t2' && !pt.next, 'review: part fchunk / trash give the rest from the cursors', [pc.next, pt.next, (pc.tables.lab_fchunk || []).length, (pt.tables.m33_trash || []).length]);
+    const im = await (await fetch(h4.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: J({ action: 'import', key: IK, wipe: ['lab_fchunk'], tables: { lab_fchunk: T4.lab_fchunk } }) })).json();
+    const nc = (() => { const d = new sqlite.DatabaseSync(DB4, { readOnly: true }); try { return d.prepare(`SELECT COUNT(*) n FROM lab_fchunk WHERE fid='fA'`).get().n } finally { d.close() } })();
+    ok(im.ok && Number(nc) === 3, 'review: a restore of a partial backup with wipe lab_fchunk keeps every chunk (lab_fchunk is never wiped)', [im, nc]); }
 
   /* ---------------- page: «حذف از صف» only on an untouched card; restore toast lists new numbers ---------------- */
   { const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }); const PEr = [];
-    const nmF = 'پذیرش تازه آزمایشی', idF = await h.add(nmF);
+    const idG = await h.add('پذیرش با تصویر آزمایشی'); await fileAdd(idG); const nmF = 'پذیرش تازه آزمایشی', idF = await h.add(nmF);
     const login = async (role, vw, vh, dark) => { const c = await b.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PEr.push(e.message.slice(0, 200))); p.on('dialog', x => x.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); if (dark) await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); return { c, p } };
     const shot = (p, f) => p.screenshot({ path: (process.env.SHOTS || (process.env.TEMP || '/tmp')) + '/m3-' + f + '.png' });
     for (const [vw, vh] of [[1400, 900], [375, 812]]) for (const dark of [false, true]) { const tag = vw + (dark ? '-dark' : '-light');
       { const { c, p } = await login('staff', vw, vh, dark); await p.evaluate(() => { try { goTile('plan') } catch (e) { } try { RQF = 'all'; renderQ() } catch (e) { } }); await W(800);
-        const S = await p.evaluate(([a, bb]) => { const card = id => [...document.querySelectorAll('#rList .item')].find(x => x.querySelector(`[data-fx7left="${id}"]`)); const ca = card(a), cb = card(bb);
-          return { a: !!ca, aDel: !!(ca && ca.querySelector('[data-qdel]')), b: !!cb, bDel: !!(cb && cb.querySelector('[data-qdel]')), bEdit: !!(cb && cb.querySelector('[data-qedit]')), over: document.documentElement.scrollWidth - innerWidth }; }, [idF, idB]);
-        ok(S.a && S.aDel && S.b && !S.bDel && S.bEdit && S.over <= 1, `#7 page ${tag}: «حذف از صف» on the untouched admission only (returned plan: «ویرایش» + «بیمار رفت»), no overflow`, S);
+        const S = await p.evaluate(([a, bb, g]) => { const card = id => [...document.querySelectorAll('#rList .item')].find(x => x.querySelector(`[data-fx7left="${id}"]`)); const ca = card(a), cb = card(bb), cg = card(g);
+          return { a: !!ca, aDel: !!(ca && ca.querySelector('[data-qdel]')), b: !!cb, bDel: !!(cb && cb.querySelector('[data-qdel]')), bEdit: !!(cb && cb.querySelector('[data-qedit]')), g: !!cg, gDel: !!(cg && cg.querySelector('[data-qdel]')), gEdit: !!(cg && cg.querySelector('[data-qedit]')), over: document.documentElement.scrollWidth - innerWidth }; }, [idF, idB, idG]);
+        ok(S.a && S.aDel && S.b && !S.bDel && S.bEdit && S.g && !S.gDel && S.gEdit && S.over <= 1, `#7 page ${tag}: «حذف از صف» on the untouched admission only (returned plan, admission with an image: «ویرایش» + «بیمار رفت»), no overflow`, S);
         for (const [k, id] of [['b', idB], ['f', idF]]) { const el = await p.$(`#rList .item:has([data-fx7left="${id}"])`); if (el) await el.screenshot({ path: (process.env.SHOTS || (process.env.TEMP || '/tmp')) + '/m3-card-' + k + '-' + tag + '.png' }); } await c.close(); }
       { const { c, p } = await login('manager', vw, vh, dark);
         const t = await p.evaluate(async () => { M33T = [{ id: 'tX', name: 'بیمار آزمایشی', info: {} }]; uxAsk = async () => true; const api0 = api; api = async (a, b, o) => (a === 'm1Rep' && b && b.op === 'ptRest') ? { ok: true, id: 'x', name: 'بیمار آزمایشی', skipped: [], renum: [{ t: 'fin_inv', old: 12, no: 15 }, { t: 'labs', old: 1003, no: 1007 }] } : api0(a, b, o);

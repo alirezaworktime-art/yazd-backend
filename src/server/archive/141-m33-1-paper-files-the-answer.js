@@ -107,7 +107,7 @@ async function m33Op(db, req, role) {
     for (const tb of Object.keys(S)) { if (tb.startsWith('_') || !Array.isArray(S[tb])) continue; const cols0 = T[tb]; if (!cols0) { if (S[tb].length) skipped.push(tb); continue }
       for (const r of S[tb]) { const cols = Object.keys(r).filter(c => cols0.includes(c)); if (!cols.length) continue;
         if (M33_NO[tb] !== undefined && cols.includes('no') && cols.includes('id') && r.no != null && r.no !== '') { /* audit2 #13: a number taken meanwhile by another row gets the next free one */
-          nos.push({ t: tb, id: r.id, no: r.no }); const B = [];
+          if (!(await db.prepare(`SELECT 1 y FROM ${tb} WHERE id=?`).bind(r.id).first())) nos.push({ t: tb, id: r.id, no: r.no }); /* a row already there is left alone (INSERT OR IGNORE) and is not reported as renumbered */ const B = [];
           const V = cols.map(c => { if (c === 'no') { B.push(r.no, r.id, r.no); return `CASE WHEN EXISTS (SELECT 1 FROM ${tb} WHERE no=? AND id<>?) THEN ${m33NoNext(tb)} ELSE ? END`; } B.push(r[c]); return '?'; });
           ops.push(db.prepare(`INSERT OR IGNORE INTO ${tb} (${cols.join(',')}) VALUES (${V.join(',')})`).bind(...B)); continue; }
         ops.push(db.prepare(`INSERT OR IGNORE INTO ${tb} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => r[c]))); } }

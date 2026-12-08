@@ -182,6 +182,9 @@ async function queue0(db, v, sv, role, td) {
     if ((role === 'surgery' && !it.wait) || o.settle === 'pending') it.surg = parse(o.surg, null);
     return it;
   });
+  if (role === 'staff' || role === 'manager') { /* audit2 #7: qdOk = «حذف از صف» would work (the same rule as queueDelete: queued, untouched); the server still checks on the press */
+    const W = results.filter(o => o.queue === 'waiting'), c = W.filter(o => { const d = parse(o.data, {}) || {}; return (o.status || '') === 'queued' && !o.lost && !d.s && !d.sx && !d.fx7back && !d.lost; }).map(o => String(o.id));
+    const T = c.length ? await qdTouchedSet(db, c) : new Set(), C = new Set(c); items.forEach(x => { if (x.queue === 'waiting') x.qdOk = C.has(String(x.id)) && !T.has(String(x.id)) ? 1 : 0; }); }
   const extra = {};
   if (role === 'staff') { const ids = items.filter(x => x.sg).map(x => x.id); if (ids.length) { const rx = await db.prepare(`SELECT plan, MAX(at) at FROM rxlog WHERE plan IN (${ids.map(() => '?').join(',')}) GROUP BY plan`).bind(...ids).all(); const m = {}; rx.results.forEach(r => m[r.plan] = r.at); items.forEach(x => { if (x.sg) x.sg.rxAt = m[x.id] || ''; }); } }
   if (role === 'staff' || role === 'consultant') {

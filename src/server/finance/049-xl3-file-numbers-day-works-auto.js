@@ -217,6 +217,7 @@ async function handle(req, env) {
   if (req.action === 'backup') {
     const bip = tcut(req._ip, 60) || 'x'; if (await bkChk(db, bip)) return { ok: false, error: 'auth' }; if (typeof BACKUP_HASH === 'undefined' || !BACKUP_HASH || (await sha('ipk-bk|' + String(req.key || ''))) !== BACKUP_HASH) { await bkAdd(db, bip); await new Promise(r => setTimeout(r, 600)); return { ok: false, error: 'auth' }; }
     if (req.part === 'fchunk') { await bkInit(db); const C = await bkChunks(db, tcut(req.after, 120), Math.min(FX5_FILE_BUDGET, Math.max(1e6, Number(req.max) || 20e6))); return { ok: true, at: nowIso(), part: 'fchunk', tables: { lab_fchunk: C.rows }, next: C.next }; } /* audit2 #9 */
+    if (req.part === 'trash') { await bkInit(db); const C = await bkTrash(db, tcut(req.after, 120), Math.min(FX5_FILE_BUDGET, Math.max(1e6, Number(req.max) || 20e6))); return { ok: true, at: nowIso(), part: 'trash', tables: { m33_trash: C.rows }, next: C.next }; } /* audit2 #9 */
     return req.part === 'files' ? fx5BackupFiles(db, req) : backupAll(db);
   }
   if (req.action === 'patient') return patientView(db, req);
