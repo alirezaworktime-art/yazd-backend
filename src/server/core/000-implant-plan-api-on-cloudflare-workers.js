@@ -61,6 +61,8 @@ async function settings(db) {
   out.invPwSet = !!(await kvGet(db, 'pw:inventory'));
   out.labPwSet = !!(await kvGet(db, 'pw:lab'));
   out.mgrPwSet = !!(await kvGet(db, 'pw:manager'));
+  /* stgpw: a manager can already log in (shared password or a personal account) — the consultant's one-time «رمز ورود مدیر» box is then hidden */
+  out.mgrAny = out.mgrPwSet || !!(await db.prepare(`SELECT 1 FROM users WHERE role='manager' AND active=1`).first());
   out.staffPwSet = !!(await kvGet(db, 'pw:staff'));
   out.docPwSet = !!(await kvGet(db, 'pw:doctor'));
   out.consPwSet = !!(await kvGet(db, 'pw:consultant'));
