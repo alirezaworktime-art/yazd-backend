@@ -115,8 +115,8 @@ async function m35Back(db, force) {
   return M35_BFP;
 }
 async function m35Rows(db, from, to) {
-  const X = await m35Ctx(db), { sv, pe, S, P } = X;
-  const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
+  const X = await m35Ctx(db), { sv, pe, S, P } = X; await m1Init(db);
+  const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by, gdT FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
   /* (a) paper files */
   const A = await m35Arc(db, from, to, X), rows = A.rows, skip = A.skip;
   /* (b) visit bills */
@@ -124,16 +124,16 @@ async function m35Rows(db, from, to) {
   const m1f = await m1From(db);
   const gdOf = {}; for (const id of Object.keys(plans)) { try { const o = await getRow(db, id); if (o) { const g = pk1Gd(parse(o.data, {}) || {}); if (g) gdOf[id] = g.w; } } catch (e) { } }
   for (const v of iv.results) { const L = (parse(v.lines, []) || []).filter(l => l && Number(l.qty) > 0); if (!L.length) continue;
-    const tag = typeof PK1_TAG !== 'undefined' && String(v.note || '').includes(PK1_TAG) && gdOf[v.plan] === 't';
-    /* audit2 money R1 (#11): the consultant's global discount stays a total discount when a person saves the automatic invoice (by is no longer «خودکار»):
-       from m1from on, the tag and its recorded amount in the note are the signal; only a discount above that amount is the person's own (clinic / doctor
-       as recorded). Days before m1from keep the old rule (only an automatic invoice). */
-    const tot = tag && (v.by === 'خودکار' || v.day >= m1f);
+    /* audit2 money R1 + R2 (#11): the consultant's global discount (w=t) is a total discount on the invoice that holds it, whoever saved it: the amount T
+       is the recorded gdT (pk1T); an older invoice without it: «خودکار» = its whole discount, a person's (from m1from on) only a note in exactly pk1's
+       format — otherwise the old rule. Only a discount above T is the person's own (clinic / doctor as recorded). Days before m1from keep the old rule. */
+    const hasT = v.gdT !== null && v.gdT !== undefined && v.gdT !== '';
+    const tag = typeof PK1_TAG !== 'undefined' && gdOf[v.plan] === 't' && (hasT ? Number(v.gdT) > 0 : String(v.note || '').includes(PK1_TAG));
+    const T = tag && (v.by === 'خودکار' || v.day >= m1f) ? pk1T(v) : null, tot = T !== null;
     const discC = Number(v.discC) || 0, discD = Number(v.discD) || 0;
     const amts = L.map(l => Number(l.amt) || 0), fees = L.map(l => Number(l.fee) || 0);
     let pkT = discC + discD, xC = 0, xD = 0;
-    if (tot && v.by !== 'خودکار') { const mm = [...String(v.note).split(PK1_TAG).pop().split(' · ')[0].matchAll(/:\s*(\d+)/g)].pop(), T = mm ? Number(mm[1]) : pkT;
-      pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
+    if (tot && v.by !== 'خودکار') { pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
     const tS = tot ? m35Split(pkT, amts) : amts.map(() => 0), cS = tot ? m35Split(xC, amts) : m35Split(discC, amts), dS = tot ? m35Split(xD, fees) : m35Split(discD, fees);
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';

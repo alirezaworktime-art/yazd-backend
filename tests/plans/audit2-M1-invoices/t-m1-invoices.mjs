@@ -9,6 +9,11 @@
 //     recount is taken only for an estimate and within the hidden amounts; history / change log hold the stored surgery cost; net in the change log
 //  money R1: #1/#7 a changed brand group is not billed twice; #2 voiding a person's form bills the day's work again; #10 a past day work is deleted only by
 //     the accountant; #11 the consultant's global discount stays a total discount in the doctors' report after reception saves the automatic invoice
+//  money round 2 (R1): (a) a person's line whose service changed and a removed cover line never let another tooth go unbilled (the reviewer's case,
+//     also without the line's tooth text); (b) voiding a person's form RESTORES the automatic invoice it reduced / voided / replaced with its recorded
+//     amounts and doctor shares (a later tariff change is not used); an automatic invoice voided by hand is not rebuilt (the answer counts the works left);
+//     (c) gdT: the consultant's global discount is stored on the invoice; pk1 counts only it (not a person's extra discount); the doctors' report ignores
+//     text appended to the note
 //  money R2: #8 Excel sheet «2» counts the balance before the day and the day's payments once per patient per day (two invoices of one day)
 // Run: node scripts/run-test.mjs tests/plans/audit2-M1-invoices/t-m1-invoices.mjs
 import { createRequire } from 'node:module';
@@ -179,6 +184,106 @@ try {
     const s2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(JSON.parse(a.lines)), discC: a.discC + x, discD: a.discD, parts: 0, pays: [], note: a.note } });
     const R2 = await rows();
     ok(s2.ok && R2.reduce((s, r) => s + r.ded, 0) === ded0 && R2.reduce((s, r) => s + r.dC, 0) === x && R2.reduce((s, r) => s + r.dT, 0) === a.discC + a.discD, 'R1 #11: a further clinic discount (accountant) is the clinic\'s own; the global discount stays a total discount; the doctor\'s deduction is unchanged', [s2, x, R2.map(r => [r.dT, r.dC, r.dD, r.ded])]);
+  });
+
+  /* ================= audit2 money round 2 (R1 fixes) ================= */
+  const live = id => inv(id).filter(v => v.st === 'ok'), sesOf = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg);
+  const putSurg = (id, sg) => h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
+  const toothLines = (L, k) => L.flatMap(v => v.lines).filter(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
+  const otherSvc = async (id, k) => { /* the implant service of tooth k after a brand-group change (learned from the suggestion, the session put back) */
+    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], g0 = ses.imp[k].g; ses.imp[k].g = g0 === 'sw' ? 'it' : 'sw'; putSurg(id, sg);
+    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }); const nl = fs.lines.find(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
+    ses.imp[k].g = g0; putSurg(id, sg); return { svc: nl && nl.svc, g: g0 === 'sw' ? 'it' : 'sw' }; };
+  const reviewerCase = async (name, keepWhy, extra) => {
+    const id = await mk(name); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ks = Object.keys(sesOf(id).sessions.slice(-1)[0].imp), k = ks[0];
+    const o = await otherSvc(id, k), L = lnQ(a.lines).map(l => new RegExp('دندان ' + k + '$').test(l.why || '') ? Object.assign(l, { svc: o.svc, price: '', ref: undefined }, keepWhy ? {} : { why: '' }) : l);
+    if (extra) L.push({ svc: o.svc, payee: L[0].payee, qty: 1, init: L[0].init, fee0: 0, why: 'افزوده‌ی حسابدار' });
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: extra ? lnQ(a.lines).concat([L[L.length - 1]]) : L, discC: 0, discD: 0, parts: 0, pays: [], note: 'تغییر خدمت' } });
+    /* the session's tooth k is corrected to that group and a new implant of that group is added the same day */
+    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1]; ses.imp[k].g = o.g; const k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t)); ses.imp[k3] = Object.assign({}, ses.imp[k]); putSurg(id, sg);
+    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), n3 = fs.lines.find(l => new RegExp('دندان ' + k3 + '$').test(l.why || ''));
+    const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
+    const V = live(id), na = V.filter(v => v.by === 'خودکار'), imps = V.flatMap(v => v.lines).filter(l => /دندان /.test(l.why || '') || l.svc === o.svc).length;
+    return { id, e, w, n3, o, k, k3, V, na, g2, imps, works: fs.lines.filter(l => /دندان /.test(l.why || '')).length };
+  };
+  await blk(async () => { /* (a) the reviewer's case: the person changed tooth k's line to another group; later tooth k is corrected to it and tooth k3 of that group is added */
+    const r = await reviewerCase('آزمایشی گروه دیگر و دندان تازه', true);
+    ok(r.e.ok && r.w.ok && r.n3 && r.n3.svc === r.o.svc, 'round2 (a) setup: the new tooth ' + r.k3 + ' is suggested with the changed group', [r.e, r.n3 && r.n3.name]);
+    ok(r.na.length === 1 && r.na[0].lines.length === 2 && r.na[0].lines.some(l => l.svc === r.g2.id) && toothLines([r.na[0]], r.k3).length === 1 && toothLines(r.V, r.k).length === 1 && toothLines(r.V, r.k3).length === 1,
+      'round2 (a): tooth ' + r.k3 + ' is billed on the automatic invoice; tooth ' + r.k + ' stays billed once (on the person\'s form)', r.V.map(v => [v.by, v.total, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
+  });
+  await blk(async () => { /* (a) the same without the tooth text on the person's line: still billed once each */
+    const r = await reviewerCase('آزمایشی گروه دیگر بدون شماره دندان', false), I = r.V.flatMap(v => v.lines).filter(l => l.svc === r.o.svc);
+    ok(r.e.ok && r.w.ok && r.na.length === 1 && toothLines([r.na[0]], r.k3).length === 1 && I.length === 2, 'round2 (a): without the tooth text the new tooth ' + r.k3 + ' is billed too (2 implants of the group, 2 lines)', r.V.map(v => [v.by, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
+  });
+  await blk(async () => { /* (a) the person kept tooth k and added a line of the other group by hand: the corrected tooth and the new one are both held by the form */
+    const r = await reviewerCase('آزمایشی ردیف افزوده', true, true);
+    ok(r.e.ok && r.w.ok && r.na.length === 1 && r.na[0].lines.length === 1 && r.na[0].lines[0].svc === r.g2.id, 'round2 (a): the form\'s own line of tooth ' + r.k + ' and its added line hold the two implants; only the day work is on the automatic invoice', r.V.map(v => [v.by, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
+  });
+  const bump = () => { h.sql(`update fin_svc set price=price+7000000 where price>0`); h.sql(`update fin_fee set amount=amount+1000000 where amount>0`); };
+  const unbump = () => { h.sql(`update fin_svc set price=price-7000000 where price>7000000`); h.sql(`update fin_fee set amount=amount-1000000 where amount>1000000`); };
+  const shape = v => JSON.stringify(v.lines.map(l => [l.svc, l.payee, l.qty, l.amt, l.fee, l.feeNet]));
+  await blk(async () => { /* (b) a separate form voided the automatic invoice; the tariff and the doctor share go up; voiding the form restores the automatic invoice as recorded */
+    h.sql(`insert or ignore into fin_fee (svc, payee, amount) select s.id, p.id, 1234000 from fin_svc s, fin_payee p where p.kind<>'clinic' and s.price>0`); /* a doctor share on every line (removed after) */
+    try {
+    const id = await mk('آزمایشی بازگرداندن خودکار'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], a0 = h.sql(`select total, fees, net from fin_inv where id='${a.id}'`)[0];
+    ok(a0.fees > 0, 'round2 (b) setup: the automatic invoice has doctor shares', a0);
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ(a.lines).map(l => Object.assign(l, { ref: undefined })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم دستی' } });
+    const m = JSON.parse(h.sql(`select m1a from fin_inv where id='${a.id}'`)[0].m1a || 'null');
+    ok(e.ok && inv(id).find(v => v.id === a.id).st === 'void' && m && m.xv === 1 && m.by.includes(e.id) && m.lines.length === a.lines.length, 'round2 (b) setup: the automatic invoice was voided by xlAuto because of the form (m1a: by, xv, recorded lines)', m);
+    bump(); let vd;
+    try { vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }); } finally { unbump(); }
+    const V = live(id), b = V[0], b0 = b ? h.sql(`select total, fees, net from fin_inv where id='${b.id}'`)[0] : {};
+    ok(vd.ok && vd.auto && V.length === 1 && b.by === 'خودکار' && b0.total === a0.total && b0.fees === a0.fees && b0.net === a0.net && shape(b) === shape(a) && vd.autoTotal === a0.total,
+      'round2 (b): voiding the form restores the automatic invoice with its recorded amounts and doctor shares (not the raised tariff): ' + a0.total, [vd, a0, b0, b && shape(b), shape(a)]);
+    const doc = h.sql(`select doc from fin_inv where id='${b.id}'`)[0].doc; ok(doc && h.sql(`select count(*) n from fin_doc where id='${doc}' and st<>'void'`)[0].n === 1, 'round2 (b): the restored invoice has its live voucher');
+    } finally { h.sql(`delete from fin_fee where amount in (1234000, 2234000)`); }
+  });
+  await blk(async () => { /* (b) a form that replaced the automatic invoice in place: voiding it restores the automatic invoice as recorded */
+    const id = await mk('آزمایشی بازگرداندن جایگزین'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], a0 = h.sql(`select total, fees from fin_inv where id='${a.id}'`)[0];
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), discC: 500000, discD: 0, parts: 0, pays: [], note: 'تخفیف حسابدار' } });
+    const m = JSON.parse(h.sql(`select m1a from fin_inv where id='${a.id}'`)[0].m1a || 'null');
+    bump(); let vd; try { vd = await h.call('accountant', 'finInvVoid', { iid: a.id, note: 'اشتباه', by: 'حسابدار تست' }); } finally { unbump(); }
+    const V = live(id), b = V[0], b0 = b ? h.sql(`select total, fees, discC from fin_inv where id='${b.id}'`)[0] : {};
+    ok(e.ok && m && m.self === 1 && vd.ok && vd.auto && V.length === 1 && b.by === 'خودکار' && b.id !== a.id && b0.total === a0.total && b0.fees === a0.fees && b0.discC === 0 && shape(b) === shape(a),
+      'round2 (b): the replaced automatic invoice comes back with its recorded lines (' + a0.total + '), the person\'s discount does not', [m && m.self, vd, a0, b0]);
+  });
+  await blk(async () => { /* (b) a form that only reduced the automatic invoice: voiding it puts the recorded lines back on the same automatic invoice */
+    const id = await mk('آزمایشی بازگرداندن کاهش'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], a0 = h.sql(`select total, fees from fin_inv where id='${a.id}'`)[0], one = a.lines.find(l => /دندان /.test(l.why || ''));
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ([one]), discC: 0, discD: 0, parts: 0, pays: [], note: 'یک ایمپلنت' } });
+    const r = inv(id).find(v => v.id === a.id); ok(e.ok && r.st === 'ok' && r.lines.length === a.lines.length - 1, 'round2 (b) setup: the form reduced the automatic invoice', r.lines.map(l => l.name));
+    bump(); let vd; try { vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }); } finally { unbump(); }
+    const V = live(id), b = V[0], b0 = b ? h.sql(`select total, fees from fin_inv where id='${b.id}'`)[0] : {};
+    ok(vd.ok && vd.auto === a.id && V.length === 1 && b0.total === a0.total && b0.fees === a0.fees && vd.autoWas === a0.total - one.amt && vd.autoTotal === a0.total, 'round2 (b): the same automatic invoice gets the line back at its recorded amount (' + a0.total + ')', [vd, a0, b0]);
+  });
+  await blk(async () => { /* (b) the accountant voided the automatic invoice by hand and kept a separate form for other items: voiding that form rebuilds nothing */
+    const id = await mk('آزمایشی ابطال دستی خودکار'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ct = svc('CT scan') || h.sql(`select id from fin_svc where rule='clinic' limit 1`)[0];
+    const m = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { day: h.today(), plan: id, lines: [{ svc: ct.id, qty: 1, payee: clinic(), init: clinic() }], pays: [] } });
+    const v1 = await h.call('accountant', 'finInvVoid', { iid: a.id, note: 'عمداً', by: 'حسابدار تست' });
+    const vd = await h.call('accountant', 'finInvVoid', { iid: m.id, note: 'آزمون', by: 'حسابدار تست' });
+    ok(m.ok && v1.ok && vd.ok && !vd.auto && live(id).length === 0 && vd.left === a.lines.reduce((s, l) => s + Number(l.qty), 0), 'round2 (b): the automatic invoice voided by hand is not rebuilt; the answer counts the works no invoice holds', [vd, live(id).map(v => [v.by, v.total])]);
+  });
+  await blk(async () => { /* (c) gdT: pk1 counts only the consultant's global discount an invoice holds, not a person's extra discount; the report ignores appended note text */
+    const name = 'آزمایشی تخفیف کلی ساخت‌یافته'; const id = await mk(name, async id => { const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action;
+      Object.assign(q.record.data.pay, { gdv: '10,000,000', gdm: 'a', gdw: 't', gdAmt: 10000000, gdwhy: 'تخفیف آزمون' });
+      q.record.total = await cons.p.evaluate(d => planTotal(fromDoc('x', d)), q.record.data); q.record.data.updatedAt = new Date(Date.now() + h.off() * 864e5).toISOString(); q.next = 'book'; q.sendId = uuid(); await h.must('consultant', 'queueOpen', { id });
+      q.record.data._v = h.sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0].v; await h.must('consultant', 'confirm', q); });
+    /* an earlier day: an invoice that kept 4,000,000 of the global discount, plus 1,000,000 of the accountant's own */
+    const d1 = h.sql(`select date('${h.today()}','-3 day') d`)[0].d, gl = JSON.stringify([{ svc: svc('CT scan') ? svc('CT scan').id : 'x', qty: 1, amt: 20000000, fee: 0 }]);
+    h.sql(`insert into fin_inv (id, no, day, plan, pname, pfile, lines, total, discC, discD, parts, net, fees, note, by, st, gdT) values ('ivgdT1', 99001, '${d1}', '${id}', '${name}', '', '${gl}', 20000000, 5000000, 0, 0, 15000000, 0, 'ثبت خودکار از کارهای روز · تخفیف کلی مشاور (تخفیف آزمون): 4000000 بیمار گفت: 2', 'حسابدار تست', 'ok', 4000000)`);
+    await h.must('surgery', 'surgSave', surgQ(id)); const a = h.sql(`select id, day, discC, discD, gdT, note, by from fin_inv where plan='${id}' and st='ok' and by='خودکار'`)[0];
+    ok(a && a.discC + a.discD === 6000000 && a.gdT === 6000000, 'round2 (c): the later automatic invoice gets what is left of 10,000,000 after the 4,000,000 held (6,000,000), not after the person\'s extra 1,000,000; gdT stored', a);
+    h.sql(`update fin_inv set gdT=NULL where id='ivgdT1'`); const s0 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' }); /* the automatic invoice is written again (pk1 counts again) */
+    const a2 = h.sql(`select discC, discD, gdT, by from fin_inv where id='${a.id}'`)[0];
+    ok(s0.ok && a2.by === 'خودکار' && a2.discC + a2.discD === 5000000 && a2.gdT === 5000000, 'round2 (c): an older invoice without gdT keeps the old count (its whole discount 5,000,000)', [s0.ok, a2]);
+    h.sql(`update fin_inv set gdT=4000000 where id='ivgdT1'`); h.sql(`update fin_inv set st='void' where id='ivgdT1'`);
+    /* a person saves the automatic invoice with text appended right after the tag: gdT is kept, the report is unchanged */
+    const rows = async () => ((await h.call('manager', 'm1Rep', { op: 'drRep', from: h.today(), to: h.today() })).rows || []).filter(r => r.plan === id);
+    const b = h.sql(`select id, day, lines, discC, discD, note, gdT from fin_inv where id='${a.id}'`)[0], R0 = await rows(), ded0 = R0.reduce((s, r) => s + r.ded, 0);
+    const s1 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: b.day, plan: id, lines: lnQ(JSON.parse(b.lines)), discC: b.discC, discD: b.discD, parts: 0, pays: [], note: b.note + ' بیمار گفت: 2', gdT: 1 } });
+    const c = h.sql(`select gdT, by from fin_inv where id='${a.id}'`)[0], R1 = await rows();
+    ok(s1.ok && c.gdT === b.gdT && c.by === 'حسابدار تست' && R1.reduce((s, r) => s + r.ded, 0) === ded0 && R1.reduce((s, r) => s + r.dT, 0) === b.discC + b.discD && R1.reduce((s, r) => s + r.dC + r.dD, 0) === 0,
+      'round2 (c): appended note text (and a gdT sent by the page) change nothing: the stored global discount stays a total discount', [b.gdT, c, ded0, R1.map(r => [r.dT, r.dC, r.dD, r.ded])]);
   });
 
   /* ================= #4 reception / consultant edits ================= */

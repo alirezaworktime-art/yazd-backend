@@ -10,7 +10,21 @@ async function m1From(db) {
 }
 /* audit2 M1 review: fin_inv.cov — on a person's form that replaced an automatic invoice, the automatic lines the person reviewed ({svc,id,qty}); additive, idempotent */
 let M1_INIT = false;
-async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cov TEXT').run(); } catch (e) { } M1_INIT = true; }
+async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cov TEXT').run(); } catch (e) { }
+  /* audit2 money R2: m1a — on an automatic invoice that xlAuto reduced or voided because of a person's form, the invoice as it was recorded before
+     ({by:[the person's invoice ids], xv: voided by xlAuto, lines, discC, discD, parts, note, pfile}); on a person's form that replaced the automatic invoice
+     in place, that invoice ({self:1, ...}). Voiding the person's form restores it from here (finInvVoid). gdT — the consultant's global discount (pk1) the
+     invoice holds, written by pk1 and carried by a person's save; additive, idempotent */
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN m1a TEXT').run(); } catch (e) { }
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN gdT INTEGER').run(); } catch (e) { }
+  M1_INIT = true; }
+/* audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the invoice's own discount); an older invoice
+   without it: «خودکار» = its whole discount, otherwise only a note in exactly the format pk1 writes (null = not known) */
+function pk1T(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
+  if (v.gdT !== null && v.gdT !== undefined && v.gdT !== '') return Math.max(0, Math.min(D, Number(v.gdT) || 0));
+  if (v.by === 'خودکار') return D;
+  const n = String(v.note || ''), i = n.lastIndexOf(PK1_TAG); if (i < 0) return null; const m = /^(?: \((.*)\))?: (\d+)(?= · |$)/.exec(n.slice(i + PK1_TAG.length));
+  return m ? Math.max(0, Math.min(D, Number(m[2]))) : null; }
 /* which recorded line is which: a day work by its own id, an implant by its tooth (xlAuto and the cover of a person's form) */
 function xlLineId(l) { if (!l) return ''; if (l.ref) return String(l.ref); const m = /\| دندان (\S+)/.exec(String(l.why || '')); return m ? 't:' + m[1] : ''; }
 /* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
@@ -97,6 +111,7 @@ async function finInvCalc(db, x) {
    payments, and after the base drops the cache FX7_X and fixes transfers; invoices (the base) writes the invoice, its document and the payments. */
 async function finInvSave(db, req, role) {
   if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
+  try { if (req && req.inv && typeof req.inv === 'object') delete req.inv.gdT; } catch (e) { } /* audit2 money R2: gdT is written by pk1 only */
   /* pk4: the automatic invoice drops the price — put the typed amount of a prosthesis session (or 0 for a redo) back */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && Array.isArray(x.lines)) x.lines.forEach(l => { const m = /#pk4:amt=(\d+)/.exec(String(l && l.why || '')); if (m) { const a = Number(m[1]), q = Math.max(1, Number(l.qty) || 1); l.price = Math.round(a / q); l.amtFix = a; if (!a) l.fee0 = 1; } }); } catch (e) { console.error('pk4 finInvSave', e && e.message); }
   /* pk2: the automatic invoice drops the price — put the typed re-implant tariff back by tooth */
@@ -108,11 +123,13 @@ async function finInvSave(db, req, role) {
     const o = await getRow(db, x.plan), d = o ? (parse(o.data, {}) || {}) : {}; const g = o ? pk1Gd(d) : null, sg = o ? pk1Sgd(d) : null;
     if (sg && Array.isArray(x.lines)) { const sid = await pk1SgdSvc(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
     if (g) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
-      const others = (await db.prepare(`SELECT id, discC, discD FROM fin_inv WHERE plan=? AND st='ok' AND note LIKE ?`).bind(x.plan, '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
-      const used = others.reduce((a, v) => a + (Number(v.discC) || 0) + (Number(v.discD) || 0), 0), rem = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
+      await m1Init(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT>0)`).bind(x.plan, '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
+      /* audit2 money R2 (#11): only the global discount itself counts (gdT) — a person's own extra clinic / doctor discount on that invoice never uses up
+         the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
+      const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? pk1T(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
-      x.discC = dC; x.discD = dD; const base = String(x.note || '').replace(new RegExp(' · ' + PK1_TAG + '[^·]*'), '').trim();
+      x.discC = dC; x.discD = dD; x.gdT = dC + dD; const base = String(x.note || '').replace(new RegExp(' · ' + PK1_TAG + '[^·]*'), '').trim();
       x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + PK1_TAG + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
   /* M5 / M7 */
   await fx7Init(db); const x = req.inv || {};
@@ -181,8 +198,13 @@ async function finInvSave(db, req, role) {
   /* audit2 M1 review: a person's form that replaces the automatic invoice keeps what that invoice held (cov) — the lines the person removed or reduced
      are never billed again by a later automatic invoice of the day; an automatic invoice has none */
   const cov = req.by === 'خودکار' ? null : old && old.cov ? old.cov : old && old.by === 'خودکار' ? JSON.stringify((parse(old.lines, []) || []).filter(z => z && z.svc).map(z => ({ svc: z.svc, id: xlLineId(z), qty: Number(z.qty) || 0 }))) : null;
-  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?)`)
-    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov));
+  /* audit2 money R2: m1a (see m1Init) is kept on every save; a person's form that replaces the automatic invoice in place keeps that invoice as recorded
+     ({self:1}), so voiding the form restores it. gdT: an automatic save takes pk1's amount; a person's save keeps the recorded one */
+  const m1a = req.by !== 'خودکار' && old && old.by === 'خودکار' ? JSON.stringify(Object.assign({ by: [] }, old.m1a ? parse(old.m1a, {}) || {} : { lines: parse(old.lines, []) || [], discC: Number(old.discC) || 0, discD: Number(old.discD) || 0, parts: Number(old.parts) || 0, note: old.note || '', pfile: old.pfile || '' }, { self: 1 }))
+    : old ? old.m1a || null : null;
+  const gdT = req.by === 'خودکار' ? (x.gdT !== undefined && x.gdT !== null && x.gdT !== '' ? Number(x.gdT) || 0 : null) : old ? (old.gdT !== undefined && old.gdT !== null && old.gdT !== '' ? Number(old.gdT) : old.by === 'خودکار' && String(old.note || '').includes(PK1_TAG) ? pk1T(old) : null) : null;
+  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?)`)
+    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await posInit(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
   const pays = (Array.isArray(x.pays) ? x.pays : []).slice(0, 20);
