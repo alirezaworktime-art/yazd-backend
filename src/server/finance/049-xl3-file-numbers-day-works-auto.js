@@ -86,7 +86,10 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       const need = lines.map(l => Number(l.qty) || 0), has = new Set(lines.map(l => idOf(l) + '|' + l.svc)), gone = z => !has.has(z.id + '|' + z.svc) && !(z.alt && has.has(z.id + '|' + z.alt));
       lines.forEach((l, i) => { const id = idOf(l); if (id) need[i] = take(need[i], z => z.id === id && (z.svc === l.svc || z.alt === l.svc)); });
       lines.forEach((l, i) => { const id = idOf(l); if (id && need[i] > 0) need[i] = take(need[i], z => z.k && z.id === id && gone(z)); });
-      lines.forEach((l, i) => { if (need[i] > 0) need[i] = take(need[i], z => z.svc === l.svc && (!z.id || !ids.has(z.id))); });
+      /* audit2 money R3 (a): pass 3 takes only what the form bills (k=1: a held line whose tooth / work is no longer there, or a quantity added on top);
+         a removed cover line (k=0) of an identity that is gone never covers another tooth (pass 4 only, its own identity); a removed row recorded without
+         an identity (older rows) stays removed as before */
+      lines.forEach((l, i) => { if (need[i] > 0) need[i] = take(need[i], z => z.svc === l.svc && (!z.id || (z.k && !ids.has(z.id)))); });
       lines.forEach((l, i) => { const id = idOf(l); if (id && need[i] > 0) need[i] = take(need[i], z => !z.k && z.id === id && gone(z)); });
       cut = need.some((n, i) => n < (Number(lines[i].qty) || 0));
       /* audit2 M1 review: a line with a fixed total (a typed prosthesis session amount «#pk4:amt=», the consultant's guide price) keeps only its share for
@@ -103,9 +106,11 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       if (xv) m.xv = 1; return JSON.stringify(m); };
     if (!lines.length) { if (auto) await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? finVoidOps(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); FX7_X = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ return; }
     const rs = restore && Array.isArray(restore.lines) ? restore.lines.filter(Boolean) : [];
-    if (auto || rs.length) { /* keep the recorded numbers of the lines that did not change (audit2 money R2: on a restore, the lines as recorded before a
-        person's form took them come first — the restored invoice keeps its recorded tariff, amount and doctor share) */
-      const old = rs.concat(auto ? parse(auto.lines, []) || [] : []), key = l => [l.svc, l.payee, Number(l.qty)].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), why = l => tcut(l.why, 160);
+    if (auto || rs.length) { /* keep the recorded numbers of the lines that did not change (audit2 money R2: on a restore, a line a person's form had taken
+        gets its recorded line back — the restored invoice keeps its recorded tariff, amount and doctor share) */
+      /* audit2 money R3 (b): the live automatic invoice's own lines come first (a line still on it keeps exactly what it has now — a later re-pricing or a
+         corrected doctor is never undone by a restore), then the record newest first (the version a person's form took off last) */
+      const old = (auto ? parse(auto.lines, []) || [] : []).concat(rs.slice().reverse()), key = l => [l.svc, l.payee, Number(l.qty)].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), why = l => tcut(l.why, 160);
       const pick = f => { const i = old.findIndex(z => z && f(z)); return i < 0 ? null : old.splice(i, 1)[0]; };
       /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false) */
       const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : false) : null; });
