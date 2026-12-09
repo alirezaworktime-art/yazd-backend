@@ -60,7 +60,7 @@ try {
   // ---- patient file (reception) shows it
   const q = await login('staff'); await q.fill('#rS', 'بیمار جراحی'); await W(600); await q.click('#rSRes [data-file]'); await W(2500);
   const ft = await q.evaluate(() => { const s = document.getElementById('pfSheet'); return s && !s.hidden ? s.innerText.replace(/\s+/g, ' ') : '' });
-  ok(/سایر درمان‌ها: فرنکتومی \(۱٬۵۰۰٬۰۰۰ تومان\)؛ برداشتن کیست/.test(ft) && /فيل اوليه|فیل اولیه/.test(ft), 'the patient file timeline shows the other treatments and the failure', ft.match(/.{0,200}جلسه‌ی ۱ جراحی.{0,500}/));
+  ok(/سایر خدمات — فرنکتومی — ۱٬۵۰۰٬۰۰۰ تومان/.test(ft) && /سایر خدمات — برداشتن کیست — ۲۰۰٬۰۰۰ تومان/.test(ft) && /فيل اوليه|فیل اولیه/.test(ft), 'the patient file timeline shows the other treatments and the failure', ft.match(/.{0,200}جلسه‌ی ۱ جراحی.{0,500}/));
   ok(q.PE.length === 0, 'reception: no page errors', q.PE);
   // phone
   const id3 = await mkS('گوشی جراحی'); const ph = await login('surgery', 390); await openS(ph, 'گوشی جراحی'); await ph.click('[data-m31pf]'); await W(300); await ph.click('[data-m31oth]'); await W(400);
