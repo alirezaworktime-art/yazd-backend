@@ -65,15 +65,21 @@ async function m54Close(db, req, role) {
 const M54_SG = ['surg', 'tooth', 'soft'], m54Grp = k => M54_SG.includes(k) ? 'book' : 'reno:' + k, M54_CQ = ['waiting', 'reviewing', 'consult', 'consulting', 'surgery'];
 /* audit2-money R4 (#5, #6): a money task a close shut comes back (m54Reopen, the #10 backfill) only while it is still work to do:
    no payokl (W3 makes it again); no payok already allowed; no chqdue without an overdue cheque; no collect with nothing owed (rest > 0 — the balance payAdd
-   closes it by); no paylost with nothing left to refund (credit > 0 — fx4Refund closes it when a refund is recorded); none when an open task of the same
-   kind exists (kind only, as the creators fx3Collect / fx3LostPay / fx4 payok / W1 check: their info holds amounts and changes). An error puts it back as before (kept in sight rather than dropped). */
+   closes it by); paylost only while fx3LostPay's own condition holds (queue 'lost' and cleared money not paid back — credit or a refund recorded but not
+   paid out — or a payment still waiting, st='wait'; round 2: credit alone dropped a lost patient's waiting cheque); none when an open task of the same
+   kind exists (kind only, as the creators fx3Collect / fx3LostPay / fx4 payok / W1 check: their info holds amounts and changes) — except collect: an old
+   one comes back unless an open collect due on or before its due exists, so the earliest follow-up date is kept. An error puts it back as before (kept in sight rather than dropped). */
 async function m54MtSkip(db, id, tk, td) {
   try {
     if (tk.kind === 'payokl' || (tk.kind === 'payok' && await kvGet(db, 'fx4ok:' + id + ':' + tk.info))) return true;
     if (tk.kind === 'chqdue' && !(await db.prepare("SELECT id FROM pays WHERE plan=? AND kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? LIMIT 1").bind(id, td).first())) return true;
-    if (await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(id, tk.kind, tk.id).first()) return true;
-    if (tk.kind === 'collect' || tk.kind === 'paylost') { const o = await getRow(db, id), b = o ? await fx4Bal(db, o) : null;
-      if (!b || (tk.kind === 'collect' ? !(Number(b.rest) > 0) : !(Number(b.credit) > 0))) return true; }
+    if (tk.kind === 'collect' ? await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0 AND id<>? AND COALESCE(due,'')<=?").bind(id, tk.id, String(tk.due || '')).first()
+      : await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(id, tk.kind, tk.id).first()) return true;
+    if (tk.kind === 'collect') { const o = await getRow(db, id), b = o ? await fx4Bal(db, o) : null; if (!b || !(Number(b.rest) > 0)) return true; }
+    if (tk.kind === 'paylost') { const o = await getRow(db, id); if (!o || o.queue !== 'lost') return true;
+      const p = await db.prepare("SELECT COALESCE(SUM(CASE WHEN st='ok' THEN amount ELSE 0 END),0) ok, COALESCE(SUM(CASE WHEN st='wait' THEN amount ELSE 0 END),0) w FROM pays WHERE plan=?").bind(id).first();
+      const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(id).first();
+      if (!((Number(p && p.ok) || 0) - (Number(r && r.s) || 0) > 0 || Number(p && p.w) > 0)) return true; }
     return false;
   } catch (e) { console.error('m54MtSkip', e && e.message); return false; }
 }
@@ -91,7 +97,7 @@ async function m54Reopen(db, id, who, role, why, mode) {
       if (fut.has(m54Grp(ap.kind)) || (M54_SG.includes(ap.kind) && inQ)) continue;
       if (ap.day >= td) { const c = await n(db.prepare("UPDATE appts SET st='set' WHERE id=? AND st='cancel'").bind(ap.id)); back.a += c; if (c) cov.add(m54Grp(ap.kind)); } else lost.push(ap); }
     const T = legacy ? (await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=1 AND doneAt=? AND note LIKE 'پرونده بسته شد:%'").bind(id, String(cur.at || '')).all()).results.map(x => [x.id, '', cur.at]) : cur.t;
-    for (const x of T) { if (!Array.isArray(x) || !x[0]) continue; const tk = await db.prepare('SELECT id, kind, info FROM tasks WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!tk) continue;
+    for (const x of T) { if (!Array.isArray(x) || !x[0]) continue; const tk = await db.prepare('SELECT id, kind, info, due FROM tasks WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!tk) continue;
       if (tk.kind === 'book' && (noBook || cov.has('book'))) continue;
       if (tk.kind === 'reno' && (noReno || cov.has('reno:' + tk.info))) continue;
       if (inQ && ['fol1', 'fol3', 'fol4'].includes(tk.kind)) continue;
@@ -182,8 +188,8 @@ async function m53Tick(db) {
     for (const id of due) if (await m54Reopen(db, id, '', 'system', 'زمان چکاپ رسید', 'mark')) ch++;
     if (due.length) CL = await m54Closed(db); }
   /* audit2 #10 review: a close made before #10 closed the file's money tasks too; once (kv m54mt10) each such task the close left as it was is put back open,
-     with m54Reopen's guards (no payokl; no payok already allowed; no chqdue without an overdue cheque; no collect with nothing owed; no paylost with nothing
-     left to refund; none of which an open one of the same kind exists). The file stays closed; its list loses the tasks put back (a close from before the list is found by its time and note, so it needs no change);
+     with m54Reopen's guards (no payokl; no payok already allowed; no chqdue without an overdue cheque; no collect with nothing owed; no paylost unless
+     fx3LostPay's condition holds; none of which an open one of the same kind exists). The file stays closed; its list loses the tasks put back (a close from before the list is found by its time and note, so it needs no change);
      one history line per file. Before W1 / W3, so they see the open tasks. */
   if (CL.length && !(await kvGet(db, 'm54mt10'))) {
     for (const id of CL) {
@@ -191,7 +197,7 @@ async function m53Tick(db) {
       const settle = ((await db.prepare('SELECT settle FROM plans WHERE id=?').bind(id).first()) || {}).settle || '', legacy = !Array.isArray(cur.t);
       const T = legacy ? (await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=1 AND doneAt=? AND note LIKE 'پرونده بسته شد:%'").bind(id, String(cur.at || '')).all()).results.map(x => [x.id, '', cur.at]) : cur.t;
       const got = new Set();
-      for (const x of T) { if (!Array.isArray(x) || !x[0]) continue; const tk = await db.prepare('SELECT id, kind, info FROM tasks WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!tk || !m54IsMT(tk.kind, settle)) continue;
+      for (const x of T) { if (!Array.isArray(x) || !x[0]) continue; const tk = await db.prepare('SELECT id, kind, info, due FROM tasks WHERE id=? AND plan=?').bind(String(x[0]), id).first(); if (!tk || !m54IsMT(tk.kind, settle)) continue;
         if (M54_MT.includes(tk.kind) ? await m54MtSkip(db, id, tk, td) : await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>? AND COALESCE(info,'')=?").bind(id, tk.kind, tk.id, tk.info || '').first()) continue;
         const r = await db.prepare("UPDATE tasks SET done=0, doneAt='', note=? WHERE id=? AND plan=? AND done=1 AND doneAt=?").bind(tcut(x[1] || '', 500), tk.id, id, x[2] || cur.at).run();
         if (r && r.meta && r.meta.changes) got.add(String(tk.id)); }

@@ -111,6 +111,16 @@ try {
     h.sql(`insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values ('${uuid()}','${p8}','${R4[1]}',3000000,'استرداد آزمایشی','open','مشاور','${new Date().toISOString()}','','','','')`); xR += 3000000;
     const p9 = await mk(R4[2]); h.sql(`update plans set queue='lost' where id='${p9}'`); pay(p9, 2000000); task(p9, 'paylost', 'دریافتی 2000000'); await close(p9); oldClose(p9, ['paylost']);
     const p10 = await mk(R4[3]); task(p10, 'collect', 'جراحی با ۵٬۰۰۰٬۰۰۰ مانده — قدیم'); await close(p10); oldClose(p10, ['collect']); task(p10, 'collect', 'تحویل با ۷٬۰۰۰٬۰۰۰ مانده — تازه');
+    /* round 2 (R4 review): paylost mirrors fx3LostPay — P11 a lost patient holding only a waiting cheque: back; P12 lost, its money refunded and paid out:
+       stays done; collect keeps the earliest follow-up — P13 an old collect due earlier than the open one: back (two open); P14 due later: stays done */
+    const R5 = ['آزمایشی مالی قدیم ک', 'آزمایشی مالی قدیم ل', 'آزمایشی مالی قدیم م', 'آزمایشی مالی قدیم ن'];
+    const p11 = await mk(R5[0]); h.sql(`update plans set queue='lost' where id='${p11}'`);
+    h.sql(`insert into pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) values ('${uuid()}','${p11}','${R5[0]}','chq','s',10000000,'${day(40)}','9911','ملی','wait','${new Date().toISOString()}','مشاور','آزمایشی','','')`); xS += 10000000;
+    task(p11, 'paylost', 'دریافتی 0 · چک منتظر وصول 10000000'); await close(p11); oldClose(p11, ['paylost']);
+    const p12 = await mk(R5[1]); h.sql(`update plans set queue='lost' where id='${p12}'`); pay(p12, 4000000); task(p12, 'paylost', 'دریافتی 4000000'); await close(p12); oldClose(p12, ['paylost']);
+    h.sql(`insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values ('${uuid()}','${p12}','${R5[1]}',4000000,'استرداد آزمایشی','paid','مشاور','${new Date().toISOString()}','${new Date().toISOString()}','حسابدار','cash','')`); xR += 4000000;
+    const p13 = await mk(R5[2]); task(p13, 'collect', 'قدیم زودتر', 0, day(0)); await close(p13); oldClose(p13, ['collect']); task(p13, 'collect', 'تازه دیرتر', 0, day(6));
+    const p14 = await mk(R5[3]); task(p14, 'collect', 'قدیم دیرتر', 0, day(6)); await close(p14); oldClose(p14, ['collect']); task(p14, 'collect', 'تازه زودتر', 0, day(0));
     mA = money();
     const closedT = id => h.sql(`select id from tasks where plan='${id}' and done=1 and note like 'پرونده بسته شد:%'`);
     ok(closedT(p1).length >= 3 && !open(p1, 'collect').length && !open(p2, 'collect').length, 'setup: old-style closes shut the money tasks', [h.tasks(p1), h.tasks(p2)]);
@@ -126,7 +136,9 @@ try {
     ok(open(p2, 'collect').length === 1 && isClosed(p2) && !Array.isArray(kv(p2).t), 'review backfill: legacy close — collect open again, close record untouched', [h.tasks(p2), kv(p2)]);
     ok(!open(p3, 'payok').length && !open(p3, 'chqdue').length && open(p3, 'collect').length === 1 && !ev(p3).some(e => /مالی/.test(e.title)), 'review backfill: guards — allowed payok, chqdue without overdue cheque, a second collect stay closed; no history line', h.tasks(p3));
     { const b7 = await check(p7); ok(t7 > 0 && !open(p7, 'collect').length && !(b7.w && b7.w.debt > 0) && !ev(p7).some(e => /مالی/.test(e.title)), 'R4 #5 backfill: collect settled while closed (owes 0) stays done; no history line', [t7, b7, h.tasks(p7)]); }
-    ok(!open(p8, 'paylost').length && open(p9, 'paylost').length === 1, 'R4 #5 backfill: paylost with its refund recorded stays done; with money still held comes back', [h.tasks(p8), h.tasks(p9)]);
+    ok(open(p8, 'paylost').length === 1 && open(p9, 'paylost').length === 1, 'R4 #5 backfill: paylost with its refund recorded but not paid out comes back; with money still held comes back', [h.tasks(p8), h.tasks(p9)]);
+    ok(open(p11, 'paylost').length === 1 && !open(p12, 'paylost').length, 'R4 round 2 backfill: paylost of a lost patient holding only a waiting cheque comes back; one refunded and paid out stays done', [h.tasks(p11), h.tasks(p12)]);
+    { const c13 = open(p13, 'collect'), c14 = open(p14, 'collect'); ok(c13.length === 2 && c13.some(t => /قدیم/.test(t.info)) && c14.length === 1 && /تازه/.test(c14[0].info), 'R4 round 2 backfill: an old collect due earlier than the open one comes back (earliest follow-up kept); one due later stays done', [h.tasks(p13), h.tasks(p14)]); }
     { const c10 = open(p10, 'collect'); ok(c10.length === 1 && /تازه/.test(c10[0].info), 'R4 #6 backfill: an old collect beside a newer open one (other info) stays done — one open collect', h.tasks(p10)); }
     ok(open(p4, 'nodis').length === 1 && !open(p5, 'nodis').length, 'review backfill: nodis back only while the cost difference is open', [h.tasks(p4), h.tasks(p5)]);
     const qs = await q('staff'), tk = (qs.tasks || []).filter(x => [p1, p2, p4].includes(x.plan));
@@ -139,7 +151,7 @@ try {
     const o1 = await h.must('staff', 'm54Close', { id: p1, op: 'open', by: 'منشی' }); ok(!isClosed(p1) && open(p1, 'collect').length === 1 && open(p1, 'payok').length === 1 && open(p1, 'book').length === 1, 'review: open after the backfill — money not doubled, book back', [o1, h.tasks(p1)]);
     const o2 = await h.must('staff', 'm54Close', { id: p2, op: 'open', by: 'منشی' }); ok(!isClosed(p2) && open(p2, 'collect').length === 1 && open(p2, 'book').length === 1, 'review: legacy open after the backfill — collect single, book back', [o2, h.tasks(p2)]);
     /* R4: «باز کردن» of the files whose money tasks the backfill left done: none of them comes back (same rule), nothing doubled */
-    for (const [pid, kd, n] of [[p7, 'collect', 0], [p8, 'paylost', 0], [p10, 'collect', 1]]) { await h.must('staff', 'm54Close', { id: pid, op: 'open', by: 'منشی' });
+    for (const [pid, kd, n] of [[p7, 'collect', 0], [p8, 'paylost', 1], [p10, 'collect', 1], [p11, 'paylost', 1], [p12, 'paylost', 0], [p14, 'collect', 1]]) { await h.must('staff', 'm54Close', { id: pid, op: 'open', by: 'منشی' });
       ok(!isClosed(pid) && open(pid, kd).length === n, 'R4: open after the backfill — ' + kd + ' ' + (n ? 'single' : 'stays done'), h.tasks(pid)); }
     /* new closes: nodis stays open with the cost difference open, closes without it */
     const n4 = (await mk('آزمایشی مالی nodis الف')), n5 = (await mk('آزمایشی مالی nodis ب'));
