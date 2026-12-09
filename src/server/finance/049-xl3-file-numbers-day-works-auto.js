@@ -98,7 +98,16 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       if (xv) m.xv = 1; return JSON.stringify(m); };
     if (!lines.length) { if (auto) await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? finVoidOps(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); FX7_X = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ return; }
     const rs = restore && Array.isArray(restore.lines) ? restore.lines.filter(Boolean) : [];
-    if (auto || rs.length) { /* keep the recorded numbers of the lines that did not change (audit2 money R2: on a restore, a line a person's form had taken
+    /* audit2 money W1 R2 (fa1-d): on a day >= m1from a work that comes back on the automatic invoice (removed «back to the automatic invoice», a free mark
+       taken off, a linked quantity lowered, a form moved away) keeps the amounts it was recorded with: after the live automatic invoice and a restore,
+       its own recorded line is looked up by its work link in the records the day keeps — the automatic invoice's m1a, the m1a of a person's form that
+       replaced it in place, an automatic invoice xlAuto voided, and restore.rec (a moved form's record) — newest first; same service and doctor only.
+       A part of a recorded line (a smaller quantity) keeps the recorded unit price and its share of the recorded amount and doctor share. */
+    const R2 = [];
+    if (M1D && !reprice) { const ml = v => { const m = v && v.m1a ? parse(v.m1a, null) : null; return m && Array.isArray(m.lines) ? m.lines.filter(Boolean) : []; };
+      if (restore && Array.isArray(restore.rec)) R2.push(...restore.rec.filter(Boolean)); if (auto) R2.push(...ml(auto)); human.forEach(v => R2.push(...ml(v)));
+      (await db.prepare(`SELECT m1a FROM fin_inv WHERE plan=? AND day=? AND by='خودکار' AND st='void' AND m1a IS NOT NULL ORDER BY no DESC`).bind(plan, day).all()).results.forEach(v => R2.push(...ml(v))); }
+    if (auto || rs.length || R2.length) { /* keep the recorded numbers of the lines that did not change (audit2 money R2: on a restore, a line a person's form had taken
         gets its recorded line back — the restored invoice keeps its recorded tariff, amount and doctor share) */
       /* audit2 money R3 (b): the live automatic invoice's own lines come first (a line still on it keeps exactly what it has now — a later re-pricing or a
          corrected doctor is never undone by a restore), then the record newest first (the version a person's form took off last) */
@@ -107,18 +116,23 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false).
          audit2 money R4 (b): the same identity with the same service, doctor and quantity is taken first — a live line that holds only part of a day
          work's quantity never hides the recorded line with the whole quantity (that one keeps its recorded tariff and share) */
-      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && key(z) === key(l) && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : false) : null; });
+      const part = (z, l) => M1D && z.svc === l.svc && z.payee === l.payee && Number(z.qty) > (Number(l.qty) || 0) && (Number(l.qty) || 0) > 0 ? { part: z } : false; /* audit2 money W1 R2: a part of the same recorded work (a larger quantity is a changed work: priced as new) */
+      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && key(z) === key(l) && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : part(z, l)) : null; });
+      lines.forEach((l, i) => { const id = idOf(l); if (M[i] !== null || !id || !R2.length) return; const j = R2.findIndex(z => idOf(z) === id && z.svc === l.svc && z.payee === l.payee && Number(z.qty) >= (Number(l.qty) || 0)); if (j >= 0) { const z = R2.splice(j, 1)[0]; M[i] = key(z) === key(l) ? z : part(z, l) || null; } });
       /* the rest (and rows recorded before identities were kept): the same text first, then the same service, doctor and quantity */
       lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l) && z.why === why(l)); });
       lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l)); });
       lines.forEach((l, i) => { if (M[i] === null && !l.ref) M[i] = pick(z => !z.ref && key(z) === key(l)); }); /* a corrected tooth number: still the same service, doctor and quantity (never the line of another day work) */
-      lines.forEach((l, i) => { const z = M[i]; if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
+      lines.forEach((l, i) => { const z = M[i]; if (z && z.part) { const p = z.part, q = Number(l.qty) || 0, q0 = Number(p.qty) || 1; if (reprice) return;
+          if (sl[i].price === undefined || sl[i].price === '') { l.price = p.price; l.amtFix = Math.round((Number(p.amt) || 0) * q / q0); }
+          if (!p.fee0 && !l.fee0 && !cl.has(l.payee)) l.feeFix = Math.round((Number(p.fee) || 0) * q / q0); return; }
+        if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
         if (!z || reprice) return;
         if (sl[i].price === undefined || sl[i].price === '') { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
         if (!z.fee0 && !l.fee0 && !cl.has(l.payee)) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one */ });
     }
     const d = parse(o.data, {}) || {}, h = d.h || {};
-    const R0 = !auto && restore ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
+    const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
     const r = await finInvSave(db, { by: 'خودکار', inv: { id: auto ? auto.id : '', day, plan, lines, discC: auto ? auto.discC : R0 ? Number(R0.discC) || 0 : 0, discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);

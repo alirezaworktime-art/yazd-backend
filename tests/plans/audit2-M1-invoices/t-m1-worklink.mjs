@@ -121,6 +121,90 @@ try {
     finally { h.sql(`update kv set v='${k0}' where k='m1from'`); }
   });
 
+  /* ================= round 2 (verifier findings) ================= */
+  const docs = () => h.sql(`select id, name from fin_payee where kind='doctor' and active=1 order by name`);
+  const nowAt = (ms = 0) => new Date(Date.now() + h.off() * 864e5 + ms).toISOString();
+  /* R2-1: a retried new form (same sendId, first answer lost) is answered «already saved», never refused by its own quantity */
+  await blk(async () => {
+    const id = await mk('آزمایشی تکرار ارسال'); await h.must('surgery', 'surgSave', surgQ(id)); const S = await sug(id), one = S.find(l => /^t:/.test(l.wk)), sid = uuid();
+    const q = { id: '', sendId: sid, day: h.today(), plan: id, lines: [Object.assign(lnQ([one])[0], { price: '' })], note: 'یک' };
+    const r1 = await accSave(q), r2 = await accSave(q), V = live(id).filter(v => v.by !== 'خودکار');
+    ok(r1.ok && r2.ok && r2.dup && r2.id === r1.id && V.length === 1 && (await once(id)).ok, 'W1 R2-1: the same sendId again is answered «already saved» (dup), one form, every work billed once', [r1, r2, V.length]);
+  });
+  /* R2-2: reception / the consultant may not set a free mark (a 100% discount); removing back to the automatic invoice is allowed */
+  await blk(async () => {
+    const id = await mk('آزمایشی رایگان منشی'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], one = a.lines.find(l => /^t:/.test(l.wk)), rest = a.lines.filter(l => l !== one);
+    const r1 = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(rest), fr: [{ wk: one.wk, qty: 1 }], pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } });
+    const r1c = await h.call('consultant', 'finInvSave', { by: 'مشاور', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(rest), fr: [{ wk: one.wk, qty: 1 }], pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } });
+    ok(r1.ok === false && /فقط حسابدار/.test(r1.error || '') && r1c.ok === false && /فقط حسابدار/.test(r1c.error || '') && JSON.stringify(live(id).map(v => v.lines)) === JSON.stringify([a.lines]), 'W1 R2-2: a free mark from reception or the consultant is refused with a Persian message; nothing written', [r1, r1c]);
+    const r2 = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(rest), pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } }), V = live(id), au = autoOf(id);
+    ok(r2.ok && au.length === 1 && au[0].lines.length === 1 && au[0].lines[0].wk === one.wk && au[0].lines[0].amt === one.amt && sum(V) === sum([a]) && (await once(id)).ok, 'W1 R2-2: reception removing the line back to the automatic invoice: billed once at its recorded amount', V.map(v => [v.by, v.total, v.lines.map(l => [l.wk, l.amt])]));
+  });
+  /* R2-3: twin prosthesis sessions (same type and doctor, one day) have stable ids (their own session), not list positions; removing session 1 flags
+     the form's link and never moves it to session 2 */
+  await blk(async () => {
+    const id = await mk('آزمایشی دو جلسه‌ی همسان'); await h.must('surgery', 'surgSave', surgQ(id)); await h.travel(100);
+    try { const d = docs()[0], pr = JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros || 'null') || { stage: 'heal', log: [] };
+      pr.sess = (pr.sess || []).concat([{ at: nowAt(0), day: h.today(), by: d.name, work: 'fix', ty: 'fix', pt: {}, amt: 5000000 }, { at: nowAt(1500), day: h.today(), by: d.name, work: 'fix', ty: 'fix', pt: {}, amt: 3000000 }]);
+      h.sql(`update plans set pros='${JSON.stringify(pr).replace(/'/g, "''")}' where id='${id}'`); await trig(id);
+      const S = await sug(id), F2 = S.filter(l => l.name === 'اصلاحیه'), a1 = F2.find(l => /amt=5000000/.test(l.why)), a2 = F2.find(l => /amt=3000000/.test(l.why));
+      ok(F2.length === 2 && a1 && a2 && a1.wk !== a2.wk && !/#/.test(a1.wk + a2.wk) && /@P/.test(a1.wk) && /@P/.test(a2.wk), 'W1 R2-3: two «اصلاحیه» sessions of one doctor get their own session ids (no #2 by position)', F2.map(l => [l.wk, l.why]));
+      const m = await accSave({ id: '', day: h.today(), plan: id, lines: [{ svc: a1.svc, payee: a1.payee, qty: 1, price: 5000000, wk: a1.wk }], note: 'جلسه‌ی ۱' });
+      const au0 = autoOf(id), l0 = au0.flatMap(v => v.lines).filter(l => l.name === 'اصلاحیه');
+      ok(m.ok && l0.length === 1 && l0[0].wk === a2.wk && l0[0].amt === 3000000 && (await once(id)).ok, 'W1 R2-3: the form holds session 1; the automatic invoice bills session 2 (3,000,000)', l0.map(l => [l.wk, l.amt]));
+      const p2 = JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros); p2.sess = p2.sess.filter(z => !(z.ty === 'fix' && z.amt === 5000000)); h.sql(`update plans set pros='${JSON.stringify(p2).replace(/'/g, "''")}' where id='${id}'`); await trig(id);
+      const S2 = await sug(id), b2 = S2.find(l => l.name === 'اصلاحیه'), M = live(id).find(v => v.id === m.id), l1 = autoOf(id).flatMap(v => v.lines).filter(l => l.name === 'اصلاحیه');
+      ok(b2 && b2.wk === a2.wk && M.wkw && M.wkw.length === 1 && /اصلاحیه/.test(M.wkw[0]) && l1.length === 1 && l1[0].wk === a2.wk && l1[0].amt === 3000000,
+        'W1 R2-3: session 1 removed — session 2 keeps its id, the form\'s link is flagged (lasting warning), session 2 stays billed on the automatic invoice (3,000,000)', [b2 && b2.wk, M.wkw, l1.map(l => [l.wk, l.amt])]); }
+    finally { await h.travel(-100); }
+  });
+  /* R2-4: correcting the surgery session's doctor keeps every work's id — the form's links still hold, nothing is billed twice */
+  await blk(async () => {
+    const id = await mk('آزمایشی پزشک عوض‌شده'); await h.must('surgery', 'surgSave', surgQ(id));
+    { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.s = Object.assign({}, z.s, { gbr: { sel: ['UR5'] } }); putSurg(id, g); await trig(id); } /* a GBR by the session's surgeon */
+    const a = autoOf(id)[0];
+    const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'اصلاح حسابدار' }), S0 = await sug(id);
+    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], sp = (S0.find(l => /^t:/.test(l.wk)) || {}).payee, cur = S0.find(l => /^s:/.test(l.wk) && l.payee && l.payee === sp), other = docs().find(d => d.id !== sp);
+    ses.by = other.name; putSurg(id, sg); await trig(id);
+    const S1 = await sug(id), F = live(id).find(v => v.id === a.id), au = autoOf(id);
+    ok(e.ok && cur && S1.some(l => l.wk === cur.wk && l.payee !== cur.payee) && !F.wkw && au.length === 1 && au[0].lines.length === 1 && au[0].lines[0].svc === svc('GBR 2').id && (await once(id)).ok,
+      'W1 R2-4: the session\'s doctor corrected — ' + (cur && cur.wkn) + ' keeps its id; the form still holds it (no warning, not billed again)', [cur && cur.wk, S1.map(l => [l.wk, l.payee]), F.wkw, au.map(v => v.lines.map(l => l.name))]);
+  });
+  /* R2-5: moving a linked form to another day is refused; moved without links, the old day's works go back on its automatic invoice at the recorded amounts */
+  await blk(async () => {
+    const id = await mk('آزمایشی تاریخ عوض‌شده'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], d0 = a.day; await h.travel(1);
+    try { const d1 = h.today();
+      const e = await accSave({ id: a.id, day: d0, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' }); const F = live(id).find(v => v.id === a.id);
+      const r1 = await accSave({ id: a.id, day: d1, plan: id, lines: lnQ(F.lines), note: 'روز دیگر' });
+      ok(e.ok && r1.ok === false && /تاریخ/.test(r1.error || '') && /بدون کار/.test(r1.error || '') && live(id).find(v => v.id === a.id).day === d0, 'W1 R2-5: a linked form moved to another day is refused (Persian message); nothing changed', r1);
+      const r2 = await accSave({ id: a.id, day: d1, plan: id, lines: lnQ(F.lines).map(l => Object.assign(l, { wk: '' })), note: 'روز دیگر بدون پیوند' }), V = live(id), au = V.filter(v => v.by === 'خودکار' && v.day === d0);
+      const A0 = Object.fromEntries(a.lines.map(l => [l.wk, l.amt])), okAmt = au.length === 1 && au[0].lines.length === a.lines.length && au[0].lines.every(l => A0[l.wk] === l.amt);
+      ok(r2.ok && V.find(v => v.id === a.id).day === d1 && okAmt && au[0].total === a.total, 'W1 R2-5: moved without links — the old day\'s automatic invoice is rebuilt with every work at its recorded amount', [r2, au.map(v => [v.total, v.lines.map(l => [l.wk, l.amt])]), a.total]); }
+    finally { await h.travel(-1); }
+  });
+  /* R2-6: «back to the automatic invoice» after a tariff change keeps the recorded amount and doctor share (fa1-d), also for a lowered quantity */
+  await blk(async () => {
+    const id = await mk('آزمایشی برگشت پس از تعرفه'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], one = a.lines.find(l => /^t:/.test(l.wk));
+    const e0 = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' });
+    h.sql(`update fin_svc set price=price+7000000 where price>0`); h.sql(`update fin_fee set amount=amount+1000000 where amount>0`);
+    try { const F = live(id).find(v => v.id === a.id), e1 = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(F.lines.filter(l => l.wk !== one.wk)), note: 'برگشت' }), au = autoOf(id), al = au.length ? au[0].lines.find(l => l.wk === one.wk) : null;
+      ok(e0.ok && e1.ok && al && al.amt === one.amt && al.price === one.price && al.fee === one.fee && (await once(id)).ok, 'W1 R2-6: the implant removed back to the automatic invoice after a tariff change keeps its recorded amount and doctor share', [one.amt, one.fee, al]);
+      const id2 = await mk('آزمایشی کاهش تعداد'), g2 = svc('GBR 2'); await h.call('staff', 'finXlWork', { op: 'add', plan: id2, svc: g2.id, qty: 2, doc: docP(), by: 'منشی' }); const b = autoOf(id2)[0], w0 = b.lines[0];
+      const f1 = await accSave({ id: b.id, day: b.day, plan: id2, lines: lnQ(b.lines), note: 'جای خودکار' }); h.sql(`update fin_svc set price=price+1000000 where id='${g2.id}'`);
+      const f2 = await accSave({ id: b.id, day: b.day, plan: id2, lines: lnQ(b.lines).map(l => Object.assign(l, { qty: 1 })), note: 'یکی' }), a2 = autoOf(id2), x2 = a2.length ? a2[0].lines[0] : null;
+      ok(f1.ok && f2.ok && x2 && x2.qty === 1 && x2.amt === Math.round(w0.amt / 2) && x2.price === w0.price && x2.fee === Math.round(w0.fee / 2) && (await once(id2)).ok, 'W1 R2-6: a linked quantity lowered 2 → 1: the unit back on the automatic invoice keeps the recorded unit price and its share', [w0, x2]); }
+    finally { h.sql(`update fin_svc set price=price-7000000 where price>7000000`); h.sql(`update fin_fee set amount=amount-1000000 where amount>1000000`); h.sql(`update fin_svc set price=price-1000000 where id='${svc('GBR 2').id}'`); }
+  });
+  /* R2-7: reception editing the automatic invoice in place: each line keeps the recorded amount of its own work (two implants of one service and doctor) */
+  await blk(async () => {
+    const id = await mk('آزمایشی منشی دو ایمپلنت'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], T = a.lines.filter(l => /^t:/.test(l.wk));
+    const pairs = T.filter(x => T.some(y => y !== x && y.svc === x.svc && y.payee === x.payee)); ok(pairs.length >= 2, 'W1 R2-7 setup: two implants of one service and doctor', T.map(l => [l.wk, l.svc, l.payee]));
+    const k1 = pairs[0], k2 = pairs[1], L = a.lines.map(l => l.wk === k1.wk ? Object.assign({}, l, { price: l.price + 1000, amt: l.amt + 1000 }) : l); h.sql(`update fin_inv set lines='${JSON.stringify(L).replace(/'/g, "''")}' where id='${a.id}'`);
+    const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(L.filter(l => l.wk !== k1.wk)), pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } });
+    const F = live(id).find(v => v.id === a.id), au = autoOf(id), f2 = F.lines.find(l => l.wk === k2.wk), x1 = au.length ? au[0].lines.find(l => l.wk === k1.wk) : null;
+    ok(r.ok && f2 && f2.amt === k2.amt && x1 && x1.amt === k1.amt + 1000 && (await once(id)).ok, 'W1 R2-7: ' + k2.wkn + ' keeps its own recorded amount; ' + k1.wkn + ' goes back to the automatic invoice at its own recorded amount', [f2 && f2.amt, k2.amt, x1 && x1.amt, k1.amt + 1000]);
+  });
+
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw, vh, dark) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };
@@ -146,6 +230,26 @@ try {
     const fbx = await p.evaluate(inside('#fiSheet .fifrc', '#fiSheet .in')); ok(fbx && fit, 'page ' + tag + ': the list and the free marks stay inside the sheet', [fit, fbx]); await shot(p, 'free-' + tag);
     await p.click('#fiSheet [data-fifr="0"]'); await W(300); ok(await p.evaluate(() => !(FIN.inv.fr || []).length && !document.querySelector('#fiSheet .fifr')), 'page ' + tag + ': the free mark can be taken off again');
     await cx.close(); }); }
+  /* round 2 page: a saved form opened for editing keeps its links and free marks even when «ذخیره» is pressed before the day's works have loaded
+     (the save sends what is stored), and the removal question is asked in that window too */
+  await blk(async () => { const { cx, p } = await login('accountant', 1400, 900, false);
+    const F = live(pidPage).find(v => v.by !== 'خودکار'), wl = F.lines.find(l => l.wk);
+    const r = await p.evaluate(async ([F, wl]) => { const keep = api; window.__w1 = null;
+      api = (a, b) => a === 'finSuggest' ? new Promise(() => { }) : a === 'finInvSave' ? (window.__w1 = b, Promise.reject(new Error('آزمون'))) : keep(a, b); /* the works never load */
+      fiOpen({ id: F.id, day: F.day, plan: F.plan, pname: F.pname, nid: '', phone: '', pfile: '', note: 'یادداشت', discC: 0, discD: 0, parts: 0, lines: F.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk, wkn: l.wkn })), fr: [{ wk: wl.wk, qty: 1, wkn: wl.wkn }], wkw: [] });
+      await new Promise(r => setTimeout(r, 200)); const wkOn = FIN.inv.wkOn; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 300));
+      const sent = window.__w1 && window.__w1.inv, i = FIN.inv.lines.findIndex(l => l.wk); document.querySelector(`#fiSheet [data-fidel="${i}"]`).click(); await new Promise(r => setTimeout(r, 300));
+      const q = document.getElementById('fiDelSh'), asked = !!q && !q.hidden; if (asked) document.getElementById('fiDelNo').click(); api = keep;
+      return { wkOn, n: sent ? sent.lines.filter(l => l.wk).length : -1, all: F.lines.filter(l => l.wk).length, fr: sent ? sent.fr : null, asked, kept: FIN.inv.lines.length === F.lines.length } }, [F, wl]);
+    ok(r.wkOn === false && r.n === r.all && r.n > 0 && r.fr && r.fr.length === 1 && r.fr[0].wk === wl.wk && r.asked && r.kept, 'page R2: saving before the works load sends every stored link and the free mark; removing a linked line still asks', r);
+    await cx.close(); });
+  for (const [vw, vh] of [[1400, 900], [375, 812]]) await blk(async () => { const { cx, p } = await login('staff', vw, vh, false);
+    await p.evaluate(([i, d]) => xfOpenId(i, d), [pidPage, h.today()]); await W(1500);
+    await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fidel]')].find(x => { const l = FIN.inv.lines[+x.dataset.fidel]; return l && l.wk && fiW(l.wk) }); b.scrollIntoView({ block: 'center' }); b.click() }); await W(500);
+    const q = await p.evaluate(() => { const s = document.getElementById('fiDelSh'), r = s && s.querySelector('.in').getBoundingClientRect(), B = s ? [...s.querySelectorAll('.fidelc .btn')] : [], c = s && s.querySelector('.fidelc');
+      return { open: s && !s.hidden, free: !!document.getElementById('fiDelFree'), note: s ? (s.querySelector('.note') || {}).textContent || '' : '', dir: s ? getComputedStyle(s.querySelector('.in')).direction : '', nb: B.length, full: B.length === 1 && Math.abs(B[0].getBoundingClientRect().width - c.getBoundingClientRect().width) < 2, inView: !!r && r.left >= -1 && r.right <= innerWidth + 1, noClip: B.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1) } });
+    ok(q.open && !q.free && /فقط حسابدار/.test(q.note) && q.dir === 'rtl' && q.nb === 1 && q.full && q.inView && q.noClip, 'page R2 reception ' + vw + ': the removal question offers only «برگشت به صورتحساب خودکار» (full width), says free is the accountant\'s, RTL, not clipped', q);
+    await shot(p, 'ask-staff-' + vw); await cx.close(); });
   ok(!PE.length, 'no page errors', PE);
 } catch (e2) { console.log('ERR', String(e2 && e2.stack || e2).slice(0, 900)); bad++ }
 try { if (br) await br.close(); } catch (e) { }
