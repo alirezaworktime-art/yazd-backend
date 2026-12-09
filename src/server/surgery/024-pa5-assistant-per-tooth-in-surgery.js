@@ -280,15 +280,17 @@ async function finSuggest(db, req) {
     W.forEach(w => { if (!w.sname) return; r.lines.push({ svc: w.svc, name: w.sname, qty: Number(w.qty) || 1, payee: w.doc || '', init: w.init || '', why: 'کار امروز' + (w.note ? ' · ' + w.note : ''), ref: 'w:' + w.id /* the work's own id: the automatic invoice finds its recorded line by it */ }); });
     const ext = byName('EXT IMPLANT');
     /* audit2 money W3: on a day >= m1from the sedation and the extractions of each session stay that session's own lines (never merged with another
-       session's, never only the first session's); an extraction line's key is its session and its teeth (not the assistant's name, which a correction
-       may change). Days before m1from: as before. */
+       session's, never only the first session's).
+       audit2 money W4: an extraction line's key is its session and its payee (the assistant's payee id; an unknown name by its normalised text) — never
+       its teeth, so adding / removing a tooth keeps the work (only the extra unit is billed, like GBR / pontic). Moving a tooth to another assistant is
+       a change of who is paid: that assistant's work is new and an over-held line of the first gets the lasting warning. Days before m1from: as before. */
     const M1D = day >= await m1From(db);
     for (const ses of (sg.sessions || [])) {
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
       const sk = wkSK(ses);
       if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id && (!M1D || l.wkb === sk))) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk }); }
       const w = p5Who(ses, 'ext'); if (!w || !ext) continue;
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(keys.slice().sort().join(',')) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '') && (!M1D || String(l.wkb || '').startsWith(sk + '.'))); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb }); });
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + (p ? p.id : 'n' + wkH(normN(name))) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '') && (!M1D || l.wkb === kb)); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb }); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */

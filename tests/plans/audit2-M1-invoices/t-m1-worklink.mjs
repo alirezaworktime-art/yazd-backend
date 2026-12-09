@@ -265,6 +265,47 @@ try {
     finally { h.sql(`insert or replace into kv (k, v, t) values ('m1from', '${k0}', 0)`); }
   });
 
+  /* ===== W4 (verifier round 4) ===== */
+  /* W4-1: an extraction's work id is its session and its payee — never its teeth. A correction that adds a tooth keeps the id (only the new unit is
+     billed); moving a tooth to another assistant makes that assistant's work new (billed once on the automatic invoice), the first keeps its id */
+  await blk(async () => {
+    const id = await mk('آزمایشی کشیدن دندان'); await h.must('surgery', 'surgSave', surgQ(id)); const [dA, dB] = docs();
+    const setS = (ext, gbr, st) => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel: ext }, gbr: { sel: gbr } }); z.sa = { ext: dA.name }; if (st) z.st = { ext: st }; else delete z.st; putSurg(id, g); };
+    setS(['UR8', 'UL8'], ['UR5']); await trig(id);
+    const S = await sug(id), X = KW(S, 'EXT IMPLANT'), G = KW(S, 'GBR 1');
+    ok(X.length === 1 && X[0].qty === 2 && X[0].payee === dA.id && G.length === 1, 'W4-1: the session\'s two extractions are one work (EXT × 2, its assistant)', S.map(l => [l.wk, l.qty, l.payee]));
+    const a = autoOf(id)[0], e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' });
+    ok(e.ok && !autoOf(id).length && (await once(id)).ok, 'W4-1: the in-place form links EXT × 2 and GBR × 1; nothing on an automatic invoice', [e, autoOf(id).length]);
+    setS(['UR8', 'UL8', 'LR8'], ['UR5', 'UL5']); await trig(id); /* (a) a forgotten extraction and a second GBR added (savedAt kept) */
+    const S1 = await sug(id), X1 = KW(S1, 'EXT IMPLANT'), G1 = KW(S1, 'GBR 1'), F1 = live(id).find(v => v.id === a.id), u1 = units(live(id)), o1 = await once(id);
+    ok(X1.length === 1 && X1[0].wk === X[0].wk && X1[0].qty === 3 && G1[0].wk === G[0].wk && !F1.wkw && u1[X[0].wk] === 3 && u1[G[0].wk] === 2 && o1.ok,
+      'W4-1 (a): one extraction added — EXT keeps its id (like GBR); the form still holds 2, only the new 1 is billed on the automatic invoice (3 for 3, no false «gone» warning)', [X1.map(l => [l.wk, l.qty]), X[0].wk, F1.wkw, u1, o1.bad]);
+    setS(['UR8', 'UL8', 'LR8'], ['UR5', 'UL5'], { UL8: dB.name }); await trig(id); /* (b) UL8 was done by another assistant */
+    const S2 = await sug(id), X2 = KW(S2, 'EXT IMPLANT'), F2 = live(id).find(v => v.id === a.id), o2 = await once(id), xa = X2.find(l => l.payee === dA.id), xb = X2.find(l => l.payee === dB.id);
+    const ex = live(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0);
+    ok(xa && xb && xa.wk === X[0].wk && xa.qty === 2 && xb.qty === 1 && xb.wk !== xa.wk && !F2.wkw && ex === 3 && o2.ok,
+      'W4-1 (b): one tooth moved to another assistant — the first assistant\'s work keeps its id (2, held by the form), the second\'s is its own work billed once: 3 extractions billed for 3', [X2.map(l => [l.wk, l.qty, l.payee]), F2.wkw, ex, o2.bad]);
+    setS(['UR8'], ['UR5', 'UL5']); await trig(id); /* (c) two extractions taken out again */
+    const F3 = live(id).find(v => v.id === a.id), ex3 = autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).length;
+    ok(F3.wkw && F3.wkw.some(t => /EXT IMPLANT/.test(t) && /2/.test(t)) && ex3 === 0, 'W4-1 (c): extractions taken out — the form holding more than were done gets the lasting warning; nothing else billed', [F3.wkw, ex3]);
+  });
+  /* W4-2: a doctor's correction (m42d) that fails puts the old session back with its own save time — every work keeps its id; the form linked to the
+     session still holds it (no false «gone» warning, nothing billed again) */
+  await blk(async () => {
+    const id = await mk('آزمایشی اصلاح ناموفق'); await h.must('surgery', 'surgSave', surgQ(id));
+    const n = sesOf(id).sessions.length, s0 = sesOf(id).sessions[n - 1].savedAt, a = autoOf(id)[0], S0 = await sug(id);
+    const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' }), t0 = live(id).find(v => v.id === a.id).total;
+    ok(e.ok && !autoOf(id).length && s0, 'W4-2: the in-place form links every work of the session', [e, autoOf(id).length, s0]);
+    /* the corrected session's write fails inside surgSave, after the delete step (a test-only database trigger refuses a session carrying the marker) */
+    h.sql(`create trigger if not exists w4fail before update of surg on plans when new.surg like '%W4FAIL%' begin select raise(abort, 'w4 test'); end`);
+    let r; try { const q = surgQ(id); q.session.by = 'W4FAIL ' + (q.session.by || ''); q.session.note = 'W4FAIL'; r = await h.call('surgery', 'surgEdit', Object.assign(q, { n })); }
+    finally { h.sql(`drop trigger if exists w4fail`); }
+    const s1 = sesOf(id).sessions[n - 1], F = live(id).find(v => v.id === a.id), S1 = await sug(id), o = await once(id);
+    ok(r && r.ok === false && /جلسه‌ی قبلی بدون تغییر ماند/.test(r.error || ''), 'W4-2: the failed correction says the old session stayed', r);
+    ok(s1 && s1.savedAt === s0 && S1.length === S0.length && S1.every(l => S0.some(x => x.wk === l.wk)) && !F.wkw && !autoOf(id).length && F.total === t0 && o.ok,
+      'W4-2: the old session is back with its own save time — every work keeps its id; the form still holds all; nothing billed again', [s0, s1 && s1.savedAt, S1.map(l => l.wk), S0.map(l => l.wk), F.wkw, autoOf(id).map(v => v.lines.map(l => l.name)), o.bad]);
+  });
+
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw, vh, dark) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };
