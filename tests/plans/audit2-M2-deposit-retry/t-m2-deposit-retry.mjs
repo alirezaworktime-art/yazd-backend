@@ -147,6 +147,20 @@ try {
     const n14 = 'آزمایشی بیعانه بی‌زمان طرح', a14 = await h.add(n14); await h.plan(a14, n14); await h.confirm(a14, n14, 'book'); h.sql(`update plans set createdAt='' where id='${a14}'`);
     r = await qa(a14, at19); ok(r.ok === false && /پیش از ثبت/.test(r.error) && pays(a14).length === 0, 'R2-B: a plan with no first-save time: a past receipt day is refused', [r, pays(a14)]);
     r = await qa(a14, new Date(N() - 60e3).toISOString()); ok(r.ok && depRows(a14).length === 1, 'R2-B: a plan with no first-save time: a receipt time today is recorded', [r, depRows(a14)]);
+    // R3-B (round 3): the page sends its own clock at send time (sentAt); the server corrects rcvAt by the device clock's difference before the window
+    const qs = (id, rcvAt, sentAt) => h.call('consultant', 'payAdd', { id, pid: 'dep-' + id.slice(0, 36) + '-f', rcvAt, sentAt, pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'مشاور', note: 'بیعانه' }, sendId: uuid() });
+    const n15 = 'آزمایشی بیعانه ساعت ۷ دقیقه جلو', a15 = await h.add(n15); await h.plan(a15, n15); await h.confirm(a15, n15, 'book');
+    r = await qs(a15, new Date(N() + 7 * 60e3).toISOString(), new Date(N() + 7 * 60e3 + 500).toISOString()); d8 = depRows(a15);
+    ok(r.ok && d8.length === 1 && Date.parse(d8[0].at) <= N() && N() - Date.parse(d8[0].at) < 60e3 && ev(a15) === 0, 'R3-B: device clock 7 minutes fast, deposit taken now and sent at once (sentAt): recorded now, no red bar', [r, d8]);
+    const n16 = 'آزمایشی بیعانه ساعت ۴۰ دقیقه عقب', a16 = await h.add(n16); await h.plan(a16, n16); await h.confirm(a16, n16, 'book');
+    r = await qs(a16, new Date(N() - 40 * 60e3).toISOString(), new Date(N() - 40 * 60e3 + 500).toISOString()); d8 = depRows(a16);
+    ok(r.ok && d8.length === 1 && N() - Date.parse(d8[0].at) < 60e3 && ev(a16) === 0, 'R3-B: device clock 40 minutes slow, plan first saved just now: recorded now', [r, d8]);
+    const n17 = 'آزمایشی بیعانه ساعت جلو صف', a17 = await h.add(n17); await h.plan(a17, n17); await h.confirm(a17, n17, 'book'); BD(a17);
+    r = await qs(a17, new Date(N() + 7 * 60e3 - 3 * 3600e3).toISOString(), new Date(N() + 7 * 60e3).toISOString()); d8 = depRows(a17);
+    ok(r.ok && d8.length === 1 && Math.abs(Date.parse(d8[0].at) - (N() - 3 * 3600e3)) < 60e3, 'R3-B: device 7 minutes fast, deposit queued 3 hours ago: recorded at its true time (3 hours ago)', [r, d8]);
+    const n18 = 'آزمایشی بیعانه پیش از طرح با ساعت', a18 = await h.add(n18); await h.plan(a18, n18); await h.confirm(a18, n18, 'book');
+    r = await qs(a18, new Date(N() - 864e5).toISOString(), new Date(N()).toISOString()); ok(r.ok === false && /پیش از ثبت این طرح/.test(r.error) && pays(a18).length === 0 && ev(a18) === 1, 'R3-B: with sentAt, a receipt a day before the plan was saved is still refused (red bar)', [r, pays(a18)]);
+    r = await qs(a18, new Date(N() + 3600e3).toISOString(), 'x'); ok(r.ok === false && /جلوتر/.test(r.error) && pays(a18).length === 0, 'R3-B: an unreadable sentAt: rcvAt as it came (an hour ahead refused)', [r, pays(a18)]);
   });
   /* ================= R3 #4: server — the same «ادامه درمان» session (same key) twice the same day: one session, one invoice line ================= */
   await blk(async () => {
@@ -162,6 +176,23 @@ try {
     const pt2 = Object.assign({}, pt); delete pt2[Object.keys(pt2)[0]];
     if (Object.keys(pt2).length) { r = await h.call('surgery', 'prosSess', Object.assign({ dk, sendId: uuid() }, b, { pt: pt2 })); ok(r.ok && !r.dup1 && rscr(id) === 4, 'R2-B: other teeth are another session', [r, rscr(id)]); }
     const n0 = rscr(id); r = await h.call('surgery', 'prosSess', Object.assign({ sendId: uuid() }, b, { note: 'بدون کلید' })); ok(r.ok && rscr(id) === n0 + 1, 'R3 #4: a request without a key works as before', [r, rscr(id)]);
+  });
+  /* ================= R3-B (round 3): the key holds only the picked worked teeth, not the plan's pontics nor the live-teeth fallback ================= */
+  await blk(async () => {
+    const id = await toTryin('آزمایشی ادامه کلید پونتیک'), all = IMPS(id).sort(); ok(all.length >= 2, 'R3-B setup: at least 2 implant teeth', all);
+    const w1 = all[0], f = all[all.length - 1], dk = 'm61|' + h.today() + '|pon123abc';
+    const ptOf = (teeth, live) => { const pr = P(id), pt = {}; Object.keys(pr.map || {}).forEach(k => { if (pr.map[k] === 'p') pt[k] = 'p' }); (teeth.length ? teeth : live).forEach(k => pt[k] = 'a'); return pt };
+    const b = { id, work: 'rscr', result: 'redo', note: 'اصلاح', by: 'دکتر الف' };
+    let r = await h.call('surgery', 'prosSess', Object.assign({ dk, sendId: uuid(), pt: ptOf([w1], all), dkt: [w1] }, b)); ok(r.ok && !r.dup1 && rscr(id) === 1, 'R3-B setup: device A records the session on one tooth', r);
+    r = await h.call('surgery', 'prosSess', Object.assign({ dk, sendId: uuid(), pt: ptOf([], all), dkt: [] }, b, { result: 'ok' })); ok(r.ok && !r.dup1 && rscr(id) === 2, 'R3-B setup: a session with no teeth picked (live-teeth fallback)', r);
+    let x = await h.call('surgery', 'prosAct', { op: 'fail', cont: 1, id, teeth: [f], note: '', by: 'دکتر الف', sendId: uuid() }); ok(x.ok, 'R3-B setup: failure on another tooth', x);
+    x = await h.call('surgery', 'm61', { op: 'pon', id, teeth: [f], by: 'دکتر الف', sendId: uuid() }); ok(x.ok && (P(id).map || {})[f] === 'p', 'R3-B setup: that tooth becomes a pontic the same visit', [x, P(id).map]);
+    const ptB = ptOf([w1], all); ok(ptB[f] === 'p', 'R3-B setup: the pt of device B now holds the pontic', ptB);
+    const bl = await bill(id);
+    r = await h.call('doctor', 'prosSess', Object.assign({ dk, sendId: uuid(), pt: ptB, dkt: [w1] }, b, { by: 'مدیر' })); ok(r.ok && r.dup1 && rscr(id) === 2 && await bill(id) === bl, 'R3-B: the same session from device B after a same-day pontic: dup1 (asked), no second session or invoice line', [r, rscr(id)]);
+    r = await h.call('doctor', 'prosSess', Object.assign({ dk, sendId: uuid(), pt: ptB }, b)); ok(r.ok && r.dup1 && rscr(id) === 2, 'R3-B: an older page (no dkt): keyed on the worked (a) teeth only — still dup1', [r, rscr(id)]);
+    r = await h.call('doctor', 'prosSess', Object.assign({ dk, sendId: uuid(), pt: ptOf([], all.filter(k => k !== f)), dkt: [] }, b, { result: 'ok' })); ok(r.ok && r.dup1 && rscr(id) === 2, 'R3-B: the same no-teeth session after the live set shrank (failure that day): dup1', [r, rscr(id)]);
+    r = await h.call('doctor', 'prosSess', Object.assign({ dk, sendId: uuid(), pt: ptOf(all.filter(k => k !== f), all), dkt: all.filter(k => k !== f) }, b, { result: 'ok' })); ok(r.ok && !r.dup1 && rscr(id) === 3, 'R3-B: picked teeth differ from none picked: another session', [r, rscr(id)]);
   });
 
   /* ================= pages ================= */
@@ -196,6 +227,7 @@ try {
     const got = await waitQ(cons.p, async () => st(id) === 'confirmed' && n >= 2 && (await qDep(cons.p)).some(o => o.err));
     ok(got && pays(id).length === 0, '#5 page: deposit not sent (network) — kept in the queue with an error, after the confirm', { st: st(id), n, q: await qDep(cons.p) });
     const ra = await cons.p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => o.payload.rcvAt)); ok(ra.length === 1 && Date.parse(ra[0]) <= Date.now() && Date.now() - Date.parse(ra[0]) < 300000, 'R3 #9 page: the queued deposit carries the time the money was received', ra);
+    const sa = await cons.p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => o.payload.sentAt)); ok(sa.length === 1 && Math.abs(Date.now() - Date.parse(sa[0])) < 300000 && Date.parse(sa[0]) >= Date.parse(ra[0]), 'R3-B page: each send carries the device clock at send time (sentAt)', sa);
     const bar = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
     ok(bar.v && /بیعانه/.test(bar.t), '#5 page: the send bar says a deposit is waiting', bar);
     await cons.p.evaluate(async ([i, nm]) => openFile(i, nm), [id, name]); await W(1500);

@@ -34,7 +34,11 @@ async function payAdd(db, req) {
   /* audit2 money R2-B (round 2): rcvAt is accepted only between the plan's first save on the server (createdAt, minus PAY_RCV_BACK) and now (plus
      PAY_RCV_FWD, a small clock difference); anything else is a wrong device clock: refused (depmiss, a lasting red bar), never recorded on a guessed day.
      A plan with no readable createdAt: only today. A resend of a deposit already recorded skips this (the base answers dup). */
-  if (depF && req.rcvAt != null && String(req.rcvAt) !== '' && !(ex && ex.st !== 'del')) { const t = Date.parse(String(req.rcvAt)); if (!Number.isFinite(t)) return miss({ ok: false, error: 'زمان دریافت بیعانه درست نیست؛ بیعانه ثبت نشد.' });
+  /* audit2 money R3-B (round 3): rcvAt comes from the device clock; a page that also sends its own clock at send time (sentAt) has rcvAt moved by the
+     difference between this server's clock and the device's (Date.now() - sentAt) before the window applies, so a device clock minutes or hours off
+     still records a deposit taken now on now (and one taken earlier, then sent, at its true time). Without a readable sentAt: rcvAt as it came. */
+  if (depF && req.rcvAt != null && String(req.rcvAt) !== '' && !(ex && ex.st !== 'del')) { let t = Date.parse(String(req.rcvAt)); if (!Number.isFinite(t)) return miss({ ok: false, error: 'زمان دریافت بیعانه درست نیست؛ بیعانه ثبت نشد.' });
+    { const s = req.sentAt != null && String(req.sentAt) !== '' ? Date.parse(String(req.sentAt)) : NaN; if (Number.isFinite(s)) t += Date.now() - s; }
     if (t > Date.now() + PAY_RCV_FWD || tehranDay(new Date(t)) > tehranDay()) return miss({ ok: false, error: 'زمان دریافت بیعانه از الان جلوتر است (ساعت دستگاه درست نیست)؛ بیعانه ثبت نشد. حسابدار آن را در «پرداخت‌ها» با روز درست ثبت کند.' });
     const o0 = await db.prepare('SELECT createdAt FROM plans WHERE id=?').bind(String(req.id)).first(), c0 = Date.parse(String((o0 && o0.createdAt) || ''));
     if (o0 && (Number.isFinite(c0) ? t < c0 - PAY_RCV_BACK : tehranDay(new Date(t)) !== tehranDay())) return miss({ ok: false, error: 'زمان دریافت بیعانه (' + ux2J(tehranDay(new Date(t))) + ') پیش از ثبت این طرح است (ساعت دستگاه درست نیست)؛ بیعانه ثبت نشد. حسابدار آن را در «پرداخت‌ها» با روز درست ثبت کند.' });

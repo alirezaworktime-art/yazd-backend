@@ -10,8 +10,12 @@ const L5_W = { impr: 'قالب‌گیری', rscr: 'امتحان رزین پیچ�
    route, before any layer acts; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. A request
    without dk works as before. */
 const prosDk = req => { const k = req && typeof req.dk === 'string' ? req.dk.trim() : ''; return /^m61\|\d{4}-\d{2}-\d{2}\|[0-9a-z]{4,40}$/.test(k) ? k : ''; };
+/* audit2 money R3-B (round 3): the teeth of the key are only the worked teeth the doctor picked: dkt (the page's list; empty = none picked), else the
+   'a' teeth of pt (an older page). Never the pontic teeth of the plan nor the live-teeth fallback of pt: a failure → pontic recorded the same visit
+   (another device) changes those, and the same session would then pass as new. */
 const prosKey = (req, td) => { const pt = req && req.pt && typeof req.pt === 'object' && !Array.isArray(req.pt) ? req.pt : {};
-  const t = Object.keys(pt).map(k => tcut(k, 8) + ':' + tcut(String(pt[k]), 4)).sort().join(',');
+  const kt = Array.isArray(req.dkt) ? req.dkt.map(k => tcut(String(k), 8)) : Object.keys(pt).filter(k => pt[k] === 'a').map(k => tcut(k, 8));
+  const t = Array.from(new Set(kt)).filter(Boolean).sort().join(',');
   return 'm61|' + td + '|' + (req.work || '') + '|' + (req.ty === 'impr' ? 'impr' : '') + '|' + (req.result === 'redo' ? 'redo' : req.result === 'ok' ? 'ok' : '') + '|' + t.slice(0, 600); };
 async function prosDup(db, req) { req._pk = ''; if (!prosDk(req)) return null; const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the layers may change req) */
   if (req.force === true) return null; const o = await getRow(db, String(req.id || '')); if (!o) return null; const pr = parse(o.pros, null) || {};
