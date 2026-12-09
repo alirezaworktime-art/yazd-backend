@@ -19,6 +19,9 @@
 //     never changes a line still on the automatic invoice; the void message in تومان (net)
 //  money round 4 (R3 verifier): (a) a cover row deleted and typed again as a plain row still covers its implant after the tooth is corrected;
 //     (b) a partly covered day work of qty 2 comes back whole at its recorded amount and share after a tariff change
+//  money round 6 (R5 verifier): a line of an in-place form typed with a tooth number that was no work when saved (rt) stays the retyped row: a later
+//     implant on that number is billed on the automatic invoice (with a warning), also after the form is saved again and with the service changed;
+//     a line typed ahead with no deleted cover row holds that implant; «پیشنهاد» for a recorded work is not marked
 //  money R2: #8 Excel sheet «2» counts the balance before the day and the day's payments once per patient per day (two invoices of one day)
 // Run: node scripts/run-test.mjs tests/plans/audit2-M1-invoices/t-m1-invoices.mjs
 import { createRequire } from 'node:module';
@@ -420,6 +423,47 @@ try {
     const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: 0, discD: 0, parts: 0, pays: [], note: 'یکی دوباره' } });
     const w2 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }), V = live(id), na = V.filter(v => v.by === 'خودکار');
     ok(w.ok && w0 && e.ok && w2.ok && nSvc(na, g2.id) === 1 && nSvc(V, g2.id) === 3, 'R5 (a): the day work of 2 is still billed 2 by the form; the later day work is billed once on the automatic invoice (3 done, ' + nSvc(V, g2.id) + ' billed)', sayV(V));
+  });
+  /* ================= audit2 money round 6 (R5 verifier): a line typed with a tooth number that was no work when the form was saved ================= */
+  const tIds = L => L.flatMap(v => v.lines).map(l => (/\| دندان (\S+)/.exec(String(l.why || '')) || [])[1]).filter(Boolean);
+  const nTooth = (L, k) => tIds(L).filter(t => t === k).length, RTW = /هشدار: همین شماره در فرم دستی/;
+  const rtOf = iid => { try { return JSON.parse(h.sql(`select rt from fin_inv where id='${iid}'`)[0].rt || 'null'); } catch (e) { return 'no rt column'; } };
+  const r6retype = async (name, svcTo) => { const S = await r5setup(name), [k3, k4] = free(S.ks);
+    const fix = Object.assign(lnQ([S.t1])[0], { why: String(S.t1.why).replace(new RegExp('دندان ' + S.k1 + '$'), 'دندان ' + k3) }, svcTo ? { svc: svcTo, price: '' } : {});
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: S.a.id, day: S.a.day, plan: S.id, lines: lnQ(S.a.lines).filter(l => toothOf(l) !== S.k1).concat([fix]), discC: 0, discD: 0, parts: 0, pays: [], note: S.k1 + ' → ' + k3 } });
+    return Object.assign(S, { k3, k4, fix, e, F0: inv(S.id).find(v => v.id === S.a.id) }); };
+  await blk(async () => { /* R6: tooth k1 retyped as k3 (no work then); later the same day an implant is recorded on k3 itself */
+    const S = await r6retype('آزمایشی شماره اصلاح‌شده و همان دندان'), { id, a, k1, k2, k3, t1 } = S, V0 = live(id);
+    ok(S.e.ok && JSON.stringify(rtOf(a.id)) === JSON.stringify(['t:' + k3]) && nSvc(V0, t1.svc) === 2 && V0.length === 1, 'R6 setup: ' + k1 + ' retyped as ' + k3 + ' is marked as typed before such a work (rt); 2 placed, 2 billed', [rtOf(a.id), sayV(V0)]);
+    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار'), F = inv(id).find(v => v.id === a.id);
+    ok(w.ok && nSvc(V, t1.svc) === 3 && na.length === 1 && nTooth(na, k3) === 1 && nTooth(V, k2) === 1 && JSON.stringify(F.lines) === JSON.stringify(S.F0.lines),
+      'R6: the later implant on ' + k3 + ' is billed on the automatic invoice; the retyped row still bills ' + k1 + ' (3 placed, ' + nSvc(V, t1.svc) + ' billed, none free)', sayV(V));
+    const l3 = na[0] && na[0].lines.find(l => (/\| دندان (\S+)/.exec(l.why || '') || [])[1] === k3);
+    ok(l3 && RTW.test(l3.why) && !na[0].lines.filter(l => l !== l3).some(l => RTW.test(l.why || '')), 'R6: that automatic line carries the warning (the form shows the same number)', l3 && l3.why);
+    /* the person saves the form again unchanged (after the implant): the line keeps its meaning */
+    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(F.lines), discC: 0, discD: 0, parts: 0, pays: [], note: 'ذخیره‌ی دوباره' } });
+    const w2 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' }), V2 = live(id), na2 = V2.filter(v => v.by === 'خودکار');
+    ok(e2.ok && w2.ok && JSON.stringify(rtOf(a.id)) === JSON.stringify(['t:' + k3]) && nSvc(V2, t1.svc) === 3 && nTooth(na2, k3) === 1, 'R6: saving the form again after the implant changes nothing (rt kept; still 3 billed)', [rtOf(a.id), sayV(V2)]);
+  });
+  await blk(async () => { /* R6: the same with the line's service changed too (another brand group): the later implant on k3 is still billed */
+    const S0 = await r5setup('آزمایشی الگوی خدمت دیگر'), used = new Set(S0.a.lines.map(l => l.svc).concat([svc('GBR 2').id]));
+    const s2 = h.sql("select id from fin_svc where price>0 and rule<>'clinic' order by id").map(r => r.id).find(x => !used.has(x)) || h.sql("select id from fin_svc where price>0 order by id").map(r => r.id).find(x => !used.has(x));
+    const S = await r6retype('آزمایشی شماره و خدمت اصلاح‌شده', s2), { id, k1, k3, t1 } = S;
+    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار');
+    ok(S.e.ok && s2 && w.ok && na.length === 1 && nTooth(na, k3) === 1 && nSvc(V, t1.svc) + nSvc(V, s2) === 3, 'R6: ' + k1 + ' retyped as ' + k3 + ' with another service; the later ' + k3 + ' is billed (3 placed, ' + (nSvc(V, t1.svc) + nSvc(V, s2)) + ' billed)', [S.e, sayV(V)]);
+  });
+  await blk(async () => { /* R6: a line typed ahead for a tooth that is no work yet (no cover row deleted) stands for that implant once it is recorded */
+    const { id, a, ks, k1, t1 } = await r5setup('آزمایشی ردیف پیش از کار'), [k3] = free(ks), pre = Object.assign(lnQ([t1])[0], { why: String(t1.why).replace(new RegExp('دندان ' + k1 + '$'), 'دندان ' + k3), ref: undefined });
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).concat([pre]), discC: 0, discD: 0, parts: 0, pays: [], note: 'پیش از کار ' + k3 } });
+    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار');
+    ok(e.ok && w.ok && nSvc(V, t1.svc) === 3 && nTooth(na, k3) === 0 && nTooth(V, k3) === 1 && !V.flatMap(v => v.lines).some(l => RTW.test(l.why || '')), 'R6: the form\'s line typed ahead holds the implant ' + k3 + ' once it is recorded (3 placed, ' + nSvc(V, t1.svc) + ' billed, no warning)', sayV(V));
+  });
+  await blk(async () => { /* R6: «پیشنهاد» after the work exists is no retyped row (rt empty): R5's reading stays */
+    const { id, a, ks, k1 } = await r5setup('آزمایشی پیشنهاد پس از کار'), [k3] = free(ks);
+    const e1 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون دندان ' + k1 } });
+    const w1 = await addTooth(id, k1, k3), l3 = toothLines(live(id).filter(v => v.by === 'خودکار'), k3)[0], F = inv(id).find(v => v.id === a.id);
+    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(F.lines).concat(lnQ([l3])), discC: 0, discD: 0, parts: 0, pays: [], note: 'پیشنهاد ' + k3 } });
+    ok(e1.ok && w1.ok && l3 && e2.ok && JSON.stringify(rtOf(a.id)) === '[]' && nTooth(live(id), k3) === 1 && nTooth(live(id), k1) === 0, 'R6: a line added by «پیشنهاد» for a recorded work is not marked; ' + k1 + ' stays free (deleted on purpose)', [rtOf(a.id), sayV(live(id))]);
   });
   { const fs = await import('node:fs'), P = (process.env.FRONTEND || '') + '/src/app/scripts/finance/panel.js', s = fs.existsSync(P) ? fs.readFileSync(P, 'utf8') : '', i = s.indexOf("api('finInvVoid'"), t = i < 0 ? '' : s.slice(i, i + 900);
     ok(t && /nf\(j\.autoTotal/.test(t) && /تومان/.test(t) && !/ریال/.test(t), 'R3: the void message shows the restored invoice in تومان, as the invoice list', t.slice(0, 300)); }
