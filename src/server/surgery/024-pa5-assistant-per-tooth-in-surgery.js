@@ -279,11 +279,16 @@ async function finSuggest(db, req) {
     await xl3Init(db); const W = (await db.prepare('SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at').bind(String(req.id), day).all()).results;
     W.forEach(w => { if (!w.sname) return; r.lines.push({ svc: w.svc, name: w.sname, qty: Number(w.qty) || 1, payee: w.doc || '', init: w.init || '', why: 'کار امروز' + (w.note ? ' · ' + w.note : ''), ref: 'w:' + w.id /* the work's own id: the automatic invoice finds its recorded line by it */ }); });
     const ext = byName('EXT IMPLANT');
+    /* audit2 money W3: on a day >= m1from the sedation and the extractions of each session stay that session's own lines (never merged with another
+       session's, never only the first session's); an extraction line's key is its session and its teeth (not the assistant's name, which a correction
+       may change). Days before m1from: as before. */
+    const M1D = day >= await m1From(db);
     for (const ses of (sg.sessions || [])) {
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
-      if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id)) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: wkSK(ses) }); }
+      const sk = wkSK(ses);
+      if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id && (!M1D || l.wkb === sk))) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk }); }
       const w = p5Who(ses, 'ext'); if (!w || !ext) continue;
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: wkSK(ses) + '.' + wkH(name) }); });
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(keys.slice().sort().join(',')) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '') && (!M1D || String(l.wkb || '').startsWith(sk + '.'))); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb }); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
@@ -297,7 +302,7 @@ async function finSuggest(db, req) {
   try { pk2: { const o = await getRow(db, req.id); if (!o) break pk2; const sg = parse(o.surg, {}) || {}, day = isDay(req.day) ? req.day : tehranDay(), R = pk2Redo(sg, day), keys = Object.keys(R); if (!keys.length) break pk2;
     const id = await pk2Svc(db), base = (r.lines || []).filter(l => !(l && /^کاشت مجدد \|/.test(String(l.why || ''))));
     const sur = (r.lines || []).find(l => l && /^کاشت مجدد \|/.test(String(l.why || ''))), payee = sur ? sur.payee : ((r.lines || []).find(l => l && l.payee) || {}).payee || '';
-    keys.forEach(k => { const x = R[k]; base.push({ svc: id, name: PK2_SVC, qty: 1, price: x.rp, payee, fee0: 1, why: PK2_RI[x.ri] + ' | ' + [x.m.b, x.m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(x.m) + ' | دندان ' + k + ' | #pk2:' + k }); });
+    keys.forEach(k => { const x = R[k]; base.push({ svc: id, name: PK2_SVC, qty: 1, price: x.rp, payee, fee0: 1, wkb: x.sk /* audit2 money W3: the re-implant's own session */, why: PK2_RI[x.ri] + ' | ' + [x.m.b, x.m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(x.m) + ' | دندان ' + k + ' | #pk2:' + k }); });
     r.lines = base;
   } } catch (e) { console.error('pk2 finSuggest', e && e.message); }
   /* pk4: one line per typed prosthesis session of the day (replaces the old impression / delivery / try-in lines of that day) */

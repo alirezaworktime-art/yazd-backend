@@ -3,10 +3,12 @@
 const A6_LOGN = /^(ورود از پرونده‌ی کاغذی|ویرایش پرونده‌ی کاغذی|پرونده‌ی کاغذی؛)/;
 /* audit2: a note-only «سایر» prosthesis session and a partial crown delivery (m61DelivPart) are logged at the current stage but are never a billable step */
 const A2_NOBILL = /^(جلسه‌ی پروتز: سایر|تحویل روکش دندان )/;
-/* audit2 M1 review: the day this release first ran (kv «m1from», set once). Days before it keep the old rules (a person's form stops the automatic
-   invoice; prosthesis log rows bill as before), so a rebuild never changes a day recorded under the old code. */
+/* audit2 M1 review: the first day of the new rules (kv «m1from», set once). Days before it keep the old rules (a person's form stops the automatic
+   invoice; prosthesis log rows bill as before), so a rebuild never changes a day recorded under the old code.
+   audit2 money W3: it is the day AFTER this release first ran — on the release day itself forms and automatic invoices were already saved under the old
+   code (no work links), so that whole day stays under the old rules (a link-less form of that day is never read as «holds nothing»). */
 async function m1From(db) {
-  const td = tehranDay(); try { let v = await kvGet(db, 'm1from'); if (!isDay(v)) { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('m1from', td, Date.now()).run(); v = await kvGet(db, 'm1from'); } return isDay(v) ? v : td; } catch (e) { return td; }
+  const nx = addDays(1, tehranDay()); try { let v = await kvGet(db, 'm1from'); if (!isDay(v)) { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('m1from', nx, Date.now()).run(); v = await kvGet(db, 'm1from'); } return isDay(v) ? v : nx; } catch (e) { return nx; }
 }
 /* audit2 M1 review: fin_inv.cov — on a person's form that replaced an automatic invoice, the automatic lines the person reviewed ({svc,id,qty}); additive, idempotent */
 let M1_INIT = false;
@@ -26,17 +28,21 @@ async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await 
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN wkw TEXT').run(); } catch (e) { }
   M1_INIT = true; }
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
-   guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth (t:…), any other work by its service and the
-   recorded session / log row it comes from (s:svc@key — wkb, the session's own save time; never its doctor or its place in the list), so correcting a
-   session's doctor or removing another session never moves a link (round 2). Twins of one identity (the same tooth in two sessions of one day) each
-   get their own session key; only a line with no key at all falls back to s:svc:payee. wkn: the Persian label of the work (the page's list, warnings) */
+   guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth AND its session (t:16@key), any other work by its
+   service and the recorded session / log row it comes from (s:svc@key — wkb, the session's own save time; never its doctor or its place in the list).
+   audit2 money W3: on a day >= m1from finSuggest never merges works of two sessions (or two log rows) into one line, and the key is always part of the
+   identity (never added only while a twin exists) — so correcting a session's doctor or tooth, adding or removing another session never renames the
+   work of a session that is still there. Only a line with no key at all falls back to s:svc:payee. wkn: the Persian label (the page's list, warnings);
+   two works with the same label get «(۲)», «(۳)» … in list order (the label is text only, never the identity) */
 const wkH = v => { const s = String(v === undefined || v === null ? '' : v); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const wkSK = ses => 'S' + wkH((ses && (ses.savedAt || ses.at)) || (ses ? 'n' + ses.n : '')); /* a surgery session: its save time (kept by a correction, m42d) */
 function wkLabel(l, pe) { const t = /\| دندان (\S+)/.exec(String(l && l.why || '')), p = (pe || []).find(x => x && x.id === l.payee), q = Number(l && l.qty) || 0;
   return (t ? 'دندان ' + t[1] + ' · ' : '') + String(l && l.name || '') + (/^w:/.test(String(l && l.wk || '')) ? ' · کار امروز' : '') + (p && p.kind !== 'clinic' ? ' · ' + p.name : '') + (q > 1 ? ' × ' + q : ''); }
-function wkTag(lines, pe) { const L = lines || [], b = L.map(l => l ? xlLineId(l) || ('s:' + l.svc + (l.wkb ? '@' + l.wkb : ':' + (l.payee || ''))) : ''), n = {}, m = {};
-  b.forEach(k => { if (k) n[k] = (n[k] || 0) + 1; });
-  L.forEach((l, i) => { if (!l) return; let k = b[i]; if (n[k] > 1) { k += '@' + (l.wkb || ''); m[k] = (m[k] || 0) + 1; if (m[k] > 1) k += '#' + m[k]; } l.wk = k; l.wkn = wkLabel(l, pe); delete l.wkb; }); return lines; }
+function wkTag(lines, pe) { const L = lines || [], m = {}, nl = {}, ml = {};
+  L.forEach(l => { if (!l) return; let k = l.ref ? String(l.ref) : ''; if (!k) { const t = xlLineId(l); k = l.wkb ? (t || 's:' + l.svc) + '@' + l.wkb : t || 's:' + l.svc + ':' + (l.payee || ''); }
+    m[k] = (m[k] || 0) + 1; if (m[k] > 1) k += '#' + m[k]; /* never two works with one id (two lines of one session and service: list order) */
+    l.wk = k; l.wkn = wkLabel(l, pe); nl[l.wkn] = (nl[l.wkn] || 0) + 1; delete l.wkb; });
+  L.forEach(l => { if (!l || !(nl[l.wkn] > 1)) return; ml[l.wkn] = (ml[l.wkn] || 0) + 1; if (ml[l.wkn] > 1) l.wkn += ' (' + String(ml[l.wkn]).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + ')'; }); return lines; }
 const wkQ = v => Math.max(0, Math.min(999, Number(String(v === undefined || v === null ? '' : v).replace(/[^\d.]/g, '')) || 0));
 /* what one person's form holds: f(wk, qty, label, free) for each linked line and each free mark (a line without wk holds nothing) */
 function wkEach(v, f) { (parse(v && v.lines, []) || []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || z.name || '', 0); });
@@ -59,7 +65,9 @@ async function finSuggest0(db, req) {
   const day = isDay(req.day) ? req.day : tehranDay(), s = await settings(db), d = parse(o.data, {}), h = d.h || {}, sg = parse(o.surg, {}) || {}, pr = parse(o.pros, null);
   const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
   const byName = n => sv.results.find(x => normN(x.name) === normN(n)), payee = n => { const k = normN(n); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-  const out = [], add = (svc, qty, who, why, wkb) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '')); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why, wkb }); };
+  /* audit2 money W3: on a day >= m1from a work of one session (or log row) is never merged with the same service of another — each keeps its own line and key */
+  const M1D = day >= await m1From(db);
+  const out = [], add = (svc, qty, who, why, wkb) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '') && (!M1D || l.wkb === wkb)); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why, wkb }); };
   const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   for (const ses of (sg.sessions || [])) {
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
@@ -90,14 +98,13 @@ async function finSuggest0(db, req) {
   if (!r || r.ok === false || !Array.isArray(r.lines)) return r;
   try {
     const o = await getRow(db, req.id); if (!o) return r; const day = isDay(req.day) ? req.day : tehranDay(), sg = parse(o.surg, {}) || {}, d = parse(o.data, {}) || {}, h = d.h || {}, s = await settings(db);
-    let n = 0, by = '', pk = '';
-    for (const ses of (sg.sessions || [])) { if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N */ const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; pk = pk || wkSK(ses); } }
+    let n = 0, by = '', pk = ''; const M1D = day >= await m1From(db), G = []; /* audit2 money W3: a day >= m1from — one pontic line per session (its own doctor and key) */
+    for (const ses of (sg.sessions || [])) { if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N */ const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; pk = pk || wkSK(ses); G.push({ n: k, by: ses.by || '', pk: wkSK(ses) }); } }
     if (!n) return r;
     const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
     const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if (!svc || r.lines.some(l => l.svc === svc.id)) return r;
     const payee = nm => { const k = normN(nm); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    const w = payee(by) || payee(s.surgeon) || payee(h.doc);
-    r.lines.push({ svc: svc.id, name: svc.name, qty: n, payee: w ? w.id : '', why: 'پوینتیک (جراح)', wkb: pk });
+    (M1D ? G : [{ n, by, pk }]).forEach(g => { const w = payee(g.by) || payee(s.surgeon) || payee(h.doc); r.lines.push({ svc: svc.id, name: svc.name, qty: g.n, payee: w ? w.id : '', why: 'پوینتیک (جراح)', wkb: g.pk }); });
   } catch (e) { }
   return r;
 }

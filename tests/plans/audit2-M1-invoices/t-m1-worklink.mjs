@@ -20,6 +20,9 @@ const live = id => inv(id).filter(v => v.st === 'ok'), autoOf = id => live(id).f
 const svc = n => h.sql(`select id, name, price from fin_svc where name='${n}'`)[0];
 const docP = () => h.sql(`select id from fin_payee where kind='doctor' limit 1`)[0].id;
 const sesOf = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg), putSurg = (id, sg) => h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
+/* audit2 money W3: an implant's work id is its tooth and its session (t:16@key) */
+const isT = (w, k) => String(w || '').startsWith('t:' + k + '@'), uT = (u, k) => Object.keys(u).filter(x => isT(x, k)).reduce((a, x) => a + u[x], 0);
+const normN = v => String(v || '').replace(/\s+/g, '');
 const sum = L => L.reduce((a, v) => a + (Number(v.total) || 0), 0);
 const lnQ = L => L.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk }));
 /* units billed per work over all live invoices of the plan (by link); units of lines without a link */
@@ -42,18 +45,18 @@ try {
   /* ===== A: in-place edit; the session changes later (tooth k1 → k3): lasting warning, nothing moved; the accountant picks k3 in the list ===== */
   await blk(async () => {
     const { id, a, k1, k3, e, n0, o0, F0, w } = await goneSetup('آزمایشی پیوند دندان عوض‌شده');
-    ok(a.by === 'خودکار' && a.lines.every(l => l.wk && l.wkn) && a.lines.some(l => l.wk === 't:' + k1) && a.lines.some(l => /^s:/.test(l.wk)), 'W1 A setup: every automatic line carries its work link and label', a.lines.map(l => [l.wk, l.wkn]));
+    ok(a.by === 'خودکار' && a.lines.every(l => l.wk && l.wkn) && a.lines.some(l => isT(l.wk, k1)) && a.lines.some(l => /^s:/.test(l.wk)), 'W1 A setup: every automatic line carries its work link and label', a.lines.map(l => [l.wk, l.wkn]));
     ok(e.ok && n0 === 0 && o0.ok, 'W1 A: the in-place form holds every work; no automatic invoice', [e, o0]);
     const F = live(id).find(v => v.id === a.id), au = autoOf(id);
-    ok(w.ok && F.wkw && F.wkw.length === 1 && new RegExp('دندان ' + k1).test(F.wkw[0]) && JSON.stringify(F.lines) === JSON.stringify(F0.lines) && F.total === F0.total && au.length === 1 && units(au)['t:' + k3] === 1 && F.lines.some(l => l.wk === 't:' + k1),
+    ok(w.ok && F.wkw && F.wkw.length === 1 && new RegExp('دندان ' + k1).test(F.wkw[0]) && JSON.stringify(F.lines) === JSON.stringify(F0.lines) && F.total === F0.total && au.length === 1 && uT(units(au), k3) === 1 && F.lines.some(l => isT(l.wk, k1)),
       'W1 A: the gone implant ' + k1 + ' gets a lasting warning naming it on the form; the form is not touched; the new ' + k3 + ' is billed on the automatic invoice', [F.wkw, units(au)]);
     const ls = await h.call('accountant', 'finInvList', { from: h.today(), to: h.today() }), li = (ls.items || []).find(v => v.id === a.id);
     ok(li && li.wkw && /دندان/.test(li.wkw), 'W1 A: the invoice list carries the warning', li && li.wkw);
     const bad1 = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(F.lines), note: 'دوباره' });
     ok(bad1.ok === false && new RegExp('دندان ' + k1).test(bad1.error || ''), 'W1 A: saving the form again with the gone link is refused with a Persian message naming the tooth', bad1);
-    const L2 = lnQ(F.lines).map(l => l.wk === 't:' + k1 ? Object.assign(l, { wk: 't:' + k3 }) : l); /* the tooth changed through the list */
+    const L2 = lnQ(F.lines).map(l => isT(l.wk, k1) ? Object.assign(l, { wk: l.wk.replace('t:' + k1 + '@', 't:' + k3 + '@') }) : l); /* the tooth changed through the list */
     const e2 = await accSave({ id: a.id, day: a.day, plan: id, lines: L2, note: 'دندان ' + k3 }), F2 = live(id).find(v => v.id === a.id), au2 = autoOf(id);
-    ok(e2.ok && !F2.wkw && F2.lines.some(l => l.wk === 't:' + k3 && new RegExp('دندان ' + k3).test(l.wkn)) && au2.length === 1 && au2[0].lines.length === 1 && au2[0].lines[0].svc === svc('GBR 2').id && (await once(id)).ok,
+    ok(e2.ok && !F2.wkw && F2.lines.some(l => isT(l.wk, k3) && new RegExp('دندان ' + k3).test(l.wkn)) && au2.length === 1 && au2[0].lines.length === 1 && au2[0].lines[0].svc === svc('GBR 2').id && (await once(id)).ok,
       'W1 A: the line moved to ' + k3 + ' through the list — the warning is gone, ' + k3 + ' leaves the automatic invoice (only the day work stays); every work billed once', [e2, F2.wkw, au2.map(v => v.lines.map(l => l.name))]);
     const vd = await h.call('accountant', 'finInvVoid', { iid: a.id, note: 'آزمون', by: 'حسابدار تست' }), R = live(id);
     ok(vd.ok && R.length === 1 && R[0].by === 'خودکار' && (await once(id)).ok && !vd.left, 'W1 A: voiding the corrected form puts every current work on the automatic invoice once', [vd, R.map(v => [v.by, v.lines.map(l => l.wk)])]);
@@ -203,6 +206,63 @@ try {
     const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(L.filter(l => l.wk !== k1.wk)), pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } });
     const F = live(id).find(v => v.id === a.id), au = autoOf(id), f2 = F.lines.find(l => l.wk === k2.wk), x1 = au.length ? au[0].lines.find(l => l.wk === k1.wk) : null;
     ok(r.ok && f2 && f2.amt === k2.amt && x1 && x1.amt === k1.amt + 1000 && (await once(id)).ok, 'W1 R2-7: ' + k2.wkn + ' keeps its own recorded amount; ' + k1.wkn + ' goes back to the automatic invoice at its own recorded amount', [f2 && f2.amt, k2.amt, x1 && x1.amt, k1.amt + 1000]);
+  });
+
+  /* ===== W3: one id per recorded work — two sessions of one day are never merged; a doctor correction, a twin tooth or a removed session never renames
+     the work of a session that is still there ===== */
+  const twin = (z, ms, keep) => { const t = JSON.parse(JSON.stringify(z)), at = new Date(Date.parse(z.at || nowAt()) + ms).toISOString(); t.at = at; t.savedAt = at; t.n = (Number(z.n) || 1) + 1; t.imp = keep || {}; return t; };
+  const KW = (S, n) => S.filter(l => l.name === n);
+  /* W3-1: two sessions by one surgeon, each with GBR, a pontic, sedation and an extraction */
+  await blk(async () => {
+    const id = await mk('آزمایشی دو جلسه‌ی یک جراح'); await h.must('surgery', 'surgSave', surgQ(id)); const d0 = docs()[0];
+    { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.s = Object.assign({}, z.s, { gbr: { sel: ['UR5'] }, pon: { sel: ['UR4'] } }); z.sa = d0.name; z.savedAt = z.savedAt || z.at;
+      const z2 = twin(z, 60000); z2.s = Object.assign({}, z2.s, { gbr: { sel: ['UL5'] }, pon: { sel: ['UL4'] } }); g.sessions.push(z2); putSurg(id, g); await trig(id); }
+    const S = await sug(id), G = KW(S, 'GBR 1'), P = KW(S, 'پوینتیک'), D = KW(S, 'سدیشن 1'), X = KW(S, 'EXT IMPLANT');
+    ok(G.length === 2 && G.every(l => l.qty === 1) && G[0].wk !== G[1].wk && P.length === 2 && P[0].wk !== P[1].wk && D.length === 2 && D[0].wk !== D[1].wk && (X.length === 0 || X.length === 2 && X[0].wk !== X[1].wk) && !S.some(l => /#/.test(l.wk)),
+      'W3-1: GBR, pontic, sedation and extraction of two sessions of one surgeon are each their own line and id (never merged into the first session)', S.map(l => [l.wk, l.qty, l.wkn]));
+    ok(new Set(G.map(l => l.wkn)).size === 2 && G.some(l => /\(۲\)/.test(l.wkn)), 'W3-1: two works with the same label are told apart in the list («(۲)»)', G.map(l => l.wkn));
+    const a = autoOf(id)[0], e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' });
+    ok(e.ok && !autoOf(id).length && (await once(id)).ok, 'W3-1: the in-place form links every work of both sessions; nothing on an automatic invoice', [e, autoOf(id).length]);
+    const other = docs().find(x => normN(x.name) !== normN(sesOf(id).sessions[0].by || '') && x.id !== G[0].payee) || docs()[1];
+    { const g = sesOf(id); g.sessions[g.sessions.length - 2].by = other.name; putSurg(id, g); await trig(id); } /* (a) session 1's doctor corrected (m42d keeps savedAt) */
+    const S1 = await sug(id), F1 = live(id).find(v => v.id === a.id), au1 = autoOf(id);
+    ok(S1.filter(l => G.some(g => g.wk === l.wk)).length === 2 && !F1.wkw && au1.every(v => v.lines.every(l => l.svc === svc('GBR 2').id)) && (await once(id)).ok,
+      'W3-1 (a): session 1\'s doctor corrected — both GBR keep their ids; the form still holds both; no GBR billed again (no 3 units for 2 works)', [S1.map(l => [l.wk, l.payee]), F1.wkw, au1.map(v => v.lines.map(l => l.name))]);
+    { const g = sesOf(id); g.sessions.splice(g.sessions.length - 2, 1); putSurg(id, g); await trig(id); } /* (b) session 1 removed */
+    const S2 = await sug(id), F2 = live(id).find(v => v.id === a.id), au2 = autoOf(id), g2 = KW(S2, 'GBR 1');
+    ok(g2.length === 1 && g2[0].wk === G[1].wk && F2.wkw && F2.wkw.length >= 1 && au2.every(v => v.lines.every(l => l.svc === svc('GBR 2').id)) && (await once(id)).ok,
+      'W3-1 (b): session 1 removed — session 2\'s GBR keeps its id and stays held by the form (never billed again on the automatic invoice); only session 1\'s works are flagged', [g2.map(l => l.wk), F2.wkw, au2.map(v => v.lines.map(l => l.name))]);
+  });
+  /* W3-2: a twin tooth in a second session never renames the first session's implant (the form keeps holding it; its recorded amount never changes) */
+  await blk(async () => {
+    const id = await mk('آزمایشی دندان دوقلو'); await h.must('surgery', 'surgSave', surgQ(id)); const a = autoOf(id)[0], k = Object.keys(sesOf(id).sessions.slice(-1)[0].imp)[0], i1 = a.lines.find(l => isT(l.wk, k));
+    const id2 = await mk('آزمایشی دندان دوقلو بی‌فرم'); await h.must('surgery', 'surgSave', surgQ(id2)); const b = autoOf(id2)[0], j1 = b.lines.find(l => isT(l.wk, k));
+    const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' });
+    h.sql(`update fin_svc set price=price+7000000 where price>0`); h.sql(`update fin_fee set amount=amount+1000000 where amount>0`);
+    try {
+      for (const p of [id, id2]) { const g = sesOf(p), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; const z2 = twin(z, 60000, { [k]: Object.assign({}, z.imp[k]) }); z2.s = {}; delete z2.sa; g.sessions.push(z2); putSurg(p, g); await trig(p); }
+      const S = await sug(id), T = S.filter(l => isT(l.wk, k)), F = live(id).find(v => v.id === a.id), au = autoOf(id), ai = au.flatMap(v => v.lines).filter(l => isT(l.wk, k));
+      ok(e.ok && T.length === 2 && T.some(l => l.wk === i1.wk) && !F.wkw && ai.length === 1 && ai[0].wk !== i1.wk && (await once(id)).ok,
+        'W3-2: tooth ' + k + ' recorded again in session 2 — session 1\'s implant keeps its id; the form still holds it (no false «gone» warning); only session 2\'s implant is billed on the automatic invoice', [T.map(l => l.wk), i1.wk, F.wkw, ai.map(l => l.wk)]);
+      const B = autoOf(id2)[0], x1 = B.lines.find(l => l.wk === j1.wk), x2 = B.lines.find(l => isT(l.wk, k) && l.wk !== j1.wk);
+      ok(x1 && x1.amt === j1.amt && x1.price === j1.price && x1.fee === j1.fee && x2 && x2.price === j1.price + 7000000,
+        'W3-2 (fa1-d): the automatic invoice keeps session 1\'s implant ' + k + ' at its recorded amount and doctor share after a tariff change and a twin; the twin is priced new', [j1 && [j1.amt, j1.fee], x1 && [x1.amt, x1.fee], x2 && x2.price]);
+      { const g = sesOf(id2); g.sessions.pop(); putSurg(id2, g); await trig(id2); }
+      const B2 = autoOf(id2)[0], y1 = B2.lines.find(l => l.wk === j1.wk);
+      ok(y1 && y1.amt === j1.amt && y1.fee === j1.fee && B2.lines.filter(l => isT(l.wk, k)).length === 1, 'W3-2 (fa1-d): the twin removed — session 1\'s implant keeps its id, amount and share', y1 && [y1.wk, y1.amt, y1.fee]);
+    } finally { h.sql(`update fin_svc set price=price-7000000 where price>7000000`); h.sql(`update fin_fee set amount=amount-1000000 where amount>1000000`); }
+  });
+  /* W3-3: the release day stays under the old rules (kv m1from = the day after the first run): a form saved that day without links is never read as
+     «holds nothing», so a later automatic rebuild of that day bills nothing again */
+  await blk(async () => {
+    const k0 = h.sql(`select v from kv where k='m1from'`)[0].v; h.sql(`delete from kv where k='m1from'`);
+    try { const id = await mk('آزمایشی روز انتشار'), tm = new Date(Date.now() + h.off() * 864e5 + 3.5 * 36e5 + 864e5).toISOString().slice(0, 10);
+      await h.must('surgery', 'surgSave', surgQ(id)); const a = autoOf(id)[0], r = await h.call('accountant', 'finSuggest', { id, day: h.today() }); const kv = (h.sql(`select v from kv where k='m1from'`)[0] || {}).v;
+      const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).map(l => Object.assign(l, { qty: l.qty })), note: 'پیش از انتشار' }); await trig(id); await trig(id);
+      const V = live(id), F = V.find(v => v.id === a.id);
+      ok(kv === tm && r.wkOn === false && e.ok && !autoOf(id).length && V.length === 1 && F.total === a.total && !F.lines.some(l => l.wk),
+        'W3-3: the first run sets m1from to tomorrow; on the release day a person\'s form (no links) still stops the automatic invoice — nothing billed twice', [kv, tm, r.wkOn, V.map(v => [v.by, v.total])]); }
+    finally { h.sql(`insert or replace into kv (k, v, t) values ('m1from', '${k0}', 0)`); }
   });
 
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
