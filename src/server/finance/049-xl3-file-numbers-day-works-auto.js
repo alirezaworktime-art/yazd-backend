@@ -79,8 +79,12 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         if (!Array.isArray(C)) { L.forEach(z => pool.push({ svc: z.svc, id: idOf(z), left: Number(z.qty), k: 1 })); return; }
         const cr = C.filter(z => z && z.svc && Number(z.qty) > 0).map(z => ({ svc: z.svc, id: String(z.id || ''), left: Number(z.qty) })), lr = L.map(z => ({ svc: z.svc, id: idOf(z), left: Number(z.qty) }));
         lr.forEach(a => { if (a.id) cr.forEach(c => { if (a.left > 0 && c.left > 0 && c.id === a.id) { const t = Math.min(a.left, c.left); pool.push({ svc: a.svc, alt: c.svc, id: a.id, left: t, k: 1 }); a.left -= t; c.left -= t; } }); });
-        cr.forEach(c => { if (c.left > 0) pool.push({ svc: c.svc, id: c.id, left: c.left, k: 0 }); });
-        const q = {}; lr.forEach(z => { q[z.svc] = (q[z.svc] || 0) + z.left; }); cr.forEach(z => { q[z.svc] = (q[z.svc] || 0) - z.left; });
+        /* audit2 money R4 (a): a cover row the person deleted and typed again without its identity (a plain row of the same service) is still billed by
+           the form: that netted part of the cover row is k=1 (it covers its own identity, or another work of the service once its identity is gone); only
+           the part no form line of the service stands for is a removed row (k=0, its own identity only). A cover row of a gone identity is netted first. */
+        const q = {}; lr.forEach(z => { q[z.svc] = (q[z.svc] || 0) + z.left; });
+        cr.slice().sort((x, y) => (ids.has(x.id) ? 1 : 0) - (ids.has(y.id) ? 1 : 0)).forEach(c => { if (!(c.left > 0)) return; const t = Math.min(c.left, Math.max(0, q[c.svc] || 0));
+          if (t > 0) { pool.push({ svc: c.svc, id: c.id, left: t, k: 1 }); q[c.svc] -= t; c.left -= t; } if (c.left > 0) pool.push({ svc: c.svc, id: c.id, left: c.left, k: 0 }); });
         Object.keys(q).forEach(k => { if (q[k] > 0) pool.push({ svc: k, id: '', left: q[k], k: 1 }); }); });
       const take = (n, f) => { for (const z of pool) { if (n <= 0) break; if (z.left <= 0 || !f(z)) continue; const t = Math.min(n, z.left); z.left -= t; n -= t; } return n; };
       const need = lines.map(l => Number(l.qty) || 0), has = new Set(lines.map(l => idOf(l) + '|' + l.svc)), gone = z => !has.has(z.id + '|' + z.svc) && !(z.alt && has.has(z.id + '|' + z.alt));
@@ -112,8 +116,10 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
          corrected doctor is never undone by a restore), then the record newest first (the version a person's form took off last) */
       const old = (auto ? parse(auto.lines, []) || [] : []).concat(rs.slice().reverse()), key = l => [l.svc, l.payee, Number(l.qty)].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), why = l => tcut(l.why, 160);
       const pick = f => { const i = old.findIndex(z => z && f(z)); return i < 0 ? null : old.splice(i, 1)[0]; };
-      /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false) */
-      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : false) : null; });
+      /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false).
+         audit2 money R4 (b): the same identity with the same service, doctor and quantity is taken first — a live line that holds only part of a day
+         work's quantity never hides the recorded line with the whole quantity (that one keeps its recorded tariff and share) */
+      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && key(z) === key(l) && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : false) : null; });
       /* the rest (and rows recorded before identities were kept): the same text first, then the same service, doctor and quantity */
       lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l) && z.why === why(l)); });
       lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l)); });
