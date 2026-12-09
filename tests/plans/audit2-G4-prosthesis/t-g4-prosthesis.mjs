@@ -206,8 +206,11 @@ try {
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'پیچ شل بود؛ سفت شد'); s = await save(p); pr = P(x1);
     ok(!s.open && pr.sess.length === 2 && pr.lastSess.work === 'other' && /پیچ شل/.test(pr.lastSess.note), '#32 page: «سایر» with a note saved', { msg: s.msg, l: pr.lastSess });
     await p.evaluate(([id, n]) => m61Open(id, n), [x1, N2[0]]); await W(1500);
-    await p.click('#m61Sheet [data-m61g="ev"][data-v="prob"]'); await W(150); await p.fill('#m61prob', 'درد خفیف'); s = await save(p); pr = P(x1);
-    ok(!s.open && pr.sess.length === 3 && /درد خفیف/.test(pr.lastSess.note), '#32 page: a problem-only session saved', { msg: s.msg, l: pr.lastSess });
+    await p.click('#m61Sheet [data-m61g="ev"][data-v="prob"]'); await W(150); await p.fill('#m61prob', 'درد خفیف');
+    /* audit2 money R2-B: the same work and teeth already recorded today (only the note differs) — the doctor is asked; «بله» records the second session */
+    let q32 = ''; const sv32 = save(p); for (let i = 0; i < 60 && !q32; i++) { q32 = await p.evaluate(() => { const x = $('uxAskSh'); return x && !x.hidden ? ($('uxAskT') || {}).textContent : '' }); if (q32) await p.click('#uxAskOk'); else await W(200); }
+    s = await sv32; pr = P(x1);
+    ok(/ثبت شده است/.test(q32) && !s.open && pr.sess.length === 3 && /درد خفیف/.test(pr.lastSess.note), '#32 page: a problem-only session saved (same work and teeth today: asked, «بله»)', { q32, msg: s.msg, l: pr.lastSess });
     // #32 retry: a failure the server refuses («بدون این دندان» on every implant; audit2 M2 #6: no longer offered, refused before the session), then «توقف»: one session, failure recorded
     await p.evaluate(([id, n]) => m61Open(id, n), [x2, N2[1]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');

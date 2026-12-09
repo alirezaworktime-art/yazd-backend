@@ -37,8 +37,18 @@ async function depEdit(db, req, role) {
   }
   if (other > 0) return { ok: false, error: 'بیعانه‌ی این بیمار قبلاً جدا از مشاوره ثبت شده است (' + evMoney(other) + ') و دوباره ثبت نمی‌شود. مبلغ بیعانه را ' + (prev != null ? 'به ' + evMoney(prev) + ' ' : '') + 'برگردانید و دریافتی تازه را در «پرداخت‌ها» ثبت کنید.' };
   const done = async (txt, extra) => { FIN_SYNC_AT = 0; FIN_FP = ''; await bump(db).run(); try { await fx7Ev(db, o.id, 'dep1', 'بیعانه اصلاح شد', evMoney(old) + ' → ' + evMoney(amt) + (txt ? ' — ' + txt : ''), by, role).run(); } catch (e) { } return Object.assign({ ok: true, from: old, to: amt }, extra); };
+  /* audit2 money R2-B (round 2): the fill carries the day the consultant says the money was received (rcvDay, the dialog's date, today by default):
+     only from the plan's first save on the server (createdAt, minus PAY_RCV_BACK) to today; a past day goes to payAdd as rcvAt (12:00 Tehran, or just inside payAdd's lower bound on the plan's first day)
+     with that day's guards (closed cash day, held gap day, locked period); today (or no rcvDay: an older page) = now, as before. */
+  let rcvAt;
+  if (fill && req.rcvDay != null && String(req.rcvDay) !== '') { const rd = String(req.rcvDay), td = tehranDay(), c0 = Date.parse(String(o.createdAt || ''));
+    if (!isDay(rd)) return { ok: false, error: 'تاریخ دریافت بیعانه درست نیست.' };
+    if (rd > td) return { ok: false, error: 'تاریخ دریافت بیعانه (' + ux2J(rd) + ') از امروز جلوتر است؛ بیعانه ثبت نشد.' };
+    const lo = Number.isFinite(c0) ? tehranDay(new Date(c0 - PAY_RCV_BACK)) : td;
+    if (rd < lo) return { ok: false, error: 'تاریخ دریافت بیعانه (' + ux2J(rd) + ') پیش از ثبت این طرح (' + ux2J(lo) + ') است؛ بیعانه ثبت نشد. تاریخ درست را بنویسید.' };
+    if (rd < td) rcvAt = new Date(Math.max(Date.parse(rd + 'T08:30:00.000Z'), Number.isFinite(c0) ? c0 - PAY_RCV_BACK + 1000 : 0)).toISOString(); }
   if (d > 0) {
-    const r = await payAdd(db, { id: o.id, pid: pre + (fill ? 'f' : 'x' + Date.now().toString(36)), pay: Object.assign({}, req.pay || {}, { amount: d, part: 's', note: fill ? 'بیعانه' : 'بیعانه (تکمیلی)' }) });
+    const r = await payAdd(db, { id: o.id, pid: pre + (fill ? 'f' : 'x' + Date.now().toString(36)), rcvAt, pay: Object.assign({}, req.pay || {}, { amount: d, part: 's', note: fill ? 'بیعانه' : 'بیعانه (تکمیلی)' }) });
     if (!r || !r.ok) return r || { ok: false, error: 'ثبت بیعانه ناموفق بود.' };
     return done(fill ? 'بیعانه‌ی ثبت‌نشده‌ی مشاوره ثبت شد' : 'بیعانه‌ی تکمیلی ' + evMoney(d), { added: d, id: r.id, fill: fill ? 1 : undefined });
   }

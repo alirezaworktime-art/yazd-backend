@@ -16,6 +16,7 @@ const payChqOther = (e, p) => p.kind === 'chq' && (String(e.no || '') !== p.no |
    a live «بیعانه» row of another kind (reception's) refuses it (the same money twice); every refusal of it is kept in the patient history (depmiss),
    so the patient file keeps warning. audit2 money R3 (#3): also when its '-f' row was deleted (no depEdit): a live manual «بیعانه» row (the accountant's
    re-entry) refuses it instead of re-entering it as '-f-r1'. */
+const PAY_RCV_BACK = 30 * 60e3, PAY_RCV_FWD = 5 * 60e3; /* audit2 money R2-B: the margins of a deposit's receipt time (rcvAt) */
 async function payAdd(db, req) {
   const depF = !!req && req.id != null && String(req.pid || '') === 'dep-' + String(req.id).slice(0, 36) + '-f';
   const miss = async r => { if (depF && r && r.ok === false && !/پیدا نشد/.test(String(r.error || ''))) { try { await fx7Ev(db, String(req.id), 'depmiss', 'بیعانه‌ی مشاوره ثبت نشد', evMoney((req.pay || {}).amount) + ' — ' + String(r.error || ''), (req.pay || {}).by || '', req._r5 || req._role || '').run(); } catch (e) { } } return r; };
@@ -29,11 +30,16 @@ async function payAdd(db, req) {
      cash-day guards apply (closed day, a held gap day, the locked accounting period). A day in the future (wrong device clock) is refused; it is never
      moved to another day silently. Without rcvAt (an old page): today, as before. */
   let at0 = '';
-  if (depF && req.rcvAt != null && String(req.rcvAt) !== '') { const t = Date.parse(String(req.rcvAt)); if (!Number.isFinite(t)) return miss({ ok: false, error: 'زمان دریافت بیعانه درست نیست؛ بیعانه ثبت نشد.' });
-    if (tehranDay(new Date(t)) > tehranDay()) return miss({ ok: false, error: 'زمان دریافت بیعانه از امروز جلوتر است (ساعت دستگاه درست نیست)؛ بیعانه ثبت نشد. حسابدار آن را در «پرداخت‌ها» با روز درست ثبت کند.' });
+  const ex = req.pid ? await db.prepare('SELECT st FROM pays WHERE id=?').bind(tcut(req.pid, 60)).first() : null;
+  /* audit2 money R2-B (round 2): rcvAt is accepted only between the plan's first save on the server (createdAt, minus PAY_RCV_BACK) and now (plus
+     PAY_RCV_FWD, a small clock difference); anything else is a wrong device clock: refused (depmiss, a lasting red bar), never recorded on a guessed day.
+     A plan with no readable createdAt: only today. A resend of a deposit already recorded skips this (the base answers dup). */
+  if (depF && req.rcvAt != null && String(req.rcvAt) !== '' && !(ex && ex.st !== 'del')) { const t = Date.parse(String(req.rcvAt)); if (!Number.isFinite(t)) return miss({ ok: false, error: 'زمان دریافت بیعانه درست نیست؛ بیعانه ثبت نشد.' });
+    if (t > Date.now() + PAY_RCV_FWD || tehranDay(new Date(t)) > tehranDay()) return miss({ ok: false, error: 'زمان دریافت بیعانه از الان جلوتر است (ساعت دستگاه درست نیست)؛ بیعانه ثبت نشد. حسابدار آن را در «پرداخت‌ها» با روز درست ثبت کند.' });
+    const o0 = await db.prepare('SELECT createdAt FROM plans WHERE id=?').bind(String(req.id)).first(), c0 = Date.parse(String((o0 && o0.createdAt) || ''));
+    if (o0 && (Number.isFinite(c0) ? t < c0 - PAY_RCV_BACK : tehranDay(new Date(t)) !== tehranDay())) return miss({ ok: false, error: 'زمان دریافت بیعانه (' + ux2J(tehranDay(new Date(t))) + ') پیش از ثبت این طرح است (ساعت دستگاه درست نیست)؛ بیعانه ثبت نشد. حسابدار آن را در «پرداخت‌ها» با روز درست ثبت کند.' });
     at0 = new Date(Math.min(t, Date.now())).toISOString(); }
   const pday = at0 ? tehranDay(at0) : tehranDay();
-  const ex = req.pid ? await db.prepare('SELECT st FROM pays WHERE id=?').bind(tcut(req.pid, 60)).first() : null;
   if (role !== 'accountant' && !(ex && ex.st !== 'del') && await fx7Closed(db, pday)) return miss({ ok: false, error: FX7_CLOSED(pday) });
   const q = await fx7MapPay(db, req.pay);
   if (at0 && pday < tehranDay() && !(ex && ex.st !== 'del')) {
