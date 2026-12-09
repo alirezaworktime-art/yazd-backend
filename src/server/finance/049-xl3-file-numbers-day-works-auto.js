@@ -50,7 +50,6 @@ async function finXlWork(db, req, role) {
 /* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's m43Apply only) prices every line with today's tables. */
-const XL_RTW = ' · هشدار: همین شماره در فرم دستی امروز پیش از این کار نوشته شده؛ بررسی شود';
 async function xlAuto(db, plan, day, by, reprice, restore) {
   try {
     await finInit(db); await xl3Init(db); await m1Init(db);
@@ -59,69 +58,38 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
     const sug = await finSuggest(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
     const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
-    const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
+    const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.filter(v => v.by !== 'خودکار');
-    /* which recorded line is which: a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
-    const idOf = xlLineId;
+    /* which recorded line is which: the work link (wk) first, else a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
+    const idOf = z => (z && z.wk ? String(z.wk) : xlLineId(z));
     /* audit2 M1 review: a day before this release keeps the old rule — a person's form stops the automatic invoice (a recorded day never changes by itself) */
-    if (human.length && day < await m1From(db)) { if (lines.length) console.error('xlAuto: a person\'s form holds', plan, day, '- automatic lines not written (day before m1from):', lines.length); return; }
-    /* audit2 #2 (raw 29): a person's form of this day is never touched, and the work it does not hold yet (a later session, a day work) goes on a
-       separate automatic invoice of the same day — nothing is billed twice and nothing is dropped. A line of the person's form takes the work with the
-       same identity first, then the same service (any doctor); what is left of each line's quantity stays on the automatic invoice. */
+    const M1D = day >= await m1From(db);
+    if (human.length && !M1D) { if (lines.length) console.error('xlAuto: a person\'s form holds', plan, day, '- automatic lines not written (day before m1from):', lines.length); return; }
+    /* audit2 money W1 (owner decision, replaces the R1–R6 reading of line text / cover rows / rt): on a day >= m1from every automatic line carries its
+       work link (wk), and a person's form holds exactly the works its lines are linked to plus its free marks (fr). For each current work: units held =
+       the linked quantity of all live persons' forms + their free marks; only the rest goes on the automatic invoice. A line without a link holds nothing.
+       A link (or free mark) to a work that is no longer there holds nothing either: that form gets a lasting warning (wkw) naming the work — nothing is
+       moved silently; so does a work held for more units than were done. */
+    if (M1D) lines.forEach((l, i) => { if (sl[i].wk) { l.wk = sl[i].wk; l.wkn = sl[i].wkn || ''; } });
     let cut = false; /* audit2 money R2: a person's form took work off the automatic invoice (m1a is recorded on it, for a later void of that form) */
-    if (human.length) { const pool = [], ids = new Set(lines.map(idOf).filter(Boolean));
-      /* audit2 money R2 (#1/#7): the pool of what the persons' forms hold. k=1: a line the form holds for one work identity (tooth / day work) — a form line
-         paired with the cover line of the same identity is ONE line (the person may have changed its service: both services are that line's, alt);
-         k=0: a cover line the person removed (identity only); id '': quantity of a service the person added on top. Every work is matched in this order:
-         1 the same identity and service (either service of a pair); 2 a k=1 line of its identity whose own work is no longer there (its service changed
-         later); 3 the same service by quantity; 4 a removed cover line of its identity, likewise — so a removed line never lets another tooth go unbilled
-         and a person's line is never used twice. */
-      /* audit2 money R5 (A): the pool is built in two steps over ALL the persons' forms. Step 1, the firm claims: a form line paired with its cover row, a
-         form line of an identity that is a current work (added by «پیشنهاد» or typed with «| دندان N» — it stands for its own work, never anonymously for
-         a deleted cover row of another identity), and every line of a form without a cover list. Step 2, per in-place form: the quantity of its lines
-         without an identity — or with an identity that is no current work (a corrected tooth number: it is the retyped row) — is netted against its
-         cover rows: rows of a gone identity first, then rows of a current work only up to that work's quantity no firm claim holds (a work another
-         form already bills is never billed again through a netted row; the line stays anonymous and covers another work of the service instead). */
-      /* audit2 money R6 (A): only a line whose identity was a current work when the form was saved is such a firm claim (rt, finInvSave). A line typed
-         with a tooth number that was no work then (a corrected tooth: the retyped row) stays the retyped row for good — netted into the cover row it
-         replaced even after a later session records that number, so the cover row is never freed after the fact and the later work is billed on the
-         automatic invoice (with a warning on its line: the form shows the same number) */
-      const wq = {}; lines.forEach(l => { const id = idOf(l); if (id) wq[id] = (wq[id] || 0) + (Number(l.qty) || 0); });
-      const firm = {}, claim = (id, n) => { if (id) firm[id] = (firm[id] || 0) + n; }, inPlace = [], RT = new Set();
-      human.forEach(v => { const L = (parse(v.lines, []) || []).filter(z => z && z.svc && Number(z.qty) > 0), C = v.cov ? parse(v.cov, null) : null;
-        if (!Array.isArray(C)) { L.forEach(z => { const id = idOf(z), n = Number(z.qty); pool.push({ svc: z.svc, id, left: n, k: 1 }); claim(id, n); }); return; }
-        const rt = new Set((v.rt ? parse(v.rt, []) || [] : []).map(String));
-        const cr = C.filter(z => z && z.svc && Number(z.qty) > 0).map(z => ({ svc: z.svc, id: String(z.id || ''), left: Number(z.qty) })), lr = L.map(z => ({ svc: z.svc, id: idOf(z), left: Number(z.qty) }));
-        lr.forEach(a => { if (a.id) cr.forEach(c => { if (a.left > 0 && c.left > 0 && c.id === a.id) { const t = Math.min(a.left, c.left); pool.push({ svc: a.svc, alt: c.svc, id: a.id, left: t, k: 1 }); claim(a.id, t); a.left -= t; c.left -= t; } }); });
-        lr.forEach(a => { if (a.id && a.left > 0 && rt.has(a.id)) RT.add(a.id); });
-        lr.forEach(a => { if (a.id && a.left > 0 && ids.has(a.id) && !rt.has(a.id)) { pool.push({ svc: a.svc, id: a.id, left: a.left, k: 1 }); claim(a.id, a.left); a.left = 0; } });
-        inPlace.push({ cr, lr }); });
-      /* audit2 money R4 (a): a cover row the person deleted and typed again without its identity (a plain row of the same service) is still billed by
-         the form: that netted part of the cover row is k=1 (it covers its own identity, or another work of the service once its identity is gone); only
-         the part no form line of the service stands for is a removed row (k=0, its own identity only). */
-      inPlace.forEach(({ cr, lr }) => { const q = {}; lr.forEach(z => { if (z.left > 0) q[z.svc] = (q[z.svc] || 0) + z.left; });
-        cr.slice().sort((x, y) => (ids.has(x.id) ? 1 : 0) - (ids.has(y.id) ? 1 : 0)).forEach(c => { if (!(c.left > 0)) return;
-          const open = ids.has(c.id) ? Math.max(0, (wq[c.id] || 0) - (firm[c.id] || 0)) : Infinity, t = Math.min(c.left, Math.max(0, q[c.svc] || 0), open);
-          if (t > 0) { pool.push({ svc: c.svc, id: c.id, left: t, k: 1 }); claim(c.id, t); q[c.svc] -= t; c.left -= t; } if (c.left > 0) pool.push({ svc: c.svc, id: c.id, left: c.left, k: 0 }); });
-        Object.keys(q).forEach(k => { if (q[k] > 0) pool.push({ svc: k, id: '', left: q[k], k: 1 }); }); });
-      const take = (n, f) => { for (const z of pool) { if (n <= 0) break; if (z.left <= 0 || !f(z)) continue; const t = Math.min(n, z.left); z.left -= t; n -= t; } return n; };
-      const need = lines.map(l => Number(l.qty) || 0), has = new Set(lines.map(l => idOf(l) + '|' + l.svc)), gone = z => !has.has(z.id + '|' + z.svc) && !(z.alt && has.has(z.id + '|' + z.alt));
-      lines.forEach((l, i) => { const id = idOf(l); if (id) need[i] = take(need[i], z => z.id === id && (z.svc === l.svc || z.alt === l.svc)); });
-      lines.forEach((l, i) => { const id = idOf(l); if (id && need[i] > 0) need[i] = take(need[i], z => z.k && z.id === id && gone(z)); });
-      /* audit2 money R3 (a): pass 3 takes only what the form bills (k=1: a held line whose tooth / work is no longer there, or a quantity added on top);
-         a removed cover line (k=0) of an identity that is gone never covers another tooth (pass 4 only, its own identity); a removed row recorded without
-         an identity (older rows) stays removed as before */
-      lines.forEach((l, i) => { if (need[i] > 0) need[i] = take(need[i], z => z.svc === l.svc && (!z.id || (z.k && !ids.has(z.id)))); });
-      lines.forEach((l, i) => { const id = idOf(l); if (id && need[i] > 0) need[i] = take(need[i], z => !z.k && z.id === id && gone(z)); });
+    const WKW = {}; /* the warnings of each person's form */
+    if (human.length) {
+      const W = {}; lines.forEach(l => { if (l.wk) W[l.wk] = (W[l.wk] || 0) + (Number(l.qty) || 0); });
+      const held = {}, by = {}; human.forEach(v => { const g = WKW[v.id] = [];
+        wkEach(v, (k, n, nm, fr) => { if (W[k] === undefined) g.push('«' + (nm || k) + '»' + (fr ? ' (رایگان)' : '') + ' دیگر در کارهای ثبت‌شده‌ی این روز نیست؛ این ردیف کاری را نگه نمی‌دارد — بررسی و اصلاح شود');
+          else { held[k] = (held[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); } }); });
+      Object.keys(held).forEach(k => { if (held[k] > W[k]) { const nm = (lines.find(l => l.wk === k) || {}).wkn || k;
+        by[k].forEach(id => WKW[id].push('«' + nm + '»: ' + held[k] + ' واحد در صورتحساب‌های این روز نگه داشته شده ولی کار ثبت‌شده ' + W[k] + ' واحد است — بررسی و اصلاح شود')); } });
+      const need = lines.map(l => Math.max(0, (Number(l.qty) || 0) - (l.wk ? held[l.wk] || 0 : 0)));
       cut = need.some((n, i) => n < (Number(lines[i].qty) || 0));
-      /* audit2 money R6 (A): a work billed here whose number a person's form shows on a line typed before that work existed — visible, to be checked */
-      lines.forEach((l, i) => { const id = idOf(l); if (id && need[i] > 0 && RT.has(id)) l.why = String(l.why || '') + XL_RTW; });
       /* audit2 M1 review: a line with a fixed total (a typed prosthesis session amount «#pk4:amt=», the consultant's guide price) keeps only its share for
          the rest of the quantity — never the whole amount again */
       for (let i = lines.length - 1; i >= 0; i--) { const q = Number(lines[i].qty) || 0; if (need[i] > 0) { if (need[i] !== q) { lines[i].qty = need[i];
           lines[i].why = String(lines[i].why || '').replace(/#pk4:amt=(\d+)/, (m, a) => '#pk4:amt=' + Math.round(Number(a) * need[i] / q));
           if (sl[i].price !== undefined && sl[i].price !== '' && !/#pk4:/.test(String(sl[i].why || ''))) lines[i].price = sl[i].price; } } else { lines.splice(i, 1); sl.splice(i, 1); } } }
     if (restore && restore.dry) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2: only count the work a person's form of the day does not hold (finInvVoid's warning) */
+    /* audit2 money W1: the lasting warnings of the persons' forms of the day (only written when they change) */
+    { const ops = human.map(v => { const t = WKW[v.id] && WKW[v.id].length ? JSON.stringify(WKW[v.id]) : null; return (v.wkw || null) === t ? null : db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, v.id); }).filter(Boolean); if (ops.length) await db.batch(ops); }
     /* audit2 money R2: the automatic invoice as recorded before a person's form first reduced it, and which forms did (by); xv: xlAuto voided it */
     const m1a = (xv) => { if (!auto) return null; const m = (auto.m1a ? parse(auto.m1a, null) : null) || { by: [], lines: parse(auto.lines, []) || [], discC: Number(auto.discC) || 0, discD: Number(auto.discD) || 0, parts: Number(auto.parts) || 0, note: auto.note || '', pfile: auto.pfile || '' };
       if (!Array.isArray(m.by)) m.by = []; if (!Array.isArray(m.lines)) m.lines = [];
@@ -170,7 +138,7 @@ async function finXlForm(db, req, role) {
     Object.entries(ses.imp || {}).forEach(([k, m]) => { if (!m) return; imps.push({ tooth: k, kind: aox[k] ? 'All on X' : 'ایمپلنت', rs: XL_RS[m.rs] || XL_RS.new, brand: [m.b, m.sys].filter(Boolean).join(' '), size: xlSize(m), note: m.ht ? (m.ht === 'heal' ? 'هیلینگ اباتمنت' : 'کاور اسکرو') : '' }); }); });
   const works = (await db.prepare(`SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at`).bind(plan, day).all()).results;
   const sug = await finSuggest(db, { id: plan, day });
-  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [] };
+  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [], wkOn: !!(sug && sug.wkOn), wkHeld: (sug && sug.wkHeld) || [] }; /* audit2 money W1 */
 }
 /* the other sheets: «2», «محاسبات پزشکان», «محاسبات بیماران», BANK, «اطلاعات ايمپلنت» */
 async function finXlSheet(db, req) {
@@ -226,7 +194,7 @@ async function finHandle(db, req, role) {
     case 'finCatalog': { const r = await finCatalog(db); if (role !== 'accountant' && role !== 'manager') { r.fees = []; r.emps = []; r.accs = []; r.costs = []; r.users = []; } return r; }
     case 'finCatSave': return finCatSave(db, req);
     case 'finSuggest': { const r = await finSuggest(db, req); if (role === 'manager' && r && r.ok && r.patient) { r.patient.phone = ''; r.patient.nid = ''; } return r; }
-    case 'finInvSave': return finInvSave(db, req, role);
+    case 'finInvSave': return finInvSave(db, req && req.by === 'خودکار' ? Object.assign({}, req, { by: role === 'staff' ? 'منشی' : role === 'consultant' ? 'مشاور' : 'حسابدار' }) : req, role); /* audit2 money W1: only the server itself writes «خودکار» (xlAuto) */
     case 'finInvVoid': return fx4InvVoid(db, req);
     case 'finInvList': return finInvList(db, req, role);
     case 'finMove': return once(db, req.sendId, () => finMove(db, req), 'finMove');

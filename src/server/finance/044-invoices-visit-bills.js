@@ -20,7 +20,21 @@ async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await 
   /* audit2 money R6 (A): rt — on a person's in-place form (cov), the identities (tooth / day work) of its lines that were no current work of the day when
      the line was saved and are no cover row of the form (a corrected tooth number typed over a cover row); see finInvSave / xlAuto; additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN rt TEXT').run(); } catch (e) { }
+  /* audit2 money W1 (work link, owner): fr — on a person's form, the works the person removed on purpose as free ([{wk, qty, wkn}]); wkw — the lasting
+     warnings xlAuto writes on a person's form (a linked work that is gone, or more units held than were done); additive, idempotent */
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN fr TEXT').run(); } catch (e) { }
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN wkw TEXT').run(); } catch (e) { }
   M1_INIT = true; }
+/* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
+   guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth (t:…), any other work by its service and doctor
+   (s:svc:payee); twins of one identity get #2, #3 … in the order finSuggest lists them. wkn: the Persian label of the work (the page's list, warnings) */
+function wkLabel(l, pe) { const t = /\| دندان (\S+)/.exec(String(l && l.why || '')), p = (pe || []).find(x => x && x.id === l.payee), q = Number(l && l.qty) || 0;
+  return (t ? 'دندان ' + t[1] + ' · ' : '') + String(l && l.name || '') + (/^w:/.test(String(l && l.wk || '')) ? ' · کار امروز' : '') + (p && p.kind !== 'clinic' ? ' · ' + p.name : '') + (q > 1 ? ' × ' + q : ''); }
+function wkTag(lines, pe) { const n = {}; (lines || []).forEach(l => { if (!l) return; const b = xlLineId(l) || ('s:' + l.svc + ':' + (l.payee || '')); n[b] = (n[b] || 0) + 1; l.wk = n[b] > 1 ? b + '#' + n[b] : b; l.wkn = wkLabel(l, pe); }); return lines; }
+const wkQ = v => Math.max(0, Math.min(999, Number(String(v === undefined || v === null ? '' : v).replace(/[^\d.]/g, '')) || 0));
+/* what one person's form holds: f(wk, qty, label, free) for each linked line and each free mark (a line without wk holds nothing) */
+function wkEach(v, f) { (parse(v && v.lines, []) || []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || z.name || '', 0); });
+  (parse(v && v.fr, []) || []).forEach(z => { if (z && z.wk && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || '', 1); }); }
 /* audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the invoice's own discount); an older invoice
    without it: «خودکار» = its whole discount, otherwise only a note in exactly the format pk1 writes (null = not known) */
 function pk1T(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
@@ -94,6 +108,7 @@ async function finInvCalc(db, x) {
     const fee = fee0 || clin ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + p.id] || 0) * q);
     const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
     if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
+    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
     if (fx !== null && clin) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
     lines.push(ln);
   }
@@ -173,8 +188,31 @@ async function finInvSave(db, req, role) {
       if (dd > lim) return { ok: false, error: 'تخفیف بیش از ۵٪ نقدی را فقط حسابدار ثبت می‌کند.' }; } }
   if (role === 'staff' || role === 'consultant') { /* sec8 X1 */ let z = new Set(); try { const sg = plan.startsWith('x:') ? null : (SUG || await finSuggest(db, { id: plan, day })); z = new Set(((sg && sg.lines) || []).filter(l => l && l.fee0).map(l => l.svc)); } catch (e) { }
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => Object.assign({}, l, { feeFix: undefined, fee0: l && z.has(l.svc) ? 1 : 0 })); }
+  /* audit2 money W1 (owner decision): a person's form on a day >= m1from links each line to one recorded work of that plan and day (wk) or to none
+     (an extra service). The server checks every link against the works of the day (an unknown / gone work is refused), the quantity against what the
+     other live forms of the day hold, and keeps the works removed on purpose as free (fr). The page's own wkn / ref and any other stored field are
+     never taken from the request. Days before m1from: no links (as before). */
+  let FR = null; const WKON = req.by !== 'خودکار' && !plan.startsWith('x:') && day >= await m1From(db);
+  if (req.by !== 'خودکار') {
+    x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });
+    if (WKON) {
+      let sg = null; try { sg = SUG || await finSuggest(db, { id: plan, day }); } catch (e) { sg = null; }
+      if (!sg || !sg.ok) return { ok: false, error: 'کارهای ثبت‌شده‌ی این روز خوانده نشد؛ دوباره امتحان کنید.' };
+      const W = {}; (sg.lines || []).forEach(l => { if (l && l.wk && Number(l.qty) > 0) W[l.wk] = l; });
+      const say = k => { const t = /^t:([^#]+)/.exec(k); return t ? 'دندان ' + t[1] : /^w:/.test(k) ? 'کار امروز' : 'خدمت'; };
+      const oth = (await db.prepare(`SELECT id, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'`).bind(plan, day).all()).results.filter(v => v.id !== String(x.id || ''));
+      const held = {}; oth.forEach(v => wkEach(v, (k, n) => { if (W[k]) held[k] = (held[k] || 0) + n; }));
+      const mine = {}; let bad = '';
+      x.lines.forEach(l => { if (bad || !l || !l.wk) return; const w = W[l.wk]; if (!w) { bad = 'یک ردیف به کاری پیوند خورده که در کارهای ثبت‌شده‌ی این بیمار در این روز نیست (' + say(l.wk) + '). کار درست را از فهرست «کار» انتخاب کنید یا «بدون کار (خدمت اضافه)» را بزنید.'; return; }
+        l.wkn = w.wkn; if (l.svc) mine[l.wk] = (mine[l.wk] || 0) + wkQ(l.qty); });
+      if (bad) return { ok: false, error: bad };
+      const F = {}; for (const z of (Array.isArray(x.fr) ? x.fr : []).slice(0, 80)) { if (!z || typeof z !== 'object') continue; const k = String(z.wk || ''), n = wkQ(z.qty); if (!n) continue;
+        if (!W[k]) return { ok: false, error: 'کاری که «رایگان» علامت خورده (' + say(k) + ') در کارهای ثبت‌شده‌ی این روز نیست؛ علامت آن را بردارید.' }; F[k] = (F[k] || 0) + n; mine[k] = (mine[k] || 0) + n; }
+      for (const k of Object.keys(mine)) { const w = W[k], all = Number(w.qty) || 0, cap = Math.max(0, all - (held[k] || 0));
+        if (mine[k] > cap) return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + ').' }; }
+      const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null; } }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };
-  if (!c.lines.length && !c.parts) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };
+  if (!c.lines.length && !c.parts && !FR) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };
   const old = x.id ? await db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
   if (x.id && !old) return { ok: false, error: 'صورتحساب پیدا نشد.' };
   if (old && old.st === 'void') return { ok: false, error: 'این صورتحساب باطل شده است.' };
@@ -200,7 +238,7 @@ async function finInvSave(db, req, role) {
   ops.push(...r.ops);
   /* audit2 M1 review: a person's form that replaces the automatic invoice keeps what that invoice held (cov) — the lines the person removed or reduced
      are never billed again by a later automatic invoice of the day; an automatic invoice has none */
-  const cov = req.by === 'خودکار' ? null : old && old.cov ? old.cov : old && old.by === 'خودکار' ? JSON.stringify((parse(old.lines, []) || []).filter(z => z && z.svc).map(z => ({ svc: z.svc, id: xlLineId(z), qty: Number(z.qty) || 0 }))) : null;
+  const cov = req.by === 'خودکار' || WKON ? null : old && old.cov ? old.cov : old && old.by === 'خودکار' ? JSON.stringify((parse(old.lines, []) || []).filter(z => z && z.svc).map(z => ({ svc: z.svc, id: xlLineId(z), qty: Number(z.qty) || 0 }))) : null;
   /* audit2 money R6 (A): rt (see m1Init). A line of an in-place form whose identity was no current work when it was saved is the row the person typed
      again (a corrected tooth number), never the line of a work recorded later with that number; it keeps the mark on later saves while it stays on the
      form, so the meaning of a saved line never changes with the time a later session is saved */
@@ -213,8 +251,8 @@ async function finInvSave(db, req, role) {
   const m1a = req.by !== 'خودکار' && old && old.by === 'خودکار' ? JSON.stringify(Object.assign({ by: [] }, old.m1a ? parse(old.m1a, {}) || {} : { lines: parse(old.lines, []) || [], discC: Number(old.discC) || 0, discD: Number(old.discD) || 0, parts: Number(old.parts) || 0, note: old.note || '', pfile: old.pfile || '' }, { self: 1 }))
     : old ? old.m1a || null : null;
   const gdT = req.by === 'خودکار' ? (x.gdT !== undefined && x.gdT !== null && x.gdT !== '' ? Number(x.gdT) || 0 : null) : old ? (old.gdT !== undefined && old.gdT !== null && old.gdT !== '' ? Number(old.gdT) : old.by === 'خودکار' && String(old.note || '').includes(PK1_TAG) ? pk1T(old) : null) : null;
-  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?)`)
-    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt));
+  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?)`)
+    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await posInit(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
   const pays = (Array.isArray(x.pays) ? x.pays : []).slice(0, 20);

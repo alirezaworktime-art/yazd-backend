@@ -316,6 +316,13 @@ async function finSuggest(db, req) {
       else await push(N[0], 1, 'doctor'); }
     r.lines = lines;
   } } catch (e) { console.error('pk4 finSuggest', e && e.message); }
+  /* audit2 money W1: every suggested line is one work of the day with its identity (wk) and Persian label (wkn); on a day >= m1from a person's form links
+     its lines to these (wkOn), and wkHeld says what the live persons' forms of the day already hold ({inv, wk, qty, fr}) — the page shows what is free */
+  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); const day = isDay(req.day) ? req.day : tehranDay();
+    r.wkOn = day >= await m1From(db); r.wkHeld = [];
+    if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'`).bind(String(req.id || ''), day).all()).results
+      .forEach(v => wkEach(v, (k, n, nm, fr) => r.wkHeld.push({ inv: v.id, wk: k, qty: n, fr }))); }
+  } catch (e) { console.error('wk finSuggest', e && e.message); }
   return r;
 }
 /* manager report: work per assistant per section (units), and the failures with their re-implant dates */

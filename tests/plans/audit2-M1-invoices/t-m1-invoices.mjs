@@ -17,11 +17,9 @@
 //  money round 3 (R1 verifier): (a) a removed cover line of a deleted tooth never covers a new tooth; (b) the hand-void check is per invoice; a form
 //     with no record (saved before the session, or its automatic invoice saved in place by another person) bills its works again on void; a restore
 //     never changes a line still on the automatic invoice; the void message in تومان (net)
-//  money round 4 (R3 verifier): (a) a cover row deleted and typed again as a plain row still covers its implant after the tooth is corrected;
-//     (b) a partly covered day work of qty 2 comes back whole at its recorded amount and share after a tariff change
-//  money round 6 (R5 verifier): a line of an in-place form typed with a tooth number that was no work when saved (rt) stays the retyped row: a later
-//     implant on that number is billed on the automatic invoice (with a warning), also after the form is saved again and with the service changed;
-//     a line typed ahead with no deleted cover row holds that implant; «پیشنهاد» for a recorded work is not marked
+//  money round 4 (R3 verifier): (b) a partly held day work of qty 2 comes back whole at its recorded amount and share after a tariff change
+//  money W1 (owner decision, work link): lines carry their work link (wk) as the page sends them; the R1–R6 readings of line text / cover rows / rt
+//     (round2 (a), R3 (a), R4 (a), R5, R6) are replaced by the link and tested in t-m1-worklink.mjs; a form saved before the session holds nothing
 //  money R2: #8 Excel sheet «2» counts the balance before the day and the day's payments once per patient per day (two invoices of one day)
 // Run: node scripts/run-test.mjs tests/plans/audit2-M1-invoices/t-m1-invoices.mjs
 import { createRequire } from 'node:module';
@@ -97,7 +95,7 @@ try {
     ok(man && man.total === man0.total && JSON.stringify(man.lines) === JSON.stringify(man0.lines) && man.by === 'منشی', '#2 the person\'s invoice is not touched', man);
     ok(au.length === 1 && au[0].total === 15000000 && au[0].lines.length === 3 && !au[0].lines.some(l => l.svc === ct.id), '#2 the surgery of the same day is on a separate automatic invoice (3 lines, 15,000,000)', au.map(v => [v.total, v.lines.map(l => l.name)]));
     /* the accountant corrects that automatic invoice (it becomes a person's invoice); later work of the day goes on a new automatic one, once */
-    const a = au[0]; const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why })), discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
+    const a = au[0]; const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk })), discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
     const before = inv(id).filter(v => v.st === 'ok'); ok(e.ok && before.every(v => v.by !== 'خودکار'), '#2 accountant\'s correction: no automatic invoice left that day', before.map(v => v.by));
     const g2 = svc('GBR 2'); let w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
     let after = inv(id).filter(v => v.st === 'ok'), na = after.filter(v => v.by === 'خودکار');
@@ -110,10 +108,11 @@ try {
     const id = await mk('آزمایشی صورتحساب شاهد'); await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id);
     ok(L.length === 1 && L[0].by === 'خودکار' && L[0].total === 15000000, '#2 control: one automatic invoice of 15,000,000', L.map(v => [v.by, v.total]));
   });
-  const lnQ = L => L.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, ref: l.ref }));
-  await blk(async () => { /* review: a line the accountant removed from the automatic invoice is not billed again by later work */
+  /* audit2 money W1: a line taken from an automatic invoice keeps its work link (wk), as the page sends it */
+  const lnQ = L => L.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, ref: l.ref, wk: l.wk }));
+  await blk(async () => { /* review (W1): a line the accountant removed as free on purpose is not billed again by later work */
     const id = await mk('آزمایشی حذف ردیف'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ext = a.lines.find(l => l.name === 'EXT IMPLANT');
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines.filter(l => l !== ext)), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون کشیدن' } });
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines.filter(l => l !== ext)), fr: [{ wk: ext && ext.wk, qty: ext && ext.qty }], discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون کشیدن' } }); /* W1: removed as free on purpose */
     const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }); const L = inv(id).filter(v => v.st === 'ok'), na = L.filter(v => v.by === 'خودکار');
     ok(e.ok && w.ok && !!ext && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && !L.flatMap(v => v.lines).some(l => l.name === 'EXT IMPLANT') && sum(L) === 10000000 + g2.price, 'review: the removed line stays removed; only the new day work is billed', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
   });
@@ -198,36 +197,6 @@ try {
   const live = id => inv(id).filter(v => v.st === 'ok'), sesOf = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg);
   const putSurg = (id, sg) => h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
   const toothLines = (L, k) => L.flatMap(v => v.lines).filter(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
-  const otherSvc = async (id, k) => { /* the implant service of tooth k after a brand-group change (learned from the suggestion, the session put back) */
-    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], g0 = ses.imp[k].g; ses.imp[k].g = g0 === 'sw' ? 'it' : 'sw'; putSurg(id, sg);
-    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }); const nl = fs.lines.find(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
-    ses.imp[k].g = g0; putSurg(id, sg); return { svc: nl && nl.svc, g: g0 === 'sw' ? 'it' : 'sw' }; };
-  const reviewerCase = async (name, keepWhy, extra) => {
-    const id = await mk(name); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ks = Object.keys(sesOf(id).sessions.slice(-1)[0].imp), k = ks[0];
-    const o = await otherSvc(id, k), L = lnQ(a.lines).map(l => new RegExp('دندان ' + k + '$').test(l.why || '') ? Object.assign(l, { svc: o.svc, price: '', ref: undefined }, keepWhy ? {} : { why: '' }) : l);
-    if (extra) L.push({ svc: o.svc, payee: L[0].payee, qty: 1, init: L[0].init, fee0: 0, why: 'افزوده‌ی حسابدار' });
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: extra ? lnQ(a.lines).concat([L[L.length - 1]]) : L, discC: 0, discD: 0, parts: 0, pays: [], note: 'تغییر خدمت' } });
-    /* the session's tooth k is corrected to that group and a new implant of that group is added the same day */
-    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1]; ses.imp[k].g = o.g; const k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t)); ses.imp[k3] = Object.assign({}, ses.imp[k]); putSurg(id, sg);
-    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), n3 = fs.lines.find(l => new RegExp('دندان ' + k3 + '$').test(l.why || ''));
-    const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
-    const V = live(id), na = V.filter(v => v.by === 'خودکار'), imps = V.flatMap(v => v.lines).filter(l => /دندان /.test(l.why || '') || l.svc === o.svc).length;
-    return { id, e, w, n3, o, k, k3, V, na, g2, imps, works: fs.lines.filter(l => /دندان /.test(l.why || '')).length };
-  };
-  await blk(async () => { /* (a) the reviewer's case: the person changed tooth k's line to another group; later tooth k is corrected to it and tooth k3 of that group is added */
-    const r = await reviewerCase('آزمایشی گروه دیگر و دندان تازه', true);
-    ok(r.e.ok && r.w.ok && r.n3 && r.n3.svc === r.o.svc, 'round2 (a) setup: the new tooth ' + r.k3 + ' is suggested with the changed group', [r.e, r.n3 && r.n3.name]);
-    ok(r.na.length === 1 && r.na[0].lines.length === 2 && r.na[0].lines.some(l => l.svc === r.g2.id) && toothLines([r.na[0]], r.k3).length === 1 && toothLines(r.V, r.k).length === 1 && toothLines(r.V, r.k3).length === 1,
-      'round2 (a): tooth ' + r.k3 + ' is billed on the automatic invoice; tooth ' + r.k + ' stays billed once (on the person\'s form)', r.V.map(v => [v.by, v.total, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
-  });
-  await blk(async () => { /* (a) the same without the tooth text on the person's line: still billed once each */
-    const r = await reviewerCase('آزمایشی گروه دیگر بدون شماره دندان', false), I = r.V.flatMap(v => v.lines).filter(l => l.svc === r.o.svc);
-    ok(r.e.ok && r.w.ok && r.na.length === 1 && toothLines([r.na[0]], r.k3).length === 1 && I.length === 2, 'round2 (a): without the tooth text the new tooth ' + r.k3 + ' is billed too (2 implants of the group, 2 lines)', r.V.map(v => [v.by, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
-  });
-  await blk(async () => { /* (a) the person kept tooth k and added a line of the other group by hand: the corrected tooth and the new one are both held by the form */
-    const r = await reviewerCase('آزمایشی ردیف افزوده', true, true);
-    ok(r.e.ok && r.w.ok && r.na.length === 1 && r.na[0].lines.length === 1 && r.na[0].lines[0].svc === r.g2.id, 'round2 (a): the form\'s own line of tooth ' + r.k + ' and its added line hold the two implants; only the day work is on the automatic invoice', r.V.map(v => [v.by, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
-  });
   const bump = () => { h.sql(`update fin_svc set price=price+7000000 where price>0`); h.sql(`update fin_fee set amount=amount+1000000 where amount>0`); };
   const unbump = () => { h.sql(`update fin_svc set price=price-7000000 where price>7000000`); h.sql(`update fin_fee set amount=amount-1000000 where amount>1000000`); };
   const shape = v => JSON.stringify(v.lines.map(l => [l.svc, l.payee, l.qty, l.amt, l.fee, l.feeNet]));
@@ -297,16 +266,6 @@ try {
   /* ================= audit2 money round 3 (R1 verifier) ================= */
   const toothOf = l => (/دندان (\S+)$/.exec(String(l && l.why || '')) || [])[1];
   const amtOf = id => h.sql(`select total, net, fees from fin_inv where id='${id}'`)[0];
-  await blk(async () => { /* R3 (a): a removed cover line of a tooth that no longer exists never covers another tooth of the same service */
-    const id = await mk('آزمایشی ردیف حذف‌شده و دندان تازه'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ks = Object.keys(sesOf(id).sessions.slice(-1)[0].imp), [k1, k2] = ks;
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون دندان ' + k1 } });
-    /* later that day the work of tooth k1 is deleted and a new implant of the same group is recorded on k3 */
-    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t)); ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg);
-    const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' });
-    const V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(e.ok && w.ok && k2 && toothLines(V, k1).length === 0 && toothLines(V, k2).length === 1 && na.length === 1 && toothLines(na, k3).length === 1 && toothLines(V, k3).length === 1,
-      'R3 (a): tooth ' + k1 + ' removed by the person then deleted; the new implant ' + k3 + ' of the same group is billed on the automatic invoice (2 implants placed, 2 billed)', V.map(v => [v.by, v.lines.map(l => l.name + ' ' + (l.why || '').slice(-10))]));
-  });
   await blk(async () => { /* R3 (b): the hand check is per invoice — A1 voided by hand, A2 written later the same day and reduced by form F: voiding F restores A2 */
     const id = await mk('آزمایشی ابطال دستی و خودکار تازه'); await h.must('surgery', 'surgSave', surgQ(id)); const a1 = inv(id)[0];
     const v1 = await h.call('accountant', 'finInvVoid', { iid: a1.id, note: 'عمداً', by: 'حسابدار تست' });
@@ -318,14 +277,16 @@ try {
     ok(v1.ok && w.ok && a2 && a2.id !== a1.id && e.ok && r.st === 'ok' && r.lines.length === a2.lines.length - 1, 'R3 (b) setup: A1 voided by hand, A2 written later and reduced by the form', [v1, w.ok, a2 && a2.lines.length, r && r.lines.length]);
     ok(vd.ok && vd.auto === a2.id && !vd.left && V.length === 1 && b.total === a20.total && toothLines(V, toothOf(one)).length === 1, 'R3 (b): A2 (voided by nobody) gets the form\'s implant back; the earlier hand void of A1 does not stop it', [vd, a20, b, V.map(v => [v.by, v.total])]);
   });
-  await blk(async () => { /* R3 (b): a form saved before the session (no automatic invoice was ever written): voiding it bills the works on an automatic invoice */
+  await blk(async () => { /* W1 (replaces R3 (b) «form before the session»): a form saved before the session can link no work (none exists yet) — its lines
+       are extra services and hold nothing: the session's works are billed on the automatic invoice; voiding that form changes nothing there */
     const id0 = await mk('آزمایشی الگوی فرم پیش از جلسه'); await h.must('surgery', 'surgSave', surgQ(id0)); const a0 = inv(id0)[0];
     const id = await mk('آزمایشی فرم پیش از جلسه');
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: h.today(), plan: id, lines: lnQ(a0.lines).map(l => Object.assign(l, { ref: undefined })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم پیش از جلسه' } });
-    await h.must('surgery', 'surgSave', surgQ(id)); const n0 = live(id).filter(v => v.by === 'خودکار').length;
-    const vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }), V = live(id), b = V.find(v => v.by === 'خودکار');
-    ok(e.ok && n0 === 0 && vd.ok && vd.auto && b && b.id === vd.auto && b.lines.reduce((s, l) => s + l.qty, 0) === a0.lines.reduce((s, l) => s + l.qty, 0) && !vd.left && V.length === 1,
-      'R3 (b): the form held every work (no automatic invoice); voiding it bills them on an automatic invoice (nothing left unbilled)', [n0, vd, V.map(v => [v.by, v.total, v.lines.length])]);
+    const bad = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: h.today(), plan: id, lines: lnQ(a0.lines), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم پیش از جلسه' } });
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: h.today(), plan: id, lines: lnQ(a0.lines).map(l => Object.assign(l, { ref: undefined, wk: '' })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم پیش از جلسه' } });
+    await h.must('surgery', 'surgSave', surgQ(id)); const A = live(id).filter(v => v.by === 'خودکار'), q0 = a0.lines.reduce((s, l) => s + l.qty, 0);
+    const vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }), A2 = live(id).filter(v => v.by === 'خودکار');
+    ok(bad.ok === false && /کار/.test(bad.error || '') && e.ok && A.length === 1 && A[0].lines.reduce((s, l) => s + l.qty, 0) === q0 && vd.ok && !vd.auto && !vd.left && A2.length === 1 && A2[0].id === A[0].id && A2[0].total === A[0].total,
+      'W1: links to works that do not exist yet are refused; unlinked lines hold nothing — the session is billed on the automatic invoice (' + q0 + ' units); the void changes nothing there', [bad, A.map(v => [v.total, v.lines.length]), vd]);
   });
   await blk(async () => { /* R3 (b): form F reduced A, person G then saved A in place: voiding F bills F's work again at A's recorded amount */
     const id = await mk('آزمایشی فرم دوم روی خودکار'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], one = a.lines.find(l => toothOf(l)), k = toothOf(one);
@@ -348,20 +309,10 @@ try {
       'R3 (b): ' + toothOf(t1) + ' keeps its live amount ' + (r1 && r1.amt) + '; ' + toothOf(t2) + ' comes back at its recorded ' + t2.amt + '; the answer gives the net «قابل پرداخت»', [vd, r1, b1, t2.amt, b2]);
   });
   /* ================= audit2 money round 4 (R3 verifier) ================= */
-  await blk(async () => { /* R4 (a): a cover row deleted and typed again as a plain row of the same service still bills that implant after its tooth is corrected */
-    const id = await mk('آزمایشی ردیف دوباره‌نوشته'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ks = Object.keys(sesOf(id).sessions.slice(-1)[0].imp), [k1, k2] = ks;
-    const t1 = a.lines.find(l => toothOf(l) === k1), plain = Object.assign(lnQ([t1])[0], { why: 'ایمپلنت', ref: undefined });
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1).concat([plain]), discC: 0, discD: 0, parts: 0, pays: [], note: 'ردیف دوباره' } });
-    const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t)); ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg);
-    const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' });
-    const V = live(id), na = V.filter(v => v.by === 'خودکار'), n = V.flatMap(v => v.lines).filter(l => l.svc === t1.svc).reduce((s, l) => s + l.qty, 0), n0 = a.lines.filter(l => l.svc === t1.svc).reduce((s, l) => s + l.qty, 0);
-    ok(e.ok && w.ok && k2 && na.length === 1 && toothLines(na, k3).length === 0 && toothLines(V, k2).length === 1 && n === n0,
-      'R4 (a): tooth ' + k1 + ' typed again as a plain row, then corrected to ' + k3 + ': the form still bills it, the automatic invoice does not bill it again (' + n0 + ' placed, ' + n + ' billed)', V.map(v => [v.by, v.lines.map(l => l.name + ' ' + l.qty + ' ' + (l.why || '').slice(-10))]));
-  });
   await blk(async () => { /* R4 (b): a day work of qty 2, partly covered by a form, comes back whole at its recorded amount and share after a tariff change */
     const id = await mk('آزمایشی کار روز دوتایی'), g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 2, doc: docP(), by: 'منشی' });
     const a = live(id).find(v => v.by === 'خودکار'), w0 = a && a.lines.find(l => l.svc === g2.id && l.qty === 2), a0 = a ? amtOf(a.id) : {};
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: [{ svc: g2.id, payee: w0.payee, qty: 1, init: w0.init }], discC: 0, discD: 0, parts: 0, pays: [], note: 'یکی' } });
+    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: [{ svc: g2.id, payee: w0.payee, qty: 1, init: w0.init, wk: w0.wk }], discC: 0, discD: 0, parts: 0, pays: [], note: 'یکی' } });
     const r = inv(id).find(v => v.id === a.id), r1 = r && r.lines.find(l => l.svc === g2.id);
     ok(w.ok && w0 && e.ok && r.st === 'ok' && r1 && r1.qty === 1, 'R4 (b) setup: the form took 1 of the day work\'s 2', [w.ok, w0, e, r1]);
     bump(); let vd; try { vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }); } finally { unbump(); }
@@ -369,114 +320,18 @@ try {
     ok(vd.ok && vd.auto === a.id && b.st === 'ok' && b1.length === 1 && b1[0].qty === 2 && b1[0].amt === w0.amt && b1[0].fee === w0.fee && amtOf(a.id).total === a0.total && live(id).length === 1,
       'R4 (b): voiding the form gives the day work back whole at its recorded ' + (w0 && w0.amt) + ' and share ' + (w0 && w0.fee) + ' (not the new tariff)', [vd, w0, b1, a0, amtOf(a.id)]);
   });
-  /* ================= audit2 money round 5 (R4 verifier): the cover pool of a person's in-place form ================= */
-  const nSvc = (V, sv) => V.flatMap(v => v.lines).filter(l => l.svc === sv).reduce((s, l) => s + l.qty, 0);
-  const sayV = V => V.map(v => [v.by, v.lines.map(l => l.name + ' ' + l.qty + ' ' + (l.why || '').slice(-10))]);
-  /* an implant of the same group as tooth kFrom recorded later on tooth kTo, then any later xlAuto (a day work) */
-  const addTooth = async (id, kFrom, kTo) => { const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1]; ses.imp[kTo] = Object.assign({}, ses.imp[kFrom]); putSurg(id, sg);
-    return h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' }); };
-  const free = ks => ['LL6', 'LR6', 'UL7', 'LL7', 'UR7', 'LR7'].filter(t => !ks.includes(t));
-  const r5setup = async name => { const id = await mk(name); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ks = Object.keys(sesOf(id).sessions.slice(-1)[0].imp), [k1, k2] = ks;
-    const t1 = a.lines.find(l => toothOf(l) === k1); return { id, a, ks, k1, k2, t1 }; };
-  await blk(async () => { /* R5 (a): a deleted cover row of a current tooth never takes the line «پیشنهاد» added for another tooth */
-    const { id, a, ks, k1, k2, t1 } = await r5setup('آزمایشی پیشنهاد دندان تازه'), [k3] = free(ks);
-    const e1 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون دندان ' + k1 } });
-    const w1 = await addTooth(id, k1, k3), B = live(id).find(v => v.by === 'خودکار'), l3 = B && toothLines([B], k3)[0];
-    ok(e1.ok && w1.ok && l3, 'R5 (a) setup: ' + k1 + ' deleted on the form on purpose; the later ' + k3 + ' is on the automatic invoice', sayV(live(id)));
-    const F = inv(id).find(v => v.id === a.id);
-    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(F.lines).concat(lnQ([l3])), discC: 0, discD: 0, parts: 0, pays: [], note: 'پیشنهاد ' + k3 } });
-    const w2 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' }), V = live(id);
-    ok(e2.ok && w2.ok && toothLines(V, k3).length === 1 && toothLines(V, k1).length === 0 && toothLines(V, k2).length === 1 && nSvc(V, t1.svc) === 2,
-      'R5 (a): ' + k3 + ' added to the form by «پیشنهاد» is billed once (the form), not again on the automatic invoice; ' + k1 + ' stays free (deleted on purpose)', sayV(V));
-  });
-  await blk(async () => { /* R5 (a): a line typed with a tooth number that is no work (a corrected tooth) is the retyped row: a later implant is still billed */
-    const { id, a, ks, k1, t1 } = await r5setup('آزمایشی شماره دندان اصلاح‌شده'), [k3, k4] = free(ks);
-    const fix = Object.assign(lnQ([t1])[0], { why: String(t1.why).replace(new RegExp('دندان ' + k1 + '$'), 'دندان ' + k3) });
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1).concat([fix]), discC: 0, discD: 0, parts: 0, pays: [], note: k1 + ' → ' + k3 } });
-    const w = await addTooth(id, k1, k4), V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(e.ok && w.ok && toothOf(fix) === k3 && toothLines(na, k4).length === 1 && nSvc(V, t1.svc) === 3,
-      'R5 (a): ' + k1 + ' retyped as ' + k3 + ' (no such work) stands for ' + k1 + '; the later ' + k4 + ' is billed on the automatic invoice (3 placed, ' + nSvc(V, t1.svc) + ' billed)', sayV(V));
-  });
-  await blk(async () => { /* R5 (a): a plain row is never netted into a cover row whose work another form already bills */
-    const { id, a, ks, k1, k2, t1 } = await r5setup('آزمایشی دو فرم و ردیف ساده'), [k3] = free(ks), plain = Object.assign(lnQ([t1])[0], { why: 'ایمپلنت', ref: undefined });
-    const e1 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1).concat([plain]), discC: 0, discD: 0, parts: 0, pays: [], note: 'ردیف ساده' } });
-    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست ۲', inv: { id: '', day: a.day, plan: id, lines: lnQ([t1]), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم دوم ' + k1 } });
-    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(e1.ok && e2.ok && w.ok && toothLines(na, k3).length === 0 && toothLines(V, k1).length === 1 && toothLines(V, k2).length === 1 && nSvc(V, t1.svc) === 3,
-      'R5 (a): ' + k1 + ' is billed by the second form, so the first form\'s plain row covers the later ' + k3 + ' (3 placed, ' + nSvc(V, t1.svc) + ' billed, none twice)', sayV(V));
-  });
-  await blk(async () => { /* R5 (a): a line of a current tooth whose service the person changed stands for that tooth */
-    const { id, a, ks, k1, t1 } = await r5setup('آزمایشی خدمت عوض‌شده دندان تازه'), [k3] = free(ks);
-    const e1 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون دندان ' + k1 } });
-    const w1 = await addTooth(id, k1, k3), B = live(id).find(v => v.by === 'خودکار'), l3 = B && toothLines([B], k3)[0];
-    const used = new Set(live(id).flatMap(v => v.lines).map(l => l.svc).concat([svc('GBR 2').id])), s2 = h.sql("select id from fin_svc where price>0 order by id").map(r => r.id).find(x => !used.has(x));
-    const F = inv(id).find(v => v.id === a.id), x3 = Object.assign(lnQ([l3])[0], { svc: s2, price: '' });
-    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(F.lines).concat([x3]), discC: 0, discD: 0, parts: 0, pays: [], note: 'خدمت دیگر ' + k3 } });
-    const V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(e1.ok && w1.ok && l3 && s2 && e2.ok && toothLines(na, k3).length === 0 && toothLines(V, k3).length === 1 && nSvc(na, s2) === 0,
-      'R5 (a): ' + k3 + ' put on the form with another service is that tooth\'s line: not billed again on the automatic invoice', sayV(V));
-  });
-  await blk(async () => { /* R5 (a): quantity 2 — one unit kept with its identity, one typed again as a plain row; a later day work is still billed */
-    const id = await mk('آزمایشی دوتایی با ردیف ساده'), g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 2, doc: docP(), by: 'منشی' });
-    const a = live(id).find(v => v.by === 'خودکار'), w0 = a && a.lines.find(l => l.svc === g2.id && l.qty === 2);
-    const L = lnQ(a.lines).map(l => l.ref === w0.ref ? Object.assign(l, { qty: 1 }) : l).concat([{ svc: g2.id, payee: w0.payee, qty: 1, init: w0.init }]);
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: 0, discD: 0, parts: 0, pays: [], note: 'یکی دوباره' } });
-    const w2 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }), V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(w.ok && w0 && e.ok && w2.ok && nSvc(na, g2.id) === 1 && nSvc(V, g2.id) === 3, 'R5 (a): the day work of 2 is still billed 2 by the form; the later day work is billed once on the automatic invoice (3 done, ' + nSvc(V, g2.id) + ' billed)', sayV(V));
-  });
-  /* ================= audit2 money round 6 (R5 verifier): a line typed with a tooth number that was no work when the form was saved ================= */
-  const tIds = L => L.flatMap(v => v.lines).map(l => (/\| دندان (\S+)/.exec(String(l.why || '')) || [])[1]).filter(Boolean);
-  const nTooth = (L, k) => tIds(L).filter(t => t === k).length, RTW = /هشدار: همین شماره در فرم دستی/;
-  const rtOf = iid => { try { return JSON.parse(h.sql(`select rt from fin_inv where id='${iid}'`)[0].rt || 'null'); } catch (e) { return 'no rt column'; } };
-  const r6retype = async (name, svcTo) => { const S = await r5setup(name), [k3, k4] = free(S.ks);
-    const fix = Object.assign(lnQ([S.t1])[0], { why: String(S.t1.why).replace(new RegExp('دندان ' + S.k1 + '$'), 'دندان ' + k3) }, svcTo ? { svc: svcTo, price: '' } : {});
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: S.a.id, day: S.a.day, plan: S.id, lines: lnQ(S.a.lines).filter(l => toothOf(l) !== S.k1).concat([fix]), discC: 0, discD: 0, parts: 0, pays: [], note: S.k1 + ' → ' + k3 } });
-    return Object.assign(S, { k3, k4, fix, e, F0: inv(S.id).find(v => v.id === S.a.id) }); };
-  await blk(async () => { /* R6: tooth k1 retyped as k3 (no work then); later the same day an implant is recorded on k3 itself */
-    const S = await r6retype('آزمایشی شماره اصلاح‌شده و همان دندان'), { id, a, k1, k2, k3, t1 } = S, V0 = live(id);
-    ok(S.e.ok && JSON.stringify(rtOf(a.id)) === JSON.stringify(['t:' + k3]) && nSvc(V0, t1.svc) === 2 && V0.length === 1, 'R6 setup: ' + k1 + ' retyped as ' + k3 + ' is marked as typed before such a work (rt); 2 placed, 2 billed', [rtOf(a.id), sayV(V0)]);
-    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار'), F = inv(id).find(v => v.id === a.id);
-    ok(w.ok && nSvc(V, t1.svc) === 3 && na.length === 1 && nTooth(na, k3) === 1 && nTooth(V, k2) === 1 && JSON.stringify(F.lines) === JSON.stringify(S.F0.lines),
-      'R6: the later implant on ' + k3 + ' is billed on the automatic invoice; the retyped row still bills ' + k1 + ' (3 placed, ' + nSvc(V, t1.svc) + ' billed, none free)', sayV(V));
-    const l3 = na[0] && na[0].lines.find(l => (/\| دندان (\S+)/.exec(l.why || '') || [])[1] === k3);
-    ok(l3 && RTW.test(l3.why) && !na[0].lines.filter(l => l !== l3).some(l => RTW.test(l.why || '')), 'R6: that automatic line carries the warning (the form shows the same number)', l3 && l3.why);
-    /* the person saves the form again unchanged (after the implant): the line keeps its meaning */
-    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(F.lines), discC: 0, discD: 0, parts: 0, pays: [], note: 'ذخیره‌ی دوباره' } });
-    const w2 = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: svc('GBR 2').id, qty: 1, doc: docP(), by: 'منشی' }), V2 = live(id), na2 = V2.filter(v => v.by === 'خودکار');
-    ok(e2.ok && w2.ok && JSON.stringify(rtOf(a.id)) === JSON.stringify(['t:' + k3]) && nSvc(V2, t1.svc) === 3 && nTooth(na2, k3) === 1, 'R6: saving the form again after the implant changes nothing (rt kept; still 3 billed)', [rtOf(a.id), sayV(V2)]);
-  });
-  await blk(async () => { /* R6: the same with the line's service changed too (another brand group): the later implant on k3 is still billed */
-    const S0 = await r5setup('آزمایشی الگوی خدمت دیگر'), used = new Set(S0.a.lines.map(l => l.svc).concat([svc('GBR 2').id]));
-    const s2 = h.sql("select id from fin_svc where price>0 and rule<>'clinic' order by id").map(r => r.id).find(x => !used.has(x)) || h.sql("select id from fin_svc where price>0 order by id").map(r => r.id).find(x => !used.has(x));
-    const S = await r6retype('آزمایشی شماره و خدمت اصلاح‌شده', s2), { id, k1, k3, t1 } = S;
-    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(S.e.ok && s2 && w.ok && na.length === 1 && nTooth(na, k3) === 1 && nSvc(V, t1.svc) + nSvc(V, s2) === 3, 'R6: ' + k1 + ' retyped as ' + k3 + ' with another service; the later ' + k3 + ' is billed (3 placed, ' + (nSvc(V, t1.svc) + nSvc(V, s2)) + ' billed)', [S.e, sayV(V)]);
-  });
-  await blk(async () => { /* R6: a line typed ahead for a tooth that is no work yet (no cover row deleted) stands for that implant once it is recorded */
-    const { id, a, ks, k1, t1 } = await r5setup('آزمایشی ردیف پیش از کار'), [k3] = free(ks), pre = Object.assign(lnQ([t1])[0], { why: String(t1.why).replace(new RegExp('دندان ' + k1 + '$'), 'دندان ' + k3), ref: undefined });
-    const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).concat([pre]), discC: 0, discD: 0, parts: 0, pays: [], note: 'پیش از کار ' + k3 } });
-    const w = await addTooth(id, k1, k3), V = live(id), na = V.filter(v => v.by === 'خودکار');
-    ok(e.ok && w.ok && nSvc(V, t1.svc) === 3 && nTooth(na, k3) === 0 && nTooth(V, k3) === 1 && !V.flatMap(v => v.lines).some(l => RTW.test(l.why || '')), 'R6: the form\'s line typed ahead holds the implant ' + k3 + ' once it is recorded (3 placed, ' + nSvc(V, t1.svc) + ' billed, no warning)', sayV(V));
-  });
-  await blk(async () => { /* R6: «پیشنهاد» after the work exists is no retyped row (rt empty): R5's reading stays */
-    const { id, a, ks, k1 } = await r5setup('آزمایشی پیشنهاد پس از کار'), [k3] = free(ks);
-    const e1 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).filter(l => toothOf(l) !== k1), discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون دندان ' + k1 } });
-    const w1 = await addTooth(id, k1, k3), l3 = toothLines(live(id).filter(v => v.by === 'خودکار'), k3)[0], F = inv(id).find(v => v.id === a.id);
-    const e2 = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(F.lines).concat(lnQ([l3])), discC: 0, discD: 0, parts: 0, pays: [], note: 'پیشنهاد ' + k3 } });
-    ok(e1.ok && w1.ok && l3 && e2.ok && JSON.stringify(rtOf(a.id)) === '[]' && nTooth(live(id), k3) === 1 && nTooth(live(id), k1) === 0, 'R6: a line added by «پیشنهاد» for a recorded work is not marked; ' + k1 + ' stays free (deleted on purpose)', [rtOf(a.id), sayV(live(id))]);
-  });
   { const fs = await import('node:fs'), P = (process.env.FRONTEND || '') + '/src/app/scripts/finance/panel.js', s = fs.existsSync(P) ? fs.readFileSync(P, 'utf8') : '', i = s.indexOf("api('finInvVoid'"), t = i < 0 ? '' : s.slice(i, i + 900);
     ok(t && /nf\(j\.autoTotal/.test(t) && /تومان/.test(t) && !/ریال/.test(t), 'R3: the void message shows the restored invoice in تومان, as the invoice list', t.slice(0, 300)); }
 
   /* ================= #4 reception / consultant edits ================= */
   await blk(async () => {
-    const id = await mk('آزمایشی ویرایش صورتحساب'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0]; const L = a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why }));
+    const id = await mk('آزمایشی ویرایش صورتحساب'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0]; const L = a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk }));
     let r = await h.call('consultant', 'finInvSave', { by: 'مشاور', inv: { id: a.id, day: a.day, plan: id, lines: L.map(l => Object.assign({}, l, { price: 1000, amtFix: 1000 })), discC: 0, discD: 0, parts: 0, pays: [], note: '' } });
     let b = inv(id)[0]; ok(r.ok && b.total === 15000000 && b.lines.every((l, i) => l.amt === a.lines[i].amt && l.price === a.lines[i].price), '#4 today\'s automatic invoice: the consultant\'s typed prices are not taken (recorded prices stay)', [r, b.total, b.lines.map(l => l.amt)]);
     const au = h.sql(`select info from audit where action='finInvSave' and role='consultant' order by at desc limit 1`)[0]; const ai = au ? JSON.parse(au.info) : {};
     ok(ai.total && ai.total.from === 15000000 && ai.total.to === 15000000 && ai.net && ai.net.from === 15000000 && ai.net.to === 15000000, '#4 change log has the total and net before and after', ai);
 
-    const id2 = await mk('آزمایشی صورتحساب گذشته'); await h.must('surgery', 'surgSave', surgQ(id2)); const c = inv(id2)[0], C = c.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why, price: 1000 }));
+    const id2 = await mk('آزمایشی صورتحساب گذشته'); await h.must('surgery', 'surgSave', surgQ(id2)); const c = inv(id2)[0], C = c.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why, price: 1000, wk: l.wk }));
     /* today: reception adds a service with a tariff (typed price ignored) and a service without a tariff (typed amount taken) */
     const g2 = svc('GBR 2'), x3 = svc('خدمات 3');
     r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: h.today(), plan: '', pname: 'آزمایشی بیمار بیرونی', phone: '09130000009', lines: [{ svc: g2.id, payee: docP(), qty: 1, price: 1, amtFix: 1 }, { svc: x3.id, payee: docP(), qty: 1, price: 700000 }], pays: [] } });
@@ -508,7 +363,7 @@ try {
       q.record.data._v = h.sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0].v; await h.must('consultant', 'confirm', q); });
     await h.must('surgery', 'surgSave', surgQ(id)); const gl = inv(id)[0].lines.find(l => l.svc === 'svpk1sgd');
     ok(!!gl && gl.amt === 2000000, 'review: setup — the automatic invoice bills the guide 2,000,000', inv(id).map(v => v.lines.map(l => l.name + ' ' + l.amt)));
-    const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: h.today(), plan: id, lines: [{ svc: 'svpk1sgd', payee: docP(), qty: 1, price: 1000, amtFix: 1000 }], pays: [] } });
+    const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: h.today(), plan: id, lines: [{ svc: 'svpk1sgd', payee: docP(), qty: 1, price: 1000, amtFix: 1000, wk: gl.wk }], pays: [] } }); /* W1: linked to the guide work, as the page sends it */
     const live = inv(id).filter(v => v.st === 'ok'), G = live.flatMap(v => v.lines).filter(l => l.svc === 'svpk1sgd'), mine = live.find(v => v.id === r.id);
     ok(r.ok && mine && mine.lines[0].amt === 2000000 && G.length === 1 && G[0].amt === 2000000, 'review: reception\'s guide at 1,000 is repriced 2,000,000 and billed once', [r, live.map(v => [v.by, v.lines.map(l => l.name + ' ' + l.amt)])]);
     const r2 = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: h.today(), plan: pidTwo, lines: [{ svc: 'svpk1sgd', payee: docP(), qty: 1, price: 1000 }], pays: [] } });
@@ -543,13 +398,14 @@ try {
     finally { h.sql(`update kv set v='${k0}' where k='m1from'`); }
     await h.travel(-106);
   });
-  await blk(async () => { /* review: a person's form holding part of a typed pk4 session: the automatic line keeps only its share */
+  await blk(async () => { /* review (W1): a person's form linked to part of a typed pk4 session: the automatic line keeps only its share */
     const n = 'آزمایشی پروتز نیمه', id = await mk(n); await h.must('surgery', 'surgSave', surgQ(id)); await h.travel(100);
     try { const im = svc('قالبگیری پایه'); ok(!!im, 'review: setup — service «قالبگیری پایه»');
-      const m = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { day: h.today(), plan: id, lines: [{ svc: im.id, qty: 1, payee: docP(), price: 2000000 }], pays: [] } });
       await h.must('surgery', 'prosSess', { id, work: 'impr', ty: 'impr', pt: { UR6: 'a', LR6: 'a' }, amt: 6000000, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' }, by: 'دکتر', sendId: uuid() });
+      const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), wl = (fs.lines || []).find(l => l.svc === im.id);
+      const m = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { day: h.today(), plan: id, lines: [{ svc: im.id, qty: 1, payee: docP(), price: 2000000, wk: wl && wl.wk }], pays: [] } });
       const L = inv(id).filter(v => v.day === h.today() && v.st === 'ok'), au = L.find(v => v.by === 'خودکار'), al = au ? au.lines.find(l => l.svc === im.id) : null;
-      ok(m.ok && al && al.qty === 1 && al.amt === 3000000 && sum(L) === 2000000 + 3000000, 'review: 2 abutments for 6,000,000, the person\'s form holds 1 — the automatic line bills 1 for 3,000,000', L.map(v => [v.by, v.total, v.lines.map(l => l.name + ' ×' + l.qty + ' ' + l.amt)])); }
+      ok(m.ok && wl && wl.qty === 2 && al && al.qty === 1 && al.amt === 3000000 && sum(L) === 2000000 + 3000000, 'review: 2 abutments for 6,000,000, the person\'s form holds 1 — the automatic line bills 1 for 3,000,000', L.map(v => [v.by, v.total, v.lines.map(l => l.name + ' ×' + l.qty + ' ' + l.amt)])); }
     finally { await h.travel(-100); }
   });
 
