@@ -75,16 +75,27 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
          1 the same identity and service (either service of a pair); 2 a k=1 line of its identity whose own work is no longer there (its service changed
          later); 3 the same service by quantity; 4 a removed cover line of its identity, likewise — so a removed line never lets another tooth go unbilled
          and a person's line is never used twice. */
+      /* audit2 money R5 (A): the pool is built in two steps over ALL the persons' forms. Step 1, the firm claims: a form line paired with its cover row, a
+         form line of an identity that is a current work (added by «پیشنهاد» or typed with «| دندان N» — it stands for its own work, never anonymously for
+         a deleted cover row of another identity), and every line of a form without a cover list. Step 2, per in-place form: the quantity of its lines
+         without an identity — or with an identity that is no current work (a corrected tooth number: it is the retyped row) — is netted against its
+         cover rows: rows of a gone identity first, then rows of a current work only up to that work's quantity no firm claim holds (a work another
+         form already bills is never billed again through a netted row; the line stays anonymous and covers another work of the service instead). */
+      const wq = {}; lines.forEach(l => { const id = idOf(l); if (id) wq[id] = (wq[id] || 0) + (Number(l.qty) || 0); });
+      const firm = {}, claim = (id, n) => { if (id) firm[id] = (firm[id] || 0) + n; }, inPlace = [];
       human.forEach(v => { const L = (parse(v.lines, []) || []).filter(z => z && z.svc && Number(z.qty) > 0), C = v.cov ? parse(v.cov, null) : null;
-        if (!Array.isArray(C)) { L.forEach(z => pool.push({ svc: z.svc, id: idOf(z), left: Number(z.qty), k: 1 })); return; }
+        if (!Array.isArray(C)) { L.forEach(z => { const id = idOf(z), n = Number(z.qty); pool.push({ svc: z.svc, id, left: n, k: 1 }); claim(id, n); }); return; }
         const cr = C.filter(z => z && z.svc && Number(z.qty) > 0).map(z => ({ svc: z.svc, id: String(z.id || ''), left: Number(z.qty) })), lr = L.map(z => ({ svc: z.svc, id: idOf(z), left: Number(z.qty) }));
-        lr.forEach(a => { if (a.id) cr.forEach(c => { if (a.left > 0 && c.left > 0 && c.id === a.id) { const t = Math.min(a.left, c.left); pool.push({ svc: a.svc, alt: c.svc, id: a.id, left: t, k: 1 }); a.left -= t; c.left -= t; } }); });
-        /* audit2 money R4 (a): a cover row the person deleted and typed again without its identity (a plain row of the same service) is still billed by
-           the form: that netted part of the cover row is k=1 (it covers its own identity, or another work of the service once its identity is gone); only
-           the part no form line of the service stands for is a removed row (k=0, its own identity only). A cover row of a gone identity is netted first. */
-        const q = {}; lr.forEach(z => { q[z.svc] = (q[z.svc] || 0) + z.left; });
-        cr.slice().sort((x, y) => (ids.has(x.id) ? 1 : 0) - (ids.has(y.id) ? 1 : 0)).forEach(c => { if (!(c.left > 0)) return; const t = Math.min(c.left, Math.max(0, q[c.svc] || 0));
-          if (t > 0) { pool.push({ svc: c.svc, id: c.id, left: t, k: 1 }); q[c.svc] -= t; c.left -= t; } if (c.left > 0) pool.push({ svc: c.svc, id: c.id, left: c.left, k: 0 }); });
+        lr.forEach(a => { if (a.id) cr.forEach(c => { if (a.left > 0 && c.left > 0 && c.id === a.id) { const t = Math.min(a.left, c.left); pool.push({ svc: a.svc, alt: c.svc, id: a.id, left: t, k: 1 }); claim(a.id, t); a.left -= t; c.left -= t; } }); });
+        lr.forEach(a => { if (a.id && a.left > 0 && ids.has(a.id)) { pool.push({ svc: a.svc, id: a.id, left: a.left, k: 1 }); claim(a.id, a.left); a.left = 0; } });
+        inPlace.push({ cr, lr }); });
+      /* audit2 money R4 (a): a cover row the person deleted and typed again without its identity (a plain row of the same service) is still billed by
+         the form: that netted part of the cover row is k=1 (it covers its own identity, or another work of the service once its identity is gone); only
+         the part no form line of the service stands for is a removed row (k=0, its own identity only). */
+      inPlace.forEach(({ cr, lr }) => { const q = {}; lr.forEach(z => { if (z.left > 0) q[z.svc] = (q[z.svc] || 0) + z.left; });
+        cr.slice().sort((x, y) => (ids.has(x.id) ? 1 : 0) - (ids.has(y.id) ? 1 : 0)).forEach(c => { if (!(c.left > 0)) return;
+          const open = ids.has(c.id) ? Math.max(0, (wq[c.id] || 0) - (firm[c.id] || 0)) : Infinity, t = Math.min(c.left, Math.max(0, q[c.svc] || 0), open);
+          if (t > 0) { pool.push({ svc: c.svc, id: c.id, left: t, k: 1 }); claim(c.id, t); q[c.svc] -= t; c.left -= t; } if (c.left > 0) pool.push({ svc: c.svc, id: c.id, left: c.left, k: 0 }); });
         Object.keys(q).forEach(k => { if (q[k] > 0) pool.push({ svc: k, id: '', left: q[k], k: 1 }); }); });
       const take = (n, f) => { for (const z of pool) { if (n <= 0) break; if (z.left <= 0 || !f(z)) continue; const t = Math.min(n, z.left); z.left -= t; n -= t; } return n; };
       const need = lines.map(l => Number(l.qty) || 0), has = new Set(lines.map(l => idOf(l) + '|' + l.svc)), gone = z => !has.has(z.id + '|' + z.svc) && !(z.alt && has.has(z.id + '|' + z.alt));
