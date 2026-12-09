@@ -38,7 +38,7 @@ try {
   const c1 = v.cards.filter(c => c.list === 'sdList');
   ok(v.on && c1.length === 1 && c1[0].nm === far, 'searching that name in «جراحی‌شده‌ی امروز» shows its own discharge card only', v.cards);
   ok(c1[0] && c1[0].btn.some(b => /ترخیص/.test(b)) && c1[0].btn.some(b => /چاپ نسخه/.test(b)) && c1[0].btn.includes('پرونده') && c1[0].btn.includes('تماس'), 'the card has «چاپ نسخه و ترخیص», «چاپ نسخه», «تماس» and «پرونده»', c1[0]);
-  ok(v.more === 0 && v.cards.length === 1 && /^۱ کارت در همین بخش، پایین‌تر. همه‌ی نتایج:/.test(v.res) && J(v.resRows) === J([far]), 'no «more» button; under the box: «۱ کارت در همین بخش» and the usual quick-search row (nothing lost)', v);
+  ok(v.more === 0 && v.cards.length === 1 && v.res === '' && !v.resRows.length, 'no «more» button and no patient-wide list under the box (rsq2: only this section)', v);
   ok(p.ACTS.slice(before).every(a => a === 'queue' || a === 'ping'), 'searching sends nothing to the server but the usual poll', p.ACTS.slice(before));
   // the card works as usual and stays filtered after its redraw
   const fid = await p.evaluate(nm => sdItems().find(x => x.name === nm).id, far);
@@ -54,22 +54,24 @@ try {
   await search(p, 'بیمار ترخیص'); v = await view(p); ok(v.cards.filter(c => c.list === 'sdList').length === 33 && v.more === 0, 'a common part of the name shows all 33 cards (cap lifted)', v.cards.length);
   // ---------- a patient of another section
   await search(p, 'مریم نوبتی'); v = await view(p);
-  ok(v.cards.length === 0 && /در این بخش پیدا نشد؛ همه‌ی نتایج/.test(v.res) && v.resRows.includes('مریم نوبتی'), 'a patient of another section: «در این بخش پیدا نشد» and the patient under the box', v);
-  ok(await p.evaluate(() => getComputedStyle(document.getElementById('rSRes')).position) === 'static', 'the list under the box does not cover the cards');
+  ok(v.cards.length === 0 && v.res === 'در این بخش بیماری با این مشخصات نیست.' && !v.resRows.length, 'a patient of another section: «در این بخش بیماری با این مشخصات نیست» and no patient-wide list', v);
+  
   // keep the text and open «نوبت‌دهی»: her booking card with its buttons
   await p.evaluate(() => goTile('surg')); await W(1500); v = await view(p);
   const bc = v.cards.filter(c => c.nm === 'مریم نوبتی');
-  ok(v.tile === 'surg' && bc.length >= 1 && bc.every(c => c.btn.length > 0) && v.cards.every(c => c.nm === 'مریم نوبتی') && /کارت در همین بخش/.test(v.res), 'in «نوبت‌دهی» the same text shows her own cards with their buttons, nothing else', v);
+  ok(v.tile === 'surg' && bc.length >= 1 && bc.every(c => c.btn.length > 0) && v.cards.every(c => c.nm === 'مریم نوبتی') && v.res === '', 'in «نوبت‌دهی» the same text shows her own cards with their buttons, nothing else', v);
   // reception tile: the patient at the front desk
   await p.evaluate(() => goTile('plan')); await search(p, 'کاوه'); await W(800); v = await view(p);
   ok(v.cards.length === 1 && v.cards[0].nm === 'کاوه پذیرشی' && v.cards[0].list === 'rList' && v.cards[0].btn.length > 0, '«طرح درمان امروز»: the reception card with its buttons', v.cards);
   // nobody anywhere
-  await search(p, 'ناموجود زز'); v = await view(p); ok(v.cards.length === 0 && /در این بخش پیدا نشد\./.test(v.res) && !v.resRows.length, 'nobody: «در این بخش پیدا نشد.»', v.res);
+  await search(p, 'ناموجود زز'); v = await view(p); ok(v.cards.length === 0 && v.res === 'در این بخش بیماری با این مشخصات نیست.' && !v.resRows.length, 'nobody: the same line', v.res);
   // ---------- clearing brings the section back exactly
   await p.evaluate(() => goTile('sdone')); await search(p, ''); await W(800); v = await view(p);
   ok(!v.on && v.rsqx === 0 && v.cards.filter(c => c.list === 'sdList').length === 30 && v.more === 1 && v.res === '', 'clearing the box: 30 cards and «more» again, nothing hidden', { on: v.on, x: v.rsqx, n: v.cards.length, more: v.more });
   // clicking a row under the box clears the search too
-  await search(p, 'مریم نوبتی'); await p.click('#rSRes .qrow button'); await W(1200); await p.evaluate(() => document.querySelectorAll('.sheet').forEach(s => { s.hidden = true }));
+  await p.evaluate(() => goTile('q')); await W(1200); await search(p, 'مریم نوبتی'); v = await view(p);
+  ok(v.tile === 'q' && !v.on && v.rsqx === 0 && v.resRows.includes('مریم نوبتی') && /ارجاع به پزشک/.test(v.res), '«صف من»: the patient-wide list as before, nothing filtered', v);
+  await p.click('#rSRes .qrow button'); await W(1200); await p.evaluate(() => document.querySelectorAll('.sheet').forEach(s => { s.hidden = true }));
   v = await view(p); ok(!v.on && v.rsqx === 0 && await p.evaluate(() => $('rS').value) === '', 'choosing a row under the box clears the search and the filter', v);
   // archive tile: the old quick search is untouched
   await p.evaluate(() => goTile('arch')); await W(800); ok(await p.evaluate(() => !document.body.classList.contains('rsqon')), 'outside reception sections the filter is off');
