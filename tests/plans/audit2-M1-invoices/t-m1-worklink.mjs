@@ -408,6 +408,91 @@ try {
     } finally { h.sql(`update fin_svc set price=${pr0} where id='${E.id}'`); if (S2) h.sql(`update fin_svc set price=${s2p} where id='${S2.id}'`); h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); h.sql(`delete from fin_payee where id='pyw6b'`); h.sql(`delete from fin_fee where payee='pyw6b'`); }
   });
 
+  /* ===== W7 (verifier round 7): a recorded work never depends on the SERVICE catalog — deactivating, renaming or replacing a service row after the
+     work was recorded loses nothing, re-prices nothing, bills nothing twice (a person's form gets no false «gone» warning) and leaves a lasting warning;
+     a work whose service no row gives is named in a warning, never dropped silently; a unit added keeps the recorded units' amount and share (Q1);
+     a deactivated payee's work never moves to another doctor through an older record of another person (Q4) ===== */
+  let pidW7 = '';
+  await blk(async () => {
+    const [dA] = docs(), E = svc('EXT IMPLANT'), KO = svc('هزینه جراحی کره ای'), IT = svc('هزینه جراحی ایتالیایی'), P = Number(E.price), nA = dA.name;
+    const L7 = id => autoOf(id).flatMap(v => v.lines).filter(l => !/^w:/.test(l.wk || '')).map(l => ({ wk: l.wk, svc: l.svc, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee })).sort((a, b) => a.wk < b.wk ? -1 : 1);
+    const AW = id => (autoOf(id)[0] || {}).wkw || [];
+    const kv0 = (h.sql(`select v from kv where k='wkcsvc'`)[0] || {}).v;
+    h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',500000)`);
+    const id = await mk('آزمایشی کاتالوگ خدمات'); await h.must('surgery', 'surgSave', surgQ(id)); pidW7 = id;
+    { const g = sesOf(id), z = g.sessions[g.sessions.length - 1], k = Object.keys(z.imp)[0]; z.imp[k].g = 'it'; putSurg(id, g); } /* one implant of the Italian brand row */
+    setX(id, ['UR8', 'UL8'], nA); await trig(id);
+    const id2 = await mk('آزمایشی کاتالوگ فرم'); await h.must('surgery', 'surgSave', surgQ(id2)); setX(id2, ['UR8'], nA); await trig(id2);
+    const a2 = autoOf(id2)[0], e2 = await accSave({ id: a2.id, day: a2.day, plan: id2, lines: lnQ(a2.lines), note: 'جای خودکار' });
+    const x0 = L7(id), ex0 = x0.find(l => l.svc === E.id), it0 = x0.filter(l => l.svc === IT.id), ko0 = x0.filter(l => l.svc === KO.id);
+    ok(ex0 && ex0.qty === 2 && ex0.fee === 1000000 && it0.length === 1 && ko0.length >= 1 && !AW(id).length && e2.ok && !autoOf(id2).length,
+      'W7-1 setup: EXT × 2 of assistant A (share 1,000,000), one Italian and Korean implants on the automatic invoice; a second plan whose form holds every work', [x0, AW(id), e2]);
+    const chk = async (what, warn) => { await trig(id); await trig(id2); const x = L7(id), F2 = live(id2).find(v => v.id === a2.id), o1 = await once(id), o2 = await once(id2), w = AW(id);
+      ok(JSON.stringify(x) === JSON.stringify(x0) && o1.ok && o2.ok && F2 && !F2.wkw && autoOf(id2).every(v => v.lines.every(l => /^w:/.test(l.wk || ''))) && (!warn || w.some(t => warn.test(t))),
+        'W7-1: ' + what + ' — every recorded line keeps its service, amount and share (nothing lost, nothing re-priced), every work billed once, the person\'s form gets no false «gone» warning' + (warn ? ', the automatic invoice carries a lasting warning' : ''), [x, x0, o1.bad, o2.bad, F2 && F2.wkw, w]); };
+    try {
+      h.sql(`update fin_svc set active=0 where id='${KO.id}'`); await chk('the Korean implant row deactivated', /خدمت ثبت‌شده «هزینه جراحی کره ای» \(غیرفعال\)/);
+      h.sql(`update fin_svc set active=1 where id='${KO.id}'`); await trig(id); ok(!AW(id).length && JSON.stringify(L7(id)) === JSON.stringify(x0), 'W7-1: the row active again — the warning is gone, nothing changed', AW(id));
+      h.sql(`update fin_svc set active=0 where id='${IT.id}'`); await chk('the Italian brand row deactivated (the implant never falls back to the Korean row)', /ایتالیایی/);
+      h.sql(`update fin_svc set active=1 where id='${IT.id}'`);
+      h.sql(`update fin_svc set name='EXT IMPLANT (اصلاح)' where id='${E.id}'`); await chk('EXT IMPLANT renamed', /EXT IMPLANT \(اصلاح\)/);
+      ok((await sug(id)).filter(l => l.svc === E.id).length === 1, 'W7-1: the page still gets the renamed extraction work', await sug(id));
+      h.sql(`update fin_svc set name='EXT IMPLANT' where id='${E.id}'`);
+      /* replaced: the old row deactivated, a new row of the same name (another id, another tariff and share) */
+      h.sql(`update fin_svc set active=0 where id='${E.id}'`); h.sql(`insert into fin_svc (id,name,cat,price,rule,ord,active) values ('svw7ext','EXT IMPLANT','s',${P * 2},'doctor',${Number(E.ord) || 0},1)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('svw7ext','${dA.id}',900000)`);
+      await chk('EXT IMPLANT replaced by a new row of the same name', /EXT IMPLANT/);
+      const id3 = await mk('آزمایشی ردیف تازه‌ی خدمت'); await h.must('surgery', 'surgSave', surgQ(id3)); setX(id3, ['UR8'], nA); await trig(id3);
+      const x3 = L7(id3).filter(l => l.svc === 'svw7ext' || l.svc === E.id);
+      ok(x3.length === 1 && x3[0].svc === 'svw7ext' && x3[0].amt === P * 2 && x3[0].fee === 900000 && !AW(id3).some(t => /EXT/.test(t)), 'W7-1: a work recorded after the replacement takes the new row (its tariff and share), no warning', [x3, AW(id3)]);
+      h.sql(`delete from fin_fee where svc='svw7ext'`); h.sql(`delete from fin_svc where id='svw7ext'`); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id);
+      /* a work never recorded whose service no row gives (renamed, its code never seen): named in a lasting warning, never dropped silently */
+      h.sql(`update fin_svc set name='EXT W7 تازه' where id='${E.id}'`); h.sql(`delete from kv where k='wkcsvc'`);
+      const id4 = await mk('آزمایشی خدمت پیدا نشد'); await h.must('surgery', 'surgSave', surgQ(id4)); setX(id4, ['UR8'], nA); await trig(id4);
+      const s4 = await h.call('accountant', 'finSuggest', { id: id4, day: h.today() }), w4 = AW(id4);
+      ok((s4.wkMiss || []).length === 1 && s4.wkMiss[0].qty === 1 && !(s4.lines || []).some(l => !l.svc) && w4.some(t => /پیدا نشد/.test(t) && /EXT IMPLANT/.test(t)) && JSON.stringify(L7(id)) === JSON.stringify(x0),
+        'W7-1: an extraction recorded while no service row has its name — finSuggest names it (wkMiss), the automatic invoice carries a lasting warning; the recorded plan still keeps its line', [s4.wkMiss, w4, L7(id)]);
+      h.sql(`update fin_svc set name='EXT IMPLANT' where id='${E.id}'`); await trig(id4);
+      ok(!AW(id4).length && L7(id4).some(l => l.svc === E.id && l.qty === 1), 'W7-1: the name back — the extraction is billed, the warning is gone', [AW(id4), L7(id4)]);
+      /* the row renamed after its code was seen once: a new work takes that row (kv wkcsvc) with a warning */
+      h.sql(`update fin_svc set name='EXT W7 تازه' where id='${E.id}'`);
+      const id5 = await mk('آزمایشی خدمت با نام تازه'); await h.must('surgery', 'surgSave', surgQ(id5)); setX(id5, ['UR8'], nA); await trig(id5);
+      ok(L7(id5).some(l => l.svc === E.id && l.qty === 1 && l.amt === P) && AW(id5).some(t => /با تعرفه و سهم همان ردیف/.test(t)), 'W7-1: a new work of a renamed service is billed with that row (the last row its code had) and a lasting warning', [L7(id5), AW(id5)]);
+    } finally { h.sql(`update fin_svc set active=1 where id in ('${KO.id}','${IT.id}','${E.id}')`); h.sql(`update fin_svc set name='EXT IMPLANT' where id='${E.id}'`); h.sql(`delete from fin_fee where svc='svw7ext'`); h.sql(`delete from fin_svc where id='svw7ext'`);
+      if (kv0) h.sql(`insert or replace into kv (k,v,t) values ('wkcsvc','${String(kv0).replace(/'/g, "''")}',0)`); }
+  });
+  /* W7-2 (Q1, fa1-d): a unit added to a work still on the automatic invoice — the recorded unit keeps its amount and share, only the added one is priced
+     with today's tariff and share; a W6-kept payee too */
+  await blk(async () => {
+    const [dA] = docs(), E = svc('EXT IMPLANT'), P = Number(E.price), XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, amt: l.amt, fee: l.fee, payee: l.payee }));
+    h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',500000)`);
+    const id = await mk('آزمایشی افزایش واحد'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = XA(id);
+    try {
+      h.sql(`update fin_svc set price=${P * 2} where id='${E.id}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',900000)`); await trig(id);
+      ok(JSON.stringify(XA(id)) === JSON.stringify(x0) && x0[0].amt === P && x0[0].fee === 500000, 'W7-2: tariff and share doubled — the recorded EXT × 1 unchanged (control)', [x0, XA(id)]);
+      setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x1 = XA(id);
+      ok(x1.length === 1 && x1[0].wk === x0[0].wk && x1[0].qty === 2 && x1[0].amt === P + 2 * P && x1[0].fee === 500000 + 900000 && (await once(id)).ok,
+        'W7-2: a forgotten tooth added — qty 2, the recorded unit keeps its amount and share, only the added unit at today\'s tariff and share (' + (3 * P) + ' / 1,400,000)', [x0, x1]);
+      h.sql(`update fin_payee set active=0 where id='${dA.id}'`); setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const x2 = XA(id);
+      ok(x2.length === 1 && x2[0].qty === 3 && x2[0].payee === dA.id && x2[0].amt === 5 * P && x2[0].fee === 1400000 + 900000 && (AW => AW.some(t => /بدون تغییر ماند/.test(t)))((autoOf(id)[0] || {}).wkw || []),
+        'W7-2: A deactivated (payee kept, W6) and a third tooth added — the two recorded units keep amount and share, only the third is priced new', x2);
+    } finally { h.sql(`update fin_svc set price=${P} where id='${E.id}'`); h.sql(`update fin_payee set active=1 where id='${dA.id}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',500000)`); }
+  });
+  /* W7-3 (Q4): surgeon X; a person's form takes the EXT (auto m1a holds X's implant line); the surgeon corrected to B; B deactivated — the implant keeps
+     B and B's recorded share (never moved to X through the older record), with the W6 warning */
+  await blk(async () => {
+    const id = await mk('آزمایشی جراح اصلاح‌شده هفتم'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], docs()[0].name); await trig(id);
+    const ext = (await sug(id)).find(l => l.name === 'EXT IMPLANT'), imp0 = autoOf(id).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || ''));
+    const f = await accSave({ id: '', day: h.today(), plan: id, lines: lnQ([ext]).map(l => Object.assign(l, { price: '' })), note: 'فرم' });
+    ok(f.ok && autoOf(id)[0] && autoOf(id)[0].m1a, 'W7-3 setup: a form holds the EXT; the automatic invoice keeps its record (m1a)', f);
+    const X = imp0.payee, B = docs().find(d => d.id !== X), fb0 = h.sql(`select amount from fin_fee where svc='${imp0.svc}' and payee='${B.id}'`)[0]; h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${imp0.svc}','${B.id}',1234000)`);
+    try {
+      const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.by = B.name; putSurg(id, g); await trig(id); const i1 = autoOf(id).flatMap(v => v.lines).find(l => l.wk === imp0.wk);
+      h.sql(`update fin_payee set active=0 where id='${B.id}'`); await trig(id); const i2 = autoOf(id).flatMap(v => v.lines).find(l => l.wk === imp0.wk), w = (autoOf(id)[0] || {}).wkw || [];
+      ok(i1 && i1.payee === B.id && i1.fee === 1234000 && i2 && i2.payee === B.id && i2.fee === 1234000 && i2.amt === i1.amt && w.some(t => /بدون تغییر ماند/.test(t) && t.includes(B.name)) && (await once(id)).ok,
+        'W7-3: B deactivated — the implant keeps B, B\'s amount and share (not moved to X by the older record) and the lasting warning names B', [i1 && [i1.payee, i1.fee], i2 && [i2.payee, i2.fee], X, B.id, w]);
+    } finally { h.sql(`update fin_payee set active=1 where id='${B.id}'`); h.sql(fb0 ? `update fin_fee set amount=${Number(fb0.amount) || 0} where svc='${imp0.svc}' and payee='${B.id}'` : `delete from fin_fee where svc='${imp0.svc}' and payee='${B.id}'`); }
+  });
+
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw, vh, dark) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };
@@ -453,6 +538,32 @@ try {
       return { open: s && !s.hidden, free: !!document.getElementById('fiDelFree'), note: s ? (s.querySelector('.note') || {}).textContent || '' : '', dir: s ? getComputedStyle(s.querySelector('.in')).direction : '', nb: B.length, full: B.length === 1 && Math.abs(B[0].getBoundingClientRect().width - c.getBoundingClientRect().width) < 2, inView: !!r && r.left >= -1 && r.right <= innerWidth + 1, noClip: B.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1) } });
     ok(q.open && !q.free && /فقط حسابدار/.test(q.note) && q.dir === 'rtl' && q.nb === 1 && q.full && q.inView && q.noClip, 'page R2 reception ' + vw + ': the removal question offers only «برگشت به صورتحساب خودکار» (full width), says free is the accountant\'s, RTL, not clipped', q);
     await shot(p, 'ask-staff-' + vw); await cx.close(); });
+  /* W7 page: a kept automatic line whose payee (W6) and service (W7) are no longer active — the edit form opened from the invoice list and the Excel
+     form show both in their own lists, marked «(غیرفعال)» (never an empty «— پزشک —»), every line stays visible, and saving keeps the payee and the
+     recorded amount; RTL, no side scroll, at 1400 and 375 */
+  await blk(async () => { if (!pidW7) throw new Error('W7 plan missing'); const [dA] = docs(), KO = svc('هزینه جراحی کره ای'), E = svc('EXT IMPLANT');
+    h.sql(`update fin_payee set active=0 where id='${dA.id}'`); h.sql(`update fin_svc set active=0 where id='${KO.id}'`); await trig(pidW7);
+    try { const a = autoOf(pidW7)[0], xe = a && a.lines.find(l => l.svc === E.id), xk = a && a.lines.find(l => l.svc === KO.id);
+      ok(xe && xe.payee === dA.id && xk && (a.wkw || []).length >= 2, 'W7 page setup: the automatic invoice keeps A (inactive) on the EXT line and the inactive Korean row, with warnings', [xe, xk, a && a.wkw]);
+      for (const [vw, vh] of [[1400, 900], [375, 812]]) { const { cx, p } = await login('accountant', vw, vh, false);
+        const r = await p.evaluate(async ([id, d, eid, kid]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const iv = j.items.find(v => v.plan === id && v.by === 'خودکار' && v.st === 'ok');
+          const b = document.createElement('button'); b.dataset.fied = iv.id; document.body.append(b); b.click(); b.remove(); await new Promise(r => setTimeout(r, 1500));
+          const s = document.getElementById('fiSheet'), L = FIN.inv.lines, ie = L.findIndex(l => l.svc === eid), ik = L.findIndex(l => l.svc === kid), tx = x => x && x.selectedOptions[0] ? x.selectedOptions[0].textContent : '';
+          const sp = s.querySelector(`select[data-fil="payee"][data-i="${ie}"]`), ss = s.querySelector(`select[data-fil="svc"][data-i="${ik}"]`), tr = s.querySelector(`[data-fidel="${ie}"]`).closest('tr');
+          const out = { open: !s.hidden, pay: tx(sp), svc: tx(ss), rtl: !!sp && getComputedStyle(sp).direction === 'rtl', amt: tr ? [...tr.querySelectorAll('td.num')].map(x => x.textContent)[0] : '', warn: (s.querySelector('.fiwkw') || {}).textContent || '', ns: document.documentElement.scrollWidth <= innerWidth + 1, rec: iv.lines[ie].amt };
+          const keep = api; let sent = null; api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
+          out.sentPay = sent ? sent.inv.lines[ie].payee : null; out.sentAmt = sent ? sent.inv.lines[ie].amtFix : null; return out }, [pidW7, h.today(), E.id, KO.id]);
+        ok(r.open && r.pay.includes(dA.name) && /غیرفعال/.test(r.pay) && /هزینه جراحی کره ای/.test(r.svc) && /غیرفعال/.test(r.svc) && r.rtl && r.ns && /هشدار حسابداری/.test(r.warn) && r.sentPay === dA.id && r.sentAmt === xe.amt,
+          'W7 page ' + vw + ': the list\'s edit form shows the kept inactive payee «' + dA.name + ' (غیرفعال)» and the inactive service on their lines (RTL, no side scroll); saving sends that payee and the recorded amount', r);
+        await shot(p, 'w7-edit-' + vw); await p.evaluate(() => { const s = document.getElementById('fiSheet'); if (s) s.hidden = true; });
+        await p.evaluate(([i, d]) => xfOpenId(i, d), [pidW7, h.today()]); await W(1500);
+        const x = await p.evaluate(([eid, kid]) => { const s = document.getElementById('fiSheet'), L = FIN.inv.lines, ie = L.findIndex(l => l.svc === eid), ik = L.findIndex(l => l.svc === kid), tx = e => e && e.selectedOptions[0] ? e.selectedOptions[0].textContent : '';
+          const sp = s.querySelector(`select[data-fil="payee"][data-i="${ie}"]`), kr = s.querySelector(`[data-fidel="${ik}"]`), del = new Set([...s.querySelectorAll('[data-fidel]')].map(b => b.dataset.fidel));
+          return { pay: tx(sp), svc: kr ? kr.closest('tr').querySelector('td').textContent : '', all: L.every((l, i) => del.has(String(i))), ns: document.documentElement.scrollWidth <= innerWidth + 1 } }, [E.id, KO.id]);
+        ok(x.pay.includes(dA.name) && /غیرفعال/.test(x.pay) && /غیرفعال/.test(x.svc) && x.all && x.ns, 'W7 page ' + vw + ': the Excel form shows the kept inactive payee and the inactive service, every line of the invoice visible, no side scroll', x);
+        await shot(p, 'w7-xl-' + vw); await cx.close(); }
+    } finally { h.sql(`update fin_payee set active=1 where id='${dA.id}'`); h.sql(`update fin_svc set active=1 where id='${KO.id}'`); }
+  });
   ok(!PE.length, 'no page errors', PE);
 } catch (e2) { console.log('ERR', String(e2 && e2.stack || e2).slice(0, 900)); bad++ }
 try { if (br) await br.close(); } catch (e) { }

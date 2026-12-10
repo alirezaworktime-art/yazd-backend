@@ -38,8 +38,11 @@ const wkH = v => { const s = String(v === undefined || v === null ? '' : v); let
 const wkSK = ses => 'S' + wkH((ses && (ses.savedAt || ses.at)) || (ses ? 'n' + ses.n : '')); /* a surgery session: its save time (kept by a correction, m42d) */
 function wkLabel(l, pe) { const t = /\| دندان (\S+)/.exec(String(l && l.why || '')), p = (pe || []).find(x => x && x.id === l.payee), q = Number(l && l.qty) || 0;
   return (t ? 'دندان ' + t[1] + ' · ' : '') + String(l && l.name || '') + (/^w:/.test(String(l && l.wk || '')) ? ' · کار امروز' : '') + (p && p.kind !== 'clinic' ? ' · ' + p.name : '') + (q > 1 ? ' × ' + q : ''); }
+/* audit2 money W7: on a day >= m1from a line looked up by a fixed service name carries wkc — that name, normalised (the KIND of work); the «s:» part of
+   its id is that code, never the fin_svc row, so deactivating, renaming or replacing a service row never renames a recorded work */
+const wkCode = l => l && l.wkc ? 'c' + wkH(l.wkc) : String(l && l.svc || '');
 function wkTag(lines, pe) { const L = lines || [], m = {}, nl = {}, ml = {};
-  L.forEach(l => { if (!l) return; let k = l.ref ? String(l.ref) : ''; if (!k) { const t = xlLineId(l); k = l.wkb ? (t || 's:' + l.svc) + '@' + l.wkb : t || 's:' + l.svc + ':' + (l.payee || ''); }
+  L.forEach(l => { if (!l) return; let k = l.ref ? String(l.ref) : ''; if (!k) { const t = xlLineId(l); k = l.wkb ? (t || 's:' + wkCode(l)) + '@' + l.wkb : t || 's:' + l.svc + ':' + (l.payee || ''); }
     m[k] = (m[k] || 0) + 1; if (m[k] > 1) k += '#' + m[k]; /* never two works with one id (two lines of one session and service: list order) */
     l.wk = k; l.wkn = wkLabel(l, pe); nl[l.wkn] = (nl[l.wkn] || 0) + 1; delete l.wkb; });
   L.forEach(l => { if (!l || !(nl[l.wkn] > 1)) return; ml[l.wkn] = (ml[l.wkn] || 0) + 1; if (ml[l.wkn] > 1) l.wkn += ' (' + String(ml[l.wkn]).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + ')'; }); return lines; }
@@ -67,6 +70,33 @@ function wkCover(W, H, okJ) { const cov = {}, mv = [], left = {};
   return { cov, mv, left }; }
 /* a work line whose price is typed (not the service tariff) — never covered by another work's units (wkCover okJ) */
 const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')));
+/* audit2 money W7 (fa1-d; a recorded work never depends on the service catalog): on a day >= m1from, after wkTag, the service row of every line with a
+   work code (wkc) is chosen in this order — (1) the service of this work's own recorded automatic line (same id and code; the live automatic invoice
+   first, then every record the day keeps: m1a, voided automatic invoices), even when the catalog's active row of that name is now another row (a
+   replaced row) or none (deactivated / renamed): the recorded line keeps its service, amount and share; (2) the active row of the name; (3) the last row
+   the code was found under (kv «wkcsvc», whatever its name or state now); (4) any row of that name (inactive); (5) the fallback named by the line
+   (wkf: the Korean brand row); (6) the service a live person's form gave the work. A line whose row is not the active row of its name gets wkv (1: the
+   recorded service kept, 2: another row used) — xlAuto writes a lasting Persian warning for it. A work nothing resolves is never dropped silently: it
+   leaves the lines (nothing can bill it) and is listed in r.wkMiss (xlAuto's warning; the page shows it). */
+async function wkSvcFix(db, r, plan, day) {
+  const L = Array.isArray(r.lines) ? r.lines : []; r.wkMiss = [];
+  try { if (L.some(l => l && l.wkc)) {
+    const SV = (await db.prepare('SELECT id, name, active FROM fin_svc').all()).results, byId = {}; SV.forEach(s => { byId[s.id] = s; });
+    const act = c => SV.find(s => Number(s.active) === 1 && normN(s.name) === c) || null, any = c => SV.find(s => normN(s.name) === c) || null;
+    let map = {}; try { map = JSON.parse((await kvGet(db, 'wkcsvc')) || '{}') || {}; } catch (e) { map = {}; } let mch = false;
+    const V = (await db.prepare(`SELECT by, st, lines, m1a FROM fin_inv WHERE plan=? AND day=? ORDER BY CASE WHEN st='ok' AND by='خودکار' THEN 0 ELSE 1 END, no DESC`).bind(String(plan), day).all()).results;
+    const RA = [], RP = []; V.forEach(v => { const m = v.m1a ? parse(v.m1a, null) : null; if (v.by === 'خودکار') RA.push(...(parse(v.lines, []) || [])); if (m && Array.isArray(m.lines)) RA.push(...m.lines); if (v.by !== 'خودکار' && v.st === 'ok') RP.push(...(parse(v.lines, []) || [])); });
+    L.forEach(l => { if (!l || !l.wkc) return; const cur = act(l.wkc), z = RA.find(z => z && z.wk === l.wk && z.wkc === l.wkc && z.svc && byId[z.svc]);
+      let s = z ? byId[z.svc] : cur || (map[l.wkc] && byId[map[l.wkc]]) || any(l.wkc) || (l.wkf ? act(l.wkf) : null) || null;
+      if (!s) { const p = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]); if (p) s = byId[p.svc]; }
+      if (cur && map[l.wkc] !== cur.id) { map[l.wkc] = cur.id; mch = true; }
+      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z ? 1 : 2; });
+    if (mch) await kvSet(db, 'wkcsvc', JSON.stringify(map)).run();
+  } } catch (e) { console.error('wkSvcFix', e && e.message); }
+  L.forEach(l => { if (l) delete l.wkf; });
+  r.wkMiss = L.filter(l => l && l.wkc && !l.svc).map(l => ({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }));
+  if (r.wkMiss.length) { console.error('wkSvcFix: works without a service row', plan, day, r.wkMiss.map(m => m.wkn).join(' / ')); r.lines = L.filter(l => !(l && l.wkc && !l.svc)); }
+}
 /* audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the invoice's own discount); an older invoice
    without it: «خودکار» = its whole discount, otherwise only a note in exactly the format pk1 writes (null = not known) */
 function pk1T(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
@@ -90,14 +120,19 @@ async function finSuggest0(db, req) {
   /* audit2 money W6: wkp — the person's name AS RECORDED in the session / log row (normalised) that the payee was looked up by; xlAuto keeps a recorded
      line's payee, amount and share when only the catalog lookup changed (same work, same wkp) */
   const wkP = n => typeof n === 'string' ? normN(n) : '';
-  const out = [], add = (svc, qty, who, why, wkb, wkp) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '') && (!M1D || (l.wkb === wkb && l.wkp === wkP(wkp)))); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why, wkb, wkp: wkP(wkp) }); };
+  /* audit2 money W7: on a day >= m1from a work is recorded even when no ACTIVE service row has its name (svc '' here; wkSvcFix gives it the service of its
+     recorded line, or another row, or lists it as unbilled with a warning) — never dropped silently; the work code wkc is the fixed name */
+  const out = [], add = (svc, qty, who, why, wkb, wkp) => { const x = byName(svc); if (!qty || (!x && !M1D)) return; const sid = x ? x.id : '', c = normN(svc);
+    const e = out.find(l => (M1D ? l.wkc === c : l.svc === sid) && l.payee === (who ? who.id : '') && (!M1D || (l.wkb === wkb && l.wkp === wkP(wkp)))); if (e) e.qty += qty; else out.push(Object.assign({ svc: sid, name: x ? x.name : svc, qty, payee: who ? who.id : '', why, wkb, wkp: wkP(wkp) }, M1D ? { wkc: c } : {})); };
   const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   for (const ses of (sg.sessions || [])) {
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
     surgeon =payee(ses.by) || surgeon0; const sk = wkSK(ses); /* audit2 money W1 R2: the session's own key (the work identity of its lines) */
     const BR = { it: 'هزینه جراحی ایتالیایی', ko: 'هزینه جراحی کره ای', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' }; /* m43c: every brand group on its own row */
-    Object.entries(ses.imp || {}).forEach(([k, m]) => { const x = byName(BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای') || byName('هزینه جراحی کره ای'); if (!x) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
-      out.push({ svc: x.id, name: x.name, qty: 1, payee: surgeon ? surgeon.id : '', fee0: rs === 'new' ? 0 : 1, wkb: sk, wkp: wkP(ses.by), why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }); });
+    Object.entries(ses.imp || {}).forEach(([k, m]) => { const nm = BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای', x0 = byName(nm), x = x0 || (M1D ? null : byName('هزینه جراحی کره ای')); if (!x && !M1D) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
+      /* audit2 money W7: the brand row asked for is the work code; without an active row of it the recorded line's service is kept (wkSvcFix), the
+         Korean row is only the last fallback (with a warning) */
+      out.push(Object.assign({ svc: x ? x.id : '', name: x ? x.name : nm, qty: 1, payee: surgeon ? surgeon.id : '', fee0: rs === 'new' ? 0 : 1, wkb: sk, wkp: wkP(ses.by), why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }, M1D ? { wkc: normN(nm), wkf: x0 ? '' : normN('هزینه جراحی کره ای') } : {})); });
     const S = ses.s || {}, cnt = k => { /* ord1 */ const x = S[k]; if (!x) return 0; const n = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length, jc = x.jc || {}; return n + (parseInt(toEnD(jc.U), 10) || 0) + (parseInt(toEnD(jc.L), 10) || 0) + (parseInt(toEnD(x.cnt), 10) || 0); };
     if (cnt('gbr')) add('GBR 1', cnt('gbr'), surgeon, 'GBR', sk, ses.by);
     const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; if (sin.some(k => /^o/.test(k))) add('سینوس باز 1', 1, surgeon, 'سینوس', sk, ses.by); if (sin.some(k => /^c/.test(k))) add('سینوس بسته', 1, surgeon, 'سینوس', sk, ses.by);
@@ -125,9 +160,9 @@ async function finSuggest0(db, req) {
     for (const ses of (sg.sessions || [])) { if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N */ const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; pk = pk || wkSK(ses); G.push({ n: k, by: ses.by || '', pk: wkSK(ses) }); } }
     if (!n) return r;
     const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
-    const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if (!svc || r.lines.some(l => l.svc === svc.id)) return r;
+    const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if ((!svc && !M1D) || r.lines.some(l => (svc && l.svc === svc.id) || l.wkc === normN('پوینتیک'))) return r; /* audit2 money W7: a day >= m1from keeps the work without an active row (wkSvcFix) */
     const payee = nm => { const k = normN(nm); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    (M1D ? G : [{ n, by, pk }]).forEach(g => { const w = payee(g.by) || payee(s.surgeon) || payee(h.doc); r.lines.push({ svc: svc.id, name: svc.name, qty: g.n, payee: w ? w.id : '', why: 'پوینتیک (جراح)', wkb: g.pk, wkp: typeof g.by === 'string' ? normN(g.by) : '' }); }); /* audit2 money W6: wkp — see finSuggest0 */
+    (M1D ? G : [{ n, by, pk }]).forEach(g => { const w = payee(g.by) || payee(s.surgeon) || payee(h.doc); r.lines.push(Object.assign({ svc: svc ? svc.id : '', name: svc ? svc.name : 'پوینتیک', qty: g.n, payee: w ? w.id : '', why: 'پوینتیک (جراح)', wkb: g.pk, wkp: typeof g.by === 'string' ? normN(g.by) : '' }, M1D ? { wkc: normN('پوینتیک') } : {})); }); /* audit2 money W6: wkp — see finSuggest0 */
   } catch (e) { }
   return r;
 }
@@ -144,7 +179,7 @@ async function finInvCalc(db, x) {
     const fee = fee0 || clin ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + p.id] || 0) * q);
     const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
     if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
-    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
+    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = tcut(l.wkc, 120); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
     if (fx !== null && clin) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
     lines.push(ln);
   }
@@ -244,7 +279,7 @@ async function finInvSave(db, req, role) {
      never taken from the request. Days before m1from: no links (as before). */
   let FR = null; const WKON = req.by !== 'خودکار' && !plan.startsWith('x:') && day >= await m1From(db);
   if (req.by !== 'خودکار') {
-    x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; delete z.wkp; /* audit2 money W6: only xlAuto records wkp */ if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });
+    x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; delete z.wkp; delete z.wkc; /* audit2 money W6 / W7: only xlAuto records wkp and wkc */ if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });
     if (WKON) {
       let sg = null; try { sg = SUG || await finSuggest(db, { id: plan, day }); } catch (e) { sg = null; }
       if (!sg || !sg.ok) return { ok: false, error: 'کارهای ثبت‌شده‌ی این روز خوانده نشد؛ دوباره امتحان کنید.' };
