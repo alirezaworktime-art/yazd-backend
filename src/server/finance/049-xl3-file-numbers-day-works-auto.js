@@ -59,7 +59,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
     /* audit2 money W7: a work without a service row (sug.wkMiss, or a line left without one) is never billed silently — a lasting warning below */
     const MISS = (sug.wkMiss || []).slice(); (sug.lines || []).forEach(l => { if (l && l.qty > 0 && !l.svc) MISS.push({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }); });
-    const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
+    const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), sl0 = sl.slice(), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
     const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.filter(v => v.by !== 'خودکار');
     /* which recorded line is which: the work link (wk) first, else a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
@@ -73,8 +73,9 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
        A link (or free mark) to a work that is no longer there holds nothing either: that form gets a lasting warning (wkw) naming the work — nothing is
        moved silently; so does a work held for more units than were done. */
     if (M1D) lines.forEach((l, i) => { if (sl[i].wk) { l.wk = sl[i].wk; l.wkn = sl[i].wkn || ''; if (typeof sl[i].wkp === 'string') l.wkp = sl[i].wkp; if (sl[i].wkc) l.wkc = sl[i].wkc; } });
+    const SQ = {}; if (M1D) lines.forEach(l => { if (l.wk) SQ[l.wk] = (SQ[l.wk] || 0) + (Number(l.qty) || 0); }); /* audit2 money W8: each work's whole quantity (before the forms take theirs) */
     const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]);
-    const MW = M1D ? MISS.map(m => '«' + m.wkn + '»' + (m.qty > 1 ? ' × ' + fa(m.qty) : '') + ': خدمتِ این کار در فهرست خدمات پیدا نشد (غیرفعال، حذف یا نامش عوض شده) و هرگز ثبت نشده بود؛ روی هیچ صورتحسابی نیامد — خدمت را در فهرست خدمات درست کنید یا کار را دستی ثبت کنید') : [];
+    const MWf = () => M1D ? MISS.map(m => '«' + m.wkn + '»' + (m.qty > 1 ? ' × ' + fa(m.qty) : '') + ': خدمتِ این کار در فهرست خدمات پیدا نشد (غیرفعال، حذف یا نامش عوض شده) و هرگز ثبت نشده بود؛ روی هیچ صورتحسابی نیامد — خدمت را در فهرست خدمات درست کنید یا کار را دستی ثبت کنید') : []; let MW = [];
     let cut = false; /* audit2 money R2: a person's form took work off the automatic invoice (m1a is recorded on it, for a later void of that form) */
     const WKW = {}; /* the warnings of each person's form */
     if (human.length) {
@@ -86,7 +87,6 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         wkEach(v, (k, n, nm, fr) => { HA[k] = (HA[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); if (!NM[k]) NM[k] = nm || k; if (W[k] === undefined && fr) GF[k] = 1; }); });
       const nmOf = k => (lines.find(l => l.wk === k) || {}).wkn || NM[k] || k;
       const C = wkCover(W, HA, j => { const i = lines.findIndex(l => l.wk === j); return i >= 0 && !wkTyped(sl[i]); });
-      human.forEach(v => WKW[v.id].push(...MW)); /* audit2 money W7: a work without a service row, on every form of the day too */
       C.mv.forEach(m => by[m.k].forEach(id => WKW[id].push(m.ok
         ? 'دستیار یا پزشکِ کار در جلسه عوض شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف و سهم دستیار/پزشک را از فهرست «کار» بررسی و اصلاح کنید'
         : '«' + nmOf(m.j) + '»: ' + fa(m.n) + ' واحد روی هیچ صورتحسابی نیامد — ردیف «' + nmOf(m.k) + '» واحد اضافه دارد ولی مبلغ این دو کار یکی نیست؛ بررسی و اصلاح شود')));
@@ -100,6 +100,51 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
           lines[i].why = String(lines[i].why || '').replace(/#pk4:amt=(\d+)/, (m, a) => '#pk4:amt=' + Math.round(Number(a) * need[i] / q));
           if (sl[i].price !== undefined && sl[i].price !== '' && !/#pk4:/.test(String(sl[i].why || ''))) lines[i].price = sl[i].price; } } else { lines.splice(i, 1); sl.splice(i, 1); } } }
     if (restore && restore.dry) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2: only count the work a person's form of the day does not hold (finInvVoid's warning) */
+    const pe0 = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), NP = ' · پزشک مشخص نشد';
+    const ADO = []; /* audit2 money W6: the lines whose recorded payee was kept */
+    /* audit2 money W8 (fa1-d): the per-unit price ledger (wk_unit, see wkuInit in finance/044) prices every line of a day >= m1from — one source of truth
+       for a rebuild, a unit added or removed, a unit back from a person's form and a void restore (m1a / restore records are no longer read for prices).
+       A person's form holds a work's FIRST units, the automatic invoice its LAST ones (units SQ - qty + 1 … SQ). A unit with its own record (same service
+       and payee) keeps its recorded amount and share exactly; a unit without one is priced with today's tariff and share and recorded after the save; a
+       unit without a record on an inactive service row (wkna) is never billed — it stays visible as unbilled with the lasting «never recorded» warning.
+       «reprice» (the manager's m43Apply) prices every unit with today's tables and records those amounts. */
+    const LW = []; /* after the save: the units of each line that the save priced (recorded from the saved line) */
+    if (M1D) { const LG = await wkuGet(db, plan, day), ops = [], put = (k, n, u, src) => { ops.push(wkuPut(db, plan, day, k, n, u, src)); (LG[k] = LG[k] || {})[n] = Object.assign({ n, wk: k }, u, { fee0: u.fee0 ? 1 : 0 }); };
+      const SVP = {}, FEE = {}; (await db.prepare('SELECT id, price FROM fin_svc').all()).results.forEach(x => { SVP[x.id] = Number(x.price) || 0; }); (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
+      const ml = v => { const m = v && v.m1a ? parse(v.m1a, null) : null; return m && Array.isArray(m.lines) ? m.lines.filter(Boolean) : []; };
+      /* a day whose works were billed before the ledger: the units of a work without any ledger row are taken from its recorded line (the live automatic
+         invoice, then the records the day keeps — the one with the most units), split without losing a rial; never on a reprice */
+      const miss = Object.keys(SQ).filter(k => !LG[k]);
+      if (miss.length && !reprice) { const RR = [].concat(auto ? parse(auto.lines, []) || [] : [], auto ? ml(auto) : [], ...human.map(ml), restore && Array.isArray(restore.lines) ? restore.lines.filter(Boolean) : [], restore && Array.isArray(restore.rec) ? restore.rec.filter(Boolean) : []);
+        (await db.prepare(`SELECT m1a FROM fin_inv WHERE plan=? AND day=? AND by='خودکار' AND st='void' AND m1a IS NOT NULL ORDER BY no DESC`).bind(plan, day).all()).results.forEach(v => RR.push(...ml(v)));
+        miss.forEach(k => { const z = RR.filter(z => z && z.wk === k && z.svc && Number(z.qty) > 0).sort((a, b) => Number(b.qty) - Number(a.qty))[0]; if (!z) return; const q = Math.round(Number(z.qty)) || 0, A = wkuSplit(z.amt, q), F = wkuSplit(z.fee0 ? 0 : z.fee, q);
+          for (let n = 1; n <= q; n++) put(k, n, { svc: z.svc, wkc: z.wkc || '', payee: z.payee, wkp: z.wkp, init: z.init, wkn: z.wkn, why: z.why, fee0: z.fee0, amt: A[n - 1], fee: F[n - 1] }, 'seed'); }); }
+      /* a work that shrank: its LAST units go (LIFO) — the units left keep their own recorded amounts */
+      Object.keys(LG).forEach(k => { const q = SQ[k]; if (!(q > 0)) return; Object.keys(LG[k]).map(Number).filter(n => n > q).forEach(n => { ops.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(String(plan) + '|' + day + '|' + k + '|' + n)); delete LG[k][n]; }); });
+      /* a unit a person's form line holds that nothing recorded yet (the form billed it first): recorded from that form's lines (their amounts and
+         shares per unit); a unit only marked free is billed nowhere, so it is not recorded */
+      if (human.length) { const HL = {}; human.forEach(v => (parse(v.lines, []) || []).forEach(z => { if (!z || !z.wk || !z.svc || !(wkQ(z.qty) > 0) || !SQ[z.wk]) return; const H = HL[z.wk] = HL[z.wk] || { q: 0, a: 0, f: 0, z }; H.q += wkQ(z.qty); H.a += Number(z.amt) || 0; H.f += Number(z.fee) || 0; }));
+        Object.keys(HL).forEach(k => { const H = HL[k], m = Math.min(Math.round(H.q), SQ[k]), A = wkuSplit(H.a, Math.round(H.q)), F = wkuSplit(H.f, Math.round(H.q)), z = H.z, L0 = lines.find(l => l.wk === k) || sl0.find(l => l.wk === k) || {};
+          for (let n = 1; n <= m; n++) if (!(LG[k] && LG[k][n])) put(k, n, { svc: z.svc, wkc: L0.wkc || z.wkc || '', payee: z.payee, wkp: L0.wkp, init: z.init, wkn: z.wkn, why: z.why, fee0: z.fee0, amt: A[n - 1], fee: F[n - 1] }, 'form'); }); }
+      for (let i = lines.length - 1; i >= 0; i--) { const l = lines[i], k = l.wk; if (!k) continue; const U = LG[k] || {}, q = Number(l.qty) || 0, Q = Math.max(q, SQ[k] || q), a = Q - q + 1;
+        /* audit2 money W6 (fa1-d): a work's payee is looked up by name over the ACTIVE payees, so deactivating, renaming or adding a payee (m14Sync too)
+           can change it while the work did not change. When units of this work were recorded for the same service and the same person as recorded in the
+           session / log row (wkp) and none of them has the new payee, the recorded payee is kept (amount and share with it, never moved to the clinic) and
+           the automatic invoice gets a lasting warning. W7 (Q4): only units of the SAME recorded person count; a corrected person (another wkp) is a
+           changed work — priced as new (new doctor, new share) and recorded again. */
+        if (typeof l.wkp === 'string') { const C = Object.values(U).filter(u => u.svc === l.svc && typeof u.wkp === 'string' && u.wkp === l.wkp).sort((x, y) => x.n - y.n);
+          if (C.length && !C.some(u => u.payee === l.payee)) { const z = C[0]; l.payee = z.payee; if (z.init) l.init = z.init; l.why = String(l.why || '').split(NP).join('') + (String(z.why || '').includes(NP) ? NP : ''); if (z.wkn) l.wkn = z.wkn; ADO.push({ wkn: l.wkn || '', payee: z.payee }); } }
+        const fx = !l.fee0 && !pe0.has(l.payee), fT = FEE[l.svc + '|' + l.payee] || 0, idx = [], P = []; let ra = 0, rf = 0, blk = 0;
+        for (let n = a; n <= Q; n++) { const u = U[n]; if (!reprice && u && u.svc === l.svc && u.payee === l.payee) { ra += Number(u.amt) || 0; rf += Number(u.fee0) ? fT : Number(u.fee) || 0; P.push(Number(u.amt) || 0); }
+          else if (sl[i].wkna && !(reprice && u)) blk++; else { idx.push(n); P.push(SVP[l.svc] || 0); } }
+        if (blk) { MISS.push({ wk: k, wkn: l.wkn || sl[i].wkn || l.name || '', qty: blk }); l.qty = q - blk; if (!l.qty) { lines.splice(i, 1); sl.splice(i, 1); continue; } }
+        const typed = wkTyped(sl[i]), own = !reprice && !typed && !(/^svpk/.test(l.svc) && idx.length); /* a typed / server-priced amount (pk1 guide, pk2, pk4, a typed price) is put back by finInvSave */
+        if (own) { l.amtFix = ra + idx.reduce(a => a + (SVP[l.svc] || 0), 0); l.price = P.every(x => x === P[0]) ? P[0] : Math.round(l.amtFix / (Number(l.qty) || 1)); }
+        if (!reprice && fx) l.feeFix = rf + idx.length * fT;
+        { const az = auto ? (parse(auto.lines, []) || []).find(z => z && z.wk === k) : null; if (az && !az.ref) delete l.ref; } /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
+        if (idx.length) LW.push({ k, idx, ra: own ? ra : null, rf: fx ? rf : 0, q: Number(l.qty) || 0, wkc: l.wkc || '', wkp: l.wkp, wkn: l.wkn }); }
+      if (ops.length) for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60)); }
+    MW = MWf(); if (MW.length) human.forEach(v => (WKW[v.id] = WKW[v.id] || []).push(...MW)); /* audit2 money W7: a work without a service row, on every form of the day too */
     /* audit2 money W1: the lasting warnings of the persons' forms of the day (only written when they change) */
     { const ops = human.map(v => { const t = WKW[v.id] && WKW[v.id].length ? JSON.stringify(WKW[v.id]) : null; return (v.wkw || null) === t ? null : db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, v.id); }).filter(Boolean); if (ops.length) await db.batch(ops); }
     /* audit2 money R2: the automatic invoice as recorded before a person's form first reduced it, and which forms did (by); xv: xlAuto voided it */
@@ -111,51 +156,24 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
     if (!lines.length) { if (auto) await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? finVoidOps(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); FX7_X = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ return; }
     const rs = restore && Array.isArray(restore.lines) ? restore.lines.filter(Boolean) : [];
     /* audit2 money W1 R2 (fa1-d): on a day >= m1from a work that comes back on the automatic invoice (removed «back to the automatic invoice», a free mark
-       taken off, a linked quantity lowered, a form moved away) keeps the amounts it was recorded with: after the live automatic invoice and a restore,
-       its own recorded line is looked up by its work link in the records the day keeps — the automatic invoice's m1a, the m1a of a person's form that
-       replaced it in place, an automatic invoice xlAuto voided, and restore.rec (a moved form's record) — newest first; same service and doctor only.
-       A part of a recorded line (a smaller quantity) keeps the recorded unit price and its share of the recorded amount and doctor share. */
-    const R2 = [], ADO = []; /* audit2 money W6: the lines whose recorded payee was kept */
-    if (M1D && !reprice) { const ml = v => { const m = v && v.m1a ? parse(v.m1a, null) : null; return m && Array.isArray(m.lines) ? m.lines.filter(Boolean) : []; };
-      if (restore && Array.isArray(restore.rec)) R2.push(...restore.rec.filter(Boolean)); if (auto) R2.push(...ml(auto)); human.forEach(v => R2.push(...ml(v)));
-      (await db.prepare(`SELECT m1a FROM fin_inv WHERE plan=? AND day=? AND by='خودکار' AND st='void' AND m1a IS NOT NULL ORDER BY no DESC`).bind(plan, day).all()).results.forEach(v => R2.push(...ml(v))); }
-    if (auto || rs.length || R2.length) { /* keep the recorded numbers of the lines that did not change (audit2 money R2: on a restore, a line a person's form had taken
-        gets its recorded line back — the restored invoice keeps its recorded tariff, amount and doctor share) */
+       taken off, a linked quantity lowered, a form moved away, a void restore) keeps the amounts it was recorded with — audit2 money W8: unit by unit,
+       from the unit ledger above (m1a and the restore records only seed a work billed before the ledger) */
+    /* a day before m1from (the old rules; no work links, no unit ledger): the recorded numbers of the lines that did not change are kept (audit2 money R2:
+       on a restore, a line a person's form had taken gets its recorded line back — the restored invoice keeps its recorded tariff, amount and doctor share) */
+    if (!M1D && (auto || rs.length)) {
       /* audit2 money R3 (b): the live automatic invoice's own lines come first (a line still on it keeps exactly what it has now — a later re-pricing or a
          corrected doctor is never undone by a restore), then the record newest first (the version a person's form took off last) */
       const old = (auto ? parse(auto.lines, []) || [] : []).concat(rs.slice().reverse()), key = l => [l.svc, l.payee, Number(l.qty)].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), why = l => tcut(l.why, 160);
       const pick = f => { const i = old.findIndex(z => z && f(z)); return i < 0 ? null : old.splice(i, 1)[0]; };
-      /* audit2 money W6 (fa1-d): a work's payee is looked up by name over the ACTIVE payees, so deactivating, renaming or adding a payee (m14Sync too) can
-         change it while the work itself did not change. A line whose work (same id, same service) was recorded for the same person as recorded in the
-         session / log row (wkp) and no recorded line of that work has the new payee: the recorded payee is kept, so the recorded amount and doctor /
-         assistant share are kept too (never re-priced, never moved to the clinic); the automatic invoice gets a lasting warning naming the work. A
-         corrected person in the session (another wkp) is a changed work: priced as before (new doctor, new share). */
-      /* audit2 money W7 (Q4): only the recorded lines of the SAME recorded person (wkp) count — an older record of another person (a corrected surgeon's
-         first line in m1a) never says «the new payee is already recorded», so a deactivated payee's work never moves silently to another doctor */
-      if (M1D) lines.forEach(l => { const id = idOf(l); if (!id || typeof l.wkp !== 'string') return; const C = old.concat(R2).filter(z => z && idOf(z) === id && z.svc === l.svc && typeof z.wkp === 'string' && z.wkp === l.wkp);
-        if (!C.length || C.some(z => z.payee === l.payee)) return; const z = C[0];
-        const NP = ' · پزشک مشخص نشد'; l.payee = z.payee; if (z.init) l.init = z.init; l.why = String(l.why || '').split(NP).join('') + (String(z.why || '').includes(NP) ? NP : ''); if (z.wkn) l.wkn = z.wkn;
-        ADO.push({ wkn: l.wkn || z.wkn || z.name || '', payee: z.payee }); });
       /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false).
          audit2 money R4 (b): the same identity with the same service, doctor and quantity is taken first — a live line that holds only part of a day
          work's quantity never hides the recorded line with the whole quantity (that one keeps its recorded tariff and share) */
-      /* audit2 money W1 R2: a part of the same recorded work (a smaller quantity) keeps the recorded unit price and its share of the recorded amount / share.
-         audit2 money W7 (Q1, fa1-d): a LARGER quantity of the same recorded work (same service and payee: a tooth / GBR / pontic unit added) keeps the
-         recorded units exactly as recorded (amount and share) and prices only the added units with today's tariff and share (grow) */
-      const part = (z, l) => { if (!M1D || z.svc !== l.svc || z.payee !== l.payee) return false; const q = Number(l.qty) || 0, q0 = Number(z.qty) || 0; return q0 > q && q > 0 ? { part: z } : q > q0 && q0 > 0 ? { grow: z } : false; };
-      const SVP = {}, FEE = {}; if (M1D && !reprice) { (await db.prepare('SELECT id, price FROM fin_svc').all()).results.forEach(x => { SVP[x.id] = Number(x.price) || 0; }); (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; }); }
-      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && key(z) === key(l) && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : part(z, l)) : null; });
-      lines.forEach((l, i) => { const id = idOf(l); if (M[i] !== null || !id || !R2.length) return; let j = R2.findIndex(z => idOf(z) === id && z.svc === l.svc && z.payee === l.payee && Number(z.qty) >= (Number(l.qty) || 0)); if (j < 0) j = R2.findIndex(z => idOf(z) === id && z.svc === l.svc && z.payee === l.payee && Number(z.qty) > 0); /* W7: a smaller record (grow) */ if (j >= 0) { const z = R2.splice(j, 1)[0]; M[i] = key(z) === key(l) ? z : part(z, l) || null; } });
+      const M = lines.map(l => { const id = idOf(l); if (!id) return null; const z = pick(z => idOf(z) === id && key(z) === key(l) && z.why === why(l)) || pick(z => idOf(z) === id && key(z) === key(l)) || pick(z => idOf(z) === id && z.why === why(l)) || pick(z => idOf(z) === id); return z ? (key(z) === key(l) ? z : false) : null; });
       /* the rest (and rows recorded before identities were kept): the same text first, then the same service, doctor and quantity */
       lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l) && z.why === why(l)); });
       lines.forEach((l, i) => { if (M[i] === null) M[i] = pick(z => !idOf(z) && key(z) === key(l)); });
       lines.forEach((l, i) => { if (M[i] === null && !l.ref) M[i] = pick(z => !z.ref && key(z) === key(l)); }); /* a corrected tooth number: still the same service, doctor and quantity (never the line of another day work) */
-      lines.forEach((l, i) => { const z = M[i]; if (z && z.grow) { if (reprice) return; const p = z.grow, q = Number(l.qty) || 0, q0 = Number(p.qty) || 0, ex = q - q0;
-          if (sl[i].price === undefined || sl[i].price === '') { l.amtFix = (Number(p.amt) || 0) + Math.round((SVP[l.svc] || 0) * ex); l.price = Math.round(l.amtFix / q); }
-          if (!l.fee0 && !cl.has(l.payee)) l.feeFix = (p.fee0 ? 0 : Number(p.fee) || 0) + Math.round((FEE[l.svc + '|' + l.payee] || 0) * ex); return; }
-        if (z && z.part) { const p = z.part, q = Number(l.qty) || 0, q0 = Number(p.qty) || 1; if (reprice) return;
-          if (sl[i].price === undefined || sl[i].price === '') { l.price = p.price; l.amtFix = Math.round((Number(p.amt) || 0) * q / q0); }
-          if (!p.fee0 && !l.fee0 && !cl.has(l.payee)) l.feeFix = Math.round((Number(p.fee) || 0) * q / q0); return; }
+      lines.forEach((l, i) => { const z = M[i];
         if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
         if (!z || reprice) return;
         if (sl[i].price === undefined || sl[i].price === '') { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
@@ -166,7 +184,14 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
     const r = await finInvSave(db, { by: 'خودکار', inv: { id: auto ? auto.id : '', day, plan, lines, discC: auto ? auto.discC : R0 ? Number(R0.discC) || 0 : 0, discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
-    else if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run();
+    else if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); /* audit2 money R2 record (kept for the void restore’s discounts / note and finance/076); W8: never tied to the unit ledger below */
+    /* audit2 money W8: the units this save priced (new, a changed service / payee, or reprice) are recorded from the saved line — each new unit's part of
+       what the save added to the recorded units (split without losing a rial); a line the save did not keep as sent is not recorded (logged) */
+    if (r.ok && LW.length) { try { const v = await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(r.id).first(), SL = v ? parse(v.lines, []) || [] : [], ops = [];
+      LW.forEach(w => { const z = SL.find(x => x && x.wk === w.k); if (!z || Number(z.qty) !== w.q) { console.error('xlAuto wk_unit: line not saved as sent', plan, day, w.k); return; } const n = w.idx.length;
+        const A = w.ra === null ? wkuSplit(z.amt, w.q).slice(w.q - n) : wkuSplit((Number(z.amt) || 0) - w.ra, n), F = wkuSplit(Math.max(0, (Number(z.fee) || 0) - w.rf), n);
+        w.idx.forEach((k, j) => ops.push(wkuPut(db, plan, day, w.k, k, { svc: z.svc, wkc: w.wkc, payee: z.payee, wkp: w.wkp, init: z.init, wkn: z.wkn || w.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: z.fee0 ? 0 : F[j] }, reprice ? 'reprice' : 'auto'))); });
+      for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60)); } catch (e) { console.error('xlAuto wk_unit', e && e.message); } }
     /* audit2 money W6: the automatic invoice's lasting warning — a recorded payee kept although the catalog lookup now names another (or none) */
     if (r.ok && M1D) { const P = {}; (ADO.length ? (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results : []).forEach(p => P[p.id] = p);
       /* audit2 money W7: a line whose service row is not the active row of its name — its recorded service kept (wkv 1) or another row used (wkv 2) */

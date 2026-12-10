@@ -202,7 +202,7 @@ try {
   await blk(async () => {
     const id = await mk('آزمایشی منشی دو ایمپلنت'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], T = a.lines.filter(l => /^t:/.test(l.wk));
     const pairs = T.filter(x => T.some(y => y !== x && y.svc === x.svc && y.payee === x.payee)); ok(pairs.length >= 2, 'W1 R2-7 setup: two implants of one service and doctor', T.map(l => [l.wk, l.svc, l.payee]));
-    const k1 = pairs[0], k2 = pairs[1], L = a.lines.map(l => l.wk === k1.wk ? Object.assign({}, l, { price: l.price + 1000, amt: l.amt + 1000 }) : l); h.sql(`update fin_inv set lines='${JSON.stringify(L).replace(/'/g, "''")}' where id='${a.id}'`);
+    const k1 = pairs[0], k2 = pairs[1], L = a.lines.map(l => l.wk === k1.wk ? Object.assign({}, l, { price: l.price + 1000, amt: l.amt + 1000 }) : l); h.sql(`update fin_inv set lines='${JSON.stringify(L).replace(/'/g, "''")}' where id='${a.id}'`); h.sql(`update wk_unit set amt=amt+1000 where plan='${id}' and wk='${k1.wk}'`); /* W8: the recorded amount is the unit ledger's (the automatic line and its units recorded together) */
     const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(L.filter(l => l.wk !== k1.wk)), pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } });
     const F = live(id).find(v => v.id === a.id), au = autoOf(id), f2 = F.lines.find(l => l.wk === k2.wk), x1 = au.length ? au[0].lines.find(l => l.wk === k1.wk) : null;
     ok(r.ok && f2 && f2.amt === k2.amt && x1 && x1.amt === k1.amt + 1000 && (await once(id)).ok, 'W1 R2-7: ' + k2.wkn + ' keeps its own recorded amount; ' + k1.wkn + ' goes back to the automatic invoice at its own recorded amount', [f2 && f2.amt, k2.amt, x1 && x1.amt, k1.amt + 1000]);
@@ -493,6 +493,101 @@ try {
     } finally { h.sql(`update fin_payee set active=1 where id='${B.id}'`); h.sql(fb0 ? `update fin_fee set amount=${Number(fb0.amount) || 0} where svc='${imp0.svc}' and payee='${B.id}'` : `delete from fin_fee where svc='${imp0.svc}' and payee='${B.id}'`); }
   });
 
+  /* ===== W8 (verifier round 8): the per-unit frozen price ledger (wk_unit) — every unit of a work keeps the amount and share it was first billed with
+     through a grow, a shrink (LIFO: the last units go first, nothing averaged), a return to the automatic invoice (a form line removed or its linked
+     quantity lowered) and a void restore, after tariff / share changes; a work never recorded on an ACTIVE service row is never billed automatically
+     (production parity) but stays visible with a lasting warning; its recorded units keep their service and amount ===== */
+  {
+    const E = svc('EXT IMPLANT'), P = Number(E.price), G2 = svc('GBR 2'), [dA] = docs();
+    const XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee }));
+    const AW = id => (autoOf(id)[0] || {}).wkw || [];
+    const TT = (k, f) => { h.sql(`update fin_svc set price=${P * k} where id='${E.id}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',${f})`); };
+    const T0 = () => { TT(1, 500000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); };
+    const U8 = (id, wk) => h.sql(`select n, amt, fee, svc from wk_unit where plan='${id}' and wk='${wk}' order by n`);
+    /* W8-1 (verifier t-rel / t-adv8): EXT × 2 on the automatic invoice; a form takes 1 unit; tariff and share change; the unit comes back (the form
+       saved without it «back to the automatic invoice», or the form voided) — the two units are billed exactly as recorded */
+    await blk(async () => { T0();
+      try { for (const mode of ['edit', 'void']) {
+        const id = await mk('آزمایشی دفتر واحد ' + mode); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x0 = XA(id);
+        const ext = (await sug(id)).find(l => l.svc === E.id);
+        const f = await accSave({ id: '', day: h.today(), plan: id, lines: [Object.assign(lnQ([ext])[0], { qty: 1, price: '' }), { svc: G2.id, payee: docP(), qty: 1, price: '', init: docP(), fee0: 0, why: 'خدمت اضافه' }], note: 'فرم' }); const x1 = XA(id);
+        TT(2, 900000); await trig(id); const x1b = XA(id), F = live(id).find(v => v.id === f.id);
+        const g = mode === 'edit' ? await accSave({ id: F.id, day: F.day, plan: id, lines: lnQ(F.lines).filter(l => l.svc !== E.id), note: 'برگشت به خودکار' }) : await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' });
+        const x2 = XA(id);
+        ok(f.ok && g.ok && x0.length === 1 && x0[0].qty === 2 && x0[0].amt === 2 * P && x0[0].fee === 1000000 && x1.length === 1 && x1[0].qty === 1 && x1[0].amt === P && x1[0].fee === 500000 && JSON.stringify(x1b) === JSON.stringify(x1)
+          && x2.length === 1 && x2[0].qty === 2 && x2[0].amt === 2 * P && x2[0].price === P && x2[0].fee === 1000000 && x2[0].wk === x0[0].wk && (await once(id)).ok,
+          'W8-1 ' + mode + ': the unit back on the automatic invoice after a tariff and share change — EXT × 2 at the recorded ' + 2 * P + ' / 1,000,000 (not today\'s tariff), billed once', { x0, x1, x1b, x2, f, g });
+        T0(); } } finally { T0(); }
+    });
+    /* W8-2 (verifier t-adv8 defect 1) + grow / shrink / grow across two tariff changes: each unit keeps its own recorded amount and share, the last
+       unit added goes first, nothing is averaged */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی رشد و کاهش'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = XA(id), wk = x0[0] && x0[0].wk;
+        TT(2, 900000); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x1 = XA(id);
+        setX(id, ['UR8'], dA.name); await trig(id); const x2 = XA(id);
+        ok(x0.length === 1 && x0[0].amt === P && x0[0].fee === 500000 && x1[0].qty === 2 && x1[0].amt === 3 * P && x1[0].fee === 1400000 && JSON.stringify(x2) === JSON.stringify(x0) && !AW(id).length,
+          'W8-2: grow (old unit + today\'s) then shrink — the unit left is billed exactly as recorded (' + P + ' / 500,000), never an average', { x0, x1, x2, w: AW(id) });
+        const u2 = U8(id, wk); ok(u2.length === 1 && u2[0].amt === P && u2[0].fee === 500000, 'W8-2: the ledger keeps one unit (the last one added was removed)', u2);
+        TT(3, 1200000); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x3 = XA(id);
+        ok(x3[0].qty === 2 && x3[0].amt === P + 3 * P && x3[0].fee === 500000 + 1200000 && x3[0].price === Math.round(4 * P / 2), 'W8-2: grow again after a second tariff change — the removed unit is not reused, the new one at today\'s tariff and share', x3);
+        setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const x4 = XA(id);
+        TT(2, 900000); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x5 = XA(id), u5 = U8(id, wk);
+        ok(x4[0].qty === 3 && x4[0].amt === 7 * P && x4[0].fee === 500000 + 2400000 && x5[0].qty === 2 && x5[0].amt === 4 * P && x5[0].fee === 1700000 && u5.map(u => u.amt).join() === [P, 3 * P].join() && (await once(id)).ok,
+          'W8-2: × 3 then back to × 2 under yet another tariff — units 1 and 2 keep ' + P + ' and ' + 3 * P + ' (shares 500,000 / 1,200,000)', { x4, x5, u5 });
+      } finally { T0(); }
+    });
+    /* W8-3: a linked quantity lowered / raised after a tariff change — the forms hold a work's first units, the automatic invoice gets the rest at their
+       recorded amounts */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی کاهش پیوند'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x0 = XA(id);
+        const ext = (await sug(id)).find(l => l.svc === E.id), f = await accSave({ id: '', day: h.today(), plan: id, lines: [Object.assign(lnQ([ext])[0], { qty: 2, price: '' })], note: 'هر دو' }); const xa = XA(id);
+        TT(2, 900000); const F = live(id).find(v => v.id === f.id), fl = lnQ(F.lines)[0];
+        const g1 = await accSave({ id: F.id, day: F.day, plan: id, lines: [Object.assign({}, fl, { qty: 1 })], note: 'یکی' }); const x1 = XA(id);
+        const g2 = await accSave({ id: F.id, day: F.day, plan: id, lines: [{ svc: G2.id, payee: docP(), qty: 1, price: '', init: docP(), fee0: 0, why: 'خدمت اضافه' }], note: 'هیچ' }); const x2 = XA(id);
+        const g3 = await accSave({ id: F.id, day: F.day, plan: id, lines: [Object.assign({}, fl, { qty: 2 })], note: 'دوباره هر دو' }); const x3 = XA(id);
+        ok(f.ok && g1.ok && g2.ok && g3.ok && x0[0].qty === 2 && !xa.length && x1.length === 1 && x1[0].qty === 1 && x1[0].amt === P && x1[0].fee === 500000 && x2.length === 1 && x2[0].qty === 2 && x2[0].amt === 2 * P && x2[0].fee === 1000000 && !x3.length && (await once(id)).ok,
+          'W8-3: the linked EXT lowered 2 → 1 → 0 → 2 after a tariff change — the units on the automatic invoice keep the recorded ' + P + ' / 500,000 each; billed once', { x0, xa, x1, x2, x3 });
+      } finally { T0(); }
+    });
+    /* W8-4: a person's form that replaced the automatic invoice in place is voided after every tariff and share changed — the restored automatic
+       invoice bills every work exactly as recorded */
+    await blk(async () => { T0();
+      const id = await mk('آزمایشی ابطال پس از تعرفه'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const a = autoOf(id)[0], L0 = a.lines.map(l => [l.wk, l.svc, l.payee, l.qty, l.price, l.amt, l.fee].join('|')).sort();
+      const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' });
+      h.sql(`update fin_svc set price=price+7000000 where price>0`); h.sql(`update fin_fee set amount=amount+1000000 where amount>0`);
+      try { const vd = await h.call('accountant', 'finInvVoid', { iid: a.id, note: 'آزمون', by: 'حسابدار تست' }), R = autoOf(id), L1 = R.flatMap(v => v.lines).map(l => [l.wk, l.svc, l.payee, l.qty, l.price, l.amt, l.fee].join('|')).sort();
+        ok(e.ok && vd.ok && R.length === 1 && JSON.stringify(L1) === JSON.stringify(L0) && (await once(id)).ok, 'W8-4: void restore after every tariff and share rose — every line back at its recorded price, amount and share', { L0, L1, vd });
+      } finally { h.sql(`update fin_svc set price=price-7000000 where price>7000000`); h.sql(`update fin_fee set amount=amount-1000000 where amount>1000000`); T0(); }
+    });
+    /* W8-5 (verifier W7 wkSvcFix): a work recorded while its service row is INACTIVE is never billed automatically (production: only active rows) —
+       it is named in finSuggest's wkMiss and the automatic invoice's lasting warning; an implant whose brand row is inactive is billed on the active
+       Korean row (production's fallback) with a warning; the row active again — billed at today's tariff */
+    await blk(async () => { T0(); const S2 = svc('سدیشن 2'), SW = svc('هزینه جراحی سویسی'), KO = svc('هزینه جراحی کره ای');
+      try { h.sql(`update fin_svc set active=0 where id='${E.id}'`); if (S2) h.sql(`update fin_svc set active=0 where id='${S2.id}'`); if (SW) h.sql(`update fin_svc set active=0 where id='${SW.id}'`);
+        const id = await mk('آزمایشی خدمت غیرفعال'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name);
+        { const g = sesOf(id), z = g.sessions[g.sessions.length - 1], k = Object.keys(z.imp)[0]; z.imp[k].g = 'sw'; if (S2) z.sa2 = dA.name; putSurg(id, g); } await trig(id);
+        const s = await h.call('accountant', 'finSuggest', { id, day: h.today() }), A = autoOf(id), AL = A.flatMap(v => v.lines), w = AW(id), imp = AL.filter(l => /^t:/.test(l.wk || ''));
+        ok((s.wkMiss || []).some(m => /EXT IMPLANT/.test(m.wkn) && m.qty === 1) && (!S2 || (s.wkMiss || []).some(m => /سدیشن 2/.test(m.wkn))) && !AL.some(l => l.svc === E.id || (S2 && l.svc === S2.id) || (SW && l.svc === SW.id))
+          && w.some(t => /EXT IMPLANT/.test(t) && /پیدا نشد/.test(t)) && imp.length >= 1 && imp.some(l => l.svc === KO.id) && w.some(t => /سویسی|کره/.test(t)) && !(s.lines || []).some(l => !l.svc),
+          'W8-5: EXT / sedation 2 recorded while their rows are inactive — not billed, named in wkMiss and the lasting warning; the Swiss implant (inactive row) billed on the active Korean row with a warning', { miss: s.wkMiss, w, AL: AL.map(l => [l.name, l.qty, l.amt]) });
+        TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const x = XA(id);
+        ok(x.length === 1 && x[0].qty === 1 && x[0].amt === 2 * P && x[0].fee === 900000 && !AW(id).some(t => /EXT IMPLANT/.test(t)), 'W8-5: the EXT row active again — billed at today\'s tariff and share (nothing was recorded), the warning gone', { x, w: AW(id) });
+      } finally { T0(); if (S2) h.sql(`update fin_svc set active=1 where id='${S2.id}'`); if (SW) h.sql(`update fin_svc set active=1 where id='${SW.id}'`); }
+    });
+    /* W8-6: units recorded, then the row deactivated — the recorded unit keeps its service and amount; a unit added while the row is inactive is never
+       billed (warned); the row active again after a tariff change — the recorded unit at its recorded price, the added one at today's */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی غیرفعال پس از ثبت'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = XA(id);
+        h.sql(`update fin_svc set active=0 where id='${E.id}'`); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x1 = XA(id), w1 = AW(id);
+        const s1 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), vq = (s1.lines || []).find(l => l.svc === E.id);
+        ok(JSON.stringify(x1) === JSON.stringify(x0) && x0[0].amt === P && w1.some(t => /EXT IMPLANT/.test(t) && /هرگز ثبت نشده بود/.test(t) && /× ۱|EXT/.test(t)) && w1.some(t => /بدون تغییر ماند/.test(t)) && vq && vq.qty === 2,
+          'W8-6: the row deactivated and a tooth added — the recorded unit billed as recorded on its (inactive) service, the added unit not billed but in a lasting warning; the work still has 2 units for the forms', { x0, x1, w1 });
+        TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const x2 = XA(id);
+        ok(x2.length === 1 && x2[0].qty === 2 && x2[0].amt === P + 2 * P && x2[0].fee === 500000 + 900000 && !AW(id).some(t => /هرگز ثبت نشده بود/.test(t)) && (await once(id)).ok,
+          'W8-6: the row active again after a tariff change — the recorded unit at ' + P + ' / 500,000, the added unit at today\'s ' + 2 * P + ' / 900,000', { x2, w: AW(id) });
+      } finally { T0(); }
+    });
+  }
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw, vh, dark) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };

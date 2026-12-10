@@ -22,7 +22,8 @@ try {
   const ids = {}; for (const k of ['A', 'B', 'C', 'D', 'E', 'R', 'F', 'H', 'K']) { const nm = 'بیمار ثابت ' + k; ids[k] = await mk(nm); const r = await h.call('surgery', 'surgSave', body(ids[k], nm)); if (!r.ok) throw new Error('surgSave ' + J(r)); }
   // K: its two implants were recorded with different numbers (second line 7,000,000 / 1,500,000), as after an earlier tariff change
   { const v = inv(ids.K), L = v.L, tw = L.filter(l => l.svc === ko.id); if (tw.length >= 2) { Object.assign(tw[1], { price: 7000000, amt: 7000000, fee: 1500000, feeNet: 1500000 }); const t = L.reduce((x, l) => x + Number(l.amt), 0), f = L.reduce((x, l) => x + Number(l.feeNet), 0);
-    h.sql(`update fin_inv set lines='${JSON.stringify(L).replace(/'/g, "''")}', total=${t}, net=${t}-discC-discD+parts, fees=${f} where id='${v.id}'`); } }
+    h.sql(`update fin_inv set lines='${JSON.stringify(L).replace(/'/g, "''")}', total=${t}, net=${t}-discC-discD+parts, fees=${f} where id='${v.id}'`);
+    if (tw[1].wk) h.sql(`update wk_unit set amt=7000000, fee=1500000 where plan='${ids.K}' and wk='${tw[1].wk}'`); /* audit2 money W8: the recorded numbers of a unit live in the unit ledger too */ } }
   const D0 = h.today(), b0 = {}; for (const k in ids) b0[k] = inv(ids[k]);
   const tgt = b0.A.L.find(l => l.svc === ko.id && Number(l.fee) > 0); ok(b0.A.by === 'خودکار' && tgt, 'day D: automatic invoice with a doctor line', b0.A && b0.A.L);
   const P0 = Number(tgt.price), F0 = Number(tgt.fee), nKo = b0.A.L.filter(l => l.svc === ko.id).length, T0 = b0.A.total, FE0 = b0.A.fees;

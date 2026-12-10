@@ -26,7 +26,28 @@ async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await 
      warnings xlAuto writes on a person's form (a linked work that is gone, or more units held than were done); additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN fr TEXT').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN wkw TEXT').run(); } catch (e) { }
+  await wkuInit(db); /* audit2 money W8: the per-unit price ledger (backup / import / bkInit) */
   M1_INIT = true; }
+/* audit2 money W8 (fa1-d; owner: a recorded amount never changes by itself). wk_unit — the per-unit frozen price ledger of the works of a day >= m1from:
+   one row per unit of a work (plan, day, wk = the work link, n = 1, 2, … in the order the units were added), written by the server only (xlAuto), the
+   first time that unit is billed (on the automatic invoice, or a person's form line holding a unit nothing recorded yet): its service (svc, wkc), payee
+   (payee, wkp as recorded in the session), amount (amt), doctor / assistant share (fee, fee0) and the init / label of its line. Every later rebuild of
+   the automatic invoice (a unit added, removed, back from a person's form, a void restore, a form saved again) bills each unit with exactly its recorded
+   amount and share; only a unit the ledger does not have is priced with today's tariff and share. A work that shrinks loses its LAST units first (LIFO:
+   the rows above the new quantity are deleted), so the units left keep their own amounts — nothing is ever averaged. A person's form holds the FIRST
+   units of a work, the automatic invoice the rest. The table has an id (plan|day|wk|n) and a plan column, so the backup, the import and a full delete /
+   restore of a file (m33) carry it like every other table. */
+let WKU_INIT = false;
+async function wkuInit(db) { if (WKU_INIT) return;
+  await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS wk_unit (id TEXT PRIMARY KEY, plan TEXT, day TEXT, wk TEXT, n INTEGER, svc TEXT, wkc TEXT, payee TEXT, wkp TEXT, init TEXT, wkn TEXT, why TEXT, fee0 INTEGER, amt INTEGER, fee INTEGER, src TEXT, at TEXT)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS wk_unit_pd ON wk_unit (plan, day)')]); WKU_INIT = true; }
+/* the units of a plan's day: {wk: {n: unit}} */
+async function wkuGet(db, plan, day) { await wkuInit(db); const M = {};
+  (await db.prepare('SELECT * FROM wk_unit WHERE plan=? AND day=? ORDER BY wk, n').bind(String(plan), String(day)).all()).results.forEach(u => { (M[u.wk] = M[u.wk] || {})[Number(u.n)] = u; }); return M; }
+const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso());
+/* a recorded total split over n units without losing a rial (the remainder on the last unit) */
+const wkuSplit = (t, n) => { t = Math.round(Number(t) || 0); if (n <= 0) return []; const b = Math.trunc(t / n), a = Array(n).fill(b); a[n - 1] = t - b * (n - 1); return a; };
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
    guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth AND its session (t:16@key), any other work by its
    service and the recorded session / log row it comes from (s:svc@key — wkb, the session's own save time; never its doctor or its place in the list).
@@ -71,26 +92,31 @@ function wkCover(W, H, okJ) { const cov = {}, mv = [], left = {};
 /* a work line whose price is typed (not the service tariff) — never covered by another work's units (wkCover okJ) */
 const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')));
 /* audit2 money W7 (fa1-d; a recorded work never depends on the service catalog): on a day >= m1from, after wkTag, the service row of every line with a
-   work code (wkc) is chosen in this order — (1) the service of this work's own recorded automatic line (same id and code; the live automatic invoice
-   first, then every record the day keeps: m1a, voided automatic invoices), even when the catalog's active row of that name is now another row (a
-   replaced row) or none (deactivated / renamed): the recorded line keeps its service, amount and share; (2) the active row of the name; (3) the last row
-   the code was found under (kv «wkcsvc», whatever its name or state now); (4) any row of that name (inactive); (5) the fallback named by the line
-   (wkf: the Korean brand row); (6) the service a live person's form gave the work. A line whose row is not the active row of its name gets wkv (1: the
-   recorded service kept, 2: another row used) — xlAuto writes a lasting Persian warning for it. A work nothing resolves is never dropped silently: it
-   leaves the lines (nothing can bill it) and is listed in r.wkMiss (xlAuto's warning; the page shows it). */
+   work code (wkc) is chosen in this order — (1) the service its units were recorded with (W8: the unit ledger wk_unit, same id and code; a day recorded
+   before the ledger: its recorded automatic line, the live automatic invoice first, then m1a / voided automatic invoices), even when the catalog's active
+   row of that name is now another row (a replaced row) or none (deactivated / renamed): the recorded units keep their service, amount and share;
+   (2) the ACTIVE row of the name; (3) the last row the code was found under (kv «wkcsvc») when that row is still ACTIVE (a renamed row); (4) the active
+   fallback named by the line (wkf: the Korean brand row — production's rule); (5) the service a live person's form gave the work (the work stays a work
+   that form holds). audit2 money W8 (production parity): a work is never billed automatically on an INACTIVE row it was never recorded with — an inactive
+   row is no longer looked up by name or by the kv entry, and a line whose row is inactive gets wkna: only its recorded units are billed, a unit the
+   ledger does not have stays off the invoice with the lasting «never recorded» warning (xlAuto). A line whose row is not the active row of its name gets
+   wkv (1: the recorded service kept, 2: another row used) — xlAuto writes a lasting Persian warning for it. A work nothing resolves is never dropped
+   silently: it leaves the lines (nothing can bill it) and is listed in r.wkMiss (xlAuto's warning; the page shows it). */
 async function wkSvcFix(db, r, plan, day) {
   const L = Array.isArray(r.lines) ? r.lines : []; r.wkMiss = [];
   try { if (L.some(l => l && l.wkc)) {
     const SV = (await db.prepare('SELECT id, name, active FROM fin_svc').all()).results, byId = {}; SV.forEach(s => { byId[s.id] = s; });
-    const act = c => SV.find(s => Number(s.active) === 1 && normN(s.name) === c) || null, any = c => SV.find(s => normN(s.name) === c) || null;
+    const act = c => SV.find(s => Number(s.active) === 1 && normN(s.name) === c) || null, on = s => !!s && Number(s.active) === 1;
     let map = {}; try { map = JSON.parse((await kvGet(db, 'wkcsvc')) || '{}') || {}; } catch (e) { map = {}; } let mch = false;
     const V = (await db.prepare(`SELECT by, st, lines, m1a FROM fin_inv WHERE plan=? AND day=? ORDER BY CASE WHEN st='ok' AND by='خودکار' THEN 0 ELSE 1 END, no DESC`).bind(String(plan), day).all()).results;
     const RA = [], RP = []; V.forEach(v => { const m = v.m1a ? parse(v.m1a, null) : null; if (v.by === 'خودکار') RA.push(...(parse(v.lines, []) || [])); if (m && Array.isArray(m.lines)) RA.push(...m.lines); if (v.by !== 'خودکار' && v.st === 'ok') RP.push(...(parse(v.lines, []) || [])); });
-    L.forEach(l => { if (!l || !l.wkc) return; const cur = act(l.wkc), z = RA.find(z => z && z.wk === l.wk && z.wkc === l.wkc && z.svc && byId[z.svc]);
-      let s = z ? byId[z.svc] : cur || (map[l.wkc] && byId[map[l.wkc]]) || any(l.wkc) || (l.wkf ? act(l.wkf) : null) || null;
+    const LG = await wkuGet(db, plan, day); /* audit2 money W8: the unit ledger is the record of a work's service */
+    L.forEach(l => { if (!l || !l.wkc) return; const cur = act(l.wkc), U = Object.values(LG[l.wk] || {}).filter(u => u.wkc === l.wkc && u.svc && byId[u.svc]).sort((a, b) => a.n - b.n);
+      const z = U.length ? { svc: U[0].svc } : (LG[l.wk] ? null : RA.find(z => z && z.wk === l.wk && z.wkc === l.wkc && z.svc && byId[z.svc])); /* a day recorded before the ledger: its recorded line */
+      let s = z ? byId[z.svc] : cur || (map[l.wkc] && on(byId[map[l.wkc]]) ? byId[map[l.wkc]] : null) || (l.wkf ? act(l.wkf) : null) || null;
       if (!s) { const p = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]); if (p) s = byId[p.svc]; }
       if (cur && map[l.wkc] !== cur.id) { map[l.wkc] = cur.id; mch = true; }
-      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z ? 1 : 2; });
+      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z ? 1 : 2; if (!on(s)) l.wkna = 1; });
     if (mch) await kvSet(db, 'wkcsvc', JSON.stringify(map)).run();
   } } catch (e) { console.error('wkSvcFix', e && e.message); }
   L.forEach(l => { if (l) delete l.wkf; });
