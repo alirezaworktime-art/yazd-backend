@@ -56,9 +56,10 @@ async function wkuGet(db, plan, day) { await wkuInit(db); const M = {};
 const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
   .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null);
 /* audit2 money W10: hand out the units of ONE work. U: {n: ledger row} (n >= 1 are units; h = who bills it now), H: the holders in order [{h, d (units
-   wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)} */
+   wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)}.
+   W12: a parked unit (h = «p:» + its last holder, see xlAuto) goes back to that holder first */
 function wkuAssign(U, H) { const N = Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((a, b) => a - b), A = {}, used = new Set();
-  const own = (x, h) => { if (!x.keep || !h) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === h) { A[x.h].push(n); used.add(n); } } };
+  const own = (x, h) => { if (!x.keep || !h) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '').replace(/^p:/, '') === h) { A[x.h].push(n); used.add(n); } } };
   H.forEach(x => { A[x.h] = A[x.h] || []; own(x, x.h); }); H.forEach(x => own(x, x.f)); /* W11: a line keeps ITS units; a row written before W11 (h = the form) goes to the form's lines after */
   const pool = N.filter(n => !used.has(n)); H.forEach(x => { while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
   let nx = Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1; H.forEach(x => { while (A[x.h].length < x.d) A[x.h].push(nx++); A[x.h].sort((a, b) => a - b); });

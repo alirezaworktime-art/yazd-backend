@@ -803,6 +803,49 @@ try {
           'W11-5: the earlier form voided, then line 1 of the later form back to the automatic invoice — the automatic invoice bills units 1 + 2 at ' + 3 * P + ' / 1,400,000, the later form keeps ' + 3 * P + ' / 1,200,000; the work stays ' + 6 * P, { b0, t0, t1, x1, B2: ln2(B2), x2, t2 });
       } finally { T0(); }
     });
+    /* ===== W12 (verifier round 11, D2): an assistant correction undone. The EXT IMPLANT of an assistant is a work whose id names the person, so
+       correcting the session's assistant A → B makes A's work leave the day; W9 deleted its units and A's unit came back at today's tariff ===== */
+    const dB = docs().find(x => x.id !== dA.id), UW = id => h.sql(`select wk, n, amt, fee from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1 order by wk, n`).map(u => u.n + ':' + u.amt + ':' + u.fee);
+    const xAll = id => live(id).map(v => v.by + ':' + v.lines.filter(l => l.svc === E.id).map(l => [l.qty, l.amt, l.fee, l.payee === dA.id ? 'A' : l.payee === dB.id ? 'B' : l.payee].join(',')).join(';')).join(' | ');
+    /* W12-1 (D2): form takes unit 1 (P / 500,000), the automatic invoice unit 2 (2P / 900,000); tariff and A's share rise (3P / 1,300,000); the
+       assistant corrected to B and back to A — the work is back at its recorded 3P / 1,400,000 (W11: 4P / 1,800,000, no warning) */
+    await blk(async () => { T0();
+      try { const id = await W10('آزمایشی دستیار عوض و برگشت'), e = await ext1(id);
+        const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'یک' }); const t0 = tot(id);
+        TT(3, 1300000); await trig(id); const ta = tot(id);
+        setX(id, ['UR8', 'UL8'], dB.name); await trig(id); const x1 = xAll(id);
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t2 = tot(id), x2 = xAll(id), xa = XA(id), u2 = U8(id, e.wk);
+        ok(fa.ok && t0 === T3 && ta === T3 && t2 === T3 && xa.length === 1 && xa[0].qty === 1 && xa[0].amt === 2 * P && xa[0].fee === 900000 && u2.map(u => u.n + ':' + u.amt + ':' + u.fee).join() === '1:' + P + ':500000,2:' + 2 * P + ':900000' && (await once(id)).ok,
+          'W12-1 D2: assistant A → B → A after a tariff and share rise — the automatic invoice bills unit 2 at its recorded ' + 2 * P + ' / 900,000 again, the work stays ' + T3, { t0, ta, x1, t2, x2, u2 });
+      } finally { T0(); }
+    });
+    /* W12-2: one tooth of two corrected to assistant B and back — A's unit 2 is parked while B holds the tooth and comes back at its recorded 2P / 900,000 */
+    await blk(async () => { T0();
+      try { const id = await W10('آزمایشی یک دندان دستیار دیگر'), e = await ext1(id); TT(3, 1300000); await trig(id); const t0 = tot(id);
+        setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const x1 = xAll(id), a1 = XALL(id).filter(l => l.amt === P && l.fee === 500000).length;
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t2 = tot(id), x2 = xAll(id), u2 = U8(id, e.wk);
+        ok(t0 === T3 && a1 === 1 && t2 === T3 && u2.map(u => u.n + ':' + u.amt + ':' + u.fee).join() === '1:' + P + ':500000,2:' + 2 * P + ':900000' && (await once(id)).ok,
+          'W12-2: tooth UL8 corrected to B and back to A — A\'s unit 2 back at its recorded ' + 2 * P + ' / 900,000, the work stays ' + T3, { t0, x1, t2, x2, u2 });
+      } finally { T0(); }
+    });
+    /* W12-3 (guard, W9 rule kept): two assistants on one session; A's own tooth REMOVED (B gains nothing) and added again after a tariff rise — a new
+       unit at today's 2P / 900,000; B's unit untouched */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی دو دستیار حذف'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const x0 = xAll(id);
+        TT(2, 900000); setX(id, ['UL8'], dA.name, { UL8: dB.name }); await trig(id); const x1 = xAll(id);
+        setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const x2 = xAll(id), L = XALL(id), la = L.filter(l => l.fee === 900000), lb = L.filter(l => l.fee !== 900000);
+        ok(la.length === 1 && la[0].amt === 2 * P && lb.length === 1 && lb[0].amt === P && (await once(id)).ok,
+          'W12-3: a tooth of A removed while B keeps his — added again it is a new unit at today\'s ' + 2 * P + ' / 900,000 (W9), B keeps ' + P, { x0, x1, x2 });
+      } finally { T0(); }
+    });
+    /* W12-4 (guard): A → B, then every tooth removed, then added again for A — nothing parked survives a day without the work: today's 3P / 1,300,000 each */
+    await blk(async () => { T0();
+      try { const id = await W10('آزمایشی دستیار عوض و حذف'); TT(3, 1300000); await trig(id);
+        setX(id, ['UR8', 'UL8'], dB.name); await trig(id); setX(id, [], dA.name); await trig(id); const w1 = UW(id), a1 = autoOf(id).length;
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t2 = tot(id), x2 = xAll(id);
+        ok(!w1.length && t2 === 6 * P + '/2600000' && (await once(id)).ok, 'W12-4: assistant corrected, then the work removed and done again — no parked unit is kept, both units at today\'s ' + 3 * P + ' / 1,300,000', { w1, a1, t2, x2 });
+      } finally { T0(); }
+    });
     /* page set-up for W11-6: one form, two lines of one work (unit 1 P, unit 2 2P) */
     await blk(async () => { const id = await W10('آزمایشی صفحه‌ی دو ردیف'), e = await ext1(id); const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1), nL(e, 1)], note: 'دو ردیف' }); T0(); pidW11 = id; W11E = { E: E.id, P, dA: dA.id, fa: fa.id }; });
     /* page set-up for W10-6: A holds unit 1 (P), B unit 2 (2P); A voided — unit 1 is back on the automatic invoice */

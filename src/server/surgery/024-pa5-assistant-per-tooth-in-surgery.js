@@ -342,7 +342,7 @@ async function finSuggest(db, req) {
       /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c; W10: h who bills it — a form id, «f:» + form id, «c», «a») — the page
          shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
       { const LG = await wkuGet(db, String(req.id || ''), day); (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
-        if (U.length) l.wku = U.map(u => ({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' })); }); }
+        if (U.length) l.wku = U.map(u => ({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: String(u.h || '').replace(/^p:/, '') /* audit2 money W12: a parked unit is handed out as its last holder's */ })); }); }
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });

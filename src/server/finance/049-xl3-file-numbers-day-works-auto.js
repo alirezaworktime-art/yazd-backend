@@ -125,7 +125,19 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
          (n = 0, no service), so no older record (m1a, a voided automatic invoice) is ever read for it again — a unit done again later is a new unit
          (today's tariff and share, the active row only). A work still done but without a service row (MISS) keeps its units. The deletes run only
          after the automatic invoice was saved (or voided) — a failed save leaves the ledger as the invoice still bills it. */
-      Object.keys(LG).forEach(k => { if (SQ[k] > 0 || MISS.some(m => m.wk === k)) return; const g = Object.keys(LG[k]).map(Number).filter(n => n >= 1); if (!g.length) return;
+      /* audit2 money W12 (verifier D2: assistant A -> B -> A re-priced A's recorded unit at today's tariff, no warning): a work whose id names its person
+         (the EXT IMPLANT of an assistant: «…@<session>.x<person>») is the same session's work under another person when the session's assistant is
+         corrected. Units it loses while a SIBLING (the same id with another person) gains units on this rebuild (more done than it bills unparked) are PARKED, not deleted: the row stays
+         with h = «p:» + its last holder, amount and share untouched, while any sibling is still done that day; a correction undone gives each parked
+         unit back to its holder at exactly its recorded amount and share (wkuAssign). A plain removal (no sibling gaining) is still the W9 / LIFO rule;
+         a parked unit is deleted (W9) once no sibling is done any more. */
+      const wkB = k => String(k).replace(/\.x[0-9a-z]+(?=(#\d+)?$)/, ''), LN0 = {}; Object.keys(LG).forEach(k => { LN0[k] = Object.keys(LG[k]).filter(n => Number(n) >= 1 && !/^p:/.test(String(LG[k][n].h || ''))).length; /* units it bills now (a parked one is not) */ });
+      const sibs = k => { const b = wkB(k); return b === String(k) ? [] : Object.keys(SQ).filter(k2 => k2 !== k && SQ[k2] > 0 && wkB(k2) === b); };
+      const parkOf = k => { const S = sibs(k); return { gain: S.some(k2 => SQ[k2] > (LN0[k2] || 0)), on: S.length > 0 }; };
+      const park = (k, n, P) => { const u = LG[k] && LG[k][n]; if (!u || !(P.gain || (P.on && /^p:/.test(String(u.h || ''))))) return false;
+        if (!/^p:/.test(String(u.h || ''))) { const h = 'p:' + String(u.h || ''); DEL.push(db.prepare('UPDATE wk_unit SET h=? WHERE id=?').bind(h, String(plan) + '|' + day + '|' + k + '|' + n)); u.h = h; } return true; };
+      Object.keys(LG).forEach(k => { if (SQ[k] > 0 || MISS.some(m => m.wk === k)) return; let g = Object.keys(LG[k]).map(Number).filter(n => n >= 1); if (!g.length) return;
+        const P = parkOf(k); g = g.filter(n => !park(k, n, P)); if (!g.length) return;
         g.forEach(n => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(String(plan) + '|' + day + '|' + k + '|' + n)); delete LG[k][n]; });
         if (!LG[k][0]) { const u = { svc: '', amt: 0, fee: 0, fee0: 0 }; DEL.push(wkuPut(db, plan, day, k, 0, u, 'gone')); LG[k][0] = Object.assign({ n: 0, wk: k }, u); } });
       /* audit2 money W10 (verifier: positions shifted when an earlier form gave a unit back): wkuAssign (finance/044) hands each work's units out — the
@@ -135,7 +147,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       const AQ = {}; lines.forEach(l => { if (l.wk) AQ[l.wk] = (AQ[l.wk] || 0) + (Number(l.qty) || 0); });
       const HF = wkuForms(human.map(v => ({ h: v.id, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] }))), AS = {};
       Object.keys(SQ).forEach(k => { if (!(SQ[k] > 0)) return; const H = (HF[k] || []).concat([{ h: 'c', d: COV[k] || 0 }, { h: 'a', d: AQ[k] || 0 }]), r = wkuAssign(LG[k] || {}, H); AS[k] = r;
-        r.drop.forEach(n => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(String(plan) + '|' + day + '|' + k + '|' + n)); delete LG[k][n]; });
+        const P = parkOf(k); r.drop.forEach(n => { if (park(k, n, P)) return; DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(String(plan) + '|' + day + '|' + k + '|' + n)); delete LG[k][n]; }); /* W12: a unit a gaining sibling took over is parked */
         H.forEach(x => (r.A[x.h] || []).forEach(n => { const u = LG[k] && LG[k][n]; if (u && String(u.h || '') !== x.h) { ops.push(db.prepare('UPDATE wk_unit SET h=? WHERE id=?').bind(x.h, String(plan) + '|' + day + '|' + k + '|' + n)); u.h = x.h; } })); });
       /* a unit a person's form line holds that nothing recorded yet (the form billed it first): recorded from that form's own line — when the line is
          exactly its recorded units + today's tariff for the new ones (wkuForm) the new units get the rest of its amount and share; otherwise (a typed
