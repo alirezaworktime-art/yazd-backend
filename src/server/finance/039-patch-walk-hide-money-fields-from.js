@@ -1,5 +1,6 @@
 /* ---- patch-walk: hide money fields from roles that must not see them ----
-   doctor: no payment terms (pay). surgery: no payment schedule (only the discount keys the surgery sheet needs to net the actual cost).
+   doctor: no payment terms (pay). surgery: no payment schedule (only the keys the surgery sheet needs to price the actual cost like the plan: the discount, and (rcp1) the uncovery tariff unc,
+   the surgical guide sgdj/sgda and the global discount gdm/gdv/gdw — without them the day's cost came out short and the patient falsely a creditor).
    full (PDF for surgery/doctor): also blank every tariff (price / brand prices) — the finance-free PDF does not use them. */
 function pwStripSec(S) {
   if (!S || typeof S !== 'object') return S;
@@ -10,7 +11,7 @@ function pwStripSec(S) {
 function hideMoney(d, role, full) {
   if (!d || typeof d !== 'object') return d;
   const o = Object.assign({}, d);
-  if (role === 'surgery' && !full && o.pay && typeof o.pay === 'object') { const p = {}; for (const k of ['disc', 'cs', 'cp']) if (o.pay[k] !== undefined && String(o.pay[k]).trim() !== '') p[k] = o.pay[k]; fx6bSurgPay(o, p); /* fix6b A1 */ if (Object.keys(p).length) o.pay = p; else delete o.pay; }
+  if (role === 'surgery' && !full && o.pay && typeof o.pay === 'object') { const p = {}; for (const k of ['disc', 'cs', 'cp', 'unc', 'sgdj', 'sgda', 'gdm', 'gdv', 'gdw']) if (o.pay[k] !== undefined && String(o.pay[k]).trim() !== '') p[k] = o.pay[k]; fx6bSurgPay(o, p); /* fix6b A1 */ if (Object.keys(p).length) o.pay = p; else delete o.pay; }
   else delete o.pay;
   if (full) { o.s = pwStripSec(o.s); if (o.s2) o.s2 = pwStripSec(o.s2); if (Array.isArray(o.sx)) o.sx = o.sx.map(pwStripSec); }
   return o;
