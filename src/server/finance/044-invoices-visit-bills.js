@@ -47,6 +47,26 @@ const wkQ = v => Math.max(0, Math.min(999, Number(String(v === undefined || v ==
 /* what one person's form holds: f(wk, qty, label, free) for each linked line and each free mark (a line without wk holds nothing) */
 function wkEach(v, f) { (parse(v && v.lines, []) || []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || z.name || '', 0); });
   (parse(v && v.fr, []) || []).forEach(z => { if (z && z.wk && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || '', 1); }); }
+/* audit2 money W5 (defect 2; owner rule: units billed = units done). A same-day correction that moves a held unit to another doer of the same
+   session (an extraction tooth to another assistant, z.st.ext) leaves the person's form holding more units of the first work than were done (or a work
+   that is gone) while the second work is new. Such extra units first COVER the free units of the sibling works — the same session and the same service
+   (wkGrp: the key without its «.x…» doer part and «#n» twin number) — before anything goes on the automatic invoice: the count billed stays the count
+   done, and the form is never touched (its recorded amount and doctor / assistant share stay frozen, fa1-d). It is never silent: every form whose extra
+   units cover a sibling gets a lasting warning naming both works, so the accountant moves the line to the right doer (and share) through the «کار»
+   list. A sibling whose price is typed (pk4 amount, guide …) is a different price basis: it is NOT covered — but it is not put on the automatic
+   invoice either (that would bill it twice); it stays visible as unbilled with its own warning («refuse» path). Only «s:» works have a group
+   (an implant's tooth change stays a gone / new work, as the owner decided in W1).
+   W: {wk: units done}, H: {wk: units held by the live persons' forms, gone works too}, okJ(j): j may be covered. Returns {cov: {wk: units covered},
+   mv: [{k, j, n, ok}], left: {wk: extra units nothing covers}} — deterministic (held works by key, siblings in the order of the day's works). */
+const wkGrp = k => { const m = /^(s:[^@#]+@[^#]+?)(?:\.x[^#]*)?(?:#\d+)?$/.exec(String(k || '')); return m ? m[1] : ''; };
+function wkCover(W, H, okJ) { const cov = {}, mv = [], left = {};
+  Object.keys(H).sort().forEach(k => { let e = (Number(H[k]) || 0) - (Number(W[k]) || 0); if (e <= 0) return; const g = wkGrp(k);
+    if (g) Object.keys(W).forEach(j => { if (e <= 0 || j === k || wkGrp(j) !== g) return; const f = (Number(W[j]) || 0) - (Number(H[j]) || 0) - (cov[j] || 0); if (f <= 0) return;
+      const c = Math.min(e, f); cov[j] = (cov[j] || 0) + c; e -= c; mv.push({ k, j, n: c, ok: okJ ? !!okJ(j) : true }); });
+    if (e > 0) left[k] = e; });
+  return { cov, mv, left }; }
+/* a work line whose price is typed (not the service tariff) — never covered by another work's units (wkCover okJ) */
+const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')));
 /* audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the invoice's own discount); an older invoice
    without it: «خودکار» = its whole discount, otherwise only a note in exactly the format pk1 writes (null = not known) */
 function pk1T(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
@@ -228,7 +248,10 @@ async function finInvSave(db, req, role) {
       const W = {}; (sg.lines || []).forEach(l => { if (l && l.wk && Number(l.qty) > 0) W[l.wk] = l; });
       const say = k => { const t = /^t:([^#@]+)/.exec(k); return t ? 'دندان ' + t[1] : /^w:/.test(k) ? 'کار امروز' : 'خدمت'; };
       const me = String(x.id || tcut(x.sendId, 60) || ''), oth = (await db.prepare(`SELECT id, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'`).bind(plan, day).all()).results.filter(v => v.id !== me);
-      const held = {}; oth.forEach(v => wkEach(v, (k, n) => { if (W[k]) held[k] = (held[k] || 0) + n; }));
+      /* audit2 money W5 (defect 2): what the other forms hold includes the units their extra units cover on a sibling work (wkCover) — so a unit
+         already held that way is never linked (billed) a second time */
+      const HA = {}; oth.forEach(v => wkEach(v, (k, n) => { HA[k] = (HA[k] || 0) + n; })); const WQ = {}; Object.keys(W).forEach(k => { WQ[k] = Number(W[k].qty) || 0; });
+      const CV = wkCover(WQ, HA, j => !wkTyped(W[j])), held = {}; Object.keys(W).forEach(k => { const n = (HA[k] || 0) + (CV.cov[k] || 0); if (n) held[k] = n; });
       const mine = {}; let bad = '';
       x.lines.forEach(l => { if (bad || !l || !l.wk) return; const w = W[l.wk]; if (!w) { bad = 'یک ردیف به کاری پیوند خورده که در کارهای ثبت‌شده‌ی این بیمار در این روز نیست (' + say(l.wk) + '). کار درست را از فهرست «کار» انتخاب کنید یا «بدون کار (خدمت اضافه)» را بزنید.'; return; }
         l.wkn = w.wkn; if (l.svc) mine[l.wk] = (mine[l.wk] || 0) + wkQ(l.qty); });
@@ -239,7 +262,8 @@ async function finInvSave(db, req, role) {
       const F = {}; for (const z of (Array.isArray(x.fr) ? x.fr : []).slice(0, 80)) { if (!z || typeof z !== 'object') continue; const k = String(z.wk || ''), n = wkQ(z.qty); if (!n) continue;
         if (!W[k]) return { ok: false, error: 'کاری که «رایگان» علامت خورده (' + say(k) + ') در کارهای ثبت‌شده‌ی این روز نیست؛ علامت آن را بردارید.' }; F[k] = (F[k] || 0) + n; mine[k] = (mine[k] || 0) + n; }
       for (const k of Object.keys(mine)) { const w = W[k], all = Number(w.qty) || 0, cap = Math.max(0, all - (held[k] || 0));
-        if (mine[k] > cap) return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + ').' }; }
+        if (mine[k] > cap) { const g = wkGrp(k), sib = g ? Object.keys(W).find(j => j !== k && wkGrp(j) === g && (Number(W[j].qty) || 0) - (held[j] || 0) - (mine[j] || 0) > 0) : ''; /* audit2 money W5: the doer changed in the session */
+          return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }
       const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null; } }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };
   if (!c.lines.length && !c.parts && !FR) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };

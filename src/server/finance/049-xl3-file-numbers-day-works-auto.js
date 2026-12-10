@@ -75,12 +75,19 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
     const WKW = {}; /* the warnings of each person's form */
     if (human.length) {
       const W = {}; lines.forEach(l => { if (l.wk) W[l.wk] = (W[l.wk] || 0) + (Number(l.qty) || 0); });
-      const held = {}, by = {}; human.forEach(v => { const g = WKW[v.id] = [];
-        wkEach(v, (k, n, nm, fr) => { if (W[k] === undefined) g.push('«' + (nm || k) + '»' + (fr ? ' (رایگان)' : '') + ' دیگر در کارهای ثبت‌شده‌ی این روز نیست؛ این ردیف کاری را نگه نمی‌دارد — بررسی و اصلاح شود');
-          else { held[k] = (held[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); } }); });
-      Object.keys(held).forEach(k => { if (held[k] > W[k]) { const nm = (lines.find(l => l.wk === k) || {}).wkn || k;
-        by[k].forEach(id => WKW[id].push('«' + nm + '»: ' + held[k] + ' واحد در صورتحساب‌های این روز نگه داشته شده ولی کار ثبت‌شده ' + W[k] + ' واحد است — بررسی و اصلاح شود')); } });
-      const need = lines.map(l => Math.max(0, (Number(l.qty) || 0) - (l.wk ? held[l.wk] || 0 : 0)));
+      /* audit2 money W5 (defect 2): every unit a live form holds, gone works too (HA); extra units first cover the free units of a sibling work of the
+         same session and service (wkCover, finance/044) — billed = done — and every form concerned gets a lasting warning; a gone / over-held link that
+         covers nothing keeps the W1 warning */
+      const HA = {}, by = {}, NM = {}, GF = {}; human.forEach(v => { WKW[v.id] = [];
+        wkEach(v, (k, n, nm, fr) => { HA[k] = (HA[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); if (!NM[k]) NM[k] = nm || k; if (W[k] === undefined && fr) GF[k] = 1; }); });
+      const nmOf = k => (lines.find(l => l.wk === k) || {}).wkn || NM[k] || k;
+      const C = wkCover(W, HA, j => { const i = lines.findIndex(l => l.wk === j); return i >= 0 && !wkTyped(sl[i]); }), fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]);
+      C.mv.forEach(m => by[m.k].forEach(id => WKW[id].push(m.ok
+        ? 'دستیار یا پزشکِ کار در جلسه عوض شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف و سهم دستیار/پزشک را از فهرست «کار» بررسی و اصلاح کنید'
+        : '«' + nmOf(m.j) + '»: ' + fa(m.n) + ' واحد روی هیچ صورتحسابی نیامد — ردیف «' + nmOf(m.k) + '» واحد اضافه دارد ولی مبلغ این دو کار یکی نیست؛ بررسی و اصلاح شود')));
+      Object.keys(C.left).forEach(k => { if (W[k] === undefined) by[k].forEach(id => WKW[id].push('«' + NM[k] + '»' + (GF[k] ? ' (رایگان)' : '') + ' دیگر در کارهای ثبت‌شده‌ی این روز نیست؛ این ردیف کاری را نگه نمی‌دارد — بررسی و اصلاح شود'));
+        else by[k].forEach(id => WKW[id].push('«' + nmOf(k) + '»: ' + HA[k] + ' واحد در صورتحساب‌های این روز نگه داشته شده ولی کار ثبت‌شده ' + W[k] + ' واحد است — بررسی و اصلاح شود')); });
+      const need = lines.map(l => Math.max(0, (Number(l.qty) || 0) - (l.wk ? (HA[l.wk] || 0) + (C.cov[l.wk] || 0) : 0)));
       cut = need.some((n, i) => n < (Number(lines[i].qty) || 0));
       /* audit2 M1 review: a line with a fixed total (a typed prosthesis session amount «#pk4:amt=», the consultant's guide price) keeps only its share for
          the rest of the quantity — never the whole amount again */

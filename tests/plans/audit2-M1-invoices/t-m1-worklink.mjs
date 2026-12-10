@@ -306,6 +306,69 @@ try {
       'W4-2: the old session is back with its own save time — every work keeps its id; the form still holds all; nothing billed again', [s0, s1 && s1.savedAt, S1.map(l => l.wk), S0.map(l => l.wk), F.wkw, autoOf(id).map(v => v.lines.map(l => l.name)), o.bad]);
   });
 
+  /* ===== W5 (verifier round 5) ===== */
+  const extU = id => live(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0); /* EXT units billed over the plan's live invoices */
+  const extA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0);
+  const setX = (id, ext, who, st) => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel: ext } }); z.sa = { ext: who }; if (st) z.st = { ext: st }; else delete z.st; putSurg(id, g); };
+  /* W5-1 (defect 1): an extraction's work id depends only on the session as recorded (the assistant's name as written), never on fin_payee — deactivating,
+     renaming or adding a payee (m14Sync from the settings' assistant list) renames nothing: no false «gone» warning, nothing billed twice */
+  await blk(async () => {
+    const [dA] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی پنجم';
+    const id = await mk('آزمایشی شناسه‌ی کشیدن'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], nA); await trig(id);
+    const id2 = await mk('آزمایشی دستیار بی‌نام'); await h.must('surgery', 'surgSave', surgQ(id2)); setX(id2, ['UR8'], UNK); await trig(id2);
+    const S0 = await sug(id), S20 = await sug(id2), x0 = KW(S0, 'EXT IMPLANT'), y0 = KW(S20, 'EXT IMPLANT');
+    for (const p of [id, id2]) { const a = autoOf(p)[0]; const e = await accSave({ id: a.id, day: a.day, plan: p, lines: lnQ(a.lines), note: 'جای خودکار' }); ok(e.ok && !autoOf(p).length, 'W5-1: the in-place form links every work (EXT too)', e); }
+    ok(x0.length === 1 && x0[0].qty === 2 && x0[0].payee === dA.id && y0.length === 1 && y0[0].payee === '', 'W5-1 setup: EXT × 2 of a known assistant; EXT × 1 of a name no payee has', [x0, y0]);
+    const chk = async (what) => { const S = await sug(id), S2 = await sug(id2), x = KW(S, 'EXT IMPLANT'), y = KW(S2, 'EXT IMPLANT'); await trig(id); await trig(id2);
+      const F = live(id).find(v => v.by !== 'خودکار'), F2 = live(id2).find(v => v.by !== 'خودکار');
+      ok(x.length === 1 && x[0].wk === x0[0].wk && y.length === 1 && y[0].wk === y0[0].wk && !F.wkw && !F2.wkw && extU(id) === 2 && extU(id2) === 1 && extA(id) === 0 && extA(id2) === 0,
+        'W5-1: ' + what + ' — the extraction keeps its work id; the form still holds it (no «gone» warning); nothing billed twice', [x.map(l => [l.wk, l.payee]), x0[0].wk, y.map(l => l.wk), y0[0].wk, F.wkw, F2.wkw, extU(id), extU(id2)]); };
+    try {
+      h.sql(`update fin_payee set active=0 where id='${dA.id}'`); await chk('the assistant\'s payee deactivated');
+      h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")} (تغییر نام)' where id='${dA.id}'`); await chk('the assistant\'s payee renamed');
+      h.sql(`update fin_payee set name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`);
+      h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw5a','${nA.replace(/'/g, "''")} دوم','doctor',250,1), ('pyw5b','${UNK}','doctor',251,1)`); await chk('payees added (one fuzzy-matching the assistant, one with the unknown name — as m14Sync adds from the settings list)');
+      const cur = (await h.call('manager', 'settings', {})).settings || {}; let st = null;
+      try { st = await h.call('manager', 'settings', { settings: Object.assign({}, cur, { assts: [].concat(Array.isArray(cur.assts) ? cur.assts : String(cur.assts || '').split(/\n+/).filter(Boolean), [UNK + ' ب']) }) });
+        ok(st && st.ok && st.m14 && st.m14.payees >= 1 && h.sql(`select id from fin_payee where name='${UNK} ب'`).length === 1, 'W5-1: saving the settings with a new assistant name adds the payee (m14Sync)', st && st.m14);
+        await chk('m14Sync added a payee from the assistant list of the settings'); }
+      finally { await h.call('manager', 'settings', { settings: cur }); h.sql(`delete from fin_payee where name='${UNK} ب'`); }
+    } finally { h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); h.sql(`delete from fin_payee where id in ('pyw5a','pyw5b')`); }
+  });
+  /* W5-2 (defect 2): a same-day correction moves a held extraction tooth to another assistant — the form's extra unit covers the new sibling work of the
+     same session and service (billed = done, the form untouched) with a lasting warning; move then add; move back; fixed through the list */
+  await blk(async () => {
+    const [dA, dB] = docs(); const id = await mk('آزمایشی جابه‌جایی کشیدن'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id);
+    const a = autoOf(id)[0], e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' }), F0 = live(id).find(v => v.id === a.id), xA = KW(await sug(id), 'EXT IMPLANT')[0];
+    ok(e.ok && !autoOf(id).length && xA.qty === 2 && extU(id) === 2, 'W5-2 setup: the form holds EXT × 2 of assistant A', [e, xA]);
+    setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); /* (a) UL8 was done by B */
+    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), X = KW(fs.lines, 'EXT IMPLANT'), xa = X.find(l => l.payee === dA.id), xb = X.find(l => l.payee === dB.id), F = live(id).find(v => v.id === a.id);
+    ok(xa && xb && xa.wk === xA.wk && xa.qty === 1 && xb.qty === 1 && extU(id) === 2 && extA(id) === 0 && F.total === F0.total && JSON.stringify(F.lines) === JSON.stringify(F0.lines)
+      && F.wkw && F.wkw.length === 1 && /عوض شده/.test(F.wkw[0]) && F.wkw[0].includes(xb.wkn) && (fs.wkHeld || []).some(z => z.wk === xb.wk && z.qty === 1 && z.cov === xa.wk && z.inv === a.id),
+      'W5-2 (a): one of two held teeth moved to assistant B — 2 done, 2 billed (B\'s unit is covered by the form\'s extra unit of A, nothing on the automatic invoice); the form is untouched and carries a lasting warning naming B\'s work; the page sees B as held', [X.map(l => [l.wk, l.qty, l.wkn]), extU(id), extA(id), F.wkw, fs.wkHeld]);
+    const n1 = await accSave({ id: '', day: h.today(), plan: id, lines: [Object.assign(lnQ([xb])[0], { price: '' })], note: 'دوباره B' });
+    ok(n1.ok === false && extU(id) === 2, 'W5-2 (a): a new form linking B\'s covered unit is refused (never billed twice)', n1);
+    const s1 = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(F.lines), note: 'بدون اصلاح' });
+    ok(s1.ok === false && /عوض شده/.test(s1.error || '') && (s1.error || '').includes(xb.wkn), 'W5-2 (a): saving the form again with A × 2 is refused with a Persian hint to give the extra unit to B\'s work', s1);
+    const ls = await h.call('accountant', 'finInvList', { from: h.today(), to: h.today() }), li = (ls.items || []).find(v => v.id === a.id);
+    ok(li && li.wkw && /عوض شده/.test(li.wkw), 'W5-2 (a): the invoice list carries the warning', li && li.wkw);
+    setX(id, ['UR8', 'UL8', 'LR8'], dA.name, { UL8: dB.name, LR8: dB.name }); await trig(id); /* (b) then a forgotten extraction by B added */
+    const X2 = KW(await sug(id), 'EXT IMPLANT'), F2 = live(id).find(v => v.id === a.id);
+    ok(X2.length === 2 && extU(id) === 3 && extA(id) === 1 && F2.wkw && F2.wkw.length === 1 && /عوض شده/.test(F2.wkw[0]) && F2.total === F0.total,
+      'W5-2 (b): move then add — 3 done, 3 billed (the form\'s extra unit covers one of B\'s, the new one on the automatic invoice); the warning stays', [X2.map(l => [l.wk, l.qty]), extU(id), extA(id), F2.wkw]);
+    setX(id, ['UR8', 'UL8'], dA.name, { UR8: dB.name, UL8: dB.name }); await trig(id); /* (c) both teeth were B's: A's work is gone, its 2 units cover B's 2 */
+    const F3 = live(id).find(v => v.id === a.id);
+    ok(extU(id) === 2 && extA(id) === 0 && F3.wkw && F3.wkw.length === 1 && /عوض شده/.test(F3.wkw[0]), 'W5-2 (c): both teeth moved to B (A\'s work gone) — 2 done, 2 billed, a lasting warning (no «gone» double bill)', [extU(id), extA(id), F3.wkw]);
+    setX(id, ['UR8', 'UL8'], dA.name); await trig(id); /* (d) moved back */
+    const F4 = live(id).find(v => v.id === a.id), X4 = KW(await sug(id), 'EXT IMPLANT');
+    ok(X4.length === 1 && X4[0].wk === xA.wk && extU(id) === 2 && extA(id) === 0 && !F4.wkw && F4.total === F0.total, 'W5-2 (d): moved back — A\'s work keeps its id, the form holds it, the warning is gone, 2 billed', [X4.map(l => l.wk), extU(id), F4.wkw]);
+    setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); /* (e) moved again, then the accountant fixes the line through the list */
+    const X5 = KW(await sug(id), 'EXT IMPLANT'), ya = X5.find(l => l.payee === dA.id), yb = X5.find(l => l.payee === dB.id), F5 = live(id).find(v => v.id === a.id);
+    const L5 = lnQ(F5.lines).map(l => l.wk === ya.wk ? Object.assign(l, { qty: 1 }) : l).concat([Object.assign(lnQ([yb])[0], { price: '' })]);
+    const s5 = await accSave({ id: a.id, day: a.day, plan: id, lines: L5, note: 'دستیار درست' }), G5 = live(id).find(v => v.id === a.id);
+    ok(s5.ok && !G5.wkw && extU(id) === 2 && extA(id) === 0 && G5.lines.some(l => l.wk === yb.wk && l.payee === dB.id) && (await once(id)).ok, 'W5-2 (e): the accountant gives the extra unit to B\'s work in the list — no warning, every work billed once', [s5, G5.wkw, extU(id)]);
+  });
+
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw, vh, dark) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };

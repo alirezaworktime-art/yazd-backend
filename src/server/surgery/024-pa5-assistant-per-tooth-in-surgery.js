@@ -283,14 +283,17 @@ async function finSuggest(db, req) {
        session's, never only the first session's).
        audit2 money W4: an extraction line's key is its session and its payee (the assistant's payee id; an unknown name by its normalised text) — never
        its teeth, so adding / removing a tooth keeps the work (only the extra unit is billed, like GBR / pontic). Moving a tooth to another assistant is
-       a change of who is paid: that assistant's work is new and an over-held line of the first gets the lasting warning. Days before m1from: as before. */
+       a change of who is paid: that assistant's work is new and an over-held line of the first gets the lasting warning. Days before m1from: as before.
+       audit2 money W5 (defect 1): the key is the assistant's name AS RECORDED in the session (normalised, normN) — never a fin_payee row found by the
+       fuzzy lookup: deactivating, renaming or adding a payee (m14Sync too) never renames a work that did not change (no false «gone» warning, no second
+       bill). The payee lookup only says who the line pays, never which work it is. (defect 2: a tooth moved to another assistant — see wkCover.) */
     const M1D = day >= await m1From(db);
     for (const ses of (sg.sessions || [])) {
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
       const sk = wkSK(ses);
       if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id && (!M1D || l.wkb === sk))) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk }); }
       const w = p5Who(ses, 'ext'); if (!w || !ext) continue;
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + (p ? p.id : 'n' + wkH(normN(name))) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '') && (!M1D || l.wkb === kb)); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb }); });
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && (M1D ? l.wkb === kb : l.payee === (p ? p.id : ''))); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb }); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
@@ -328,7 +331,11 @@ async function finSuggest(db, req) {
   try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await m1From(db); r.wkHeld = [];
     if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'`).bind(String(req.id || ''), day).all()).results
-      .forEach(v => wkEach(v, (k, n, nm, fr) => r.wkHeld.push({ inv: v.id, wk: k, qty: n, fr }))); }
+      .forEach(v => wkEach(v, (k, n, nm, fr) => r.wkHeld.push({ inv: v.id, wk: k, qty: n, fr })));
+      /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
+         (cov: the work whose line covers it) — so the page never offers them as free */
+      const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
+      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j))).mv.forEach(m => r.wkHeld.push({ inv: F1[m.k], wk: m.j, qty: m.n, fr: 0, cov: m.k })); }
   } catch (e) { console.error('wk finSuggest', e && e.message); }
   return r;
 }
