@@ -70,7 +70,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
        the linked quantity of all live persons' forms + their free marks; only the rest goes on the automatic invoice. A line without a link holds nothing.
        A link (or free mark) to a work that is no longer there holds nothing either: that form gets a lasting warning (wkw) naming the work — nothing is
        moved silently; so does a work held for more units than were done. */
-    if (M1D) lines.forEach((l, i) => { if (sl[i].wk) { l.wk = sl[i].wk; l.wkn = sl[i].wkn || ''; } });
+    if (M1D) lines.forEach((l, i) => { if (sl[i].wk) { l.wk = sl[i].wk; l.wkn = sl[i].wkn || ''; if (typeof sl[i].wkp === 'string') l.wkp = sl[i].wkp; } });
     let cut = false; /* audit2 money R2: a person's form took work off the automatic invoice (m1a is recorded on it, for a later void of that form) */
     const WKW = {}; /* the warnings of each person's form */
     if (human.length) {
@@ -110,7 +110,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
        its own recorded line is looked up by its work link in the records the day keeps — the automatic invoice's m1a, the m1a of a person's form that
        replaced it in place, an automatic invoice xlAuto voided, and restore.rec (a moved form's record) — newest first; same service and doctor only.
        A part of a recorded line (a smaller quantity) keeps the recorded unit price and its share of the recorded amount and doctor share. */
-    const R2 = [];
+    const R2 = [], ADO = []; /* audit2 money W6: the lines whose recorded payee was kept */
     if (M1D && !reprice) { const ml = v => { const m = v && v.m1a ? parse(v.m1a, null) : null; return m && Array.isArray(m.lines) ? m.lines.filter(Boolean) : []; };
       if (restore && Array.isArray(restore.rec)) R2.push(...restore.rec.filter(Boolean)); if (auto) R2.push(...ml(auto)); human.forEach(v => R2.push(...ml(v)));
       (await db.prepare(`SELECT m1a FROM fin_inv WHERE plan=? AND day=? AND by='خودکار' AND st='void' AND m1a IS NOT NULL ORDER BY no DESC`).bind(plan, day).all()).results.forEach(v => R2.push(...ml(v))); }
@@ -120,6 +120,15 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
          corrected doctor is never undone by a restore), then the record newest first (the version a person's form took off last) */
       const old = (auto ? parse(auto.lines, []) || [] : []).concat(rs.slice().reverse()), key = l => [l.svc, l.payee, Number(l.qty)].join('|'), cl = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), why = l => tcut(l.why, 160);
       const pick = f => { const i = old.findIndex(z => z && f(z)); return i < 0 ? null : old.splice(i, 1)[0]; };
+      /* audit2 money W6 (fa1-d): a work's payee is looked up by name over the ACTIVE payees, so deactivating, renaming or adding a payee (m14Sync too) can
+         change it while the work itself did not change. A line whose work (same id, same service) was recorded for the same person as recorded in the
+         session / log row (wkp) and no recorded line of that work has the new payee: the recorded payee is kept, so the recorded amount and doctor /
+         assistant share are kept too (never re-priced, never moved to the clinic); the automatic invoice gets a lasting warning naming the work. A
+         corrected person in the session (another wkp) is a changed work: priced as before (new doctor, new share). */
+      if (M1D) lines.forEach(l => { const id = idOf(l); if (!id || typeof l.wkp !== 'string') return; const C = old.concat(R2).filter(z => z && idOf(z) === id && z.svc === l.svc);
+        if (!C.length || C.some(z => z.payee === l.payee)) return; const z = C.find(z => typeof z.wkp === 'string' && z.wkp === l.wkp); if (!z) return;
+        const NP = ' · پزشک مشخص نشد'; l.payee = z.payee; if (z.init) l.init = z.init; l.why = String(l.why || '').split(NP).join('') + (String(z.why || '').includes(NP) ? NP : ''); if (z.wkn) l.wkn = z.wkn;
+        ADO.push({ wkn: l.wkn || z.wkn || z.name || '', payee: z.payee }); });
       /* a line with an identity takes only its own recorded line; if its service, doctor or quantity changed it is priced as new (false).
          audit2 money R4 (b): the same identity with the same service, doctor and quantity is taken first — a live line that holds only part of a day
          work's quantity never hides the recorded line with the whole quantity (that one keeps its recorded tariff and share) */
@@ -144,6 +153,10 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
     else if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run();
+    /* audit2 money W6: the automatic invoice's lasting warning — a recorded payee kept although the catalog lookup now names another (or none) */
+    if (r.ok && M1D) { const P = {}; (ADO.length ? (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results : []).forEach(p => P[p.id] = p);
+      const t = ADO.length ? JSON.stringify(ADO.map(a => '«' + a.wkn + '»: پزشک یا دستیارِ ثبت‌شده‌ی این کار در فهرست پزشکان و همکاران غیرفعال شده، نامش عوض شده یا نام دیگری با آن جور است؛ پرداخت‌گیرنده‌ی ثبت‌شده' + (P[a.payee] && P[a.payee].kind !== 'clinic' ? ' («' + P[a.payee].name + '»)' : ' (کلینیک)') + '، مبلغ و سهم ثبت‌شده بدون تغییر ماند — بررسی شود')) : null;
+      const cur = await db.prepare(`SELECT wkw FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'`).bind(r.id).first(); if (cur && (cur.wkw || null) !== t) await db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, r.id).run(); }
   } catch (e) { console.error('xlAuto', e && e.message); }
 }
 /* the Excel form «1» for one file and one day */

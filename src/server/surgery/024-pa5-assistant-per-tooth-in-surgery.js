@@ -275,7 +275,10 @@ async function finSuggest(db, req) {
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, sv = (await db.prepare('SELECT * FROM fin_svc WHERE active=1').all()).results;
     const payee = n => { const k = normN(n); return k ? pe.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
     const byName = n => sv.find(x => normN(x.name) === normN(n));
-    r.lines = (r.lines || []).filter(l => !(/^سدیشن/.test(l.name) && l.why === 'سدیشن' && !l.payee));
+    /* audit2 money W6: on a day >= m1from a sedation recorded with an assistant's name stays a work even when no active payee has that name (billed to the
+       clinic, like sedation 1) — deactivating or renaming a payee never takes a recorded work (and its amount) off the invoice */
+    const M1S = day >= await m1From(db);
+    r.lines = (r.lines || []).filter(l => !(/^سدیشن/.test(l.name) && l.why === 'سدیشن' && !l.payee && !(M1S && l.wkp)));
     await xl3Init(db); const W = (await db.prepare('SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at').bind(String(req.id), day).all()).results;
     W.forEach(w => { if (!w.sname) return; r.lines.push({ svc: w.svc, name: w.sname, qty: Number(w.qty) || 1, payee: w.doc || '', init: w.init || '', why: 'کار امروز' + (w.note ? ' · ' + w.note : ''), ref: 'w:' + w.id /* the work's own id: the automatic invoice finds its recorded line by it */ }); });
     const ext = byName('EXT IMPLANT');
@@ -291,9 +294,9 @@ async function finSuggest(db, req) {
     for (const ses of (sg.sessions || [])) {
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
       const sk = wkSK(ses);
-      if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id && (!M1D || l.wkb === sk))) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk }); }
+      if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id && (!M1D || l.wkb === sk))) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk, wkp: normN(ses.sa) }); }
       const w = p5Who(ses, 'ext'); if (!w || !ext) continue;
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && (M1D ? l.wkb === kb : l.payee === (p ? p.id : ''))); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb }); });
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => l.svc === ext.id && (M1D ? l.wkb === kb : l.payee === (p ? p.id : ''))); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb, wkp: normN(name) }); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
@@ -301,13 +304,13 @@ async function finSuggest(db, req) {
     if (!g) break pk1; const day = isDay(req.day) ? req.day : tehranDay(), first = (sg.sessions || []).filter(x => x && !x.arc)[0] /* fa1 N: the first surgery on the site, not the paper course */; if (!first || tehranDay(first.at) !== day) break pk1;
     const id = await pk1SgdSvc(db); if ((r.lines || []).some(l => l.svc === id)) break pk1;
     const s = await settings(db), pe = (await db.prepare('SELECT id, name FROM fin_payee WHERE active=1').all()).results, nm = normN(first.by || s.surgeon || (d.h || {}).doc || ''), who = pe.find(p => normN(p.name) === nm) || pe.find(p => nm && nm.length > 3 && (normN(p.name).includes(nm) || nm.includes(normN(p.name)))) || null;
-    r.lines = (r.lines || []).concat([{ svc: id, name: PK1_SVC, qty: g.n, price: g.a, payee: who ? who.id : '', wkb: 'G', why: 'گاید جراحی — ' + ({ U: 'فک بالا', L: 'فک پایین', B: 'هر دو فک' })[g.j] + ' (مبلغ مشاور)' }]);
+    r.lines = (r.lines || []).concat([{ svc: id, name: PK1_SVC, qty: g.n, price: g.a, payee: who ? who.id : '', wkb: 'G', wkp: typeof first.by === 'string' ? normN(first.by) : '', why: 'گاید جراحی — ' + ({ U: 'فک بالا', L: 'فک پایین', B: 'هر دو فک' })[g.j] + ' (مبلغ مشاور)' }]);
   } } catch (e) { console.error('pk1 finSuggest', e && e.message); }
   /* pk2: a re-implant = service line at the tariff typed on the surgery day, doctor fee 0 */
   try { pk2: { const o = await getRow(db, req.id); if (!o) break pk2; const sg = parse(o.surg, {}) || {}, day = isDay(req.day) ? req.day : tehranDay(), R = pk2Redo(sg, day), keys = Object.keys(R); if (!keys.length) break pk2;
     const id = await pk2Svc(db), base = (r.lines || []).filter(l => !(l && /^کاشت مجدد \|/.test(String(l.why || ''))));
-    const sur = (r.lines || []).find(l => l && /^کاشت مجدد \|/.test(String(l.why || ''))), payee = sur ? sur.payee : ((r.lines || []).find(l => l && l.payee) || {}).payee || '';
-    keys.forEach(k => { const x = R[k]; base.push({ svc: id, name: PK2_SVC, qty: 1, price: x.rp, payee, fee0: 1, wkb: x.sk /* audit2 money W3: the re-implant's own session */, why: PK2_RI[x.ri] + ' | ' + [x.m.b, x.m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(x.m) + ' | دندان ' + k + ' | #pk2:' + k }); });
+    const sur = (r.lines || []).find(l => l && /^کاشت مجدد \|/.test(String(l.why || ''))), src = sur || (r.lines || []).find(l => l && l.payee) || {}, payee = src.payee || '', wkp = typeof src.wkp === 'string' ? src.wkp : undefined;
+    keys.forEach(k => { const x = R[k]; base.push({ svc: id, name: PK2_SVC, qty: 1, price: x.rp, payee, wkp, fee0: 1, wkb: x.sk /* audit2 money W3: the re-implant's own session */, why: PK2_RI[x.ri] + ' | ' + [x.m.b, x.m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(x.m) + ' | دندان ' + k + ' | #pk2:' + k }); });
     r.lines = base;
   } } catch (e) { console.error('pk2 finSuggest', e && e.message); }
   /* pk4: one line per typed prosthesis session of the day (replaces the old impression / delivery / try-in lines of that day) */
@@ -321,7 +324,7 @@ async function finSuggest(db, req) {
     for (const s of S) { const who = payee(s.by) || docDef, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
       const why = PK4_TY[s.ty] + (Object.keys(pt).length ? ' | ' + pk4Roles(pt) : '') + (s.redo ? ' | مجدد' : '') + (s.cem ? ' | چسب ' + (PK4_CEM[s.cem] || s.cem) : '') + ' | ' + tag;
       const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || docDef) : null;
-      const push = async (name, qty, rule) => { if (!qty) return; const sv = await pk4Svc(db, name, 'p', rule); const l = { svc: sv.id, name: sv.name, qty, payee: who ? who.id : '', why, wkb: 'P' + wkH(s.at || s.dk || '') }; /* audit2 money W1 R2: the session's own key */ if (rule === 'clinic') l.init = (init || who || clinic || {}).id || ''; if (s.amt) { l.price = Math.round(s.amt / qty); l.amtFix = s.amt; } if (s.redo && !(s.re2 && s.amt)) { l.price = 0; l.amtFix = 0; l.fee0 = 1; } lines.push(l); };
+      const push = async (name, qty, rule) => { if (!qty) return; const sv = await pk4Svc(db, name, 'p', rule); const l = { svc: sv.id, name: sv.name, qty, payee: who ? who.id : '', why, wkb: 'P' + wkH(s.at || s.dk || ''), wkp: typeof s.by === 'string' ? normN(s.by) : '' }; /* audit2 money W1 R2: the session's own key */ if (rule === 'clinic') l.init = (init || who || clinic || {}).id || ''; if (s.amt) { l.price = Math.round(s.amt / qty); l.amtFix = s.amt; } if (s.redo && !(s.re2 && s.amt)) { l.price = 0; l.amtFix = 0; l.fee0 = 1; } lines.push(l); };
       if (s.ty === 'impr' || s.ty === 'deliv' || s.ty === 'deliv2') { if (s.amt) await push(N[0], Math.max(1, na) , 'doctor'); else { await push(s.redo ? N[2] : N[0], Math.max(1, na), s.redo ? 'clinic' : 'doctor'); await push(s.redo ? N[3] : N[1], np, s.redo ? 'clinic' : 'doctor'); } }
       else await push(N[0], 1, 'doctor'); }
     r.lines = lines;

@@ -87,19 +87,22 @@ async function finSuggest0(db, req) {
   const byName = n => sv.results.find(x => normN(x.name) === normN(n)), payee = n => { const k = normN(n); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
   /* audit2 money W3: on a day >= m1from a work of one session (or log row) is never merged with the same service of another — each keeps its own line and key */
   const M1D = day >= await m1From(db);
-  const out = [], add = (svc, qty, who, why, wkb) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '') && (!M1D || l.wkb === wkb)); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why, wkb }); };
+  /* audit2 money W6: wkp — the person's name AS RECORDED in the session / log row (normalised) that the payee was looked up by; xlAuto keeps a recorded
+     line's payee, amount and share when only the catalog lookup changed (same work, same wkp) */
+  const wkP = n => typeof n === 'string' ? normN(n) : '';
+  const out = [], add = (svc, qty, who, why, wkb, wkp) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '') && (!M1D || (l.wkb === wkb && l.wkp === wkP(wkp)))); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why, wkb, wkp: wkP(wkp) }); };
   const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   for (const ses of (sg.sessions || [])) {
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
     surgeon =payee(ses.by) || surgeon0; const sk = wkSK(ses); /* audit2 money W1 R2: the session's own key (the work identity of its lines) */
     const BR = { it: 'هزینه جراحی ایتالیایی', ko: 'هزینه جراحی کره ای', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' }; /* m43c: every brand group on its own row */
     Object.entries(ses.imp || {}).forEach(([k, m]) => { const x = byName(BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای') || byName('هزینه جراحی کره ای'); if (!x) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
-      out.push({ svc: x.id, name: x.name, qty: 1, payee: surgeon ? surgeon.id : '', fee0: rs === 'new' ? 0 : 1, wkb: sk, why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }); });
+      out.push({ svc: x.id, name: x.name, qty: 1, payee: surgeon ? surgeon.id : '', fee0: rs === 'new' ? 0 : 1, wkb: sk, wkp: wkP(ses.by), why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }); });
     const S = ses.s || {}, cnt = k => { /* ord1 */ const x = S[k]; if (!x) return 0; const n = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length, jc = x.jc || {}; return n + (parseInt(toEnD(jc.U), 10) || 0) + (parseInt(toEnD(jc.L), 10) || 0) + (parseInt(toEnD(x.cnt), 10) || 0); };
-    if (cnt('gbr')) add('GBR 1', cnt('gbr'), surgeon, 'GBR', sk);
-    const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; if (sin.some(k => /^o/.test(k))) add('سینوس باز 1', 1, surgeon, 'سینوس', sk); if (sin.some(k => /^c/.test(k))) add('سینوس بسته', 1, surgeon, 'سینوس', sk);
-    if (cnt('alv')) add('آلوئولوپلاستی', 1, surgeon, 'آلوئولوپلاستی', sk); if (cnt('fgg')) add('FGG', 1, surgeon, 'FGG', sk); if (cnt('surg') || (S.surg && (S.surg.isel || []).length)) add('دندان نهفته', 1, surgeon, 'جراحی نهفته', sk);
-    if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری', sk); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk);
+    if (cnt('gbr')) add('GBR 1', cnt('gbr'), surgeon, 'GBR', sk, ses.by);
+    const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; if (sin.some(k => /^o/.test(k))) add('سینوس باز 1', 1, surgeon, 'سینوس', sk, ses.by); if (sin.some(k => /^c/.test(k))) add('سینوس بسته', 1, surgeon, 'سینوس', sk, ses.by);
+    if (cnt('alv')) add('آلوئولوپلاستی', 1, surgeon, 'آلوئولوپلاستی', sk, ses.by); if (cnt('fgg')) add('FGG', 1, surgeon, 'FGG', sk, ses.by); if (cnt('surg') || (S.surg && (S.surg.isel || []).length)) add('دندان نهفته', 1, surgeon, 'جراحی نهفته', sk, ses.by);
+    if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری', sk, ses.by); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
      it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines (surgery/024),
@@ -107,9 +110,9 @@ async function finSuggest0(db, req) {
   const prReal = !!(pr && Array.isArray(pr.sess) && pr.sess.some(z => z && z.work && z.work !== 'other' && tehranDay(z.at) === day)) || (pr && day < await m1From(db)); /* audit2 M1 review: a day before this release keeps its old lines */
   if (prReal && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
     pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || '')) && !A2_NOBILL.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '', lk = 'L' + wkH(l.at);
-      if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری', lk); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری', lk); }
-      if (l.k === 'deliv') { add('تحویل ' + re + 'پایه', na, who, 'تحویل پروتز', lk); if (np) add('تحویل ' + re + 'پوینتیک', np, who, 'تحویل پروتز', lk); }
-      if (l.k === 'tryin') add('امتحان رزین', 1, who, 'امتحان پروتز', lk); if (l.k === 'rabt') add('امتحان رزین اباتمنت', 1, who, 'امتحان پروتز', lk); });
+      if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری', lk, l.by); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری', lk, l.by); }
+      if (l.k === 'deliv') { add('تحویل ' + re + 'پایه', na, who, 'تحویل پروتز', lk, l.by); if (np) add('تحویل ' + re + 'پوینتیک', np, who, 'تحویل پروتز', lk, l.by); }
+      if (l.k === 'tryin') add('امتحان رزین', 1, who, 'امتحان پروتز', lk, l.by); if (l.k === 'rabt') add('امتحان رزین اباتمنت', 1, who, 'امتحان پروتز', lk, l.by); });
     out.forEach(l => { if (!/مجدد/.test(l.name) || l.init) return; const f0 = pr.log.find(z => z.k === (/قالبگیری/.test(l.name) ? 'impr' : 'deliv') && !z.rep), w = (f0 && payee(f0.by)) || doc; if (w) l.init = w.id; }); }
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=?').bind('1106', partyOfPlan(o.id)).first();
   return { ok: true, lines: out, patient: { plan: o.id, name: o.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', doc: h.doc || '' }, balance: bal.b };
@@ -124,7 +127,7 @@ async function finSuggest0(db, req) {
     const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
     const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if (!svc || r.lines.some(l => l.svc === svc.id)) return r;
     const payee = nm => { const k = normN(nm); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    (M1D ? G : [{ n, by, pk }]).forEach(g => { const w = payee(g.by) || payee(s.surgeon) || payee(h.doc); r.lines.push({ svc: svc.id, name: svc.name, qty: g.n, payee: w ? w.id : '', why: 'پوینتیک (جراح)', wkb: g.pk }); });
+    (M1D ? G : [{ n, by, pk }]).forEach(g => { const w = payee(g.by) || payee(s.surgeon) || payee(h.doc); r.lines.push({ svc: svc.id, name: svc.name, qty: g.n, payee: w ? w.id : '', why: 'پوینتیک (جراح)', wkb: g.pk, wkp: typeof g.by === 'string' ? normN(g.by) : '' }); }); /* audit2 money W6: wkp — see finSuggest0 */
   } catch (e) { }
   return r;
 }
@@ -141,7 +144,7 @@ async function finInvCalc(db, x) {
     const fee = fee0 || clin ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + p.id] || 0) * q);
     const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
     if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
-    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
+    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
     if (fx !== null && clin) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
     lines.push(ln);
   }
@@ -241,7 +244,7 @@ async function finInvSave(db, req, role) {
      never taken from the request. Days before m1from: no links (as before). */
   let FR = null; const WKON = req.by !== 'خودکار' && !plan.startsWith('x:') && day >= await m1From(db);
   if (req.by !== 'خودکار') {
-    x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });
+    x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; delete z.wkp; /* audit2 money W6: only xlAuto records wkp */ if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });
     if (WKON) {
       let sg = null; try { sg = SUG || await finSuggest(db, { id: plan, day }); } catch (e) { sg = null; }
       if (!sg || !sg.ok) return { ok: false, error: 'کارهای ثبت‌شده‌ی این روز خوانده نشد؛ دوباره امتحان کنید.' };

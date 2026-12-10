@@ -369,6 +369,45 @@ try {
     ok(s5.ok && !G5.wkw && extU(id) === 2 && extA(id) === 0 && G5.lines.some(l => l.wk === yb.wk && l.payee === dB.id) && (await once(id)).ok, 'W5-2 (e): the accountant gives the extra unit to B\'s work in the list — no warning, every work billed once', [s5, G5.wkw, extU(id)]);
   });
 
+  /* ===== W6 (verifier round 6): a work still on the AUTOMATIC invoice keeps its recorded payee, amount and doctor / assistant share when only the
+     catalog changes (payee deactivated, renamed, a payee added that the recorded name now matches) — even after a tariff change; a lasting warning on
+     the automatic invoice; a person corrected in the session is still priced as a changed work; a named sedation 2 stays a work ===== */
+  await blk(async () => {
+    const [dA, dB] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی ششم', E = svc('EXT IMPLANT'), S2 = svc('سدیشن 2'), pr0 = Number(E.price), s2p = S2 ? Number(S2.price) : 0;
+    const XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee }));
+    const SA = id => S2 ? autoOf(id).flatMap(v => v.lines).filter(l => l.svc === S2.id).map(l => ({ wk: l.wk, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee })) : [];
+    const AW = id => (autoOf(id)[0] || {}).wkw || null;
+    h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',500000)`); if (S2) h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${S2.id}','${dA.id}',700000)`);
+    const id = await mk('آزمایشی سهم ثبت‌شده'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], nA);
+    if (S2) { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.sa2 = nA; putSurg(id, g); } await trig(id);
+    const id2 = await mk('آزمایشی دستیار تازه'); await h.must('surgery', 'surgSave', surgQ(id2)); setX(id2, ['UR8'], UNK); await trig(id2);
+    const x0 = XA(id), y0 = XA(id2), s0 = SA(id);
+    ok(x0.length === 1 && x0[0].qty === 2 && x0[0].payee === dA.id && x0[0].fee === 1000000 && x0[0].amt === 2 * pr0 && y0.length === 1 && y0[0].fee === 0 && !AW(id) && !AW(id2) && (!S2 || (s0.length === 1 && s0[0].payee === dA.id && s0[0].fee === 700000)),
+      'W6 setup: EXT × 2 of assistant A on the automatic invoice (share 1,000,000), EXT × 1 of a name no payee has (clinic, share 0), sedation 2 of A', [x0, y0, s0]);
+    const chk = async (what, warn) => { await trig(id); await trig(id2); const x = XA(id), y = XA(id2), s = SA(id);
+      ok(JSON.stringify(x) === JSON.stringify(x0) && JSON.stringify(y) === JSON.stringify(y0) && JSON.stringify(s) === JSON.stringify(s0) && (!warn || (AW(id) || AW(id2))) && (await once(id)).ok && (await once(id2)).ok,
+        'W6: ' + what + ' — the lines on the automatic invoice keep their recorded payee, unit price, amount and share (nothing re-priced, nothing moved to the clinic, nothing lost)', [x, x0, y, y0, s, s0, AW(id), AW(id2)]); };
+    try {
+      h.sql(`update fin_svc set price=${pr0 * 2} where id='${E.id}'`); if (S2) h.sql(`update fin_svc set price=${s2p * 2} where id='${S2.id}'`); await chk('tariffs doubled (control)', false);
+      ok(!AW(id) && !AW(id2), 'W6: a tariff change alone writes no warning', [AW(id), AW(id2)]);
+      h.sql(`update fin_payee set active=0 where id='${dA.id}'`); await chk('A\'s payee deactivated after the tariff change', true);
+      const w1 = AW(id); ok(w1 && w1.length >= 1 && w1.some(t => /بدون تغییر ماند/.test(t) && t.includes(nA)) && w1.some(t => t.includes(XA(id)[0] ? 'EXT IMPLANT' : '-')), 'W6: the automatic invoice carries a lasting Persian warning naming the work and the kept payee', w1);
+      const ls = await h.call('accountant', 'finInvList', { from: h.today(), to: h.today() }), li = (ls.items || []).find(v => v.id === autoOf(id)[0].id);
+      ok(li && li.wkw && /بدون تغییر ماند/.test(li.wkw), 'W6: the invoice list carries that warning', li && li.wkw);
+      h.sql(`update fin_payee set active=1, name='همکار با نام تازه' where id='${dA.id}'`); await chk('A\'s payee renamed', true);
+      h.sql(`update fin_payee set name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); await trig(id);
+      ok(!AW(id) && JSON.stringify(XA(id)) === JSON.stringify(x0), 'W6: the payee back as it was — the warning is gone, the recorded line unchanged', [AW(id), XA(id)]);
+      h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw6b','${UNK}','doctor',252,1)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','pyw6b',900000)`);
+      await chk('a payee added with the unknown assistant\'s name (as m14Sync adds it)', true);
+      ok((AW(id2) || []).some(t => /کلینیک/.test(t)), 'W6: the warning says the recorded payee (the clinic) was kept', AW(id2));
+      /* a person corrected in the session (same work id, another recorded name) is a changed work: the new doctor and the new share, as before */
+      const g = sesOf(id2), z = g.sessions[g.sessions.length - 1], k = Object.keys(z.imp || {})[0], i0 = autoOf(id2).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || ''));
+      h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${i0.svc}','${dB.id}',1234000)`); z.by = dB.name; putSurg(id2, g); await trig(id2);
+      const i1 = autoOf(id2).flatMap(v => v.lines).find(l => l.wk === i0.wk);
+      ok(k && i1 && i1.payee === dB.id && i1.fee === 1234000 && (await once(id2)).ok, 'W6: the surgeon corrected in the session (another recorded name, same work) — the implant goes to the new doctor with the new share', [i0 && [i0.wk, i0.payee, i0.fee], i1 && [i1.wk, i1.payee, i1.fee]]);
+    } finally { h.sql(`update fin_svc set price=${pr0} where id='${E.id}'`); if (S2) h.sql(`update fin_svc set price=${s2p} where id='${S2.id}'`); h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); h.sql(`delete from fin_payee where id='pyw6b'`); h.sql(`delete from fin_fee where payee='pyw6b'`); }
+  });
+
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const login = async (role, vw, vh, dark) => { const cx = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: dark ? 'dark' : 'light' }); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); p.on('pageerror', x => PE.push(x.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { cx, p } };
