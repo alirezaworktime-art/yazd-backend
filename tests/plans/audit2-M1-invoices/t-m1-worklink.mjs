@@ -41,7 +41,7 @@ try {
     const F0 = live(id).find(v => v.id === a.id); const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t));
     ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg); const w = await trig(id);
     return { id, a, k1, k3, e, n0, o0, F0, w }; };
-  let pidPage = '';
+  let pidPage = '', pidW9 = '', W9E = null;
   /* ===== A: in-place edit; the session changes later (tooth k1 → k3): lasting warning, nothing moved; the accountant picks k3 in the list ===== */
   await blk(async () => {
     const { id, a, k1, k3, e, n0, o0, F0, w } = await goneSetup('آزمایشی پیوند دندان عوض‌شده');
@@ -587,6 +587,78 @@ try {
           'W8-6: the row active again after a tariff change — the recorded unit at ' + P + ' / 500,000, the added unit at today\'s ' + 2 * P + ' / 900,000', { x2, w: AW(id) });
       } finally { T0(); }
     });
+    /* ===== W9 (verifier round 9) ===== */
+    /* W9-1 (verifier t-rep R1 / t-repl / t-adv9 T2): the service row is REPLACED (the old row deactivated, a new ACTIVE row of the same name added) and
+       a tooth is added — the recorded unit keeps the old row, amount and share; the added unit is billed on the active row of the name at today's tariff
+       and share (its own line), never left off the invoice with a false «never recorded» warning; a shrink removes the added unit; then the new row is
+       deactivated and the old one active again (another tariff): the recorded units keep their own rows and amounts, a third tooth goes on the active row */
+    const NID = 'svW9x' + uuid().slice(0, 6);
+    const EX = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id || l.svc === NID).map(l => ({ svc: l.svc === E.id ? 'E' : 'N', qty: l.qty, amt: l.amt, fee: l.fee })).sort((a, b) => a.svc < b.svc ? -1 : 1);
+    const XALL = id => live(id).flatMap(v => v.lines.filter(l => l.svc === E.id).map(l => ({ by: v.by, qty: l.qty, amt: l.amt, fee: l.fee })));
+    const S9 = (id, wk) => U8(id, wk).map(u => [u.n, u.svc === E.id ? 'E' : u.svc === NID ? 'N' : u.svc, u.amt, u.fee].join(':')).join(' ');
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی ردیف جایگزین'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = XA(id), wk = x0[0] && x0[0].wk;
+        const row = h.sql(`select * from fin_svc where id='${E.id}'`)[0], cols = Object.keys(row);
+        h.sql(`insert into fin_svc (${cols.join(',')}) values (${cols.map(c => c === 'id' ? `'${NID}'` : c === 'price' ? 2 * P : c === 'active' ? 1 : row[c] === null ? 'null' : typeof row[c] === 'number' ? row[c] : `'${String(row[c]).replace(/'/g, "''")}'`).join(',')})`);
+        h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${NID}','${dA.id}',900000)`); h.sql(`update fin_svc set active=0 where id='${E.id}'`);
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x1 = EX(id), s1 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), w1 = AW(id);
+        ok(x0.length === 1 && x0[0].amt === P && JSON.stringify(x1) === JSON.stringify([{ svc: 'E', qty: 1, amt: P, fee: 500000 }, { svc: 'N', qty: 1, amt: 2 * P, fee: 900000 }]) && !(s1.wkMiss || []).length
+          && !w1.some(t => /هرگز ثبت نشده بود/.test(t)) && w1.some(t => /بدون تغییر ماند/.test(t)) && S9(id, wk) === `1:E:${P}:500000 2:N:${2 * P}:900000` && (await once(id)).ok,
+          'W9-1: replaced row + a tooth added — unit 1 stays on the old row at ' + P + ' / 500,000, unit 2 on the active replacement row at ' + 2 * P + ' / 900,000; no false «never recorded» warning; billed once', { x0, x1, miss: s1.wkMiss, w1, u: S9(id, wk) });
+        setX(id, ['UR8'], dA.name); await trig(id); const x2 = EX(id);
+        ok(JSON.stringify(x2) === JSON.stringify([{ svc: 'E', qty: 1, amt: P, fee: 500000 }]) && S9(id, wk) === `1:E:${P}:500000`, 'W9-1: shrink — the added unit (on the replacement row) goes, the recorded unit stays as recorded', { x2, u: S9(id, wk) });
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); h.sql(`update fin_svc set active=0 where id='${NID}'`); TT(3, 1200000); h.sql(`update fin_svc set active=1 where id='${E.id}'`);
+        await trig(id); const x3 = EX(id); setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const x4 = EX(id);
+        ok(JSON.stringify(x3) === JSON.stringify([{ svc: 'E', qty: 1, amt: P, fee: 500000 }, { svc: 'N', qty: 1, amt: 2 * P, fee: 900000 }])
+          && JSON.stringify(x4) === JSON.stringify([{ svc: 'E', qty: 2, amt: P + 3 * P, fee: 500000 + 1200000 }, { svc: 'N', qty: 1, amt: 2 * P, fee: 900000 }]) && (await once(id)).ok,
+          'W9-1: the replacement row deactivated, the old row active again at another tariff — each recorded unit keeps its own row and amount; a third tooth on the active row at today\'s ' + 3 * P + ' / 1,200,000', { x3, x4, u: S9(id, wk) });
+      } finally { h.sql(`delete from fin_svc where id='${NID}'`); h.sql(`delete from fin_fee where svc='${NID}'`); T0(); }
+    });
+    /* W9-2 (verifier t-rep R2 / t-adv9 T3; one rule): a work that left the day loses its recorded units like a shrink does (LIFO down to none) — EXT × 2
+       recorded, the tariff and share changed, both teeth taken out and selected again: both are new units at today's tariff and share, the same as a
+       tooth added back after a shrink to 1 (W8-2); the ledger keeps only a marker row (n = 0) */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی صفر و برگشت'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x0 = XA(id), wk = x0[0] && x0[0].wk;
+        TT(2, 900000); setX(id, [], dA.name); await trig(id); const x1 = XA(id), u1 = U8(id, wk); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x2 = XA(id), u2 = U8(id, wk);
+        ok(x0.length === 1 && x0[0].amt === 2 * P && !x1.length && u1.length === 1 && u1[0].n === 0 && !u1[0].svc && x2.length === 1 && x2[0].qty === 2 && x2[0].amt === 4 * P && x2[0].fee === 1800000
+          && u2.filter(u => u.n >= 1).map(u => u.amt).join() === [2 * P, 2 * P].join() && (await once(id)).ok,
+          'W9-2: EXT × 2 → 0 → 2 after a tariff change — both units again at today\'s ' + 2 * P + ' / 900,000 (like 2 → 1 → 2), the ledger emptied when the work left the day', { x0, x1, u1, x2, u2 });
+      } finally { T0(); }
+    });
+    /* W9-3 (verifier t-adv9 T7, production parity): EXT × 2 recorded, all teeth taken out, the EXT row deactivated, EXT selected again — not billed
+       automatically (no stale record steers it to the inactive row), named in wkMiss and the lasting warning; the row active again: today's tariff */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی صفر غیرفعال'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x0 = XA(id);
+        setX(id, [], dA.name); await trig(id); h.sql(`update fin_svc set active=0 where id='${E.id}'`); setX(id, ['UR8', 'UL8'], dA.name); await trig(id);
+        const x1 = live(id).flatMap(v => v.lines).filter(l => /EXT IMPLANT/.test(l.name)), s1 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), w1 = AW(id);
+        ok(x0.length === 1 && x0[0].qty === 2 && !x1.length && (s1.wkMiss || []).some(m => /EXT IMPLANT/.test(m.wkn) && m.qty === 2) && w1.some(t => /EXT IMPLANT/.test(t) && /هرگز ثبت نشده بود/.test(t)),
+          'W9-3: EXT taken out, its row deactivated, selected again — not billed on the inactive row, listed in wkMiss and warned', { x0, x1, miss: s1.wkMiss, w1 });
+        TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const x2 = XA(id);
+        ok(x2.length === 1 && x2[0].qty === 2 && x2[0].amt === 4 * P && x2[0].fee === 1800000 && !AW(id).some(t => /هرگز ثبت نشده بود/.test(t)) && (await once(id)).ok, 'W9-3: the row active again — billed at today\'s tariff and share, the warning gone', { x2, w: AW(id) });
+      } finally { T0(); }
+    });
+    /* W9-4 (verifier t-adv9 T1): after a tariff and share change a NEW person's form takes a recorded unit the way the page builds it (no price, no
+       amount) — it keeps the unit's recorded amount and share (the work stays 2 × P / 1,000,000 in total); finSuggest gives the recorded units (wku);
+       the form saved again from the list (its amount sent, no share) keeps the recorded share; a second form takes the other unit the same way; a typed
+       price stays the person's own */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی فرم تازه پس از تعرفه'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x0 = XA(id);
+        TT(2, 900000); await trig(id); const ext = (await sug(id)).find(l => l.svc === E.id), sw = await h.call('staff', 'finSuggest', { id, day: h.today() }), ews = (sw.lines || []).find(l => l.svc === E.id);
+        const mkL = (q, extra) => Object.assign({ svc: ext.svc, payee: ext.payee, init: ext.init, fee0: ext.fee0, price: ext.price, amtFix: ext.amtFix, qty: q, why: ext.why, wk: ext.wk }, extra || {});
+        const f = await accSave({ id: '', day: h.today(), plan: id, lines: [mkL(1)], note: 'فرم' }), F = live(id).find(v => v.id === f.id), all1 = XALL(id);
+        ok(f.ok && x0[0].amt === 2 * P && ext && Array.isArray(ext.wku) && ext.wku.map(u => u.a + '/' + u.f).join() === [P + '/500000', P + '/500000'].join() && ews && ews.wku && ews.wku.every(u => u.f === undefined)
+          && F.lines[0].amt === P && F.lines[0].fee === 500000 && all1.reduce((a, l) => a + l.amt, 0) === 2 * P && all1.reduce((a, l) => a + l.fee, 0) === 1000000 && (await once(id)).ok,
+          'W9-4: a new form takes 1 recorded EXT unit after the tariff doubled — ' + P + ' / 500,000 on the form, the work still ' + 2 * P + ' / 1,000,000 in total (finSuggest wku; no share for reception)', { x0, wku: ext && ext.wku, F: F && F.lines, all1 });
+        const g = await accSave({ id: F.id, day: F.day, plan: id, lines: F.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, amtFix: l.amt, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk })), note: 'دوباره از فهرست' }), G = live(id).find(v => v.id === F.id);
+        const f2 = await accSave({ id: '', day: h.today(), plan: id, lines: [mkL(1)], note: 'فرم دوم' }), F2 = live(id).find(v => v.id === f2.id), all2 = XALL(id);
+        ok(g.ok && G.lines[0].amt === P && G.lines[0].fee === 500000 && f2.ok && F2.lines[0].amt === P && F2.lines[0].fee === 500000 && !XA(id).length && all2.reduce((a, l) => a + l.amt, 0) === 2 * P && all2.reduce((a, l) => a + l.fee, 0) === 1000000 && (await once(id)).ok,
+          'W9-4: the form saved again from the list keeps ' + P + ' / 500,000 (no share from today\'s table); a second form takes unit 2 at its recorded ' + P + ' / 500,000; nothing left on the automatic invoice', { G: G.lines, F2: F2 && F2.lines, all2 });
+        const t = await accSave({ id: F2.id, day: F2.day, plan: id, lines: [mkL(1, { price: 3 * P })], note: 'قیمت تایپی' }), T = live(id).find(v => v.id === F2.id);
+        ok(t.ok && T.lines[0].amt === 3 * P && T.lines[0].fee === 500000, 'W9-4: a typed price stays the person\'s own (' + 3 * P + '), the unit\'s recorded share kept', T.lines);
+      } finally { T0(); }
+    });
+    /* page set-up for W9-5: EXT × 2 recorded at P, then the tariff doubled — a new form must show the recorded amount and share */
+    await blk(async () => { T0(); const id = await mk('آزمایشی صفحه‌ی دفتر واحد'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); pidW9 = id; W9E = { E: E.id, P, dA: dA.id }; });
   }
   /* ===== page: the «کار» list, the warning and the removal question (RTL; 1400 / 375; light / dark) ===== */
   br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -613,6 +685,17 @@ try {
     const fbx = await p.evaluate(inside('#fiSheet .fifrc', '#fiSheet .in')); ok(fbx && fit, 'page ' + tag + ': the list and the free marks stay inside the sheet', [fit, fbx]); await shot(p, 'free-' + tag);
     await p.click('#fiSheet [data-fifr="0"]'); await W(300); ok(await p.evaluate(() => !(FIN.inv.fr || []).length && !document.querySelector('#fiSheet .fifr')), 'page ' + tag + ': the free mark can be taken off again');
     await cx.close(); }); }
+  /* W9-5 (page): a new form after the tariff and share doubled shows a recorded EXT unit with its recorded amount and share —
+     exactly what the server saves (W9-4); a typed price is shown as typed */
+  if (pidW9) await blk(async () => { const { P } = W9E; h.sql(`update fin_svc set price=${2 * P} where id='${W9E.E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${W9E.E}','${W9E.dA}',900000)`);
+    try { const { cx, p } = await login('accountant', 1400, 900, false);
+      await p.evaluate(([i, d]) => fiOpen({ plan: i, day: d }), [pidW9, h.today()]); await W(2000);
+      const a = await p.evaluate(E => { const i = FIN.inv.lines.findIndex(l => l.svc === E), l = FIN.inv.lines[i]; const tr = i >= 0 ? document.querySelectorAll('#fiSheet .fiT tbody tr')[i] : null;
+        return { n: i, amt: l && l._amt, fee: l && l._fee, cell: tr ? tr.querySelectorAll('td.num')[0].textContent : '', price: tr ? tr.querySelector('[data-fil="price"]').value : '' }; }, W9E.E);
+      const nf = n => Number(n).toLocaleString('fa-IR'), dg = s => String(s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d]/g, '');
+      ok(a.n >= 0 && a.amt === 2 * P && a.fee === 1000000 && dg(a.cell) === String(2 * P) && dg(a.price) === String(P), 'page W9-5: a new form shows EXT × 2 at the recorded ' + 2 * P + ' (unit price ' + P + ') and share 1,000,000 — not today\'s tariff', a);
+      await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${W9E.E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${W9E.E}','${W9E.dA}',500000)`); }
+  });
   /* round 2 page: a saved form opened for editing keeps its links and free marks even when «ذخیره» is pressed before the day's works have loaded
      (the save sends what is stored), and the removal question is asked in that window too */
   await blk(async () => { const { cx, p } = await login('accountant', 1400, 900, false);

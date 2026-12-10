@@ -48,6 +48,27 @@ const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE I
   .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso());
 /* a recorded total split over n units without losing a rial (the remainder on the last unit) */
 const wkuSplit = (t, n) => { t = Math.round(Number(t) || 0); if (n <= 0) return []; const b = Math.trunc(t / n), a = Array(n).fill(b); a[n - 1] = t - b * (n - 1); return a; };
+/* audit2 money W9 (fa1-d; verifier T1): a person's form line linked to a work takes units of it — the forms hold a work's FIRST units, in their order
+   (no; a new form is last), each line in turn (the units xlAuto records for them, and the automatic invoice bills the rest). A unit the ledger already
+   recorded keeps its recorded amount and share on the form too (same payee; the same service, or the same work code on the work's own row): a line
+   without a typed price or amount (the page sends the tariff as «no price») gets amtFix = the recorded units' amounts + today's tariff for the others,
+   and every linked line without a sent share (feeFix) gets the recorded units' shares + today's share for the others — so moving a recorded unit from
+   the automatic invoice to a form (or saving a form again from the list / Excel form) never re-prices it with today's tables. A typed price / amount
+   is the person's own (kept). Server-priced services (svpk*) keep their own rules. Lines of days before m1from never get here. */
+async function wkuForm(db, plan, day, x, W, oth) {
+  const LG = await wkuGet(db, plan, day); if (!Object.keys(LG).length) return;
+  const me = x.id ? await db.prepare('SELECT no FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null, myNo = me ? Number(me.no) : Infinity, OFF = {};
+  oth.filter(v => Number(v.no) < myNo).forEach(v => (parse(v.lines, []) || []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) OFF[z.wk] = (OFF[z.wk] || 0) + Math.round(wkQ(z.qty)); }));
+  const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee')]);
+  const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); });
+  const nil = v => v === undefined || v === null || v === '';
+  (Array.isArray(x.lines) ? x.lines : []).forEach(l => { if (!l || !l.wk || !l.svc || !(wkQ(l.qty) > 0) || SVP[l.svc] === undefined) return; const k = l.wk, q = Math.round(wkQ(l.qty)), o = OFF[k] || 0; OFF[k] = o + q;
+    const w = W[k] || {}, U = LG[k] || {}, fT = FEE[l.svc + '|' + l.payee] || 0;
+    const mt = u => !!u && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns)));
+    let m = 0, ra = 0, rf = 0; const P = []; for (let n = o + 1; n <= o + q; n++) { const u = U[n]; if (mt(u)) { m++; ra += Number(u.amt) || 0; rf += Number(u.fee0) ? fT : Number(u.fee) || 0; P.push(Number(u.amt) || 0); } else { ra += SVP[l.svc]; rf += fT; P.push(SVP[l.svc]); } }
+    if (!m || /^svpk/.test(l.svc)) return;
+    if (nil(l.price) && nil(l.amtFix)) { l.amtFix = ra; l.price = P.every(p => p === P[0]) ? P[0] : Math.round(ra / q); }
+    if (!l.fee0 && !CL.has(l.payee) && nil(l.feeFix)) l.feeFix = rf; }); }
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
    guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth AND its session (t:16@key), any other work by its
    service and the recorded session / log row it comes from (s:svc@key — wkb, the session's own save time; never its doctor or its place in the list).
@@ -99,7 +120,10 @@ const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price
    fallback named by the line (wkf: the Korean brand row — production's rule); (5) the service a live person's form gave the work (the work stays a work
    that form holds). audit2 money W8 (production parity): a work is never billed automatically on an INACTIVE row it was never recorded with — an inactive
    row is no longer looked up by name or by the kv entry, and a line whose row is inactive gets wkna: only its recorded units are billed, a unit the
-   ledger does not have stays off the invoice with the lasting «never recorded» warning (xlAuto). A line whose row is not the active row of its name gets
+   ledger does not have stays off the invoice with the lasting «never recorded» warning (xlAuto). audit2 money W9: when an ACTIVE row resolves for the
+   work (step 2, 3, 4 or a form's active row) and it is not the recorded row, the line gets wkns (that row): a unit the ledger does not have is billed on
+   it at today's tariff and share, on its own line (xlAuto), while the recorded units keep their own row, amount and share; only a work no active row
+   resolves keeps its new units off the invoice (wkna, wkMiss). wkcur: the active row of the name (or none). A line whose row is not the active row of its name gets
    wkv (1: the recorded service kept, 2: another row used) — xlAuto writes a lasting Persian warning for it. A work nothing resolves is never dropped
    silently: it leaves the lines (nothing can bill it) and is listed in r.wkMiss (xlAuto's warning; the page shows it). */
 async function wkSvcFix(db, r, plan, day) {
@@ -113,10 +137,14 @@ async function wkSvcFix(db, r, plan, day) {
     const LG = await wkuGet(db, plan, day); /* audit2 money W8: the unit ledger is the record of a work's service */
     L.forEach(l => { if (!l || !l.wkc) return; const cur = act(l.wkc), U = Object.values(LG[l.wk] || {}).filter(u => u.wkc === l.wkc && u.svc && byId[u.svc]).sort((a, b) => a.n - b.n);
       const z = U.length ? { svc: U[0].svc } : (LG[l.wk] ? null : RA.find(z => z && z.wk === l.wk && z.wkc === l.wkc && z.svc && byId[z.svc])); /* a day recorded before the ledger: its recorded line */
-      let s = z ? byId[z.svc] : cur || (map[l.wkc] && on(byId[map[l.wkc]]) ? byId[map[l.wkc]] : null) || (l.wkf ? act(l.wkf) : null) || null;
-      if (!s) { const p = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]); if (p) s = byId[p.svc]; }
+      /* audit2 money W9: the ACTIVE row a unit the ledger does not have is billed on (production's lookup: the active row of the name, the active row
+         of the kv entry, the active Korean fallback; then the active row a live person's form gave the work) — also when the work's recorded units keep
+         another row (a replaced row: the old row deactivated, a new active row of the same name added) */
+      const pf = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]), nw = cur || (map[l.wkc] && on(byId[map[l.wkc]]) ? byId[map[l.wkc]] : null) || (l.wkf ? act(l.wkf) : null) || (pf && on(byId[pf.svc]) ? byId[pf.svc] : null);
+      let s = z ? byId[z.svc] : nw; if (!s && pf) s = byId[pf.svc];
       if (cur && map[l.wkc] !== cur.id) { map[l.wkc] = cur.id; mch = true; }
-      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z ? 1 : 2; if (!on(s)) l.wkna = 1; });
+      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z ? 1 : 2; if (!on(s)) l.wkna = 1;
+      l.wkcur = cur ? cur.id : ''; if (nw && nw.id !== s.id) { l.wkns = nw.id; l.wknv = !cur || cur.id !== nw.id ? 2 : 0; } });
     if (mch) await kvSet(db, 'wkcsvc', JSON.stringify(map)).run();
   } } catch (e) { console.error('wkSvcFix', e && e.message); }
   L.forEach(l => { if (l) delete l.wkf; });
@@ -311,7 +339,7 @@ async function finInvSave(db, req, role) {
       if (!sg || !sg.ok) return { ok: false, error: 'کارهای ثبت‌شده‌ی این روز خوانده نشد؛ دوباره امتحان کنید.' };
       const W = {}; (sg.lines || []).forEach(l => { if (l && l.wk && Number(l.qty) > 0) W[l.wk] = l; });
       const say = k => { const t = /^t:([^#@]+)/.exec(k); return t ? 'دندان ' + t[1] : /^w:/.test(k) ? 'کار امروز' : 'خدمت'; };
-      const me = String(x.id || tcut(x.sendId, 60) || ''), oth = (await db.prepare(`SELECT id, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'`).bind(plan, day).all()).results.filter(v => v.id !== me);
+      const me = String(x.id || tcut(x.sendId, 60) || ''), oth = (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(plan, day).all()).results.filter(v => v.id !== me);
       /* audit2 money W5 (defect 2): what the other forms hold includes the units their extra units cover on a sibling work (wkCover) — so a unit
          already held that way is never linked (billed) a second time */
       const HA = {}; oth.forEach(v => wkEach(v, (k, n) => { HA[k] = (HA[k] || 0) + n; })); const WQ = {}; Object.keys(W).forEach(k => { WQ[k] = Number(W[k].qty) || 0; });
@@ -328,7 +356,8 @@ async function finInvSave(db, req, role) {
       for (const k of Object.keys(mine)) { const w = W[k], all = Number(w.qty) || 0, cap = Math.max(0, all - (held[k] || 0));
         if (mine[k] > cap) { const g = wkGrp(k), sib = g ? Object.keys(W).find(j => j !== k && wkGrp(j) === g && (Number(W[j].qty) || 0) - (held[j] || 0) - (mine[j] || 0) > 0) : ''; /* audit2 money W5: the doer changed in the session */
           return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }
-      const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null; } }
+      const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null;
+      await wkuForm(db, plan, day, x, W, oth); } }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };
   if (!c.lines.length && !c.parts && !FR) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };
   const old = x.id ? await db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;

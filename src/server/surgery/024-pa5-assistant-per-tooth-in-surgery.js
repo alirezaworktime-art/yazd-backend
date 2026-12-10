@@ -337,8 +337,12 @@ async function finSuggest(db, req) {
   try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await m1From(db); r.wkHeld = [];
     if (r.wkOn) await wkSvcFix(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */
-    if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'`).bind(String(req.id || ''), day).all()).results
-      .forEach(v => wkEach(v, (k, n, nm, fr) => r.wkHeld.push({ inv: v.id, wk: k, qty: n, fr })));
+    if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results
+      .forEach(v => wkEach(v, (k, n, nm, fr) => r.wkHeld.push({ inv: v.id, no: Number(v.no) || 0, wk: k, qty: n, fr })));
+      /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c) — the page
+         shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
+      { const LG = await wkuGet(db, String(req.id || ''), day); (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
+        if (U.length) l.wku = U.map(u => ({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '' })); }); }
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
