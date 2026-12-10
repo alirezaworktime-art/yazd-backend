@@ -36,37 +36,75 @@ async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await 
    amount and share; only a unit the ledger does not have is priced with today's tariff and share. A work that shrinks loses its LAST units first (LIFO:
    the rows above the new quantity are deleted), so the units left keep their own amounts — nothing is ever averaged. A person's form holds the FIRST
    units of a work, the automatic invoice the rest. The table has an id (plan|day|wk|n) and a plan column, so the backup, the import and a full delete /
-   restore of a file (m33) carry it like every other table. */
+   restore of a file (m33) carry it like every other table.
+   audit2 money W10 (verifier: a positional ledger double-billed a recorded price when an EARLIER form gave its unit back): each unit also records
+   WHO bills it (h: a person's form id for its lines, «f:» + form id for its free marks, «c» a unit covered by a sibling work, «a» the automatic
+   invoice). wkuAssign hands the units out on every rebuild — each live form keeps its own units first (its lowest numbers; a form that holds fewer
+   gives back its highest ones), then the forms in their order (no), their free marks, the cover and the automatic invoice take the units nobody
+   keeps (lowest number first), and only then are new units (today's tariff) numbered; units nobody takes any more go (the highest numbers: LIFO).
+   So a unit given back by a form returns to the automatic invoice with ITS OWN recorded amount and share, and the forms still holding units keep
+   theirs. A ledger row written before W10 (h empty) belongs to nobody, so the first hand-out is exactly the W9 order (forms the first units). */
 let WKU_INIT = false;
 async function wkuInit(db) { if (WKU_INIT) return;
   await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS wk_unit (id TEXT PRIMARY KEY, plan TEXT, day TEXT, wk TEXT, n INTEGER, svc TEXT, wkc TEXT, payee TEXT, wkp TEXT, init TEXT, wkn TEXT, why TEXT, fee0 INTEGER, amt INTEGER, fee INTEGER, src TEXT, at TEXT)'),
-    db.prepare('CREATE INDEX IF NOT EXISTS wk_unit_pd ON wk_unit (plan, day)')]); WKU_INIT = true; }
+    db.prepare('CREATE INDEX IF NOT EXISTS wk_unit_pd ON wk_unit (plan, day)')]);
+  try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN h TEXT').run(); } catch (e) { } /* audit2 money W10: who bills the unit (additive, idempotent) */
+  WKU_INIT = true; }
 /* the units of a plan's day: {wk: {n: unit}} */
 async function wkuGet(db, plan, day) { await wkuInit(db); const M = {};
   (await db.prepare('SELECT * FROM wk_unit WHERE plan=? AND day=? ORDER BY wk, n').bind(String(plan), String(day)).all()).results.forEach(u => { (M[u.wk] = M[u.wk] || {})[Number(u.n)] = u; }); return M; }
-const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso());
+const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null);
+/* audit2 money W10: hand out the units of ONE work. U: {n: ledger row} (n >= 1 are units; h = who bills it now), H: the holders in order [{h, d (units
+   wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)} */
+function wkuAssign(U, H) { const N = Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((a, b) => a - b), A = {}, used = new Set();
+  H.forEach(x => { A[x.h] = A[x.h] || []; if (!x.keep) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === x.h) { A[x.h].push(n); used.add(n); } } });
+  const pool = N.filter(n => !used.has(n)); H.forEach(x => { while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
+  let nx = Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1; H.forEach(x => { while (A[x.h].length < x.d) A[x.h].push(nx++); A[x.h].sort((a, b) => a - b); });
+  return { A, drop: pool }; }
+/* the holders of every work over the persons' forms in their order ([{h: form id, lines, fr}]): first every form's linked lines, then every form's
+   free marks — {wk: [{h, d, keep: 1}]}; xlAuto adds the cover («c») and the automatic invoice («a») after them */
+function wkuForms(F) { const L = {}, R = {};
+  F.forEach(v => { const d = {}, f = {};
+    (Array.isArray(v.lines) ? v.lines : []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) d[z.wk] = (d[z.wk] || 0) + Math.round(wkQ(z.qty)); });
+    (Array.isArray(v.fr) ? v.fr : []).forEach(z => { if (z && z.wk && wkQ(z.qty) > 0) f[z.wk] = (f[z.wk] || 0) + Math.round(wkQ(z.qty)); });
+    Object.keys(d).forEach(k => (L[k] = L[k] || []).push({ h: String(v.h), d: d[k], keep: 1 })); Object.keys(f).forEach(k => (R[k] = R[k] || []).push({ h: 'f:' + v.h, d: f[k], keep: 1 })); });
+  const O = {}; new Set(Object.keys(L).concat(Object.keys(R))).forEach(k => { O[String(k)] = (L[k] || []).concat(R[k] || []); }); return O; }
+/* the units of each linked line of one form (the form's units of a work in number order, its lines of that work in turn): [[n…] per line, or null] */
+function wkuLines(lines, AS, h) { const o = {}; return (Array.isArray(lines) ? lines : []).map(z => { if (!z || !z.wk || !z.svc || !(wkQ(z.qty) > 0) || !AS[z.wk]) return null;
+  const k = z.wk, q = Math.round(wkQ(z.qty)), s = o[k] || 0; o[k] = s + q; return ((AS[k].A || {})[h] || []).slice(s, s + q); }); }
 /* a recorded total split over n units without losing a rial (the remainder on the last unit) */
 const wkuSplit = (t, n) => { t = Math.round(Number(t) || 0); if (n <= 0) return []; const b = Math.trunc(t / n), a = Array(n).fill(b); a[n - 1] = t - b * (n - 1); return a; };
-/* audit2 money W9 (fa1-d; verifier T1): a person's form line linked to a work takes units of it — the forms hold a work's FIRST units, in their order
-   (no; a new form is last), each line in turn (the units xlAuto records for them, and the automatic invoice bills the rest). A unit the ledger already
-   recorded keeps its recorded amount and share on the form too (same payee; the same service, or the same work code on the work's own row): a line
-   without a typed price or amount (the page sends the tariff as «no price») gets amtFix = the recorded units' amounts + today's tariff for the others,
-   and every linked line without a sent share (feeFix) gets the recorded units' shares + today's share for the others — so moving a recorded unit from
-   the automatic invoice to a form (or saving a form again from the list / Excel form) never re-prices it with today's tables. A typed price / amount
-   is the person's own (kept). Server-priced services (svpk*) keep their own rules. Lines of days before m1from never get here. */
+/* audit2 money W9 (fa1-d; verifier T1) + W10: a person's form line linked to a work takes units of it — the units wkuAssign hands this form (its own
+   units first, then the free ones; see wk_unit) as the save will leave them, each line of the work in turn; exactly what xlAuto records after the save.
+   A unit the ledger already recorded keeps its recorded amount and share on the form too (same payee; the same service, or the same work code on the
+   work's own row): a line without a typed price or amount (the page sends the tariff as «no price») gets amtFix = the recorded units' amounts +
+   today's tariff for the others, and every linked line without a sent share (feeFix) gets the recorded units' shares + today's share for the others —
+   so moving a recorded unit from the automatic invoice to a form (or saving a form again from the list / Excel form) never re-prices it with today's
+   tables. W10 (verifier defects 1 / B): a form opened from the list sends its STORED unit price back; when only the quantity changed, that price is
+   not the person's — it is taken as «no price» when the stored line was exactly its recorded units (same work, service, payee and unit price, and
+   its stored amount = the recorded amounts of the units it held), so a raised or lowered quantity never multiplies a stored (or averaged) unit price.
+   A typed price / amount is the person's own (kept). Server-priced services (svpk*) keep their own rules. Lines of days before m1from never get here. */
 async function wkuForm(db, plan, day, x, W, oth) {
   const LG = await wkuGet(db, plan, day); if (!Object.keys(LG).length) return;
-  const me = x.id ? await db.prepare('SELECT no FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null, myNo = me ? Number(me.no) : Infinity, OFF = {};
-  oth.filter(v => Number(v.no) < myNo).forEach(v => (parse(v.lines, []) || []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) OFF[z.wk] = (OFF[z.wk] || 0) + Math.round(wkQ(z.qty)); }));
+  const old = x.id ? await db.prepare('SELECT no, by, lines, fr FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null, myNo = old ? Number(old.no) : Infinity, me = String(x.id || '') || '\u0001new';
+  const O = oth.map(v => ({ h: String(v.id), no: Number(v.no) || 0, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] })), srt = L => L.slice().sort((p, q) => p.no - q.no);
+  const HN = wkuForms(srt(O.concat([{ h: me, no: myNo, lines: Array.isArray(x.lines) ? x.lines : [], fr: Array.isArray(x.fr) ? x.fr : [] }])));
+  const oL = old ? parse(old.lines, []) || [] : [], oA = !!old && old.by === 'خودکار', HO = wkuForms(srt(O.concat(old && !oA ? [{ h: me, no: myNo, lines: oL, fr: parse(old.fr, []) || [] }] : [])));
+  if (oA) { const d = {}; oL.forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) d[z.wk] = (d[z.wk] || 0) + Math.round(wkQ(z.qty)); }); Object.keys(d).forEach(k => (HO[k] = HO[k] || []).push({ h: me, d: d[k], keep: 0 })); } /* the automatic invoice edited in place: it held the units nobody keeps */
+  const AN = {}, AO = {}; Object.keys(LG).forEach(k => { AN[k] = wkuAssign(LG[k], HN[k] || []); AO[k] = wkuAssign(LG[k], HO[k] || []); });
+  const NL = wkuLines(x.lines, AN, me), OL = wkuLines(oL, AO, me), usedO = new Set();
   const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee')]);
   const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); });
   const nil = v => v === undefined || v === null || v === '';
-  (Array.isArray(x.lines) ? x.lines : []).forEach(l => { if (!l || !l.wk || !l.svc || !(wkQ(l.qty) > 0) || SVP[l.svc] === undefined) return; const k = l.wk, q = Math.round(wkQ(l.qty)), o = OFF[k] || 0; OFF[k] = o + q;
-    const w = W[k] || {}, U = LG[k] || {}, fT = FEE[l.svc + '|' + l.payee] || 0;
-    const mt = u => !!u && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns)));
-    let m = 0, ra = 0, rf = 0; const P = []; for (let n = o + 1; n <= o + q; n++) { const u = U[n]; if (mt(u)) { m++; ra += Number(u.amt) || 0; rf += Number(u.fee0) ? fT : Number(u.fee) || 0; P.push(Number(u.amt) || 0); } else { ra += SVP[l.svc]; rf += fT; P.push(SVP[l.svc]); } }
-    if (!m || /^svpk/.test(l.svc)) return;
+  const mtOf = l => { const w = W[l.wk] || {}; return u => !!u && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns))); };
+  (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LG[k] || {}, fT = FEE[l.svc + '|' + l.payee] || 0;
+    /* W10: the stored unit price sent back with a changed quantity (no amount sent) — the stored line was its recorded units, so it is no typed price */
+    if (!nil(l.price) && nil(l.amtFix)) { const j = oL.findIndex((z, i) => !usedO.has(i) && OL[i] && z.wk === k && z.svc === l.svc && z.payee === l.payee && Number(z.price) === Number(l.price));
+      if (j >= 0) { usedO.add(j); const z = oL[j], mo = mtOf(z), on = OL[j]; if (on.length && on.every(n => mo(U[n])) && on.reduce((t, n) => t + (Number(U[n].amt) || 0), 0) === Number(z.amt)) l.price = ''; } }
+    const mt = mtOf(l); let m = 0, ra = 0, rf = 0; const P = [];
+    N.forEach(n => { const u = U[n]; if (mt(u)) { m++; ra += Number(u.amt) || 0; rf += Number(u.fee0) ? fT : Number(u.fee) || 0; P.push(Number(u.amt) || 0); } else { ra += SVP[l.svc]; rf += fT; P.push(SVP[l.svc]); } });
+    if (!m) return; const q = N.length || 1;
     if (nil(l.price) && nil(l.amtFix)) { l.amtFix = ra; l.price = P.every(p => p === P[0]) ? P[0] : Math.round(ra / q); }
     if (!l.fee0 && !CL.has(l.payee) && nil(l.feeFix)) l.feeFix = rf; }); }
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never

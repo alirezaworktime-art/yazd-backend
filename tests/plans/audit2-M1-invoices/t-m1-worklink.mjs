@@ -41,7 +41,7 @@ try {
     const F0 = live(id).find(v => v.id === a.id); const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t));
     ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg); const w = await trig(id);
     return { id, a, k1, k3, e, n0, o0, F0, w }; };
-  let pidPage = '', pidW9 = '', W9E = null;
+  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null;
   /* ===== A: in-place edit; the session changes later (tooth k1 → k3): lasting warning, nothing moved; the accountant picks k3 in the list ===== */
   await blk(async () => {
     const { id, a, k1, k3, e, n0, o0, F0, w } = await goneSetup('آزمایشی پیوند دندان عوض‌شده');
@@ -657,6 +657,95 @@ try {
         ok(t.ok && T.lines[0].amt === 3 * P && T.lines[0].fee === 500000, 'W9-4: a typed price stays the person\'s own (' + 3 * P + '), the unit\'s recorded share kept', T.lines);
       } finally { T0(); }
     });
+    /* ===== W10 (verifier round 10): the unit ledger records WHO bills each unit (wk_unit.h) — no position shifts. Set-up used below: EXT × 1 recorded on
+       the automatic invoice at P / 500,000; tariff and share doubled (2P / 900,000); a tooth added (unit 2 recorded at 2P / 900,000) ===== */
+    const W10 = async name => { T0(); const id = await mk(name); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id);
+      TT(2, 900000); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); return id; };
+    const ext1 = async id => (await sug(id)).find(l => l.svc === E.id);
+    const nL = (x, q, extra) => Object.assign({ svc: x.svc, payee: x.payee, init: x.init, fee0: x.fee0, price: x.price, amtFix: x.amtFix, qty: q, why: x.why, wk: x.wk }, extra || {});
+    const tot = id => XALL(id).reduce((a, l) => [a[0] + l.amt, a[1] + l.fee], [0, 0]).join('/'), T3 = 3 * P + '/1400000';
+    const reL = (F, q) => F.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.svc === E.id ? q : l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk })); /* the list's edit form after a quantity change: the stored price, no amount */
+    /* W10-1 (verifier rv10b V1 / V2, q3, t-adv10 A): form A takes unit 1 (P), form B unit 2 (2P); then the EARLIER form gives its unit back — voided
+       (V1) or saved without its EXT line «back to the automatic invoice» (V2). Unit 1 returns to the automatic invoice at ITS recorded P / 500,000 and
+       B keeps 2P / 900,000 — the work stays 3P / 1,400,000 (W9 billed it 4P / 1,800,000); B saved again from the list keeps its own share 900,000 */
+    await blk(async () => { T0();
+      try { for (const mode of ['void', 'edit']) {
+        const id = await W10('آزمایشی فرم اول برمی‌گرداند ' + mode), t0 = tot(id), e = await ext1(id);
+        const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'فرم الف' }), fb = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await ext1(id), 1)], note: 'فرم ب' });
+        const FA = live(id).find(v => v.id === fa.id), FB = live(id).find(v => v.id === fb.id), t1 = tot(id);
+        const r = mode === 'void' ? await h.call('accountant', 'finInvVoid', { iid: fa.id, note: 'آزمون', by: 'حسابدار تست' })
+          : await accSave({ id: FA.id, day: FA.day, plan: id, lines: lnQ(FA.lines.filter(l => l.svc !== E.id)).concat([{ svc: svc('GBR 2').id, payee: docP(), qty: 1, why: '' }]), note: 'برگشت' });
+        const t2 = tot(id), xa = XA(id), u = U8(id, e.wk), B1 = live(id).find(v => v.id === fb.id);
+        const g = await accSave({ id: B1.id, day: B1.day, plan: id, lines: B1.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, amtFix: l.amt, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk })), note: 'دوباره از فهرست' });
+        const B2 = live(id).find(v => v.id === fb.id), t3 = tot(id);
+        ok(t0 === T3 && FA.lines[0].amt === P && FB.lines[0].amt === 2 * P && FB.lines[0].fee === 900000 && t1 === T3 && r.ok && t2 === T3 && xa.length === 1 && xa[0].amt === P && xa[0].fee === 500000
+          && u.map(x => x.n + ':' + x.amt).join() === '1:' + P + ',2:' + 2 * P && g.ok && B2.lines[0].amt === 2 * P && B2.lines[0].fee === 900000 && t3 === T3 && (await once(id)).ok,
+          'W10-1 ' + mode + ': the earlier form gives unit 1 back — the automatic invoice bills it at its recorded ' + P + ' / 500,000, the later form keeps ' + 2 * P + ' / 900,000 (also re-saved from the list); the work stays ' + T3, { t0, t1, r, t2, xa, u, B2: B2.lines, t3 });
+        T0(); }
+      } finally { T0(); }
+    });
+    /* W10-2 (verifier q1 Q1 / Q2, t-adv10 B): a quantity changed from the list's edit form / the Excel form (the stored unit price sent back, no amount)
+       takes each unit's recorded amount — never the stored or averaged unit price × the new quantity; raised and lowered again the work stays 3P / 1,400,000 */
+    await blk(async () => { T0();
+      try { { const id = await W10('آزمایشی تعداد از فهرست ۱'), e = await ext1(id);
+          const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'فرم' }), F = live(id).find(v => v.id === fa.id);
+          const r1 = await accSave({ id: F.id, day: F.day, plan: id, lines: reL(F, 2), note: 'تعداد ۲' }), F2 = live(id).find(v => v.id === fa.id), t1 = tot(id), x1 = XA(id);
+          const r2 = await accSave({ id: F2.id, day: F2.day, plan: id, lines: reL(F2, 1), note: 'تعداد ۱' }), F3 = live(id).find(v => v.id === fa.id), t2 = tot(id), x2 = XA(id);
+          ok(r1.ok && F2.lines[0].amt === 3 * P && F2.lines[0].fee === 1400000 && t1 === T3 && !x1.length && r2.ok && F3.lines[0].amt === P && F3.lines[0].fee === 500000 && t2 === T3 && x2.length === 1 && x2[0].amt === 2 * P && x2[0].fee === 900000 && (await once(id)).ok,
+            'W10-2 Q1: a form holding unit 1 raised 1 → 2 from the list bills ' + P + ' + ' + 2 * P + ' / 1,400,000 (not 2 × the stored ' + P + '); lowered 2 → 1 it gives unit 2 back to the automatic invoice at ' + 2 * P + ' / 900,000', { F2: F2.lines, t1, F3: F3.lines, t2, x2 }); }
+        { const id = await W10('آزمایشی تعداد از فهرست ۲'), e = await ext1(id);
+          const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 2)], note: 'فرم' }), F = live(id).find(v => v.id === fa.id);
+          const r1 = await accSave({ id: F.id, day: F.day, plan: id, lines: reL(F, 1), note: 'تعداد ۱' }), F2 = live(id).find(v => v.id === fa.id), t1 = tot(id), x1 = XA(id);
+          ok(F.lines[0].amt === 3 * P && r1.ok && F2.lines[0].amt === P && F2.lines[0].fee === 500000 && t1 === T3 && x1.length === 1 && x1[0].amt === 2 * P && (await once(id)).ok,
+            'W10-2 Q2: a form holding both units (stored unit price ' + 1.5 * P + ', an average) lowered to 1 from the list keeps unit 1 at ' + P + ' / 500,000 — never ' + 1.5 * P + ' with unit 2 billed again; the work stays ' + T3, { F: F.lines, F2: F2.lines, t1, x1 }); }
+        /* a typed price on a changed quantity is still the person's own */
+        { const id = await W10('آزمایشی تعداد و قیمت تایپی'), e = await ext1(id);
+          const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'فرم' }), F = live(id).find(v => v.id === fa.id);
+          const r1 = await accSave({ id: F.id, day: F.day, plan: id, lines: reL(F, 2).map(l => Object.assign(l, { price: 4 * P })), note: 'تعداد ۲ تایپی' }), F2 = live(id).find(v => v.id === fa.id);
+          ok(r1.ok && F2.lines[0].amt === 8 * P && F2.lines[0].fee === 1400000, 'W10-2: a price typed with the new quantity stays the person\'s own (' + 8 * P + '), the units\' recorded shares kept', F2.lines); }
+      } finally { T0(); }
+    });
+    /* W10-3 (verifier: reception's in-place edit of the automatic invoice): the automatic invoice holds unit 1 (P) and unit 2 (2P), stored unit price
+       1.5P; reception lowers the EXT quantity to 1 in place — its form keeps unit 1 at P, unit 2 goes on a new automatic invoice at 2P; 3P in total */
+    await blk(async () => { T0();
+      try { const id = await W10('آزمایشی پذیرش در جا'), a = autoOf(id)[0], el = a.lines.find(l => l.svc === E.id);
+        const r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines).map(l => l.svc === E.id ? Object.assign(l, { qty: 1 }) : l), pays: [], discC: a.discC || 0, discD: a.discD || 0, parts: 0, note: '' } });
+        const R = live(id).find(v => v.id === a.id), rl = R && R.lines.find(l => l.svc === E.id), t1 = tot(id), x1 = XA(id);
+        ok(el.amt === 3 * P && el.price === 1.5 * P && r.ok && R.by !== 'خودکار' && rl.amt === P && rl.fee === 500000 && t1 === T3 && x1.length === 1 && x1[0].amt === 2 * P && x1[0].fee === 900000 && (await once(id)).ok,
+          'W10-3: reception lowers the EXT of the automatic invoice in place 2 → 1 — its form keeps unit 1 at ' + P + ' / 500,000 (not the stored ' + 1.5 * P + '), unit 2 on the new automatic invoice at ' + 2 * P + '; ' + T3, { el, rl, t1, x1 });
+      } finally { T0(); }
+    });
+    /* W10-4: grow / shrink / grow with two forms across tariff changes — A holds unit 1 (P), B unit 2 (2P); a third tooth after the tariff tripled (unit 3,
+       3P on the automatic invoice); A voided: units 1 and 3 on the automatic invoice (P + 3P), B keeps 2P; the third tooth taken out — the LAST unit
+       (3) goes, unit 1 stays at P; again a third tooth at the tariff ×4: 4P; units never averaged, each recorded share kept */
+    await blk(async () => { T0();
+      try { const id = await W10('آزمایشی دو فرم و سه تعرفه'); let e = await ext1(id);
+        const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'الف' }); e = await ext1(id); const fb = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'ب' });
+        TT(3, 1200000); setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const t1 = tot(id);
+        await h.call('accountant', 'finInvVoid', { iid: fa.id, note: 'آزمون', by: 'حسابدار تست' }); const t2 = tot(id), x2 = XA(id);
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t3 = tot(id), x3 = XA(id), u3 = U8(id, e.wk);
+        TT(4, 1500000); setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const t4 = tot(id), x4 = XA(id);
+        ok(t1 === 6 * P + '/2600000' && t2 === t1 && x2.length === 1 && x2[0].qty === 2 && x2[0].amt === 4 * P && x2[0].fee === 1700000 && t3 === T3 && x3[0].amt === P && x3[0].fee === 500000 && u3.map(x => x.n + ':' + x.amt).join() === '1:' + P + ',2:' + 2 * P
+          && t4 === 7 * P + '/2900000' && x4[0].amt === 5 * P && (await once(id)).ok,
+          'W10-4: two forms, three tariffs — the earlier form voided brings unit 1 back at ' + P + ' beside unit 3 at ' + 3 * P + '; a shrink removes unit 3 (LIFO); grown again at today\'s ' + 4 * P, { t1, t2, x2, t3, x3, u3, t4, x4 });
+      } finally { T0(); }
+    });
+    /* W10-5: a free mark keeps its own unit — A holds unit 1 (P); the accountant marks unit 2 (2P) free on A; then takes the mark off: unit 2 comes back
+       to the automatic invoice at its recorded 2P / 900,000 (never today's tariff after a further change) */
+    await blk(async () => { T0();
+      try { const id = await W10('آزمایشی رایگان و دفتر'), e = await ext1(id);
+        const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'الف' }), F = live(id).find(v => v.id === fa.id);
+        const r1 = await accSave({ id: F.id, day: F.day, plan: id, lines: lnQ(F.lines).map(l => Object.assign(l, { amtFix: F.lines[0].amt })), fr: [{ wk: e.wk, qty: 1 }], note: 'رایگان' }), x1 = XA(id), t1 = tot(id);
+        TT(3, 1200000); await trig(id); const F2 = live(id).find(v => v.id === fa.id);
+        const r2 = await accSave({ id: F2.id, day: F2.day, plan: id, lines: lnQ(F2.lines).map(l => Object.assign(l, { amtFix: F2.lines[0].amt })), fr: [], note: 'بدون رایگان' }), x2 = XA(id), t2 = tot(id);
+        ok(r1.ok && !x1.length && t1 === P + '/500000' && r2.ok && x2.length === 1 && x2[0].amt === 2 * P && x2[0].fee === 900000 && t2 === T3 && (await once(id)).ok,
+          'W10-5: a unit marked free and unmarked after the tariff tripled comes back at its recorded ' + 2 * P + ' / 900,000', { x1, t1, x2, t2 });
+      } finally { T0(); }
+    });
+    /* page set-up for W10-6: A holds unit 1 (P), B unit 2 (2P); A voided — unit 1 is back on the automatic invoice */
+    await blk(async () => { T0(); const id = await W10('آزمایشی صفحه‌ی دفتر واحد ۱۰'); let e = await ext1(id);
+      const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'الف' }); e = await ext1(id); const fb = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'ب' });
+      await h.call('accountant', 'finInvVoid', { iid: fa.id, note: 'آزمون', by: 'حسابدار تست' }); T0(); pidW10 = id; W10E = { E: E.id, P, dA: dA.id, fb: fb.id }; });
     /* page set-up for W9-5: EXT × 2 recorded at P, then the tariff doubled — a new form must show the recorded amount and share */
     await blk(async () => { T0(); const id = await mk('آزمایشی صفحه‌ی دفتر واحد'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); pidW9 = id; W9E = { E: E.id, P, dA: dA.id }; });
   }
@@ -695,6 +784,24 @@ try {
       const nf = n => Number(n).toLocaleString('fa-IR'), dg = s => String(s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d]/g, '');
       ok(a.n >= 0 && a.amt === 2 * P && a.fee === 1000000 && dg(a.cell) === String(2 * P) && dg(a.price) === String(P), 'page W9-5: a new form shows EXT × 2 at the recorded ' + 2 * P + ' (unit price ' + P + ') and share 1,000,000 — not today\'s tariff', a);
       await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${W9E.E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${W9E.E}','${W9E.dA}',500000)`); }
+  });
+  /* W10-6 (page): A voided, B holds unit 2 (2P) — a new form takes the free unit 1 and shows its recorded P / 500,000 (W9's positions showed 2P); B
+     opened from the invoice list and raised to 2 shows P + 2P / 1,400,000 and sends no price (the server prices the units from the ledger) */
+  if (pidW10) await blk(async () => { const { P, E, dA, fb } = W10E; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`);
+    try { const { cx, p } = await login('accountant', 1400, 900, false);
+      await p.evaluate(([i, d]) => fiOpen({ plan: i, day: d }), [pidW10, h.today()]); await W(2000);
+      const a = await p.evaluate(E => { const l = FIN.inv.lines.find(l => l.svc === E); return l ? { qty: Number(l.qty), amt: l._amt, fee: l._fee } : null; }, E);
+      await p.evaluate(() => { const s = document.getElementById('fiSheet'); if (s) s.hidden = true; });
+      const b = await p.evaluate(async ([d, iid, E]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = FIN.inv.lines.findIndex(l => l.svc === E), q = document.querySelector(`#fiSheet [data-fil="qty"][data-i="${i}"]`), l0 = FIN.inv.lines[i], before = { amt: l0._amt, fee: l0._fee };
+        q.value = '2'; q.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); const l = FIN.inv.lines[i], tr = document.querySelector(`#fiSheet [data-fidel="${i}"]`).closest('tr');
+        const keep = api; let sent = null; api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
+        const sl = sent && sent.inv.lines.find(x => x.svc === E); return { before, amt: l._amt, fee: l._fee, cell: tr.querySelectorAll('td.num')[0].textContent, price: sl ? sl.price : 'x', amtFix: sl ? sl.amtFix : 'x' }; }, [h.today(), fb, E]);
+      const dg = s => String(s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d]/g, '');
+      ok(a && a.qty === 1 && a.amt === P && a.fee === 500000, 'page W10-6: after the earlier form was voided a new form takes the free unit 1 at its recorded ' + P + ' / 500,000 (not unit 2\'s ' + 2 * P + ')', a);
+      ok(b.before.amt === 2 * P && b.before.fee === 900000 && b.amt === 3 * P && b.fee === 1400000 && dg(b.cell) === String(3 * P) && (b.price === undefined || b.price === '' || b.price === null) && (b.amtFix === undefined || b.amtFix === null),
+        'page W10-6: the later form raised 1 → 2 from the list shows ' + P + ' + ' + 2 * P + ' / 1,400,000 and sends no stored price', b);
+      await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); }
   });
   /* round 2 page: a saved form opened for editing keeps its links and free marks even when «ذخیره» is pressed before the day's works have loaded
      (the save sends what is stored), and the removal question is asked in that window too */
