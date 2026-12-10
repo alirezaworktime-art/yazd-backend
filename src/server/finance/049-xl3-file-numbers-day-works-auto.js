@@ -147,7 +147,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
           const ra = ex.reduce((t, n) => t + (Number(U[n].amt) || 0), 0), rf = ex.reduce((t, n) => t + (Number(U[n].fee0) ? fT : Number(U[n].fee) || 0), 0), all = ex.every(n => mt(U[n]));
           const S = wkuSplit(z.amt, q), SF = wkuSplit(z.fee0 ? 0 : z.fee, q), la = all && Number(z.amt) === ra + nw.length * (SVP[z.svc] || 0), lf = all && !z.fee0 && Number(z.fee) === rf + nw.length * fT;
           const A = la ? wkuSplit(Number(z.amt) - ra, nw.length) : nw.map(n => S[N.indexOf(n)]), F = z.fee0 ? nw.map(() => 0) : lf ? wkuSplit(Number(z.fee) - rf, nw.length) : nw.map(n => SF[N.indexOf(n)]);
-          nw.forEach((n, j) => put(k, n, { svc: z.svc, wkc: L0.wkc || z.wkc || '', payee: z.payee, wkp: L0.wkp, init: z.init, wkn: z.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: F[j], h: v.id }, 'form')); }); });
+          nw.forEach((n, j) => put(k, n, { svc: z.svc, wkc: L0.wkc || z.wkc || '', payee: z.payee, wkp: L0.wkp, init: z.init, wkn: z.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: F[j], h: wkuHL(v.id, z, li) }, 'form')); }); });
       for (let i = lines.length - 1; i >= 0; i--) { const l = lines[i], k = l.wk; if (!k) continue; const U = LG[k] || {}, AA = AS[k] && AS[k].A.a ? AS[k].A.a : []; /* audit2 money W10: the units handed to the automatic invoice */
         /* audit2 money W6 (fa1-d): a work's payee is looked up by name over the ACTIVE payees, so deactivating, renaming or adding a payee (m14Sync too)
            can change it while the work did not change. When units of this work were recorded for the same service and the same person as recorded in the

@@ -338,7 +338,7 @@ async function finSuggest(db, req) {
     r.wkOn = day >= await m1From(db); r.wkHeld = [];
     if (r.wkOn) await wkSvcFix(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */
     if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results
-      .forEach(v => wkEach(v, (k, n, nm, fr) => r.wkHeld.push({ inv: v.id, no: Number(v.no) || 0, wk: k, qty: n, fr })));
+      .forEach(v => wkEach(v, (k, n, nm, fr, hl) => r.wkHeld.push(Object.assign({ inv: v.id, no: Number(v.no) || 0, wk: k, qty: n, fr }, fr ? {} : { l: hl }))));
       /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c; W10: h who bills it — a form id, «f:» + form id, «c», «a») — the page
          shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
       { const LG = await wkuGet(db, String(req.id || ''), day); (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);

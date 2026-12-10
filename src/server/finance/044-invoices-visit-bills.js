@@ -58,21 +58,36 @@ const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE I
 /* audit2 money W10: hand out the units of ONE work. U: {n: ledger row} (n >= 1 are units; h = who bills it now), H: the holders in order [{h, d (units
    wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)} */
 function wkuAssign(U, H) { const N = Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((a, b) => a - b), A = {}, used = new Set();
-  H.forEach(x => { A[x.h] = A[x.h] || []; if (!x.keep) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === x.h) { A[x.h].push(n); used.add(n); } } });
+  const own = (x, h) => { if (!x.keep || !h) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === h) { A[x.h].push(n); used.add(n); } } };
+  H.forEach(x => { A[x.h] = A[x.h] || []; own(x, x.h); }); H.forEach(x => own(x, x.f)); /* W11: a line keeps ITS units; a row written before W11 (h = the form) goes to the form's lines after */
   const pool = N.filter(n => !used.has(n)); H.forEach(x => { while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
   let nx = Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1; H.forEach(x => { while (A[x.h].length < x.d) A[x.h].push(nx++); A[x.h].sort((a, b) => a - b); });
   return { A, drop: pool }; }
-/* the holders of every work over the persons' forms in their order ([{h: form id, lines, fr}]): first every form's linked lines, then every form's
-   free marks — {wk: [{h, d, keep: 1}]}; xlAuto adds the cover («c») and the automatic invoice («a») after them */
+/* the holders of every work over the persons' forms in their order ([{h: form id, lines, fr}]): first every form's linked lines — W11: each LINE is its
+   own holder (form id + «#» + the line's key wkl, see wklSet), then every form's free marks — {wk: [{h, f (the form), d, keep: 1}]}; xlAuto adds the
+   cover («c») and the automatic invoice («a») after them */
+const wklOf = (z, i) => z && z.wkl ? String(z.wkl) : '@' + i, wkuHL = (h, z, i) => String(h) + '#' + wklOf(z, i);
 function wkuForms(F) { const L = {}, R = {};
   F.forEach(v => { const d = {}, f = {};
-    (Array.isArray(v.lines) ? v.lines : []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) d[z.wk] = (d[z.wk] || 0) + Math.round(wkQ(z.qty)); });
+    (Array.isArray(v.lines) ? v.lines : []).forEach((z, i) => { if (!(z && z.wk && z.svc && wkQ(z.qty) > 0)) return; const h = wkuHL(v.h, z, i), x = d[h] || (d[h] = { k: String(z.wk), h, f: String(v.h), d: 0, keep: 1 }); x.d += Math.round(wkQ(z.qty)); });
     (Array.isArray(v.fr) ? v.fr : []).forEach(z => { if (z && z.wk && wkQ(z.qty) > 0) f[z.wk] = (f[z.wk] || 0) + Math.round(wkQ(z.qty)); });
-    Object.keys(d).forEach(k => (L[k] = L[k] || []).push({ h: String(v.h), d: d[k], keep: 1 })); Object.keys(f).forEach(k => (R[k] = R[k] || []).push({ h: 'f:' + v.h, d: f[k], keep: 1 })); });
+    Object.values(d).forEach(x => { (L[x.k] = L[x.k] || []).push(x); delete x.k; }); Object.keys(f).forEach(k => (R[k] = R[k] || []).push({ h: 'f:' + v.h, d: f[k], keep: 1 })); });
   const O = {}; new Set(Object.keys(L).concat(Object.keys(R))).forEach(k => { O[String(k)] = (L[k] || []).concat(R[k] || []); }); return O; }
 /* the units of each linked line of one form (the form's units of a work in number order, its lines of that work in turn): [[n…] per line, or null] */
-function wkuLines(lines, AS, h) { const o = {}; return (Array.isArray(lines) ? lines : []).map(z => { if (!z || !z.wk || !z.svc || !(wkQ(z.qty) > 0) || !AS[z.wk]) return null;
-  const k = z.wk, q = Math.round(wkQ(z.qty)), s = o[k] || 0; o[k] = s + q; return ((AS[k].A || {})[h] || []).slice(s, s + q); }); }
+function wkuLines(lines, AS, h) { const o = {}; return (Array.isArray(lines) ? lines : []).map((z, i) => { if (!z || !z.wk || !z.svc || !(wkQ(z.qty) > 0) || !AS[z.wk]) return null;
+  const k = z.wk, hl = wkuHL(h, z, i), q = Math.round(wkQ(z.qty)), s = o[k + '|' + hl] || 0; o[k + '|' + hl] = s + q; return ((AS[k].A || {})[hl] || []).slice(s, s + q); }); }
+/* audit2 money W11 (verifier X1 / L / L2 / LF: «lowest own units in line order» moved a kept line onto the unit of a removed one). Every linked line of
+   a person's form has its own key (wkl, stored in the line), so the ledger names the LINE that bills each unit (wk_unit.h = form id + «#» + wkl).
+   The page echoes the key back; a re-save without it (an older page, another client) is matched to its stored line by the work AND the stored amount
+   (same service, payee, quantity), else by its stored unit price (only the quantity changed), else by the work and the amount — never by line order.
+   A line that matches no stored line is a new line (a new key); a stored line nothing matches is removed (its units are free again). */
+function wklSet(lines, oL) { const L = (Array.isArray(lines) ? lines : []).filter(l => l && typeof l === 'object'), nil = v => v === undefined || v === null || v === '', used = new Set();
+  const O = (Array.isArray(oL) ? oL : []).map((z, i) => ({ z, i })).filter(o => o.z && o.z.wk && o.z.svc && o.z.wkl), lk = L.filter(l => l.wk && l.svc);
+  L.forEach(l => { const s = typeof l.wkl === 'string' ? l.wkl : ''; delete l.wkl; if (!s || !l.wk || !l.svc) return; const o = O.find(o => !used.has(o.i) && o.z.wkl === s && o.z.wk === l.wk); if (o) { used.add(o.i); l.wkl = s; } });
+  [(l, z) => z.svc === l.svc && z.payee === l.payee && !nil(l.amtFix) && Number(l.amtFix) === Number(z.amt) && wkQ(l.qty) === Number(z.qty),
+    (l, z) => z.svc === l.svc && z.payee === l.payee && nil(l.amtFix) && !nil(l.price) && Number(l.price) === Number(z.price),
+    (l, z) => !nil(l.amtFix) && Number(l.amtFix) === Number(z.amt)].forEach(t => lk.forEach(l => { if (l.wkl) return; const o = O.find(o => !used.has(o.i) && o.z.wk === l.wk && t(l, o.z)); if (o) { used.add(o.i); l.wkl = o.z.wkl; } }));
+  const ks = new Set(O.map(o => o.z.wkl)); lk.forEach(l => { if (l.wkl) return; let k; do k = 'l' + uuid().replace(/-/g, '').slice(0, 9); while (ks.has(k)); ks.add(k); l.wkl = k; }); }
 /* a recorded total split over n units without losing a rial (the remainder on the last unit) */
 const wkuSplit = (t, n) => { t = Math.round(Number(t) || 0); if (n <= 0) return []; const b = Math.trunc(t / n), a = Array(n).fill(b); a[n - 1] = t - b * (n - 1); return a; };
 /* audit2 money W9 (fa1-d; verifier T1) + W10: a person's form line linked to a work takes units of it — the units wkuAssign hands this form (its own
@@ -91,7 +106,7 @@ async function wkuForm(db, plan, day, x, W, oth) {
   const O = oth.map(v => ({ h: String(v.id), no: Number(v.no) || 0, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] })), srt = L => L.slice().sort((p, q) => p.no - q.no);
   const HN = wkuForms(srt(O.concat([{ h: me, no: myNo, lines: Array.isArray(x.lines) ? x.lines : [], fr: Array.isArray(x.fr) ? x.fr : [] }])));
   const oL = old ? parse(old.lines, []) || [] : [], oA = !!old && old.by === 'خودکار', HO = wkuForms(srt(O.concat(old && !oA ? [{ h: me, no: myNo, lines: oL, fr: parse(old.fr, []) || [] }] : [])));
-  if (oA) { const d = {}; oL.forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) d[z.wk] = (d[z.wk] || 0) + Math.round(wkQ(z.qty)); }); Object.keys(d).forEach(k => (HO[k] = HO[k] || []).push({ h: me, d: d[k], keep: 0 })); } /* the automatic invoice edited in place: it held the units nobody keeps */
+  if (oA) oL.forEach((z, i) => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) (HO[z.wk] = HO[z.wk] || []).push({ h: wkuHL(me, z, i), d: Math.round(wkQ(z.qty)), keep: 0 }); }); /* the automatic invoice edited in place: it held the units nobody keeps */
   const AN = {}, AO = {}; Object.keys(LG).forEach(k => { AN[k] = wkuAssign(LG[k], HN[k] || []); AO[k] = wkuAssign(LG[k], HO[k] || []); });
   const NL = wkuLines(x.lines, AN, me), OL = wkuLines(oL, AO, me), usedO = new Set();
   const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee')]);
@@ -100,7 +115,7 @@ async function wkuForm(db, plan, day, x, W, oth) {
   const mtOf = l => { const w = W[l.wk] || {}; return u => !!u && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns))); };
   (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LG[k] || {}, fT = FEE[l.svc + '|' + l.payee] || 0;
     /* W10: the stored unit price sent back with a changed quantity (no amount sent) — the stored line was its recorded units, so it is no typed price */
-    if (!nil(l.price) && nil(l.amtFix)) { const j = oL.findIndex((z, i) => !usedO.has(i) && OL[i] && z.wk === k && z.svc === l.svc && z.payee === l.payee && Number(z.price) === Number(l.price));
+    if (!nil(l.price) && nil(l.amtFix)) { const j = oL.findIndex((z, i) => !usedO.has(i) && OL[i] && z.wk === k && z.svc === l.svc && z.payee === l.payee && Number(z.price) === Number(l.price) && (!l.wkl || !z.wkl || z.wkl === l.wkl));
       if (j >= 0) { usedO.add(j); const z = oL[j], mo = mtOf(z), on = OL[j]; if (on.length && on.every(n => mo(U[n])) && on.reduce((t, n) => t + (Number(U[n].amt) || 0), 0) === Number(z.amt)) l.price = ''; } }
     const mt = mtOf(l); let m = 0, ra = 0, rf = 0; const P = [];
     N.forEach(n => { const u = U[n]; if (mt(u)) { m++; ra += Number(u.amt) || 0; rf += Number(u.fee0) ? fT : Number(u.fee) || 0; P.push(Number(u.amt) || 0); } else { ra += SVP[l.svc]; rf += fT; P.push(SVP[l.svc]); } });
@@ -128,7 +143,7 @@ function wkTag(lines, pe) { const L = lines || [], m = {}, nl = {}, ml = {};
   L.forEach(l => { if (!l || !(nl[l.wkn] > 1)) return; ml[l.wkn] = (ml[l.wkn] || 0) + 1; if (ml[l.wkn] > 1) l.wkn += ' (' + String(ml[l.wkn]).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + ')'; }); return lines; }
 const wkQ = v => Math.max(0, Math.min(999, Number(String(v === undefined || v === null ? '' : v).replace(/[^\d.]/g, '')) || 0));
 /* what one person's form holds: f(wk, qty, label, free) for each linked line and each free mark (a line without wk holds nothing) */
-function wkEach(v, f) { (parse(v && v.lines, []) || []).forEach(z => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || z.name || '', 0); });
+function wkEach(v, f) { (parse(v && v.lines, []) || []).forEach((z, i) => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || z.name || '', 0, wkuHL(v && v.id, z, i)); });
   (parse(v && v.fr, []) || []).forEach(z => { if (z && z.wk && wkQ(z.qty) > 0) f(String(z.wk), wkQ(z.qty), z.wkn || '', 1); }); }
 /* audit2 money W5 (defect 2; owner rule: units billed = units done). A same-day correction that moves a held unit to another doer of the same
    session (an extraction tooth to another assistant, z.st.ext) leaves the person's form holding more units of the first work than were done (or a work
@@ -271,7 +286,7 @@ async function finInvCalc(db, x) {
     const fee = fee0 || clin ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + p.id] || 0) * q);
     const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
     if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
-    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = tcut(l.wkc, 120); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
+    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = tcut(l.wkc, 120); if (typeof l.wkl === 'string' && l.wkl) ln.wkl = tcut(l.wkl, 40); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
     if (fx !== null && clin) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
     lines.push(ln);
   }
@@ -395,6 +410,7 @@ async function finInvSave(db, req, role) {
         if (mine[k] > cap) { const g = wkGrp(k), sib = g ? Object.keys(W).find(j => j !== k && wkGrp(j) === g && (Number(W[j].qty) || 0) - (held[j] || 0) - (mine[j] || 0) > 0) : ''; /* audit2 money W5: the doer changed in the session */
           return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }
       const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null;
+      { const o0 = x.id ? await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null; wklSet(x.lines, o0 ? parse(o0.lines, []) || [] : []); } /* audit2 money W11: each linked line's own key */
       await wkuForm(db, plan, day, x, W, oth); } }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };
   if (!c.lines.length && !c.parts && !FR) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };
