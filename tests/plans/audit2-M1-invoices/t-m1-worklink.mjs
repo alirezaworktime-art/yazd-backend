@@ -815,7 +815,7 @@ try {
         TT(3, 1300000); await trig(id); const ta = tot(id);
         setX(id, ['UR8', 'UL8'], dB.name); await trig(id); const x1 = xAll(id);
         setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t2 = tot(id), x2 = xAll(id), xa = XA(id), u2 = U8(id, e.wk);
-        ok(fa.ok && t0 === T3 && ta === T3 && t2 === T3 && xa.length === 1 && xa[0].qty === 1 && xa[0].amt === 2 * P && xa[0].fee === 900000 && u2.map(u => u.n + ':' + u.amt + ':' + u.fee).join() === '1:' + P + ':500000,2:' + 2 * P + ':900000' && (await once(id)).ok,
+        ok(fa.ok && t0 === T3 && ta === T3 && t2 === T3 && xa.length === 1 && xa[0].qty === 1 && xa[0].amt === 2 * P && xa[0].fee === 900000 && u2.filter(u => u.n >= 1).map(u => u.n + ':' + u.amt + ':' + u.fee).join() === '1:' + P + ':500000,2:' + 2 * P + ':900000' && (await once(id)).ok,
           'W12-1 D2: assistant A → B → A after a tariff and share rise — the automatic invoice bills unit 2 at its recorded ' + 2 * P + ' / 900,000 again, the work stays ' + T3, { t0, ta, x1, t2, x2, u2 });
       } finally { T0(); }
     });
@@ -845,6 +845,53 @@ try {
         setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t2 = tot(id), x2 = xAll(id);
         ok(!w1.length && t2 === 6 * P + '/2600000' && (await once(id)).ok, 'W12-4: assistant corrected, then the work removed and done again — no parked unit is kept, both units at today\'s ' + 3 * P + ' / 1,300,000', { w1, a1, t2, x2 });
       } finally { T0(); }
+    });
+    /* ===== W13 (verifier round 12): a unit moves between assistants only when its TOOTH moved; a corrected person keeps the patient's recorded amount ===== */
+    const AWa = id => (autoOf(id)[0] || {}).wkw || [], corW = id => AWa(id).some(t => /در جلسه عوض شده/.test(t) && /مبلغ ثبت‌شده‌ی بیمار بدون تغییر ماند/.test(t));
+    /* W13-1 (P2): A on UR8 and B on UL8 at P; tariff and A's share rise; in ONE save A's UR8 removed and B gets a NEW tooth LR8; then UR8 again for A
+       — today's 2P / 900,000 (W12 parked A's unit and gave back P / 500,000 with no warning); the same steps in two saves give the same */
+    const p2 = async (name, two) => { const id = await mk(name); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const x0 = xAll(id);
+      TT(2, 900000); if (two) { setX(id, ['UL8'], dA.name, { UL8: dB.name }); await trig(id); } setX(id, ['UL8', 'LR8'], dA.name, { UL8: dB.name, LR8: dB.name }); await trig(id); const x1 = xAll(id);
+      setX(id, ['UR8', 'UL8', 'LR8'], dA.name, { UL8: dB.name, LR8: dB.name }); await trig(id); return { id, x0, x1, x2: xAll(id), L: XALL(id) }; };
+    await blk(async () => { T0();
+      try { const a = await p2('آزمایشی دندان دیگر یک ذخیره'); T0(); const b = await p2('آزمایشی دندان دیگر دو ذخیره', true);
+        const la = a.L.filter(l => l.fee === 900000 && l.amt === 2 * P).length === 1 && !a.L.some(l => l.fee === 500000);
+        ok(la && tot(a.id) === tot(b.id) && a.x2 === b.x2 && (await once(a.id)).ok && (await once(b.id)).ok,
+          'W13-1 P2: A\'s tooth removed in the same save that gives B a NEW tooth — done again it is a new unit at today\'s ' + 2 * P + ' / 900,000, exactly as in two saves', { a: [a.x0, a.x1, a.x2], b: [b.x0, b.x1, b.x2] });
+      } finally { T0(); }
+    });
+    /* W13-2 (R1): B does both teeth at P (share 0); tariff and A's share rise (3P / 1,300,000); the assistant corrected B → A — the patient still pays
+       2P (A's share today's 1,300,000 each, warned); undone A → B — exactly the first invoice again, no warning */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی اصلاح یک‌طرفه'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dB.name); await trig(id); const x0 = xAll(id), t0 = tot(id);
+        TT(3, 1300000); await trig(id); const ta = tot(id);
+        setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x1 = xAll(id), t1 = tot(id), w1 = corW(id);
+        await trig(id); const t1b = tot(id), w1b = corW(id);
+        setX(id, ['UR8', 'UL8'], dB.name); await trig(id); const x2 = xAll(id), w2 = corW(id);
+        ok(t0 === 2 * P + '/0' && ta === t0 && t1 === 2 * P + '/2600000' && x1 === 'خودکار:2,' + 2 * P + ',2600000,A' && w1 && t1b === t1 && w1b && x2 === x0 && !w2 && (await once(id)).ok,
+          'W13-2 R1: assistant B → A after a tariff rise — the patient still pays ' + 2 * P + ' (A\'s share, lasting warning); back to B exactly as first billed', { x0, t0, ta, x1, t1, w1, t1b, x2, w2, aw: AWa(id) });
+      } finally { T0(); }
+    });
+    /* W13-3: one tooth of B's two moved to A after a tariff rise, then a NEW tooth for A — the moved unit keeps P (A's share today, warned), the new tooth today's 3P / 1,300,000 */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی یک دندان منتقل'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dB.name); await trig(id);
+        TT(3, 1300000); setX(id, ['UR8', 'UL8'], dB.name, { UL8: dA.name }); await trig(id); const x1 = xAll(id), w1 = corW(id);
+        setX(id, ['UR8', 'UL8', 'LL8'], dB.name, { UL8: dA.name, LL8: dA.name }); await trig(id); const x2 = xAll(id), L = XALL(id);
+        ok(x1.replace(/^خودکار:/, '').split(';').sort().join(';') === ['1,' + P + ',0,B', '1,' + P + ',1300000,A'].sort().join(';') && w1 && tot(id) === 5 * P + '/2600000' && L.some(l => l.amt === 4 * P && l.fee === 2600000) && (await once(id)).ok,
+          'W13-3: one tooth moved B → A keeps the patient\'s ' + P + ', a new tooth of A is today\'s ' + 3 * P, { x1, w1, x2 });
+      } finally { T0(); }
+    });
+    /* W13-4: the surgeon corrected after a tariff rise (same work, another recorded name) — the implant keeps the patient's recorded amount, the new
+       doctor's share, a lasting warning; corrected back — the first doctor's recorded share again, no warning */
+    await blk(async () => { T0(); let i0, fb;
+      try { const id = await mk('آزمایشی جراح اصلاح'); await h.must('surgery', 'surgSave', surgQ(id)); await trig(id);
+        i0 = autoOf(id).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || '')); const g0 = sesOf(id), z0 = g0.sessions[g0.sessions.length - 1], by0 = z0.by;
+        fb = h.sql(`select amount from fin_fee where svc='${i0.svc}' and payee='${dB.id}'`)[0]; h.sql(`update fin_svc set price=${Number(i0.price) * 3} where id='${i0.svc}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${i0.svc}','${dB.id}',1234000)`);
+        z0.by = dB.name; putSurg(id, g0); await trig(id); const i1 = autoOf(id).flatMap(v => v.lines).find(l => l.wk === i0.wk), w1 = corW(id);
+        const g1 = sesOf(id); g1.sessions[g1.sessions.length - 1].by = by0; putSurg(id, g1); await trig(id); const i2 = autoOf(id).flatMap(v => v.lines).find(l => l.wk === i0.wk), w2 = corW(id);
+        ok(i1 && i1.payee === dB.id && i1.amt === i0.amt && i1.fee === 1234000 * i1.qty && w1 && i2 && i2.payee === i0.payee && i2.amt === i0.amt && i2.fee === i0.fee && !w2 && (await once(id)).ok,
+          'W13-4: the surgeon corrected after a tariff rise — the patient\'s recorded amount stays, the new doctor\'s share (warned); back — the first record exactly', [i0 && [i0.payee, i0.amt, i0.fee], i1 && [i1.payee, i1.amt, i1.fee], w1, i2 && [i2.payee, i2.amt, i2.fee], w2]);
+      } finally { if (i0) { h.sql(`update fin_svc set price=${Number(i0.price)} where id='${i0.svc}'`); h.sql(fb ? `update fin_fee set amount=${fb.amount} where svc='${i0.svc}' and payee='${dB.id}'` : `delete from fin_fee where svc='${i0.svc}' and payee='${dB.id}'`); } T0(); }
     });
     /* page set-up for W11-6: one form, two lines of one work (unit 1 P, unit 2 2P) */
     await blk(async () => { const id = await W10('آزمایشی صفحه‌ی دو ردیف'), e = await ext1(id); const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1), nL(e, 1)], note: 'دو ردیف' }); T0(); pidW11 = id; W11E = { E: E.id, P, dA: dA.id, fa: fa.id }; });
