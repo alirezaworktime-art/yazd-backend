@@ -28,7 +28,7 @@ try {
     const rev = await p.evaluate(() => { const r = document.getElementById('sgRev'); return { open: r && !r.hidden, msg: (document.getElementById('sgMsg') || {}).textContent || '', txt: r ? r.textContent.slice(0, 160) : '' } }); ok(rev.open, tag + ': «ثبت جلسه» opens the review as usual', rev);
     await p.click('#srOk'); await W(3500);
     const P = plan(id), e = P.sg.sessions[0].edited; ok(P.n === 1 && P.sg.sessions.length === 1 && e && e.c === (tag === 'desktop' ? 1 : 2), tag + ': confirmed → the session is replaced (marked edited)', { n: P.n, e });
-    ok(JSON.stringify(P.sg.sessions[0].imp) === JSON.stringify(P1.sg.sessions[0].imp) && P.sg.actual === P1.sg.actual && P.queue === P1.queue, tag + ': same implants, same amount (the page computes what the server had), same place in the flow', { a: P.sg.actual, a1: P1.sg.actual, q: P.queue });
+    ok(JSON.stringify(P.sg.sessions[0].imp) === JSON.stringify(P1.sg.sessions[0].imp) && P.sg.actual === Number(P1.sg.planned) && P.queue === P1.queue, tag + ': same implants, the amount = the plan done as planned (rcm1: the recorded fixture lacked the 2 uncoveries; editing prices them like the plan), same place in the flow', { a: P.sg.actual, a1: P1.sg.actual, q: P.queue });
     ok(stock() === S1 && tsig(id) === T1, tag + ': stock and follow-ups unchanged by an edit without changes');
     const after = await p.evaluate(() => ({ queue: !document.getElementById('viewQueue').hidden, edit: !!window.m42d.state().edit, err: [...document.querySelectorAll('.msg.err')].filter(x => x.offsetParent !== null).map(x => x.textContent).join('|') })); ok(after.queue && !after.edit && !after.err, tag + ': back on the cartable, edit mode off', after);
     // a normal new session is not turned into an edit

@@ -28,7 +28,7 @@ async function toSurgery(db, id) {
   }
   return { ok: true };
 }
-/* 13. discharge after surgery (reception): prescription printed, care explained, difference settled */
+/* 13. discharge after surgery (reception): prescription printed, care explained, (rcm1: an open cost difference no longer stops it) */
 /* discharge — one definition, contains layers (in the order they run): m35 (surgery/144: «rxcOnly» only corrects the drug tracking code), fix7b A8
    (surgery/065), fix6b B6 (finance/057), the base, then m35 again (the tracking code of this discharge). Each part reads the row again by itself, as in
    the old chain; a refusal leaves by «break» so that the m35 part still sees the answer. */
@@ -52,7 +52,7 @@ async function discharge(db, req) {
     if (!sg || !(o.queue === 'surgdone' || o.queue === 'surgpart') || !sg.lastDay) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست.' }; break chk; } /* m45b */
     if (sg.dis) { r = { ok: true }; break chk; }
     if (!((parse(o.data, {}) || {}).h || {}).file) { r = { ok: false, error: 'اول شماره پرونده‌ی بیمار را ثبت کنید.' }; break chk; } /* fx1 */
-    if (o.settle === 'pending') { r = { ok: false, error: 'اول تسویه‌ی اختلاف هزینه را تعیین تکلیف کنید.' }; break chk; }
+    /* rcm1 (owner 2026-12-10): an open surgery-cost difference no longer stops discharge — it stays in the balance and is settled from «تعیین تکلیف مالی» */
     const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
     if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) { r = { ok: false, error: 'اول نسخه و دستورات بعد از جراحی را چاپ کنید.' }; break chk; }
     const dis = { at: nowIso(), by: tcut(req.by, 60), care: !!req.care, note: tcut(req.note, 500) };

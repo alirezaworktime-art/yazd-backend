@@ -42,7 +42,7 @@ async function fx7bAfterSurg(db, o, req, before) {
 /* A8: the prescription must be printed after the last surgery session (not earlier the same day) */
 async function fx7bRxErr(db, o) {
   const sg = parse(o.surg, null) || {}; if (sg.dis || !['surgdone', 'surgpart'].includes(o.queue || '') || !sg.lastDay) return ''; /* m45b */
-  if (!((parse(o.data, {}) || {}).h || {}).file || o.settle === 'pending') return '';
+  if (!((parse(o.data, {}) || {}).h || {}).file) return ''; /* rcm1: checked with an open cost difference too (discharge no longer waits for it) */
   const last = (sg.sessions || []).reduce((m, s) => String(s && s.savedAt || '') > m ? String(s.savedAt) : m, '');
   const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
   if (rx && last && String(rx.at) < last) return 'نسخه‌ی چاپ‌شده مال قبل از آخرین جلسه‌ی جراحی است؛ نسخه و دستورات بعد از جراحی را دوباره چاپ کنید.';
@@ -54,7 +54,7 @@ function fx7bRefBad(o) { const q = o.queue || ''; return q === 'lost' || q === '
 async function fx7bDisBad(db, o) {
   const sg = parse(o.surg, null), q = o.queue || '';
   if (!sg || !(sg.sessions || []).length || !(q === 'surgdone' || q === 'surgpart') || !sg.lastDay || sg.dis) return true; /* m45b */
-  if (!((parse(o.data, {}) || {}).h || {}).file || o.settle === 'pending') return true;
+  if (!((parse(o.data, {}) || {}).h || {}).file) return true; /* rcm1: an open cost difference no longer stops discharge, so the payment question is asked then too */
   const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
   if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) return true;
   return !!(await fx7bRxErr(db, o));
