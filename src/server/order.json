@@ -180,6 +180,7 @@
   "finance/182-dep1-editing-a-confirmed-plan-corrects.js",
   "finance/183-o3s-option-3-the-agreed-default.js",
   "lab/184-lb1-lab-back-to-any-stage.js",
-  "finance/186-rcm1-reception-money.js"
+  "finance/186-rcm1-reception-money.js",
+  "auth/189-who1-recorder.js"
  ]
 }
