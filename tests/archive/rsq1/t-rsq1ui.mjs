@@ -39,7 +39,7 @@ try {
   ok(v.on && c1.length === 1 && c1[0].nm === far, 'searching that name in «جراحی‌شده‌ی امروز» shows its own discharge card only', v.cards);
   ok(c1[0] && c1[0].btn.some(b => /ترخیص/.test(b)) && c1[0].btn.some(b => /ثبت تحویل نسخه/.test(b)) && c1[0].btn.includes('پرونده') && c1[0].btn.includes('تماس'), 'the card has «ثبت تحویل نسخه و ترخیص» (rcp1: no printing), «ثبت تحویل نسخه», «تماس» and «پرونده»', c1[0]);
   ok(v.more === 0 && v.cards.length === 1 && v.res === '' && !v.resRows.length, 'no «more» button and no patient-wide list under the box (rsq2: only this section)', v);
-  ok(p.ACTS.slice(before).every(a => a === 'queue' || a === 'ping'), 'searching sends nothing to the server but the usual poll', p.ACTS.slice(before));
+  ok(p.ACTS.slice(before).every(a => a === 'queue' || a === 'ping' || a === 'nt3'), 'searching sends nothing to the server but the usual poll (and the read-only nt3 note counts)', p.ACTS.slice(before));
   // the card works as usual and stays filtered after its redraw
   const fid = await p.evaluate(nm => sdItems().find(x => x.name === nm).id, far);
   await p.check(`[data-sdcare="${fid}"]`); await W(700); v = await view(p);
