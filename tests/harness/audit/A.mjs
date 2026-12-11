@@ -1,15 +1,16 @@
 // audit harness: m17 bundle on a fresh DB with a movable clock; API-level scenarios; visibility snapshot per plan
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
+import { runDir } from '../tmp.mjs';
 export const PW = { staff: 'tstaff1xx', doctor: 'tdoc1xxxx', consultant: 'tcons1xxx', surgery: 'tsurg1xxx', manager: 'tmgr1xxxx', lab: 'tlab1xxxx', inventory: 'tinv1xxxx', accountant: 'tacc1xxxx' };
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 export const REC = JSON.parse(fs.readFileSync(new URL('./rec.json', import.meta.url)));
 const OLD = REC.queueAdd[0].req.id;
 export const uuid = () => crypto.randomUUID();
 export async function start() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'au-')), app = path.join(dir, 'app'); fs.mkdirSync(app);
+  let p; const dir = runDir('au-', () => p && p.kill()), app = path.join(dir, 'app'); fs.mkdirSync(app);
   fs.copyFileSync(process.env.WORKER, path.join(app, 'worker.js'));
   const port = 20000 + Math.floor(Math.random() * 2000), db = path.join(dir, 'd.db'), clock = path.join(dir, 'clock'); fs.writeFileSync(clock, '0');
-  const p = spawn(process.execPath, ['--no-warnings', new URL('./server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: app, DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '', CLOCK: clock }, stdio: ['ignore', 'pipe', 'pipe'] });
+  p = spawn(process.execPath, ['--no-warnings', new URL('./server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: app, DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '', CLOCK: clock }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d);
   for (let i = 0; i < 150 && !/listening/.test(log); i++) await new Promise(r => setTimeout(r, 100));
   const url = `http://127.0.0.1:${port}/`;
