@@ -342,12 +342,23 @@ async function finSuggest(db, req) {
       /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c; W10: h who bills it — a form id, «f:» + form id, «c», «a») — the page
          shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
       const LG = await wkuGet(db, String(req.id || ''), day); { (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
-        if (U.length) l.wku = U.map(u => ({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' })); }); }
+        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {})); }); } /* W17: g — the unit's recorded share per person (pf; wkuOn) */
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
       const WL = {}; (r.lines || []).forEach(l => { if (l && l.wk && !WL[l.wk]) WL[l.wk] = l; }); /* audit2 money W16 (CV): the tooth-aware cover, as finInvSave */
-      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), wkCoverPref(LG, WL)).mv.forEach(m => r.wkHeld.push({ inv: F1[m.k], wk: m.j, qty: m.n, fr: 0, cov: m.k })); }
+      /* audit2 money W17 (verifier round 16, D2): only units a live form holds count, and each cover is shown on the form whose unit stands for that tooth
+         (the page of that form sees it as its own; every other form sees it held) — the first form holding the work only for the rest */
+      const FI = new Set(r.wkHeld.map(z => String(z.inv))), HO = wkHeldOff(LG, WL, h => FI.has(wkHOwner(h))), HU = new Set();
+      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j)).mv.forEach(m => { let n = m.n; const by = {};
+        HO.forEach((x, i) => { if (n > 0 && !HU.has(i) && x.k === m.k && x.j === m.j) { HU.add(i); n--; by[x.f] = (by[x.f] || 0) + 1; } }); if (n > 0) by[F1[m.k]] = (by[F1[m.k]] || 0) + n;
+        Object.keys(by).forEach(inv => r.wkHeld.push({ inv, wk: m.j, qty: by[inv], fr: 0, cov: m.k })); });
+      /* audit2 money W17 (D1): a held unit on a tooth its work no longer does follows that tooth when its form releases it (its line relinked to the
+         person who now does the tooth) — wkf on that person's work: the unit's recorded amount, the share it will take (wkPf / wkFeeFor, as xlAuto) and
+         the holder, so the page of THAT form prices the relinked line exactly as finInvSave (wkPlan) saves it */
+      if (HO.length) { const FEE = {}; (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
+        HO.forEach(x => { const u = (LG[x.k] || {})[x.n], l = WL[x.j]; if (!u || !l || !u.svc) return; const py = l.payee || '';
+          const P = wkPf(u), f = wkFeeFor(u, py, P, FEE); (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); } }
   } catch (e) { console.error('wk finSuggest', e && e.message); }
   return r;
 }

@@ -41,7 +41,7 @@ try {
     const F0 = live(id).find(v => v.id === a.id); const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t));
     ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg); const w = await trig(id);
     return { id, a, k1, k3, e, n0, o0, F0, w }; };
-  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null;
+  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null, pidW17 = '', W17E = null;
   /* ===== A: in-place edit; the session changes later (tooth k1 → k3): lasting warning, nothing moved; the accountant picks k3 in the list ===== */
   await blk(async () => {
     const { id, a, k1, k3, e, n0, o0, F0, w } = await goneSetup('آزمایشی پیوند دندان عوض‌شده');
@@ -1077,6 +1077,59 @@ try {
         ok(R.length === 6 && R.every(r => r.ok), 'W16-2 (CV): a held unit\'s tooth given to either other assistant — the patient keeps ' + 3 * P + ', every unit its recorded ' + P + ', the cover is shown on the assistant who does that tooth, the other assistants\' works stay linkable', R);
       } finally { T0(); TB0(); TC0(); }
     });
+    /* ===== W17 (verifier round 16): finInvSave prices a person's form on the ledger as the save will leave it (wkPlace, the placement xlAuto runs) and a
+       recorded unit keeps its amount whoever the line pays (wkuOn); the cover of a held unit is read only from the units the OTHER forms hold ===== */
+    const UH = (id, d) => h.sql(`select n, tt, h from wk_unit where plan='${id}' and svc='${E.id}' and payee='${d.id}' and n >= 1 order by n`);
+    const amt = id => Number(tot(id).split('/')[0]);
+    const exOf = async (id, d) => (await sug(id)).find(l => l.svc === E.id && l.payee === d.id);
+    const stL = F => F.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, amtFix: l.amt, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk, wkl: l.wkl }));
+    const fx = (id, fid) => (live(id).find(v => v.id === fid) || { lines: [] }).lines.filter(l => l.svc === E.id).map(l => [l.qty, l.amt, l.fee, NM3(l.payee)].join(',')).join(';');
+    /* W17-1 (verifier D1): A does UR8 (and UL8 when two) at P / 500,000; a form F links A × 1 (holds one recorded unit); tariff 2P, B's share 300,000;
+       F's tooth is corrected to B in the session — F still holds A's unit (warned). The accountant relinks F's line to B (copied from finSuggest).
+       The unit is the SAME tooth, recorded at P: F bills B at P with B's share 300,000, the ledger row of that unit says exactly that, the patient's
+       amount is unchanged, a list re-save keeps it, and a void of F puts B's unit back on the automatic invoice at P (W16: F billed 2P = 10,000,000
+       while the ledger said P). Variant pay=A: the relinked line still pays A (a line's payee is the person's choice) — the amount stays P, the share is
+       A's own recorded share of this unit (pf: 500,000), never today's table */
+    await blk(async () => { const R = [];
+      try { for (const [two, pay] of [[false, 'B'], [true, 'B'], [false, 'A']]) { T0(); TB(100000); const id = await mk('آزمایشی پیوند دوباره ' + two + pay); await h.must('surgery', 'surgSave', surgQ(id));
+          const TE = two ? ['UR8', 'UL8'] : ['UR8']; setX(id, TE, dA.name); await trig(id);
+          const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id);
+          const tooth = UH(id, dA).find(u => String(u.h || '').startsWith(F.id)).tt; setX(id, TE, dA.name, { [tooth]: dB.name }); await trig(id); const a1 = amt(id);
+          const S1 = await exOf(id, dB), wkf = (S1.wkf || []).map(u => [u.a, u.f, u.inv === F.id]);
+          const r = await accSave({ id: F.id, day: h.today(), plan: id, lines: [nL(S1, 1, pay === 'A' ? { payee: dA.id, init: dA.id } : {})], note: 'اصلاح' }); await trig(id);
+          const a2 = amt(id), f2 = fx(id, F.id), u2 = h.sql(`select amt, fee, h from wk_unit where plan='${id}' and svc='${E.id}' and payee='${dB.id}' and n >= 1 and h like '${F.id}%'`), o2 = (await once(id)).ok;
+          const FS = live(id).find(v => v.id === F.id), r3 = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: stL(FS), note: 'دوباره' }); await trig(id); const a3 = amt(id), f3 = fx(id, F.id);
+          const r4 = await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' }); await trig(id); const a4 = amt(id), x4 = xA3(id);
+          const fe = pay === 'A' ? 500000 : 300000;
+          R.push({ two, pay, ok: r.ok && a2 === a1 && f2 === '1,' + P + ',' + fe + ',' + pay && u2.length === 1 && Number(u2[0].amt) === P && (pay !== 'B' || Number(u2[0].fee) === 300000) && o2 && r3.ok && a3 === a1 && f3 === f2 && r4.ok && a4 === a1 && x4.includes('1,' + P + ',300000,B')
+            && (two || (wkf.length === 1 && wkf[0][0] === P && wkf[0][2])), a1, a2, f2, u2, a3, f3, a4, x4, wkf, r: r.ok || r.error }); T0(); TB0(); }
+        ok(R.every(r => r.ok), 'W17-1 (D1): a form\'s held unit relinked to the assistant who now does its tooth bills the unit\'s recorded ' + P + ' (not today\'s ' + 2 * P + '), invoice and ledger agree, list re-save and void keep it', R);
+      } finally { T0(); TB0(); }
+    });
+    /* W17-2 (verifier D2): A does UR8 and UL8 at P; form F1 holds one unit, F2 the other; (tariff 2P when tar); UR8 goes to B and UL8 to C. Each form's
+       unit stands for its own tooth: a form may be relinked only to the person who does ITS tooth (the other is refused with a hint naming the right one),
+       the patient keeps 2P either way; finSuggest shows each cover on the form whose unit stands for it (W16: F1's own unit was counted as F2's,
+       F1 could link B and the patient went to 15,000,000) */
+    await blk(async () => { const R = []; if (!dC) throw new Error('W17-2 needs a third doctor');
+      try { for (const tar of [false, true]) for (const which of [0, 1]) { T0(); TB(100000); TC(200000); const id = await mk('آزمایشی دو فرم دو دندان ' + tar + which); await h.must('surgery', 'surgSave', surgQ(id));
+          setX(id, ['UR8', 'UL8'], dA.name); await trig(id);
+          const F1 = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'ف۱' }), F2 = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'ف۲' });
+          if (tar) { TT(2, 900000); TB(300000); TC(400000); await trig(id); }
+          setX(id, ['UR8', 'UL8'], dA.name, { UR8: dB.name, UL8: dC.name }); await trig(id); const a1 = amt(id);
+          const FF = [F1, F2][which], tt = UH(id, dA).find(u => String(u.h || '').startsWith(FF.id)).tt, right = tt === 'UR8' ? dB : dC, wrong = tt === 'UR8' ? dC : dB;
+          const SG = await h.call('accountant', 'finSuggest', { id, day: h.today() }), wkOf = d => (SG.lines.find(l => l.svc === E.id && l.payee === d.id) || {}).wk;
+          const cov = (SG.wkHeld || []).filter(z => z.cov).map(z => [z.inv, z.wk]), covOk = cov.length === 2 && cov.some(c => c[0] === FF.id && c[1] === wkOf(right)) && cov.some(c => c[0] !== FF.id && c[1] === wkOf(wrong));
+          const rw = await accSave({ id: FF.id, day: h.today(), plan: id, lines: [nL(await exOf(id, wrong), 1)], note: 'غلط' }), a2 = amt(id);
+          const rr = await accSave({ id: FF.id, day: h.today(), plan: id, lines: [nL(await exOf(id, right), 1)], note: 'درست' }); await trig(id); const a3 = amt(id), o3 = (await once(id)).ok; /* o3: the other form still links A (gone, warned) — shown only */
+          const OF = [F1, F2][1 - which], ro = await accSave({ id: OF.id, day: h.today(), plan: id, lines: [nL(await exOf(id, wrong), 1)], note: 'درست ۲' }); await trig(id); const a4 = amt(id), o4 = (await once(id)).ok, w4 = AWa(id).filter(t => /صورتحساب دستی/.test(t)).length; /* only the W13 «person corrected» notice stays (amount unchanged), no held-unit warning */
+          R.push({ tar, which, ok: !rw.ok && rw.error.includes((SG.lines.find(l => l.wk === wkOf(right)) || {}).wkn || '@@') && a2 === a1 && rr.ok && a3 === a1 && a1 === 2 * P && covOk && ro.ok && a4 === a1 && o4 && !w4, tt, cov: covOk, o3, ro: ro.ok || ro.error, a4, o4, w4: AWa(id), rn: (SG.lines.find(l => l.wk === wkOf(right)) || {}).wkn, rw: rw.ok || rw.error, rr: rr.ok || rr.error, a1, a2, a3, x3: xA3(id) }); T0(); TB0(); TC0(); }
+        ok(R.length === 4 && R.every(r => r.ok), 'W17-2 (D2): two forms each holding one moved tooth — only the person who does a form\'s own tooth is linkable to it (the other refused, naming the right one), the patient keeps ' + 2 * P + ', each cover is shown on its own form', R);
+      } finally { T0(); TB0(); TC0(); }
+    });
+    /* page set-up for W17-3: W17-1's state before the relink (two = false) — F holds A's unit of UR8 (P), UR8 now B's, tariff 2P / B 300,000 */
+    await blk(async () => { T0(); TB(100000); const id = await mk('آزمایشی صفحه‌ی پیوند دوباره'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id);
+      const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id); setX(id, ['UR8'], dA.name, { UR8: dB.name }); await trig(id);
+      pidW17 = id; W17E = { E: E.id, P, dA: dA.id, dB: dB.id, f: F.id, wkB: (await exOf(id, dB)).wk }; });
     /* page set-up for W11-6: one form, two lines of one work (unit 1 P, unit 2 2P) */
     await blk(async () => { const id = await W10('آزمایشی صفحه‌ی دو ردیف'), e = await ext1(id); const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1), nL(e, 1)], note: 'دو ردیف' }); T0(); pidW11 = id; W11E = { E: E.id, P, dA: dA.id, fa: fa.id }; });
     /* page set-up for W10-6: A holds unit 1 (P), B unit 2 (2P); A voided — unit 1 is back on the automatic invoice */
@@ -1154,6 +1207,19 @@ try {
       ok(b.before.join() === P + '/500000,' + 2 * P + '/900000' && b.after.join() === 2 * P + '/900000' && dg(b.cell) === String(2 * P) && K.every(Boolean) && JSON.stringify(b.k0) === JSON.stringify(K) && JSON.stringify(b.k1) === JSON.stringify([K[1]]),
         'page W11-6: line 1 of two removed from the list\'s edit form — the line that stays shows its own ' + 2 * P + ' / 900,000 and every save sends the line keys back', { b, K });
       await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); }
+  });
+  /* W17-3 (page, verifier D1): form F holds A's recorded unit of UR8 (P / 500,000); UR8 is now B's (tariff 2P, B's share 300,000). F opened from the
+     invoice list, its line relinked to B's work in the «کار» list: the line now pays B and shows the unit's recorded P with B's share 300,000 — the
+     amount and share the server saves (W16: A's share at today's 900,000, the follow unit unknown to the page); the save sends B */
+  if (pidW17) await blk(async () => { const { P, E, dA, dB, f, wkB } = W17E, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0]; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
+    try { const { cx, p } = await login('accountant', 1400, 900, false);
+      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = FIN.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
+        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiDraw(); const l = FIN.inv.lines[i];
+        const keep = api; let sent = null; api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
+        const s = sent && sent.inv.lines.find(x => x.svc === E); return { wk: l.wk === wkB, payee: l.payee, amt: l._amt, fee: l._fee, sp: s && s.payee, swk: s && s.wk === wkB }; }, [h.today(), f, E, wkB]);
+      b.dA = dA; b.dB = dB; ok(b.wk && b.payee === dB && b.amt === P && b.fee === 300000 && b.sp === dB && b.swk, 'page W17-3: a held unit\'s line relinked to the assistant who now does its tooth pays him and shows the recorded ' + P + ' / 300,000 (what the server saves)', b);
+      await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); fb0 ? h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',${fb0.amount})`) : h.sql(`delete from fin_fee where svc='${E}' and payee='${dB}'`); }
   });
   /* round 2 page: a saved form opened for editing keeps its links and free marks even when «ذخیره» is pressed before the day's works have loaded
      (the save sends what is stored), and the removal question is asked in that window too */
