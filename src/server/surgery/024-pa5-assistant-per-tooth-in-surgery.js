@@ -342,16 +342,22 @@ async function finSuggest(db, req) {
       /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c; W10: h who bills it — a form id, «f:» + form id, «c», «a») — the page
          shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
       const LG = await wkuGet(db, String(req.id || ''), day); { (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
-        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {})); }); } /* W17: g — the unit's recorded share per person (pf; wkuOn) */
+        const ct = typeof l.wkt === 'string' ? l.wkt.split(',') : null; /* W20: o — a unit on a tooth its work no longer does (a line keeps such units last: wkuAssign) */
+        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {}, ct && u.tt && !ct.includes(u.tt) ? { o: 1 } : {})); }); } /* W17: g — the unit's recorded share per person (pf; wkuOn) */
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
       const WL = {}; (r.lines || []).forEach(l => { if (l && l.wk && !WL[l.wk]) WL[l.wk] = l; }); /* audit2 money W16 (CV): the tooth-aware cover, as finInvSave */
       /* audit2 money W17 (verifier round 16, D2): only units a live form holds count, and each cover is shown on the form whose unit stands for that tooth
          (the page of that form sees it as its own; every other form sees it held) — the first form holding the work only for the rest */
-      const FI = new Set(r.wkHeld.map(z => String(z.inv))), HO = wkHeldOff(LG, WL, h => FI.has(wkHOwner(h))), HU = new Set();
-      const WT = {}, fh = (k, u) => !!u.h && FI.has(wkHOwner(u.h)); Object.keys(WL).forEach(k => { WT[k] = String(WL[k].wkt || '').split(',').filter(Boolean); }); /* W18: the cover by recorded amount, as finInvSave / xlAuto */
-      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j), wkCoverAmt(LG, WT, fh, fh, wkCtOf(HO))).mv.forEach(m => { let n = m.n; const by = {};
+      const FI = new Set(r.wkHeld.map(z => String(z.inv))), HU = new Set();
+      /* W20: the placement xlAuto makes (wkView / wkPlace on a copy of the ledger with every live form): HO — the extra held units with the sibling that does
+         exactly their tooth (P1) */
+      const FV = (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results.map(v => ({ h: String(v.id), no: Number(v.no) || 0, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] }));
+      const VW = Object.keys(LG).length ? await wkView(db, LG, r, wkuForms(FV)) : { P: { HW: [] } }, HWA = VW.P.HW.filter(w => FI.has(wkHOwner(w.h)));
+      const HO = HWA.filter(w => w.j).map(w => ({ k: w.k, j: w.j, n: Number(w.n), h: String(w.h || ''), f: wkHOwner(w.h), t: w.t }));
+      /* W20 (owner policy P1): only the exact-tooth cover, as finInvSave / xlAuto */
+      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j), k => HWA.filter(w => w.k === k).length).mv.forEach(m => { let n = m.n; const by = {};
         HO.forEach((x, i) => { if (n > 0 && !HU.has(i) && x.k === m.k && x.j === m.j) { HU.add(i); n--; by[x.f] = (by[x.f] || 0) + 1; } }); if (n > 0) by[F1[m.k]] = (by[F1[m.k]] || 0) + n;
         Object.keys(by).forEach(inv => r.wkHeld.push({ inv, wk: m.j, qty: by[inv], fr: 0, cov: m.k })); });
       /* audit2 money W17 (D1): a held unit on a tooth its work no longer does follows that tooth when its form releases it (its line relinked to the
@@ -363,8 +369,15 @@ async function finSuggest(db, req) {
           /* audit2 money W18 (verifier round 17, Q1): n — this held unit; hu — every unit its holder (the form line / free mark) has of that work, number order,
              priced for this person: a line that keeps FEWER units than it held keeps its lowest numbers (wkPlace), so the highest go — a held unit on a
              gone tooth goes itself, or (a kept one) swaps teeth with a released unit that then follows the tooth with ITS recorded amount (the page's fiUA) */
-          const hu = Object.values(LG[x.k] || {}).filter(w => Number(w.n) >= 1 && w.svc && String(w.h || '') === x.h).sort((p, q) => p.n - q.n).map(one);
-          (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, n: Number(x.n), hu, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); } }
+          /* W20: in the order the holder keeps them (wkuAssign / wkPlace: the units on a tooth the work still does first, then number order) */
+          const ct = String((WL[x.k] || {}).wkt || '').split(','), hu = Object.values(LG[x.k] || {}).filter(w => Number(w.n) >= 1 && w.svc && String(w.h || '') === x.h).sort((p, q) => (ct.includes(p.tt) ? 0 : 1) - (ct.includes(q.tt) ? 0 : 1) || p.n - q.n).map(one);
+          (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, n: Number(x.n), hu, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); }
+      /* audit2 money W20 (owner policy P6): wkSvcW — [{inv, no, wk, t}] a person's form line that still bills its recorded unit with the work's OLD service
+         (the work's service / brand changed in the session); the page shows it on that form until the line is saved with the work's service */
+      r.wkSvcW = []; if (FI.size) { const SN = {}, SP = {}; (await db.prepare('SELECT id, name, price FROM fin_svc').all()).results.forEach(x => { SN[x.id] = x.name || ''; SP[x.id] = Number(x.price) || 0; });
+        (await db.prepare(`SELECT id, no, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results.forEach(v => (parse(v.lines, []) || []).forEach((z, i) => {
+          if (!z || !z.wk || !WL[z.wk]) return; const hl = wkuHL(v.id, z, i), t = wkSvcChg(z, Object.values(LG[z.wk] || {}).filter(u => Number(u.n) >= 1 && String(u.h || '') === hl), WL[z.wk], SN, SP);
+          if (t) r.wkSvcW.push({ inv: v.id, no: Number(v.no) || 0, wk: z.wk, t }); })); } }
   } catch (e) { console.error('wk finSuggest', e && e.message); }
   return r;
 }

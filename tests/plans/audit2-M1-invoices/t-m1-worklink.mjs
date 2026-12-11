@@ -283,11 +283,12 @@ try {
     setS(['UR8', 'UL8', 'LR8'], ['UR5', 'UL5'], { UL8: dB.name }); await trig(id); /* (b) UL8 was done by another assistant */
     const S2 = await sug(id), X2 = KW(S2, 'EXT IMPLANT'), F2 = live(id).find(v => v.id === a.id), o2 = await once(id), xa = X2.find(l => l.payee === dA.id), xb = X2.find(l => l.payee === dB.id);
     const ex = live(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0);
-    ok(xa && xb && xa.wk === X[0].wk && xa.qty === 2 && xb.qty === 1 && xb.wk !== xa.wk && !F2.wkw && ex === 3 && o2.ok,
-      'W4-1 (b): one tooth moved to another assistant — the first assistant\'s work keeps its id (2, held by the form), the second\'s is its own work billed once: 3 extractions billed for 3', [X2.map(l => [l.wk, l.qty, l.payee]), F2.wkw, ex, o2.bad]);
+    /* W20 (P1, «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»): the form's unit of UL8 stays with the form and covers B's UL8 (its exact tooth), warned; LR8 keeps its own unit */
+    ok(xa && xb && xa.wk === X[0].wk && xa.qty === 2 && xb.qty === 1 && xb.wk !== xa.wk && F2.wkw && F2.wkw.some(t => /عوض شده/.test(t)) && ex === 3 && JSON.stringify(o2.bad.map(b => [b[1], b[2]]).sort()) === '[[1,0],[2,3]]',
+      'W4-1 (b): one tooth moved to another assistant — the first assistant\'s work keeps its id; the form\'s unit of that tooth covers the second\'s work (exact tooth, warned): 3 extractions billed for 3', [X2.map(l => [l.wk, l.qty, l.payee]), F2.wkw, ex, o2.bad]);
     setS(['UR8'], ['UR5', 'UL5']); await trig(id); /* (c) two extractions taken out again */
     const F3 = live(id).find(v => v.id === a.id), ex3 = autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).length;
-    ok(F3.wkw && F3.wkw.some(t => /EXT IMPLANT/.test(t) && /2/.test(t)) && ex3 === 0, 'W4-1 (c): extractions taken out — the form holding more than were done gets the lasting warning; nothing else billed', [F3.wkw, ex3]);
+    ok(F3.wkw && F3.wkw.some(t => /EXT IMPLANT/.test(t) && /دندانش دیگر انجام نشده/.test(t) && /UL8/.test(t)) && ex3 === 0, 'W4-1 (c): extractions taken out — the form holding more than were done gets the lasting warning; nothing else billed', [F3.wkw, ex3]);
   });
   /* W4-2: a doctor's correction (m42d) that fails puts the old session back with its own save time — every work keeps its id; the form linked to the
      session still holds it (no false «gone» warning, nothing billed again) */
@@ -349,7 +350,7 @@ try {
     const n1 = await accSave({ id: '', day: h.today(), plan: id, lines: [Object.assign(lnQ([xb])[0], { price: '' })], note: 'دوباره B' });
     ok(n1.ok === false && extU(id) === 2, 'W5-2 (a): a new form linking B\'s covered unit is refused (never billed twice)', n1);
     const s1 = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(F.lines), note: 'بدون اصلاح' });
-    ok(s1.ok === false && /عوض شده/.test(s1.error || '') && (s1.error || '').includes(xb.wkn), 'W5-2 (a): saving the form again with A × 2 is refused with a Persian hint to give the extra unit to B\'s work', s1);
+    ok(s1.ok === true && extU(id) === 2 && live(id).find(v => v.id === a.id).total === F0.total, 'W5-2 (a) / W20 P2: saving the form again unchanged (A × 2, its extra unit covering B) is accepted — nothing added, nothing billed twice', s1);
     const ls = await h.call('accountant', 'finInvList', { from: h.today(), to: h.today() }), li = (ls.items || []).find(v => v.id === a.id);
     ok(li && li.wkw && /عوض شده/.test(li.wkw), 'W5-2 (a): the invoice list carries the warning', li && li.wkw);
     setX(id, ['UR8', 'UL8', 'LR8'], dA.name, { UL8: dB.name, LR8: dB.name }); await trig(id); /* (b) then a forgotten extraction by B added */
@@ -962,8 +963,8 @@ try {
         const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 2)], note: 'دو' }); TT(2, 900000); setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const x0 = xAll(id);
         setX(id, ['UR8', 'UL8', 'LR8'], dA.name, { UL8: dB.name }); await trig(id); const x1 = xAll(id), F1 = Fx(id, fa.id), w1 = heldW(id);
         setX(id, ['UR8', 'UL8', 'LR8'], dA.name); await trig(id); const x2 = xAll(id), F2 = Fx(id, fa.id);
-        ok(fa.ok && x0 === 'خودکار:1,' + 2 * P + ',900000,A | حسابدار تست:2,' + 2 * P + ',1000000,A' && /^خودکار:1,10000000,\d+,B \| حسابدار تست:2,10000000,1000000,A$/.test(x1.split(String(2 * P)).join('10000000')) && !F1.wkw && !w1 && x2 === x0 && !F2.wkw && (await once(id)).ok,
-          'W14-6: a form holding A × 2 keeps standing for A\'s two teeth when one of its teeth goes to B — B billed ' + 2 * P + ', the patient\'s ' + 4 * P + ' unchanged, back exactly', { x0, x1, w: F1.wkw, x2 });
+        ok(fa.ok && x0 === 'خودکار:1,' + 2 * P + ',900000,A | حسابدار تست:2,' + 2 * P + ',1000000,A' && x1 === x0 && F1.wkw && F1.wkw.some(t => /عوض شده/.test(t)) && x2 === x0 && !F2.wkw && (await once(id)).ok,
+          'W14-6 / W20 P1: a form holding A × 2 keeps its unit of the tooth that goes to B and covers B (exact tooth, warned) — the patient\'s ' + 4 * P + ' unchanged, back exactly', { x0, x1, w: F1.wkw, x2 });
       } finally { T0(); }
     });
     /* W14-7 (one save == two saves): from the W10 set-up the final state UR8 → B, UL8 stays A, LR8 new for B reached in one save, or UR8 first then LR8 */
@@ -992,8 +993,8 @@ try {
           setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const who = hold === 'A' ? dA : dB, e = (await sug(id)).find(l => l.svc === E.id && l.payee === who.id);
           const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'ف' }), F0 = ln2(Fx(id, fa.id)); TT(2, 900000); TB(300000); await trig(id); const t0 = tot(id), x0 = xAll(id);
           setX(id, ['UR8', 'UL8'], dA.name, { UR8: dB.name }); await trig(id); const t1 = tot(id), x1 = xAll(id), u1 = TTu(id), F1 = ln2(Fx(id, fa.id)); await trig(id);
-          R.push({ hold, ok: fa.ok && t0 === 2 * P + '/600000' && t1 === t0 && F1 === F0 && u1 === ['UL8:' + P, 'UR8:' + P].sort().join() && xAll(id) === x1 && !heldW(id) && (await once(id)).ok, t0, x0, t1, x1, u1, F0, F1 }); T0(); TB0(); }
-        ok(R.length === 2 && R.every(r => r.ok), 'W15-1 (SW-A / SW-B): A and B swap teeth while a form holds either unit — the patient\'s ' + 2 * P + ' and the shares 600,000 never change', R);
+          R.push({ hold, ok: fa.ok && t0 === 2 * P + '/600000' && t1.split('/')[0] === String(2 * P) && t1 === (hold === 'A' ? 2 * P + '/1400000' : 2 * P + '/400000') && F1 === F0 && u1 === ['UL8:' + P, 'UR8:' + P].sort().join() && xAll(id) === x1, t0, x0, t1, x1, u1, F0, F1 }); T0(); TB0(); }
+        ok(R.length === 2 && R.every(r => r.ok), 'W15-1 / W20 P1+P3: A and B swap teeth while a form holds either unit — the patient\'s ' + 2 * P + ' never changes; each tooth\'s recorded unit goes with the tooth (the form keeps its own, covering the exact tooth), the new person\'s share', R);
       } finally { T0(); TB0(); }
     });
     /* W15-2 (verifier R1 / R2): a tooth number corrected for the SAME assistant after a tariff rise is not a new unit — the recorded amount and share stay,
@@ -1007,9 +1008,9 @@ try {
         TT(2, 900000); setX(id2, ['UR8', 'LL8'], dA.name); await trig(id2); const s1 = tot(id2), v1 = TTu(id2), w2 = AWa(id2);
         const id3 = await mk('آزمایشی حذف و افزودن دو ذخیره'); T0(); await h.must('surgery', 'surgSave', surgQ(id3)); setX(id3, ['UR8', 'UL8'], dA.name); await trig(id3);
         TT(2, 900000); setX(id3, ['UR8'], dA.name); await trig(id3); setX(id3, ['UR8', 'LL8'], dA.name); await trig(id3); const r1 = tot(id3), v3 = TTu(id3);
-        ok(t0 === P + '/500000' && t1 === t0 && u1 === 'UL8:' + P && !w1.length && t2 === 3 * P + '/1400000' && u2 === ['LL8:' + 2 * P, 'UL8:' + P].sort().join()
-          && s0 === 2 * P + '/1000000' && s1 === s0 && v1 === ['LL8:' + P, 'UR8:' + P].sort().join() && !w2.length && r1 === 3 * P + '/1400000' && v3 === ['LL8:' + 2 * P, 'UR8:' + P].sort().join() && (await once(id)).ok && (await once(id2)).ok,
-          'W15-2 (R1/R2): a corrected tooth number keeps the recorded ' + P + ' / 500,000 (one tooth and one of two), a later new tooth is today\'s ' + 2 * P + '; removed then added in two saves: today\'s', { t0, t1, u1, w1, t2, u2, s0, s1, v1, w2, r1, v3 });
+        ok(t0 === P + '/500000' && t1 === 2 * P + '/900000' && u1 === 'UL8:' + 2 * P && !w1.length && t2 === 4 * P + '/1800000' && u2 === ['LL8:' + 2 * P, 'UL8:' + 2 * P].sort().join()
+          && s0 === 2 * P + '/1000000' && s1 === 3 * P + '/1400000' && v1 === ['LL8:' + 2 * P, 'UR8:' + P].sort().join() && !w2.length && r1 === 3 * P + '/1400000' && v3 === ['LL8:' + 2 * P, 'UR8:' + P].sort().join() && (await once(id)).ok && (await once(id2)).ok,
+          'W15-2 / W20 P3: a tooth number changed is that tooth removed and another done — today\'s ' + 2 * P + ' in one save as in two (a unit is the record of its tooth); the tooth kept keeps ' + P, { t0, t1, u1, w1, t2, u2, s0, s1, v1, w2, r1, v3 });
       } finally { T0(); }
     });
     /* W15-3 (verifier D1 / R3 / D6; design point 2): EXT IMPLANT recorded for A, then the service deactivated, then the tooth given to B (whose work was
@@ -1054,8 +1055,9 @@ try {
           if (two) { setX(id, ['UR8', 'LL8'], dA.name, { LL8: dB.name }); await trig(id); }
           setX(id, ['UL8', 'LL8'], dA.name, { LL8: dB.name }); await trig(id); const t1 = tot(id), x1 = xA3(id), u1 = UT3(id), w1 = AWa(id); await trig(id);
           R.push({ two, t0, t1, x1, u1, w1, st: xA3(id) === x1, o: (await once(id)).ok }); T0(); TB0(); }
-        ok(R.every(r => r.t0 === 2 * P + '/600000' && r.t1 === r.t0 && !r.w1.length && r.st && r.o) && R[0].x1 === R[1].x1 && R[0].u1 === R[1].u1 && R[0].u1 === ['A:UL8:' + P + ':500000', 'B:LL8:' + P + ':100000'].sort().join(),
-          'W16-1 (P1): two tooth corrections in one save keep each person\'s recorded unit (' + 2 * P + ' / 600,000, no warning) — one save equals two saves', R);
+        ok(R.every(r => r.t0 === 2 * P + '/600000' && r.st && r.o) && !R[1].w1.length && R[0].w1.some(t => /عوض شده/.test(t)) && R[0].t1 === 3 * P + '/1200000' && R[0].u1 === ['A:UL8:' + P + ':900000', 'B:LL8:' + 2 * P + ':300000'].sort().join()
+          && R[1].t1 === 4 * P + '/1200000' && R[1].u1 === ['A:UL8:' + 2 * P + ':900000', 'B:LL8:' + 2 * P + ':300000'].sort().join(),
+          'W16-1 / W20 P3: B\'s UL8 unit follows UL8 to A (' + P + ', A\'s share), LL8 is new (' + 2 * P + '); in two saves UL8 is first removed (W9: today\'s tariff when done again)', R);
       } finally { T0(); TB0(); }
     });
     /* W16-2 (verifier CV / fuzz seed 7): three assistants of one session, A UR8, B UL8, C LR8, each at P (500,000 / 100,000 / 200,000); a person's form
@@ -1151,13 +1153,13 @@ try {
       if (kind === 'eq') { setX(id, ['UR8', 'UL8'], dA.name); await trig(id); } else { setX(id, ['UL8'], dA.name); await trig(id); TT(2, 900000); setX(id, ['UL8', 'UR8'], dA.name); await trig(id); }
       const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2)], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id);
       setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); return { id, F }; };
-    const Q1X = { eq: { a: P, b: P, t: 2 * P }, swap: { a: P, b: 2 * P, t: 3 * P } };
+    const Q1X = { eq: { a: P, b: P, t: 2 * P, fa: 500000 }, swap: { a: 2 * P, b: P, t: 3 * P, fa: 900000 } }; /* W20: the line keeps the unit of the tooth its work still does (UR8), UL8's unit goes with UL8 */
     await blk(async () => { const R = [];
       try { for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی کم کردن ' + kind), t0 = amt(id), S = await exOf(id, dB);
           const FS = live(id).find(v => v.id === F.id), L = stL(FS); L[0].qty = 1; L[0].amtFix = undefined; L.push(nL(S, 1));
           const r = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: L, note: 'کم' }); await trig(id); const f1 = fx(id, F.id), t1 = amt(id), X = Q1X[kind];
           const lu = h.sql(`select sum(amt) s from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1 and h like '${F.id}%'`)[0].s, o = (await once(id)).ok;
-          R.push({ kind, ok: r.ok && t0 === X.t && t1 === X.t && f1 === '1,' + X.a + ',500000,A;1,' + X.b + ',300000,B' && Number(lu) === X.a + X.b && o, t0, t1, f1, lu, r: r.ok || r.error }); T0(); TB0(); }
+          R.push({ kind, ok: r.ok && t0 === X.t && t1 === X.t && f1 === '1,' + X.a + ',' + X.fa + ',A;1,' + X.b + ',300000,B' && Number(lu) === X.a + X.b && o, t0, t1, f1, lu, r: r.ok || r.error }); T0(); TB0(); }
         ok(R.every(r => r.ok), 'W18-2 (Q1): a form line lowered 2 → 1 gives up its unit on the gone tooth to the assistant who does it now at the unit\'s recorded amount (a swapped unit carries ITS amount); the total is unchanged', R);
       } finally { T0(); TB0(); }
     });
@@ -1180,12 +1182,14 @@ try {
           let t2 = t1, fr = null; const aY = aOf(Y).join(), aC = aOf('C').join();
           if (path === 'fixC' || path === 'fixA') { const r = await accSave({ id: F.id, day: h.today(), plan: id, lines: [nL(wkO(path === 'fixC' ? 'C' : 'A'), 1)], note: 'اصلاح' }); await trig(id); fr = r.ok || r.error; t2 = amt(id); }
           if (path === 'void') { const r = await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' }); await trig(id); fr = r.ok || r.error; t2 = amt(id); }
-          const okp = path === 'no-add' ? t1 === P && cov.length === 1 && cov[0] === wkO('A').wk && w1.some(t => /برداشته شد/.test(t))
-            : path === 'dif' ? t1 === 3 * P && !cov.length && aC === String(2 * P) && w1.some(t => /فرق دارد/.test(t)) && FW.some(t => /فرق دارد/.test(t))
-            : t1 === 3 * P && t2 === 3 * P && aY === String(2 * P) && cov.length === 1 && cov[0] === wkO(X).wk && w1.some(t => /برداشته شد/.test(t) && t.includes(wkO(X).wkn || '@@')) && (fr === null || fr === true)
-              && (path !== 'rm-first' || mid === P) && (path !== 'add-first' || mid === 4 * P);
+          /* W20 (P1 / P2): B's held unit of UL8 (nobody does it) covers nobody — the form keeps billing it (+P), the form and the automatic invoice say so; every fix gives 3P */
+          const p2 = FW.some(t => /دندانش دیگر انجام نشده/.test(t)) && w1.some(t => /دندانش دیگر انجام نشده/.test(t));
+          const okp = path === 'no-add' ? t1 === 2 * P && !cov.length && p2
+            : path === 'dif' ? t1 === 3 * P && !cov.length && aC === String(2 * P) && p2
+            : (['fixC', 'fixA', 'void'].includes(path) ? t2 === 3 * P : t2 === 4 * P) && t1 === 4 * P && aY === String(2 * P) && !cov.length && p2 && (fr === null || fr === true)
+              && (path !== 'rm-first' || mid === 2 * P) && (path !== 'add-first' || mid === 4 * P);
           R.push({ path, ok: F.ok && okp, mid, t1, t2, fr, cov: cov.length, x: xA3(id), w1: w1.length, fw: FW.length }); T0(); TB0(); TC0(); }
-        ok(R.length === 9 && R.every(r => r.ok), 'W18-3 (CV2): a held unit whose tooth nobody does stands for the sibling with ITS recorded amount (or none), never drops a line of another amount — the patient keeps ' + 3 * P + ' on every path, warned, fixes agree', R.filter(r => !r.ok));
+        ok(R.length === 9 && R.every(r => r.ok), 'W18-3 / W20 P2: a held unit whose tooth nobody does covers nobody — the form keeps billing it (' + 4 * P + ' on every path, the same in one save or several), warned on the form and the automatic invoice; every fix gives ' + 3 * P, R.filter(r => !r.ok));
       } finally { T0(); TB0(); TC0(); }
     });
     /* W19-1 (verifier round 18: CV2 not closed — the recorded-amount rule on every cover path). EXT tariff P; then 2P, C's new tooth recorded at 2P on
@@ -1207,9 +1211,99 @@ try {
           const t1 = amt(id), w1 = AWa(id), FW = (live(id).find(v => v.id === fA.id) || {}).wkw || [], aC = (autoOf(id)[0] || { lines: [] }).lines.filter(l => l.svc === E.id && NM3(l.payee) === 'C').map(l => l.amt).join(), x1 = xA3(id);
           await trig(id); const t2 = amt(id), SG = await h.call('accountant', 'finSuggest', { id, day: h.today() });
           const want = path === 'gen' ? 5 * P : 4 * P, dif = w1.some(t => /فرق دارد/.test(t) && t.includes((x => x.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]))(String(2 * P).replace(/\B(?=(\d{3})+(?!\d))/g, '٬'))));
-          R.push({ path, ok: !!fA.ok && t1 === want && t2 === t1 && xA3(id) === x1 && aC === String(2 * P) && (path === 'ctl' || dif) && (path === 'ctl' || FW.some(t => /فرق دارد/.test(t))) && !!SG.ok, t1, t2, aC, dif, fw: FW.length, x1 }); T0(); TB0(); TC0(); }
-        ok(R.length === 4 && R.every(r => r.ok), 'W19-1 (CV2 on every path): a held unit never covers a sibling whose recorded unit has another amount — after a pref cover (rx1 / pref == ctl 4P) and when its pref has no free unit (gen 5P, warned); C\'s recorded 2P line stays billed', R.filter(r => !r.ok));
+          R.push({ path, ok: !!fA.ok && t1 === want && t2 === t1 && xA3(id) === x1 && aC === String(2 * P) && (path === 'ctl' || (w1.some(t => /دندانش دیگر انجام نشده/.test(t)) && FW.some(t => path === 'gen' ? /عوض شده/.test(t) : /دندانش دیگر انجام نشده/.test(t)))) /* gen: A's form covers B's UL8 (exact tooth); F2's LL8 is the extra unit */ && !!SG.ok, t1, t2, aC, dif, fw: FW.length, x1 }); T0(); TB0(); TC0(); }
+        ok(R.length === 4 && R.every(r => r.ok), 'W19-1 / W20 P1+P2: a held unit covers only the sibling that does exactly its tooth (rx1 / pref == ctl 4P; gen 5P), a held unit whose tooth nobody does is billed by its form, warned; C\'s recorded 2P line stays billed', R.filter(r => !r.ok));
       } finally { T0(); TB0(); TC0(); }
+    });
+    /* ===== W20 (owner policy P1–P7, «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»): a recorded unit is the record of its tooth; a person's form keeps
+       its units (their tooth never rewritten); an extra held unit covers only the sibling that does exactly its tooth (P1) or nobody — then its form keeps
+       billing it, warned on the form and the automatic invoice (P2); the money depends only on the final state (P3) ===== */
+    const J = JSON.stringify, faN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '٬').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), P2W = /دندانش دیگر انجام نشده/, fW = (id, fid) => (live(id).find(v => v.id === fid) || {}).wkw || [];
+    /* W20-1 (verifier round 19 (i)/(ii)): A does UR8 + UL8, B LL8 (P); F1 A × 2; UL8 → B; F2 B × 1; tariff 2P; LL8 removed and C LR8 added — in ONE save or
+       C first then LL8 removed: the same invoices and units (W19: 15,000,000 vs 25,000,000 — the hp cover depended on the order); F2's unit of LL8 (nobody
+       does it) is billed by F2, warned on F2 and the automatic invoice; C's LR8 is on the automatic invoice at 2P */
+    await blk(async () => { const R = []; if (!dC) throw new Error('W20-1 needs a third doctor');
+      try { for (const two of [false, true]) { T0(); TB(100000); TC(200000); const id = await mk('آزمایشی ترتیب بازبین ' + two); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UR8: 'A', UL8: 'A', LL8: 'B' }); await trig(id); const f1 = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2)], note: 'F1' }); await trig(id);
+          apply3(id, { UR8: 'A', UL8: 'B', LL8: 'B' }); await trig(id); const f2 = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dB), 1)], note: 'F2' }); await trig(id);
+          TT(2, 900000); if (two) { apply3(id, { UR8: 'A', UL8: 'B', LL8: 'B', LR8: 'C' }); await trig(id); }
+          apply3(id, { UR8: 'A', UL8: 'B', LR8: 'C' }); await trig(id); const t1 = tot(id), x1 = xA3(id), u1 = UT3(id); await trig(id);
+          const aC = (autoOf(id)[0] || { lines: [] }).lines.filter(l => l.svc === E.id && NM3(l.payee) === 'C').map(l => l.amt).join();
+          R.push({ two, f: !!(f1.ok && f2.ok), t1, x1, u1, aC, st: xA3(id) === x1 && tot(id) === t1, w2: fW(id, f2.id).some(t => P2W.test(t) && /LL8/.test(t)), w1f: fW(id, f1.id), wa: AWa(id).some(t => P2W.test(t) && t.includes(faN(P))) }); T0(); TB0(); TC0(); }
+        ok(R.every(r => r.f && r.st && r.w2 && r.wa && r.aC === String(2 * P) && r.t1.split('/')[0] === String(5 * P)) && R[0].x1 === R[1].x1 && R[0].u1 === R[1].u1 && R[0].t1 === R[1].t1,
+          'W20-1 (P2/P3): one save == two saves (' + 5 * P + '), the held unit of a tooth nobody does is billed by its form, warned on the form and the automatic invoice', R);
+      } finally { T0(); TB0(); TC0(); }
+    });
+    /* W20-2 (P3, permanent seeded property test): random sessions (teeth UR8 UL8 LL8 LR8 UR7, assistants A B C), forms holding some units, a tariff rise,
+       then the final state reached in ONE save or through random intermediate saves (a tooth done at the start and at the end is never taken out on the way:
+       W9 — a tooth taken out and done again later is a new tooth at today's tariff) — the invoices (amount, share, person, by form) and the ledger (person,
+       amount, share, holder) are identical, and every done tooth is billed */
+    const rng = sd => () => { sd |= 0; sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const TS5 = ['UR8', 'UL8', 'LL8', 'LR8', 'UR7'], PS3 = ['A', 'B', 'C'], PD3 = () => ({ A: dA, B: dB, C: dC });
+    const genS = seed => { const r = rng(seed), pick = a => a[Math.floor(r() * a.length)], S0 = {}; TS5.forEach(t => { if (r() < 0.6) S0[t] = pick(PS3); }); if (!Object.keys(S0).length) S0.UR8 = 'A';
+      const cnt = p => Object.values(S0).filter(x => x === p).length, forms = PS3.filter(p => cnt(p) && r() < 0.6).map(p => ({ p, q: 1 + Math.floor(r() * cnt(p)) })); if (!forms.length) forms.push({ p: S0[Object.keys(S0)[0]], q: 1 });
+      const S1 = {}; TS5.forEach(t => { if (S0[t]) { if (r() < 0.75) S1[t] = pick(PS3); } else if (r() < 0.35) S1[t] = pick(PS3); }); if (!Object.keys(S1).length) S1[Object.keys(S0)[0]] = pick(PS3);
+      const mids = [], nm = 1 + Math.floor(r() * 2); for (let i = 0; i < nm; i++) { const M = {}; TS5.forEach(t => { const a = S0[t], b = S1[t]; if (a && b) M[t] = pick(PS3); else if ((a || b) && r() < 0.5) M[t] = pick(PS3); }); if (!Object.keys(M).length) Object.assign(M, S1); mids.push(M); }
+      return { S0, forms, S1, mids }; };
+    const snapS = (id, FN) => { const fn = x => FN[x] || (x === 'a' || x === 'c' ? x : 'x');
+      const inv = live(id).map(v => (v.by === 'خودکار' ? 'AUTO' : FN[v.id] || '?') + ':' + v.lines.filter(l => l.svc === E.id).map(l => [l.qty, l.amt, l.fee, NM3(l.payee)].join(',')).sort().join(';')).sort().join(' | ');
+      const lg = h.sql(`select amt, fee, h, payee from wk_unit where plan='${id}' and svc='${E.id}' and n>=1`).map(u => [NM3(u.payee), u.amt, u.fee, fn(String(u.h || '').replace(/^f:/, '').split('#')[0])].join(':')).sort().join(' ');
+      const bq = live(id).flatMap(v => v.lines).filter(l => l.svc === E.id).reduce((a, l) => a + Number(l.qty), 0); return { inv, lg, bq }; };
+    const runS = async (sc, multi, tag) => { T0(); TB(100000); TC(200000); const id = await mk('آزمایشی ترتیب تصادفی ' + tag); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, sc.S0); await trig(id); const FN = {};
+      for (const fm of sc.forms) { const e = await exOf(id, PD3()[fm.p]), r = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, fm.q)], note: 'F' + fm.p }); if (!r.ok) throw new Error('form ' + fm.p + ' ' + r.error); FN[r.id] = 'F' + fm.p; await trig(id); }
+      TT(2, 900000); TB(300000); TC(400000); if (multi) for (const M of sc.mids) { apply3(id, M); await trig(id); }
+      apply3(id, sc.S1); await trig(id); await trig(id); return Object.assign(snapS(id, FN), { done: Object.keys(sc.S1).length }); };
+    await blk(async () => { const R = []; if (!dC) throw new Error('W20-2 needs a third doctor');
+      try { for (const seed of [2, 3, 4, 7, 8, 11, 18, 25]) { const sc = genS(seed), a = await runS(sc, false, seed + 'a'), b = await runS(sc, true, seed + 'b');
+          R.push({ seed, ok: a.inv === b.inv && a.lg === b.lg && a.bq >= a.done, sc, a, b }); T0(); TB0(); TC0(); }
+        ok(R.every(r => r.ok), 'W20-2 (P3 property, 8 seeds): one save == several saves — identical invoices, shares and ledger; every done tooth billed', R.filter(r => !r.ok));
+      } finally { T0(); TB0(); TC0(); }
+    });
+    /* W20-3 (P2): A does UR8 + UL8 (P); F A × 2; UL8 taken out (nobody does it) — F keeps billing 2P, warned; a list re-save of F unchanged is accepted (it
+       keeps the extra unit, adds none); F lowered to A × 1 is accepted (P, the warning gone); raising it again to A × 2 (a NEW unit of a tooth nobody does) is refused */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی واحد بی‌دندان'); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id);
+        const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2)], note: 'F' }); await trig(id); apply3(id, { UR8: 'A' }); await trig(id);
+        const t0 = amt(id), w0 = fW(id, F.id).some(t => P2W.test(t)), wa0 = AWa(id).some(t => P2W.test(t)) || !autoOf(id).length;
+        const F1 = live(id).find(v => v.id === F.id), r1 = await accSave({ id: F.id, no: F1.no, day: h.today(), plan: id, lines: stL(F1), note: 'دوباره' }); await trig(id); const t1 = amt(id);
+        const F2 = live(id).find(v => v.id === F.id), L2 = stL(F2); L2[0].qty = 1; L2[0].amtFix = undefined; const r2 = await accSave({ id: F.id, no: F2.no, day: h.today(), plan: id, lines: L2, note: 'کم' }); await trig(id);
+        const t2 = amt(id), w2 = fW(id, F.id).some(t => P2W.test(t)), F3 = live(id).find(v => v.id === F.id), L3 = stL(F3); L3[0].qty = 2; L3[0].amtFix = undefined;
+        const r3 = await accSave({ id: F.id, no: F3.no, day: h.today(), plan: id, lines: L3, note: 'زیاد' }); await trig(id);
+        ok(F.ok && t0 === 2 * P && w0 && wa0 && r1.ok && t1 === 2 * P && r2.ok && t2 === P && !w2 && r3.ok === false && amt(id) === P && (await once(id)).ok,
+          'W20-3 (P2): a held unit of a tooth nobody does stays billed by its form (warned); a re-save keeping it is accepted, lowering it is accepted, adding a new one is refused', { t0, w0, wa0, r1: r1.ok || r1.error, t1, r2: r2.ok || r2.error, t2, w2, r3: r3.ok || r3.error });
+      } finally { T0(); }
+    });
+    /* W20-4 (P4): A does UR8 (P, recorded); tariff 2P; A also does UL8 (not yet recorded); a form A × 2 with a TYPED price 3P — the ledger records UL8 at
+       today's 2P (never the typed 3P); after a void the automatic invoice bills the ledger: P + 2P */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی مبلغ تایپی واحد تازه'); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A' }); await trig(id); TT(2, 900000); apply3(id, { UR8: 'A', UL8: 'A' });
+        const e = await exOf(id, dA), F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 2, { price: 3 * P, amtFix: undefined })], note: 'تایپی' }); await trig(id);
+        const lu = h.sql(`select amt from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1 order by amt`).map(u => u.amt).join();
+        const v = await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' }); await trig(id);
+        ok(F.ok && lu === [P, 2 * P].join() && v.ok && amt(id) === 3 * P, 'W20-4 (P4): a typed amount on a form line never becomes the recorded amount of a new unit (today\'s ' + 2 * P + '); after a void the automatic invoice bills ' + 3 * P, { F: F.ok || F.error, lu, a: amt(id) });
+      } finally { T0(); }
+    });
+    /* W20-5 (P5): a form line A × 1 with a TYPED share 300,000; A's share in the table rises to 900,000; a list / Excel re-save of the unchanged line (no
+       feeFix sent) keeps the amount and the share 300,000 exactly (before W20: today's table, 900,000) */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی سهم تایپی'); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A' }); await trig(id);
+        const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1, { feeFix: 300000 })], note: 'سهم' }); await trig(id); const f0 = fx(id, F.id);
+        TT(1, 900000); const FS = live(id).find(v => v.id === F.id), r = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: stL(FS), note: 'دوباره' }); await trig(id); const f1 = fx(id, F.id);
+        ok(F.ok && f0 === '1,' + P + ',300000,A' && r.ok && f1 === f0, 'W20-5 (P5): a list re-save of an unchanged line keeps its amount and share (300,000), whatever the table says now', { f0, f1, r: r.ok || r.error });
+      } finally { T0(); }
+    });
+    /* W20-6 (P6): the implant UR6's brand is Korean; a form holds its line; the session changes the brand to Italian — the form line is not changed, the form,
+       the automatic invoice and finSuggest (wkSvcW) say so (old → new, the difference); re-saving the line with the work's new service clears it */
+    await blk(async () => {
+      try { const setB = (id, t, g, b) => { const gg = sesOf(id), z = gg.sessions[gg.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.imp[t] = Object.assign({}, z.imp[t], { g, b }); putSurg(id, gg); };
+        const id = await mk('آزمایشی برند عوض'); await h.must('surgery', 'surgSave', surgQ(id)); setB(id, 'UR6', 'ko', 'IZEN'); await trig(id);
+        const e = (await sug(id)).find(l => l.wk && /UR6/.test(l.wk)), F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'F' }); await trig(id); const L0 = J(live(id).find(v => v.id === F.id).lines);
+        setB(id, 'UR6', 'it', 'Megagen'); await trig(id); const e1 = (await sug(id)).find(l => l.wk && /UR6/.test(l.wk)), SG = await h.call('accountant', 'finSuggest', { id, day: h.today() });
+        const L1 = J(live(id).find(v => v.id === F.id).lines), w1 = fW(id, F.id).some(t => /خدمتِ این کار در جلسه/.test(t)), wa = AWa(id).some(t => /خدمتِ این کار در جلسه/.test(t)), ws = (SG.wkSvcW || []).some(z => z.inv === F.id);
+        const FS = live(id).find(v => v.id === F.id), r = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: [Object.assign(nL(e1, 1), { wkl: FS.lines[0].wkl })], note: 'برند' }); await trig(id);
+        const SG2 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), w2 = fW(id, F.id).some(t => /خدمتِ این کار در جلسه/.test(t)) || (SG2.wkSvcW || []).length;
+        ok(F.ok && e1 && e1.svc !== e.svc && L1 === L0 && w1 && wa && ws && r.ok && !w2, 'W20-6 (P6): a held implant whose brand changed — the line unchanged, warned on the form, the automatic invoice and finSuggest; cleared by re-saving with the new service', { w1, wa, ws, r: r.ok || r.error, w2, s0: e && e.svc, s1: e1 && e1.svc });
+      } finally { }
     });
     /* page set-up for W18-4: W18-2's two states before F is edited */
     await blk(async () => { pidW18 = []; for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی صفحه‌ی کم کردن ' + kind); pidW18.push({ kind, id, f: F.id, wkB: (await exOf(id, dB)).wk, E: E.id, P, dA: dA.id, dB: dB.id, X: Q1X[kind] }); T0(); TB0(); } });
@@ -1321,7 +1415,7 @@ try {
         const L = FIN.inv.lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l._amt, fee: l._fee })); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500));
         return { L, open: !document.getElementById('fiSheet').hidden }; }, [h.today(), f, E, wkB, dB]);
       const sv = (live(id).find(v => v.id === f) || { lines: [] }).lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l.amt, fee: l.fee })), sh = (b.L || []).map(x => ({ p: x.p, amt: x.amt, fee: x.fee }));
-      const want = [{ p: dA, amt: X.a, fee: 500000 }, { p: dB, amt: X.b, fee: 300000 }];
+      const want = [{ p: dA, amt: X.a, fee: X.fa }, { p: dB, amt: X.b, fee: 300000 }];
       ok(JSON.stringify(sh) === JSON.stringify(want) && JSON.stringify(sv) === JSON.stringify(want), 'page W18-4 (' + kind + '): a held line lowered 2 → 1 + a line for B — the page shows B at the recorded ' + X.b + ' / 300,000 and the server saves exactly what the page showed', { b, sv, want });
       await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); fb0 ? h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',${fb0.amount})`) : h.sql(`delete from fin_fee where svc='${E}' and payee='${dB}'`); }
   });
