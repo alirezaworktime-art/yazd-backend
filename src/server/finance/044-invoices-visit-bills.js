@@ -80,11 +80,19 @@ function wkuAssign(U, H, nx0, cur) { const N = wkOrd(U, Object.keys(U || {}).map
   const own = (x, h) => { if (!x.keep || !h) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === h) { A[x.h].push(n); used.add(n); } } };
   H.forEach(x => { A[x.h] = A[x.h] || []; own(x, x.h); }); H.forEach(x => own(x, x.f)); /* W11: a line keeps ITS units; a row written before W11 (h = the form) goes to the form's lines after */
   const pool = N.filter(n => !used.has(n)); let nx = Math.max(Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1, Number(nx0) || 0);
+  /* audit2 money W26 (verifier round 25, defect 1): the units a holder names (pre — the cover's units of the teeth a held unit stands for) and its NEW
+     units for such teeth (fresh) are reserved for it BEFORE any holder takes a free unit — a new form line never takes a covered tooth's unit (it would
+     move the cover onto another done tooth that then nobody bills); which unit is covered depends only on the teeth and the held units, never on the
+     order of the holders or on the lowest recorded amount */
   H.forEach(x => { (x.pre || []).forEach(n => { const i = pool.indexOf(n); if (A[x.h].length < x.d && i >= 0) { A[x.h].push(n); pool.splice(i, 1); } });
-    for (let f = Number(x.fresh) || 0; f > 0 && A[x.h].length < x.d; f--) A[x.h].push(nx++);
-    while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
+    for (let f = Number(x.fresh) || 0; f > 0 && A[x.h].length < x.d; f--) A[x.h].push(nx++); });
+  H.forEach(x => { while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
   H.forEach(x => { while (A[x.h].length < x.d) A[x.h].push(nx++); A[x.h].sort((a, b) => a - b); });
   return { A, drop: pool }; }
+/* audit2 money W26: the cover holder («c») of one work — d units, the units of U on the teeth ct a held unit of the same person stands for (pre) and a
+   NEW unit for each such tooth without one (fresh). One rule for xlAuto and finInvSave (wkuForm) */
+const wkCovH = (U, ct, d) => { ct = ct || []; const cn = Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((x, y) => x - y).filter(n => ct.includes(U[n].tt));
+  return { h: 'c', d: Number(d) || 0, pre: cn, fresh: ct.filter(t => !cn.some(n => U[n].tt === t)).length }; };
 /* the holders of every work over the persons' forms in their order ([{h: form id, lines, fr}]): first every form's linked lines — W11: each LINE is its
    own holder (form id + «#» + the line's key wkl, see wklSet), then every form's free marks — {wk: [{h, f (the form), d, keep: 1}]}; xlAuto adds the
    cover («c») and the automatic invoice («a») after them */
@@ -143,7 +151,7 @@ async function wkPlan(db, plan, day, x, oth, sg) {
   const O = oth.map(v => ({ h: String(v.id), no: Number(v.no) || 0, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] })), srt = L => L.slice().sort((p, q) => p.no - q.no);
   const HN = wkuForms(srt(O.concat([{ h: me, no: myNo, lines: Array.isArray(x.lines) ? x.lines : [], fr: Array.isArray(x.fr) ? x.fr : [] }])));
   const V = await wkView(db, LG, sg, HN);
-  return { LG, LP: V.LP, HN, HW: V.P.HW, TK: V.TK, old, me, myNo, O, srt }; }
+  return { LG, LP: V.LP, HN, HW: V.P.HW, TK: V.TK, CT: V.P.CT, COV: V.CV.cov || {}, old, me, myNo, O, srt }; }
 /* audit2 money W20: the per-tooth placement (wkPlace) of a day on a COPY of its ledger — HN: the holders of every live form (wkuForms), sg: finSuggest
    of the day. finInvSave (wkPlan, with the form being saved) and finSuggest (the live forms) read held units, extra units and covers from it, exactly
    as xlAuto will place them */
@@ -157,12 +165,12 @@ async function wkView(db, LG, sg, HN) {
   const HA = {}; Object.keys(HN || {}).forEach(k => { HA[k] = (HN[k] || []).reduce((a, x) => a + (Number(x.d) || 0), 0); });
   const CV = wkCover(SQ, HA, j => !wkTyped(SL.find(l => l.wk === j)), k => P.HWJ[k] || [], k => P.HW.filter(w => w.k === k).length), ix = {};
   P.HW.forEach(w => { if (w.j) { const i = ix[w.k] || 0; ix[w.k] = i + 1; if ((CV.tk[w.k] || [])[i]) return; } w.orf = 1; });
-  return { LP, P, TK }; }
+  return { LP, P, TK, CV }; }
 async function wkuForm(db, plan, day, x, W, oth, PL) {
   if (!PL) return; const { LG, LP, HN, old, me, myNo, O, srt } = PL;
   const oL = old ? parse(old.lines, []) || [] : [], oA = !!old && old.by === 'خودکار', HO = wkuForms(srt(O.concat(old && !oA ? [{ h: me, no: myNo, lines: oL, fr: parse(old.fr, []) || [] }] : [])));
   if (oA) oL.forEach((z, i) => { if (z && z.wk && z.svc && wkQ(z.qty) > 0) (HO[z.wk] = HO[z.wk] || []).push({ h: wkuHL(me, z, i), d: Math.round(wkQ(z.qty)), keep: 0 }); }); /* the automatic invoice edited in place: it held the units nobody keeps */
-  const AN = {}, AO = {}; Object.keys(LP).forEach(k => { AN[k] = wkuAssign(LP[k], HN[k] || [], 0, (PL.TK || {})[k]); }); Object.keys(LG).forEach(k => { AO[k] = wkuAssign(LG[k], HO[k] || []); }); /* W17: the new form on the ledger as placed (LP), the stored form on the ledger now */
+  const AN = {}, AO = {}; Object.keys(LP).forEach(k => { AN[k] = wkuAssign(LP[k], (HN[k] || []).concat((PL.COV || {})[k] > 0 ? [wkCovH(LP[k], (PL.CT || {})[k], PL.COV[k])] : []), 0, (PL.TK || {})[k]); }); /* W26: the cover's units reserved first, as xlAuto */ Object.keys(LG).forEach(k => { AO[k] = wkuAssign(LG[k], HO[k] || []); }); /* W17: the new form on the ledger as placed (LP), the stored form on the ledger now */
   const NL = wkuLines(x.lines, AN, me), OL = wkuLines(oL, AO, me), usedO = new Set();
   const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee')]);
   const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); });
@@ -286,7 +294,11 @@ function wkPlace(LG, c) {
      service and amount and the new person's share (his own recorded share of this unit if he had one, else today's table) — unless that sibling already
      has a unit on that tooth; otherwise (nobody does the tooth) it is removed (today's tariff when done again: one save == any sequence of saves);
      (3) a unit a person's form holds NEVER moves and its recorded tooth (tt) is never rewritten — W23 (P1'): it stands only for its own tooth, see below.
-     (2) also goes first to the work of the SAME person and service that now does the tooth (identity, W23) */
+     W26 (verifier round 25; the seeded property test W26-3 with two sessions): an UNHELD unit follows its tooth only within its session (2) — it never
+     moves to the same person's work in another session (W23 did, «identity» first): a move across sessions composed with a move within a session (a
+     tooth given to another assistant, then the session dropping it while that assistant does it in the other session — or the reverse) carried a recorded
+     amount to a work neither rule allows in one save, so several saves billed other money than one save. Identity (P1') stays only for a HELD unit (3):
+     the form's unit stands for the tooth the same person now does in another session (the cover; that tooth's own unit is recorded and not billed) */
   const sk = (j, t) => j + '|' + t, CL = {}, HL = [], LV = [], HAD = new Set(), CV1 = {};
   const sib = (k, t) => { const b = wkB(k); return b === k ? '' : Object.keys(SQ).sort().find(j => j !== k && SQ[j] > 0 && wkB(j) === b && L0M[j] && CUR(j).includes(t)) || ''; };
   /* audit2 money W23 (P1' identity): the work of the SAME person and service (another session of the day) that now does tooth t — the same (person +
@@ -302,7 +314,7 @@ function wkPlace(LG, c) {
   /* (2): one unit per tooth — several leaving units of one tooth (rare: a held unit released while a sibling's own unit of that tooth exists) — the one with
      the highest recorded amount, then the lowest share, then the work and number (a stable order of the units themselves) */
   LV.slice().sort((x, y) => { const u = LG[x.k][x.n], v = LG[y.k][y.n]; return String(u.tt) < String(v.tt) ? -1 : String(u.tt) > String(v.tt) ? 1 : (Number(v.amt) || 0) - (Number(u.amt) || 0) || (Number(u.fee) || 0) - (Number(v.fee) || 0) || (x.k < y.k ? -1 : x.k > y.k ? 1 : x.n - y.n); })
-    .forEach(({ k, n }) => { const t = LG[k][n].tt, j = idw(k, t) || sib(k, t); if (j && !CL[sk(j, t)]) place(k, n, j, t); else delU(k, n); });
+    .forEach(({ k, n }) => { const t = LG[k][n].tt, j = sib(k, t); if (j && !CL[sk(j, t)]) place(k, n, j, t); else delU(k, n); });
   /* (3) audit2 money W23 (owner policy P1' «فقط دندان خودش», decided 2026-12-11; replaces W14's «a held unit stands for a spare tooth of its work», the
      W20 exact-tooth cover of a sibling and the W21 / W22 set-aside of another unit — they made the money depend on the order of saves): a unit a person's
      form line or free mark holds stands ONLY for its own recorded tooth (tt) in its own work. It never stands for another tooth of its work or a sibling's

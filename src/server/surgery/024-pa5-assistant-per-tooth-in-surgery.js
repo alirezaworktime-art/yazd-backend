@@ -359,6 +359,11 @@ async function finSuggest(db, req) {
          exactly their tooth (P1) */
       const FV = (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results.map(v => ({ h: String(v.id), no: Number(v.no) || 0, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] }));
       const VW = Object.keys(LG).length ? await wkView(db, LG, r, wkuForms(FV)) : { P: { HW: [] } }, HWA = VW.P.HW.filter(w => FI.has(wkHOwner(w.h)));
+      /* audit2 money W26 (verifier round 25, defect 1): v — a recorded unit the cover reserves (its tooth is what a person's held unit stands for, identity
+         P1'): no line of a form takes it as free (wkuAssign reserves it first); vf / vk — the form and the work of that held unit (the form itself, releasing
+         it, frees it) */
+      VW.P.HW.forEach(w => { if (!w.j || w.orf) return; (r.lines || []).forEach(l => { if (!l || l.wk !== w.j || !Array.isArray(l.wku)) return; const u = l.wku.find(x => x.t === String(w.t) && !/#|^f:/.test(String(x.h || '')));
+        if (u) Object.assign(u, { v: 1, vf: wkHOwner(w.h), vk: w.k }); }); });
       const HO = HWA.filter(w => w.j).map(w => ({ k: w.k, j: w.j, n: Number(w.n), h: String(w.h || ''), f: wkHOwner(w.h), t: w.t }));
       /* W20 (owner policy P1): only the exact-tooth cover, as finInvSave / xlAuto */
       wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j), k => HWA.filter(w => w.k === k).length).mv.forEach(m => { let n = m.n; const by = {};
