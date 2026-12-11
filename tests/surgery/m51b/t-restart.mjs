@@ -2,9 +2,10 @@
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const { runDir } = await import(new URL('../../harness/tmp.mjs', import.meta.url).href);
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href);
 const W = ms => new Promise(r => setTimeout(r, ms)); const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'au-')), app = path.join(dir, 'app'); fs.mkdirSync(app);
+const dir = runDir('au-', () => p && p.kill()), app = path.join(dir, 'app'); fs.mkdirSync(app);
 const port = 23000 + Math.floor(Math.random() * 900), db = path.join(dir, 'd.db'), clock = path.join(dir, 'clock'); fs.writeFileSync(clock, '0');
 const url = `http://127.0.0.1:${port}/`; let p, log = '';
 async function up(bundle) { fs.copyFileSync(bundle, path.join(app, 'worker.js')); log = '';
