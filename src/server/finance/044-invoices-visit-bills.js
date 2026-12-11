@@ -294,7 +294,15 @@ function wkPlace(LG, c) {
      covers it already) — reserved before any held unit stands for a spare tooth, so a sibling's own held unit never takes a tooth another form's unit covers */
   const HLS = HL.slice().sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : String(LG[x.k][x.n].tt) < String(LG[y.k][y.n].tt) ? -1 : String(LG[x.k][x.n].tt) > String(LG[y.k][y.n].tt) ? 1 : x.n - y.n), JX = {};
   HLS.forEach(({ k, n }) => { const t = LG[k][n].tt, j0 = CUR(k).includes(t) ? '' : sib(k, t), c0 = j0 && CL[sk(j0, t)]; if (!j0 || (c0 && HS[uidK(c0.k, c0.n)]) || CV1[sk(j0, t)]) return; CV1[sk(j0, t)] = 1; JX[uidK(k, n)] = j0; if (!c0) CL[sk(j0, t)] = { k, n }; });
-  HLS.filter(({ k, n }) => { if (JX[uidK(k, n)]) return true; const u = LG[k][n], t = CUR(k).slice().sort().find(t => !CL[sk(k, t)]); if (t) { CL[sk(k, t)] = { k, n }; u.ts = t; return false; } return true; }).forEach(({ k, n }) => { const u = LG[k][n];
+  /* audit2 money W21 (verifier round 20, P3): a held unit with no tooth left stands for a tooth of its own work with no unit, ELSE for the tooth of the
+     work's LATEST unheld unit (the highest number; not a tooth another work's held unit covers) — that unheld unit goes (the held unit is the record of the
+     tooth now, like a covered sibling tooth). So whether an earlier save recorded that tooth (ledger history) never changes the money: {UR8} → {UL8} in
+     one save, or through {UR8, UL8}, or with UL8 first given to a sibling, all bill the form's held unit once and nothing else (W20: 5,000,000 vs
+     15,000,000). Only a work whose done teeth are all held by forms leaves an extra unit (P2) */
+  const lat = k => { let b = null; CUR(k).forEach(t => { const c = CL[sk(k, t)]; if (c && c.k === k && LG[k][c.n] && !HS[uidK(k, c.n)] && !CV1[sk(k, t)] && (!b || c.n > b.n)) b = { t, n: c.n }; }); return b; };
+  HLS.filter(({ k, n }) => { if (JX[uidK(k, n)]) return true; const u = LG[k][n]; let t = CUR(k).slice().sort().find(t => !CL[sk(k, t)]);
+    if (!t) { const d = lat(k); if (d) { delU(k, d.n); t = d.t; } }
+    if (t) { CL[sk(k, t)] = { k, n }; u.ts = t; return false; } return true; }).forEach(({ k, n }) => { const u = LG[k][n];
     /* P1: the exact tooth only — the sibling's tooth must not be held by a form of its own, and one held unit per tooth covers it */
     const j = JX[uidK(k, n)] || ''; HW.push(Object.assign({ k, n, t: u.tt, h: HS[uidK(k, n)], wkn: (L0M[k] || {}).wkn || u.wkn || '' }, j ? { j } : {})); });
   HAD.forEach(k => mark0(k));
@@ -579,9 +587,17 @@ async function finInvSave(db, req, role) {
          assistant after the form was saved — it keeps billing them, with a lasting warning) may be saved again keeping or lowering that quantity; a save
          that adds such an extra unit is refused */
       const OM = {}; if (x.id) { const o1 = await db.prepare('SELECT by, lines, fr FROM fin_inv WHERE id=?').bind(String(x.id)).first(); if (o1 && o1.by !== 'خودکار') wkEach(o1, (k, n) => { OM[k] = (OM[k] || 0) + n; }); }
-      for (const k of Object.keys(mine)) { const w = W[k], all = Number(w.qty) || 0, cap = Math.max(0, all - (held[k] || 0));
-        if (mine[k] > cap && mine[k] > (OM[k] || 0)) { const g = wkGrp(k), sib = g ? Object.keys(W).find(j => j !== k && wkGrp(j) === g && (Number(W[j].qty) || 0) - (held[j] || 0) - (mine[j] || 0) > 0) : ''; /* audit2 money W5: the doer changed in the session */
-          return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }
+      /* audit2 money W21 (verifier round 20): only this form's NEW extra units count — XA: this form's held units that stand for no tooth of their work in the
+         placement this save leaves (wkPlan HW, a cover included), XN / XO: those that cover nothing (P2) after / before the save (the stored form on the same
+         ledger). A raise is refused only when it adds such a unit (XN > XO) or holds more units for the work's own teeth than are free (mine − XA > cap) */
+      const XA = {}, XN = {}, XO = {}; if (PL) { PL.HW.forEach(w => { if (wkHOwner(w.h) !== PL.me) return; XA[w.k] = (XA[w.k] || 0) + 1; if (!w.j) XN[w.k] = (XN[w.k] || 0) + 1; });
+        if (PL.old && PL.old.by !== 'خودکار') { const VO = await wkView(db, PL.LG, sg, wkuForms(PL.srt(PL.O.concat([{ h: PL.me, no: PL.myNo, lines: parse(PL.old.lines, []) || [], fr: parse(PL.old.fr, []) || [] }]))));
+          VO.P.HW.forEach(w => { if (wkHOwner(w.h) === PL.me && !w.j) XO[w.k] = (XO[w.k] || 0) + 1; }); } }
+      for (const k of Object.keys(mine)) { const w = W[k], all = Number(w.qty) || 0, cap = Math.max(0, all - (held[k] || 0)), xa = XA[k] || 0;
+        if (mine[k] > (OM[k] || 0) && (XN[k] || 0) > (XO[k] || 0)) return { ok: false, error: '«' + w.wkn + '» در این صورتحساب (' + mine[k] + ' واحد) واحدِ تازه‌ای می‌گیرد که دندانش در جلسه انجام نشده (این کار ' + all + ' واحد دارد'
+          + (held[k] ? '؛ بعضی در صورتحساب دیگری از همین روز' : '') + '). تعداد را کم کنید یا کار درست را از فهرست «کار» انتخاب کنید.' };
+        if (mine[k] - xa > cap && mine[k] > (OM[k] || 0)) { const g = wkGrp(k), sib = g ? Object.keys(W).find(j => j !== k && wkGrp(j) === g && (Number(W[j].qty) || 0) - (held[j] || 0) - (mine[j] || 0) > 0) : ''; /* audit2 money W5: the doer changed in the session */
+          return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + (xa ? '، از جمله ' + xa + ' واحد که دندانش دیگر در این کار نیست' : '') + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + (OM[k] ? '؛ این صورتحساب پیش‌تر ' + OM[k] + ' واحد آن را داشت' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }
       const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null;
       await wkuForm(db, plan, day, x, W, oth, PL); } }
   const c = await finInvCalc(db, x); if (c.err) return { ok: false, error: c.err };

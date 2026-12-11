@@ -149,8 +149,15 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
            billing it at its recorded amount, the automatic invoice bills every unheld done tooth, and the form AND the automatic invoice say so with the
            amount the patient pays too much until the form is fixed (never a silently dropped or doubled recorded amount) */
         const rl = n => fa(String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '٬')) + ' ریال', ORF = {};
+        /* audit2 money W21 (verifier round 20): the amount the patient pays too much for such a unit is what its FORM LINE bills for it, not the ledger: a line
+           that is exactly its recorded units (+ today's tariff for units not recorded yet) bills the unit's recorded amount; a line with a typed price / amount
+           (P4: kept on the line only) bills its own part — the line's amount less the same line with one unit fewer */
+        const orfAm = (w, u, v) => { const VL = v ? parse(v.lines, []) || [] : [], li = VL.findIndex((z, i) => z && wkuHL(v.id, z, i) === w.h), z = VL[li]; if (!z) return Number(u.amt) || 0;
+          const q = Math.round(wkQ(z.qty)) || 1, a = Number(z.amt) || 0, HU = Object.keys(HS).filter(x => HS[x] === w.h).map(x => { const i = x.lastIndexOf('|'); return (LG[x.slice(0, i)] || {})[Number(x.slice(i + 1))]; }).filter(Boolean).slice(0, q);
+          if (HU.reduce((t, y) => t + (Number(y.amt) || 0), 0) + (q - HU.length) * (SVP[z.svc] || 0) === a) return Number(u.amt) || 0;
+          const pr = Number(z.price); return q <= 1 ? a : pr > 0 && Math.round(pr * q) === a ? a - Math.round(pr * (q - 1)) : a - Math.round(a * (q - 1) / q); };
         { const ix = {}; HW.forEach(w => { if (w.j) { const i = ix[w.k] || 0; ix[w.k] = i + 1; if ((C.tk[w.k] || [])[i]) return; } w.orf = 1; ORF[w.k] = (ORF[w.k] || 0) + 1;
-            const u = (LG[w.k] || {})[w.n] || {}, fid = wkHOwner(w.h), v = human.find(v => String(v.id) === fid), fr = /^f:/.test(String(w.h || '')), am = fr ? 0 : Number(u.amt) || 0, sv = SNM[u.svc] || nmOf(w.k);
+            const u = (LG[w.k] || {})[w.n] || {}, fid = wkHOwner(w.h), v = human.find(v => String(v.id) === fid), fr = /^f:/.test(String(w.h || '')), am = fr ? 0 : orfAm(w, u, v), sv = SNM[u.svc] || nmOf(w.k);
             const why = ' (دندان ' + w.t + (w.j ? '؛ این دندان را «' + nmOf(w.j) + '» انجام داده و واحد آن در صورتحساب دیگری است' : '') + ')';
             const tf = (fr ? 'علامت «رایگان» این صورتحساب واحدی از «' + sv + '» را نگه داشته که دندانش دیگر انجام نشده' + why + '؛ فرم را اصلاح کنید'
               : 'این فرم واحدی از «' + sv + '» را نگه داشته که دندانش دیگر انجام نشده' + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');

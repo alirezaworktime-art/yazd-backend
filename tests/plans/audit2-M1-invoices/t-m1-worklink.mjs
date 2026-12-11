@@ -1305,6 +1305,52 @@ try {
         ok(F.ok && e1 && e1.svc !== e.svc && L1 === L0 && w1 && wa && ws && r.ok && !w2, 'W20-6 (P6): a held implant whose brand changed — the line unchanged, warned on the form, the automatic invoice and finSuggest; cleared by re-saving with the new service', { w1, wa, ws, r: r.ok || r.error, w2, s0: e && e.svc, s1: e1 && e1.svc });
       } finally { }
     });
+    /* ===== W21 (verifier round 20) ===== */
+    /* W21-1 (P3): A does UR8 (P / 500,000); F holds A × 1; tariff 2P / 900,000; final state A does UL8 only — in ONE save, through {UR8, UL8}, or with UL8 first
+       given to B: F's held unit stands for UL8 (the tooth of A's latest unheld unit, which goes) — 5,000,000 / 500,000 every way, no warning, the same
+       ledger (W20: 15,000,000 / 1,400,000 through {UR8, UL8}). And A ending with UL8 + LL8, through either tooth first: the same money (P + 2P) */
+    await blk(async () => { const R = [];
+      try { for (const [path, fin] of [['one', { UL8: 'A' }], ['two', { UL8: 'A' }], ['sib', { UL8: 'A' }], ['one', { UL8: 'A', LL8: 'A' }], ['ul', { UL8: 'A', LL8: 'A' }], ['ll', { UL8: 'A', LL8: 'A' }]]) {
+          T0(); TB(100000); const id = await mk('آزمایشی ترتیب دندان یدکی ' + path + Object.keys(fin).length); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UR8: 'A' }); await trig(id); const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id);
+          TT(2, 900000); TB(300000);
+          if (path === 'two') { apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id); } if (path === 'sib') { apply3(id, { UR8: 'A', UL8: 'B' }); await trig(id); }
+          if (path === 'ul') { apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id); } if (path === 'll') { apply3(id, { UR8: 'A', LL8: 'A' }); await trig(id); }
+          apply3(id, fin); await trig(id); await trig(id);
+          R.push({ path, n: Object.keys(fin).length, F: F.ok || F.error, t: tot(id), x: xA3(id), u: h.sql(`select amt, fee, payee from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1`).map(u => NM3(u.payee) + ':' + u.amt + ':' + u.fee).sort().join(),
+            w: fW(id, F.id).concat(AWa(id)).filter(t => P2W.test(t)).length, once: (await once(id)).ok }); T0(); TB0(); }
+        const one = R.filter(r => r.n === 1), two = R.filter(r => r.n === 2);
+        ok(R.every(r => r.F === true && !r.w && r.once) && one.every(r => r.t === P + '/500000' && r.x === one[0].x && r.u === one[0].u) && two.every(r => r.t === 3 * P + '/1400000' && r.x === two[0].x && r.u === two[0].u),
+          'W21-1 (P3): a held unit stands for the tooth of its work\'s latest unheld unit — one save == two saves == via a sibling (' + P + '), and A with two teeth either way (' + 3 * P + ')', R);
+      } finally { T0(); TB0(); }
+    });
+    /* W21-2 (P2 amount): A does UR8 + UL8 (P); F A × 2 with a TYPED price 3P (30,000,000); UL8 taken out — the form and the automatic invoice say the patient
+       pays 15,000,000 too much (what F's line bills for that unit), not the ledger's 5,000,000; lowering F to A × 1 removes exactly that. Untyped control: P */
+    await blk(async () => { const R = {};
+      try { for (const ty of [true, false]) { T0(); const id = await mk('آزمایشی مبلغ هشدار یتیم ' + ty); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id);
+          const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2, ty ? { price: 3 * P, amtFix: undefined } : {})], note: 'F' }); await trig(id);
+          apply3(id, { UR8: 'A' }); await trig(id); const a0 = amt(id), ex = ty ? 3 * P : P, has = t => P2W.test(t) && t.includes(faN(ex) + ' ریال بیشتر');
+          const wf = fW(id, F.id).some(has), wa = AWa(id).some(has) || false, FS = live(id).find(v => v.id === F.id), L = stL(FS); L[0].qty = 1; L[0].amtFix = undefined; if (!ty) L[0].price = undefined;
+          const r = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: L, note: 'کم' }); await trig(id);
+          R[ty ? 'typed' : 'plain'] = { F: F.ok || F.error, a0, wf, wa, aw: AWa(id), r: r.ok || r.error, drop: a0 - amt(id), ex }; }
+        ok(Object.values(R).every(z => z.F === true && z.wf && z.r === true && z.drop === z.ex) && R.typed.a0 === 6 * P && R.plain.a0 === 2 * P,
+          'W21-2 (P2): the warning states what the form line bills for the extra unit (typed 3P: ' + 3 * P + '; plain: ' + P + '), and lowering the line removes exactly that', R);
+      } finally { T0(); }
+    });
+    /* W21-3 (finInvSave, verifier round 20 M1): A does UR8 + UL8 (P); F A × 1 holds one tooth's unit, the automatic invoice the other; that tooth (F's) is taken
+       out — F's unit now stands for the remaining tooth (the automatic invoice's unit goes): P in all, no warning; raising F to A × 2 asks for a unit no tooth
+       is done for — refused, the message counting this form's unit (1 of 1 free, the form held 1 before) */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی بازبین م۱ ثابت'); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id);
+        const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id);
+        const ht = (h.sql(`select tt, h from wk_unit where plan='${id}' and svc='${E.id}' and n>=1`).find(u => String(u.h || '').startsWith(F.id)) || {}).tt, other = ht === 'UR8' ? 'UL8' : 'UR8';
+        apply3(id, { [other]: 'A' }); await trig(id); const a0 = amt(id), w0 = fW(id, F.id).concat(AWa(id)).filter(t => P2W.test(t)).length, fx0 = fx(id, F.id);
+        const F1 = live(id).find(v => v.id === F.id), L = stL(F1); L[0].qty = 2; L[0].amtFix = undefined;
+        const r = await accSave({ id: F.id, no: F1.no, day: h.today(), plan: id, lines: L, note: 'raise' }); await trig(id);
+        ok(F.ok && a0 === P && !w0 && fx0 === '1,' + P + ',500000,A' && r.ok === false && /\(۲|\(2/.test(r.error) && /1 از 1/.test(r.error) && /پیش‌تر 1 واحد/.test(r.error) && amt(id) === P && (await once(id)).ok,
+          'W21-3: the form\'s held unit stands for the remaining tooth (P, no warning); raising it to two units for one tooth is refused with the right counts', { a0, w0, fx0, r: r.ok || r.error, a1: amt(id) });
+      } finally { T0(); }
+    });
     /* page set-up for W18-4: W18-2's two states before F is edited */
     await blk(async () => { pidW18 = []; for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی صفحه‌ی کم کردن ' + kind); pidW18.push({ kind, id, f: F.id, wkB: (await exOf(id, dB)).wk, E: E.id, P, dA: dA.id, dB: dB.id, X: Q1X[kind] }); T0(); TB0(); } });
     /* page set-up for W17-3: W17-1's state before the relink (two = false) — F holds A's unit of UR8 (P), UR8 now B's, tariff 2P / B 300,000 */
