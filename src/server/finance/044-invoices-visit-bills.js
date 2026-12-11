@@ -53,19 +53,28 @@ async function wkuInit(db) { if (WKU_INIT) return;
      recorded unit with it); pf — a unit whose person was corrected: {o: the payee it was first recorded for, f: {payee: that person's share of this unit}} */
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN t TEXT').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN pf TEXT').run(); } catch (e) { }
+  /* audit2 money W14: tt — the ONE tooth whose work created this unit (an assistant's extraction); the unit follows its tooth (xlAuto). W13's t (the
+     work's whole tooth list) is no longer written; it is read once to seed tt on a row written before W14 */
+  try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN tt TEXT').run(); } catch (e) { }
   WKU_INIT = true; }
 /* the units of a plan's day: {wk: {n: unit}} */
 async function wkuGet(db, plan, day) { await wkuInit(db); const M = {};
   (await db.prepare('SELECT * FROM wk_unit WHERE plan=? AND day=? ORDER BY wk, n').bind(String(plan), String(day)).all()).results.forEach(u => { (M[u.wk] = M[u.wk] || {})[Number(u.n)] = u; }); return M; }
-const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h,t,pf) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null, u.t ? String(u.t) : null, u.pf ? String(u.pf) : null);
+const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h,t,pf,tt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null, u.t ? String(u.t) : null, u.pf ? String(u.pf) : null, u.tt ? String(u.tt) : null);
 /* audit2 money W10: hand out the units of ONE work. U: {n: ledger row} (n >= 1 are units; h = who bills it now), H: the holders in order [{h, d (units
-   wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)} */
-function wkuAssign(U, H) { const N = Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((a, b) => a - b), A = {}, used = new Set();
+   wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)}.
+   W14 (a unit follows its tooth): a holder may name units it takes from the free ones first (pre) and how many NEW units it takes before any other
+   free unit (fresh) — the cover of a tooth whose recorded unit a person's form still holds; nx0: the first new number allowed (never the number of a
+   ledger row this rebuild deletes) */
+function wkuAssign(U, H, nx0) { const N = Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((a, b) => a - b), A = {}, used = new Set();
   const own = (x, h) => { if (!x.keep || !h) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === h) { A[x.h].push(n); used.add(n); } } };
   H.forEach(x => { A[x.h] = A[x.h] || []; own(x, x.h); }); H.forEach(x => own(x, x.f)); /* W11: a line keeps ITS units; a row written before W11 (h = the form) goes to the form's lines after */
-  const pool = N.filter(n => !used.has(n)); H.forEach(x => { while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
-  let nx = Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1; H.forEach(x => { while (A[x.h].length < x.d) A[x.h].push(nx++); A[x.h].sort((a, b) => a - b); });
+  const pool = N.filter(n => !used.has(n)); let nx = Math.max(Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1, Number(nx0) || 0);
+  H.forEach(x => { (x.pre || []).forEach(n => { const i = pool.indexOf(n); if (A[x.h].length < x.d && i >= 0) { A[x.h].push(n); pool.splice(i, 1); } });
+    for (let f = Number(x.fresh) || 0; f > 0 && A[x.h].length < x.d; f--) A[x.h].push(nx++);
+    while (A[x.h].length < x.d && pool.length) A[x.h].push(pool.shift()); });
+  H.forEach(x => { while (A[x.h].length < x.d) A[x.h].push(nx++); A[x.h].sort((a, b) => a - b); });
   return { A, drop: pool }; }
 /* the holders of every work over the persons' forms in their order ([{h: form id, lines, fr}]): first every form's linked lines — W11: each LINE is its
    own holder (form id + «#» + the line's key wkl, see wklSet), then every form's free marks — {wk: [{h, f (the form), d, keep: 1}]}; xlAuto adds the
