@@ -143,7 +143,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         const HA = {}, by = {}, NM = {}, GF = {}; human.forEach(v => { WKW[v.id] = [];
           wkEach(v, (k, n, nm, fr) => { HA[k] = (HA[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); if (!NM[k]) NM[k] = nm || k; if (W[k] === undefined && fr) GF[k] = 1; }); });
         const nmOf = k => (lines.find(l => l.wk === k) || {}).wkn || NM[k] || k;
-        const C = wkCover(W, HA, j => { const i = lines.findIndex(l => l.wk === j); return i >= 0 && !wkTyped(sl[i]); }, k => HWJ[k] || [], wkCoverAmt(LG, TK, (k, u) => !!HS[k + '|' + u.n])); COV = C.cov || {};
+        const C = wkCover(W, HA, j => { const i = lines.findIndex(l => l.wk === j); return i >= 0 && !wkTyped(sl[i]); }, k => HWJ[k] || [], wkCoverAmt(LG, TK, (k, u) => !!HS[k + '|' + u.n], null, j => CT[j] || [])); COV = C.cov || {};
         /* audit2 money W18 (verifier round 17, CV2): a held unit whose tooth nobody does covers a sibling by recorded amount (wkCoverAmt) — the recorded line it
            takes off the automatic invoice is named on it with its amount; a sibling whose recorded unit has another amount is never covered (dif): the form and
            the automatic invoice say so, every recorded line stays billed */

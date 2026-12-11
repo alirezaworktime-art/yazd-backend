@@ -351,7 +351,7 @@ async function finSuggest(db, req) {
          (the page of that form sees it as its own; every other form sees it held) — the first form holding the work only for the rest */
       const FI = new Set(r.wkHeld.map(z => String(z.inv))), HO = wkHeldOff(LG, WL, h => FI.has(wkHOwner(h))), HU = new Set();
       const WT = {}, fh = (k, u) => !!u.h && FI.has(wkHOwner(u.h)); Object.keys(WL).forEach(k => { WT[k] = String(WL[k].wkt || '').split(',').filter(Boolean); }); /* W18: the cover by recorded amount, as finInvSave / xlAuto */
-      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j), wkCoverAmt(LG, WT, fh)).mv.forEach(m => { let n = m.n; const by = {};
+      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j), wkCoverAmt(LG, WT, fh, fh, wkCtOf(HO))).mv.forEach(m => { let n = m.n; const by = {};
         HO.forEach((x, i) => { if (n > 0 && !HU.has(i) && x.k === m.k && x.j === m.j) { HU.add(i); n--; by[x.f] = (by[x.f] || 0) + 1; } }); if (n > 0) by[F1[m.k]] = (by[F1[m.k]] || 0) + n;
         Object.keys(by).forEach(inv => r.wkHeld.push({ inv, wk: m.j, qty: by[inv], fr: 0, cov: m.k })); });
       /* audit2 money W17 (D1): a held unit on a tooth its work no longer does follows that tooth when its form releases it (its line relinked to the

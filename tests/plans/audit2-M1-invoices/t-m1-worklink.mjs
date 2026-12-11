@@ -1188,6 +1188,29 @@ try {
         ok(R.length === 9 && R.every(r => r.ok), 'W18-3 (CV2): a held unit whose tooth nobody does stands for the sibling with ITS recorded amount (or none), never drops a line of another amount — the patient keeps ' + 3 * P + ' on every path, warned, fixes agree', R.filter(r => !r.ok));
       } finally { T0(); TB0(); TC0(); }
     });
+    /* W19-1 (verifier round 18: CV2 not closed — the recorded-amount rule on every cover path). EXT tariff P; then 2P, C's new tooth recorded at 2P on
+       the automatic invoice. rx1: A UR8, B UL8 (P), one form A x1 + B x1, then UR8 -> C and UL8 removed (A's held unit covers C's UR8 by pref, a NEW unit;
+       W18 then compared B's held P with that new unit and dropped C's recorded 2P UL7: 2P). pref: B UR8 + UL8, a form B x2, same end (W18: 2P). gen: A UR8 +
+       UL8, B LL8 (P); F1 A x2; UL8 -> B; F2 B x1; C LR8 (2P); LL8 removed — A's held UL8 unit's pref (B) has no free unit, the generic cover took C's 2P
+       line (W18: 3P). Now no path ever covers a sibling whose recorded unit has another amount: C's 2P line stays on the automatic invoice, the form and
+       the automatic invoice say why with both amounts (rx1 / pref 4P, the same as the control path without the pref cover; gen 5P — A's form, a frozen
+       person's invoice, keeps its unit: the owner's «dif» policy), and a rebuild changes nothing */
+    await blk(async () => { const R = []; if (!dC) throw new Error('W19-1 needs a third doctor');
+      try { for (const path of ['rx1', 'ctl', 'pref', 'gen']) { T0(); TB(100000); TC(200000); const id = await mk('آزمایشی پوشش ترتیب ' + path); await h.must('surgery', 'surgSave', surgQ(id)); let fA = null;
+          if (path === 'rx1' || path === 'ctl') { apply3(id, { UR8: 'A', UL8: 'B' }); await trig(id); fA = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1), nL(await exOf(id, dB), 1)], note: 'ف' }); await trig(id);
+            TT(2, 900000); TB(300000); TC(400000); apply3(id, { UR8: 'A', UL8: 'B', UL7: 'C' }); await trig(id); apply3(id, path === 'rx1' ? { UR8: 'C', UL7: 'C' } : { UR8: 'A', UL7: 'C' }); await trig(id); }
+          if (path === 'pref') { apply3(id, { UR8: 'B', UL8: 'B' }); await trig(id); fA = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dB), 2)], note: 'ف' }); await trig(id);
+            TT(2, 900000); TB(300000); TC(400000); apply3(id, { UR8: 'B', UL8: 'B', UL7: 'C' }); await trig(id); apply3(id, { UR8: 'C', UL7: 'C' }); await trig(id); }
+          if (path === 'gen') { apply3(id, { UR8: 'A', UL8: 'A', LL8: 'B' }); await trig(id); fA = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2)], note: 'F1' }); await trig(id);
+            apply3(id, { UR8: 'A', UL8: 'B', LL8: 'B' }); await trig(id); const f2 = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dB), 1)], note: 'F2' }); await trig(id); if (!f2.ok) throw new Error('F2 ' + f2.error);
+            TT(2, 900000); TB(300000); TC(400000); apply3(id, { UR8: 'A', UL8: 'B', LL8: 'B', LR8: 'C' }); await trig(id); apply3(id, { UR8: 'A', UL8: 'B', LR8: 'C' }); await trig(id); }
+          const t1 = amt(id), w1 = AWa(id), FW = (live(id).find(v => v.id === fA.id) || {}).wkw || [], aC = (autoOf(id)[0] || { lines: [] }).lines.filter(l => l.svc === E.id && NM3(l.payee) === 'C').map(l => l.amt).join(), x1 = xA3(id);
+          await trig(id); const t2 = amt(id), SG = await h.call('accountant', 'finSuggest', { id, day: h.today() });
+          const want = path === 'gen' ? 5 * P : 4 * P, dif = w1.some(t => /فرق دارد/.test(t) && t.includes((x => x.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]))(String(2 * P).replace(/\B(?=(\d{3})+(?!\d))/g, '٬'))));
+          R.push({ path, ok: !!fA.ok && t1 === want && t2 === t1 && xA3(id) === x1 && aC === String(2 * P) && (path === 'ctl' || dif) && (path === 'ctl' || FW.some(t => /فرق دارد/.test(t))) && !!SG.ok, t1, t2, aC, dif, fw: FW.length, x1 }); T0(); TB0(); TC0(); }
+        ok(R.length === 4 && R.every(r => r.ok), 'W19-1 (CV2 on every path): a held unit never covers a sibling whose recorded unit has another amount — after a pref cover (rx1 / pref == ctl 4P) and when its pref has no free unit (gen 5P, warned); C\'s recorded 2P line stays billed', R.filter(r => !r.ok));
+      } finally { T0(); TB0(); TC0(); }
+    });
     /* page set-up for W18-4: W18-2's two states before F is edited */
     await blk(async () => { pidW18 = []; for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی صفحه‌ی کم کردن ' + kind); pidW18.push({ kind, id, f: F.id, wkB: (await exOf(id, dB)).wk, E: E.id, P, dA: dA.id, dB: dB.id, X: Q1X[kind] }); T0(); TB0(); } });
     /* page set-up for W17-3: W17-1's state before the relink (two = false) — F holds A's unit of UR8 (P), UR8 now B's, tariff 2P / B 300,000 */
