@@ -191,13 +191,13 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       Object.keys(SQ).forEach(k => { if (!(SQ[k] > 0)) return; const U0 = LG[k] || {}, ct = CT[k] || [], cn = unitsOf(k).filter(n => ct.includes(U0[n].tt));
         const H = (HF[k] || []).concat([{ h: 'c', d: COV[k] || 0, pre: cn, fresh: ct.filter(t => !cn.some(n => U0[n].tt === t)).length }, { h: 'a', d: AQ[k] || 0 }]), r = wkuAssign(U0, H, nxt(k), TK[k]); AS[k] = r;
         r.drop.forEach(n => delU(k, n));
-        /* audit2 money W23 (owner policy P1'): the only cover left is identity — a held unit whose tooth the SAME person now does for the same service in
-           another work row of the day. A unit of that work on that tooth is the same (person + service, tooth) recorded twice: the held unit (billed by its
-           form) is its record, the duplicate goes — so the ledger is the same in one save or several (and a later void moves the held unit there with its
-           recorded amount). No other unit is ever deleted, set aside or displaced because of a held unit */
-        if (TK[k]) { const cu = (r.A.c || []).filter(n => U0[n] && Number(n) >= 1); cu.forEach(n => delU(k, n)); if (cu.length) r.A.c = r.A.c.filter(n => !cu.includes(n)).concat(cu.map(() => -1)); }
+        /* audit2 money W23 / W25 (owner policy P1'; verifier round 24, D1): the only cover left is identity — a held unit whose tooth the SAME person now
+           does for the same service in another work row of the day. That work's own recorded unit of the tooth (pre) is only NOT BILLED while the held unit
+           covers it (the form bills the tooth): it stays in the ledger with its own recorded amount and share (W23 deleted it, so a later rebuild or a void
+           billed that tooth at today's tariff or at the form's amount — a recorded amount silently changed). A ledger unit is never deleted because of
+           another unit: when the cover ends (the first work does the tooth again, the form is voided or let go) it is billed again at its own record */
         /* audit2 money W24 (verifier round 23, H1 vs H1b): a per-tooth work the cover leaves without any ledger row (its duplicate unit went above, or its
-           covered tooth was never recorded) keeps the W9 marker row (n = 0, no service) — so a later rebuild never seeds it from an older record (the
+           covered tooth was never recorded) keeps the W9 marker row (n = 0, no service) — W25: only a covered tooth never recorded there (fresh) — so a later rebuild never seeds it from an older record (the
            automatic invoice's lines / m1a, a void restore): when the form lets go of the held unit, that unit moves there with ITS recorded amount and share
            (wkPlace step 2), exactly as on the direct path */
         if (TK[k] && (r.A.c || []).length && !unitsOf(k).length && !(LG[k] && LG[k][0])) { const u0 = { svc: '', amt: 0, fee: 0, fee0: 0 }; DEL.push(wkuPut(db, plan, day, k, 0, u0, 'gone')); (LG[k] = LG[k] || {})[0] = Object.assign({ n: 0, wk: k }, u0); }

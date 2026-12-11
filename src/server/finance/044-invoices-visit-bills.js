@@ -342,7 +342,7 @@ const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price
    row of that name is now another row (a replaced row) or none (deactivated / renamed): the recorded units keep their service, amount and share;
    (2) the ACTIVE row of the name; (3) the last row the code was found under (kv «wkcsvc») when that row is still ACTIVE (a renamed row); (4) the active
    fallback named by the line (wkf: the Korean brand row — production's rule); (5) the service a live person's form gave the work (the work stays a work
-   that form holds). audit2 money W8 (production parity): a work is never billed automatically on an INACTIVE row it was never recorded with — an inactive
+   that form holds; W25: only that — no unit is ever billed automatically on it, wkna). audit2 money W8 (production parity): a work is never billed automatically on an INACTIVE row it was never recorded with — an inactive
    row is no longer looked up by name or by the kv entry, and a line whose row is inactive gets wkna: only its recorded units are billed, a unit the
    ledger does not have stays off the invoice with the lasting «never recorded» warning (xlAuto). audit2 money W9: when an ACTIVE row resolves for the
    work (step 2, 3, 4 or a form's active row) and it is not the recorded row, the line gets wkns (that row): a unit the ledger does not have is billed on
@@ -366,7 +366,7 @@ async function wkSvcFix(db, r, plan, day) {
       /* audit2 money W9: the ACTIVE row a unit the ledger does not have is billed on (production's lookup: the active row of the name, the active row
          of the kv entry, the active Korean fallback; then the active row a live person's form gave the work) — also when the work's recorded units keep
          another row (a replaced row: the old row deactivated, a new active row of the same name added) */
-      const pf = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]), nw = cur || (map[l.wkc] && on(byId[map[l.wkc]]) ? byId[map[l.wkc]] : null) || (l.wkf ? act(l.wkf) : null) || (pf && on(byId[pf.svc]) ? byId[pf.svc] : null);
+      const pf = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]), nw = cur || (map[l.wkc] && on(byId[map[l.wkc]]) ? byId[map[l.wkc]] : null) || (l.wkf ? act(l.wkf) : null); /* W25: never the row a person's form gave the work (D2) */
       let s = z ? byId[z.svc] : nw, bor = false; if (!s && pf) s = byId[pf.svc];
       /* audit2 money W15 (verifier D1 / R3; design point 2): an assistant's extraction work no active row resolves, whose tooth was recorded on a SIBLING
          work (same session, another assistant — the tooth was given to this person): the recorded unit follows its tooth here (xlAuto), so the work keeps
@@ -376,7 +376,7 @@ async function wkSvcFix(db, r, plan, day) {
         const y = Object.keys(LG).sort().filter(j => j !== l.wk && wkBase(j) === wkBase(l.wk)).map(j => Object.values(LG[j]).filter(u => Number(u.n) >= 1 && u.wkc === l.wkc && u.svc && byId[u.svc] && has(u)).sort((a, b) => a.n - b.n)[0]).find(Boolean);
         if (y) { s = byId[y.svc]; bor = true; } }
       if (cur && map[l.wkc] !== cur.id) { map[l.wkc] = cur.id; mch = true; }
-      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z || bor ? 1 : 2; if (!on(s)) l.wkna = 1;
+      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z || bor ? 1 : 2; if (!on(s) || !nw) l.wkna = 1; /* audit2 money W25 (verifier round 24, D2; production parity): no ACTIVE row of the work's own service (name, kv entry, Korean fallback) — only its recorded units are billed, a new unit stays off the automatic invoice with the lasting warning, even on an active row a person's form or an old record gave it */
       l.wkcur = cur ? cur.id : ''; if (nw && nw.id !== s.id) { l.wkns = nw.id; l.wknv = !cur || cur.id !== nw.id ? 2 : 0; } });
     if (mch) await kvSet(db, 'wkcsvc', JSON.stringify(map)).run();
   } } catch (e) { console.error('wkSvcFix', e && e.message); }

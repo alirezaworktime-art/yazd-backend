@@ -46,7 +46,7 @@ try {
     const F0 = live(id).find(v => v.id === a.id); const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t));
     ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg); const w = await trig(id);
     return { id, a, k1, k3, e, n0, o0, F0, w }; };
-  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null, pidW17 = '', W17E = null, pidW18 = [], pidW24 = '', W24E = null;
+  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null, pidW17 = '', W17E = null, pidW18 = [], pidW24 = '', W24E = null, pidW25 = '', W25E = null;
   /* ===== A: in-place edit; the session changes later (tooth k1 → k3): lasting warning, nothing moved; the accountant picks k3 in the list ===== */
   await blk(async () => {
     const { id, a, k1, k3, e, n0, o0, F0, w } = await goneSetup('آزمایشی پیوند دندان عوض‌شده');
@@ -1521,8 +1521,10 @@ try {
     /* W24-1 (rv23 s2 H1 vs H1b; P3 / one source of truth): A does EXT UR8 in session 1 (P / 500,000), form F holds A × 1; tariff 2P / 900,000.
        H1: a twin session 2 of the day — A does UR8 there too (the automatic invoice records it at 2P); session 1 then drops UR8, so F's held unit is that
        tooth (identity cover) and session 2's duplicate unit goes; tariff 3P / 1,300,000; F voided. H1b: session 2 only ever does UR8 (never recorded),
-       same tariffs, F voided. The final state is the same, so the money and the ledger are: session 2's UR8 = F's recorded unit P / 500,000 (W23: H1 billed
-       10,000,000 / 900,000, re-seeded from the automatic invoice's old record because the cover left session 2 without a ledger row) */
+       same tariffs, F voided. H1b: session 2's UR8 = F's recorded unit P / 500,000 (W23 billed 10,000,000 / 900,000, re-seeded from the automatic
+       invoice's old record because the cover left session 2 without a ledger row). W25 (rv24 D1, ledger rule «a unit is never deleted because of another
+       unit»): in H1 session 2's UR8 has ITS OWN record (2P / 900,000, the tariffs differ between the paths, so the histories differ) — the cover only stops
+       billing it while F's unit stands for the tooth; after the void it bills its own 2P / 900,000 */
     await blk(async () => { const R = {}, tw = (z, ms) => { const t = JSON.parse(JSON.stringify(z)), at = new Date(Date.parse(z.at) + ms).toISOString(); t.at = at; t.savedAt = at; t.n = (Number(z.n) || 1) + 1; t.imp = {}; return t; };
       const ses2 = (id, s1, s2) => { const g = sesOf(id), z = g.sessions[g.sessions.length - (g.sessions.length > 1 ? 2 : 1)]; z.savedAt = z.savedAt || z.at;
         z.s = Object.assign({}, z.s, { ext: { sel: s1 } }); z.sa = { ext: dA.name }; delete z.st;
@@ -1537,9 +1539,47 @@ try {
           R[path] = { F: F.ok || F.error, mid, s2, v, fin: { t: tot(id), x: xA3(id), u: UTW(id) }, s2wk, once: (await once(id)).ok }; T0(); }
         ok(R.H1.F === true && R.H1b.F === true && R.H1.v === true && R.H1b.v === true && R.H1.once && R.H1b.once && R.H1.mid.t === 3 * P + '/1400000'
           && R.H1.s2.t === P + '/500000' && R.H1b.s2.t === P + '/500000'
-          && R.H1.fin.t === P + '/500000' && R.H1b.fin.t === P + '/500000' && R.H1.fin.x === R.H1b.fin.x && R.H1.fin.u === R.H1b.fin.u && R.H1.fin.u === 'A:UR8:' + P + ':500000',
-          'W24-1 (rv23 H1 vs H1b): a work the identity cover leaves without a ledger row keeps a marker — after the void its tooth bills F\'s recorded ' + P + ' / 500,000 on both paths (W23 H1: 10,000,000 / 900,000 from an old record)', R);
+          && R.H1.fin.t === 2 * P + '/900000' && R.H1.fin.u === 'A:UR8:' + 2 * P + ':900000' && R.H1b.fin.t === P + '/500000' && R.H1b.fin.u === 'A:UR8:' + P + ':500000' && R.H1b.s2wk >= 1,
+          'W24-1 / W25 (rv23 H1 vs H1b, rv24 D1): H1b — a work the identity cover leaves without a ledger row keeps a marker, after the void its tooth bills F\'s recorded ' + P + ' / 500,000; H1 — session 2\'s own recorded unit (2P / 900,000) is never deleted by the cover, after the void it bills its own record', R);
       } finally { T0(); }
+    });
+    /* ===== W25 (verifier round 24) ===== */
+    /* W25-1 (rv24 s1 I1 / I1v; ledger rule): A does EXT UR8 in session 1 (P / 500,000), form F holds A × 1; tariff 2P / 900,000; session 2 of A also does
+       UR8 (recorded at 2P / 900,000 by the automatic invoice); session 1 drops UR8 — F's unit is that tooth (identity cover): session 2's unit is NOT billed
+       but stays in the ledger with its own record. I1: tariff 3P / 1,300,000, session 1 does UR8 again — F bills P, session 2's UR8 its own 2P / 900,000
+       (W24: 3P / 1,300,000, the cover had deleted it; no warning). I1v: F voided in the middle state — session 2's UR8 bills its own 2P / 900,000 (W24: F's
+       P / 500,000) */
+    await blk(async () => { const R = {}, tw = (z, ms) => { const t = JSON.parse(JSON.stringify(z)), at = new Date(Date.parse(z.at) + ms).toISOString(); t.at = at; t.savedAt = at; t.n = (Number(z.n) || 1) + 1; t.imp = {}; return t; };
+      const ses2 = (id, s1, s2) => { const g = sesOf(id), z = g.sessions[g.sessions.length - (g.sessions.length > 1 ? 2 : 1)]; z.savedAt = z.savedAt || z.at;
+        z.s = Object.assign({}, z.s, { ext: { sel: s1 } }); z.sa = { ext: dA.name }; delete z.st;
+        if (g.sessions.length < 2) g.sessions.push(tw(z, 60000)); const y = g.sessions[g.sessions.length - 1]; y.s = { ext: { sel: s2 } }; y.sa = { ext: dA.name }; delete y.st; putSurg(id, g); };
+      const UTW = id => h.sql(`select amt, fee, tt, payee from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1`).map(u => NM3(u.payee) + ':' + u.tt + ':' + u.amt + ':' + u.fee).sort().join();
+      try { for (const path of ['I1', 'I1v']) { T0(); const id = await mk('آزمایشی ر۲۵ ' + path); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UR8: 'A' }); await trig(id); const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id);
+          TT(2, 900000); ses2(id, ['UR8'], ['UR8']); await trig(id); const s1 = { t: tot(id), x: xA3(id) };
+          ses2(id, [], ['UR8']); await trig(id); const s2 = { t: tot(id), x: xA3(id), u: UTW(id) }; TT(3, 1300000); await trig(id);
+          let v = null; if (path === 'I1') { ses2(id, ['UR8'], ['UR8']); await trig(id); } else v = await vdF(id, F);
+          R[path] = { F: F.ok || F.error, s1, s2, v, fin: { t: tot(id), x: xA3(id), u: UTW(id), aw: AWa(id).length }, once: (await once(id)).ok }; T0(); }
+        ok(R.I1.F === true && R.I1v.F === true && R.I1.once && R.I1v.once && R.I1.s1.t === 3 * P + '/1400000' && R.I1.s2.t === P + '/500000'
+          && R.I1.s2.u === ['A:UR8:' + P + ':500000', 'A:UR8:' + 2 * P + ':900000'].sort().join()
+          && R.I1.fin.t === 3 * P + '/1400000' && R.I1.fin.x.includes('خودکار:1,' + 2 * P + ',900000,A') && R.I1.fin.x.includes('1,' + P + ',500000,A')
+          && R.I1v.v === true && R.I1v.fin.t === 2 * P + '/900000' && R.I1v.fin.u === 'A:UR8:' + 2 * P + ':900000',
+          'W25-1 (rv24 D1): the identity cover never deletes the covered unit — I1: tooth done again after a tariff change bills its own ' + 2 * P + ' / 900,000 (+ F ' + P + '); I1v: after the void ' + 2 * P + ' / 900,000', R);
+      } finally { T0(); }
+    });
+    /* W25-2 (rv24 s3 I3; required design 2, production parity): A does EXT UR8 (P, recorded); form F bills A's work with ANOTHER active service (GBR 2);
+       the EXT row is deactivated and A also does UL8 — the new tooth is NOT billed automatically on GBR 2 (W24: 10,500,000 on «GBR 2») nor on any row; the
+       automatic invoice carries the lasting «never recorded» warning; EXT reactivated — UL8 billed at today's EXT tariff */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی ر۲۵ خدمت فرم'); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A' }); await trig(id);
+        const ln = nL(await exOf(id, dA), 1); ln.svc = G2.id; ln.price = ''; delete ln.amtFix; const F = await accSave({ id: '', day: h.today(), plan: id, lines: [ln], note: 'F' }); await trig(id);
+        const gA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === G2.id && l.wk === ln.wk).length, extA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).reduce((a, l) => a + Number(l.qty), 0);
+        h.sql(`update fin_svc set active=0 where id='${E.id}'`); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id);
+        const s1 = { g: gA(id), e: extA(id), w: AWa(id).filter(t => /هرگز ثبت نشده بود/.test(t)).length, tot: autoOf(id).reduce((a, v) => a + v.total, 0) };
+        h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const s2 = { g: gA(id), e: extA(id), x: xA3(id), w: AWa(id).filter(t => /هرگز ثبت نشده بود/.test(t)).length };
+        ok(F.ok === true && s1.g === 0 && s1.e === 0 && s1.w === 1 && s2.g === 0 && s2.e === 1 && s2.w === 0 && s2.x.includes('خودکار:1,' + P + ',500000,A') && (await once(id)).ok,
+          'W25-2 (rv24 D2): a work no ACTIVE row of its own service resolves is never billed automatically on the service a person\'s form gave it (warned); reactivated — the new tooth at today\'s EXT tariff', { F: F.ok || F.error, s1, s2 });
+      } finally { h.sql(`update fin_svc set active=1 where id='${E.id}'`); T0(); }
     });
     /* page set-up for W18-4: W18-2's two states before F is edited */
     await blk(async () => { pidW18 = []; for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی صفحه‌ی کم کردن ' + kind); pidW18.push({ kind, id, f: F.id, wkB: (await exOf(id, dB)).wk, E: E.id, P, dA: dA.id, dB: dB.id, X: Q1X[kind] }); T0(); TB0(); } });
@@ -1551,6 +1591,11 @@ try {
     await blk(async () => { T0(); TB(100000); const id = await mk('آزمایشی صفحه‌ی پیوند با قیمت تایپی'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id);
       const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1, { price: 7000000, amtFix: undefined })], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id); setX(id, ['UR8'], dA.name, { UR8: dB.name }); await trig(id);
       pidW24 = id; W24E = { E: E.id, P, dA: dA.id, dB: dB.id, f: F.id, fok: F.ok || F.error, wkB: (await exOf(id, dB)).wk }; T0(); TB0(); });
+    /* page set-up for W25-3: W24-2's state, but F's line has a TYPED AMOUNT (4,000,000 in «مبلغ», no typed price; the unit's recorded amount is P) */
+    await blk(async () => { T0(); TB(100000); const id = await mk('آزمایشی صفحه‌ی پیوند با مبلغ تایپی'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id);
+      const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1, { price: undefined, amtFix: 4000000 })], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id); setX(id, ['UR8'], dA.name, { UR8: dB.name }); await trig(id);
+      const F0 = (live(id).find(v => v.id === F.id) || { lines: [] }).lines.find(l => l.svc === E.id) || {};
+      pidW25 = id; W25E = { E: E.id, P, dA: dA.id, dB: dB.id, f: F.id, fok: F.ok || F.error, f0: [F0.price, F0.amt], wkB: (await exOf(id, dB)).wk }; T0(); TB0(); });
     /* page set-up for W11-6: one form, two lines of one work (unit 1 P, unit 2 2P) */
     await blk(async () => { const id = await W10('آزمایشی صفحه‌ی دو ردیف'), e = await ext1(id); const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1), nL(e, 1)], note: 'دو ردیف' }); T0(); pidW11 = id; W11E = { E: E.id, P, dA: dA.id, fa: fa.id }; });
     /* page set-up for W10-6: A holds unit 1 (P), B unit 2 (2P); A voided — unit 1 is back on the automatic invoice */
@@ -1658,6 +1703,21 @@ try {
       const sv = ((live(pidW24).find(v => v.id === f) || { lines: [] }).lines.find(l => l.svc === E) || {});
       b.fok = fok; b.sv = [sv.payee, sv.amt, sv.fee]; ok(fok === true && b.wk && b.payee === dB && Number(b.price) === 7000000 && b.amt === 7000000 && b.sp === dB && b.swk && Number(b.sprice) === 7000000 && sv.payee === dB && sv.amt === b.amt && sv.fee === b.fee,
         'page W24-2: a line with a typed price (7,000,000) relinked to B\'s work keeps the typed price — the page shows 7,000,000 / ' + b.fee + ' and the server saves exactly that', b);
+      await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); fb0 ? h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',${fb0.amount})`) : h.sql(`delete from fin_fee where svc='${E}' and payee='${dB}'`); }
+  });
+  /* W25-3 (page, verifier round 24): a saved line with a TYPED AMOUNT (4,000,000 typed in «مبلغ»; its stored price is the recorded P) relinked to B's work
+     keeps the typed amount — the page shows 4,000,000 and its own save stores exactly that (W24 deleted the typed amount on every relink: the line silently
+     became price × quantity = P) */
+  if (pidW25) await blk(async () => { const { P, E, dA, dB, f, fok, f0, wkB } = W25E, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0]; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
+    try { const { cx, p } = await login('accountant', 1400, 900, false);
+      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = FIN.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
+        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiDraw(); const l = FIN.inv.lines[i];
+        const keep = api; let sent = null; api = (a1, b1) => { if (a1 === 'finInvSave') sent = b1; return keep(a1, b1); }; const r0 = { wk: l.wk === wkB, payee: l.payee, amtFix: l.amtFix, amt: l._amt, fee: l._fee, tot: FIN.inv._total }; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); api = keep;
+        const s = sent && sent.inv.lines.find(x => x.svc === E); return Object.assign(r0, { sp: s && s.payee, samt: s && s.amtFix, swk: s && s.wk === wkB }); }, [h.today(), f, E, wkB]);
+      const sv = ((live(pidW25).find(v => v.id === f) || { lines: [] }).lines.find(l => l.svc === E) || {});
+      b.fok = fok; b.f0 = f0; b.sv = [sv.payee, sv.amt, sv.fee]; ok(fok === true && Number(f0[1]) === 4000000 && Number(f0[0]) === P && b.wk && b.payee === dB && b.amt === 4000000 && Number(b.samt) === 4000000 && b.sp === dB && b.swk && sv.payee === dB && sv.amt === 4000000 && sv.fee === b.fee,
+        'page W25-3: a line with a typed amount (4,000,000, stored price ' + P + ') relinked to B\'s work keeps the typed amount — the page shows 4,000,000 and the server saves exactly that', b);
       await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); fb0 ? h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',${fb0.amount})`) : h.sql(`delete from fin_fee where svc='${E}' and payee='${dB}'`); }
   });
   /* W18-4 (page, verifier Q1): W18-2's form F opened from the invoice list, A's line lowered 2 → 1 (it keeps its key) and a new line linked to B's work
