@@ -10,6 +10,7 @@ async function setPhoto(db, req) {
   return { ok: true };
 }
 async function settleDone(db, req) {
+  req._wv = 0;
   const o = await getRow(db, req.id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o.settle !== 'pending') return { ok: false, error: 'تسویه‌ی این بیمار قبلاً ثبت شده است.' };

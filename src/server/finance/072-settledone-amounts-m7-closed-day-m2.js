@@ -7,7 +7,7 @@
   if (P.length && role !== 'accountant' && await fx7Closed(db, tehranDay())) return { ok: false, error: FX7_CLOSED(tehranDay()) + ' «بعداً» را بزنید تا حسابدار دریافت را ثبت کند.' };
   for (const p of P) if (p && p.kind === 'card') { if (p.pos ? !(await fx7PosOk(db, p.pos)) : !FIN1_ACC.includes(p.acct)) return { ok: false, error: p.pos ? 'کارتخوان انتخاب‌شده پیدا نشد.' : 'کارتخوان (یا حساب کارت‌به‌کارت) را انتخاب کنید.' }; }
   for (const p of P) { const c = cleanPay(p); if (!c.kind || !c.amount) return { ok: false, error: 'نوع و مبلغ پرداخت را درست وارد کنید.' }; if (c.kind === 'chq' && !c.due) return { ok: false, error: 'تاریخ سررسید چک را درست وارد کنید.' }; }
-  const pays = []; for (const p of P) pays.push(await fx7MapPay(db, p));
+  const pays = []; for (const p of P) pays.push(await fx7MapPay(db, fx7NoXfer(p)));
   const o = await getRow(db, String(req.id || ''));
   if (o && o.settle === 'pending' && req.actual === undefined) { /* R2 for a difference that became pending before this version */
     const dry = await fx7NetPlan(db, o.id, req.by, role, true);

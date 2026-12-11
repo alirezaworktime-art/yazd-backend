@@ -202,7 +202,7 @@ async function arc6PastPay(db, req, role) {
   const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e };
   { const o = await getRow(db, String(req.id || ''));
     if (o) {
-      const d = parse(o.data, {}) || {}, paper = String(o.id).startsWith('arc-') || !!(d.h && d.h.arc), q0 = req.pay || {}, day = q0.day, td = tehranDay();
+      const d = parse(o.data, {}) || {}, paper = String(o.id).startsWith('arc-') || !!(d.h && d.h.arc), q0 = fx7NoXfer(req.pay || {}), day = q0.day, td = tehranDay();
       if (isDay(day) && day < td && role !== 'accountant' && (!paper || q0.kind === 'chq') && await fx7Closed(db, day)) return { ok: false, error: FX7_CLOSED(day) };
       if (isDay(day) && day < td && role !== 'accountant' && !paper) { const hd = await cashHold(db, day, q0.kind === 'cash'); if (hd && hd !== day) return { ok: false, error: cashHeldMsg(day, hd, 'ثبت دریافت') }; } /* fa1 K */
       if (!paper) {

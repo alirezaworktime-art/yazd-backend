@@ -75,7 +75,7 @@ async function fx5After(out, req, env, b) {
   try {
     if (!out || typeof out !== 'object' || out.ok === false) return out;
     const db = env.DB, a = req.action;
-    if (req._fx4ok) await db.prepare('DELETE FROM kv WHERE k=?').bind(req._fx4ok).run(); /* the reception approval is used only when the step really happened */
+    if (typeof req._fx4ok === 'string' && /^fx4ok:.+:(surg|dis|deliv)$/.test(req._fx4ok)) await db.prepare('DELETE FROM kv WHERE k=?').bind(req._fx4ok).run(); /* the reception approval is used only when the step really happened */
     if (a === 'apptSet' && b && b.ap) {
       const ap = b.ap, t = ap.task ? await db.prepare('SELECT id, kind FROM tasks WHERE id=?').bind(ap.task).first() : null;
       if (t && t.kind === 'book') { const o = ap.plan ? await getRow(db, ap.plan) : null;

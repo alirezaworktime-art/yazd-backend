@@ -61,7 +61,7 @@ async function rcmJoint(db, req, role) {
       const q = { id: O[k].id, pid: 'jt-' + jid + '-' + n + (k ? 'b' : 'a'), pay, _r5: role, _role: role, sendId: '' };
       { const e = q10Payee(q); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
       { const e = fx7AmtErr(pay.amount); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
-      const mp = await fx7MapPay(db, pay), c = cleanPay(mp);
+      const mp = await fx7MapPay(db, fx7NoXfer(pay)), c = cleanPay(mp);
       if (!c.kind || !c.amount) return { ok: false, error: 'ردیف ' + n + ' نامعتبر است.' };
       if (c.kind === 'chq' && !c.due) return { ok: false, error: 'ردیف ' + n + ': تاریخ سررسید چک را درست وارد کنید.' };
       { const e = id1Chq(c); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
