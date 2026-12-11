@@ -1038,6 +1038,45 @@ try {
           'W15-3 (R3/D6): deactivated, one of two teeth given to B — the patient keeps ' + 2 * P + ' through reactivation; a tooth added while inactive is never billed (warned) and after reactivation today\'s', { t0, ta, t1, x1, w1, t2, x2, y1, n1, y2, n2, y2b, y3, s3 });
       } finally { T0(); TB0(); }
     });
+    /* ===== W16 (verifier round 15): steps (3) and (4) of W15 are one placement (a corrected tooth and a tooth that follows to a sibling are placed
+       together); the cover of a held unit's tooth goes to the sibling that does that tooth ===== */
+    const dC = docs().filter(x => x.id !== dA.id && x.id !== dB.id)[0], NM3 = p => p === dA.id ? 'A' : p === dB.id ? 'B' : dC && p === dC.id ? 'C' : p;
+    const fC0 = dC ? h.sql(`select amount from fin_fee where svc='${E.id}' and payee='${dC.id}'`)[0] : null, TC = f => h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dC.id}',${f})`);
+    const TC0 = () => { if (dC) fC0 ? TC(fC0.amount) : h.sql(`delete from fin_fee where svc='${E.id}' and payee='${dC.id}'`); };
+    const xA3 = id => live(id).map(v => v.by + ':' + v.lines.filter(l => l.svc === E.id).map(l => [l.qty, l.amt, l.fee, NM3(l.payee)].join(',')).join(';')).join(' | ');
+    const UT3 = id => h.sql(`select n, amt, fee, tt, payee from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1`).map(u => NM3(u.payee) + ':' + u.tt + ':' + u.amt + ':' + u.fee).sort().join();
+    /* W16-1 (verifier P1): A does UR8 and B does UL8, both at P (500,000 / 100,000); tariff 2P (900,000 / 300,000); ONE save makes A do UL8 and B LL8 —
+       each assistant still does one tooth, nothing new was done: the patient keeps 2P and the shares 600,000, no warning; the same end state in two saves
+       (B UL8 → LL8, then A UR8 → UL8) gives exactly the same invoices and units (W15: B's unit moved to A, A's deleted, LL8 billed anew: 15,000,000 / 1,200,000) */
+    await blk(async () => { const R = [];
+      try { for (const two of [false, true]) { T0(); TB(100000); const id = await mk('آزمایشی دو اصلاح یک ذخیره ' + two); await h.must('surgery', 'surgSave', surgQ(id));
+          setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const t0 = tot(id); TT(2, 900000); TB(300000); await trig(id);
+          if (two) { setX(id, ['UR8', 'LL8'], dA.name, { LL8: dB.name }); await trig(id); }
+          setX(id, ['UL8', 'LL8'], dA.name, { LL8: dB.name }); await trig(id); const t1 = tot(id), x1 = xA3(id), u1 = UT3(id), w1 = AWa(id); await trig(id);
+          R.push({ two, t0, t1, x1, u1, w1, st: xA3(id) === x1, o: (await once(id)).ok }); T0(); TB0(); }
+        ok(R.every(r => r.t0 === 2 * P + '/600000' && r.t1 === r.t0 && !r.w1.length && r.st && r.o) && R[0].x1 === R[1].x1 && R[0].u1 === R[1].u1 && R[0].u1 === ['A:UL8:' + P + ':500000', 'B:LL8:' + P + ':100000'].sort().join(),
+          'W16-1 (P1): two tooth corrections in one save keep each person\'s recorded unit (' + 2 * P + ' / 600,000, no warning) — one save equals two saves', R);
+      } finally { T0(); TB0(); }
+    });
+    /* W16-2 (verifier CV / fuzz seed 7): three assistants of one session, A UR8, B UL8, C LR8, each at P (500,000 / 100,000 / 200,000); a person's form
+       holds one of them × 1; tariff 2P; the held person's tooth is given to another assistant (he does nothing now). Nothing new was done: the patient
+       keeps 3P, every recorded unit keeps P, the cover stands for the tooth the held unit was recorded for (W15: given to the sibling that is not first in
+       key order — A's own recorded unit dropped off and the tooth was billed anew at 2P: 20,000,000). Then a new form linking each other assistant's work
+       × 1 is accepted (its free unit is its own), and the patient still owes 3P */
+    await blk(async () => { const R = []; if (!dC) throw new Error('W16-2 needs a third doctor');
+      try { const W3 = [['A', dA], ['B', dB], ['C', dC]], T = { A: 'UR8', B: 'UL8', C: 'LR8' };
+        for (const [hn, hd] of W3) for (const [tn, td] of W3) { if (tn === hn) continue; T0(); TB(100000); TC(200000);
+          const id = await mk('آزمایشی پوشش دندان ' + hn + tn); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8', 'LR8'], dA.name, { UL8: dB.name, LR8: dC.name }); await trig(id);
+          const e = (await sug(id)).find(l => l.svc === E.id && l.payee === hd.id), f = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'ف' });
+          TT(2, 900000); TB(300000); TC(400000); await trig(id); const t0 = tot(id).split('/')[0];
+          const st = {}; for (const [n, d] of W3) { const who = n === hn ? td : d; if (who !== dA) st[T[n]] = who.name; } setX(id, ['UR8', 'UL8', 'LR8'], dA.name, Object.keys(st).length ? st : null); await trig(id);
+          const t1 = tot(id).split('/')[0], x1 = xA3(id), u1 = UT3(id), allP = h.sql(`select amt from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1`).every(u => Number(u.amt) === P); await trig(id);
+          const SG = await h.call('accountant', 'finSuggest', { id, day: h.today() }), S = SG.lines || [], tw = (S.find(l => l.svc === E.id && l.payee === td.id) || {}).wk, HC = (SG.wkHeld || []).filter(z => z.cov), G = []; for (const [n, d] of W3) { if (n === hn) continue; const z = S.find(l => l.svc === E.id && l.payee === d.id); if (z) G.push(await accSave({ id: '', day: h.today(), plan: id, lines: [nL(z, 1)], note: 'گ ' + n })); }
+          const t2 = tot(id).split('/')[0];
+          R.push({ c: hn + tn, ok: f.ok && t0 === String(3 * P) && t1 === t0 && allP && xA3(id) !== '' && HC.length === 1 && !!tw && HC[0].wk === tw && HC[0].qty === 1 && G.length === 2 && G.every(g => g.ok) && t2 === t0, t0, hc: HC.map(z => z.wk === tw), t1, x1, u1, allP, g: G.map(g => g.ok || g.error), t2 }); T0(); TB0(); TC0(); }
+        ok(R.length === 6 && R.every(r => r.ok), 'W16-2 (CV): a held unit\'s tooth given to either other assistant — the patient keeps ' + 3 * P + ', every unit its recorded ' + P + ', the cover is shown on the assistant who does that tooth, the other assistants\' works stay linkable', R);
+      } finally { T0(); TB0(); TC0(); }
+    });
     /* page set-up for W11-6: one form, two lines of one work (unit 1 P, unit 2 2P) */
     await blk(async () => { const id = await W10('آزمایشی صفحه‌ی دو ردیف'), e = await ext1(id); const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1), nL(e, 1)], note: 'دو ردیف' }); T0(); pidW11 = id; W11E = { E: E.id, P, dA: dA.id, fa: fa.id }; });
     /* page set-up for W10-6: A holds unit 1 (P), B unit 2 (2P); A voided — unit 1 is back on the automatic invoice */

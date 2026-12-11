@@ -170,12 +170,34 @@ function wkEach(v, f) { (parse(v && v.lines, []) || []).forEach((z, i) => { if (
    W: {wk: units done}, H: {wk: units held by the live persons' forms, gone works too}, okJ(j): j may be covered. Returns {cov: {wk: units covered},
    mv: [{k, j, n, ok}], left: {wk: extra units nothing covers}} — deterministic (held works by key, siblings in the order of the day's works). */
 const wkGrp = k => { const m = /^(s:[^@#]+@[^#]+?)(?:\.x[^#]*)?(?:#\d+)?$/.exec(String(k || '')); return m ? m[1] : ''; };
-function wkCover(W, H, okJ) { const cov = {}, mv = [], left = {};
-  Object.keys(H).sort().forEach(k => { let e = (Number(H[k]) || 0) - (Number(W[k]) || 0); if (e <= 0) return; const g = wkGrp(k);
-    if (g) Object.keys(W).forEach(j => { if (e <= 0 || j === k || wkGrp(j) !== g) return; const f = (Number(W[j]) || 0) - (Number(H[j]) || 0) - (cov[j] || 0); if (f <= 0) return;
-      const c = Math.min(e, f); cov[j] = (cov[j] || 0) + c; e -= c; mv.push({ k, j, n: c, ok: okJ ? !!okJ(j) : true }); });
-    if (e > 0) left[k] = e; });
+/* audit2 money W16 (verifier round 15, CV): pref(k) — the siblings the extra units of k stand for, one per unit (an assistant's extraction: the sibling
+   that does the tooth the held unit was recorded for). They are covered first, for every held work, before the rest goes in key order — so a tooth given
+   to C is covered on C, never on A because A comes first (A's own recorded unit would drop off the automatic invoice and C's tooth be billed anew). */
+function wkCover(W, H, okJ, pref) { const cov = {}, mv = [], left = {}, E = {};
+  const cap = j => (Number(W[j]) || 0) - (Number(H[j]) || 0) - (cov[j] || 0);
+  const take = (k, j, c) => { cov[j] = (cov[j] || 0) + c; E[k] -= c; const m = mv.find(m => m.k === k && m.j === j); if (m) m.n += c; else mv.push({ k, j, n: c, ok: okJ ? !!okJ(j) : true }); };
+  const K = Object.keys(H).sort().filter(k => { E[k] = (Number(H[k]) || 0) - (Number(W[k]) || 0); return E[k] > 0; });
+  if (pref) K.forEach(k => { const g = wkGrp(k); if (g) (pref(k) || []).forEach(j => { if (E[k] > 0 && j !== k && W[j] !== undefined && wkGrp(j) === g && cap(j) > 0) take(k, j, 1); }); });
+  K.forEach(k => { const g = wkGrp(k);
+    if (g) Object.keys(W).forEach(j => { if (E[k] <= 0 || j === k || wkGrp(j) !== g) return; const f = cap(j); if (f <= 0) return; take(k, j, Math.min(E[k], f)); });
+    if (E[k] > 0) left[k] = E[k]; });
   return { cov, mv, left }; }
+/* audit2 money W16 (CV): wkCover's pref read from the unit ledger (finInvSave and finSuggest's wkHeld; xlAuto has its own placement): a unit of work k
+   on a tooth k no longer does is a held unit that stands for no tooth of k — it covers the sibling (same session) that does that tooth now.
+   LG: the ledger (wkuGet), W: {wk: suggested line with wkt}. */
+const wkCoverPref = (LG, W) => k => Object.values((LG || {})[k] || {}).filter(u => Number(u.n) >= 1 && u.tt && !String((W[k] || {}).wkt || '').split(',').includes(u.tt)).sort((a, b) => a.n - b.n)
+  .map(u => Object.keys(W).sort().find(j => j !== k && wkGrp(j) === wkGrp(k) && String((W[j] || {}).wkt || '').split(',').includes(u.tt))).filter(Boolean);
+/* audit2 money W16: a minimum-cost maximum matching of nu units to ns slots (E[i]: the slots unit i may take, [{s, c}]) — the most units placed, then the
+   least total cost (successive shortest augmenting paths; a few units and teeth). Returns the slot of each unit, -1 for none. */
+function wkMatch(nu, ns, E) { const mu = new Array(nu).fill(-1), ms = new Array(ns).fill(-1), cOf = (i, s) => (E[i].find(e => e.s === s) || {}).c;
+  for (let round = 0; round <= nu; round++) { const dU = mu.map(m => m < 0 ? 0 : Infinity), dS = new Array(ns).fill(Infinity), pS = new Array(ns).fill(-1), pU = new Array(nu).fill(-1);
+    for (let it = 0, ch = true; ch && it <= 2 * (nu + ns) + 2; it++) { ch = false;
+      for (let i = 0; i < nu; i++) { if (dU[i] === Infinity) continue; for (const e of E[i]) { if (mu[i] === e.s) continue; const d = dU[i] + e.c; if (d < dS[e.s]) { dS[e.s] = d; pS[e.s] = i; ch = true; } } }
+      for (let s = 0; s < ns; s++) { const i = ms[s]; if (i < 0 || dS[s] === Infinity) continue; const d = dS[s] - cOf(i, s); if (d < dU[i]) { dU[i] = d; pU[i] = s; ch = true; } } }
+    let b = -1; for (let s = 0; s < ns; s++) if (ms[s] < 0 && dS[s] < Infinity && (b < 0 || dS[s] < dS[b])) b = s;
+    if (b < 0) break;
+    for (let s = b, k = 0; s >= 0 && k <= nu; k++) { const i = pS[s], p = mu[i] >= 0 ? pU[i] : -1; mu[i] = s; ms[s] = i; s = p; } }
+  return mu; }
 /* a work line whose price is typed (not the service tariff) — never covered by another work's units (wkCover okJ) */
 const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')));
 /* audit2 money W7 (fa1-d; a recorded work never depends on the service catalog): on a day >= m1from, after wkTag, the service row of every line with a
@@ -418,7 +440,8 @@ async function finInvSave(db, req, role) {
       /* audit2 money W5 (defect 2): what the other forms hold includes the units their extra units cover on a sibling work (wkCover) — so a unit
          already held that way is never linked (billed) a second time */
       const HA = {}; oth.forEach(v => wkEach(v, (k, n) => { HA[k] = (HA[k] || 0) + n; })); const WQ = {}; Object.keys(W).forEach(k => { WQ[k] = Number(W[k].qty) || 0; });
-      const CV = wkCover(WQ, HA, j => !wkTyped(W[j])), held = {}; Object.keys(W).forEach(k => { const n = (HA[k] || 0) + (CV.cov[k] || 0); if (n) held[k] = n; });
+      /* audit2 money W16 (CV): an extra unit covers the sibling that does the tooth it was recorded for (the ledger: a unit of k on a tooth k no longer does) */
+      const CV = wkCover(WQ, HA, j => !wkTyped(W[j]), wkCoverPref(await wkuGet(db, plan, day), W)), held = {}; Object.keys(W).forEach(k => { const n = (HA[k] || 0) + (CV.cov[k] || 0); if (n) held[k] = n; });
       const mine = {}; let bad = '';
       x.lines.forEach(l => { if (bad || !l || !l.wk) return; const w = W[l.wk]; if (!w) { bad = 'یک ردیف به کاری پیوند خورده که در کارهای ثبت‌شده‌ی این بیمار در این روز نیست (' + say(l.wk) + '). کار درست را از فهرست «کار» انتخاب کنید یا «بدون کار (خدمت اضافه)» را بزنید.'; return; }
         l.wkn = w.wkn; if (l.svc) mine[l.wk] = (mine[l.wk] || 0) + wkQ(l.qty); });

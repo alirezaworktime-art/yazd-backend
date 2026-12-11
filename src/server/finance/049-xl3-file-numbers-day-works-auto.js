@@ -85,28 +85,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
     let cut = false; /* audit2 money R2: a person's form took work off the automatic invoice (m1a is recorded on it, for a later void of that form) */
     const WKW = {}; /* the warnings of each person's form */
     let COV = {}; /* audit2 money W10: the units of each work covered by a sibling's extra units (wkCover) — a holder of the unit ledger */
-    if (human.length) {
-      const W = {}; lines.forEach(l => { if (l.wk) W[l.wk] = (W[l.wk] || 0) + (Number(l.qty) || 0); });
-      /* audit2 money W5 (defect 2): every unit a live form holds, gone works too (HA); extra units first cover the free units of a sibling work of the
-         same session and service (wkCover, finance/044) — billed = done — and every form concerned gets a lasting warning; a gone / over-held link that
-         covers nothing keeps the W1 warning */
-      const HA = {}, by = {}, NM = {}, GF = {}; human.forEach(v => { WKW[v.id] = [];
-        wkEach(v, (k, n, nm, fr) => { HA[k] = (HA[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); if (!NM[k]) NM[k] = nm || k; if (W[k] === undefined && fr) GF[k] = 1; }); });
-      const nmOf = k => (lines.find(l => l.wk === k) || {}).wkn || NM[k] || k;
-      const C = wkCover(W, HA, j => { const i = lines.findIndex(l => l.wk === j); return i >= 0 && !wkTyped(sl[i]); }); COV = C.cov || {};
-      C.mv.forEach(m => by[m.k].forEach(id => WKW[id].push(m.ok
-        ? 'دستیار یا پزشکِ کار در جلسه عوض شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف و سهم دستیار/پزشک را از فهرست «کار» بررسی و اصلاح کنید'
-        : '«' + nmOf(m.j) + '»: ' + fa(m.n) + ' واحد روی هیچ صورتحسابی نیامد — ردیف «' + nmOf(m.k) + '» واحد اضافه دارد ولی مبلغ این دو کار یکی نیست؛ بررسی و اصلاح شود')));
-      Object.keys(C.left).forEach(k => { if (W[k] === undefined) by[k].forEach(id => WKW[id].push('«' + NM[k] + '»' + (GF[k] ? ' (رایگان)' : '') + ' دیگر در کارهای ثبت‌شده‌ی این روز نیست؛ این ردیف کاری را نگه نمی‌دارد — بررسی و اصلاح شود'));
-        else by[k].forEach(id => WKW[id].push('«' + nmOf(k) + '»: ' + HA[k] + ' واحد در صورتحساب‌های این روز نگه داشته شده ولی کار ثبت‌شده ' + W[k] + ' واحد است — بررسی و اصلاح شود')); });
-      const need = lines.map(l => Math.max(0, (Number(l.qty) || 0) - (l.wk ? (HA[l.wk] || 0) + (C.cov[l.wk] || 0) : 0)));
-      cut = need.some((n, i) => n < (Number(lines[i].qty) || 0));
-      /* audit2 M1 review: a line with a fixed total (a typed prosthesis session amount «#pk4:amt=», the consultant's guide price) keeps only its share for
-         the rest of the quantity — never the whole amount again */
-      for (let i = lines.length - 1; i >= 0; i--) { const q = Number(lines[i].qty) || 0; if (need[i] > 0) { if (need[i] !== q) { lines[i].qty = need[i];
-          lines[i].why = String(lines[i].why || '').replace(/#pk4:amt=(\d+)/, (m, a) => '#pk4:amt=' + Math.round(Number(a) * need[i] / q));
-          if (sl[i].price !== undefined && sl[i].price !== '' && !/#pk4:/.test(String(sl[i].why || ''))) lines[i].price = sl[i].price; } } else { lines.splice(i, 1); sl.splice(i, 1); } } }
-    if (restore && restore.dry) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2: only count the work a person's form of the day does not hold (finInvVoid's warning) */
+    if (restore && restore.dry && !M1D) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2 (a day before m1from; W16: on a day >= m1from below, after the units were placed) */
     const pe0 = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), NP = ' · پزشک مشخص نشد';
     const ADO = []; /* audit2 money W6: the lines whose recorded payee was kept */
     /* audit2 money W8 (fa1-d): the per-unit price ledger (wk_unit, see wkuInit in finance/044) prices every line of a day >= m1from — one source of truth
@@ -192,15 +171,48 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         delU(k, n); const L = L0M[j], P = pfOf(u), G = LG[j] = LG[j] || {}, n2 = nxt(j); CL[sk(j, t)] = { k: j, n: n2 };
         G[n2] = Object.assign({}, u, { id: uid(j, n2), wk: j, n: n2, payee: L.payee || '', wkp: typeof L.wkp === 'string' ? L.wkp : null, init: L.init || '', wkn: L.wkn || u.wkn, why: L.why || u.why, fee: feeFor(u, L.payee || '', P), pf: JSON.stringify(P), h: 'a', tt: t, t: null, src: 'move' });
         LZ.push(rowSt(j, n2)); };
-      const FB = []; LV.forEach(({ k, n }) => { let t = LG[k][n].tt, j = sib(k, t);
-        for (let i = 0; j && i < 16; i++) { if (!taken(j, t)) { place(k, n, j, t); return; } if (RD[sk(j, t)] === undefined) break; t = RD[sk(j, t)]; j = CUR(k).includes(t) ? k : sib(k, t); }
-        FB.push({ k, n }); });
-      FB.forEach(({ k, n }) => { const t = CUR(k).find(t => !taken(k, t)); if (t) place(k, n, k, t); else delU(k, n); });
+      /* audit2 money W16 (verifier round 15: two corrections in one save — A UR8→UL8 and B UL8→LL8 — gave 15,000,000 where two saves give 10,000,000):
+         steps (3) and (4) are ONE placement over all leaving units at once — a minimum-cost maximum matching (wkMatch) of the leaving units to the free
+         teeth: a unit may follow its tooth to the sibling doing it (step 3, through a held unit's redirect) or stand for a free tooth of its own work (a
+         corrected tooth number, step 4). The most recorded units are kept (none re-priced at today's tariff while a tooth it can stand for is free); among
+         those placements a unit follows its tooth wherever it can (W14 / W15 swaps unchanged), then a work's oldest units are kept (LIFO). Only a unit
+         nothing can take is removed (today's tariff when done again). Never one work after another: the result does not depend on the order of the ids. */
+      { const SLT = [], SI = {}, slot = (j, t) => { const s = sk(j, t); if (SI[s] === undefined) { SI[s] = SLT.length; SLT.push({ j, t }); } return SI[s]; };
+        const fol = (k, n) => { let t = LG[k][n].tt, j = sib(k, t); for (let i = 0; j && i < 16; i++) { if (!taken(j, t)) return slot(j, t); if (RD[sk(j, t)] === undefined) break; t = RD[sk(j, t)]; j = CUR(k).includes(t) ? k : sib(k, t); } return -1; };
+        const UL = LV.slice().sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : x.n - y.n);
+        const ED = UL.map(({ k, n }) => { const e = [], f = fol(k, n); if (f >= 0) e.push({ s: f, c: -1e6 + 1000 * n }); CUR(k).forEach((t, i) => { if (taken(k, t)) return; const s = slot(k, t); if (s !== f) e.push({ s, c: 1000 * n + i }); }); return e; });
+        const MT = wkMatch(UL.length, SLT.length, ED);
+        UL.forEach((x, i) => { if (MT[i] >= 0) place(x.k, x.n, SLT[MT[i]].j, SLT[MT[i]].t); else delU(x.k, x.n); }); }
       HAD.forEach(k => mark0(k));
       /* audit2 money W9 (one rule) for every other work that left the day: all its units go (a per-tooth unit a form holds stays, see above) */
       Object.keys(LG).forEach(k => { if (SQ[k] > 0 || isMiss(k)) return; const g = unitsOf(k).filter(n => !(TW.includes(k) && HS[uid(k, n)])); if (!g.length) return; g.forEach(n => delU(k, n)); mark0(k); });
       /* the teeth a sibling's held unit stands for: the cover of this work takes that tooth's unit (or a new unit for it), never another tooth's recorded unit */
-      const CT = {}; HW.forEach(w => { const k2 = Object.keys(SQ).find(j => j !== w.k && SQ[j] > 0 && wkB(j) === wkB(w.k) && (TK[j] || []).includes(w.t)); if (k2) (CT[k2] = CT[k2] || []).push(w.t); });
+      const CT = {}, HWJ = {}; HW.forEach(w => { const k2 = Object.keys(SQ).sort().find(j => j !== w.k && SQ[j] > 0 && wkB(j) === wkB(w.k) && (TK[j] || []).includes(w.t)); if (k2) { (CT[k2] = CT[k2] || []).push(w.t); (HWJ[w.k] = HWJ[w.k] || []).push(k2); } });
+      /* audit2 money W16 (verifier round 15, CV): a held unit that stands for no tooth of its work covers the sibling that does ITS tooth (HWJ, wkCover's
+         first choice), never whichever sibling comes first in key order — so the sibling's cover («c») takes exactly that tooth's unit (CT) and no other
+         tooth's recorded unit drops off the automatic invoice. The forms' hold and cover are read here, after the units were placed (W5 below, unchanged). */
+      if (human.length) {
+        const W = {}; lines.forEach(l => { if (l.wk) W[l.wk] = (W[l.wk] || 0) + (Number(l.qty) || 0); });
+        /* audit2 money W5 (defect 2): every unit a live form holds, gone works too (HA); extra units first cover the free units of a sibling work of the
+           same session and service (wkCover, finance/044) — billed = done — and every form concerned gets a lasting warning; a gone / over-held link that
+           covers nothing keeps the W1 warning */
+        const HA = {}, by = {}, NM = {}, GF = {}; human.forEach(v => { WKW[v.id] = [];
+          wkEach(v, (k, n, nm, fr) => { HA[k] = (HA[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); if (!NM[k]) NM[k] = nm || k; if (W[k] === undefined && fr) GF[k] = 1; }); });
+        const nmOf = k => (lines.find(l => l.wk === k) || {}).wkn || NM[k] || k;
+        const C = wkCover(W, HA, j => { const i = lines.findIndex(l => l.wk === j); return i >= 0 && !wkTyped(sl[i]); }, k => HWJ[k] || []); COV = C.cov || {};
+        C.mv.forEach(m => by[m.k].forEach(id => WKW[id].push(m.ok
+          ? 'دستیار یا پزشکِ کار در جلسه عوض شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف و سهم دستیار/پزشک را از فهرست «کار» بررسی و اصلاح کنید'
+          : '«' + nmOf(m.j) + '»: ' + fa(m.n) + ' واحد روی هیچ صورتحسابی نیامد — ردیف «' + nmOf(m.k) + '» واحد اضافه دارد ولی مبلغ این دو کار یکی نیست؛ بررسی و اصلاح شود')));
+        Object.keys(C.left).forEach(k => { if (W[k] === undefined) by[k].forEach(id => WKW[id].push('«' + NM[k] + '»' + (GF[k] ? ' (رایگان)' : '') + ' دیگر در کارهای ثبت‌شده‌ی این روز نیست؛ این ردیف کاری را نگه نمی‌دارد — بررسی و اصلاح شود'));
+          else by[k].forEach(id => WKW[id].push('«' + nmOf(k) + '»: ' + HA[k] + ' واحد در صورتحساب‌های این روز نگه داشته شده ولی کار ثبت‌شده ' + W[k] + ' واحد است — بررسی و اصلاح شود')); });
+        const need = lines.map(l => Math.max(0, (Number(l.qty) || 0) - (l.wk ? (HA[l.wk] || 0) + (C.cov[l.wk] || 0) : 0)));
+        cut = need.some((n, i) => n < (Number(lines[i].qty) || 0));
+        /* audit2 M1 review: a line with a fixed total (a typed prosthesis session amount «#pk4:amt=», the consultant's guide price) keeps only its share for
+           the rest of the quantity — never the whole amount again */
+        for (let i = lines.length - 1; i >= 0; i--) { const q = Number(lines[i].qty) || 0; if (need[i] > 0) { if (need[i] !== q) { lines[i].qty = need[i];
+            lines[i].why = String(lines[i].why || '').replace(/#pk4:amt=(\d+)/, (m, a) => '#pk4:amt=' + Math.round(Number(a) * need[i] / q));
+            if (sl[i].price !== undefined && sl[i].price !== '' && !/#pk4:/.test(String(sl[i].why || ''))) lines[i].price = sl[i].price; } } else { lines.splice(i, 1); sl.splice(i, 1); } } }
+      if (restore && restore.dry) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2: only count the work a person's form of the day does not hold (finInvVoid's warning) */
       const NT = {}, ttOf = (k, n) => (LG[k] && LG[k][n] && LG[k][n].tt) || (NT[k] || {})[n] || null; TTF = ttOf;
       /* audit2 money W10 (verifier: positions shifted when an earlier form gave a unit back): wkuAssign (finance/044) hands each work's units out — the
          live persons' forms keep the units they hold (form no order; their free marks after), then the cover and the automatic invoice («a») take the

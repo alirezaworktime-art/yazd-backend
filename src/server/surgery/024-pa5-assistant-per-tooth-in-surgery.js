@@ -341,12 +341,13 @@ async function finSuggest(db, req) {
       .forEach(v => wkEach(v, (k, n, nm, fr, hl) => r.wkHeld.push(Object.assign({ inv: v.id, no: Number(v.no) || 0, wk: k, qty: n, fr }, fr ? {} : { l: hl }))));
       /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c; W10: h who bills it — a form id, «f:» + form id, «c», «a») — the page
          shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
-      { const LG = await wkuGet(db, String(req.id || ''), day); (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
+      const LG = await wkuGet(db, String(req.id || ''), day); { (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
         if (U.length) l.wku = U.map(u => ({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' })); }); }
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
-      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j))).mv.forEach(m => r.wkHeld.push({ inv: F1[m.k], wk: m.j, qty: m.n, fr: 0, cov: m.k })); }
+      const WL = {}; (r.lines || []).forEach(l => { if (l && l.wk && !WL[l.wk]) WL[l.wk] = l; }); /* audit2 money W16 (CV): the tooth-aware cover, as finInvSave */
+      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), wkCoverPref(LG, WL)).mv.forEach(m => r.wkHeld.push({ inv: F1[m.k], wk: m.j, qty: m.n, fr: 0, cov: m.k })); }
   } catch (e) { console.error('wk finSuggest', e && e.message); }
   return r;
 }
