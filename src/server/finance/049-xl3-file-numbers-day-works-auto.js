@@ -203,6 +203,15 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       Object.keys(SQ).forEach(k => { if (!(SQ[k] > 0)) return; const U0 = LG[k] || {}, ct = CT[k] || [];
         const H = (HF[k] || []).concat([wkCovH(U0, ct, COV[k] || 0), { h: 'a', d: AQ[k] || 0 }]), r = wkuAssign(U0, H, nxt(k), TK[k]); AS[k] = r;
         r.drop.forEach(n => delU(k, n));
+        /* audit2 money W27 (verifier round 26): a line saved before the cover arose gives the covered tooth's unit up (wkuAssign) and takes another recorded
+           unit of its work — the form is never rewritten, so when that unit's record differs the line keeps billing the given-up record: the replacement unit
+           notes it (pf.lx: the line and the given-up amount / share) and the form and the automatic invoice carry a lasting warning with the difference
+           until the line is priced again (below) */
+        { const r0 = wkuAssign(U0, HF[k] || [], nxt(k), TK[k]); /* the units each line owns — the same hand-out without the cover */
+          H.forEach(x => { if (!x.keep || !/#/.test(String(x.h))) return; const b = (r0.A[x.h] || []).filter(n => LG[k][n]), c = (r.A[x.h] || []).filter(n => LG[k][n]), gv = b.filter(n => !c.includes(n)), nw = c.filter(n => !b.includes(n));
+            c.forEach(n => { const u = LG[k][n], X = wkLx(u), i = nw.indexOf(n), g = i >= 0 ? gv[i] : undefined;
+              if (g !== undefined) { if (!X || X.h !== x.h || Number(X.n) !== g) { const P = wkPf(u); P.lx = { h: x.h, n: g, a: Number(LG[k][g].amt) || 0, f: Number(LG[k][g].fee) || 0 }; u.pf = JSON.stringify(P); LZ.push(rowSt(k, n)); } }
+              else if (X) { const P = wkPf(u); delete P.lx; u.pf = JSON.stringify(P); LZ.push(rowSt(k, n)); } }); }); }
         /* audit2 money W23 / W25 (owner policy P1'; verifier round 24, D1): the only cover left is identity — a held unit whose tooth the SAME person now
            does for the same service in another work row of the day. That work's own recorded unit of the tooth (pre) is only NOT BILLED while the held unit
            covers it (the form bills the tooth): it stays in the ledger with its own recorded amount and share (W23 deleted it, so a later rebuild or a void
@@ -218,7 +227,13 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
           const C = (r.A.c || []).filter(n => nw.includes(n)), M = NT[k] = {}, take = t => { const i = F.indexOf(t); if (i >= 0) F.splice(i, 1); return t; };
           C.forEach(n => { const t = ct.find(t => F.includes(t)); if (t) M[n] = take(t); }); nw.filter(n => !M[n]).sort((x, y) => x - y).forEach(n => { if (F.length) M[n] = F.shift(); });
           /* W26: each new cover unit recorded at once (above), with its covered tooth */
-          const cu = C.filter(n => M[n]), u1 = cu.length ? covNew(k) : null; if (u1) cu.forEach(n => { LG[k] = LG[k] || {}; LG[k][n] = Object.assign({ n, wk: k }, u1, { h: 'c', tt: M[n], src: 'cover' }); LZ.push(rowSt(k, n)); }); }
+          /* audit2 money W27 (verifier round 26, H1b): the new cover unit is the record of the SAME (person + service, tooth) as the held unit that stands for
+             it — its recorded amount and share (identity, P1'), never today's tariff: the tooth was recorded once, at the form's unit, and a later void or the
+             first session doing it again bills that record (W26 recorded today's tariff, so H1b billed the tooth again at a raised tariff). Only when no held
+             unit with a record stands for it: today's tariff as the automatic invoice (covNew); none of these: the W24 marker below */
+          const covOf = t => { const w = HW.find(w => w.j === k && String(w.t) === String(t)), u = w && LG[w.k] && LG[w.k][w.n]; if (!u || !u.svc || !(Number(u.n) >= 1)) return null; const P = wkPf(u); delete P.k; delete P.lx;
+            return { svc: u.svc, wkc: u.wkc || '', payee: u.payee || '', wkp: typeof u.wkp === 'string' ? u.wkp : null, init: u.init || '', wkn: u.wkn || '', why: u.why || '', fee0: Number(u.fee0) ? 1 : 0, amt: Number(u.amt) || 0, fee: Number(u.fee) || 0, pf: JSON.stringify(P) }; };
+          const cu = C.filter(n => M[n]); let u0n = null; cu.forEach(n => { const u1 = covOf(M[n]) || (u0n = u0n || covNew(k)); if (u1) { LG[k] = LG[k] || {}; LG[k][n] = Object.assign({ n, wk: k }, u1, { h: 'c', tt: M[n], src: 'cover' }); LZ.push(rowSt(k, n)); } }); }
         if (TK[k] && (r.A.c || []).length && !unitsOf(k).length && !(LG[k] && LG[k][0])) { const u0 = { svc: '', amt: 0, fee: 0, fee0: 0 }; DEL.push(wkuPut(db, plan, day, k, 0, u0, 'gone')); (LG[k] = LG[k] || {})[0] = Object.assign({ n: 0, wk: k }, u0); }
       });
       /* a unit a person's form line holds that nothing recorded yet (the form billed it first): recorded from that form's own line — when the line is
@@ -229,6 +244,13 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         VL.forEach((z, li) => { const N = NL[li]; if (!N || !N.length) return; const k = z.wk, U = LG[k] || {}, nw = N.filter(n => !U[n]);
           { const t = wkSvcChg(z, N.filter(n => U[n]).map(n => U[n]), sl0.find(l => l.wk === k), SNM, SVP); /* audit2 money W20 (P6): the work's service changed under this line */
             if (t) { WKW[v.id] = WKW[v.id] || []; if (!WKW[v.id].includes(t)) WKW[v.id].push(t); const ta = 'صورتحساب دستی شماره‌ی ' + fa(v.no) + ' — ' + t; if (!HWT.includes(ta)) HWT.push(ta); } }
+          { const hl = wkuHL(v.id, z, li), LX = N.filter(n => U[n] && (wkLx(U[n]) || {}).h === hl); /* W27: a line still billing the record a cover took from it */
+            if (LX.length) { const was = N.reduce((t, n) => t + (U[n] ? (LX.includes(n) ? wkLx(U[n]).a : Number(U[n].amt) || 0) : 0), 0), now = N.reduce((t, n) => t + (U[n] ? Number(U[n].amt) || 0 : 0), 0);
+              const wf = N.reduce((t, n) => t + (U[n] ? (LX.includes(n) ? Number(wkLx(U[n]).f) || 0 : Number(U[n].fee) || 0) : 0), 0), nf = N.reduce((t, n) => t + (U[n] ? Number(U[n].fee) || 0 : 0), 0), sf = !z.fee0 && Number(z.fee) === wf && wf !== nf;
+              if (N.every(n => U[n]) && Number(z.amt) === was && (was !== now || sf)) { const d = now - was, tt = LX.map(n => U[n].tt).filter(Boolean).join('، ');
+                const t = '«' + (z.wkn || (sl0.find(l => l.wk === k) || {}).wkn || '') + '»: دندانی که این ردیف حساب می‌کرد حالا در جلسه‌ی دیگری از همان دستیار با صورتحساب دیگری حساب می‌شود؛ این ردیف حالا دندان ' + tt + ' را حساب می‌کند که با ' + wkRl(now) + ' ثبت شده، ولی مبلغ ردیف هنوز ' + wkRl(was) + ' است' + (sf ? ' (سهم ثبت‌شده ' + wkRl(nf) + '، سهم ردیف ' + wkRl(wf) + ')' : '') + ' — قیمت ردیف را پاک و دوباره ذخیره کنید' + (d ? ' (بیمار فعلاً ' + wkRl(Math.abs(d)) + (d > 0 ? ' کمتر' : ' بیشتر') + ' می‌پردازد)' : '');
+                WKW[v.id] = WKW[v.id] || []; if (!WKW[v.id].includes(t)) WKW[v.id].push(t); const ta = 'صورتحساب دستی شماره‌ی ' + fa(v.no) + ' — ' + t; if (!HWT.includes(ta)) HWT.push(ta); }
+              /* the link (pf.lx) stays while the cover takes the line's own unit — the line takes that unit back when the cover ends */ } }
           const ex = N.filter(n => U[n]), fT = FEE[z.svc + '|' + z.payee] || 0, q = N.length, L0 = lines.find(l => l.wk === k) || sl0.find(l => l.wk === k) || {};
           const RX = ex.map(n => wkuOn(U[n], z, sl0.find(l => l.wk === k), FEE)), all = RX.every(Boolean); /* audit2 money W17: the units the form took priced as finInvSave priced them (wkuOn) */
           const ra = all ? RX.reduce((t, r) => t + r.a, 0) : 0, rf = all ? RX.reduce((t, r) => t + r.f, 0) : 0;

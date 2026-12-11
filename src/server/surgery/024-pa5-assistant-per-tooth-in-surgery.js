@@ -347,7 +347,7 @@ async function finSuggest(db, req) {
          (kept) — read only, no money computed here */
       r.wkHu = []; Object.keys(LG).forEach(k => Object.values(LG[k]).forEach(u => { if (Number(u.n) >= 1 && u.svc && /#/.test(String(u.h || ''))) r.wkHu.push({ k, n: Number(u.n), h: String(u.h), a: Number(u.amt) || 0 }); })); { (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
         const ct = typeof l.wkt === 'string' ? l.wkt.split(',') : null; /* W20: o — a unit on a tooth its work no longer does (a line keeps such units last: wkuAssign) */
-        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {}, ct && u.tt && !ct.includes(u.tt) ? { o: 1 } : {}, u.tt ? { t: String(u.tt) } : {})); }); } /* W23: t — the unit's tooth (the page orders units as wkOrd) */ /* W17: g — the unit's recorded share per person (pf; wkuOn) */
+        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {}, wkLx(u) ? { x: { h: String(wkLx(u).h), n: Number(wkLx(u).n) } } : {} /* W27: x — the unit a line's replacement stands in for (wkOwn) */, ct && u.tt && !ct.includes(u.tt) ? { o: 1 } : {}, u.tt ? { t: String(u.tt) } : {})); }); } /* W23: t — the unit's tooth (the page orders units as wkOrd) */ /* W17: g — the unit's recorded share per person (pf; wkuOn) */
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
@@ -362,7 +362,7 @@ async function finSuggest(db, req) {
       /* audit2 money W26 (verifier round 25, defect 1): v — a recorded unit the cover reserves (its tooth is what a person's held unit stands for, identity
          P1'): no line of a form takes it as free (wkuAssign reserves it first); vf / vk — the form and the work of that held unit (the form itself, releasing
          it, frees it) */
-      VW.P.HW.forEach(w => { if (!w.j || w.orf) return; (r.lines || []).forEach(l => { if (!l || l.wk !== w.j || !Array.isArray(l.wku)) return; const u = l.wku.find(x => x.t === String(w.t) && !/#|^f:/.test(String(x.h || '')));
+      VW.P.HW.forEach(w => { if (!w.j || w.orf) return; (r.lines || []).forEach(l => { if (!l || l.wk !== w.j || !Array.isArray(l.wku)) return; const u = l.wku.find(x => x.t === String(w.t)); /* W27: also a unit a line of that work holds — the cover takes it from the line (wkuAssign) */
         if (u) Object.assign(u, { v: 1, vf: wkHOwner(w.h), vk: w.k }); }); });
       const HO = HWA.filter(w => w.j).map(w => ({ k: w.k, j: w.j, n: Number(w.n), h: String(w.h || ''), f: wkHOwner(w.h), t: w.t }));
       /* W20 (owner policy P1): only the exact-tooth cover, as finInvSave / xlAuto */
@@ -374,6 +374,9 @@ async function finSuggest(db, req) {
          the holder, so the page of THAT form prices the relinked line exactly as finInvSave (wkPlan) saves it */
       if (HO.length) { const FEE = {}; (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
         HO.forEach(x => { const u = (LG[x.k] || {})[x.n], l = WL[x.j]; if (!u || !l || !u.svc) return; const py = l.payee || '';
+          /* audit2 money W27 (verifier round 26, page == server): the released unit follows its tooth only to a work that has no unit of that tooth (wkPlace) —
+             a work that already records it (its own unit, or the cover's record) keeps its own; the page then prices from that work's units (wku) */
+          if (Object.values((VW.LP || {})[x.j] || {}).some(w => Number(w.n) >= 1 && String(w.tt || '') === String(u.tt || ''))) return;
           const P = wkPf(u), f = wkFeeFor(u, py, P, FEE), one = w => { const Q = wkPf(w), e = wkFeeFor(w, py, Q, FEE); return { n: Number(w.n), a: Number(w.amt) || 0, f: e, g: Object.assign({}, Q.f, { [py]: e }), z: Number(w.fee0) ? 1 : 0, s: w.svc, c: w.wkc || '' }; };
           /* audit2 money W18 (verifier round 17, Q1): n — this held unit; hu — every unit its holder (the form line / free mark) has of that work, number order,
              priced for this person: a line that keeps FEWER units than it held keeps its lowest numbers (wkPlace), so the highest go — a held unit on a
