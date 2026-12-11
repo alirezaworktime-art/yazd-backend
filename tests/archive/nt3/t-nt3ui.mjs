@@ -55,7 +55,7 @@ try {
       for (const t of tiles) { await p.evaluate(k => goTile(k), t); await W(900); found = await p.evaluate(id => { const b = [...document.querySelectorAll(`[data-nt3="${id}"]`)].find(x => x.getClientRects().length && !x.closest('.sheet')); return b ? { txt: b.innerText.trim(), card: !!b.closest('.acts,.mqi,.item') } : null }, id); if (found) { found.tile = t; break } }
       ok(!!found && /📝 توضیحات/.test(found.txt), tag + ': a card in its cartable has «📝 توضیحات»', found || tiles);
       if (found) { await W(1200); const t2 = await p.evaluate(id => [...document.querySelectorAll(`[data-nt3="${id}"]`)].find(x => x.getClientRects().length).innerText.trim(), id);
-        ok(new RegExp('\\(' + String(n0).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + '\\)').test(t2), tag + ': the button shows the count (' + n0 + ')', t2);
+        ok(n0 ? new RegExp('\\(' + String(n0).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + '\\)').test(t2) : !/\(/.test(t2), tag + ': the button shows the count (' + n0 + '; none when 0)', t2);
         await shot(p, 'card-' + tag); await p.evaluate(id => [...document.querySelectorAll(`[data-nt3="${id}"]`)].find(x => x.getClientRects().length).click(), id); await W(1500); opened = 'nt3Sheet' }
     } else if (how === 'file') { await p.evaluate(([id, nm]) => openFile(id, nm), [id, nm]); await W(2500); opened = 'pfSheet';
       ok(await p.evaluate(() => !!document.querySelector('#pfSheet .fxnotes [data-ntadd]')), tag + ': the patient file has «توضیحات» with «+ توضیح»') }
@@ -67,7 +67,7 @@ try {
       await shot(p, 'find-' + tag); await p.click('#nt3Res .nt3row'); await W(1500); opened = 'nt3Sheet' }
     else if (how === 'lab') { await p.evaluate(lid => l2Open(lid), lab.id); await W(2500); opened = 'l2Sheet';
       const v = await p.evaluate(() => [...document.querySelectorAll('#l2Sheet .pk3n .fxn')].map(n => n.innerText.replace(/\s+/g, ' ').trim()));
-      ok(v.length === 1 && /رنگ A2/.test(v[0]) && !v.some(x => /فقط برای پذیرش/.test(x)), tag + ': the lab order shows only the note for the lab', v) }
+      ok(v.length >= 1 && v.some(x => /رنگ A2/.test(x)) && v.every(x => /لابراتوار/.test(x)) && !v.some(x => /فقط برای پذیرش/.test(x)), tag + ': the lab order shows only lab notes (to the lab or written by the lab)', v) }
     if (opened === 'nt3Sheet') { const v = await sheetView(p);
       ok(v && v.add && v.rows.length === n0, tag + ': the notes sheet lists every note (' + n0 + ') with «+ توضیح»', v);
       ok(v && v.rows.every(r => /نویسنده:/.test(r) && /کارتابل /.test(r) && /\d|[۰-۹]/.test(r)), tag + ': each note shows writer, time and cartable', v && v.rows);
