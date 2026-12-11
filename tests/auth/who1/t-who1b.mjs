@@ -69,7 +69,9 @@ try {
   // ---------- appointments, tasks, notes, files, discharge
   ok(h.sql(`select wrec from appts where plan='${U.id}'`).length && h.sql(`select wrec from appts where plan='${U.id}'`).every(x => W(x.wrec)), 'appointments: every row has a recorder');
   const nt = h.sql(`select by, author, wrec from fx_note where plan='${U.id}'`)[0];
-  ok(nt && W(nt.wrec).u === UID.staff && nt.author === 'هر کس', 'note: recorder = staff account; the typed «نویسنده» stays as typed', nt);
+  ok(nt && W(nt.wrec).u === UID.staff && nt.author === NAME.staff, 'note: recorder = staff account; nt3: the writer is the account name (not the typed one)', nt);
+  { const L = await must('@staff', 'fxNote', { op: 'list', id: U.id }); const n0 = (L.notes || [])[0];
+    ok(n0 && W(n0.wrec).u === UID.staff && n0.author === NAME.staff, 'notes list (fxNote list) carries the recorder for the page', n0); }
   const fl = h.sql(`select wrec from files where plan='${U.id}'`)[0]; ok(fl && W(fl.wrec).u === UID.staff, 'file: recorder = staff account', fl);
   const dis = h.sql(`select wrec from audit where action='discharge' and target='${U.id}'`)[0]; ok(dis && W(dis.wrec).u === UID.staff, 'discharge: in the change log with the staff account', dis);
   const evs = h.sql(`select kind, wrec from events where plan='${U.id}'`); ok(evs.length >= 8 && evs.every(e => W(e.wrec)) && evs.filter(e => W(e.wrec).k === 'u').length >= 8, 'patient history: every event carries a recorder; the personal steps carry the account', evs.filter(e => !W(e.wrec)));

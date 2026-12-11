@@ -168,8 +168,14 @@ function whoNoRec(v) { if (typeof v === 'string') { const t = v.trim(); if ((t[0
   return r; }; }
 /* the patient file: the recorder of its tasks and files (pays, appts and labs already come whole) */
 { const _gw = get; get = async function (db, id, role) { const r = await _gw.apply(this, arguments);
-  try { const d = r && r.ok !== false ? r : null; for (const [k, t] of [['tasks', 'tasks'], ['files', 'files']]) { const L = d && Array.isArray(d[k]) ? d[k] : null; if (!L || !L.length) continue;
+  try { const d = r && r.ok !== false ? r : null; for (const [k, t] of [['tasks', 'tasks'], ['files', 'files'], ['notes', 'fx_note']]) { const L = d && Array.isArray(d[k]) ? d[k] : null; if (!L || !L.length) continue;
     const ids = L.map(x => x && x.id).filter(Boolean).slice(0, 400); if (!ids.length) continue;
-    const M = {}; (await db.prepare(`SELECT id, wrec${t === 'tasks' ? ', wupd' : ''} FROM ${t} WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
+    const M = {}; (await db.prepare(`SELECT id, wrec${t === 'files' ? '' : ', wupd'} FROM ${t} WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
     L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 get', e && e.message); }
+  return r; }; }
+/* nt3 + who1: the notes list of the file (fxNote op list) carries the recorder too; the author (nt3: the personal account's name) stays as it is */
+{ const _fw = fxNote; fxNote = async function (db) { const r = await _fw.apply(this, arguments);
+  try { const L = r && r.ok !== false && Array.isArray(r.notes) ? r.notes : null; const ids = L ? L.map(x => x && x.id).filter(Boolean).slice(0, 400) : [];
+    if (ids.length) { const M = {}; (await db.prepare(`SELECT id, wrec, wupd FROM fx_note WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
+      L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 notes', e && e.message); }
   return r; }; }
