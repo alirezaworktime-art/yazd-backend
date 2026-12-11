@@ -192,6 +192,8 @@ const wkTyped = l => !!l && ((l.price !== undefined && l.price !== '' && l.price
    resolves keeps its new units off the invoice (wkna, wkMiss). wkcur: the active row of the name (or none). A line whose row is not the active row of its name gets
    wkv (1: the recorded service kept, 2: another row used) — xlAuto writes a lasting Persian warning for it. A work nothing resolves is never dropped
    silently: it leaves the lines (nothing can bill it) and is listed in r.wkMiss (xlAuto's warning; the page shows it). */
+/* audit2 money W15: the session part of an assistant's extraction work id («…@<session>.x<person>» → «…@<session>»; xlAuto's wkB) */
+const wkBase = k => String(k).replace(/\.x[0-9a-z]+(?=(#\d+)?$)/, '');
 async function wkSvcFix(db, r, plan, day) {
   const L = Array.isArray(r.lines) ? r.lines : []; r.wkMiss = [];
   try { if (L.some(l => l && l.wkc)) {
@@ -207,9 +209,16 @@ async function wkSvcFix(db, r, plan, day) {
          of the kv entry, the active Korean fallback; then the active row a live person's form gave the work) — also when the work's recorded units keep
          another row (a replaced row: the old row deactivated, a new active row of the same name added) */
       const pf = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]), nw = cur || (map[l.wkc] && on(byId[map[l.wkc]]) ? byId[map[l.wkc]] : null) || (l.wkf ? act(l.wkf) : null) || (pf && on(byId[pf.svc]) ? byId[pf.svc] : null);
-      let s = z ? byId[z.svc] : nw; if (!s && pf) s = byId[pf.svc];
+      let s = z ? byId[z.svc] : nw, bor = false; if (!s && pf) s = byId[pf.svc];
+      /* audit2 money W15 (verifier D1 / R3; design point 2): an assistant's extraction work no active row resolves, whose tooth was recorded on a SIBLING
+         work (same session, another assistant — the tooth was given to this person): the recorded unit follows its tooth here (xlAuto), so the work keeps
+         the service that unit was recorded with (an inactive row: wkna — only recorded units are billed, never a new one) instead of leaving the day as
+         «never recorded» and losing the recorded unit */
+      if (!s && l.wkt && wkBase(l.wk) !== String(l.wk)) { const T = String(l.wkt).split(',').filter(Boolean), has = u => T.includes(String(u.tt || '')) || (!u.tt && String(u.t || '').split(',').some(t => T.includes(t)));
+        const y = Object.keys(LG).sort().filter(j => j !== l.wk && wkBase(j) === wkBase(l.wk)).map(j => Object.values(LG[j]).filter(u => Number(u.n) >= 1 && u.wkc === l.wkc && u.svc && byId[u.svc] && has(u)).sort((a, b) => a.n - b.n)[0]).find(Boolean);
+        if (y) { s = byId[y.svc]; bor = true; } }
       if (cur && map[l.wkc] !== cur.id) { map[l.wkc] = cur.id; mch = true; }
-      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z ? 1 : 2; if (!on(s)) l.wkna = 1;
+      if (!s) { l.svc = ''; return; } l.svc = s.id; l.name = s.name; if (!cur || cur.id !== s.id) l.wkv = z || bor ? 1 : 2; if (!on(s)) l.wkna = 1;
       l.wkcur = cur ? cur.id : ''; if (nw && nw.id !== s.id) { l.wkns = nw.id; l.wknv = !cur || cur.id !== nw.id ? 2 : 0; } });
     if (mch) await kvSet(db, 'wkcsvc', JSON.stringify(map)).run();
   } } catch (e) { console.error('wkSvcFix', e && e.message); }

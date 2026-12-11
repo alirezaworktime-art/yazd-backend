@@ -981,6 +981,63 @@ try {
         ok(u1 === '1:UL8,2:UR8' && tot(id) === t0 && xAll(id) === x0 && (await once(id)).ok, 'W14-8: a ledger row without its tooth is seeded once in number order (unit 1 → UL8, unit 2 → UR8), nothing re-priced', { u1, t0, x0 });
       } finally { T0(); }
     });
+    /* ===== W15 (verifier round 14): the units of all per-tooth works are placed together, never one work after another; a corrected tooth number is
+       not a new unit; a tooth moved to a person whose work has no active row keeps its recorded unit ===== */
+    const sum2 = id => tot(id).split('/')[0], neverW = id => AWa(id).some(t => /هرگز ثبت نشده بود/.test(t));
+    /* W15-1 (verifier SW-A / SW-B): A does UR8, B does UL8, both at P (500,000 / 100,000); a person's form holds A's or B's unit; tariff 2P (900,000 /
+       300,000); the session corrected so A does UL8 and B UR8 — nothing new was done: the patient's 2P and the shares never change, whichever form holds
+       which unit (W14: form on B — A re-billed at 2P / 900,000, 15,000,000; it depended on the order of the work ids) */
+    await blk(async () => { const R = [];
+      try { for (const hold of ['A', 'B']) { T0(); TB(100000); const id = await mk('آزمایشی جابه‌جایی دو دستیار ' + hold); await h.must('surgery', 'surgSave', surgQ(id));
+          setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); const who = hold === 'A' ? dA : dB, e = (await sug(id)).find(l => l.svc === E.id && l.payee === who.id);
+          const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1)], note: 'ف' }), F0 = ln2(Fx(id, fa.id)); TT(2, 900000); TB(300000); await trig(id); const t0 = tot(id), x0 = xAll(id);
+          setX(id, ['UR8', 'UL8'], dA.name, { UR8: dB.name }); await trig(id); const t1 = tot(id), x1 = xAll(id), u1 = TTu(id), F1 = ln2(Fx(id, fa.id)); await trig(id);
+          R.push({ hold, ok: fa.ok && t0 === 2 * P + '/600000' && t1 === t0 && F1 === F0 && u1 === ['UL8:' + P, 'UR8:' + P].sort().join() && xAll(id) === x1 && !heldW(id) && (await once(id)).ok, t0, x0, t1, x1, u1, F0, F1 }); T0(); TB0(); }
+        ok(R.length === 2 && R.every(r => r.ok), 'W15-1 (SW-A / SW-B): A and B swap teeth while a form holds either unit — the patient\'s ' + 2 * P + ' and the shares 600,000 never change', R);
+      } finally { T0(); TB0(); }
+    });
+    /* W15-2 (verifier R1 / R2): a tooth number corrected for the SAME assistant after a tariff rise is not a new unit — the recorded amount and share stay,
+       no warning (W14: the old tooth's unit removed, the new one billed at 2P / 900,000); a tooth truly added later is today's; removed in one save and
+       added in a later one it is a W9 removal (today's tariff, as before) */
+    await blk(async () => { T0();
+      try { const id = await mk('آزمایشی اصلاح شماره دندان تک'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const t0 = tot(id);
+        TT(2, 900000); setX(id, ['UL8'], dA.name); await trig(id); const t1 = tot(id), u1 = TTu(id), w1 = AWa(id);
+        setX(id, ['UL8', 'LL8'], dA.name); await trig(id); const t2 = tot(id), u2 = TTu(id);
+        const id2 = await mk('آزمایشی اصلاح شماره دندان دو'); T0(); await h.must('surgery', 'surgSave', surgQ(id2)); setX(id2, ['UR8', 'UL8'], dA.name); await trig(id2); const s0 = tot(id2);
+        TT(2, 900000); setX(id2, ['UR8', 'LL8'], dA.name); await trig(id2); const s1 = tot(id2), v1 = TTu(id2), w2 = AWa(id2);
+        const id3 = await mk('آزمایشی حذف و افزودن دو ذخیره'); T0(); await h.must('surgery', 'surgSave', surgQ(id3)); setX(id3, ['UR8', 'UL8'], dA.name); await trig(id3);
+        TT(2, 900000); setX(id3, ['UR8'], dA.name); await trig(id3); setX(id3, ['UR8', 'LL8'], dA.name); await trig(id3); const r1 = tot(id3), v3 = TTu(id3);
+        ok(t0 === P + '/500000' && t1 === t0 && u1 === 'UL8:' + P && !w1.length && t2 === 3 * P + '/1400000' && u2 === ['LL8:' + 2 * P, 'UL8:' + P].sort().join()
+          && s0 === 2 * P + '/1000000' && s1 === s0 && v1 === ['LL8:' + P, 'UR8:' + P].sort().join() && !w2.length && r1 === 3 * P + '/1400000' && v3 === ['LL8:' + 2 * P, 'UR8:' + P].sort().join() && (await once(id)).ok && (await once(id2)).ok,
+          'W15-2 (R1/R2): a corrected tooth number keeps the recorded ' + P + ' / 500,000 (one tooth and one of two), a later new tooth is today\'s ' + 2 * P + '; removed then added in two saves: today\'s', { t0, t1, u1, w1, t2, u2, s0, s1, v1, w2, r1, v3 });
+      } finally { T0(); }
+    });
+    /* W15-3 (verifier D1 / R3 / D6; design point 2): EXT IMPLANT recorded for A, then the service deactivated, then the tooth given to B (whose work was
+       never recorded and has no active row) — the recorded unit follows its tooth to B on its recorded (inactive) service: still billed at P, B's share,
+       the «recorded service deactivated» warning, never the false «never recorded» one; stable on a second rebuild; reactivated at 2P — B keeps the
+       recorded P, a tooth added after that is today's 2P (W14: the unit was deleted — nothing billed, then B billed at today's 2P) */
+    await blk(async () => { T0(); TB(100000);
+      try { const id = await mk('آزمایشی غیرفعال و دندان به دیگری'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = xAll(id);
+        h.sql(`update fin_svc set active=0 where id='${E.id}'`); setX(id, ['UR8'], dA.name, { UR8: dB.name }); await trig(id); const x1 = xAll(id), u1 = TTu(id), w1 = AWa(id); await trig(id); const x1b = xAll(id);
+        h.sql(`update fin_svc set active=1 where id='${E.id}'`); TT(2, 900000); TB(300000); await trig(id); const x2 = xAll(id);
+        setX(id, ['UR8', 'LL8'], dB.name); await trig(id); const x3 = xAll(id), u3 = TTu(id);
+        ok(x0 === 'خودکار:1,' + P + ',500000,A' && x1 === 'خودکار:1,' + P + ',100000,B' && u1 === 'UR8:' + P && !neverW(id) && w1.some(t => /غیرفعال/.test(t) && /بدون تغییر ماند/.test(t)) && x1b === x1
+          && x2 === 'خودکار:1,' + P + ',100000,B' && x3 === 'خودکار:2,' + 3 * P + ',400000,B' && u3 === ['LL8:' + 2 * P, 'UR8:' + P].sort().join() && (await once(id)).ok,
+          'W15-3 (D1): a recorded tooth given to B while the service is inactive keeps billing ' + P + ' (B\'s share, no «never recorded»), and after reactivation; a new tooth is today\'s', { x0, x1, u1, w1, x1b, x2, x3, u3 });
+      } finally { T0(); TB0(); }
+    });
+    await blk(async () => { T0(); TB(100000);
+      try { const id = await mk('آزمایشی غیرفعال دو دندان'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const t0 = tot(id);
+        h.sql(`update fin_svc set active=0 where id='${E.id}'`); await trig(id); const ta = tot(id); setX(id, ['UR8', 'UL8'], dA.name, { UR8: dB.name }); await trig(id); const t1 = tot(id), x1 = xAll(id), w1 = AWa(id);
+        h.sql(`update fin_svc set active=1 where id='${E.id}'`); TT(2, 900000); await trig(id); const t2 = tot(id), x2 = xAll(id);
+        const id2 = await mk('آزمایشی غیرفعال رشد و انتقال'); T0(); await h.must('surgery', 'surgSave', surgQ(id2)); setX(id2, ['UR8'], dA.name); await trig(id2); h.sql(`update fin_svc set active=0 where id='${E.id}'`);
+        setX(id2, ['UR8', 'UL8'], dA.name); await trig(id2); const y1 = xAll(id2), n1 = neverW(id2); setX(id2, ['UR8', 'UL8'], dA.name, { UR8: dB.name }); await trig(id2); const y2 = xAll(id2), n2 = neverW(id2); await trig(id2); const y2b = xAll(id2);
+        TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id2); const y3 = xAll(id2), s3 = sum2(id2);
+        ok(t0 === 2 * P + '/1000000' && ta === t0 && t1 === 2 * P + '/600000' && !neverW(id) && t2 === t1 && x2 === x1
+          && y1 === 'خودکار:1,' + P + ',500000,A' && n1 && y2 === 'خودکار:1,' + P + ',100000,B' && n2 && y2b === y2 && s3 === String(3 * P) && !neverW(id2) && (await once(id)).ok && (await once(id2)).ok,
+          'W15-3 (R3/D6): deactivated, one of two teeth given to B — the patient keeps ' + 2 * P + ' through reactivation; a tooth added while inactive is never billed (warned) and after reactivation today\'s', { t0, ta, t1, x1, w1, t2, x2, y1, n1, y2, n2, y2b, y3, s3 });
+      } finally { T0(); TB0(); }
+    });
     /* page set-up for W11-6: one form, two lines of one work (unit 1 P, unit 2 2P) */
     await blk(async () => { const id = await W10('آزمایشی صفحه‌ی دو ردیف'), e = await ext1(id); const fa = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(e, 1), nL(e, 1)], note: 'دو ردیف' }); T0(); pidW11 = id; W11E = { E: E.id, P, dA: dA.id, fa: fa.id }; });
     /* page set-up for W10-6: A holds unit 1 (P), B unit 2 (2P); A voided — unit 1 is back on the automatic invoice */
