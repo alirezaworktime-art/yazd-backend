@@ -158,15 +158,17 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
           const pr = Number(z.price); return q <= 1 ? a : pr > 0 && Math.round(pr * q) === a ? a - Math.round(pr * (q - 1)) : a - Math.round(a * (q - 1) / q); };
         { const ix = {}; HW.forEach(w => { if (w.j) { const i = ix[w.k] || 0; ix[w.k] = i + 1; if ((C.tk[w.k] || [])[i]) return; } w.orf = 1; ORF[w.k] = (ORF[w.k] || 0) + 1;
             const u = (LG[w.k] || {})[w.n] || {}, fid = wkHOwner(w.h), v = human.find(v => String(v.id) === fid), fr = /^f:/.test(String(w.h || '')), am = fr ? 0 : orfAm(w, u, v), sv = SNM[u.svc] || nmOf(w.k);
-            const why = ' (دندان ' + w.t + (w.j ? '؛ این دندان را «' + nmOf(w.j) + '» انجام داده و واحد آن در صورتحساب دیگری است' : '') + ')';
-            const tf = (fr ? 'علامت «رایگان» این صورتحساب واحدی از «' + sv + '» را نگه داشته که دندانش دیگر انجام نشده' + why + '؛ فرم را اصلاح کنید'
-              : 'این فرم واحدی از «' + sv + '» را نگه داشته که دندانش دیگر انجام نشده' + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');
+            /* W23 (P1'): the tooth may be done now by another person (a sibling) — billed there on its own; the form's unit stays its own tooth's (orphan) */
+            const dn = (lines.find(l => l.wk && l.wk !== w.k && (TK[l.wk] || []).includes(w.t)) || {}).wk || '', gone = dn ? 'دندانش دیگر در این کار انجام نشده' : 'دندانش دیگر انجام نشده';
+            const why = ' (دندان ' + w.t + (dn ? '؛ این دندان را حالا «' + nmOf(dn) + '» انجام داده و جدا حساب شده' : w.j ? '؛ این دندان را «' + nmOf(w.j) + '» انجام داده و واحد آن در صورتحساب دیگری است' : '') + ')';
+            const tf = (fr ? 'علامت «رایگان» این صورتحساب واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید'
+              : 'این فرم واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');
             if (v) { WKW[v.id] = WKW[v.id] || []; if (!WKW[v.id].includes(tf)) WKW[v.id].push(tf); }
-            const ta = (fr ? 'علامت «رایگان» صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که دندانش دیگر انجام نشده' + why + '؛ فرم را اصلاح کنید'
-              : 'صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که دندانش دیگر انجام نشده' + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');
+            const ta = (fr ? 'علامت «رایگان» صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید'
+              : 'صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');
             if (!HWT.includes(ta)) HWT.push(ta); }); }
         C.mv.forEach(m => by[m.k].forEach(id => WKW[id].push(m.ok
-          ? 'دستیار یا پزشکِ کار در جلسه عوض شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف و سهم دستیار/پزشک را از فهرست «کار» بررسی و اصلاح کنید'
+          ? 'دندانِ کار در جلسه‌ی دیگری از همان دستیار یا پزشک ثبت شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف را از فهرست «کار» بررسی و اصلاح کنید'
           : '«' + nmOf(m.j) + '»: ' + fa(m.n) + ' واحد روی هیچ صورتحسابی نیامد — ردیف «' + nmOf(m.k) + '» واحد اضافه دارد ولی مبلغ این دو کار یکی نیست؛ بررسی و اصلاح شود')));
         Object.keys(C.left).forEach(k => { if (W[k] !== undefined && C.left[k] <= (ORF[k] || 0)) return; /* W20: each such unit has its own warning above */ if (W[k] === undefined) by[k].forEach(id => WKW[id].push('«' + NM[k] + '»' + (GF[k] ? ' (رایگان)' : '') + ' دیگر در کارهای ثبت‌شده‌ی این روز نیست؛ این ردیف کاری را نگه نمی‌دارد — بررسی و اصلاح شود'));
           else by[k].forEach(id => WKW[id].push('«' + nmOf(k) + '»: ' + HA[k] + ' واحد در صورتحساب‌های این روز نگه داشته شده ولی کار ثبت‌شده ' + W[k] + ' واحد است — بررسی و اصلاح شود')); });
@@ -189,11 +191,18 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
       Object.keys(SQ).forEach(k => { if (!(SQ[k] > 0)) return; const U0 = LG[k] || {}, ct = CT[k] || [], cn = unitsOf(k).filter(n => ct.includes(U0[n].tt));
         const H = (HF[k] || []).concat([{ h: 'c', d: COV[k] || 0, pre: cn, fresh: ct.filter(t => !cn.some(n => U0[n].tt === t)).length }, { h: 'a', d: AQ[k] || 0 }]), r = wkuAssign(U0, H, nxt(k), TK[k]); AS[k] = r;
         r.drop.forEach(n => delU(k, n));
-        /* audit2 money W20 (P1 / P3): a covered tooth's record is the held unit that covers it — a unit of that tooth here (made while nothing covered it) goes,
-           so the ledger is the same whatever the order of the saves (and a later void gives the tooth the held unit's recorded amount) */
+        /* audit2 money W23 (owner policy P1'): the only cover left is identity — a held unit whose tooth the SAME person now does for the same service in
+           another work row of the day. A unit of that work on that tooth is the same (person + service, tooth) recorded twice: the held unit (billed by its
+           form) is its record, the duplicate goes — so the ledger is the same in one save or several (and a later void moves the held unit there with its
+           recorded amount). No other unit is ever deleted, set aside or displaced because of a held unit */
         if (TK[k]) { const cu = (r.A.c || []).filter(n => U0[n] && Number(n) >= 1); cu.forEach(n => delU(k, n)); if (cu.length) r.A.c = r.A.c.filter(n => !cu.includes(n)).concat(cu.map(() => -1)); }
+        /* audit2 money W24 (verifier round 23, H1 vs H1b): a per-tooth work the cover leaves without any ledger row (its duplicate unit went above, or its
+           covered tooth was never recorded) keeps the W9 marker row (n = 0, no service) — so a later rebuild never seeds it from an older record (the
+           automatic invoice's lines / m1a, a void restore): when the form lets go of the held unit, that unit moves there with ITS recorded amount and share
+           (wkPlace step 2), exactly as on the direct path */
+        if (TK[k] && (r.A.c || []).length && !unitsOf(k).length && !(LG[k] && LG[k][0])) { const u0 = { svc: '', amt: 0, fee: 0, fee0: 0 }; DEL.push(wkuPut(db, plan, day, k, 0, u0, 'gone')); (LG[k] = LG[k] || {})[0] = Object.assign({ n: 0, wk: k }, u0); }
         H.forEach(x => (r.A[x.h] || []).forEach(n => { const u = LG[k] && LG[k][n]; if (u && String(u.h || '') !== x.h) { ops.push(db.prepare('UPDATE wk_unit SET h=? WHERE id=?').bind(x.h, uid(k, n))); u.h = x.h; } }));
-        if (TK[k]) { const own = new Set(unitsOf(k).map(n => LG[k][n].ts || LG[k][n].tt).filter(Boolean)), F = TK[k].filter(t => !own.has(t)), nw = [].concat(...H.map(x => r.A[x.h] || [])).filter(n => !LG[k] || !LG[k][n]);
+        if (TK[k]) { const own = new Set(unitsOf(k).map(n => LG[k][n].tt).filter(Boolean)), F = TK[k].filter(t => !own.has(t)), nw = [].concat(...H.map(x => r.A[x.h] || [])).filter(n => !LG[k] || !LG[k][n]);
           const C = (r.A.c || []).filter(n => nw.includes(n)), M = NT[k] = {}, take = t => { const i = F.indexOf(t); if (i >= 0) F.splice(i, 1); return t; };
           C.forEach(n => { const t = ct.find(t => F.includes(t)); if (t) M[n] = take(t); }); nw.filter(n => !M[n]).sort((x, y) => x - y).forEach(n => { if (F.length) M[n] = F.shift(); }); } });
       /* a unit a person's form line holds that nothing recorded yet (the form billed it first): recorded from that form's own line — when the line is
@@ -262,7 +271,7 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         if (C.length) CORW.push({ wkn: (L0M[k] || {}).wkn || C[0].wkn || '', n: C.length, o: (parse(C[0].pf, {}) || {}).o || '', p: C[0].payee || '' }); });
       /* audit2 money W14: a unit a person's form holds whose tooth left its work and that stands for no tooth of it — never moved; a lasting warning on the
          automatic invoice (the form itself carries the W5 cover / W1 «held more than done» warning for the same unit) */
-      HW.forEach(w => { if (w.orf) return; /* W20: its own warning (with the amount) above */ const t = '«' + w.wkn + '»: دندان ' + w.t + ' در جلسه از این کار برداشته یا به دستیار یا پزشک دیگری داده شده، ولی واحد ثبت‌شده‌ی آن در یک صورتحساب دستی نگه داشته شده است؛ این واحد جابه‌جا نشد و مبلغ و سهم ثبت‌شده‌ی آن بدون تغییر ماند — ردیف صورتحساب دستی را بررسی و اصلاح کنید';
+      HW.forEach(w => { if (w.orf) return; /* W20: its own warning (with the amount) above */ const t = '«' + w.wkn + '»: دندان ' + w.t + ' حالا در جلسه‌ی دیگری از همان دستیار یا پزشک («' + ((L0M[w.j] || {}).wkn || '') + '») ثبت شده، ولی واحد ثبت‌شده‌ی آن در یک صورتحساب دستی نگه داشته شده است؛ این واحد جابه‌جا نشد و مبلغ و سهم ثبت‌شده‌ی آن بدون تغییر ماند — ردیف صورتحساب دستی را بررسی و اصلاح کنید';
         if (!HWT.includes(t)) HWT.push(t); }); }
     MW = MWf(); if (MW.length) human.forEach(v => (WKW[v.id] = WKW[v.id] || []).push(...MW)); /* audit2 money W7: a work without a service row, on every form of the day too */
     /* audit2 money W1: the lasting warnings of the persons' forms of the day (only written when they change) */

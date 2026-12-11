@@ -67,9 +67,16 @@ const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE I
    W14 (a unit follows its tooth): a holder may name units it takes from the free ones first (pre) and how many NEW units it takes before any other
    free unit (fresh) — the cover of a tooth whose recorded unit a person's form still holds; nx0: the first new number allowed (never the number of a
    ledger row this rebuild deletes) */
-/* audit2 money W20: units in number order, those rank 0 first (a line that keeps fewer units than it held keeps the units on a tooth its work still does) */
-const wkRank = (N, rk) => rk ? N.filter(n => !rk(n)).concat(N.filter(n => rk(n))) : N;
-function wkuAssign(U, H, nx0, cur) { const N = wkRank(Object.keys(U || {}).map(Number).filter(n => n >= 1).sort((a, b) => a - b), cur ? n => cur.includes(U[n].tt) ? 0 : 1 : null), A = {}, used = new Set();
+/* audit2 money W20: units in number order, those rank 0 first (a line that keeps fewer units than it held keeps the units on a tooth its work still does).
+   audit2 money W23 (owner policy P1' «فقط دندان خودش»): which unit a holder keeps or takes never depends on the ledger number (a unit that moved gets a
+   new number, so the number tells the save history) — the units on a tooth the work still does first, then by their recorded data: the lowest recorded
+   amount, then the lowest share (a form holds the work's earliest-priced units, the automatic invoice the later ones — W10), then the tooth (tt); the
+   number only between units equal in all of these. A work without teeth keeps the number order (its units never move: the number is the order they
+   were recorded in, so a shrink stays LIFO) */
+const wkOrd = (U, N, cur) => N.slice().sort((a, b) => { const x = (U || {})[a] || {}, y = (U || {})[b] || {}, r = cur ? (cur.includes(x.tt) ? 0 : 1) - (cur.includes(y.tt) ? 0 : 1) : 0;
+  if (r) return r; if (!x.tt || !y.tt) return a - b; const d = (Number(x.amt) || 0) - (Number(y.amt) || 0) || (Number(x.fee) || 0) - (Number(y.fee) || 0); if (d) return d;
+  const p = String(x.tt || ''), q = String(y.tt || ''); return p < q ? -1 : p > q ? 1 : a - b; });
+function wkuAssign(U, H, nx0, cur) { const N = wkOrd(U, Object.keys(U || {}).map(Number).filter(n => n >= 1), cur), A = {}, used = new Set();
   const own = (x, h) => { if (!x.keep || !h) return; for (const n of N) { if (A[x.h].length >= x.d) break; if (!used.has(n) && String(U[n].h || '') === h) { A[x.h].push(n); used.add(n); } } };
   H.forEach(x => { A[x.h] = A[x.h] || []; own(x, x.h); }); H.forEach(x => own(x, x.f)); /* W11: a line keeps ITS units; a row written before W11 (h = the form) goes to the form's lines after */
   const pool = N.filter(n => !used.has(n)); let nx = Math.max(Object.keys(U || {}).map(Number).reduce((m, n) => Math.max(m, n), 0) + 1, Number(nx0) || 0);
@@ -146,6 +153,10 @@ async function wkView(db, LG, sg, HN) {
   SL.forEach(l => { if (l.wk && typeof l.wkt === 'string') TK[l.wk] = l.wkt.split(',').filter(Boolean); if (!l.svc) { MS.add(l.wk); return; } if (!l.wk) return; SQ[l.wk] = (SQ[l.wk] || 0) + (Number(l.qty) || 0);
     if (!L0M[l.wk]) L0M[l.wk] = Object.assign({ payee: l.payee || cl, init: l.init || l.payee || cl, wkn: l.wkn || '', why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد') }, typeof l.wkp === 'string' ? { wkp: l.wkp } : {}); });
   const LP = JSON.parse(JSON.stringify(LG)), P = wkPlace(LP, { TK, SQ, L0M, HF: HN, FEE, DN: {}, isMiss: k => MS.has(k) });
+  /* audit2 money W23: which held units are orphans (w.orf) — exactly xlAuto's cover over every live form (wkCover; only the identity cover is left) */
+  const HA = {}; Object.keys(HN || {}).forEach(k => { HA[k] = (HN[k] || []).reduce((a, x) => a + (Number(x.d) || 0), 0); });
+  const CV = wkCover(SQ, HA, j => !wkTyped(SL.find(l => l.wk === j)), k => P.HWJ[k] || [], k => P.HW.filter(w => w.k === k).length), ix = {};
+  P.HW.forEach(w => { if (w.j) { const i = ix[w.k] || 0; ix[w.k] = i + 1; if ((CV.tk[w.k] || [])[i]) return; } w.orf = 1; });
   return { LP, P, TK }; }
 async function wkuForm(db, plan, day, x, W, oth, PL) {
   if (!PL) return; const { LG, LP, HN, old, me, myNo, O, srt } = PL;
@@ -221,7 +232,7 @@ function wkCover(W, H, okJ, pref, X) { const cov = {}, mv = [], left = {}, E = {
   const cap = j => (Number(W[j]) || 0) - R(j) - (cov[j] || 0);
   const take = (k, j, c) => { cov[j] = (cov[j] || 0) + c; E[k] -= c; const m = mv.find(m => m.k === k && m.j === j); if (m) m.n += c; else mv.push({ k, j, n: c, ok: okJ ? !!okJ(j) : true }); };
   const K = Object.keys(H).sort().filter(k => { E[k] = (Number(H[k]) || 0) - R(k); return E[k] > 0; });
-  K.forEach(k => { const g = wkGrp(k); tk[k] = (pref ? pref(k) || [] : []).map(j => { if (g && E[k] > 0 && j !== k && W[j] !== undefined && wkGrp(j) === g && cap(j) > 0) { take(k, j, 1); return true; } return false; }); });
+  K.forEach(k => { const g = wkGrp(k); tk[k] = (pref ? pref(k) || [] : []).map(j => { if (g && E[k] > 0 && j !== k && W[j] !== undefined && cap(j) > 0) { take(k, j, 1); return true; } return false; }); }); /* W23: pref = the identity work only (wkPlace) */
   K.forEach(k => { if (E[k] > 0) left[k] = E[k]; });
   const rep = {}; Object.keys(H).forEach(k => { rep[k] = R(k); });
   return { cov, mv, left, tk, rep }; }
@@ -247,6 +258,8 @@ function wkMatch(nu, ns, E) { const mu = new Array(nu).fill(-1), ms = new Array(
    mark(k, u): the ledger writes (xlAuto: after the save; finInvSave: none)}. LG is changed in place. Returns {HW: held units whose tooth left their
    work [{k, t, h, wkn}], HS: {k|n: holder}, CT, HWJ} — see xlAuto (finance/049) for the rules of each step. */
 const wkB = k => String(k).replace(/\.x[0-9a-z]+(?=(#\d+)?$)/, '');
+/* audit2 money W23: the person + service of an assistant's per-tooth work, without its session («s:<code>@<session>.x<person>» → «s:<code>.x<person>») */
+const wkSig = k => { const m = /^(s:[^@#]+)@[^#]*?(\.x[0-9a-z]+)(?:#\d+)?$/.exec(String(k || '')); return m ? m[1] + m[2] : ''; };
 const wkPf = u => { const P = (u.pf ? parse(u.pf, null) : null) || {}; if (!P.o) P.o = u.payee || ''; if (!P.f || typeof P.f !== 'object') P.f = {}; if (!(u.payee in P.f)) P.f[u.payee || ''] = Number(u.fee) || 0; return P; };
 const wkFeeFor = (u, py, P, FEE) => Number(u.fee0) ? 0 : P.f[py] !== undefined ? Number(P.f[py]) || 0 : FEE[u.svc + '|' + py] || 0;
 function wkPlace(LG, c) {
@@ -259,10 +272,10 @@ function wkPlace(LG, c) {
   TW.forEach(k => { const N = unitsOf(k), o = new Set(N.map(n => LG[k][n].tt).filter(Boolean)), S = N.filter(n => !LG[k][n].tt); if (!S.length) return;
     const r = LG[k][S.find(n => LG[k][n].t) || S[0]], F = (r.t ? String(r.t).split(',') : TK[k] || []).filter(t => t && !o.has(t));
     S.forEach(n => { const t = F.shift(); if (t) { LG[k][n].tt = t; row(k, n); } }); });
-  /* the units each live form line / free mark keeps (wkuAssign's own rule: its own units — W20: those on a tooth its work still does first — lowest number
-     first, up to its quantity; lines first) */
-  const CUR = k => TK[k] || [], ON = k => n => CUR(k).includes(LG[k][n].tt) ? 0 : 1;
-  const HS = {}; Object.keys(LG).forEach(k => { const N = wkRank(unitsOf(k), ON(k)), c = {}, X = HF[k] || [];
+  /* the units each live form line / free mark keeps (wkuAssign's own rule: its own units — W20: those on a tooth its work still does first — W23: then by
+     tooth, up to its quantity; lines first) */
+  const CUR = k => TK[k] || [];
+  const HS = {}; Object.keys(LG).forEach(k => { const N = wkOrd(LG[k], unitsOf(k), CUR(k)), c = {}, X = HF[k] || [];
     [x => x.h, x => x.f].forEach(g => X.forEach(x => { const hh = g(x); if (!x.keep || !hh) return; for (const n of N) { if ((c[x.h] || 0) >= x.d) break; if (!HS[uidK(k, n)] && String(LG[k][n].h || '') === hh) { HS[uidK(k, n)] = x.h; c[x.h] = (c[x.h] || 0) + 1; } } })); });
   const HW = []; /* held units whose tooth left their work and that stand for no tooth of it (lasting warning) */
   /* audit2 money W20 (owner policy P1 / P3, «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»; replaces the W14–W19 swaps, redirects and «corrected tooth» step,
@@ -272,12 +285,14 @@ function wkPlace(LG, c) {
      (2) an unheld unit whose tooth left its work follows that tooth to the sibling (same session, another assistant) that does it now, with its recorded
      service and amount and the new person's share (his own recorded share of this unit if he had one, else today's table) — unless that sibling already
      has a unit on that tooth; otherwise (nobody does the tooth) it is removed (today's tariff when done again: one save == any sequence of saves);
-     (3) a unit a person's form holds NEVER moves and its recorded tooth (tt) is never rewritten: when its tooth left its work it stands — for this
-     rebuild only (ts, not stored) — for a tooth of its own work that has NO unit (a new tooth: nothing recorded is shadowed), else it is an extra unit of
-     the form (HW): it covers the sibling that now does exactly its tooth (P1), or nothing (P2: the form keeps billing it, warned). */
+     (3) a unit a person's form holds NEVER moves and its recorded tooth (tt) is never rewritten — W23 (P1'): it stands only for its own tooth, see below.
+     (2) also goes first to the work of the SAME person and service that now does the tooth (identity, W23) */
   const sk = (j, t) => j + '|' + t, CL = {}, HL = [], LV = [], HAD = new Set(), CV1 = {};
   const sib = (k, t) => { const b = wkB(k); return b === k ? '' : Object.keys(SQ).sort().find(j => j !== k && SQ[j] > 0 && wkB(j) === b && L0M[j] && CUR(j).includes(t)) || ''; };
-  TW.slice().sort().forEach(k => [true, false].forEach(hp => unitsOf(k).forEach(n => { const u = LG[k][n], t = u.tt; if (!t) return; const held = !!HS[uidK(k, n)]; if (held !== hp) return; HAD.add(k); delete u.ts;
+  /* audit2 money W23 (P1' identity): the work of the SAME person and service (another session of the day) that now does tooth t — the same (person +
+     service, tooth), so the same unit */
+  const idw = (k, t) => { const g = wkSig(k); return g ? Object.keys(SQ).sort().find(j => j !== k && SQ[j] > 0 && wkSig(j) === g && L0M[j] && CUR(j).includes(t)) || '' : ''; };
+  TW.slice().sort().forEach(k => [true, false].forEach(hp => wkOrd(LG[k], unitsOf(k), CUR(k)).forEach(n => { const u = LG[k][n], t = u.tt; if (!t) return; const held = !!HS[uidK(k, n)]; if (held !== hp) return; HAD.add(k);
     if (CUR(k).includes(t)) { if (!CL[sk(k, t)]) CL[sk(k, t)] = { k, n }; else if (!held) delU(k, n); else HL.push({ k, n }); return; }
     (held ? HL : LV).push({ k, n }); })));
   const place = (k, n, j, t) => { const u = LG[k][n];
@@ -287,34 +302,24 @@ function wkPlace(LG, c) {
   /* (2): one unit per tooth — several leaving units of one tooth (rare: a held unit released while a sibling's own unit of that tooth exists) — the one with
      the highest recorded amount, then the lowest share, then the work and number (a stable order of the units themselves) */
   LV.slice().sort((x, y) => { const u = LG[x.k][x.n], v = LG[y.k][y.n]; return String(u.tt) < String(v.tt) ? -1 : String(u.tt) > String(v.tt) ? 1 : (Number(v.amt) || 0) - (Number(u.amt) || 0) || (Number(u.fee) || 0) - (Number(v.fee) || 0) || (x.k < y.k ? -1 : x.k > y.k ? 1 : x.n - y.n); })
-    .forEach(({ k, n }) => { const t = LG[k][n].tt, j = sib(k, t); if (j && !CL[sk(j, t)]) place(k, n, j, t); else delU(k, n); });
-  /* (3): a held unit stands for a tooth of its work with no unit (teeth in order); several held units in work / tooth / number order — the choice never
-     changes the money (each such tooth is new: today's tariff either way) */
-  /* P1 first: a held unit whose tooth a sibling now does covers exactly that tooth (unless a form of that sibling holds a unit of it, or another held unit
-     covers it already) — reserved before any held unit stands for a spare tooth, so a sibling's own held unit never takes a tooth another form's unit covers */
-  const HLS = HL.slice().sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : String(LG[x.k][x.n].tt) < String(LG[y.k][y.n].tt) ? -1 : String(LG[x.k][x.n].tt) > String(LG[y.k][y.n].tt) ? 1 : x.n - y.n), JX = {};
-  HLS.forEach(({ k, n }) => { const t = LG[k][n].tt, j0 = CUR(k).includes(t) ? '' : sib(k, t), c0 = j0 && CL[sk(j0, t)]; if (!j0 || (c0 && HS[uidK(c0.k, c0.n)]) || CV1[sk(j0, t)]) return; CV1[sk(j0, t)] = 1; JX[uidK(k, n)] = j0; if (!c0) CL[sk(j0, t)] = { k, n }; });
-  /* audit2 money W21 (verifier round 20, P3): a held unit with no tooth left stands for a tooth of its own work with no unit, ELSE for the tooth of the
-     work's LATEST unheld unit (the highest number; not a tooth another work's held unit covers) — that unheld unit is not billed while the held unit
-     stands for its tooth (W22: set aside for this rebuild only, kept in the ledger). So whether an earlier save recorded that tooth (ledger history) never changes the money: {UR8} → {UL8} in
-     one save, or through {UR8, UL8}, or with UL8 first given to a sibling, all bill the form's held unit once and nothing else (W20: 5,000,000 vs
-     15,000,000). Only a work whose done teeth are all held by forms leaves an extra unit (P2) */
-  /* audit2 money W22 (verifier round 21, P3 / requirement 1): that latest unheld unit is only SET ASIDE for this rebuild — removed from the placement (it is
-     not billed while the held unit stands for its tooth) but never deleted from the ledger (no c.del, its number is not reused): its recorded amount and
-     share come back as soon as the form lets go of the held unit (void, the line back to automatic, the held tooth done again), so the money never
-     depends on whether the displacement happened in between (W21 deleted it: the tooth was then priced at today's tariff) */
-  const hideU = (k, n) => { delete LG[k][n]; DN[k] = Math.max(DN[k] || 0, n); };
-  const lat = k => { let b = null; CUR(k).forEach(t => { const c = CL[sk(k, t)]; if (c && c.k === k && LG[k][c.n] && !HS[uidK(k, c.n)] && !CV1[sk(k, t)] && (!b || c.n > b.n)) b = { t, n: c.n }; }); return b; };
-  HLS.filter(({ k, n }) => { if (JX[uidK(k, n)]) return true; const u = LG[k][n]; let t = CUR(k).slice().sort().find(t => !CL[sk(k, t)]);
-    if (!t) { const d = lat(k); if (d) { hideU(k, d.n); t = d.t; } }
-    if (t) { CL[sk(k, t)] = { k, n }; u.ts = t; return false; } return true; }).forEach(({ k, n }) => { const u = LG[k][n];
-    /* P1: the exact tooth only — the sibling's tooth must not be held by a form of its own, and one held unit per tooth covers it */
-    const j = JX[uidK(k, n)] || ''; HW.push(Object.assign({ k, n, t: u.tt, h: HS[uidK(k, n)], wkn: (L0M[k] || {}).wkn || u.wkn || '' }, j ? { j } : {})); });
+    .forEach(({ k, n }) => { const t = LG[k][n].tt, j = idw(k, t) || sib(k, t); if (j && !CL[sk(j, t)]) place(k, n, j, t); else delU(k, n); });
+  /* (3) audit2 money W23 (owner policy P1' «فقط دندان خودش», decided 2026-12-11; replaces W14's «a held unit stands for a spare tooth of its work», the
+     W20 exact-tooth cover of a sibling and the W21 / W22 set-aside of another unit — they made the money depend on the order of saves): a unit a person's
+     form line or free mark holds stands ONLY for its own recorded tooth (tt) in its own work. It never stands for another tooth of its work or a sibling's
+     tooth, and it never sets aside, displaces or deletes any other recorded unit. Only identity is kept: when the SAME person still does that tooth for
+     the same service in another work row of the day (idw), the held unit is that tooth — it covers it there (one held unit per tooth, not a tooth another
+     form holds). Every other held unit whose tooth its work no longer does is an orphan (HW without j): its form keeps billing it at what the line bills,
+     the automatic invoice bills every unheld done tooth at its own recorded (or today's) price, and both carry the lasting warning (xlAuto) */
+  const HLS = HL.slice().sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : String(LG[x.k][x.n].tt) < String(LG[y.k][y.n].tt) ? -1 : String(LG[x.k][x.n].tt) > String(LG[y.k][y.n].tt) ? 1 : x.n - y.n);
+  HLS.forEach(({ k, n }) => { const u = LG[k][n], t = u.tt, j0 = CUR(k).includes(t) ? '' : idw(k, t), c0 = j0 && CL[sk(j0, t)]; let j = '';
+    if (j0 && !(c0 && HS[uidK(c0.k, c0.n)]) && !CV1[sk(j0, t)]) { CV1[sk(j0, t)] = 1; j = j0; if (!c0) CL[sk(j0, t)] = { k, n }; }
+    HW.push(Object.assign({ k, n, t, h: HS[uidK(k, n)], wkn: (L0M[k] || {}).wkn || u.wkn || '' }, j ? { j } : {})); });
   HAD.forEach(k => mark0(k));
   /* audit2 money W9 (one rule) for every other work that left the day: all its units go (a per-tooth unit a form holds stays, see above) */
   Object.keys(LG).forEach(k => { if (SQ[k] > 0 || isMiss(k)) return; const g = unitsOf(k).filter(n => !(TW.includes(k) && HS[uidK(k, n)])); if (!g.length) return; g.forEach(n => delU(k, n)); mark0(k); });
-  /* the teeth a sibling's held unit stands for (exact tooth, P1): the cover of that sibling takes that tooth's unit (or a new unit for it); HWJ: per work, the
-     sibling of each extra held unit (HW order); REP: the held units of a work that stand for one of its teeth (the rest are extra) */
+  /* the teeth a held unit stands for in another work of the same person (identity, P1'): the cover of that work takes that tooth's unit (or a new unit for
+     it; the unit is kept in the ledger, only not billed while covered); HWJ: per work, that work of each held unit (HW order); REP: the held units of a work
+     that stand for one of its own teeth (the rest are extra) */
   const CT = {}, HWJ = {}, REP = {}; HW.forEach(w => { if (w.j) { (CT[w.j] = CT[w.j] || []).push(w.t); (HWJ[w.k] = HWJ[w.k] || []).push(w.j); } });
   Object.keys(HS).forEach(x => { const k = x.slice(0, x.lastIndexOf('|')); REP[k] = (REP[k] || 0) + 1; }); HW.forEach(w => { REP[w.k]--; });
   return { HW, HS, CT, HWJ, REP }; }
@@ -592,14 +597,16 @@ async function finInvSave(db, req, role) {
          assistant after the form was saved — it keeps billing them, with a lasting warning) may be saved again keeping or lowering that quantity; a save
          that adds such an extra unit is refused */
       const OM = {}; if (x.id) { const o1 = await db.prepare('SELECT by, lines, fr FROM fin_inv WHERE id=?').bind(String(x.id)).first(); if (o1 && o1.by !== 'خودکار') wkEach(o1, (k, n) => { OM[k] = (OM[k] || 0) + n; }); }
-      /* audit2 money W21 (verifier round 20): only this form's NEW extra units count — XA: this form's held units that stand for no tooth of their work in the
-         placement this save leaves (wkPlan HW, a cover included), XN / XO: those that cover nothing (P2) after / before the save (the stored form on the same
-         ledger). A raise is refused only when it adds such a unit (XN > XO) or holds more units for the work's own teeth than are free (mine − XA > cap) */
-      const XA = {}, XN = {}, XO = {}; if (PL) { PL.HW.forEach(w => { if (wkHOwner(w.h) !== PL.me) return; XA[w.k] = (XA[w.k] || 0) + 1; if (!w.j) XN[w.k] = (XN[w.k] || 0) + 1; });
+      /* audit2 money W21 (verifier round 20) / W23 (owner policy P1', fixes the W20 «too strict» check): XA — this form's held units that stand for no
+         tooth of their own work in the placement this save leaves (wkPlan HW, an identity cover included); XN / XO — its ORPHAN held units (wkView orf: the
+         tooth no longer done in its work, covering nothing) after / before the save, on the same ledger. A save is refused only when it INCREASES the number
+         of this form's orphans of a work (XN > XO) — a raise that takes a free done tooth while an existing orphan stays is accepted — or when it holds more
+         units for the work's own teeth than are free (mine − XA > cap) */
+      const XA = {}, XN = {}, XO = {}; if (PL) { PL.HW.forEach(w => { if (wkHOwner(w.h) !== PL.me) return; XA[w.k] = (XA[w.k] || 0) + 1; if (w.orf) XN[w.k] = (XN[w.k] || 0) + 1; });
         if (PL.old && PL.old.by !== 'خودکار') { const VO = await wkView(db, PL.LG, sg, wkuForms(PL.srt(PL.O.concat([{ h: PL.me, no: PL.myNo, lines: parse(PL.old.lines, []) || [], fr: parse(PL.old.fr, []) || [] }]))));
-          VO.P.HW.forEach(w => { if (wkHOwner(w.h) === PL.me && !w.j) XO[w.k] = (XO[w.k] || 0) + 1; }); } }
+          VO.P.HW.forEach(w => { if (wkHOwner(w.h) === PL.me && w.orf) XO[w.k] = (XO[w.k] || 0) + 1; }); } }
       for (const k of Object.keys(mine)) { const w = W[k], all = Number(w.qty) || 0, cap = Math.max(0, all - (held[k] || 0)), xa = XA[k] || 0;
-        if (mine[k] > (OM[k] || 0) && (XN[k] || 0) > (XO[k] || 0)) return { ok: false, error: '«' + w.wkn + '» در این صورتحساب (' + mine[k] + ' واحد) واحدِ تازه‌ای می‌گیرد که دندانش در جلسه انجام نشده (این کار ' + all + ' واحد دارد'
+        if ((XN[k] || 0) > (XO[k] || 0)) return { ok: false, error: '«' + w.wkn + '»: با این ذخیره صورتحساب ' + (XN[k] || 0) + ' واحدِ ثبت‌شده از این کار را نگه می‌دارد که دندانش دیگر در این کار انجام نشده (پیش از این ذخیره ' + (XO[k] || 0) + ' واحد؛ این کار ' + all + ' واحد دارد'
           + (held[k] ? '؛ بعضی در صورتحساب دیگری از همین روز' : '') + '). تعداد را کم کنید یا کار درست را از فهرست «کار» انتخاب کنید.' };
         if (mine[k] - xa > cap && mine[k] > (OM[k] || 0)) { const g = wkGrp(k), sib = g ? Object.keys(W).find(j => j !== k && wkGrp(j) === g && (Number(W[j].qty) || 0) - (held[j] || 0) - (mine[j] || 0) > 0) : ''; /* audit2 money W5: the doer changed in the session */
           return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + (xa ? '، از جمله ' + xa + ' واحد که دندانش دیگر در این کار نیست' : '') + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + (OM[k] ? '؛ این صورتحساب پیش‌تر ' + OM[k] + ' واحد آن را داشت' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }

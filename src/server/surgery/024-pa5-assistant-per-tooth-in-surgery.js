@@ -341,9 +341,13 @@ async function finSuggest(db, req) {
       .forEach(v => wkEach(v, (k, n, nm, fr, hl) => r.wkHeld.push(Object.assign({ inv: v.id, no: Number(v.no) || 0, wk: k, qty: n, fr }, fr ? {} : { l: hl }))));
       /* audit2 money W9: the recorded units of each work (the unit ledger: n, amount a, share f, no-share z, service s, payee p, work code c; W10: h who bills it — a form id, «f:» + form id, «c», «a») — the page
          shows a form line taking recorded units with their recorded amount and share, exactly as finInvSave (wkuForm) saves it */
-      const LG = await wkuGet(db, String(req.id || ''), day); { (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
+      const LG = await wkuGet(db, String(req.id || ''), day);
+      /* audit2 money W24 (verifier round 23): wkHu — every unit a person's form line holds (h = «<form>#<line key>»), with its recorded amount, gone works
+         too: when a line is relinked the page tells a stored price that was only its units' recorded amount (re-priced from the new work) from a TYPED one
+         (kept) — read only, no money computed here */
+      r.wkHu = []; Object.keys(LG).forEach(k => Object.values(LG[k]).forEach(u => { if (Number(u.n) >= 1 && u.svc && /#/.test(String(u.h || ''))) r.wkHu.push({ k, n: Number(u.n), h: String(u.h), a: Number(u.amt) || 0 }); })); { (r.lines || []).forEach(l => { if (!l || !l.wk || !LG[l.wk]) return; const U = Object.values(LG[l.wk]).filter(u => Number(u.n) >= 1 && u.svc).sort((a, b) => a.n - b.n);
         const ct = typeof l.wkt === 'string' ? l.wkt.split(',') : null; /* W20: o — a unit on a tooth its work no longer does (a line keeps such units last: wkuAssign) */
-        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {}, ct && u.tt && !ct.includes(u.tt) ? { o: 1 } : {})); }); } /* W17: g — the unit's recorded share per person (pf; wkuOn) */
+        if (U.length) l.wku = U.map(u => Object.assign({ n: Number(u.n), a: Number(u.amt) || 0, f: Number(u.fee) || 0, z: Number(u.fee0) ? 1 : 0, s: u.svc, p: u.payee, c: u.wkc || '', h: u.h || '' }, u.pf ? { g: wkPf(u).f } : {}, ct && u.tt && !ct.includes(u.tt) ? { o: 1 } : {}, u.tt ? { t: String(u.tt) } : {})); }); } /* W23: t — the unit's tooth (the page orders units as wkOrd) */ /* W17: g — the unit's recorded share per person (pf; wkuOn) */
       /* audit2 money W5 (defect 2): a sibling work's units covered by a form's extra units (wkCover) are held too — by the first form holding the extra
          (cov: the work whose line covers it) — so the page never offers them as free */
       const WQ = {}, HA = {}, F1 = {}; (r.lines || []).forEach(l => { if (l && l.wk) WQ[l.wk] = (WQ[l.wk] || 0) + (Number(l.qty) || 0); }); r.wkHeld.forEach(z => { HA[z.wk] = (HA[z.wk] || 0) + z.qty; if (!F1[z.wk]) F1[z.wk] = z.inv; });
@@ -370,8 +374,8 @@ async function finSuggest(db, req) {
              priced for this person: a line that keeps FEWER units than it held keeps its lowest numbers (wkPlace), so the highest go — a held unit on a
              gone tooth goes itself, or (a kept one) swaps teeth with a released unit that then follows the tooth with ITS recorded amount (the page's fiUA) */
           /* W20: in the order the holder keeps them (wkuAssign / wkPlace: the units on a tooth the work still does first, then number order) */
-          const ct = String((WL[x.k] || {}).wkt || '').split(','), hu = Object.values(LG[x.k] || {}).filter(w => Number(w.n) >= 1 && w.svc && String(w.h || '') === x.h).sort((p, q) => (ct.includes(p.tt) ? 0 : 1) - (ct.includes(q.tt) ? 0 : 1) || p.n - q.n).map(one);
-          (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, n: Number(x.n), hu, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); }
+          const ct = String((WL[x.k] || {}).wkt || '').split(','), hu = Object.values(LG[x.k] || {}).filter(w => Number(w.n) >= 1 && w.svc && String(w.h || '') === x.h).sort((p, q) => (ct.includes(p.tt) ? 0 : 1) - (ct.includes(q.tt) ? 0 : 1) || (!p.tt || !q.tt ? p.n - q.n : (Number(p.amt) || 0) - (Number(q.amt) || 0) || (Number(p.fee) || 0) - (Number(q.fee) || 0) || (String(p.tt) < String(q.tt) ? -1 : String(p.tt) > String(q.tt) ? 1 : p.n - q.n))).map(one); /* W23: wkOrd */
+          (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, n: Number(x.n), t: String(u.tt || ''), hu, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); }
       /* audit2 money W20 (owner policy P6): wkSvcW — [{inv, no, wk, t}] a person's form line that still bills its recorded unit with the work's OLD service
          (the work's service / brand changed in the session); the page shows it on that form until the line is saved with the work's service */
       r.wkSvcW = []; if (FI.size) { const SN = {}, SP = {}; (await db.prepare('SELECT id, name, price FROM fin_svc').all()).results.forEach(x => { SN[x.id] = x.name || ''; SP[x.id] = Number(x.price) || 0; });
