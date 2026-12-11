@@ -41,7 +41,7 @@ try {
     const F0 = live(id).find(v => v.id === a.id); const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t));
     ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg); const w = await trig(id);
     return { id, a, k1, k3, e, n0, o0, F0, w }; };
-  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null, pidW17 = '', W17E = null;
+  let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null, pidW17 = '', W17E = null, pidW18 = [];
   /* ===== A: in-place edit; the session changes later (tooth k1 → k3): lasting warning, nothing moved; the accountant picks k3 in the list ===== */
   await blk(async () => {
     const { id, a, k1, k3, e, n0, o0, F0, w } = await goneSetup('آزمایشی پیوند دندان عوض‌شده');
@@ -1126,6 +1126,70 @@ try {
         ok(R.length === 4 && R.every(r => r.ok), 'W17-2 (D2): two forms each holding one moved tooth — only the person who does a form\'s own tooth is linkable to it (the other refused, naming the right one), the patient keeps ' + 2 * P + ', each cover is shown on its own form', R);
       } finally { T0(); TB0(); TC0(); }
     });
+    /* ===== W18 (verifier round 17) ===== */
+    const apply3 = (id, M) => { const T = Object.keys(M).sort(), st = {}; T.forEach(t => { if (M[t] !== 'A') st[t] = ({ B: dB, C: dC })[M[t]].name; }); setX(id, T, dA.name, Object.keys(st).length ? st : null); };
+    /* W18-1 (verifier C2): A does UR8 at P / 500,000; C's share is 200,000. A form links A's work × 1 but pays C (a person's choice) — the first billing of
+       that recorded unit for C records C's share (pf); fin_fee for C raised to 400,000 (+ tariff 2P, with or without a rebuild before), a list re-save
+       (stored lines, no feeFix) keeps 1 / P / 200,000 / C (W17: 400,000 — the doctor share of a past invoice changed silently); a void puts A's unit
+       back on the automatic invoice at P / 500,000 */
+    await blk(async () => { const R = []; if (!dC) throw new Error('W18-1 needs a third doctor');
+      try { for (const tg of [true, false]) { T0(); TB(100000); TC(200000); const id = await mk('آزمایشی سهم نفر سوم ' + tg); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id);
+          const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1, { payee: dC.id, init: dC.id })], note: 'ف C' }); await trig(id); const f1 = fx(id, F.id), a1 = tot(id);
+          const pf = h.sql(`select pf from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1`).map(u => (JSON.parse(u.pf || '{}').f || {})[dC.id]);
+          TC(400000); TT(2, 900000); if (tg) await trig(id);
+          const FS = live(id).find(v => v.id === F.id), r2 = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: stL(FS), note: 'دوباره' }); await trig(id); const f2 = fx(id, F.id), a2 = tot(id);
+          const r3 = await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' }); await trig(id); const x3 = xA3(id);
+          R.push({ tg, ok: F.ok && f1 === '1,' + P + ',200000,C' && pf.length === 1 && pf[0] === 200000 && r2.ok && f2 === f1 && a2 === a1 && a1 === P + '/200000' && r3.ok && x3 === 'خودکار:1,' + P + ',500000,A', f1, pf, f2, a1, a2, x3 }); T0(); TB0(); TC0(); }
+        ok(R.every(r => r.ok), 'W18-1 (C2): a recorded unit billed on a form line for another person records that person\'s share the first time — a list re-save after his share rose keeps 200,000 (not 400,000); void gives A his own unit back', R);
+      } finally { T0(); TB0(); TC0(); }
+    });
+    /* W18-2 (verifier Q1, server): A's work holds two recorded units in a form F (eq: UR8 + UL8 at P / 500,000; swap: UL8 at P / 500,000, then UR8 at
+       2P / 900,000); tariff 2P, B's share 300,000; UL8 is given to B (F still holds A × 2, warned). F is edited the natural way: A's line 2 → 1 (keeps its
+       key) + a new line linked to B's work × 1. The line keeps its lowest unit, the released unit follows UL8 to B with ITS recorded amount: eq → A P + B
+       P, swap → the kept unit 1 (P) takes UR8 and unit 2 (2P) carries UL8 to B → A P + B 2P; the patient's total never changes, the ledger agrees */
+    const q1Set = async (kind, nm) => { T0(); TB(100000); const id = await mk(nm); await h.must('surgery', 'surgSave', surgQ(id));
+      if (kind === 'eq') { setX(id, ['UR8', 'UL8'], dA.name); await trig(id); } else { setX(id, ['UL8'], dA.name); await trig(id); TT(2, 900000); setX(id, ['UL8', 'UR8'], dA.name); await trig(id); }
+      const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2)], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id);
+      setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); return { id, F }; };
+    const Q1X = { eq: { a: P, b: P, t: 2 * P }, swap: { a: P, b: 2 * P, t: 3 * P } };
+    await blk(async () => { const R = [];
+      try { for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی کم کردن ' + kind), t0 = amt(id), S = await exOf(id, dB);
+          const FS = live(id).find(v => v.id === F.id), L = stL(FS); L[0].qty = 1; L[0].amtFix = undefined; L.push(nL(S, 1));
+          const r = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: L, note: 'کم' }); await trig(id); const f1 = fx(id, F.id), t1 = amt(id), X = Q1X[kind];
+          const lu = h.sql(`select sum(amt) s from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1 and h like '${F.id}%'`)[0].s, o = (await once(id)).ok;
+          R.push({ kind, ok: r.ok && t0 === X.t && t1 === X.t && f1 === '1,' + X.a + ',500000,A;1,' + X.b + ',300000,B' && Number(lu) === X.a + X.b && o, t0, t1, f1, lu, r: r.ok || r.error }); T0(); TB0(); }
+        ok(R.every(r => r.ok), 'W18-2 (Q1): a form line lowered 2 → 1 gives up its unit on the gone tooth to the assistant who does it now at the unit\'s recorded amount (a swapped unit carries ITS amount); the total is unchanged', R);
+      } finally { T0(); TB0(); }
+    });
+    /* W18-3 (verifier CV2): EXT tariff P. A does UR8, B UL8 (both P); a form holds B's unit; tariff 2P; C gets UL7 (2P on the automatic invoice); UL8 is
+       removed from B — nobody does it. B's held unit covers the sibling whose recorded unit has ITS amount (A's P), never C's 2P line: the patient keeps
+       P + 2P = 3P (W17: C's 2P line dropped, 2P). Paths: one save; UL8 removed first then UL7 added (C is a new tooth at 2P: +2P, not +P); UL7 added
+       first then UL8 removed; no UL7 (P); the order of A and C swapped (UR8 = C at P, UL7 = A at 2P). The automatic invoice names the line the held unit
+       stands for and its amount. Every fix gives 3P: relink to C, relink to A, void. dif: no sibling at the held amount (only C at 2P) — C is never covered,
+       every recorded line stays billed, the form and the automatic invoice say why (both amounts; C recorded first, then UL8 removed) */
+    await blk(async () => { const R = []; if (!dC) throw new Error('W18-3 needs a third doctor');
+      try { for (const path of ['one', 'rm-first', 'add-first', 'no-add', 'swap', 'fixC', 'fixA', 'void', 'dif']) { T0(); TB(100000); TC(200000); const id = await mk('آزمایشی پوشش مبلغ ' + path); await h.must('surgery', 'surgSave', surgQ(id));
+          const X = path === 'swap' ? 'C' : 'A', Y = path === 'swap' ? 'A' : 'C', base = path === 'dif' ? { UL8: 'B' } : { UR8: X, UL8: 'B' }, fin = Object.assign({}, base); delete fin.UL8;
+          apply3(id, base); await trig(id);
+          const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dB), 1)], note: 'ف' }); TT(2, 900000); TB(300000); TC(400000); await trig(id); let mid = null;
+          if (path === 'rm-first') { apply3(id, fin); await trig(id); mid = amt(id); }
+          if (path === 'add-first' || path === 'dif') { apply3(id, Object.assign({}, base, { UL7: Y })); await trig(id); mid = amt(id); }
+          if (path !== 'no-add') fin.UL7 = Y; apply3(id, fin); await trig(id);
+          const t1 = amt(id), w1 = AWa(id), FW = (live(id).find(v => v.id === F.id) || {}).wkw || [], SG = await h.call('accountant', 'finSuggest', { id, day: h.today() }), cov = (SG.wkHeld || []).filter(z => z.cov).map(z => z.wk);
+          const wkO = who => (SG.lines.find(l => l.svc === E.id && NM3(l.payee) === who) || {}), aOf = who => (autoOf(id)[0] || { lines: [] }).lines.filter(l => l.svc === E.id && NM3(l.payee) === who).map(l => l.amt);
+          let t2 = t1, fr = null; const aY = aOf(Y).join(), aC = aOf('C').join();
+          if (path === 'fixC' || path === 'fixA') { const r = await accSave({ id: F.id, day: h.today(), plan: id, lines: [nL(wkO(path === 'fixC' ? 'C' : 'A'), 1)], note: 'اصلاح' }); await trig(id); fr = r.ok || r.error; t2 = amt(id); }
+          if (path === 'void') { const r = await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' }); await trig(id); fr = r.ok || r.error; t2 = amt(id); }
+          const okp = path === 'no-add' ? t1 === P && cov.length === 1 && cov[0] === wkO('A').wk && w1.some(t => /برداشته شد/.test(t))
+            : path === 'dif' ? t1 === 3 * P && !cov.length && aC === String(2 * P) && w1.some(t => /فرق دارد/.test(t)) && FW.some(t => /فرق دارد/.test(t))
+            : t1 === 3 * P && t2 === 3 * P && aY === String(2 * P) && cov.length === 1 && cov[0] === wkO(X).wk && w1.some(t => /برداشته شد/.test(t) && t.includes(wkO(X).wkn || '@@')) && (fr === null || fr === true)
+              && (path !== 'rm-first' || mid === P) && (path !== 'add-first' || mid === 4 * P);
+          R.push({ path, ok: F.ok && okp, mid, t1, t2, fr, cov: cov.length, x: xA3(id), w1: w1.length, fw: FW.length }); T0(); TB0(); TC0(); }
+        ok(R.length === 9 && R.every(r => r.ok), 'W18-3 (CV2): a held unit whose tooth nobody does stands for the sibling with ITS recorded amount (or none), never drops a line of another amount — the patient keeps ' + 3 * P + ' on every path, warned, fixes agree', R.filter(r => !r.ok));
+      } finally { T0(); TB0(); TC0(); }
+    });
+    /* page set-up for W18-4: W18-2's two states before F is edited */
+    await blk(async () => { pidW18 = []; for (const kind of ['eq', 'swap']) { const { id, F } = await q1Set(kind, 'آزمایشی صفحه‌ی کم کردن ' + kind); pidW18.push({ kind, id, f: F.id, wkB: (await exOf(id, dB)).wk, E: E.id, P, dA: dA.id, dB: dB.id, X: Q1X[kind] }); T0(); TB0(); } });
     /* page set-up for W17-3: W17-1's state before the relink (two = false) — F holds A's unit of UR8 (P), UR8 now B's, tariff 2P / B 300,000 */
     await blk(async () => { T0(); TB(100000); const id = await mk('آزمایشی صفحه‌ی پیوند دوباره'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id);
       const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'ف' }); TT(2, 900000); TB(300000); await trig(id); setX(id, ['UR8'], dA.name, { UR8: dB.name }); await trig(id);
@@ -1219,6 +1283,23 @@ try {
         const keep = api; let sent = null; api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
         const s = sent && sent.inv.lines.find(x => x.svc === E); return { wk: l.wk === wkB, payee: l.payee, amt: l._amt, fee: l._fee, sp: s && s.payee, swk: s && s.wk === wkB }; }, [h.today(), f, E, wkB]);
       b.dA = dA; b.dB = dB; ok(b.wk && b.payee === dB && b.amt === P && b.fee === 300000 && b.sp === dB && b.swk, 'page W17-3: a held unit\'s line relinked to the assistant who now does its tooth pays him and shows the recorded ' + P + ' / 300,000 (what the server saves)', b);
+      await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); fb0 ? h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',${fb0.amount})`) : h.sql(`delete from fin_fee where svc='${E}' and payee='${dB}'`); }
+  });
+  /* W18-4 (page, verifier Q1): W18-2's form F opened from the invoice list, A's line lowered 2 → 1 (it keeps its key) and a new line linked to B's work
+     × 1 — the page shows the B line at the recorded amount the server saves (eq: P, swap: the swapped unit's 2P; the tariff is 3P by now — W17 showed today's 3P), and after the
+     page's own save the invoice holds exactly what the page showed */
+  for (const Q of pidW18) await blk(async () => { const { kind, id, f, wkB, E, P, dA, dB, X } = Q, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0];
+    h.sql(`update fin_svc set price=${3 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
+    try { const { cx, p } = await login('accountant', 1400, 900, false);
+      const b = await p.evaluate(async ([d, iid, E, wkB, dB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = FIN.inv.lines.findIndex(l => l.svc === E), q = document.querySelector(`#fiSheet [data-fil="qty"][data-i="${i}"]`); if (!q) return { noq: true };
+        q.value = '1'; q.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiRead();
+        FIN.inv.lines.push({ svc: E, payee: dB, init: dB, qty: 1, wk: wkB }); fiDraw(); await new Promise(r => setTimeout(r, 300));
+        const L = FIN.inv.lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l._amt, fee: l._fee })); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500));
+        return { L, open: !document.getElementById('fiSheet').hidden }; }, [h.today(), f, E, wkB, dB]);
+      const sv = (live(id).find(v => v.id === f) || { lines: [] }).lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l.amt, fee: l.fee })), sh = (b.L || []).map(x => ({ p: x.p, amt: x.amt, fee: x.fee }));
+      const want = [{ p: dA, amt: X.a, fee: 500000 }, { p: dB, amt: X.b, fee: 300000 }];
+      ok(JSON.stringify(sh) === JSON.stringify(want) && JSON.stringify(sv) === JSON.stringify(want), 'page W18-4 (' + kind + '): a held line lowered 2 → 1 + a line for B — the page shows B at the recorded ' + X.b + ' / 300,000 and the server saves exactly what the page showed', { b, sv, want });
       await cx.close(); } finally { h.sql(`update fin_svc set price=${P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',500000)`); fb0 ? h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',${fb0.amount})`) : h.sql(`delete from fin_fee where svc='${E}' and payee='${dB}'`); }
   });
   /* round 2 page: a saved form opened for editing keeps its links and free marks even when «ذخیره» is pressed before the day's works have loaded

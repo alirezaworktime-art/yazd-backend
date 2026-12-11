@@ -350,7 +350,8 @@ async function finSuggest(db, req) {
       /* audit2 money W17 (verifier round 16, D2): only units a live form holds count, and each cover is shown on the form whose unit stands for that tooth
          (the page of that form sees it as its own; every other form sees it held) — the first form holding the work only for the rest */
       const FI = new Set(r.wkHeld.map(z => String(z.inv))), HO = wkHeldOff(LG, WL, h => FI.has(wkHOwner(h))), HU = new Set();
-      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j)).mv.forEach(m => { let n = m.n; const by = {};
+      const WT = {}, fh = (k, u) => !!u.h && FI.has(wkHOwner(u.h)); Object.keys(WL).forEach(k => { WT[k] = String(WL[k].wkt || '').split(',').filter(Boolean); }); /* W18: the cover by recorded amount, as finInvSave / xlAuto */
+      wkCover(WQ, HA, j => !wkTyped((r.lines || []).find(l => l && l.wk === j)), k => HO.filter(x => x.k === k).map(x => x.j), wkCoverAmt(LG, WT, fh)).mv.forEach(m => { let n = m.n; const by = {};
         HO.forEach((x, i) => { if (n > 0 && !HU.has(i) && x.k === m.k && x.j === m.j) { HU.add(i); n--; by[x.f] = (by[x.f] || 0) + 1; } }); if (n > 0) by[F1[m.k]] = (by[F1[m.k]] || 0) + n;
         Object.keys(by).forEach(inv => r.wkHeld.push({ inv, wk: m.j, qty: by[inv], fr: 0, cov: m.k })); });
       /* audit2 money W17 (D1): a held unit on a tooth its work no longer does follows that tooth when its form releases it (its line relinked to the
@@ -358,7 +359,12 @@ async function finSuggest(db, req) {
          the holder, so the page of THAT form prices the relinked line exactly as finInvSave (wkPlan) saves it */
       if (HO.length) { const FEE = {}; (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
         HO.forEach(x => { const u = (LG[x.k] || {})[x.n], l = WL[x.j]; if (!u || !l || !u.svc) return; const py = l.payee || '';
-          const P = wkPf(u), f = wkFeeFor(u, py, P, FEE); (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); } }
+          const P = wkPf(u), f = wkFeeFor(u, py, P, FEE), one = w => { const Q = wkPf(w), e = wkFeeFor(w, py, Q, FEE); return { n: Number(w.n), a: Number(w.amt) || 0, f: e, g: Object.assign({}, Q.f, { [py]: e }), z: Number(w.fee0) ? 1 : 0, s: w.svc, c: w.wkc || '' }; };
+          /* audit2 money W18 (verifier round 17, Q1): n — this held unit; hu — every unit its holder (the form line / free mark) has of that work, number order,
+             priced for this person: a line that keeps FEWER units than it held keeps its lowest numbers (wkPlace), so the highest go — a held unit on a
+             gone tooth goes itself, or (a kept one) swaps teeth with a released unit that then follows the tooth with ITS recorded amount (the page's fiUA) */
+          const hu = Object.values(LG[x.k] || {}).filter(w => Number(w.n) >= 1 && w.svc && String(w.h || '') === x.h).sort((p, q) => p.n - q.n).map(one);
+          (l.wkf = l.wkf || []).push({ k: x.k, h: x.h, n: Number(x.n), hu, inv: x.f, a: Number(u.amt) || 0, f, g: Object.assign({}, P.f, { [py]: f }), z: Number(u.fee0) ? 1 : 0, s: u.svc, p: py, c: u.wkc || '' }); }); } }
   } catch (e) { console.error('wk finSuggest', e && e.message); }
   return r;
 }
