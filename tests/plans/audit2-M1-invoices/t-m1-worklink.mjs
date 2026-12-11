@@ -1308,7 +1308,8 @@ try {
     /* ===== W21 (verifier round 20) ===== */
     /* W21-1 (P3): A does UR8 (P / 500,000); F holds A × 1; tariff 2P / 900,000; final state A does UL8 only — in ONE save, through {UR8, UL8}, or with UL8 first
        given to B: F's held unit stands for UL8 (the tooth of A's latest unheld unit, which goes) — 5,000,000 / 500,000 every way, no warning, the same
-       ledger (W20: 15,000,000 / 1,400,000 through {UR8, UL8}). And A ending with UL8 + LL8, through either tooth first: the same money (P + 2P) */
+       invoices (W20: 15,000,000 / 1,400,000 through {UR8, UL8}); W22: through {UR8, UL8} the ledger also KEEPS UL8's recorded unit (2P / 900,000), set aside
+       while F stands for it, so a later void bills that recorded amount (W22-1..3). And A ending with UL8 + LL8, through either tooth first: the same money (P + 2P) */
     await blk(async () => { const R = [];
       try { for (const [path, fin] of [['one', { UL8: 'A' }], ['two', { UL8: 'A' }], ['sib', { UL8: 'A' }], ['one', { UL8: 'A', LL8: 'A' }], ['ul', { UL8: 'A', LL8: 'A' }], ['ll', { UL8: 'A', LL8: 'A' }]]) {
           T0(); TB(100000); const id = await mk('آزمایشی ترتیب دندان یدکی ' + path + Object.keys(fin).length); await h.must('surgery', 'surgSave', surgQ(id));
@@ -1320,7 +1321,7 @@ try {
           R.push({ path, n: Object.keys(fin).length, F: F.ok || F.error, t: tot(id), x: xA3(id), u: h.sql(`select amt, fee, payee from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1`).map(u => NM3(u.payee) + ':' + u.amt + ':' + u.fee).sort().join(),
             w: fW(id, F.id).concat(AWa(id)).filter(t => P2W.test(t)).length, once: (await once(id)).ok }); T0(); TB0(); }
         const one = R.filter(r => r.n === 1), two = R.filter(r => r.n === 2);
-        ok(R.every(r => r.F === true && !r.w && r.once) && one.every(r => r.t === P + '/500000' && r.x === one[0].x && r.u === one[0].u) && two.every(r => r.t === 3 * P + '/1400000' && r.x === two[0].x && r.u === two[0].u),
+        ok(R.every(r => r.F === true && !r.w && r.once) && one.every(r => r.t === P + '/500000' && r.x === one[0].x && (r.path === 'two' ? r.u === [one[0].u, 'A:' + 2 * P + ':900000'].sort().join() : r.u === one[0].u)) && two.every(r => r.t === 3 * P + '/1400000' && r.x === two[0].x && r.u === two[0].u),
           'W21-1 (P3): a held unit stands for the tooth of its work\'s latest unheld unit — one save == two saves == via a sibling (' + P + '), and A with two teeth either way (' + 3 * P + ')', R);
       } finally { T0(); TB0(); }
     });
@@ -1349,6 +1350,59 @@ try {
         const r = await accSave({ id: F.id, no: F1.no, day: h.today(), plan: id, lines: L, note: 'raise' }); await trig(id);
         ok(F.ok && a0 === P && !w0 && fx0 === '1,' + P + ',500000,A' && r.ok === false && /\(۲|\(2/.test(r.error) && /1 از 1/.test(r.error) && /پیش‌تر 1 واحد/.test(r.error) && amt(id) === P && (await once(id)).ok,
           'W21-3: the form\'s held unit stands for the remaining tooth (P, no warning); raising it to two units for one tooth is refused with the right counts', { a0, w0, fx0, r: r.ok || r.error, a1: amt(id) });
+      } finally { T0(); }
+    });
+    /* ===== W22 (verifier round 21): the unheld unit a held unit stands in for (W21 step 3) is only set aside for that rebuild, never deleted from the
+       ledger — so a later void, a line back to automatic or the tooth done again bill its recorded amount, whatever the order of the saves ===== */
+    const vdF = async (id, F) => { const r = await h.call('accountant', 'finInvVoid', { iid: F.id, note: 'آزمون', by: 'حسابدار تست' }); await trig(id); return r && (r.ok || r.error); };
+    const st22 = (id, F) => ({ t: tot(id), x: xA3(id), u: UT3(id), w: (F ? fW(id, F.id) : []).concat(AWa(id)).filter(t => P2W.test(t)).length });
+    /* W22-1 (rv21 t-x): A does UL8 (P / 500,000); F holds A × 1; tariff 2P / 900,000; A does UL8 + UR8 (UR8 recorded 2P / 900,000); tariff 3P / 1,300,000;
+       final state A does UR8 only and F voided — UL8 out first then the void, or the void first: both 2P / 900,000 (W21: 3P / 1,300,000 after the first order) */
+    await blk(async () => { const R = {};
+      try { for (const ord of ['shrinkFirst', 'voidFirst']) { T0(); const id = await mk('آزمایشی کنار گذاشتن ' + ord); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UL8: 'A' }); await trig(id); const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id);
+          TT(2, 900000); apply3(id, { UL8: 'A', UR8: 'A' }); await trig(id); const s1 = st22(id, F); TT(3, 1300000); let mid, v;
+          if (ord === 'shrinkFirst') { apply3(id, { UR8: 'A' }); await trig(id); mid = st22(id, F); v = await vdF(id, F); }
+          else { v = await vdF(id, F); mid = st22(id); apply3(id, { UR8: 'A' }); await trig(id); }
+          await trig(id); R[ord] = { F: F.ok || F.error, v, s1, mid, fin: st22(id), once: (await once(id)).ok }; }
+        ok(Object.values(R).every(z => z.F === true && z.v === true && z.s1.t === 3 * P + '/1400000' && z.fin.t === 2 * P + '/900000' && !z.fin.w && z.once) && R.shrinkFirst.fin.u === R.voidFirst.fin.u
+          && R.shrinkFirst.mid.t === P + '/500000' && !R.shrinkFirst.mid.w,
+          'W22-1 (P3): UR8\'s recorded unit set aside while F stands for it comes back at its recorded ' + 2 * P + ' / 900,000 after the void — the same in either order', R);
+      } finally { T0(); }
+    });
+    /* W22-2 (rv21 t-r): A does UR8 (P); F holds A × 1; tariff 2P / 900,000; A does UR8 + UL8 (UL8 recorded 2P / 900,000). alpha: A does UL8 (F stands for it; UL8's
+       recorded unit stays in the ledger), tariff 3P, F voided; beta: F voided first, then UL8; gamma: no form — all 2P / 900,000 and the same ledger. direct
+       (UL8 never recorded: A goes UR8 → UL8 in one save) stays today's tariff 3P / 1,300,000 (a tooth with no recorded unit) */
+    await blk(async () => { const R = {};
+      try { for (const path of ['alpha', 'beta', 'gamma', 'direct']) { T0(); const id = await mk('آزمایشی کنار گذاشتن ' + path); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UR8: 'A' }); await trig(id); let F = null; if (path !== 'gamma') { F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id); }
+          TT(2, 900000); const s = {}; if (path !== 'direct') { apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id); }
+          if (path === 'beta') s.v = await vdF(id, F);
+          apply3(id, { UL8: 'A' }); await trig(id); s.ul8 = st22(id, F); s.led = UT3(id); TT(3, 1300000); await trig(id);
+          if (path === 'alpha' || path === 'direct') s.v = await vdF(id, F);
+          R[path] = Object.assign(s, { fin: st22(id), once: (await once(id)).ok }); }
+        ok(['alpha', 'beta', 'gamma'].every(k => R[k].fin.t === 2 * P + '/900000' && R[k].fin.u === R.gamma.fin.u && R[k].once && !R[k].fin.w) && R.direct.fin.t === 3 * P + '/1300000'
+          && R.alpha.ul8.t === P + '/500000' && R.alpha.led.includes('A:UL8:' + 2 * P + ':900000'),
+          'W22-2 (P3 / void restore): alpha == beta == gamma (' + 2 * P + ' / 900,000; UL8\'s recorded unit kept in the ledger while F stood for it); direct ' + 3 * P, R);
+      } finally { T0(); }
+    });
+    /* W22-3 (rv21 t-a X1 / X4b): A does UR8 (P); F holds A × 1; tariff 2P; A does UR8 + UL8 (UL8 2P / 900,000); tariff 3P. transient: A does UL8 only, then
+       UR8 + UL8 again — UL8 keeps 2P / 900,000 (total 3P / 1,400,000, as without the brief removal); a void after either: the same; X4b: the void right after
+       A does UL8 only bills UL8's recorded 2P / 900,000 (W21: 3P / 1,300,000) */
+    await blk(async () => { const R = {};
+      try { for (const tr of [false, true]) { T0(); const id = await mk('آزمایشی کنار گذاشتن موقت ' + tr); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UR8: 'A' }); await trig(id); const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id);
+          TT(2, 900000); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id); TT(3, 1300000); let s2 = null; if (tr) { apply3(id, { UL8: 'A' }); await trig(id); s2 = st22(id, F); }
+          apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id); await trig(id); const fin = st22(id, F), v = await vdF(id, F);
+          R[tr ? 'transient' : 'direct'] = { F: F.ok || F.error, s2, fin, v, void: st22(id), once: (await once(id)).ok }; }
+        { T0(); const id = await mk('آزمایشی کنار گذاشتن ابطال'); await h.must('surgery', 'surgSave', surgQ(id));
+          apply3(id, { UR8: 'A' }); await trig(id); const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 1)], note: 'F' }); await trig(id);
+          TT(2, 900000); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id); TT(3, 1300000); apply3(id, { UL8: 'A' }); await trig(id); const s2 = st22(id, F);
+          const v = await vdF(id, F); R.x4b = { s2, v, fin: st22(id), once: (await once(id)).ok }; }
+        const T = 3 * P + '/1400000';
+        ok(R.direct.fin.t === T && R.transient.fin.t === T && R.transient.fin.u === R.direct.fin.u && R.direct.void.t === T && R.transient.void.t === T && !R.transient.fin.w
+          && R.transient.s2.t === P + '/500000' && R.x4b.s2.t === P + '/500000' && R.x4b.fin.t === 2 * P + '/900000' && R.x4b.v === true && ['direct', 'transient', 'x4b'].every(k => R[k].once),
+          'W22-3: a brief removal of F\'s tooth leaves UL8 at its recorded ' + 2 * P + ' (total ' + 3 * P + '); a void right after the displacement bills UL8\'s recorded ' + 2 * P + ' / 900,000', R);
       } finally { T0(); }
     });
     /* page set-up for W18-4: W18-2's two states before F is edited */

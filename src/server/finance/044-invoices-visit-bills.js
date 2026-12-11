@@ -295,13 +295,18 @@ function wkPlace(LG, c) {
   const HLS = HL.slice().sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : String(LG[x.k][x.n].tt) < String(LG[y.k][y.n].tt) ? -1 : String(LG[x.k][x.n].tt) > String(LG[y.k][y.n].tt) ? 1 : x.n - y.n), JX = {};
   HLS.forEach(({ k, n }) => { const t = LG[k][n].tt, j0 = CUR(k).includes(t) ? '' : sib(k, t), c0 = j0 && CL[sk(j0, t)]; if (!j0 || (c0 && HS[uidK(c0.k, c0.n)]) || CV1[sk(j0, t)]) return; CV1[sk(j0, t)] = 1; JX[uidK(k, n)] = j0; if (!c0) CL[sk(j0, t)] = { k, n }; });
   /* audit2 money W21 (verifier round 20, P3): a held unit with no tooth left stands for a tooth of its own work with no unit, ELSE for the tooth of the
-     work's LATEST unheld unit (the highest number; not a tooth another work's held unit covers) — that unheld unit goes (the held unit is the record of the
-     tooth now, like a covered sibling tooth). So whether an earlier save recorded that tooth (ledger history) never changes the money: {UR8} → {UL8} in
+     work's LATEST unheld unit (the highest number; not a tooth another work's held unit covers) — that unheld unit is not billed while the held unit
+     stands for its tooth (W22: set aside for this rebuild only, kept in the ledger). So whether an earlier save recorded that tooth (ledger history) never changes the money: {UR8} → {UL8} in
      one save, or through {UR8, UL8}, or with UL8 first given to a sibling, all bill the form's held unit once and nothing else (W20: 5,000,000 vs
      15,000,000). Only a work whose done teeth are all held by forms leaves an extra unit (P2) */
+  /* audit2 money W22 (verifier round 21, P3 / requirement 1): that latest unheld unit is only SET ASIDE for this rebuild — removed from the placement (it is
+     not billed while the held unit stands for its tooth) but never deleted from the ledger (no c.del, its number is not reused): its recorded amount and
+     share come back as soon as the form lets go of the held unit (void, the line back to automatic, the held tooth done again), so the money never
+     depends on whether the displacement happened in between (W21 deleted it: the tooth was then priced at today's tariff) */
+  const hideU = (k, n) => { delete LG[k][n]; DN[k] = Math.max(DN[k] || 0, n); };
   const lat = k => { let b = null; CUR(k).forEach(t => { const c = CL[sk(k, t)]; if (c && c.k === k && LG[k][c.n] && !HS[uidK(k, c.n)] && !CV1[sk(k, t)] && (!b || c.n > b.n)) b = { t, n: c.n }; }); return b; };
   HLS.filter(({ k, n }) => { if (JX[uidK(k, n)]) return true; const u = LG[k][n]; let t = CUR(k).slice().sort().find(t => !CL[sk(k, t)]);
-    if (!t) { const d = lat(k); if (d) { delU(k, d.n); t = d.t; } }
+    if (!t) { const d = lat(k); if (d) { hideU(k, d.n); t = d.t; } }
     if (t) { CL[sk(k, t)] = { k, n }; u.ts = t; return false; } return true; }).forEach(({ k, n }) => { const u = LG[k][n];
     /* P1: the exact tooth only — the sibling's tooth must not be held by a form of its own, and one held unit per tooth covers it */
     const j = JX[uidK(k, n)] || ''; HW.push(Object.assign({ k, n, t: u.tt, h: HS[uidK(k, n)], wkn: (L0M[k] || {}).wkn || u.wkn || '' }, j ? { j } : {})); });
