@@ -32,9 +32,16 @@ export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile, old
     setC('randomUUID', () => { const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = Math.floor(rnd() * 256); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; });
     setC('getRandomValues', a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i++) u[i] = Math.floor(rnd() * 256); return a; });
   };
+  // DUAL_STRIP=who1: compare with the recorder fields of work item who1 taken out (columns wrec/wupd, JSON keys wrec/we/wupd/wk; events' «who»
+  // back to its old text in who0, the change log's new «who» dropped) — everything else must stay byte-identical
+  const STRIP = process.env.DUAL_STRIP === 'who1';
+  const nz = v => { if (typeof v === 'string') { const t = v.trim(); if ((t[0] === '{' || t[0] === '[') && /"(wrec|we|wupd|wk|who0)"/.test(t)) { try { return JSON.stringify(nz(JSON.parse(t))) } catch { } } return v }
+    if (Array.isArray(v)) return v.map(nz); if (!v || typeof v !== 'object') return v; const o = {};
+    for (const k of Object.keys(v)) { if (k === 'wrec' || k === 'wupd' || k === 'we' || k === 'wk' || k === 'who0') continue; if (k === 'who' && 'wk' in v && !('who0' in v)) continue; o[k] = nz(k === 'who' && 'who0' in v ? v.who0 : v[k]) } return o };
+  const nzBody = b => { if (!STRIP) return b; const t = b.toString(); try { return Buffer.from(JSON.stringify(nz(JSON.parse(t)))) } catch { return b } };
   const leave = () => { globalThis.Date = RD; Math.random = mathRandom; unsetC('randomUUID'); unsetC('getRandomValues'); };
   const dump = db => { const out = {}; for (const { name } of db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name").all())
-    out[name] = JSON.stringify(db.prepare(`select * from "${name}" order by rowid`).all()); return out; };
+    out[name] = JSON.stringify(STRIP ? nz(db.prepare(`select * from "${name}" order by rowid`).all()) : db.prepare(`select * from "${name}" order by rowid`).all()); return out; };
   const fresh = () => {   // the new worker's database = the old worker's database right now
     try { sq.exec('PRAGMA wal_checkpoint(TRUNCATE)') } catch { }
     if (sq2) { try { sq2.close() } catch { } }
@@ -56,6 +63,7 @@ export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile, old
     const D = [];
     if (a.status !== b.status) D.push('status ' + a.status + ' → ' + b.status);
     if (a.type !== b.type) D.push('content-type');
+    if (STRIP) { a.body0 = a.body; a.body = nzBody(a.body); b.body = nzBody(b.body); }
     if (!a.body.equals(b.body)) { let i = 0; while (i < a.body.length && a.body[i] === b.body[i]) i++; D.push(`body differs at ${i}: old «${a.body.slice(Math.max(0, i - 80), i + 120).toString()}» new «${b.body.slice(Math.max(0, i - 80), i + 120).toString()}»`); }
     const da = dump(sq), db = dump(sq2); for (const t of new Set([...Object.keys(da), ...Object.keys(db)])) if (da[t] !== db[t]) { let det = ''; try { const ra = JSON.parse(da[t] || '[]'), rb = JSON.parse(db[t] || '[]'); const i = ra.findIndex((r, k) => JSON.stringify(r) !== JSON.stringify(rb[k])); const k = i < 0 ? ra.length : i; det = ` (${ra.length} vs ${rb.length} rows; row ${k}: old ${JSON.stringify(ra[k]).slice(0, 400)} new ${JSON.stringify(rb[k]).slice(0, 400)})` } catch { } D.push('table ' + t + (da[t] === undefined ? ' only new' : db[t] === undefined ? ' only old' : ' rows differ') + det); }
     // "time only": the same rows / body once timestamps are masked (the new code read the clock a different number of times)
@@ -65,7 +73,7 @@ export async function dual({ worker, env, sq, makeDB, dbFile, prep, runFile, old
     if (D.length) { diffs++; log({ k, action, timeOnly, diffs: D }); }
     if (countFile) fs.writeFileSync(countFile, JSON.stringify({ requests: n, withDifferences: diffs }));
     if (a.status === 'throw') throw new Error(a.body.toString());
-    return new Response(a.body, { status: a.status, headers: a.headers });
+    return new Response(a.body0 || a.body, { status: a.status, headers: a.headers });
   }); queue = job.catch(() => { }); return job; };
   log({ start: true, pid: process.pid, worker: process.env.DUAL_WORKER });
   const countFile = LOG ? LOG + '.' + process.pid + '.count' : null;   // kept current per request (Windows kills the server without exit handlers)
