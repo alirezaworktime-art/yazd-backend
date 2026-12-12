@@ -22,7 +22,7 @@ async function userSave(db, req) {
       if (clash) return { ok: false, error: 'این رمز قابل استفاده نیست؛ رمز دیگری انتخاب کنید.' };
     }
     const active = u.active === false || u.active === 0 ? 0 : 1, by = tcut(req.by, 60);
-    let labj = old ? old.lab || null : null; if (role === 'lab' && u.lab && typeof u.lab === 'object') { const LD = await l2Defs(db), dep = new Set(LD.depts.map(d => d.id)); labj = JSON.stringify({ depts: (Array.isArray(u.lab.depts) ? u.lab.depts : []).map(Number).filter(x => dep.has(x)).slice(0, 120), sup: u.lab.sup ? 1 : 0, recep: u.lab.recep ? 1 : 0, designer: u.lab.designer ? 1 : 0 }); }
+    let labj = old ? old.lab || null : null; if (role === 'lab' && u.lab && typeof u.lab === 'object') { const LD = await l2Defs(db), dep = new Set(LD.depts.map(d => d.id)); labj = JSON.stringify({ depts: (Array.isArray(u.lab.depts) ? u.lab.depts : []).map(Number).filter(x => dep.has(x)).slice(0, 120), sup: u.lab.sup ? 1 : 0, recep: u.lab.recep ? 1 : 0, designer: u.lab.designer ? 1 : 0, nw: u.lab.nw ? 1 : 0 }); } /* lab15 #2: nw = «پذیرش کار تازه» */
     if (active && !ph) return { ok: false, error: 'برای فعال کردن این حساب اول رمز بگذارید.' };
     if (old) await db.prepare('UPDATE users SET name=?, role=?, ph=?, pk=?, active=?, upd=?, by=?, lab=? WHERE id=?').bind(name, role, ph, pk || null, active, now, by, labj, old.id).run();
     else await db.prepare('INSERT INTO users (id,name,role,ph,pk,active,created,upd,by,lab) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(uuid(), name, role, ph, pk, active, now, now, by, labj).run();
@@ -110,6 +110,8 @@ function cleanOrder(x) {
   const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
   const d = { for: PR2_FOR.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(PR2_METH, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
     shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: l6Q(x.file).slice(0, 30), tbrand: l6TB(x.tbrand) };
+  /* lab15 #9 (owner, 2026-12-13): «جدا کردن دندان‌ها» — 2 to 8 groups of the order's teeth, each started with its own work type and stages (lab/036 parts) */
+  if (Array.isArray(x.split)) { const seen = new Set(), g = x.split.slice(0, 8).map((p, i) => ({ label: t((p && p.label) || ('گروه ' + (i + 1)), 40), teeth: (Array.isArray(p && p.teeth) ? p.teeth : []).map(v => t(v, 4)).filter(v => teeth.includes(v) && !seen.has(v) && seen.add(v)) })).filter(p => p.teeth.length); if (g.length >= 2) d.split = g; }
   const f = l8OrdF(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat; /* lab8 */
   return d;
 }

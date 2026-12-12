@@ -62,7 +62,7 @@ try {
   Dn = await p.evaluate(() => ({ req: /لازم است/.test(document.querySelector('#m36DoneSh').innerText), opts: [...document.getElementById('m36nx').options].map(o => o.textContent), v: document.getElementById('m36nx').value }));
   ok(Dn.req && Dn.v === '' && Dn.opts[0] === 'پذیرش تعیین کند' && Dn.opts.length === 7, 'file marked as needed; two people next → must choose or leave to reception', Dn);
   await p.click('#m36DoneOk'); await W(1800); ok(/فایل/.test(await p.evaluate(() => document.getElementById('m36DoneM').textContent)), 'without the file the finish is refused');
-  await p.setInputFiles('#m36file', { name: 'design.stl', mimeType: 'model/stl', buffer: Buffer.from('solid x\nendsolid x\n') });
+  await p.setInputFiles('[data-l15in="m36f"]', { name: 'design.stl', mimeType: 'model/stl', buffer: Buffer.from('solid x\nendsolid x\n') });
   await p.selectOption('#m36nx', { label: 'ساخت ج · همین دپارتمان' }); await p.click('#m36DoneOk'); await W(4000);
   let st = (await raw(P.R, 'labOrder', { lid })).steps; ok(st[1].st === 'done' && st[2].asg_name === 'ساخت ج', 'finished with the file; next step sits with the chosen person', st[2]); ok(p.PE.length === 0, 'no page errors (designer)', p.PE); await c.close();
   await raw(P.C, 'labStep', { lid, sid: st[2].id, op: 'quick' }); await raw(P.D, 'labStep', { lid, sid: st[3].id, op: 'quick' });
