@@ -23,11 +23,22 @@ const j1Rnd = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v); /* the 
 const j1Blank = v => v === undefined || v === null || String(v).trim() === '';
 const j1Pct = pay => pay.disc === undefined || String(pay.disc).trim() === '' ? 5 : Math.min(100, j1Num(pay.disc)); /* the page's discPct() */
 /* the page's discOn() from the stored plan: a discount percent and 100% cash (a typed cash amount that covers the total, or cs / cp = 100) */
+/* cl15 #9 (owner, 2026-12-12): the cash discount is for the surgery part only, when the surgery part is 100% cash; the prosthesis terms do not matter.
+   A typed cash amount gives it when it covers the stored surgery part (data.parts.S, after its discount), else the whole total */
 function j1DiscOn(d, total) {
   const p = (d && d.pay) || {}; if (!(j1Pct(p) > 0)) return false;
-  if (!j1Blank(p.cash)) return j1Num(p.cash) >= total;
-  const cs = j1Blank(p.cs) ? (p.opt === '1' ? 30 : 50) : Math.min(100, j1Num(p.cs)), cp = j1Blank(p.cp) ? 30 : Math.min(100, j1Num(p.cp));
-  return cs >= 100 && (cp >= 100 || !(d.parts && Number(d.parts.P) > 0));
+  if (!j1Blank(p.cash)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return j1Num(p.cash) >= S; }
+  const cs = j1Blank(p.cs) ? (p.opt === '1' ? 30 : 50) : Math.min(100, j1Num(p.cs));
+  return cs >= 100;
+}
+/* the surgery part of a total g: the page's parts (gross, before the cash discount) when sent, else the stored parts scaled to g, else all of g */
+function j1SOf(d, g, rq) {
+  const N = v => Math.round(Number(v)), s = rq && N(rq.S), p = rq && N(rq.P);
+  if (rq && Number.isFinite(s) && s >= 0 && Number.isFinite(p) && p >= 0 && Math.abs(s + p - g) <= 1) return Math.min(g, s); /* the page split only when it adds up to the plan */
+  const ps = d && d.parts && Number(d.parts.S), pp = d && d.parts && Number(d.parts.P);
+  if (Number.isFinite(ps) && Number.isFinite(pp) && ps >= 0 && pp >= 0 && ps + pp > 0 && d.pay && d.pay.m50o && pp <= g) return g - pp; /* cl15 #9: in «نقدی کامل» the prosthesis part is never discounted, so it is the same in the gross and the cash total */
+  if (Number.isFinite(ps) && Number.isFinite(pp) && ps >= 0 && pp >= 0 && ps + pp > 0) return Math.min(g, Math.round(g * ps / (ps + pp)));
+  return g;
 }
 /* the amounts g that give t after the cash discount (the discount is rounded, so two neighbours can fit) */
 function j1Undisc(t, pct) {
@@ -55,9 +66,11 @@ function j1Imp(S) {
 function j1BrandTotals(d, t0, b, fb) {
   const I = j1Imp(d.s), bp = k => j1Num(I.bp[k] !== undefined ? I.bp[k] : ((fb && fb[k]) || (k === 'rt' ? 21000000 : 0))), lo = Math.min(...PL10_B.map(bp)), pay = d.pay || {}, pct = j1Pct(pay), on = j1DiscOn(d, t0);
   const gv = Number(toEnD(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, list = [];
-  for (const g0 of (on ? j1Undisc(t0, pct) : [t0])) for (let k = 0; k <= I.sp; k++) {
-    const dl = Math.max(0, I.n - k) * (bp(b) - lo), g1 = g0 + dl - Math.round(dl * gp / 100), t1 = g1 - j1Rnd(g1 * pct / 100);
-    list.push(on && (j1Blank(pay.cash) || j1Num(pay.cash) >= t1) ? t1 : g1);
+  /* cl15 #9: the discount is of the surgery part only — the stored parts give the surgery part after its discount (S) and the prosthesis part (P) */
+  const pS = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.P) >= 0 && Number(d.parts.S) + Number(d.parts.P) > 0 ? Number(d.parts.S) : t0, pP = Math.max(0, t0 - pS);
+  for (const s0 of (on ? j1Undisc(pS, pct) : [pS])) for (let k = 0; k <= I.sp; k++) {
+    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - j1Rnd(s1 * pct / 100);
+    list.push(on && (j1Blank(pay.cash) || j1Num(pay.cash) >= s1 - j1Rnd(s1 * pct / 100)) ? t1 : g1);
   }
   return { list, slack: gp ? 2 : 0 };
 }
@@ -72,7 +85,8 @@ function j1SheetIn(q, d) {
   return q.map(x => { const o = { t: {} }; PL10_B.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); if (x && (x.p === 0 || x.p === 1)) o.p = x.p; return o; });
 }
 /* the page's cash discount of a total g with the terms pay (m50PayMode «نقدی کامل», and q7Plan while the file is in that mode): g less the rounded discount */
-const j1Cash = (pay, g) => g - j1Rnd(g * j1Pct(pay || {}) / 100);
+/* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
+const j1Cash = (pay, g, S) => g - j1Rnd(Math.min(g, S == null ? g : S) * j1Pct(pay || {}) / 100);
 /* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them; finance/164) */
 function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; M50_K.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
 /* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already.
@@ -81,7 +95,7 @@ function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.
    parts the page sends for that plan (rq) */
 function j1CashOf(d, g, i, rq) {
   const q = Array.isArray(d.q7t) ? d.q7t[i || 0] : null, P = q && (q.p === 0 || q.p === 1) ? q.p : !i ? Number(d.parts && d.parts.P) || 0 : Number(rq && rq.P) || 0;
-  return j1DiscOn({ pay: j1Terms(d.pay), parts: { P } }, g) ? g : j1Cash(d.pay, g);
+  return j1DiscOn({ pay: j1Terms(d.pay), parts: { P } }, g) ? g : j1Cash(d.pay, g, j1SOf(d, g, rq));
 }
 /* the time of reception's last change of the total (m50PayMode / pl10Brand / q7Plan) */
 const j1Act = d => { const p = (d && d.pay) || {}; return [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop() || ''; };

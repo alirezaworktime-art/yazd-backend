@@ -19,7 +19,7 @@ async function m50PayMode(db, req, role) {
   if (mode === 'plan' && !on) return { ok: true, same: 1, total: Number(o.total) || 0 };
   const N = v => Math.round(Number(v)), total = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
   if (![total, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || !total) return { ok: false, error: 'مبلغ طرح درست نیست.' };
-  const old = Number(o.total) || 0, ev = await j1EvOf(db, o.id, d);
+  const old = Number(o.total) || 0, ev = await j1EvOf(db, o.id, d); let cl15P = null; /* cl15 #9: the prosthesis part, untouched by the cash discount */
   if (mode === 'cash') {
     if (total > old) return { ok: false, error: 'مبلغ نقدی نباید از جمع طرح بیشتر باشد؛ صفحه را تازه کنید.' };
     if (j1DiscOn(d, old)) return { ok: false, error: 'طرح مشاور خودش ۱۰۰٪ نقد با تخفیف است.' };
@@ -30,15 +30,18 @@ async function m50PayMode(db, req, role) {
     d.pay.cs = '100'; d.pay.cp = '100'; d.pay.cash = ''; d.pay.n1 = ''; d.pay.n3 = ''; d.pay.mode = 'cash';
     if (!(Number(toEnD(String(d.pay.disc == null ? '' : d.pay.disc)).replace(/[^\d.]/g, '')) > 0)) d.pay.disc = '5';
     if (String(d.pay.opt) === '3') d.pay.opt = '2';
-    if (total !== j1Cash(d.pay, old)) return { ok: false, error: J1_BAD }; /* fa1 J: the discount of the page, nothing else */
+    const Sx = j1SOf(d, old, null) < old || !(S0 + P0 === old) ? j1SOf(d, old, null) : S0; /* cl15 #9: the stored split of the plan first; the page split only without one, and only when it adds up */
+    if (Sx > old || total !== j1Cash(d.pay, old, Sx)) return { ok: false, error: J1_BAD }; /* fa1 J: the discount of the page, nothing else; cl15 #9: of the surgery part S0 only */
+    cl15P = old - Sx;
     if (await j1Under(db, o, total, d, ev)) return { ok: false, error: J1_PAID };
   } else { /* fa1 J: back = the consultant's amount when it is known, else the total that the discount was taken from */
-    const ca = [j1Num(d.pay.m50o.t), Array.isArray(d.q7t) && d.q7t.length === 1 && d.brand ? j1Sheet(d, 0, d.brand) : 0].find(x => x > 0 && (x === old || j1Cash(d.pay, x) === old));
-    if (ca ? total !== ca : j1Cash(d.pay, total) !== old) return { ok: false, error: J1_BAD };
+    const ca = [j1Num(d.pay.m50o.t), Array.isArray(d.q7t) && d.q7t.length === 1 && d.brand ? j1Sheet(d, 0, d.brand) : 0].find(x => x > 0 && (x === old || j1Cash(d.pay, x, j1SOf(d, x, req.parts)) === old));
+    if (ca ? total !== ca : j1Cash(d.pay, total, j1SOf(d, total, req.parts)) !== old) return { ok: false, error: J1_BAD };
     const k0 = d.pay.m50o; M50_K.forEach(k => { if (k0[k] !== undefined) d.pay[k] = k0[k]; else delete d.pay[k]; }); delete d.pay.m50o; }
   const now = nowIso(), who = tcut((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور' })[role], 60);
   j1Step(d, old, total, now, ev);
-  if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
+  if (cl15P != null) d.parts = { S: total - cl15P, P: cl15P };
+  else if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
   d.pay.m50By = who; d.pay.m50At = now;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm50PayMode', 'fin', mode === 'cash' ? 'روش پرداخت: نقدی کامل با تخفیف' : 'روش پرداخت: برگشت به شرایط طرح', tcut('جمع طرح از ' + old + ' به ' + total, 300)), bump(db)]);

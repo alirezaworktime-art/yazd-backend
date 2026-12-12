@@ -22,7 +22,7 @@ try {
       S.imp.bp = { ir: '10,000,000', ko: '20,000,000', it: '25,000,000', sw: '30,000,000', rt: '21,000,000' }; S.crw.price = crown;
       const rec = { s: S, brand: 'ko', pay, h: {} };
       const L = (ses || [{ UR6: 'ko', LR6: 'ko' }]).map(o => { const X = JSON.parse(JSON.stringify(S)); X.imp.sel = {}; const imp = {}; Object.keys(o).forEach(k => { X.imp.sel[k] = true; imp[k] = { g: o[k] } }); return { s: secDoc(X), imp } });
-      const T = totals(rec), a0 = surgActual(rec, L), actual = discOn(rec) ? a0 - discAmt(rec, a0) : a0, planned = planTotal(rec);
+      const T = totals(rec), a0 = surgActual(rec, L), actual = cl15Net(rec, a0), planned = planTotal(rec); /* cl15 #9: surgery part only */
       return { gd: T.gd ? { d: T.gd.d, dS: T.gd.dS, dP: T.gd.dP } : null, cash: discOn(rec), planned, actual, diff: actual - planned } };
     const NO = {}, AMT = { gdv: '3000000', gdm: 'a', gdw: 'c', gdwhy: 'x' }, PCT = { gdv: '10', gdm: 'p', gdw: 'c', gdwhy: 'x' }, CASH = { cs: '100', cp: '100' };
     const FEW = [{ UR6: 'ko' }], BR = [{ UR6: 'it', LR6: 'it' }], MORE = [{ UR6: 'ko', LR6: 'ko', UL6: 'ko' }], TWO = [{ UR6: 'ko' }, { LR6: 'ko' }];

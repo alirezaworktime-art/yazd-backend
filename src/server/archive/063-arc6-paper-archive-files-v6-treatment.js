@@ -129,15 +129,18 @@ async function arc6Save0(db, req, role) {
     const O = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.id) O[l.id] = l; });
     lines.forEach(l => { try { if (!m35Shown(l, a.only)) return; /* not listed by the report: no record */ const sh = m35ShNew(l, X, O[l.id], now); if (sh) l.sh = sh; } catch (e) { console.error('fa1e sh', e && e.message); } }); }
   if (o && oldNet !== net && Number(req.ackTotal) !== net) return { ok: false, ack: 'total', error: 'A6TOT|' + oldNet + '|' + net };
-  if (!o && !req.ackDup) { /* the same patient entered before (name, mobile or national id) */
-    const nn = normN(h.name), ph = a6Ph(h.phone), ni = String(h.nid || '').replace(/[^\d]/g, '');
-    const { results } = await db.prepare(`SELECT id, name, nid, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.phone') END ph, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END f FROM plans`).all();
-    const hit = results.filter(r => (nn && normN(r.name) === nn) || (ph.length === 10 && a6Ph(r.ph) === ph) || (ni.length >= 8 && String(r.nid || '').replace(/[^\d]/g, '') === ni)).slice(0, 5);
-    if (hit.length) return { ok: false, ack: 'dup', dup: hit.map(r => ({ id: r.id, name: r.name || '', f: r.f || '' })), error: 'A6DUP|' + hit.map(r => r.name + (r.f ? ' (پرونده ' + r.f + ')' : '')).join('، ') };
+  { /* cl15 #15 (owner, 2026-12-12): a national id already on another file is refused, no override; the same name or mobile is allowed
+       (the old «بیمار مشابه» question is gone). The file's own earlier / later treatment period is the same patient. */
+    const ni = String(h.nid || '').replace(/[^\d]/g, ''), me = o ? o.id : '';
+    if (ni.length >= 8) {
+      const { results } = await db.prepare(`SELECT id, name, nid, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END f, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.prev') END pv FROM plans`).all();
+      const hit = (results || []).find(r => r.id !== me && !(h.prev && r.id === String(h.prev)) && !(me && String(r.pv || '') === me) && String(r.nid || '').replace(/[^\d]/g, '') === ni);
+      if (hit) return { ok: false, error: 'این کد ملی تکراری است: قبلاً برای «' + (hit.name || 'بیمار بدون نام') + '»' + (hit.f ? ' (پرونده ' + hit.f + ')' : '') + ' ثبت شده است. همان پرونده را باز کنید.' };
+    }
   }
   if (h.pfile) { const ex10 = await fxFileUsed(db, h.pfile, o ? o.id : ''); if (ex10) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' قبلاً به «' + (ex10.name || 'بیمار دیگر') + '» داده شده است.' }; h.file = h.pfile; if (/^\d{1,7}$/.test(h.pfile) && Number(h.pfile) > await fxMaxNo(db)) await kvSet(db, 'xl:fileno', h.pfile).run(); } /* arc10: the paper number is the site file number */
-  if (h.pfile && !req.ackFile) { const ex = await db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.pfile') AS TEXT)=? AND id<>? LIMIT 1").bind(h.pfile, o ? o.id : '').first();
-    if (ex) return { ok: false, ack: 'file', error: 'A6FILE|' + h.pfile + '|' + (ex.name || '') }; }
+  if (h.pfile) { const ex = await db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.pfile') AS TEXT)=? AND id<>? LIMIT 1").bind(h.pfile, o ? o.id : '').first();
+    if (ex) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' تکراری است: قبلاً به «' + (ex.name || 'بیمار دیگر') + '» داده شده است.' }; } /* cl15 #15: no override */
   const set = await finSet(db), lock = set.lockDay || '';
   const first = lines.map(l => l.day).concat(PP.pays.map(p => p.day)).sort()[0] || (o ? (a0.day || td) : td);
   /* payments: kept by id; new ones added, changed ones updated, removed ones soft-deleted */

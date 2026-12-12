@@ -183,6 +183,9 @@
     "plans/185-rcp1-duplicate-national-id-mobile.js",
     "finance/186-rcm1-reception-money.js",
     "archive/188-nt3-notes-every-role.js",
-    "auth/189-who1-recorder.js"
+    "auth/189-who1-recorder.js",
+    "archive/190-cl15-delete-everywhere.js",
+    "finance/191-cl15-cheque-alarm.js",
+    "reports/192-cl15-booking-reports.js"
   ]
 }

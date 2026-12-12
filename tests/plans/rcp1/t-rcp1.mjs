@@ -2,7 +2,7 @@
 // 1) a saved form shows «ثبت شد» and closes by itself; a failed save keeps it open with the error
 // 2) post-op prescription: reception only records that it was given — no printing; discharge works
 // 3) «طرح درمان» on the reception cards and in the file: the plan PDF pages, read only (no write request)
-// 4) duplicate national id / mobile: the page asks «ادامه / انصراف / پرونده‌ی قبلی»; the server refuses without dupOk
+// 4) duplicate national id (cl15 #15, 2026-12-12): refused with no override, the page offers only the earlier file; the same mobile is allowed
 // Run: WORKER=<bundle> node t-rcp1.mjs   (node scripts/run-test.mjs tests/plans/rcp1/t-rcp1.mjs)
 import { createRequire } from 'node:module'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -33,27 +33,29 @@ try {
   // ================= server =================
   const A1 = await h.add('آرش سرور', { nid: '1111111111', phone: '09121111111' });
   const s0 = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بهرام دوم', '1111111111', '09122222222') });
-  ok(s0.ok === false && /این کد ملی برای «آرش سرور» ثبت شده است/.test(s0.error) && s0.dup && s0.dup[0].id === A1 && s0.dup[0].f === 'nid', 'server: the same national id is refused, the answer names the file', s0);
+  ok(s0.ok === false && /این کد ملی تکراری است: برای «آرش سرور» ثبت شده است/.test(s0.error) && s0.dup && s0.dup[0].id === A1 && s0.dup[0].f === 'nid', 'server: the same national id is refused, the answer names the file', s0);
   const s1 = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بهرام دوم', '۱۱۱۱۱۱۱۱۱۱', '09122222222') });
   ok(s1.ok === false && s1.dup[0].f === 'nid', 'server: Persian digits are the same national id', s1);
   const s2 = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بهرام دوم', '2222222222', '0912 111 1111') });
-  ok(s2.ok === false && /این شماره موبایل برای «آرش سرور»/.test(s2.error) && s2.dup[0].f === 'phone', 'server: the same mobile (with spaces) is refused', s2);
-  const s2b = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بهرام دوم', '2222222222', '+98 912 111 1111') });
-  ok(s2b.ok === false && s2b.dup[0].f === 'phone', 'server: +98… is the same mobile as 09…', s2b);
-  const id3 = uuid(); const s3 = await h.call('staff', 'queueAdd', { id: id3, patient: pat('بهرام دوم', '1111111111', '09122222222'), dupOk: 1 });
-  ok(s3.ok === true && h.sql(`select count(*) n from plans where id='${id3}'`)[0].n === 1, 'server: with the reception\'s yes (dupOk) the admission goes on', s3);
-  const s4 = await h.call('staff', 'queueAdd', { id: id3, patient: pat('بهرام دوم', '1111111111', '09122222222') });
-  ok(s4.ok === true && h.sql("select count(*) n from plans where nid='1111111111'")[0].n === 2, 'server: the same admission sent again is not a duplicate and makes no second file', s4);
+  ok(s2.ok === true, 'server (cl15 #15): the same mobile with another national id is allowed', s2);
+  const s2b = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بهرام سوم', '2222222233', '09121111111') });
+  ok(s2b.ok === true, 'server (cl15 #15): a mobile already on two files is still allowed', s2b);
+  const s3 = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بهرام دوم', '1111111111', '09122222222'), dupOk: 1 });
+  ok(s3.ok === false && /تکراری/.test(s3.error), 'server (cl15 #15): dupOk no longer lets a repeated national id in', s3);
+  const id3 = uuid(); const s3b = await h.call('staff', 'queueAdd', { id: id3, patient: pat('بهرام دوم', '1111111112', '09122222222') });
+  ok(s3b.ok === true && h.sql(`select count(*) n from plans where id='${id3}'`)[0].n === 1, 'server: a new national id goes on', s3b);
+  const s4 = await h.call('staff', 'queueAdd', { id: id3, patient: pat('بهرام دوم', '1111111112', '09122222222') });
+  ok(s4.ok === true && h.sql("select count(*) n from plans where nid='1111111112'")[0].n === 1, 'server: the same admission sent again is not a duplicate and makes no second file', s4);
   const s5 = await h.call('staff', 'queueAdd', { id: uuid(), patient: pat('بیمار بی‌موبایل', '3333333333', '', { nophone: 1 }) });
   ok(s5.ok === true, 'server: «موبایل ندارد» with a new national id goes on', s5);
-  const s6 = await h.call('staff', 'queueUpdate', { id: id3, patient: pat('بهرام دوم', '1111111111', '09121111111') });
-  ok(s6.ok === false && s6.dup && s6.dup.some(x => x.id === A1), 'server: editing a waiting admission to a used mobile is refused too', s6);
+  const s6 = await h.call('staff', 'queueUpdate', { id: id3, patient: pat('بهرام دوم', '1111111112', '09121111111') });
+  ok(s6.ok === true, 'server (cl15 #15): editing a waiting admission to a used mobile is allowed', s6);
   const s7 = await h.call('staff', 'queueUpdate', { id: id3, patient: pat('بهرام دوم', '1111111111', '09121111111'), dupOk: 1 });
-  ok(s7.ok === true, 'server: … and goes on with dupOk', s7);
+  ok(s7.ok === false && /تکراری/.test(s7.error), 'server (cl15 #15): editing it to a used national id is refused, even with dupOk', s7);
   const d1 = await h.call('staff', 'rcp1Dup', { patient: { nid: '1111111111', phone: '' }, id: '' });
-  ok(d1.ok === true && d1.dup.length === 2 && d1.dup.every(x => x.f === 'nid'), 'server: rcp1Dup (read only) lists the files with that national id', d1);
-  const d2 = await h.call('staff', 'rcp1Dup', { patient: { nid: '1111111111', phone: '' }, id: id3 });
-  ok(d2.ok === true && d2.dup.length === 1 && d2.dup[0].id === A1, 'server: rcp1Dup leaves out the file being edited', d2);
+  ok(d1.ok === true && d1.dup.length === 1 && d1.dup[0].id === A1 && d1.dup[0].f === 'nid', 'server: rcp1Dup (read only) lists the file with that national id', d1);
+  const d2 = await h.call('staff', 'rcp1Dup', { patient: { nid: '1111111111', phone: '' }, id: A1 });
+  ok(d2.ok === true && d2.dup.length === 0, 'server: rcp1Dup leaves out the file being edited', d2);
   const d3 = await h.call('doctor', 'rcp1Dup', { patient: { nid: '1111111111' } });
   ok(d3.ok === false, 'server: the doctor cannot call rcp1Dup', d3);
   ok(h.sql("select count(*) n from audit where action='rcp1Dup'")[0].n === 0, 'server: rcp1Dup is not written to the change log');
@@ -71,22 +73,25 @@ try {
   // ---------- 4) duplicate national id: انصراف
   let n0 = h.sql('select count(*) n from plans')[0].n;
   await admit(p, 'پویا تازه', '4444444444', '09125555555'); let q = await askW(p);
-  ok(q && q.t === 'کد ملی تکراری' && q.txt.includes('این کد ملی برای «' + OLDNM + '» ثبت شده. می‌خواهی ادامه بدهی؟'), 'page: duplicate national id → «این کد ملی برای ‹نام› ثبت شده. می‌خواهی ادامه بدهی؟»', q);
-  ok(q && q.btn.includes('ادامه') && q.btn.includes('انصراف') && q.btn.some(b => /پرونده‌ی قبلی/.test(b)), 'page: buttons ادامه / انصراف / پرونده‌ی قبلی', q && q.btn);
+  ok(q && q.t === 'کد ملی تکراری' && q.txt.includes('این کد ملی تکراری است: برای «' + OLDNM + '» ثبت شده'), 'page (cl15 #15): duplicate national id → «این کد ملی تکراری است»', q);
+  ok(q && !q.btn.includes('ادامه') && q.btn.includes('برگشت') && q.btn.some(b => /پرونده‌ی قبلی/.test(b)), 'page (cl15 #15): buttons پرونده‌ی قبلی / برگشت, no «ادامه»', q && q.btn);
   await p.screenshot({ path: path.join(SHOT, 'dup-desktop.png') });
   await p.click('#uxAskNo'); await W(600);
-  ok(h.sql('select count(*) n from plans')[0].n === n0 && await vis(p, '#rcSheet') && await p.inputValue('#rc_name') === 'پویا تازه', 'page: انصراف → nothing sent, the form stays open as it was');
+  ok(h.sql('select count(*) n from plans')[0].n === n0 && await vis(p, '#rcSheet') && await p.inputValue('#rc_name') === 'پویا تازه', 'page: برگشت → nothing sent, the form stays open as it was');
   // ---------- ادامه
   await p.click('#rcSend'); q = await askW(p); ok(!!q, 'page: pressing «ارسال» again asks again');
-  await p.click('#uxAskOk');
+  await p.click('#uxAskNo'); await W(500); ok(h.sql("select count(*) n from plans where name='پویا تازه'")[0].n === 0, 'page (cl15 #15): a repeated national id is never sent');
+  await p.fill('#rc_nid', '4444444455'); await W(400); await p.click('#rcSend');
   const ov = await ovW(p, 'rcSheet');
   await W(1400);
   ok(/ثبت شد/.test(ov), 'page: «ثبت شد» shows over the form before it closes', ov);
-  ok(!(await vis(p, '#rcSheet')) && h.sql("select count(*) n from plans where name='پویا تازه'")[0].n === 1, 'page: ادامه → the patient is sent and the form closed by itself');
+  ok(!(await vis(p, '#rcSheet')) && h.sql("select count(*) n from plans where name='پویا تازه'")[0].n === 1, 'page: with a new national id the patient is sent and the form closed by itself');
   // ---------- duplicate mobile, then «پرونده‌ی قبلی»
   n0 = h.sql('select count(*) n from plans')[0].n;
-  await admit(p, 'کیان موبایلی', '5555555555', '09124444444'); q = await askW(p); ok(q && q.t === 'شماره موبایل تکراری' && q.txt.includes('این شماره موبایل برای «' + OLDNM + '» ثبت شده.'), 'page: duplicate mobile → the same question about the mobile', q);
-  await p.click('#rcp1Old'); await W(1500);
+  await admit(p, 'کیان موبایلی', '5555555555', '09124444444'); await W(2500); ok(!(await ask(p)) && h.sql("select count(*) n from plans where name='کیان موبایلی'")[0].n === 1, 'page (cl15 #15): a used mobile asks nothing and is sent');
+  n0 = h.sql('select count(*) n from plans')[0].n;
+  await admit(p, 'کیان دوباره', '4444444444', '09125555566'); q = await askW(p);
+  await p.click('#uxAskOk'); await W(1500);
   if (await vis(p, '#uxAskSh')) { await p.click('#uxAskOk'); await W(1500) } // «فرم پذیرش نیمه‌کاره» (ux8) before the old file is loaded
   const rm = await p.evaluate(() => ({ open: !$('rcSheet').hidden, nm: $('rc_name').value, msg: $('rcMsg').textContent }));
   ok(rm.open && rm.nm === OLDNM && /پرونده‌ی قبلی باز شد/.test(rm.msg) && h.sql('select count(*) n from plans')[0].n === n0, 'page: «پرونده‌ی قبلی» opens the earlier file in the form, nothing new is made', rm);
@@ -95,7 +100,7 @@ try {
   n0 = h.sql('select count(*) n from plans')[0].n;
   await admit(p, 'ژاله دوباره', '7777777777', '09127777711'); q = await askW(p);
   ok(q && q.txt.includes('«' + QNM + '»'), 'page: the patient waiting in the cartable is named', q);
-  await p.click('#rcp1Old'); await W(1200); if (await vis(p, '#uxAskSh')) { await p.click('#uxAskOk'); await W(1500) }
+  await p.click('#uxAskOk'); await W(1200); if (await vis(p, '#uxAskSh')) { await p.click('#uxAskOk'); await W(1500) }
   const dq = await p.evaluate(() => ({ rc: !$('rcSheet').hidden, nm: $('rc_name').value, ph: $('rc_phone').value, msg: $('rcMsg').textContent, ux: !!$('uxAskSh') && !$('uxAskSh').hidden, toast: ($('toast') || {}).textContent }));
   ok(!dq.rc && h.sql('select count(*) n from plans')[0].n === n0 && /در کارتابل است/.test(dq.toast || ''), 'page: already in a cartable → nothing new, the form closes, the toast says so', dq);
   // ---------- a failed save keeps the form open with the error
@@ -108,7 +113,7 @@ try {
   await p.evaluate(() => { window._rcp1Hit = rcp1Hit; rcp1Hit = async () => null });
   await admit(p, 'رها بی‌سؤال', '4444444444', '09127777777'); await W(1500);
   const sr = await p.evaluate(() => ({ open: !$('rcSheet').hidden, msg: $('rcMsg').textContent }));
-  ok(sr.open && /این کد ملی برای «/.test(sr.msg) && h.sql("select count(*) n from plans where name='رها بی‌سؤال'")[0].n === 0, 'page: without the yes the server refuses, the form stays open with its reason', sr);
+  ok(sr.open && /این کد ملی تکراری است/.test(sr.msg) && h.sql("select count(*) n from plans where name='رها بی‌سؤال'")[0].n === 0, 'page: if the page check is skipped the server still refuses, the form stays open with its reason', sr);
   await p.evaluate(() => { rcp1Hit = window._rcp1Hit; rcReset(); $('rcSheet').hidden = true });
 
   // ---------- 1) booking sheet: «ثبت شد» then closed; failure stays open
@@ -174,7 +179,7 @@ try {
   ok(!!(await askW(m)) && await noSide(m), 'phone: the duplicate question, no sideways scroll');
   const fq = await sheetFits(m, 'uxAskSh'); ok(fq && fq.ok, 'phone: the question fits the width', fq);
   await m.screenshot({ path: path.join(SHOT, 'dup-phone.png') });
-  await m.click('#uxAskOk'); await ovW(m, 'rcSheet'); await m.screenshot({ path: path.join(SHOT, 'saved-phone.png') });
+  await m.click('#uxAskNo'); await W(400); await m.fill('#rc_nid', '4444444466'); await W(400); await m.click('#rcSend'); await ovW(m, 'rcSheet'); await m.screenshot({ path: path.join(SHOT, 'saved-phone.png') });
   const ovr = await m.evaluate(() => { const o = document.querySelector('#rcSheet>.rcpok'); if (!o) return null; const r = o.getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth } });
   ok(ovr && ovr.l >= 0 && ovr.r <= ovr.w, 'phone: «ثبت شد» sits inside the screen', ovr); await W(1400);
   await m.evaluate(() => goTile('surg')); await W(1500);

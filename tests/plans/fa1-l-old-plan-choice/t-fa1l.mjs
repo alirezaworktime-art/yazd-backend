@@ -32,6 +32,8 @@ try {
     const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); r.alt = { mode: 'full', text: '' }; r.sx = [secFrom(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1;
     const d = toDoc(r); d.updatedAt = new Date().toISOString(); const tot = k => planTotal(Object.assign({}, r, { brand: k })), alt = k => planTotal(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: k }));
     const out = { total: planTotal(r), by: Object.fromEntries(BRANDS.map(b => [b.k, tot(b.k)])), alt: Object.fromEntries(BRANDS.map(b => [b.k, alt(b.k)])) };
+    /* cl15 #9: the cash amount = the plan less 5% of its surgery part only */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { cs: '100', cp: '100' }) }));
+    out.cash = { total: cz(r), alt: cz(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: 'ko' })) };
     out.res = await api('confirm', { record: { id, data: d, name: (r.h.name || '').trim(), nid: r.h.nid || '', status: d.status, total: out.total, jalali: d.jalali || '' }, next: 'book', sendId: uuid() }); return out }, { id, opt }) };
   // what reception's page sends for the stored plan (q7Old = q7Tot under the consultant's terms)
   const pageQ = id => sPage.evaluate(async id => { const j = await api('get', { id }); return q7Old(fromDoc(id, j.data || {})) }, id);
@@ -71,11 +73,11 @@ try {
 
   { // 3) cash mode («نقدی کامل» before the plan is chosen) on an old-style row: plan 2 = its amount under the consultant's terms less the cash discount
     const name = 'قدیم طرح ج', id = await mk(name); const c = await pageConfirm(id, {}); oldStyle(id);
-    const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === true && row(id).total === cash(c.total), 'cash first', { m, want: cash(c.total) });
+    const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: c.cash.total, parts: { S: 1, P: 1 } }); ok(m.ok === true && row(id).total === c.cash.total, 'cash first', { m, want: c.cash.total });
     const q = await pageQ(id); ok(q && q[1].t.ko === c.alt.ko, 'the page computes plan 2 under the consultant terms (not the cash terms)', q);
     let r = await h.call('staff', 'q7Plan', { id, pick: 2, total: c.alt.ko, parts: { S: 1, P: 1 }, q7t: q }); ok(r.ok === false && row(id).pay.plater === 1 && row(id).q7t === undefined, 'plan 2 without the cash discount is refused in cash mode', r);
-    const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === cash(c.alt.ko) && r1.ctot === cash(c.alt.ko) && r1.pay.m50o && r1.pay.m50o.t === c.alt.ko, 'plan 2 in the page in cash mode: plan 2 less the cash discount; the consultant amount kept for «طبق طرح مشاور»', { s, total: r1.total, want: cash(c.alt.ko), t: r1.pay.m50o && r1.pay.m50o.t });
-    const e = ev(id, 'q7Plan'); ok(e.length === 1 && e[0].detail.includes('از ' + cash(c.total) + ' به ' + cash(c.alt.ko)), 'history: before and after', e);
+    const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === c.cash.alt && r1.ctot === c.cash.alt && r1.pay.m50o && r1.pay.m50o.t === c.alt.ko, 'plan 2 in the page in cash mode: plan 2 less the cash discount; the consultant amount kept for «طبق طرح مشاور»', { s, total: r1.total, want: c.cash.alt, t: r1.pay.m50o && r1.pay.m50o.t });
+    const e = ev(id, 'q7Plan'); ok(e.length === 1 && e[0].detail.includes('از ' + c.cash.total + ' به ' + c.cash.alt), 'history: before and after', e);
     const b = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: c.alt.ko, parts: { S: 1, P: 1 } }); ok(b.ok === true && row(id).total === c.alt.ko, 'back to the consultant amount of plan 2', { b, total: row(id).total }); }
 
   { // 4) plan and brand both later on an old-style row: plan 2 waits for the brand, then the brand amount of plan 2
