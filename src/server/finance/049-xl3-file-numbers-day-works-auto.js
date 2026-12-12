@@ -185,6 +185,14 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
          live persons' forms keep the units they hold (form no order; their free marks after), then the cover and the automatic invoice («a») take the
          units nobody keeps, lowest number first; only then new units (today's tariff); units nobody takes any more go — the highest numbers first (a
          shrink is LIFO, nothing averaged). Who bills each unit is written on its row (h) — the same hand-out finInvSave (wkuForm) priced the forms by */
+      /* audit2 money W28: the recorded unit of tooth t of work k's service code in another work of the day (one tooth, one record — see the cover block
+         below): the one of k's origin first (the same person and service, the same session, any other), then the highest recorded amount, the lowest share,
+         the work and number — recorded data only. {u, j} or null (no service code, a reprice, or the tooth not recorded) */
+      const wkRec = (k, t) => { const cd = wkCd(k); if (!cd || reprice || !t) return null; const Q = [];
+        Object.keys(LG).forEach(j => { if (j === k || wkCd(j) !== cd) return; Object.values(LG[j]).forEach(u => { if (Number(u.n) >= 1 && u.svc && String(u.tt || '') === String(t)) { const o = wkOrg(j, u);
+          Q.push({ j, u, r: o === k ? 0 : wkSig(o) && wkSig(o) === wkSig(k) ? 1 : wkB(o) !== o && wkB(o) === wkB(k) ? 2 : 3 }); } }); });
+        Q.sort((p, q) => p.r - q.r || (Number(q.u.amt) || 0) - (Number(p.u.amt) || 0) || (Number(p.u.fee) || 0) - (Number(q.u.fee) || 0) || (p.j < q.j ? -1 : p.j > q.j ? 1 : Number(p.u.n) - Number(q.u.n)));
+        return Q[0] || null; };
       const AQ = {}; lines.forEach(l => { if (l.wk) AQ[l.wk] = (AQ[l.wk] || 0) + (Number(l.qty) || 0); });
       /* W14: in a per-tooth work the cover («c») takes the unit of the tooth a sibling's held unit stands for (pre), else a NEW unit for it (fresh) —
          never another tooth's recorded unit; each new unit of a per-tooth work is given a tooth the work's units do not own yet (the cover's tooth first) */
@@ -207,11 +215,16 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
            unit of its work — the form is never rewritten, so when that unit's record differs the line keeps billing the given-up record: the replacement unit
            notes it (pf.lx: the line and the given-up amount / share) and the form and the automatic invoice carry a lasting warning with the difference
            until the line is priced again (below) */
-        { const r0 = wkuAssign(U0, HF[k] || [], nxt(k), TK[k]); /* the units each line owns — the same hand-out without the cover */
-          H.forEach(x => { if (!x.keep || !/#/.test(String(x.h))) return; const b = (r0.A[x.h] || []).filter(n => LG[k][n]), c = (r.A[x.h] || []).filter(n => LG[k][n]), gv = b.filter(n => !c.includes(n)), nw = c.filter(n => !b.includes(n));
+        /* audit2 money W28 (verifier round 27, a2 / o3 / V3b: G saved AFTER the cover arose was marked as having given the covered unit up — r0 would have
+           handed it the cover's unit as a free one — so when the cover ended G took that unit «back», its stored line still billed UR8 and the automatic
+           invoice billed UR8 again, silently): a line gives up only a unit it OWNS (wkOwn: its own h, or a unit a replacement of it already stands in for) —
+           never a unit the hand-out without the cover would only have offered it as free. A line saved during the cover never held the covered unit, so its
+           unit is its own and stays its own when the cover ends */
+        { const r0 = wkuAssign(U0, HF[k] || [], nxt(k), TK[k]), B0 = wkLxB(U0); /* the units each line owns — the same hand-out without the cover */
+          H.forEach(x => { if (!x.keep || !/#/.test(String(x.h))) return; const b = (r0.A[x.h] || []).filter(n => LG[k][n] && (wkOwn(U0, B0, n, x.h) || (!!x.f && wkOwn(U0, B0, n, x.f)))), c = (r.A[x.h] || []).filter(n => LG[k][n]), gv = b.filter(n => !c.includes(n)), nw = c.filter(n => !b.includes(n));
             c.forEach(n => { const u = LG[k][n], X = wkLx(u), i = nw.indexOf(n), g = i >= 0 ? gv[i] : undefined;
               if (g !== undefined) { if (!X || X.h !== x.h || Number(X.n) !== g) { const P = wkPf(u); P.lx = { h: x.h, n: g, a: Number(LG[k][g].amt) || 0, f: Number(LG[k][g].fee) || 0 }; u.pf = JSON.stringify(P); LZ.push(rowSt(k, n)); } }
-              else if (X) { const P = wkPf(u); delete P.lx; u.pf = JSON.stringify(P); LZ.push(rowSt(k, n)); } }); }); }
+              else if (X) { const P = wkPf(u); delete P.lx; u.pf = wkPfS(P, k, u.payee, Number(u.fee) || 0) === '' ? '' : JSON.stringify(P); LZ.push(rowSt(k, n)); } }); }); } /* W28: a link gone leaves no trace where nothing else is recorded */
         /* audit2 money W23 / W25 (owner policy P1'; verifier round 24, D1): the only cover left is identity — a held unit whose tooth the SAME person now
            does for the same service in another work row of the day. That work's own recorded unit of the tooth (pre) is only NOT BILLED while the held unit
            covers it (the form bills the tooth): it stays in the ledger with its own recorded amount and share (W23 deleted it, so a later rebuild or a void
@@ -231,9 +244,21 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
              it — its recorded amount and share (identity, P1'), never today's tariff: the tooth was recorded once, at the form's unit, and a later void or the
              first session doing it again bills that record (W26 recorded today's tariff, so H1b billed the tooth again at a raised tariff). Only when no held
              unit with a record stands for it: today's tariff as the automatic invoice (covNew); none of these: the W24 marker below */
-          const covOf = t => { const w = HW.find(w => w.j === k && String(w.t) === String(t)), u = w && LG[w.k] && LG[w.k][w.n]; if (!u || !u.svc || !(Number(u.n) >= 1)) return null; const P = wkPf(u); delete P.k; delete P.lx;
-            return { svc: u.svc, wkc: u.wkc || '', payee: u.payee || '', wkp: typeof u.wkp === 'string' ? u.wkp : null, init: u.init || '', wkn: u.wkn || '', why: u.why || '', fee0: Number(u.fee0) ? 1 : 0, amt: Number(u.amt) || 0, fee: Number(u.fee) || 0, pf: JSON.stringify(P) }; };
-          const cu = C.filter(n => M[n]); let u0n = null; cu.forEach(n => { const u1 = covOf(M[n]) || (u0n = u0n || covNew(k)); if (u1) { LG[k] = LG[k] || {}; LG[k][n] = Object.assign({ n, wk: k }, u1, { h: 'c', tt: M[n], src: 'cover' }); LZ.push(rowSt(k, n)); } }); }
+          const covOf = t => { const w = HW.find(w => w.j === k && String(w.t) === String(t)), u = w && LG[w.k] && LG[w.k][w.n]; if (!u || !u.svc || !(Number(u.n) >= 1)) return null; const P = wkPfK(wkPf(u), u); if (!P.k) P.k = String(w.k); delete P.lx; /* W28: the origin kept (the same record as the held unit released and moved here — O4) */
+            return { svc: u.svc, wkc: u.wkc || '', payee: u.payee || '', wkp: typeof u.wkp === 'string' ? u.wkp : null, init: u.init || '', wkn: u.wkn || '', why: u.why || '', fee0: Number(u.fee0) ? 1 : 0, amt: Number(u.amt) || 0, fee: Number(u.fee) || 0, pf: wkPfS(P, k, u.payee, Number(u.fee) || 0) }; };
+          /* audit2 money W28 (one tooth, one record — P3 when two works do the same tooth on the way): the record of a tooth is (service code, tooth) — a NEW
+             unit of tooth t (the automatic invoice's, or the cover's when no held unit stands for it) while the ledger of the day already records t with that
+             service code in another work (a unit of another session or person: a held unit whose work no longer does t, a work that still does it too) is that
+             tooth's record: recorded at once as that unit stands here (wkAt: its recorded amount, the share of this work's person — his own recorded share of
+             it, else today's table), never at today's tariff. W27 recorded today's tariff here, so the same final state cost other money by the order of the
+             saves: «session 2 also does UR8, then session 1 drops it» kept today's price while the direct move kept the record (no form); «move, then void
+             the form» kept the new price while «void, then move» moved the form's record; the identity cover's copy (P) vs both sessions doing it at once
+             (today's price). Several recorded units of t: the one of this work's origin first (the same person and service, the same session, any other),
+             then the highest recorded amount, the lowest share, the work and number — recorded data only */
+          const recAt = (t, n) => { const q = wkRec(k, t); return q ? wkAt(q.u, q.j, k, L0M[k], t, n, FEE) : null; };
+          const cu = C.filter(n => M[n]); let u0n = null; cu.forEach(n => { const u1 = covOf(M[n]) || recAt(M[n], n) || (u0n = u0n || covNew(k)); if (u1) { LG[k] = LG[k] || {}; LG[k][n] = Object.assign({ n, wk: k }, u1, { id: uid(k, n), n, wk: k, h: 'c', tt: M[n], src: 'cover' }); LZ.push(rowSt(k, n)); } });
+          const AN = new Set((r.A.a || []).filter(n => nw.includes(n)));
+          Object.keys(M).map(Number).filter(n => AN.has(n) && !(LG[k] && LG[k][n])).forEach(n => { const u1 = recAt(M[n], n); if (!u1) return; LG[k] = LG[k] || {}; LG[k][n] = Object.assign(u1, { id: uid(k, n), n, wk: k, h: 'a', src: 'tooth' }); LZ.push(rowSt(k, n)); }); }
         if (TK[k] && (r.A.c || []).length && !unitsOf(k).length && !(LG[k] && LG[k][0])) { const u0 = { svc: '', amt: 0, fee: 0, fee0: 0 }; DEL.push(wkuPut(db, plan, day, k, 0, u0, 'gone')); (LG[k] = LG[k] || {})[0] = Object.assign({ n: 0, wk: k }, u0); }
       });
       /* a unit a person's form line holds that nothing recorded yet (the form billed it first): recorded from that form's own line — when the line is
@@ -260,7 +285,12 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
              typed (guide, re-implant, a typed prosthesis session) or a server-priced service keeps its part of the line, as before */
           const tw = /^svpk/.test(String(z.svc || '')) || SVP[z.svc] === undefined || wkTyped(sl0.find(l => l.wk === k));
           const A = !tw ? nw.map(() => SVP[z.svc] || 0) : la ? wkuSplit(Number(z.amt) - ra, nw.length) : nw.map(n => S[N.indexOf(n)]), F = z.fee0 ? nw.map(() => 0) : !tw ? nw.map(() => pe0.has(z.payee) ? 0 : fT) : lf ? wkuSplit(Number(z.fee) - rf, nw.length) : nw.map(n => SF[N.indexOf(n)]);
-          nw.forEach((n, j) => put(k, n, { svc: z.svc, wkc: L0.wkc || z.wkc || '', payee: z.payee, wkp: L0.wkp, init: z.init, wkn: z.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: F[j], h: wkuHL(v.id, z, li), tt: ttOf(k, n) }, 'form'));
+          /* audit2 money W28 (one tooth, one record; W26-3 seed 15): a NEW unit this line takes for a tooth the day already records in another work (the
+             cover took the line's own unit, so it bills another tooth of its work whose record is a held orphan's) is that tooth's record — as the automatic
+             invoice's new unit (wkAt, this line's person's share), never today's tariff or the line's part; a tooth recorded nowhere: as before */
+          nw.forEach((n, j) => { const t = TK[k] ? ttOf(k, n) : null, q = t ? wkRec(k, t) : null;
+            if (q && !tw) { const c = wkAt(q.u, q.j, k, { payee: z.payee, wkp: L0.wkp, init: z.init, wkn: z.wkn, why: z.why }, t, n, FEE); delete c.id; delete c.n; delete c.wk; if (z.fee0) { c.fee = 0; c.fee0 = z.fee0; } put(k, n, Object.assign(c, { h: wkuHL(v.id, z, li), tt: t }), 'form'); return; }
+            put(k, n, { svc: z.svc, wkc: L0.wkc || z.wkc || '', payee: z.payee, wkp: L0.wkp, init: z.init, wkn: z.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: F[j], h: wkuHL(v.id, z, li), tt: ttOf(k, n) }, 'form'); });
           /* audit2 money W18 (verifier round 17, C2): a recorded unit this line bills for a person it was never recorded for (another payee, no share of
              his in pf) — the first time, his share as this line billed it is recorded on the unit (pf), so a later list / Excel re-save (no feeFix) or any
              rebuild takes exactly that share (wkuOn), never today's table again */
@@ -288,8 +318,8 @@ async function xlAuto(db, plan, day, by, reprice, restore) {
         const cor = u => !!u && Number(u.n) >= 1 && !!u.svc && u.payee !== l.payee && (u.svc === l.svc || (!!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         let blk = 0; gOf(l.svc);
         for (const n of AA) { const u = U[n];
-          if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = pfOf(u), f = feeFor(u, l.payee, P); g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + l.payee] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
-            Object.assign(u, { payee: l.payee, wkp: typeof l.wkp === 'string' ? l.wkp : null, init: l.init || '', fee: f, pf: JSON.stringify(P) }); LZ.push(rowSt(k, n)); }
+          if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = wkPfK(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (wkPfK) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + l.payee] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
+            Object.assign(u, { payee: l.payee, wkp: typeof l.wkp === 'string' ? l.wkp : null, init: l.init || '', fee: f, pf: wkPfS(P, k, l.payee, f) || '' }); LZ.push(rowSt(k, n)); }
           else if (same(u)) { const g = gOf(u.svc); if (!reprice) { g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + l.payee] || 0 : Number(u.fee) || 0; g.P.push(Number(u.amt) || 0); g.rec++; } else { g.idx.push(n); g.P.push(SVP[u.svc] || 0); } }
           else if (ns) { const g = gOf(ns); g.idx.push(n); g.P.push(SVP[ns] || 0); }
           else if (sl[i].wkna && !(reprice && u)) blk++; else { const g = gOf(l.svc); g.idx.push(n); g.P.push(SVP[l.svc] || 0); } }

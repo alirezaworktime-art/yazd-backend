@@ -284,6 +284,24 @@ function wkMatch(nu, ns, E) { const mu = new Array(nu).fill(-1), ms = new Array(
 const wkB = k => String(k).replace(/\.x[0-9a-z]+(?=(#\d+)?$)/, '');
 /* audit2 money W23: the person + service of an assistant's per-tooth work, without its session («s:<code>@<session>.x<person>» → «s:<code>.x<person>») */
 const wkSig = k => { const m = /^(s:[^@#]+)@[^#]*?(\.x[0-9a-z]+)(?:#\d+)?$/.exec(String(k || '')); return m ? m[1] + m[2] : ''; };
+/* audit2 money W28: the service code of a per-tooth work («s:<code>@…» → «s:<code>»; '' for any other work) — the record of a tooth is (service code, tooth) */
+const wkCd = k => { const m = /^(s:[^@#]+)@/.exec(String(k || '')); return m ? m[1] : ''; };
+/* audit2 money W28: a recorded unit u of work k as it stands on work j for tooth t (L: j's line — payee, wkp, init, wkn, why): its recorded service and
+   amount, the share of j's person (his own recorded share of this unit, pf, else today's table), its origin (pf.k: the work it was first recorded in) kept.
+   One rule for a unit that moves (wkPlace), the cover's record (xlAuto covOf) and a tooth recorded again while a held unit keeps its first record (xlAuto) */
+const wkAt = (u, k, j, L, t, n2, FEE) => { L = L || {}; const py = L.payee || '', P = wkPfK(wkPf(u), u); if (!P.k) P.k = String(k); delete P.lx; const fee = wkFeeFor(u, py, P, FEE);
+  return Object.assign({}, u, { wk: j, n: n2, payee: py, wkp: typeof L.wkp === 'string' ? L.wkp : null, init: L.init || '', wkn: L.wkn || u.wkn, why: L.why || u.why, fee, pf: wkPfS(P, j, py, fee), h: 'a', tt: t, t: null, src: 'move' }); };
+/* audit2 money W28 (P3 — the hidden record depends only on the tooth's record and the final state, verifier o4): a unit that moves keeps of its shares
+   (pf.f) only its first person's (pf.o — the tooth's record) and the share of the person it is billed for now (u.payee: u.fee) — the share of a person
+   it was billed for only on the way is history, not the tooth's record («A → B → A» == «A»; a person it comes back to gets today's share, as when it
+   never went there). wkPfS: the pf as stored — only the first person's share (the current one's is the row's fee), the origin dropped where it is the
+   unit's own work, and no pf at all when what is left says nothing (first person = payee, his recorded share, no link): a unit that came back home is
+   stored as one that never moved */
+const wkPfK = (P, u) => { const f = {}, o = String(P.o || ''), p = String(u.payee || ''); if (o in P.f) f[o] = P.f[o]; if (p !== o) f[p] = Number(u.fee) || 0; P.f = f; return P; };
+const wkPfS = (P, j, py, fee) => { const Q = Object.assign({}, P, { f: Object.assign({}, P.f) }); if (Q.k === String(j)) delete Q.k; if (!Q.lx) delete Q.lx;
+  Object.keys(Q.f).forEach(p => { if (p !== String(Q.o || '')) delete Q.f[p]; }); /* the current person's share is the row's fee (wkPf reads it back) */
+  if (!Q.k && !Q.lx && String(Q.o || '') === String(py || '') && Object.keys(Q).every(x => x === 'o' || x === 'f') && Object.keys(Q.f).every(p => p === String(py || '') && Number(Q.f[p]) === Number(fee))) return '';
+  return JSON.stringify(Q); };
 /* audit2 money W27: the work a per-tooth unit was first recorded in (pf.k, written when it first moves; a unit never moved: its own work) */
 const wkOrg = (k, u) => { const P = u && u.pf ? parse(u.pf, null) : null; return P && typeof P.k === 'string' && P.k ? P.k : String(k); };
 /* audit2 money W27: the record a cover took from the line that bills this unit (pf.lx: {h line, a amount, f share}) — see xlAuto */
@@ -332,19 +350,25 @@ function wkPlace(LG, c) {
      «identity first» from the CURRENT work composed with a move within a session reached a work no single save allows — a person AND a session
      changed). Several units for one (work, tooth): the lower step first, then (step 0) the lowest recorded amount and share as wkOrd, (steps 1-2) the
      highest recorded amount, the lowest share, then the work and number; a unit that gets no work goes (today's tariff when the tooth is done again) */
+  /* audit2 money W28 (verifier round 27, O1 / D: a person AND a session changed in one intermediate save — A s1 → B s2 → A s1 billed the tooth again at
+     today's tariff, because B s2 was no candidate and the record was deleted on the way): (3) else ANY other work of the day of the same service code that
+     does the tooth (another person in another session) — the record of a tooth is (service code, tooth): its amount is the patient's and never changes
+     because the doer was corrected (his share: his own recorded share of this unit, else today's table, as every move). So the candidates are every work
+     that does the tooth with that service — one save and any sequence of saves reach the same record; the steps only rank the works when several do it.
+     A unit is removed only when nobody does its tooth with that service (W9: today's tariff when it is done again) */
   const UN = [];
   TW.slice().sort().forEach(k => wkOrd(LG[k], unitsOf(k), CUR(k)).forEach(n => { const u = LG[k][n], t = u.tt; if (!t) return; HAD.add(k);
     if (HS[uidK(k, n)]) { if (CUR(k).includes(t) && !CL[sk(k, t)]) CL[sk(k, t)] = { k, n }; else HL.push({ k, n }); return; }
     UN.push({ k, n }); }));
   const place = (k, n, j, t) => { const u = LG[k][n];
-    delU(k, n); const L = L0M[j], P = wkPf(u), G = LG[j] = LG[j] || {}, n2 = nxt(j); CL[sk(j, t)] = { k: j, n: n2 }; if (!P.k) P.k = String(k); delete P.lx; /* W27: the origin stays the work it was first recorded in */
-    G[n2] = Object.assign({}, u, { id: uidK(j, n2), wk: j, n: n2, payee: L.payee || '', wkp: typeof L.wkp === 'string' ? L.wkp : null, init: L.init || '', wkn: L.wkn || u.wkn, why: L.why || u.why, fee: wkFeeFor(u, L.payee || '', P, FEE), pf: JSON.stringify(P), h: 'a', tt: t, t: null, src: 'move' });
+    delU(k, n); const G = LG[j] = LG[j] || {}, n2 = nxt(j); CL[sk(j, t)] = { k: j, n: n2 }; /* W27: the origin stays the work it was first recorded in */
+    G[n2] = Object.assign(wkAt(u, k, j, L0M[j], t, n2, FEE), { id: uidK(j, n2) });
     row(j, n2); };
   /* (2): one unit per tooth — several leaving units of one tooth (rare: a held unit released while a sibling's own unit of that tooth exists) — the one with
      the highest recorded amount, then the lowest share, then the work and number (a stable order of the units themselves) */
-  { const PR = [], ix = {}; UN.forEach((x, i) => { const u = LG[x.k][x.n], t = u.tt, o = wkOrg(x.k, u), g = wkSig(o), b = wkB(o); ix[x.k + '|' + x.n] = i;
+  { const PR = [], ix = {}; UN.forEach((x, i) => { const u = LG[x.k][x.n], t = u.tt, o = wkOrg(x.k, u), g = wkSig(o), b = wkB(o), cd = wkCd(o); ix[x.k + '|' + x.n] = i;
       Object.keys(SQ).concat(x.k).filter((j, q, a) => a.indexOf(j) === q).sort().forEach(j => { if (!CUR(j).includes(t) || (j !== x.k && !(SQ[j] > 0 && L0M[j]))) return;
-        const r = j === o ? 0 : g && wkSig(j) === g ? 1 : b !== o && wkB(j) === b ? 2 : -1; if (r >= 0) PR.push({ k: x.k, n: x.n, j, r, t, i }); }); });
+        const r = j === o ? 0 : g && wkSig(j) === g ? 1 : b !== o && wkB(j) === b ? 2 : cd && wkCd(j) === cd ? 3 : -1; if (r >= 0) PR.push({ k: x.k, n: x.n, j, r, t, i }); }); });
     PR.sort((p, q) => { if (p.r !== q.r) return p.r - q.r; const u = LG[p.k][p.n], v = LG[q.k][q.n]; if (p.t !== q.t) return String(p.t) < String(q.t) ? -1 : 1;
       if (p.j !== q.j) return p.j < q.j ? -1 : 1; if (p.r === 0) return p.i - q.i; /* step 0: wkOrd within the work */
       return (Number(v.amt) || 0) - (Number(u.amt) || 0) || (Number(u.fee) || 0) - (Number(v.fee) || 0) || (p.k < q.k ? -1 : p.k > q.k ? 1 : p.n - q.n); });
