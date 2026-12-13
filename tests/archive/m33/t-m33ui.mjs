@@ -18,10 +18,10 @@ try {
   await s.evaluate(id => { const x = document.querySelector(`[data-a6f="doc"][data-l="${id}"]`); x.selectedIndex = 1; x.dispatchEvent(new Event('change', { bubbles: true })) }, id); await s.click(`.a6t[data-l="${id}"][data-a6t="UR8"]`); await W(300);
   await s.click('#a6Save'); await W(1800);
   let D = await s.evaluate(() => UXA ? { t: document.getElementById('uxAskT').textContent, body: document.getElementById('uxAskSh').innerText.replace(/\s+/g, ' '), ok: document.getElementById('uxAskOk').textContent, no: document.getElementById('uxAskNo').textContent, li: document.querySelectorAll('#uxAskSh .m33dup li').length } : null);
-  ok(D && /مشابه/.test(D.t) && D.li === 1 && /پرونده ۶۶۰۲/.test(D.body) && /موبایل …۶۶۷۷/.test(D.body) && /یکسان: نام/.test(D.body) && D.ok === 'بیمار دیگری است، ثبت شود' && /همان بیمار/.test(D.no), 'the question lists the found patient (file, mobile end, what matched) with clear buttons', D);
-  await s.screenshot({ path: '/tmp/dup.png' });
-  await s.click('#uxAskOk'); await W(2500);
-  ok(h.sql("select count(*) n from plans where name='مریم صادقی'")[0].n === 2, '«بیمار دیگری است، ثبت شود» saves the namesake');
+  ok(!D || !/مشابه/.test(D.t), 'cl15 #15: the same name is saved with no question', D);
+
+  await W(1500);
+  ok(h.sql("select count(*) n from plans where name='مریم صادقی'")[0].n === 2, 'the namesake is saved');
   ok(s.PE.length === 0, 'no page errors (reception)', s.PE);
   // ---- manager: delete from the archive
   const p = await login('manager');

@@ -62,6 +62,7 @@ async function fx7bDisBad(db, o) {
 /* fx3Step: the fix7b part (fx7bRefBad / fx7bDisBad) is inside the single definition (finance/052) */
 /* fx4Gate sets req._fx7defer while it runs and fx4AckLog then only collects into req._fx7acks: both parts are inside those single definitions (finance/053) */
 handle = (orig => async function (req, env) {
+  if (req && typeof req === 'object') req._fx7acks = [];
   const out = await orig.apply(this, arguments);
   if (req && Array.isArray(req._fx7acks) && req._fx7acks.length) { const A = req._fx7acks; req._fx7acks = [];
     if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(env.DB, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } } }

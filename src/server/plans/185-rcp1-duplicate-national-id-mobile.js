@@ -19,12 +19,14 @@ async function rcp1Dup(db, p, self) {
   return out;
 }
 /* the refusal; null when the admission may go on */
+/* cl15 #15 (owner, 2026-12-12): only a national id already on another file is refused, and with no override (dupOk is ignored): the page offers to
+   open that file instead. The same mobile (or name) is allowed. */
 async function rcp1Gate(db, req, self) {
-  if (!req || req.dupOk || (req.patient && req.patient.prev)) return null;
+  if (!req || (req.patient && req.patient.prev)) return null;
   if (self && req.action === 'queueAdd' && (await getRow(db, self))) return null; /* the same admission sent again */
-  const d = await rcp1Dup(db, req.patient, self); if (!d.length) return null;
-  const x = d[0], w = x.f === 'nid' ? 'این کد ملی' : 'این شماره موبایل';
-  return { ok: false, error: `${w} برای «${x.name || 'بیمار بدون نام'}» ثبت شده است. برای ادامه، تأیید پذیرش لازم است.`, dup: d };
+  const d = (await rcp1Dup(db, Object.assign({}, req.patient || {}, { nophone: 1 }), self)).filter(x => x.f === 'nid'); if (!d.length) return null;
+  const x = d[0];
+  return { ok: false, error: `این کد ملی تکراری است: برای «${x.name || 'بیمار بدون نام'}» ثبت شده است. پرونده‌ی همان بیمار را باز کنید.`, dup: d };
 }
 /* read only: the page asks before sending (rcp1Dup {patient, id}) → {ok, dup} */
 STAFF_ACTIONS.rcp1Dup = 1; AUDIT_SKIP.rcp1Dup = 1;

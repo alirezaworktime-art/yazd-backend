@@ -20,7 +20,7 @@ async function payAdd(db, req) {
   const role = req._r5 || req._role || '';
   const ex = req.pid ? await db.prepare('SELECT st FROM pays WHERE id=?').bind(tcut(req.pid, 60)).first() : null;
   if (role !== 'accountant' && !(ex && ex.st !== 'del') && await fx7Closed(db, tehranDay())) return { ok: false, error: FX7_CLOSED(tehranDay()) };
-  const q = await fx7MapPay(db, req.pay);
+  const q = await fx7MapPay(db, fx7NoXfer(req.pay));
   const r = await (async req => { /* payments (base); it works on a copy of the request whose pay is the mapped one */
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const p = cleanPay(req.pay);

@@ -108,7 +108,7 @@ async function finInvSave(db, req, role) {
   const P = Array.isArray(x.pays) ? x.pays.filter(p => p && p.amount) : [];
   if (P.length && role !== 'accountant' && await fx7Closed(db, tehranDay())) return { ok: false, error: FX7_CLOSED(tehranDay()) };
   for (const p of P) if (p.kind === 'card' && !p.pos && !FIN1_ACC.includes(p.acct)) return { ok: false, error: 'کارتخوان (یا حساب کارت‌به‌کارت) را انتخاب کنید.' };
-  const pays = []; for (const p of (Array.isArray(x.pays) ? x.pays : [])) pays.push(await fx7MapPay(db, p));
+  const pays = []; for (const p of (Array.isArray(x.pays) ? x.pays : [])) pays.push(await fx7MapPay(db, fx7NoXfer(p)));
   const out = await (async req => { /* invoices (base); it works on a copy of the request whose pays are the mapped ones */
   const x = req.inv || {}, set = await finSet(db), day = isDay(x.day) ? x.day : '';
   if (!day) return { ok: false, error: 'تاریخ صورتحساب را درست بنویسید.' };

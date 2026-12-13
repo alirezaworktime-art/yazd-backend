@@ -13,9 +13,12 @@ let r = await h.call('staff', 'fxArc', { id: '', by: 'منشی', ackFile: 1, arc
 const pid = r.id;
 await h.call('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: arc('حسن کریمی', { phone: '09170000000', nid: '', pfile: '' }) }).then(x => ok(x.ok, 'a namesake saved with ackDup (as before)', x));
 r = await h.call('staff', 'fxArc', { id: '', by: 'منشی', arc: arc('حسن کريمي', { phone: '', nid: '', lines: [] }) });
-ok(r.ok === false && /^A6DUP\|/.test(r.error) && /پرونده 5501/.test(r.error) && /موبایل …2233/.test(r.error) && /یکسان: نام/.test(r.error) && / ؛ /.test(r.error), 'the duplicate answer lists each match with file no., mobile end and what matched (Arabic ي/ك still match)', r.error);
+ok(r.ok === true, 'cl15 #15: the same name (Arabic ي/ك too) is saved with no question', r);
 r = await h.call('staff', 'fxArc', { id: '', by: 'منشی', arc: arc('کسی دیگر', { phone: '0913 111 2233', nid: '', lines: [] }) });
-ok(r.ok === false && /یکسان: موبایل/.test(r.error) && !/یکسان: نام/.test(r.error), 'a match by mobile says «موبایل»', r.error);
+ok(r.ok === true, 'cl15 #15: the same mobile is saved with no question', r);
+r = await h.call('staff', 'fxArc', { id: '', by: 'منشی', arc: arc('کد ملی یکم', { phone: '', nid: '3210987654', lines: [] }) }); ok(r.ok === true, 'a paper file with a national id', r);
+r = await h.call('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, arc: arc('کد ملی دوم', { phone: '', nid: '3210987654', lines: [] }) });
+ok(r.ok === false && /این کد ملی تکراری است/.test(r.error) && /کد ملی یکم/.test(r.error), 'cl15 #15: a repeated national id is refused, even with ackDup', r);
 // ---- (2) delete
 await h.must('staff', 'payAdd', { id: pid, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 3000000, by: 'م', note: '' }, sendId: uuid() });
 await h.appt(pid, 'حسن کریمی', 'chk', day(5));
@@ -33,7 +36,7 @@ r = await h.call('manager', 'm1Rep', { op: 'ptDel', id: pid, by: 'مدیر' }); 
 r = await h.call('manager', 'm1Rep', { op: 'ptTrash' }); const T = (r.items || []).find(x => x.plan === pid);
 ok(r.ok && T && T.name === 'حسن کریمی' && T.by === 'مدیر' && r.days === 30, 'listed in the trash', r);
 r = await h.call('staff', 'fxArc', { id: '', by: 'منشی', arc: arc('حسن کریمی', { phone: '', nid: '', lines: [] }) });
-ok(r.ok === false && !/پرونده 5501/.test(r.error || ''), 'the deleted file is no longer offered as a duplicate', r.error);
+ok(r.ok === true, 'the deleted file is no longer in the way of a new file', r);
 // ---- restore
 r = await h.call('manager', 'm1Rep', { op: 'ptRest', tid: T.id, by: 'مدیر' }); ok(r.ok && r.id === pid && !(r.skipped || []).length, 'restored', r);
 const back = cnt(pid); ok(back.plans === 1 && back.pays === before.pays && back.appts === before.appts && back.tasks === before.tasks && back.events >= before.events, 'every row is back', { back, before });

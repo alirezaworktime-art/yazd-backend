@@ -3,7 +3,7 @@
    prosthesis record without a stage aside, flow4 (the base) closes the unfinished surgery, then fix7b, R2 (finance/071), ex1 and m53a (plans/170) follow up. */
 async function surgStop(db, req) {
   /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
-  const o1 = await getRow(db, req.id);
+  const o1 = await getRow(db, req.id); req._ex1owe = 0;
   if (o1 && o1.queue === 'surgpart') { const owe = await ex1Owe(db, o1, r => { const sg = parse(r.surg, null) || {}; const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); return Object.assign({}, r, { surg: JSON.stringify(sg), queue: 'surgdone' }); });
     if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
   /* fix7b A3 */

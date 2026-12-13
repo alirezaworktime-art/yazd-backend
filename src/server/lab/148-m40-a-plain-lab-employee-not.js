@@ -24,7 +24,10 @@ async function labFile(db, req, role) {
   const op = String((req && req.op) || '');
   /* m40 */
   { const me40 = role === 'lab' ? await m40Me(db, req) : null;
-    if (me40) { let lid = String(req.lid || ''); if (!lid && req.fid) { const f = await db.prepare('SELECT lab FROM lab_file WHERE id=?').bind(String(req.fid)).first(); lid = f ? f.lab : ''; }
+    if (me40) { if (op === 'plist' || op === 'attach') return M40_NOT; /* scans of the clinic patient file are not a lab order's files */
+      let lid = String(req.lid || '');
+      /* a file action follows the file's own order: the order sent with it must be the same one */
+      if (req.fid) { const f = await db.prepare('SELECT lab FROM lab_file WHERE id=?').bind(String(req.fid)).first(); if (f) { if (lid && lid !== String(f.lab || '')) return M40_NOT; lid = String(f.lab || ''); } }
       if (!(await m40Mine(db, me40, lid))) return M40_NOT; } }
   /* up2: patient-file scans */
   if (op === 'begin' && !req.lid && req.pid) {

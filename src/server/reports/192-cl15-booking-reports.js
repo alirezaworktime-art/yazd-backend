@@ -1,0 +1,47 @@
+/* ---------- cl15 #2–#5 (owner, 2026-12-12): four manager reports for booking (group «نوبت‌دهی» on the page) ----------
+   These lists name the patient and the file number (the manager books them); phones and national ids are not carried.
+   cl15wait  (#2, today): accepted plans with implant units not placed yet — waiting for a surgery appointment, and apart those already booked.
+   cl15unc   (#3, a Jalali month = from..to): uncovery due dates the surgeon set (open «uncover» tasks), split into days 1–15 and 16–end, with units.
+   cl15impr  (#4, range): uncovered in the range and no impression yet; days since, impression appointment yes / no.
+   cl15crown (#5, today; p.g = days, default 20): first impression more than N days ago and the final crown not delivered. ---------- */
+MR_KINDS.push('cl15wait', 'cl15unc', 'cl15impr', 'cl15crown'); MR_NONE.push('cl15wait', 'cl15crown');
+const cl15SelN = v => { if (!v || !v.sel) return 0; const s = v.sel; return Array.isArray(s) ? s.filter(Boolean).length : Object.values(s).filter(Boolean).length; };
+async function cl15Pl(db) { const { results } = await db.prepare('SELECT id, name, status, doneAt, createdAt, data, surg, pros, lost FROM plans').all();
+  return (results || []).map(o => { const d = parse(o.data, {}) || {}, h = d.h || {}, sg = parse(o.surg, null) || {}, pr = parse(o.pros, null) || {};
+    return { id: o.id, name: String(o.name || h.name || '').slice(0, 120), file: String(h.file || h.pfile || ''), conf: o.status === 'confirmed' || o.status === 'modified',
+      ca: o.doneAt || o.createdAt || '', lost: !!parse(o.lost, null), s: d.s || {}, h, sg, pr, doc: String(h.doc || '').trim() }; }); }
+async function cl15Ap(db, kinds, td) { const { results } = await db.prepare(`SELECT plan, MIN(day) day FROM appts WHERE st='set' AND day>=? AND kind IN (${kinds.map(() => '?').join(',')}) GROUP BY plan`).bind(td, ...kinds).all();
+  const M = {}; (results || []).forEach(r => { if (r.plan) M[r.plan] = r.day; }); return M; }
+const cl15Dd = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return Number.isFinite(x) && Number.isFinite(y) ? Math.max(0, Math.floor((y - x) / 864e5)) : null; };
+MR.cl15wait = async (db, q) => { const td = tehranDay(), AP = await cl15Ap(db, ['surg'], td), wait = [], booked = [];
+  (await cl15Pl(db)).forEach(p => { if (!p.conf || p.lost || p.sg.finishedAt || (q.f.doc && p.doc !== q.f.doc)) return;
+    const plan = cl15SelN(p.s.imp) + cl15SelN(p.s.aox); if (!plan) return;
+    const placed = (p.sg.sessions || []).reduce((a, s) => a + Object.values(s.imp || {}).filter(m => m && m.b && m.rs !== 'redo').length, 0), left = plan - placed; if (left <= 0) return;
+    const ca = mrDay(p.ca), row = { id: p.id, name: p.name, file: p.file, doc: p.doc, plan, placed, left, conf: ca, days: ca ? cl15Dd(ca, td) : null };
+    if (AP[p.id]) booked.push(Object.assign(row, { ap: AP[p.id] })); else wait.push(row); });
+  wait.sort((a, b) => (b.days || 0) - (a.days || 0)); booked.sort((a, b) => a.ap < b.ap ? -1 : 1);
+  return { rows: wait, booked, units: wait.reduce((a, x) => a + x.left, 0), bunits: booked.reduce((a, x) => a + x.left, 0) }; };
+MR.cl15unc = async (db, q) => { const td = tehranDay(), AP = await cl15Ap(db, ['uncover'], td), P = {}; (await cl15Pl(db)).forEach(p => P[p.id] = p);
+  const { results } = await db.prepare("SELECT plan, due, info FROM tasks WHERE kind='uncover' AND COALESCE(done,0)=0 AND due>=? AND due<=?").bind(q.from, q.to).all();
+  const mid = addDays(15, q.from), A = [], B = [], seen = {};
+  (results || []).forEach(t => { const p = P[t.plan]; if (!p || p.lost || (q.f.doc && p.doc !== q.f.doc)) return;
+    const teeth = String(t.info || '').split(/[,،\s]+/).filter(Boolean), unc = p.pr.unc || {}, open = teeth.filter(k => !unc[k]);
+    if (teeth.length && !open.length) return; const n = open.length || cl15SelN(p.s.imp) + cl15SelN(p.s.aox) || 1;
+    const key = t.plan + '|' + t.due; if (seen[key]) return; seen[key] = 1;
+    (t.due < mid ? A : B).push({ id: t.plan, name: p.name, file: p.file, doc: p.doc, due: t.due, teeth: open.join('، '), n, ap: AP[t.plan] || '' }); });
+  const s = L => L.sort((a, b) => a.due < b.due ? -1 : 1);
+  return { rows: s(A), rows2: s(B), mid, u1: A.reduce((a, x) => a + x.n, 0), u2: B.reduce((a, x) => a + x.n, 0) }; };
+const cl15FirstImpr = pr => { const L = (Array.isArray(pr.sess) ? pr.sess : []).filter(s => s && (s.work === 'impr' || s.ty === 'impr') && s.at).map(s => s.at); if (pr.imp && pr.imp.at) L.push(pr.imp.at); return L.sort()[0] || ''; };
+const cl15Done = pr => pr.stage === 'done' || (Array.isArray(pr.log) && pr.log.some(x => x && x.k === 'done')) || (Array.isArray(pr.sess) && pr.sess.some(s => s && (s.work === 'deliv' || s.ty === 'deliv')));
+MR.cl15impr = async (db, q) => { const td = tehranDay(), AP = await cl15Ap(db, ['impr'], td), rows = [];
+  (await cl15Pl(db)).forEach(p => { if (p.lost || (q.f.doc && p.doc !== q.f.doc)) return; const U = Object.entries(p.pr.unc || {}).filter(([k, v]) => v && v.at); if (!U.length) return;
+    if (cl15FirstImpr(p.pr) || cl15Done(p.pr) || p.pr.stage === 'fail' || p.pr.stage === 'pause') return;
+    const at = U.map(([, v]) => v.at).sort().slice(-1)[0], day = mrDay(at); if (!mrIn(day, q)) return;
+    rows.push({ id: p.id, name: p.name, file: p.file, doc: p.doc, unc: day, teeth: U.map(([k]) => k).join('، '), n: U.length, days: cl15Dd(day, td), ap: AP[p.id] || '' }); });
+  rows.sort((a, b) => (b.days || 0) - (a.days || 0)); return { rows, units: rows.reduce((a, x) => a + x.n, 0) }; };
+MR.cl15crown = async (db, q) => { const td = tehranDay(), N = Math.max(1, Math.min(365, parseInt(q.p && q.p.g, 10) || 20)), rows = [];
+  const { results: LB } = await db.prepare('SELECT plan, st, created FROM labs ORDER BY created').all(); const LAB = {}; (LB || []).forEach(l => { if (l.plan) LAB[l.plan] = l; });
+  (await cl15Pl(db)).forEach(p => { if (p.lost || (q.f.doc && p.doc !== q.f.doc)) return; const f = cl15FirstImpr(p.pr); if (!f || cl15Done(p.pr) || p.pr.stage === 'fail') return;
+    const day = mrDay(f), days = cl15Dd(day, td); if (days === null || days <= N) return; const l = LAB[p.id];
+    rows.push({ id: p.id, name: p.name, file: p.file, impr: day, days, stage: p.pr.stage || '', pdoc: (p.pr.pdoc && p.pr.pdoc.name) || p.h.pdoc || '', lab: l ? (mrDay(l.created) || '') : '', labst: l ? String(l.st || '') : '' }); });
+  rows.sort((a, b) => b.days - a.days); return { rows, n: N }; };

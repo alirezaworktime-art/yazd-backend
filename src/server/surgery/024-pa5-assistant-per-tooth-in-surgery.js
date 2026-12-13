@@ -200,7 +200,7 @@ async function prosAct(db, req) {
     return { ok: true, pros: pr, evt: ['واگذاری پروتز به پزشک دیگر', (from ? from + ' ← ' : '') + doc + ' · ' + why] };
   }
   /* ex1: «stop» while the patient still owes for work already done — asks first (EX1|…), then goes on with the manager's / reception's answer */
-  const stop = String(req.op || '') === 'stop'; let oStop = null;
+  const stop = String(req.op || '') === 'stop'; let oStop = null; req._ex1owe = 0;
   if (stop) { oStop = await getRow(db, req.id);
     if (oStop) { const pr = parse(oStop.pros, null); if (pr && pr.stage === 'pause' && !(pr.pause && pr.pause.stop)) { const owe = await ex1Owe(db, oStop); if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (oStop.name || '') }; req._ex1owe = owe; } } } }
   /* pl11: a «surgery only» patient has no prosthesis here */
