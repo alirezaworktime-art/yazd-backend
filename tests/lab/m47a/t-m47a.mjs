@@ -23,7 +23,7 @@ try {
   let p = P(A); ok(p.stage === 'lab' && p.map && p.map.UR6 === 'a' && p.sess.length === 1 && p.sess[0].lid === r.lid && p.sess[0].pt.UR5 === 'p', 'session stored with its chart; stage = lab', { st: p.stage, map: p.map });
   // 2) the old strict path is as before
   const B = await toDis('ب سخت'); await h.travel(1);
-  r = await sess(B, 'ب', 'impr', { pt: { UR6: 'a' }, lid: uuid(), order: { for: 'tryin', teeth: ['UR6'] } }); ok(r.ok === false && /الزامی/.test(r.error || ''), 'without the mark the sheet fields are still required', r); ok(labsOf(B).length === 0 && !(P(B).sess || []).length, 'nothing stored');
+  r = await sess(B, 'ب', 'impr', { pt: { UR6: 'a' }, lid: uuid(), order: { for: 'tryin', teeth: ['UR6'] } }); ok(r.ok === true && labsOf(B).length === 1, 'lab15 #6 (owner, 2026-12-13): nothing of the work order is required, also without the mark', r);
   r = await sess(B, 'ب', 'impr', { pt: { UR6: 'a' }, lid: uuid(), due: h.today(), order: ord() }); ok(r.ok === false || r.ok === true, 'recorded strict order runs', r);
   // 3) teeth outside the old map, with a date and sheet fields
   const C = await toDis('ج نقشه'); await h.must('surgery', 'prosMap', { id: C, map: { LR6: 'a' }, note: '', by: 'پزشک' }); await h.travel(1);

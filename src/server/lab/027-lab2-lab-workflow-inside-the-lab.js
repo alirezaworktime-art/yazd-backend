@@ -43,7 +43,7 @@ async function l2Defs(db) {
     procs: p.results.map(x => ({ id: x.id, name: x.name, steps: parse(x.steps, []) || [], active: x.active ? 1 : 0 })),
     wts: w.results.map(x => ({ id: x.id, name: x.name, proc: x.proc || null, active: x.active ? 1 : 0, sort: x.sort || 0 })),
     colors: parse(c, []) || [],
-    staff: u.results.map(x => { const L = parse(x.lab, {}) || {}; return { id: x.id, name: x.name, active: x.active ? 1 : 0, hp: x.hp ? 1 : 0, depts: Array.isArray(L.depts) ? L.depts : [], sup: L.sup ? 1 : 0, recep: L.recep ? 1 : 0, designer: L.designer ? 1 : 0 }; }) };
+    staff: u.results.map(x => { const L = parse(x.lab, {}) || {}; return { id: x.id, name: x.name, active: x.active ? 1 : 0, hp: x.hp ? 1 : 0, depts: Array.isArray(L.depts) ? L.depts : [], sup: L.sup ? 1 : 0, recep: L.recep ? 1 : 0, designer: L.designer ? 1 : 0, nw: L.nw ? 1 : 0 }; }) };
   L2_DC = { v, d: out }; return out;
 }
 /* who is acting in the lab view */
@@ -52,8 +52,13 @@ async function l2Me(db, req) {
   if (req._role !== 'lab') return { id: '', name: tcut(req.by, 60), role: req._role, clinic: 1 };
   if (!u || !u.id) return { id: 'shared', name: 'لابراتوار', shared: 1, depts: [], sup: 1, recep: 1, designer: 0, free: await l3Free(db) };
   const r = await db.prepare('SELECT name, lab FROM users WHERE id=?').bind(u.id).first(); const L = parse(r && r.lab, {}) || {};
-  return { id: u.id, name: (r && r.name) || u.name, depts: (Array.isArray(L.depts) ? L.depts : []).map(Number), sup: L.sup ? 1 : 0, recep: (L.recep || L.sup) ? 1 : 0, designer: L.designer ? 1 : 0, free: await l3Free(db) };
+  /* lab15 #1 (owner, 2026-12-13): a designer (not supervisor) sees only the works referred to him, like a plain employee, even when «پذیرش» is ticked;
+     #2: nw («پذیرش کار تازه») = a plain employee who also sees, opens and starts the new works (no money, not the supervisor) */
+  return { id: u.id, name: (r && r.name) || u.name, depts: (Array.isArray(L.depts) ? L.depts : []).map(Number), sup: L.sup ? 1 : 0, recep: L.sup || (L.recep && !L.designer) ? 1 : 0, designer: L.designer ? 1 : 0, nw: L.nw && !L.sup ? 1 : 0, free: await l3Free(db) };
 }
+/* lab15 #3 (owner, 2026-12-13): the file a department must leave before «پایان کار» is of its own kind: اسکن → scan, طراحی → design (flags.fk overrides; other departments with «فایل لازم»: any file of that person). The supervisor may finish without it. */
+const L15_KN = { scan: 'اسکن', design: 'طراحی', photo: 'عکس', other: 'سایر' };
+function l15Kind(dp) { const f = (dp && dp.flags) || {}; if (f.fk && L15_KN[f.fk]) return f.fk; const n = String((dp && (dp.name || dp.dname)) || ''); return /اسکن|scan/i.test(n) ? 'scan' : /طراح|design|cad/i.test(n) ? 'design' : ''; }
 const l2Done = s => s.st === 'done' || s.st === 'skip';
 /* layers: lab2 + lab6 (availability is per part) */
 function l2Avail(steps, s, lst) {
@@ -124,7 +129,7 @@ async function labStart(db, req) {
     return r; };
   await l6Init(db);
   if (Array.isArray(req.parts) && req.parts.length) return after(await l6StartParts(db, req));
-  const me = await l2Me(db, req); if (!me.recep && !me.sup) return { ok: false, error: 'شروع کار با حساب پذیرش یا سرپرست لابراتوار است.' };
+  const me = await l2Me(db, req); if (!me.recep && !me.sup && !me.nw) return { ok: false, error: 'شروع کار با حساب پذیرش یا سرپرست لابراتوار است.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const steps0 = await l2Steps(db, l.id);
   if (!['new', 'recv', 'redo'].includes(l.st) && !(l.st === 'making' && !steps0.length)) return { ok: false, error: 'این سفارش در حال ساخت است یا بسته شده.' };
@@ -166,7 +171,7 @@ async function labStep(db, req) {
     let st = s.st, accBy = s.acc_by, accAt = s.acc_at;
     if (op === 'accept' || op === 'quick') {
       if (!l2Avail(steps, s, l.st)) return { ok: false, error: 'نوبت این مرحله نرسیده یا قبلاً پذیرش شده است.' };
-      if (op === 'quick' && dp.flags.upload && !me.sup && !(await db.prepare('SELECT 1 x FROM lab_file WHERE lab=? AND uid=? AND done=1 AND del=0 AND at>=? LIMIT 1').bind(l.id, me.id, l3Since(steps, s, l)).first())) return { ok: false, error: 'برای تکمیل این مرحله باید فایل آن را بارگذاری کنید.', needFile: 1 };
+      if (op === 'quick' && dp.flags.upload && !me.sup && !(await db.prepare("SELECT 1 x FROM lab_file WHERE lab=? AND uid=? AND done=1 AND del=0 AND at>=? AND (?='' OR kind=?) LIMIT 1").bind(l.id, me.id, l3Since(steps, s, l), l15Kind(dp), l15Kind(dp)).first())) return { ok: false, error: 'برای پایان کار این بخش باید فایل «' + (L15_KN[l15Kind(dp)] || 'این بخش') + '» را خودتان بارگذاری کنید.', needFile: 1, kind: l15Kind(dp) };
       const ra = await db.prepare(`UPDATE lab_step SET st='acc', acc_by=?, acc_name=?, acc_at=? WHERE id=? AND st='pend'`).bind(me.id, me.name, now, s.id).run();
       if (!ra.meta || !ra.meta.changes) return { ok: false, error: 'این مرحله را همین الان شخص دیگری پذیرش کرد.' };
       if (!dp.flags.single && op !== 'quick') { const o2 = []; await l2SaveCur(db, l, d, o2); o2.push(bump(db)); await db.batch(o2); return { ok: true }; }
@@ -174,7 +179,7 @@ async function labStep(db, req) {
     }
     if (st !== 'acc') return { ok: false, error: 'اول مرحله را پذیرش کنید.' };
     if (accBy !== me.id && !me.sup) return { ok: false, error: 'این مرحله را شخص دیگری پذیرش کرده است.' };
-    if (dp.flags.upload && !me.sup) { const f = await db.prepare('SELECT 1 x FROM lab_file WHERE lab=? AND uid=? AND done=1 AND del=0 AND at>=? LIMIT 1').bind(l.id, me.id, op === 'quick' ? l3Since(steps, s, l) : (accAt || now)).first(); if (!f) { if (ops.length) await db.batch(ops); return { ok: false, error: 'برای تکمیل این مرحله باید فایل آن را بارگذاری کنید.', needFile: 1 }; } }
+    if (dp.flags.upload && !me.sup) { const f = await db.prepare("SELECT 1 x FROM lab_file WHERE lab=? AND uid=? AND done=1 AND del=0 AND at>=? AND (?='' OR kind=?) LIMIT 1").bind(l.id, me.id, op === 'quick' ? l3Since(steps, s, l) : (accAt || now), l15Kind(dp), l15Kind(dp)).first(); if (!f) { if (ops.length) await db.batch(ops); return { ok: false, error: 'برای پایان کار این بخش باید فایل «' + (L15_KN[l15Kind(dp)] || 'این بخش') + '» را خودتان بارگذاری کنید.', needFile: 1, kind: l15Kind(dp) }; } }
     ops.push(db.prepare(`UPDATE lab_step SET st='done', done_by=?, done_name=?, done_at=?, note=COALESCE(NULLIF(?,''),note) WHERE id=?`).bind(me.id, me.name, now, text, s.id));
     await db.batch(ops); const o2 = []; const cur = await l2SaveCur(db, l, d, o2, null);
     if (cur.all) { const lg = parse(l.log, []) || []; lg.push({ st: '', at: now, by: me.name, note: 'همه‌ی مراحل ساخت انجام شد؛ آماده‌ی ارسال', lab: 1 }); o2.push(db.prepare('UPDATE labs SET log=? WHERE id=?').bind(JSON.stringify(lg.slice(-80)), l.id)); }
@@ -228,7 +233,7 @@ async function labDefs(db, req, role) {
   if (role === 'lab' || role === 'manager') await m36Mig(db);
   if (op === 'get') { const D = await l2Defs(db); const out = Object.assign({ ok: true }, D); if (role !== 'lab' && role !== 'manager') out.staff = D.staff.filter(s => s.active).map(s => ({ id: s.id, name: s.name }));
     if (me40 && out && out.ok) { for (const k of Object.keys(out)) if (/^(plist|plists|acct|accts|price|prices|inv|ledger|set)$/.test(k)) delete out[k];
-      if (Array.isArray(out.staff)) out.staff = out.staff.map(s => ({ id: s.id, name: s.name, active: s.active, depts: s.depts, sup: s.sup, recep: s.recep, designer: s.designer })); out.m40 = 1; }
+      if (Array.isArray(out.staff)) out.staff = out.staff.map(s => ({ id: s.id, name: s.name, active: s.active, depts: s.depts, sup: s.sup, recep: s.recep, designer: s.designer, nw: s.nw })); out.m40 = 1; }
     return out; }
   const me = await l2Me(db, req); if (!(role === 'manager' || (role === 'lab' && me.sup))) return { ok: false, error: 'تعریف‌ها را سرپرست لابراتوار یا مدیر تغییر می‌دهد.' };
   const x = req.x || {}, act = x.active === false || x.active === 0 ? 0 : 1, name = tcut(x.name, 120);
