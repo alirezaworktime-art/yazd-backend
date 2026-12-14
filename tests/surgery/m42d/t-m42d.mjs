@@ -87,7 +87,7 @@ try {
   // ---- only the last session
   await h.must('staff', 'toSurgery', { id }).catch(async () => { const tk = h.tasks(id).find(t => t.kind === 'book' && !t.done); if (tk) await h.appt(id, n1, 'surg', h.today(), tk.id); await h.must('staff', 'toSurgery', { id }) });
   r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 1 }); ok(r.ok === false && /وضعیت|جلسه‌ی دیگری/.test(r.error), 'patient sent to surgery again → the earlier session is no longer editable', r);
-  r = await h.call('surgery', 'surgSave', body(id, n1, false)); ok(r.ok && r.n === 2, 'session 2 recorded', r);
+  r = await h.call('surgery', 'surgSave', Object.assign(body(id, n1, false), { dupOk: 1 })); ok(r.ok && r.n === 2, 'session 2 recorded', r);
   r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 1 }); ok(r.ok === false, 'session 1 cannot be edited after session 2', r);
   r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 2 }); ok(r.ok && plan(id).sg.sessions.length === 2, 'session 2 (the last) can be edited', r);
   // ---- next day

@@ -6,9 +6,9 @@ const p5CleanSt = st => { const out = {}; if (!st || typeof st !== 'object') ret
 /* who did each unit of a section: {name: [keys]} */
 function p5Who(ses, id) {
   const S = (ses && ses.s) || {}, s = S[id]; if (!s || P5_SOLO.includes(id)) return null;
-  const a1 = (ses.sa || {})[id] || ses.asst || ses.by || '', a2 = (ses.sa2 || {})[id] || '', st = (ses.st || {})[id] || {}, out = {};
+  const a1 = ses.by || (ses.sa || {})[id] || ses.asst || '' /* td1 (owner, 2026-12-14): a unit without a «قلم پزشک» mark is the surgeon's, whoever assisted — recorded sessions too */, a2 = (ses.sa2 || {})[id] || '', st = (ses.st || {})[id] || {}, out = {};
   p5Units(s).forEach(k => { const w = st[k] || a1; if (!w) return; (out[w] = out[w] || []).push(k); });
-  if (a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
+  if (!ses.by && a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
   return out;
 }
 /* surgSave — one definition, contains layers (in the order they run): m46c (surgery/159), m45a (surgery/157), m42e (surgery/152) and m31 (surgery/140)
