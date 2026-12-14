@@ -19,7 +19,7 @@ async function td1Reshare(db, req, role) {
       const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl })));
       if (auto && key(parse(auto.lines, [])) === want) { out.same++; continue; }
       out.change++; if (!run) continue;
-      try { await xlAuto(db, id, day, by); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
+      try { await xlAuto(db, id, day, by, false, true); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
   if (run && out.done) try { await db.batch([kvSet(db, 'td1reshare', JSON.stringify({ at: nowIso(), by, done: out.done, human: out.human }))]); FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return out;
 }
