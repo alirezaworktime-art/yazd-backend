@@ -189,6 +189,7 @@
     "reports/192-cl15-booking-reports.js",
     "plans/193-td1-marketers.js",
     "finance/194-td1-reshare.js",
-    "finance/195-td1-gbr-star.js"
+    "finance/195-td1-gbr-star.js",
+    "surgery/196-td1-healing.js"
   ]
 }
