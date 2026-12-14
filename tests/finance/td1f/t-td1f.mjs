@@ -48,6 +48,21 @@ try {
   ok(has(L3, 'ستاره', SURG, 2), '(14) starred units (UR6 1 + UL6 capped at its 1 unit) → «GBR ستاره‌دار» ×2 for the surgeon', L3);
   ok(has(L3, 'GBR 1', SURG, 1) && !L3.some(l => l.n === 'GBR 1' && l.p.includes(AS)), '(14) the rest stays «GBR 1»: 1 for the surgeon, nothing left for the assistant', L3);
   const sv3 = h.sql("select price from fin_svc where name='GBR ستاره‌دار'")[0], g1 = h.sql("select price from fin_svc where name='GBR 1'")[0]; ok(sv3 && sv3.price === g1.price, '(14) the service exists with the GBR 1 price', [sv3, g1]);
+  /* (15) sinus, alveoloplasty, FGG, impacted teeth: × the units, not 1 per session */
+  const n5 = 'بیمار شمارش واحد', g5 = await mk(n5); const q5 = body(g5, n5, true); const X = q5.session.s;
+  X.sin = Object.assign({}, X.sin || {}, { sel: [], isel: ['o:راست', 'o:چپ'] }); X.alv = Object.assign({}, X.alv || {}, { sel: ['UR', 'UL', 'LR'], isel: [] });
+  X.surg = Object.assign({}, X.surg || {}, { sel: [], isel: ['c:UR3', 'w:LL8'] }); X.gbr = Object.assign({}, X.gbr || {}, { sel: [], isel: [], icnt: {} });
+  q5.session.sa = { sin: 'دکتر صادقی' }; q5.session.asst = ''; q5.session.st = { sin: { 'o:چپ': 'دکتر صادقی' } };
+  r = await h.call('surgery', 'surgSave', q5); ok(r.ok, '(15) session saved', r);
+  const L5 = lines(g5); console.log('lines15', J(L5, 700));
+  ok(has(L5, 'سینوس باز', SURG, 1) && has(L5, 'سینوس باز', AS, 1), '(15) two open sinus sides → 2 lines-units, each to its doctor', L5);
+  ok(has(L5, 'آلوئولوپلاستی', SURG, 3), '(15) alveoloplasty × 3 quadrants', L5);
+  ok(has(L5, 'نهفته', SURG, 2), '(15) impacted teeth × 2', L5);
+  { const dd = JSON.parse(h.sql(`select data from plans where id='${g5}'`)[0].data), num = v => Number(String(v || '').replace(/[^0-9]/g, '')) || 0, PS = dd.s || {};
+    const pr = {}; for (const v of h.sql(`select lines from fin_inv where plan='${g5}' and st='ok'`)) for (const l of JSON.parse(v.lines || '[]')) pr[l.name] = Number(l.price);
+    console.log('price15', J({ inv: pr, plan: { alv: PS.alv && PS.alv.price, sin: PS.sin && PS.sin.ip, ext: PS.ext && PS.ext.price } }, 600));
+    if (num(PS.alv && PS.alv.price)) ok(pr['آلوئولوپلاستی'] === num(PS.alv.price), '(15) alveoloplasty at the plan tariff', pr);
+    if (num(PS.ext && PS.ext.price)) ok(pr['EXT IMPLANT'] === num(PS.ext.price), '(15) extraction at the plan tariff', pr); }
   /* (13) «مغایرت» measures the surgery part only until the prosthesis visits start */
   const mk13 = async (n2, short) => { const m = await h.add(n2); await h.plan(m, n2); await h.confirm(m, n2, 'book');
     const pt = JSON.parse(h.sql(`select data from plans where id='${m}'`)[0].data).parts, T = Number(h.sql(`select total from plans where id='${m}'`)[0].total), S = Math.round(Number(pt.S) * T / (Number(pt.S) + Number(pt.P)));

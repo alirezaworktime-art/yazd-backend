@@ -48,14 +48,14 @@ async function finXlWork(db, req, role) {
 /* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's m43Apply only) prices every line with today's tables. */
-async function xlAuto(db, plan, day, by, reprice) {
+async function xlAuto(db, plan, day, by, reprice, useTp) { /* td1 #15: useTp (the manager's rebuild button) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
   try {
     await finInit(db); await xl3Init(db);
     if (!isDay(day)) day = tehranDay();
     const o = await getRow(db, plan); if (!o) return; await xlFileNo(db, o);
     const sug = await finSuggest(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
-    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
+    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
     const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.find(v => v.by !== 'خودکار');
     if (human) return;
@@ -73,7 +73,7 @@ async function xlAuto(db, plan, day, by, reprice) {
       lines.forEach((l, i) => { if (M[i] === null && !l.ref) M[i] = pick(z => !z.ref && key(z) === key(l)); }); /* a corrected tooth number: still the same service, doctor and quantity (never the line of another day work) */
       lines.forEach((l, i) => { const z = M[i]; if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
         if (!z || reprice) return;
-        if (sl[i].price === undefined || sl[i].price === '') { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
+        if (sl[i].price === undefined || sl[i].price === '' || (sl[i].tp && !useTp)) { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
         if (!z.fee0 && !l.fee0 && !cl.has(l.payee)) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one */ });
     }
     const d = parse(o.data, {}) || {}, h = d.h || {};
