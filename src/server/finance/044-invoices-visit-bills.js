@@ -218,11 +218,11 @@ async function wkuForm(db, plan, day, x, W, oth, PL) {
   const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee')]);
   const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); });
   const nil = v => v === undefined || v === null || v === '';
-  const FEEm = FEE, on1 = (u, l) => wkuOn(u, l, W[l.wk], FEEm), usedP = new Set();
+  const FEEm = FEE, on1 = (u, l) => wkuOn(u, l, W[l.wk], FEEm), usedP = new Set(), TP0 = new Map(); /* F7: the plan-tariff price taken off a line, put back when no unit priced it */
   (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LP[k] || {}, U0 = LG[k] || {}, fT = FEE[l.svc + '|' + l.payee] || 0;
     /* verifier round 4 (F7): a price that is exactly the suggestion's plan tariff (tp) of this work is no typed price — the page copies it from finSuggest;
        the units are priced from the ledger (a recorded unit keeps its amount) and a new unit at the plan tariff (wkNewP), never the tariff over a record */
-    if (W[k] && W[k].tp && l.svc === W[k].svc /* round 5 (F8): only on the work's own service — a changed service keeps the typed price */ && !nil(l.price) && nil(l.amtFix) && Math.round(Number(String(l.price).replace(/[^0-9.]/g, ''))) === Math.round(Number(W[k].price))) l.price = '';
+    if (W[k] && W[k].tp && l.svc === W[k].svc /* round 5 (F8): only on the work's own service — a changed service keeps the typed price */ && !nil(l.price) && nil(l.amtFix) && Math.round(Number(String(l.price).replace(/[^0-9.]/g, ''))) === Math.round(Number(W[k].price))) { TP0.set(l, l.price); l.price = ''; }
     /* audit2 money W20 (owner policy P5): an unchanged line is unchanged money — a re-save (the list / Excel form; no share or a share / amount equal to the
        stored one sent) of a stored line of this person's form whose link (work + line key), service, payee and quantity did not change keeps the stored
        line's amount AND share exactly, whoever it pays; only a changed line is priced again from the ledger / the new-unit rule below */
@@ -239,7 +239,7 @@ async function wkuForm(db, plan, day, x, W, oth, PL) {
       if (j >= 0) { usedO.add(j); const z = oL[j], on = OL[j]; if (on.length && on.every(n => on1(U0[n], z)) && on.reduce((t, n) => t + (Number(U0[n].amt) || 0), 0) === Number(z.amt)) l.price = ''; } }
     let m = 0, ra = 0, rf = 0; const P = [];
     N.forEach(n => { const r = on1(U[n], l); if (r) { m++; ra += r.a; rf += r.f; P.push(r.a); } else { const p0 = wkNewP(W[l.wk], l.svc, SVP); ra += p0; rf += fT; P.push(p0); } });
-    if (!m) return; const q = N.length || 1;
+    if (!m) { if (TP0.has(l)) l.price = TP0.get(l); return; } /* round 6 note: no recorded unit priced it — the plan tariff sent stays */ const q = N.length || 1;
     if (nil(l.price) && nil(l.amtFix)) { l.amtFix = ra; l.price = P.every(p => p === P[0]) ? P[0] : Math.round(ra / q); }
     if (!l.fee0 && !CL.has(l.payee) && nil(l.feeFix)) l.feeFix = rf; }); }
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
