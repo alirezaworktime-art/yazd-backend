@@ -25,3 +25,15 @@ async function td1Reshare(db, req, role) {
 }
 MGR_ACTIONS.td1Reshare = 1;
 { const _artd1r = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'td1Reshare') return td1Reshare(db, req, role); return _artd1r.apply(this, arguments); }; }
+/* td1 (owner, 2026-12-14: «خودکار یک بار بعد از انتشار»): the rebuild runs by itself once per database, right after the server starts
+   (the deploy takes a database backup just before); manual invoices and payments are never touched; the counts are kept in kv td1reshare. */
+let TD1_RS_AUTO = false;
+async function td1ReshareAuto(db) { if (TD1_RS_AUTO) return; TD1_RS_AUTO = true;
+  try { if (await kvGet(db, 'td1rsAuto')) return; await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'start' }))]);
+    const r = await td1Reshare(db, { op: 'run', by: 'خودکار (بعد از انتشار)' }, 'manager');
+    await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'done', days: r.days, same: r.same, change: r.change, done: r.done, human: r.human, failed: r.failed }))]);
+    console.log('td1 reshare auto: days', r.days, 'changed', r.done, 'manual kept', r.human, 'failed', r.failed); } catch (e) { console.error('td1 reshare auto', e && e.message); } }
+let TD1_RS_SCHED = false; /* a database with no automatic invoice yet (a new or test database) has nothing to rebuild: it is marked at once */
+{ const _ei = extInit; extInit = async function (db) { const r = await _ei.apply(this, arguments); if (TD1_RS_SCHED) return r; TD1_RS_SCHED = true;
+  try { if (!(await kvGet(db, 'td1rsAuto'))) { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
+    if (!n) { TD1_RS_AUTO = true; await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else setTimeout(() => { td1ReshareAuto(db).catch(() => { }); }, 20000); } } catch (e) { } return r; }; }
