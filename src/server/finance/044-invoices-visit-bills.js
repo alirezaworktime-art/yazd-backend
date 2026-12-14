@@ -17,6 +17,11 @@ function td1Shares(ses, id, total, surgeon, payee, w8) { if (!total) return []; 
 /* td1 (owner, 2026-12-14): «GBR ستاره‌دار» — units marked with a star on the surgery day (icnt 'gs:'+tooth, at most the tooth's GBR units):
    the patient pays them as any GBR, but they are booked as their own service «GBR ستاره‌دار», always to the surgeon, out of the clinic's GBR counts */
 const TD1_STAR = 'GBR ستاره‌دار';
+/* td1 #15 (owner, 2026-12-14): the automatic invoice prices every service at the patient's own plan tariff (what the patient was quoted), so the
+   cartable's «کل هزینه‌ی درمان» follows the plan; a service the plan has no tariff for keeps the service list price. td1Tp(d) → (sec, item) → price | '' */
+const td1Num = v => Math.round(Number(String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^0-9]/g, '')) || 0);
+function td1Tp(d) { const PS = (d && d.s && typeof d.s === 'object') ? d.s : {}; return (sec, it) => { const x = PS[sec]; if (!x) return '';
+  const v = it === undefined ? x.price : it.startsWith('bp:') ? (x.bp || {})[it.slice(3)] : (x.ip || {})[it]; const n = td1Num(v); return n > 0 ? n : ''; }; }
 function gbrUnits(x, k) { const ic = (x && x.icnt) || {}; return Math.max(1, Math.round(Number(String(ic['gn:' + k] || '').replace(/[^0-9]/g, '')) || 0)); }
 function gbrStar(x, keys) { if (!x || !x.icnt || typeof x.icnt !== 'object') return 0; const sel = keys || (Array.isArray(x.sel) ? x.sel : Object.keys(x.sel || {}).filter(k => x.sel[k])); let n = 0;
   for (const k of sel) { const v = Math.round(Number(String(x.icnt['gs:' + k] || '').replace(/[^0-9]/g, '')) || 0); if (v > 0) n += Math.min(v, gbrUnits(x, k)); } return n; }
@@ -29,19 +34,24 @@ async function finSuggest0(db, req) {
   const day = isDay(req.day) ? req.day : tehranDay(), s = await settings(db), d = parse(o.data, {}), h = d.h || {}, sg = parse(o.surg, {}) || {}, pr = parse(o.pros, null);
   const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
   const byName = n => sv.results.find(x => normN(x.name) === normN(n)), payee = n => { const k = normN(n); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-  const out = [], add = (svc, qty, who, why) => { const x = byName(svc); if (!x || !qty) return; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '')); if (e) e.qty += qty; else out.push({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why }); };
+  const TP = td1Tp(d), out = [], add = (svc, qty, who, why, price) => { const x = byName(svc); if (!x || !qty) return; const pr = price === undefined || price === null ? '' : price; const e = out.find(l => l.svc === x.id && l.payee === (who ? who.id : '') && (l.price === undefined ? '' : l.price) === pr); if (e) e.qty += qty; else out.push(Object.assign({ svc: x.id, name: x.name, qty, payee: who ? who.id : '', why }, pr === '' ? {} : { price: pr })); };
   const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   for (const ses of (sg.sessions || [])) {
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
     surgeon =payee(ses.by) || surgeon0;
     const BR = { it: 'هزینه جراحی ایتالیایی', ko: 'هزینه جراحی کره ای', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' }; /* m43c: every brand group on its own row */
     Object.entries(ses.imp || {}).forEach(([k, m]) => { const x = byName(BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای') || byName('هزینه جراحی کره ای'); if (!x) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
-      out.push({ svc: x.id, name: x.name, qty: 1, payee: surgeon ? surgeon.id : '', fee0: rs === 'new' ? 0 : 1, why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }); });
+      const g0 = (m && (m.g || m.br)) || sg.brand || '', spT = ((((d.s || {}).imp || {}).sp) || []), pp = rs === 'new' && !(Array.isArray(spT) ? spT.includes(k) : spT && spT[k]) ? TP('imp', 'bp:' + g0) : ''; /* td1 #15: an ordinary new implant at the plan's brand tariff */
+      out.push({ svc: x.id, name: x.name, qty: 1, payee: surgeon ? surgeon.id : '', ...(pp === '' ? {} : { price: pp }), fee0: rs === 'new' ? 0 : 1, why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }); });
     const S = ses.s || {}, cnt = k => { /* ord1 */ const x = S[k]; if (!x) return 0; const n = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length, jc = x.jc || {}; return n + (parseInt(toEnD(jc.U), 10) || 0) + (parseInt(toEnD(jc.L), 10) || 0) + (parseInt(toEnD(x.cnt), 10) || 0); };
-    if (cnt('gbr')) { const st = gbrStar(S.gbr); td1Shares(ses, 'gbr', cnt('gbr') + gbrExtra(S.gbr) - st, surgeon, payee, K => K.length + gbrExtra({ sel: K, icnt: (S.gbr || {}).icnt }) - gbrStar(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR')); if (st) add(TD1_STAR, st, surgeon, 'GBR ستاره‌دار (جراح)'); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
-    const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; const sinW = re => { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { sin: Object.assign({}, S.sin, { sel: [], isel: sin.filter(k => re.test(k)) }) }) }); return td1Shares(ses2, 'sin', 1, surgeon, payee)[0][0]; };
-    if (sin.some(k => /^o/.test(k))) add('سینوس باز 1', 1, sinW(/^o/), 'سینوس'); if (sin.some(k => /^c/.test(k))) add('سینوس بسته', 1, sinW(/^c/), 'سینوس');
-    if (cnt('alv')) add('آلوئولوپلاستی', 1, td1Shares(ses, 'alv', 1, surgeon, payee)[0][0], 'آلوئولوپلاستی'); if (cnt('fgg')) add('FGG', 1, td1Shares(ses, 'fgg', 1, surgeon, payee)[0][0], 'FGG'); if (cnt('surg') || (S.surg && (S.surg.isel || []).length)) add('دندان نهفته', 1, td1Shares(ses, 'surg', 1, surgeon, payee)[0][0], 'جراحی نهفته');
+    if (cnt('gbr')) { const st = gbrStar(S.gbr); td1Shares(ses, 'gbr', cnt('gbr') + gbrExtra(S.gbr) - st, surgeon, payee, K => K.length + gbrExtra({ sel: K, icnt: (S.gbr || {}).icnt }) - gbrStar(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR', TP('gbr'))); if (st) add(TD1_STAR, st, surgeon, 'GBR ستاره‌دار (جراح)', TP('gbr')); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
+    const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; const sinW = re => { const K = sin.filter(k => re.test(k)), ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { sin: Object.assign({}, S.sin, { sel: [], isel: K }) }) }); return td1Shares(ses2, 'sin', K.length, surgeon, payee); }; /* td1 #15 (owner, 2026-12-14): one line per side (×count), as the plan prices it */
+    const td1U = id => { const x = S[id]; if (!x) return 0; const on = v => Array.isArray(v) ? v.length : Object.values(v || {}).filter(Boolean).length; return cnt(id) + on(x.isel); }; /* units of a section: teeth / quadrants / areas (+ jaw counts) */
+    sinW(/^o/).forEach(([w, q]) => add('سینوس باز 1', q, w, 'سینوس', TP('sin', 'o'))); sinW(/^c/).forEach(([w, q]) => add('سینوس بسته', q, w, 'سینوس', TP('sin', 'c')));
+    td1Shares(ses, 'alv', td1U('alv'), surgeon, payee).forEach(([w, q]) => add('آلوئولوپلاستی', q, w, 'آلوئولوپلاستی', TP('alv'))); td1Shares(ses, 'fgg', td1U('fgg'), surgeon, payee).forEach(([w, q]) => add('FGG', q, w, 'FGG', TP('fgg')));
+    { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
+      for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); td1Shares(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', TP('surg', kd))); }
+      if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); td1Shares(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته')); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
     if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری'); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن'); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن');
   }
   if (pr && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
@@ -65,7 +75,7 @@ async function finSuggest0(db, req) {
     const payee = nm => { const k = normN(nm); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
     const w0 = payee(by) || payee(s.surgeon) || payee(h.doc), T = new Map();
     for (const [ses, k] of PS) for (const [w, q] of td1Shares(ses, 'pon', k, payee(ses.by) || w0, payee)) { const id = w ? w.id : ''; const e = T.get(id) || { w, q: 0 }; e.q += q; T.set(id, e); }
-    for (const { w, q } of T.values()) r.lines.push({ svc: svc.id, name: svc.name, qty: q, payee: w ? w.id : '', why: w && w0 && w.id !== w0.id ? 'پوینتیک' : 'پوینتیک (جراح)' });
+    const ppon = td1Tp(d)('pon'); for (const { w, q } of T.values()) r.lines.push(Object.assign({ svc: svc.id, name: svc.name, qty: q, payee: w ? w.id : '', why: w && w0 && w.id !== w0.id ? 'پوینتیک' : 'پوینتیک (جراح)' }, ppon === '' ? {} : { price: ppon }));
   } catch (e) { }
   return r;
 }

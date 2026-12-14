@@ -55,7 +55,7 @@ async function xlAuto(db, plan, day, by, reprice) {
     const o = await getRow(db, plan); if (!o) return; await xlFileNo(db, o);
     const sug = await finSuggest(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
-    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: '', init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
+    const sl = (sug.lines || []).filter(l => l.qty > 0), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
     const ex = (await db.prepare(`SELECT id, by, discC, discD, parts, note, pfile, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.find(v => v.by !== 'خودکار');
     if (human) return;

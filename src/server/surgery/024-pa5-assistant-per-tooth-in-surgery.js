@@ -283,7 +283,8 @@ async function finSuggest(db, req) {
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
       if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if (x && !r.lines.some(l => l.svc === x.id)) r.lines.push({ svc: x.id, name: x.name, qty: 1, payee: p ? p.id : '', why: 'سدیشن' }); }
       const w = p5Who(ses, 'ext'); if (!w || !ext) continue;
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) e.qty += keys.length; else r.lines.push({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')' }); });
+      const pe1 = td1Tp(parse(o && o.data, {}) || {})('ext'); /* td1 #15: at the plan's extraction tariff */
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name); const e = r.lines.find(l => l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) e.qty += keys.length; else r.lines.push(Object.assign({ svc: ext.id, name: ext.name, qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')' }, pe1 === '' ? {} : { price: pe1 })); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
