@@ -4,6 +4,22 @@ const L5_W = { impr: 'قالب‌گیری', rscr: 'امتحان رزین پیچ�
    after a session the surgery follow-ups are tidied, m53Pros), m47a (prosthesis/160: an order marked m47 is filled in), m23 (lab/134: impression on the surgery day and a delivery date
    in the past ask for a confirmation), m22 (plans/133: work «deliv2» is handled there alone), pk4 (prosthesis/118: the typed works, teeth, cement, amount), lab8 (lab/084: the order
    fields are checked / stored), fix7c (prosthesis/066: the order is checked first, the stage moves), then this base. */
+/* audit2 money R3 (#4) + R2-B (round 2): «ادامه درمان» marks its session request with dk (an opt-in: a page that can ask the doctor). The server keys
+   the session itself: patient + Tehran day + work + type + teeth (pt) + result — not the free-text note, not the assistant, not who saved it. A session
+   whose key this patient already holds today is not recorded again (another device or login, a form filled in again): prosDup answers dup1 at the
+   route, before any layer acts; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. A request
+   without dk works as before. */
+const prosDk = req => { const k = req && typeof req.dk === 'string' ? req.dk.trim() : ''; return /^m61\|\d{4}-\d{2}-\d{2}\|[0-9a-z]{4,40}$/.test(k) ? k : ''; };
+/* audit2 money R3-B (round 3): the teeth of the key are only the worked teeth the doctor picked: dkt (the page's list; empty = none picked), else the
+   'a' teeth of pt (an older page). Never the pontic teeth of the plan nor the live-teeth fallback of pt: a failure → pontic recorded the same visit
+   (another device) changes those, and the same session would then pass as new. */
+const prosKey = (req, td) => { const pt = req && req.pt && typeof req.pt === 'object' && !Array.isArray(req.pt) ? req.pt : {};
+  const kt = Array.isArray(req.dkt) ? req.dkt.map(k => tcut(String(k), 8)) : Object.keys(pt).filter(k => pt[k] === 'a').map(k => tcut(k, 8));
+  const t = Array.from(new Set(kt)).filter(Boolean).sort().join(',');
+  return 'm61|' + td + '|' + (req.work || '') + '|' + (req.ty === 'impr' ? 'impr' : '') + '|' + (req.result === 'redo' ? 'redo' : req.result === 'ok' ? 'ok' : '') + '|' + t.slice(0, 600); };
+async function prosDup(db, req) { req._pk = ''; if (!prosDk(req)) return null; const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the layers may change req) */
+  if (req.force === true) return null; const o = await getRow(db, String(req.id || '')); if (!o) return null; const pr = parse(o.pros, null) || {};
+  const s = (Array.isArray(pr.sess) ? pr.sess : []).find(x => x && x.dk === k && x.day === td); return s ? { ok: true, dup: true, dup1: 1, lid: s.lid || '', msg: '', stage: pr.stage, ts: pr.ts || null } : null; }
 async function prosSess(db, req) {
   let o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   let pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };
@@ -38,7 +54,7 @@ async function prosSess(db, req) {
   const now = nowIso(), ops = [];
   if (a) { ops.push(db.prepare(`UPDATE appts SET st='done', doc=? WHERE id=? AND st='set'`).bind(by, a.id)); if (a.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(now, a.task)); }
   o = await getRow(db, o.id); pr = parse(o.pros, {}) || {};
-  const ses = { at: now, day: td, by, work, res, note, lid, aid: a ? a.id : '' };
+  const ses = { at: now, day: td, by, work, res, note, lid, aid: a ? a.id : '' }; if (prosDk(req) && typeof req._pk === 'string' && req._pk) ses.dk = req._pk; /* audit2 money R3 (#4), R2-B: the server's own session key */
   pr.sess = (Array.isArray(pr.sess) ? pr.sess : []).concat([ses]).slice(-60); pr.lastSess = ses;
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: ' + L5_W[work] + (res ? (res === 'ok' ? ' — تأیید' : ' — اصلاح') : '') + (note ? ' — ' + note : '') + (lid ? ' · سفارش لابراتوار ثبت شد' : '') }]).slice(-80);
   ops.push(db.prepare('UPDATE plans SET pros=?, pref=NULL WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db));

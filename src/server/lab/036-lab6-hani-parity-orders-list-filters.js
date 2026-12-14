@@ -31,7 +31,7 @@ async function l6Make(db, l, d, by, force) {
     if (ex && force === 'keep') { const ln = parse(ex.lines, []) || []; if (ln[0] && pr.lines[0]) { pr.lines[0].p = Number(ln[0].p) || 0; pr.lines[0].amt = Math.round(pr.lines[0].p * pr.lines[0].q + Number(pr.lines[0].b || 0)); } else if (ln.length && !pr.lines.length) pr.lines = ln; }
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, sum = pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = Math.round(sum * dpct / 100), vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
     if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || ex.note || '', now, ex.id)); first = first || ex.id; }
-    else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_inv),?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', tcut(by, 60) || 'لابراتوار', now, p.p || null)); }
+    else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${m33NoNext('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', tcut(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
   if (ops.length) await db.batch(ops);
   return { ok: true, id: first };
@@ -257,7 +257,7 @@ async function lab6(db, req, role, me, sup) {
     return { ok: true, total: sum - disc + vat }; }
   if (op === 'madd') { const l = await getL(); if (!l) return { ok: false, error: 'سفارش را انتخاب کنید.' }; const acct = String(req.acct || l.d.acct || ''); if (!acct) return { ok: false, error: 'طرف حساب سفارش مشخص نیست.' };
     const p = l5Num(req.p), q = Math.max(1, Number(l5Num(req.q)) || 1), t = tcut(req.note, 120) || 'ردیف دستی'; if (!p) return { ok: false, error: 'قیمت را بنویسید.' };
-    await db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_inv),?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0)`).bind(uuid(), l.id, acct, now, tehranDay(), JSON.stringify([{ t, q, u: 'item', p, b: 0, amt: p * q }]), p * q, p * q, t, tcut(me.name, 60), now).run();
+    await db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct) VALUES (?,${m33NoNext('lab_inv')},?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0)`).bind(uuid(), l.id, acct, now, tehranDay(), JSON.stringify([{ t, q, u: 'item', p, b: 0, amt: p * q }]), p * q, p * q, t, tcut(me.name, 60), now).run();
     try { const S = await l5Set(db), v = Number(S.vat) || 0; if (v) await db.prepare(`UPDATE lab_inv SET vat=ROUND(sum*?/100.0), total=sum+ROUND(sum*?/100.0) WHERE id=(SELECT id FROM lab_inv WHERE lab=? AND kind='manual' ORDER BY no DESC LIMIT 1)`).bind(v, v, String(req.lid || '')).run(); } catch (e) { } /* lab7 */
     return { ok: true }; }
   if (op === 'mdel') { const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i || i.kind !== 'manual' || i.fac) return { ok: false, error: 'فقط ردیف دستیِ صادرنشده حذف می‌شود.' }; await db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, i.id).run(); return { ok: true }; }
@@ -265,7 +265,7 @@ async function lab6(db, req, role, me, sup) {
     const R = (await db.prepare(`SELECT id, total FROM lab_inv WHERE acct=? AND st<>'void' AND fac IS NULL AND COALESCE(kind,'')<>'fdisc' AND id IN (${ids.map(() => '?').join(',')})`).bind(acct, ...ids).all()).results; if (R.length !== ids.length) return { ok: false, error: 'برخی ردیف‌ها دیگر صادرنشده نیستند؛ صفحه را تازه کنید.' };
     const sum = R.reduce((s, r) => s + (r.total || 0), 0), disc = Math.min(sum, l5Num(req.disc)), id = uuid(), title = tcut(req.title, 120);
     const ops = [db.prepare(`INSERT INTO lab_fac (id,no,acct,title,day,at,sum,disc,total,st,note,by,del) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_fac),?,?,?,?,?,?,?,'open',?,?,0)`).bind(id, acct, title, tehranDay(), now, sum, disc, sum - disc, tcut(req.note, 300), tcut(me.name, 60))].concat(R.map(r => db.prepare('UPDATE lab_inv SET fac=?, upd=? WHERE id=?').bind(id, now, r.id)));
-    ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,fac) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_inv),NULL,?,?,?,'[]',?,0,0,?,'open','تخفیف کلی فاکتور',?,?,'fdisc',?)`).bind(uuid(), acct, now, tehranDay(), -disc, -disc, tcut(me.name, 60), now, id));
+    ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,fac) VALUES (?,${m33NoNext('lab_inv')},NULL,?,?,?,'[]',?,0,0,?,'open','تخفیف کلی فاکتور',?,?,'fdisc',?)`).bind(uuid(), acct, now, tehranDay(), -disc, -disc, tcut(me.name, 60), now, id));
     await db.batch(ops);
     try { await l6FacSum(db, id); } catch (e) { } /* lab7 */
     return { ok: true, id }; }

@@ -12,7 +12,7 @@ const plan = id => { const o = h.sql(`select surg, surgN, queue, settle, pros fr
 const tsig = id => h.sql(`select kind, due, done, info from tasks where plan='${id}'`).map(t => [t.kind, t.due, t.done, t.info || ''].join('|')).sort().join(' ; ');
 const asig = id => h.sql(`select kind, day, st from appts where plan='${id}'`).map(t => [t.kind, t.day, t.st].join('|')).sort().join(' ; ');
 try {
-  const nm = 'بیمار یک', id = await mk(nm); const q1 = body(id, nm, true); const planned = Number(h.sql(`select total from plans where id='${id}'`)[0].total); q1.actual = planned;
+  const nm = 'بیمار یک', id = await mk(nm); const q1 = body(id, nm, true); const planned = Number(h.sql(`select total from plans where id='${id}'`)[0].total); q1.actual = planned; q1.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */
   let r = await h.call('surgery', 'surgSave', q1); ok(r.ok, 'session recorded and surgery finished', r);
   await h.travel(3);
   const S1 = stock(), P1 = plan(id), T1 = tsig(id), A1 = asig(id), fix = (ses, extra = {}) => ({ id, n: 1, session: ses, actual: planned, sendId: uuid(), ...extra });

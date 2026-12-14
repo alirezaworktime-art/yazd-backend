@@ -38,10 +38,11 @@ try {
   await p.fill('[data-m31on="1"]', 'برداشتن کیست'); await p.evaluate(() => { document.getElementById('sg_fin').checked = false; return surgSave(document.createElement('button')) }); await W(600);
   const rev = await p.evaluate(() => document.getElementById('sgRev').hidden ? 'hidden: ' + document.getElementById('sgMsg').textContent : document.getElementById('srBody').innerText.replace(/\s+/g, ' '));
   ok(/سایر درمان‌ها/.test(rev) && /فرنکتومی — ۱٬۵۰۰٬۰۰۰ تومان/.test(rev) && /برداشتن کیست — ۲۰۰٬۰۰۰ تومان/.test(rev) && /فيل اوليه|فیل اولیه/.test(rev), 'the review lists the other treatments and the failed implant', rev);
-  const base = await p.evaluate(() => { const all = SGP.all, a = surgActual(SURG.rec, all), a0 = surgActual(SURG.rec, all.map(s => Object.assign({}, s, { oth: undefined }))); return [a, a0] });
+  const base = await p.evaluate(() => { const all = SGP.all, a = surgActual(SURG.rec, all), a0 = surgActual(SURG.rec, all.map(s => Object.assign({}, s, { oth: undefined }))); return [a, a0, planTotal(SURG.rec)] });
   ok(base[0] - base[1] === 1700000, 'the actual cost grows by exactly the two amounts', base);
   await p.click('#srOk'); await W(3500);
   const ss = (SG(id).sessions || [])[0] || {};
+  /* merge with rcp1: the page prices with the plan's money keys and sends pm — its actual cost is stored as sent (audit2 #1 only for older pages) */
   ok(JSON.stringify(ss.oth) === JSON.stringify([{ t: 'فرنکتومی', amt: 1500000 }, { t: 'برداشتن کیست', amt: 200000 }]) && ss.imp && ss.imp.LL5 && ss.imp.LL5.rs === 'fail' && ss.imp.LL5.rep === 0 && SG(id).actual === base[0], 'stored: session.oth, the failed implant, and the actual cost', [ss.oth, ss.imp && ss.imp.LL5, SG(id).actual, base, await p.evaluate(() => document.getElementById('srMsg').textContent)]);
   ok(await p.evaluate(i => !localStorage.getItem('implantSurgOth:' + i), id), 'the draft of «سایر درمان‌ها» is cleared after saving');
   const mv = h.sql(`select delta, note from inv_moves where refName='بیمار جراحی'`); ok(mv.filter(x => /LL5/.test(x.note)).length === mv.filter(x => /UR6/.test(x.note)).length && !mv.some(x => /فیکسچر دوم/.test(x.note)), 'stock: the failed, removed implant uses the same items as a normal one, no second fixture (existing rule)', mv);
@@ -57,7 +58,7 @@ try {
   // ---- patient file (reception) shows it
   const q = await login('staff'); await q.fill('#rS', 'بیمار جراحی'); await W(600); await q.click('#rSRes [data-file]'); await W(2500);
   const ft = await q.evaluate(() => { const s = document.getElementById('pfSheet'); return s && !s.hidden ? s.innerText.replace(/\s+/g, ' ') : '' });
-  ok(/سایر درمان‌ها: فرنکتومی \(۱٬۵۰۰٬۰۰۰ تومان\)؛ برداشتن کیست/.test(ft) && /فيل اوليه|فیل اولیه/.test(ft), 'the patient file timeline shows the other treatments and the failure', ft.match(/.{0,200}جلسه‌ی ۱ جراحی.{0,500}/));
+  ok(/سایر خدمات — فرنکتومی — ۱٬۵۰۰٬۰۰۰ تومان/.test(ft) && /سایر خدمات — برداشتن کیست — ۲۰۰٬۰۰۰ تومان/.test(ft) && /فيل اوليه|فیل اولیه/.test(ft), 'the patient file timeline shows the other treatments and the failure', ft.match(/.{0,200}جلسه‌ی ۱ جراحی.{0,500}/));
   ok(q.PE.length === 0, 'reception: no page errors', q.PE);
   // phone
   const id3 = await mkS('گوشی جراحی'); const ph = await login('surgery', 390); await openS(ph, 'گوشی جراحی'); await ph.click('[data-m31pf]'); await W(300); await ph.click('[data-m31oth]'); await W(400);

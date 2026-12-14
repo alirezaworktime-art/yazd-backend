@@ -63,6 +63,10 @@ async function discharge(db, req) {
   try { const c = m35Rxc(req && req.rxc); if (r && r.ok && c) await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis.rxc',?) WHERE id=? AND json_valid(surg) AND json_extract(surg,'$.dis') IS NOT NULL`).bind(c, req.id), bump(db)]); } catch (e) { console.error('m35 rxc', e && e.message); }
   return r;
 }
+/* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
+const SG_SRV = Symbol('sgSrv');
+/* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
+const SG_OUT = Symbol('sgOut');
 const TD1_DUP = 'برای این بیمار امروز یک جلسه‌ی جراحی با همین دندان‌ها و همین کارها ثبت شده است؛ احتمالاً دوباره ثبت می‌شود.';
 async function surgSave0(db, req) {
   const HOL = await ex1Hol(db); /* ex1 */
@@ -84,6 +88,16 @@ async function surgSave0(db, req) {
   const amt = v => { const n = Math.round(Number(toEnD(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = tcut(req.brand, 4);
   if (!Number.isFinite(sg.actual) || !Number.isFinite(sg.planned)) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' };
+  /* audit2 #1 (raw 11): the surgery login gets the plan without the money keys (hideMoney: no uncover fee, general discount, guide), so its own
+     «actual» / «planned» are both short of them. The money is worked out here from the full stored plan: the stored total, moved by the tablet's
+     difference in work only, and the uncover fee of every implant unit placed more / fewer than planned (sgUncAdj). Such an amount is marked
+     (est) — the person who settles counts it again from the full record. */
+  if (req[SG_SRV] && req[SG_SRV].est) sg.est = 1; else delete sg.est; /* audit2 M1 review: an amount the server puts back keeps its estimate mark */
+  /* merge with rcp1 (owner, 2026-12-11): the surgery login now gets the uncovery fee, guide and global discount (hideMoney), so a page that says so
+     (pm: priced with the plan's money keys) sends the full cost — taken as main does (planned = the stored total); only a request without pm (an older
+     page / offline queue saved before) is worked out here */
+  if (req._role === 'surgery' && !req.pm && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
+    sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + sgUncAdj(parse(o.data, {}) || {}, sg.sessions, cq))); sg.est = 1; }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — sgRemoved looks only at the sessions after it */
@@ -127,8 +141,25 @@ async function surgSave0(db, req) {
   if (cov.length && !(ses.unc !== undefined && ses.unc !== null && ses.unc !== '' && Number(ses.unc) === 0)) merge('uncover', /* fix6b B1 */ addMonths(mo || aoxM || (koOf(cov) ? 4 : 3)), cov);
   if (heal.length && !cov.length) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
   await db.batch(ops);
-  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle };
+  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SG_OUT]: { actual: sg.actual, est: sg.est ? 1 : 0 } };
 }
+/* audit2 #1: the uncover fee (pay.unc per implant unit, m11 on the page: sections imp / aox / ovd) of the units in the sessions minus the units of
+   the plan, after the cash discount the tablet applied (cq %). Units are counted as the page's qty(): implants = teeth (or the typed count per jaw),
+   All on X / overdenture = the number in each chosen chip («U:4»). */
+function sgUncAdj(d, sessions, cq) {
+  const n = v => { const x = Number(toEnD(v).replace(/[^\d.]/g, '')); return Number.isFinite(x) ? x : 0; }, unc = n(d && d.pay && d.pay.unc); if (!unc) return 0;
+  const on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
+  const units = S => { let q = 0; if (!S || typeof S !== 'object') return 0;
+    const im = S.imp; if (im && typeof im === 'object') { const k = on(im.sel), jc = im.jc || {}; ['U', 'L'].forEach(j => { q += n(jc[j]) || k.filter(t => new RegExp('^' + j + '[RL]\\d$').test(t)).length; }); }
+    ['aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).forEach(k => { q += n(String(k).split(':')[1]); }); });
+    return q; };
+  const done = (sessions || []).reduce((a, s) => a + units(s && s.s), 0), plan = units(d && d.s);
+  return Math.round((done - plan) * unc * (1 - (Number(cq) || 0) / 100));
+}
+/* audit2 M1 review: how far reception's recount at settlement may move an estimated surgery cost — only what the surgery login could not see: the uncover
+   fee of the plan's units (= minus sgUncAdj with no session), the general discount and the guide, plus 1,000,000 for the page's rounding of the cash
+   discount to the million */
+function sgGap(d) { const g = pk1Gd(d), s = pk1Sgd(d); return Math.abs(sgUncAdj(d, [], 0)) + (g ? g.amt : 0) + (s ? s.amt : 0) + 1e6; }
 /* audit2 #20: the implants removed on a surgery day («فیل اولیه — برداشته شد») and not placed again in a later session (gone), and the ones that stayed (kept) */
 /* audit2 review: since = the end of the previous surgery run (surg.finishedAt before this one): «gone» is only a tooth whose last record is in a session
    saved after it — a removal of an older run (or from before this fix) never makes a booking again */

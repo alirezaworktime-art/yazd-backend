@@ -56,7 +56,7 @@ async function auditLog(db, req, out) {
       return;
     }
   }
-  if (!req || !req._role || AUDIT_SKIP[req.action] || (req.action === 'invPo' && !['new', 'cancel'].includes(req.op)) || (req.action === 'invFin' && req.op !== 'costSave') || (req.action === 'labFile' && !['begin', 'del'].includes(req.op)) || (req.action === 'labDefs' && (req.op || 'get') === 'get') || (req.action === 'settings' && !(req.settings && typeof req.settings === 'object'))) return;
+  if (!req || !req._role || AUDIT_SKIP[req.action] || (req.action === 'invPo' && !['new', 'cancel'].includes(req.op)) || (req.action === 'invFin' && req.op !== 'costSave') || (req.action === 'labFile' && !['begin', 'del'].includes(req.op)) || (req.action === 'labDefs' && (req.op || 'get') === 'get') || (req.action === 'm54Close' && req.op === 'check') || (req.action === 'settings' && !(req.settings && typeof req.settings === 'object'))) return;
   if (!out || out.ok === false || out.same || out.stale) return;
   const s = {}, put = (k, v) => { if (v !== undefined && v !== null && v !== '') s[k] = v; };
   ['stage', 'st', 'type', 'n', 'rep', 'kind', 'undo', 'next', 'note', 'actual', 'planned', 'finish', 'doc'].forEach(k => put(k, typeof req[k] === 'string' ? req[k].slice(0, 80) : req[k]));
@@ -75,6 +75,8 @@ async function auditLog(db, req, out) {
   if (req.file && typeof req.file === 'object') put('file', { kind: req.file.kind, name: tcut(req.file.name, 60) });
   if (req.settings && typeof req.settings === 'object') put('settings', Object.keys(req.settings).slice(0, 20));
   if (req.action === 'm43Apply') { put('note', tcut(out.note, 200)); put('from', isDay(req.from) ? req.from : ''); put('to', isDay(req.to) ? req.to : ''); put('n', out.changed); } /* the mass re-pricing: count and totals before / after */
+  if (req.action === 'finInvSave' && out) { put('total', { from: out.was, to: out.total }); put('net', { from: out.wasNet, to: out.net }); put('day', req.inv && req.inv.day); } /* audit2 #4 (+ review: what the patient owes): the invoice total and net before (null: new) and after */
+  if (req.action === 'surgSave' && out && out[SG_OUT]) { put('actual', out[SG_OUT].actual); if (out[SG_OUT].est) put('est', 1); } /* audit2 M1 review: the surgery cost the server stored, not the tablet's */
   if (['m50PayMode', 'pl10Brand', 'q7Plan'].includes(req.action)) put('total', { from: out.was, to: out.total }); /* fa1 J: the plan total before and after */ if (req.action === 'q7Plan' && out.q7old) put('q7old', 1); /* L-old-plan-choice: the amounts came from reception's page */
   if (out && out.pay && typeof out.pay === 'object') put('payRow', out.pay);
   if (req.u && typeof req.u === 'object') put('user', { name: tcut(req.u.name, 40), role: req.u.role, active: req.u.active, pw: req.u.pw ? 'تغییر کرد' : undefined });
@@ -128,7 +130,7 @@ async function labNew(db, req) {
   if (pr.after && pr.redo && pr.redo[pr.after] && d.for === pr.after) { d.redo = pr.redo[pr.after]; d.redoFor = pr.after; }
   delete pr.wait;
   const pv = pr.stage; pr.stage = 'lab'; pr.at = now; m61Up(pr, pv); pr.log.push({ k: 'lab', at: now, by: d.by, note: 'سفارش لابراتوار ثبت شد' });
-  await db.batch([db.prepare('INSERT OR IGNORE INTO labs (id,plan,name,st,data,due,created,upd,log,no) VALUES (?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(no),1000)+1 FROM labs))')
+  await db.batch([db.prepare('INSERT OR IGNORE INTO labs (id,plan,name,st,data,due,created,upd,log,no) VALUES (?,?,?,?,?,?,?,?,?,' + m33NoNext('labs') + ')')
     .bind(id, o.id, o.name || '', 'new', JSON.stringify(d), due, now, now, JSON.stringify([{ st: 'new', at: now, by: d.by, note: d.note ? 'ثبت سفارش' : '' }])),
     db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db), lbump(db)]);
   try { await l3Init(db); await db.prepare('UPDATE plans SET pref=NULL WHERE id=?').bind(o.id).run(); } catch (e) { }

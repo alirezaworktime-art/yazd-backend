@@ -78,6 +78,7 @@ async function fxNote(db, req, role) {
   if (op === 'add') {
     const id = uuid();
     await db.prepare('INSERT INTO fx_note (id,plan,at,stage,role,by,kind,text,img,upd,updBy,del) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)').bind(id, o.id, now, stage, role, who, kind, text, img, '', '').run();
+    if (o.queue === 'waiting') await bump(db).run(); /* audit2 #7: the reception card drops «حذف از صف» at once (a note makes the admission no longer deletable) */
     if (id) await nt2Who(id);
     return { ok: true, id: o.id, nid: id, stage };
   }

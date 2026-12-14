@@ -9,7 +9,7 @@ const body = (id, name, finish) => { const q = JSON.parse(JSON.stringify(REC.sur
 const stock = () => Object.fromEntries(h.sql('select id, qty from inv_items').map(r => [r.id, r.qty]));
 const P = () => Object.fromEntries(h.sql('select id, name from fin_payee').map(r => [r.id, r.name]));
 const lines = id => { const pn = P(); const L = []; for (const v of h.sql(`select lines from fin_inv where plan='${id}' and st='ok'`)) for (const l of JSON.parse(v.lines || '[]')) L.push({ n: l.name || '', q: Number(l.qty), p: pn[l.payee] || '' }); return L };
-const has = (L, n, p, q) => L.some(l => l.n.includes(n) && l.p.includes(p) && l.q === q);
+const has = (L, n, p, q) => L.filter(l => l.n.includes(n) && l.p.includes(p)).reduce((a, l) => a + l.q, 0) === q; /* merge with audit2 money: the units of one doctor may be on several lines (one work per impacted kind) — the sum counts */
 try {
   console.log('payees', Object.values(P()).join(' / '));
   const SURG = 'علوی', AS = 'صادقی';

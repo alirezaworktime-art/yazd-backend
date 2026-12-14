@@ -24,7 +24,7 @@ async function lab4New(db, req) {
   d.byLab = 1; if (req.acct) { await l5Init(db); const a5 = await db.prepare('SELECT id, name FROM lab_acct WHERE id=?').bind(String(req.acct)).first(); if (a5) { d.acct = a5.id; d.acctName = a5.name; } }
   const due = isDay(req.due) ? req.due : addDays(10), now = nowIso(), id = tcut(req.lid, 60) || uuid();
   { const ex = await db.prepare('SELECT plan FROM labs WHERE id=?').bind(id).first(); if (ex) return { ok: true, id, dup: true }; }
-  await db.batch([db.prepare('INSERT OR IGNORE INTO labs (id,plan,name,st,data,due,created,upd,log,no) VALUES (?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(no),1000)+1 FROM labs))')
+  await db.batch([db.prepare('INSERT OR IGNORE INTO labs (id,plan,name,st,data,due,created,upd,log,no) VALUES (?,?,?,?,?,?,?,?,?,' + m33NoNext('labs') + ')')
     .bind(id, plan, name, 'new', JSON.stringify(d), due, now, now, JSON.stringify([{ st: 'new', at: now, by: d.by || 'لابراتوار', note: 'ثبت در لابراتوار', lab: 1 }])), lbump(db), bump(db)]);
   const r = await db.prepare('SELECT no FROM labs WHERE id=?').bind(id).first();
   const res = { ok: true, id, no: r ? r.no : null };
