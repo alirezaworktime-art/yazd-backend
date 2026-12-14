@@ -15,7 +15,7 @@ const h = await A.start(); const M = 1e6;
 const D0 = h.today(), dd = n => new Date(Date.parse(D0) + n * 864e5).toISOString().slice(0, 10), AK = 'د. اکبر پور';
 const row = id => { const x = h.sql(`select total, surg, data from plans where id='${id}'`)[0]; return { total: Number(x.total), surg: x.surg ? JSON.parse(x.surg) : null, d: JSON.parse(x.data) } };
 const ev = (id, kind) => h.sql(`select title, detail from events where plan='${id}' and kind='${kind}' order by at`);
-const cashOf = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+/* cl15 #9: 5% of the surgery part s only */ const cashOf = (v, s) => v - (s * 0.05 >= 1e6 ? Math.round(s * 0.05 / 1e6) * 1e6 : Math.round(s * 0.05));
 const pay = (id, amount) => h.must('consultant', 'payAdd', { id, pid: uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'مشاور', note: '' }, sendId: uuid() });
 const paper = async (name, open) => (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name, phone: '0913' + String(1000000 + Math.floor(Math.random() * 8999999)), nid: '', age: '40', city: 'یزد', doc: AK, pfile: '', disc: {}, settled: false, rem: '', open: !!open,
   lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day: dd(-200), doc: AK, teeth: ['UR5'], n: 1, price: 10 * M, imp: { UR5: { b: 'Root', d: '4', l: '10' } } }], pays: [{ id: 'p' + uuid().slice(0, 12), amount: 4 * M, day: dd(-195), meth: 'cash', note: '' }] } })).id;
@@ -27,7 +27,7 @@ try {
   // a) paper file + new confirmed plan: the paper course's session does not block «نقدی کامل»
   const nA = 'کاغذی طرح تازه', A1 = await paper(nA); await h.travel(1); await h.confirm(A1, nA, 'book'); await pay(A1, 5 * M);
   { const r0 = row(A1); ok(r0.d.fx4c && r0.surg && r0.surg.sessions.length === 1 && r0.surg.sessions.every(s => s.arc), 'paper file with a new plan: fx4c, one paper session (arc)', { fx4c: r0.d.fx4c, n: r0.surg && r0.surg.sessions.length });
-    const t0 = r0.total, want = cashOf(t0);
+    const t0 = r0.total, want = cashOf(t0, 30 * M);
     let r = await h.call('staff', 'm50PayMode', { id: A1, mode: 'cash', total: want + M, parts: { S: 30 * M, P: 21 * M } }); ok(r.ok === false && row(A1).total === t0, 'a wrong cash amount is still refused, nothing stored', r);
     r = await h.call('staff', 'm50PayMode', { id: A1, mode: 'cash', total: want, parts: { S: 30 * M, P: 21 * M } }); const r1 = row(A1);
     ok(r.ok === true && r1.total === want && r1.d.pay.m50o && r1.d.pay.m50o.t === t0, 'cash on the new plan of a paper file is accepted: total less the discount, the consultant\'s amount kept', { r, total: r1.total, want });
@@ -39,16 +39,16 @@ try {
   const nB = 'کاغذی با جراحی سایت', B1 = await paper(nB); await h.travel(1); await h.confirm(B1, nB, 'book');
   { const r0 = row(B1), sg = JSON.parse(JSON.stringify(r0.surg)); sg.sessions.push(Object.assign({}, sg.sessions[0], { arc: undefined, n: 2, at: new Date().toISOString(), note: '' })); delete sg.sessions[1].arc;
     try { h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}', surgN=2 where id='${B1}'`) } catch (e) { if (!/no.*(row|result|column)|not return/i.test(String(e))) throw e }
-    const r = await h.call('staff', 'm50PayMode', { id: B1, mode: 'cash', total: cashOf(r0.total), parts: { S: 30 * M, P: 21 * M } });
+    const r = await h.call('staff', 'm50PayMode', { id: B1, mode: 'cash', total: cashOf(r0.total, 30 * M), parts: { S: 30 * M, P: 21 * M } });
     ok(r.ok === false && /بعد از روز جراحی/.test(r.error || '') && row(B1).total === r0.total && !row(B1).d.pay.m50o, 'a site session after the new plan: whole-plan cash refused', r); }
   // c) paper file without a new plan (no fx4c): its sessions still count
   const nC = 'کاغذی بدون طرح', C1 = await paper(nC);
-  { const r0 = row(C1); const r = await h.call('staff', 'm50PayMode', { id: C1, mode: 'cash', total: cashOf(r0.total), parts: { S: r0.total, P: 0 } });
+  { const r0 = row(C1); const r = await h.call('staff', 'm50PayMode', { id: C1, mode: 'cash', total: cashOf(r0.total, r0.total), parts: { S: r0.total, P: 0 } });
     ok(!r0.d.fx4c && r.ok === false && row(C1).total === r0.total && !(row(C1).d.pay || {}).m50o, 'paper file without a new plan: refused, nothing stored', { r, fx4c: r0.d.fx4c }); }
   // d) a normal file after its surgery day: refused (fa1 J unchanged)
   const nD = 'جراحی عادی', D1 = await h.add(nD); await h.plan(D1, nD); await h.confirm(D1, nD, 'book');
   { const tk = h.tasks(D1).find(t => t.kind === 'book'); await h.appt(D1, nD, 'surg', h.today(), tk.id); await pay(D1, 30 * M); await h.must('staff', 'toSurgery', { id: D1 }); await h.surg(D1, nD);
-    const t0 = row(D1).total, r = await h.call('staff', 'm50PayMode', { id: D1, mode: 'cash', total: cashOf(t0), parts: { S: 30 * M, P: 21 * M } });
+    const t0 = row(D1).total, r = await h.call('staff', 'm50PayMode', { id: D1, mode: 'cash', total: cashOf(t0, 30 * M), parts: { S: 30 * M, P: 21 * M } });
     ok(r.ok === false && /بعد از روز جراحی/.test(r.error || '') && row(D1).total === t0, 'normal file after the surgery day: refused', r); }
 
   // =========================================================== 2) page (reception)

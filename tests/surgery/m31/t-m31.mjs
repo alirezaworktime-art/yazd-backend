@@ -5,7 +5,7 @@ const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c ? '' : ' 
 const mkS = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 const SG = i => JSON.parse(h.sql(`select surg from plans where id='${i}'`)[0].surg || '{}');
-const ses = (id, name, x = {}) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(REC.queueAdd[0].req.id).join(id).split(REC.queueAdd[0].req.record ? '\u0000' : '\u0000').join('')); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); Object.assign(q.session, x.session || {}); if (x.finish !== undefined) { q.finish = x.finish; q.session.last = x.finish ? 1 : 0 } return q };
+const ses = (id, name, x = {}) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(REC.queueAdd[0].req.id).join(id).split(REC.queueAdd[0].req.record ? '\u0000' : '\u0000').join('')); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); Object.assign(q.session, x.session || {}); if (x.finish !== undefined) { q.finish = x.finish; q.session.last = x.finish ? 1 : 0 } if (x.dupOk) q.dupOk = 1; return q };
 try {
   const a = await mkS('گزارش جراحی');
   // ---- session.oth is cleaned by the server
@@ -21,7 +21,7 @@ try {
   r = await h.call('surgery', 'surgSave', ses(await mkS('سایر خالی'), 'سایر خالی', { finish: true, session: { oth: 'junk' } })); ok(r.ok !== false, 'junk in oth does not break the save', r);
   // ---- finish, then every report-type action
   r = await h.call('staff', 'toSurgery', { id: a }); if (r.ok === false) console.log('     toSurgery again →', J(r, 200));
-  r = await h.call('surgery', 'surgSave', ses(a, 'گزارش جراحی', { finish: true })); ok(r.ok !== false && SG(a).finished === true, 'second session closes the surgery', r);
+  r = await h.call('surgery', 'surgSave', ses(a, 'گزارش جراحی', { finish: true, dupOk: 1 }) /* td1: a second session the same day with the same teeth is confirmed */); ok(r.ok !== false && SG(a).finished === true, 'second session closes the surgery', r);
   const d0 = h.today(), from = new Date(Date.parse(d0) - 40 * 864e5).toISOString().slice(0, 10);
   const R = [['manager', 'mgrReport', {}], ['manager', 'stats', {}], ['manager', 'perf', {}], ['manager', 'events', {}], ['accountant', 'm1Rep', { from, to: d0 }], ['accountant', 'finXl', { from, to: d0 }], ['accountant', 'finDash', {}], ['accountant', 'finProfit', { from, to: d0 }], ['accountant', 'finSuggest', { id: a }], ['manager', 'invReport', {}], ['accountant', 'accReport', { from, to: d0 }], ['manager', 'attReport', {}], ['accountant', 'finPayroll', { from, to: d0 }], ['accountant', 'finLedger', {}], ['accountant', 'finTrial', {}]];
   for (const [role, act, body] of R) { const x = await h.call(role, act, body), s = JSON.stringify(x); const srv = /خطای سرور/.test(x.error || ''), und = /undefined|NaN|\[object Object\]/.test(s);

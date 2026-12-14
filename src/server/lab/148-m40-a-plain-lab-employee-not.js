@@ -4,7 +4,10 @@
 const m40Plain = me => !!(me && me.id && me.id !== 'shared' && !me.sup && !me.recep);
 const M40_NO = { ok: false, error: 'این بخش برای حساب شما باز نیست. فقط کارهایی که به شما ارجاع شده در دسترس است.', m40: 1 };
 const M40_NOT = { ok: false, error: 'این کار به شما ارجاع نشده است.', m40: 1 };
-async function m40Mine(db, me, lid) { if (!lid) return false;
+/* lab15 #2: a new work (not started) is open to a person with «پذیرش کار تازه» */
+const L15_NEW = ['new', 'recv', 'redo'];
+async function l15New(db, me, lid) { if (!me || !me.nw || !lid) return false; const l = await db.prepare('SELECT st FROM labs WHERE id=?').bind(String(lid)).first(); return !!(l && L15_NEW.includes(l.st)); }
+async function m40Mine(db, me, lid) { if (!lid) return false; if (await l15New(db, me, lid)) return true;
   return !!(await db.prepare('SELECT 1 AS y FROM lab_step WHERE lab=? AND (asg=? OR acc_by=? OR done_by=?) LIMIT 1').bind(String(lid), me.id, me.id, me.id).first()); }
 function m40Data(d) { if (!d || typeof d !== 'object') return d; const o = {}; for (const k of Object.keys(d)) if (!/^(acct|acctName|pay|price|cost|inv|fac|plist|disc)/.test(k)) o[k] = d[k]; return o; }
 const m40Log = L => (Array.isArray(L) ? L : []).filter(e => !/تومان|مبلغ|قیمت|فاکتور|صورت.?حساب|تعرفه/.test(JSON.stringify(e)));
@@ -14,7 +17,7 @@ async function m40Me(db, req) { if (!req || req._role !== 'lab') return null; co
   if (req && typeof req === 'object') delete req._m40in;
   const r = await _h40.apply(this, arguments);
   try { if (req && req.action === 'labList' && r && r.ok && Array.isArray(r.items) && m40Plain(r.me)) { const id = r.me.id;
-    r.items = r.items.filter(x => !['done', 'cancel'].includes(x.st) && (x.steps || []).some(s => (s.st === 'pend' || s.st === 'acc') && (s.asg === id || s.acc_by === id))).map(x => Object.assign({}, x, { data: m40Data(x.data), log: m40Log(x.log) })); r.m40 = 1; } }
+    r.items = r.items.filter(x => !['done', 'cancel'].includes(x.st) && ((r.me.nw && L15_NEW.includes(x.st)) || (x.steps || []).some(s => (s.st === 'pend' || s.st === 'acc') && (s.asg === id || s.acc_by === id)))).map(x => Object.assign({}, x, { data: m40Data(x.data), log: m40Log(x.log) })); r.m40 = 1; } }
   catch (e) { console.error('m40 list', e && e.message); if (req && req.action === 'labList' && r && m40Plain(r.me)) return { ok: false, error: 'فهرست کارها آماده نشد. دوباره تلاش کنید.' }; }
   return r; }; }
 /* one order: checked in labOrder (lab/027) */
@@ -24,7 +27,10 @@ async function labFile(db, req, role) {
   const op = String((req && req.op) || '');
   /* m40 */
   { const me40 = role === 'lab' ? await m40Me(db, req) : null;
-    if (me40) { let lid = String(req.lid || ''); if (!lid && req.fid) { const f = await db.prepare('SELECT lab FROM lab_file WHERE id=?').bind(String(req.fid)).first(); lid = f ? f.lab : ''; }
+    if (me40) { if (op === 'plist' || op === 'attach') return M40_NOT; /* scans of the clinic patient file are not a lab order's files */
+      let lid = String(req.lid || '');
+      /* a file action follows the file's own order: the order sent with it must be the same one */
+      if (req.fid) { const f = await db.prepare('SELECT lab FROM lab_file WHERE id=?').bind(String(req.fid)).first(); if (f) { if (lid && lid !== String(f.lab || '')) return M40_NOT; lid = String(f.lab || ''); } }
       if (!(await m40Mine(db, me40, lid))) return M40_NOT; } }
   /* up2: patient-file scans */
   if (op === 'begin' && !req.lid && req.pid) {
@@ -134,5 +140,6 @@ const M40_OPS = { perf: 1, seen: 1 };
 /* starting, creating, searching patients, changing the order state, returns from the clinic: not for a plain employee when called directly
    (req._m40in marks a call made from inside an allowed step operation; the dispatcher removes that mark from every incoming request) */
 { const wrap1 = f => async function (db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return f.apply(this, arguments); };
-  labSet = wrap1(labSet); labStart = wrap1(labStart); lab4Start = wrap1(lab4Start); lab4New = wrap1(lab4New); lab4Pats = wrap1(lab4Pats); lab4Find = wrap1(lab4Find); labRet = wrap1(labRet); }
+  const wrapN = f => async function (db, req) { if (req && !req._m40in) { const me = await m40Me(db, req); if (me && !(await l15New(db, me, req.lid))) return M40_NO; } return f.apply(this, arguments); }; /* lab15 #2 */
+  labSet = wrap1(labSet); labStart = wrapN(labStart); lab4Start = wrapN(lab4Start); lab4New = wrap1(lab4New); lab4Pats = wrap1(lab4Pats); lab4Find = wrap1(lab4Find); labRet = wrap1(labRet); }
 

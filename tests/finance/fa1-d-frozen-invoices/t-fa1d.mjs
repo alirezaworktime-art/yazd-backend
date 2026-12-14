@@ -99,7 +99,7 @@ try {
   for (const role of ['surgery', 'staff', 'consultant', 'accountant']) { const x = await h.call(role, 'm43Apply', { after: '', from: D0 }); ok(x.ok === false, role + ' cannot apply', x) }
   // today's work: built with today's tables; m43Apply re-prices it after a change and writes the change log
   const nmG = 'بیمار ثابت G'; ids.G = await mk(nmG); r = await h.call('surgery', 'surgSave', body(ids.G, nmG)); ok(r.ok, 'a surgery today', r);
-  const g0 = inv(ids.G), gl = g0.L.filter(l => l.svc === ko.id); ok(gl.length && gl.every(l => Number(l.price) === P0 + 5000000 && Number(l.fee) === 777000), 'new work takes today\'s tariff and share', gl);
+  const g0 = inv(ids.G), gl = g0.L.filter(l => l.svc === ko.id); ok(gl.length && gl.every(l => Number(l.price) === P0 && Number(l.fee) === 777000), 'new work takes the plan tariff (td1 #15) and today\'s share', gl);
   await h.must('manager', 'm43Save', { rows: [{ svc: ko.id, payee: '*', mode: 'a', val: 555000 }] }); ok(same(inv(ids.G), g0), 'the save alone does not change today\'s invoice either');
   g = await h.must('manager', 'm43Get', {}); ok(g.autoInv === 1, 'one automatic invoice of today to apply on', g.autoInv);
   r = await h.call('manager', 'm43Apply', { after: '' }); const g1 = inv(ids.G);
@@ -113,7 +113,7 @@ try {
   h.sql(`insert into cash (day) values ('${D0}')`); r = await h.call('manager', 'm43Apply', { after: '', from: D0, to: D0 }); h.sql(`delete from cash where day='${D0}'`);
   ok(r.ok && r.done === 0 && r.skip >= 5 && same(inv(ids.C), b0.C), 'explicit range: a closed cash day is still left', r);
   r = await h.call('manager', 'm43Apply', { after: '', from: D0, to: D0 }); const c1 = inv(ids.C);
-  ok(r.ok && r.changed >= 5 && c1.L.filter(l => l.svc === ko.id).every(l => Number(l.price) === P0 + 5000000 && Number(l.fee) === 555000), 'explicit range: day D is re-priced with today\'s tables', { r, L: c1.L });
+  ok(r.ok && r.changed >= 5 && c1.L.filter(l => l.svc === ko.id).every(l => Number(l.price) === P0 && Number(l.fee) === 555000), 'explicit range: day D takes today\'s shares, the price stays the plan tariff (td1 #15)', { r, L: c1.L });
   ok(same(inv(ids.G), g1), 'explicit range: a day outside it is left');
   au = aud(); ok(au.length === 2 && au[1].from === D0 && au[1].to === D0 && au[1].n === r.changed && /جمع از .* به .* سهم پزشک از .* به /.test(au[1].note || ''), 'explicit range is in the change log with what it changed', au[1]);
   // R: after all that, an untouched rebuild path keeps a re-priced invoice stable too (no drift) and the books balance

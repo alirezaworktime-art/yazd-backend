@@ -48,7 +48,7 @@ try {
   const leak = []; for (const [a, b] of NO) { r = await raw(P.A, a, b); if (r.ok !== false || r.m40 !== 1) leak.push(a + ':' + (b.op || b.st || '') + ' → ' + JSON.stringify(r).slice(0, 80)); }
   ok(!leak.length, NO.length + ' other lab operations answer «دسترسی ندارید» for a plain employee', leak);
   r = await raw(P.A, 'lab5', { op: 'boot' }); ok(r.ok && r.accts.length === 0 && r.plists.length === 0 && r.boxes.length === 0 && Object.keys(r.set).join() === 'lab_name', 'start-up data carries no accounts, price lists or settings', r);
-  r = await raw(P.A, 'labDefs', { op: 'get' }); ok(r.ok && r.depts.length === 5 && r.staff.length === 6 && !r.plists && !r.accts && Object.keys(r.staff[0]).every(k => ['id', 'name', 'active', 'depts', 'sup', 'recep', 'designer'].includes(k)), 'definitions: department and staff names only', Object.keys(r));
+  r = await raw(P.A, 'labDefs', { op: 'get' }); ok(r.ok && r.depts.length === 5 && r.staff.length === 6 && !r.plists && !r.accts && Object.keys(r.staff[0]).every(k => ['id', 'name', 'active', 'depts', 'sup', 'recep', 'designer', 'nw'].includes(k)), 'definitions: department and staff names only', Object.keys(r));
   r = await raw(P.A, 'labStep', { lid: O1, sid: s1, op: 'accept', _m40in: 1 }); r = await raw(P.A, 'labSet', { lid: O1, st: 'cancel', _m40in: 1 }); ok(!r.ok && r.m40 === 1, 'the inner mark cannot be sent from outside', r);
   // ---- designer is a plain employee too; reception and supervisor keep everything
   r = await raw(P.D, 'labList', {}); ok(r.m40 === 1 && r.items.length === 0, 'designer: only what is referred to him');

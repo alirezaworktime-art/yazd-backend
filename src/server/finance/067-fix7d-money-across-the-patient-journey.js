@@ -43,6 +43,8 @@ async function fx7Init0(db) {
     for (const id of ids) { try { await arc6Sync(db, id); } catch (e) { } }
     await kvSet(db, 'fix7dArc', nowIso()).run(); }
 }
+/* the card-to-card marker is set only by fx7MapPay below, never taken from a payment sent by the page */
+function fx7NoXfer(p) { if (p && typeof p === 'object') delete p._xfer; return p; }
 /* M3: card-to-card destination → the account's own row (FIN1_ACC are seeded as rows of 1104); cheque kind/payee → fields */
 async function fx7MapPay(db, p) {
   if (!p || typeof p !== 'object') return p;

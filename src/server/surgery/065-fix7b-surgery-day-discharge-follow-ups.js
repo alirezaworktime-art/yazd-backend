@@ -42,7 +42,7 @@ async function fx7bAfterSurg(db, o, req, before) {
 /* A8: the prescription must be printed after the last surgery session (not earlier the same day) */
 async function fx7bRxErr(db, o) {
   const sg = parse(o.surg, null) || {}; if (sg.dis || !['surgdone', 'surgpart'].includes(o.queue || '') || !sg.lastDay) return ''; /* m45b */
-  if (!((parse(o.data, {}) || {}).h || {}).file || o.settle === 'pending') return '';
+  if (!((parse(o.data, {}) || {}).h || {}).file) return ''; /* rcm1: checked with an open cost difference too (discharge no longer waits for it) */
   const last = (sg.sessions || []).reduce((m, s) => String(s && s.savedAt || '') > m ? String(s.savedAt) : m, '');
   const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
   if (rx && last && String(rx.at) < last) return 'نسخه‌ی چاپ‌شده مال قبل از آخرین جلسه‌ی جراحی است؛ نسخه و دستورات بعد از جراحی را دوباره چاپ کنید.';
@@ -54,7 +54,7 @@ function fx7bRefBad(o) { const q = o.queue || ''; return q === 'lost' || q === '
 async function fx7bDisBad(db, o) {
   const sg = parse(o.surg, null), q = o.queue || '';
   if (!sg || !(sg.sessions || []).length || !(q === 'surgdone' || q === 'surgpart') || !sg.lastDay || sg.dis) return true; /* m45b */
-  if (!((parse(o.data, {}) || {}).h || {}).file || o.settle === 'pending') return true;
+  if (!((parse(o.data, {}) || {}).h || {}).file) return true; /* rcm1: an open cost difference no longer stops discharge, so the payment question is asked then too */
   const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
   if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) return true;
   return !!(await fx7bRxErr(db, o));
@@ -62,6 +62,7 @@ async function fx7bDisBad(db, o) {
 /* fx3Step: the fix7b part (fx7bRefBad / fx7bDisBad) is inside the single definition (finance/052) */
 /* fx4Gate sets req._fx7defer while it runs and fx4AckLog then only collects into req._fx7acks: both parts are inside those single definitions (finance/053) */
 handle = (orig => async function (req, env) {
+  if (req && typeof req === 'object') req._fx7acks = [];
   const out = await orig.apply(this, arguments);
   if (req && Array.isArray(req._fx7acks) && req._fx7acks.length) { const A = req._fx7acks; req._fx7acks = [];
     if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(env.DB, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } } }

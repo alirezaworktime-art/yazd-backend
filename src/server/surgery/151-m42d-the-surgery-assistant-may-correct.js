@@ -31,24 +31,25 @@ async function m42dKeepSaved(db, id, n, oldSes) {
     if (oldSes.savedAt ? x.savedAt === oldSes.savedAt : x.savedAt === undefined) return;
     if (oldSes.savedAt) x.savedAt = oldSes.savedAt; else delete x.savedAt;
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), bump(db)]); } catch (e) { console.error('m42d keep savedAt', e && e.message); } }
-async function m42dEdit(db, req, role) {
+async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف جلسه‌ی تکراری» (manager) = the same rollback without a new save */
   await m42dInit(db); const id = String(req.id || ''), n = Math.round(Number(req.n) || 0);
   const sn = await db.prepare('SELECT * FROM surg_snap WHERE pid=? AND n=?').bind(id, n).first();
   if (!sn) return { ok: false, error: 'این جلسه قابل ویرایش نیست (پیش از فعال شدن «ویرایش جلسه» ثبت شده یا مهلتش گذشته است).' };
-  if (sn.day !== tehranDay()) return { ok: false, error: 'مهلت ویرایش این جلسه (همان روز ثبت) گذشته است. برای اصلاح به مدیر بگویید.' };
+  if (!D && sn.day !== tehranDay()) return { ok: false, error: 'مهلت ویرایش این جلسه (همان روز ثبت) گذشته است. برای اصلاح به مدیر بگویید.' };
   const B = parse(sn.before, null), A = parse(sn.after, null), cur = await m42dSnap(db, id);
   if (!B || !A || !B.plan || !A.plan) return { ok: false, error: 'اطلاعات این جلسه برای ویرایش کامل نیست.' };
   if (!cur) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (Number(cur.plan.surgN) !== n) return { ok: false, error: 'بعد از این جلسه، جلسه‌ی دیگری برای این بیمار ثبت شده است؛ فقط آخرین جلسه ویرایش می‌شود.' };
   if (cur.plan.queue !== A.plan.queue) return { ok: false, error: 'وضعیت این بیمار بعد از ثبت جلسه عوض شده است (دوباره به جراحی فرستاده شده یا جای دیگری رفته)؛ ویرایش این جلسه ممکن نیست.' };
   const cs = parse(cur.plan.surg, null) || {}, as = parse(A.plan.surg, null) || {}, bs = parse(B.plan.surg, null);
-  if (cs.dis) return { ok: false, error: 'این بیمار ترخیص شده است؛ ویرایش جلسه ممکن نیست.' };
+  /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
+  const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
-  const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
+  const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => tcut(k, 4)).join('، ') }; }
   { const amt = v => { const x = Math.round(Number(toEnD(v))); return Number.isFinite(x) && x >= 0 && x <= 1e13; }, t = await db.prepare('SELECT total FROM plans WHERE id=?').bind(id).first();
-    if (!amt(req.actual) || !(Number(t && t.total) > 0 || amt(req.planned))) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' }; }
+    if (!D && (!amt(req.actual) || !(Number(t && t.total) > 0 || amt(req.planned)))) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' }; }
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   const by = tcut(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
   /* the plan as it was before the session; what others changed since (settlement, prosthesis) is kept */
@@ -57,7 +58,7 @@ async function m42dEdit(db, req, role) {
   for (const k of Object.keys(cs)) if (!SKIP.includes(k) && J(cs[k]) !== J(as[k])) { ns = ns || { sessions: [] }; ns[k] = cs[k]; if (/settle/i.test(k)) keptSettle = true; }
   const settle = cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
-  ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, B.plan.queue || 'surgery', settle, pros == null ? null : pros, B.plan.surgAt || '', id));
+  ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));
   for (const t of M42D_T) { if (t === 'refunds' && keptSettle) continue;
     const bm = new Map((B[t] || []).map(r => [r.id, r])), cm = new Map((cur[t] || []).map(r => [r.id, r]));
     for (const ar of (A[t] || [])) { const br = bm.get(ar.id), cr = cm.get(ar.id); if (!cr) continue;
@@ -65,25 +66,29 @@ async function m42dEdit(db, req, role) {
       const set = Object.keys(ar).filter(c => c !== 'id' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c) && J(ar[c]) !== J(br[c]) && J(cr[c]) === J(ar[c]));
       if (set.length) ops.push(db.prepare(`UPDATE ${t} SET ${set.map(c => c + '=?').join(', ')} WHERE id=?`).bind(...set.map(c => br[c] === undefined ? null : br[c]), ar.id)); } }
   /* fixtures and parts of this session go back to the store */
-  { const b0 = new Set(B.moves || []), mine = (cur.moves || []).filter(x => !b0.has(x)); let back = 0;
+  { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), mine = D ? (A.moves || []).filter(x => !b0.has(x) && cm0.has(x)) : (cur.moves || []).filter(x => !b0.has(x)); let back = 0;
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
-      for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...invMoveOps(db, m.item, -d, 'use', by, 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
+      for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...invMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
     if (back) ops.push(invBump(db)); }
   ops.push(bump(db));
   await db.batch(ops);
+  if (D) return td1DropDone(db, id, n, oldSes, by, role);
   const B2 = await m42dSnap(db, id); /* the patient without this session, with what others did since: the new «before» */
   /* the corrected session, through the normal path */
-  const req2 = { id, session: Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }), finish: !!req.finish, actual: req.actual, planned: req.planned, cq: req.cq /* audit2 #1 */, brand: req.brand, by: req.by, _role: req._role, _user: req._user };
+  const req2 = { id, session: Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }), finish: !!req.finish, actual: req.actual, planned: req.planned, cq: req.cq /* audit2 #1 */, pm: req.pm, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1 };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
-  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: as.actual, planned: as.planned, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, [SG_SRV]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
+  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: as.actual, planned: as.planned, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SG_SRV]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     /* audit2 money W4: the session put back keeps its own save time (surgSave stamps a new one) — its key is part of every work id of the session
        (wkSK), so the persons' forms linked to its works still hold them (no false «gone» warning, no second bill) */
     if (rr && rr.ok !== false) await m42dKeepSaved(db, id, n, oldSes);
+    if (dis0) try { await db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(dis0), id).run(); } catch (e) { console.error('td1 dis back', e && e.message); }
     try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { }
     try { const post = await m42dSnap(db, id); if (B2 && post) await db.prepare('UPDATE surg_snap SET before=?, after=? WHERE pid=? AND n=?').bind(JSON.stringify(B2), JSON.stringify(post), id, n).run(); } catch (e) { console.error('m42d resnap', e && e.message); }
     return { ok: false, error: ((r && r.error) || 'ویرایش ثبت نشد.') + (rr && rr.ok !== false ? ' جلسه‌ی قبلی بدون تغییر ماند.' : ' جلسه‌ی قبلی هم برنگشت؛ همین حالا به مدیر خبر بدهید.') }; }
   try { const o = await getRow(db, id), sg = parse(o && o.surg, null); if (sg && Array.isArray(sg.sessions) && sg.sessions[n - 1]) { const e0 = (oldSes.edited && Number(oldSes.edited.c)) || 0; sg.sessions[n - 1].edited = { at: nowIso(), by, c: e0 + 1 }; if (oldSes.savedAt) sg.sessions[n - 1].savedAt = oldSes.savedAt; else delete sg.sessions[n - 1].savedAt; /* audit2 money W4: a session that had no save time keeps its key from «at» */
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), fx7Ev(db, id, 'surgEdit', 'جلسه‌ی ' + n + ' جراحی ویرایش شد', 'ثبت قبلی برگشت و جلسه‌ی اصلاح‌شده جایگزین شد؛ انبار و مبلغ دوباره حساب شد.', by, role), bump(db)]); } } catch (e) { console.error('m42d mark', e && e.message); }
+  if (dis0) try { await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(Object.assign({}, dis0, { edAt: nowIso(), edBy: by })), id),
+    fx7Ev(db, id, 'surgEdit', 'اصلاح جلسه‌ی ' + n + ' بعد از ترخیص', 'جلسه بعد از ترخیص همان روز اصلاح شد؛ ترخیص و نسخه سر جایشان ماندند.', by, role), bump(db)]); } catch (e) { console.error('td1 dis', e && e.message); }
   try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('m42d xl', e && e.message); }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */
@@ -97,3 +102,27 @@ SURG_ACTIONS.surgEdit = 1; SURG_ACTIONS.surgEditList = 1; AUDIT_SKIP.surgEditLis
     return once(db, req.sendId, () => m42dEdit(db, req, role), 'surgEdit'); }
   return _ar42d.apply(this, arguments); }; }
 
+
+/* ---------- td1 (owner, 2026-12-14): a surgery session recorded twice by mistake — the manager removes the last session («حذف جلسه‌ی تکراری»):
+   exactly what that save changed goes back (fixtures and parts to the store, follow-ups, appointments, surgery amount, stage), what others did since
+   (payments, settlement, discharge) stays; it needs the picture of that save (kept 7 days) and at least one session before it. ---------- */
+async function td1DropDone(db, id, n, oldSes, by, role) {
+  await db.batch([fx7Ev(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
+    db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bump(db)]);
+  try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
+  return { ok: true, n, dropped: 1 };
+}
+async function td1Drop(db, req, role) {
+  if (role !== 'manager') return { ok: false, error: 'حذف جلسه‌ی تکراری فقط با مدیر است.' };
+  const id = String(req.id || ''), n = Math.round(Number(req.n) || 0); if (!id || n < 2) return { ok: false, error: 'فقط جلسه‌ای که پیش از آن جلسه‌ی دیگری ثبت شده حذف می‌شود.' };
+  const why = tcut(String(req.why || '').trim(), 300); if (!why) return { ok: false, error: 'دلیل حذف را بنویسید.' };
+  await m42dInit(db);
+  const r = await m42dEdit(db, { id, n, _drop: 1, by: tcut(req.by, 60) || 'مدیر', _role: req._role, _user: req._user }, role);
+  if (r && r.ok) try { await db.batch([fx7Ev(db, id, 'surgDel', 'دلیل حذف جلسه‌ی ' + n, why, tcut(req.by, 60) || 'مدیر', role)]); } catch (e) { }
+  return r;
+}
+MGR_ACTIONS.surgDrop = 1;
+{ const _artd1d = arc6Route; arc6Route = async function (db, req, role) {
+  if (req && req.action === 'surgDrop') return once(db, req.sendId, () => td1Drop(db, req, role), 'surgDrop');
+  return _artd1d.apply(this, arguments); }; }

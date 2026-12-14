@@ -56,7 +56,7 @@ async function m43Apply(db, req) { await m43Init(db); const after = tcut(req.aft
     const b = await row(v.id); if (a && b && (a.doc !== b.doc || a.st !== b.st)) { c.n++; c.t0 += amt(a, 'total'); c.t1 += amt(b, 'total'); c.f0 += amt(a, 'fees'); c.f1 += amt(b, 'fees'); } } catch (e) { skip++; console.error('m43 apply', e && e.message); } }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   const m = n => Math.round(n).toLocaleString('en-US'), out = { ok: true, done, skip, changed: c.n, next: results.length === lim ? results[results.length - 1].id : '' };
-  if (c.n) out.note = c.n + ' صورتحساب خودکار با تعرفه و سهم امروز دوباره ساخته شد: جمع از ' + m(c.t0) + ' به ' + m(c.t1) + ' · سهم پزشک از ' + m(c.f0) + ' به ' + m(c.f1); else out.same = true; /* nothing changed: no row in the change log */
+  if (c.n) out.note = c.n + ' صورتحساب خودکار با سهم امروز (و تعرفه‌ی طرح هر بیمار) دوباره ساخته شد: جمع از ' + m(c.t0) + ' به ' + m(c.t1) + ' · سهم پزشک از ' + m(c.f0) + ' به ' + m(c.f1); else out.same = true; /* nothing changed: no row in the change log */
   return out; }
 /* a changed patient tariff moves the percent shares with it: m43Mat is called at the end of m14Sync (finance/129) and of finCatSave (finance/043) */
 Object.assign(MGR_ACTIONS, { m43Get: 1, m43Save: 1, m43Apply: 1 }); AUDIT_SKIP.m43Get = 1;

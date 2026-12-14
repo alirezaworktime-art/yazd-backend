@@ -28,7 +28,7 @@ async function toSurgery(db, id) {
   }
   return { ok: true };
 }
-/* 13. discharge after surgery (reception): prescription printed, care explained, difference settled */
+/* 13. discharge after surgery (reception): prescription printed, care explained, (rcm1: an open cost difference no longer stops it) */
 /* discharge — one definition, contains layers (in the order they run): m35 (surgery/144: «rxcOnly» only corrects the drug tracking code), fix7b A8
    (surgery/065), fix6b B6 (finance/057), the base, then m35 again (the tracking code of this discharge). Each part reads the row again by itself, as in
    the old chain; a refusal leaves by «break» so that the m35 part still sees the answer. */
@@ -52,7 +52,7 @@ async function discharge(db, req) {
     if (!sg || !(o.queue === 'surgdone' || o.queue === 'surgpart') || !sg.lastDay) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست.' }; break chk; } /* m45b */
     if (sg.dis) { r = { ok: true }; break chk; }
     if (!((parse(o.data, {}) || {}).h || {}).file) { r = { ok: false, error: 'اول شماره پرونده‌ی بیمار را ثبت کنید.' }; break chk; } /* fx1 */
-    if (o.settle === 'pending') { r = { ok: false, error: 'اول تسویه‌ی اختلاف هزینه را تعیین تکلیف کنید.' }; break chk; }
+    /* rcm1 (owner 2026-12-10): an open surgery-cost difference no longer stops discharge — it stays in the balance and is settled from «تعیین تکلیف مالی» */
     const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
     if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) { r = { ok: false, error: 'اول نسخه و دستورات بعد از جراحی را چاپ کنید.' }; break chk; }
     const dis = { at: nowIso(), by: tcut(req.by, 60), care: !!req.care, note: tcut(req.note, 500) };
@@ -67,6 +67,7 @@ async function discharge(db, req) {
 const SG_SRV = Symbol('sgSrv');
 /* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
 const SG_OUT = Symbol('sgOut');
+const TD1_DUP = 'برای این بیمار امروز یک جلسه‌ی جراحی با همین دندان‌ها و همین کارها ثبت شده است؛ احتمالاً دوباره ثبت می‌شود.';
 async function surgSave0(db, req) {
   const HOL = await ex1Hol(db); /* ex1 */
   const o = await getRow(db, req.id);
@@ -77,6 +78,12 @@ async function surgSave0(db, req) {
   const sg = parse(o.surg, null) || { sessions: [] };
   sg.sessions = sg.sessions || [];
   if (sg.sessions.length >= 40) return { ok: false, error: 'تعداد جلسه‌های این بیمار بیش از حد است.' };
+  /* td1 (owner, 2026-12-14): a session identical to the last one of the same day (same implant teeth and the same work in every section) is probably
+     recorded twice: it needs a yes (dupOk). A later session with other work is never asked. */
+  { const L = sg.sessions[sg.sessions.length - 1], on = v => Array.isArray(v) ? v.slice() : Object.keys(v || {}).filter(k => v[k]);
+    const fp = x => { const S = (x && x.s && typeof x.s === 'object') ? x.s : {}, w = Object.keys(S).sort().map(id => { const y = S[id] || {}; const u = on(y.sel).concat(on(y.isel)).sort(); const jc = y.jc && typeof y.jc === 'object' ? Object.values(y.jc).filter(Boolean).join('') : ''; return u.length || jc ? id + ':' + u.join(',') + (jc ? '/' + jc : '') : ''; }).filter(Boolean);
+      return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
+    if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: TD1_DUP }; }
   sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso() }));
   const amt = v => { const n = Math.round(Number(toEnD(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = tcut(req.brand, 4);
@@ -86,7 +93,10 @@ async function surgSave0(db, req) {
      difference in work only, and the uncover fee of every implant unit placed more / fewer than planned (sgUncAdj). Such an amount is marked
      (est) — the person who settles counts it again from the full record. */
   if (req[SG_SRV] && req[SG_SRV].est) sg.est = 1; else delete sg.est; /* audit2 M1 review: an amount the server puts back keeps its estimate mark */
-  if (req._role === 'surgery' && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
+  /* merge with rcp1 (owner, 2026-12-11): the surgery login now gets the uncovery fee, guide and global discount (hideMoney), so a page that says so
+     (pm: priced with the plan's money keys) sends the full cost — taken as main does (planned = the stored total); only a request without pm (an older
+     page / offline queue saved before) is worked out here */
+  if (req._role === 'surgery' && !req.pm && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
     sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + sgUncAdj(parse(o.data, {}) || {}, sg.sessions, cq))); sg.est = 1; }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';

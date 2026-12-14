@@ -6,9 +6,9 @@ const p5CleanSt = st => { const out = {}; if (!st || typeof st !== 'object') ret
 /* who did each unit of a section: {name: [keys]} */
 function p5Who(ses, id) {
   const S = (ses && ses.s) || {}, s = S[id]; if (!s || P5_SOLO.includes(id)) return null;
-  const a1 = (ses.sa || {})[id] || ses.asst || ses.by || '', a2 = (ses.sa2 || {})[id] || '', st = (ses.st || {})[id] || {}, out = {};
+  const a1 = ses.by || (ses.sa || {})[id] || ses.asst || '' /* td1 (owner, 2026-12-14): a unit without a «قلم پزشک» mark is the surgeon's, whoever assisted — recorded sessions too */, a2 = (ses.sa2 || {})[id] || '', st = (ses.st || {})[id] || {}, out = {};
   p5Units(s).forEach(k => { const w = st[k] || a1; if (!w) return; (out[w] = out[w] || []).push(k); });
-  if (a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
+  if (!ses.by && a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
   return out;
 }
 /* surgSave — one definition, contains layers (in the order they run): m46c (surgery/159), m45a (surgery/157), m42e (surgery/152) and m31 (surgery/140)
@@ -200,7 +200,7 @@ async function prosAct(db, req) {
     return { ok: true, pros: pr, evt: ['واگذاری پروتز به پزشک دیگر', (from ? from + ' ← ' : '') + doc + ' · ' + why] };
   }
   /* ex1: «stop» while the patient still owes for work already done — asks first (EX1|…), then goes on with the manager's / reception's answer */
-  const stop = String(req.op || '') === 'stop'; let oStop = null;
+  const stop = String(req.op || '') === 'stop'; let oStop = null; req._ex1owe = 0;
   if (stop) { oStop = await getRow(db, req.id);
     if (oStop) { const pr = parse(oStop.pros, null); if (pr && pr.stage === 'pause' && !(pr.pause && pr.pause.stop)) { const owe = await ex1Owe(db, oStop); if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (oStop.name || '') }; req._ex1owe = owe; } } } }
   /* pl11: a «surgery only» patient has no prosthesis here */
@@ -291,14 +291,16 @@ async function finSuggest(db, req) {
        fuzzy lookup: deactivating, renaming or adding a payee (m14Sync too) never renames a work that did not change (no false «gone» warning, no second
        bill). The payee lookup only says who the line pays, never which work it is. (defect 2: a tooth moved to another assistant — see wkCover.) */
     const M1D = day >= await m1From(db);
-    for (const ses of (sg.sessions || [])) {
+    const DD = M1D ? a2Dedup(sg, day, await a2Held(db, String(req.id || ''), day)) : null; /* audit2 money: one tooth, one record (finance/044) */
+    for (const ses0 of (sg.sessions || [])) { const ses = DD && ses0 && DD.M.get(ses0) || ses0;
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
       const sk = wkSK(ses);
       /* audit2 money W7: on a day >= m1from the work stays even without an active service row of its name (svc '' — wkSvcFix, finance/044); its code is the fixed name */
       const cS = normN('سدیشن 1'), cE = normN('EXT IMPLANT');
       if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if ((x || M1D) && !r.lines.some(l => M1D ? l.wkc === cS && l.wkb === sk : l.svc === x.id)) r.lines.push(Object.assign({ svc: x ? x.id : '', name: x ? x.name : 'سدیشن 1', qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk, wkp: normN(ses.sa) }, M1D ? { wkc: cS } : {})); }
       const w = p5Who(ses, 'ext'); if (!w || (!ext && !M1D)) continue;
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => M1D ? l.wkc === cE && l.wkb === kb : l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) { e.qty += keys.length; if (M1D) e.wkt = [...new Set(String(e.wkt || '').split(',').filter(Boolean).concat(keys.map(String)))].sort().join(','); } else r.lines.push(Object.assign({ svc: ext ? ext.id : '', name: ext ? ext.name : 'EXT IMPLANT', qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb, wkp: normN(name) }, M1D ? { wkc: cE, wkt: keys.map(String).sort().join(',') /* audit2 money W13: the teeth of this work (xlAuto: a tooth that moved to another assistant takes its recorded unit with it) */ } : {})); });
+      const pe1 = td1Tp(parse(o && o.data, {}) || {})('ext'); /* td1 #15: at the plan's extraction tariff */
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => M1D ? l.wkc === cE && l.wkb === kb : l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) { e.qty += keys.length; if (M1D) e.wkt = [...new Set(String(e.wkt || '').split(',').filter(Boolean).concat(keys.map(String)))].sort().join(','); } else r.lines.push(Object.assign({ svc: ext ? ext.id : '', name: ext ? ext.name : 'EXT IMPLANT', qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb, wkp: normN(name) }, M1D ? { wkc: cE, wkt: keys.map(String).sort().join(',') /* audit2 money W13: the teeth of this work (xlAuto: a tooth that moved to another assistant takes its recorded unit with it) */ } : {}, pe1 === '' ? {} : { price: pe1, tp: 1 })); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
@@ -358,7 +360,7 @@ async function finSuggest(db, req) {
       /* W20: the placement xlAuto makes (wkView / wkPlace on a copy of the ledger with every live form): HO — the extra held units with the sibling that does
          exactly their tooth (P1) */
       const FV = (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results.map(v => ({ h: String(v.id), no: Number(v.no) || 0, lines: parse(v.lines, []) || [], fr: parse(v.fr, []) || [] }));
-      const VW = Object.keys(LG).length ? await wkView(db, LG, r, wkuForms(FV)) : { P: { HW: [] } }, HWA = VW.P.HW.filter(w => FI.has(wkHOwner(w.h)));
+      const VW = Object.keys(LG).length ? await wkView(db, LG, r, wkuForms(FV), { plan: String(req.id || ''), day }) : { P: { HW: [] } }, HWA = VW.P.HW.filter(w => FI.has(wkHOwner(w.h)));
       /* audit2 money W26 (verifier round 25, defect 1): v — a recorded unit the cover reserves (its tooth is what a person's held unit stands for, identity
          P1'): no line of a form takes it as free (wkuAssign reserves it first); vf / vk — the form and the work of that held unit (the form itself, releasing
          it, frees it) */
@@ -400,7 +402,7 @@ MR.asst = async (db, q) => {
   const rows = (await db.prepare(`SELECT id, surg, pros FROM plans WHERE surg IS NOT NULL OR pros IS NOT NULL`).all()).results, A = {}, F = { open: 0, due: 0, re: 0, wait: 0 };
   rows.forEach(o => { const sg = parse(o.surg, null) || {}, pr = parse(o.pros, null);
     (sg.sessions || []).forEach(ses => { const at = ses.savedAt || ses.at || ''; if (!(at >= a && at < b)) return; const S = ses.s || {};
-      Object.keys(S).forEach(id => { if (P5_SOLO.includes(id)) return; const w = p5Who(ses, id); if (!w) return; Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += keys.length; x.ses++; x.pl.add(o.id); }); }); });
+      Object.keys(S).forEach(id => { if (P5_SOLO.includes(id)) return; const w = p5Who(ses, id); if (!w) return; Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += keys.length + (id === 'gbr' ? gbrExtra({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */; x.ses++; x.pl.add(o.id); }); }); });
     ((pr && pr.fails) || []).forEach(f => { if (!f.cont) return; if (f.end) F.re++; else if (f.removed) F.due++; else F.wait++; });
     if (pr && pr.stage === 'fail') F.open++; });
   return { rows: Object.values(A).map(x => ({ by: x.by, sec: x.sec, n: x.n, ses: x.ses, pl: x.pl.size })), fails: F };

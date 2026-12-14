@@ -45,7 +45,7 @@ async function payAdd(db, req) {
     at0 = new Date(Math.min(t, Date.now())).toISOString(); }
   const pday = at0 ? tehranDay(at0) : tehranDay();
   if (role !== 'accountant' && !(ex && ex.st !== 'del') && await fx7Closed(db, pday)) return miss({ ok: false, error: FX7_CLOSED(pday) });
-  const q = await fx7MapPay(db, req.pay);
+  const q = await fx7MapPay(db, fx7NoXfer(req.pay));
   if (at0 && pday < tehranDay() && !(ex && ex.st !== 'del')) {
     const set = await finSet(db); if (set.lockDay && pday <= set.lockDay) return miss({ ok: false, error: 'روز دریافت بیعانه (' + ux2J(pday) + ') در دوره‌ی بسته‌شده‌ی حسابداری است؛ بیعانه ثبت نشد. حسابدار بررسی کند.' });
     if (role !== 'accountant') { const hd = await cashHold(db, pday, (q || {}).kind === 'cash'); if (hd && hd !== pday) return miss({ ok: false, error: cashHeldMsg(pday, hd, 'ثبت دریافت') }); } }

@@ -45,18 +45,19 @@ try {
   const shot = (p, n) => p.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m1-' + n + '.png' });
   const cons = await login('consultant'), surg = await login('surgery'), staff = await login('staff');
   /* the surgery tablet's own numbers (as surgCommit) for a session of the given teeth of the plan; and the full-record count of the consultant page */
+  const DAY0 = 34000000; /* td1 #15 (main): the recorded session on its day at the patient's plan tariff — 2 implants × 14,500,000 + EXT IMPLANT 5,000,000 */
   const tab = (id, teeth) => surg.p.evaluate(async ([id, teeth]) => { const j = await api('queue', { ver: '', qh: '' }); const x = (j.items || []).find(i => i.id === id); const rec = fromDoc(id, x.data);
     const st = sessionStart(rec.s, []); const imp = {}; Object.keys(st.R.imp.sel).forEach(k => { if (!st.R.imp.sel[k]) return; if (teeth && !teeth.includes(k)) { st.R.imp.sel[k] = false; return; } imp[k] = { b: 'IZEN', g: rec.brand, d: '4', l: '10', ht: 'heal', rs: 'new' }; });
     const ses = { s: secDoc(st.R), imp }; const a0 = surgActual(rec, [ses]); const on = typeof discOn === 'function' && discOn(rec);
-    return { pay: x.data.pay || null, planned: planTotal(rec), actual: on ? a0 - discAmt(rec, a0) : a0, cq: on ? discPct(rec) : 0, ses }; }, [id, teeth || null]);
+    return { pay: x.data.pay || null, planned: planTotal(rec), actual: cl15Net(rec, a0), cq: on ? discPct(rec) : 0, pm: 1, ses }; }, [id, teeth || null]);
   const full = (id, sessions) => cons.p.evaluate(async ([id, sessions]) => { const j = await api('get', { id }); const r = fromDoc(id, j.data || {}); const a0 = surgActual(r, sessions); return { planned: planTotal(r), actual: (typeof discOn === 'function' && discOn(r)) ? a0 - discAmt(r, a0) : a0 }; }, [id, sessions]);
-  const save = async (id, t, finish = true) => { const q = surgQ(id, finish); q.session.s = t.ses.s; q.session.imp = t.ses.imp; q.actual = t.actual; q.planned = t.planned; q.cq = t.cq; return h.call('surgery', 'surgSave', q) };
+  const save = async (id, t, finish = true) => { const q = surgQ(id, finish); q.session.s = t.ses.s; q.session.imp = t.ses.imp; q.actual = t.actual; q.planned = t.planned; q.cq = t.cq; q.pm = t.pm; return h.call('surgery', 'surgSave', q) };
 
   /* ================= #1 surgery cost from the full stored plan ================= */
   await blk(async () => {
     const id = await mk('آزمایشی جراحی کامل'); const r = await h.call('surgery', 'surgSave', surgQ(id)); const s = SG(id);
     ok(r.ok && s.planned === 51000000 && s.actual === 51000000 && s.diff === 0 && s.settle !== 'pending', '#1 recorded tablet session (50,000,000 / 50,000,000 without the uncover fee): no false difference, total 51,000,000', [r.ok, s.planned, s.actual, s.diff, s.settle]);
-    const g = await h.call('surgery', 'get', { id }); ok(g && g.ok && !(g.data && g.data.pay && ('unc' in g.data.pay || 'gdv' in g.data.pay || 'cash' in g.data.pay)), '#1 the surgery login still gets no money keys', g && g.data && g.data.pay);
+    const g = await h.call('surgery', 'get', { id }); ok(g && g.ok && g.data && g.data.pay && 'unc' in g.data.pay && !('cash' in g.data.pay), '#1 (merge, rcp1) the surgery login gets the uncovery fee it prices with, still no payment schedule; a request without pm (this recorded one) is worked out by the server', g && g.data && g.data.pay);
     ok(r && r.actual === undefined, 'review: the surgery login\'s answer carries no stored amount', r);
     const au = h.sql(`select info from audit where action='surgSave' and target='${id}' order by at desc limit 1`)[0], ai = au ? JSON.parse(au.info) : {};
     const ev = h.sql(`select detail from events where plan='${id}' and kind='surgSave'`).map(v => v.detail).join(' / ');
@@ -68,14 +69,14 @@ try {
       q.record.total = await cons.p.evaluate(d => planTotal(fromDoc('x', d)), q.record.data); q.record.data.updatedAt = new Date(Date.now() + h.off() * 864e5).toISOString(); q.next = 'book'; q.sendId = uuid(); await h.must('consultant', 'queueOpen', { id });
       q.record.data._v = h.sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0].v; await h.must('consultant', 'confirm', q); });
     const t = await tab(id); const r = await save(id, t); const s = SG(id);
-    ok(r.ok && s.total === 48000000 && t.planned !== s.total && s.diff === 0 && s.actual === 48000000 && s.settle !== 'pending', '#1 general discount 3,000,000: the tablet planned ' + t.planned + ' but the server records no difference', [t.planned, t.actual, s.total, s.actual, s.diff, s.settle]);
+    ok(r.ok && s.total === 48000000 && t.planned === s.total && s.diff === 0 && s.actual === 48000000 && s.settle !== 'pending', '#1 (merge, rcp1) general discount 3,000,000: the tablet now prices it (planned ' + t.planned + ') and the server records no difference', [t.planned, t.actual, s.total, s.actual, s.diff, s.settle]);
   });
   let pidPart = '';
   await blk(async () => {
     const id = pidPart = await mk('آزمایشی جراحی ناقص'); const t = await tab(id, ['UR6']); const r = await save(id, t); const s = SG(id), f = await full(id, s.sessions);
-    ok(r.ok && f.planned === s.total && s.actual === f.actual && s.diff === f.actual - s.total && s.diff < 0 && s.settle === 'pending' && s.est === 1, '#1 one of two implants placed: the server amount = the full-record count (uncover fee of the missing implant off too)', [t.actual, t.planned, s.actual, f, s.diff, s.settle, s.est]);
+    ok(r.ok && f.planned === s.total && s.actual === f.actual && s.diff === f.actual - s.total && s.diff < 0 && s.settle === 'pending' && !s.est, '#1 (merge, rcp1) one of two implants placed: the page\'s amount = the full-record count (uncover fee of the missing implant off too), no estimate mark', [t.actual, t.planned, s.actual, f, s.diff, s.settle, s.est]);
     /* reception settles from its own page: the amount is counted again from the full record */
-    h.sql(`update plans set surg=json_set(surg,'$.actual',${t.actual},'$.diff',${t.actual - s.total}) where id='${id}'`); /* as an older tablet record left it */
+    h.sql(`update plans set surg=json_set(surg,'$.actual',${t.actual - 500000},'$.diff',${t.actual - 500000 - s.total},'$.est',1) where id='${id}'`); /* as an older tablet record left it (before rcp1: without the placed implant's uncover fee 500,000) */
     const sd = await staff.p.evaluate(async id => { try { return await api('settleDone', { id, pays: [], refund: null, note: 'آزمون تسویه', by: 'منشی' }) } catch (e) { return { err: e.message } } }, id);
     const s2 = SG(id); ok(sd && sd.ok && s2.actual === f.actual && s2.settledDiff === f.actual - s.total && s2.settle === 'done' && !s2.est, '#1 reception\'s settlement counts the surgery cost again from the full record', [sd, s2.actual, s2.settledDiff, s2.settle]);
     ok(h.sql(`select count(*) n from events where plan='${id}' and kind='fx5ac'`)[0].n === 1, '#1 the recount is in the patient history');
@@ -93,7 +94,7 @@ try {
     const m = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { day: h.today(), plan: id, lines: [{ svc: ct.id, qty: 1, payee: clinic(), init: clinic() }], pays: [] } }); ok(m.ok, '#2 reception saves its own invoice of today first', m);
     const man0 = inv(id)[0]; await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id), man = L.find(v => v.id === man0.id), au = L.filter(v => v.by === 'خودکار' && v.st === 'ok');
     ok(man && man.total === man0.total && JSON.stringify(man.lines) === JSON.stringify(man0.lines) && man.by === 'منشی', '#2 the person\'s invoice is not touched', man);
-    ok(au.length === 1 && au[0].total === 15000000 && au[0].lines.length === 3 && !au[0].lines.some(l => l.svc === ct.id), '#2 the surgery of the same day is on a separate automatic invoice (3 lines, 15,000,000)', au.map(v => [v.total, v.lines.map(l => l.name)]));
+    ok(au.length === 1 && au[0].total === DAY0 && au[0].lines.length === 3 && !au[0].lines.some(l => l.svc === ct.id), '#2 the surgery of the same day is on a separate automatic invoice (3 lines, ' + DAY0 + ')', au.map(v => [v.total, v.lines.map(l => l.name)]));
     /* the accountant corrects that automatic invoice (it becomes a person's invoice); later work of the day goes on a new automatic one, once */
     const a = au[0]; const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk })), discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
     const before = inv(id).filter(v => v.st === 'ok'); ok(e.ok && before.every(v => v.by !== 'خودکار'), '#2 accountant\'s correction: no automatic invoice left that day', before.map(v => v.by));
@@ -106,7 +107,7 @@ try {
   });
   await blk(async () => { /* control: a day without a person's invoice is as before */
     const id = await mk('آزمایشی صورتحساب شاهد'); await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id);
-    ok(L.length === 1 && L[0].by === 'خودکار' && L[0].total === 15000000, '#2 control: one automatic invoice of 15,000,000', L.map(v => [v.by, v.total]));
+    ok(L.length === 1 && L[0].by === 'خودکار' && L[0].total === DAY0, '#2 control: one automatic invoice of ' + DAY0 + '', L.map(v => [v.by, v.total]));
   });
   /* audit2 money W1: a line taken from an automatic invoice keeps its work link (wk), as the page sends it */
   const lnQ = L => L.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, ref: l.ref, wk: l.wk }));
@@ -114,13 +115,13 @@ try {
     const id = await mk('آزمایشی حذف ردیف'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ext = a.lines.find(l => l.name === 'EXT IMPLANT');
     const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines.filter(l => l !== ext)), fr: [{ wk: ext && ext.wk, qty: ext && ext.qty }], discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون کشیدن' } }); /* W1: removed as free on purpose */
     const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }); const L = inv(id).filter(v => v.st === 'ok'), na = L.filter(v => v.by === 'خودکار');
-    ok(e.ok && w.ok && !!ext && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && !L.flatMap(v => v.lines).some(l => l.name === 'EXT IMPLANT') && sum(L) === 10000000 + g2.price, 'review: the removed line stays removed; only the new day work is billed', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
+    ok(e.ok && w.ok && !!ext && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && !L.flatMap(v => v.lines).some(l => l.name === 'EXT IMPLANT') && sum(L) === DAY0 - 5000000 + g2.price, 'review: the removed line stays removed; only the new day work is billed', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
   });
   await blk(async () => { /* review: a person's new form after the automatic invoice reduces it at once */
     const id = await mk('آزمایشی فرم بعد از خودکار'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0];
     const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ(a.lines).map(l => Object.assign(l, { ref: undefined })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم دستی' } });
     const L = inv(id), live = L.filter(v => v.st === 'ok');
-    ok(e.ok && live.length === 1 && live[0].by !== 'خودکار' && sum(live) === 15000000 && L.find(v => v.id === a.id).st === 'void', 'review: the automatic invoice is voided; each line is billed once (15,000,000)', L.map(v => [v.by, v.st, v.total]));
+    ok(e.ok && live.length === 1 && live[0].by !== 'خودکار' && sum(live) === DAY0 && L.find(v => v.id === a.id).st === 'void', 'review: the automatic invoice is voided; each line is billed once (' + DAY0 + ')', L.map(v => [v.by, v.st, v.total]));
   });
   await blk(async () => { /* review: a day before this release keeps the old rule (a person's form stops the automatic invoice) */
     const k0 = h.sql(`select v from kv where k='m1from'`)[0]; ok(k0 && /^\d{4}-\d\d-\d\d$/.test(k0.v), 'review: the release day is kept (kv m1from)', k0);
@@ -142,14 +143,14 @@ try {
     ok(e.ok && nl && ol && nl.svc !== ol.svc, 'R1 #1 setup: tooth ' + k + ' now suggests another service than the person\'s form holds', [e, nl && nl.name, ol && ol.name]);
     const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' });
     const L = inv(id).filter(v => v.st === 'ok'), na = L.filter(v => v.by === 'خودکار'), T = L.flatMap(v => v.lines).filter(l => new RegExp('دندان ' + k + '$').test(l.why || ''));
-    ok(w.ok && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && T.length === 1 && sum(L) === 15000000 + g2.price, 'R1 #1/#7: the tooth stays billed once (on the person\'s form); only the new day work goes on the automatic invoice', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
+    ok(w.ok && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && T.length === 1 && sum(L) === DAY0 + g2.price, 'R1 #1/#7: the tooth stays billed once (on the person\'s form); only the new day work goes on the automatic invoice', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
   });
   await blk(async () => { /* R1 #2: voiding the person's form puts the day's work back on the automatic invoice */
     const id = await mk('آزمایشی ابطال فرم دستی'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0];
     const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ(a.lines).map(l => Object.assign(l, { ref: undefined })), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم دستی' } });
     const H = inv(id).find(v => v.id === e.id); ok(e.ok && H && inv(id).find(v => v.id === a.id).st === 'void', 'R1 #2 setup: the person\'s form voided the automatic invoice');
     const vd = await h.call('accountant', 'finInvVoid', { iid: e.id, note: 'تکراری', by: 'حسابدار تست' }); const L = inv(id).filter(v => v.st === 'ok');
-    ok(vd.ok && vd.auto && L.length === 1 && L[0].by === 'خودکار' && L[0].id === vd.auto && sum(L) === 15000000 && L[0].lines.length === a.lines.length, 'R1 #2: after the void the work is billed again on the automatic invoice (15,000,000)', [vd, L.map(v => [v.by, v.total])]);
+    ok(vd.ok && vd.auto && L.length === 1 && L[0].by === 'خودکار' && L[0].id === vd.auto && sum(L) === DAY0 && L[0].lines.length === a.lines.length, 'R1 #2: after the void the work is billed again on the automatic invoice (' + DAY0 + ')', [vd, L.map(v => [v.by, v.total])]);
     const doc = h.sql(`select doc from fin_inv where id='${vd.auto}'`)[0].doc, dl = doc ? h.sql(`select count(*) n from fin_doc where id='${doc}' and st<>'void'`)[0].n : 0;
     ok(dl === 1, 'R1 #2: the new automatic invoice has its live voucher', doc);
     /* voiding an automatic invoice itself does not rebuild it */
@@ -301,6 +302,7 @@ try {
   await blk(async () => { /* R3 (b): a restore never changes a line that stayed on the automatic invoice (re-priced after the record) */
     const id = await mk('آزمایشی بازگرداندن پس از تعرفه‌ی تازه'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], T = a.lines.filter(l => toothOf(l)), [t1, t2] = T;
     const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', day: a.day, plan: id, lines: lnQ([t2]), discC: 0, discD: 0, parts: 0, pays: [], note: 'یک ایمپلنت' } });
+    h.sql(`update plans set data=json_set(data,'$.s.imp.bp.ko','20,000,000') where id='${id}'`); /* td1 #15 (main): an implant is priced at the patient's plan tariff — the re-price takes the plan's new tariff */
     bump(); let m; try { m = await h.call('manager', 'm43Apply', { after: '' }); } finally { unbump(); }
     const r = inv(id).find(v => v.id === a.id), r1 = toothLines([r], toothOf(t1))[0];
     ok(e.ok && m.ok && T.length === 2 && r1 && r1.amt !== t1.amt, 'R3 (b) setup: the automatic invoice was re-priced after the form took ' + toothOf(t2), [m, t1.amt, r1 && r1.amt]);
@@ -327,9 +329,9 @@ try {
   await blk(async () => {
     const id = await mk('آزمایشی ویرایش صورتحساب'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0]; const L = a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk }));
     let r = await h.call('consultant', 'finInvSave', { by: 'مشاور', inv: { id: a.id, day: a.day, plan: id, lines: L.map(l => Object.assign({}, l, { price: 1000, amtFix: 1000 })), discC: 0, discD: 0, parts: 0, pays: [], note: '' } });
-    let b = inv(id)[0]; ok(r.ok && b.total === 15000000 && b.lines.every((l, i) => l.amt === a.lines[i].amt && l.price === a.lines[i].price), '#4 today\'s automatic invoice: the consultant\'s typed prices are not taken (recorded prices stay)', [r, b.total, b.lines.map(l => l.amt)]);
+    let b = inv(id)[0]; ok(r.ok && b.total === DAY0 && b.lines.every((l, i) => l.amt === a.lines[i].amt && l.price === a.lines[i].price), '#4 today\'s automatic invoice: the consultant\'s typed prices are not taken (recorded prices stay)', [r, b.total, b.lines.map(l => l.amt)]);
     const au = h.sql(`select info from audit where action='finInvSave' and role='consultant' order by at desc limit 1`)[0]; const ai = au ? JSON.parse(au.info) : {};
-    ok(ai.total && ai.total.from === 15000000 && ai.total.to === 15000000 && ai.net && ai.net.from === 15000000 && ai.net.to === 15000000, '#4 change log has the total and net before and after', ai);
+    ok(ai.total && ai.total.from === DAY0 && ai.total.to === DAY0 && ai.net && ai.net.from === DAY0 && ai.net.to === DAY0, '#4 change log has the total and net before and after', ai);
 
     const id2 = await mk('آزمایشی صورتحساب گذشته'); await h.must('surgery', 'surgSave', surgQ(id2)); const c = inv(id2)[0], C = c.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, fee0: l.fee0, why: l.why, price: 1000, wk: l.wk }));
     /* today: reception adds a service with a tariff (typed price ignored) and a service without a tariff (typed amount taken) */
@@ -351,10 +353,10 @@ try {
 
   await blk(async () => { /* review: reception's discount on today's automatic invoice: at most the 5% cash discount */
     const id = await mk('آزمایشی تخفیف منشی'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], L = lnQ(a.lines);
-    let r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: 5000000, discD: 0, parts: 0, pays: [], note: '' } });
-    ok(r.ok === false && inv(id)[0].net === 15000000, 'review: reception cannot give a discount above 5% cash', r);
-    r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: 750000, discD: 0, parts: 0, pays: [], note: '' } });
-    ok(r.ok && inv(id).filter(v => v.st === 'ok').length === 1 && inv(id)[0].net === 14250000, 'review: reception can give the 5% cash discount (no second invoice)', [r, inv(id).map(v => [v.by, v.st, v.net])]);
+    let r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: Math.round(DAY0 * 0.05) + 50000, discD: 0, parts: 0, pays: [], note: '' } });
+    ok(r.ok === false && inv(id)[0].net === DAY0, 'review: reception cannot give a discount above 5% cash (just above the 5% of ' + DAY0 + ')', r);
+    r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: a.id, day: a.day, plan: id, lines: L, discC: Math.round(DAY0 * 0.05), discD: 0, parts: 0, pays: [], note: '' } });
+    ok(r.ok && inv(id).filter(v => v.st === 'ok').length === 1 && inv(id)[0].net === DAY0 - Math.round(DAY0 * 0.05), 'review: reception can give exactly the 5% cash discount (no second invoice)', [r, inv(id).map(v => [v.by, v.st, v.net])]);
   });
   await blk(async () => { /* review: the surgical guide (a system-priced service) is never free-priced */
     const name = 'آزمایشی گاید'; const id = await mk(name, async id => { const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action;
