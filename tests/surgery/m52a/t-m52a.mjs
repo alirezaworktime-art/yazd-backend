@@ -25,7 +25,7 @@ try {
   r = await h.call('staff', 'm52SurgDisc', { id: b1, op: 'on' }); ok(r.ok && r.same === 1 && sg(b1).waived === want, 'a second «on» changes nothing', r);
   r = await h.call('surgery', 'get', { id: b1 }); ok(r.ok && r.surg && r.surg.m52d === undefined && r.surg.waived === undefined, 'the surgery room does not see it', Object.keys(r.surg || {}));
   await h.must('staff', 'toSurgery', { id: b1, payAck: 'ادامه‌ی جراحی در آزمون' }).catch(async () => { await h.must('staff', 'q9Allow', { id: b1, reason: 'جلسه‌ی دوم در آزمون' }); await h.must('staff', 'toSurgery', { id: b1 }) });
-  r = await h.call('surgery', 'surgSave', body(b1, true)); s = sg(b1); ok(r.ok === true && s.waived === want && s.m52d && s.m52d.amt === want && s.sessions.length === 2, 'a later surgery session keeps the discount', { r, w: s.waived, n: (s.sessions || []).length });
+  r = await h.call('surgery', 'surgSave', Object.assign(body(b1, true), { dupOk: 1 })); s = sg(b1); ok(r.ok === true && s.waived === want && s.m52d && s.m52d.amt === want && s.sessions.length === 2, 'a later surgery session keeps the discount', { r, w: s.waived, n: (s.sessions || []).length });
   r = await h.call('staff', 'm52SurgDisc', { id: b1, op: 'off' }); s = sg(b1); ok(r.ok && r.on === 0 && !s.waived && !s.m52d && !/تخفیف/.test(s.waiveNote || ''), '«off» gives it back', { r, w: s.waived, n: s.waiveNote });
   ok(h.sql(`select count(*) c from events where plan='${b1}' and kind='m52SurgDisc'`)[0].c === 2, 'both steps are in the file history');
   // a cheque of the surgery part

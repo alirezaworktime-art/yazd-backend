@@ -41,7 +41,7 @@ try {
   ok(h.sql(`select title from events where plan='${id}' and kind='surgFix' limit 1`)[0].title.includes('مدیر'), 'history: «توسط مدیر اصلاح شد»'); const au = h.sql(`select action, role from audit where target='${id}' and action='surgFix' limit 1`)[0]; ok(au && au.role === 'manager', 'change log has the correction', au);
   // a middle session of two
   const n2 = 'بیمار دو', id2 = await mk(n2); await h.call('surgery', 'surgSave', body(id2, n2, false)); const tk = h.tasks(id2).find(t => t.kind === 'book' && !t.done); if (tk) await h.appt(id2, n2, 'surg', h.today(), tk.id); await h.must('staff', 'toSurgery', { id: id2 });
-  r = await h.call('surgery', 'surgSave', body(id2, n2, true)); ok(r.ok && r.n === 2, 'second patient: two sessions', r); await h.travel(1); const Sb = stock();
+  r = await h.call('surgery', 'surgSave', Object.assign(body(id2, n2, true), { dupOk: 1 })); ok(r.ok && r.n === 2, 'second patient: two sessions', r); await h.travel(1); const Sb = stock();
   r = await h.call('manager', 'surgFix', { id: id2, n: 1, session: body(id2, n2, false).session, actual: plan(id2).sg.actual, sendId: uuid() }); ok(r.ok && plan(id2).sg.sessions.length === 2 && plan(id2).sg.sessions[0].edited && !plan(id2).sg.sessions[1].edited && J(diff(Sb, stock())) === '{}', 'the first of two sessions can be corrected; the second is untouched', r);
   // same day: manager correction, then the assistant edit still works and the store stays right
   const n3 = 'بیمار سه', id3 = await mk(n3); const q3 = body(id3, n3, false); await h.must('surgery', 'surgSave', q3); const Sc = stock();
