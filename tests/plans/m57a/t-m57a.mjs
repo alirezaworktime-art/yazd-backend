@@ -51,7 +51,9 @@ try {
   // ---- (1) All on X Korean
   await openQ(ids[0]);
   v = await p.evaluate(() => { const S = AS(); const k = (SEC.aox.groups || []).flatMap(g => g.items || g.opts || []).map(o => o.k || o)[0] || 'U'; S.aox.sel[typeof k === 'string' ? k : 'U'] = true; recalc(); m11Brands(); const B = k => { const e = document.querySelector(`#brandTotals [data-brand="${k}"]`); return e ? e.disabled + ':' + (e.title || '') : 'none' }; return { aox: m11Aox(AS()), it: B('it'), ko: B('ko'), ir: B('ir'), sw: B('sw'), note: (document.querySelector('[data-sec="aox"] .note') || {}).textContent } });
-  ok(v.aox && v.ko.startsWith('false') && v.it.startsWith('false') && v.ir === 'none' && v.sw === 'none' /* td1: not shown at all */ && /ایتالیایی یا کره‌ای/.test(v.note || ''), 'All on X: Korean and Italian may be chosen, Iranian / Swiss not', v);
+  ok(v.aox && [v.it, v.ko, v.ir, v.sw].every(x => x === 'none') && /فقط برند ایتالیایی/.test(v.note || ''), 'All on X without «کره‌ای هم مجاز» (td2 #3): Italian only, no brand choice', v);
+  v = await p.evaluate(() => { AS().aox.isel['ko:ok'] = true; reSec('aox'); recalc(); m11Brands(); const B = k => { const e = document.querySelector(`#brandTotals [data-brand="${k}"]`); return e ? e.disabled + ':' + (e.title || '') : 'none' }; return { it: B('it'), ko: B('ko'), ir: B('ir'), sw: B('sw'), note: (document.querySelector('[data-sec="aox"] .note') || {}).textContent } });
+  ok(v.ko.startsWith('false') && v.it.startsWith('false') && v.ir === 'none' && v.sw === 'none' /* td1: not shown at all */ && /ایتالیایی یا کره‌ای/.test(v.note || ''), 'All on X with «کره‌ای هم مجاز»: Korean and Italian may be chosen, Iranian / Swiss not', v);
   await p.context().close();
   // surgery day default brand of an All on X fixture
   p = await login('surgery');

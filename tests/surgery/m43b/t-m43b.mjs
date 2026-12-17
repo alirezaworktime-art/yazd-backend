@@ -16,8 +16,8 @@ try {
   let r = await h.call('surgery', 'surgSave', q1); ok(r.ok, 'session recorded and surgery finished', r);
   await h.travel(3);
   const S1 = stock(), P1 = plan(id), T1 = tsig(id), A1 = asig(id), fix = (ses, extra = {}) => ({ id, n: 1, session: ses, actual: planned, sendId: uuid(), ...extra });
-  for (const role of ['surgery', 'staff', 'consultant', 'accountant']) { r = await h.call(role, 'surgFix', fix(body(id, nm, true).session)); ok(r.ok === false, role + ' cannot use the manager correction', r && r.error) }
-  r = await h.call('surgery', 'surgEdit', { ...body(id, nm, true), n: 1 }); ok(r.ok === false && /مهلت/.test(r.error), 'three days later the assistant edit is closed', r);
+  for (const role of ['staff', 'consultant', 'accountant']) { r = await h.call(role, 'surgFix', fix(body(id, nm, true).session)); ok(r.ok === false, role + ' cannot use the surgery correction (td2 #10: the surgery login and the manager can)', r && r.error) }
+  r = await h.call('surgery', 'surgEdit', { ...body(id, nm, true), n: 1 }); ok(r.ok === false && /اصلاح جلسه‌ی جراحی/.test(r.error), 'three days later the same-day edit points to «اصلاح جلسه‌ی جراحی» (td2 #10)', r);
   // same content
   r = await h.call('manager', 'surgFix', fix(body(id, nm, true).session)); ok(r.ok && r.moved === 0, 'manager: correction with the same content', r);
   let P = plan(id); ok(J(diff(S1, stock())) === '{}' && tsig(id) === T1 && asig(id) === A1 && P.queue === P1.queue && P.pros === P1.pros && P.settle === P1.settle, 'nothing moves: stock, follow-ups, appointments, prosthesis, settlement');

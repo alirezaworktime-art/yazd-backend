@@ -10,7 +10,7 @@ try {
   const id = await h.add('بیمار آل آن ایکس'); await h.plan(id, 'بیمار آل آن ایکس');
   let p = await login('consultant'); await p.evaluate(() => pollQ(true)); await W(2500);
   await p.evaluate(() => { show('queue'); renderQ() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200);
-  let v = await p.evaluate(() => { F.brand = 'ir'; const S = AS(); S.aox.sel['0:4'] = true; reSec('aox'); recalc(); const pv = PV(F, 1), T = totals(pv), s = S.aox;
+  let v = await p.evaluate(() => { F.brand = 'ir'; const S = AS(); S.aox.sel['0:4'] = true; S.aox.isel['ko:ok'] = true; /* td2 #3: Korean only with «کره‌ای هم مجاز» */ reSec('aox'); recalc(); const pv = PV(F, 1), T = totals(pv), s = S.aox;
     const rt = rowTotals(pv, SEC.aox), n = aoxPlusN(s); return { n, rIt: rt.flat + rt.brand.it, rKo: rt.flat + rt.brand.ko, rIr: rt.flat + rt.brand.ir, brand: F.brand, chips: [...document.querySelectorAll('#brandTotals [data-brand]')].map(e => e.dataset.brand), it: T.surg.it, ko: T.surg.ko, cb: num(s.ip.cb), kp: num(S.imp.bp.ko), pros: T.pros,
       eff: effBrand(Object.assign({}, F, { brand: 'ref' })), pt: planTotal(Object.assign({}, F, { brand: 'ref' })), ptKo: planTotal(Object.assign({}, F, { brand: 'ko' })), ptIt: planTotal(Object.assign({}, F, { brand: 'it' })) } });
   ok(v.chips.join() === 'it,ko,ref' || v.chips.join() === 'ko,it,ref', 'All on X: only Italian and Korean (and «ارجاع به مشاور») are shown', v);
