@@ -116,7 +116,7 @@ async function m35Back(db, force) {
 }
 async function m35Rows(db, from, to) {
   const X = await m35Ctx(db), { sv, pe, S, P } = X; await m1Init(db);
-  const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by, gdT FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
+  const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by, gdT, cd FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
   /* (a) paper files */
   const A = await m35Arc(db, from, to, X), rows = A.rows, skip = A.skip;
   /* (b) visit bills */
@@ -130,12 +130,14 @@ async function m35Rows(db, from, to) {
     const hasT = v.gdT !== null && v.gdT !== undefined && v.gdT !== '';
     const tag = typeof PK1_TAG !== 'undefined' && gdOf[v.plan] === 't' && (hasT ? Number(v.gdT) > 0 : String(v.note || '').includes(PK1_TAG));
     const T = tag && (v.by === 'خودکار' || v.day >= m1f) ? pk1T(v) : null, tot = T !== null;
-    const discC = Number(v.discC) || 0, discD = Number(v.discD) || 0;
+    /* td2 #8: the cash discount (cd) inside the clinic discount is the clinic's own discount — never part of the consultant's global discount T */
+    const cdA = Math.min(Number(v.discC) || 0, td2CdA(v)), discC = (Number(v.discC) || 0) - cdA, discD = Number(v.discD) || 0;
     const amts = L.map(l => Number(l.amt) || 0), fees = L.map(l => Number(l.fee) || 0);
     let pkT = discC + discD, xC = 0, xD = 0;
     if (tot && v.by !== 'خودکار') { pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
-    const tS = tot ? m35Split(pkT, amts) : amts.map(() => 0), cS = tot ? m35Split(xC, amts) : m35Split(discC, amts), dS = tot ? m35Split(xD, fees) : m35Split(discD, fees);
+    const tS = tot ? m35Split(pkT, amts) : amts.map(() => 0), cS0 = tot ? m35Split(xC, amts) : m35Split(discC, amts), dS = tot ? m35Split(xD, fees) : m35Split(discD, fees);
+    const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(m35Split(cdA, amts)) : cS0;
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';
       const dName = clinic ? (l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name;
       rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: v.pfile || '', svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,

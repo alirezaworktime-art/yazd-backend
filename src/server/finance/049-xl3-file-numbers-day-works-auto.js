@@ -60,7 +60,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     /* audit2 money W7: a work without a service row (sug.wkMiss, or a line left without one) is never billed silently — a lasting warning below */
     const MISS = (sug.wkMiss || []).slice(); (sug.lines || []).forEach(l => { if (l && l.qty > 0 && !l.svc) MISS.push({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }); });
     const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), sl0 = sl.slice(), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.tp && l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff (tp) of a new line */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
-    const ex = (await db.prepare(`SELECT id, no, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
+    const ex = (await db.prepare(`SELECT id, no, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw, cd FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.filter(v => v.by !== 'خودکار');
     /* which recorded line is which: the work link (wk) first, else a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
     const idOf = z => (z && z.wk ? String(z.wk) : xlLineId(z));
@@ -360,7 +360,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     /* audit2 money W1: the lasting warnings of the persons' forms of the day (only written when they change) */
     { const ops = human.map(v => { const t = WKW[v.id] && WKW[v.id].length ? JSON.stringify(WKW[v.id]) : null; return (v.wkw || null) === t ? null : db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, v.id); }).filter(Boolean); if (ops.length) await db.batch(ops); }
     /* audit2 money R2: the automatic invoice as recorded before a person's form first reduced it, and which forms did (by); xv: xlAuto voided it */
-    const m1a = (xv) => { if (!auto) return null; const m = (auto.m1a ? parse(auto.m1a, null) : null) || { by: [], lines: parse(auto.lines, []) || [], discC: Number(auto.discC) || 0, discD: Number(auto.discD) || 0, parts: Number(auto.parts) || 0, note: auto.note || '', pfile: auto.pfile || '' };
+    const m1a = (xv) => { if (!auto) return null; const m = (auto.m1a ? parse(auto.m1a, null) : null) || { by: [], lines: parse(auto.lines, []) || [], discC: Number(auto.discC) || 0, discD: Number(auto.discD) || 0, parts: Number(auto.parts) || 0, note: auto.note || '', pfile: auto.pfile || '', cd: auto.cd || null };
       if (!Array.isArray(m.by)) m.by = []; if (!Array.isArray(m.lines)) m.lines = [];
       if (cut) { human.forEach(v => { if (!m.by.includes(v.id)) m.by.push(v.id); }); /* a line written after the first record is kept too, as recorded */
         const sig = z => [idOf(z), z.svc, z.payee, z.qty, z.amt, z.fee].join('|'), S = new Set(m.lines.filter(Boolean).map(sig)); (parse(auto.lines, []) || []).forEach(z => { if (z && !S.has(sig(z))) m.lines.push(z); }); }
@@ -393,7 +393,9 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     }
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
-    const r = await finInvSave(db, { by: 'خودکار', inv: { id: auto ? auto.id : '', day, plan, lines, discC: auto ? auto.discC : R0 ? Number(R0.discC) || 0 : 0, discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
+    /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — finInvSave's td2 part puts it back, never twice;
+       the manager's rebuild (useTp) / a re-pricing lets a recorded invoice without one get it (_cdRe) */
+    const r = await finInvSave(db, { by: 'خودکار', _cdRe: !!(useTp || reprice), inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - td2CdA(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
     else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and finance/076); W8: never tied to the unit ledger below */
