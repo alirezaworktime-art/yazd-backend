@@ -12,12 +12,14 @@ async function td1Reshare(db, req, role) {
   for (const { id } of results) { const o = await getRow(db, id); const sg = parse(o && o.surg, null) || {};
     const days = [...new Set((sg.sessions || []).filter(s => s && !s.arc && s.at).map(s => tehranDay(s.at)))];
     for (const day of days) { out.days++;
-      const ex = (await db.prepare("SELECT id, by, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(id, day).all()).results;
+      const ex = (await db.prepare("SELECT id, by, lines, cd FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(id, day).all()).results;
       if (ex.some(v => v.by !== 'خودکار')) { out.human++; continue; }
       const sug = await finSuggest(db, { id, day }); if (!sug || !sug.ok) { out.failed++; continue; }
       const auto = ex.find(v => v.by === 'خودکار'), pe = (await db.prepare("SELECT id FROM fin_payee WHERE active=1 AND kind='clinic'").all()).results, cl = pe.length ? pe[0].id : '';
       const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl })));
-      if (auto && key(parse(auto.lines, [])) === want) { out.same++; continue; }
+      /* td2 #8: an automatic invoice of surgery services of a plan with the cash discount, recorded without it, is a change too */
+      const cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && l.name !== TD2_HL() && Number(l.amt) > 0) && await td2CdPlan(db, id));
+      if (auto && key(parse(auto.lines, [])) === want && !cdMiss) { out.same++; continue; }
       out.change++; if (!run) continue;
       try { await xlAuto(db, id, day, by, false, null, true); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
   if (run && out.done) try { await db.batch([kvSet(db, 'td1reshare', JSON.stringify({ at: nowIso(), by, done: out.done, human: out.human }))]); FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }

@@ -6,7 +6,7 @@ const p5CleanSt = st => { const out = {}; if (!st || typeof st !== 'object') ret
 /* who did each unit of a section: {name: [keys]} */
 function p5Who(ses, id) {
   const S = (ses && ses.s) || {}, s = S[id]; if (!s || P5_SOLO.includes(id)) return null;
-  const a1 = ses.by || (ses.sa || {})[id] || ses.asst || '' /* td1 (owner, 2026-12-14): a unit without a «قلم پزشک» mark is the surgeon's, whoever assisted — recorded sessions too */, a2 = (ses.sa2 || {})[id] || '', st = (ses.st || {})[id] || {}, out = {};
+  const a1 = ses.by || (ses.sa || {})[id] || ses.asst || td2Surg() /* td2 (owner, 2026-12-17): a section with nobody named = the default surgeon (finance/197); td1 (owner, 2026-12-14): a unit without a «قلم پزشک» mark is the surgeon's, whoever assisted — recorded sessions too */, a2 = (ses.sa2 || {})[id] || '', st = (ses.st || {})[id] || {}, out = {};
   p5Units(s).forEach(k => { const w = st[k] || a1; if (!w) return; (out[w] = out[w] || []).push(k); });
   if (!ses.by && a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
   return out;
@@ -48,7 +48,7 @@ async function surgSave(db, req) {
   const before = o ? (await db.prepare("SELECT id, kind, due, info, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(id).all()).results : [];
   let r; try {
     /* pa5 (the base): the assistant per unit (st), the session itself, then the re-implant of failed abutments */
-    if (req.session && typeof req.session === 'object') { req.session.st = p5CleanSt(req.session.st); if (!Object.keys(req.session.st).length) delete req.session.st; }
+    if (req.session && typeof req.session === 'object') { req.session.st = p5CleanSt(req.session.st); if (!Object.keys(req.session.st).length) delete req.session.st; td2GbrClean(req.session); /* td2: GBR / GBR* totals per doctor */ }
     r = await surgSave0(db, req);
     if (r && r.ok !== false) await p5AfterSurg(db, req).catch(e => console.error('p5AfterSurg', e && e.message));
   } catch (e) { if (stash) await fx7bUnstash(db, id, stash, false); throw e; }
@@ -281,7 +281,9 @@ async function finSuggest(db, req) {
     r.lines = (r.lines || []).filter(l => !(/^سدیشن/.test(l.name) && l.why === 'سدیشن' && !l.payee && !(M1S && l.wkp)));
     await xl3Init(db); const W = (await db.prepare('SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at').bind(String(req.id), day).all()).results;
     W.forEach(w => { if (!w.sname) return; r.lines.push({ svc: w.svc, name: w.sname, qty: Number(w.qty) || 1, payee: w.doc || '', init: w.init || '', why: 'کار امروز' + (w.note ? ' · ' + w.note : ''), ref: 'w:' + w.id /* the work's own id: the automatic invoice finds its recorded line by it */ }); });
-    const ext = byName('EXT IMPLANT');
+    /* td2 (owner, 2026-12-17: «اسم همه رو بذار نسج سخت»): an extraction is the service «نسج سخت 1» (td2Ext, finance/197) — a day whose extractions were
+       already recorded as «EXT IMPLANT» keeps that work (its recorded units, amounts and shares) */
+    const XN = await td2Ext(db, String(req.id || ''), day), ext = byName(XN);
     /* audit2 money W3: on a day >= m1from the sedation and the extractions of each session stay that session's own lines (never merged with another
        session's, never only the first session's).
        audit2 money W4: an extraction line's key is its session and its payee (the assistant's payee id; an unknown name by its normalised text) — never
@@ -296,11 +298,11 @@ async function finSuggest(db, req) {
       if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: not a paper-course session */
       const sk = wkSK(ses);
       /* audit2 money W7: on a day >= m1from the work stays even without an active service row of its name (svc '' — wkSvcFix, finance/044); its code is the fixed name */
-      const cS = normN('سدیشن 1'), cE = normN('EXT IMPLANT');
+      const cS = normN('سدیشن 1'), cE = normN(XN);
       if (typeof ses.sa === 'string' && ses.sa) { const x = byName('سدیشن 1'), p = payee(ses.sa); if ((x || M1D) && !r.lines.some(l => M1D ? l.wkc === cS && l.wkb === sk : l.svc === x.id)) r.lines.push(Object.assign({ svc: x ? x.id : '', name: x ? x.name : 'سدیشن 1', qty: 1, payee: p ? p.id : '', why: 'سدیشن', wkb: sk, wkp: normN(ses.sa) }, M1D ? { wkc: cS } : {})); }
       const w = p5Who(ses, 'ext'); if (!w || (!ext && !M1D)) continue;
-      const pe1 = td1Tp(parse(o && o.data, {}) || {})('ext'); /* td1 #15: at the plan's extraction tariff */
-      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => M1D ? l.wkc === cE && l.wkb === kb : l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) { e.qty += keys.length; if (M1D) e.wkt = [...new Set(String(e.wkt || '').split(',').filter(Boolean).concat(keys.map(String)))].sort().join(','); } else r.lines.push(Object.assign({ svc: ext ? ext.id : '', name: ext ? ext.name : 'EXT IMPLANT', qty: keys.length, payee: p ? p.id : '', why: 'کشیدن دندان (' + name + ')', wkb: kb, wkp: normN(name) }, M1D ? { wkc: cE, wkt: keys.map(String).sort().join(',') /* audit2 money W13: the teeth of this work (xlAuto: a tooth that moved to another assistant takes its recorded unit with it) */ } : {}, pe1 === '' ? {} : { price: pe1, tp: 1 })); });
+      const pe1 = td1Tp(parse(o && o.data, {}) || {})('ext') || (XN === TD2_EXT ? await td2ExtP(db) : ''); /* td1 #15: at the plan's extraction tariff; td2: else the settings extraction tariff (what the patient pays), never the hard-tissue list price */
+      Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const p = payee(name), kb = M1D ? sk + '.x' + wkH(normN(name)) : sk + '.' + wkH(name); const e = r.lines.find(l => M1D ? l.wkc === cE && l.wkb === kb : l.svc === ext.id && l.payee === (p ? p.id : '')); if (e) { e.qty += keys.length; if (M1D) e.wkt = [...new Set(String(e.wkt || '').split(',').filter(Boolean).concat(keys.map(String)))].sort().join(','); } else r.lines.push(Object.assign({ svc: ext ? ext.id : '', name: ext ? ext.name : XN, qty: keys.length, payee: p ? p.id : '', why: (XN === TD2_EXT ? 'نسج سخت — کشیدن دندان (' : 'کشیدن دندان (') + name + ')', wkb: kb, wkp: normN(name) }, M1D ? { wkc: cE, wkt: keys.map(String).sort().join(',') /* audit2 money W13: the teeth of this work (xlAuto: a tooth that moved to another assistant takes its recorded unit with it) */ } : {}, pe1 === '' ? {} : { price: pe1, tp: 1 })); });
     }
   } catch (e) { console.error('p5 finSuggest', e && e.message); }
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
@@ -402,7 +404,10 @@ MR.asst = async (db, q) => {
   const rows = (await db.prepare(`SELECT id, surg, pros FROM plans WHERE surg IS NOT NULL OR pros IS NOT NULL`).all()).results, A = {}, F = { open: 0, due: 0, re: 0, wait: 0 };
   rows.forEach(o => { const sg = parse(o.surg, null) || {}, pr = parse(o.pros, null);
     (sg.sessions || []).forEach(ses => { const at = ses.savedAt || ses.at || ''; if (!(at >= a && at < b)) return; const S = ses.s || {};
-      Object.keys(S).forEach(id => { if (P5_SOLO.includes(id)) return; const w = p5Who(ses, id); if (!w) return; Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += keys.length + (id === 'gbr' ? gbrExtra({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */; x.ses++; x.pl.add(o.id); }); }); });
+      Object.keys(S).forEach(id => { if (P5_SOLO.includes(id)) return; const g = id === 'gbr' ? td2Gt(ses) : null; /* td2: GBR + GBR* units per doctor of the session's totals */
+        let E; if (g) { const m = {}; g.by.concat(g.sby).forEach(([nm, q]) => { if (nm && q > 0) m[nm] = (m[nm] || 0) + q; }); E = Object.entries(m); }
+        else { const w = p5Who(ses, id); if (!w) return; E = Object.entries(w).filter(([, keys]) => keys.length).map(([name, keys]) => [name, keys.length + (id === 'gbr' ? gbrExtra({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */]); }
+        E.forEach(([name, q]) => { const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += q; x.ses++; x.pl.add(o.id); }); }); });
     ((pr && pr.fails) || []).forEach(f => { if (!f.cont) return; if (f.end) F.re++; else if (f.removed) F.due++; else F.wait++; });
     if (pr && pr.stage === 'fail') F.open++; });
   return { rows: Object.values(A).map(x => ({ by: x.by, sec: x.sec, n: x.n, ses: x.ses, pl: x.pl.size })), fails: F };

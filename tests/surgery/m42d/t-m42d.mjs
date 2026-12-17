@@ -92,7 +92,7 @@ try {
   r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 1 }); ok(r.ok === false, 'session 1 cannot be edited after session 2', r);
   r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 2 }); ok(r.ok && plan(id).sg.sessions.length === 2, 'session 2 (the last) can be edited', r);
   // ---- next day
-  await h.travel(1); r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 2 }); ok(r.ok === false && /مهلت/.test(r.error), 'next day → refused', r);
+  await h.travel(1); r = await h.call('surgery', 'surgEdit', { ...body(id, n1, false), n: 2 }); ok(r.ok === false && /اصلاح جلسه‌ی جراحی/.test(r.error), 'next day → this same-day path refuses and points to «اصلاح جلسه‌ی جراحی» (td2 #10)', r);
   r = await h.call('surgery', 'surgEditList', {}); ok(r.ok && r.items.length === 0, 'next day the list is empty', r.items);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 600)); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

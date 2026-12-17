@@ -14,9 +14,11 @@ async function fx4Bal(db, o) {
 /* what has to be paid (or promised by cheque) before this step */
 /* fx4Short — one definition, contains layers (in the order they run): o3s (finance/183) and pl10 (plans/100) for option 3, M4 (finance/075), fx4 (the
    base), fix6b A2 (finance/057). It is only called while a request is handled, so pl10Opt3 / pl10Pct (plans/100) exist by then. */
-async function fx4Short(db, o, step) {
+/* td2 #7 (owner, 2026-12-17): full = 1 asks what is still owed of the WHOLE surgery part (option 3 too): option 3's agreed % only gates the referral to
+   surgery and the discharge; the rest of the surgery part is still owed and is shown (sheet, cards, badges), never «settled» */
+async function fx4Short(db, o, step, full) {
   /* option 3 (pl10Opt3): before surgery / discharge only the agreed % (pl10Pct, default 70) is asked for, plus an open surgery cost difference at discharge */
-  try { if (o && step !== 'deliv') { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) {
+  try { if (o && step !== 'deliv' && !full) { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as the base does below; plans without parts: the whole plan), rounded to 100,000 like the page */
     const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), pt = d.parts && typeof d.parts === 'object' ? d.parts : null;
     const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
@@ -25,7 +27,7 @@ async function fx4Short(db, o, step) {
     return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* pl10 (the rule before o3s: the % of the whole plan) still answers when the o3s calculation above threw — as the old chain did */
-    try { if (o && step !== 'deliv') { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
+    try { if (o && step !== 'deliv' && !full) { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
   /* M4: the balance is asked with the step (_fx7gate, on a copy of the row), so money paid for services outside the plan does not count for the plan's gate */
   const og = o ? Object.assign({}, o, { _fx7gate: step }) : o;
   /* fx4 (base) */
@@ -131,7 +133,7 @@ function fx4Strip(r) {
   if (r.data && typeof r.data === 'object') { r.data = Object.assign({}, r.data); delete r.data.parts; delete r.data.fx4chg; delete r.data.ctot; delete r.data.ctotAt; delete r.data.q7t; if (r.data.arc && typeof r.data.arc === 'object') { r.data.arc = Object.assign({}, r.data.arc); delete r.data.arc.vt; if (Array.isArray(r.data.arc.visits)) r.data.arc.visits = r.data.arc.visits.map(v => Object.assign({}, v, { cost: 0, paid: 0 })); } }
   if (r.surg && typeof r.surg === 'object') { r.surg = Object.assign({}, r.surg); FX4_SGM.forEach(k => delete r.surg[k]); }
   if (Array.isArray(r.tasks)) r.tasks = r.tasks.map(t => ['collect', 'paylost', 'payok'].includes(t.kind) ? Object.assign({}, t, { info: '' }) : t);
-  delete r.bal;
+  delete r.bal; delete r.owe;
   return r;
 }
 /* layers: fx4 (money stripped for doctor / surgery, balance added for the money roles) + fix6b (finance/057: every answer's data gets its version tag _v; an error there is ignored) */
@@ -141,7 +143,7 @@ async function fx4Post(db, r, action, role) {
     if (action === 'queue') { (r.items || []).forEach(fx4Strip); if (Array.isArray(r.tasks)) fx4Strip(r); }
     else fx4Strip(r);
   }
-  else if ((action === 'get' || action === 'pdfFull') && FX4_MONEYR[role] && r.id) { const o = await getRow(db, r.id); if (o) r.bal = await fx4Bal(db, o); }
+  else if ((action === 'get' || action === 'pdfFull') && FX4_MONEYR[role] && r.id) { const o = await getRow(db, r.id); if (o) { r.bal = await fx4Bal(db, o); try { r.owe = await td2Owe(db, o, r.bal); } catch (e) { console.error('td2 owe', e && e.message); } } } /* td2 #9: owed now / credit for the file header (finance/186) */
   try { if (r && r.ok !== false) { const tag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
     if (action === 'queue') (r.items || []).forEach(it => tag(it.data)); else tag(r.data); } } catch (e) { }
   return r;

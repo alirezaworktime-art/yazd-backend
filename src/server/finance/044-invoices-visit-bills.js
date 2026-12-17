@@ -26,6 +26,9 @@ async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await 
      warnings xlAuto writes on a person's form (a linked work that is gone, or more units held than were done); additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN fr TEXT').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN wkw TEXT').run(); } catch (e) { }
+  /* td2 #8: cd — the 5% cash discount an automatic invoice holds inside its clinic discount ({a: amount, b: the surgery amount it was taken of, p: %});
+     written by finInvSave's td2 part, carried by a person's save; additive, idempotent */
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cd TEXT').run(); } catch (e) { }
   await wkuInit(db); /* audit2 money W8: the per-unit price ledger (backup / import / bkInit) */
   M1_INIT = true; }
 /* audit2 money W8 (fa1-d; owner: a recorded amount never changes by itself). wk_unit — the per-unit frozen price ledger of the works of a day >= m1from:
@@ -504,6 +507,18 @@ function pk1T(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Numb
   if (v.by === 'خودکار') return D;
   const n = String(v.note || ''), i = n.lastIndexOf(PK1_TAG); if (i < 0) return null; const m = /^(?: \((.*)\))?: (\d+)(?= · |$)/.exec(n.slice(i + PK1_TAG.length));
   return m ? Math.max(0, Math.min(D, Number(m[2]))) : null; }
+/* td2 #8: the cash discount of a plan for its automatic invoices — {pct, cap}: after the surgery day reception's «نقد جراحی با تخفیف» (surg.m52d: its
+   amount is the cap), else a plan whose terms give the page's cash discount (j1DiscOn: 100% cash of the surgery part, the consultant's or reception's
+   «نقدی کامل»); option 3 never has one. null = none */
+async function td2CdPlan(db, plan) { const o = await getRow(db, plan); if (!o) return null; const d = parse(o.data, {}) || {}, sg = parse(o.surg, {}) || {};
+  if (pl10Opt3(d)) return null;
+  if (sg.m52d && typeof sg.m52d === 'object' && Number(sg.m52d.amt) > 0) return { pct: Number(sg.m52d.pct) > 0 ? Number(sg.m52d.pct) : 5, cap: Number(sg.m52d.amt) };
+  if (j1DiscOn(d, Number(o.total) || 0)) { const pct = j1Pct(d.pay || {}); return pct > 0 ? { pct, cap: null } : null; }
+  return null; }
+const TD2_CDRE = / ?· ?تخفیف نقدی [\d.]+٪: \d+|^تخفیف نقدی [\d.]+٪: \d+ ?·? ?/g;
+const TD2_HL = () => typeof TD1_HL !== 'undefined' ? TD1_HL : 'هیلینگ امانی'; /* the healing deposit (surgery/196) is refunded on return: never discounted */
+/* the cash discount amount an invoice row holds (its cd), 0 = none */
+const td2CdA = v => { if (!v || !v.cd) return 0; const c = typeof v.cd === 'string' ? parse(v.cd, null) : v.cd; return c && typeof c === 'object' ? Math.max(0, Number(c.a) || 0) : 0; };
 /* which recorded line is which: a day work by its own id, an implant by its tooth (xlAuto and the cover of a person's form) */
 function xlLineId(l) { if (!l) return ''; if (l.ref) return String(l.ref); const m = /\| دندان (\S+)/.exec(String(l.why || '')); return m ? 't:' + m[1] : ''; }
 /* gbr1: GBR units beyond one on a tooth (surgery day, s.icnt['gn:UR6'] = '2' → 1 extra; at most 20 per tooth; only teeth still selected) */
@@ -528,6 +543,24 @@ function td1Tp(d) { const PS = (d && d.s && typeof d.s === 'object') ? d.s : {};
 function gbrUnits(x, k) { const ic = (x && x.icnt) || {}; return Math.max(1, Math.round(Number(String(ic['gn:' + k] || '').replace(/[^0-9]/g, '')) || 0)); }
 function gbrStar(x, keys) { if (!x || !x.icnt || typeof x.icnt !== 'object') return 0; const sel = keys || (Array.isArray(x.sel) ? x.sel : Object.keys(x.sel || {}).filter(k => x.sel[k])); let n = 0;
   for (const k of sel) { const v = Math.round(Number(String(x.icnt['gs:' + k] || '').replace(/[^0-9]/g, '')) || 0); if (v > 0) n += Math.min(v, gbrUnits(x, k)); } return n; }
+/* td2 (owner, 2026-12-17): surgery-day GBR without a tooth chart — the session's totals of GBR (n) and GBR* «ستاره‌دار» (s), and how many of each every
+   doctor did: ses.s.gbr.gt = { n, s, by: { doctor: count }, sby: { doctor: count } } (the section's cnt = n + s, so the price is (n + s) × the GBR tariff).
+   td2Gt(ses) → { n, s, by: [[doctor, count]], sby: [[doctor, count]] } with what no doctor was given added to the surgeon (ses.by); null = an older session
+   (teeth + icnt gn: / gs:, billed as before). td2GtClean(gt) → the stored shape (whole numbers, at most 40 of each kind, 12 doctors) or null. */
+const TD2_GMAX = 40;
+const td2N = v => Math.max(0, Math.min(TD2_GMAX, Math.round(Number(toEnD(String(v == null ? '' : v)).replace(/[^0-9]/g, '')) || 0)));
+function td2GtClean(g) { if (!g || typeof g !== 'object' || Array.isArray(g)) return null; const n = td2N(g.n), s = td2N(g.s);
+  const map = (m, tot) => { const o = {}; let left = tot; for (const [k0, v] of Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {}).slice(0, 12)) { const k = tcut(k0, 60), q = Math.min(left, td2N(v)); if (!k || q <= 0) continue; o[k] = (o[k] || 0) + q; left -= q; } return o; };
+  return { n, s, by: map(g.by, n), sby: map(g.sby, s) }; }
+function td2Gt(ses) { const x = ses && ses.s && ses.s.gbr, g = x && td2GtClean(x.gt); if (!g) return null; const sur = tcut(ses.by, 60);
+  const L = (m, tot) => { const E = Object.entries(m).filter(([, q]) => q > 0), left = tot - E.reduce((a, [, q]) => a + q, 0); if (left > 0) { const e = E.find(([k]) => k === sur); if (e) e[1] += left; else E.push([sur, left]); } return E; };
+  return { n: g.n, s: g.s, by: L(g.by, g.n), sby: L(g.sby, g.s) }; }
+/* the section of a session that carries gt, made consistent for every other reader: no teeth, no jaw counts, no per-tooth GBR counts, cnt = n + s */
+function td2GbrClean(ses) { try { const x = ses && ses.s && typeof ses.s === 'object' ? ses.s.gbr : null; if (!x || typeof x !== 'object' || x.gt === undefined) return;
+  const g = td2GtClean(x.gt); if (!g || !(g.n + g.s)) { delete x.gt; if (g) { x.cnt = ''; x.sel = []; } return; }
+  x.gt = g; x.sel = []; x.jc = { U: '', L: '' }; x.cnt = String(g.n + g.s);
+  if (x.icnt && typeof x.icnt === 'object') Object.keys(x.icnt).forEach(k => { if (/^g[ns]:/.test(k)) delete x.icnt[k]; });
+  if (ses.st && ses.st.gbr) { delete ses.st.gbr; if (!Object.keys(ses.st).length) delete ses.st; } } catch (e) { console.error('td2 gbr', e && e.message); } }
 /* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
    base) + m11 (surgery/127: the pontics of that day's surgery sessions get one pontic line for the surgeon; an error there is swallowed) */
 /* audit2 money (owner decision 2026-12-14, «یک دندان، یک ردیف»): on a day >= m1from a tooth (or sinus side / quadrant / area / impacted tooth) recorded with
@@ -535,7 +568,7 @@ function gbrStar(x, keys) { if (!x || !x.icnt || typeof x.icnt !== 'object') ret
    (so it is never billed twice) and a lasting warning names it — the manual fix (owner «هشدار + اصلاح دستی»). A new implant of a tooth: the same; a
    re-implant after a failure (rs ≠ new) is a deliberate second fixture and stays. The same work of the tooth on an EARLIER day: billed as recorded, only a
    warning (owner, 2026-12-14: «فقط هشدار»). a2Dedup(sg, day) → { M: session → its copy without the repeats, W: warnings }; a pure function of the record. */
-const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'کشیدن دندان', pon: 'پوینتیک' };
+const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'نسج سخت (کشیدن دندان)', pon: 'پوینتیک' };
 /* verifier round 1 (F1): the repeat a person's form holds is the one that stays (so the form never holds a work the day left out while the other
    session's copy is billed again); held: the work ids the live forms of the day link (a2Held). Each section's work code as finSuggest names it. */
 const A2_SVC = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز 1' : 'سینوس بسته', alv: () => 'آلوئولوپلاستی', fgg: () => 'FGG', surg: () => 'دندان نهفته', ext: () => 'EXT IMPLANT', pon: () => 'پوینتیک' };
@@ -554,6 +587,9 @@ function a2Dedup(sg, day, held) {
   const JC = {}; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const X = ses.s || {};
     Object.keys(A2_SEC).forEach(id => { const jc = (X[id] || {}).jc || {}; ['U', 'L'].forEach(j => { if (!(parseInt(toEnD(String(jc[j] == null ? '' : jc[j])), 10) > 0)) return; const q = id + '|' + j;
       if (JC[q]) W.push('«' + A2_SEC[id] + '» با تعداد فک ' + (j === 'U' ? 'بالا' : 'پایین') + ' در جلسه‌ی ' + fa(ses.n || i + 1) + ' و جلسه‌ی ' + fa(JC[q]) + ' همان روز ثبت شده؛ هر دو حساب شد — اگر تکراری است، دستی اصلاح کنید'); else JC[q] = ses.n || i + 1; }); }); });
+  /* td2: GBR / GBR* recorded as totals (no teeth) in two sessions of the same day — both billed, a lasting warning asks the accountant to check */
+  { const GT = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const g = td2Gt(ses); if (g && g.n + g.s > 0) GT.push(ses.n || i + 1); });
+    if (GT.length > 1) W.push('«GBR» با تعداد کل در جلسه‌های ' + GT.map(fa).join(' و ') + ' همان روز ثبت شده؛ همه حساب شد — اگر تکراری است، دستی اصلاح کنید'); }
   const OC = {}, ord = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at) return; const d = tehranDay(ses.at); if (d > day) return; const R = keysOf(ses);
     if (d < day) { R.forEach(([id, , k]) => { const q = id + '|' + k; if (!prev[q]) prev[q] = jd(ses); }); return; }
     R.forEach(([id, f, k]) => { const q = id + '|' + k; if (!OC[q]) { OC[q] = []; ord.push(q); } OC[q].push({ ses, i, id, f, k }); }); });
@@ -591,14 +627,16 @@ async function finSuggest0(db, req) {
   /* td1 #15: price — the patient's plan tariff of the line (tp); a line with another price is a line of its own */
   const TP = td1Tp(d), out = [], add = (svc, qty, who, why, wkb, wkp, price) => { const x = byName(svc); if (!qty || (!x && !M1D)) return; const sid = x ? x.id : '', c = normN(svc), pr = price === undefined || price === null ? '' : price;
     const e = out.find(l => (M1D ? l.wkc === c : l.svc === sid) && l.payee === (who ? who.id : '') && (!M1D || (l.wkb === wkb && l.wkp === wkP(wkp))) && (l.price === undefined ? '' : l.price) === pr); if (e) e.qty += qty; else out.push(Object.assign({ svc: sid, name: x ? x.name : svc, qty, payee: who ? who.id : '', why, wkb, wkp: wkP(wkp) }, M1D ? { wkc: c } : {}, pr === '' ? {} : { price: pr, tp: 1 })); };
-  const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
+  const surgeon0 = payee(s.surgeon) || payee(TD2_SURG0) /* td2: the default surgeon */ || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   const DD = M1D ? a2Dedup(sg, day, await a2Held(db, o.id, day)) : null; /* audit2 money: one tooth, one record (a2Dedup) */
   for (const ses0 of (sg.sessions || [])) { const ses = DD && ses0 && DD.M.get(ses0) || ses0;
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
     surgeon =payee(ses.by) || surgeon0; const sk = wkSK(ses); /* audit2 money W1 R2: the session's own key (the work identity of its lines) */
     const BR = { it: 'هزینه جراحی ایتالیایی', ko: 'هزینه جراحی کره ای', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' }; /* m43c: every brand group on its own row */
-    Object.entries(ses.imp || {}).forEach(([k, m]) => { const nm = BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای', x0 = byName(nm), x = x0 || (M1D ? null : byName('هزینه جراحی کره ای')); if (!x && !M1D) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
-      const g0 = (m && (m.g || m.br)) || sg.brand || '', spT = ((((d.s || {}).imp || {}).sp) || []), pp = rs === 'new' && !(Array.isArray(spT) ? spT.includes(k) : spT && spT[k]) ? TP('imp', 'bp:' + g0) : ''; /* td1 #15: an ordinary new implant at the plan's brand tariff */
+    const AX = (S0 => { const x = S0.aox; return x && typeof x === 'object' ? td2On(x.sel) : []; })(ses.s || {}); /* td2 #3: an All on X fixture without a price group (typed by hand) → td2AoxG, never the plan's other brand */
+    const AXP = td2AoxPrices(d, ses.s || {}, ses.imp || {}, TP) || {}; /* td2 #3: «کره‌ای هم مجاز» — each Plus base at the price surgActual charges */
+    Object.entries(ses.imp || {}).forEach(([k, m0]) => { const m = AX.includes(k) && !BR[(m0 && (m0.g || m0.br)) || ''] ? Object.assign({}, m0, { g: td2AoxG(d, sg) }) : m0; const nm = BR[(m && (m.g || m.br)) || ''] || BR[sg.brand || ''] || 'هزینه جراحی کره ای', x0 = byName(nm), x = x0 || (M1D ? null : byName('هزینه جراحی کره ای')); if (!x && !M1D) return; const rs = m && XL_RS[m.rs] ? m.rs : 'new';
+      const g0 = (m && (m.g || m.br)) || sg.brand || '', spT = ((((d.s || {}).imp || {}).sp) || []), pp = rs === 'new' && !(Array.isArray(spT) ? spT.includes(k) : spT && spT[k]) ? (AXP[k] !== undefined ? AXP[k] : TP('imp', 'bp:' + g0)) : ''; /* td1 #15: an ordinary new implant at the plan's brand tariff */
       /* audit2 money W7: the brand row asked for is the work code; without an active row of it the recorded line's service is kept (wkSvcFix), the
          Korean row is only the last fallback (with a warning) */
       out.push(Object.assign({ svc: x ? x.id : '', name: x ? x.name : nm, qty: 1, payee: surgeon ? surgeon.id : '', ...(pp === '' ? {} : { price: pp, tp: 1 }), fee0: rs === 'new' ? 0 : 1, wkb: sk, wkp: wkP(ses.by), why: XL_RS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + xlSize(m) + ' | دندان ' + k }, M1D ? { wkc: normN(nm), wkf: x0 ? '' : normN('هزینه جراحی کره ای') } : {})); });
@@ -606,7 +644,9 @@ async function finSuggest0(db, req) {
     /* td1 (owner, 2026-12-14) + audit2 money: each doctor's share of a section is its own work — the surgeon's share keeps the session key (as before),
        another doctor's gets the session key + .x<his name> (as the extraction lines, finance/024); wkp = the name the payee was found by */
     const kbOf = w => !M1D || !w || !surgeon || w.id === surgeon.id ? sk : sk + '.x' + wkH(normN(w.name)), wpOf = w => !w || !surgeon || w.id === surgeon.id ? ses.by : w.name;
-    if (cnt('gbr')) { const st = gbrStar(S.gbr); td1Shares(ses, 'gbr', cnt('gbr') + gbrExtra(S.gbr) - st, surgeon, payee, K => K.length + gbrExtra({ sel: K, icnt: (S.gbr || {}).icnt }) - gbrStar(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr'))); if (st) add(TD1_STAR, st, surgeon, 'GBR ستاره‌دار (جراح)', kbOf(surgeon), wpOf(surgeon), TP('gbr')); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
+    const G2 = td2Gt(ses); /* td2: the session's GBR / GBR* totals split per doctor (no teeth); each doctor's units are his work, the starred ones «GBR ستاره‌دار» */
+    if (G2) { G2.by.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr')); }); G2.sby.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add(TD1_STAR, q, w, 'GBR ستاره‌دار', kbOf(w), wpOf(w), TP('gbr')); }); }
+    else if (cnt('gbr')) { const st = gbrStar(S.gbr); td1Shares(ses, 'gbr', cnt('gbr') + gbrExtra(S.gbr) - st, surgeon, payee, K => K.length + gbrExtra({ sel: K, icnt: (S.gbr || {}).icnt }) - gbrStar(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr'))); if (st) add(TD1_STAR, st, surgeon, 'GBR ستاره‌دار (جراح)', kbOf(surgeon), wpOf(surgeon), TP('gbr')); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
     const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; const sinW = re => { const K = sin.filter(k => re.test(k)), ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { sin: Object.assign({}, S.sin, { sel: [], isel: K }) }) }); return td1Shares(ses2, 'sin', K.length, surgeon, payee); }; /* td1 #15 (owner, 2026-12-14): one line per side (×count), as the plan prices it */
     const td1U = id => { const x = S[id]; if (!x) return 0; const on = v => Array.isArray(v) ? v.length : Object.values(v || {}).filter(Boolean).length; return cnt(id) + on(x.isel); }; /* units of a section: teeth / quadrants / areas (+ jaw counts) */
     sinW(/^o/).forEach(([w, q]) => add('سینوس باز 1', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'o'))); sinW(/^c/).forEach(([w, q]) => add('سینوس بسته', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'c')));
@@ -614,7 +654,7 @@ async function finSuggest0(db, req) {
     { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
       for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); td1Shares(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w) + (M1D ? '.k' + kd : ''), wpOf(w), TP('surg', kd))); } /* merge review: each kind its own work (a canine never takes a wisdom tooth's recorded unit) */
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); td1Shares(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
-    if (Number(ses.hl) > 0) add(TD1_HL, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh')); /* td1 #16: the healings closed, clinic income, refunded on return (surgery/196); audit2: the session's own work */
+    if (Number(ses.hl) > 0) add(TD1_HL, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || ''); /* td2: no plan tariff → the settings «هیلینگ · هر واحد» */ /* td1 #16: the healings closed, clinic income, refunded on return (surgery/196); audit2: the session's own work */
     if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری', sk, ses.by); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
@@ -684,7 +724,7 @@ async function finInvCalc(db, x) {
    payments, and after the base drops the cache FX7_X and fixes transfers; invoices (the base) writes the invoice, its document and the payments. */
 async function finInvSave(db, req, role) {
   if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
-  try { if (req && req.inv && typeof req.inv === 'object') delete req.inv.gdT; } catch (e) { } /* audit2 money R2: gdT is written by pk1 only */
+  try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
   /* pk4: the automatic invoice drops the price — put the typed amount of a prosthesis session (or 0 for a redo) back */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && Array.isArray(x.lines)) x.lines.forEach(l => { const m = /#pk4:amt=(\d+)/.exec(String(l && l.why || '')); if (m) { const a = Number(m[1]), q = Math.max(1, Number(l.qty) || 1); l.price = Math.round(a / q); l.amtFix = a; if (!a) l.fee0 = 1; } }); } catch (e) { console.error('pk4 finInvSave', e && e.message); }
   /* pk2: the automatic invoice drops the price — put the typed re-implant tariff back by tooth */
@@ -704,6 +744,22 @@ async function finInvSave(db, req, role) {
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; const base = String(x.note || '').replace(new RegExp(' · ' + PK1_TAG + '[^·]*'), '').trim();
       x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + PK1_TAG + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
+  /* td2 #8 (owner, 2026-12-17): the 5% cash discount of a patient who paid the surgery part 100% cash is a negative «تخفیف نقدی» row of the automatic
+     invoice — part of its clinic discount (doctor shares untouched), so the invoices add up to what the patient paid. Taken of the surgery services of the
+     invoice (less the consultant's global discount on it), cumulative over the plan's live invoices: all invoices together hold the page's rounded
+     discount of all their surgery amounts (one plan, one rounding); xlAuto passes the clinic discount without the invoice's old cash discount. A recorded
+     automatic invoice without it gets it only from the manager's rebuild (_cdRe); a new one, or one that holds it, always. */
+  try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) { await m1Init(db);
+    const o0 = x.id ? await db.prepare('SELECT cd FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
+    if (!o0 || o0.cd || req._cdRe) { const P = await td2CdPlan(db, x.plan);
+      x.note = String(x.note || '').replace(TD2_CDRE, '').trim();
+      if (P) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) {
+        const sb = c.lines.filter(l => l.cat === 's' && l.name !== TD2_HL()).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
+        if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>?").bind(x.plan, String(x.id || '')).all()).results || []).map(v => parse(v.cd, null)).filter(v => v && typeof v === 'object');
+          const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
+          let cum = j1Rnd((ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);
+          const room = Math.max(0, c.total - pAmt(x.discC) - pAmt(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
+          x.cd = { a, b: base, p: P.pct }; if (a > 0) { x.discC = pAmt(x.discC) + a; x.note = (x.note ? x.note + ' · ' : '') + 'تخفیف نقدی ' + P.pct + '٪: ' + a; } } } } } } } catch (e) { console.error('td2 cd finInvSave', e && e.message); }
   /* M5 / M7 */
   await fx7Init(db); const x = req.inv || {};
   const e = fx7AmtList(x.pays, 'دریافت') || fx7AmtErr(x.discC, 'تخفیف کلینیک') || fx7AmtErr(x.discD, 'تخفیف پزشک') || fx7AmtErr(x.parts, 'فروش قطعات'); if (e) return { ok: false, error: e };
@@ -846,11 +902,13 @@ async function finInvSave(db, req, role) {
     const R = new Set(); c.lines.forEach(l => { const k = xlLineId(l); if (k && !cid.has(k) && (o1.has(k) || (cur && !cur.has(k)))) R.add(k); }); rt = JSON.stringify([...R]); }
   /* audit2 money R2: m1a (see m1Init) is kept on every save; a person's form that replaces the automatic invoice in place keeps that invoice as recorded
      ({self:1}), so voiding the form restores it. gdT: an automatic save takes pk1's amount; a person's save keeps the recorded one */
-  const m1a = req.by !== 'خودکار' && old && old.by === 'خودکار' ? JSON.stringify(Object.assign({ by: [] }, old.m1a ? parse(old.m1a, {}) || {} : { lines: parse(old.lines, []) || [], discC: Number(old.discC) || 0, discD: Number(old.discD) || 0, parts: Number(old.parts) || 0, note: old.note || '', pfile: old.pfile || '' }, { self: 1 }))
+  const m1a = req.by !== 'خودکار' && old && old.by === 'خودکار' ? JSON.stringify(Object.assign({ by: [] }, old.m1a ? parse(old.m1a, {}) || {} : { lines: parse(old.lines, []) || [], discC: Number(old.discC) || 0, discD: Number(old.discD) || 0, parts: Number(old.parts) || 0, note: old.note || '', pfile: old.pfile || '', cd: old.cd || null }, { self: 1 }))
     : old ? old.m1a || null : null;
   const gdT = req.by === 'خودکار' ? (x.gdT !== undefined && x.gdT !== null && x.gdT !== '' ? Number(x.gdT) || 0 : null) : old ? (old.gdT !== undefined && old.gdT !== null && old.gdT !== '' ? Number(old.gdT) : old.by === 'خودکار' && String(old.note || '').includes(PK1_TAG) ? pk1T(old) : null) : null;
-  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?)`)
-    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null));
+  /* td2 #8: cd — an automatic save takes the td2 part's amount; a person's save keeps the recorded one */
+  const cdV = req.by === 'خودکار' ? (x.cd && typeof x.cd === 'object' ? JSON.stringify(x.cd) : null) : old ? old.cd || null : null;
+  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw,cd) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?,?)`)
+    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null, cdV));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await posInit(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
   const pays = (Array.isArray(x.pays) ? x.pays : []).slice(0, 20);

@@ -36,9 +36,9 @@ async function finInit(db) {
       FIN_SVC.forEach(([n, c, p, rule], i) => ops.push(db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('sv' + i, n, c, p, rule || 'doctor', i)));
       for (const [n, k] of FIN_PAYEE) { if (k !== 'doctor') continue; for (const i in FIN_FEE_STD) ops.push(db.prepare('INSERT OR IGNORE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv' + i, pid[n], FIN_FEE_STD[i]));
         (FIN_FEE_PROS[n] || []).forEach((v, j) => { if (v) ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv' + (14 + j), pid[n], v)); }); }
-      ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv3', pid['د.علوی کیا'], 40000000));
-      ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv33', pid['آسایش'], 6000000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv33', pid['کارگر'], 6000000),
-        db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv38', pid['کارگر'], 4500000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv43', pid['مرتضی پور'], 1600000));
+      ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv3', pid['د.علوی کیا'], 4000000));
+      ops.push(db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv33', pid['آسایش'], 600000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv33', pid['کارگر'], 600000),
+        db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv38', pid['کارگر'], 450000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv43', pid['مرتضی پور'], 160000));
       for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
     }
   }

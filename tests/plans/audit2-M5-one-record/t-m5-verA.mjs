@@ -60,17 +60,17 @@ try {
   });
   /* S4: known gap: extraction LL7 removed (kept T: record), price x3, LL7 re-added (no rebuild), then a person's form saved from finSuggest; then rebuild */
   await blk(async () => {
-    const id = await mk('آزمایشی وA چهار'), E = svc('EXT IMPLANT'), P0 = Number(E.price); await h.must('surgery', 'surgSave', surgQ(id));
+    const id = await mk('آزمایشی وA چهار'), E = svc('نسج سخت 1') /* td2: extractions are «نسج سخت 1» */, P0 = Number(E.price); await h.must('surgery', 'surgSave', surgQ(id));
     try { h.sql(`update fin_svc set price=${P0 * 3} where id='${E.id}'`);
       let sg = sesOf(id); sg.sessions[sg.sessions.length - 1].s.ext.sel = []; putSurg(id, sg); await trig(id);
       console.log('S4 recs after removal', recs(id).map(r => r.k));
       sg = sesOf(id); sg.sessions[sg.sessions.length - 1].s.ext.sel = ['LL7']; putSurg(id, sg);
-      const S = (await h.call('accountant', 'finSuggest', { id, day: h.today() })).lines || []; const ex = S.filter(l => /EXT/.test(l.name));
+      const S = (await h.call('accountant', 'finSuggest', { id, day: h.today() })).lines || []; const ex = S.filter(l => /EXT|نسج سخت 1/.test(l.name));
       const e = await accSave({ day: h.today(), plan: id, lines: lnQ(ex), note: 'فرم کشیدن' });
-      const fm = live(id).filter(v => v.by !== 'خودکار').flatMap(v => v.lines).filter(l => /EXT/.test(l.name));
+      const fm = live(id).filter(v => v.by !== 'خودکار').flatMap(v => v.lines).filter(l => /EXT|نسج سخت 1/.test(l.name));
       console.log('S4 form', e.ok || e.error, fm.map(l => [l.wk, l.qty, amtOf(l)]), 'units', units(id).filter(u => /x/.test(u.wk)));
       await trig(id);
-      const all = byName(live(id), /EXT/); const s1 = all.reduce((a, l) => a + amtOf(l), 0);
+      const all = byName(live(id), /EXT|نسج سخت 1/); const s1 = all.reduce((a, l) => a + amtOf(l), 0);
       ok(all.reduce((a, l) => a + l.qty, 0) === 1 && s1 === P0, 'S4: LL7 re-added and billed by a form: recorded ' + P0, { s1, all: all.map(l => [l.wk, l.qty, amtOf(l)]), recs: recs(id).map(r => r.k), units: units(id).filter(u => /x/.test(u.wk)) });
     } finally { h.sql(`update fin_svc set price=${P0} where id='${E.id}'`); }
   });

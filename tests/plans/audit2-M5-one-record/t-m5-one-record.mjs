@@ -40,20 +40,20 @@ try {
   });
   /* ===== D2-2: an extraction tooth removed and done again after the list price changed: its tooth record comes back ===== */
   await blk(async () => {
-    const id = await mk('آزمایشی ر۵ کشیدن برگشتی'), E = svc('EXT IMPLANT'), P0 = Number(E.price); await h.must('surgery', 'surgSave', surgQ(id));
-    const e0 = nSvc(live(id), /EXT/), s0 = live(id).flatMap(v => v.lines).filter(l => l.svc === E.id).reduce((a, l) => a + amtOf(l), 0);
+    const id = await mk('آزمایشی ر۵ کشیدن برگشتی'), E = svc('نسج سخت 1') /* td2: extractions are «نسج سخت 1» */, P0 = Number(E.price); await h.must('surgery', 'surgSave', surgQ(id));
+    const e0 = nSvc(live(id), /EXT|نسج سخت 1/), s0 = live(id).flatMap(v => v.lines).filter(l => l.svc === E.id).reduce((a, l) => a + amtOf(l), 0);
     ok(e0 === 1 && s0 === P0, 'D2-2 setup: LL7 extracted, billed at ' + P0, [e0, s0]);
     try { h.sql(`update fin_svc set price=${P0 * 3} where id='${E.id}'`);
       const sg = sesOf(id), x = sg.sessions[sg.sessions.length - 1].s.ext; x.sel = []; putSurg(id, sg); await trig(id);
-      ok(nSvc(live(id), /EXT/) === 0, 'D2-2: LL7 removed — no extraction billed', nSvc(live(id), /EXT/));
+      ok(nSvc(live(id), /EXT|نسج سخت 1/) === 0, 'D2-2: LL7 removed — no extraction billed', nSvc(live(id), /EXT|نسج سخت 1/));
       const sg2 = sesOf(id); sg2.sessions[sg2.sessions.length - 1].s.ext.sel = ['LL7']; putSurg(id, sg2); await trig(id);
       const s1 = live(id).flatMap(v => v.lines).filter(l => l.svc === E.id).reduce((a, l) => a + amtOf(l), 0);
-      ok(nSvc(live(id), /EXT/) === 1 && s1 === P0 && recN(id) === 0, 'D2-2: LL7 done again — back at its recorded ' + P0 + ' (not today\'s ' + P0 * 3 + '), record used once', [s1, recN(id)]);
+      ok(nSvc(live(id), /EXT|نسج سخت 1/) === 1 && s1 === P0 && recN(id) === 0, 'D2-2: LL7 done again — back at its recorded ' + P0 + ' (not today\'s ' + P0 * 3 + '), record used once', [s1, recN(id)]);
     } finally { h.sql(`update fin_svc set price=${P0} where id='${E.id}'`); }
   });
   /* ===== D2-3: an assistant's two extracted teeth all taken out (the work leaves the day), the tariff changed, both done again: both back at their records ===== */
   await blk(async () => {
-    const id = await mk('آزمایشی ر۵ دو کشیدن برگشتی'), E = svc('EXT IMPLANT'), P0 = Number(E.price), dA = h.sql(`select id, name from fin_payee where kind='doctor' order by name limit 1 offset 1`)[0];
+    const id = await mk('آزمایشی ر۵ دو کشیدن برگشتی'), E = svc('نسج سخت 1') /* td2: extractions are «نسج سخت 1» */, P0 = Number(E.price), dA = h.sql(`select id, name from fin_payee where kind='doctor' order by name limit 1 offset 1`)[0];
     const setX = sel => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel } }); z.sa = { ext: dA.name }; z.st = { ext: Object.fromEntries(sel.map(t => [t, dA.name])) }; putSurg(id, g); };
     const X = () => live(id).flatMap(v => v.lines).filter(l => l.svc === E.id), sm = L => L.reduce((a, l) => a + amtOf(l), 0);
     try { await h.must('surgery', 'surgSave', surgQ(id)); setX(['UR8', 'UL8']); await trig(id); const x0 = X();

@@ -16,7 +16,7 @@ queue0 = (orig => async function (db, v, sv, role, td) {
   const r = await orig.apply(this, arguments);
   if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
     const L = r.items.filter(x => x && x.sg && x.sg.lastDay && !x.sg.dis).slice(0, 60);
-    for (const it of L) { const o = await getRow(db, it.id); if (!o) continue; const s = await fx4Short(db, o, 'dis'); if (s > 0) it.owe = s; }
+    for (const it of L) { const o = await getRow(db, it.id); if (!o) continue; const s = await fx4Short(db, o, 'dis', 1); if (s > 0) it.owe = s; /* td2 #7: the whole surgery part still owed (option 3 too); the discharge gate itself is unchanged */ }
   } catch (e) { console.error('m50a owe', e && e.message); } }
   return r; })(queue0);
 

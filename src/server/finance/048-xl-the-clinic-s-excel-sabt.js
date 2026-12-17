@@ -1,11 +1,11 @@
 /* ---------- xl: the clinic's Excel (sabt) reports inside accounting ---------- */
 // the 9 services of the Excel that the default catalogue did not have (ids follow the 50 defaults)
-const XL_SVC = [['آلوئولوپلاستی2', 's', 40000000], ['فيل اوليه', 's', 0], ['خدمات 3', 'o', 0], ['خدمات 4', 'o', 0], ['خدمات 5', 'o', 0], ['خدمات 6', 'o', 0], ['خدمات 7', 'o', 0], ['خدمات 8', 'o', 0], ['خدمات 9', 'o', 0]];
+const XL_SVC = [['آلوئولوپلاستی2', 's', 4000000], ['فيل اوليه', 's', 0], ['خدمات 3', 'o', 0], ['خدمات 4', 'o', 0], ['خدمات 5', 'o', 0], ['خدمات 6', 'o', 0], ['خدمات 7', 'o', 0], ['خدمات 8', 'o', 0], ['خدمات 9', 'o', 0]];
 let XL_SEEDED = false;
 async function xlSeed(db) {
   if (XL_SEEDED) return; XL_SEEDED = true;
   const ops = XL_SVC.map(([n, c, p], i) => db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('sv' + (50 + i), n, c, p, 'doctor', 50 + i));
-  ops.push(db.prepare(`INSERT OR IGNORE INTO fin_fee (svc,payee,amount) SELECT 'sv50', id, 20000000 FROM fin_payee WHERE kind='doctor'`));
+  ops.push(db.prepare(`INSERT OR IGNORE INTO fin_fee (svc,payee,amount) SELECT 'sv50', id, 2000000 FROM fin_payee WHERE kind='doctor'`));
   await db.batch(ops);
 }
 const XL_RS = { new: 'جديد', redo: 'کاشت مجدد', fail: 'فيل اوليه' };

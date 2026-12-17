@@ -4,6 +4,7 @@ let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m +
 const td = new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10);
 const L = (k, doc, n, price, ds) => ({ id: 'l' + uuid().slice(0, 8), k, day: td, doc, teeth: [], n, price, ds: ds || {} });
 await h.call('manager', 'm1Rep', {});
+h.sql('update fin_fee set amount=amount*10'); h.sql('update fin_svc set price=price*10'); /* td2: the seeds are toman now; this test checks the discount rules on the Excel's full (100%) shares and its prices, so they are set back to 10× (as t-m35) */
 let r = await h.call('staff', 'fxArc', { id: '', by: 'م', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'بیمار گزارش', phone: '', nid: '', age: '40', city: 'یزد', doc: 'د. اکبر پور', pfile: '', pays: [], disc: {}, settled: false, rem: '', open: false,
   lines: [L('gbr1', 'د. اکبر پور', 3, 10500000, { t: { m: 'a', v: '2000000' } }), L('hard1', 'د.صادقی', 2, 8000000), L('gbr2', 'د.صادقی', 1, 10500000)] } });
 ok(r.ok, 'paper file saved', r);
