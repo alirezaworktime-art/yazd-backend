@@ -45,7 +45,7 @@ async function rcmJoint(db, req, role) {
   if (!rows.length) return { ok: false, error: 'هیچ مبلغی برای ثبت نیست.' };
   if (rows.length > 40) return { ok: false, error: 'تعداد ردیف‌ها بیش از حد است.' };
   const by = tcut(req.by, 60), parts = [];
-  for (const o of O) parts.push((await fx4Short(db, o, 'surg')) > 0 ? 's' : 'p'); /* each share goes to the surgery part while that part is still owed */
+  for (const o of O) parts.push((await fx4Short(db, o, 'surg', 1)) > 0 ? 's' : 'p'); /* each share goes to the surgery part while that part is still owed (td2 #7: the whole surgery part, option 3 too) */
   /* every share is checked first (the same checks as payAdd), so a refusal writes nothing */
   const jobs = [];
   for (let i = 0; i < rows.length; i++) {
@@ -169,15 +169,26 @@ async function rcmRedo(db, req, role) {
 }
 
 /* (4) the badge on reception cards: owed now (discharge gate after surgery; the whole rest after the prosthesis is done) or credit */
+/* td2 #7 / #9 (owner, 2026-12-17): one «owed now» for every place (badges on the cards of reception, the consultant, the accountant and the manager, the
+   patient file header): credit c, or debt d = after surgery the whole surgery part (option 3 too: its agreed % only lets the patient go to surgery /
+   be discharged, the rest is still owed) plus an open surgery cost difference, after the prosthesis is done the whole rest; before surgery only an
+   option-3 plan that has reached its % shows the rest of its surgery part (other plans show it as «پرداخت پارت جراحی کامل نیست» on the booking card) */
+async function td2Owe(db, o, b) {
+  b = b || await fx4Bal(db, o); const c = Math.max(0, Number(b.credit) || 0);
+  if (c > 0) return { d: 0, c };
+  if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0 };
+  const rest = Number(b.rest) || 0;
+  if (!b.treated) { const d0 = parse(o.data, {}) || {}; if (!pl10Opt3(d0) || !['confirmed', 'modified'].includes(o.status || '') || (await fx4Short(db, o, 'surg')) > 0) return { d: 0, c: 0 };
+    return { d: Math.max(0, Math.min(rest, await fx4Short(db, o, 'surg', 1))), c: 0 }; }
+  const pr = parse(o.pros, null) || {}, d = pr.stage === 'done' ? rest : await fx4Short(db, o, 'dis', 1);
+  return { d: Math.max(0, Math.min(rest, d)), c: 0 };
+}
 let RCM_BC = { v: '', m: null };
 async function rcmBalMap(db, ids) {
   const M = {};
   for (const id of ids.slice(0, 400)) {
-    try { const o = await getRow(db, id); if (!o) continue; const b = await fx4Bal(db, o);
-      if (b.credit >= RCM_MIN) { M[id] = { c: b.credit }; continue; }
-      if (!b.treated || b.hold || b.lost || !(b.rest >= RCM_MIN)) continue;
-      const pr = parse(o.pros, null) || {}; let d = pr.stage === 'done' ? b.rest : await fx4Short(db, o, 'dis');
-      if (d >= RCM_MIN) M[id] = { d }; } catch (e) { }
+    try { const o = await getRow(db, id); if (!o) continue; const w = await td2Owe(db, o);
+      if (w.c >= RCM_MIN) M[id] = { c: w.c }; else if (w.d >= RCM_MIN) M[id] = { d: w.d }; } catch (e) { }
   }
   return M;
 }
@@ -192,6 +203,18 @@ queue0 = (orig => async function (db, v, sv, role, td) {
     /* a grouped cheque shows once in the cheque lists */
     if (Array.isArray(r.chq) && r.chq.length > 1) { const G = await rcmGrpOf(db, r.chq.map(x => x.id)); r.chq = rcmMerge(r.chq, x => G[x.id] || ''); }
   } catch (e) { console.error('rcm1 queue', e && e.message); } }
+  return r; })(queue0);
+/* td2 #9: the same badge on the cartables of the consultant, the accountant and the manager (cache of its own per role) */
+const TD2_BC = {};
+queue0 = (orig => async function (db, v, sv, role, td) {
+  const r = await orig.apply(this, arguments);
+  if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
+    const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
+    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].slice(0, 600).forEach(add);
+    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = TD2_BC[role] || {};
+    if (C.v !== key) TD2_BC[role] = { v: key, m: await rcmBalMap(db, ids) };
+    r.rcmBal = TD2_BC[role].m;
+  } catch (e) { console.error('td2 badges', e && e.message); } }
   return r; })(queue0);
 
 STAFF_ACTIONS.rcmJoint = 1; STAFF_ACTIONS.rcmRedo = 1; MGR_ACTIONS.rcmJoint = 1; MGR_ACTIONS.rcmRedo = 1;
