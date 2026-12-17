@@ -45,7 +45,7 @@ try {
   const shot = (p, n) => p.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m1-' + n + '.png' });
   const cons = await login('consultant'), surg = await login('surgery'), staff = await login('staff');
   /* the surgery tablet's own numbers (as surgCommit) for a session of the given teeth of the plan; and the full-record count of the consultant page */
-  const DAY0 = 34000000; /* td1 #15 (main): the recorded session on its day at the patient's plan tariff — 2 implants × 14,500,000 + EXT IMPLANT 5,000,000 */
+  const DAY0 = 29800000; /* td1 #15 (main): the recorded session on its day at the patient's plan tariff — 2 implants × 14,500,000 + the extraction (td2: «نسج سخت 1», seed 800,000 toman) */
   const tab = (id, teeth) => surg.p.evaluate(async ([id, teeth]) => { const j = await api('queue', { ver: '', qh: '' }); const x = (j.items || []).find(i => i.id === id); const rec = fromDoc(id, x.data);
     const st = sessionStart(rec.s, []); const imp = {}; Object.keys(st.R.imp.sel).forEach(k => { if (!st.R.imp.sel[k]) return; if (teeth && !teeth.includes(k)) { st.R.imp.sel[k] = false; return; } imp[k] = { b: 'IZEN', g: rec.brand, d: '4', l: '10', ht: 'heal', rs: 'new' }; });
     const ses = { s: secDoc(st.R), imp }; const a0 = surgActual(rec, [ses]); const on = typeof discOn === 'function' && discOn(rec);
@@ -112,10 +112,10 @@ try {
   /* audit2 money W1: a line taken from an automatic invoice keeps its work link (wk), as the page sends it */
   const lnQ = L => L.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, ref: l.ref, wk: l.wk }));
   await blk(async () => { /* review (W1): a line the accountant removed as free on purpose is not billed again by later work */
-    const id = await mk('آزمایشی حذف ردیف'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ext = a.lines.find(l => l.name === 'EXT IMPLANT');
+    const id = await mk('آزمایشی حذف ردیف'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0], ext = a.lines.find(l => l.name === 'نسج سخت 1');
     const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: lnQ(a.lines.filter(l => l !== ext)), fr: [{ wk: ext && ext.wk, qty: ext && ext.qty }], discC: 0, discD: 0, parts: 0, pays: [], note: 'بدون کشیدن' } }); /* W1: removed as free on purpose */
     const g2 = svc('GBR 2'); const w = await h.call('staff', 'finXlWork', { op: 'add', plan: id, svc: g2.id, qty: 1, doc: docP(), by: 'منشی' }); const L = inv(id).filter(v => v.st === 'ok'), na = L.filter(v => v.by === 'خودکار');
-    ok(e.ok && w.ok && !!ext && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && !L.flatMap(v => v.lines).some(l => l.name === 'EXT IMPLANT') && sum(L) === DAY0 - 5000000 + g2.price, 'review: the removed line stays removed; only the new day work is billed', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
+    ok(e.ok && w.ok && !!ext && na.length === 1 && na[0].lines.length === 1 && na[0].lines[0].svc === g2.id && !L.flatMap(v => v.lines).some(l => l.name === 'نسج سخت 1') && sum(L) === DAY0 - 800000 + g2.price, 'review: the removed line stays removed; only the new day work is billed', L.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
   });
   await blk(async () => { /* review: a person's new form after the automatic invoice reduces it at once */
     const id = await mk('آزمایشی فرم بعد از خودکار'); await h.must('surgery', 'surgSave', surgQ(id)); const a = inv(id)[0];

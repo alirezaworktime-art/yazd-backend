@@ -5,6 +5,7 @@ const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), D1
 const L = (k, doc, n, price, ds, extra) => Object.assign({ id: 'l' + uuid().slice(0, 8), k, day: D1, doc, teeth: [], n, price, ds }, extra || {});
 const arc = (name, lines, extra) => Object.assign({ v6: 1, name, phone: '', nid: '', age: '40', city: 'یزد', doc: 'د. اکبر پور', pfile: '', pays: [], disc: {}, settled: false, rem: '', open: false, lines }, extra || {});
 await h.call('manager', 'm1Rep', {});
+h.sql('update fin_fee set amount=amount*10'); h.sql('update fin_svc set price=price*10'); /* td2: the seeds are toman now; this test checks the discount rules on the Excel's full (100%) shares and its prices, so they are set back to 10× */
 // ---- paper file A: line discounts
 let r = await h.call('staff', 'fxArc', { id: '', by: 'م', ackDup: 1, ackFile: 1, arc: arc('بیمار الف', [
   L('gbr1', 'د. اکبر پور', 2, 10500000, { t: { m: 'a', v: '2000000' } }),
