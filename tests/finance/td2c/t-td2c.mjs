@@ -49,21 +49,24 @@ try {
   const inv = id => h.sql(`select id, by, discC, discD, total, net, fees, note, cd, lines from fin_inv where plan='${id}' and st='ok'`);
   const ledger = id => Number(h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party in (select party from fin_inv where plan='${id}')`)[0].b);
   const na = 'بیمار نقدی کامل', A = await pre(na), nb = 'بیمار اقساطی', B = await pre(nb);
-  /* the plan's surgery part = the work done on the surgery day (34,000,000 at the plan tariffs): 5% = 1,700,000 → rounded 2,000,000; paid 32,000,000 */
-  setData(A, d => { d.pay = Object.assign({}, d.pay, { opt: '2', cs: '100', cp: '100', disc: '5', mode: 'cash', n1: '', n3: '', cash: '' }); d.parts = { S: 32000000, P: 21000000 }; }, 53000000);
-  await pay(A, 32000000); await pay(B, 30000000);
-  await h.must('staff', 'toSurgery', { id: A }); await h.must('staff', 'toSurgery', { id: B });
-  ok((await surg(A, na)).ok && (await surg(B, nb)).ok, '#8 both surgeries saved');
+  /* the control patient B (no discount) is operated first: its invoice gives the surgery services of this session at the plan tariffs. A's plan surgery
+     part is stored after its cash discount (plans/100 j1DiscOn): S = that work − 5% (rounded as the plan rounds it), and A pays S — so the invoice net
+     (work − «تخفیف نقدی») must equal what A paid. */
+  const rnd = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v);
+  await pay(B, 30000000); await h.must('staff', 'toSurgery', { id: B }); ok((await surg(B, nb)).ok, '#8 control surgery saved');
+  const sS = JSON.parse(inv(B)[0].lines).filter(l => l.cat === 's' && l.name !== 'هیلینگ امانی').reduce((s, l) => s + l.amt, 0), payA = sS - rnd(sS * 5 / 100);
+  setData(A, d => { d.pay = Object.assign({}, d.pay, { opt: '2', cs: '100', cp: '100', disc: '5', mode: 'cash', n1: '', n3: '', cash: '' }); d.parts = { S: payA, P: 21000000 }; }, payA + 21000000);
+  await pay(A, payA); await h.must('staff', 'toSurgery', { id: A });
+  ok((await surg(A, na)).ok, '#8 surgery saved (paid ' + payA + ' for surgery work of ' + sS + ')');
   const IA = inv(A), IB = inv(B); ok(IA.length === 1 && IB.length === 1, '#8 one automatic invoice each', { a: IA.length, b: IB.length });
   const a = IA[0], b = IB[0], cd = JSON.parse(a.cd || 'null');
   const sBase = JSON.parse(a.lines).filter(l => l.cat === 's' && l.name !== 'هیلینگ امانی').reduce((s, l) => s + l.amt, 0);
-  const rnd = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v);
   ok(cd && cd.a === rnd(sBase * 5 / 100) && cd.b === sBase && cd.p === 5, '#8 the invoice holds the 5% cash discount of its surgery services', { cd, sBase });
   ok(Number(a.discC) === cd.a && /تخفیف نقدی 5٪: \d+/.test(a.note), '#8 it is the clinic discount, with the «تخفیف نقدی» line in the note', { discC: a.discC, note: a.note });
   ok(Number(a.fees) === Number(b.fees) && Number(a.total) === Number(b.total), '#8 doctor shares untouched (same as a patient without the discount)', { a: [a.fees, a.total], b: [b.fees, b.total] });
   ok(!b.cd && Number(b.discC) === 0, '#8 a plan without the cash discount gets none', { cd: b.cd, discC: b.discC });
   ok(Number(a.net) === Number(a.total) - cd.a, '#8 net = services − cash discount', a);
-  await h.must('accountant', 'finSync', {}); const LA = ledger(A); ok(sBase === 34000000 && LA === 0, '#8 ledger balance of the patient = 0 (invoice net = what the patient paid)', { LA, sBase, net: a.net });
+  await h.must('accountant', 'finSync', {}); const LA = ledger(A); ok(sBase === sS && Number(a.net) === payA && LA === 0, '#8 ledger balance of the patient = 0 (invoice net = what the patient paid)', { LA, sBase, sS, payA, net: a.net });
   const fs0 = (await h.must('accountant', 'finSuggest', { id: A, day: h.today() })).balance; ok(Number(fs0) === LA, '#8 the accounting balance (finSuggest) reads the same', { fs0, LA });
   /* never twice: the day rebuilt again (manager's rebuild + any change) */
   let rs = await h.must('manager', 'td1Reshare', { op: 'dry' }); ok(rs.change === 0, '#8 rebuild dry: nothing to change', rs);
@@ -71,6 +74,8 @@ try {
   /* an invoice recorded before td2 (no cash discount): kept as recorded until the manager's rebuild */
   h.sql(`update fin_inv set cd=NULL, discC=0, note=replace(note, ' · تخفیف نقدی 5٪: ${cd.a}', '') where id='${a.id}'`);
   const sg = JSON.parse(h.sql(`select surg from plans where id='${A}'`)[0].surg);
+  { const ap = await h.call('manager', 'm43Apply', { from: h.today(), after: '' }); const k = inv(A)[0];
+    ok(ap && ap.ok !== false && !k.cd && Number(k.discC) === 0, '#8 a re-pricing («اعمال تعرفه و سهم امروز», the td2 one-time reprice) keeps a recorded invoice as it was', { ap, cd: k.cd, discC: k.discC }); }
   rs = await h.must('manager', 'td1Reshare', { op: 'dry' }); ok(rs.change === 1, '#8 rebuild dry: the invoice without the cash discount is a change', rs);
   rs = await h.must('manager', 'td1Reshare', { op: 'run' }); const a3 = inv(A)[0];
   ok(rs.done === 1 && JSON.parse(a3.cd).a === cd.a && Number(a3.discC) === cd.a && Number(a3.fees) === Number(a.fees), '#8 the manager\'s rebuild adds it (shares unchanged)', { rs, a3: [a3.cd, a3.discC, a3.fees] });

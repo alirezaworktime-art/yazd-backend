@@ -394,8 +394,8 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
     /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — finInvSave's td2 part puts it back, never twice;
-       the manager's rebuild (useTp) / a re-pricing lets a recorded invoice without one get it (_cdRe) */
-    const r = await finInvSave(db, { by: 'خودکار', _cdRe: !!(useTp || reprice), inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - td2CdA(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
+       only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe); a re-pricing (m43, td2feeApply) keeps it as recorded */
+    const r = await finInvSave(db, { by: 'خودکار', _cdRe: !!useTp, inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - td2CdA(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
     else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and finance/076); W8: never tied to the unit ledger below */
