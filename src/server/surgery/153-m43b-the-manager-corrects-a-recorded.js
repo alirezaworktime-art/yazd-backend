@@ -18,7 +18,7 @@ async function m43bFix(db, req, role) {
   const actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
   const by = tcut(req.by, 60) || 'مدیر', now = nowIso(), ops = [];
   const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp });
-  neu.st = p5CleanSt(neu.st); if (!Object.keys(neu.st).length) delete neu.st;
+  neu.st = p5CleanSt(neu.st); if (!Object.keys(neu.st).length) delete neu.st; td2GbrClean(neu); /* td2 */
   if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = tcut(String((x && x.t) || '').trim(), 80), raw = toEnD(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? { t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 } : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; }
   if (old.clk) neu.clk = old.clk;
   neu.edited = { at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1, mgr: 1 };

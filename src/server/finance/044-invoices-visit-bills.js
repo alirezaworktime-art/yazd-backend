@@ -528,6 +528,24 @@ function td1Tp(d) { const PS = (d && d.s && typeof d.s === 'object') ? d.s : {};
 function gbrUnits(x, k) { const ic = (x && x.icnt) || {}; return Math.max(1, Math.round(Number(String(ic['gn:' + k] || '').replace(/[^0-9]/g, '')) || 0)); }
 function gbrStar(x, keys) { if (!x || !x.icnt || typeof x.icnt !== 'object') return 0; const sel = keys || (Array.isArray(x.sel) ? x.sel : Object.keys(x.sel || {}).filter(k => x.sel[k])); let n = 0;
   for (const k of sel) { const v = Math.round(Number(String(x.icnt['gs:' + k] || '').replace(/[^0-9]/g, '')) || 0); if (v > 0) n += Math.min(v, gbrUnits(x, k)); } return n; }
+/* td2 (owner, 2026-12-17): surgery-day GBR without a tooth chart — the session's totals of GBR (n) and GBR* «ستاره‌دار» (s), and how many of each every
+   doctor did: ses.s.gbr.gt = { n, s, by: { doctor: count }, sby: { doctor: count } } (the section's cnt = n + s, so the price is (n + s) × the GBR tariff).
+   td2Gt(ses) → { n, s, by: [[doctor, count]], sby: [[doctor, count]] } with what no doctor was given added to the surgeon (ses.by); null = an older session
+   (teeth + icnt gn: / gs:, billed as before). td2GtClean(gt) → the stored shape (whole numbers, at most 40 of each kind, 12 doctors) or null. */
+const TD2_GMAX = 40;
+const td2N = v => Math.max(0, Math.min(TD2_GMAX, Math.round(Number(toEnD(String(v == null ? '' : v)).replace(/[^0-9]/g, '')) || 0)));
+function td2GtClean(g) { if (!g || typeof g !== 'object' || Array.isArray(g)) return null; const n = td2N(g.n), s = td2N(g.s);
+  const map = (m, tot) => { const o = {}; let left = tot; for (const [k0, v] of Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {}).slice(0, 12)) { const k = tcut(k0, 60), q = Math.min(left, td2N(v)); if (!k || q <= 0) continue; o[k] = (o[k] || 0) + q; left -= q; } return o; };
+  return { n, s, by: map(g.by, n), sby: map(g.sby, s) }; }
+function td2Gt(ses) { const x = ses && ses.s && ses.s.gbr, g = x && td2GtClean(x.gt); if (!g) return null; const sur = tcut(ses.by, 60);
+  const L = (m, tot) => { const E = Object.entries(m).filter(([, q]) => q > 0), left = tot - E.reduce((a, [, q]) => a + q, 0); if (left > 0) { const e = E.find(([k]) => k === sur); if (e) e[1] += left; else E.push([sur, left]); } return E; };
+  return { n: g.n, s: g.s, by: L(g.by, g.n), sby: L(g.sby, g.s) }; }
+/* the section of a session that carries gt, made consistent for every other reader: no teeth, no jaw counts, no per-tooth GBR counts, cnt = n + s */
+function td2GbrClean(ses) { try { const x = ses && ses.s && typeof ses.s === 'object' ? ses.s.gbr : null; if (!x || typeof x !== 'object' || x.gt === undefined) return;
+  const g = td2GtClean(x.gt); if (!g || !(g.n + g.s)) { delete x.gt; if (g) { x.cnt = ''; x.sel = []; } return; }
+  x.gt = g; x.sel = []; x.jc = { U: '', L: '' }; x.cnt = String(g.n + g.s);
+  if (x.icnt && typeof x.icnt === 'object') Object.keys(x.icnt).forEach(k => { if (/^g[ns]:/.test(k)) delete x.icnt[k]; });
+  if (ses.st && ses.st.gbr) { delete ses.st.gbr; if (!Object.keys(ses.st).length) delete ses.st; } } catch (e) { console.error('td2 gbr', e && e.message); } }
 /* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
    base) + m11 (surgery/127: the pontics of that day's surgery sessions get one pontic line for the surgeon; an error there is swallowed) */
 /* audit2 money (owner decision 2026-12-14, «یک دندان، یک ردیف»): on a day >= m1from a tooth (or sinus side / quadrant / area / impacted tooth) recorded with
@@ -554,6 +572,9 @@ function a2Dedup(sg, day, held) {
   const JC = {}; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const X = ses.s || {};
     Object.keys(A2_SEC).forEach(id => { const jc = (X[id] || {}).jc || {}; ['U', 'L'].forEach(j => { if (!(parseInt(toEnD(String(jc[j] == null ? '' : jc[j])), 10) > 0)) return; const q = id + '|' + j;
       if (JC[q]) W.push('«' + A2_SEC[id] + '» با تعداد فک ' + (j === 'U' ? 'بالا' : 'پایین') + ' در جلسه‌ی ' + fa(ses.n || i + 1) + ' و جلسه‌ی ' + fa(JC[q]) + ' همان روز ثبت شده؛ هر دو حساب شد — اگر تکراری است، دستی اصلاح کنید'); else JC[q] = ses.n || i + 1; }); }); });
+  /* td2: GBR / GBR* recorded as totals (no teeth) in two sessions of the same day — both billed, a lasting warning asks the accountant to check */
+  { const GT = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const g = td2Gt(ses); if (g && g.n + g.s > 0) GT.push(ses.n || i + 1); });
+    if (GT.length > 1) W.push('«GBR» با تعداد کل در جلسه‌های ' + GT.map(fa).join(' و ') + ' همان روز ثبت شده؛ همه حساب شد — اگر تکراری است، دستی اصلاح کنید'); }
   const OC = {}, ord = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at) return; const d = tehranDay(ses.at); if (d > day) return; const R = keysOf(ses);
     if (d < day) { R.forEach(([id, , k]) => { const q = id + '|' + k; if (!prev[q]) prev[q] = jd(ses); }); return; }
     R.forEach(([id, f, k]) => { const q = id + '|' + k; if (!OC[q]) { OC[q] = []; ord.push(q); } OC[q].push({ ses, i, id, f, k }); }); });
@@ -606,7 +627,9 @@ async function finSuggest0(db, req) {
     /* td1 (owner, 2026-12-14) + audit2 money: each doctor's share of a section is its own work — the surgeon's share keeps the session key (as before),
        another doctor's gets the session key + .x<his name> (as the extraction lines, finance/024); wkp = the name the payee was found by */
     const kbOf = w => !M1D || !w || !surgeon || w.id === surgeon.id ? sk : sk + '.x' + wkH(normN(w.name)), wpOf = w => !w || !surgeon || w.id === surgeon.id ? ses.by : w.name;
-    if (cnt('gbr')) { const st = gbrStar(S.gbr); td1Shares(ses, 'gbr', cnt('gbr') + gbrExtra(S.gbr) - st, surgeon, payee, K => K.length + gbrExtra({ sel: K, icnt: (S.gbr || {}).icnt }) - gbrStar(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr'))); if (st) add(TD1_STAR, st, surgeon, 'GBR ستاره‌دار (جراح)', kbOf(surgeon), wpOf(surgeon), TP('gbr')); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
+    const G2 = td2Gt(ses); /* td2: the session's GBR / GBR* totals split per doctor (no teeth); each doctor's units are his work, the starred ones «GBR ستاره‌دار» */
+    if (G2) { G2.by.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr')); }); G2.sby.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add(TD1_STAR, q, w, 'GBR ستاره‌دار', kbOf(w), wpOf(w), TP('gbr')); }); }
+    else if (cnt('gbr')) { const st = gbrStar(S.gbr); td1Shares(ses, 'gbr', cnt('gbr') + gbrExtra(S.gbr) - st, surgeon, payee, K => K.length + gbrExtra({ sel: K, icnt: (S.gbr || {}).icnt }) - gbrStar(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr'))); if (st) add(TD1_STAR, st, surgeon, 'GBR ستاره‌دار (جراح)', kbOf(surgeon), wpOf(surgeon), TP('gbr')); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
     const sin = S.sin && Array.isArray(S.sin.isel) ? S.sin.isel : []; const sinW = re => { const K = sin.filter(k => re.test(k)), ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { sin: Object.assign({}, S.sin, { sel: [], isel: K }) }) }); return td1Shares(ses2, 'sin', K.length, surgeon, payee); }; /* td1 #15 (owner, 2026-12-14): one line per side (×count), as the plan prices it */
     const td1U = id => { const x = S[id]; if (!x) return 0; const on = v => Array.isArray(v) ? v.length : Object.values(v || {}).filter(Boolean).length; return cnt(id) + on(x.isel); }; /* units of a section: teeth / quadrants / areas (+ jaw counts) */
     sinW(/^o/).forEach(([w, q]) => add('سینوس باز 1', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'o'))); sinW(/^c/).forEach(([w, q]) => add('سینوس بسته', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'c')));

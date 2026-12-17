@@ -20,6 +20,7 @@ const M35_E_BF = 'سهم پزشک پرونده‌های کاغذی هنوز ثب
 /* the lines «گزارش پزشکان» lists: not «فیلد شدن ایمپلنت», and not All on X / اوردنچر of a «فقط ایمپلنت» file — only these get a record */
 const m35Shown = (l, only) => !!l && l.k !== 'ifail' && !(M2_AX[l.k] && only === 'i');
 async function m35Ctx(db) {
+  await td1StarInit(db); /* td2: the paper file's «جراحی GBR*» is booked as «GBR ستاره‌دار» (finance/195) */
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT id, name, rule, cat, price FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
   const S = {}, SN = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => { S[s.id] = s; SN[normN(s.name)] = s; }); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normN(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
   const payeeLoose = n => { const k = normN(n); if (!k) return null; return PN[k] || Object.values(PN).find(p => k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name)))) || null; };

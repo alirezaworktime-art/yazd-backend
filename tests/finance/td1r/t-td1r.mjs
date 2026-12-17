@@ -1,4 +1,4 @@
-// t-td1r (UI): owner test-day 2026-12-14 — reception «تعیین تکلیف مالی»: the deposit said plainly (amount + date), cash ↔ cheque moves with the same total are no «مغایرت», the sheet closes after «ثبت»; surgery day: GBR units per tooth count at once. Run: WORKER=<bundle> node t-td1r.mjs
+// t-td1r (UI): owner test-day 2026-12-14 — reception «تعیین تکلیف مالی»: the deposit said plainly (amount + date), cash ↔ cheque moves with the same total are no «مغایرت», the sheet closes after «ثبت»; surgery day: GBR / GBR* totals count at once (td2). Run: WORKER=<bundle> node t-td1r.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -37,16 +37,13 @@ try {
   await h.must('consultant', 'payAdd', { id: g, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: g });
   const ps = await login('surgery'); await ps.evaluate(() => pollQ(true)); await W(2000); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
   await ps.evaluate(() => { const c = document.querySelector('[data-sgsec="gbr"]'); if (c && c.getAttribute('aria-pressed') !== 'true') c.click() }); await W(800);
-  await ps.evaluate(() => document.querySelector('[data-sec="gbr"] [data-k="UR6"]').click()); await W(600);
-  s = await ps.evaluate(() => { let n = 0; const _r = recalc; recalc = function () { n++; return _r.apply(this, arguments) }; document.querySelector('[data-pl9g="UR6|1"]').click(); recalc = _r; SURG.need = SURG.need || {}; SURG.need.gbr = { B: 2 }; return { n, q: qty(SURG.s.gbr, SEC.gbr), got: td1Got('gbr', SURG.s.gbr), one: td1Got('gbr', SURG.s.gbr, 'L') } });
-  ok(s.n >= 1 && s.q === 2 && s.got === 2 && s.one === 0, '(9) «+» on a tooth: the session total is recalculated at once and the tooth counts as 2 GBR', s);
-  s = await ps.evaluate(() => { const c = () => num(SURG.s.gbr.icnt['gs:UR6'] || 0); const plus = () => document.querySelector('[data-td1gs="UR6|1"]'); const r = { has: !!plus() }; plus().click(); plus().click(); r.two = c(); r.dis = plus().disabled; plus().click(); r.cap = c();
-    document.querySelector('[data-pl9g="UR6|-1"]').click(); r.after = c(); return r });
-  ok(s.has && s.two === 2 && s.dis && s.cap === 2 && s.after === 1, '(14) the star counter: at most the tooth\'s GBR units, lowered with them', s);
+  /* td2 (owner, 2026-12-17): the surgery day GBR is the session's totals (no tooth chart) — the money follows at once; details in surgery/td2a/t-td2aui */
+  s = await ps.evaluate(() => { let n = 0; const _r = recalc; recalc = function () { n++; return _r.apply(this, arguments) }; document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="s||1"]').click(); recalc = _r; return { n, q: qty(SURG.s.gbr, SEC.gbr), chart: !!document.querySelector('[data-sec="gbr"] .chart') } });
+  ok(s.n >= 1 && s.q === 3 && !s.chart, '(9)(14) GBR 2 + GBR* 1 on the surgery day: recalculated at once, 3 units, no tooth chart', s);
   s = await ps.evaluate(() => { const S = { gbr: { sel: ['UR6'], isel: [] } }, base = { by: 'دکتر علویکیا', sa: { gbr: 'دکتر صادقی' }, s: S };
     return { none: td1AsstWarnHTML(Object.assign({}, base, { st: {} })), marked: td1AsstWarnHTML(Object.assign({}, base, { st: { gbr: { UR6: 'دکتر صادقی' } } })), solo: td1AsstWarnHTML({ by: 'دکتر علویکیا', sa: { imp: 'دکتر صادقی' }, s: { imp: { sel: ['UR6'] } }, st: {} }) } });
   ok(/دکتر صادقی/.test(s.none) && /قلم پزشک/.test(s.none) && !s.marked && !s.solo, '(8) review warns only when an assistant doctor of a split section has no pen mark', s);
-  const el = await ps.$('[data-sec="gbr"] .pl9gn'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-star.png' });
+  const el = await ps.$('[data-sec="gbr"] .td2g'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-star.png' });
   await ps.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

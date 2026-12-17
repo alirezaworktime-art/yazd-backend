@@ -48,7 +48,7 @@ async function surgSave(db, req) {
   const before = o ? (await db.prepare("SELECT id, kind, due, info, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(id).all()).results : [];
   let r; try {
     /* pa5 (the base): the assistant per unit (st), the session itself, then the re-implant of failed abutments */
-    if (req.session && typeof req.session === 'object') { req.session.st = p5CleanSt(req.session.st); if (!Object.keys(req.session.st).length) delete req.session.st; }
+    if (req.session && typeof req.session === 'object') { req.session.st = p5CleanSt(req.session.st); if (!Object.keys(req.session.st).length) delete req.session.st; td2GbrClean(req.session); /* td2: GBR / GBR* totals per doctor */ }
     r = await surgSave0(db, req);
     if (r && r.ok !== false) await p5AfterSurg(db, req).catch(e => console.error('p5AfterSurg', e && e.message));
   } catch (e) { if (stash) await fx7bUnstash(db, id, stash, false); throw e; }
@@ -402,7 +402,10 @@ MR.asst = async (db, q) => {
   const rows = (await db.prepare(`SELECT id, surg, pros FROM plans WHERE surg IS NOT NULL OR pros IS NOT NULL`).all()).results, A = {}, F = { open: 0, due: 0, re: 0, wait: 0 };
   rows.forEach(o => { const sg = parse(o.surg, null) || {}, pr = parse(o.pros, null);
     (sg.sessions || []).forEach(ses => { const at = ses.savedAt || ses.at || ''; if (!(at >= a && at < b)) return; const S = ses.s || {};
-      Object.keys(S).forEach(id => { if (P5_SOLO.includes(id)) return; const w = p5Who(ses, id); if (!w) return; Object.entries(w).forEach(([name, keys]) => { if (!keys.length) return; const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += keys.length + (id === 'gbr' ? gbrExtra({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */; x.ses++; x.pl.add(o.id); }); }); });
+      Object.keys(S).forEach(id => { if (P5_SOLO.includes(id)) return; const g = id === 'gbr' ? td2Gt(ses) : null; /* td2: GBR + GBR* units per doctor of the session's totals */
+        let E; if (g) { const m = {}; g.by.concat(g.sby).forEach(([nm, q]) => { if (nm && q > 0) m[nm] = (m[nm] || 0) + q; }); E = Object.entries(m); }
+        else { const w = p5Who(ses, id); if (!w) return; E = Object.entries(w).filter(([, keys]) => keys.length).map(([name, keys]) => [name, keys.length + (id === 'gbr' ? gbrExtra({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */]); }
+        E.forEach(([name, q]) => { const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += q; x.ses++; x.pl.add(o.id); }); }); });
     ((pr && pr.fails) || []).forEach(f => { if (!f.cont) return; if (f.end) F.re++; else if (f.removed) F.due++; else F.wait++; });
     if (pr && pr.stage === 'fail') F.open++; });
   return { rows: Object.values(A).map(x => ({ by: x.by, sec: x.sec, n: x.n, ses: x.ses, pl: x.pl.size })), fails: F };
