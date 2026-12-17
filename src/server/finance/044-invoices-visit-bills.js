@@ -535,7 +535,7 @@ function gbrStar(x, keys) { if (!x || !x.icnt || typeof x.icnt !== 'object') ret
    (so it is never billed twice) and a lasting warning names it — the manual fix (owner «هشدار + اصلاح دستی»). A new implant of a tooth: the same; a
    re-implant after a failure (rs ≠ new) is a deliberate second fixture and stays. The same work of the tooth on an EARLIER day: billed as recorded, only a
    warning (owner, 2026-12-14: «فقط هشدار»). a2Dedup(sg, day) → { M: session → its copy without the repeats, W: warnings }; a pure function of the record. */
-const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'کشیدن دندان', pon: 'پوینتیک' };
+const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'نسج سخت (کشیدن دندان)', pon: 'پوینتیک' };
 /* verifier round 1 (F1): the repeat a person's form holds is the one that stays (so the form never holds a work the day left out while the other
    session's copy is billed again); held: the work ids the live forms of the day link (a2Held). Each section's work code as finSuggest names it. */
 const A2_SVC = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز 1' : 'سینوس بسته', alv: () => 'آلوئولوپلاستی', fgg: () => 'FGG', surg: () => 'دندان نهفته', ext: () => 'EXT IMPLANT', pon: () => 'پوینتیک' };
@@ -591,7 +591,7 @@ async function finSuggest0(db, req) {
   /* td1 #15: price — the patient's plan tariff of the line (tp); a line with another price is a line of its own */
   const TP = td1Tp(d), out = [], add = (svc, qty, who, why, wkb, wkp, price) => { const x = byName(svc); if (!qty || (!x && !M1D)) return; const sid = x ? x.id : '', c = normN(svc), pr = price === undefined || price === null ? '' : price;
     const e = out.find(l => (M1D ? l.wkc === c : l.svc === sid) && l.payee === (who ? who.id : '') && (!M1D || (l.wkb === wkb && l.wkp === wkP(wkp))) && (l.price === undefined ? '' : l.price) === pr); if (e) e.qty += qty; else out.push(Object.assign({ svc: sid, name: x ? x.name : svc, qty, payee: who ? who.id : '', why, wkb, wkp: wkP(wkp) }, M1D ? { wkc: c } : {}, pr === '' ? {} : { price: pr, tp: 1 })); };
-  const surgeon0 = payee(s.surgeon) || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
+  const surgeon0 = payee(s.surgeon) || payee(TD2_SURG0) /* td2: the default surgeon */ || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   const DD = M1D ? a2Dedup(sg, day, await a2Held(db, o.id, day)) : null; /* audit2 money: one tooth, one record (a2Dedup) */
   for (const ses0 of (sg.sessions || [])) { const ses = DD && ses0 && DD.M.get(ses0) || ses0;
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
@@ -614,7 +614,7 @@ async function finSuggest0(db, req) {
     { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
       for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); td1Shares(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w) + (M1D ? '.k' + kd : ''), wpOf(w), TP('surg', kd))); } /* merge review: each kind its own work (a canine never takes a wisdom tooth's recorded unit) */
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); td1Shares(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
-    if (Number(ses.hl) > 0) add(TD1_HL, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh')); /* td1 #16: the healings closed, clinic income, refunded on return (surgery/196); audit2: the session's own work */
+    if (Number(ses.hl) > 0) add(TD1_HL, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || ''); /* td2: no plan tariff → the settings «هیلینگ · هر واحد» */ /* td1 #16: the healings closed, clinic income, refunded on return (surgery/196); audit2: the session's own work */
     if (ses.unc) add('آنکاوری', 1, surgeon, 'آنکاوری', sk, ses.by); if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);

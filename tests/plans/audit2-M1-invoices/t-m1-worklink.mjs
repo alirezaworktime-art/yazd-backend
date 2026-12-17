@@ -1,4 +1,4 @@
-// t-m1-worklink: audit2 money W1 — the owner's final decision: every line of a person's invoice form is LINKED to one recorded work of that plan and day
+// t-m1-worklink: audit2 money W1 — the owner's final decision: every line of a person's invoice form is LINKED to one recorded work of that plan and day (td2: the extraction service is «نسج سخت 1»)
 // (wk), or to none (an extra service); nothing is guessed from line text. xlAuto bills exactly what no live form holds (linked quantity + free marks).
 // Cases: in-place edit with the tooth changed through the list; free removal on purpose; removal back to the automatic invoice; a «پیشنهاد» line;
 // a service change; qty>1 partly held; two forms; a work gone after the save (lasting warning, nothing moved); the server refuses a bad link, too many
@@ -74,18 +74,18 @@ try {
   await blk(async () => { pidPage = (await goneSetup('آزمایشی صفحه‌ی پیوند کار')).id; });
   /* ===== B: free removal on purpose / C: removal back to the automatic invoice ===== */
   await blk(async () => {
-    const id = await mk('آزمایشی حذف رایگان'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], ext = a.lines.find(l => l.name === 'EXT IMPLANT');
+    const id = await mk('آزمایشی حذف رایگان'); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], ext = a.lines.find(l => l.name === 'نسج سخت 1');
     const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines.filter(l => l !== ext)), fr: [{ wk: ext.wk, qty: ext.qty, wkn: 'جعلی' }], note: 'کشیدن رایگان' });
     const F = live(id).find(v => v.id === a.id), w = await trig(id), V = live(id), au = autoOf(id);
-    ok(e.ok && F.fr && F.fr.length === 1 && F.fr[0].wk === ext.wk && F.fr[0].qty === ext.qty && F.fr[0].wkn !== 'جعلی' && !V.flatMap(v => v.lines).some(l => l.name === 'EXT IMPLANT') && au.length === 1 && au[0].lines.length === 1 && (await once(id)).ok,
+    ok(e.ok && F.fr && F.fr.length === 1 && F.fr[0].wk === ext.wk && F.fr[0].qty === ext.qty && F.fr[0].wkn !== 'جعلی' && !V.flatMap(v => v.lines).some(l => l.name === 'نسج سخت 1') && au.length === 1 && au[0].lines.length === 1 && (await once(id)).ok,
       'W1 B: EXT removed as free stays free (structured mark with the server\'s label); only the later day work is on the automatic invoice', [F.fr, V.map(v => [v.by, v.lines.map(l => l.name)])]);
-    const id2 = await mk('آزمایشی حذف برگشت خودکار'); await h.must('surgery', 'surgSave', surgQ(id2)); const b = live(id2)[0], ex2 = b.lines.find(l => l.name === 'EXT IMPLANT');
+    const id2 = await mk('آزمایشی حذف برگشت خودکار'); await h.must('surgery', 'surgSave', surgQ(id2)); const b = live(id2)[0], ex2 = b.lines.find(l => l.name === 'نسج سخت 1');
     const e2 = await accSave({ id: b.id, day: b.day, plan: id2, lines: lnQ(b.lines.filter(l => l !== ex2)), note: 'کشیدن به خودکار' }), V2 = live(id2), a2 = autoOf(id2);
     ok(e2.ok && a2.length === 1 && a2[0].lines.length === 1 && a2[0].lines[0].wk === ex2.wk && a2[0].total === ex2.amt && sum(V2) === sum([b]) && !V2.find(v => v.id === b.id).fr && (await once(id2)).ok,
       'W1 C: EXT removed without a free mark goes back to the automatic invoice at once (billed once, total unchanged)', V2.map(v => [v.by, v.total, v.lines.map(l => l.name)]));
     /* void restore: voiding the in-place form with the free mark brings the automatic invoice back with every recorded line (EXT too) */
     const vd = await h.call('accountant', 'finInvVoid', { iid: a.id, note: 'آزمون', by: 'حسابدار تست' }), R = live(id);
-    ok(vd.ok && vd.auto && R.length === 1 && R[0].by === 'خودکار' && R[0].lines.some(l => l.name === 'EXT IMPLANT') && (await once(id)).ok && !vd.left, 'W1 B: voiding that form restores the automatic invoice; the free mark goes with the form (every work billed once)', [vd, R.map(v => [v.by, v.lines.map(l => l.name)])]);
+    ok(vd.ok && vd.auto && R.length === 1 && R[0].by === 'خودکار' && R[0].lines.some(l => l.name === 'نسج سخت 1') && (await once(id)).ok && !vd.left, 'W1 B: voiding that form restores the automatic invoice; the free mark goes with the form (every work billed once)', [vd, R.map(v => [v.by, v.lines.map(l => l.name)])]);
   });
   /* ===== D: «پیشنهاد» line on a new form / E: service change on a linked line ===== */
   await blk(async () => {
@@ -227,7 +227,7 @@ try {
     const id = await mk('آزمایشی دو جلسه‌ی یک جراح'); await h.must('surgery', 'surgSave', surgQ(id)); const d0 = docs()[0];
     { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.s = Object.assign({}, z.s, { gbr: { sel: ['UR5'] }, pon: { sel: ['UR4'] } }); z.sa = d0.name; z.savedAt = z.savedAt || z.at;
       const z2 = twin(z, 60000); z2.s = Object.assign({}, z2.s, { gbr: { sel: ['UL5'] }, pon: { sel: ['UL4'] }, ext: Object.assign({}, z2.s.ext, { sel: ['LR8'] }) }); /* decision 2026-12-14: another tooth (the same tooth twice the same day is billed once) */ g.sessions.push(z2); putSurg(id, g); await trig(id); }
-    const S = await sug(id), G = KW(S, 'GBR 1'), P = KW(S, 'پوینتیک'), D = KW(S, 'سدیشن 1'), X = KW(S, 'EXT IMPLANT');
+    const S = await sug(id), G = KW(S, 'GBR 1'), P = KW(S, 'پوینتیک'), D = KW(S, 'سدیشن 1'), X = KW(S, 'نسج سخت 1');
     ok(G.length === 2 && G.every(l => l.qty === 1) && G[0].wk !== G[1].wk && P.length === 2 && P[0].wk !== P[1].wk && D.length === 2 && D[0].wk !== D[1].wk && (X.length === 0 || X.length === 2 && X[0].wk !== X[1].wk) && !S.some(l => /#/.test(l.wk)),
       'W3-1: GBR, pontic, sedation and extraction of two sessions of one surgeon are each their own line and id (never merged into the first session)', S.map(l => [l.wk, l.qty, l.wkn]));
     ok(new Set(G.map(l => l.wkn)).size === 2 && G.some(l => /\(۲\)/.test(l.wkn)), 'W3-1: two works with the same label are told apart in the list («(۲)»)', G.map(l => l.wkn));
@@ -282,24 +282,24 @@ try {
     const id = await mk('آزمایشی کشیدن دندان'); await h.must('surgery', 'surgSave', surgQ(id)); const [dA, dB] = docs();
     const setS = (ext, gbr, st) => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel: ext }, gbr: { sel: gbr } }); z.sa = { ext: dA.name }; if (st) z.st = { ext: st }; else delete z.st; putSurg(id, g); };
     setS(['UR8', 'UL8'], ['UR5']); await trig(id);
-    const S = await sug(id), X = KW(S, 'EXT IMPLANT'), G = KW(S, 'GBR 1');
+    const S = await sug(id), X = KW(S, 'نسج سخت 1'), G = KW(S, 'GBR 1');
     ok(X.length === 1 && X[0].qty === 2 && X[0].payee === dA.id && G.length === 1, 'W4-1: the session\'s two extractions are one work (EXT × 2, its assistant)', S.map(l => [l.wk, l.qty, l.payee]));
     const a = autoOf(id)[0], e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' });
     ok(e.ok && !autoOf(id).length && (await once(id)).ok, 'W4-1: the in-place form links EXT × 2 and GBR × 1; nothing on an automatic invoice', [e, autoOf(id).length]);
     setS(['UR8', 'UL8', 'LR8'], ['UR5', 'UL5']); await trig(id); /* (a) a forgotten extraction and a second GBR added (savedAt kept) */
-    const S1 = await sug(id), X1 = KW(S1, 'EXT IMPLANT'), G1 = KW(S1, 'GBR 1'), F1 = live(id).find(v => v.id === a.id), u1 = units(live(id)), o1 = await once(id);
+    const S1 = await sug(id), X1 = KW(S1, 'نسج سخت 1'), G1 = KW(S1, 'GBR 1'), F1 = live(id).find(v => v.id === a.id), u1 = units(live(id)), o1 = await once(id);
     ok(X1.length === 1 && X1[0].wk === X[0].wk && X1[0].qty === 3 && G1[0].wk === G[0].wk && !F1.wkw && u1[X[0].wk] === 3 && u1[G[0].wk] === 2 && o1.ok,
       'W4-1 (a): one extraction added — EXT keeps its id (like GBR); the form still holds 2, only the new 1 is billed on the automatic invoice (3 for 3, no false «gone» warning)', [X1.map(l => [l.wk, l.qty]), X[0].wk, F1.wkw, u1, o1.bad]);
     setS(['UR8', 'UL8', 'LR8'], ['UR5', 'UL5'], { UL8: dB.name }); await trig(id); /* (b) UL8 was done by another assistant */
-    const S2 = await sug(id), X2 = KW(S2, 'EXT IMPLANT'), F2 = live(id).find(v => v.id === a.id), o2 = await once(id), xa = X2.find(l => l.payee === dA.id), xb = X2.find(l => l.payee === dB.id);
-    const ex = live(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0);
+    const S2 = await sug(id), X2 = KW(S2, 'نسج سخت 1'), F2 = live(id).find(v => v.id === a.id), o2 = await once(id), xa = X2.find(l => l.payee === dA.id), xb = X2.find(l => l.payee === dB.id);
+    const ex = live(id).flatMap(v => v.lines).filter(l => l.svc === svc('نسج سخت 1').id).reduce((t, l) => t + Number(l.qty), 0);
     /* W23 (P1' «فقط دندان خودش»): the form's unit of UL8 stands only for A's UL8 — an orphan the form keeps billing (warned); B's UL8 is billed on the
        automatic invoice (W20: the form's unit covered B's UL8) */
     ok(xa && xb && xa.wk === X[0].wk && xa.qty === 2 && xb.qty === 1 && xb.wk !== xa.wk && F2.wkw && F2.wkw.some(t => ORF.test(t) && t.includes(xb.wkn)) && ex === 4 && JSON.stringify(o2.bad.map(b => [b[1], b[2]]).sort()) === '[[2,3]]',
       'W4-1 (b) / W23 P1\': one tooth moved to another assistant — the first assistant\'s work keeps its id; the form\'s unit of that tooth is an orphan (billed by the form, warned naming the new work), B is billed on the automatic invoice: 4 billed for 3 done, 1 orphan', [X2.map(l => [l.wk, l.qty, l.payee]), F2.wkw, ex, o2.bad]);
     setS(['UR8'], ['UR5', 'UL5']); await trig(id); /* (c) two extractions taken out again */
-    const F3 = live(id).find(v => v.id === a.id), ex3 = autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).length;
-    ok(F3.wkw && F3.wkw.some(t => /EXT IMPLANT/.test(t) && /دندانش دیگر انجام نشده/.test(t) && /UL8/.test(t)) && ex3 === 0, 'W4-1 (c): extractions taken out — the form holding more than were done gets the lasting warning; nothing else billed', [F3.wkw, ex3]);
+    const F3 = live(id).find(v => v.id === a.id), ex3 = autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('نسج سخت 1').id).length;
+    ok(F3.wkw && F3.wkw.some(t => /نسج سخت 1/.test(t) && /دندانش دیگر انجام نشده/.test(t) && /UL8/.test(t)) && ex3 === 0, 'W4-1 (c): extractions taken out — the form holding more than were done gets the lasting warning; nothing else billed', [F3.wkw, ex3]);
   });
   /* W4-2: a doctor's correction (m42d) that fails puts the old session back with its own save time — every work keeps its id; the form linked to the
      session still holds it (no false «gone» warning, nothing billed again) */
@@ -319,8 +319,8 @@ try {
   });
 
   /* ===== W5 (verifier round 5) ===== */
-  const extU = id => live(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0); /* EXT units billed over the plan's live invoices */
-  const extA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('EXT IMPLANT').id).reduce((t, l) => t + Number(l.qty), 0);
+  const extU = id => live(id).flatMap(v => v.lines).filter(l => l.svc === svc('نسج سخت 1').id).reduce((t, l) => t + Number(l.qty), 0); /* EXT units billed over the plan's live invoices */
+  const extA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('نسج سخت 1').id).reduce((t, l) => t + Number(l.qty), 0);
   const setX = (id, ext, who, st) => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel: ext } }); z.sa = { ext: who }; if (st) z.st = { ext: st }; else delete z.st; putSurg(id, g); };
   /* W5-1 (defect 1): an extraction's work id depends only on the session as recorded (the assistant's name as written), never on fin_payee — deactivating,
      renaming or adding a payee (m14Sync from the settings' assistant list) renames nothing: no false «gone» warning, nothing billed twice */
@@ -328,10 +328,10 @@ try {
     const [dA] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی پنجم';
     const id = await mk('آزمایشی شناسه‌ی کشیدن'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], nA); await trig(id);
     const id2 = await mk('آزمایشی دستیار بی‌نام'); await h.must('surgery', 'surgSave', surgQ(id2)); setX(id2, ['UR8'], UNK); await trig(id2);
-    const S0 = await sug(id), S20 = await sug(id2), x0 = KW(S0, 'EXT IMPLANT'), y0 = KW(S20, 'EXT IMPLANT');
+    const S0 = await sug(id), S20 = await sug(id2), x0 = KW(S0, 'نسج سخت 1'), y0 = KW(S20, 'نسج سخت 1');
     for (const p of [id, id2]) { const a = autoOf(p)[0]; const e = await accSave({ id: a.id, day: a.day, plan: p, lines: lnQ(a.lines), note: 'جای خودکار' }); ok(e.ok && !autoOf(p).length, 'W5-1: the in-place form links every work (EXT too)', e); }
     ok(x0.length === 1 && x0[0].qty === 2 && x0[0].payee === dA.id && y0.length === 1 && y0[0].payee === '', 'W5-1 setup: EXT × 2 of a known assistant; EXT × 1 of a name no payee has', [x0, y0]);
-    const chk = async (what) => { const S = await sug(id), S2 = await sug(id2), x = KW(S, 'EXT IMPLANT'), y = KW(S2, 'EXT IMPLANT'); await trig(id); await trig(id2);
+    const chk = async (what) => { const S = await sug(id), S2 = await sug(id2), x = KW(S, 'نسج سخت 1'), y = KW(S2, 'نسج سخت 1'); await trig(id); await trig(id2);
       const F = live(id).find(v => v.by !== 'خودکار'), F2 = live(id2).find(v => v.by !== 'خودکار');
       ok(x.length === 1 && x[0].wk === x0[0].wk && y.length === 1 && y[0].wk === y0[0].wk && !F.wkw && !F2.wkw && extU(id) === 2 && extU(id2) === 1 && extA(id) === 0 && extA(id2) === 0,
         'W5-1: ' + what + ' — the extraction keeps its work id; the form still holds it (no «gone» warning); nothing billed twice', [x.map(l => [l.wk, l.payee]), x0[0].wk, y.map(l => l.wk), y0[0].wk, F.wkw, F2.wkw, extU(id), extU(id2)]); };
@@ -352,10 +352,10 @@ try {
      the form's unit covered B); move then add; move back (exactly the first state); fixed through the list */
   await blk(async () => {
     const [dA, dB] = docs(); const id = await mk('آزمایشی جابه‌جایی کشیدن'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id);
-    const a = autoOf(id)[0], e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' }), F0 = live(id).find(v => v.id === a.id), xA = KW(await sug(id), 'EXT IMPLANT')[0];
+    const a = autoOf(id)[0], e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'جای خودکار' }), F0 = live(id).find(v => v.id === a.id), xA = KW(await sug(id), 'نسج سخت 1')[0];
     ok(e.ok && !autoOf(id).length && xA.qty === 2 && extU(id) === 2, 'W5-2 setup: the form holds EXT × 2 of assistant A', [e, xA]);
     setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); /* (a) UL8 was done by B */
-    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), X = KW(fs.lines, 'EXT IMPLANT'), xa = X.find(l => l.payee === dA.id), xb = X.find(l => l.payee === dB.id), F = live(id).find(v => v.id === a.id);
+    const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() }), X = KW(fs.lines, 'نسج سخت 1'), xa = X.find(l => l.payee === dA.id), xb = X.find(l => l.payee === dB.id), F = live(id).find(v => v.id === a.id);
     ok(xa && xb && xa.wk === xA.wk && xa.qty === 1 && xb.qty === 1 && extU(id) === 3 && extA(id) === 1 && F.total === F0.total && JSON.stringify(F.lines) === JSON.stringify(F0.lines)
       && F.wkw && F.wkw.length === 1 && ORF.test(F.wkw[0]) && F.wkw[0].includes(xb.wkn) && !(fs.wkHeld || []).some(z => z.cov) && (await onceO(id, 1)).ok,
       'W5-2 (a) / W23 P1\': one of two held teeth moved to assistant B — the form keeps its unit of that tooth (an orphan, untouched, a lasting warning naming B\'s work), B is billed on the automatic invoice: 3 billed for 2 done, nothing covered', [X.map(l => [l.wk, l.qty, l.wkn]), extU(id), extA(id), F.wkw, fs.wkHeld]);
@@ -368,17 +368,17 @@ try {
     const ls = await h.call('accountant', 'finInvList', { from: h.today(), to: h.today() }), li = (ls.items || []).find(v => v.id === a.id);
     ok(li && li.wkw && ORF.test(li.wkw), 'W5-2 (a): the invoice list carries the warning', li && li.wkw);
     setX(id, ['UR8', 'UL8', 'LR8'], dA.name, { UL8: dB.name, LR8: dB.name }); await trig(id); /* (b) then a forgotten extraction by B added */
-    const X2 = KW(await sug(id), 'EXT IMPLANT'), F2 = live(id).find(v => v.id === a.id);
+    const X2 = KW(await sug(id), 'نسج سخت 1'), F2 = live(id).find(v => v.id === a.id);
     ok(X2.length === 2 && extU(id) === 4 && extA(id) === 2 && F2.wkw && F2.wkw.length === 1 && ORF.test(F2.wkw[0]) && F2.total === F0.total && (await onceO(id, 1)).ok,
       'W5-2 (b) / W23: move then add — 3 done, 4 billed (the form\'s orphan unit of UL8; both of B\'s on the automatic invoice); the warning stays', [X2.map(l => [l.wk, l.qty]), extU(id), extA(id), F2.wkw]);
     setX(id, ['UR8', 'UL8'], dA.name, { UR8: dB.name, UL8: dB.name }); await trig(id); /* (c) both teeth were B's: A's work is gone, its 2 units cover B's 2 */
     const F3 = live(id).find(v => v.id === a.id);
     ok(extU(id) === 4 && extA(id) === 2 && F3.wkw && F3.wkw.filter(t => ORF.test(t)).length === 2, 'W5-2 (c) / W23: both teeth moved to B (A\'s work gone) — the form keeps both units (orphans, one warning each), B\'s 2 on the automatic invoice', [extU(id), extA(id), F3.wkw]);
     setX(id, ['UR8', 'UL8'], dA.name); await trig(id); /* (d) moved back */
-    const F4 = live(id).find(v => v.id === a.id), X4 = KW(await sug(id), 'EXT IMPLANT');
+    const F4 = live(id).find(v => v.id === a.id), X4 = KW(await sug(id), 'نسج سخت 1');
     ok(X4.length === 1 && X4[0].wk === xA.wk && extU(id) === 2 && extA(id) === 0 && !F4.wkw && F4.total === F0.total, 'W5-2 (d): moved back — A\'s work keeps its id, the form holds it, the warning is gone, 2 billed', [X4.map(l => l.wk), extU(id), F4.wkw]);
     setX(id, ['UR8', 'UL8'], dA.name, { UL8: dB.name }); await trig(id); /* (e) moved again, then the accountant fixes the line through the list */
-    const X5 = KW(await sug(id), 'EXT IMPLANT'), ya = X5.find(l => l.payee === dA.id), yb = X5.find(l => l.payee === dB.id), F5 = live(id).find(v => v.id === a.id);
+    const X5 = KW(await sug(id), 'نسج سخت 1'), ya = X5.find(l => l.payee === dA.id), yb = X5.find(l => l.payee === dB.id), F5 = live(id).find(v => v.id === a.id);
     const L5 = lnQ(F5.lines).map(l => l.wk === ya.wk ? Object.assign(l, { qty: 1 }) : l).concat([Object.assign(lnQ([yb])[0], { price: '' })]);
     const s5 = await accSave({ id: a.id, day: a.day, plan: id, lines: L5, note: 'دستیار درست' }), G5 = live(id).find(v => v.id === a.id);
     ok(s5.ok && !G5.wkw && extU(id) === 2 && extA(id) === 0 && G5.lines.some(l => l.wk === yb.wk && l.payee === dB.id) && (await once(id)).ok, 'W5-2 (e): the accountant gives the extra unit to B\'s work in the list — no warning, every work billed once', [s5, G5.wkw, extU(id)]);
@@ -388,7 +388,7 @@ try {
      catalog changes (payee deactivated, renamed, a payee added that the recorded name now matches) — even after a tariff change; a lasting warning on
      the automatic invoice; a person corrected in the session is still priced as a changed work; a named sedation 2 stays a work ===== */
   await blk(async () => {
-    const [dA, dB] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی ششم', E = svc('EXT IMPLANT'), S2 = svc('سدیشن 2'), pr0 = Number(E.price), s2p = S2 ? Number(S2.price) : 0;
+    const [dA, dB] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی ششم', E = svc('نسج سخت 1'), S2 = svc('سدیشن 2'), pr0 = Number(E.price), s2p = S2 ? Number(S2.price) : 0;
     const XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee }));
     const SA = id => S2 ? autoOf(id).flatMap(v => v.lines).filter(l => l.svc === S2.id).map(l => ({ wk: l.wk, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee })) : [];
     const AW = id => (autoOf(id)[0] || {}).wkw || null;
@@ -406,7 +406,7 @@ try {
       h.sql(`update fin_svc set price=${pr0 * 2} where id='${E.id}'`); if (S2) h.sql(`update fin_svc set price=${s2p * 2} where id='${S2.id}'`); await chk('tariffs doubled (control)', false);
       ok(!AW(id) && !AW(id2), 'W6: a tariff change alone writes no warning', [AW(id), AW(id2)]);
       h.sql(`update fin_payee set active=0 where id='${dA.id}'`); await chk('A\'s payee deactivated after the tariff change', true);
-      const w1 = AW(id); ok(w1 && w1.length >= 1 && w1.some(t => /بدون تغییر ماند/.test(t) && t.includes(nA)) && w1.some(t => t.includes(XA(id)[0] ? 'EXT IMPLANT' : '-')), 'W6: the automatic invoice carries a lasting Persian warning naming the work and the kept payee', w1);
+      const w1 = AW(id); ok(w1 && w1.length >= 1 && w1.some(t => /بدون تغییر ماند/.test(t) && t.includes(nA)) && w1.some(t => t.includes(XA(id)[0] ? 'نسج سخت 1' : '-')), 'W6: the automatic invoice carries a lasting Persian warning naming the work and the kept payee', w1);
       const ls = await h.call('accountant', 'finInvList', { from: h.today(), to: h.today() }), li = (ls.items || []).find(v => v.id === autoOf(id)[0].id);
       ok(li && li.wkw && /بدون تغییر ماند/.test(li.wkw), 'W6: the invoice list carries that warning', li && li.wkw);
       h.sql(`update fin_payee set active=1, name='همکار با نام تازه' where id='${dA.id}'`); await chk('A\'s payee renamed', true);
@@ -429,7 +429,7 @@ try {
      a deactivated payee's work never moves to another doctor through an older record of another person (Q4) ===== */
   let pidW7 = '';
   await blk(async () => {
-    const [dA] = docs(), E = svc('EXT IMPLANT'), KO = svc('هزینه جراحی کره ای'), IT = svc('هزینه جراحی ایتالیایی'), P = Number(E.price), nA = dA.name;
+    const [dA] = docs(), E = svc('نسج سخت 1'), KO = svc('هزینه جراحی کره ای'), IT = svc('هزینه جراحی ایتالیایی'), P = Number(E.price), nA = dA.name;
     const L7 = id => autoOf(id).flatMap(v => v.lines).filter(l => !/^w:/.test(l.wk || '')).map(l => ({ wk: l.wk, svc: l.svc, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee })).sort((a, b) => a.wk < b.wk ? -1 : 1);
     const AW = id => (autoOf(id)[0] || {}).wkw || [];
     const kv0 = (h.sql(`select v from kv where k='wkcsvc'`)[0] || {}).v;
@@ -450,35 +450,35 @@ try {
       h.sql(`update fin_svc set active=1 where id='${KO.id}'`); await trig(id); ok(!AW(id).length && JSON.stringify(L7(id)) === JSON.stringify(x0), 'W7-1: the row active again — the warning is gone, nothing changed', AW(id));
       h.sql(`update fin_svc set active=0 where id='${IT.id}'`); await chk('the Italian brand row deactivated (the implant never falls back to the Korean row)', /ایتالیایی/);
       h.sql(`update fin_svc set active=1 where id='${IT.id}'`);
-      h.sql(`update fin_svc set name='EXT IMPLANT (اصلاح)' where id='${E.id}'`); await chk('EXT IMPLANT renamed', /EXT IMPLANT \(اصلاح\)/);
+      h.sql(`update fin_svc set name='نسج سخت 1 (اصلاح)' where id='${E.id}'`); await chk('نسج سخت 1 renamed', /نسج سخت 1 \(اصلاح\)/);
       ok((await sug(id)).filter(l => l.svc === E.id).length === 1, 'W7-1: the page still gets the renamed extraction work', await sug(id));
-      h.sql(`update fin_svc set name='EXT IMPLANT' where id='${E.id}'`);
+      h.sql(`update fin_svc set name='نسج سخت 1' where id='${E.id}'`);
       /* replaced: the old row deactivated, a new row of the same name (another id, another tariff and share) */
-      h.sql(`update fin_svc set active=0 where id='${E.id}'`); h.sql(`insert into fin_svc (id,name,cat,price,rule,ord,active) values ('svw7ext','EXT IMPLANT','s',${P * 2},'doctor',${Number(E.ord) || 0},1)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('svw7ext','${dA.id}',900000)`);
-      await chk('EXT IMPLANT replaced by a new row of the same name', /EXT IMPLANT/);
+      h.sql(`update fin_svc set active=0 where id='${E.id}'`); h.sql(`insert into fin_svc (id,name,cat,price,rule,ord,active) values ('svw7ext','نسج سخت 1','s',${P * 2},'doctor',${Number(E.ord) || 0},1)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('svw7ext','${dA.id}',900000)`);
+      await chk('نسج سخت 1 replaced by a new row of the same name', /نسج سخت 1/);
       const id3 = await mk('آزمایشی ردیف تازه‌ی خدمت'); await h.must('surgery', 'surgSave', surgQ(id3)); setX(id3, ['UR8'], nA); await trig(id3);
       const x3 = L7(id3).filter(l => l.svc === 'svw7ext' || l.svc === E.id);
-      ok(x3.length === 1 && x3[0].svc === 'svw7ext' && x3[0].amt === P * 2 && x3[0].fee === 900000 && !AW(id3).some(t => /EXT/.test(t)), 'W7-1: a work recorded after the replacement takes the new row (its tariff and share), no warning', [x3, AW(id3)]);
+      ok(x3.length === 1 && x3[0].svc === 'svw7ext' && x3[0].amt === P * 2 && x3[0].fee === 900000 && !AW(id3).some(t => /EXT|نسج سخت 1/.test(t)), 'W7-1: a work recorded after the replacement takes the new row (its tariff and share), no warning', [x3, AW(id3)]);
       h.sql(`delete from fin_fee where svc='svw7ext'`); h.sql(`delete from fin_svc where id='svw7ext'`); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id);
       /* a work never recorded whose service no row gives (renamed, its code never seen): named in a lasting warning, never dropped silently */
       h.sql(`update fin_svc set name='EXT W7 تازه' where id='${E.id}'`); h.sql(`delete from kv where k='wkcsvc'`);
       const id4 = await mk('آزمایشی خدمت پیدا نشد'); await h.must('surgery', 'surgSave', surgQ(id4)); setX(id4, ['UR8'], nA); await trig(id4);
       const s4 = await h.call('accountant', 'finSuggest', { id: id4, day: h.today() }), w4 = AW(id4);
-      ok((s4.wkMiss || []).length === 1 && s4.wkMiss[0].qty === 1 && !(s4.lines || []).some(l => !l.svc) && w4.some(t => /پیدا نشد/.test(t) && /EXT IMPLANT/.test(t)) && JSON.stringify(L7(id)) === JSON.stringify(x0),
+      ok((s4.wkMiss || []).length === 1 && s4.wkMiss[0].qty === 1 && !(s4.lines || []).some(l => !l.svc) && w4.some(t => /پیدا نشد/.test(t) && /نسج سخت 1/.test(t)) && JSON.stringify(L7(id)) === JSON.stringify(x0),
         'W7-1: an extraction recorded while no service row has its name — finSuggest names it (wkMiss), the automatic invoice carries a lasting warning; the recorded plan still keeps its line', [s4.wkMiss, w4, L7(id)]);
-      h.sql(`update fin_svc set name='EXT IMPLANT' where id='${E.id}'`); await trig(id4);
+      h.sql(`update fin_svc set name='نسج سخت 1' where id='${E.id}'`); await trig(id4);
       ok(!AW(id4).length && L7(id4).some(l => l.svc === E.id && l.qty === 1), 'W7-1: the name back — the extraction is billed, the warning is gone', [AW(id4), L7(id4)]);
       /* the row renamed after its code was seen once: a new work takes that row (kv wkcsvc) with a warning */
       h.sql(`update fin_svc set name='EXT W7 تازه' where id='${E.id}'`);
       const id5 = await mk('آزمایشی خدمت با نام تازه'); await h.must('surgery', 'surgSave', surgQ(id5)); setX(id5, ['UR8'], nA); await trig(id5);
       ok(L7(id5).some(l => l.svc === E.id && l.qty === 1 && l.amt === P) && AW(id5).some(t => /با تعرفه و سهم همان ردیف/.test(t)), 'W7-1: a new work of a renamed service is billed with that row (the last row its code had) and a lasting warning', [L7(id5), AW(id5)]);
-    } finally { h.sql(`update fin_svc set active=1 where id in ('${KO.id}','${IT.id}','${E.id}')`); h.sql(`update fin_svc set name='EXT IMPLANT' where id='${E.id}'`); h.sql(`delete from fin_fee where svc='svw7ext'`); h.sql(`delete from fin_svc where id='svw7ext'`);
+    } finally { h.sql(`update fin_svc set active=1 where id in ('${KO.id}','${IT.id}','${E.id}')`); h.sql(`update fin_svc set name='نسج سخت 1' where id='${E.id}'`); h.sql(`delete from fin_fee where svc='svw7ext'`); h.sql(`delete from fin_svc where id='svw7ext'`);
       if (kv0) h.sql(`insert or replace into kv (k,v,t) values ('wkcsvc','${String(kv0).replace(/'/g, "''")}',0)`); }
   });
   /* W7-2 (Q1, fa1-d): a unit added to a work still on the automatic invoice — the recorded unit keeps its amount and share, only the added one is priced
      with today's tariff and share; a W6-kept payee too */
   await blk(async () => {
-    const [dA] = docs(), E = svc('EXT IMPLANT'), P = Number(E.price), XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, amt: l.amt, fee: l.fee, payee: l.payee }));
+    const [dA] = docs(), E = svc('نسج سخت 1'), P = Number(E.price), XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, amt: l.amt, fee: l.fee, payee: l.payee }));
     h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',500000)`);
     const id = await mk('آزمایشی افزایش واحد'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = XA(id);
     try {
@@ -496,7 +496,7 @@ try {
      B and B's recorded share (never moved to X through the older record), with the W6 warning */
   await blk(async () => {
     const id = await mk('آزمایشی جراح اصلاح‌شده هفتم'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], docs()[0].name); await trig(id);
-    const ext = (await sug(id)).find(l => l.name === 'EXT IMPLANT'), imp0 = autoOf(id).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || ''));
+    const ext = (await sug(id)).find(l => l.name === 'نسج سخت 1'), imp0 = autoOf(id).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || ''));
     const f = await accSave({ id: '', day: h.today(), plan: id, lines: lnQ([ext]).map(l => Object.assign(l, { price: '' })), note: 'فرم' });
     ok(f.ok && autoOf(id)[0] && autoOf(id)[0].m1a, 'W7-3 setup: a form holds the EXT; the automatic invoice keeps its record (m1a)', f);
     const X = imp0.payee, B = docs().find(d => d.id !== X), fb0 = h.sql(`select amount from fin_fee where svc='${imp0.svc}' and payee='${B.id}'`)[0]; h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${imp0.svc}','${B.id}',1234000)`);
@@ -513,7 +513,8 @@ try {
      quantity lowered) and a void restore, after tariff / share changes; a work never recorded on an ACTIVE service row is never billed automatically
      (production parity) but stays visible with a lasting warning; its recorded units keep their service and amount ===== */
   {
-    const E = svc('EXT IMPLANT'), P = Number(E.price), G2 = svc('GBR 2'), [dA] = docs();
+    const E = svc('نسج سخت 1'), P = Number(E.price), G2 = svc('GBR 2'), [dA] = docs();
+    { const X0 = svc('EXT IMPLANT'); h.sql(`delete from fin_fee where svc='${E.id}'`); h.sql(`insert into fin_fee (svc,payee,amount) select '${E.id}', payee, amount from fin_fee where svc='${X0.id}'`); } /* td2: the extraction row keeps the shares these checks were written with */
     const XA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === E.id).map(l => ({ wk: l.wk, qty: l.qty, price: l.price, amt: l.amt, fee: l.fee, payee: l.payee }));
     const AW = id => (autoOf(id)[0] || {}).wkw || [];
     const TT = (k, f) => { h.sql(`update fin_svc set price=${P * k} where id='${E.id}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','${dA.id}',${f})`); };
@@ -582,11 +583,11 @@ try {
         const id = await mk('آزمایشی خدمت غیرفعال'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name);
         { const g = sesOf(id), z = g.sessions[g.sessions.length - 1], k = Object.keys(z.imp)[0]; z.imp[k].g = 'sw'; if (S2) z.sa2 = dA.name; putSurg(id, g); } await trig(id);
         const s = await h.call('accountant', 'finSuggest', { id, day: h.today() }), A = autoOf(id), AL = A.flatMap(v => v.lines), w = AW(id), imp = AL.filter(l => /^t:/.test(l.wk || ''));
-        ok((s.wkMiss || []).some(m => /EXT IMPLANT/.test(m.wkn) && m.qty === 1) && (!S2 || (s.wkMiss || []).some(m => /سدیشن 2/.test(m.wkn))) && !AL.some(l => l.svc === E.id || (S2 && l.svc === S2.id) || (SW && l.svc === SW.id))
-          && w.some(t => /EXT IMPLANT/.test(t) && /پیدا نشد/.test(t)) && imp.length >= 1 && imp.some(l => l.svc === KO.id) && w.some(t => /سویسی|کره/.test(t)) && !(s.lines || []).some(l => !l.svc),
+        ok((s.wkMiss || []).some(m => /نسج سخت 1/.test(m.wkn) && m.qty === 1) && (!S2 || (s.wkMiss || []).some(m => /سدیشن 2/.test(m.wkn))) && !AL.some(l => l.svc === E.id || (S2 && l.svc === S2.id) || (SW && l.svc === SW.id))
+          && w.some(t => /نسج سخت 1/.test(t) && /پیدا نشد/.test(t)) && imp.length >= 1 && imp.some(l => l.svc === KO.id) && w.some(t => /سویسی|کره/.test(t)) && !(s.lines || []).some(l => !l.svc),
           'W8-5: EXT / sedation 2 recorded while their rows are inactive — not billed, named in wkMiss and the lasting warning; the Swiss implant (inactive row) billed on the active Korean row with a warning', { miss: s.wkMiss, w, AL: AL.map(l => [l.name, l.qty, l.amt]) });
         TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const x = XA(id);
-        ok(x.length === 1 && x[0].qty === 1 && x[0].amt === 2 * P && x[0].fee === 900000 && !AW(id).some(t => /EXT IMPLANT/.test(t)), 'W8-5: the EXT row active again — billed at today\'s tariff and share (nothing was recorded), the warning gone', { x, w: AW(id) });
+        ok(x.length === 1 && x[0].qty === 1 && x[0].amt === 2 * P && x[0].fee === 900000 && !AW(id).some(t => /نسج سخت 1/.test(t)), 'W8-5: the EXT row active again — billed at today\'s tariff and share (nothing was recorded), the warning gone', { x, w: AW(id) });
       } finally { T0(); if (S2) h.sql(`update fin_svc set active=1 where id='${S2.id}'`); if (SW) h.sql(`update fin_svc set active=1 where id='${SW.id}'`); }
     });
     /* W8-6: units recorded, then the row deactivated — the recorded unit keeps its service and amount; a unit added while the row is inactive is never
@@ -595,7 +596,7 @@ try {
       try { const id = await mk('آزمایشی غیرفعال پس از ثبت'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8'], dA.name); await trig(id); const x0 = XA(id);
         h.sql(`update fin_svc set active=0 where id='${E.id}'`); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x1 = XA(id), w1 = AW(id);
         const s1 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), vq = (s1.lines || []).find(l => l.svc === E.id);
-        ok(JSON.stringify(x1) === JSON.stringify(x0) && x0[0].amt === P && w1.some(t => /EXT IMPLANT/.test(t) && /هرگز ثبت نشده بود/.test(t) && /× ۱|EXT/.test(t)) && w1.some(t => /بدون تغییر ماند/.test(t)) && vq && vq.qty === 2,
+        ok(JSON.stringify(x1) === JSON.stringify(x0) && x0[0].amt === P && w1.some(t => /نسج سخت 1/.test(t) && /هرگز ثبت نشده بود/.test(t) && /× ۱|EXT|نسج سخت 1/.test(t)) && w1.some(t => /بدون تغییر ماند/.test(t)) && vq && vq.qty === 2,
           'W8-6: the row deactivated and a tooth added — the recorded unit billed as recorded on its (inactive) service, the added unit not billed but in a lasting warning; the work still has 2 units for the forms', { x0, x1, w1 });
         TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const x2 = XA(id);
         ok(x2.length === 1 && x2[0].qty === 2 && x2[0].amt === P + 2 * P && x2[0].fee === 500000 + 900000 && !AW(id).some(t => /هرگز ثبت نشده بود/.test(t)) && (await once(id)).ok,
@@ -645,8 +646,8 @@ try {
     await blk(async () => { T0();
       try { const id = await mk('آزمایشی صفر غیرفعال'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], dA.name); await trig(id); const x0 = XA(id);
         setX(id, [], dA.name); await trig(id); h.sql(`update fin_svc set active=0 where id='${E.id}'`); setX(id, ['UR8', 'UL8'], dA.name); await trig(id);
-        const x1 = live(id).flatMap(v => v.lines).filter(l => /EXT IMPLANT/.test(l.name)), s1 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), w1 = AW(id);
-        ok(x0.length === 1 && x0[0].qty === 2 && !x1.length && (s1.wkMiss || []).some(m => /EXT IMPLANT/.test(m.wkn) && m.qty === 2) && w1.some(t => /EXT IMPLANT/.test(t) && /هرگز ثبت نشده بود/.test(t)),
+        const x1 = live(id).flatMap(v => v.lines).filter(l => /نسج سخت 1/.test(l.name)), s1 = await h.call('accountant', 'finSuggest', { id, day: h.today() }), w1 = AW(id);
+        ok(x0.length === 1 && x0[0].qty === 2 && !x1.length && (s1.wkMiss || []).some(m => /نسج سخت 1/.test(m.wkn) && m.qty === 2) && w1.some(t => /نسج سخت 1/.test(t) && /هرگز ثبت نشده بود/.test(t)),
           'W9-3: EXT taken out, its row deactivated, selected again — not billed on the inactive row, listed in wkMiss and warned', { x0, x1, miss: s1.wkMiss, w1 });
         TT(2, 900000); h.sql(`update fin_svc set active=1 where id='${E.id}'`); await trig(id); const x2 = XA(id);
         ok(x2.length === 1 && x2[0].qty === 2 && x2[0].amt === 2 * P && x2[0].fee === 1000000 && !AW(id).some(t => /هرگز ثبت نشده بود/.test(t)) && (await once(id)).ok, 'W9-3 (owner decision 2026-12-14: «مبلغ ثبت‌شده‌ی قبلی») : the row active again — both teeth back at their recorded ' + P + ' / 500,000, the warning gone', { x2, w: AW(id) });
@@ -818,7 +819,7 @@ try {
           'W11-5: the earlier form voided, then line 1 of the later form back to the automatic invoice — the automatic invoice bills units 1 + 2 at ' + 3 * P + ' / 1,400,000, the later form keeps ' + 3 * P + ' / 1,200,000; the work stays ' + 6 * P, { b0, t0, t1, x1, B2: ln2(B2), x2, t2 });
       } finally { T0(); }
     });
-    /* ===== W12 (verifier round 11, D2): an assistant correction undone. The EXT IMPLANT of an assistant is a work whose id names the person, so
+    /* ===== W12 (verifier round 11, D2): an assistant correction undone. The نسج سخت 1 of an assistant is a work whose id names the person, so
        correcting the session's assistant A → B makes A's work leave the day; W9 deleted its units and A's unit came back at today's tariff ===== */
     const dB = docs().find(x => x.id !== dA.id), UW = id => h.sql(`select wk, n, amt, fee from wk_unit where plan='${id}' and svc='${E.id}' and n >= 1 order by wk, n`).map(u => u.n + ':' + u.amt + ':' + u.fee);
     const xAll = id => live(id).map(v => v.by + ':' + v.lines.filter(l => l.svc === E.id).map(l => [l.qty, l.amt, l.fee, l.payee === dA.id ? 'A' : l.payee === dB.id ? 'B' : l.payee].join(',')).join(';')).join(' | ');
@@ -1038,7 +1039,7 @@ try {
           'W15-2 / W20 P3: a tooth number changed is that tooth removed and another done — today\'s ' + 2 * P + ' in one save as in two (a unit is the record of its tooth); the tooth kept keeps ' + P, { t0, t1, u1, w1, t2, u2, s0, s1, v1, w2, r1, v3 });
       } finally { T0(); }
     });
-    /* W15-3 (verifier D1 / R3 / D6; design point 2): EXT IMPLANT recorded for A, then the service deactivated, then the tooth given to B (whose work was
+    /* W15-3 (verifier D1 / R3 / D6; design point 2): نسج سخت 1 recorded for A, then the service deactivated, then the tooth given to B (whose work was
        never recorded and has no active row) — the recorded unit follows its tooth to B on its recorded (inactive) service: still billed at P, B's share,
        the «recorded service deactivated» warning, never the false «never recorded» one; stable on a second rebuild; reactivated at 2P — B keeps the
        recorded P, a tooth added after that is today's 2P (W14: the unit was deleted — nothing billed, then B billed at today's 2P) */
@@ -2113,7 +2114,7 @@ try {
   /* W7 page: a kept automatic line whose payee (W6) and service (W7) are no longer active — the edit form opened from the invoice list and the Excel
      form show both in their own lists, marked «(غیرفعال)» (never an empty «— پزشک —»), every line stays visible, and saving keeps the payee and the
      recorded amount; RTL, no side scroll, at 1400 and 375 */
-  await blk(async () => { if (!pidW7) throw new Error('W7 plan missing'); const [dA] = docs(), KO = svc('هزینه جراحی کره ای'), E = svc('EXT IMPLANT');
+  await blk(async () => { if (!pidW7) throw new Error('W7 plan missing'); const [dA] = docs(), KO = svc('هزینه جراحی کره ای'), E = svc('نسج سخت 1');
     h.sql(`update fin_payee set active=0 where id='${dA.id}'`); h.sql(`update fin_svc set active=0 where id='${KO.id}'`); await trig(pidW7);
     try { const a = autoOf(pidW7)[0], xe = a && a.lines.find(l => l.svc === E.id), xk = a && a.lines.find(l => l.svc === KO.id);
       ok(xe && xe.payee === dA.id && xk && (a.wkw || []).length >= 2, 'W7 page setup: the automatic invoice keeps A (inactive) on the EXT line and the inactive Korean row, with warnings', [xe, xk, a && a.wkw]);

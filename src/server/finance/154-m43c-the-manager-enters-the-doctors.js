@@ -22,9 +22,9 @@ try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
 async function m43Mat(db) { await m43Init(db); if (!(await m35Back(db))) return 0; /* fa1 E: paper-file shares are recorded before the table changes; until then fin_fee is not written */
-  const [sv, pe, sh] = await db.batch([db.prepare('SELECT id, price, rule FROM fin_svc'), db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`), db.prepare('SELECT * FROM fin_share')]);
+  const [sv, pe, sh] = await db.batch([db.prepare('SELECT id, name, price, rule FROM fin_svc'), db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`), db.prepare('SELECT * FROM fin_share')]);
   const R = {}; sh.results.forEach(r => { R[r.svc + '|' + r.payee] = r; }); const ops = []; let n = 0;
-  for (const s of sv.results) { if (s.rule === 'clinic') continue; const def = R[s.id + '|*'];
+  for (const s of sv.results) { if (s.rule === 'clinic' && !td2Pon(s)) continue; /* td2 #5: the pontic is clinic income with a share the manager sets */ const def = R[s.id + '|*'];
     for (const p of pe.results) { const r = R[s.id + '|' + p.id] || def; if (!r) continue; const a = m43Amt(r, s.price);
       ops.push(a ? db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind(s.id, p.id, a) : db.prepare('DELETE FROM fin_fee WHERE svc=? AND payee=?').bind(s.id, p.id)); n++; } }
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));

@@ -25,6 +25,7 @@ async function boot() {
 let h = await boot();
 { const s = new DatabaseSync(dbf); for (const [r, pw] of Object.entries(PW)) s.prepare('INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, 0)').run('pw:' + r, sha('ipk|' + pw)); s.close(); }
 await h.call('manager', 'userSave', { u: { name: 'حسابدار تست', role: 'accountant', pw: PW.accountant } });
+await h.call('manager', 'm1Rep', {}); sql('update fin_fee set amount=amount*10'); /* td2: the seeds are toman now; this test checks the discount rules on the Excel's full (100%) shares, so they are set back to 10× */
 
 const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), D1 = day(-40), D2 = day(-39), D3 = day(-3);
 const AK = 'د. اکبر پور', SA = 'د.صادقی';
