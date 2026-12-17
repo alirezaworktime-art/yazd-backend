@@ -290,12 +290,13 @@ async function queueUpdate(db, id, p) {
   { const e = patErr(p); if (e) return { ok: false, error: e }; }
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  if (o.queue !== 'waiting') return { ok: false, error: 'پزشک پرونده را باز کرده؛ دیگر قابل ویرایش نیست.' };
-  const d = parse(o.data, {}), now = nowIso();
-  d.h = Object.assign(d.h || {}, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, pOnly: p.pOnly, nophone: p.nophone ? 1 : 0, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 });
+  /* td2 #10 (owner, 2026-12-17): reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
+     editable at any stage; the treatment type (فقط پروتز / فقط پایه / سایر) belongs to the plan once the doctor has opened the file, so it is kept then */
+  const W = o.queue === 'waiting', d = parse(o.data, {}), now = nowIso(), h0 = d.h || {};
+  d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : {});
   d.note = p.note; d.med = p.med;
-  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, updatedAt=? WHERE id=? AND queue='waiting'`).bind(p.name, p.nid, JSON.stringify(d), now, id).run();
-  if (!r.meta.changes) return { ok: false, error: 'پزشک پرونده را باز کرده؛ دیگر قابل ویرایش نیست.' };
+  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, updatedAt=? WHERE id=? AND (queue=? OR ?)`).bind(p.name, p.nid, JSON.stringify(d), now, id, o.queue || '', W ? 0 : 1).run();
+  if (!r.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   await bump(db).run();
   try { const ph0 = String(((parse(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
   return { ok: true };

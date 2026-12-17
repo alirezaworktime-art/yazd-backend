@@ -34,8 +34,8 @@ async function m42dKeepSaved(db, id, n, oldSes) {
 async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف جلسه‌ی تکراری» (manager) = the same rollback without a new save */
   await m42dInit(db); const id = String(req.id || ''), n = Math.round(Number(req.n) || 0);
   const sn = await db.prepare('SELECT * FROM surg_snap WHERE pid=? AND n=?').bind(id, n).first();
-  if (!sn) return { ok: false, error: 'این جلسه قابل ویرایش نیست (پیش از فعال شدن «ویرایش جلسه» ثبت شده یا مهلتش گذشته است).' };
-  if (!D && sn.day !== tehranDay()) return { ok: false, error: 'مهلت ویرایش این جلسه (همان روز ثبت) گذشته است. برای اصلاح به مدیر بگویید.' };
+  if (!sn) return { ok: false, error: 'این جلسه از این‌جا ویرایش نمی‌شود؛ از پرونده‌ی بیمار «اصلاح جلسه‌ی جراحی» را بزنید.' };
+  if (!D && sn.day !== tehranDay()) return { ok: false, error: 'این جلسه امروز ثبت نشده است؛ از پرونده‌ی بیمار «اصلاح جلسه‌ی جراحی» را بزنید.' };
   const B = parse(sn.before, null), A = parse(sn.after, null), cur = await m42dSnap(db, id);
   if (!B || !A || !B.plan || !A.plan) return { ok: false, error: 'اطلاعات این جلسه برای ویرایش کامل نیست.' };
   if (!cur) return { ok: false, error: 'این بیمار پیدا نشد.' };
