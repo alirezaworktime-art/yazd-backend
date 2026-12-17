@@ -32,7 +32,7 @@ try {
   let r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'surgery with 2 GBR saved', r);
   const inv = () => { const v = one(`select lines, total, fees from fin_inv where plan='${id}' and st='ok' and by='خودکار'`); return { L: JSON.parse(v.lines || '[]').filter(l => l.name === 'GBR 1'), total: Number(v.total), fees: Number(v.fees) }; };
   const i0 = inv(); ok(i0.L.reduce((a, l) => a + l.fee, 0) === 21000000, 'setup: the automatic invoice took the rial share (2 × 10,500,000)', i0);
-  h.sql(`delete from kv where k in ('td2fee','td2feeApply')`); h.stop(); await W(1500);
+  h.sql(`delete from kv where k in ('td2fee','td2feeApply','td2rs')`); h.stop(); await W(1500);
   /* restart: the one-time change */
   let call = await boot(); await call(null, 'ping'); const m = await call('manager', 'm43Get', {}); ok(m.ok, 'manager share table opens after the restart', m);
   const k = JSON.parse(one(`select v from kv where k='td2fee'`).v || '{}'); console.log('td2fee', J(k, 700));
@@ -44,10 +44,11 @@ try {
   ok(fee(PO.id, 'علوی') === null && SV('پوینتیک').rule === 'doctor', '#5 pontic: the old share is gone (only the share table gives one), billed to the doctor who did it', SV('پوینتیک'));
   ok(Number(SV('APF').price) === Number(APF.price) && Number(SV('معاینه').price) === Number(MO.price), '#13 rial seed prices ÷10 (APF, معاینه)', [SV('APF'), SV('معاینه')]);
   /* the automatic invoices are rebuilt with today's shares, amounts kept */
-  for (let i = 0; i < 60 && !/td2 fee apply: automatic/.test(log); i++) await W(1000);
+  for (let i = 0; i < 60 && !/td2 rebuild:/.test(log); i++) await W(1000);
   const i1 = inv(); console.log('apply', (log.match(/td2 fee[^\n]*/g) || []).join(' | '));
   ok(i1.L.reduce((a, l) => a + l.fee, 0) === 2100000 && i1.total === i0.total, '#13 the automatic invoice now gives 2 × 1,050,000; the amounts are the same', { i0, i1 });
   ok(JSON.parse(one(`select v from kv where k='td2feeApply'`).v || '{}').st === 'done', 'kv td2feeApply: done');
+  { const v = JSON.parse(one(`select v from kv where k='td2rs'`).v || '{}'); ok(v.st === 'done' && v.days >= 1 && v.failed === 0 && /td2 rebuild: days/.test(log), 'td2: after the fee change every automatic invoice was rebuilt once (kv td2rs done, logged)', { v }); }
   /* a second restart changes nothing */
   const snap = J(h.sql('select svc, payee, amount from fin_fee order by svc, payee'), 1e6), sp = J(h.sql('select id, price from fin_svc order by id'), 1e6);
   call = await boot(); await call(null, 'ping'); await call('manager', 'm43Get', {}); await W(3000);

@@ -104,9 +104,20 @@ async function td2FeeApply(db) { if (TD2_AP) return; TD2_AP = true;
   try { if (await kvGet(db, 'td2feeApply')) return; await m43Init(db); const T = { done: 0, skip: 0, changed: 0, notes: [] }; let after = '';
     for (let i = 0; i < 2000; i++) { const r = await m43Apply(db, { from: '2000-01-01', after }); T.done += r.done || 0; T.skip += r.skip || 0; T.changed += r.changed || 0; if (r.note) T.notes.push(r.note); if (!r.next) break; after = r.next; }
     await db.batch([kvSet(db, 'td2feeApply', JSON.stringify(Object.assign({ at: nowIso(), st: 'done' }, T, { notes: T.notes.slice(0, 40) })))]);
-    console.log('td2 fee apply: automatic invoices', T.done, 'changed', T.changed, 'skipped', T.skip); } catch (e) { TD2_AP = false; console.error('td2 fee apply (tried again on the next request)', e && e.message); } }
+    console.log('td2 fee apply: automatic invoices', T.done, 'changed', T.changed, 'skipped', T.skip); } catch (e) { TD2_AP = false; console.error('td2 fee apply (tried again on the next request)', e && e.message); return; }
+  await td2Rebuild(db); }
+/* td2 (owner: every change follows everywhere, nothing fixed by hand): once after the fee change, every automatic invoice is rebuilt as the manager's
+   «بازسازی سهم هر پزشک» does (services, plan tariffs, GBR split, hard tissue, cash discount); a person's form and a closed day are left (td1Reshare);
+   the counts are kept in kv td2rs; 'start' without 'done' runs again */
+let TD2_RS = false;
+async function td2Rebuild(db) { if (TD2_RS) return; TD2_RS = true;
+  try { const v = parse(await kvGet(db, 'td2rs'), null); if (v && v.st === 'done') return;
+    await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'start' }))]);
+    const r = await td1Reshare(db, { op: 'run', by: 'خودکار (td2)' }, 'manager');
+    await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'done', days: r.days, same: r.same, change: r.change, done: r.done, human: r.human, failed: r.failed }))]);
+    console.log('td2 rebuild: days', r.days, 'changed', r.done, 'manual kept', r.human, 'failed', r.failed); } catch (e) { TD2_RS = false; console.error('td2 rebuild (tried again on the next request)', e && e.message); } }
 let TD2_AP_SCHED = false;
 { const _ei2 = extInit; extInit = async function (db) { const r = await _ei2.apply(this, arguments); if (TD2_AP_SCHED) return r; TD2_AP_SCHED = true;
-  try { if (!(await kvGet(db, 'td2feeApply'))) { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
-    if (!n) { TD2_AP = true; await db.batch([kvSet(db, 'td2feeApply', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td2 fee apply: scheduled'); setTimeout(() => { td2FeeApply(db).catch(() => { }); }, 25000); } } }
+  try { if (await kvGet(db, 'td2feeApply')) { const v = parse(await kvGet(db, 'td2rs'), null); if (!(v && v.st === 'done') && !(v && v.st === 'empty')) { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); if (!(Number(x && x.n) > 0)) await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); else setTimeout(() => { td2Rebuild(db).catch(() => { }); }, 25000); } } else { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
+    if (!n) { TD2_AP = true; TD2_RS = true; await db.batch([kvSet(db, 'td2feeApply', JSON.stringify({ at: nowIso(), st: 'empty' })), kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td2 fee apply: scheduled'); setTimeout(() => { td2FeeApply(db).catch(() => { }); }, 25000); } } }
   catch (e) { TD2_AP_SCHED = false; console.error('td2 fee apply check', e && e.message); } return r; }; }
