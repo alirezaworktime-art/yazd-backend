@@ -48,11 +48,32 @@ try {
     }
     await p.context().close();
   }
+  // ---- #3 chain: surgery day (surgActual, the page) → patient cost → balance → invoice line (server) → rcm1 explanation (the page)
+  { const nE = 'بیمار زنجیره آل آن ایکس', E = await h.add(nE); await h.plan(E, nE); await h.confirm(E, nE, 'book');
+    { const d = JSON.parse(h.sql(`select data from plans where id='${E}'`)[0].data), nid = String(4000000000 + Math.floor(Math.random() * 5999999999)); d.h.nid = nid; d.h.phone = '0916' + String(1000000 + Math.floor(Math.random() * 8999999)); d.brand = 'it';
+      d.s.aox.sel = ['0:4']; d.s.aox.isel = ['ko:ok']; d.s.aox.ip = Object.assign({}, d.s.aox.ip, { cb: '19000000' }); d.s.imp.sel = []; d.s.ext.sel = []; h.sql(`update plans set nid='${nid}', data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${E}'`) }
+    const tk = h.tasks(E).find(t => t.kind === 'book'); await h.appt(E, nE, 'surg', h.today(), tk.id);
+    await h.must('consultant', 'payAdd', { id: E, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: E });
+    const OLD = A.REC.queueAdd[0].req.id, q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(OLD).join(E).split('رضا آزمایشی').join(nE)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = A.uuid(); q.finish = true; q.brand = 'it';
+    const ss = q.session; ss.s.imp.sel = []; ss.s.ext = Object.assign({}, ss.s.ext, { sel: [] }); ss.imp = {}; ss.s.aox = Object.assign({}, ss.s.aox, { sel: ['0:4', 'UR1', 'UR3', 'UL1', 'UL3'], isel: [] });
+    ['UR1', 'UR3', 'UL1', 'UL3'].forEach((k, i) => { ss.imp[k] = { b: i < 2 ? 'Dentium' : 'JD', sys: 'x', g: i < 2 ? 'ko' : 'it', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' } });
+    const p = await login('consultant'); const pd = JSON.parse(h.sql(`select data from plans where id='${E}'`)[0].data);
+    const pg = await p.evaluate(([id, d, s]) => { const rec = fromDoc(id, d), it = JSON.parse(JSON.stringify(s)); Object.values(it.imp).forEach(m => m.g = 'it'); return { a: surgActual(rec, [s]), aIt: surgActual(rec, [it]), kp: aoxKoP(rec), cb: num(rec.s.aox.ip.cb), n: aoxPlusN(rec.s.aox), total: Math.round(planTotal ? planTotal(rec) : 0) } }, [E, pd, ss]);
+    ok(pg.aIt - pg.a === 2 * (pg.cb - pg.kp) && pg.kp === 14500000 && pg.cb === 19000000, 'surgery day (page): 2 Korean Plus bases at the Korean tariff', pg);
+    q.actual = pg.a; q.planned = Number(h.sql(`select total from plans where id='${E}'`)[0].total); const r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'the session recorded with the page\'s amount', r);
+    const sgE = JSON.parse(h.sql(`select surg from plans where id='${E}'`)[0].surg), bal = (await h.must('consultant', 'get', { id: E })).bal || {};
+    ok(Number(sgE.actual) === pg.a && Number(bal.total) === pg.a, 'patient cost and balance = surgActual', { a: sgE.actual, bal: bal.total, pg: pg.a });
+    const S = Object.fromEntries(h.sql('select id, name from fin_svc').map(x => [x.id, x.name])), L = []; for (const v of h.sql(`select lines from fin_inv where plan='${E}' and st='ok'`)) for (const l of JSON.parse(v.lines || '[]')) L.push(Object.assign({}, l, { nm: S[l.svc] || l.name }));
+    const inv = L.filter(l => /هزینه جراحی/.test(l.nm)).reduce((a, l) => a + Number(l.qty) * Number(l.price), 0);
+    const rc = await p.evaluate(([id, d, sg]) => { const rec = fromDoc(id, d), C = rcmSessCost(rec, sg.sessions), o = rowTotals(rec, SEC.aox), S0 = secFrom(sg.sessions[0].s || {}); S0.aox.ip = { ...rec.s.aox.ip }; const base = aoxCost(S0.aox) + td2AoxKo(rec, S0, sg.sessions[0].imp, effBrand(rec)), html = rcmDiffHTML({ id, data: d, surg: sg, settle: 'pending', pays: [] }); return { c: C.aox || null, pros: o.pros || 0, flat: o.flat, base, html: html.replace(/<[^>]+>/g, ' ') } }, [E, pd, Object.assign({}, sgE, { diff: sgE.diff || -1 })]);
+    ok(rc.base === inv && rc.base === 2 * pg.kp + 2 * pg.cb, 'invoice All on X fixture lines = the Plus bases the patient is charged (surgActual)', { base: rc.base, inv, L: L.map(l => [l.nm, l.qty, l.price]) });
+    ok(rc.c && rc.c.done - rc.c.plan === 2 * (pg.kp - pg.cb) && /All on X/.test(rc.html), 'rcm1: reception\'s difference names All on X with the Korean adjustment', rc);
+    await p.context().close() }
   // ---- #10: the buttons in the patient file
   const nm = 'بیمار دکمه اصلاح', pid = await h.add(nm); await h.plan(pid, nm); await h.confirm(pid, nm, 'book'); { const d = JSON.parse(h.sql(`select data from plans where id='${pid}'`)[0].data), nid = String(3000000000 + Math.floor(Math.random() * 6999999999)); d.h.nid = nid; d.h.phone = '0915' + String(1000000 + Math.floor(Math.random() * 8999999)); h.sql(`update plans set nid='${nid}', data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${pid}'`) } /* its own national id: no duplicate question */
   const tk = h.tasks(pid).find(t => t.kind === 'book'); await h.appt(pid, nm, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id: pid, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: pid }); await h.surg(pid, nm); await h.travel(2);
-  for (const [role, sel, vw] of [['surgery', '[data-m43bfix]', 1280], ['staff', '[data-td2int]', 1280], ['staff', '[data-td2int]', 390]]) {
+  for (const [role, sel, vw] of [['surgery', '[data-m43bfix]', 1280], ['staff', '[data-td2int]', 1280], ['staff', '[data-td2int]', 390], ['manager', '[data-td2int]', 1280], ['manager', '[data-td2int]', 390]]) {
     const p = await login(role, vw, vw > 500 ? 860 : 844); await p.evaluate(id => openFile(id, ''), pid); await W(2500);
     const v = await p.evaluate(s => { const b = document.querySelector(s); if (!b) return null; const r = b.getBoundingClientRect(); return { t: b.textContent, over: r.right > innerWidth + 1 || r.left < -1 } }, sel);
     ok(v && !v.over, role + ' (' + vw + '): the patient file shows «' + (v && v.t) + '»', v);
@@ -61,6 +82,12 @@ try {
       await (await p.$('#rcSheet .in')).screenshot({ path: path.join(SHOT, `intake-edit-${vw}.png`) });
       if (vw > 500) { await p.fill('#rc_city', 'اردکان'); await p.evaluate(() => { rcSend($('rcSend')) }); await W(3000); await p.evaluate(() => { const b = document.querySelector('#uxAskOk'); if (b && b.offsetParent) b.click() }); await W(2500);
         const d = JSON.parse(h.sql(`select data from plans where id='${pid}'`)[0].data); ok(d.h.city === 'اردکان' && d.h.name === nm, 'saved from the sheet', d.h) } }
+    if (role === 'manager') { const ph0 = JSON.parse(h.sql(`select data from plans where id='${pid}'`)[0].data).h.phone; await p.click(sel); await W(2000);
+      const f = await p.evaluate(() => { const vis = k => { const l = $(k) && $(k).closest('label.f'); return !!(l && !l.hidden && l.offsetParent) }; const sh = $('rcSheet'), r = sh.querySelector('.in').getBoundingClientRect(); return { open: !sh.hidden && sh.getClientRects().length > 0 && r.height > 50, name: $('rc_name').value, t: $('rcTitle').textContent, phone: vis('rc_phone'), nid: vis('rc_nid'), msg: $('rcMsg').textContent, over: r.right > innerWidth + 1 || r.left < -1 } });
+      ok(f.open && f.name && f.t === 'ویرایش مشخصات بیمار' && !f.phone && !f.nid && /مدیر/.test(f.msg) && !f.over, 'manager (' + vw + '): the reception sheet opens, without mobile / national id', f);
+      await (await p.$('#rcSheet .in')).screenshot({ path: path.join(SHOT, `intake-edit-manager-${vw}.png`) });
+      if (vw > 500) { await p.fill('#rc_city', 'میبد'); await p.evaluate(() => { rcSend($('rcSend')) }); await W(3500);
+        const d = JSON.parse(h.sql(`select data from plans where id='${pid}'`)[0].data), sh = await p.evaluate(() => $('rcSheet').hidden); ok(d.h.city === 'میبد' && d.h.phone === ph0 && sh, 'manager: saved from the sheet, mobile kept, sheet closed', { c: d.h.city, kept: d.h.phone === ph0, sh }) } }
     if (role === 'surgery') { await p.click(sel); await W(3000); const f = await p.evaluate(() => ({ surg: !!SURG, ban: ($('m43bBan') || {}).textContent || '' })); ok(f.surg && /توسط پزشک/.test(f.ban), 'surgery login: the session sheet opens for correction', f); await (await p.$('#m43bBan')).screenshot({ path: path.join(SHOT, 'surgfix-banner.png') }) }
     await p.context().close();
   }

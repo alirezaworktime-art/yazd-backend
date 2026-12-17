@@ -15,7 +15,7 @@ const aoxSes = (q, g, keys) => { const s = q.session; s.s.imp.sel = []; s.imp = 
   keys.forEach(k => { s.imp[k] = { b: g ? (g === 'ko' ? 'Dentium' : 'JD') : 'دستی', sys: g ? 'x' : '', g: g || '', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' } }); return q };
 try {
   // ---- #3: All on X without «کره‌ای هم مجاز», an Iranian brand left on the plan, a fixture typed by hand → the brand row is Italian
-  const nA = 'آل آن ایکس ایتالیایی', A = await mk(nA, d => { d.brand = 'ir'; d.s.aox.sel = ['0:4']; d.s.imp.sel = [] });
+  const nA = 'آل آن ایکس ایتالیایی', A = await mk(nA, d => { d.brand = 'ir'; d.s.aox.sel = ['0:4']; d.s.aox.ip = Object.assign({}, d.s.aox.ip, { cb: '19000000' }); d.s.imp.sel = [] }); /* Plus price ≠ implant tariff: an old plan keeps its invoice pricing */
   let q = aoxSes(body(A, nA, true), '', ['UR1', 'UR3', 'UL1', 'UL3']); q.brand = 'ir'; let r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'All on X session saved (fixtures typed by hand)', r);
   let L = lines(A).filter(l => /هزینه جراحی/.test(l.nm)); ok(L.length && L.every(l => l.nm === 'هزینه جراحی ایتالیایی') && L.reduce((a, l) => a + Number(l.qty), 0) === 4, 'invoice: 4 × «هزینه جراحی ایتالیایی», never Iranian', L.map(l => [l.nm, l.qty, l.price]));
   ok(L.every(l => Number(l.price) === 21000000), 'at the plan\'s Italian tariff', L.map(l => l.price));
@@ -23,6 +23,16 @@ try {
   const nB = 'آل آن ایکس کره‌ای', B = await mk(nB, d => { d.brand = 'ko'; d.s.aox.sel = ['0:4']; d.s.aox.isel = ['ko:ok']; d.s.imp.sel = [] });
   q = aoxSes(body(B, nB, true), 'ko', ['UR1', 'UR3', 'UL1', 'UL3']); q.brand = 'ko'; r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'Korean All on X session saved', r);
   L = lines(B).filter(l => /هزینه جراحی/.test(l.nm)); ok(L.length && L.every(l => l.nm === 'هزینه جراحی کره ای' && Number(l.price) === 14500000) && L.reduce((a, l) => a + Number(l.qty), 0) === 4, 'invoice: 4 × «هزینه جراحی کره ای» at the Korean tariff', L.map(l => [l.nm, l.qty, l.price]));
+  // ---- #3 chain (server side; the page side — surgActual and rcm1 — is in t-td2dui): «کره‌ای هم مجاز», Italian plan brand, 2 Korean + 2 Italian fixtures
+  //      → invoice: each Plus base at the price surgActual charges (Korean implant tariff / the plan's Plus price), net = the patient's charge
+  const nD = 'آل آن ایکس دو برند', D = await mk(nD, d => { d.brand = 'it'; d.s.aox.sel = ['0:4']; d.s.aox.isel = ['ko:ok']; d.s.aox.ip = Object.assign({}, d.s.aox.ip, { cb: '19000000' }); d.s.imp.sel = [] });
+  q = aoxSes(body(D, nD, true), 'ko', ['UR1', 'UR3', 'UL1', 'UL3']); q.session.imp.UL1.g = 'it'; q.session.imp.UL1.b = 'JD'; q.session.imp.UL3.g = 'it'; q.session.imp.UL3.b = 'JD'; q.brand = 'it';
+  const chg = 2 * 14500000 + 2 * 19000000, bD0 = (await h.must('consultant', 'get', { id: D })).bal || {}; q.actual = chg; q.planned = Number(h.sql(`select total from plans where id='${D}'`)[0].total); q.session.s.ext = Object.assign({}, q.session.s.ext, { sel: [] }); r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'mixed All on X session saved', r);
+  L = lines(D).filter(l => /هزینه جراحی/.test(l.nm)); const net = L.reduce((a, l) => a + Number(l.qty) * Number(l.price), 0);
+  ok(L.filter(l => l.nm === 'هزینه جراحی کره ای').every(l => Number(l.price) === 14500000) && L.filter(l => l.nm === 'هزینه جراحی ایتالیایی').every(l => Number(l.price) === 19000000) && L.reduce((a, l) => a + Number(l.qty), 0) === 4, 'invoice: Korean fixtures at the Korean implant tariff, Italian at the plan\'s Plus price', L.map(l => [l.nm, l.qty, l.price]));
+  ok(net === chg, 'invoice All on X net = the patient\'s All on X charge (as surgActual)', { net, chg });
+  { const sgD = JSON.parse(h.sql(`select surg from plans where id='${D}'`)[0].surg), bD = (await h.must('consultant', 'get', { id: D })).bal || {}; ok(Number(sgD.actual) === chg && Number(bD.total) === chg, 'patient cost and balance follow the surgery day', { a: sgD.actual, bal: bD.total, before: bD0.total }) }
+  L = lines(A).filter(l => /هزینه جراحی/.test(l.nm)); ok(L.every(l => Number(l.price) === 21000000), 'a plan without the option keeps its old invoice price (implant tariff)', L.map(l => l.price));
   // ---- #3: the brand chosen later: only a brand the plan offers
   const nC = 'آل آن ایکس برند بعدا', C = await h.add(nC); await h.plan(C, nC); await h.confirm(C, nC, 'book');
   { const d = data(C); d.s.aox.sel = ['0:4']; d.s.imp.sel = []; d.brand = 'ref'; d.pay = Object.assign({}, d.pay, { blater: 1 }); setData(C, d) }
@@ -57,6 +67,12 @@ try {
   ok(d1.h.iOnly === 1 && !d1.h.pOnly, 'the treatment type (plan\'s) is kept', d1.h);
   r = await h.call('surgery', 'queueUpdate', { id, patient: P, dupOk: 1 }); ok(r.ok === false, 'surgery login cannot edit reception\'s section', r);
   ok(h.sql(`select count(*) c from audit where target='${id}' and action='queueUpdate'`)[0].c >= 1, 'change log has the reception edit');
+  // ---- #10: the manager edits reception's section too; the mobile / national id the manager never sees are kept
+  { const before = data(id).h, nid0 = h.sql(`select nid from plans where id='${id}'`)[0].nid; const M = Object.assign({}, before, { name: nm + ' مدیر', city: 'میبد', phone: '', nid: '', nophone: 0 });
+    r = await h.call('manager', 'queueUpdate', { id, patient: M, sendId: uuid() }); const d2 = data(id);
+    ok(r.ok && d2.h.name === nm + ' مدیر' && d2.h.city === 'میبد' && h.sql(`select name from plans where id='${id}'`)[0].name === nm + ' مدیر', 'manager: name and city edited', { r, h: d2.h });
+    ok(d2.h.phone === before.phone && h.sql(`select nid from plans where id='${id}'`)[0].nid === nid0 && d2.h.nid === before.nid, 'manager: mobile and national id kept (never shown to the manager)', { p: d2.h.phone, n: d2.h.nid });
+    const au = h.sql(`select role from audit where target='${id}' and action='queueUpdate' and role='manager'`); ok(au.length >= 1, 'change log has the manager\'s edit (who, when)', au) }
   { const tb = await h.call('accountant', 'finTrial', {}); const rows = (tb && (tb.rows || tb.items)) || []; const dr = rows.reduce((a, x) => a + (Number(x.dr) || 0), 0), cr = rows.reduce((a, x) => a + (Number(x.cr) || 0), 0); ok(tb && tb.ok !== false && Math.abs(dr - cr) < 1, 'accounting trial balance balanced', { dr, cr }) }
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 700)); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
