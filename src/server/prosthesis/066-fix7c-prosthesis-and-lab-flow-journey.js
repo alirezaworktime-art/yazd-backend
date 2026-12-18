@@ -207,9 +207,5 @@ async function f7cLostSync(db, id) {
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
 /* prosList: the fix7c part (lost prosthesis-only patients dropped) is merged into the single definition (auth/009) */
-handle = (orig => async function (req, env) {
-  const out = await orig.apply(this, arguments);
-  try { if (out && out.ok !== false && req && ['bookLost', 'undecidedSet', 'undecided', 'bookUndo', 'queueReopen', 'confirm'].includes(req.action)) { const id = String(req.id || (req.record && req.record.id) || (out && out.id) || ''); if (id) await f7cLostSync(env.DB, id); } } catch (e) { console.error('fix7c lost', e && e.message); }
-  return out;
-})(handle);
+/* handle: this fix7c layer is folded into handle (finance/049), layer 2 */
 

@@ -192,30 +192,10 @@ async function rcmBalMap(db, ids) {
   }
   return M;
 }
-queue0 = (orig => async function (db, v, sv, role, td) {
-  const r = await orig.apply(this, arguments);
-  if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
-    const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
-    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
-    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(',');
-    if (RCM_BC.v !== key) RCM_BC = { v: key, m: await rcmBalMap(db, ids) };
-    r.rcmBal = RCM_BC.m;
-    /* a grouped cheque shows once in the cheque lists */
-    if (Array.isArray(r.chq) && r.chq.length > 1) { const G = await rcmGrpOf(db, r.chq.map(x => x.id)); r.chq = rcmMerge(r.chq, x => G[x.id] || ''); }
-  } catch (e) { console.error('rcm1 queue', e && e.message); } }
-  return r; })(queue0);
+/* queue0: this rcm1 layer is folded into queue0 (core/000), layer 10 */
 /* td2 #9: the same badge on the cartables of the consultant, the accountant and the manager (cache of its own per role) */
 const TD2_BC = {};
-queue0 = (orig => async function (db, v, sv, role, td) {
-  const r = await orig.apply(this, arguments);
-  if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
-    const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
-    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].slice(0, 600).forEach(add);
-    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = TD2_BC[role] || {};
-    if (C.v !== key) TD2_BC[role] = { v: key, m: await rcmBalMap(db, ids) };
-    r.rcmBal = TD2_BC[role].m;
-  } catch (e) { console.error('td2 badges', e && e.message); } }
-  return r; })(queue0);
+/* queue0: this td2 #9 layer is folded into queue0 (core/000), layer 11 */
 
 STAFF_ACTIONS.rcmJoint = 1; STAFF_ACTIONS.rcmRedo = 1; MGR_ACTIONS.rcmJoint = 1; MGR_ACTIONS.rcmRedo = 1;
 

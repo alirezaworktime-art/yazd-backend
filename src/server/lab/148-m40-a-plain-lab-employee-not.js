@@ -12,14 +12,7 @@ async function m40Mine(db, me, lid) { if (!lid) return false; if (await l15New(d
 function m40Data(d) { if (!d || typeof d !== 'object') return d; const o = {}; for (const k of Object.keys(d)) if (!/^(acct|acctName|pay|price|cost|inv|fac|plist|disc)/.test(k)) o[k] = d[k]; return o; }
 const m40Log = L => (Array.isArray(L) ? L : []).filter(e => !/تومان|مبلغ|قیمت|فاکتور|صورت.?حساب|تعرفه/.test(JSON.stringify(e)));
 async function m40Me(db, req) { if (!req || req._role !== 'lab') return null; const me = await l2Me(db, req); return m40Plain(me) ? me : null; }
-/* work list: only my open orders, without money */
-{ const _h40 = handle; handle = async function (req, env) {
-  if (req && typeof req === 'object') delete req._m40in;
-  const r = await _h40.apply(this, arguments);
-  try { if (req && req.action === 'labList' && r && r.ok && Array.isArray(r.items) && m40Plain(r.me)) { const id = r.me.id;
-    r.items = r.items.filter(x => !['done', 'cancel'].includes(x.st) && ((r.me.nw && L15_NEW.includes(x.st)) || (x.steps || []).some(s => (s.st === 'pend' || s.st === 'acc') && (s.asg === id || s.acc_by === id)))).map(x => Object.assign({}, x, { data: m40Data(x.data), log: m40Log(x.log) })); r.m40 = 1; } }
-  catch (e) { console.error('m40 list', e && e.message); if (req && req.action === 'labList' && r && m40Plain(r.me)) return { ok: false, error: 'فهرست کارها آماده نشد. دوباره تلاش کنید.' }; }
-  return r; }; }
+/* handle: this m40 layer is folded into handle (finance/049), layer 3 */
 /* one order: checked in labOrder (lab/027) */
 /* files of an order — labFile, layers in run order: m40 (here: a plain lab employee, only his orders) → up2 (prosthesis/106: scans of the patient file, lab='',
    ops begin without lid + pid / chunk / del of such a file / plist / attach) → lab8 (lab/087: file names keep the extension; «نظارت» events fileUp / fileDel) → lab2 (lab/027: files of a lab order, ops begin / chunk / get / del) */

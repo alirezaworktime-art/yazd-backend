@@ -10,9 +10,7 @@ const M53_MOVED = 'خودکار: بیمار از این مرحله گذشت', M5
 const M53_WHY = { waiting: 'منتظر پزشک مانده', reviewing: 'پزشک پرونده را باز کرده ولی طرح را نفرستاده', consult: 'منتظر مشاور مانده', consulting: 'نزد مشاور مانده؛ ثبت نهایی یا «تصمیم نگرفت» نخورده', surgery: 'جلسه‌ی جراحی ثبت نشده' };
 let M53_T = 0;
 /* m53Tick (the tick itself) is defined once in surgery/172-m54a-second-audit-implant-audits-2026.js, with the m53b and m54a parts */
-queue0 = (orig => async function (db, v, sv, role, td) {
-  if (role === 'staff' && Date.now() - M53_T > 60000) { M53_T = Date.now(); try { await m53Tick(db); } catch (e) { console.error('m53a tick', e && e.message); } }
-  return orig.apply(this, arguments); })(queue0);
+/* queue0: this m53a layer is folded into queue0 (core/000), layer 7 */
 /* (3) */
 const m53Teeth = (a, b) => [...new Set(String(a || '').split(',').concat(String(b || '').split(',')).filter(Boolean))].join(',');
 async function m53Hold(db, id) {

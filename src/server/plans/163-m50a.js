@@ -12,11 +12,5 @@ async function m50Gen(db, id, h, name) {
   else if (!on && ex && !Number(ex.done)) await db.batch([db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(nowIso(), OFF, ex.id), bump(db)]);
 }
 /* save: this m50a (A) part (m50Gen after a saved plan) is inside the single definition (prosthesis/042) */
-queue0 = (orig => async function (db, v, sv, role, td) {
-  const r = await orig.apply(this, arguments);
-  if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
-    const L = r.items.filter(x => x && x.sg && x.sg.lastDay && !x.sg.dis).slice(0, 60);
-    for (const it of L) { const o = await getRow(db, it.id); if (!o) continue; const s = await fx4Short(db, o, 'dis', 1); if (s > 0) it.owe = s; /* td2 #7: the whole surgery part still owed (option 3 too); the discharge gate itself is unchanged */ }
-  } catch (e) { console.error('m50a owe', e && e.message); } }
-  return r; })(queue0);
+/* queue0: this m50a (B) layer is folded into queue0 (core/000), layer 6 */
 

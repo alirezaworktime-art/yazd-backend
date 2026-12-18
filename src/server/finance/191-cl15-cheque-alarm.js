@@ -34,8 +34,4 @@ async function cl15CamePlan(db, req) { const a = req.action;
   if ((a === 'queueAdd' || a === 'queueUpdate') && req.patient && req.patient.prev) return String(req.patient.prev).slice(0, 80);
   return ''; }
 
-/* the reception / consultant cartables: the alarm of every patient */
-queue0 = (orig => async function (db, v, sv, role, td) {
-  const r = await orig.apply(this, arguments);
-  if ((role === 'staff' || role === 'consultant') && r && r.ok && Array.isArray(r.items)) { try { r.cl15Chq = await cl15ChqMap(db); } catch (e) { console.error('cl15 queue', e && e.message); } }
-  return r; })(queue0);
+/* queue0: this cl15 layer is folded into queue0 (core/000), layer 12 */
