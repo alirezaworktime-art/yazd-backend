@@ -345,7 +345,7 @@ async function arc6Route(db, req, role) {
     const h = ((parse(o.data, {}) || {}).h) || {}; req.patient = Object.assign({}, req.patient && typeof req.patient === 'object' ? req.patient : {}, { phone: h.phone || '', nid: o.nid || h.nid || '', nophone: h.nophone ? 1 : 0 }); req.dupOk = 1; }
   return arc6Route__22.apply(this, arguments); }
 /* after any payment change: a settled / remaining-debt paper file keeps its balance */
-async function arc6After(out, req, env) {
+async function arc6After__0(out, req, env) {
   try {
     if (!out || typeof out !== 'object' || out.ok === false) return out;
     const a = req.action, db = env.DB;
@@ -360,5 +360,10 @@ async function arc6After(out, req, env) {
   } catch (e) { console.error('arc6After', e && e.message); }
   return out;
 }
+/* arc6After layer 1 (was finance/186-rcm1-reception-money.js) */
+async function arc6After(out, req, env) {
+  const r = await arc6After__0.apply(this, arguments);
+  try { if (r && r.ok && req && req.action === 'finChqoList' && Array.isArray(r.in)) r.in = rcmMerge(r.in, x => x.grp || ''); } catch (e) { console.error('rcm1 chq list', e && e.message); }
+  return r; }
 Object.assign(STAFF_ACTIONS, { arc6Meta: 1 }); Object.assign(ACC_ACTIONS, { arc6Meta: 1, fxArc: 1 }); Object.assign(SURG_ACTIONS, { arc6Meta: 1 }); Object.assign(DOC_ACTIONS, { arc6Meta: 1 }); Object.assign(MGR_ACTIONS, { arc6Meta: 1 });
 

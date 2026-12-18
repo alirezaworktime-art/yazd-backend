@@ -76,7 +76,7 @@ function cleanPrices(p) {
     out[k] = { price: n(v.price), bp: { ir: n(bp.ir), ko: n(bp.ko), it: n(bp.it), sw: n(bp.sw), rt: n(bp.rt) } }; });
   return out;
 }
-async function setSettings(db, s, role) {
+async function setSettings__0(db, s, role) {
   if (s && s.mgrPw && role !== 'manager' && (role !== 'consultant' || await kvGet(db, 'pw:manager') || await db.prepare(`SELECT 1 FROM users WHERE role='manager' AND active=1`).first())) return { ok: false, error: 'رمز مدیر را فقط خود مدیر می‌تواند عوض کند (از ورود مدیر، بخش «کاربران»).' };
   if (s && (s.staffPw || s.docPw || s.consPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک منشی، پزشک و مشاور را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
   /* sec8 AR5 */ if (s && (s.surgPw || s.invPw || s.labPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک دستیار جراحی، انباردار و لابراتوار را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
@@ -111,6 +111,11 @@ async function setSettings(db, s, role) {
   PW_CACHE.clear(); /* sec8 AR3 */
   return { ok: true, settings: await settings(db) };
 }
+/* setSettings layer 1 (was finance/129-m14-manager-settings-accounting-names-in.js) */
+async function setSettings(db, s, role) {
+  const r = await setSettings__0.apply(this, arguments);
+  if (r && r.ok) { try { r.m14 = await m14Sync(db); } catch (e) { console.error('m14 sync', e && e.message); } }
+  return r; }
 function cleanCatalog(c) {
   const t = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
   return (Array.isArray(c) ? c : []).slice(0, 80).map(x => ({ g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(x && x.g) ? x.g : '', b: t(x && x.b, 60), sys: t(x && x.sys, 60),
