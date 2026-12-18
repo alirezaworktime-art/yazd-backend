@@ -166,7 +166,7 @@ async function fx4Lists(db, role) {
   return { debt, cred };
 }
 /* the period lock and the receipt-day cash close do not stop a cheque from being cashed or bounced later */
-async function fx4PaySet(db, req, role) {
+async function fx4PaySet__0(db, req, role) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind !== 'chq' && (st === 'wait' || st === 'bounce')) return { ok: false, error: 'فقط چک وضعیت «در انتظار» یا «برگشتی» دارد.' };
@@ -178,6 +178,61 @@ async function fx4PaySet(db, req, role) {
   await bump(db).run();
   return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }
+/* fx4PaySet layer 1 (was finance/074-w2-deleting-bouncing-a-payment-that.js) */
+/* ---- W2: deleting / bouncing a payment that a refund relies on: warn, then cancel the open refund by the same amount ---- */
+async function fx4PaySet__1(db, req, role) {
+  await fx7Init(db);
+  const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
+  const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
+  let cut = 0;
+  if (row && row.st === 'ok' && st && st !== 'ok') {
+    const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0);
+    const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0;
+    if (rp + ro > after) {
+      if (st === 'del' && rp > after) return { ok: false, error: 'از پول این پرداخت ' + Math.min(rp, Number(row.amount) || 0) + ' تومان به بیمار پس داده شده است؛ حذف آن ممکن نیست. اگر اشتباه ثبت شده، با حسابدار هماهنگ کنید.' };
+      cut = Math.min(ro, rp + ro - after);
+      if (!req.rfAck) return { ok: false, rfAck: 1, error: 'FX7RF|' + (rp + ro - after) + '|این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > after ? ' چون ' + (rp - Math.max(0, after)) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') };
+    }
+  }
+  const out = await fx4PaySet__0(db, req, role);
+  if (out && out.ok && cut > 0) {
+    const rfs = (await db.prepare(`SELECT id, amount FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(row.plan).all()).results, now = nowIso(), ops = []; let left = cut;
+    for (const r of rfs) { if (left <= 0) break; const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x;
+      ops.push(x === a ? db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(' — لغو: پرداخت پشتوانه ' + (st === 'del' ? 'حذف شد' : st === 'bounce' ? 'برگشت خورد' : 'به انتظار برگشت'), now, r.id)
+        : db.prepare(`UPDATE refunds SET amount=amount-?, note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(x, ' — ' + x + ' تومان لغو (پرداخت پشتوانه تغییر کرد)', now, r.id)); }
+    ops.push(fx7Ev(db, row.plan, 'fx7rf', 'استرداد باز کم شد', cut + ' تومان از استرداد باز لغو شد چون پرداخت پشتوانه‌ی آن ' + (st === 'del' ? 'حذف شد' : st === 'bounce' ? 'برگشت خورد' : 'دوباره در انتظار شد') + '.', req.by, role), bump(db));
+    await db.batch(ops); out.fx7rf = cut;
+  }
+  return out;
+}
+/* fx4PaySet layer 2 (was finance/186-rcm1-reception-money.js) */
+/* (2) one cheque, two shares: paySet on a share does the other share too */
+async function fx4PaySet(db, req, role) {
+  if (req && req._rcmSib) return fx4PaySet__1.apply(this, arguments);
+  await rcmInit(db);
+  const st = ['wait', 'ok', 'bounce', 'del'].includes(req && req.st) ? req.st : '';
+  const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
+  const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
+  if (!sib.length) return fx4PaySet__1.apply(this, arguments);
+  /* the other share must be able to follow without a question of its own (a refund it backs); otherwise nothing changes */
+  for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;
+    const okS = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(x.plan).first()).s) || 0, after = okS - (Number(x.amount) || 0);
+    const rf = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')").bind(x.plan).first()).s) || 0;
+    if (rf > after) { const o = await getRow(db, x.plan); return { ok: false, error: 'این چک مشترک است و سهم پرونده‌ی دیگرش (' + ((o && o.name) || 'بیمار') + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; } }
+  const r = await fx4PaySet__1.apply(this, arguments);
+  if (!r || r.ok === false) return r;
+  const back = [];
+  for (const x of sib) {
+    const q = Object.assign({}, req, { pid: x.id, _rcmSib: 1 }); delete q.rfAck;
+    const r2 = await fx4PaySet__1.call(this, db, q, role);
+    if (r2 && r2.ok === false) { /* undo: the first share and any share already moved go back to where they were */
+      for (const y of [row].concat(back)) { if (y.st === 'del') continue; try { await fx4PaySet__1.call(this, db, { pid: y.id, st: y.st, note: 'برگشت خودکار: سهم دیگر چک مشترک تغییر نکرد', by: req.by, _rcmSib: 1 }, role); } catch (e) { console.error('rcm1 undo', e && e.message); } }
+      const now = await db.prepare('SELECT st FROM pays WHERE id=?').bind(row.id).first();
+      return { ok: false, error: 'سهم پرونده‌ی دیگر این چک مشترک تغییر نکرد (' + (r2.error || 'خطا') + ')' + (now && now.st === row.st ? '؛ هیچ چیز تغییر نکرد.' : '؛ با حسابدار هماهنگ کنید.') };
+    }
+    back.push(x);
+  }
+  return r; }
 /* a voided invoice takes its counter payments with it: fx4InvVoid (with the M5 layer) is defined in finance/076-m5 */
 /* paper-file money edits: never inside a closed period, and the change is written into the history */
 function fx4ArcKeys(vs) { return (vs || []).map(v => [v.day, Number(v.cost) || 0, Number(v.paid) || 0, v.method || 'cash'].join('|')); }

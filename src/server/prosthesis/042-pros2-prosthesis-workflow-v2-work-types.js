@@ -910,7 +910,7 @@ async function cashOpen(db, cashA, day, req, row) {
   const g0 = addDays(1, prev.day), g1 = addDays(-1, day), net = g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0;
   return { opening: (Number(prev.counted) || 0) + net, openDay: prev.day, openCounted: Number(prev.counted) || 0, gap: g0 <= g1 ? { from: g0, to: g1, net } : null };
 }
-async function cashDay(db, req) {
+async function cashDay__0(db, req) {
   const day = isDay(req.day) ? req.day : tehranDay(), a = tehStart(day), b = tehStart(addDays(1, day));
   const [py, ex, cl] = await db.batch([db.prepare(`SELECT kind, amount, st, name, at, by, pos FROM pays WHERE at>=? AND at<? ORDER BY at`).bind(a, b),
     db.prepare(`SELECT * FROM exp WHERE day=? AND del=0 ORDER BY at`).bind(day), db.prepare(`SELECT * FROM cash WHERE day=?`).bind(day)]);
@@ -924,6 +924,13 @@ async function cashDay(db, req) {
   return { ok: true, day, opening: o.opening, first: !!o.first, openSet: !!o.openSet, openDay: o.openDay, openCounted: o.openCounted, gap: o.gap, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, xOut, xIn, accIn, accOut, accX: xOut, accs,
     expected: o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
 }
+/* cashDay layer 1 (was finance/186-rcm1-reception-money.js) */
+async function cashDay(db, req) {
+  const r = await cashDay__0.apply(this, arguments);
+  try { if (r && r.ok && r.chqN > 1) { await rcmInit(db); const day = isDay(req && req.day) ? req.day : tehranDay();
+    const x = await db.prepare(`SELECT COUNT(*) n, COUNT(DISTINCT grp) g FROM pays WHERE kind='chq' AND st<>'del' AND grp<>'' AND at>=? AND at<?`).bind(tehStart(day), tehStart(addDays(1, day))).first();
+    if (x && x.n > x.g) r.chqN -= (x.n - x.g); } } catch (e) { console.error('rcm1 cashDay', e && e.message); }
+  return r; }
 /* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
 async function cashClose(db, req, role) {
   { const e = fx7AmtErr(req.counted, 'شمارش صندوق'); if (e) return { ok: false, error: e }; } /* M7 */

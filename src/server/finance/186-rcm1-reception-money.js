@@ -88,33 +88,6 @@ async function rcmJoint(db, req, role) {
   return { ok: true, n: done, dup, pids: ids2, files: [await rcmJointBal(db, await getRow(db, O[0].id)), await rcmJointBal(db, await getRow(db, O[1].id))] };
 }
 
-/* (2) one cheque, two shares: paySet on a share does the other share too */
-fx4PaySet = (orig => async function (db, req, role) {
-  if (req && req._rcmSib) return orig.apply(this, arguments);
-  await rcmInit(db);
-  const st = ['wait', 'ok', 'bounce', 'del'].includes(req && req.st) ? req.st : '';
-  const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
-  const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
-  if (!sib.length) return orig.apply(this, arguments);
-  /* the other share must be able to follow without a question of its own (a refund it backs); otherwise nothing changes */
-  for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;
-    const okS = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(x.plan).first()).s) || 0, after = okS - (Number(x.amount) || 0);
-    const rf = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')").bind(x.plan).first()).s) || 0;
-    if (rf > after) { const o = await getRow(db, x.plan); return { ok: false, error: 'این چک مشترک است و سهم پرونده‌ی دیگرش (' + ((o && o.name) || 'بیمار') + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; } }
-  const r = await orig.apply(this, arguments);
-  if (!r || r.ok === false) return r;
-  const back = [];
-  for (const x of sib) {
-    const q = Object.assign({}, req, { pid: x.id, _rcmSib: 1 }); delete q.rfAck;
-    const r2 = await orig.call(this, db, q, role);
-    if (r2 && r2.ok === false) { /* undo: the first share and any share already moved go back to where they were */
-      for (const y of [row].concat(back)) { if (y.st === 'del') continue; try { await orig.call(this, db, { pid: y.id, st: y.st, note: 'برگشت خودکار: سهم دیگر چک مشترک تغییر نکرد', by: req.by, _rcmSib: 1 }, role); } catch (e) { console.error('rcm1 undo', e && e.message); } }
-      const now = await db.prepare('SELECT st FROM pays WHERE id=?').bind(row.id).first();
-      return { ok: false, error: 'سهم پرونده‌ی دیگر این چک مشترک تغییر نکرد (' + (r2.error || 'خطا') + ')' + (now && now.st === row.st ? '؛ هیچ چیز تغییر نکرد.' : '؛ با حسابدار هماهنگ کنید.') };
-    }
-    back.push(x);
-  }
-  return r; })(fx4PaySet);
 /* merge the shares of a grouped cheque into one row (amount = the whole cheque, both names) */
 function rcmMerge(list, grpOf) {
   if (!Array.isArray(list) || !list.length) return list;
@@ -129,16 +102,6 @@ async function rcmGrpOf(db, ids) {
   for (let i = 0; i < ids.length; i += 200) { const s = ids.slice(i, i + 200); const r = (await db.prepare(`SELECT id, grp FROM pays WHERE grp<>'' AND id IN (${s.map(() => '?').join(',')})`).bind(...s).all()).results; r.forEach(x => M[x.id] = x.grp); }
   return M;
 }
-cashDay = (orig => async function (db, req) {
-  const r = await orig.apply(this, arguments);
-  try { if (r && r.ok && r.chqN > 1) { await rcmInit(db); const day = isDay(req && req.day) ? req.day : tehranDay();
-    const x = await db.prepare(`SELECT COUNT(*) n, COUNT(DISTINCT grp) g FROM pays WHERE kind='chq' AND st<>'del' AND grp<>'' AND at>=? AND at<?`).bind(tehStart(day), tehStart(addDays(1, day))).first();
-    if (x && x.n > x.g) r.chqN -= (x.n - x.g); } } catch (e) { console.error('rcm1 cashDay', e && e.message); }
-  return r; })(cashDay);
-arc6After = (orig => async function (out, req, env) {
-  const r = await orig.apply(this, arguments);
-  try { if (r && r.ok && req && req.action === 'finChqoList' && Array.isArray(r.in)) r.in = rcmMerge(r.in, x => x.grp || ''); } catch (e) { console.error('rcm1 chq list', e && e.message); }
-  return r; })(arc6After);
 
 /* (3) re-implant tariff by reception */
 const rcmTooth = (S, k) => { const sel = S && S.imp && S.imp.sel; return Array.isArray(sel) ? sel.includes(k) : !!(sel && sel[k]); };
