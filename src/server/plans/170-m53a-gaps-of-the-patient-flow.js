@@ -69,9 +69,5 @@ async function m53Pros(db, id, st0, work) {
     if ((pend || nd) && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='nodis' AND done=0").bind(id).first())) ops.push(taskIns(db, o, 'nodis', tehranDay(), pend ? 'اختلاف هزینه‌ی جراحی تسویه نشده' + (nd ? ' و ترخیص ثبت نشده' : '') : 'ترخیص ثبت نشده')); }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
-{ const _p53 = prosSess; prosSess = async function (db, req) {
-  let st0 = ''; try { const o0 = req && req.id ? await getRow(db, String(req.id)) : null, p0 = o0 ? parse(o0.pros, null) : null; st0 = (p0 && p0.stage) || ''; } catch (e) { } /* audit2 #25 */
-  const r = await _p53.apply(this, arguments);
-  try { if (r && r.ok !== false && req && req.id) await m53Pros(db, String(req.id), st0, String(req.work || '')); } catch (e) { console.error('m53a pros', e && e.message); }
-  return r; }; }
+/* prosSess: this layer is folded into its single definition (prosthesis/033) */
 

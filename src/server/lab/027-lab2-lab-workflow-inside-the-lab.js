@@ -112,7 +112,7 @@ async function l2Build(db, l, proc, defs, fromIdx, designer) {
    + lab8 (lab/087: the box must be in the list; «نظارت» events start / box) + m36 (lab/146: m36Mig first; the work type is remembered
    for the order's stage, then m36After — errors there are swallowed). Order: m36Mig → box check → lab6/lab2 start → lab8 events → m36.
    m40 (lab/148) still wraps it. */
-async function labStart(db, req) {
+async function labStart__0(db, req) {
   await m36Mig(db);
   const req0 = req, l0 = await db.prepare('SELECT st, data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), b0 = l0 ? String((parse(l0.data, {}) || {}).box || '') : '';
   if (req.box !== undefined && String(req.box).trim()) { try { req = Object.assign({}, req, { box: await l8BoxOk(db, req.box) }); } catch (x) { return { ok: false, error: x.message }; } }
@@ -157,6 +157,8 @@ async function labStart(db, req) {
   if (!(req.from !== '' && req.from !== null && req.from !== undefined && Number(req.from) >= 0)) { const l6 = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(req.lid || '')).first(); const d6 = l6 ? parse(l6.data, {}) || {} : {}; if (d6.parts) { d6.partsOld = (d6.partsOld || []).concat(d6.parts).slice(-16); delete d6.parts; await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d6), l6.id).run(); } }
   return after({ ok: true });
 }
+/* labStart layer 1 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+async function labStart(db, req) { if (req && !req._m40in) { const me = await m40Me(db, req); if (me && !(await l15New(db, me, req.lid))) return M40_NO; } return labStart__0.apply(this, arguments); } /* lab15 #2 */
 async function labStep__0(db, req) {
   const me = await l2Me(db, req);
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
@@ -334,11 +336,13 @@ async function labDefs(db, req, role) {
   if (op === 'colors') { const c = (Array.isArray(x.colors) ? x.colors : []).map(v => tcut(v, 12)).filter(Boolean).slice(0, 80); await db.batch([kvSet(db, 'l2colors', JSON.stringify(c)), l2bump(db)]); return { ok: true }; }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-async function labRet(db, req) {
+async function labRet__0(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-90), to = isDay(req.to) ? req.to : tehranDay();
   const { results } = await db.prepare('SELECT * FROM lab_ret WHERE day>=? AND day<=? ORDER BY at DESC LIMIT 1000').bind(from, to).all();
   return { ok: true, from, to, items: results };
 }
+/* labRet layer 1 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+async function labRet(db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return labRet__0.apply(this, arguments); }
 /* steps of the open orders, for the lab workbench */
 async function l2ListSteps(db, items) {
   const ids = items.filter(x => !['done', 'cancel'].includes(x.st)).map(x => x.id), S = {};

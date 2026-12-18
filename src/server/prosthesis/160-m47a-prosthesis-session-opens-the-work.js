@@ -4,20 +4,6 @@
    Route rules (f7cForErr: paused, All-on-X temporary first, impression first) stay. Other order paths (reception, the lab's own order) are unchanged. ---------- */
 /* l8OrdErr for an m47 order: merged into its definition (lab/082) */
 /* f7cOrderErr for an m47 order: merged into its definition (fix7c, 066) */
-{ const _p47 = prosSess; prosSess = async function (db, req) {
-  try { const ord = req && req.order && typeof req.order === 'object' && req.order.m47 ? req.order : null;
-    if (ord) { ord.m47 = 1; if (!isDay(req.due)) delete req.due;
-      const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null;
-      if (pr && pr.stage && !['pause', 'fail'].includes(pr.stage)) {
-        const asImpr = req.work === 'impr' || req.work === 'crimpr', t = pr2Type(pr);
-        const P = f => asImpr && ['heal', 'tmpd'].includes(pr.stage) && f !== 'tmp' ? Object.assign({}, pr, { stage: 'impr' }) : pr;
-        const cur = String(ord.for || '');
-        if (!cur || f7cForErr(P(cur), cur)) { const c = ['tmp'].concat(F7C_FOR[t] || F7C_FOR.fix).find(f => !f7cForErr(P(f), f)); if (c) ord.for = c; }
-        const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(String(v));
-        if (!(Array.isArray(ord.teeth) ? ord.teeth : []).some(TK)) { const pt = pk4Pt(req.pt), K = Object.keys(pt); if (K.length) { ord.teeth = K; ord.pon = K.filter(k => pt[k] === 'p'); } else if (pr.map && typeof pr.map === 'object') { const M = pk4Pt(pr.map); ord.teeth = Object.keys(M); ord.pon = Object.keys(M).filter(k => M[k] === 'p'); } }
-      }
-    }
-  } catch (e) { console.error('m47a prosSess', e && e.message); }
-  return _p47.apply(this, arguments); }; }
-{ const _n47 = labNew; labNew = async function (db, req) { try { if (req && req.action && req.order && typeof req.order === 'object') if (!req.order.m58) delete req.order.m47; } catch (e) { } return _n47.apply(this, arguments); }; }
+/* prosSess: this layer is folded into its single definition (prosthesis/033) */
+/* labNew: this layer is folded into its single definition (auth/009) */
 

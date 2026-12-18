@@ -165,7 +165,7 @@ async function l6Agg(db, req) {
    layers: lab6 + lab7 (checks before anything else: test needs reception / supervisor; a moein row with material or discount is not edited from the
    invoice; a manual row needs a live order and a known account; after: VAT on a manual row and the new invoice re-summed, errors there swallowed).
    prosthesis/066 still wraps it. */
-async function lab6(db, req, role, me, sup) {
+async function lab6__0(db, req, role, me, sup) {
   const op = String(req.op || '');
   /* lab7 */
   if (op === 'test' || op === 'testClear') { if (!sup && !me.recep) return { ok: false, error: 'ارسال جهت تست با حساب سرپرست یا پذیرش لابراتوار است.' }; }
@@ -279,5 +279,19 @@ async function lab6(db, req, role, me, sup) {
     if (type === 'cheque' && !l6Q(req.chq)) return { ok: false, error: 'شماره‌ی چک را بنویسید.' };
     await db.prepare('INSERT INTO lab_pay (id,acct,day,amount,method,note,by,created,del,type,chq,chqday,fac) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)').bind(uuid(), a.id, isDay(req.day) ? req.day : tehranDay(), amt, T[type], tcut(req.note, 200), tcut(me.name, 60), now, type, l6Q(req.chq) || null, isDay(req.chqday) ? req.chqday : null, req.fac ? String(req.fac) : null).run(); return { ok: true }; }
   return { ok: false, error: 'درخواست نامعتبر' };
+}
+/* lab6 layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* A9: a deleted order is not restored over a newer order or a finished case */
+async function lab6(db, req, role, me, sup) {
+  if (String(req.op || '') === 'undel' && sup) {
+    const l = await db.prepare('SELECT id, plan, created FROM labs WHERE id=?').bind(String(req.lid || '')).first();
+    if (l && l.plan) {
+      const nw = await db.prepare(`SELECT no FROM labs WHERE plan=? AND id<>? AND created>? AND ${F7C_OPEN} LIMIT 1`).bind(l.plan, l.id, l.created || '').first();
+      if (nw) return { ok: false, error: 'برای این بیمار سفارش تازه‌تری' + (nw.no ? ' (#' + nw.no + ')' : '') + ' باز است؛ سفارش حذف‌شده برگردانده نمی‌شود.' };
+      const o = await getRow(db, l.plan), pr = o ? parse(o.pros, null) : null;
+      if (pr && ['done', 'fail'].includes(pr.stage)) return { ok: false, error: pr.stage === 'done' ? 'پروتز این بیمار تحویل شده است؛ سفارش حذف‌شده برگردانده نمی‌شود.' : 'برای این بیمار شکست ایمپلنت ثبت شده است؛ سفارش حذف‌شده برگردانده نمی‌شود.' };
+    }
+  }
+  return lab6__0.apply(this, arguments);
 }
 

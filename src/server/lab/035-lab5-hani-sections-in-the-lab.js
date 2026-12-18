@@ -393,7 +393,18 @@ async function lab5(db, req, role) { const op = String((req && req.op) || '');
     if (!M40_OPS[op]) return M40_NO; if (!req.lid || !(await m40Mine(db, me, req.lid))) return M40_NOT; req._m40in = 1; }
   return lab5__5.apply(this, arguments); }
 /* layers: lab5 + lab6 (the order's readyAt is stamped first; an error there is swallowed) */
-async function l5AutoInv(db, lid) {
+async function l5AutoInv__0(db, lid) {
   try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parse(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
   await l5Init(db); const S = await l5Set(db); if (Number(S.auto_invoice)) await l5InvMake(db, lid, 'خودکار', false); }
+/* l5AutoInv layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* B3: no automatic invoice of 0 when the price list has no price for the work type (the supervisor issues it by hand) */
+async function l5AutoInv(db, lid) {
+  try {
+    await l5Init(db); const S = await l5Set(db); if (!Number(S.auto_invoice)) return;
+    const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l) return;
+    const d = parse(l.data, {}) || {}, A = await l5Accts(db), acct = await l5AcctOf(db, l, d, S, A);
+    if (acct && !(await db.prepare(`SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' LIMIT 1`).bind(l.id).first())) { const pr = await l5Price(db, l, d, acct, A); if (!pr.lines.length) return; }
+  } catch (e) { console.error('fix7c inv', e && e.message); }
+  return l5AutoInv__0.apply(this, arguments);
+}
 

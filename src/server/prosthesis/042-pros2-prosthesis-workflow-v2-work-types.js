@@ -15,10 +15,19 @@ const pr2L = s => EV_PR[s] || s;
 const pr2N = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const pr2J = d => { try { return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
 // the step after a stage on the path; a following «lab» carries what the lab builds next (optional steps skipped by default)
-function pr2Next(t, st) {
+function pr2Next__0(t, st) {
   const P = pr2Path(t), i = P.indexOf(st); if (i < 0) return null;
   const n = P[i + 1]; if (n !== 'lab') return { st: n };
   let j = i + 2; while (j < P.length - 1 && (PR2_OPT[t] || []).includes(P[j])) j++;
+  return { st: 'lab', for: P[j] };
+}
+/* pr2Next layer 1 (was prosthesis/056-fix6a-prosthesis-path-in-the-owner.js) */
+/* after an approved (or skipped) test the next piece is always made by the lab */
+function pr2Next(t, st) {
+  const n = pr2Next__0(t, st);
+  if (!n || !PR2_TEST.includes(st) || n.st === 'lab' || n.st === 'done') return n;
+  const P = pr2Path(t); let j = P.indexOf(st) + 1;
+  while (j < P.length - 1 && (P[j] === 'lab' || (F6_DEFSKIP[t] || []).includes(P[j]))) j++;
   return { st: 'lab', for: P[j] };
 }
 function pr2TypeOf(o, ses) {
@@ -36,7 +45,7 @@ function pr2Init(o, ses, ready, by, note) {
 const pr2OpenTasks = (db, plan) => db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND (kind IN ('impr','uncover','labready','repair') OR (kind='reno' AND info IN ('impr','tryin','rabt','deliv','rscr','rpr','rmv','uncover')))`).bind(plan).all();
 const pr2FutAppts = (db, plan) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','uncover','rmv')`).bind(plan, tehranDay()).all();
 const pr2TodayDone = (db, plan) => db.prepare(`UPDATE appts SET st='done' WHERE plan=? AND st='set' AND day=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr')`).bind(plan, tehranDay());
-async function prosAct00(db, req) {
+async function prosAct00__0(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };
   pr.log = pr.log || []; pr.type = pr2Type(pr);
@@ -158,6 +167,23 @@ async function prosAct00(db, req) {
   await db.batch(ops);
   return { ok: true, pros: pr, evt };
 }
+/* prosAct00 layer 1 (was prosthesis/056-fix6a-prosthesis-path-in-the-owner.js) */
+/* the tested piece the lab sent («ready») is taken over when the test is approved, so the next step gets its own order */
+async function prosAct00(db, req) {
+  const op = String(req.op || '');
+  if (op === 'ok' || op === 'skip') {
+    const o = await getRow(db, req.id), pr = o ? parse(o.pros, null) : null;
+    if (pr && pr.stage && PR2_TEST.includes(pr.stage)) {
+      const t = pr2Type(pr), valid = op === 'ok' ? pr2Path(t).includes(pr.stage) : (PR2_OPT[t] || []).includes(pr.stage), n = valid ? pr2Next(t, pr.stage) : null;
+      if (n && n.st === 'lab') {
+        const rd = (await db.prepare(`SELECT id, log FROM labs WHERE plan=? AND st='ready'`).bind(o.id).all()).results, now = nowIso();
+        const ops = rd.map(l => { const lg = parse(l.log, []) || []; lg.push({ st: 'done', at: now, by: tcut(req.by, 60), note: 'تست تأیید شد؛ کار تحویل کلینیک شد', lab: 0 }); return db.prepare(`UPDATE labs SET st='done', upd=?, log=? WHERE id=? AND st='ready'`).bind(now, JSON.stringify(lg.slice(-80)), l.id); });
+        if (ops.length) { ops.push(lbump(db)); await db.batch(ops); }
+      }
+    }
+  }
+  return prosAct00__0(db, req);
+}
 async function prosAct1(db, req) {
   const before = await evSnap(db, String(req.id || ''));
   const out = await prosAct0(db, req);
@@ -165,7 +191,7 @@ async function prosAct1(db, req) {
   return out;
 }
 // appointment «انجام شد» → prosthesis: impression/delivery/uncover advance; tests and repair visits wait for the doctor's decision
-async function pr2ApptDone(db, a, aid, doc) {
+async function pr2ApptDone__0(db, a, aid, doc) {
   const o = await getRow(db, a.plan); const pr = o ? parse(o.pros, null) : null;
   if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await m53UncHold(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; } /* audit2 #35 */
   const t = pr2Type(pr), st = pr.stage, by = doc || a.doc || 'ثبت نوبت';
@@ -186,6 +212,17 @@ async function pr2ApptDone(db, a, aid, doc) {
     await db.batch([db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(tid, a.plan, a.name, a.phone || '', 'impr', due, now, 'بعد از آنکاوری'),
       db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), a.plan, a.name, a.phone || '', due, '', 30, 'impr', a.doc || '', 'قالب‌گیری (بعد از آنکاوری)', 'set', '', now, 'خودکار', tid)]);
   }
+}
+/* pr2ApptDone layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* A2: a delivery visit at tmpd (lab-made temporary) → heal; the temporary order closes */
+async function pr2ApptDone(db, a, aid, doc) {
+  const o = a && a.plan ? await getRow(db, a.plan) : null, pr = o ? parse(o.pros, null) : null, st0 = pr && pr.stage;
+  const r = await pr2ApptDone__0.apply(this, arguments);
+  if (a && a.kind === 'deliv' && F7C_EARLY.includes(st0)) {
+    if (st0 === 'tmpd') { try { await prosSet(db, { id: a.plan, stage: 'heal', by: doc || a.doc || 'ثبت نوبت', note: 'پروتز موقت تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت', _auto: 1 }); } catch (e) { } }
+    await f7cTmpClose(db, a.plan, doc || a.doc || '');
+  }
+  return r;
 }
 // a patient still in the discharge window after surgery (reception shows the «ترخیص» row) — prosthesis rows wait until discharge or day 60
 const pr2InDis = o => { if (!['surgdone', 'surgpart'].includes(o.queue || '')) return false; const sg = parse(o.surg, null) || {}; return !!(sg.lastDay && sg.lastDay >= addDays(-60) && !sg.dis); };
