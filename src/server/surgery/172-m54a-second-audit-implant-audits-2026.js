@@ -217,14 +217,7 @@ async function m53Tick(db) {
 /* closed files leave the lists (cards of patients who are in a queue again stay); audit2 #10: money lists stay — the consultant's cheques (chq) and refunds
    (rfd), reception's surgery-cost settlement (settle) and money tasks (M54_MT) — with m54cl: 1, so the page can say the file is closed */
 const M54_KEEP = { chq: 1, rfd: 1, settle: 1 }; /* review: a «nodis» task stays only while its plan's surgery-cost difference is open (m54IsMT) */
-queue0 = (orig => async function (db, v, sv, role, td) { const r = await orig.apply(this, arguments);
-  try { if (r && r.ok) { const CL = await m54Closed(db); if (CL.length) { const S = new Set(CL);
-    const PS = Array.isArray(r.tasks) && r.tasks.some(x => x && x.kind === 'nodis' && S.has(x.plan)) ? new Set((await db.prepare("SELECT id FROM plans WHERE COALESCE(settle,'')='pending' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(CL)).all()).results.map(x => x.id)) : new Set();
-    for (const k of Object.keys(r)) { const L = r[k]; if (!Array.isArray(L) || !L.length || typeof L[0] !== 'object' || !L[0]) continue;
-      r[k] = L.filter(x => { if (!x) return true; if (k === 'items') return !(S.has(x.id) && !M54_ACT.includes(x.queue || ''));
-        const cl = S.has(x.plan) || (x.plan === undefined && S.has(x.id)); if (!cl) return true;
-        if (M54_KEEP[k] || (k === 'tasks' && m54IsMT(x.kind, PS.has(x.plan) ? 'pending' : ''))) { x.m54cl = 1; return true; } return false; }); } } } } catch (e) { console.error('m54a closed', e && e.message); }
-  return r; })(queue0);
+/* queue0: this m54a layer is folded into queue0 (core/000), layer 8 */
 /* win-back */
 /* winback: this m54a part is inside the single definition (prosthesis/042) */
 

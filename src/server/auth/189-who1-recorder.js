@@ -132,17 +132,7 @@ async function whoStamp(db, req, S) {
   for (const x of lab.results) { if (!x.log || x.log === S.l[x.id]) continue; const a = parse(x.log, null); if (!Array.isArray(a)) continue;
     if (whoArr(parse(S.l[x.id], []), a, w, S.bw)) await db.prepare('UPDATE labs SET log=? WHERE id=? AND log=?').bind(JSON.stringify(a), x.id, x.log).run(); }
 }
-/* outermost layer of handle: drop session keys sent in the body, refuse «خودکار» from the page, keep the page's own name as a claim */
-{ const _hw = handle; handle = async function (req, env) {
-  if (req && typeof req === 'object') { delete req._role; delete req._user; delete req._whoClaim;
-    for (const o of [req, req.pay, req.order, req.appt]) if (o && typeof o === 'object' && typeof o.by === 'string' && o.by.trim() === WHO_AUTO) o.by = '';
-    if (typeof req.by === 'string') req._whoClaim = req.by; }
-  if (!env || !env.DB) return _hw.apply(this, arguments);
-  try { await init(env.DB); await whoInit(env.DB); } catch (e) { console.error('who1', e && e.message); }
-  let S = null; try { S = await whoSnap(env.DB, req); if (S) S.bw = whoBodyW(req); } catch (e) { console.error('who1 snap', e && e.message); }
-  const out = await _hw.call(this, req, Object.assign({}, env, { DB: whoDb(env.DB, req) }));
-  if (S && out && out.ok !== false && req._role) { try { await whoStamp(env.DB, req, S); } catch (e) { console.error('who1 stamp', e && e.message); } }
-  return out; }; }
+/* handle: this who1 layer is folded into handle (finance/049), layer 7 */
 /* m42d (same-day session edit) compares snapshots of the plan and its rows: compare them without the recorder (stamped after its
    snapshot); the edit's own request then gives the rows their recorders back (matched by content) */
 function whoNoRec(v) { if (typeof v === 'string') { const t = v.trim(); if ((t[0] === '{' || t[0] === '[') && /"(wrec|we|wupd)"/.test(t)) { try { return JSON.stringify(whoNoRec(JSON.parse(t))); } catch (e) { } } return v; }

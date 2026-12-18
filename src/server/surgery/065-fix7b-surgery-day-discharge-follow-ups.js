@@ -61,22 +61,11 @@ async function fx7bDisBad(db, o) {
 }
 /* fx3Step: the fix7b part (fx7bRefBad / fx7bDisBad) is inside the single definition (finance/052) */
 /* fx4Gate sets req._fx7defer while it runs and fx4AckLog then only collects into req._fx7acks: both parts are inside those single definitions (finance/053) */
-handle = (orig => async function (req, env) {
-  if (req && typeof req === 'object') req._fx7acks = [];
-  const out = await orig.apply(this, arguments);
-  if (req && Array.isArray(req._fx7acks) && req._fx7acks.length) { const A = req._fx7acks; req._fx7acks = [];
-    if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(env.DB, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } } }
-  return out;
-})(handle);
+/* handle: this fix7b W1 layer is folded into handle (finance/049), layer 1 */
 /* W4 (follow-up): «undo» of a closed follow-up does not create a second open one of the same kind — merged into taskDone (appointments/130) */
 /* an appointment set back to «تعیین‌شده» reopens its follow-up task; another open task of the same kind is merged, not doubled */
 /* apptSet: this fix7b part is inside the single definition (surgery/024) */
-/* R10: automatic appointments without an hour whose day passed are listed with the unresolved past visits */
-queue0 = (orig => async function (db, v, sv, role, td) {
-  const r = await orig.apply(this, arguments);
-  if (role === 'staff' && r && Array.isArray(r.past)) { try { const add = (await db.prepare("SELECT * FROM appts WHERE st='set' AND day<? AND day>=? AND COALESCE(time,'')='' ORDER BY day LIMIT 300").bind(td, addDays(-30)).all()).results; const have = new Set(r.past.map(a => a.id)); r.past = r.past.concat(add.filter(a => !have.has(a.id))); } catch (e) { console.error('fix7b past', e && e.message); } }
-  return r;
-})(queue0);
+/* queue0: this fix7b R10 layer is folded into queue0 (core/000), layer 1 */
 /* B2: an uncovering of earlier implants does not close the suture visit of a later session that is not due yet */
 /* fx5Tidy: this part (fix7b B2) is inside the single definition (finance/054) */
 

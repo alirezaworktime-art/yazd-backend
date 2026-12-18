@@ -12,5 +12,5 @@ async function m41bMig(db) {
     await kvSet(db, 'm41bArc', nowIso() + ' ' + n).run();
   } catch (e) { M41B_DONE = false; console.error('m41b mig', e && e.message); }
 }
-{ const _h41b = handle; handle = async function (req, env) { try { if (env && env.DB && req && req.password) await m41bMig(env.DB); } catch (e) { } return _h41b.apply(this, arguments); }; }
+/* handle: this m41b layer is folded into handle (finance/049), layer 4 */
 

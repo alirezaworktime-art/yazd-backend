@@ -162,7 +162,7 @@ async function queue(db, ver, role, qh) {
   return r;
 }
 const Q_CACHE = new Map(), S_CACHE = { t: 0, r: null };
-async function queue0(db, v, sv, role, td) {
+async function queue0__0(db, v, sv, role, td) {
   const want = ROLE_Q[role] || [];
   let sql = `SELECT * FROM plans WHERE queue IN (${want.map(() => '?').join(',')})`, args = want.slice();
   if (role === 'staff' || role === 'manager') { sql += ` OR (queue='done' AND doneDay=?)`; args.push(td); }
@@ -234,6 +234,118 @@ async function queue0(db, v, sv, role, td) {
   items.sort((a, b) => key(a) < key(b) ? -1 : 1);
   return Object.assign({ ok: true, ver: v, sv, items }, extra);
 }
+/* queue0: patch removal — the 12 later layers follow in run order (innermost first) as queue0__1 … queue0__11; the last (outermost) keeps the name queue0 */
+/* queue0 layer 1: fix7b R10 (was surgery/065-fix7b-surgery-day-discharge-follow-ups.js) */
+/* R10: automatic appointments without an hour whose day passed are listed with the unresolved past visits */
+async function queue0__1(db, v, sv, role, td) {
+  const r = await queue0__0.apply(this, arguments);
+  if (role === 'staff' && r && Array.isArray(r.past)) { try { const add = (await db.prepare("SELECT * FROM appts WHERE st='set' AND day<? AND day>=? AND COALESCE(time,'')='' ORDER BY day LIMIT 300").bind(td, addDays(-30)).all()).results; const have = new Set(r.past.map(a => a.id)); r.past = r.past.concat(add.filter(a => !have.has(a.id))); } catch (e) { console.error('fix7b past', e && e.message); } }
+  return r;
+}
+/* queue0 layer 2: pl9 (was finance/097-pl9-reception-sees-who-still-owes.js) */
+/* ---- pl9: reception sees who still owes the surgery part (deposit only) on the booking list and the surgery appointment ---- */
+async function queue0__2(db, v, sv, role, td) {
+  const r = await queue0__1.apply(this, arguments);
+  if (role === 'staff' && r && r.ok) { try {
+    const T = (Array.isArray(r.tasks) ? r.tasks : []).filter(t => t && t.kind === 'book' && !Number(t.done) && t.plan);
+    const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && a.kind === 'surg' && a.st === 'set' && a.day >= td);
+    const ids = [...new Set(T.map(t => t.plan).concat(A.map(a => a.plan)))].slice(0, 150), M = {};
+    for (const id of ids) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const s = await fx3Short(db, o, 'surg'); if (s > 0) M[id] = s; }
+    T.forEach(t => { if (M[t.plan]) t.owe = M[t.plan]; }); A.forEach(a => { if (M[a.plan]) a.owe = M[a.plan]; });
+  } catch (e) { console.error('pl9 owe', e && e.message); } }
+  return r;
+}
+/* queue0 layer 3: pl10 (was plans/100-pl10-brand-chosen-later-by-the.js) */
+/* reception: the remaining 30 % (opt 3) shows on the impression appointment */
+async function queue0__3(db, v, sv, role, td) {
+  const r = await queue0__2.apply(this, arguments);
+  if (role === 'staff' && r && r.ok) { try {
+    const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && a.kind === 'impr' && a.st === 'set' && a.day >= td);
+    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const d = parse(o.data, {}) || {}; if (!pl10Opt3(d)) continue; const s = await fx4Short(db, o, 'deliv'); if (s > 0) M[id] = s; }
+    A.forEach(a => { if (M[a.plan]) a.owe = M[a.plan]; });
+  } catch (e) { console.error('pl10 owe', e && e.message); } }
+  return r;
+}
+/* queue0 layer 4: m10 (was prosthesis/126-m10-reception-sees-what-is-left.js) */
+/* ---- m10 (owner, 2026-11-11): reception sees what is left of the prosthesis part on try-in / delivery appointments ---- */
+async function queue0__4(db, v, sv, role, td) {
+  const r = await queue0__3.apply(this, arguments);
+  if (role === 'staff' && r && r.ok) { try {
+    const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && ['tryin', 'rscr', 'rabt', 'deliv'].includes(a.kind) && a.st === 'set' && a.day >= td && !a.owe);
+    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const s = await fx4Short(db, o, 'deliv'); if (s > 0) M[id] = s; }
+    A.forEach(a => { if (M[a.plan]) { a.owe = M[a.plan]; a.oweP = 1; } });
+  } catch (e) { console.error('m10 owe', e && e.message); } }
+  return r; }
+/* queue0 layer 5: m12 (was finance/128-m12-cheques-saved-with-a-total.js) */
+/* ---- m12 (owner, 2026-11-11): cheques saved with a total different from what was left are marked «(مغایرت)»; the patient card shows it until the file is settled ---- */
+async function queue0__5(db, v, sv, role, td) {
+  const r = await queue0__4.apply(this, arguments);
+  if (r && r.ok && Array.isArray(r.items) && ['staff', 'manager', 'consultant', 'accountant'].includes(role)) { try {
+    const pl = []; r.items.forEach(x => pl.push(x.id)); Object.values(r).forEach(v => { if (Array.isArray(v) && v !== r.items) v.slice(0, 600).forEach(x => { if (x && typeof x === 'object' && typeof x.plan === 'string') pl.push(x.plan); }); });
+    const ids = [...new Set(pl.filter(Boolean))], hit = new Set();
+    for (let i = 0; i < ids.length; i += 90) { const c = ids.slice(i, i + 90); const q = await db.prepare(`SELECT DISTINCT plan FROM pays WHERE st<>'del' AND note LIKE '%(مغایرت)%' AND plan IN (${c.map(() => '?').join(',')})`).bind(...c).all(); (q.results || []).forEach(x => hit.add(x.plan)); }
+    const M = {}; for (const id of [...hit].slice(0, 80)) { const o = await getRow(db, id); if (!o) continue; const b = await fx4Bal(db, o); const rest = Math.round(td1M12Rest(o, b)); if (Math.abs(rest) >= 1000) M[id] = rest; }
+    r.items.forEach(x => { if (M[x.id]) x.m12 = M[x.id]; }); r.m12 = M;
+  } catch (e) { console.error('m12 diff', e && e.message); } }
+  return r; }
+/* queue0 layer 6: m50a (B) (was plans/163-m50a.js) */
+async function queue0__6(db, v, sv, role, td) {
+  const r = await queue0__5.apply(this, arguments);
+  if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
+    const L = r.items.filter(x => x && x.sg && x.sg.lastDay && !x.sg.dis).slice(0, 60);
+    for (const it of L) { const o = await getRow(db, it.id); if (!o) continue; const s = await fx4Short(db, o, 'dis', 1); if (s > 0) it.owe = s; /* td2 #7: the whole surgery part still owed (option 3 too); the discharge gate itself is unchanged */ }
+  } catch (e) { console.error('m50a owe', e && e.message); } }
+  return r; }
+/* queue0 layer 7: m53a (was plans/170-m53a-gaps-of-the-patient-flow.js) */
+async function queue0__7(db, v, sv, role, td) {
+  if (role === 'staff' && Date.now() - M53_T > 60000) { M53_T = Date.now(); try { await m53Tick(db); } catch (e) { console.error('m53a tick', e && e.message); } }
+  return queue0__6.apply(this, arguments); }
+/* queue0 layer 8: m54a (was surgery/172-m54a-second-audit-implant-audits-2026.js) */
+async function queue0__8(db, v, sv, role, td) { const r = await queue0__7.apply(this, arguments);
+  try { if (r && r.ok) { const CL = await m54Closed(db); if (CL.length) { const S = new Set(CL);
+    const PS = Array.isArray(r.tasks) && r.tasks.some(x => x && x.kind === 'nodis' && S.has(x.plan)) ? new Set((await db.prepare("SELECT id FROM plans WHERE COALESCE(settle,'')='pending' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(CL)).all()).results.map(x => x.id)) : new Set();
+    for (const k of Object.keys(r)) { const L = r[k]; if (!Array.isArray(L) || !L.length || typeof L[0] !== 'object' || !L[0]) continue;
+      r[k] = L.filter(x => { if (!x) return true; if (k === 'items') return !(S.has(x.id) && !M54_ACT.includes(x.queue || ''));
+        const cl = S.has(x.plan) || (x.plan === undefined && S.has(x.id)); if (!cl) return true;
+        if (M54_KEEP[k] || (k === 'tasks' && m54IsMT(x.kind, PS.has(x.plan) ? 'pending' : ''))) { x.m54cl = 1; return true; } return false; }); } } } } catch (e) { console.error('m54a closed', e && e.message); }
+  return r; }
+/* queue0 layer 9: m54b (was finance/173-m54b-patients-whose-surgery-cost-difference.js) */
+/* ---------- m54b (owner, 2026-11-18): patients whose surgery cost difference waits for settlement belong to reception's cartable, not the consultant's:
+   the consultant's queue no longer carries them (unless the patient is in the consultant's own queue for a plan). Reception already has the list
+   «تسویه‌ی اختلاف جراحی» and the full settlement form (m50a). ---------- */
+async function queue0__9(db, v, sv, role, td) { const r = await queue0__8.apply(this, arguments);
+  try { if (role === 'consultant' && r && r.ok && Array.isArray(r.items)) r.items = r.items.filter(x => !(x && x.settle === 'pending' && x.queue !== 'consult' && x.queue !== 'consulting')); } catch (e) { console.error('m54b', e && e.message); }
+  return r; }
+/* queue0 layer 10: rcm1 (was finance/186-rcm1-reception-money.js) */
+async function queue0__10(db, v, sv, role, td) {
+  const r = await queue0__9.apply(this, arguments);
+  if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
+    const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
+    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
+    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(',');
+    if (RCM_BC.v !== key) RCM_BC = { v: key, m: await rcmBalMap(db, ids) };
+    r.rcmBal = RCM_BC.m;
+    /* a grouped cheque shows once in the cheque lists */
+    if (Array.isArray(r.chq) && r.chq.length > 1) { const G = await rcmGrpOf(db, r.chq.map(x => x.id)); r.chq = rcmMerge(r.chq, x => G[x.id] || ''); }
+  } catch (e) { console.error('rcm1 queue', e && e.message); } }
+  return r; }
+/* queue0 layer 11: td2 #9 (was finance/186-rcm1-reception-money.js) */
+async function queue0__11(db, v, sv, role, td) {
+  const r = await queue0__10.apply(this, arguments);
+  if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
+    const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
+    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].slice(0, 600).forEach(add);
+    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = TD2_BC[role] || {};
+    if (C.v !== key) TD2_BC[role] = { v: key, m: await rcmBalMap(db, ids) };
+    r.rcmBal = TD2_BC[role].m;
+  } catch (e) { console.error('td2 badges', e && e.message); } }
+  return r; }
+/* queue0 layer 12 (last, keeps the name): cl15 (was finance/191-cl15-cheque-alarm.js) */
+/* the reception / consultant cartables: the alarm of every patient */
+async function queue0(db, v, sv, role, td) {
+  const r = await queue0__11.apply(this, arguments);
+  if ((role === 'staff' || role === 'consultant') && r && r.ok && Array.isArray(r.items)) { try { r.cl15Chq = await cl15ChqMap(db); } catch (e) { console.error('cl15 queue', e && e.message); } }
+  return r; }
 async function list(db, role) {
   /* perf2 */ const k0 = ((await kvGet(db, 'qver')) || '') + '|' + JSON.stringify(await db.prepare('SELECT COUNT(*) n, MAX(updatedAt) u FROM plans').first());
   if (!(PERF2_LIST.r && PERF2_LIST.k === k0 && Date.now() - PERF2_LIST.t < 30000)) PERF2_LIST = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${COLS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans ORDER BY updatedAt DESC`).all()).results };

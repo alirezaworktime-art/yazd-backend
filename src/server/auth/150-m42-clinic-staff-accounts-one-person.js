@@ -6,10 +6,7 @@ async function m42Init(db) { if (M42_READY) return; try { await db.prepare('ALTE
 const m42Roles = u => { let r = []; try { r = JSON.parse((u && u.roles) || '[]'); } catch (e) { } r = (Array.isArray(r) ? r : []).filter(x => USER_ROLES.includes(x)); if (u && USER_ROLES.includes(u.role) && !r.includes(u.role)) r.unshift(u.role); return [...new Set(r)]; };
 async function m42Off(db) { try { const o = JSON.parse((await kvGet(db, 'pwoff')) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
 /* p7Login: the m42 part (switched-off shared passwords; roles of a personal account) is merged into the single definition (auth/041) */
-/* ping tells the page which roles this person holds */
-{ const _h42 = handle; handle = async function (req, env) { const r = await _h42.apply(this, arguments);
-  try { if (req && req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; } } catch (e) { }
-  return r; }; }
+/* handle: this m42 layer is folded into handle (finance/049), layer 5 */
 /* userList — one definition, contains layers: base personal-accounts list (auth/009) + m42 roles of each user (auth/150) */
 async function userList(db) { await m42Init(db);
   const { results } = await db.prepare('SELECT id, name, role, active, created, upd, by, lab, CASE WHEN ph IS NOT NULL AND ph<>\'\' THEN 1 ELSE 0 END hp FROM users ORDER BY active DESC, role, name').all();

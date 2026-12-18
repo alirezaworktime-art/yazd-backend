@@ -173,14 +173,5 @@ async function pl10Brand(db, req, role) {
     if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
   return pl10Brand__0.apply(this, arguments); }
 STAFF_ACTIONS.pl10Brand = 1;
-/* reception: the remaining 30 % (opt 3) shows on the impression appointment */
-queue0 = (orig => async function (db, v, sv, role, td) {
-  const r = await orig.apply(this, arguments);
-  if (role === 'staff' && r && r.ok) { try {
-    const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && a.kind === 'impr' && a.st === 'set' && a.day >= td);
-    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const d = parse(o.data, {}) || {}; if (!pl10Opt3(d)) continue; const s = await fx4Short(db, o, 'deliv'); if (s > 0) M[id] = s; }
-    A.forEach(a => { if (M[a.plan]) a.owe = M[a.plan]; });
-  } catch (e) { console.error('pl10 owe', e && e.message); } }
-  return r;
-})(queue0);
+/* queue0: this pl10 layer is folded into queue0 (core/000), layer 3 */
 
