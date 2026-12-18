@@ -95,10 +95,7 @@ async function m36Assign(db, req, s) {
 /* labStart (remembered work type per stage, m36After): merged into its definition (lab/027) */
 /* labList: the m36 part (migration first, remembered work types last) is merged into the single definition (auth/009) */
 /* labDefs runs m36Mig itself (lab/027) */
-{ const _s = labSet; labSet = async function (db, req, role) {
-  const r = await _s.apply(this, arguments);
-  if (r && r.ok && role === 'lab' && req && req.st === 'ready') { try { const me = await l2Me(db, req); await db.prepare(`UPDATE lab_step SET done_by=?, done_name=?, done_at=? WHERE lab=? AND done_by='system' AND st='done' AND note='بدون پذیرش'`).bind(me.id || 'shared', me.name || 'لابراتوار', nowIso(), String(req.lid || '')).run(); } catch (e) { } }
-  return r; }; }
+/* labSet: this layer is folded into its single definition (auth/009) */
 /* new work for another clinic: nothing is required — merged into l8OrdErr (lab/082) */
 /* lab4New fills the new work for another clinic itself (lab/034) */
 /* userSave: the m36 part (a switched-off employee no longer holds waiting steps) is merged into the single definition (auth/009) */

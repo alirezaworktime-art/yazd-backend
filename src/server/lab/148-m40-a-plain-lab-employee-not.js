@@ -120,7 +120,5 @@ const M40_OPS = { perf: 1, seen: 1 };
 /* definitions: names only (needed for department names and choosing the next person) — checked in labDefs (lab/027) */
 /* starting, creating, searching patients, changing the order state, returns from the clinic: not for a plain employee when called directly
    (req._m40in marks a call made from inside an allowed step operation; the dispatcher removes that mark from every incoming request) */
-{ const wrap1 = f => async function (db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return f.apply(this, arguments); };
-  const wrapN = f => async function (db, req) { if (req && !req._m40in) { const me = await m40Me(db, req); if (me && !(await l15New(db, me, req.lid))) return M40_NO; } return f.apply(this, arguments); }; /* lab15 #2 */
-  labSet = wrap1(labSet); labStart = wrapN(labStart); lab4Start = wrapN(lab4Start); lab4New = wrap1(lab4New); lab4Pats = wrap1(lab4Pats); lab4Find = wrap1(lab4Find); labRet = wrap1(labRet); }
+/* labSet (auth/009), labStart, labRet (lab/027), lab4Start, lab4New, lab4Pats, lab4Find (lab/034): this m40 check is folded into their single definitions */
 

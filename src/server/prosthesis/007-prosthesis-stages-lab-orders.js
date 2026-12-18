@@ -1,5 +1,5 @@
 /* ---- prosthesis stages + lab orders ---- */
-async function prosSet(db, req) {
+async function prosSet__0(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const st = PROS_ST.includes(req.stage) && !['fail', 'pause'].includes(req.stage) ? req.stage : '';
   if (!st) return { ok: false, error: 'مرحله نامعتبر است.' };
@@ -20,3 +20,14 @@ async function prosSet(db, req) {
   await db.batch(ops);
   return { ok: true, pros: pr };
 }
+/* prosSet layer 1 (was prosthesis/056-fix6a-prosthesis-path-in-the-owner.js) */
+/* delivered by any path → the «کار لابراتوار آماده» task is closed */
+async function prosSet__1(db, req) {
+  const r = await prosSet__0(db, req);
+  if (r && r.ok && r.pros && r.pros.stage === 'done') { const id = String(req.id || ''); const c = await closeTasks(db, id, ['labready'], 'پروتز تحویل شد').run(); if (c && c.meta && c.meta.changes) await bump(db).run(); }
+  return r;
+}
+/* prosSet layer 2 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js): W8 — no prosthesis case for a patient without surgery (prosthesis-only and paper files excepted) */
+async function prosSet__2(db, req) { if (!req._auto) { const o = await getRow(db, req.id); if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; } return prosSet__1.apply(this, arguments); }
+/* prosSet layer 3 (was plans/101-pl11-reception-surgery-only-no-prosthesis.js) */
+async function prosSet(db, req) { try { const o = await getRow(db, String((req && req.id) || '')); if (o && pl11IO(o)) return { ok: true, skipped: 'iOnly' }; } catch (e) { } return prosSet__2.apply(this, arguments); }

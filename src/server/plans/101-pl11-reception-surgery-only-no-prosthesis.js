@@ -6,6 +6,6 @@ async function pl11Clean(db, id) {
 }
 /* surgSave: the pl11 part (pl11Clean after a saved session) is inside the single definition (surgery/024) */
 /* apptSet: the pl11 part (pl11Clean after the change) is inside the single definition (surgery/024) */
-prosSet = (orig => async function (db, req) { try { const o = await getRow(db, String((req && req.id) || '')); if (o && pl11IO(o)) return { ok: true, skipped: 'iOnly' }; } catch (e) { } return orig.apply(this, arguments); })(prosSet);
+/* prosSet: this layer is folded into its single definition (prosthesis/007) */
 /* prosAct: the pl11 part («surgery only» has no prosthesis here) is inside the single definition (surgery/024) */
 
