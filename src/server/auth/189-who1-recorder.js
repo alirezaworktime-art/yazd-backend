@@ -148,24 +148,15 @@ async function whoStamp(db, req, S) {
 function whoNoRec(v) { if (typeof v === 'string') { const t = v.trim(); if ((t[0] === '{' || t[0] === '[') && /"(wrec|we|wupd)"/.test(t)) { try { return JSON.stringify(whoNoRec(JSON.parse(t))); } catch (e) { } } return v; }
   if (Array.isArray(v)) return v.map(whoNoRec); if (!v || typeof v !== 'object') return v; const o = {};
   for (const k of Object.keys(v)) if (k !== 'wrec' && k !== 'we' && k !== 'wupd') o[k] = whoNoRec(v[k]); return o; }
-{ const _ms = m42dSnap; m42dSnap = async function () { const S = await _ms.apply(this, arguments); if (!S) return S;
-  try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = whoNoRec(S.plan[c]); }
-    for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? whoNoRec(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
-  return S; }; }
+
 /* the change log and the patient history are written after handle, with the same stamp */
-{ const _alw = auditLog; auditLog = function (db, req, out) { return _alw.call(this, whoDb(db, req), req, out); }; }
-{ const _evw = evLog; evLog = function (db, req, out) { return _evw.call(this, whoDb(db, req), req, out); }; }
-{ const _f5w = fx5After; fx5After = function (out, req, env, b) { return _f5w.call(this, out, req, env && env.DB ? Object.assign({}, env, { DB: whoDb(env.DB, req) }) : env, b); }; }
+
+
+
 /* the patient history shows the recorder (old rows: as before) */
-{ const _evs = events; events = async function (db, req, role) { const r = await _evs.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const ids = r.items.map(e => e.id), M = {};
-    for (let i = 0; i < ids.length; i += 200) { const part = ids.slice(i, i + 200); (await db.prepare(`SELECT id, wrec FROM events WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(x => { M[x.id] = x.wrec; }); }
-    r.items.forEach(e => { const t = whoTxt(M[e.id]); if (t) { e.who0 = e.who; e.who = t; e.wk = (parse(M[e.id], {}) || {}).k || ''; } }); } } catch (e) { console.error('who1 events', e && e.message); }
-  return r; }; }
+
 /* the manager's change log: the recorder's text next to the old user column (filters keep using «user») */
-{ const _aul = auditList; auditList = async function (db, req) { const r = await _aul.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items)) r.items.forEach(a => { const t = whoTxt(a.wrec); if (t) { a.who = t; a.wk = (parse(a.wrec, {}) || {}).k || ''; } }); } catch (e) { }
-  return r; }; }
+
 /* the patient file: the recorder of its tasks and files (pays, appts and labs already come whole) */
 { const _gw = get; get = async function (db, id, role) { const r = await _gw.apply(this, arguments);
   try { const d = r && r.ok !== false ? r : null; for (const [k, t] of [['tasks', 'tasks'], ['files', 'files'], ['notes', 'fx_note']]) { const L = d && Array.isArray(d[k]) ? d[k] : null; if (!L || !L.length) continue;
@@ -174,8 +165,4 @@ function whoNoRec(v) { if (typeof v === 'string') { const t = v.trim(); if ((t[0
     L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 get', e && e.message); }
   return r; }; }
 /* nt3 + who1: the notes list of the file (fxNote op list) carries the recorder too; the author (nt3: the personal account's name) stays as it is */
-{ const _fw = fxNote; fxNote = async function (db) { const r = await _fw.apply(this, arguments);
-  try { const L = r && r.ok !== false && Array.isArray(r.notes) ? r.notes : null; const ids = L ? L.map(x => x && x.id).filter(Boolean).slice(0, 400) : [];
-    if (ids.length) { const M = {}; (await db.prepare(`SELECT id, wrec, wupd FROM fx_note WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
-      L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 notes', e && e.message); }
-  return r; }; }
+

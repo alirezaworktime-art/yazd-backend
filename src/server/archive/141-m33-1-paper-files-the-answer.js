@@ -2,18 +2,7 @@
    so a namesake can be told apart; (2) manager: «حذف کامل پرونده» from the archive — the patient and every row tied to it go to a 30-day trash
    (m33_trash) and can be put back; implants taken from stock for that patient go back to stock (and out again on restore). Reached through m1Rep ops
    ptInfo / ptDel / ptTrash / ptRest (manager only). ---- */
-{ const _s = arc6Save; arc6Save = async function (db, req, role) {
-  const r = await _s.apply(this, arguments);
-  try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {
-    const a = (req && req.arc) || {}, nn = normN(a.name), ph = a6Ph(a.phone), ni = String(a.nid || '').replace(/[^\d]/g, '');
-    const parts = [];
-    for (const d of r.dup.slice(0, 5)) { const o = await getRow(db, d.id); if (!o) continue; const x = parse(o.data, {}) || {}, h = x.h || {};
-      const p = a6Ph(h.phone), n2 = String(o.nid || h.nid || '').replace(/[^\d]/g, ''), why = [];
-      if (nn && normN(o.name) === nn) why.push('نام'); if (ph.length === 10 && p === ph) why.push('موبایل'); if (ni.length >= 8 && n2 === ni) why.push('کد ملی');
-      const f = d.f || h.file || h.pfile || '', day = String(o.createdAt || '').slice(0, 10);
-      parts.push([o.name || d.name || '', f ? 'پرونده ' + f : 'بدون شماره پرونده', p ? 'موبایل …' + p.slice(-4) : 'بدون موبایل', n2 ? 'کد ملی …' + n2.slice(-3) : '', day ? 'ثبت ' + day : '', why.length ? 'یکسان: ' + why.join(' و ') : ''].filter(Boolean).join('، ')); }
-    if (parts.length) r.error = 'A6DUP|' + parts.join(' ؛ '); } } catch (e) { console.error('m33 dup', e && e.message); }
-  return r; }; }
+
 
 let M33_READY = false;
 /* fa1 I: m33_log is the permanent record of every full delete (who, when, file number, initials, the money rows taken out); nothing ever deletes its rows, and backupAll / importAll (prosthesis/042) carry it */
@@ -35,7 +24,7 @@ async function m33Tables(db, all) { const { results } = await db.prepare("SELECT
     try { const c = await db.prepare('SELECT name FROM pragma_table_info(?)').bind(r.name).all(); cols = (c.results || []).map(x => x.name) } catch (e) { cols = [] }
     if (!cols.length) cols = m33Cols(r.sql); T[r.name] = cols; }
   return T; }
-async function m33Collect(db, id) {
+async function m33Collect__0(db, id) {
   const T = await m33Tables(db), out = { plans: [] }, q = async (t, w, v) => { if (!T[t] && t !== 'plans') return []; if (!v.length) return []; const R = [];
     for (let i = 0; i < v.length; i += 80) { const s = v.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM ${t} WHERE ${w} IN (${s.map(() => '?').join(',')})`).bind(...s).all(); R.push(...(results || [])); } return R; };
   out.plans = await q('plans', 'id', [id]);
@@ -51,6 +40,19 @@ async function m33Collect(db, id) {
   out._stock = (mv || []).filter(m => Number(m.s) < 0).map(m => ({ item: m.item, n: -Number(m.s) }));
   return out;
 }
+/* m33Collect layer 1 (was archive/190-cl15-delete-everywhere.js) */
+async function m33Collect(db, id) { const out = await m33Collect__0.apply(this, arguments);
+  try { const { results: sn } = await db.prepare('SELECT * FROM surg_snap WHERE pid=?').bind(id).all(); if ((sn || []).length) out._snap = sn; } catch (e) { /* no table yet */ }
+  try { const have = new Set((out._kv || []).map(k => k.k)), kv = out._kv || [];
+    const { results } = await db.prepare("SELECT k, v FROM kv WHERE k IN (?, ?) OR k LIKE ?").bind('m54c:' + id, 'm53impr:' + id, 'fx4ok:' + id + ':%').all();
+    (results || []).forEach(r => { if (!have.has(r.k)) { kv.push({ k: r.k, v: r.v }); have.add(r.k); } }); if (kv.length) out._kv = kv; } catch (e) { console.error('cl15 kv', e && e.message); }
+  try { const pids = (out.pays || []).map(p => p.id); if (pids.length) { const docs = [];
+      for (let i = 0; i < pids.length; i += 80) { const s = pids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_doc WHERE src IN ('pay','mpay') AND ref IN (${s.map(() => '?').join(',')})`).bind(...s).all(); docs.push(...(results || [])); }
+      const have = new Set((out.fin_doc || []).map(d => d.id)), add = docs.filter(d => !have.has(d.id));
+      if (add.length) { out.fin_doc = (out.fin_doc || []).concat(add); const ids = add.map(d => d.id), L = [];
+        for (let i = 0; i < ids.length; i += 80) { const s = ids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_line WHERE doc IN (${s.map(() => '?').join(',')})`).bind(...s).all(); L.push(...(results || [])); }
+        if (L.length) out.fin_line = (out.fin_line || []).concat(L); } } } catch (e) { console.error('cl15 docs', e && e.message); }
+  return out; }
 const M33_LB = { appts: 'نوبت', pays: 'پرداخت', refunds: 'بازپرداخت', tasks: 'کار منشی', labs: 'کار لابراتوار', files: 'فایل/تصویر', lab_file: 'فایل لابراتوار', fx_note: 'یادداشت', fin_inv: 'صورتحساب', rxlog: 'نسخه', xl_work: 'کار ثبت‌شده' };
 function m33Info(S) { const n = {}; for (const t of Object.keys(S)) if (!t.startsWith('_') && t !== 'plans' && Array.isArray(S[t]) && S[t].length) n[t] = S[t].length;
   const pays = (S.pays || []).filter(p => p.st !== 'del').reduce((a, p) => a + (Number(p.amount) || 0), 0), stock = (S._stock || []).reduce((a, x) => a + x.n, 0);
@@ -75,7 +77,7 @@ async function m33Purge(db) { const cut = new Date(Date.now() - M33_DAYS * 864e5
   for (const t of old || []) { const I = await m33Money(db, parse(t.data, {}) || {}); I.late = 1;
     await db.prepare('INSERT OR IGNORE INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(t.id, t.at || '', t.by || '', '', '', t.plan || '', t.file || '', m33Ini(t.name), JSON.stringify(I), '', '').run(); }
   await db.prepare('DELETE FROM m33_trash WHERE at < ?').bind(cut).run(); }
-async function m33Op(db, req, role) {
+async function m33Op__0(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'حذف کامل پرونده فقط با مدیر است.' };
   await m33Init(db); const op = req.op, by = tcut(req.by, 60) || 'مدیر';
   if (op === 'ptTrash') { await m33Purge(db); const { results } = await db.prepare('SELECT id, plan, name, file, at, by, info FROM m33_trash ORDER BY at DESC LIMIT 300').all();
@@ -123,5 +125,14 @@ async function m33Op(db, req, role) {
     return { ok: true, id: t.plan, name: t.name || '', skipped, renum }; }
   return { ok: false, error: 'عملیات نامعتبر.' };
 }
+/* m33Op layer 1 (was archive/190-cl15-delete-everywhere.js) */
+async function m33Op(db, req, role) {
+  let snap = null; if (req && req.op === 'ptRest' && role === 'manager') { try { await m33Init(db); const t = await db.prepare('SELECT data FROM m33_trash WHERE id=?').bind(tcut(req.tid, 40)).first(); snap = t ? ((parse(t.data, {}) || {})._snap || null) : null; } catch (e) { } }
+  const r = await m33Op__0.apply(this, arguments);
+  try { if (r && r.ok && req.op === 'ptDel') await db.prepare('DELETE FROM surg_snap WHERE pid=?').bind(tcut(req.id, 80)).run(); } catch (e) { /* no table */ }
+  try { if (r && r.ok && req.op === 'ptRest' && Array.isArray(snap) && snap.length) { await m42dInit(db);
+    const cols = ['pid', 'n', 'at', 'day', 'by', 'name', 'edits', 'before', 'after'];
+    await db.batch(snap.map(x => db.prepare(`INSERT OR IGNORE INTO surg_snap (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => x[c] === undefined ? null : x[c])))); } } catch (e) { console.error('cl15 snap', e && e.message); }
+  return r; }
 /* m1Rep: ops «ptInfo» / «ptDel» / «ptTrash» / «ptRest» go to m33Op — the m33 part of the single definition (surgery/125) */
 

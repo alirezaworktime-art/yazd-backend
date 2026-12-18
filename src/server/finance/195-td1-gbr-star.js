@@ -8,4 +8,4 @@ async function td1StarInit(db) { if (TD1_STAR_READY) return; try {
     db.prepare('INSERT OR IGNORE INTO fin_fee (svc,payee,amount) SELECT ?, payee, amount FROM fin_fee WHERE svc=?').bind('svtd1gs', g.id),
     db.prepare('INSERT OR IGNORE INTO fin_share (svc,payee,mode,val,upd,by) SELECT ?, payee, mode, val, upd, by FROM fin_share WHERE svc=?').bind('svtd1gs', g.id)]);
   TD1_STAR_READY = true; } catch (e) { console.error('td1 star', e && e.message); } }
-{ const _m43td1 = m43Init; m43Init = async function (db) { await _m43td1.apply(this, arguments); await td1StarInit(db); }; }
+

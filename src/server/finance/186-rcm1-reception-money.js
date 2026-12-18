@@ -218,7 +218,4 @@ queue0 = (orig => async function (db, v, sv, role, td) {
   return r; })(queue0);
 
 STAFF_ACTIONS.rcmJoint = 1; STAFF_ACTIONS.rcmRedo = 1; MGR_ACTIONS.rcmJoint = 1; MGR_ACTIONS.rcmRedo = 1;
-{ const _arm = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && req.action === 'rcmJoint') return req.op === 'pay' && req.sendId ? once(db, req.sendId, () => rcmJoint(db, req, role), 'rcmJoint') : rcmJoint(db, req, role);
-  if (req && req.action === 'rcmRedo') return req.sendId ? once(db, req.sendId, () => rcmRedo(db, req, role), 'rcmRedo') : rcmRedo(db, req, role);
-  return _arm.apply(this, arguments); }; }
+

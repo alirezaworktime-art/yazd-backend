@@ -28,7 +28,5 @@ async function m42Shared(db, req) { await m42Init(db); const off = await m42Off(
     await kvSet(db, 'pwoff', JSON.stringify(off)).run(); PW_CACHE.clear(); req.st = role; req.note = turnOff ? 'رمز مشترک خاموش شد' : 'رمز مشترک روشن شد'; }
   return { ok: true, roles: M42_SHARED, off: Object.fromEntries(M42_SHARED.map(r => [r, off[r] ? 1 : 0])), count: cnt }; }
 MGR_ACTIONS.pwShared = 1; MGR_ACTIONS.pwSharedGet = 1; AUDIT_SKIP.pwSharedGet = 1;
-{ const _ar42 = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && (req.action === 'pwShared' || req.action === 'pwSharedGet')) return role === 'manager' ? m42Shared(db, req) : { ok: false, error: 'فقط مدیر رمزهای مشترک را خاموش و روشن می‌کند.' };
-  return _ar42.apply(this, arguments); }; }
+
 

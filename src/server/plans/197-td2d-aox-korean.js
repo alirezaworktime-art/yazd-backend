@@ -9,10 +9,7 @@ function td2AoxBr(d) { const x = d && d.s && d.s.aox; if (!x || typeof x !== 'ob
    allows it and its brand is Korean, else Italian */
 function td2AoxG(d, sg) { const B = td2AoxBr(d) || ['it']; return B.includes('ko') && ((sg && sg.brand === 'ko') || (d && d.brand === 'ko')) ? 'ko' : 'it'; }
 /* the brand chosen later (pl10Brand): only a brand the plan offers */
-{ const _pl10b = pl10Brand; pl10Brand = async function (db, req, role) {
-  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
-    if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
-  return _pl10b.apply(this, arguments); }; }
+
 /* td2 #3 (owner): the invoice of an All on X session of a plan with «کره‌ای هم مجاز» bills each Plus base as surgActual charges it (page:
    surgery/surgery-day.js td2AoxKo): a Korean fixture at the plan's Korean implant tariff, an Italian one at the plan's All on X Plus price (ip.cb),
    the Upper-jaw zygoma / pterygoid / nasal bases at their own prices, so the invoice net equals the patient's charge. A plan without the option and
@@ -31,7 +28,4 @@ function td2AoxPrices(d, S, imp, TP) { try {
 /* td2 #10 (owner): the manager edits every section — reception's too (the patient's name, age, city, referrer, medical history, note). The manager login
    never sees the mobile and national id, so the recorded ones are kept (never emptied by the manager's form); the change is in the audit log and events. */
 MGR_ACTIONS.queueUpdate = 1;
-{ const _artd2 = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && req.action === 'queueUpdate' && role === 'manager') { const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-    const h = ((parse(o.data, {}) || {}).h) || {}; req.patient = Object.assign({}, req.patient && typeof req.patient === 'object' ? req.patient : {}, { phone: h.phone || '', nid: o.nid || h.nid || '', nophone: h.nophone ? 1 : 0 }); req.dupOk = 1; }
-  return _artd2.apply(this, arguments); }; }
+

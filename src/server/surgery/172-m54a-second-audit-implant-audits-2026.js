@@ -131,10 +131,7 @@ async function m54Auto(db, req, out, t0) {
   const r = await m54Reopen(db, plan, (req._user && req._user.name) || (typeof req.by === 'string' && req.by.trim()) || '', req._role, why); if (r) out.m54re = plan;
 }
 STAFF_ACTIONS.m54Pat = 1; STAFF_ACTIONS.m54Surg = 1; STAFF_ACTIONS.m54Close = 1; SURG_ACTIONS.m54Pat = 1; SURG_ACTIONS.m54Surg = 1; DOC_ACTIONS.m54Pat = 1; DOC_ACTIONS.m54Surg = 1; MGR_ACTIONS.m54Pat = 1; ACC_ACTIONS.m54Pat = 1; AUDIT_SKIP.m54Pat = 1;
-{ const _ar54 = arc6Route; arc6Route = async function (db, req, role) { const a = req && req.action;
-  /* m54Pat and m54Surg never get here: m54c (174) answers both first, so their old code is gone */
-  if (a === 'm54Close') return m54Close(db, req, role);
-  return _ar54.apply(this, arguments); }; }
+
 /* tick */
 /* m53Tick — one definition with the patch layers m53a (plans/170, the base), m53b (surgery/171) and m54a (surgery/172); it lives here because
    the m54a part uses m54Closed (above). The three parts run in this order, each with its own change counter, exactly as the old chain did. */

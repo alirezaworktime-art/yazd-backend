@@ -13,4 +13,4 @@ async function td1Mkt(db, req, role) {
   await db.batch([kvSet(db, 'td1mkt', JSON.stringify(v))]); return { ok: true, v };
 }
 STAFF_ACTIONS.mktList = 1; MGR_ACTIONS.mktList = 1; DOC_ACTIONS.mktList = 1; AUDIT_SKIP.mktList = 1;
-{ const _artd1 = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'mktList') return td1Mkt(db, req, role); return _artd1.apply(this, arguments); }; }
+

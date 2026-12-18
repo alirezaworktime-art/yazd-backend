@@ -32,5 +32,5 @@ async function m52SurgDisc(db, req, role) {
   return { ok: true, on: op === 'on' ? 1 : 0, amt: a };
 }
 STAFF_ACTIONS.m52SurgDisc = 1; AUDIT_SKIP.m52SurgDisc = 1; FX4_SGM.push('m52d');
-{ const _ar52 = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'm52SurgDisc') return m52SurgDisc(db, req, role); return _ar52.apply(this, arguments); }; }
+
 

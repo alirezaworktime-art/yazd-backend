@@ -71,7 +71,7 @@ async function fx5Before(req, env) {
   if (a === 'apptSet' && req.aid) return { ap: await db.prepare('SELECT id, plan, kind, task FROM appts WHERE id=?').bind(String(req.aid)).first() };
   return null;
 }
-async function fx5After(out, req, env, b) {
+async function fx5After__0(out, req, env, b) {
   try {
     if (!out || typeof out !== 'object' || out.ok === false) return out;
     const db = env.DB, a = req.action;
@@ -96,6 +96,8 @@ async function fx5After(out, req, env, b) {
   } catch (e) { console.error('fx5After', e && e.message); }
   return out;
 }
+/* fx5After layer 1 (was auth/189-who1-recorder.js) */
+function fx5After(out, req, env, b) { return fx5After__0.call(this, out, req, env && env.DB ? Object.assign({}, env, { DB: whoDb(env.DB, req) }) : env, b); }
 /* «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from; today's surgery appointment is not «done» */
 /* layers: fix7b (surgery/065) — the fx5 body was replaced at import, before any call, so only the fix7b version is here */
 async function fx5SurgCancel(db, req, role) {

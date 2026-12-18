@@ -120,22 +120,10 @@ async function labFile(db, req, role) {
   return { ok: false, error: 'درخواست نامعتبر' };
 }
 /* steps: only on my orders; referring others stays with reception */
-{ const _s40 = labStep; labStep = async function (db, req) { const me = await m40Me(db, req);
-  if (me && !req._m40in) { if (String(req.op || '') === 'assign') return M40_NO; if (!(await m40Mine(db, me, req.lid))) return M40_NOT; req._m40in = 1; }
-  return _s40.apply(this, arguments); }; }
+
 /* the rest of the lab operations */
 const M40_OPS = { perf: 1, seen: 1 };
-{ const _l40 = lab5; lab5 = async function (db, req, role) { const op = String((req && req.op) || '');
-  if (role === 'lab' && op === 'm40mine') { const me = await l2Me(db, req); if (!me.id) return { ok: true, items: [], days: 0 };
-    const days = Math.max(0, Math.min(3650, Number(req.days) || 0)), since = days ? new Date(Date.now() - days * 864e5).toISOString() : '';
-    const { results } = await db.prepare(`SELECT s.id AS sid, s.lab, s.dname, s.done_at, s.part, l.no, l.name, l.st, l.due, l.data FROM lab_step s JOIN labs l ON l.id=s.lab WHERE s.done_by=? AND s.st='done' AND COALESCE(s.done_at,'')>=? ORDER BY s.done_at DESC LIMIT 400`).bind(me.id, since).all();
-    return { ok: true, days, items: results.map(x => { const d = parse(x.data, {}) || {}, p = x.part && (d.parts || []).find(v => v.p === x.part); return { sid: x.sid, lid: x.lab, no: x.no || null, name: x.name, st: x.st, due: x.due, dname: x.dname, at: x.done_at, part: p ? p.label : '', teeth: Array.isArray(d.teeth) ? d.teeth : [], wt: d.wtName || d.type || '', del: d.del ? 1 : 0 }; }) }; }
-  const me = role === 'lab' ? await m40Me(db, req) : null;
-  if (me) {
-    if (op === 'boot') { const r = await _l40.apply(this, arguments); if (!r || !r.ok) return r; return { ok: true, set: { lab_name: (r.set || {}).lab_name || '' }, accts: [], plists: [], boxes: [], me: r.me, m40: 1 }; }
-    if (op === 'bstats') return { ok: true, today: 0, month: 0, all: 0, docs: 0, accts: 0, m40: 1 };
-    if (!M40_OPS[op]) return M40_NO; if (!req.lid || !(await m40Mine(db, me, req.lid))) return M40_NOT; req._m40in = 1; }
-  return _l40.apply(this, arguments); }; }
+
 /* definitions: names only (needed for department names and choosing the next person) — checked in labDefs (lab/027) */
 /* starting, creating, searching patients, changing the order state, returns from the clinic: not for a plain employee when called directly
    (req._m40in marks a call made from inside an allowed step operation; the dispatcher removes that mark from every incoming request) */

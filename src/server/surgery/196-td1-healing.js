@@ -11,10 +11,9 @@ async function td1HlP(db, d) { const ip = (((d || {}).s || {}).imp || {}).ip || 
 function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += td1HlN(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count */
-{ const _s = surgSave; surgSave = async function (db, req) { try { if (req && req.session && typeof req.session === 'object') { if (req.session.hl == null || req.session.hl === '') delete req.session.hl; else req.session.hl = td1HlN(req.session.hl); } } catch (e) { } return _s.apply(this, arguments); }; }
+
 /* the balance: returned healings are no longer owed */
-{ const _b = fx4BalCalc; fx4BalCalc = function (o) { const r = _b.apply(this, arguments); try { const sg = typeof (o && o.surg) === 'string' ? (parse(o.surg, {}) || {}) : ((o && o.surg) || {}), hb = Math.max(0, Number(sg.hlBack) || 0);
-  if (hb && r && !r.lost) { r.total -= hb; r.rest -= hb; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.hlBack = hb; } } catch (e) { } return r; }; }
+
 async function hlReturn(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -34,7 +33,7 @@ async function hlReturn(db, req, role) {
   return { ok: true, n, p, amount: a, refund: rf, rid, ...td1HlInfo(sg) };
 }
 STAFF_ACTIONS.hlReturn = 1; DOC_ACTIONS.hlReturn = 1; ACC_ACTIONS.hlReturn = 1; MGR_ACTIONS.hlReturn = 1;
-{ const _arhl = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'hlReturn') return req.op === 'info' ? hlReturn(db, req, role) : once(db, req.sendId, () => hlReturn(db, req, role), 'hlReturn'); return _arhl.apply(this, arguments); }; }
+
 /* the service «هیلینگ امانی» exists in every database: clinic income, price = settings «هیلینگ · هر واحد» (the line itself carries the plan tariff) */
 let TD1_HL_READY = false;
 async function td1HlInit(db) { if (TD1_HL_READY) return; try {
@@ -42,4 +41,4 @@ async function td1HlInit(db) { if (TD1_HL_READY) return; try {
   if (!sv.some(x => normN(x.name) === normN(TD1_HL))) { const p = await td1HlP(db, {}), ord = Math.max(0, ...sv.map(x => Number(x.ord) || 0)) + 1;
     await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svtd1hl', TD1_HL, 's', p, 'clinic', ord).run(); }
   TD1_HL_READY = true; } catch (e) { console.error('td1 hl', e && e.message); } }
-{ const _m43hl = m43Init; m43Init = async function (db) { await _m43hl.apply(this, arguments); await td1HlInit(db); }; }
+

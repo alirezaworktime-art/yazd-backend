@@ -8,7 +8,7 @@ async function fx7XLoad(db) {
   FX7_X = X; FX7_XT = Date.now();
 }
 /* layers: fx4 (finance/053: the patient's balance from the plan row, its payments and its refunds) + M4 (the invoices outside the plan, FX7_X, are owed too) */
-function fx4BalCalc(o, pays, rfs) {
+function fx4BalCalc__0(o, pays, rfs) {
   const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}), sg = parse(o.surg, {}) || {}, tr = fx4Treated(o);
   let T = d.fx4chg && d.ctot != null ? j1Ctot(d, o._j1ev) : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed (fa1 J, plans/100: an accepted amount older than reception's change of the total is read from the parts or, o._j1ev, the history) */
   if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
@@ -26,5 +26,11 @@ function fx4BalCalc(o, pays, rfs) {
   if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return r; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.xtra = x; return r;
 }
+/* fx4BalCalc layer 1 (was surgery/196-td1-healing.js) */
+function fx4BalCalc__1(o) { const r = fx4BalCalc__0.apply(this, arguments); try { const sg = typeof (o && o.surg) === 'string' ? (parse(o.surg, {}) || {}) : ((o && o.surg) || {}), hb = Math.max(0, Number(sg.hlBack) || 0);
+  if (hb && r && !r.lost) { r.total -= hb; r.rest -= hb; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.hlBack = hb; } } catch (e) { } return r; }
+/* fx4BalCalc layer 2 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+function fx4BalCalc(o) { const r = fx4BalCalc__1.apply(this, arguments); try { const sg = typeof (o && o.surg) === 'string' ? (parse(o.surg, {}) || {}) : ((o && o.surg) || {}), a = td2OthOpen(sg);
+  if (a > 0 && r && !r.lost) { r.total += a; r.rest += a; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.othOpen = a; } } catch (e) { } return r; }
 /* fx4Bal and fx4Lists (finance/053) load this cache first (layer M4) */
 /* fx4Short (finance/053) asks for the balance with the step, _fx7gate (layer M4) */

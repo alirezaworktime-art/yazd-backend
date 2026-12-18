@@ -33,13 +33,7 @@ async function cl15CamePlan(db, req) { const a = req.action;
   if (a === 'sendDoc' || a === 'queueReopen' || a === 'apptRef') return typeof req.id === 'string' ? req.id.slice(0, 80) : '';
   if ((a === 'queueAdd' || a === 'queueUpdate') && req.patient && req.patient.prev) return String(req.patient.prev).slice(0, 80);
   return ''; }
-{ const _r = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && (req.action === 'cl15ChqMark' || req.action === 'cl15ChqGet')) return cl15ChqOp(db, req, role);
-  const r = await _r.apply(this, arguments);
-  try { if (req && ['apptSet', 'sendDoc', 'queueReopen', 'apptRef', 'queueAdd', 'queueUpdate'].includes(req.action)) {
-      const plan = await cl15CamePlan(db, req); if (plan) { const x = (await cl15ChqMap(db, plan))[plan];
-        if (x && (x.u || x.b)) { const out = r || { ok: true }; if (out.ok !== false) { out.cl15Chq = x; return out; } } } } } catch (e) { console.error('cl15 came', e && e.message); }
-  return r; }; }
+
 /* the reception / consultant cartables: the alarm of every patient */
 queue0 = (orig => async function (db, v, sv, role, td) {
   const r = await orig.apply(this, arguments);

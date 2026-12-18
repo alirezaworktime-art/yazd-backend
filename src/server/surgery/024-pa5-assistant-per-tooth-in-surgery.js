@@ -15,7 +15,7 @@ function p5Who(ses, id) {
    tidy the session that was sent; fix7b (surgery/065) checks the fixtures and remembers the state before; pa5 (the base) stores the session (surgSave0,
    surgery/014); then fix7b, R2 (finance/071), pl11 (plans/101), m45a and m53a (plans/170) follow up. It is only called while a request is handled, so
    everything the later layers use (M45_GD, fx7bStash, fx7NetPlan, pl11Clean, m53Hold, …) exists by then. */
-async function surgSave(db, req) {
+async function surgSave__0(db, req) {
   /* m46c: «othx» — teeth, count and doctor of every «oth» row (counted before m31 tidies «oth») */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.othx !== undefined) {
     const n = Array.isArray(ses.oth) ? ses.oth.filter(o => o && String(o.t || '').trim()).length : 0;
@@ -66,6 +66,8 @@ async function surgSave(db, req) {
   try { if (r && r.ok && req && req.id) { if (r.finished === false) await m53Hold(db, String(req.id)); else if (r.finished === true) await m53Release(db, String(req.id)); } } catch (e) { console.error('m53a impr', e && e.message); }
   return r;
 }
+/* surgSave layer 1 (was surgery/196-td1-healing.js) */
+async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') { if (req.session.hl == null || req.session.hl === '') delete req.session.hl; else req.session.hl = td1HlN(req.session.hl); } } catch (e) { } return surgSave__0.apply(this, arguments); }
 /* a new surgery session re-places failed abutments: close the pending partial failure and its re-implant task */
 /* p5AfterSurg — one definition, contains layers: pa5 (the base) and fix7c A3 (prosthesis/066), which compares the failures before and after the base part */
 async function p5AfterSurg(db, req) {

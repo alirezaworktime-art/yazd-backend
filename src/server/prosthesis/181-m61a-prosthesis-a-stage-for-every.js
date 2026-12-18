@@ -130,7 +130,7 @@ async function m61(db, req, role) {
   return { ok: false, error: 'درخواست درست نیست.' };
 }
 STAFF_ACTIONS.m61 = 1; MGR_ACTIONS.m61 = 1; DOC_ACTIONS.m61 = 1; SURG_ACTIONS.m61 = 1;
-{ const _ar61 = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'm61') { if (!['surgery', 'doctor', 'manager'].includes(role)) return { ok: false, error: 'این کار با پزشک است.' }; return req.sendId ? once(db, req.sendId, () => m61(db, req, role), 'm61') : m61(db, req, role); } return _ar61.apply(this, arguments); }; }
+
 /* while the surgeon has not decided, no prosthesis session and no lab order */
 { const _ps61 = prosSess; prosSess = async function (db, req) { try { const o = await getRow(db, String(req && req.id || '')), pr = o ? parse(o.pros, null) : null; if (pr && pr.hold) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح ادامه دهید.' }; } catch (e) { } return _ps61.apply(this, arguments); }; }
 { const _ln61 = labNew; labNew = async function (db, req) { try { if (req && req.action === 'labNew') { const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null; if (pr && pr.hold) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح سفارش بدهید.' }; } } catch (e) { } return _ln61.apply(this, arguments); }; }

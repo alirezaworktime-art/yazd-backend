@@ -52,7 +52,7 @@ function putRow(db, o) {
   return db.prepare(`INSERT INTO plans (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')}) ON CONFLICT(id) DO UPDATE SET ${COLS.filter(c => c !== 'id').map(c => c + '=excluded.' + c).join(',')}`).bind(...v);
 }
 
-async function settings(db) {
+async function settings__0(db) {
   const s = parse(await kvGet(db, 'settings'), {});
   const out = Object.assign({}, DEFAULT_SETTINGS, s);
   out.prices = Object.assign({}, DEFAULT_PRICES, s.prices || {});
@@ -68,6 +68,8 @@ async function settings(db) {
   out.consPwSet = !!(await kvGet(db, 'pw:consultant'));
   return out;
 }
+/* settings layer 1 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+async function settings() { const r = await settings__0.apply(this, arguments); try { TD2_SURG = String((r && r.surgeon) || '').trim(); } catch (e) { } return r; }
 function cleanPrices(p) {
   const out = {}, n = v => String(v == null ? '' : v).replace(/[^\d]/g, '').slice(0, 15);
   Object.keys(p || {}).slice(0, 200).forEach(k => { if (!/^[a-z_]{2,10}$/.test(k)) return; const v = p[k] || {}, bp = v.bp || {};

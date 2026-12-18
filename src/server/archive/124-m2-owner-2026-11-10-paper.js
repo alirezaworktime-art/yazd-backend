@@ -15,7 +15,7 @@ function a6Lines(L,td) {
   return r;
 }
 /* layers: m2 (the function below) + M1 (finance/070: the amounts are digits only — checked first); m29 (archive/138) and m33 (archive/141) still wrap it */
-async function arc6Save(db, req, role) {
+async function arc6Save__0(db, req, role) {
   { const a = (req && req.arc) || {};
     const e = fx7AmtList(a.pays, 'پرداخت') || fx7AmtErr(a.rem, 'مانده‌ی بدهی') || (Array.isArray(a.lines) ? a.lines.map(l => l && fx7AmtErr(l.price, 'تعرفه')).find(Boolean) : '') || '';
     if (e) return { ok: false, error: e }; }
@@ -28,6 +28,50 @@ async function arc6Save(db, req, role) {
     if (was !== only || only) await db.batch([db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id), bump(db)]); } } catch (e) { console.error('m2 only', e && e.message); } }
   return r;
 }
+/* arc6Save layer 1 (was archive/138-m29-paper-files-1-treatment-kind.js) */
+async function arc6Save__1(db, req, role) {
+  const a = req && req.arc && typeof req.arc === 'object' ? req.arc : null; if (!a || !a.v6) return arc6Save__0.apply(this, arguments);
+  const td = tehranDay(), sub = a.open && M29_SUB[a.stage] ? String(a.stage) : '';
+  const id0 = tcut(req.id, 80), o0 = id0 ? await getRow(db, id0) : null, d0 = o0 ? (parse(o0.data, {}) || {}) : {}, a0 = d0.arc || {}, sub0 = a0.sub && a0.sub.k ? a0.sub : null;
+  let sdue = '';
+  if (sub) { sdue = isDay(a.due) ? a.due : ''; if (!sdue) return { ok: false, error: 'تاریخ ' + M29_SUB[sub][1] + ' را درست بزنید.' };
+    if (sdue < td && !(sub0 && sub0.k === sub && sub0.due === sdue)) return { ok: false, error: 'تاریخ ' + M29_SUB[sub][1] + ' نمی‌تواند گذشته باشد.' }; }
+  const oldL = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.k === 'ifail') oldL[l.id] = l; });
+  let req2 = req;
+  if (sub) { const a2 = Object.assign({}, a); if (o0) { delete a2.open; delete a2.type; delete a2.stage; delete a2.due; } else { a2.open = false; a2.stage = ''; a2.due = ''; } req2 = Object.assign({}, req, { arc: a2 }); }
+  const r = await arc6Save__0.call(this, db, req2, role); if (!r || !r.ok || !r.id) return r;
+  try { const o = await getRow(db, r.id); if (!o) return r; const d = parse(o.data, {}) || {}, arc = d.arc || (d.arc = {}), h = d.h || {}, who = tcut(req.by, 60) || '', now = nowIso(), ops = []; let ch = false;
+    const shut = (tid, note) => db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, note, String(tid));
+    const seen = {};
+    (Array.isArray(arc.lines) ? arc.lines : []).forEach(l => { if (!l || l.k !== 'ifail') return; seen[l.id] = 1; const ol = oldL[l.id];
+      if (ol && Number(ol.rm || 0) === Number(l.rm || 0) && ol.day === l.day && (ol.teeth || []).join() === (l.teeth || []).join()) { if (ol.rmT) { l.rmT = ol.rmT; l.rmDue = ol.rmDue; ch = true; } return; }
+      if (ol && ol.rmT) ops.push(shut(ol.rmT, 'جایگزین با ویرایش پرونده‌ی جا مانده'));
+      if (l.rm) { let due = addMonths(l.rm, l.day); if (due < td) due = td; const tid = uuid();
+        ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)').bind(tid, o.id, o.name || '', tcut(h.phone, 30), 'book', due, 'کاشت دوباره — دندان ' + (l.teeth || []).map(m29Tooth).join('، ') + ' · ' + pr2N(l.rm) + ' ماه بعد از فیلد شدن (پرونده‌ی جا مانده)', who, now, 'reimp'));
+        l.rmT = tid; l.rmDue = due; ch = true; } });
+    Object.values(oldL).forEach(ol => { if (!seen[ol.id] && ol.rmT) ops.push(shut(ol.rmT, 'ردیف «فیلد شدن ایمپلنت» از پرونده حذف شد')); });
+    if (sub) { const same = sub0 && sub0.k === sub && sub0.due === sdue;
+      if (!same) { ops.push(closeTasks(db, o.id, ['aexam', 'afup'], 'جایگزین با ویرایش پرونده‌ی جا مانده')); ops.push(taskIns(db, { id: o.id, name: o.name }, M29_SUB[sub][0], sdue, 'پرونده‌ی جا مانده', h.phone)); }
+      arc.sub = same ? sub0 : { k: sub, due: sdue, at: now, by: who }; ch = true; }
+    else if (sub0) { if (a.open === undefined) { arc.sub = sub0; ch = true; } else { ops.push(closeTasks(db, o.id, ['aexam', 'afup'], 'مرحله‌ی بعدی بیمار در پرونده‌ی جا مانده عوض شد')); } }
+    if (ch) ops.unshift(db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id));
+    if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
+  } catch (e) { console.error('m29 arc6Save', e && e.message); }
+  return r;
+}
+/* arc6Save layer 2 (was archive/141-m33-1-paper-files-the-answer.js) */
+async function arc6Save(db, req, role) {
+  const r = await arc6Save__1.apply(this, arguments);
+  try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {
+    const a = (req && req.arc) || {}, nn = normN(a.name), ph = a6Ph(a.phone), ni = String(a.nid || '').replace(/[^\d]/g, '');
+    const parts = [];
+    for (const d of r.dup.slice(0, 5)) { const o = await getRow(db, d.id); if (!o) continue; const x = parse(o.data, {}) || {}, h = x.h || {};
+      const p = a6Ph(h.phone), n2 = String(o.nid || h.nid || '').replace(/[^\d]/g, ''), why = [];
+      if (nn && normN(o.name) === nn) why.push('نام'); if (ph.length === 10 && p === ph) why.push('موبایل'); if (ni.length >= 8 && n2 === ni) why.push('کد ملی');
+      const f = d.f || h.file || h.pfile || '', day = String(o.createdAt || '').slice(0, 10);
+      parts.push([o.name || d.name || '', f ? 'پرونده ' + f : 'بدون شماره پرونده', p ? 'موبایل …' + p.slice(-4) : 'بدون موبایل', n2 ? 'کد ملی …' + n2.slice(-3) : '', day ? 'ثبت ' + day : '', why.length ? 'یکسان: ' + why.join(' و ') : ''].filter(Boolean).join('، ')); }
+    if (parts.length) r.error = 'A6DUP|' + parts.join(' ؛ '); } } catch (e) { console.error('m33 dup', e && e.message); }
+  return r; }
 
 /* «فیل اولیه» in the implant sessions of a paper file (rs = fail, counted by the failure reports; the fixture still leaves the store) */
 function a6Sessions(lines,now,hdoc) {

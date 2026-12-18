@@ -7,11 +7,16 @@
 let M42D_READY = false;
 async function m42dInit(db) { if (M42D_READY) return; await db.prepare('CREATE TABLE IF NOT EXISTS surg_snap (pid TEXT, n INTEGER, at TEXT, day TEXT, by TEXT, name TEXT, edits INTEGER DEFAULT 0, before TEXT, after TEXT, PRIMARY KEY (pid, n))').run(); M42D_READY = true; }
 const M42D_T = ['tasks', 'appts', 'refunds'];
-async function m42dSnap(db, id) {
+async function m42dSnap__0(db, id) {
   const o = await db.prepare('SELECT id, name, surg, surgN, queue, settle, pros, surgAt FROM plans WHERE id=?').bind(id).first(); if (!o) return null;
   const S = { plan: o }; for (const t of M42D_T) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
   S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); return S;
 }
+/* m42dSnap layer 1 (was auth/189-who1-recorder.js) */
+async function m42dSnap() { const S = await m42dSnap__0.apply(this, arguments); if (!S) return S;
+  try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = whoNoRec(S.plan[c]); }
+    for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? whoNoRec(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
+  return S; }
 { const _h42d = handle; handle = async function (req, env) { let pre = null, id = '';
   try { if (req && (req.action === 'surgSave' || req.action === 'surgEdit') && env && env.DB && typeof req.id === 'string' && req.id && req.id.length < 80) { id = req.id; await m42dInit(env.DB); pre = await m42dSnap(env.DB, id); } } catch (e) { console.error('m42d pre', e && e.message); pre = null; }
   const r = await _h42d.apply(this, arguments);
@@ -96,11 +101,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   return Object.assign({}, r, { edit: 1 });
 }
 SURG_ACTIONS.surgEdit = 1; SURG_ACTIONS.surgEditList = 1; AUDIT_SKIP.surgEditList = 1;
-{ const _ar42d = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && req.action === 'surgEditList') return role === 'surgery' ? m42dList(db) : { ok: false, error: 'این فهرست برای ورود پزشک است.' };
-  if (req && req.action === 'surgEdit') { if (role !== 'surgery') return { ok: false, error: 'ویرایش جلسه‌ی جراحی فقط با ورود پزشک (کارتابل روز جراحی) ممکن است.' };
-    return once(db, req.sendId, () => m42dEdit(db, req, role), 'surgEdit'); }
-  return _ar42d.apply(this, arguments); }; }
+
 
 
 /* ---------- td1 (owner, 2026-12-14): a surgery session recorded twice by mistake — the manager removes the last session («حذف جلسه‌ی تکراری»):
@@ -123,6 +124,4 @@ async function td1Drop(db, req, role) {
   return r;
 }
 MGR_ACTIONS.surgDrop = 1;
-{ const _artd1d = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && req.action === 'surgDrop') return once(db, req.sendId, () => td1Drop(db, req, role), 'surgDrop');
-  return _artd1d.apply(this, arguments); }; }
+

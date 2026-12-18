@@ -40,7 +40,7 @@ async function userSave(db, req) {
 const AUDIT_SKIP = { labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1 };
 /* auditLog — one definition, contains layers: base change log (auth/009) + lab8 lab rows (lab/094: lab5 reads are not logged; lab actions of the
    lab / manager carry the person and the step and skip the base row) */
-async function auditLog(db, req, out) {
+async function auditLog__0(db, req, out) {
   if (req && req._role) { /* lab8 (lab/094) */
     const a = req.action, lab = req._role === 'lab' || req._role === 'manager';
     if (a === 'lab5' && L8_RO[String(req.op || '')]) return;
@@ -84,7 +84,9 @@ async function auditLog(db, req, out) {
   if (Math.random() < 0.01) await db.prepare('DELETE FROM audit WHERE at < ?').bind(new Date(Date.now() - 400 * 864e5).toISOString()).run();
   await db.prepare('INSERT INTO audit (at,user,role,action,target,info,ip) VALUES (?,?,?,?,?,?,?)').bind(nowIso(), req._user ? req._user.name : '', req._role, tcut(req.action, 30), target, JSON.stringify(s).slice(0, 700), tcut(req._ip, 60)).run();
 }
-async function auditList(db, req) {
+/* auditLog layer 1 (was auth/189-who1-recorder.js) */
+function auditLog(db, req, out) { return auditLog__0.call(this, whoDb(db, req), req, out); }
+async function auditList__0(db, req) {
   const lim = Math.min(500, Math.max(20, Number(req.limit) || 200)), w = [], a = [];
   if (isDay(req.from)) { w.push('a.at >= ?'); a.push(tehStart(req.from)); }
   if (isDay(req.to)) { w.push('a.at < ?'); a.push(tehStart(addDays(1, req.to))); }
@@ -94,6 +96,10 @@ async function auditList(db, req) {
   const { results } = await db.prepare(`SELECT a.*, COALESCE(p.name, l.name, ap.name, pp.name, fp.name, '') AS pname FROM audit a LEFT JOIN plans p ON p.id=a.target LEFT JOIN labs l ON l.id=a.target LEFT JOIN appts ap ON ap.id=a.target LEFT JOIN pays py ON py.id=a.target LEFT JOIN plans pp ON pp.id=py.plan LEFT JOIN files f ON f.id=a.target LEFT JOIN plans fp ON fp.id=f.plan ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY a.n DESC LIMIT ${lim}`).bind(...a).all();
   return { ok: true, items: results };
 }
+/* auditList layer 1 (was auth/189-who1-recorder.js) */
+async function auditList(db, req) { const r = await auditList__0.apply(this, arguments);
+  try { if (r && r.ok && Array.isArray(r.items)) r.items.forEach(a => { const t = whoTxt(a.wrec); if (t) { a.who = t; a.wk = (parse(a.wrec, {}) || {}).k || ''; } }); } catch (e) { }
+  return r; }
 /* prosMap — one definition, contains layers: base (auth/009) + fix7c W8 no prosthesis case for a patient without surgery (prosthesis/066) */
 async function prosMap(db, req) {
   const o = await getRow(db, req.id);

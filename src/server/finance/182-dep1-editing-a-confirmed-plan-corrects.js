@@ -70,5 +70,4 @@ async function depEdit(db, req, role) {
 }
 STAFF_ACTIONS.depEdit = 1; MGR_ACTIONS.depEdit = 1; AUDIT_SKIP.depDay = 1; PERF2_READ.depDay = 1; /* depDay only reads */
 /* audit2 #5 (M2): depDay — the consultant's page asks, before the confirm form closes, whether today's cash day is closed (a deposit would be refused) */
-{ const _ardep = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'depDay') { if (role !== 'consultant') return { ok: false, error: 'این کار با مشاور است.' }; await fx7Init(db); return { ok: true, closed: await fx7Closed(db, tehranDay()) ? 1 : 0, msg: FX7_CLOSED(tehranDay()) }; }
-  if (req && req.action === 'depEdit') { if (!['consultant', 'manager', 'staff'].includes(role)) return { ok: false, error: 'اصلاح بیعانه با مشاور، مدیر یا پذیرش است.' }; return once(db, req.sendId, () => depEdit(db, req, role), 'depEdit'); } return _ardep.apply(this, arguments); }; }
+

@@ -8,7 +8,7 @@ try { ARC6_K.esx = 1; ARC6_K.dnt = 1; M2_NO_I.esx = 1; M2_NO_I.dnt = 1; M1_ARC_N
 let M43D_READY = false;
 /* finInit — one definition of the patch layers pros2 (042: the finance tables and the first seed, once per process) and m43d (the two
    temporary-prosthesis services, once per process; this part also runs when the tables were already set up). */
-async function finInit(db) {
+async function finInit__0(db) {
   if (!FIN_INIT) { FIN_INIT = true;
     await db.batch([
       db.prepare(`CREATE TABLE IF NOT EXISTS fin_acc (code TEXT PRIMARY KEY, name TEXT, type TEXT, parent TEXT, sys INTEGER DEFAULT 0, active INTEGER DEFAULT 1)`),
@@ -45,6 +45,12 @@ async function finInit(db) {
   if (!M43D_READY) { M43D_READY = true; try { const s = await settings(db), P = (s && s.prices) || {}, tmp = await db.prepare(`SELECT ord FROM fin_svc WHERE name=?`).bind(M1_ARC_NM.tmp).first(), ord = (tmp && Number(tmp.ord)) || 900;
     await db.batch([['svm43es', M43D_ES, 'tmp_es'], ['svm43dn', M43D_DN, 'tmp_dn']].map(([id, n, k]) => db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) SELECT ?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM fin_svc WHERE name=?)').bind(id, n, 'p', m14N((P[k] || {}).price) || 0, 'doctor', ord, n))); } catch (e) { M43D_READY = false; console.error('m43d init', e && e.message); } }
 }
+/* finInit layer 1 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+async function finInit(db) { if (FIN_INIT) return finInit__0.apply(this, arguments); let fresh = false;
+  try { fresh = !(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first()); } catch (e) { fresh = true; }
+  const r = await finInit__0.apply(this, arguments);
+  if (fresh) { try { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td2fee', JSON.stringify({ at: nowIso(), st: 'fresh' }), Date.now()).run(); await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td2feeApply', JSON.stringify({ at: nowIso(), st: 'fresh' }), Date.now()).run(); } catch (e) { console.error('td2 fresh', e && e.message); } }
+  return r; }
 const M43D_J = ['U', 'L', 'B'];
 /* the m43d parts of a6Lines0 (esx / dnt jaws) and a13Chk (PMMA without teeth) are merged into archive/063-arc6 and archive/110-arc13 */
 

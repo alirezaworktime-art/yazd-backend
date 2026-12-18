@@ -10,5 +10,5 @@ async function m57Sms(db, req, role) {
   await db.batch([kvSet(db, 'm57sms', v)]); return { ok: true, v };
 }
 STAFF_ACTIONS.m57Sms = 1; MGR_ACTIONS.m57Sms = 1; DOC_ACTIONS.m57Sms = 1; AUDIT_SKIP.m57Sms = 1;
-{ const _ar57 = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'm57Sms') return m57Sms(db, req, role); return _ar57.apply(this, arguments); }; }
+
 

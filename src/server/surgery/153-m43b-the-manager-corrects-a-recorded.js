@@ -42,7 +42,5 @@ async function m43bFix(db, req, role) {
   return out;
 }
 MGR_ACTIONS.surgFix = 1; SURG_ACTIONS.surgFix = 1; /* td2 #10 */
-{ const _ar43b = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && req.action === 'surgFix') return once(db, req.sendId, () => m43bFix(db, req, role), 'surgFix');
-  return _ar43b.apply(this, arguments); }; }
+
 

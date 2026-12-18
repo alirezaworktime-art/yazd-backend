@@ -42,6 +42,4 @@ async function lb1Goto(db, req) {
   try { await m36After(db, l.id, {}); } catch (e) { console.error('lb1 after', e && e.message); }
   return { ok: true, dir: back ? 'back' : 'fwd' };
 }
-{ const _s = labStep; labStep = async function (db, req) {
-  if (String((req && req.op) || '') === 'goto') { await m36Mig(db); return lb1Goto(db, req); }
-  return _s.apply(this, arguments); }; }
+

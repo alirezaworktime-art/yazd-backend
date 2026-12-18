@@ -12,7 +12,7 @@ const TD2_EXT = 'نسج سخت 1', TD2_EXT_OLD = 'EXT IMPLANT', TD2_SURG0 = 'د�
 let TD2_SURG = '';
 /* the default surgeon: the settings surgeon (kept from the last settings read), else دکتر علوی‌کیا */
 const td2Surg = () => TD2_SURG || TD2_SURG0;
-{ const _st2 = settings; settings = async function () { const r = await _st2.apply(this, arguments); try { TD2_SURG = String((r && r.surgeon) || '').trim(); } catch (e) { } return r; }; }
+
 /* #2: the service of the extractions of a plan's day */
 async function td2Ext(db, plan, day) {
   try { if (!(day >= await m1From(db))) return TD2_EXT_OLD; /* a day before the work identities: as it was */
@@ -26,9 +26,7 @@ async function td2Ext(db, plan, day) {
 /* the extraction tariff of the settings (what the plan form prices an extraction at) */
 async function td2ExtP(db) { try { const s = await settings(db); return m14N((((s || {}).prices || {}).ext || {}).price) || ''; } catch (e) { return ''; } }
 /* one tooth, one record (a2Dedup): a person's form holding the extraction work under its new code counts for the same work */
-{ const _a2h = a2Held; a2Held = async function (db, plan, day) { const H = await _a2h.apply(this, arguments);
-  try { const nw = 's:c' + wkH(normN(TD2_EXT)) + '@', od = 's:c' + wkH(normN(TD2_EXT_OLD)) + '@';
-    [...H.keys()].forEach(k => { if (k.startsWith(nw)) { const o = od + k.slice(nw.length); H.set(o, (H.get(o) || 0) + (H.get(k) || 0)); } }); } catch (e) { } return H; }; }
+
 /* paper files: «کشیدن دندان» 1 / 2 / 3 → «نسج سخت 1» (a line whose share was recorded keeps its record) */
 try { M1_ARC_NM.ext = TD2_EXT; M1_ARC_NM.ext2 = TD2_EXT; M1_ARC_NM.ext3 = TD2_EXT; ['ext2', 'ext3'].forEach(k => { if (!M35_KEYS.includes(k)) M35_KEYS.push(k); }); } catch (e) { console.error('td2 arc', e && e.message); }
 /* #6 healing: the service «هیلینگ امانی» follows the settings «هیلینگ · هر واحد» */
@@ -37,25 +35,11 @@ try { M14_SVC.io_heal = TD1_HL; } catch (e) { }
 const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
 /* #6 «سایر خدمات»: a line is one of them by its work id (…@<session>.o<row>) */
 const td2OthL = l => !!l && /@S[0-9a-z]+\.o\d+(#\d+)?$/.test(String(l.wk || ''));
-{ const _fs2 = finSuggest0; finSuggest0 = async function (db, req) { const r = await _fs2.apply(this, arguments); if (!r || r.ok === false || !Array.isArray(r.lines)) return r;
-  try { const day = isDay(req.day) ? req.day : tehranDay(); if (!(day >= await m1From(db))) return r; /* a day before the work identities: as it was */
-    const o = await getRow(db, req.id); if (!o) return r; const sg = parse(o.surg, {}) || {}, S = (sg.sessions || []).filter(x => x && !x.arc && Array.isArray(x.oth) && x.oth.length && tehranDay(x.at) === day); if (!S.length) return r;
-    const s = await settings(db), h = (parse(o.data, {}) || {}).h || {};
-    const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
-    const byName = n => sv.results.find(x => normN(x.name) === normN(n)), payee = n => { const k = normN(n); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    for (const ses of S) { const sk = wkSK(ses), X = Array.isArray(ses.othx) ? ses.othx : [];
-      ses.oth.slice(0, 20).forEach((x, i) => { const t = String((x && x.t) || '').trim(), amt = Math.round(Number(x && x.amt) || 0); if (!t || !(amt > 0)) return; /* a row without an amount is free: nothing to bill */
-        const xx = X[i] && typeof X[i] === 'object' ? X[i] : {}, n = Math.max(1, Math.min(99, Number(xx.n) || (Array.isArray(xx.teeth) ? xx.teeth.length : 0) || 1));
-        const nm = (t.startsWith(M45_GD) && byName(PK1_SVC) ? PK1_SVC : byName(t) ? byName(t).name : TD2_MISC), x0 = byName(nm), q = amt % n === 0 ? n : 1;
-        const who = payee(xx.doc) || payee(ses.by) || payee(s.surgeon) || payee(TD2_SURG0) || payee(h.doc);
-        r.lines.push({ svc: x0 ? x0.id : '', name: x0 ? x0.name : nm, qty: q, price: amt / q, tp: 1 /* the amount typed on the surgery day, priced like a plan tariff */, payee: who ? who.id : '',
-          why: 'سایر خدمات: ' + tcut(t, 60) + (q !== n ? ' (' + n + ' عدد)' : '') + (Array.isArray(xx.teeth) && xx.teeth.length ? ' (' + xx.teeth.slice(0, 16).join('، ') + ')' : ''), wkb: sk + '.o' + i, wkp: normN(xx.doc || ses.by || ''), wkc: normN(nm) }); }); }
-  } catch (e) { console.error('td2 oth', e && e.message); } return r; }; }
+
 /* the rows of the sessions after the last finish (a surgery not finished): owed now; the finish puts them in the surgery difference */
 function td2OthOpen(sg) { const f = String((sg && sg.finishedAt) || ''); let a = 0;
   for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || !Array.isArray(x.oth) || !(String(x.savedAt || x.at || '') > f)) continue; for (const y of x.oth.slice(0, 20)) a += Math.max(0, Math.round(Number(y && y.amt) || 0)); } return a; }
-{ const _b2 = fx4BalCalc; fx4BalCalc = function (o) { const r = _b2.apply(this, arguments); try { const sg = typeof (o && o.surg) === 'string' ? (parse(o.surg, {}) || {}) : ((o && o.surg) || {}), a = td2OthOpen(sg);
-  if (a > 0 && r && !r.lost) { r.total += a; r.rest += a; r.credit = r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen); r.othOpen = a; } } catch (e) { } return r; }; }
+
 /* #13 the doctor shares and the service prices of the clinic's Excel were seeded in rial; the seeds are in toman now (prosthesis/042, finance/048).
    td2Fee, once per database (kv td2fee, written in the same batch as the change): every fin_fee amount ÷10, except a row the manager typed in the
    share table (fin_share: that doctor or «همه»); the pontic fees go (#5: only the share table gives one); a service price still at its rial seed value
@@ -89,14 +73,9 @@ async function td2Fee(db) {
   console.log('td2 fee: shares ÷10', L.fee, '· manager rows kept', L.keep, '· pontic fees removed', L.pon, '· prices ÷10', L.svc.length);
   return L; }
 /* a database whose finance tables are seeded now gets toman seeds: marked, never divided */
-{ const _fi2 = finInit; finInit = async function (db) { if (FIN_INIT) return _fi2.apply(this, arguments); let fresh = false;
-  try { fresh = !(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first()); } catch (e) { fresh = true; }
-  const r = await _fi2.apply(this, arguments);
-  if (fresh) { try { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td2fee', JSON.stringify({ at: nowIso(), st: 'fresh' }), Date.now()).run(); await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td2feeApply', JSON.stringify({ at: nowIso(), st: 'fresh' }), Date.now()).run(); } catch (e) { console.error('td2 fresh', e && e.message); } }
-  return r; }; }
+
 /* every share read goes through m43Init: the change is made before any invoice is priced (one run at a time) */
-{ const _m43t2 = m43Init; m43Init = async function (db) { await _m43t2.apply(this, arguments);
-  if (!TD2_FEE_P) TD2_FEE_P = td2Fee(db).catch(e => { TD2_FEE_P = null; console.error('td2 fee', e && e.message); }); await TD2_FEE_P; }; }
+
 /* then, once: the automatic invoices of every open day are built again with today's shares (as «اعمال تعرفه و سهم امروز»); a person's form and a
    closed cash day are left; the counts and totals are kept in kv td2feeApply */
 let TD2_AP = false;
@@ -117,7 +96,4 @@ async function td2Rebuild(db) { if (TD2_RS) return; TD2_RS = true;
     await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'done', days: r.days, same: r.same, change: r.change, done: r.done, human: r.human, failed: r.failed }))]);
     console.log('td2 rebuild: days', r.days, 'changed', r.done, 'manual kept', r.human, 'failed', r.failed); } catch (e) { TD2_RS = false; console.error('td2 rebuild (tried again on the next request)', e && e.message); } }
 let TD2_AP_SCHED = false;
-{ const _ei2 = extInit; extInit = async function (db) { const r = await _ei2.apply(this, arguments); if (TD2_AP_SCHED) return r; TD2_AP_SCHED = true;
-  try { if (await kvGet(db, 'td2feeApply')) { const v = parse(await kvGet(db, 'td2rs'), null); if (!(v && v.st === 'done') && !(v && v.st === 'empty')) { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); if (!(Number(x && x.n) > 0)) await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); else setTimeout(() => { td2Rebuild(db).catch(() => { }); }, 25000); } } else { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
-    if (!n) { TD2_AP = true; TD2_RS = true; await db.batch([kvSet(db, 'td2feeApply', JSON.stringify({ at: nowIso(), st: 'empty' })), kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td2 fee apply: scheduled'); setTimeout(() => { td2FeeApply(db).catch(() => { }); }, 25000); } } }
-  catch (e) { TD2_AP_SCHED = false; console.error('td2 fee apply check', e && e.message); } return r; }; }
+

@@ -48,5 +48,5 @@ async function m50PayMode(db, req, role) {
   return { ok: true, mode, total, was: old };
 }
 STAFF_ACTIONS.m50PayMode = 1;
-{ const _ar50 = arc6Route; arc6Route = async function (db, req, role) { if (req && req.action === 'm50PayMode') return m50PayMode(db, req, role); return _ar50.apply(this, arguments); }; }
+
 

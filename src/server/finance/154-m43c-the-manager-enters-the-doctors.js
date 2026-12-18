@@ -5,7 +5,7 @@
    automatic invoices too (owner's rule); after that only new work. ---------- */
 const M43_IR = 'هزینه جراحی ایرانی', M43_KO = 'هزینه جراحی کره ای', M43_RT = 'هزینه جراحی رووت';
 let M43_READY = false;
-async function m43Init(db) { if (M43_READY) return; await finInit(db);
+async function m43Init__0(db) { if (M43_READY) return; await finInit(db);
   await db.prepare('CREATE TABLE IF NOT EXISTS fin_share (svc TEXT, payee TEXT, mode TEXT, val REAL, upd TEXT, by TEXT, PRIMARY KEY (svc, payee))').run();
   try { const sv = (await db.prepare('SELECT id, name, price, ord FROM fin_svc').all()).results, by = n => sv.find(x => normN(x.name) === normN(n)), ko = by(M43_KO), ops = [];
     let ir = by(M43_IR); const rt = by(M43_RT);
@@ -16,6 +16,13 @@ async function m43Init(db) { if (M43_READY) return; await finInit(db);
     if (!(await kvGet(db, 'm43Start'))) ops.push(kvSet(db, 'm43Start', nowIso()));
     if (ops.length) await db.batch(ops); } catch (e) { console.error('m43 init', e && e.message); }
   M43_READY = true; }
+/* m43Init layer 1 (was finance/195-td1-gbr-star.js) */
+async function m43Init__1(db) { await m43Init__0.apply(this, arguments); await td1StarInit(db); }
+/* m43Init layer 2 (was surgery/196-td1-healing.js) */
+async function m43Init__2(db) { await m43Init__1.apply(this, arguments); await td1HlInit(db); }
+/* m43Init layer 3 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+async function m43Init(db) { await m43Init__2.apply(this, arguments);
+  if (!TD2_FEE_P) TD2_FEE_P = td2Fee(db).catch(e => { TD2_FEE_P = null; console.error('td2 fee', e && e.message); }); await TD2_FEE_P; }
 try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* implants of a live surgery session are invoiced on their own brand row (before: Iranian and Root went to the Korean row) */
 /* finSuggest0 (finance/044) calls m43Init first (layer m43c) */
@@ -60,8 +67,5 @@ async function m43Apply(db, req) { await m43Init(db); const after = tcut(req.aft
   return out; }
 /* a changed patient tariff moves the percent shares with it: m43Mat is called at the end of m14Sync (finance/129) and of finCatSave (finance/043) */
 Object.assign(MGR_ACTIONS, { m43Get: 1, m43Save: 1, m43Apply: 1 }); AUDIT_SKIP.m43Get = 1;
-{ const _ar43c = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && ['m43Get', 'm43Save', 'm43Apply'].includes(req.action)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };
-    return req.action === 'm43Get' ? m43Get(db) : req.action === 'm43Save' ? m43Save(db, req) : m43Apply(db, req); }
-  return _ar43c.apply(this, arguments); }; }
+
 

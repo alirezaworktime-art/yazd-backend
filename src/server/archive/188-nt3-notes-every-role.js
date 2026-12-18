@@ -16,18 +16,7 @@ const nt3Tos = n => { try { const t = JSON.parse((n && n.tos) || '[]'); return A
 const nt3ForLab = n => !!n && (n.role === 'lab' || nt3Tos(n).includes('lab'));
 async function nt3LabOk(db, req, plan) { const me = await m40Me(db, req); if (!me) return true; if (!plan) return false;
   return !!(await db.prepare('SELECT 1 AS y FROM lab_step s JOIN labs l ON l.id=s.lab WHERE l.plan=? AND (s.asg=? OR s.acc_by=? OR s.done_by=?) LIMIT 1').bind(plan, me.id, me.id, me.id).first()); }
-{ const _fx = fxNote; fxNote = async function (db, req, role) {
-  const op = String((req && req.op) || 'list');
-  if (role === 'lab' && !(await nt3LabOk(db, req, String((req && req.id) || '')))) return M40_NOT;
-  const nm = req && req._user && tcut(String(req._user.name || '').trim(), 60);
-  if ((op === 'edit' || op === 'del') && req && req.nid) { /* the note's own cartable (or the manager) changes it; the writer never changes */
-    await fxInit(db); const n = await db.prepare('SELECT role, author, by FROM fx_note WHERE id=? AND del=0').bind(tcut(req.nid, 60)).first();
-    if (n && role !== 'manager' && n.role !== role) return { ok: false, error: 'هر توضیح را فقط کارتابلی که آن را نوشته (یا مدیر) تغییر می‌دهد.' };
-    if (n && op === 'edit') req.author = tcut(String(n.author || n.by || '').trim(), 60) || nm || req.author; }
-  else if (nm && op === 'add') req.author = nm;
-  const r = await _fx.apply(this, arguments);
-  if (role === 'lab' && r && r.ok && Array.isArray(r.notes)) r.notes = r.notes.filter(nt3ForLab);
-  return r; }; }
+
 async function nt3(db, req, role) {
   const op = String((req && req.op) || '');
   if (op === 'counts') {
@@ -52,6 +41,4 @@ async function nt3(db, req, role) {
   }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-{ const _an = arc6Route; arc6Route = async function (db, req, role) {
-  if (req && req.action === 'nt3') return nt3(db, req, role);
-  return _an.apply(this, arguments); }; }
+

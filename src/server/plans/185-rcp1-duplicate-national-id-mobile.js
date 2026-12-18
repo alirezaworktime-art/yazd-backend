@@ -31,5 +31,4 @@ async function rcp1Gate(db, req, self) {
 /* read only: the page asks before sending (rcp1Dup {patient, id}) → {ok, dup} */
 STAFF_ACTIONS.rcp1Dup = 1; AUDIT_SKIP.rcp1Dup = 1;
 /* the gate runs here, before every other step of queueAdd / queueUpdate (e.g. fx7a's claim of an online form), so a refusal changes nothing */
-{ const _arR1 = arc6Route; arc6Route = async function (db, req, role) { if (req && (req.action === 'queueAdd' || req.action === 'queueUpdate')) { const g = await rcp1Gate(db, req, typeof req.id === 'string' ? req.id.slice(0, 60) : ''); if (g) return g; }
-  if (req && req.action === 'rcp1Dup') { if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' }; return { ok: true, dup: (req.patient && req.patient.prev) ? [] : await rcp1Dup(db, req.patient, typeof req.id === 'string' ? req.id.slice(0, 60) : '') }; } return _arR1.apply(this, arguments); }; }
+
