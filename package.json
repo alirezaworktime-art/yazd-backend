@@ -8,7 +8,7 @@
     "build": "node scripts/build-bundle.mjs ../yazd-frontend ../yazd-tablet dist/worker.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:fresh": "node scripts/dev.mjs --fresh",
-    "test": "npm run build && node scripts/run-test.mjs tests/prosthesis/m61a/t-m61a.mjs && node scripts/run-test.mjs tests/finance/dep1/t-dep1.mjs && node scripts/run-test.mjs tests/finance/o3s/t-o3s.mjs",
+    "test": "npm run build && node scripts/run-test.mjs tests/prosthesis/continue-treatment-stages/continue-treatment-stages.test.mjs && node scripts/run-test.mjs tests/finance/plan-edit-deposit/plan-edit-deposit.test.mjs && node scripts/run-test.mjs tests/finance/surgery-part-cash-percent/surgery-part-cash-percent.test.mjs",
     "test:all": "npm run build && node scripts/reg-all.mjs dist/worker.mjs all"
   },
   "devDependencies": { "playwright-core": "^1.50.0" }

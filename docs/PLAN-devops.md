@@ -81,6 +81,6 @@ After a successful deploy built from these repos, all work happens here; the old
   (device data such as login and consultant drafts are lost). Plan: the owner creates one keystore and adds it to GitHub
   Secrets; the build fails if it is missing (no fallback); tablets uninstall one last time. Best moment: together with the
   move from 1.x to 2.x, which needs an uninstall anyway.
-- Tests: `t-m44bui` fails on Windows only (tests block Google Fonts, fallback Tahoma makes a table 13 px wider at phone
-  width); serving the real font in tests would make Windows match Linux. `t-m41b` needs an old bundle (`OLD`) that is not
+- Tests: `paper-file-second-fixture.ui.test.mjs` fails on Windows only (tests block Google Fonts, fallback Tahoma makes a table 13 px wider at phone
+  width); serving the real font in tests would make Windows match Linux. `paper-file-credit.test.mjs` needs an old bundle (`OLD`) that is not
   in the repo.

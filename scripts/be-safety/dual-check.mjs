@@ -10,7 +10,7 @@ const fe = path.join(root, '..', 'yazd-frontend'), tab = path.join(root, '..', '
 let r = spawnSync(process.execPath, [path.join(root, 'scripts', 'build-bundle.mjs'), fe, tab, NEW], { encoding: 'utf8' }); if (r.status) { console.error(r.stderr); process.exit(1); }
 r = spawnSync(process.execPath, ['--check', NEW], { encoding: 'utf8' }); if (r.status) { console.error('new bundle does not parse:\n' + r.stderr.slice(0, 2000)); process.exit(1); }
 const env = { ...process.env, WORKER: G, DUAL_ORIG: G, DUAL_WORKER: NEW, DUAL_LOG: LOG };
-const tests = rest.includes('--all') ? null : rest.length ? rest : ['tests/prosthesis/m61a/t-m61a.mjs', 'tests/finance/dep1/t-dep1.mjs', 'tests/finance/o3s/t-o3s.mjs'];
+const tests = rest.includes('--all') ? null : rest.length ? rest : ['tests/prosthesis/continue-treatment-stages/continue-treatment-stages.test.mjs', 'tests/finance/plan-edit-deposit/plan-edit-deposit.test.mjs', 'tests/finance/surgery-part-cash-percent/surgery-part-cash-percent.test.mjs'];
 const res = [];
 if (!tests) { r = spawnSync(process.execPath, [path.join(root, 'scripts', 'reg-all.mjs'), G, 'dual-check'], { cwd: root, env, encoding: 'utf8' }); res.push(r.stdout.trim().split('\n').pop()); }
 else for (const t of tests) { r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-test.mjs'), t], { cwd: root, env, encoding: 'utf8' }); res.push(`${t}: ${/ALL OK/.test(r.stdout) ? 'ALL OK' : 'FAIL'}`); }

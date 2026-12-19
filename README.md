@@ -18,8 +18,8 @@ and the tests. Version 2.1.0: patch layers removed (2.0.0), folders and file nam
 | `scripts/build-bundle.mjs` | Builds the deployable bundle: header + site files (**yazd-frontend**) + APK (**yazd-tablet**) + API |
 | `secrets/` | `local.example.mjs`; the real `local.mjs` is git-ignored |
 | `ops/iran-server/` | Server setup, deploy, nightly copy, snapshots, monitor, backup scripts (addresses, ports and keys removed) |
-| `tests/<feature>/<dir>/` | The regression tests (`t-*.mjs`, ≈89, list in `tests/reg-all.sh`); output in `tests/out/` |
-| `tests/harness/` | Test harness (`audit/A.mjs`, `h/h.mjs`, `audit/server-clock.mjs`, `m24/probe.mjs`), synthetic records |
+| `tests/<feature>/<what-it-tests>/` | The regression tests (`*.test.mjs`, browser tests `*.ui.test.mjs`, ≈89, list in `tests/reg-all.sh`); output in `tests/out/` |
+| `tests/harness/` | Test harness (`audit/A.mjs`, `local-server/start.mjs`, `audit/server-clock.mjs`, `browser/page-probe.mjs`, `same-day-shim.mjs`, `lab-old-shim.mjs`), synthetic records |
 | `scripts/` | `build-bundle.mjs`, `dev.mjs`, `secrets-from-bundle.mjs`, `gen-docs.mjs`, `hash-password.mjs` |
 | `trash/` | Old material (patch history, first source tree, one-time tools) — not used by anything, scheduled for deletion (see `trash/README.md`) |
 
