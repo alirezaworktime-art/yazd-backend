@@ -205,7 +205,7 @@ async function fx4PaySet__1(db, req, role) {
   }
   return out;
 }
-/* fx4PaySet layer 2 (was finance/186-rcm1-reception-money.js) */
+/* fx4PaySet layer 2 (was finance/reception-money-requests.js) */
 /* (2) one cheque, two shares: paySet on a share does the other share too */
 async function fx4PaySet(db, req, role) {
   if (req && req._rcmSib) return fx4PaySet__1.apply(this, arguments);

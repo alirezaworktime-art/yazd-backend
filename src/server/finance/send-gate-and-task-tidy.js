@@ -96,7 +96,7 @@ async function fx5After__0(out, req, env, b) {
   } catch (e) { console.error('fx5After', e && e.message); }
   return out;
 }
-/* fx5After layer 1 (was auth/189-who1-recorder.js) */
+/* fx5After layer 1 (was auth/record-author-stamp.js) */
 function fx5After(out, req, env, b) { return fx5After__0.call(this, out, req, env && env.DB ? Object.assign({}, env, { DB: whoDb(env.DB, req) }) : env, b); }
 /* «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from; today's surgery appointment is not «done» */
 /* layers: fix7b (surgery/065) — the fx5 body was replaced at import, before any call, so only the fix7b version is here */

@@ -154,7 +154,7 @@ async function evLog__0(db, req, out) {
     .bind(eid, plan, nowIso(), tcut(who, 60), req._role, tcut(req.action, 30), EV_CAT[req.action] || 'fin', tcut(t[0], 200), tcut(t[1] || '', 500), out._undo ? JSON.stringify(out._undo).slice(0, 20000) : '').run();
   return eid;
 }
-/* evLog layer 1 (was auth/189-who1-recorder.js) */
+/* evLog layer 1 (was auth/record-author-stamp.js) */
 function evLog(db, req, out) { return evLog__0.call(this, whoDb(db, req), req, out); }
 /* events — one definition, contains layers: hist (the base), fix6a (prosthesis/056: only the newest change of a patient can be undone) */
 async function events__0(db, req, role) {
@@ -167,7 +167,7 @@ async function events__0(db, req, role) {
   const nw = await f6Newest(db, String(req.id || '')); items.forEach(x => { if (!nw || x.id !== nw.id) x.canUndo = 0; }); /* fix6a */
   return { ok: true, items };
 }
-/* events layer 1 (was auth/189-who1-recorder.js) */
+/* events layer 1 (was auth/record-author-stamp.js) */
 async function events(db, req, role) { const r = await events__0.apply(this, arguments);
   try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const ids = r.items.map(e => e.id), M = {};
     for (let i = 0; i < ids.length; i += 200) { const part = ids.slice(i, i + 200); (await db.prepare(`SELECT id, wrec FROM events WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(x => { M[x.id] = x.wrec; }); }

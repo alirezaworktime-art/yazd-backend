@@ -104,7 +104,7 @@ Header comments of server files that held only comments after the patch layers w
    (2) the manager dashboard gets compact data: payments summed per day, only waiting cheques that are late (plus one total),
    only open lab orders, plan rows as arrays with a string table; appointments / tasks (unused by the dashboard) are dropped.
    The client rebuilds the old shape, so the dashboard code and its numbers stay exactly the same. ---- */
-/* (2) the compact dashboard data now lives in the single stats() in reports/013-manager-dashboard.js */
+/* (2) the compact dashboard data now lives in the single stats() in reports/manager-dashboard.js */
 ```
 
 ## archive/113-arc15-notes-up-to-1000-characters.js
@@ -235,7 +235,7 @@ Header comments of server files that held only comments after the patch layers w
 /* ---------- m53b (owner, 2026-11-18): tidy-up of m53a after the second audit:
    the «nodis» task also closes by itself 60 days after the last surgery day (when no cost difference is open) — nobody discharges that late;
    «pweek» (call one week after delivery) closes when it is 30 days overdue, like «numb» and «week». ---------- */
-/* its tick part is now inside the single m53Tick definition in surgery/172-m54a-second-audit-implant-audits-2026.js */
+/* its tick part is now inside the single m53Tick definition in surgery/flow-audit-fixes.js */
 ```
 
 ## finance/173-m54b-patients-whose-surgery-cost-difference.js

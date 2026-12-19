@@ -84,7 +84,7 @@ async function auditLog__0(db, req, out) {
   if (Math.random() < 0.01) await db.prepare('DELETE FROM audit WHERE at < ?').bind(new Date(Date.now() - 400 * 864e5).toISOString()).run();
   await db.prepare('INSERT INTO audit (at,user,role,action,target,info,ip) VALUES (?,?,?,?,?,?,?)').bind(nowIso(), req._user ? req._user.name : '', req._role, tcut(req.action, 30), target, JSON.stringify(s).slice(0, 700), tcut(req._ip, 60)).run();
 }
-/* auditLog layer 1 (was auth/189-who1-recorder.js) */
+/* auditLog layer 1 (was auth/record-author-stamp.js) */
 function auditLog(db, req, out) { return auditLog__0.call(this, whoDb(db, req), req, out); }
 async function auditList__0(db, req) {
   const lim = Math.min(500, Math.max(20, Number(req.limit) || 200)), w = [], a = [];
@@ -96,7 +96,7 @@ async function auditList__0(db, req) {
   const { results } = await db.prepare(`SELECT a.*, COALESCE(p.name, l.name, ap.name, pp.name, fp.name, '') AS pname FROM audit a LEFT JOIN plans p ON p.id=a.target LEFT JOIN labs l ON l.id=a.target LEFT JOIN appts ap ON ap.id=a.target LEFT JOIN pays py ON py.id=a.target LEFT JOIN plans pp ON pp.id=py.plan LEFT JOIN files f ON f.id=a.target LEFT JOIN plans fp ON fp.id=f.plan ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY a.n DESC LIMIT ${lim}`).bind(...a).all();
   return { ok: true, items: results };
 }
-/* auditList layer 1 (was auth/189-who1-recorder.js) */
+/* auditList layer 1 (was auth/record-author-stamp.js) */
 async function auditList(db, req) { const r = await auditList__0.apply(this, arguments);
   try { if (r && r.ok && Array.isArray(r.items)) r.items.forEach(a => { const t = whoTxt(a.wrec); if (t) { a.who = t; a.wk = (parse(a.wrec, {}) || {}).k || ''; } }); } catch (e) { }
   return r; }
@@ -142,7 +142,7 @@ async function labNew__0(db, req) {
   try { await l3Init(db); await db.prepare('UPDATE plans SET pref=NULL WHERE id=?').bind(o.id).run(); } catch (e) { }
   return { ok: true, id };
 }
-/* labNew layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* labNew layer 1 (was prosthesis/prosthesis-lab-flow.js) */
 /* W8 + A2 + A6 + W9: lab orders */
 async function labNew__1(db, req) {
   const o = await getRow(db, req.id); if (!o) return labNew__0.apply(this, arguments);
@@ -163,14 +163,14 @@ async function labNew__2(db, req) {
   const r = await labNew__1.apply(this, arguments);
   if (r && r.ok && !r.dup) await l8Ev(db, req, r.id, 'reg', { detail: 'ثبت سفارش از کلینیک' + (req.order && req.order.for ? ' · ' + ({ tryin: 'رزین پیچ‌شونده', rabt: 'رزین اباتمنت', deliv: 'کار نهایی', abut: 'اباتمنت' }[req.order.for] || '') : '') });
   return r; }
-/* labNew layer 3 (was plans/133-m22-1-implant-root-a-fifth.js) */
+/* labNew layer 3 (was plans/root-price-group.js) */
 async function labNew__3(db, req) {
   try { if (req && req.action === 'labNew' && !req.dup2) { const o = await getRow(db, String(req.id || '')); if (o) { const f = cleanOrder(req.order).for, lid = tcut(req.lid, 60);
     const ex = (await m22OpenLabs(db, o.id)).find(l => l.id !== lid && ((parse(l.data, {}) || {}).for || 'tryin') === f);
     if (ex) return { ok: false, dup2: 1, error: 'DUP2|' + (ex.no || '') + '|برای این بیمار یک سفارش بازِ همین مرحله (شماره‌ی ' + (ex.no || '') + ') در لابراتوار هست. اگر واقعاً سفارش دیگری لازم است دوباره تأیید کنید؛ وگرنه همان سفارش را ویرایش یا «اصلاح» کنید.' }; } } } catch (e) { console.error('m22 labNew', e && e.message); }
   return labNew__2.apply(this, arguments);
 }
-/* labNew layer 4 (was lab/134-m23-lab-prosthesis-four-open-items.js) */
+/* labNew layer 4 (was lab/prosthesis-pause-flag.js) */
 async function labNew__4(db, req) { if (req && req.action === 'labNew') { const e = m23DuePast(req); if (e) return e; } return labNew__3.apply(this, arguments); }
 /* labNew layer 5 (was prosthesis/160-m47a-prosthesis-session-opens-the-work.js) */
 async function labNew__5(db, req) { try { if (req && req.action && req.order && typeof req.order === 'object') if (!req.order.m58) delete req.order.m47; } catch (e) { } return labNew__4.apply(this, arguments); }
@@ -188,7 +188,7 @@ async function labNew__6(db, req) {
     }
   } catch (e) { console.error('m58b labNew', e && e.message); }
   return labNew__5.apply(this, arguments); }
-/* labNew layer 7 (was prosthesis/181-m61a-prosthesis-a-stage-for-every.js) */
+/* labNew layer 7 (was prosthesis/continue-treatment-stage.js) */
 async function labNew(db, req) { try { if (req && req.action === 'labNew') { const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null; if (pr && pr.hold) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح سفارش بدهید.' }; } } catch (e) { } return labNew__6.apply(this, arguments); }
 async function labSet__0(db, req, role) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first();
@@ -221,7 +221,7 @@ async function labSet__0(db, req, role) {
   await db.batch(ops);
   return { ok: true };
 }
-/* labSet layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* labSet layer 1 (was prosthesis/prosthesis-lab-flow.js) */
 /* A2 temporary, A4 the lab's own work, A5 return / cancel, B2 next piece while a test decision is pending, W9 off-path stage */
 async function labSet__1(db, req, role) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first();
@@ -257,7 +257,7 @@ async function labSet__2(db, req, role) {
   const r = await labSet__1.apply(this, arguments);
   if (r && r.ok && l0 && req.st && req.st !== l0.st) { const A = { ready: 'send', redo: 'clientRedo', done: 'deliv', cancel: 'cancel', new: 'reopenClin' }[req.st]; if (A) await l8Ev(db, req, req.lid, A, { detail: tcut(req.note, 300) }); }
   return r; }
-/* labSet layer 3 (was plans/133-m22-1-implant-root-a-fifth.js) */
+/* labSet layer 3 (was plans/root-price-group.js) */
 async function labSet__3(db, req, role) {
   let l0 = null; try { l0 = await db.prepare('SELECT id, plan, st, data FROM labs WHERE id=?').bind(String((req && req.lid) || '')).first(); } catch (e) { }
   const r = await labSet__2.apply(this, arguments);
@@ -275,7 +275,7 @@ async function labSet__3(db, req, role) {
       if (ops.length) { ops.push(bump(db)); await db.batch(ops); } } } } catch (e) { console.error('m22 labSet', e && e.message); }
   return r;
 }
-/* labSet layer 4 (was lab/134-m23-lab-prosthesis-four-open-items.js) */
+/* labSet layer 4 (was lab/prosthesis-pause-flag.js) */
 /* (2) + (3) on labSet */
 async function labSet__4(db, req, role) {
   if (req && role !== 'lab') { let l0 = null; try { l0 = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); } catch (e) { }
@@ -291,12 +291,12 @@ async function labSet__4(db, req, role) {
       return { ok: true, edit0: 1 }; } }
   return labSet__3.apply(this, arguments);
 }
-/* labSet layer 5 (was lab/146-m36-lab-flow-by-referral-a.js) */
+/* labSet layer 5 (was lab/referral-flow.js) */
 async function labSet__5(db, req, role) {
   const r = await labSet__4.apply(this, arguments);
   if (r && r.ok && role === 'lab' && req && req.st === 'ready') { try { const me = await l2Me(db, req); await db.prepare(`UPDATE lab_step SET done_by=?, done_name=?, done_at=? WHERE lab=? AND done_by='system' AND st='done' AND note='بدون پذیرش'`).bind(me.id || 'shared', me.name || 'لابراتوار', nowIso(), String(req.lid || '')).run(); } catch (e) { } }
   return r; }
-/* labSet layer 6 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+/* labSet layer 6 (was lab/employee-order-access.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
 async function labSet(db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return labSet__5.apply(this, arguments); }
 /* labList — one definition, contains layers: base (auth/009) + pk3 notes for the lab (lab/117) + m23 paused-prosthesis flag (lab/134) + m36
    migration and remembered work types (lab/146), applied in their old order. A «same» answer skips pk3 and m23 but still gets m36, as before. */

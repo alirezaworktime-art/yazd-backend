@@ -45,7 +45,7 @@ async function finInit__0(db) {
   if (!M43D_READY) { M43D_READY = true; try { const s = await settings(db), P = (s && s.prices) || {}, tmp = await db.prepare(`SELECT ord FROM fin_svc WHERE name=?`).bind(M1_ARC_NM.tmp).first(), ord = (tmp && Number(tmp.ord)) || 900;
     await db.batch([['svm43es', M43D_ES, 'tmp_es'], ['svm43dn', M43D_DN, 'tmp_dn']].map(([id, n, k]) => db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) SELECT ?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM fin_svc WHERE name=?)').bind(id, n, 'p', m14N((P[k] || {}).price) || 0, 'doctor', ord, n))); } catch (e) { M43D_READY = false; console.error('m43d init', e && e.message); } }
 }
-/* finInit layer 1 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+/* finInit layer 1 (was finance/surgeon-day-fees.js) */
 async function finInit(db) { if (FIN_INIT) return finInit__0.apply(this, arguments); let fresh = false;
   try { fresh = !(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first()); } catch (e) { fresh = true; }
   const r = await finInit__0.apply(this, arguments);

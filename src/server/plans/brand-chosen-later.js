@@ -167,7 +167,7 @@ async function pl10Brand__0(db, req, role) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', tcut('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bump(db)]);
   return { ok: true, brand: b, total, was: old };
 }
-/* pl10Brand layer 1 (was plans/197-td2d-aox-korean.js) */
+/* pl10Brand layer 1 (was plans/all-on-x-brand.js) */
 async function pl10Brand(db, req, role) {
   try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
     if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }

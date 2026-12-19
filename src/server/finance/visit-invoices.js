@@ -576,7 +576,7 @@ const a2Base = w => String(w || '').replace(/#\d+$/, '').replace(/(\.(x|k)[0-9a-
 /* verifier round 3 (F6): how many units the live forms hold of each work (lines + free marks), by its base id */
 async function a2Held__0(db, plan, day) { const H = new Map(); try { (await db.prepare("SELECT lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), String(day)).all()).results
   .forEach(v => [].concat(parse(v.lines, []) || [], parse(v.fr, []) || []).forEach(z => { if (z && z.wk) { const b = a2Base(z.wk); H.set(b, (H.get(b) || 0) + (Number(z.qty) || 0)); } })); } catch (e) { } return H; }
-/* a2Held layer 1 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+/* a2Held layer 1 (was finance/surgeon-day-fees.js) */
 async function a2Held(db, plan, day) { const H = await a2Held__0.apply(this, arguments);
   try { const nw = 's:c' + wkH(normN(TD2_EXT)) + '@', od = 's:c' + wkH(normN(TD2_EXT_OLD)) + '@';
     [...H.keys()].forEach(k => { if (k.startsWith(nw)) { const o = od + k.slice(nw.length); H.set(o, (H.get(o) || 0) + (H.get(k) || 0)); } }); } catch (e) { } return H; }
@@ -694,7 +694,7 @@ async function finSuggest0__0(db, req) {
   } catch (e) { }
   return r;
 }
-/* finSuggest0 layer 1 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+/* finSuggest0 layer 1 (was finance/surgeon-day-fees.js) */
 async function finSuggest0(db, req) { const r = await finSuggest0__0.apply(this, arguments); if (!r || r.ok === false || !Array.isArray(r.lines)) return r;
   try { const day = isDay(req.day) ? req.day : tehranDay(); if (!(day >= await m1From(db))) return r; /* a day before the work identities: as it was */
     const o = await getRow(db, req.id); if (!o) return r; const sg = parse(o.surg, {}) || {}, S = (sg.sessions || []).filter(x => x && !x.arc && Array.isArray(x.oth) && x.oth.length && tehranDay(x.at) === day); if (!S.length) return r;

@@ -13,7 +13,8 @@ data must never be lost. Any doubt about money or data → keep the old code.
 - `src/server/<feature>/…` (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive,
   reports, backup) + `src/server/order.json` (the order the parts are joined in) → `node tools/build-server.mjs` joins them into the
   server part of the bundle; `--check` must say `same`. `scripts/build-bundle.mjs` builds the full bundle as before.
-- Tests in `tests/<feature>/`, harness in `tests/harness/`; patch history (old SPEC files) in `docs/history/`.
+- Tests in `tests/<feature>/`, harness in `tests/harness/`. Old patch history and one-time tools are in `trash/` (unused, to be deleted).
+- File names: kebab-case, say what the file does, no ticket ids or run numbers (the order is only in `order.json`).
 
 ## Traps (check every merge)
 - The server is one module scope: a later block re-assigns `fn = function(){… _fn.apply(this, arguments) …}`. Merging must keep

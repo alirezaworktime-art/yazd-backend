@@ -90,7 +90,7 @@ async function fxNote__0(db, req, role) {
   }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-/* fxNote layer 1 (was archive/188-nt3-notes-every-role.js) */
+/* fxNote layer 1 (was archive/notes-for-all-roles.js) */
 async function fxNote__1(db, req, role) {
   const op = String((req && req.op) || 'list');
   if (role === 'lab' && !(await nt3LabOk(db, req, String((req && req.id) || '')))) return M40_NOT;
@@ -103,7 +103,7 @@ async function fxNote__1(db, req, role) {
   const r = await fxNote__0.apply(this, arguments);
   if (role === 'lab' && r && r.ok && Array.isArray(r.notes)) r.notes = r.notes.filter(nt3ForLab);
   return r; }
-/* fxNote layer 2 (was auth/189-who1-recorder.js) */
+/* fxNote layer 2 (was auth/record-author-stamp.js) */
 async function fxNote(db) { const r = await fxNote__1.apply(this, arguments);
   try { const L = r && r.ok !== false && Array.isArray(r.notes) ? r.notes : null; const ids = L ? L.map(x => x && x.id).filter(Boolean).slice(0, 400) : [];
     if (ids.length) { const M = {}; (await db.prepare(`SELECT id, wrec, wupd FROM fx_note WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });

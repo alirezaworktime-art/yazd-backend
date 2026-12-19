@@ -16,11 +16,11 @@ async function m43Init__0(db) { if (M43_READY) return; await finInit(db);
     if (!(await kvGet(db, 'm43Start'))) ops.push(kvSet(db, 'm43Start', nowIso()));
     if (ops.length) await db.batch(ops); } catch (e) { console.error('m43 init', e && e.message); }
   M43_READY = true; }
-/* m43Init layer 1 (was finance/195-td1-gbr-star.js) */
+/* m43Init layer 1 (was finance/gbr-star-service.js) */
 async function m43Init__1(db) { await m43Init__0.apply(this, arguments); await td1StarInit(db); }
-/* m43Init layer 2 (was surgery/196-td1-healing.js) */
+/* m43Init layer 2 (was surgery/healing-deposit.js) */
 async function m43Init__2(db) { await m43Init__1.apply(this, arguments); await td1HlInit(db); }
-/* m43Init layer 3 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+/* m43Init layer 3 (was finance/surgeon-day-fees.js) */
 async function m43Init(db) { await m43Init__2.apply(this, arguments);
   if (!TD2_FEE_P) TD2_FEE_P = td2Fee(db).catch(e => { TD2_FEE_P = null; console.error('td2 fee', e && e.message); }); await TD2_FEE_P; }
 try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }

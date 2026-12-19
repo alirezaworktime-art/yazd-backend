@@ -24,7 +24,7 @@ async function patientView__0(db, req) {
     pros: pr ? pr.stage : '', prosType: pr ? pr2Type(pr) : '', surgDone: !!sg.finished, recall: tk.results.length ? tk.results[0].due : '',
     total: (await fx4Bal(db, o)).total, refunded: Number(((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'`).bind(o.id).first()) || {}).s) || 0 };
 }
-/* patientView layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* patientView layer 1 (was prosthesis/prosthesis-lab-flow.js) */
 /* B1: the patient page shows what the lab is making instead of going back a step */
 async function patientView(db, req) {
   const r = await patientView__0.apply(this, arguments);

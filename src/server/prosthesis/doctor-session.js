@@ -61,7 +61,7 @@ async function prosSess__0(db, req) {
   await db.batch(ops);
   return { ok: true, lid, msg, stage: pr.stage, ts: pr.ts || null };
 }
-/* prosSess layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* prosSess layer 1 (was prosthesis/prosthesis-lab-flow.js) */
 /* B4 order checked first; impression on heal / tmpd moves to «قالب‌گیری» before the order; temporary delivery → heal */
 async function prosSess__1(db, req) {
   const o = await getRow(db, req.id), pr = o ? parse(o.pros, null) : null;
@@ -85,7 +85,7 @@ async function prosSess__2(db, req) {
   const r = await prosSess__1.apply(this, arguments);
   if (r && r.ok && r.lid && req.order && typeof req.order === 'object') { try { await l8PutFields(db, r.lid, req.order); } catch (e) { } }
   return r; }
-/* prosSess layer 3 (was prosthesis/118-pk4-owner-request-2026-11-09.js) */
+/* prosSess layer 3 (was prosthesis/session-step-types.js) */
 async function prosSess__3(db, req) {
   const ty = PK4_TY[req && req.work] ? req.work : ''; if (!ty) return prosSess__2.apply(this, arguments);
   const x = { ty, pt: PK4_TEETH[ty] ? pk4Pt(req.pt) : {}, redo: !!PK4_TEETH[ty] && !!req.redo, cem: ty === 'cem' ? (PK4_CEM[req.cem] ? req.cem : '') : '', amt: pk4Num(req.amt) };
@@ -103,7 +103,7 @@ async function prosSess__3(db, req) {
     await db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id).run();
   } catch (e) { console.error('pk4 prosSess', e && e.message); }
   return r; }
-/* prosSess layer 4 (was plans/133-m22-1-implant-root-a-fifth.js) */
+/* prosSess layer 4 (was plans/root-price-group.js) */
 /* (2) second delivery of the final crown: a prosthesis session of its own kind; the stage does not move, nothing is asked from the payment gate */
 async function prosSess__4(db, req) {
   if (!req || req.work !== 'deliv2') return prosSess__3.apply(this, arguments);
@@ -125,7 +125,7 @@ async function prosSess__4(db, req) {
   await db.batch(ops);
   return { ok: true, msg: '', stage: pr.stage, re2: n };
 }
-/* prosSess layer 5 (was lab/134-m23-lab-prosthesis-four-open-items.js) */
+/* prosSess layer 5 (was lab/prosthesis-pause-flag.js) */
 /* (3) + (4) on a prosthesis session */
 async function prosSess__5(db, req) {
   try { if (req && req.work === 'impr' && !req.sameDay) { const o = await getRow(db, String(req.id || '')); if (o) { const pr = parse(o.pros, null) || {}, sg = parse(o.surg, null) || {}, td = tehranDay();
@@ -152,13 +152,13 @@ async function prosSess__6(db, req) {
     }
   } catch (e) { console.error('m47a prosSess', e && e.message); }
   return prosSess__5.apply(this, arguments); }
-/* prosSess layer 7 (was plans/170-m53a-gaps-of-the-patient-flow.js) */
+/* prosSess layer 7 (was plans/patient-flow-gaps.js) */
 async function prosSess__7(db, req) {
   let st0 = ''; try { const o0 = req && req.id ? await getRow(db, String(req.id)) : null, p0 = o0 ? parse(o0.pros, null) : null; st0 = (p0 && p0.stage) || ''; } catch (e) { } /* audit2 #25 */
   const r = await prosSess__6.apply(this, arguments);
   try { if (r && r.ok !== false && req && req.id) await m53Pros(db, String(req.id), st0, String(req.work || '')); } catch (e) { console.error('m53a pros', e && e.message); }
   return r; }
-/* prosSess layer 8 (was prosthesis/181-m61a-prosthesis-a-stage-for-every.js) */
+/* prosSess layer 8 (was prosthesis/continue-treatment-stage.js) */
 /* while the surgeon has not decided, no prosthesis session and no lab order */
 async function prosSess(db, req) { try { const o = await getRow(db, String(req && req.id || '')), pr = o ? parse(o.pros, null) : null; if (pr && pr.hold) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح ادامه دهید.' }; } catch (e) { } return prosSess__7.apply(this, arguments); }
 async function l5Today(db, td) {

@@ -12,7 +12,7 @@ async function m42dSnap__0(db, id) {
   const S = { plan: o }; for (const t of M42D_T) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
   S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); return S;
 }
-/* m42dSnap layer 1 (was auth/189-who1-recorder.js) */
+/* m42dSnap layer 1 (was auth/record-author-stamp.js) */
 async function m42dSnap() { const S = await m42dSnap__0.apply(this, arguments); if (!S) return S;
   try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = whoNoRec(S.plan[c]); }
     for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? whoNoRec(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }

@@ -28,7 +28,7 @@ async function arc6Save__0(db, req, role) {
     if (was !== only || only) await db.batch([db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id), bump(db)]); } } catch (e) { console.error('m2 only', e && e.message); } }
   return r;
 }
-/* arc6Save layer 1 (was archive/138-m29-paper-files-1-treatment-kind.js) */
+/* arc6Save layer 1 (was archive/paper-file-failed-implant-kind.js) */
 async function arc6Save__1(db, req, role) {
   const a = req && req.arc && typeof req.arc === 'object' ? req.arc : null; if (!a || !a.v6) return arc6Save__0.apply(this, arguments);
   const td = tehranDay(), sub = a.open && M29_SUB[a.stage] ? String(a.stage) : '';
@@ -59,7 +59,7 @@ async function arc6Save__1(db, req, role) {
   } catch (e) { console.error('m29 arc6Save', e && e.message); }
   return r;
 }
-/* arc6Save layer 2 (was archive/141-m33-1-paper-files-the-answer.js) */
+/* arc6Save layer 2 (was archive/paper-file-core.js) */
 async function arc6Save(db, req, role) {
   const r = await arc6Save__1.apply(this, arguments);
   try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {

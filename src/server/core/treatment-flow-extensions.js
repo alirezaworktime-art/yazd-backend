@@ -59,11 +59,11 @@ async function extInit__0(db) {
   try { await sec6Repair(db); } catch (e) { }
   try { await evBackfill(db); } catch (e) { }
 }
-/* extInit layer 1 (was finance/194-td1-reshare.js) */
+/* extInit layer 1 (was finance/doctor-share-rebuild.js) */
 async function extInit__1(db) { const r = await extInit__0.apply(this, arguments); if (TD1_RS_SCHED) return r; TD1_RS_SCHED = true;
   try { if (!(await td1RsDone(db))) { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
     if (!n) { TD1_RS_AUTO = true; await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td1 reshare auto: scheduled'); setTimeout(() => { td1ReshareAuto(db).catch(() => { }); }, 20000); } } } catch (e) { TD1_RS_SCHED = false; console.error('td1 reshare auto check (tried again on the next request)', e && e.message); } return r; }
-/* extInit layer 2 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+/* extInit layer 2 (was finance/surgeon-day-fees.js) */
 async function extInit(db) { const r = await extInit__1.apply(this, arguments); if (TD2_AP_SCHED) return r; TD2_AP_SCHED = true;
   try { if (await kvGet(db, 'td2feeApply')) { const v = parse(await kvGet(db, 'td2rs'), null); if (!(v && v.st === 'done') && !(v && v.st === 'empty')) { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); if (!(Number(x && x.n) > 0)) await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); else setTimeout(() => { td2Rebuild(db).catch(() => { }); }, 25000); } } else { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
     if (!n) { TD2_AP = true; TD2_RS = true; await db.batch([kvSet(db, 'td2feeApply', JSON.stringify({ at: nowIso(), st: 'empty' })), kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td2 fee apply: scheduled'); setTimeout(() => { td2FeeApply(db).catch(() => { }); }, 25000); } } }

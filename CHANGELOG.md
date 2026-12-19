@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 — 2026-12-19 — folders and file names (no behaviour change)
+
+- Every source file renamed to a readable kebab-case name that says what it does (no ticket ids, no run numbers); a few files moved to the feature folder that uses them; the run order stays only in the order list.
+- Large files split at top-level section boundaries into files of the same feature (e.g. accounting, win-back, attendance out of the prosthesis file; lab pickers, centers, labels out of the lab cartable).
+- Empty marker style files removed; old patch history, the first source tree and one-time tools moved to `trash/` (unused; delete after a clean production run).
+- Gates: built bundle token-identical to 2.0.0 apart from removed comments; quick tests ALL OK.
+
 ## 2.0.0 — 2026-12-18 — patch removal (no behaviour change)
 
 - Patch layers (re-defined / wrapped functions) folded into single definitions; comment-only files removed (their text is in docs/PATCH-HISTORY.md).

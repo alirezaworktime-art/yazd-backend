@@ -68,7 +68,7 @@ async function settings__0(db) {
   out.consPwSet = !!(await kvGet(db, 'pw:consultant'));
   return out;
 }
-/* settings layer 1 (was finance/197-td2b-hard-tissue-surgeon-pontic-other-fees.js) */
+/* settings layer 1 (was finance/surgeon-day-fees.js) */
 async function settings() { const r = await settings__0.apply(this, arguments); try { TD2_SURG = String((r && r.surgeon) || '').trim(); } catch (e) { } return r; }
 function cleanPrices(p) {
   const out = {}, n = v => String(v == null ? '' : v).replace(/[^\d]/g, '').slice(0, 15);
@@ -111,7 +111,7 @@ async function setSettings__0(db, s, role) {
   PW_CACHE.clear(); /* sec8 AR3 */
   return { ok: true, settings: await settings(db) };
 }
-/* setSettings layer 1 (was finance/129-m14-manager-settings-accounting-names-in.js) */
+/* setSettings layer 1 (was finance/settings-payee-sync.js) */
 async function setSettings(db, s, role) {
   const r = await setSettings__0.apply(this, arguments);
   if (r && r.ok) { try { r.m14 = await m14Sync(db); } catch (e) { console.error('m14 sync', e && e.message); } }
@@ -240,7 +240,7 @@ async function queue0__0(db, v, sv, role, td) {
   return Object.assign({ ok: true, ver: v, sv, items }, extra);
 }
 /* queue0: patch removal — the 12 later layers follow in run order (innermost first) as queue0__1 … queue0__11; the last (outermost) keeps the name queue0 */
-/* queue0 layer 1: fix7b R10 (was surgery/065-fix7b-surgery-day-discharge-follow-ups.js) */
+/* queue0 layer 1: fix7b R10 (was surgery/discharge-and-follow-ups.js) */
 /* R10: automatic appointments without an hour whose day passed are listed with the unresolved past visits */
 async function queue0__1(db, v, sv, role, td) {
   const r = await queue0__0.apply(this, arguments);
@@ -260,7 +260,7 @@ async function queue0__2(db, v, sv, role, td) {
   } catch (e) { console.error('pl9 owe', e && e.message); } }
   return r;
 }
-/* queue0 layer 3: pl10 (was plans/100-pl10-brand-chosen-later-by-the.js) */
+/* queue0 layer 3: pl10 (was plans/brand-chosen-later.js) */
 /* reception: the remaining 30 % (opt 3) shows on the impression appointment */
 async function queue0__3(db, v, sv, role, td) {
   const r = await queue0__2.apply(this, arguments);
@@ -281,7 +281,7 @@ async function queue0__4(db, v, sv, role, td) {
     A.forEach(a => { if (M[a.plan]) { a.owe = M[a.plan]; a.oweP = 1; } });
   } catch (e) { console.error('m10 owe', e && e.message); } }
   return r; }
-/* queue0 layer 5: m12 (was finance/128-m12-cheques-saved-with-a-total.js) */
+/* queue0 layer 5: m12 (was finance/cheque-totals.js) */
 /* ---- m12 (owner, 2026-11-11): cheques saved with a total different from what was left are marked «(مغایرت)»; the patient card shows it until the file is settled ---- */
 async function queue0__5(db, v, sv, role, td) {
   const r = await queue0__4.apply(this, arguments);
@@ -293,7 +293,7 @@ async function queue0__5(db, v, sv, role, td) {
     r.items.forEach(x => { if (M[x.id]) x.m12 = M[x.id]; }); r.m12 = M;
   } catch (e) { console.error('m12 diff', e && e.message); } }
   return r; }
-/* queue0 layer 6: m50a (B) (was plans/163-m50a.js) */
+/* queue0 layer 6: m50a (B) (was plans/general-dentist-task.js) */
 async function queue0__6(db, v, sv, role, td) {
   const r = await queue0__5.apply(this, arguments);
   if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
@@ -301,11 +301,11 @@ async function queue0__6(db, v, sv, role, td) {
     for (const it of L) { const o = await getRow(db, it.id); if (!o) continue; const s = await fx4Short(db, o, 'dis', 1); if (s > 0) it.owe = s; /* td2 #7: the whole surgery part still owed (option 3 too); the discharge gate itself is unchanged */ }
   } catch (e) { console.error('m50a owe', e && e.message); } }
   return r; }
-/* queue0 layer 7: m53a (was plans/170-m53a-gaps-of-the-patient-flow.js) */
+/* queue0 layer 7: m53a (was plans/patient-flow-gaps.js) */
 async function queue0__7(db, v, sv, role, td) {
   if (role === 'staff' && Date.now() - M53_T > 60000) { M53_T = Date.now(); try { await m53Tick(db); } catch (e) { console.error('m53a tick', e && e.message); } }
   return queue0__6.apply(this, arguments); }
-/* queue0 layer 8: m54a (was surgery/172-m54a-second-audit-implant-audits-2026.js) */
+/* queue0 layer 8: m54a (was surgery/flow-audit-fixes.js) */
 async function queue0__8(db, v, sv, role, td) { const r = await queue0__7.apply(this, arguments);
   try { if (r && r.ok) { const CL = await m54Closed(db); if (CL.length) { const S = new Set(CL);
     const PS = Array.isArray(r.tasks) && r.tasks.some(x => x && x.kind === 'nodis' && S.has(x.plan)) ? new Set((await db.prepare("SELECT id FROM plans WHERE COALESCE(settle,'')='pending' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(CL)).all()).results.map(x => x.id)) : new Set();
@@ -321,7 +321,7 @@ async function queue0__8(db, v, sv, role, td) { const r = await queue0__7.apply(
 async function queue0__9(db, v, sv, role, td) { const r = await queue0__8.apply(this, arguments);
   try { if (role === 'consultant' && r && r.ok && Array.isArray(r.items)) r.items = r.items.filter(x => !(x && x.settle === 'pending' && x.queue !== 'consult' && x.queue !== 'consulting')); } catch (e) { console.error('m54b', e && e.message); }
   return r; }
-/* queue0 layer 10: rcm1 (was finance/186-rcm1-reception-money.js) */
+/* queue0 layer 10: rcm1 (was finance/reception-money-requests.js) */
 async function queue0__10(db, v, sv, role, td) {
   const r = await queue0__9.apply(this, arguments);
   if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
@@ -334,7 +334,7 @@ async function queue0__10(db, v, sv, role, td) {
     if (Array.isArray(r.chq) && r.chq.length > 1) { const G = await rcmGrpOf(db, r.chq.map(x => x.id)); r.chq = rcmMerge(r.chq, x => G[x.id] || ''); }
   } catch (e) { console.error('rcm1 queue', e && e.message); } }
   return r; }
-/* queue0 layer 11: td2 #9 (was finance/186-rcm1-reception-money.js) */
+/* queue0 layer 11: td2 #9 (was finance/reception-money-requests.js) */
 async function queue0__11(db, v, sv, role, td) {
   const r = await queue0__10.apply(this, arguments);
   if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
@@ -345,7 +345,7 @@ async function queue0__11(db, v, sv, role, td) {
     r.rcmBal = TD2_BC[role].m;
   } catch (e) { console.error('td2 badges', e && e.message); } }
   return r; }
-/* queue0 layer 12 (last, keeps the name): cl15 (was finance/191-cl15-cheque-alarm.js) */
+/* queue0 layer 12 (last, keeps the name): cl15 (was finance/cheque-alarm.js) */
 /* the reception / consultant cartables: the alarm of every patient */
 async function queue0(db, v, sv, role, td) {
   const r = await queue0__11.apply(this, arguments);

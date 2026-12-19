@@ -275,7 +275,7 @@ async function lab5__1(db, req, role) {
     else if (op === 'fileDel') { for (const id of (Array.isArray(req.ids) ? req.ids : []).slice(0, 200)) { const f = await db.prepare('SELECT lab, name FROM lab_file WHERE id=?').bind(String(id)).first(); if (f) await l8Ev(db, req, f.lab, 'fileDel', { detail: f.name }); } }
   }
   return r; }
-/* lab5 layer 2 (was lab/135-m25-lab-cartable-like-the-lab.js) */
+/* lab5 layer 2 (was lab/order-return.js) */
 async function lab5__2(db, req, role) {
   const op = String((req && req.op) || '');
   if (op !== 'ret' && op !== 'retUndo' && op !== 'renewals') return lab5__1.apply(this, arguments);
@@ -316,7 +316,7 @@ async function lab5__2(db, req, role) {
   ops.push(db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db));
   await db.batch(ops); return { ok: true };
 }
-/* lab5 layer 3 (was lab/136-m26-lab-definitions-like-the-lab.js) */
+/* lab5 layer 3 (was lab/department-settings.js) */
 async function lab5__3(db, req, role) {
   const op = String((req && req.op) || '');
   if (op === 'acctSave') { const x = (req && req.x) || {}, has = M26_EXT.some(([k]) => x['e_' + k] !== undefined); let ext = null;
@@ -333,7 +333,7 @@ async function lab5__3(db, req, role) {
     return { ok: true, n: del.length, busy }; }
   return lab5__2.apply(this, arguments);
 }
-/* lab5 layer 4 (was lab/137-m27-like-the-lab-s-own.js) */
+/* lab5 layer 4 (was lab/department-outsourcing.js) */
 async function lab5__4(db, req, role) {
   const op = String((req && req.op) || '');
   if (op !== 'out' && op !== 'outBack' && op !== 'outs') return lab5__3.apply(this, arguments);
@@ -360,7 +360,7 @@ async function lab5__4(db, req, role) {
   await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db)]);
   return { ok: true, out: d.outs[sid] };
 }
-/* lab5 layer 5 (was lab/146-m36-lab-flow-by-referral-a.js) */
+/* lab5 layer 5 (was lab/referral-flow.js) */
 async function lab5__5(db, req, role) {
   const op = String((req && req.op) || '');
   if (role === 'lab' && req && req.lid && !L8_RO[op]) {
@@ -380,7 +380,7 @@ async function lab5__5(db, req, role) {
     try { const cur = await m36After(db, req.lid, { next: op === 'perf' ? req.next : '' }); if (cur && (op === 'perf' || op === 'finishAll') && r.all !== undefined || (cur && op === 'perf')) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
   }
   return r; }
-/* lab5 layer 6 (was lab/148-m40-a-plain-lab-employee-not.js) */
+/* lab5 layer 6 (was lab/employee-order-access.js) */
 async function lab5(db, req, role) { const op = String((req && req.op) || '');
   if (role === 'lab' && op === 'm40mine') { const me = await l2Me(db, req); if (!me.id) return { ok: true, items: [], days: 0 };
     const days = Math.max(0, Math.min(3650, Number(req.days) || 0)), since = days ? new Date(Date.now() - days * 864e5).toISOString() : '';
@@ -396,7 +396,7 @@ async function lab5(db, req, role) { const op = String((req && req.op) || '');
 async function l5AutoInv__0(db, lid) {
   try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parse(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
   await l5Init(db); const S = await l5Set(db); if (Number(S.auto_invoice)) await l5InvMake(db, lid, 'خودکار', false); }
-/* l5AutoInv layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* l5AutoInv layer 1 (was prosthesis/prosthesis-lab-flow.js) */
 /* B3: no automatic invoice of 0 when the price list has no price for the work type (the supervisor issues it by hand) */
 async function l5AutoInv(db, lid) {
   try {

@@ -40,7 +40,7 @@ async function m33Collect__0(db, id) {
   out._stock = (mv || []).filter(m => Number(m.s) < 0).map(m => ({ item: m.item, n: -Number(m.s) }));
   return out;
 }
-/* m33Collect layer 1 (was archive/190-cl15-delete-everywhere.js) */
+/* m33Collect layer 1 (was archive/patient-full-delete.js) */
 async function m33Collect(db, id) { const out = await m33Collect__0.apply(this, arguments);
   try { const { results: sn } = await db.prepare('SELECT * FROM surg_snap WHERE pid=?').bind(id).all(); if ((sn || []).length) out._snap = sn; } catch (e) { /* no table yet */ }
   try { const have = new Set((out._kv || []).map(k => k.k)), kv = out._kv || [];
@@ -125,7 +125,7 @@ async function m33Op__0(db, req, role) {
     return { ok: true, id: t.plan, name: t.name || '', skipped, renum }; }
   return { ok: false, error: 'عملیات نامعتبر.' };
 }
-/* m33Op layer 1 (was archive/190-cl15-delete-everywhere.js) */
+/* m33Op layer 1 (was archive/patient-full-delete.js) */
 async function m33Op(db, req, role) {
   let snap = null; if (req && req.op === 'ptRest' && role === 'manager') { try { await m33Init(db); const t = await db.prepare('SELECT data FROM m33_trash WHERE id=?').bind(tcut(req.tid, 40)).first(); snap = t ? ((parse(t.data, {}) || {})._snap || null) : null; } catch (e) { } }
   const r = await m33Op__0.apply(this, arguments);

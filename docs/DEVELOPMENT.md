@@ -64,5 +64,5 @@ deployed file, version marker on both addresses, service status, error count; ke
 recreates it from deployed bundles and checks that the repos rebuild them exactly. `--target cloudflare` builds the Cloudflare copy.
 
 ## History
-`docs/history/mNN/SPEC.md` explains every change from m17 to m61a (Persian). The code in `src/` and in **yazd-frontend** already contains
-all of them; the patch files are kept for history and for their tests.
+The old per-patch notes (m17 … m61a) are in `trash/docs-history/` until that folder is deleted; the git history keeps them after that.
+The code in `src/` and in **yazd-frontend** already contains all of them.

@@ -34,7 +34,7 @@ async function lab4New__0(db, req) {
   await l8Ev(db, req, id, 'reg', { detail: 'ثبت در لابراتوار' + (box ? ' · جعبه ' + box : '') });
   return res;
 }
-/* lab4New layer 1 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+/* lab4New layer 1 (was lab/employee-order-access.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
 async function lab4New(db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return lab4New__0.apply(this, arguments); }
 async function lab4Pats__0(db, req) {
   const q = tcut(String(req.q || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim(), 40);
@@ -44,7 +44,7 @@ async function lab4Pats__0(db, req) {
     ses.forEach(s => Object.keys(s.imp || {}).forEach(k => { imp[k] = s.imp[k]; }));
     return { id: r.id, name: r.name || h.name || '', age: h.age || '', doc: h.doc || '', map: pr.map || {}, imp: Object.keys(imp), brand: [...new Set(Object.keys(imp).map(k => (imp[k] || {}).b).filter(Boolean))].join('، ') }; }) };
 }
-/* lab4Pats layer 1 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+/* lab4Pats layer 1 (was lab/employee-order-access.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
 async function lab4Pats(db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return lab4Pats__0.apply(this, arguments); }
 async function lab4Find__0(db, req) {
   const raw = String(req.q || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/^#/, '').trim(), q = tcut(raw, 40);
@@ -53,7 +53,7 @@ async function lab4Find__0(db, req) {
   const { results } = await db.prepare(`SELECT l.*, p.data AS pdata, p.pros AS ppros FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.no=? OR l.name LIKE ? ORDER BY l.created DESC LIMIT 40`).bind(n, '%' + q + '%').all();
   return { ok: true, items: results.map(l4Item) };
 }
-/* lab4Find layer 1 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+/* lab4Find layer 1 (was lab/employee-order-access.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
 async function lab4Find(db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return lab4Find__0.apply(this, arguments); }
 /* «رزین پیچ‌شونده» tab: fixed short process (owner): اسکن کیلینیک → طراحی رزین → پرینت رزین → رزین پیچ شونده → QC → ارسال به کلینیک */
 const L4_RS = 990001, L4_RS_STEPS = [29, 5, 6, 21, 42, 7];
@@ -80,6 +80,6 @@ async function lab4Start__0(db, req) {
   if (!req.wt && !req.proc && !fromSet) { const l = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid || '')).first(); const f = l ? (parse(l.data, {}) || {}).for : ''; if (l && (!f || f === 'tryin' || !L4_FOR.includes(f))) req = Object.assign({}, req, { wt: L4_RS }); }
   return labStart(db, req);
 }
-/* lab4Start layer 1 (was lab/148-m40-a-plain-lab-employee-not.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
+/* lab4Start layer 1 (was lab/employee-order-access.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
 async function lab4Start(db, req) { if (req && !req._m40in) { const me = await m40Me(db, req); if (me && !(await l15New(db, me, req.lid))) return M40_NO; } return lab4Start__0.apply(this, arguments); } /* lab15 #2 */
 

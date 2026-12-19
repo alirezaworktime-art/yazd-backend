@@ -685,7 +685,7 @@ async function handle__0(req, env) {
   }
 }
 /* handle: patch removal — the 7 later layers follow in run order (innermost first) as handle__1 … handle__6; the last (outermost) keeps the name handle */
-/* handle layer 1: fix7b W1 (was surgery/065-fix7b-surgery-day-discharge-follow-ups.js) */
+/* handle layer 1: fix7b W1 (was surgery/discharge-and-follow-ups.js) */
 async function handle__1(req, env) {
   if (req && typeof req === 'object') req._fx7acks = [];
   const out = await handle__0.apply(this, arguments);
@@ -693,13 +693,13 @@ async function handle__1(req, env) {
     if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(env.DB, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } } }
   return out;
 }
-/* handle layer 2: fix7c (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* handle layer 2: fix7c (was prosthesis/prosthesis-lab-flow.js) */
 async function handle__2(req, env) {
   const out = await handle__1.apply(this, arguments);
   try { if (out && out.ok !== false && req && ['bookLost', 'undecidedSet', 'undecided', 'bookUndo', 'queueReopen', 'confirm'].includes(req.action)) { const id = String(req.id || (req.record && req.record.id) || (out && out.id) || ''); if (id) await f7cLostSync(env.DB, id); } } catch (e) { console.error('fix7c lost', e && e.message); }
   return out;
 }
-/* handle layer 3: m40 (was lab/148-m40-a-plain-lab-employee-not.js) */
+/* handle layer 3: m40 (was lab/employee-order-access.js) */
 /* work list: only my open orders, without money */
 async function handle__3(req, env) {
   if (req && typeof req === 'object') delete req._m40in;
@@ -708,14 +708,14 @@ async function handle__3(req, env) {
     r.items = r.items.filter(x => !['done', 'cancel'].includes(x.st) && ((r.me.nw && L15_NEW.includes(x.st)) || (x.steps || []).some(s => (s.st === 'pend' || s.st === 'acc') && (s.asg === id || s.acc_by === id)))).map(x => Object.assign({}, x, { data: m40Data(x.data), log: m40Log(x.log) })); r.m40 = 1; } }
   catch (e) { console.error('m40 list', e && e.message); if (req && req.action === 'labList' && r && m40Plain(r.me)) return { ok: false, error: 'فهرست کارها آماده نشد. دوباره تلاش کنید.' }; }
   return r; }
-/* handle layer 4: m41b (was archive/149-m41b-a-paper-file-whose-earlier.js) */
+/* handle layer 4: m41b (was archive/paper-file-credit-balance.js) */
 async function handle__4(req, env) { try { if (env && env.DB && req && req.password) await m41bMig(env.DB); } catch (e) { } return handle__3.apply(this, arguments); }
-/* handle layer 5: m42 (was auth/150-m42-clinic-staff-accounts-one-person.js) */
+/* handle layer 5: m42 (was auth/multi-role-login.js) */
 /* ping tells the page which roles this person holds */
 async function handle__5(req, env) { const r = await handle__4.apply(this, arguments);
   try { if (req && req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; } } catch (e) { }
   return r; }
-/* handle layer 6: m42d (was surgery/151-m42d-the-surgery-assistant-may-correct.js) */
+/* handle layer 6: m42d (was surgery/assistant-correction.js) */
 async function handle__6(req, env) { let pre = null, id = '';
   try { if (req && (req.action === 'surgSave' || req.action === 'surgEdit') && env && env.DB && typeof req.id === 'string' && req.id && req.id.length < 80) { id = req.id; await m42dInit(env.DB); pre = await m42dSnap(env.DB, id); } } catch (e) { console.error('m42d pre', e && e.message); pre = null; }
   const r = await handle__5.apply(this, arguments);
@@ -726,7 +726,7 @@ async function handle__6(req, env) { let pre = null, id = '';
       db.prepare('DELETE FROM surg_snap WHERE at<?').bind(new Date(Date.now() - 7 * 864e5).toISOString())]); } }
   catch (e) { console.error('m42d snap', e && e.message); }
   return r; }
-/* handle layer 7 (last, keeps the name): who1 (was auth/189-who1-recorder.js) */
+/* handle layer 7 (last, keeps the name): who1 (was auth/record-author-stamp.js) */
 /* outermost layer of handle: drop session keys sent in the body, refuse «خودکار» from the page, keep the page's own name as a claim */
 async function handle(req, env) {
   if (req && typeof req === 'object') { delete req._role; delete req._user; delete req._whoClaim;

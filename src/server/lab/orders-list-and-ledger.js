@@ -280,7 +280,7 @@ async function lab6__0(db, req, role, me, sup) {
     await db.prepare('INSERT INTO lab_pay (id,acct,day,amount,method,note,by,created,del,type,chq,chqday,fac) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)').bind(uuid(), a.id, isDay(req.day) ? req.day : tehranDay(), amt, T[type], tcut(req.note, 200), tcut(me.name, 60), now, type, l6Q(req.chq) || null, isDay(req.chqday) ? req.chqday : null, req.fac ? String(req.fac) : null).run(); return { ok: true }; }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-/* lab6 layer 1 (was prosthesis/066-fix7c-prosthesis-and-lab-flow-journey.js) */
+/* lab6 layer 1 (was prosthesis/prosthesis-lab-flow.js) */
 /* A9: a deleted order is not restored over a newer order or a finished case */
 async function lab6(db, req, role, me, sup) {
   if (String(req.op || '') === 'undel' && sup) {
