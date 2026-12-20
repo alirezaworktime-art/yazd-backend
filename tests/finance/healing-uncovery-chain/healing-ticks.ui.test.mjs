@@ -49,6 +49,15 @@ try {
   const pc = await login('consultant'); s = await pc.evaluate(async id => { const j = await api('get', { id }); const r = fromDoc(id, j.data); const hh = cl15Heal(r); return { hh, line: implantOnlyHealingLine(r) } }, g);
   ok(s.hh && s.hh.n === 4 && s.hh.amt === 4000000 && /امانت هیلینگ/.test(s.line), 'plan: overdenture healing estimate 4 × 1,000,000 (outside the treatment cost)', s);
   await pc.context().close();
+  /* the consultant's form of an overdenture plan (not «فقط پایه»): the estimate line under the overdenture card, laid out cleanly */
+  const fp = await h.add('بیمار اوردنچر طرح'); await h.plan(fp, 'بیمار اوردنچر طرح'); setData(fp, d => { d.s.imp.sel = []; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['U:4'] }); });
+  for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 800 }]]) {
+    const pf = await login('consultant', vp); await pf.evaluate(async id => { openForm(await fetchRecord(id)) }, fp); await W(1500);
+    s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'), c = e && e.closest('[data-sec]'); if (!e) return { none: 1 }; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), q = c.getBoundingClientRect();
+      return { sec: c.dataset.sec, txt: e.textContent.replace(/\s+/g, ' ').slice(0, 160), n: e.querySelector('[data-cl15h="n"]').placeholder, over: r.left < q.left - 1 || r.right > q.right + 1, sw: document.documentElement.scrollWidth, vw: innerWidth } });
+    ok(s.sec === 'ovd' && s.n === '۴' && !s.over && s.sw <= s.vw + 1, tag + ': consultant form — overdenture healing estimate (4 bases) inside the overdenture card', s);
+    await W(300); const e = await pf.$('#cl15Heal'); if (e && process.env.OUT) await e.screenshot({ path: process.env.OUT + '/td3-ovd-plan-' + tag + '.png' });
+    await pf.context().close(); }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
