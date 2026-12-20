@@ -89,6 +89,7 @@ async function setSettings__0(db, s, role) {
     recep: Array.isArray(s.recep) ? s.recep.map(x => tcut(x, 60)).filter(Boolean).slice(0, 30) : (cur.recep || []),
     holidays: Array.isArray(s.holidays) ? s.holidays.map(x => String(x || '').trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(0, 60) : (cur.holidays || []), /* ex1 */
     docs: Array.isArray(s.docs) ? s.docs.map(x => tcut(x, 80)).filter(Boolean).slice(0, 30) : (cur.docs || []),
+    nonClin: Array.isArray(s.nonClin) ? s.nonClin.map(x => tcut(x, 80)).filter(Boolean).slice(0, 30) : (cur.nonClin || []),
     consent: s.consent !== undefined ? tcut(s.consent, 6000) : (cur.consent || ''),
     cons2: s.cons2 && typeof s.cons2 === 'object' ? Object.fromEntries(['ext', 'nerve', 'sed', 'minor'].map(k => [k, tcut(s.cons2[k], 2000)])) : (cur.cons2 || null), /* cons2 */
     cap: s.cap !== undefined ? Math.max(0, Math.min(50, parseInt(toEnD(s.cap), 10) || 0)) : (cur.cap || 0) };

@@ -24,5 +24,7 @@ const DEFAULT_SETTINGS = {
   recipient: '',
   clinic: 'کلینیک دندانپزشکی شهید رهنمون',
   doctor: 'دکتر سید مجتبی علویکیا · جراح فک و صورت',
-  phone: '۰۹۱۲۰۰۰۰۰۰۱ (منتظری)'
+  phone: '۰۹۱۲۰۰۰۰۰۰۱ (منتظری)',
+  /* names left out of the GBR, surgery-service and prosthesis doctor lists (the manager edits the list in settings) */
+  nonClin: ['آقای آسایش', 'آقای کارگر']
 };
