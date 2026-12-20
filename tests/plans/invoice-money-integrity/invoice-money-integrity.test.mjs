@@ -45,7 +45,7 @@ try {
   const shot = (p, n) => p.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m1-' + n + '.png' });
   const cons = await login('consultant'), surg = await login('surgery'), staff = await login('staff');
   /* the surgery tablet's own numbers (as surgCommit) for a session of the given teeth of the plan; and the full-record count of the consultant page */
-  const DAY0 = 29800000; /* td1 #15 (main): the recorded session on its day at the patient's plan tariff — 2 implants × 14,500,000 + the extraction (td2: «نسج سخت 1», seed 800,000 toman) */
+  const DAY0 = 30800000; /* td1 #15 (main): the recorded session on its day at the patient's plan tariff — 2 implants × 14,500,000 + the extraction (td2: «نسج سخت 1», seed 800,000 toman) + td3 #16: uncovery × 2 implants at the plan tariff 500,000 */
   const tab = (id, teeth) => surg.p.evaluate(async ([id, teeth]) => { const j = await api('queue', { ver: '', qh: '' }); const x = (j.items || []).find(i => i.id === id); const rec = fromDoc(id, x.data);
     const st = sessionStart(rec.s, []); const imp = {}; Object.keys(st.R.imp.sel).forEach(k => { if (!st.R.imp.sel[k]) return; if (teeth && !teeth.includes(k)) { st.R.imp.sel[k] = false; return; } imp[k] = { b: 'IZEN', g: rec.brand, d: '4', l: '10', ht: 'heal', rs: 'new' }; });
     const ses = { s: secDoc(st.R), imp }; const a0 = surgActual(rec, [ses]); const on = typeof discOn === 'function' && discOn(rec);
@@ -94,7 +94,7 @@ try {
     const m = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { day: h.today(), plan: id, lines: [{ svc: ct.id, qty: 1, payee: clinic(), init: clinic() }], pays: [] } }); ok(m.ok, '#2 reception saves its own invoice of today first', m);
     const man0 = inv(id)[0]; await h.must('surgery', 'surgSave', surgQ(id)); const L = inv(id), man = L.find(v => v.id === man0.id), au = L.filter(v => v.by === 'خودکار' && v.st === 'ok');
     ok(man && man.total === man0.total && JSON.stringify(man.lines) === JSON.stringify(man0.lines) && man.by === 'منشی', '#2 the person\'s invoice is not touched', man);
-    ok(au.length === 1 && au[0].total === DAY0 && au[0].lines.length === 3 && !au[0].lines.some(l => l.svc === ct.id), '#2 the surgery of the same day is on a separate automatic invoice (3 lines, ' + DAY0 + ')', au.map(v => [v.total, v.lines.map(l => l.name)]));
+    ok(au.length === 1 && au[0].total === DAY0 && au[0].lines.length === 4 && !au[0].lines.some(l => l.svc === ct.id), '#2 the surgery of the same day is on a separate automatic invoice (4 lines, ' + DAY0 + ')', au.map(v => [v.total, v.lines.map(l => l.name)]));
     /* the accountant corrects that automatic invoice (it becomes a person's invoice); later work of the day goes on a new automatic one, once */
     const a = au[0]; const e = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: id, lines: a.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk })), discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
     const before = inv(id).filter(v => v.st === 'ok'); ok(e.ok && before.every(v => v.by !== 'خودکار'), '#2 accountant\'s correction: no automatic invoice left that day', before.map(v => v.by));
@@ -347,7 +347,7 @@ try {
     r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: c.day, plan: id2, lines: [{ svc: x3.id, payee: docP(), qty: 1, price: 5 }], pays: [] } });
     ok(r.ok === false, '#4 reception cannot add an invoice of a past day', r);
     r = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: c.id, day: c.day, plan: id2, lines: C, discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
-    ok(r.ok && inv(id2).find(v => v.id === c.id).total === 3000, '#4 the accountant keeps the right to correct a past invoice', r);
+    ok(r.ok && inv(id2).find(v => v.id === c.id).total === C.reduce((s, l) => s + 1000 * l.qty, 0) /* td3: uncovery × 2 */, '#4 the accountant keeps the right to correct a past invoice', r);
     await h.travel(-40);
   });
 

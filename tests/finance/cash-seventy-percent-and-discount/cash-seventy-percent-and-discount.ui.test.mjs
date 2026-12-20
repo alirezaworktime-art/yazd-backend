@@ -1,4 +1,5 @@
-// cash-seventy-percent-and-discount.ui.test.mjs (UI): td2 #7 option 3 — «تعیین تکلیف مالی» (opened from «بیشتر» of the booking card, #11) shows the 30% of the surgery part still owed, not settled;
+// cash-seventy-percent-and-discount.ui.test.mjs (UI): td2 #7 option 3 — «تعیین تکلیف مالی» (opened from «بیشتر» of the booking card, #11) shows the 30% of the surgery part, not settled —
+// td3 #14: due on the uncovering / impression day, not today (badge «بعداً», cash field 0, header «امروز بدهی ندارد» + the 30% line);
 // #9 the file header shows «بدهکار» for reception and nothing for the surgery login; the card badge; #8 the invoice form shows the «تخفیف نقدی» row.
 // Desktop and phone screenshots (OUT=<dir>). Run: WORKER=<bundle> node cash-seventy-percent-and-discount.ui.test.mjs
 import { createRequire } from 'node:module';
@@ -18,29 +19,29 @@ try {
   for (const [vp, tag] of [[null, 'desk'], [{ width: 390, height: 844 }, 'phone']]) {
     const p = await login('staff', vp); await p.evaluate(() => pollQ(true)); await W(2500);
     s = await p.evaluate(() => [...document.querySelectorAll('.mqi')].map(x => { const b = x.querySelector('.rcmb'); return b ? b.textContent : '' }).filter(Boolean));
-    ok(s.some(t => /بدهکار ۹٬۰۰۰٬۰۰۰/.test(t)), tag + ' #9 the «صف من» card shows «بدهکار ۹٬۰۰۰٬۰۰۰»', s);
+    ok(s.some(t => /بعداً ۹٬۰۰۰٬۰۰۰/.test(t)) && !s.some(t => /بدهکار/.test(t)), tag + ' #14 the «صف من» card shows «بعداً ۹٬۰۰۰٬۰۰۰», not «بدهکار»', s);
     if (OUT) await p.screenshot({ path: OUT + '/td2-myq-' + tag + '.png', fullPage: true });
     await p.evaluate(() => goTile('surg')); await W(1500);
-    s = await p.evaluate(id => { const b = [...document.querySelectorAll(`details.more [data-td2more][data-p4rest="${id}"]`)].find(x => x.closest('.item').offsetParent), card = b && b.closest('.item'); return { has: !!b, txt: b && b.textContent, badge: card && card.querySelector('.rcmb') ? card.querySelector('.rcmb').textContent : '' } }, c);
+    s = await p.evaluate(id => { const b = [...document.querySelectorAll(`details.more [data-settlemenu][data-p4rest="${id}"]`)].find(x => x.closest('.item.task') && x.closest('.item').offsetParent), card = b && b.closest('.item'); return { has: !!b, txt: b && b.textContent, badge: card && card.querySelector('.rcmb') ? card.querySelector('.rcmb').textContent : '' } }, c);
     ok(s.has && s.txt === 'تعیین تکلیف مالی', tag + ' #11 «بیشتر» of the booking card has «تعیین تکلیف مالی»', s);
-    ok(/بدهکار ۹٬۰۰۰٬۰۰۰/.test(s.badge), tag + ' #7 the card badge shows the 30% still owed', s);
-    await p.evaluate(id => { const b = [...document.querySelectorAll(`details.more [data-td2more][data-p4rest="${id}"]`)].find(x => x.closest('.item').offsetParent); b.closest('details').querySelector('summary').click(); b.closest('.item').scrollIntoView({ block: 'center' }) }, c); await W(500);
+    ok(/بعداً ۹٬۰۰۰٬۰۰۰/.test(s.badge), tag + ' #14 the card badge shows the 30% as owed later', s);
+    await p.evaluate(id => { const b = [...document.querySelectorAll(`details.more [data-settlemenu][data-p4rest="${id}"]`)].find(x => x.closest('.item.task') && x.closest('.item').offsetParent); b.closest('details').querySelector('summary').click(); b.closest('.item').scrollIntoView({ block: 'center' }) }, c); await W(500);
     if (OUT) await p.screenshot({ path: OUT + '/td2-menu-' + tag + '.png' });
-    s = await p.evaluate(id => { const m = document.querySelector(`details.more[open] [data-td2more][data-p4rest="${id}"]`).closest('.menu'), r = m.getBoundingClientRect(); return { r: r.right, l: r.left, w: window.innerWidth } }, c); ok(s.l >= 0 && s.r <= s.w + 1, tag + ' the open menu stays on screen', s);
-    { const bt = p.locator(`details.more[open] [data-td2more][data-p4rest="${c}"]`); ok(await bt.isVisible(), tag + ' #11 the menu item is visible in the open «بیشتر»', 0); await bt.click(); } await W(3500);
+    s = await p.evaluate(id => { const m = document.querySelector(`details.more[open] [data-settlemenu][data-p4rest="${id}"]`).closest('.menu'), r = m.getBoundingClientRect(); return { r: r.right, l: r.left, w: window.innerWidth } }, c); ok(s.l >= 0 && s.r <= s.w + 1, tag + ' the open menu stays on screen', s);
+    { const bt = p.locator(`details.more[open] [data-settlemenu][data-p4rest="${c}"]`); ok(await bt.isVisible(), tag + ' #11 the menu item is visible in the open «بیشتر»', 0); await bt.click(); } await W(3500);
     s = await p.evaluate(() => { const sh = document.getElementById('pcSheet'), n = document.getElementById('pl11Note'); return { open: sh && !sh.hidden, note: n ? n.textContent.replace(/\s+/g, ' ') : '', cash: (document.getElementById('pc_cash') || {}).value, part: PC && PC.part } });
     ok(s.open, tag + ' #11 the menu item opens the same «دریافت نقد و چک‌ها» sheet', s);
-    ok(/مانده‌ی پارت جراحی ۹٬۰۰۰٬۰۰۰ تومان — تا روز قالب‌گیری/.test(s.note) && /تسویه نشده/.test(s.note) && s.cash === '۹٬۰۰۰٬۰۰۰', tag + ' #7 the sheet shows the remaining 30% of the surgery part as owed (cash field 9,000,000)', s);
+    ok(/مانده‌ی پارت جراحی ۹٬۰۰۰٬۰۰۰ تومان — تا روز آنکاوری\/قالب‌گیری/.test(s.note) && /تسویه نشده/.test(s.note) && s.cash === '۰', tag + ' #14 the sheet shows the remaining 30% (until the uncovering day), today\'s cash 0', s);
     await p.evaluate(() => document.querySelector('#pl11Pt [data-pl11pt="b"]').click()); await W(500);
     s = await p.evaluate(() => ({ note: document.getElementById('pl11Note').textContent.replace(/\s+/g, ' '), cash: document.getElementById('pc_cash').value }));
-    ok(/پارت پروتز: مانده ۲۱٬۰۰۰٬۰۰۰ تومان/.test(s.note) && s.cash === '۳۰٬۰۰۰٬۰۰۰', tag + ' #7 «هر دو»: surgery rest + prosthesis part (no 0 left)', s);
+    ok(/پارت پروتز: مانده ۲۱٬۰۰۰٬۰۰۰ تومان/.test(s.note) && s.cash === '۲۱٬۰۰۰٬۰۰۰', tag + ' #14 «هر دو»: the prosthesis part only (the 30% waits)', s);
     await p.evaluate(() => document.querySelector('#pl11Pt [data-pl11pt="s"]').click()); await W(400);
     ok(!(await inside(p, '#pl11Note, #pl11Pt')).length, tag + ' the note stays inside the sheet', await inside(p, '#pl11Note'));
     await shot(p, '#pcSheet .card, #pcSheet > div, #pcSheet', 'td2-sheet-' + tag);
     await p.evaluate(() => { document.getElementById('pcSheet').hidden = true; PC = null }); await W(300);
     await p.evaluate(id => openFile(id), c); await W(3500);
-    s = await p.evaluate(() => { const x = document.querySelector('#pfBody .pf-head .td2ow'); return { t: x ? x.textContent : '', cls: x ? x.className : '' } });
-    ok(/بدهکار ۹٬۰۰۰٬۰۰۰ تومان/.test(s.t) && /\bd\b/.test(s.cls), tag + ' #9 the file header shows «بدهکار ۹٬۰۰۰٬۰۰۰ تومان»', s);
+    s = await p.evaluate(() => { const x = document.querySelector('#pfBody .pf-head .td2ow'), l = document.querySelector('#pfBody .pf-head .owel'); return { t: x ? x.textContent : '', cls: x ? x.className : '', l: l ? l.textContent.replace(/\s+/g, ' ') : '' } });
+    ok(/امروز بدهی ندارد/.test(s.t) && /۳۰٪ پارت جراحی — تا روز آنکاوری\/قالب‌گیری: ۹٬۰۰۰٬۰۰۰ تومان \(بدهی امروز نیست\)/.test(s.l), tag + ' #14 the file header: no debt today, the 30% listed with when it is due', s);
     ok(!(await inside(p, '#pfBody .pf-head .td2ow')).length, tag + ' the header amount stays inside the header', 0);
     await shot(p, '#pfBody .pf-head', 'td2-head-' + tag);
     await p.context().close();
