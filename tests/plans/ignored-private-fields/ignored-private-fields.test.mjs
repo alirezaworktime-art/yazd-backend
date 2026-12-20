@@ -92,8 +92,11 @@ try {
   await blk('rcm', async () => {
     const pre = async nm => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); return id };
     const a = await pre('آزمایشی زوج الف'), b = await pre('آزمایشی زوج ب'), jid = 'jid' + uuid().replace(/-/g, '').slice(0, 14);
-    let r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows: [{ kind: 'chq', amount: 10000000, sh: [4000000, 6000000], due: h.today(), no: '1234567890123457', bank: 'ملی', ctype: 'sayad', payee: 'مریم بیرجندی' }], by: 'م', sendId: uuid() });
-    ok(r && r.ok && r.n === 2, 'one joint cheque = two shares', r);
+    /* owner 2026-12-20: the split is computed (the first file's surgery part first): leave 4,000,000 of it open so the cheque splits 4M / 6M */
+    const ow = (await h.call('staff', 'rcmJoint', { op: 'bal', ids: [a, b] })).files[0].sOwe;
+    await h.must('consultant', 'payAdd', { id: a, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: ow - 4000000, by: 'م', note: '' }, sendId: uuid() });
+    let r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows: [{ kind: 'chq', amount: 10000000, due: h.today(), no: '1234567890123457', bank: 'ملی', ctype: 'sayad', payee: 'مریم بیرجندی' }], by: 'م', sendId: uuid() });
+    ok(r && r.ok && r.n === 2 && r.sa === 4000000 && r.sb === 6000000, 'one joint cheque = two shares (4,000,000 / 6,000,000)', r);
     const ga = h.sql(`select * from pays where plan='${a}' and kind='chq'`)[0], gb = h.sql(`select * from pays where plan='${b}' and kind='chq'`)[0];
     const st = id => h.sql(`select st from pays where id='${id}'`)[0].st;
     ok(ga && gb && ga.grp && ga.grp === gb.grp, 'the two shares carry the same group', { ga, gb });

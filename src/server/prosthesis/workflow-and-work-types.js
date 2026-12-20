@@ -605,7 +605,7 @@ async function backupAll(db) {
 }
 /* audit2 #9: the schema a restore needs before its rows go in — every table and added column (schema only: no one-time data migration whose kv flag would then skip the restored rows) */
 async function bkInit(db) {
-  for (const f of [finInit, ocInit, oc2Init, oc3Init, l5Init, l6Init, l8Init, lab4Init, xl3Init, fxInit, m33Init, m42Init, m42dInit, m43Init, lfInit, ap1Init, arc6Init, m1Init /* audit2 M1 review: fin_inv.cov */]) { try { await f(db); } catch (e) { console.error('bkInit', f.name, e && e.message); } }
+  for (const f of [finInit, ocInit, oc2Init, oc3Init, l5Init, l6Init, l8Init, lab4Init, xl3Init, fxInit, m33Init, m42Init, m42dInit, m43Init, lfInit, ap1Init, arc6Init, m1Init /* audit2 M1 review: fin_inv.cov */, payFixInit /* payment corrections: pays.ed, pays.grp, pay_hist, joint_pay */]) { try { await f(db); } catch (e) { console.error('bkInit', f.name, e && e.message); } }
   for (const [t, c] of [['pays', 'meth'], ['pays', 'acct'], ['pays', 'payee'], ['pays', 'ctype'], ['lab_acct', 'ext']]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`).run(); } catch (e) { } }
 }
 /* audit2 #9: lab file chunks in (fid, i) order up to a size budget; next = the cursor of the last chunk taken when more are left (backup part 'fchunk' goes on from it).
