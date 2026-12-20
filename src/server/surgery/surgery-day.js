@@ -98,6 +98,9 @@ async function surgSave0(db, req) {
      page / offline queue saved before) is worked out here */
   if (req._role === 'surgery' && !req.pm && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
     sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + sgUncAdj(parse(o.data, {}) || {}, sg.sessions, cq))); sg.est = 1; }
+  /* td3 #12: the prosthesis part inside «actual» (the sessions carry the plan's crowns too, priced by the page); the settlement of a surgery not
+     finished yet asks only for the rest (finance/patient-balance surgeryDoneCost). A request without it (an older page) leaves it out: the old rule. */
+  { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — sgRemoved looks only at the sessions after it */
