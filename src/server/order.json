@@ -53,6 +53,7 @@
     "finance/double-entry-accounting.js",
     "finance/catalog-and-settings.js",
     "finance/visit-invoices.js",
+    "finance/reimplant-half-tariff.js",
     "finance/money-movements.js",
     "finance/finance-reports.js",
     "finance/payroll.js",
