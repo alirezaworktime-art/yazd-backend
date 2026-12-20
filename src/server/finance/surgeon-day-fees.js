@@ -17,11 +17,11 @@ const td2Surg = () => TD2_SURG || TD2_SURG0;
 async function td2Ext(db, plan, day) {
   try { if (!(day >= await m1From(db))) return TD2_EXT_OLD; /* a day before the work identities: as it was */
     const c = normN(TD2_EXT_OLD), LG = await wkuGet(db, plan, day);
-    if (Object.values(LG).some(W => Object.values(W || {}).some(u => u && u.wkc === c))) return TD2_EXT_OLD;
+    if (Object.entries(LG).some(([wk, W]) => !String(wk).includes(EXI_K) && Object.values(W || {}).some(u => u && u.wkc === c))) return TD2_EXT_OLD; /* an EXT IMPLANT work (.ei) is not an extraction */
     const ids = new Set((await db.prepare('SELECT id, name FROM fin_svc').all()).results.filter(x => normN(x.name) === c).map(x => x.id));
     const V = (await db.prepare('SELECT lines, m1a FROM fin_inv WHERE plan=? AND day=?').bind(String(plan), String(day)).all()).results;
     for (const v of V) { const m = v.m1a ? parse(v.m1a, null) : null; const L = [].concat(parse(v.lines, []) || [], m && Array.isArray(m.lines) ? m.lines : []);
-      if (L.some(z => z && (z.wkc === c || ids.has(z.svc)))) return TD2_EXT_OLD; }
+      if (L.some(z => z && !String(z.wkb || '').includes(EXI_K) && !String(z.wk || '').includes(EXI_K) && (z.wkc === c || ids.has(z.svc)))) return TD2_EXT_OLD; }
     return TD2_EXT; } catch (e) { console.error('td2 ext', e && e.message); return TD2_EXT_OLD; } }
 /* the extraction tariff of the settings (what the plan form prices an extraction at) */
 async function td2ExtP(db) { try { const s = await settings(db); return m14N((((s || {}).prices || {}).ext || {}).price) || ''; } catch (e) { return ''; } }

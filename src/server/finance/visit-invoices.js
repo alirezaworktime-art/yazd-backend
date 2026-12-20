@@ -568,10 +568,13 @@ function td2GbrClean(ses) { try { const x = ses && ses.s && typeof ses.s === 'ob
    (so it is never billed twice) and a lasting warning names it — the manual fix (owner «هشدار + اصلاح دستی»). A new implant of a tooth: the same; a
    re-implant after a failure (rs ≠ new) is a deliberate second fixture and stays. The same work of the tooth on an EARLIER day: billed as recorded, only a
    warning (owner, 2026-12-14: «فقط هشدار»). a2Dedup(sg, day) → { M: session → its copy without the repeats, W: warnings }; a pure function of the record. */
-const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'نسج سخت (کشیدن دندان)', pon: 'پوینتیک' };
+const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'نسج سخت (کشیدن دندان)', pon: 'پوینتیک', exi: 'EXT IMPLANT' };
 /* verifier round 1 (F1): the repeat a person's form holds is the one that stays (so the form never holds a work the day left out while the other
    session's copy is billed again); held: the work ids the live forms of the day link (a2Held). Each section's work code as finSuggest names it. */
-const A2_SVC = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز 1' : 'سینوس بسته', alv: () => 'آلوئولوپلاستی', fgg: () => 'FGG', surg: () => 'دندان نهفته', ext: () => 'EXT IMPLANT', pon: () => 'پوینتیک' };
+const A2_SVC = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز 1' : 'سینوس بسته', alv: () => 'آلوئولوپلاستی', fgg: () => 'FGG', surg: () => 'دندان نهفته', ext: () => 'EXT IMPLANT', pon: () => 'پوینتیک', exi: () => 'EXT IMPLANT' };
+/* EXT IMPLANT (extraction with immediate implant, owner 2026-12-20) shares the service name of the older extraction code: its work is told apart by the
+   key part «.ei» right after the session key (exiKb), never stripped by a2Base */
+const EXI_K = '.ei', exiKb = (sk, kb) => sk + EXI_K + String(kb || sk).slice(String(sk).length);
 const a2Base = w => String(w || '').replace(/#\d+$/, '').replace(/(\.(x|k)[0-9a-z]*)+$/, ''); /* verifier round 2 (F5): every per-doctor / per-kind part */
 /* verifier round 3 (F6): how many units the live forms hold of each work (lines + free marks), by its base id */
 async function a2Held__0(db, plan, day) { const H = new Map(); try { (await db.prepare("SELECT lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), String(day)).all()).results
@@ -585,7 +588,7 @@ function a2Dedup(sg, day, held) {
   const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]), lbl = k => fa(String(k).replace(/^[ocw]:?/, '')), jd = ses => { try { return ux2J(tehranDay(ses.at)); } catch (e) { return tehranDay(ses.at); } };
   const S = (sg && sg.sessions) || [], keysOf = ses => { const R = []; Object.entries((ses && ses.imp) || {}).forEach(([k, m]) => { if (!m || !XL_RS[m.rs] || m.rs === 'new') R.push(['imp', 'sel', k]); });
     const X = (ses && ses.s) || {}; Object.keys(A2_SEC).forEach(id => { const x = X[id]; if (!x) return; ['sel', 'isel'].forEach(f => on(x[f]).forEach(k => R.push([id, f, k]))); }); return R; };
-  const wkOf = (id, k, ses) => id === 'imp' ? ['t:' + k + '@' + wkSK(ses)] : [A2_SVC[id](k)].concat(id === 'gbr' ? [TD1_STAR] : []).map(n => 's:c' + wkH(normN(n)) + '@' + wkSK(ses)); /* verifier round 2 (F4): a starred GBR is the same tooth */
+  const wkOf = (id, k, ses) => id === 'imp' ? ['t:' + k + '@' + wkSK(ses)] : [A2_SVC[id](k)].concat(id === 'gbr' ? [TD1_STAR] : []).map(n => 's:c' + wkH(normN(n)) + '@' + wkSK(ses) + (id === 'exi' ? EXI_K : '')); /* verifier round 2 (F4): a starred GBR is the same tooth */
   /* owner decision 2026-12-14 («تعداد فک»): a jaw count (jc U / L, no tooth) of the same section in two sessions of the same day may be a repeat — both are
      billed (nothing is lost) and a lasting warning asks the accountant to check */
   const JC = {}; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const X = ses.s || {};
@@ -655,6 +658,7 @@ async function finSuggest0__0(db, req) {
     const td1U = id => { const x = S[id]; if (!x) return 0; const on = v => Array.isArray(v) ? v.length : Object.values(v || {}).filter(Boolean).length; return cnt(id) + on(x.isel); }; /* units of a section: teeth / quadrants / areas (+ jaw counts) */
     sinW(/^o/).forEach(([w, q]) => add('سینوس باز 1', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'o'))); sinW(/^c/).forEach(([w, q]) => add('سینوس بسته', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'c')));
     td1Shares(ses, 'alv', td1U('alv'), surgeon, payee).forEach(([w, q]) => add('آلوئولوپلاستی', q, w, 'آلوئولوپلاستی', kbOf(w), wpOf(w), TP('alv'))); td1Shares(ses, 'fgg', td1U('fgg'), surgeon, payee).forEach(([w, q]) => add('FGG', q, w, 'FGG', kbOf(w), wpOf(w), TP('fgg')));
+    td1Shares(ses, 'exi', td1U('exi'), surgeon, payee).forEach(([w, q]) => add('EXT IMPLANT', q, w, 'EXT IMPLANT (کشیدن و کاشت فوری)', M1D ? exiKb(sk, kbOf(w)) : kbOf(w), wpOf(w), TP('exi'))); /* each tooth at the plan's EXT IMPLANT tariff; the implant of the tooth is its own line */
     { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
       for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); td1Shares(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w) + (M1D ? '.k' + kd : ''), wpOf(w), TP('surg', kd))); } /* merge review: each kind its own work (a canine never takes a wisdom tooth's recorded unit) */
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); td1Shares(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
