@@ -87,7 +87,7 @@ try {
     await p.screenshot({ path: path.join(SHOT, 'timeline-1300.png') });
     // price column: lines wider than the column are fitted; lines that fit are unchanged
     const pf = await p.evaluate(() => { const L = [{ t: 'آنکاوری (پارت جراحی): ۲ × ۵۰۰,۰۰۰ = ۱,۰۰۰,۰۰۰', c: '#444', s: 17 }, { t: '۲ دندان با ایمپلنت همین طرح (روکش در ایمپلنت حساب شد)', c: '#444', s: 16 }, { t: '۱,۰۰۰', b: 1 }]; const o = priceFit(L), c = document.createElement('canvas').getContext('2d');
-      return { n: o.length, same: o[o.length - 1] === L[2], fit: o.every(x => Wd(c, x.t, { s: x.s || 20, w: x.b ? 800 : 400 }) <= C.priceW - 28), min: Math.min(...o.map(x => x.s || 20)) } });
+      return { n: o.length, same: o[o.length - 1] === L[2], fit: o.every(x => measurePdfTextWidth(c, x.t, { s: x.s || 20, w: x.b ? 800 : 400 }) <= C.priceW - 28), min: Math.min(...o.map(x => x.s || 20)) } });
     ok(pf.fit && pf.same && pf.min >= 15 && pf.n >= 3, 'price column: every line fits the column (min 15px), a line that fits is the same object', pf);
     await c.close() }
 

@@ -1,7 +1,7 @@
 // paper-file-cash-discount.test.mjs (server + page), work item fa1 M-paper-cash — cross-review: m50PayMode («نقدی کامل با ۵٪ تخفیف») is refused after the surgery day (fa1 J);
 // a paper file (fa1 G) with a new confirmed plan (data.fx4c) has the paper course's sessions (s.arc) in its surgery record, but its new plan had no
 // surgery: the whole-plan cash discount must stay possible there (as on origin/main). Only sessions done on the site count for such a file; a file
-// without fx4c keeps every session. The page (m50PmMount, m52Sheet) uses the same rule: after the surgery day the cash chip is not offered.
+// without fx4c keeps every session. The page (mountPaymentModeChips, openSurgeryPartSettlementSheet) uses the same rule: after the surgery day the cash chip is not offered.
 // Run: WORKER=<bundle> node paper-file-cash-discount.test.mjs   (node scripts/run-test.mjs tests/finance/paper-file-cash-discount/paper-file-cash-discount.test.mjs)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';

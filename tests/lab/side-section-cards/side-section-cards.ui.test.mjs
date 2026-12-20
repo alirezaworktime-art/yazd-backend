@@ -10,7 +10,7 @@ await h.must('manager', 'userSave', { u: { name: 'کارمند ساده', role: 
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }); const PE = [];
 const login = async (pw, vw) => { const c = await b.newContext({ viewport: { width: vw, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="lab"]'); await p.fill('#lg_pw', pw); await p.click('#lgGo'); await W(3500); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { p, c } };
-const go = async (p, s) => { await p.evaluate(s => l5Go(s), s); await W(1300) };
+const go = async (p, s) => { await p.evaluate(s => goToLabSection(s), s); await W(1300) };
 const tabs = p => p.evaluate(() => [...document.querySelectorAll('#m39tabs .m39tab')].map(t => t.dataset.l5sec + (t.getAttribute('aria-current') === 'true' ? '*' : '')));
 try {
   let { p, c } = await login(A.PW.lab, 1366);

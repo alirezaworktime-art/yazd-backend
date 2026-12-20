@@ -18,7 +18,7 @@ try {
   const p = await login('surgery');
   ok(await p.evaluate(() => /---------- m47a \(/.test(document.documentElement.innerHTML)), 'm47a marker in the page');
   // ---- 1) work first, then the button, then an empty work order with a file
-  await p.evaluate(id => l5Open(id, 'بیمار دستورکار', ''), p1); await W(1200); let s = await st(p);
+  await p.evaluate(id => openProsthesisSession(id, 'بیمار دستورکار', ''), p1); await W(1200); let s = await st(p);
   ok(s.sheet && s.chart && s.go && !s.form && !s.hd && !s.lab && s.save === 'ثبت جلسه', 'session page: work + chart first, the work order is closed, one button «ثبت جلسه»', s);
   await p.click('[data-pk4t="UR6"]'); await p.click('[data-pk4t="UR5"]'); await p.click('[data-pk4t="UR5"]'); await W(200);
   await p.fill('#ps_note', 'قالب گرفته شد'); await p.click('#m47Go'); await W(500); s = await st(p);
@@ -33,10 +33,10 @@ try {
   ok(pr.sess && pr.sess.length === 1 && pr.sess[0].lid === (L[0] || {}).id && pr.sess[0].pt.UR6 === 'a' && pr.sess[0].note === 'قالب گرفته شد' && pr.stage === 'lab', 'session is in the prosthesis file with its chart', pr.sess);
   const F = L[0] ? h.sql(`select name from lab_file where lab='${L[0].id}'`).map(x => x.name) : []; ok(F.some(n => /m47-scan\.stl/.test(n)) && F.some(n => /^برگه-دستورکار-/.test(n)), 'the uploaded file and the sheet image are with the order', F);
   // ---- 2) session alone
-  await p.evaluate(id => l5Open(id, 'بیمار بی‌سفارش', ''), p2); await W(1200); await p.click('[data-pk4t="LL6"]'); await W(200); await p.click('#pfActs #l5Save'); for (let i = 0; i < 40 && (await st(p)).sheet; i++) await W(250);
+  await p.evaluate(id => openProsthesisSession(id, 'بیمار بی‌سفارش', ''), p2); await W(1200); await p.click('[data-pk4t="LL6"]'); await W(200); await p.click('#pfActs #l5Save'); for (let i = 0; i < 40 && (await st(p)).sheet; i++) await W(250);
   pr = P(p2); ok(labsOf(p2).length === 0 && pr.sess && pr.sess.length === 1 && pr.sess[0].pt.LL6 === 'a', '«ثبت جلسه» stores the session without an order', pr.sess);
   // ---- 3) open, close, open; session checks stay
-  await p.evaluate(id => l5Open(id, 'بیمار کامل', ''), p3); await W(1200); await p.click('#m47Go'); await W(400); await p.click('#pfActs #l5Lab'); await W(600); s = await st(p);
+  await p.evaluate(id => openProsthesisSession(id, 'بیمار کامل', ''), p3); await W(1200); await p.click('#m47Go'); await W(400); await p.click('#pfActs #l5Lab'); await W(600); s = await st(p);
   ok(s.sheet && /پایه \/ پونتیک/.test(s.msg) && labsOf(p3).length === 0, 'the chart of the session is still asked', s);
   await p.click('#m47No'); await W(300); s = await st(p); ok(s.go && !s.form && s.save === 'ثبت جلسه', '«بستن دستورکار» closes it again', s);
   await p.click('[data-pk4t="UL1"]'); await W(200); await p.click('#m47Go'); await W(400); s = await st(p); ok(s.base === 'UL1', 'chart → sheet on reopen', s);

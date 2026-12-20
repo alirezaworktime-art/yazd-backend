@@ -196,23 +196,23 @@ try {
     const { p } = await login('surgery');
     const N2 = ['آزمایشی صفحه یک', 'آزمایشی صفحه دو', 'آزمایشی صفحه سه'], x1 = await toDis(N2[0]), x2 = await toDis(N2[1]), x3 = await toDis(N2[2]);
     // #32 «تست فریم» (no result chosen is not sent as «تکرار»)
-    await p.evaluate(([id, n]) => m61Open(id, n), [x1, N2[0]]); await W(1500);
+    await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x1, N2[0]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="frame"]'); await W(200);
     let s = await save(p), pr = P(x1);
     ok(!s.open && (pr.sess || []).length === 1 && /تست فریم/.test(pr.lastSess.note) && pr.lastSess.res === 'ok', '#32 page: «تست فریم» saved (result تأیید)', { msg: s.msg, sess: pr.sess });
     ok(pr.nxt && pr.nxt.st === 'tryin' && open(x1).some(t => t.kind === 'reno' && t.info === 'tryin'), '#32 page: the next step task for reception', pr.nxt);
     // #32 «سایر» with a note, and a note-only session
-    await p.evaluate(([id, n]) => m61Open(id, n), [x1, N2[0]]); await W(1500);
+    await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x1, N2[0]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'پیچ شل بود؛ سفت شد'); s = await save(p); pr = P(x1);
     ok(!s.open && pr.sess.length === 2 && pr.lastSess.work === 'other' && /پیچ شل/.test(pr.lastSess.note), '#32 page: «سایر» with a note saved', { msg: s.msg, l: pr.lastSess });
-    await p.evaluate(([id, n]) => m61Open(id, n), [x1, N2[0]]); await W(1500);
+    await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x1, N2[0]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="ev"][data-v="prob"]'); await W(150); await p.fill('#m61prob', 'درد خفیف');
     /* audit2 money R2-B: the same work and teeth already recorded today (only the note differs) — the doctor is asked; «بله» records the second session */
     let q32 = ''; const sv32 = save(p); for (let i = 0; i < 60 && !q32; i++) { q32 = await p.evaluate(() => { const x = $('uxAskSh'); return x && !x.hidden ? ($('uxAskT') || {}).textContent : '' }); if (q32) await p.click('#uxAskOk'); else await W(200); }
     s = await sv32; pr = P(x1);
     ok(/ثبت شده است/.test(q32) && !s.open && pr.sess.length === 3 && /درد خفیف/.test(pr.lastSess.note), '#32 page: a problem-only session saved (same work and teeth today: asked, «بله»)', { q32, msg: s.msg, l: pr.lastSess });
     // #32 retry: a failure the server refuses («بدون این دندان» on every implant; audit2 M2 #6: no longer offered, refused before the session), then «توقف»: one session, failure recorded
-    await p.evaluate(([id, n]) => m61Open(id, n), [x2, N2[1]]); await W(1500);
+    await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x2, N2[1]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');
     for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(150); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(150); }
     await p.evaluate(() => { M61.fo = 'wo' }); s = await save(p);
@@ -220,7 +220,7 @@ try {
     await p.click('#m61Sheet [data-m61g="fo"][data-v="stop"]'); await W(150); s = await save(p); pr = P(x2);
     ok(!s.open && (pr.sess || []).length === 1 && pr.stage === 'fail', '#32 page: second save — the session is not repeated, failure «توقف» recorded', { msg: s.msg, n: (pr.sess || []).length, st: pr.stage });
     // R3: a step already saved whose choices were changed since is not sent again with the new ones: a clear message (a later step refused once: the next step)
-    const x6 = RV[6]; await p.evaluate(([id, n]) => m61Open(id, n), [x6, NR[6]]); await W(1500);
+    const x6 = RV[6]; await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x6, NR[6]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');
     if (!(await p.evaluate(() => !!(M61 && M61.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
     let nx1 = 0; const rtN = (r, rq) => { let b = {}; try { b = JSON.parse(rq.postData() || '{}') } catch (e) { } if (rq.method() === 'POST' && b.action === 'm61' && b.op === 'next' && !nx1++) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای آزمون' }) }); return r.fallback() };
@@ -230,13 +230,13 @@ try {
     await p.click('#m61Sheet [data-m61x]'); await W(200);
     // R1: the sheet opened before the stage moved elsewhere; a save of the next step only does not pull the patient back
     const x5 = RV[7]; await h.must('surgery', 'prosSess', { id: x5, work: 'impr', pt: PT(x5), note: 'قالب', by: 'دکتر', sendId: uuid() }); await h.must('surgery', 'm61', { op: 'ts', id: x5, ts: {}, by: 'دکتر' });
-    await p.evaluate(([id, n]) => m61Open(id, n), [x5, NR[7]]); await W(1500);
+    await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x5, NR[7]]); await W(1500);
     await h.must('staff', 'prosSet', { id: x5, stage: 'tryin', by: 'منشی', note: 'کار آمد' });
     if (!(await p.evaluate(() => !!(M61 && M61.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
     s = await save(p); pr = P(x5);
     ok(!s.open && pr.stage === 'tryin' && Object.values(pr.ts).every(v => v === 'tryin'), 'R1 page: sheet opened at lab, stage moved to tryin meanwhile, next-step save keeps tryin', { msg: s.msg, st: pr.stage, ts: pr.ts });
     // #19 no «تحویل شده» chip; #31 hold of every implant: only ok / stop
-    await p.evaluate(([id, n]) => m61Open(id, n), [x3, N2[2]]); await W(1500); const k3 = (await S(p)).im[0];
+    await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x3, N2[2]]); await W(1500); const k3 = (await S(p)).im[0];
     await p.click(`#m61Sheet [data-m61t="${k3}"]`); await W(200);
     const chips = await p.evaluate(() => [...document.querySelectorAll('#m61Sheet [data-m61st]')].map(x => x.dataset.m61st));
     ok(chips.length > 3 && !chips.includes('done'), '#19 page: no «تحویل شده» stage chip', chips);
@@ -244,13 +244,13 @@ try {
     await h.must('surgery', 'm61', { op: 'hold', id: x3, teeth: IMPS(x3), note: 'لق', by: 'دکتر' });
     for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) {
       const tag = vw + (dark ? '-dark' : '-light'), { cx, p: q } = await login('surgery', vw, vh, dark);
-      await q.evaluate(([id, n]) => m61Open(id, n), [x3, N2[2]]); await W(1500);
+      await q.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x3, N2[2]]); await W(1500);
       const ds = await q.evaluate(() => [...document.querySelectorAll('#m61Sheet [data-m61g="dec"]')].map(x => x.dataset.v));
       ok(ds.join() === 'ok,stop', '#31 page ' + tag + ': every implant held — only «مشکلی ندارد» / «توقف»', ds);
       const lay = await q.evaluate(() => { const i = document.querySelector('#m61Sheet .in'), bs = [...document.querySelectorAll('#m61Sheet .m61op button')]; return { side: document.documentElement.scrollWidth <= innerWidth + 1 && i.scrollWidth <= i.clientWidth + 1, fit: bs.every(x => x.scrollWidth <= x.clientWidth + 2 && x.getBoundingClientRect().width > 80) } });
       ok(lay.side && lay.fit, '#31 page ' + tag + ': hold box fits (no side scroll, buttons whole)', lay); await shot(q, 'hold-' + tag);
       await q.click('#m61Sheet [data-m61x]'); await W(150);
-      await q.evaluate(([id, n]) => m61Open(id, n), [x1, N2[0]]); await W(1500); await q.click('#m61Sheet .m61t.im'); await W(200);
+      await q.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x1, N2[0]]); await W(1500); await q.click('#m61Sheet .m61t.im'); await W(200);
       const l2 = await q.evaluate(() => { const i = document.querySelector('#m61Sheet .in'); return document.documentElement.scrollWidth <= innerWidth + 1 && i.scrollWidth <= i.clientWidth + 1 });
       ok(l2, '#19 page ' + tag + ': stage chips fit', l2); await shot(q, 'sheet-' + tag); await cx.close();
     }

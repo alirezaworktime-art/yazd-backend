@@ -17,9 +17,9 @@ try {
   s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no healing count on the surgery day', s);
   await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { SURG = null } catch (e) { } } }); await W(800);
   await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
-  s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { vis: !w.hidden && r.width > 0, ph: document.getElementById('sg_hl').placeholder, sug: td1HlSug() } });
+  s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { vis: !w.hidden && r.width > 0, ph: document.getElementById('sg_hl').placeholder, sug: suggestedHealingCount() } });
   ok(s.vis, '«فقط پایه»: «تعداد هیلینگ بسته‌شده» is shown', s);
-  s = await ps.evaluate(() => { const i = document.getElementById('sg_hl'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); const a = td1HlSes(); i.value = ''; const b = td1HlSes(); i.value = '2'; return { a, b, sug: td1HlSug() } });
+  s = await ps.evaluate(() => { const i = document.getElementById('sg_hl'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); const a = surgeryHealingSessionFields(); i.value = ''; const b = surgeryHealingSessionFields(); i.value = '2'; return { a, b, sug: suggestedHealingCount() } });
   ok(s.a.hl === 2 && s.b.hl === s.sug, 'the session takes the typed count; empty = the implants closed with a healing', s);
   const el = await ps.$('#sgHlW'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-hl.png' });
   s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(), p = w.parentElement.getBoundingClientRect(); return { over: r.right > p.right + 1 || r.left < p.left - 1 } }); ok(!s.over, 'the field stays inside its box', s);

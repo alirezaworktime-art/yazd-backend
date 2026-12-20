@@ -45,7 +45,7 @@ try {
   await p.click('#loSend'); for (let i = 0; i < 60 && (await st(p)).loSend; i++) await W(250); s = await st(p);
   let L = labsOf(p1); ok(L.length === 1 && (P(p1).sess || []).length === 1, 'the order is stored alone (no new session)', { n: L.length, msg: await p.evaluate(() => ($('loMsg') || {}).textContent || ''), fr, sess: (P(p1).sess || []).length });
   // 5) referral card (surgeon): «کار امروز» + «سفارش لابراتوار»
-  const ref = await p.evaluate(id => { $('pfSheet').hidden = true; show('viewPday'); QPREF = [{ id, name: 'بیمار سفارش', aid: '', at: new Date().toISOString(), by: 'منشی', kind: '', stage: 'impr' }]; l3RenderRef(); return [...document.querySelectorAll('#l3Ref .acts button')].map(b => b.textContent) }, p2);
+  const ref = await p.evaluate(id => { $('pfSheet').hidden = true; show('viewPday'); QPREF = [{ id, name: 'بیمار سفارش', aid: '', at: new Date().toISOString(), by: 'منشی', kind: '', stage: 'impr' }]; renderProsthesisReferralQueue(); return [...document.querySelectorAll('#l3Ref .acts button')].map(b => b.textContent) }, p2);
   ok((ref[0] === 'کار امروز' || ref[0] === 'ادامه درمان') && ref[1] === 'سفارش لابراتوار', 'referral card: «کار امروز» (m61a: «ادامه درمان») then «سفارش لابراتوار»', ref);
   // 6) phone width
   const ph = await login('surgery', 390, 800); await ph.evaluate(id => { const d = document.createElement('div'); d.id = 'm58t'; d.innerHTML = pdCard(id, 'بیمار کار امروز', 'x', { stage: 'impr' }); document.body.prepend(d) }, p1);

@@ -18,7 +18,7 @@ try {
   ok(await p.evaluate(() => { const s = document.getElementById('l4sSheet'); return !!s && !s.hidden && document.getElementById('l4q').value === 'هیچ‌کس' }), '#5 Enter opens «جست‌وجوی کار» with the name');
   await p.evaluate(() => { const s = document.getElementById('l4sSheet'); if (s) s.hidden = true });
   // #4 new work: clinic, then its doctors
-  await p.evaluate(() => l4New()); await W(2500);
+  await p.evaluate(() => openNewLabOrder()); await W(2500);
   let F = await p.evaluate(() => ({ lbl: (document.getElementById('l5nac').closest('.grp').querySelector(':scope>span') || {}).textContent, cls: [...document.querySelectorAll('#l5nac option')].map(o => o.textContent), doc: document.getElementById('l15doc').disabled, two: (document.querySelector('#l15docG>span') || {}).textContent }));
   ok(F.lbl === '۱. کلینیک' && F.two === '۲. پزشک' && F.cls.includes('کلینیک الف') && F.doc, '#4 box 1 = clinic, box 2 = doctor (closed until a clinic is chosen)', F);
   await p.selectOption('#l5nac', cl); await W(600);
@@ -36,7 +36,7 @@ try {
     b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); b.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })) }); await W(300);
   F = await p.evaluate(() => ({ c: document.querySelector('[data-l15c="l4n:scan"]').textContent, o: document.querySelector('[data-l15c="l4n:ophoto"]').textContent, lof: LOF.length }));
   ok(/۲ تازه/.test(F.c) && /بدون فایل/.test(F.o) && F.lof === 0, '#8 dropped files land in their own box with its count (not in the general list)', F);
-  await p.evaluate(() => { LO.teeth = ['UR6', 'UR5', 'LL6']; LO.h9.base = ['UR6', 'UR5', 'LL6'] }); await p.evaluate(() => { h9Read = () => { }; h9Apply = () => { } });
+  await p.evaluate(() => { LO.teeth = ['UR6', 'UR5', 'LL6']; LO.h9.base = ['UR6', 'UR5', 'LL6'] }); await p.evaluate(() => { readWorkOrderFields = () => { }; applyWorkOrderTeeth = () => { } });
   await p.click('#l15split'); await W(500); await p.click('[data-l15sg="LL6"]'); await p.click('#l15SpOk'); await W(300);
   F = await p.evaluate(() => ({ s: L4N.split, t: document.getElementById('l15splitT').textContent }));
   ok(F.s && F.s.length === 2 && JSON.stringify(F.s[1].teeth) === '["LL6"]' && /گروه ۲: ۱ دندان/.test(F.t), '#9 two groups chosen', F);
@@ -44,7 +44,7 @@ try {
   // order sheet: boxes with counts, pontic editor
   const lid = (await raw(PL, 'lab4New', { id: '', name: 'کار برگه', clinic: 'کلینیک نمونه', lid: A.uuid(), sendId: A.uuid(), order: { teeth: ['UR6', 'UR5'] } })).id;
   const fb = await raw(PL, 'labFile', { op: 'begin', lid, kind: 'scan', name: 'a.stl', size: 3, gz: 0, n: 1 }); await raw(PL, 'labFile', { op: 'chunk', fid: fb.id || fb.fid, i: 0, d: 'QUJD' });
-  ({ p, c } = await login(PL)); await p.evaluate(id => l2Open(id), lid); await W(2500);
+  ({ p, c } = await login(PL)); await p.evaluate(id => openLabOrderSheet(id), lid); await W(2500);
   F = await p.evaluate(() => ({ k: [...document.querySelectorAll('#l2In [data-l15drop]')].map(b => b.dataset.kind + ':' + b.querySelector('[data-l15c]').textContent), old: !!document.getElementById('l2fk'), pon: !!document.querySelector('#l2In [data-l15pon]') }));
   ok(F.k.length === 5 && F.k.includes('scan:۱ فایل') && F.k.includes('design:بدون فایل') && !F.old, '#8 order sheet: a box per kind with the count of each', F);
   ok(F.pon, '#7 «پایه و پونتیک» on the order sheet', F);

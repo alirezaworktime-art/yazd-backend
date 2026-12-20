@@ -39,7 +39,7 @@ const c = await b.newContext(); await c.route(/googleapis|gstatic/, x => x.abort
 await p.goto(h.url); await W(1500);
 const s = await p.evaluate(() => { const r = { pay: { opt: '3', c3: '70' } }, r60 = { pay: { opt: '3', c3: '60' } }, r1 = { pay: { opt: '1', cs: '50', n1: '2' } };
   return { mark: /---------- o3s \(/.test(document.documentElement.innerHTML), cash: cashFor(r, 100000000, 40000000), cash60: cashFor(r60, 100000000, 40000000), cashDef: cashFor({ pay: { opt: '3' } }, 100000000, 40000000),
-    q8s: q8Cash(r, 100000000, 40000000, 's'), q8p: q8Cash(r, 100000000, 40000000, 'p'), chqS: q8Chq(r, 100000000, 0.7, 1, ''), chqP: q8Chq(r, 40000000, 0, 1, ''),
+    q8s: pdfCashAmount(r, 100000000, 40000000, 's'), q8p: pdfCashAmount(r, 100000000, 40000000, 'p'), chqS: pdfChequeCellText(r, 100000000, 0.7, 1, ''), chqP: pdfChequeCellText(r, 40000000, 0, 1, ''),
     opt1: cashFor(r1, 100000000, 40000000) === cashFor(Object.assign({}, r1), 100000000, 40000000) }; });
 ok(s.mark, 'page has the o3s block', s);
 ok(s.cash === 70000000 && s.cashDef === 70000000 && s.cash60 === 60000000, 'cash before surgery = 70% (default) / 60% of the surgery part', s);

@@ -20,7 +20,7 @@ try {
   const p = await login(1500);
   if (globalThis.__nightClock) { const bd = await p.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date())); ok(bd === h.today(), 'night clock: server, test and browser on the same Tehran day ' + h.today(), [bd, h.today()]); }
   ok(await p.evaluate(() => /---------- m27 \(/.test(document.documentElement.innerHTML)), 'm27 marker in the page');
-  await p.evaluate(() => l5Go('bench')); await W(2500);
+  await p.evaluate(() => goToLabSection('bench')); await W(2500);
   ok(await p.evaluate(id => !!document.querySelector(`#viewLab [data-l6b="more"][data-lid="${id}"]`), a), 'the order is on the workbench');
   let m = await menu(p); ok(m && m.filter(x => x === 'برون‌سپاری دپارتمان').length === 1, 'row menu has «برون‌سپاری دپارتمان» once', m);
   await p.click('[data-m27="out"]'); await W(500);
@@ -36,7 +36,7 @@ try {
   m = await menu(p); ok(m && m.includes('برگشت از برون‌سپاری (لابراتوار تاج)') && !m.includes('برون‌سپاری دپارتمان'), 'menu now offers the return', m); await p.evaluate(() => { document.getElementById('l6MenuSh').hidden = true });
   // ---- list
   ok(await p.evaluate(() => [...document.querySelectorAll('#viewLab [data-l5go],#viewLab nav button,#viewLab .l5nav button')].some(x => /کارهای بیرون‌سپرده/.test(x.textContent)) || /کارهای بیرون‌سپرده/.test(document.getElementById('viewLab').textContent)), 'side menu has the list');
-  await p.evaluate(() => l5Go('o/outs')); await W(2500);
+  await p.evaluate(() => goToLabSection('o/outs')); await W(2500);
   let T = await p.evaluate(() => ({ th: [...document.querySelectorAll('.m27t thead th')].map(t => t.textContent), rows: [...document.querySelectorAll('.m27t tbody tr')].map(r => r.innerText.replace(/\s+/g, ' ')) }));
   ok(T.th.slice(0, 9).join('|') === 'ردیف|نام شرکت|تاریخ ثبت|دپارتمان|سفارش|بیمار|ثبت‌کننده|وضعیت|توضیح' && T.rows.length === 1 && /لابراتوار تاج/.test(T.rows[0]) && /الف برون‌سپار/.test(T.rows[0]) && /نزد شرکت بیرونی/.test(T.rows[0]) && /فریم/.test(T.rows[0]), 'list table like Hani', T);
   await p.screenshot({ path: '/tmp/list.png' });
@@ -47,9 +47,9 @@ try {
   ok(O()[sid].st === 'back' && h.sql(`select st from lab_step where id='${sid}'`)[0].st !== 'done', 'return from the list: marked back, step still open', O()[sid]);
   ok(await p.evaluate(() => document.querySelectorAll('.m27t tbody tr').length) === 0, 'it leaves the «نزد شرکت بیرونی» list');
   await p.selectOption('#m27st', ''); await p.click('[data-m27go]'); await W(2000); ok(await p.evaluate(() => { const r = document.querySelector('.m27t tbody tr'); return !!r && /برگشته/.test(r.textContent) && !r.querySelector('[data-m27lb]') }), '«همه» shows it as returned without the button');
-  await p.evaluate(() => l5Go('bench')); await W(2500); ok(await p.evaluate(() => !document.querySelector('#viewLab .m27o')), 'badge gone from the workbench');
+  await p.evaluate(() => goToLabSection('bench')); await W(2500); ok(await p.evaluate(() => !document.querySelector('#viewLab .m27o')), 'badge gone from the workbench');
   // phone
-  const q = await login(390); await q.evaluate(() => l5Go('o/outs')); await W(2500); ok(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: no sideways scroll on the list', await q.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])); await q.screenshot({ path: '/tmp/list-phone.png' });
+  const q = await login(390); await q.evaluate(() => goToLabSection('o/outs')); await W(2500); ok(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: no sideways scroll on the list', await q.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])); await q.screenshot({ path: '/tmp/list-phone.png' });
   ok(p.PE.length === 0 && q.PE.length === 0, 'no page errors', [p.PE, q.PE]);
 } catch (e) { bad++; console.log('ERR', e.stack.slice(0, 700)) }
 await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

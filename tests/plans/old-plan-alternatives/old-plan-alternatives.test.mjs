@@ -35,12 +35,12 @@ try {
     /* cl15 #9: the cash amount = the plan less 5% of its surgery part only */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { cs: '100', cp: '100' }) }));
     out.cash = { total: cz(r), alt: cz(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: 'ko' })) };
     out.res = await api('confirm', { record: { id, data: d, name: (r.h.name || '').trim(), nid: r.h.nid || '', status: d.status, total: out.total, jalali: d.jalali || '' }, next: 'book', sendId: uuid() }); return out }, { id, opt }) };
-  // what reception's page sends for the stored plan (q7Old = q7Tot under the consultant's terms)
-  const pageQ = id => sPage.evaluate(async id => { const j = await api('get', { id }); return q7Old(fromDoc(id, j.data || {})) }, id);
-  const openSheet = async id => { await sPage.evaluate(async id => { const j = await api('get', { id }); q7PlanSheet(fromDoc(id, j.data || {})) }, id); await W(600) };
+  // what reception's page sends for the stored plan (previousPlanPayment = q7Tot under the consultant's terms)
+  const pageQ = id => sPage.evaluate(async id => { const j = await api('get', { id }); return previousPlanPayment(fromDoc(id, j.data || {})) }, id);
+  const openSheet = async id => { await sPage.evaluate(async id => { const j = await api('get', { id }); alternativePlansPrintSheet(fromDoc(id, j.data || {})) }, id); await W(600) };
   const closeAll = () => sPage.evaluate(() => { const m = document.getElementById('q7PlMsg'), s = document.getElementById('q7PlSh'); const o = { hidden: !!(s && s.hidden), msg: m ? m.textContent : '' }; if (s) s.hidden = true; ['pl10BrSh', 'pcSheet'].forEach(i => { const x = document.getElementById(i); if (x) x.hidden = true }); return o });
   const planSheet = async (id, n) => { await openSheet(id); await sPage.click(`#q7PlSh [data-q7pick="${n}"]`); await W(2500); return closeAll() };
-  const brandSheet = async (id, k) => { await sPage.evaluate(async id => { const j = await api('get', { id }); pl10BrandSheet(fromDoc(id, j.data || {})) }, id); await W(600); await sPage.click(`#pl10BrSh [data-pl10br="${k}"]`); await W(2500); return sPage.evaluate(() => { const m = document.getElementById('pl10BrMsg'), s = document.getElementById('pl10BrSh'); const o = { hidden: !!(s && s.hidden), msg: m ? m.textContent : '' }; if (s) s.hidden = true; document.querySelectorAll('#pcSheet').forEach(x => x.hidden = true); return o }) };
+  const brandSheet = async (id, k) => { await sPage.evaluate(async id => { const j = await api('get', { id }); openPatientBrandSheet(fromDoc(id, j.data || {})) }, id); await W(600); await sPage.click(`#pl10BrSh [data-pl10br="${k}"]`); await W(2500); return sPage.evaluate(() => { const m = document.getElementById('pl10BrMsg'), s = document.getElementById('pl10BrSh'); const o = { hidden: !!(s && s.hidden), msg: m ? m.textContent : '' }; if (s) s.hidden = true; document.querySelectorAll('#pcSheet').forEach(x => x.hidden = true); return o }) };
 
   { // 1) brand known, old-style confirmation: plan 2 takes exactly q7Tot's amount of the stored plan 2
     const name = 'قدیم طرح الف', id = await mk(name); const c = await pageConfirm(id, {}); ok(c.res && c.res.ok !== false && Array.isArray(row(id).q7t), 'two full plans confirmed', { total: c.total, alt: c.alt.ko });

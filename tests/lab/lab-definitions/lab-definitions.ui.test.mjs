@@ -12,7 +12,7 @@ try {
   const p = await login(1500);
   ok(await p.evaluate(() => /---------- m26 \(/.test(document.documentElement.innerHTML)), 'm26 marker in the page');
   // ---- accounts
-  await p.evaluate(() => l5Go('d/acct')); await W(2500);
+  await p.evaluate(() => goToLabSection('d/acct')); await W(2500);
   await p.click('[data-l8ac=""]'); await W(600); let f = await sheet(p);
   ok(f && ['موبایل (اصلی)', 'تلفن ثابت', 'موبایل ۲', 'موبایل ۴', 'تلفن ثابت ۴', 'ایمیل', 'منطقه', 'استان', 'شهر', 'آدرس'].every(l => f.lbl.includes(l)) && idx(f, 'آدرس') < idx(f, 'کد') && idx(f, 'موبایل (اصلی)') < idx(f, 'تلفن ثابت'), 'new-account sheet has the extra fields after the phone', f);
   const fill = (l, v) => p.fill(`#uxAskSh [data-ak="${idx(f, l)}"]`, v);
@@ -30,7 +30,7 @@ try {
   await fill('ایمیل', ''); await p.click('#uxAskOk'); await W(2200); ok(!JSON.parse(h.sql(`select ext from lab_acct where id='${row.id}'`)[0].ext).email, 'a field can be cleared');
   await p.screenshot({ path: '/tmp/acct.png' });
   // ---- department
-  await p.evaluate(() => l5Go('d/dept')); await W(2500);
+  await p.evaluate(() => goToLabSection('d/dept')); await W(2500);
   const dn = h.sql(`select id, name from lab_dept where active=1 order by sort, id`)[0];
   await p.click(`[data-l2de="dept"][data-id="${dn.id}"]`); await W(700); f = await sheet(p);
   ok(f && f.lbl.includes('ارسال برای تست پیش از تکمیل') && f.lbl.includes('توضیحات'), 'department sheet has «ارسال برای تست» and «توضیحات»', f);
@@ -39,7 +39,7 @@ try {
   ok(await p.evaluate(id => { const it = document.querySelector(`[data-l2de="dept"][data-id="${id}"]`).closest('.item'); return /ارسال برای تست لازم/.test(it.textContent) && /پیش از تکمیل باید تست شود/.test(it.textContent) }, dn.id), 'the department list shows both');
   await p.screenshot({ path: '/tmp/dept.png' });
   // ---- boxes
-  await p.evaluate(() => l5Go('d/box')); await W(2800);
+  await p.evaluate(() => goToLabSection('d/box')); await W(2800);
   const bx = () => p.evaluate(() => ({ cb: [...document.querySelectorAll('#viewLab .m26bc')].map(c => c.value), on: [...document.querySelectorAll('#viewLab .l8bx.on')].map(x => !!x.querySelector('.m26bc')), del: (document.querySelector('[data-m26bd]') || {}).disabled, bar: document.querySelectorAll('[data-m26bd]').length }));
   let B1 = await bx(); ok(B1.bar === 1 && B1.del === true && ['801', '802', '804', '805'].every(n => B1.cb.includes(n)) && !B1.cb.includes('803') && B1.on.every(v => !v), 'empty boxes have a checkbox, the one in use does not', B1);
   await p.fill('#l8bq', String(h.sql(`select no from labs where id='${a}'`)[0].no)); await W(300); ok(await p.evaluate(() => [...document.querySelectorAll('#viewLab .l8bx')].filter(x => !x.hidden).length) === 1, 'search by order number finds the box');

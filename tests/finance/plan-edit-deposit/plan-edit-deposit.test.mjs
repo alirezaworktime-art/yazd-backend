@@ -54,7 +54,7 @@ const pays = (await h.call('consultant', 'get', { id })).pays;
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const c = await b.newContext(); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); const PE = []; p.on('pageerror', e => PE.push(String(e)));
 await p.goto(h.url); await W(1500);
-const s = await p.evaluate(P => ({ mark: /---------- dep1 \(/.test(document.documentElement.innerHTML), fin: String(finalize).includes('depEdit'), lines: (() => { const _tb = textBlock; let got = []; textBlock = (t, L) => { got = L; return _tb(t, L) }; try { q8Receipts({ pays: P, pay: {} }) } finally { textBlock = _tb } return got.join(' | ') })(), want: fa(7000000) }), pays);
+const s = await p.evaluate(P => ({ mark: /---------- dep1 \(/.test(document.documentElement.innerHTML), fin: String(finalize).includes('depEdit'), lines: (() => { const _tb = textBlock; let got = []; textBlock = (t, L) => { got = L; return _tb(t, L) }; try { pdfReceiptsRows({ pays: P, pay: {} }) } finally { textBlock = _tb } return got.join(' | ') })(), want: fa(7000000) }), pays);
 ok(s.mark && s.fin, 'page has the dep1 block and finalize uses depEdit', s);
 ok(s.lines.includes('بیعانه: ' + s.want), 'patient PDF «دریافتی‌ها از بیمار» shows the corrected deposit (7,000,000)', s.lines.slice(0, 300));
 ok(!PE.length, 'no page errors', PE);

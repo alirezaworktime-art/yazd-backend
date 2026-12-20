@@ -21,7 +21,7 @@ const qopen = async (p, name) => { await p.evaluate(() => { const d = document.g
 const gt = p => p.evaluate(() => JSON.stringify(SURG.s.gbr.gt || null));
 const blk = p => p.evaluate(() => { const w = document.querySelector('#surgSecs [data-sec="gbr"] .td2g'); if (!w) return null; const k = s => { const e = w.querySelector(`[data-td2k="${s}"]`); return e ? { tot: e.querySelector('.td2kh .n').textContent, rows: [...e.querySelectorAll('.td2d')].map(r => r.querySelector('span').textContent + '=' + r.querySelector('.n').textContent), sum: (e.querySelector('.td2sum') || {}).textContent || '' } : null };
   return { n: k('n'), s: k('s'), chart: !!document.querySelector('#surgSecs [data-sec="gbr"] .chart'), teeth: document.querySelectorAll('#surgSecs [data-sec="gbr"] .t[data-k]').length } });
-const docI = (p, name) => p.evaluate(n => td2Docs(td2Fix(td2Cur(SURG.s.gbr), td2Sur()), td2Sur()).indexOf(n), name);
+const docI = (p, name) => p.evaluate(n => gbrDoctorList(normalizeGbrTotals(td2Cur(SURG.s.gbr), td2Sur()), td2Sur()).indexOf(n), name);
 const click = async (p, sel) => { await p.evaluate(s => document.querySelector(s).click(), sel); await W(250) }; /* a disabled button does nothing */
 const ready = p => p.evaluate(() => { Object.keys(SURG.s.imp.sel).forEach(k => { if (SURG.s.imp.sel[k]) SURG.imp[k] = { b: 'JD', sys: '', g: 'ko', d: '4.3', l: '10', ht: 'cover', hs: '', rs: 'new' } }); renderImps();
   SECTIONS.forEach(x => { if (!SOLO.includes(x.id) && rowUsed({ s: SURG.s, brand: 'ko', pay: {} }, x)) SURG.sa[x.id] = 'دکتر صادقی' }) });
@@ -59,7 +59,7 @@ try {
   await p.evaluate(() => surgSave(document.createElement('button'))); await W(700);
   const rv = await p.evaluate(() => document.getElementById('sgRev').hidden ? 'hidden ' + document.getElementById('sgMsg').textContent : document.getElementById('sgRev').innerText);
   ok(/جراحی GBR/.test(rv) && /GBR: ۳ عدد/.test(rv) && /دکتر صادقی: ۱ GBR، ۱ GBR ستاره‌دار/.test(rv), 'the review shows the totals and who did how many', rv.slice(0, 600));
-  const exp = await p.evaluate(() => cl15Net(SURG.rec, surgActual(SURG.rec, SGP.all)));
+  const exp = await p.evaluate(() => surgeryNetAfterCashDiscount(SURG.rec, surgActual(SURG.rec, SGP.all)));
   const bal0 = (await h.must('consultant', 'get', { id: idNo })).bal || {};
   await p.click('#srOk'); await W(3500);
   const G = SG(idNo), ss = (G.sessions || [])[0] || {};

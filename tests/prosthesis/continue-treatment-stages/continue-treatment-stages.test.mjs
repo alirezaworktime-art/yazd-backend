@@ -33,18 +33,18 @@ try {
   ok(/دستیار/.test(pr.sess[0].note), 'assistant in the session note', pr.sess[0].note);
   let T = tk(p1); ok(pr.nxt && pr.nxt.st === 'tryin' && T.filter(t => !t.done && t.info === 'tryin').length === 1, 'next step stored + reception task', { nxt: pr.nxt, T });
   // 2) one tooth ahead: overall = earliest
-  await p.evaluate(id => m61Open(id, 'بیمار کار امروز'), p1); await W(1500);
+  await p.evaluate(id => openProsthesisActionSheet(id, 'بیمار کار امروز'), p1); await W(1500);
   const t1 = (await S(p)).im[0]; await p.click(`#m61Sheet [data-m61t="${t1}"]`); await W(200); await p.click('#m61Sheet [data-m61st="tryin"]'); await W(200); s = await save(p);
   pr = P(p1); ok(pr.ts[t1] === 'tryin' && Object.values(pr.ts).includes('lab') && pr.stage === 'lab', 'per-tooth stage; patient = earliest tooth', { ts: pr.ts, st: pr.stage });
   // 3) failure → pontic, removed today, re-implant in 3 months
-  await p.evaluate(id => m61Open(id, 'بیمار کار امروز'), p1); await W(1500);
+  await p.evaluate(id => openProsthesisActionSheet(id, 'بیمار کار امروز'), p1); await W(1500);
   const t2 = (await S(p)).im[1]; await p.click(`#m61Sheet [data-m61t="${t2}"]`); await W(150); await p.click('#m61Sheet [data-m61g="ft"]'); await W(200);
   await p.click('#m61Sheet [data-m61g="fo"][data-v="pon"]'); await W(150); await p.click('#m61Sheet [data-m61g="rem"][data-v="y"]'); await W(150); s = await save(p);
   pr = P(p1); ok(!s.open && (pr.fails || []).some(f => f.cont && f.teeth.includes(t2) && f.pon) && pr.map && pr.map[t2] === 'p', 'failure → pontic in the map, the rest continue', { fails: pr.fails, map: pr.map, msg: s.msg });
   ok(!(t2 in (pr.ts || {})) && pr.stage !== 'fail', 'the failed tooth leaves the stages; no stop', { ts: pr.ts, st: pr.stage });
   ok(h.sql(`select count(*) n from tasks where plan='${p1}' and kind='book' and done=0`)[0].n >= 1, 're-implant booking task');
   // 4) another patient: referral to the surgeon
-  await p.evaluate(id => m61Open(id, 'بیمار سفارش'), p2); await W(1500); const u = (await S(p)).im[0];
+  await p.evaluate(id => openProsthesisActionSheet(id, 'بیمار سفارش'), p2); await W(1500); const u = (await S(p)).im[0];
   await p.click(`#m61Sheet [data-m61t="${u}"]`); await W(150); await p.click('#m61Sheet [data-m61g="ft"]'); await W(150); await p.click('#m61Sheet [data-m61g="fo"][data-v="surg"]'); await W(150);
   s = await p.evaluate(() => document.querySelector('#m61Sheet').innerText.includes('منتظر معاینه‌ی جراح')); ok(s, 'next step waits for the surgeon');
   s = await save(p); pr = P(p2); ok(pr.hold && pr.hold.teeth.includes(u) && tk(p2).some(t => !t.done && t.info === 'check'), 'hold + reception task «معاینه‌ی جراح»', { hold: pr.hold, T: tk(p2), msg: s.msg });
@@ -57,7 +57,7 @@ try {
   const pdf = await p.evaluate(async id => { const j = await api('get', { id }); const T = []; const _t = textBlock; textBlock = function (t, L) { T.push([t, (L || []).join(' | ')]); return _t.apply(this, arguments) }; try { ffProsBlocks(j, '2099-01-01') } finally { textBlock = _t } return T.filter(x => x[0] === 'ادامه درمان') }, p1);
   ok(pdf.length === 1 && /مرحله‌ی دندان‌ها/.test(pdf[0][1]) && /مرحله‌ی بعد/.test(pdf[0][1]), 'PDF: stages per tooth + next step', pdf);
   // 6) phone
-  const ph = await login('surgery', 390, 800); await ph.evaluate(id => m61Open(id, 'بیمار کار امروز'), p1); await W(1500); await ph.click('#m61Sheet .m61t.im'); await W(200);
+  const ph = await login('surgery', 390, 800); await ph.evaluate(id => openProsthesisActionSheet(id, 'بیمار کار امروز'), p1); await W(1500); await ph.click('#m61Sheet .m61t.im'); await W(200);
   await ph.screenshot({ path: '/tmp/phone.png' }); ok(await ph.evaluate(() => { const i = document.querySelector('#m61Sheet .in'); return document.documentElement.scrollWidth <= innerWidth + 1 && i.scrollWidth <= i.clientWidth + 1 }), 'phone: no side scroll');
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }

@@ -49,7 +49,7 @@ try {
   const tab = (id, teeth) => surg.p.evaluate(async ([id, teeth]) => { const j = await api('queue', { ver: '', qh: '' }); const x = (j.items || []).find(i => i.id === id); const rec = fromDoc(id, x.data);
     const st = sessionStart(rec.s, []); const imp = {}; Object.keys(st.R.imp.sel).forEach(k => { if (!st.R.imp.sel[k]) return; if (teeth && !teeth.includes(k)) { st.R.imp.sel[k] = false; return; } imp[k] = { b: 'IZEN', g: rec.brand, d: '4', l: '10', ht: 'heal', rs: 'new' }; });
     const ses = { s: secDoc(st.R), imp }; const a0 = surgActual(rec, [ses]); const on = typeof discOn === 'function' && discOn(rec);
-    return { pay: x.data.pay || null, planned: planTotal(rec), actual: cl15Net(rec, a0), cq: on ? discPct(rec) : 0, pm: 1, ses }; }, [id, teeth || null]);
+    return { pay: x.data.pay || null, planned: planTotal(rec), actual: surgeryNetAfterCashDiscount(rec, a0), cq: on ? discPct(rec) : 0, pm: 1, ses }; }, [id, teeth || null]);
   const full = (id, sessions) => cons.p.evaluate(async ([id, sessions]) => { const j = await api('get', { id }); const r = fromDoc(id, j.data || {}); const a0 = surgActual(r, sessions); return { planned: planTotal(r), actual: (typeof discOn === 'function' && discOn(r)) ? a0 - discAmt(r, a0) : a0 }; }, [id, sessions]);
   const save = async (id, t, finish = true) => { const q = surgQ(id, finish); q.session.s = t.ses.s; q.session.imp = t.ses.imp; q.actual = t.actual; q.planned = t.planned; q.cq = t.cq; q.pm = t.pm; return h.call('surgery', 'surgSave', q) };
 

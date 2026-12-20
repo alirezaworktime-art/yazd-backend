@@ -110,11 +110,11 @@ try {
   ok(fe.open && /خطای آزمایشی/.test(fe.msg) && /err/.test(fe.cls) && !fe.ov, 'page: a failed admission stays open with the error and no «ثبت شد»', fe);
   await p.unroute(/127\.0\.0\.1/); await p.evaluate(() => { rcReset(); $('rcSheet').hidden = true });
   // the server refuses even when the page did not ask (page check skipped)
-  await p.evaluate(() => { window._rcp1Hit = rcp1Hit; rcp1Hit = async () => null });
+  await p.evaluate(() => { window._rcp1Hit = checkReceptionDuplicatePatient; checkReceptionDuplicatePatient = async () => null });
   await admit(p, 'رها بی‌سؤال', '4444444444', '09127777777'); await W(1500);
   const sr = await p.evaluate(() => ({ open: !$('rcSheet').hidden, msg: $('rcMsg').textContent }));
   ok(sr.open && /این کد ملی تکراری است/.test(sr.msg) && h.sql("select count(*) n from plans where name='رها بی‌سؤال'")[0].n === 0, 'page: if the page check is skipped the server still refuses, the form stays open with its reason', sr);
-  await p.evaluate(() => { rcp1Hit = window._rcp1Hit; rcReset(); $('rcSheet').hidden = true });
+  await p.evaluate(() => { checkReceptionDuplicatePatient = window._rcp1Hit; rcReset(); $('rcSheet').hidden = true });
 
   // ---------- 1) booking sheet: «ثبت شد» then closed; failure stays open
   await p.evaluate(id => openAppt({ plan: id, name: 'مریم نوبتی', phone: '09131234567', kind: 'suture', day: dAdd(tDay(), 10), lock: 1 }), BK); await W(900);

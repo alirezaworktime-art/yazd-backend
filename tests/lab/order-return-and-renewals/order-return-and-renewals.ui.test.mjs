@@ -8,11 +8,11 @@ const D = lid => JSON.parse(h.sql(`select data from labs where id='${lid}'`)[0].
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const login = async (vw) => { const c = await b.newContext({ viewport: { width: vw, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.PE = []; p.on('pageerror', e => p.PE.push(e.message));
   await p.goto(h.url); await p.click('[data-lrole="lab"]'); await p.fill('#lg_pw', A.PW.lab); await p.click('#lgGo'); await W(3500); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
-const menu = async (p, lid) => { await p.evaluate(id => l6Menu(id), lid); await W(500); return p.evaluate(() => { const s = document.getElementById('l6MenuSh'); return s && !s.hidden ? [...s.querySelectorAll('.l6mbtn button')].map(x => x.textContent.trim()) : null }) };
+const menu = async (p, lid) => { await p.evaluate(id => openLabOrderMenu(id), lid); await W(500); return p.evaluate(() => { const s = document.getElementById('l6MenuSh'); return s && !s.hidden ? [...s.querySelectorAll('.l6mbtn button')].map(x => x.textContent.trim()) : null }) };
 try {
   let p = await login(1500);
   ok(await p.evaluate(() => /---------- m25 \(/.test(document.documentElement.innerHTML)), 'm25 marker in the page');
-  await p.evaluate(() => l5Go('o/all')); await W(2500);
+  await p.evaluate(() => goToLabSection('o/all')); await W(2500);
   ok(await p.evaluate(() => [...document.querySelectorAll('#l6fst option')].some(o => o.value === 'mrj' && o.textContent === 'مرجوعی')), 'status filter has «مرجوعی»');
   let m = await menu(p, c0); ok(m && !m.includes('مرجوع سفارش') && !m.includes('لغو مرجوعی'), 'an order in production has no «مرجوع سفارش»', m); await p.evaluate(() => { document.getElementById('l6MenuSh').hidden = true });
   m = await menu(p, a); ok(m && m.includes('مرجوع سفارش') && m.filter(x => x === 'مرجوع سفارش').length === 1, 'a sent order has «مرجوع سفارش» once', m);
@@ -29,16 +29,16 @@ try {
   ok(await p.evaluate(() => document.querySelectorAll('#l5ol tbody tr').length) === 1, 'filtering by «مرجوعی» leaves the one order');
   m = await menu(p, a); await p.click('[data-m25undo]'); await W(400); await p.click('#uxAskOk'); await W(2000); ok(!D(a).mrj, 'undo from the page');
   // ---- renewed
-  await p.evaluate(() => l5Go('o/renewed')); await W(2500);
+  await p.evaluate(() => goToLabSection('o/renewed')); await W(2500);
   const T = await p.evaluate(() => { const t = document.querySelector('.m25t'); return t ? { th: [...t.querySelectorAll('thead th')].map(x => x.textContent), rows: t.querySelectorAll('tbody tr').length, row: t.querySelector('tbody tr').textContent, staff: [...document.querySelectorAll('#m25by option')].map(o => o.textContent), oldFilter: !!document.getElementById('l6fst') } : null });
   ok(T && T.th.slice(0, 6).join('|') === 'ردیف|نام پزشک|نام بیمار|شماره سفارش|تاریخ تجدید|تجدید شده توسط' && T.rows === 1 && /ب تجدیدی/.test(T.row) && /رنگ اشتباه بود/.test(T.row) && T.staff.length === 2 && !T.oldFilter, '«تجدیدشده»: Hani columns, one row per renewal, employee list', T);
   await p.fill('#m25f', '۱۴۰۰/۰۱/۰۱'); await p.fill('#m25t', '۱۴۰۰/۰۱/۰۵'); await p.click('[data-m25go]'); await W(1500); ok(await p.evaluate(() => !document.querySelector('.m25t') && /ثبت نشده/.test(document.getElementById('m25box').textContent) && document.getElementById('m25f').value !== ''), 'date filter: an empty range says so and keeps the dates');
   await p.click('[data-m25rs]'); await W(1500); ok(await p.evaluate(() => document.querySelectorAll('.m25t tbody tr').length === 1 && document.getElementById('m25f').value === ''), '«بازنشانی» clears the filter');
   await p.selectOption('#m25by', { index: 1 }); await p.click('[data-m25go]'); await W(1500); ok(await p.evaluate(() => document.querySelectorAll('.m25t tbody tr').length === 1 && document.getElementById('m25by').selectedIndex === 1), 'employee filter keeps its row and its selection');
-  await p.evaluate(() => l5Go('o/active')); await W(2000); ok(await p.evaluate(() => !!document.getElementById('l6fst') && !document.getElementById('m25box')), 'other order tabs still use the normal list');
+  await p.evaluate(() => goToLabSection('o/active')); await W(2000); ok(await p.evaluate(() => !!document.getElementById('l6fst') && !document.getElementById('m25box')), 'other order tabs still use the normal list');
   await p.screenshot({ path: '/tmp/renewed.png' });
   ok(p.PE.length === 0, 'desktop: no page errors', p.PE); await p.context().close();
-  p = await login(390); await p.evaluate(() => l5Go('o/renewed')); await W(2500);
+  p = await login(390); await p.evaluate(() => goToLabSection('o/renewed')); await W(2500);
   const mob = await p.evaluate(async () => { window.scrollTo(-700, 0); await new Promise(r => setTimeout(r, 150)); const x = window.scrollX; window.scrollTo(0, 0); return { x, has: !!document.querySelector('.m25t') } }); ok(mob.has && mob.x === 0, 'phone: renewed table present, page does not scroll sideways', mob);
   await p.screenshot({ path: '/tmp/renewed-phone.png', fullPage: true }); ok(p.PE.length === 0, 'phone: no page errors', p.PE); await p.context().close();
 } catch (e) { console.log('ERR', e.stack); bad++ }

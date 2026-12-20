@@ -305,7 +305,7 @@ try {
     ok(s2.form && /صف ارسال/.test(s2.note) && depRows(id).length === 1 && depRows(id)[0].amount === 10000000, 'review page: a correction waits while this plan is still in the send queue (form open, nothing written)', { s2, d: depRows(id) });
     await cons.p.evaluate(() => { dirty = false; leaveForm('') });
     // a stale confirm that drops the deposit job leaves the lasting red bar
-    const bar = await cons.p.evaluate(id => { OB_DEPERR = []; OUTBOX.push({ kind: 'dep', id, role: 'آزمون', name: 'بیمار آزمون', payload: { pay: { amount: 3000000 } }, at: Date.now() }); fx6bKeep({ id, data: {} }, true); const r = OB_DEPERR.slice(); OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); try { localStorage.removeItem(FX6_SK + id) } catch (e) { } obBar(); return { r, q: OUTBOX.filter(o => o.role === 'آزمون').length } }, id);
+    const bar = await cons.p.evaluate(id => { OB_DEPERR = []; OUTBOX.push({ kind: 'dep', id, role: 'آزمون', name: 'بیمار آزمون', payload: { pay: { amount: 3000000 } }, at: Date.now() }); stashPlanDraftLocally({ id, data: {} }, true); const r = OB_DEPERR.slice(); OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); try { localStorage.removeItem(FX6_SK + id) } catch (e) { } obBar(); return { r, q: OUTBOX.filter(o => o.role === 'آزمون').length } }, id);
     ok(bar.r.length === 1 && bar.r[0].amt === 3000000 && /نسخه‌ی قدیمی/.test(bar.r[0].err) && bar.q === 0, 'review page: a stale confirm drops the deposit job with a lasting red-bar entry', bar);
   });
   await blk(async () => { /* the accountant's warning: check with the consultant first; a server refusal (depmiss) keeps the warning even when other payments reached the amount */
@@ -336,7 +336,7 @@ try {
   const S = p => p.evaluate(() => { const s = document.querySelector('#m61Sheet'); return { open: !!s && !s.hidden, msg: (document.querySelector('#m61Msg') || {}).textContent || '', im: [...document.querySelectorAll('#m61Sheet .m61t.im')].map(x => x.dataset.m61t), fo: [...document.querySelectorAll('#m61Sheet [data-m61g="fo"]')].map(x => x.dataset.v) } });
   const ans = async (p, a) => { for (let i = 0; i < 60; i++) { const q = await p.evaluate(() => { const s = $('uxAskSh'); return s && !s.hidden ? ($('uxAskT') || {}).textContent + ' | ' + (s.querySelector('.uxmsg') || {}).textContent : '' }); if (q) { await p.click(a === 'ok' ? '#uxAskOk' : '#uxAskNo'); return q } await W(200); } return '' };
   const save = async p => { await p.click('#m61Save'); for (let i = 0; i < 80; i++) { const s = await S(p); if (!s.open || (s.msg && s.msg !== 'در حال ثبت…')) break; await W(250); } return S(p) };
-  const openM = async (p, id, n) => { await p.evaluate(([id, n]) => m61Open(id, n), [id, n]); await W(1500) };
+  const openM = async (p, id, n) => { await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [id, n]); await W(1500) };
   const tryin = async p => { await p.click('#m61Sheet [data-m61g="work"][data-v="tryin"]'); await W(150) };
   const ftAll = async p => { for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(120); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(120); } };
   const sg = await login('surgery'); const p = sg.p;

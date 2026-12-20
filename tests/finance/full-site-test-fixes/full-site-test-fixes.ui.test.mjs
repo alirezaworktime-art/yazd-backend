@@ -9,17 +9,17 @@ const toastT = p => p.evaluate(() => { const t = document.getElementById('toast'
 try {
   let p = await login('lab');
   ok(await p.evaluate(() => /---------- m28 \(/.test(document.documentElement.innerHTML)), 'm28 marker in the page');
-  await p.evaluate(() => l5Go('d/box')); await W(2500);
+  await p.evaluate(() => goToLabSection('d/box')); await W(2500);
   await p.evaluate(() => alertMsg('پیام آزمایشی')); await W(200); ok(/err\|پیام آزمایشی/.test(await toastT(p)) && await p.evaluate(() => document.getElementById('editNote').hidden), 'lab view: alertMsg shows a red toast', await toastT(p));
   // a real case: adding boxes with a bad range
   await p.click('#l5bAdd'); await W(500); await p.fill('#uxAskSh [data-ak="0"]', '9'); await p.fill('#uxAskSh [data-ak="1"]', '3'); await p.click('#uxAskOk'); await W(1500);
   ok(/بازه‌ی شماره‌ها درست نیست/.test(await toastT(p)), 'real case: a bad box range now gives a visible message', await toastT(p));
   await p.evaluate(() => document.querySelectorAll('.sheet').forEach(s => { s.hidden = true }));
   // dropdown left open, then the tab is redrawn
-  await p.evaluate(() => l5Go('o/all')); await W(2500);
+  await p.evaluate(() => goToLabSection('o/all')); await W(2500);
   const has = await p.evaluate(() => { const bt = document.querySelector('#viewLab .l8ssb'); if (!bt) return false; bt.click(); return !!document.getElementById('l8ssP') }); ok(has, 'dropdown opens');
-  await p.evaluate(() => l5Go('rep')); await W(900); ok(await p.evaluate(() => !document.getElementById('l8ssP') && !L8.ss), 'the dropdown closes when the tab changes');
-  await p.evaluate(() => l5Go('o/all')); await W(2500); await p.evaluate(() => document.querySelector('#viewLab .l8ssb').click()); await W(200);
+  await p.evaluate(() => goToLabSection('rep')); await W(900); ok(await p.evaluate(() => !document.getElementById('l8ssP') && !L8.ss), 'the dropdown closes when the tab changes');
+  await p.evaluate(() => goToLabSection('o/all')); await W(2500); await p.evaluate(() => document.querySelector('#viewLab .l8ssb').click()); await W(200);
   ok(await p.evaluate(() => { const o = [...document.querySelectorAll('#l8ssP .l8sso')][1]; if (!o) return 'no option'; const sel = L8.ss.sel; o.click(); return sel.selectedIndex === 1 && !document.getElementById('l8ssP') }) === true, 'picking from a live dropdown still works');
   ok(p.PE.length === 0, 'lab: no page errors', p.PE);
   // form view keeps its banner

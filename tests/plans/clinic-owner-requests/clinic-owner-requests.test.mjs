@@ -93,12 +93,12 @@ try {
   await p.goto(h.url); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', A.PW.consultant); await p.click('#lgGo'); await W(3200);
   const data = A.REC.toConsult[0].req.record.data;
   const R = await p.evaluate(d => { const o = {}; const r = fromDoc('x1', JSON.parse(JSON.stringify(d)));
-    o.call1 = cl15CallOn({ status: 'confirmed' }, {}); o.call2 = cl15CallOn({ status: 'confirmed' }, { undecided: 1 }); o.call3 = cl15CallOn({ status: 'draft' }, {});
-    o.lines = cl15CallLines().join(' '); o.telSet = cl15TelSet('r') && cl15TelSet('s'); o.telOk = /۰۹[۰-۹]{9}/.test(o.lines) && !/[٬,]/.test(o.lines.match(/شماره‌ی ([^ ]+)/)[1]) && !/[0-9]/.test(o.lines); { const k = CL15_TEL.r; CL15_TEL.r = '0912000000' + '3'; o.callPh = cl15CallOn({ status: 'confirmed' }, {}); CL15_TEL.r = ''; o.callNone = cl15CallOn({ status: 'confirmed' }, {}); CL15_TEL.r = k } o.contract = cl15Contract(Object.assign(r, { h: Object.assign({}, r.h, { name: 'نام آزمایشی', nid: '1234567890', file: '81001' }) }));
-    o.forms = ['healthy', 'nerve', 'anes'].map(k => cl15Form(k, r).slice(0, 40));
-    const P = { bp: { ir: 10, ko: 20, it: 30, sw: 40, rt: 50 }, ip: { spz: 99 } }; o.tp = [cl15ToothPrice(P, { b: 'x', g: 'ko' }, 'ir', ''), cl15ToothPrice(P, { b: 'زایگوما', sys: 'زایگوما', g: 'it' }, 'ir', '')];
+    o.call1 = shouldPrintReceptionCallNote({ status: 'confirmed' }, {}); o.call2 = shouldPrintReceptionCallNote({ status: 'confirmed' }, { undecided: 1 }); o.call3 = shouldPrintReceptionCallNote({ status: 'draft' }, {});
+    o.lines = receptionCallNoteLines().join(' '); o.telSet = cl15TelSet('r') && cl15TelSet('s'); o.telOk = /۰۹[۰-۹]{9}/.test(o.lines) && !/[٬,]/.test(o.lines.match(/شماره‌ی ([^ ]+)/)[1]) && !/[0-9]/.test(o.lines); { const k = CL15_TEL.r; CL15_TEL.r = '0912000000' + '3'; o.callPh = shouldPrintReceptionCallNote({ status: 'confirmed' }, {}); CL15_TEL.r = ''; o.callNone = shouldPrintReceptionCallNote({ status: 'confirmed' }, {}); CL15_TEL.r = k } o.contract = implantContractText(Object.assign(r, { h: Object.assign({}, r.h, { name: 'نام آزمایشی', nid: '1234567890', file: '81001' }) }));
+    o.forms = ['healthy', 'nerve', 'anes'].map(k => consentFormText(k, r).slice(0, 40));
+    const P = { bp: { ir: 10, ko: 20, it: 30, sw: 40, rt: 50 }, ip: { spz: 99 } }; o.tp = [surgeryToothImplantPrice(P, { b: 'x', g: 'ko' }, 'ir', ''), surgeryToothImplantPrice(P, { b: 'زایگوما', sys: 'زایگوما', g: 'it' }, 'ir', '')];
     const r2 = fromDoc('x2', JSON.parse(JSON.stringify(d))); try { Object.defineProperty(r2.s, '_io', { value: 1, enumerable: false }) } catch (e) { } SET.prices = SET.prices || {}; SET.prices.io_heal = { price: '1,000,000' };
-    o.heal = cl15HealAmt(r2); o.heal0 = cl15HealAmt(fromDoc('x3', JSON.parse(JSON.stringify(d))));
+    o.heal = implantOnlyHealingAmount(r2); o.heal0 = implantOnlyHealingAmount(fromDoc('x3', JSON.parse(JSON.stringify(d))));
     return o }, data);
   ok(R.callPh === false && R.callNone === false, '#11 fail-safe: no call note while a number is not set (placeholder or missing)', { callPh: R.callPh, callNone: R.callNone });
   if (R.telSet) ok(R.telOk, '#11 the numbers print digit by digit with the leading zero, no separators', { telOk: R.telOk });

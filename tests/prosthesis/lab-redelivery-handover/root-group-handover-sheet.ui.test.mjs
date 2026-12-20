@@ -42,7 +42,7 @@ try {
   const pr = JSON.parse(h.sql(`select pros from plans where id='${pat}'`)[0].pros);
   ok(pr.pdoc && pr.pdoc.name === 'دکتر تازه آزمایشی' && pr.pdoc.note === 'مرخصی پزشک', 'hand-over saved', pr.pdoc);
   ok(await p.evaluate(() => document.getElementById('m22DocSh').hidden && /دکتر تازه آزمایشی/.test((document.querySelector('#pfBody .m22doc') || {}).textContent || '')), 'sheet closed; the file shows the new doctor', await p.evaluate(() => (document.querySelector('#pfBody .m22doc') || {}).textContent));
-  const blk = await p.evaluate(() => { const keep = L5; L5 = { work: 'deliv2', pt: { UR6: 'a' }, redo: true, cem: '', amt: '', pk4: 1 }; let h = ''; try { h = pk4Block() } finally { L5 = keep } return { chip: L5W.deliv2, redo: /مجدد بوده/.test(h), dis: /id="pk4_amt"[^>]*disabled/.test(h), note: /بار دوم/.test(h), teeth: /data-pk4t/.test(h) } });
+  const blk = await p.evaluate(() => { const keep = L5; L5 = { work: 'deliv2', pt: { UR6: 'a' }, redo: true, cem: '', amt: '', pk4: 1 }; let h = ''; try { h = prosthesisStepTypeBlockHtml() } finally { L5 = keep } return { chip: L5W.deliv2, redo: /مجدد بوده/.test(h), dis: /id="pk4_amt"[^>]*disabled/.test(h), note: /بار دوم/.test(h), teeth: /data-pk4t/.test(h) } });
   ok(blk.chip === 'تحویل مجدد روکش نهایی' && !blk.redo && !blk.dis && blk.note && blk.teeth, 'session choice «تحویل مجدد روکش نهایی»: teeth + optional amount, no «مجدد؟» question', blk);
   ok(p.PE.length === 0, 'prosthesis doctor: no page errors', p.PE); await p.context().close();
   // ---- reception: paper file choices

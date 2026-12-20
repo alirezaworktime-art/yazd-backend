@@ -41,7 +41,7 @@ try {
     await p.goto(h.url); await p.click('[data-lrole="lab"]'); await p.fill('#lg_pw', A.PW.lab); await p.click('#lgGo'); await W(3500); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
     const sid = h.sql(`select id from lab_step where lab='${a}' order by idx`)[0].id;
     ok((await h.call('lab', 'lab5', { lid: a, sid, op: 'out', co: 'شرکت ' + vw, note: '' })).ok, tag + ': outsourced (server)');
-    await p.evaluate(() => l5Go('o/outs')); await W(2500);
+    await p.evaluate(() => goToLabSection('o/outs')); await W(2500);
     ok(await p.evaluate(co => [...document.querySelectorAll('.m27t tbody tr')].some(r => r.textContent.includes(co)), 'شرکت ' + vw), tag + ': the list shows it');
     await p.selectOption('#m27st', ''); await p.fill('#m27t', '۱۴۰۵/۱۲/۲۹'); await p.focus('#m27t');
     await p.evaluate(() => pollLab(true)); await W(2000);
@@ -56,7 +56,7 @@ try {
     if (SS) await p.screenshot({ path: `${SS}/fa1q-list-${vw}-${cs}.png` });
     await p.click(`[data-m27lb="${a}"]`); await W(500); await p.click('#uxAskOk'); await W(300);
     ok(JSON.parse(h.sql(`select data from labs where id='${a}'`)[0].data).outs[sid].st === 'back', tag + ': returned from the list (server)');
-    await p.evaluate(() => l5Go('bench')); await W(1500);
+    await p.evaluate(() => goToLabSection('bench')); await W(1500);
     const bd = await p.evaluate(id => { const bt = document.querySelector(`#viewLab [data-l6b="more"][data-lid="${id}"]`), cd = bt && (bt.closest('.m36card') || bt.closest('tr')); return { card: !!cd, badge: !!(cd && cd.querySelector('.m27o')) } }, a);
     ok(bd.card && !bd.badge, tag + ': the workbench card has no old «برون‌سپاری» badge right after the return', bd);
     const ov2 = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); ok(ov2 <= 1, tag + ': no sideways scroll on the workbench', ov2);

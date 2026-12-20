@@ -4,6 +4,8 @@
 
 - Every source file renamed to a readable kebab-case name that says what it does (no ticket ids, no run numbers); a few files moved to the feature folder that uses them; the run order stays only in the order list.
 - Large files split at top-level section boundaries into files of the same feature (e.g. accounting, win-back, attendance out of the prosthesis file; lab pickers, centers, labels out of the lab cartable).
+- Frontend: 501 functions with ticket-style names (l2Open, pr2Flag, fx2DpOpen …) renamed to readable names in every place they are used (code, handler strings, comments, backend tests); proven token-for-token, no old name left.
+- Backend tests: folders and files named by what they test (`tests/<feature>/<what>/<name>.test.mjs`, `.ui.test.mjs`); shims and helpers under `tests/harness/`.
 - Empty marker style files removed; old patch history, the first source tree and one-time tools moved to `trash/` (unused; delete after a clean production run).
 - Gates: built bundle token-identical to 2.0.0 apart from removed comments; quick tests ALL OK.
 

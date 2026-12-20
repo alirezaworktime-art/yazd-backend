@@ -18,8 +18,8 @@ try {
   // ---- (11) cheques moved into cash (same total): no «مغایرت»; a real difference still warns
   await openPC(p, n);
   s = await p.evaluate(() => { const st = m12St(); st.L = st.L || pcRows(); const R = st.L; if (!R.length) return { none: 1 }; const a = Number(R[0].amount) || 0, c0 = Number(PC.rcash) || 0;
-    R[0].amount = a - 1000000; PC.rcash = c0 + 1000000; m12SumUI(); const t1 = ($('m12Sum') || {}).innerText || '', d1 = m12Sum().d;
-    PC.rcash = c0; m12SumUI(); const t2 = ($('m12Sum') || {}).innerText || '', d2 = m12Sum().d; R[0].amount = a; m12SumUI(); return { d1, d2, t1, t2 } });
+    R[0].amount = a - 1000000; PC.rcash = c0 + 1000000; renderChequeAmountsSum(); const t1 = ($('m12Sum') || {}).innerText || '', d1 = m12Sum().d;
+    PC.rcash = c0; renderChequeAmountsSum(); const t2 = ($('m12Sum') || {}).innerText || '', d2 = m12Sum().d; R[0].amount = a; renderChequeAmountsSum(); return { d1, d2, t1, t2 } });
   if (s.none) console.log('skip (11): this plan has no cheques');
   else { ok(s.d1 === 0 && !/⚠/.test(s.t1) && /با مانده یکی است/.test(s.t1), '(11) cash + cheques = what was left → no «مغایرت»', s); ok(s.d2 === -1000000 && /⚠/.test(s.t2), '(11) a real difference still warns', s) }
   await p.context().close();
@@ -41,7 +41,7 @@ try {
   s = await ps.evaluate(() => { let n = 0; const _r = recalc; recalc = function () { n++; return _r.apply(this, arguments) }; document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="s||1"]').click(); recalc = _r; return { n, q: qty(SURG.s.gbr, SEC.gbr), chart: !!document.querySelector('[data-sec="gbr"] .chart') } });
   ok(s.n >= 1 && s.q === 3 && !s.chart, '(9)(14) GBR 2 + GBR* 1 on the surgery day: recalculated at once, 3 units, no tooth chart', s);
   s = await ps.evaluate(() => { const S = { gbr: { sel: ['UR6'], isel: [] } }, base = { by: 'دکتر علویکیا', sa: { gbr: 'دکتر صادقی' }, s: S };
-    return { none: td1AsstWarnHTML(Object.assign({}, base, { st: {} })), marked: td1AsstWarnHTML(Object.assign({}, base, { st: { gbr: { UR6: 'دکتر صادقی' } } })), solo: td1AsstWarnHTML({ by: 'دکتر علویکیا', sa: { imp: 'دکتر صادقی' }, s: { imp: { sel: ['UR6'] } }, st: {} }) } });
+    return { none: surgeryAssistantWarningHtml(Object.assign({}, base, { st: {} })), marked: surgeryAssistantWarningHtml(Object.assign({}, base, { st: { gbr: { UR6: 'دکتر صادقی' } } })), solo: surgeryAssistantWarningHtml({ by: 'دکتر علویکیا', sa: { imp: 'دکتر صادقی' }, s: { imp: { sel: ['UR6'] } }, st: {} }) } });
   ok(/دکتر صادقی/.test(s.none) && /قلم پزشک/.test(s.none) && !s.marked && !s.solo, '(8) review warns only when an assistant doctor of a split section has no pen mark', s);
   const el = await ps.$('[data-sec="gbr"] .td2g'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-star.png' });
   await ps.context().close();

@@ -174,7 +174,7 @@ try {
         for (const [k, id] of [['b', idB], ['f', idF]]) { const el = await p.$(`#rList .item:has([data-fx7left="${id}"])`); if (el) await el.screenshot({ path: (process.env.SHOTS || (process.env.TEMP || '/tmp')) + '/m3-card-' + k + '-' + tag + '.png' }); } await c.close(); }
       { const { c, p } = await login('manager', vw, vh, dark);
         const t = await p.evaluate(async () => { M33T = [{ id: 'tX', name: 'بیمار آزمایشی', info: {} }]; uxAsk = async () => true; const api0 = api; api = async (a, b, o) => (a === 'm1Rep' && b && b.op === 'ptRest') ? { ok: true, id: 'x', name: 'بیمار آزمایشی', skipped: [], renum: [{ t: 'fin_inv', old: 12, no: 15 }, { t: 'labs', old: 1003, no: 1007 }] } : api0(a, b, o);
-          try { await m33Rest('tX'); } catch (e) { } const el = document.getElementById('toast'); return { txt: el ? el.textContent : '', shown: el ? !el.hidden : false }; });
+          try { await restoreDeletedPatient('tX'); } catch (e) { } const el = document.getElementById('toast'); return { txt: el ? el.textContent : '', shown: el ? !el.hidden : false }; });
         await W(200); ok(/صورتحساب ۱۲ شد ۱۵/.test(t.txt) && /کار لابراتوار ۱۰۰۳ شد ۱۰۰۷/.test(t.txt), `#13 page ${tag}: the restore message names the renumbered rows`, t);
         const box = await p.evaluate(() => { const el = document.getElementById('toast'); if (!el) return null; const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth }; });
         ok(box && box.l >= -1 && box.r <= box.w + 1, `#13 page ${tag}: the message fits the screen`, box); await shot(p, 'toast-' + tag); await c.close(); } }

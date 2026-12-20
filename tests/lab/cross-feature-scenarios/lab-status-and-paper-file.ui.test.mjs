@@ -16,7 +16,7 @@ try {
   ok(/مرحله‌ی بعد \(فرعی\): پیگیری — /.test(T) && /فیلد شدن ایمپلنت .*: کاشت مجدد ۵ ماه بعد/.test(T), 'the patient file shows the sub-stage with its date and the re-implant months', T);
   await p.screenshot({ path: '/tmp/file.png' });
   ok(p.PE.length === 0, 'reception: no page errors', p.PE);
-  p = await login('lab'); await p.evaluate(() => l5Go('bench')); await W(2000);
+  p = await login('lab'); await p.evaluate(() => goToLabSection('bench')); await W(2000);
   await p.evaluate(() => alertMsg('#۱۰۰۲ بیمار آزمایشی — در حال ساخت')); await W(200); let t = await p.evaluate(() => { const e = document.getElementById('toast'); return e.hidden ? '' : e.className + '|' + e.textContent });
   ok(/#۱۰۰۲/.test(t) && !/err/.test(t.split('|')[0]), 'lab: a status answer is a normal (not red) toast', t);
   await W(300); await p.evaluate(() => alertMsg('این مرحله پیدا نشد.')); await W(200); t = await p.evaluate(() => { const e = document.getElementById('toast'); return e.className + '|' + e.textContent }); ok(/err/.test(t.split('|')[0]) && /پیدا نشد/.test(t), 'lab: a real error is still red', t);

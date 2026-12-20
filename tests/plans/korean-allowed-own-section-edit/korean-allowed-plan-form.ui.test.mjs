@@ -8,7 +8,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const login = async (role, vw = 1280, vh = 860) => { const c = await b.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
 const openPlan = async (p, id) => { await p.evaluate(() => pollQ(true)); await W(2500); await p.evaluate(() => { show('queue'); renderQ() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200) };
 /* what the printed sheet says: the surgery brand table rows (q8) and the All on X price lines */
-const PRINT = r => { let rows = null; const o = q8Table; q8Table = function (t, hd, R) { if (!rows) rows = R.map(x => x.cells[0]); return o.apply(this, arguments) }; try { totalsBlock(r) } finally { q8Table = o } return { rows, aox: priceLines(r, SEC.aox).map(x => x.t) } };
+const PRINT = r => { let rows = null; const o = pdfTableBlock; pdfTableBlock = function (t, hd, R) { if (!rows) rows = R.map(x => x.cells[0]); return o.apply(this, arguments) }; try { totalsBlock(r) } finally { pdfTableBlock = o } return { rows, aox: priceLines(r, SEC.aox).map(x => x.t) } };
 try {
   const id = await h.add('بیمار برند آل آن ایکس'); await h.plan(id, 'بیمار برند آل آن ایکس');
   for (const [vw, vh, tag] of [[1280, 860, 'desktop'], [390, 844, 'phone']]) {

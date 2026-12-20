@@ -76,8 +76,8 @@ try {
   ok((await raw(P.R, 'labOrder', { lid })).order.st === 'ready', 'sent to the clinic');
   // menu names + new-work form
   const M = await p.evaluate(() => L5MENU.map(g => g.g + ':' + g.items.map(i => i[1]).join('|')).join(' / ')); ok(/همه‌ی سفارش‌ها/.test(M) && /مسیرهای ساخت/.test(M) && !/دفتر معین/.test(M), 'lab menu with our own names', M);
-  await p.evaluate(() => l5Go('o/all')); await W(2500); ok(await p.evaluate(() => document.querySelectorAll('#lbList table .l6x .l6xg').length > 0), 'orders list shows the teeth as the plus-shaped chart'); await p.screenshot({ path: '/tmp/s-list.png' });
-  await p.evaluate(() => l5Go('o/new')); await W(1200); await p.click('[data-l4m="ext"]'); await W(600);
+  await p.evaluate(() => goToLabSection('o/all')); await W(2500); ok(await p.evaluate(() => document.querySelectorAll('#lbList table .l6x .l6xg').length > 0), 'orders list shows the teeth as the plus-shaped chart'); await p.screenshot({ path: '/tmp/s-list.png' });
+  await p.evaluate(() => goToLabSection('o/new')); await W(1200); await p.click('[data-l4m="ext"]'); await W(600);
   const F = await p.evaluate(() => { const f = document.querySelector('#l4nBody .h9form'), st = document.querySelector('.l4stage'), due = document.getElementById('lo_due'); return { stageIn: !!(f && st && f.contains(st)), dueHidden: !!(due && due.closest('.h9sch').hidden), scan: (document.querySelector('[data-lometh="scan"]') || {}).getAttribute && document.querySelector('[data-lometh="scan"]').getAttribute('aria-pressed'), pk: [...document.querySelectorAll('[data-m36pk]')].map(x => x.textContent + ':' + x.getAttribute('aria-pressed')), free: !!document.getElementById('m36free') } });
   ok(F.stageIn && F.dueHidden && F.scan === 'true' && F.pk.length === 2 && F.free, 'another-clinic form: stage inside the sheet, no lab delivery date, digital scan by default, photo kind', F);
   await p.screenshot({ path: '/tmp/s-new.png', fullPage: true });

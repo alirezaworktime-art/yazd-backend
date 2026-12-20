@@ -13,7 +13,7 @@ try {
   const p = await login('lab');
   ok(await p.evaluate(() => /---------- m32 \(/.test(document.documentElement.innerHTML)), 'm32 marker in the page');
   /* since m36 the workbench has no page-size list; the real list under test is the widest one in the filters of «همه‌ی سفارش‌ها» */
-  await p.evaluate(() => l5Go('o/all')); await W(1500); await p.evaluate(() => { const d = document.getElementById('l6fp'); if (d) d.open = true; const c = [...document.querySelectorAll('#l6fp select')].filter(x => x.offsetParent !== null).sort((a, b) => b.options.length - a.options.length)[0]; c.setAttribute('data-t32', '1') }); await W(200);
+  await p.evaluate(() => goToLabSection('o/all')); await W(1500); await p.evaluate(() => { const d = document.getElementById('l6fp'); if (d) d.open = true; const c = [...document.querySelectorAll('#l6fp select')].filter(x => x.offsetParent !== null).sort((a, b) => b.options.length - a.options.length)[0]; c.setAttribute('data-t32', '1') }); await W(200);
   const before = await p.evaluate(() => { const c = document.querySelector('[data-t32]'); window.__ev = []; c.addEventListener('change', () => __ev.push('change:' + c.value)); c.addEventListener('input', () => __ev.push('input:' + c.value)); return { v: c.value, opts: [...c.options].map(o => o.textContent.trim()), vals: [...c.options].map(o => o.value) } });
   // (1) mouse
   await p.click('[data-t32]'); await W(300); let S = await pk(p);
@@ -62,7 +62,7 @@ try {
   ok(!dis && !(await pk(p)), 'disabled and multi-select lists are left alone');
   await p.evaluate(() => document.getElementById('tWrap').remove());
   // (4b) a list inside a confirm dialog (lab «＋ نوع کار تازه»): Esc closes the picker only; Enter on the list still confirms the dialog
-  await p.evaluate(() => l5Go('d/wt')); await W(1500); await p.evaluate(() => { const x = [...document.querySelectorAll('#viewLab .acts button.main')].filter(x => x.offsetParent !== null)[0]; x.click() }); await W(800);
+  await p.evaluate(() => goToLabSection('d/wt')); await W(1500); await p.evaluate(() => { const x = [...document.querySelectorAll('#viewLab .acts button.main')].filter(x => x.offsetParent !== null)[0]; x.click() }); await W(800);
   const dlg = await p.evaluate(() => { const s = [...document.querySelectorAll('select[data-ak]')].find(s => s.offsetParent !== null && s.getBoundingClientRect().width > 30 && !s.hasAttribute('data-l8ss')); if (!s) return { all: [...document.querySelectorAll('[data-ak]')].map(e => e.tagName + (e.hasAttribute('data-l8ss') ? '*' : '')).join() }; s.id = s.id || 'tAk'; return { id: s.id, n: s.options.length, ux: !!UXA } });
   ok(dlg && dlg.ux && dlg.n > 1, 'a confirm dialog with a list is open', dlg);
   if (dlg) { await p.click('#' + dlg.id); await W(250); ok(!!(await pk(p)), 'the list inside the dialog opens the picker'); await p.keyboard.press('Escape'); await W(250);

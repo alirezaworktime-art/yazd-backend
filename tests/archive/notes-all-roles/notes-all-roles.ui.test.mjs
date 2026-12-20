@@ -65,7 +65,7 @@ try {
       const rows = await p.evaluate(() => [...document.querySelectorAll('#nt3Res .nt3row')].map(r => r.innerText.replace(/\s+/g, ' ').trim()));
       ok(rows.length === 1 && rows[0].includes(nmA), tag + ': search by name finds the patient (name and file number only)', rows); const fv = await sheetView(p, 'nt3Find'); ok(fv && !fv.over.length && !fv.sw && fv.dir === 'rtl', tag + ': search sheet: RTL, nothing off-screen', fv);
       await shot(p, 'find-' + tag); await p.click('#nt3Res .nt3row'); await W(1500); opened = 'nt3Sheet' }
-    else if (how === 'lab') { await p.evaluate(lid => l2Open(lid), lab.id); await W(2500); opened = 'l2Sheet';
+    else if (how === 'lab') { await p.evaluate(lid => openLabOrderSheet(lid), lab.id); await W(2500); opened = 'l2Sheet';
       const v = await p.evaluate(() => [...document.querySelectorAll('#l2Sheet .pk3n .fxn')].map(n => n.innerText.replace(/\s+/g, ' ').trim()));
       ok(v.length >= 1 && v.some(x => /رنگ A2/.test(x)) && v.every(x => /لابراتوار/.test(x)) && !v.some(x => /فقط برای پذیرش/.test(x)), tag + ': the lab order shows only lab notes (to the lab or written by the lab)', v) }
     if (opened === 'nt3Sheet') { const v = await sheetView(p);

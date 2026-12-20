@@ -27,7 +27,7 @@ try {
   ok(!/نمونه سه|نمونه چهار/.test(await p.evaluate(() => document.body.innerText)), 'orders of others appear nowhere on the page');
   ok(!DENY.length, 'opening the cartable asks the server for nothing forbidden', DENY);
   await p.screenshot({ path: 'emp-desktop.png' });
-  await p.evaluate(() => l5Go('o/all')); await W(600); ok(await p.evaluate(() => L5.sec === 'bench' && !!document.querySelector('.m36tile')), 'trying to go to «همه‌ی سفارش‌ها» stays on his cartable');
+  await p.evaluate(() => goToLabSection('o/all')); await W(600); ok(await p.evaluate(() => L5.sec === 'bench' && !!document.querySelector('.m36tile')), 'trying to go to «همه‌ی سفارش‌ها» stays on his cartable');
   // start → half-done
   await p.click(`.m36card[data-m36card="${O1}"] [data-m36="acc"]`); await W(2500); T = await tiles(p); ok(/برای من آمده=۱/.test(T[0]) && /نیمه‌تمام=۱/.test(T[1]), 'after «شروع کار» the order moves to «نیمه‌تمام»', T);
   await p.click('[data-m40tile="m_do"]'); await W(500); N = await names(p); ok(N.length === 1 && /نمونه یک/.test(N[0]), '«نیمه‌تمام» lists the started order', N);
@@ -48,6 +48,6 @@ try {
   ({ p, c } = await login(P.A, 390)); await W(600); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && (await tiles(p)).length === 3, 'phone: three tiles, no sideways scroll'); await p.screenshot({ path: 'emp-phone.png', fullPage: true }); await c.close();
   // reception on the same site: nothing changed
   ({ p, c } = await login(P.R, 1366)); ok(await p.evaluate(() => !document.body.classList.contains('m40plain')) && await vis(p, '#l5Nav') && (await tiles(p)).length >= 5, 'reception: full cartable as before', await tiles(p));
-  await p.evaluate(() => l5Go('o/all')); await W(1300); ok(await p.evaluate(() => L5.sec === 'o/all' && document.querySelectorAll('#l5ol table tbody tr').length === 4), 'reception: «همه‌ی سفارش‌ها» lists all four'); await c.close();
+  await p.evaluate(() => goToLabSection('o/all')); await W(1300); ok(await p.evaluate(() => L5.sec === 'o/all' && document.querySelectorAll('#l5ol table tbody tr').length === 4), 'reception: «همه‌ی سفارش‌ها» lists all four'); await c.close();
 } catch (e) { console.log('ERR', e.message.slice(0, 400)); bad++ }
 ok(!PE.length, 'no page errors', PE.slice(0, 3)); await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
