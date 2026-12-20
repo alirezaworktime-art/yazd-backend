@@ -1,0 +1,60 @@
+/* ---------- td1 #16 (owner, 2026-12-14): healing abutments of «فقط پایه ایمپلنت» patients (h.iOnly) are charged as a refundable deposit
+   - the surgery day records how many healings were closed (ses.hl, 0..99); the surgery amount takes hl × the plan's healing tariff (imp.ip.ioh,
+     else settings prices.io_heal) instead of the plan (plan/cl15-healing.js: the plan shows it only as an estimate, outside the treatment cost);
+   - accounting: the service «هیلینگ امانی» (clinic, a normal service, finance/044) × hl at that tariff;
+   - «عودت هیلینگ» (hlReturn, reception / consultant / accountant / manager): n returned healings ≤ closed − returned; the file's cost falls by
+     n × the tariff (sg.hlBack, fx4BalCalc) and whatever of it the patient had paid becomes an open refund (paid out by the accountant as any refund). ---------- */
+const TD1_HL = 'هیلینگ امانی';
+const td1HlN = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))); return Number.isFinite(n) ? Math.max(0, Math.min(99, n)) : 0; };
+async function td1HlP(db, d) { const ip = (((d || {}).s || {}).imp || {}).ip || {}, a = td1Num(ip.ioh); if (a > 0) return a;
+  try { const s = await settings(db); return td1Num((((s || {}).prices || {}).io_heal || {}).price) || 0; } catch (e) { return 0; } }
+function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += td1HlN(x.hl);
+  const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
+/* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
+   teeth; each one an implant of the session whose cover is a healing, ht heal / chl); the rest are cover screws and get the uncovery booking. ses.hl is
+   the number ticked. A session sent without the ticks (an older page or a session queued offline before) keeps its typed count. */
+const isHealingCover = ht => ht === 'heal' || ht === 'chl';
+function cleanSessionHealing(ses) { if (!ses || typeof ses !== 'object') return;
+  if (Array.isArray(ses.hlk)) { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {};
+    ses.hlk = [...new Set(ses.hlk.map(String))].filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && isHealingCover(imp[k].ht)).slice(0, 40); ses.hl = ses.hlk.length; return; }
+  if (ses.hl == null || ses.hl === '') delete ses.hl; else ses.hl = td1HlN(ses.hl); }
+/* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
+   before that the healings are not owed yet, so taking them off would leave the file in credit */
+const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
+
+/* the balance: returned healings are no longer owed */
+
+async function hlReturn(db, req, role) {
+  if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
+  const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const sg = parse(o.surg, {}) || {}, d = parse(o.data, {}) || {}, I = td1HlInfo(sg);
+  if (req.op === 'info') return { ok: true, ...I, p: await td1HlP(db, d) };
+  const n = td1HlN(req.n); if (!n) return { ok: false, error: 'تعداد هیلینگ برگشتی را وارد کنید.' };
+  if (n > I.out) return { ok: false, error: I.out ? 'فقط ' + I.out + ' هیلینگ برگشت‌نشده دارد.' : 'هیلینگ برگشت‌نشده‌ای ثبت نشده است.' };
+  const p = await td1HlP(db, d); if (!p) return { ok: false, error: 'تعرفه‌ی هیلینگ (در طرح یا تنظیمات) خالی است.' };
+  if (!healingOwedInFile(o, sg)) return { ok: false, error: 'هزینه‌ی جراحی این بیمار هنوز بسته نشده؛ عودت هیلینگ بعد از پایان جراحی ثبت می‌شود.' };
+  const by = tcut(req.by, 60), now = nowIso(), a = healingUnitPrices(sg, p).slice(I.ret, I.ret + n).reduce((t, x) => t + x, 0) || n * p; /* re-implant: a healing charged at half gives back half */
+  /* td3 (owner, 2026-12-20): «بیمار بعد از عودت بدهکار نشود» — the healings were billed on the surgery day's invoice (receivable of the patient), so the
+     return takes the same amount back off the patient's account (clinic income back); the refund then pays out what he had paid, and his account ends at 0 */
+  const fv = finPostOps(db, { day: tehranDay(), desc: 'عودت ' + n + ' هیلینگ امانی — ' + (o.name || ''), src: 'hlr', ref: o.id + ':' + (I.ret + n), by: by || 'پذیرش',
+    lines: [{ acc: '4101', dr: a, note: 'عودت هیلینگ امانی' }, { acc: '1106', cr: a, party: partyOfPlan(o.id), pname: o.name || '' }] }, await finSet(db));
+  if (fv.error) return { ok: false, error: fv.error };
+  sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([{ at: now, n, p, a, by }]).slice(-50);
+  await db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), o.id).run();
+  const b = await fx4Bal(db, await getRow(db, o.id)), rf = Math.min(a, Math.max(0, b.credit || 0));
+  const q = [...fv.ops, bump(db)]; let rid = '';
+  if (rf > 0) { rid = 'rfhl-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
+    q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, 'عودت ' + n + ' هیلینگ امانی', 'open', by, now, '', '', '', now)); }
+  await db.batch(q);
+  return { ok: true, n, p, amount: a, refund: rf, rid, ...td1HlInfo(sg) };
+}
+STAFF_ACTIONS.hlReturn = 1; DOC_ACTIONS.hlReturn = 1; ACC_ACTIONS.hlReturn = 1; MGR_ACTIONS.hlReturn = 1;
+
+/* the service «هیلینگ امانی» exists in every database: clinic income, price = settings «هیلینگ · هر واحد» (the line itself carries the plan tariff) */
+let TD1_HL_READY = false;
+async function td1HlInit(db) { if (TD1_HL_READY) return; try {
+  const sv = (await db.prepare('SELECT id, name, ord FROM fin_svc').all()).results;
+  if (!sv.some(x => normN(x.name) === normN(TD1_HL))) { const p = await td1HlP(db, {}), ord = Math.max(0, ...sv.map(x => Number(x.ord) || 0)) + 1;
+    await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svtd1hl', TD1_HL, 's', p, 'clinic', ord).run(); }
+  TD1_HL_READY = true; } catch (e) { console.error('td1 hl', e && e.message); } }
+

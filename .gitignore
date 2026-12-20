@@ -8,10 +8,10 @@ reg-*/
 regl-*/
 tests/out/
 package-lock.json
-# test screenshots (UI tests write them next to the test); tests/plans/m43g/file.png stays tracked
+# test screenshots (UI tests write them next to the test); tests/plans/implant-cost-by-brand/file.png stays tracked
 tests/**/*.png
-!tests/plans/m43g/file.png
-docs/history/**/*.png
+!tests/plans/implant-cost-by-brand/file.png
+trash/docs-history/**/*.png
 # W20 (P7): UI tests that save a screenshot with a bare file name write it into the folder they run from (the repo root)
 /*.png
 secrets/code.txt

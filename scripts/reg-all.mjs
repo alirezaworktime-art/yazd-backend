@@ -3,7 +3,7 @@
 // 4 parallel streams (REG_STREAMS to change), 580 s per test (REG_TIMEOUT, seconds), output tests/out/reg-<tag>.out.
 // Differences, only where reg-all.sh cannot work on Windows: --import shims are file:// URLs, CHROME is found like
 // scripts/run-test.mjs, a timeout kills the whole process tree (Chrome and test servers too), and a summary line is printed.
-// Exit code 0 as before; results are in the .out file. OLD (bundle for t-m41b) can be set in the environment.
+// Exit code 0 as before; results are in the .out file. OLD (bundle for paper-file-credit.test.mjs) can be set in the environment.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path'; import url from 'node:url';
 const root = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -18,7 +18,7 @@ const sh = fs.readFileSync(path.join(W, 'reg-all.sh'), 'utf8').replace(/\r/g, ''
 const m = sh.match(/^L=\((.*)\)\s*$/m);
 if (!m) { console.error('test list L=( … ) not found in tests/reg-all.sh'); process.exit(2); }
 const L = [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1].trim().split(/\s+/));
-const EXPECT = Number(process.env.REG_EXPECT || 167);
+const EXPECT = Number(process.env.REG_EXPECT || 180);
 if (L.length !== EXPECT || L.some(e => e.length !== 3)) { console.error(`test list: read ${L.length} entries (expected ${EXPECT}, each "kind dir file")`); process.exit(2); }
 
 const STREAMS = Math.max(1, Number(process.env.REG_STREAMS || 4)), TIMEOUT = Number(process.env.REG_TIMEOUT || 580) * 1000;
@@ -34,7 +34,7 @@ const killTree = p => { try { if (process.platform === 'win32') execFileSync('ta
 // one test: like one() in reg-all.sh — keep lines matching ^FAIL|ALL OK|FAILED|ERR|Error, each cut to 260 chars, joined by spaces
 const KEEP = /^FAIL|ALL OK|FAILED|ERR|Error/;
 const one = ([kind, dir, file]) => new Promise(res => {
-  const args = ['--no-warnings', '--import', shim('lab/m23/sameday-shim.mjs'), ...(kind === 'run' ? ['--import', shim('lab/m39/lab-old-shim.mjs')] : []), file];
+  const args = ['--no-warnings', '--import', shim('harness/same-day-shim.mjs'), ...(kind === 'run' ? ['--import', shim('harness/lab-old-shim.mjs')] : []), file];
   const p = spawn(process.execPath, args, { cwd: path.join(W, dir), env: process.env.API_TRACE_DIR ? { ...env, API_TRACE: path.join(process.env.API_TRACE_DIR, (dir + "_" + file).replace(/[^A-Za-z0-9._-]+/g, "_") + ".trace") } : env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let buf = '';
   p.stdout.on('data', d => buf += d); p.stderr.on('data', d => buf += d);

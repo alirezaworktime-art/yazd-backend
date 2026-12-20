@@ -1,7 +1,7 @@
 # yazd-backend
 
-API server of the Yazd implant clinic treatment-plan system (طرح درمان ایمپلنت یزد), its build, operations scripts,
-the patch history and the tests. State: **m61a** (2026-11-23).
+API server of the Yazd implant clinic treatment-plan system (طرح درمان ایمپلنت یزد), its build, operations scripts
+and the tests. Version 2.1.0: patch layers removed (2.0.0), folders and file names restructured (2.1.0).
 
 ## Runtime
 - Written as a **Cloudflare Worker** (`fetch` handler, one `POST` endpoint with `action`), database through the **D1** API.
@@ -14,14 +14,14 @@ the patch history and the tests. State: **m61a** (2026-11-23).
 | Path | |
 |---|---|
 | `src/header.js` | Constants, default tariffs and settings; placeholders for secrets |
-| `src/server/<feature>/` | The API in 11 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md` |
+| `src/server/<feature>/` | The API in 11 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md`. File names are kebab-case and say what the file does (no ticket ids or numbers; the run order lives only in `order.json`) |
 | `scripts/build-bundle.mjs` | Builds the deployable bundle: header + site files (**yazd-frontend**) + APK (**yazd-tablet**) + API |
 | `secrets/` | `local.example.mjs`; the real `local.mjs` is git-ignored |
 | `ops/iran-server/` | Server setup, deploy, nightly copy, snapshots, monitor, backup scripts (addresses, ports and keys removed) |
-| `tests/<feature>/<dir>/` | The regression tests (`t-*.mjs`, ≈89, list in `tests/reg-all.sh`); output in `tests/out/` |
-| `tests/harness/` | Test harness (`audit/A.mjs`, `h/h.mjs`, `audit/server-clock.mjs`, `m24/probe.mjs`), synthetic records. Old patch history (SPEC, generators, patch copies): `docs/history/<tag>/` |
+| `tests/<feature>/<what-it-tests>/` | The regression tests (`*.test.mjs`, browser tests `*.ui.test.mjs`, ≈89, list in `tests/reg-all.sh`); output in `tests/out/` |
+| `tests/harness/` | Test harness (`audit/A.mjs`, `local-server/start.mjs`, `audit/server-clock.mjs`, `browser/page-probe.mjs`, `same-day-shim.mjs`, `lab-old-shim.mjs`), synthetic records |
 | `scripts/` | `build-bundle.mjs`, `dev.mjs`, `secrets-from-bundle.mjs`, `gen-docs.mjs`, `hash-password.mjs` |
-| `legacy/` | The first source tree (Oct 2026) and Google Apps Script code |
+| `trash/` | Old material (patch history, first source tree, one-time tools) — not used by anything, scheduled for deletion (see `trash/README.md`) |
 
 ## Start here
 - `docs/DEVELOPMENT.md` — run locally (`npm run dev`), change, test, release

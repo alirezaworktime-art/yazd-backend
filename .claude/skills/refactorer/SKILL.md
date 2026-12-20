@@ -13,7 +13,8 @@ data must never be lost. Any doubt about money or data → keep the old code.
 - `src/server/<feature>/…` (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive,
   reports, backup) + `src/server/order.json` (the order the parts are joined in) → `node tools/build-server.mjs` joins them into the
   server part of the bundle; `--check` must say `same`. `scripts/build-bundle.mjs` builds the full bundle as before.
-- Tests in `tests/<feature>/`, harness in `tests/harness/`; patch history (old SPEC files) in `docs/history/`.
+- Tests in `tests/<feature>/`, harness in `tests/harness/`. Old patch history and one-time tools are in `trash/` (unused, to be deleted).
+- File names: kebab-case, say what the file does, no ticket ids or run numbers (the order is only in `order.json`).
 
 ## Traps (check every merge)
 - The server is one module scope: a later block re-assigns `fn = function(){… _fn.apply(this, arguments) …}`. Merging must keep
@@ -30,8 +31,8 @@ data must never be lost. Any doubt about money or data → keep the old code.
    (`API_TRACE_DIR`, `scripts/fe-safety/snap.mjs`), replay it in order against the old bundle and the new bundle, each on a copy of
    the same seed database with the same fixed clock and ids; compare every response (normalised ids/timestamps) and dump-compare
    the final databases table by table (row counts, sums of money columns, full rows). Any difference blocks.
-3. 89 regression tests on old and new the same day (`node scripts/reg-all.mjs`), same failing set (Windows: e2e10-m36, t-m22,
-   t-m41b, t-m44bui; t-m27ui and t-m53a flaky).
+3. 89 regression tests on old and new the same day (`node scripts/reg-all.mjs`), same failing set (Windows: e2e10-m36, lab-redelivery-handover.test.mjs,
+   paper-file-credit.test.mjs, paper-file-second-fixture.ui.test.mjs; department-outsourcing.ui.test.mjs and stuck-patient-tasks.test.mjs flaky).
 
 ## Method
 - Branch (e.g. `be2`); nothing reaches main/staging until the owner says so.

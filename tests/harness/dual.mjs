@@ -1,5 +1,5 @@
 // Backend safety net: run every request on the OLD worker (the one the test talks to) and on a NEW worker, side by side.
-// Set DUAL_WORKER=<new bundle> (and DUAL_LOG=<file>) for the test servers (h/server.mjs, audit/server-clock.mjs).
+// Set DUAL_WORKER=<new bundle> (and DUAL_LOG=<file>) for the test servers (local-server/server.mjs, audit/server-clock.mjs).
 // Per request, one at a time: the new worker gets a fresh copy of the old worker's database (so direct test writes are included),
 // both run with the SAME clock (fixed start + 1 ms per Date call) and the SAME random numbers (Math.random, crypto.randomUUID,
 // crypto.getRandomValues, seeded per request); then the status, the body bytes and every table of both databases are compared.
