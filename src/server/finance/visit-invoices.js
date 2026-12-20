@@ -660,10 +660,10 @@ async function finSuggest0__0(db, req) {
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); td1Shares(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
     if (Number(ses.hl) > 0) add(TD1_HL, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || ''); /* td2: no plan tariff → the settings «هیلینگ · هر واحد» */ /* td1 #16: the healings closed, clinic income, refunded on return (surgery/196); audit2: the session's own work */
     /* td3 (owner, 2026-12-20): uncovery — one for every implant unit placed in the session (implants, All on X and overdenture bases, as the patient's
-       cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff charges the patient
-       nothing for it, so its line is at 0 (the doctor's share stays). */
+       cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff: the service
+       list price (td1 #15, as every service without a plan tariff). */
     { const im = ses.imp && typeof ses.imp === 'object' && Object.keys(ses.imp).length ? Object.keys(ses.imp) : null, nu = uncoveryUnits(S, im);
-      if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, uncNum((d.pay || {}).unc)); }
+      if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, uncNum((d.pay || {}).unc) || ''); }
     if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
