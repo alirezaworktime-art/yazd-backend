@@ -1,4 +1,4 @@
-// healing-deposit.ui.test.mjs (UI): td1 #16 — the healing deposit: the surgery day shows «تعداد هیلینگ بسته‌شده» only for «فقط پایه ایمپلنت», the session keeps it,
+// healing-deposit.ui.test.mjs (UI): td1 #16 — the healing deposit: the surgery day shows the «هیلینگ امانی» summary only for «فقط پایه ایمپلنت» (td3: the ticked bases), the session keeps it,
 // the patient file shows the «هیلینگ امانی» card with «ثبت عودت هیلینگ» for reception, and the plan no longer counts the healing. Run: WORKER=<bundle> node healing-deposit.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -17,15 +17,18 @@ try {
   s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no healing count on the surgery day', s);
   await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { SURG = null } catch (e) { } } }); await W(800);
   await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
-  s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { vis: !w.hidden && r.width > 0, ph: document.getElementById('sg_hl').placeholder, sug: suggestedHealingCount() } });
-  ok(s.vis, '«فقط پایه»: «تعداد هیلینگ بسته‌شده» is shown', s);
-  s = await ps.evaluate(() => { const i = document.getElementById('sg_hl'); i.value = '2'; i.dispatchEvent(new Event('input', { bubbles: true })); const a = surgeryHealingSessionFields(); i.value = ''; const b = surgeryHealingSessionFields(); i.value = '2'; return { a, b, sug: suggestedHealingCount() } });
-  ok(s.a.hl === 2 && s.b.hl === s.sug, 'the session takes the typed count; empty = the implants closed with a healing', s);
+  /* td3: the count is the bases ticked «هیلینگ بسته شد» (no typed count any more) */
+  s = await ps.evaluate(() => { const K = impKeys().map(o => o.k); K.forEach(k => SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
+    const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { K, vis: !w.hidden && r.width > 0, f: surgeryHealingSessionFields() } });
+  ok(s.K.length && s.vis && s.f.hl === 0, '«فقط پایه»: the «هیلینگ امانی» summary is shown; nothing ticked = 0', s);
+  await ps.click(`#sgImps [data-hltick="${s.K[0]}"]`); await W(300);
+  s = await ps.evaluate(() => ({ f: surgeryHealingSessionFields(), n: closedHealingBases().length }));
+  ok(s.f.hl === 1 && s.f.hlk.length === 1 && s.n === 1, 'the session takes the ticked bases', s);
   const el = await ps.$('#sgHlW'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-hl.png' });
   s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(), p = w.parentElement.getBoundingClientRect(); return { over: r.right > p.right + 1 || r.left < p.left - 1 } }); ok(!s.over, 'the field stays inside its box', s);
   await ps.context().close();
   // the patient file: a session with 3 healings, then the card
-  const sg = JSON.parse(h.sql(`select surg from plans where id='${g}'`)[0].surg || '{}'); sg.sessions = [{ n: 1, at: new Date().toISOString(), by: 'دکتر علویکیا', s: {}, imp: {}, hl: 3 }]; h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${g}'`);
+  const sg = JSON.parse(h.sql(`select surg from plans where id='${g}'`)[0].surg || '{}'); sg.sessions = [{ n: 1, at: new Date().toISOString(), by: 'دکتر علویکیا', s: {}, imp: {}, hl: 3 }]; sg.finished = true; sg.diff = 3000000; h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}', queue='surgdone' where id='${g}'`); /* td3: a return needs the surgery cost in the file */
   await h.must('staff', 'hlReturn', { id: g, op: 'info' });
   const pr = await login('staff'); await pr.evaluate(id => openFile(id), g); await W(3500);
   s = await pr.evaluate(() => { const c = document.getElementById('td1HlCard'); return { has: !!c, txt: c ? c.textContent.replace(/\s+/g, ' ').slice(0, 200) : '', btn: !!document.getElementById('td1HlGo') } });

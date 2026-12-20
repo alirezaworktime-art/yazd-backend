@@ -67,7 +67,7 @@ async function surgSave__0(db, req) {
   return r;
 }
 /* surgSave layer 1 (was surgery/healing-deposit.js) */
-async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') { if (req.session.hl == null || req.session.hl === '') delete req.session.hl; else req.session.hl = td1HlN(req.session.hl); } } catch (e) { } return surgSave__0.apply(this, arguments); }
+async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') cleanSessionHealing(req.session); } catch (e) { } return surgSave__0.apply(this, arguments); }
 /* a new surgery session re-places failed abutments: close the pending partial failure and its re-implant task */
 /* p5AfterSurg — one definition, contains layers: pa5 (the base) and fix7c A3 (prosthesis/066), which compares the failures before and after the base part */
 async function p5AfterSurg(db, req) {

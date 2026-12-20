@@ -29,6 +29,8 @@ async function m43bFix(db, req, role) {
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...invMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(invBump(db));
   S[n - 1] = neu; const was = Number(sg.actual) || 0; sg.actual = actual; let settle = o.settle || '';
+  /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
+  { const p = Math.round(Number(toEnD(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
   ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id),

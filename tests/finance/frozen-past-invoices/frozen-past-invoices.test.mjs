@@ -9,6 +9,9 @@ const h = await start(); const OLD = REC.queueAdd[0].req.id;
 const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 const body = (id, name) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; return q };
+/* td3 #16: uncovery is one per implant placed, so removing an implant also takes one uncovery unit off (at its recorded unit price and share) */
+const uncL = v => (v && v.L || []).find(l => l.name === 'آنکاوری') || { qty: 0, amt: 0, fee: 0 };
+const uncDrop = (a, b) => ({ q: Number(uncL(a).qty) - Number(uncL(b).qty), amt: Number(uncL(a).amt) - Number(uncL(b).amt), fee: Number(uncL(a).fee) - Number(uncL(b).fee) });
 const inv = id => { const v = h.sql(`select * from fin_inv where plan='${id}' and st='ok'`)[0]; return v ? { ...v, L: JSON.parse(v.lines || '[]') } : null };
 const jr = doc => h.sql(`select acc, sum(dr) dr, sum(cr) cr from fin_line where doc='${doc}' and live=1 group by acc order by acc`).map(x => `${x.acc}:${x.dr}/${x.cr}`).join(' ');
 const led = (acc, day) => { const r = h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='${acc}' and day='${day}'`)[0]; return r.b };
@@ -57,7 +60,7 @@ try {
   const sgE = JSON.parse(h.sql(`select surg from plans where id='${ids.E}'`)[0].surg), sesE = JSON.parse(JSON.stringify(sgE.sessions[0])), kE = Object.keys(sesE.imp || {});
   if (kE.length >= 2) { delete sesE.imp[kE[0]]; r = await h.call('manager', 'surgFix', { id: ids.E, n: 1, session: sesE, actual: sgE.actual, by: 'مدیر', sendId: uuid() }); const e = inv(ids.E), L = e ? e.L.filter(l => l.svc === ko.id) : [];
     if (r.ok) { ok(L.length === nKo - 1 && L.every(l => Number(l.price) === P0 && Number(l.fee) === F0), 'E: one implant removed → the implants left keep the recorded tariff and share', L);
-      ok(e.total === b0.E.total - P0 && e.fees === b0.E.fees - F0 && e.doc !== b0.E.doc, 'E: the invoice falls by exactly the removed line', { t: e.total, f: e.fees }); }
+      const u = uncDrop(b0.E, e); ok(u.q === 1 && e.total === b0.E.total - P0 - u.amt && e.fees === b0.E.fees - F0 - u.fee && e.doc !== b0.E.doc, 'E: the invoice falls by exactly the removed line (and its one uncovery)', { t: e.total, f: e.fees, u }); }
     else console.log('     (E skipped: surgFix refused the changed session: ' + J(r, 160) + ')'); } else console.log('     (E skipped: the recorded session has one implant)');
   // F (review 1): only the reason of one implant is corrected (جدید ↔ فیل اولیه) → same service, doctor, quantity: the recorded tariff and amount stay
   { const kF = Object.keys(JSON.parse(h.sql(`select surg from plans where id='${ids.F}'`)[0].surg).sessions[0].imp || {}), of = (v, k) => v.L.find(l => l.svc === ko.id && new RegExp('دندان ' + k + '$').test(l.why || '')), oth = (v, k) => v.L.filter(l => l !== of(v, k));
@@ -72,7 +75,7 @@ try {
   { const sgK = JSON.parse(h.sql(`select surg from plans where id='${ids.K}'`)[0].surg), kK = Object.keys(sgK.sessions[0].imp || {}), tooth = l => (/دندان (\S+)$/.exec(l.why || '') || [])[1], rec = {}; b0.K.L.filter(l => l.svc === ko.id).forEach(l => { rec[tooth(l)] = l; });
     if (kK.length >= 2) { const del = kK[0], keep = kK[1]; r = await fix(ids.K, s => { delete s.imp[del]; s.imp[keep].l = String(s.imp[keep].l) === '10' ? '11.5' : '10' }); const k = inv(ids.K), L = k.L.filter(l => l.svc === ko.id);
       ok(r.ok && L.length === kK.length - 1 && L.every(l => Number(l.amt) === Number(rec[tooth(l)].amt) && Number(l.fee) === Number(rec[tooth(l)].fee) && Number(l.price) === Number(rec[tooth(l)].price)), 'K: tooth removed + the other one corrected: each line left keeps its own recorded numbers', { L: L.map(l => [tooth(l), l.price, l.amt, l.fee]), rec: Object.values(rec).map(l => [tooth(l), l.price, l.amt, l.fee]), r });
-      ok(k.total === b0.K.total - Number(rec[del].amt) && k.fees === b0.K.fees - Number(rec[del].fee), 'K: the invoice falls by exactly the removed line', { t: [b0.K.total, k.total], f: [b0.K.fees, k.fees] }); } else console.log('     (K skipped: the recorded session has one implant)'); }
+      const u = uncDrop(b0.K, k); ok(u.q === 1 && k.total === b0.K.total - Number(rec[del].amt) - u.amt && k.fees === b0.K.fees - Number(rec[del].fee) - u.fee, 'K: the invoice falls by exactly the removed line (and its one uncovery)', { t: [b0.K.total, k.total], f: [b0.K.fees, k.fees], u }); } else console.log('     (K skipped: the recorded session has one implant)'); }
   // D: the same on a closed cash day — the new work is recorded, the old lines stay
   h.sql(`insert into cash (day) values ('${D0}')`);
   r = await h.call('accountant', 'finXlWork', { op: 'add', plan: ids.D, day: D0, svc: ext.id, qty: 1, doc: tgt.payee, by: 'حسابدار' }); h.sql(`delete from cash where day='${D0}'`); const d = inv(ids.D);

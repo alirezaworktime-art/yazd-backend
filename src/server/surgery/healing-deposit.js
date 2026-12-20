@@ -10,7 +10,17 @@ async function td1HlP(db, d) { const ip = (((d || {}).s || {}).imp || {}).ip || 
   try { const s = await settings(db); return td1Num((((s || {}).prices || {}).io_heal || {}).price) || 0; } catch (e) { return 0; } }
 function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += td1HlN(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
-/* the surgery session keeps a clean count */
+/* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
+   teeth; each one an implant of the session whose cover is a healing, ht heal / chl); the rest are cover screws and get the uncovery booking. ses.hl is
+   the number ticked. A session sent without the ticks (an older page or a session queued offline before) keeps its typed count. */
+const isHealingCover = ht => ht === 'heal' || ht === 'chl';
+function cleanSessionHealing(ses) { if (!ses || typeof ses !== 'object') return;
+  if (Array.isArray(ses.hlk)) { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {};
+    ses.hlk = [...new Set(ses.hlk.map(String))].filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && isHealingCover(imp[k].ht)).slice(0, 40); ses.hl = ses.hlk.length; return; }
+  if (ses.hl == null || ses.hl === '') delete ses.hl; else ses.hl = td1HlN(ses.hl); }
+/* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
+   before that the healings are not owed yet, so taking them off would leave the file in credit */
+const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
 
 /* the balance: returned healings are no longer owed */
 
@@ -22,11 +32,17 @@ async function hlReturn(db, req, role) {
   const n = td1HlN(req.n); if (!n) return { ok: false, error: 'تعداد هیلینگ برگشتی را وارد کنید.' };
   if (n > I.out) return { ok: false, error: I.out ? 'فقط ' + I.out + ' هیلینگ برگشت‌نشده دارد.' : 'هیلینگ برگشت‌نشده‌ای ثبت نشده است.' };
   const p = await td1HlP(db, d); if (!p) return { ok: false, error: 'تعرفه‌ی هیلینگ (در طرح یا تنظیمات) خالی است.' };
+  if (!healingOwedInFile(o, sg)) return { ok: false, error: 'هزینه‌ی جراحی این بیمار هنوز بسته نشده؛ عودت هیلینگ بعد از پایان جراحی ثبت می‌شود.' };
   const by = tcut(req.by, 60), now = nowIso(), a = n * p;
+  /* td3 (owner, 2026-12-20): «بیمار بعد از عودت بدهکار نشود» — the healings were billed on the surgery day's invoice (receivable of the patient), so the
+     return takes the same amount back off the patient's account (clinic income back); the refund then pays out what he had paid, and his account ends at 0 */
+  const fv = finPostOps(db, { day: tehranDay(), desc: 'عودت ' + n + ' هیلینگ امانی — ' + (o.name || ''), src: 'hlr', ref: o.id + ':' + (I.ret + n), by: by || 'پذیرش',
+    lines: [{ acc: '4101', dr: a, note: 'عودت هیلینگ امانی' }, { acc: '1106', cr: a, party: partyOfPlan(o.id), pname: o.name || '' }] }, await finSet(db));
+  if (fv.error) return { ok: false, error: fv.error };
   sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([{ at: now, n, p, a, by }]).slice(-50);
   await db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), o.id).run();
   const b = await fx4Bal(db, await getRow(db, o.id)), rf = Math.min(a, Math.max(0, b.credit || 0));
-  const q = [bump(db)]; let rid = '';
+  const q = [...fv.ops, bump(db)]; let rid = '';
   if (rf > 0) { rid = 'rfhl-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
     q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, 'عودت ' + n + ' هیلینگ امانی', 'open', by, now, '', '', '', now)); }
   await db.batch(q);

@@ -98,6 +98,9 @@ async function surgSave0(db, req) {
      page / offline queue saved before) is worked out here */
   if (req._role === 'surgery' && !req.pm && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
     sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + sgUncAdj(parse(o.data, {}) || {}, sg.sessions, cq))); sg.est = 1; }
+  /* td3 #12: the prosthesis part inside «actual» (the sessions carry the plan's crowns too, priced by the page); the settlement of a surgery not
+     finished yet asks only for the rest (finance/patient-balance surgeryDoneCost). A request without it (an older page) leaves it out: the old rule. */
+  { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — sgRemoved looks only at the sessions after it */
@@ -147,15 +150,19 @@ async function surgSave0(db, req) {
    the plan, after the cash discount the tablet applied (cq %). Units are counted as the page's qty(): implants = teeth (or the typed count per jaw),
    All on X / overdenture = the number in each chosen chip («U:4»). */
 function sgUncAdj(d, sessions, cq) {
-  const n = v => { const x = Number(toEnD(v).replace(/[^\d.]/g, '')); return Number.isFinite(x) ? x : 0; }, unc = n(d && d.pay && d.pay.unc); if (!unc) return 0;
-  const on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
-  const units = S => { let q = 0; if (!S || typeof S !== 'object') return 0;
-    const im = S.imp; if (im && typeof im === 'object') { const k = on(im.sel), jc = im.jc || {}; ['U', 'L'].forEach(j => { q += n(jc[j]) || k.filter(t => new RegExp('^' + j + '[RL]\\d$').test(t)).length; }); }
-    ['aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).forEach(k => { q += n(String(k).split(':')[1]); }); });
-    return q; };
-  const done = (sessions || []).reduce((a, s) => a + units(s && s.s), 0), plan = units(d && d.s);
+  const unc = uncNum(d && d.pay && d.pay.unc); if (!unc) return 0;
+  const done = (sessions || []).reduce((a, s) => a + uncoveryUnits(s && s.s), 0), plan = uncoveryUnits(d && d.s);
   return Math.round((done - plan) * unc * (1 - (Number(cq) || 0) / 100));
 }
+const uncNum = v => { const x = Number(toEnD(v).replace(/[^\d.]/g, '')); return Number.isFinite(x) ? x : 0; };
+/* the implant units of a plan / session view S, as the page's qty() counts them for the uncover fee (m11: sections imp / aox / ovd): implants = the
+   teeth (or the typed count per jaw), All on X / overdenture = the number in each chosen chip («U:4»). onlyTeeth (optional): the implant teeth that
+   count (a session whose repeated tooth was taken off by a2Dedup keeps its teeth in imp only) */
+function uncoveryUnits(S, onlyTeeth) { let q = 0; if (!S || typeof S !== 'object') return 0;
+  const on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
+  const im = S.imp; if (im && typeof im === 'object') { const k = on(im.sel).filter(t => !onlyTeeth || onlyTeeth.includes(t)), jc = im.jc || {}; ['U', 'L'].forEach(j => { q += uncNum(jc[j]) || k.filter(t => new RegExp('^' + j + '[RL]\\d$').test(t)).length; }); }
+  ['aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).forEach(k => { q += uncNum(String(k).split(':')[1]); }); });
+  return q; }
 /* audit2 M1 review: how far reception's recount at settlement may move an estimated surgery cost — only what the surgery login could not see: the uncover
    fee of the plan's units (= minus sgUncAdj with no session), the general discount and the guide, plus 1,000,000 for the page's rounding of the cash
    discount to the million */
