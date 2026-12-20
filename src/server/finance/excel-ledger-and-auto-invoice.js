@@ -596,7 +596,7 @@ async function handle__0(req, env) {
     case 'pdfFull': return fx4Post(db, await pdfFull(db, req.id, role), 'pdfFull', role);
     case 'queue': return fx4Post(db, await queue(db, req.ver, role, typeof req.qh === 'string' ? req.qh.slice(0, 40) : ''), 'queue', role);
     case 'queueAdd': { const r = await queueAdd(db, req.patient, req.id); if (r.ok && req.intake) await intakeUse(db, req.intake, r.id, req.by); if (r.ok) { try { await xlFileNo(db, await getRow(db, r.id)); } catch (e) { } } return r; }
-    case 'queueUpdate': return queueUpdate(db, req.id, req.patient);
+    case 'queueUpdate': return queueUpdate(db, req.id, req.patient, req, role);
     case 'queueReopen': return queueReopen(db, req.id, req.patient);
     case 'queueDelete': return queueDelete(db, req.id);
     case 'queueOpen': return fx4Post(db, await queueOpen(db, req.id, role), 'get', role);

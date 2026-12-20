@@ -77,7 +77,7 @@ async function auditLog__0(db, req, out) {
   if (req.action === 'm43Apply') { put('note', tcut(out.note, 200)); put('from', isDay(req.from) ? req.from : ''); put('to', isDay(req.to) ? req.to : ''); put('n', out.changed); } /* the mass re-pricing: count and totals before / after */
   if (req.action === 'finInvSave' && out) { put('total', { from: out.was, to: out.total }); put('net', { from: out.wasNet, to: out.net }); put('day', req.inv && req.inv.day); } /* audit2 #4 (+ review: what the patient owes): the invoice total and net before (null: new) and after */
   if (req.action === 'surgSave' && out && out[SG_OUT]) { put('actual', out[SG_OUT].actual); if (out[SG_OUT].est) put('est', 1); } /* audit2 M1 review: the surgery cost the server stored, not the tablet's */
-  if (['m50PayMode', 'pl10Brand', 'q7Plan'].includes(req.action)) put('total', { from: out.was, to: out.total }); /* fa1 J: the plan total before and after */ if (req.action === 'q7Plan' && out.q7old) put('q7old', 1); /* L-old-plan-choice: the amounts came from reception's page */
+  if (['m50PayMode', 'pl10Brand', 'q7Plan'].includes(req.action) || (req.action === 'queueUpdate' && out.type)) put('total', { from: out.was, to: out.total }); /* fa1 J: the plan total before and after */ if (req.action === 'q7Plan' && out.q7old) put('q7old', 1); /* L-old-plan-choice: the amounts came from reception's page */
   if (out && out.pay && typeof out.pay === 'object') put('payRow', out.pay);
   if (req.u && typeof req.u === 'object') put('user', { name: tcut(req.u.name, 40), role: req.u.role, active: req.u.active, pw: req.u.pw ? 'تغییر کرد' : undefined });
   const target = tcut(req.id || req.lid || req.aid || req.pid || req.fid || (req.record && req.record.id) || (out && out.id) || '', 60);

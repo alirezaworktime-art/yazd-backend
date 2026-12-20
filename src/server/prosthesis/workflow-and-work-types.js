@@ -322,21 +322,27 @@ async function queueAdd(db, p, id) {
           db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), po.id, nowIso(), '', 'staff', 'ex1Next', 'plan', 'دوره‌ی درمان تازه آغاز شد', tcut('پرونده‌ی تازه ' + no.id, 300)), bump(db)]); } } } catch (e) { console.error('ex1 prev', e && e.message); } }
   return r;
 }
-async function queueUpdate(db, id, p) {
+async function queueUpdate(db, id, p, req, role) {
   p = cleanPatient(p);
   { const e = patErr(p); if (e) return { ok: false, error: e }; }
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   /* td2 #10 (owner, 2026-12-17): reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
-     editable at any stage; the treatment type (فقط پروتز / فقط پایه / سایر) belongs to the plan once the doctor has opened the file, so it is kept then */
+     editable at any stage. The treatment type (فقط پروتز / فقط پایه / فقط اوردنچر) too (owner, 2026-12-20): after the waiting stage the change is
+     priced and written to the history (plans/treatment-type-change.js) */
   const W = o.queue === 'waiting', d = parse(o.data, {}), now = nowIso(), h0 = d.h || {};
-  d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : {});
+  const tc = W ? null : treatmentTypeChange(o, d, p, req && req.type);
+  if (tc && tc.error) return { ok: false, error: tc.error };
+  d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : tc ? tc.nx : {});
   d.note = p.note; d.med = p.med;
-  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, updatedAt=? WHERE id=? AND (queue=? OR ?)`).bind(p.name, p.nid, JSON.stringify(d), now, id, o.queue || '', W ? 0 : 1).run();
+  let total = Number(o.total) || 0;
+  if (tc) { const ev = await j1EvOf(db, o.id, d); total = tc.total; j1Step(d, tc.old, total, now, ev); if (tc.parts) d.parts = tc.parts; d.h.typeBy = tcut((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60); d.h.typeAt = now; }
+  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=? WHERE id=? AND (queue=? OR ?) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, id, o.queue || '', W ? 0 : 1, Number(o.total) || 0).run();
   if (!r.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
+  if (tc) { await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', tcut(tc.detail, 300)).run(); if (tc.toIOnly) await pl11Clean(db, o.id); }
   await bump(db).run();
   try { const ph0 = String(((parse(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
-  return { ok: true };
+  return tc ? { ok: true, total, was: tc.old, type: tc.nx } : { ok: true };
 }
 /* queueReopen — one definition with the patch layers, in the order they run: fix7e (inventory/079: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
    without surgery here), pros2 (the base), fix7a A11 (plans/064: after a reopen the still-open surgery appointments, past ones too, are closed). */

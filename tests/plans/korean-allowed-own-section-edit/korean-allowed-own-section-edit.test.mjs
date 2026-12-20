@@ -59,12 +59,12 @@ try {
   const bal1 = (await h.must('consultant', 'get', { id })).bal || {}; ok(bal1.total === bal0.total - 21000000, 'patient file balance follows the new cost', { bal0, bal1 });
   const ev = h.sql(`select title, user, role, at from events where plan='${id}' and kind='surgFix'`); ok(ev.length === 1 && /پزشک/.test(ev[0].title) && /دکتر علویکیا/.test(ev[0].title) && ev[0].role === 'surgery' && ev[0].at, 'history: who, role and time of the correction', ev);
   r = await h.call('manager', 'surgFix', { id, n: 1, session: body(id, nm, true).session, actual: planned, sendId: uuid() }); ok(r.ok && JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg).actual === planned, 'the manager edits any session too (back to the full session)', r);
-  // ---- #10: reception edits the patient after the doctor opened the file; the treatment type stays with the plan
+  // ---- #10: reception edits the patient after the doctor opened the file; the same treatment type sent back changes nothing (a type change is priced: plans/treatment-type-any-stage)
   { const d = data(id); d.h.iOnly = 1; setData(id, d) }
-  const P = Object.assign({}, data(id).h, { name: nm + ' اصلاح‌شده', nid: String(2000000000 + Math.floor(Math.random() * 7999999999)), phone: '0912' + String(1000000 + Math.floor(Math.random() * 8999999)), city: 'یزد', iOnly: 0, pOnly: 1, med: { y: {}, t: {}, other: 'حساسیت به پنی‌سیلین' }, note: 'یادداشت پذیرش' });
+  const P = Object.assign({}, data(id).h, { name: nm + ' اصلاح‌شده', nid: String(2000000000 + Math.floor(Math.random() * 7999999999)), phone: '0912' + String(1000000 + Math.floor(Math.random() * 8999999)), city: 'یزد', iOnly: 1, pOnly: 0, med: { y: {}, t: {}, other: 'حساسیت به پنی‌سیلین' }, note: 'یادداشت پذیرش' });
   r = await h.call('staff', 'queueUpdate', { id, patient: P, dupOk: 1, sendId: uuid() }); const d1 = data(id);
   ok(r.ok && d1.h.name === nm + ' اصلاح‌شده' && d1.h.city === 'یزد' && d1.note === 'یادداشت پذیرش' && h.sql(`select name from plans where id='${id}'`)[0].name === nm + ' اصلاح‌شده', 'reception: name, city, note edited after surgery', { r, h: d1.h });
-  ok(d1.h.iOnly === 1 && !d1.h.pOnly, 'the treatment type (plan\'s) is kept', d1.h);
+  ok(d1.h.iOnly === 1 && !d1.h.pOnly, 'the treatment type is kept, no money change', d1.h);
   r = await h.call('surgery', 'queueUpdate', { id, patient: P, dupOk: 1 }); ok(r.ok === false, 'surgery login cannot edit reception\'s section', r);
   ok(h.sql(`select count(*) c from audit where target='${id}' and action='queueUpdate'`)[0].c >= 1, 'change log has the reception edit');
   // ---- #10: the manager edits reception's section too; the mobile / national id the manager never sees are kept

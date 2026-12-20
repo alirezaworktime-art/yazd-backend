@@ -95,6 +95,7 @@
     "plans/patient-identity.js",
     "plans/brand-chosen-later.js",
     "plans/surgery-only-patients.js",
+    "plans/treatment-type-change.js",
     "surgery/outstanding-balance.js",
     "archive/paper-file-surgical-guide.js",
     "archive/paper-file-notes.js",
