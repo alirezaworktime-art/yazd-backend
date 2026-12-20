@@ -2,6 +2,11 @@
    (1) rcmJoint: one settlement for two files (e.g. a couple). op 'bal' gives both balances; op 'pay' records every payment row split between the two
        files (each share is a normal payAdd of its own file, pid jt-<jid>-<row><a|b>, so a resend never doubles); the shares of one row carry the same
        pays.grp ('jg-<jid>-<row>'): one cheque, two shares. Every share is checked before anything is written; the sum of the shares must be the row.
+       Owner 2026-12-20: the split is the server's, never typed: the money first fills what is still owed of the FIRST file's surgery part, the rest goes
+       to the second file (its surgery part, anything beyond is its credit); the prosthesis part is never in the split (it is paid on its own day at that
+       day's price). The split is kept in joint_pay (a resend uses it). When the first file's surgery part later changes, both files show a question
+       (rcmJointList); op 'resplit' answers it: «yes» moves the difference between the two files as two linked rows (moveMoney, finance/payment-corrections),
+       «no» keeps the split; both are written to the history of both files.
    (2) a share of a grouped cheque changed by paySet (cashed / bounced / waiting / deleted) changes the other share the same way; the cheque lists and
        the day's cheque count show a grouped cheque once.
    (3) rcmRedo: reception (or the consultant / manager) changes the typed re-implant tariff of one tooth of a surgery session (imp[k].rp, default 0 =
@@ -12,26 +17,44 @@
 const RCM_ROLES = { staff: 1, consultant: 1, manager: 1 };
 const RCM_MIN = 100000;
 let RCM_COL = false;
-async function rcmInit(db) { if (RCM_COL) return; try { await db.prepare('ALTER TABLE pays ADD COLUMN grp TEXT').run(); } catch (e) { } try { await db.prepare('CREATE INDEX IF NOT EXISTS pays_grp ON pays(grp)').run(); } catch (e) { } RCM_COL = true; }
+async function rcmInit(db) { if (RCM_COL) return; try { await db.prepare('ALTER TABLE pays ADD COLUMN grp TEXT').run(); } catch (e) { } try { await db.prepare('CREATE INDEX IF NOT EXISTS pays_grp ON pays(grp)').run(); } catch (e) { }
+  /* one row per joint payment: the two files, the whole amount, the first file's share now (sa), what that file still owed of its surgery part when it was
+     paid (oa), its surgery part then (need0) and the surgery part the last re-split question was answered for (nack); sh = the split of every row */
+  await db.prepare('CREATE TABLE IF NOT EXISTS joint_pay (jid TEXT PRIMARY KEY, a TEXT, b TEXT, total INTEGER, sa INTEGER, oa INTEGER, need0 INTEGER, nack INTEGER, sh TEXT, at TEXT, by TEXT, log TEXT)').run();
+  try { await db.prepare('CREATE INDEX IF NOT EXISTS joint_pay_a ON joint_pay(a)').run(); await db.prepare('CREATE INDEX IF NOT EXISTS joint_pay_b ON joint_pay(b)').run(); } catch (e) { }
+  RCM_COL = true; }
 const rcmAmt = v => { const n = parseInt(toEnD(v == null ? '' : String(v)).replace(/[^\d]/g, ''), 10); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
 const rcmFile = o => { const d = parse(o && o.data, {}) || {}; return String((d.h || {}).file || ''); };
 const rcmEv = (db, plan, who, role, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), plan, nowIso(), tcut(who, 60), role, 'rcm1', 'fin', tcut(title, 200), tcut(detail, 500));
 
 /* (1) joint settlement */
 async function rcmJointBal(db, o) {
-  const b = await fx4Bal(db, o);
-  return { id: o.id, name: o.name || '', file: rcmFile(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, hold: b.hold, surg: Math.max(0, await fx4Short(db, o, 'surg')) };
+  const b = await fx4Bal(db, o), s = await rcmSurgNeed(db, o);
+  return { id: o.id, name: o.name || '', file: rcmFile(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, hold: b.hold, surg: Math.max(0, await fx4Short(db, o, 'surg')), sNeed: s.need, sOwe: s.owed };
+}
+/* the surgery part of a file (as the discharge gate counts it: the consultation's surgery part scaled to the plan total, plus an open surgery-day
+   difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
+async function rcmSurgNeed(db, o) {
+  const b = await fx4Bal(db, Object.assign({}, o, { _fx7gate: 'dis' })), d = parse(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
+  const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
+  const S = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T;
+  const need = Math.max(0, S + (Number(b.diff) || 0) - (Number(b.waived) || 0));
+  const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0);
+  return { need, got, owed: Math.max(0, need - got) };
+}
+/* the second file of a joint payment or of a credit transfer: confirmed plans by name, file number, national id or mobile (no more than 20) */
+async function rcmFindFiles(db, req) {
+  const q = toEnD(String(req.q || '')).trim().slice(0, 40); if (q.length < 2) return { ok: true, items: [] };
+  const like = '%' + q.replace(/[%_]/g, '') + '%', me = tcut((Array.isArray(req.ids) && req.ids[0]) || '', 60);
+  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR data LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, like).all();
+  const items = []; for (const o of results || []) { const h = (parse(o.data, {}) || {}).h || {}; const file = String(h.file || ''), ph = String(h.mobile || h.phone || ''); if (!(String(o.name || '').includes(q) || file === q || ph.includes(q) || String(h.nid || '') === q)) continue; items.push({ id: o.id, name: o.name || '', file, phone: ph.length >= 4 ? '…' + ph.slice(-4) : '' }); if (items.length >= 20) break; }
+  return { ok: true, items };
 }
 async function rcmJoint(db, req, role) {
   if (!RCM_ROLES[role]) return { ok: false, error: 'تسویه‌ی مشترک با پذیرش، مشاور یا مدیر است.' };
   await rcmInit(db);
-  if (req.op === 'find') { /* the second file: confirmed plans by name, file number, national id or mobile (no more than 20) */
-    const q = toEnD(String(req.q || '')).trim().slice(0, 40); if (q.length < 2) return { ok: true, items: [] };
-    const like = '%' + q.replace(/[%_]/g, '') + '%', me = tcut((Array.isArray(req.ids) && req.ids[0]) || '', 60);
-    const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR data LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, like).all();
-    const items = []; for (const o of results || []) { const h = (parse(o.data, {}) || {}).h || {}; const file = String(h.file || ''), ph = String(h.mobile || h.phone || ''); if (!(String(o.name || '').includes(q) || file === q || ph.includes(q) || String(h.nid || '') === q)) continue; items.push({ id: o.id, name: o.name || '', file, phone: ph.length >= 4 ? '…' + ph.slice(-4) : '' }); if (items.length >= 20) break; }
-    return { ok: true, items };
-  }
+  if (req.op === 'find') return rcmFindFiles(db, req);
+  if (req.op === 'resplit') return rcmResplit(db, req, role);
   const ids = Array.isArray(req.ids) ? req.ids.map(x => tcut(x, 60)) : [];
   if (ids.length !== 2 || !ids[0] || !ids[1] || ids[0] === ids[1]) return { ok: false, error: 'دو پرونده‌ی جدا برای تسویه‌ی مشترک انتخاب کنید.' };
   const O = [await getRow(db, ids[0]), await getRow(db, ids[1])];
@@ -44,20 +67,28 @@ async function rcmJoint(db, req, role) {
   const rows = Array.isArray(req.rows) ? req.rows : [];
   if (!rows.length) return { ok: false, error: 'هیچ مبلغی برای ثبت نیست.' };
   if (rows.length > 40) return { ok: false, error: 'تعداد ردیف‌ها بیش از حد است.' };
-  const by = tcut(req.by, 60), parts = [];
-  for (const o of O) parts.push((await fx4Short(db, o, 'surg', 1)) > 0 ? 's' : 'p'); /* each share goes to the surgery part while that part is still owed (td2 #7: the whole surgery part, option 3 too) */
+  const by = tcut(req.by, 60);
+  /* owner 2026-12-20: the split is computed here (the first file's surgery part still owed first, the rest to the second file); a resend of the same
+     form (same jid) uses the split recorded the first time; a page that shows another split (the balance changed meanwhile) is refused */
+  let rec = await db.prepare('SELECT * FROM joint_pay WHERE jid=?').bind(jid).first();
+  if (rec && (rec.a !== O[0].id || rec.b !== O[1].id)) return { ok: false, error: 'شناسه‌ی فرم نامعتبر است؛ فرم را دوباره باز کنید.' };
+  const SH = rec ? (parse(rec.sh, []) || []) : [], s0 = rec ? null : await rcmSurgNeed(db, O[0]); let left = s0 ? s0.owed : 0;
+  if (rec && SH.length !== rows.length) return { ok: false, error: 'این فرم قبلاً با ردیف‌های دیگری ثبت شده است؛ فرم را دوباره باز کنید.' };
   /* every share is checked first (the same checks as payAdd), so a refusal writes nothing */
   const jobs = [];
   for (let i = 0; i < rows.length; i++) {
     const x = rows[i] || {}, n = i + 1, kind = ['cash', 'card', 'chq'].includes(x.kind) ? x.kind : '';
     if (!kind) return { ok: false, error: 'نوع پرداخت ردیف ' + n + ' را انتخاب کنید.' };
-    const amt = rcmAmt(x.amount), sh = Array.isArray(x.sh) ? x.sh.map(rcmAmt) : [];
+    const amt = rcmAmt(x.amount);
     if (!(amt > 0)) return { ok: false, error: 'مبلغ ردیف ' + n + ' را وارد کنید.' };
-    if (sh.length !== 2 || sh.some(v => !Number.isFinite(v)) || sh[0] + sh[1] !== amt) return { ok: false, error: 'جمع سهم دو پرونده در ردیف ' + n + ' با مبلغ آن برابر نیست؛ چیزی ثبت نشد.' };
+    let sh;
+    if (rec) { sh = (SH[i] || []).map(Number); if (sh.length !== 2 || sh[0] + sh[1] !== amt) return { ok: false, error: 'این فرم قبلاً با مبلغ دیگری ثبت شده است؛ فرم را دوباره باز کنید.' }; }
+    else { const a = Math.min(amt, left); left -= a; sh = [a, amt - a]; SH.push(sh); }
+    if (Array.isArray(x.sh)) { const c = x.sh.map(rcmAmt); if (c.length !== 2 || c[0] !== sh[0] || c[1] !== sh[1]) return { ok: false, error: 'مانده‌ی پارت جراحی «' + (O[0].name || 'پرونده‌ی اول') + '» عوض شده است؛ تقسیم تازه را ببینید و دوباره ثبت کنید. چیزی ثبت نشد.' }; }
     for (let k = 0; k < 2; k++) {
       if (!sh[k]) continue;
-      const other = O[1 - k], note = 'سهم از پرداخت مشترک با پرونده‌ی ' + (rcmFile(other) ? rcmFile(other) + ' ' : '') + (other.name || '') + (kind === 'chq' ? ' (کل چک ' + ux2N(amt) + ' تومان)' : ' (کل ' + ux2N(amt) + ' تومان)');
-      const pay = { kind, part: parts[k], amount: sh[k], due: x.due || '', no: x.no || '', bank: x.bank || '', ctype: x.ctype || '', payee: x.payee || '', pos: x.pos || '', acct: x.acct || '', by, note: tcut(note, 300) };
+      const other = O[1 - k], note = 'از پرداخت مشترک با پرونده‌ی ' + (rcmFile(other) ? rcmFile(other) + ' ' : '') + (other.name || '') + (kind === 'chq' ? ' (کل چک ' + ux2N(amt) + ' تومان)' : ' (کل ' + ux2N(amt) + ' تومان)');
+      const pay = { kind, part: 's', amount: sh[k], due: x.due || '', no: x.no || '', bank: x.bank || '', ctype: x.ctype || '', payee: x.payee || '', pos: x.pos || '', acct: x.acct || '', by, note: tcut(note, 300) };
       const q = { id: O[k].id, pid: 'jt-' + jid + '-' + n + (k ? 'b' : 'a'), pay, _r5: role, _role: role, sendId: '' };
       { const e = q10Payee(q); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
       { const e = fx7AmtErr(pay.amount); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
@@ -70,6 +101,9 @@ async function rcmJoint(db, req, role) {
     }
   }
   if (role !== 'accountant') { const ex = await db.prepare(`SELECT COUNT(*) c FROM pays WHERE id LIKE ? AND st<>'del'`).bind('jt-' + jid + '-%').first(); if (!(ex && ex.c) && await fx7Closed(db, tehranDay())) return { ok: false, error: FX7_CLOSED(tehranDay()) }; }
+  const tot = rows.reduce((s, x) => s + (rcmAmt(x.amount) || 0), 0), sa = SH.reduce((s, x) => s + (Number(x[0]) || 0), 0);
+  if (!rec) { await db.prepare('INSERT OR IGNORE INTO joint_pay (jid,a,b,total,sa,oa,need0,nack,sh,at,by,log) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(jid, O[0].id, O[1].id, tot, sa, s0.owed, s0.need, s0.need, JSON.stringify(SH), nowIso(), by, '[]').run();
+    rec = await db.prepare('SELECT * FROM joint_pay WHERE jid=?').bind(jid).first(); if (!rec || rec.sh !== JSON.stringify(SH)) return { ok: false, error: 'همین فرم هم‌زمان با تقسیم دیگری ثبت شد؛ فرم را دوباره باز کنید.' }; }
   let done = 0, dup = 0; const ids2 = [];
   for (const j of jobs) {
     const r = await payAdd(db, j.q);
@@ -78,14 +112,51 @@ async function rcmJoint(db, req, role) {
     r.dup ? dup++ : done++;
   }
   /* the history of both files */
-  const tot = rows.reduce((s, x) => s + (rcmAmt(x.amount) || 0), 0), ops = [];
-  for (let k = 0; k < 2; k++) {
-    const mine = jobs.filter(j => j.k === k).reduce((s, j) => s + j.q.pay.amount, 0); if (!mine) continue;
-    ops.push(rcmEv(db, O[k].id, by, role, 'تسویه‌ی مشترک با ' + (O[1 - k].name || 'پرونده‌ی دیگر'), 'سهم این پرونده ' + ux2N(mine) + ' از ' + ux2N(tot) + ' تومان' + (rcmFile(O[1 - k]) ? ' · پرونده‌ی دیگر ' + rcmFile(O[1 - k]) : '')));
+  const ops = [];
+  if (done) for (let k = 0; k < 2; k++) {
+    const mine = jobs.filter(j => j.k === k).reduce((s, j) => s + j.q.pay.amount, 0);
+    ops.push(rcmEv(db, O[k].id, by, role, 'پرداخت مشترک با ' + (O[1 - k].name || 'پرونده‌ی دیگر'), 'سهم این پرونده ' + ux2N(mine) + ' از ' + ux2N(tot) + ' تومان' + (k ? ' (بعد از پارت جراحی پرونده‌ی اول)' : ' (پارت جراحی همین پرونده)') + (rcmFile(O[1 - k]) ? ' · پرونده‌ی دیگر ' + rcmFile(O[1 - k]) : '')));
   }
   ops.push(bump(db)); await db.batch(ops);
   for (const o of O) { try { if (String(o.id).startsWith('arc-')) await arc6Sync(db, o.id); } catch (e) { } }
-  return { ok: true, n: done, dup, pids: ids2, files: [await rcmJointBal(db, await getRow(db, O[0].id)), await rcmJointBal(db, await getRow(db, O[1].id))] };
+  return { ok: true, n: done, dup, pids: ids2, split: SH, sa, sb: tot - sa, files: [await rcmJointBal(db, await getRow(db, O[0].id)), await rcmJointBal(db, await getRow(db, O[1].id))] };
+}
+/* the joint payments of a file (or one, jid) with the re-split question: when the first file's surgery part is no longer the one the split was last
+   answered for, the first file's share would be min(whole, max(0, what it owed then + the change)); the difference to its share now is the move
+   (> 0: from the second file to the first). Asked only while every share is still live (received or a cheque in hand). */
+async function rcmJointList(db, plan, jid) {
+  await rcmInit(db);
+  const L = jid ? (await db.prepare('SELECT * FROM joint_pay WHERE jid=?').bind(jid).all()).results : (await db.prepare('SELECT * FROM joint_pay WHERE a=? OR b=? ORDER BY at').bind(plan, plan).all()).results;
+  const out = [];
+  for (const j of L || []) {
+    const S = (await db.prepare("SELECT st, amount FROM pays WHERE id LIKE ?").bind('jt-' + j.jid + '-%').all()).results || [];
+    const live = S.filter(x => x.st === 'ok' || x.st === 'wait').reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    const oa = await getRow(db, j.a), ob = await getRow(db, j.b); if (!oa || !ob) continue;
+    const x = { jid: j.jid, a: j.a, b: j.b, an: oa.name || '', bn: ob.name || '', af: rcmFile(oa), bf: rcmFile(ob), total: Number(j.total) || 0, sa: Number(j.sa) || 0, at: j.at, by: j.by || '', live, log: parse(j.log, []) || [] };
+    x.sb = x.total - x.sa;
+    if (live === x.total) { const s = await rcmSurgNeed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), move = ideal - x.sa;
+      x.need = s.need; x.nack = Number(j.nack) || 0;
+      if (s.need !== x.nack && move !== 0) x.ask = { from: x.nack, to: s.need, move, sa: ideal, sb: x.total - ideal }; }
+    out.push(x);
+  }
+  return out;
+}
+/* the answer to the re-split question: yes = the difference moves between the two files (two linked rows, today); no = the split stays */
+async function rcmResplit(db, req, role) {
+  const jid = String(req.jid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 24); if (jid.length < 8) return { ok: false, error: 'پرداخت مشترک پیدا نشد.' };
+  const P = (await rcmJointList(db, '', jid))[0]; if (!P) return { ok: false, error: 'پرداخت مشترک پیدا نشد.' };
+  if (!P.ask) return { ok: true, same: 1 };
+  const yes = !!req.yes, mv = P.ask.move;
+  if (Number(req.move) !== mv) return { ok: false, error: 'مبلغ‌ها عوض شده است؛ پرونده را دوباره باز کنید. چیزی تغییر نکرد.' };
+  const by = tcut(req.by, 60) || ((req._user && req._user.name) || ''), n = P.log.length + 1, now = nowIso();
+  const log = P.log.concat([{ at: now, by, role, from: P.ask.from, to: P.ask.to, move: yes ? mv : 0, yes: yes ? 1 : 0 }]).slice(-30);
+  const u = await db.prepare('UPDATE joint_pay SET sa=?, nack=?, log=? WHERE jid=? AND sa=? AND nack=?').bind(yes ? P.ask.sa : P.sa, P.ask.to, JSON.stringify(log), jid, P.sa, P.nack).run();
+  if (!u.meta.changes) return { ok: false, error: 'همین پرسش هم‌زمان جواب داده شد؛ پرونده را دوباره باز کنید.' };
+  const oa = await getRow(db, P.a), ob = await getRow(db, P.b), ch = 'پارت جراحی «' + (oa.name || '') + '» از ' + ux2N(P.ask.from) + ' به ' + ux2N(P.ask.to) + ' تومان';
+  if (yes) { const r = await moveMoney(db, { id: 'js-' + jid + '-' + n, from: mv > 0 ? ob : oa, to: mv > 0 ? oa : ob, amt: Math.abs(mv), by, role, label: 'تقسیم دوباره‌ی پرداخت مشترک', why: ch });
+    return { ok: true, moved: mv, sa: P.ask.sa, sb: P.ask.sb, id: r.id }; }
+  await db.batch([rcmEv(db, P.a, by, role, 'تقسیم دوباره‌ی پرداخت مشترک انجام نشد', ch + '؛ سهم‌ها همان ماند'), rcmEv(db, P.b, by, role, 'تقسیم دوباره‌ی پرداخت مشترک انجام نشد', ch + '؛ سهم‌ها همان ماند'), bump(db)]);
+  return { ok: true, moved: 0 };
 }
 
 /* merge the shares of a grouped cheque into one row (amount = the whole cheque, both names) */

@@ -47,7 +47,7 @@ async function cashOpen(db, cashA, day, req, row) {
 }
 async function cashDay__0(db, req) {
   const day = isDay(req.day) ? req.day : tehranDay(), a = tehStart(day), b = tehStart(addDays(1, day));
-  const [py, ex, cl] = await db.batch([db.prepare(`SELECT kind, amount, st, name, at, by, pos FROM pays WHERE at>=? AND at<? ORDER BY at`).bind(a, b),
+  const [py, ex, cl] = await db.batch([db.prepare(`SELECT kind, amount, st, name, at, by, pos FROM pays WHERE at>=? AND at<? AND kind<>'tr' ORDER BY at`).bind(a, b),
     db.prepare(`SELECT * FROM exp WHERE day=? AND del=0 ORDER BY at`).bind(day), db.prepare(`SELECT * FROM cash WHERE day=?`).bind(day)]);
   const rfc = (await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE st='paid' AND method='cash' AND paidAt>=? AND paidAt<?`).bind(a, b).first() || {}).s || 0;
   await finInit(db); const cashA = (await finSet(db)).cashAcc || '1101';
@@ -154,7 +154,7 @@ async function cashCarryAll(db, cashA) {
 async function accReport(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = tehStart(from), b = tehStart(addDays(1, to));
   const [py, ex, pl, pa] = await db.batch([
-    db.prepare(`SELECT kind, amount, st, due, at FROM pays WHERE (kind<>'chq' AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?)`).bind(a, b, from, to),
+    db.prepare(`SELECT kind, amount, st, due, at FROM pays WHERE (kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?)`).bind(a, b, from, to),
     db.prepare(`SELECT cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(from, to),
     db.prepare('SELECT 1 WHERE 0'), db.prepare('SELECT 1 WHERE 0')]); /* perf2: these two results were never used */
   const inc = { cash: 0, card: 0, chq: 0, chqWait: 0, chqBounce: 0 };
