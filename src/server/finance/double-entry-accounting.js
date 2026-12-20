@@ -73,7 +73,7 @@ async function finSync(db, force) {
   const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5]);
   if (!force && fp === FIN_FP) return;
   const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY rowid LIMIT 1`).first() || {}).acc || '1103';
-  const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee, grp, ed FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
+  const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee, grp, ed, fol FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
     db.prepare(`SELECT id, src, ref, sig FROM fin_doc WHERE st='ok' AND src IN ('pay','exp','cash','rfd','arcc','pchq') AND by='خودکار'`)]);
   const rfd = await db.prepare(`SELECT * FROM refunds WHERE st='paid'`).all();
   const posM = {}; (await db.prepare(`SELECT id, acc FROM fin_bank WHERE kind='pos'`).all()).results.forEach(b => posM[b.id] = b.acc);
@@ -85,7 +85,7 @@ async function finSync(db, force) {
     let v = null;
     if (a > 0 && p.st !== 'del') {
       /* a credit transfer (kind 'tr') is not money received: one voucher on its + row moves the amount from the giving patient's receivable to the receiving one's */
-      if (p.kind === 'tr') { const f = (TRG[p.grp] || []).find(x => x.id !== p.id && Number(x.amount) < 0 && x.st !== 'del'); if (f) v = { day, desc: (/^js-/.test(String(p.grp)) ? 'تقسیم دوباره‌ی پرداخت مشترک' : 'انتقال بستانکاری') + ' — از ' + (f.name || '') + ' به ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: partyOfPlan(f.plan), pname: f.name }, { acc: '1106', cr: a, party, pname: p.name }] }; }
+      if (p.kind === 'tr') { const f = p.st === 'bounce' ? null : (TRG[p.grp] || []).find(x => x.id !== p.id && Number(x.amount) < 0 && x.st !== 'del' && String(x.id).replace(/-a$/, '') === String(p.id).replace(/-b$/, '')); if (f) v = { day, desc: (/^js-/.test(String(p.grp)) ? 'تقسیم دوباره‌ی پرداخت مشترک' : 'انتقال بستانکاری') + ' — از ' + (f.name || '') + ' به ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: partyOfPlan(f.plan), pname: f.name }, { acc: '1106', cr: a, party, pname: p.name }] }; }
       else if (p.kind === 'chq') v = { day, desc: 'دریافت چک ' + (p.no || '') + ' ' + (p.bank || '') + ' سررسید ' + ux2J(p.due) + ' — ' + (p.name || ''), lines: [{ acc: '1105', dr: a, party, pname: p.name }, { acc: '1106', cr: a, party, pname: p.name }] };
       else if (p.kind === 'chq' && p.st === 'ok') v = { day: isDay(p.due) ? p.due : day, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: bankA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
       else if (p.kind === 'arc' && p.st === 'ok') v = { day, desc: 'پرداخت قبلی (پرونده‌ی کاغذی) — ' + (p.name || ''), lines: [{ acc: '3103', dr: a }, { acc: '1106', cr: a, party, pname: p.name }] }; /* fx2 */

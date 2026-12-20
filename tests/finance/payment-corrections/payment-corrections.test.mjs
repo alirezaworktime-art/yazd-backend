@@ -85,6 +85,27 @@ try {
   g = await h.call('staff', 'get', { id: ja }); ok(g.joint[0].sa === oweA + M && !g.joint[0].ask, '(10) the question is gone; the split is recorded', g.joint);
   await sync(); ok(doc('js-' + jid + '-1-b').length === 2, '(10) accounting: the re-split moves between the two receivables');
   ok(h.sql(`select count(*) n from events where plan in ('${ja}','${jb}') and title like 'تقسیم دوباره%'`)[0].n === 2, '(10) the history of both files');
+  // ---------- #10 re-split out of a cheque still in hand: the moved part follows the cheque (wait / bounce / ok), never booked as received before
+  { const ka = await pre('نمونه مشترک چکی اول'), kb = await pre('نمونه مشترک چکی دوم', false);
+    const ow = (await h.call('staff', 'rcmJoint', { op: 'bal', ids: [ka, kb] })).files[0].sOwe, kj = 'jid' + uuid().replace(/-/g, '').slice(0, 14);
+    r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [ka, kb], jid: kj, rows: [{ kind: 'cash', amount: ow }, { kind: 'chq', amount: 5000000, due: h.today(), no: '1234567890123499', bank: 'ملی', ctype: 'sayad', payee: 'مریم بیرجندی' }], by: 'م', sendId: uuid() });
+    ok(r.ok && r.sa === ow && r.sb === 5000000, '(10c) cash fills the first file, the cheque goes to the second', r);
+    await h.must('staff', 'toSurgery', { id: ka }); await h.must('surgery', 'surgSave', body(ka, true, q => { q.actual = tot(ka) + 2000000; q.session.oth = [{ t: 'سینوس لیفت', amt: '2000000' }] }));
+    const q = ((await h.call('staff', 'get', { id: kb })).joint || [])[0]; const M2 = q && q.ask ? q.ask.move : 0; ok(M2 > 0, '(10c) the re-split question', q);
+    const a0 = await bal(ka), b0 = await bal(kb), cd0 = await dayCash();
+    r = await h.call('staff', 'rcmJoint', { op: 'resplit', jid: kj, move: M2, yes: 1, by: 'م' }); ok(r.ok && r.moved === M2, '(10c) yes', r);
+    const T = h.sql(`select * from pays where kind='tr' and grp='js-${kj}-1' order by id`), chq = h.sql(`select * from pays where id like 'jt-${kj}-%' and kind='chq'`)[0];
+    ok(T.length === 2 && T.every(t => t.st === 'wait' && t.fol && (t.fol === chq.grp || t.fol === chq.id)), '(10c) the moved part is a part of the cheque: both rows wait and follow it', T);
+    let a1 = await bal(ka), b1 = await bal(kb);
+    ok(a1.paid === a0.paid && a1.wait === a0.wait + M2 && b1.paid === b0.paid && b1.wait === b0.wait - M2 && await dayCash() === cd0, '(10c) not received yet: the first file’s cheque in hand grows, nothing is paid, the cash box is unchanged', { a0, a1, b0, b1 });
+    r = await h.call('staff', 'paySet', { pid: chq.id, st: 'bounce', note: 'برگشت' }); ok(r && r.ok !== false, '(10c) the cheque bounces', r);
+    const T2 = h.sql(`select st from pays where kind='tr' and grp='js-${kj}-1'`); a1 = await bal(ka); b1 = await bal(kb);
+    ok(T2.every(t => t.st === 'bounce') && a1.paid === a0.paid && a1.wait === a0.wait && b1.wait === b0.wait - 5000000, '(10c) the moved part bounces with it; neither file counts it', { T2, a1, b1 });
+    await sync(); ok(doc('js-' + kj + '-1-b').length === 0, '(10c) no transfer voucher while the cheque is bounced');
+    ok(h.sql(`select count(*) n from pay_hist where pid like 'js-${kj}-%' and act='bounce'`)[0].n === 2, '(10c) the history of both moved rows says why');
+    r = await h.call('accountant', 'paySet', { pid: chq.id, st: 'ok', note: 'وصول' }); a1 = await bal(ka); b1 = await bal(kb);
+    ok(r && r.ok !== false && h.sql(`select st from pays where kind='tr' and grp='js-${kj}-1'`).every(t => t.st === 'ok') && a1.paid === a0.paid + M2 && b1.paid === b0.paid + 5000000 - M2, '(10c) the cheque clears: the moved part is received by the first file, the rest by the second', { r, a1, b1 });
+    await sync(); v = doc('js-' + kj + '-1-b'); ok(v.length === 2 && v.every(l => l.acc === '1106'), '(10c) accounting: the transfer voucher appears once the cheque is cleared', v); }
   // ---------- #7 again, last (it closes today's cash box)
   // closed cash day: only the manager; the closed day's expected cash follows
   const p2 = await cash(d, 1000000), cl = await h.call('accountant', 'cashClose', { day: h.today(), counted: String(Math.max(0, (await h.call('accountant', 'cashDay', { day: h.today() })).expected)), opening: '0' });

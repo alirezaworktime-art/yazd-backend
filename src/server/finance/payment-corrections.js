@@ -16,6 +16,7 @@ let PAYFIX_INIT = false;
 async function payFixInit(db) {
   if (PAYFIX_INIT) return;
   try { await db.prepare('ALTER TABLE pays ADD COLUMN ed INTEGER').run(); } catch (e) { }
+  try { await db.prepare('ALTER TABLE pays ADD COLUMN fol TEXT').run(); } catch (e) { } /* a moved part of a cheque share: the cheque (its grp, else its id) whose status it follows */
   await db.prepare('CREATE TABLE IF NOT EXISTS pay_hist (id TEXT PRIMARY KEY, pid TEXT, plan TEXT, at TEXT, by TEXT, role TEXT, act TEXT, reason TEXT, old TEXT, nw TEXT)').run();
   try { await db.prepare('CREATE INDEX IF NOT EXISTS pay_hist_plan ON pay_hist(plan, at)').run(); } catch (e) { }
   await rcmInit(db); PAYFIX_INIT = true;
@@ -94,15 +95,18 @@ async function payEdit(db, req, role) {
   return { ok: true, plan: row.plan, old, pay: nw };
 }
 
-/* (3) credit transfer between two files: two linked rows, today */
+/* (3) credit transfer between two files: two linked rows, today. m.parts (re-split of a joint payment): one pair of rows per part; a part taken from a
+   cheque share keeps that cheque's status (wait / ok / bounce) and follows it from then on (fol = the cheque's grp or id, see fx4PaySet__1) */
 async function moveMoney(db, m) {
   const now = nowIso(), g = m.id, ff = rcmFile(m.from), ft = rcmFile(m.to), a = Math.round(m.amt);
+  const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : [{ amt: a, st: 'ok', fol: '' }];
   const nFrom = tcut(m.label + ' به پرونده‌ی ' + (ft ? ft + ' ' : '') + (m.to.name || '') + (m.why ? ' — ' + m.why : ''), 300);
   const nTo = tcut(m.label + ' از پرونده‌ی ' + (ff ? ff + ' ' : '') + (m.from.name || '') + (m.why ? ' — ' + m.why : ''), 300);
-  const ins = (id, o, amt, part, note) => db.prepare("INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,grp) VALUES (?,?,?,'tr',?,?,'','','','ok',?,?,?,?,'',?)").bind(id, o.id, o.name || '', part, amt, now, tcut(m.by, 60), note, now, g);
-  const r = await db.batch([ins(g + '-a', m.from, -a, '', nFrom), ins(g + '-b', m.to, a, 's', nTo),
+  const ins = (id, o, amt, part, note, x) => db.prepare("INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,grp,fol) VALUES (?,?,?,'tr',?,?,'','','',?,?,?,?,?,'',?,?)").bind(id, o.id, o.name || '', part, amt, x.st, now, tcut(m.by, 60), note, now, g, x.fol || '');
+  const rows = []; parts.forEach((x, k) => { const id = k ? g + '-' + (k + 1) : g, q = Math.round(x.amt), w = x.fol ? ' (از چک؛ همراه وضعیت همان چک)' : ''; rows.push(ins(id + '-a', m.from, -q, '', tcut(nFrom + w, 300), x), ins(id + '-b', m.to, q, 's', tcut(nTo + w, 300), x)); });
+  const r = await db.batch([...rows,
     rcmEv(db, m.from.id, m.by, m.role, m.label + ': ' + ux2N(a) + ' تومان به ' + (m.to.name || 'پرونده‌ی دیگر'), (ft ? 'پرونده‌ی ' + ft : '') + (m.why ? ' — ' + m.why : '')),
-    rcmEv(db, m.to.id, m.by, m.role, m.label + ': ' + ux2N(a) + ' تومان از ' + (m.from.name || 'پرونده‌ی دیگر'), (ff ? 'پرونده‌ی ' + ff : '') + (m.why ? ' — ' + m.why : '')), bump(db)]);
+    rcmEv(db, m.to.id, m.by, m.role, m.label + ': ' + ux2N(a) + ' تومان از ' + (m.from.name || 'پرونده‌ی دیگر'), (ff ? 'پرونده‌ی ' + ff : '') + (m.why ? ' — ' + m.why : '') + (parts.some(x => x.fol && x.st !== 'ok') ? ' — بخشی از چک در جریان؛ با وصول چک دریافت می‌شود' : '')), bump(db)]);
   FIN_SYNC_AT = 0;
   return { ok: true, id: g, dup: !(r[0] && r[0].meta && r[0].meta.changes) };
 }
