@@ -1,7 +1,7 @@
 /* ---- money ---- */
 /* fa1 G: the payments of paper files (kind 'arc', dated on their real day) are receipts like the others — the same rows as «مالی» (m1Rep) and the dashboard */
 async function mrPays(db, q) {
-  return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos FROM pays WHERE st<>'del' AND ((kind<>'chq' AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all()).results;
+  return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos FROM pays WHERE st<>'del' AND ((kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all()).results;
 }
 MR.rev = async (db, q) => {
   const P = mrFilt(await mrPlans(db), q.f), ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand), A = {};

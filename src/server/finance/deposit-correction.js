@@ -29,7 +29,8 @@ async function depEdit(db, req, role) {
     if (prev == null && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } prev = parseInt(toEnD(pd.rcv).replace(/[^\d]/g, ''), 10) || 0; }
     else if (req.fill && role === 'consultant' && prev === amt && amt > 0 && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } fill = (parseInt(toEnD(pd.rcv).replace(/[^\d]/g, ''), 10) || 0) === amt;
       /* audit2 M2 review: never when the plan's live payments (no cheques) already reach the deposit: it may be in the file under another note */
-      if (fill) { const pd2 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq'").bind(o.id).first(); if ((Number(pd2 && pd2.s) || 0) >= amt) fill = false; } }
+      /* a credit transfer between files (kind 'tr') is never the consultant's deposit: it does not count here (a transfer in would hide a deposit not yet recorded) */
+      if (fill) { const pd2 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st<>'del' AND kind NOT IN ('chq','tr')").bind(o.id).first(); if ((Number(pd2 && pd2.s) || 0) >= amt) fill = false; } }
     other = all.filter(r => r.st !== 'del' && !chain(r) && String(r.note || '').includes('بیعانه')).reduce((s, r) => s + (Number(r.amount) || 0), 0);
   }
   if (prev != null && !fill) { /* the deposit was recorded another way: changing rows here would lose or double count money */

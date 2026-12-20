@@ -153,6 +153,7 @@
     "lab/return-to-earlier-stage.js",
     "plans/duplicate-identity-check.js",
     "finance/reception-money-requests.js",
+    "finance/payment-corrections.js",
     "archive/notes-for-all-roles.js",
     "auth/record-author-stamp.js",
     "archive/patient-full-delete.js",

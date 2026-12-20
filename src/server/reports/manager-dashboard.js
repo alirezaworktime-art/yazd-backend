@@ -20,7 +20,7 @@ async function stats(db) {
     db.prepare('SELECT id, status, createdAt, doneAt, total, queue, surgN, settle, data, surg, pros, lost FROM plans'),
     /* fa1 (night clock): pays.at is UTC; a received payment is on its Tehran day (tehranDay, as cashDay and the reports), so it is grouped by the UTC
        minute here and put on its Tehran day below — a payment made between 00:00 and 03:30 is not on the day before */
-    db.prepare("SELECT (kind='chq') c, CASE WHEN kind='chq' THEN due ELSE substr(at,1,16) END d, SUM(amount) s FROM pays WHERE st='ok' GROUP BY 1, 2"),
+    db.prepare("SELECT (kind='chq') c, CASE WHEN kind='chq' THEN due ELSE substr(at,1,16) END d, SUM(amount) s FROM pays WHERE st='ok' AND kind<>'tr' GROUP BY 1, 2"),
     db.prepare("SELECT due, amount, plan FROM pays WHERE kind='chq' AND st='wait' ORDER BY rowid"),
     db.prepare("SELECT st, due, name, plan FROM labs WHERE st IS NULL OR st NOT IN ('done','cancel') ORDER BY rowid"),
     db.prepare("SELECT plan, MIN(at) at FROM events WHERE kind='confirm' AND undone=0 AND plan LIKE 'arc-%' GROUP BY plan")]);

@@ -155,6 +155,7 @@ async function fx4Post(db, r, action, role) {
     else fx4Strip(r);
   }
   else if ((action === 'get' || action === 'pdfFull') && FX4_MONEYR[role] && r.id) { const o = await getRow(db, r.id); if (o) { r.bal = await fx4Bal(db, o); try { r.owe = await td2Owe(db, o, r.bal); } catch (e) { console.error('td2 owe', e && e.message); } } } /* td2 #9: owed now / credit for the file header (finance/186) */
+  if (action === 'get' && FX4_MONEYR[role] && r.id) { try { r.payHist = await payHistOf(db, r.id); r.joint = await rcmJointList(db, r.id); } catch (e) { console.error('pay hist get', e && e.message); } } /* corrections of payments, joint payments (finance/payment-corrections, reception-money-requests) */
   try { if (r && r.ok !== false) { const tag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
     if (action === 'queue') (r.items || []).forEach(it => tag(it.data)); else tag(r.data); } } catch (e) { }
   return r;
@@ -195,6 +196,7 @@ async function fx4PaySet__1(db, req, role) {
   await fx7Init(db);
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
+  if (row && row.kind === 'tr') return { ok: false, error: 'انتقال بستانکاری با دکمه‌ی «برگرداندن انتقال» برمی‌گردد.' };
   let cut = 0;
   if (row && row.st === 'ok' && st && st !== 'ok') {
     const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0);
@@ -206,6 +208,12 @@ async function fx4PaySet__1(db, req, role) {
     }
   }
   const out = await fx4PaySet__0(db, req, role);
+  /* owner 2026-12-20: every status change (وصول / برگشت / «باطل») keeps the row as it was, who, when and the reason in pay_hist (the note typed with the
+     change replaces the row's note; the earlier one stays there) */
+  if (out && out.ok && row && row.st !== st) { try { await payFixInit(db); await payHistOp(db, row, st, req.note, payWho(req), role, paySnap(row), Object.assign(paySnap(row), { st })).run(); } catch (e) { console.error('pay hist', e && e.message); } }
+  /* a part of this cheque moved to another file by a joint re-split follows the cheque's status (both of its linked rows) */
+  if (out && out.ok && row && row.kind === 'chq' && row.st !== st) { try { const F = (await db.prepare("SELECT * FROM pays WHERE kind='tr' AND fol<>'' AND fol IN (?,?) AND st<>'del' AND st<>?").bind(row.grp || row.id, row.id, st).all()).results || [], now = nowIso();
+    if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => payHistOp(db, t, st, 'همراه چک ' + (row.no || ''), payWho(req), role, paySnap(t), Object.assign(paySnap(t), { st }))), [bump(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); } }
   if (out && out.ok && cut > 0) {
     const rfs = (await db.prepare(`SELECT id, amount FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(row.plan).all()).results, now = nowIso(), ops = []; let left = cut;
     for (const r of rfs) { if (left <= 0) break; const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x;

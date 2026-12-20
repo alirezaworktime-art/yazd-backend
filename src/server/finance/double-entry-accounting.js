@@ -60,7 +60,7 @@ let CASH_FP = ''; /* fa1 K */
 async function finSync(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return;
   /* M3 */
-  await fx7Init(db);
+  await fx7Init(db); await payFixInit(db); /* pays.grp / pays.ed (credit transfers, corrected payments) */
   try { const m = {}; (await db.prepare(`SELECT name, acc FROM fin_bank WHERE kind='bank' AND active=1`).all()).results.forEach(b => { if (!m[b.name]) m[b.name] = b.acc; }); FX7_PACC = m; FX7_LOCK = (await finSet(db)).lockDay || ''; } catch (e) { }
   /* the base (the same check again: another request may have synced during the reads above) */
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return; FIN_SYNC_AT = Date.now();
@@ -73,23 +73,26 @@ async function finSync(db, force) {
   const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5]);
   if (!force && fp === FIN_FP) return;
   const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY rowid LIMIT 1`).first() || {}).acc || '1103';
-  const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
+  const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee, grp, ed, fol FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
     db.prepare(`SELECT id, src, ref, sig FROM fin_doc WHERE st='ok' AND src IN ('pay','exp','cash','rfd','arcc','pchq') AND by='خودکار'`)]);
   const rfd = await db.prepare(`SELECT * FROM refunds WHERE st='paid'`).all();
   const posM = {}; (await db.prepare(`SELECT id, acc FROM fin_bank WHERE kind='pos'`).all()).results.forEach(b => posM[b.id] = b.acc);
   const have = {}; dc.results.forEach(d => { (have[d.src + '|' + d.ref] = have[d.src + '|' + d.ref] || []).push(d); });
   const want = []; // [src, ref, sig, voucher|null]
+  const TRG = {}; py.results.forEach(p => { if (p.kind === 'tr' && p.grp) (TRG[p.grp] = TRG[p.grp] || []).push(p); }); /* a credit transfer: its two rows */
   for (const p of py.results) {
-    const a = Number(p.amount) || 0, party = partyOfPlan(p.plan), day = tehranDay(p.at) || tehranDay(), sig = [p.kind, a, p.st, p.due].join('|') + (p.kind === 'card' && p.pos ? '|' + p.pos : '') + (p.kind === 'arc' ? '|' + day : '') /* arc6 */;
+    const a = Number(p.amount) || 0, party = partyOfPlan(p.plan), day = tehranDay(p.at) || tehranDay(), ed = Number(p.ed) > 0 ? '|e' + day : '' /* a corrected payment: its voucher follows its day */, sig = [p.kind, a, p.st, p.due].join('|') + (p.kind === 'card' && p.pos ? '|' + p.pos : '') + (p.kind === 'arc' ? '|' + day : '') /* arc6 */ + ed;
     let v = null;
     if (a > 0 && p.st !== 'del') {
-      if (p.kind === 'chq') v = { day, desc: 'دریافت چک ' + (p.no || '') + ' ' + (p.bank || '') + ' سررسید ' + ux2J(p.due) + ' — ' + (p.name || ''), lines: [{ acc: '1105', dr: a, party, pname: p.name }, { acc: '1106', cr: a, party, pname: p.name }] };
+      /* a credit transfer (kind 'tr') is not money received: one voucher on its + row moves the amount from the giving patient's receivable to the receiving one's */
+      if (p.kind === 'tr') { const f = p.st === 'bounce' ? null : (TRG[p.grp] || []).find(x => x.id !== p.id && Number(x.amount) < 0 && x.st !== 'del' && String(x.id).replace(/-a$/, '') === String(p.id).replace(/-b$/, '')); if (f) v = { day, desc: (/^js-/.test(String(p.grp)) ? 'تقسیم دوباره‌ی پرداخت مشترک' : 'انتقال بستانکاری') + ' — از ' + (f.name || '') + ' به ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: partyOfPlan(f.plan), pname: f.name }, { acc: '1106', cr: a, party, pname: p.name }] }; }
+      else if (p.kind === 'chq') v = { day, desc: 'دریافت چک ' + (p.no || '') + ' ' + (p.bank || '') + ' سررسید ' + ux2J(p.due) + ' — ' + (p.name || ''), lines: [{ acc: '1105', dr: a, party, pname: p.name }, { acc: '1106', cr: a, party, pname: p.name }] };
       else if (p.kind === 'chq' && p.st === 'ok') v = { day: isDay(p.due) ? p.due : day, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: bankA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
       else if (p.kind === 'arc' && p.st === 'ok') v = { day, desc: 'پرداخت قبلی (پرونده‌ی کاغذی) — ' + (p.name || ''), lines: [{ acc: '3103', dr: a }, { acc: '1106', cr: a, party, pname: p.name }] }; /* fx2 */
       else if (p.kind !== 'chq' && p.st === 'ok') v = { day, desc: (p.kind === 'card' ? 'دریافت کارتخوان' : 'دریافت نقدی') + ' — ' + (p.name || ''), lines: [{ acc: p.kind === 'card' ? (posM[p.pos] || posA) : cashA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
     }
     if (p.kind === 'chq' && a > 0 && p.st !== 'del') { const sd = tehranDay(p.upd) || day, pty = partyOfPlan(p.plan); want.push(['pchq', p.id, p.st + '|' + sd + (p.st === 'ok' ? fx7PchqSig(p, sd) : '') /* fix7d M3 */, p.st === 'ok' ? { day: sd, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: fx7PchqAcc(p, sd) || bankA, dr: a }, { acc: '1105', cr: a }] } : p.st === 'bounce' ? { day: sd, desc: 'برگشت چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: pty, pname: p.name }, { acc: '1105', cr: a }] } : null]); } /* fx4: cashing or bouncing a cheque is a new voucher; the receipt stays */
-    want.push(['pay', p.id, p.kind === 'chq' ? ['chq', a, p.due, p.no || '', p.bank || ''].join('|') + (p.st === 'del' ? '|del' : '') : sig, v]); /* fix6b: a deleted cheque takes its receipt voucher with it */
+    want.push(['pay', p.id, p.kind === 'chq' ? ['chq', a, p.due, p.no || '', p.bank || ''].join('|') + (p.st === 'del' ? '|del' : '') + ed : sig, v]); /* fix6b: a deleted cheque takes its receipt voucher with it */
   }
   { const ap = await db.prepare("SELECT id, name, total, data FROM plans WHERE id LIKE 'arc-%'").all(); /* fx2: earlier debt of a forgotten (paper) file */
     for (const o of ap.results) { const d = parse(o.data, {}) || {}, a2 = d.arc || {}, t = a2.vt != null ? (Number(a2.vt) || 0) : (Number(o.total) || 0), day = a2.day || ((a2.visits || [])[0] || {}).day || tehranDay(); if (a2.v6) { arc6Want(want, o, d); continue; } /* arc6 */

@@ -1,4 +1,4 @@
-// reception-money-settlement.test.mjs (server): reception money requests — joint settlement of two files (exact shares, one cheque = two shares, resend never doubles),
+// reception-money-settlement.test.mjs (server): reception money requests — joint settlement of two files (the server's split: first file's surgery part first, one cheque = two shares, resend never doubles),
 // grouped cheque status, re-implant tariff by reception (same day only, difference moves exactly), discharge with an open difference / a debt,
 // badges in the reception queue, the surgery role sees the uncovery / guide / global-discount prices. Run: WORKER=<bundle> node reception-money-settlement.test.mjs
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid, REC } = A;
@@ -20,26 +20,32 @@ try {
   ok(!/\d{6}/.test(J(r.items, 4000).replace(/"id":"[^"]*"/g, '')), '(1) the search does not send a whole phone number', r.items);
   r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, u], jid: 'jidUnconf01', rows: [{ kind: 'cash', amount: 1000000, sh: [500000, 500000] }], by: 'م', sendId: uuid() });
   ok(r.ok === false && P(a).length === 0, '(1) an unconfirmed file is refused, nothing written', r);
+  // owner 2026-12-20: the split is the server's — the first file's surgery part still owed first, the rest to the second file (test adapted to the new rule)
+  r = await h.call('staff', 'rcmJoint', { op: 'bal', ids: [a, b] }); const owe0 = r.files[0].sOwe;
+  ok(r.ok && owe0 > 9000000 && r.files[0].sNeed === owe0, '(1) the first file still owes its whole surgery part', r.files);
+  await h.must('consultant', 'payAdd', { id: a, pid: 'pre-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: owe0 - 9000000, by: 'م', note: '' }, sendId: uuid() });
+  r = await h.call('staff', 'rcmJoint', { op: 'bal', ids: [a, b] }); ok(r.files[0].sOwe === 9000000, '(1) after a payment the first file owes 9,000,000 of its surgery part', r.files[0]);
+  const PJ = id => P(id).filter(x => /^jt-/.test(x.id));
   const jid = 'jid' + uuid().replace(/-/g, '').slice(0, 14);
-  const rows = [{ kind: 'cash', amount: 3000000, sh: [3000000, 0] }, { kind: 'chq', amount: 10000000, sh: [4000000, 6000000], due: h.today(), no: '1234567890123456', bank: 'ملی', ctype: 'sayad', payee: 'مریم بیرجندی' }, { kind: 'chq', amount: 7000000, sh: [2000000, 5000000], due: h.today(), no: '2234567890123456', bank: 'ملت', ctype: 'digi', payee: 'مریم بیرجندی' }];
-  r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows: [rows[0], Object.assign({}, rows[1], { sh: [4000000, 5999999] })], by: 'م', sendId: uuid() });
-  ok(r.ok === false && /برابر نیست/.test(r.error) && P(a).length === 0 && P(b).length === 0, '(1) shares not equal to the cheque: refused, nothing written', r);
-  r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows: [Object.assign({}, rows[1], { ctype: 'xx', no: '' })], by: 'م', sendId: uuid() });
-  ok(r.ok === false && P(a).length === 0 && P(b).length === 0, '(1) a cheque without a number is refused before anything is written', r);
+  const rows = [{ kind: 'cash', amount: 3000000 }, { kind: 'chq', amount: 10000000, due: h.today(), no: '1234567890123456', bank: 'ملی', ctype: 'sayad', payee: 'مریم بیرجندی' }, { kind: 'chq', amount: 7000000, due: h.today(), no: '2234567890123456', bank: 'ملت', ctype: 'digi', payee: 'مریم بیرجندی' }];
+  r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows: [Object.assign({}, rows[0], { sh: [1000000, 2000000] })], by: 'م', sendId: uuid() });
+  ok(r.ok === false && /عوض شده/.test(r.error) && PJ(a).length === 0 && PJ(b).length === 0, '(1) a page showing another split is refused, nothing written', r);
+  r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid: 'jid' + uuid().replace(/-/g, '').slice(0, 14), rows: [Object.assign({}, rows[1], { ctype: 'xx', no: '' })], by: 'م', sendId: uuid() });
+  ok(r.ok === false && PJ(a).length === 0 && PJ(b).length === 0, '(1) a cheque without a number is refused before anything is written', r);
   r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows, by: 'م', sendId: uuid() });
-  const pa = P(a), pb = P(b);
-  ok(r.ok && r.n === 5 && !r.dup, '(1) one cash share + two cheques × two shares = 5 rows', r);
-  ok(sum(pa) === 9000000 && sum(pb) === 11000000 && sum(pa) + sum(pb) === 20000000, '(1) every toman lands once: A 9,000,000 + B 11,000,000 = 20,000,000', { a: sum(pa), b: sum(pb) });
+  const pa = PJ(a), pb = PJ(b);
+  ok(r.ok && r.n === 4 && !r.dup && r.sa === 9000000 && r.sb === 11000000, '(1) cash + cheque 1 fill the first file’s surgery part (9,000,000); cheque 1 is split, cheque 2 goes to the second file = 4 rows', r);
+  ok(sum(pa) === 9000000 && sum(pb) === 11000000, '(1) every toman lands once: A 9,000,000 + B 11,000,000 = 20,000,000', { a: sum(pa), b: sum(pb) });
   const ga = pa.filter(x => x.kind === 'chq'), gb = pb.filter(x => x.kind === 'chq');
-  ok(ga.length === 2 && gb.length === 2 && ga.every(x => gb.some(y => y.grp === x.grp && x.grp)), '(1) each cheque: the two shares carry the same group', { ga, gb });
-  ok(ga.find(x => x.amount === 2000000).ctype === 'digi' && gb.find(x => x.amount === 6000000).ctype === 'sayad', '(10) each cheque keeps its own kind (صیادی / دیجیتال)', { ga, gb });
-  ok(pa.every(x => /مشترک/.test(x.note)) && /کل چک/.test(ga[0].note), '(1) the note says it is a joint payment and the whole cheque', pa.map(x => x.note));
-  ok(pa.every(x => x.part === 's') && pb.every(x => x.part === 's'), '(1) the shares go to the surgery part while it is owed', pa.concat(pb).map(x => x.part));
+  ok(ga.length === 1 && ga[0].amount === 6000000 && gb.length === 2 && gb.some(y => y.grp === ga[0].grp && y.amount === 4000000), '(1) the split cheque: the two shares (6,000,000 + 4,000,000) carry the same group', { ga, gb });
+  ok(ga[0].ctype === 'sayad' && gb.find(x => x.amount === 7000000).ctype === 'digi', '(10) each cheque keeps its own kind (صیادی / دیجیتال)', { ga, gb });
+  ok(pa.every(x => /از پرداخت مشترک با پرونده/.test(x.note)) && /کل چک/.test(ga[0].note), '(1) the note says «از پرداخت مشترک با پرونده‌ی …» and the whole cheque', pa.map(x => x.note));
+  ok(pa.every(x => x.part === 's') && pb.every(x => x.part === 's'), '(1) the shares are surgery-part money', pa.concat(pb).map(x => x.part));
   r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid, rows, by: 'م', sendId: uuid() });
-  ok(r.ok && r.dup === 5 && r.n === 0 && P(a).length === 3 && P(b).length === 2, '(1) the same form sent again doubles nothing', r);
-  ok(r.files[0].paid + r.files[0].wait === 9000000 && r.files[1].paid + r.files[1].wait === 11000000, '(1) the new balances come back', r.files);
+  ok(r.ok && r.dup === 4 && r.n === 0 && PJ(a).length === 2 && PJ(b).length === 2, '(1) the same form sent again doubles nothing', r);
+  ok(r.files[0].paid + r.files[0].wait === owe0 && r.files[1].paid + r.files[1].wait === 11000000, '(1) the new balances come back', r.files);
   // (2) grouped cheque: status of one share moves the other; lists show it once
-  const g1 = ga.find(x => x.amount === 4000000), g1b = gb.find(x => x.grp === g1.grp);
+  const g1 = ga[0], g1b = gb.find(x => x.grp === g1.grp);
   r = await h.call('staff', 'paySet', { pid: g1.id, st: 'ok', note: '' });
   ok(r.ok !== false, '(2) reception cashes one share', r);
   const st = id => h.sql(`select st from pays where id='${id}'`)[0].st;
@@ -47,14 +53,13 @@ try {
   const Q = await h.call('staff', 'queue', {});
   if (Array.isArray(Q.chq)) { const c = Q.chq.filter(x => x.id === g1.id || x.id === g1b.id); ok(c.length <= 1, '(2) the queue cheque list shows a grouped cheque once', c) }
   for (const rl of ['staff', 'accountant', 'manager']) { r = await h.call(rl, 'cashDay', { day: h.today() }); if (r && r.ok) break }
-  if (r && r.ok) ok(r.chqN === 2, '(2) the day count counts each joint cheque once (2 cheques, 4 shares)', { chqN: r.chqN }); else ok(false, '(2) cashDay answers', r);
+  if (r && r.ok) ok(r.chqN === 2, '(2) the day count counts the joint cheque once (2 cheques, 3 shares)', { chqN: r.chqN }); else ok(false, '(2) cashDay answers', r);
   { const L = await h.call('accountant', 'finChqoList', {}); const all = (L && L.in) || []; const mine = all.filter(x => [g1.id, g1b.id].includes(x.id) || (x.sharePids || []).some(p => [g1.id, g1b.id].includes(p)));
     ok(L && L.ok !== false && mine.length === 1 && Number(mine[0].amount) === 10000000 && String(mine[0].name || '').includes(' + '), '(2) the accountant cheque list shows the joint cheque once, whole 10,000,000, both names', { n: all.length, mine }) }
-  const g2 = ga.find(x => x.amount === 2000000), g2b = gb.find(x => x.grp === g2.grp);
-  r = await h.call('staff', 'paySet', { pid: g2b.id, st: 'bounce', note: 'برگشت' }); ok(r.ok !== false && st(g2.id) === 'bounce' && st(g2b.id) === 'bounce', '(2) a bounced share bounces the other one', { r, a: st(g2.id), b: st(g2b.id) });
-  { const j2 = 'jid' + uuid().replace(/-/g, '').slice(0, 14); r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid: j2, rows: [{ kind: 'cash', amount: 2000000, sh: [1000000, 1000000] }], by: 'م', sendId: uuid() });
+  r = await h.call('staff', 'paySet', { pid: g1b.id, st: 'bounce', note: 'برگشت' }); ok(r.ok !== false && st(g1.id) === 'bounce' && st(g1b.id) === 'bounce', '(2) a bounced share bounces the other one', { r, a: st(g1.id), b: st(g1b.id) });
+  { const j2 = 'jid' + uuid().replace(/-/g, '').slice(0, 14); r = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [a, b], jid: j2, rows: [{ kind: 'cash', amount: 8000000 }], by: 'م', sendId: uuid() });
     const ca = h.sql(`select * from pays where id='jt-${j2}-1a'`)[0], cb = h.sql(`select * from pays where id='jt-${j2}-1b'`)[0];
-    ok(r.ok && ca && cb && !ca.grp && !cb.grp, '(1) cash shares are two separate payments (not linked)', { ca, cb });
+    ok(r.ok && ca && cb && Number(ca.amount) === 6000000 && Number(cb.amount) === 2000000 && !ca.grp && !cb.grp, '(1) after the bounce the first file owes 6,000,000 again: cash 8,000,000 = 6,000,000 + 2,000,000, two separate payments (not linked)', { ca, cb });
     r = await h.call('staff', 'paySet', { pid: cb.id, st: 'del', note: 'اشتباه' }); ok(r.ok !== false && st(cb.id) === 'del' && st(ca.id) === 'ok', '(1) deleting one cash share leaves the other file’s share', { r, a: st(ca.id), b: st(cb.id) }) }
   // ---------- (3) uncovery: the surgery role gets the prices the plan used
   const c1 = await pre('نمونه انکاوری');

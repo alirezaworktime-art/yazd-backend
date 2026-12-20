@@ -316,6 +316,8 @@ async function arc6Route__15(db, req, role) { if (req && (req.action === 'queueA
 async function arc6Route__16(db, req, role) {
   if (req && req.action === 'rcmJoint') return req.op === 'pay' && req.sendId ? once(db, req.sendId, () => rcmJoint(db, req, role), 'rcmJoint') : rcmJoint(db, req, role);
   if (req && req.action === 'rcmRedo') return req.sendId ? once(db, req.sendId, () => rcmRedo(db, req, role), 'rcmRedo') : rcmRedo(db, req, role);
+  if (req && req.action === 'payEdit') return req.sendId ? once(db, req.sendId, () => payEdit(db, req, role), 'payEdit') : payEdit(db, req, role); /* finance/payment-corrections */
+  if (req && req.action === 'creditMove') return req.sendId ? once(db, req.sendId, () => creditMove(db, req, role), 'creditMove') : creditMove(db, req, role);
   return arc6Route__15.apply(this, arguments); }
 /* arc6Route layer 17 (was archive/notes-for-all-roles.js) */
 async function arc6Route__17(db, req, role) {

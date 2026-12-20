@@ -25,7 +25,7 @@ async function m1Rep0(db, req, role) {
   const td = tehranDay(), to = m1Day(req.to, td), from = m1Day(req.from, addDays(-29, to)); if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
   const a = tehStart(from), b = tehStart(addDays(1, to));
   const [py, iv, ex, rf, mv, sv, pe, fe] = await db.batch([
-    db.prepare(`SELECT p.* FROM pays p WHERE p.st<>'del' AND ((p.kind<>'chq' AND p.at>=? AND p.at<?) OR (p.kind='chq' AND p.due>=? AND p.due<=?)) ORDER BY p.at`).bind(a, b, from, to),
+    db.prepare(`SELECT p.* FROM pays p WHERE p.st<>'del' AND ((p.kind NOT IN ('chq','tr') AND p.at>=? AND p.at<?) OR (p.kind='chq' AND p.due>=? AND p.due<=?)) ORDER BY p.at`).bind(a, b, from, to),
     db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, net, fees, doc, by FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to),
     db.prepare(`SELECT id, day, cat, amount, pay, note, by FROM exp WHERE del=0 AND day>=? AND day<=? ORDER BY day`).bind(from, to),
     db.prepare(`SELECT name, amount, paidAt, method FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(a, b),

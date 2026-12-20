@@ -53,7 +53,7 @@ const EV_AK = { visit: 'ویزیت', postop: 'ویزیت بعد از جراحی'
 const EV_TK = { numb: 'تماس چک بی‌حسی', week: 'تماس چکاپ یک هفته', suture: 'نوبت کشیدن بخیه', uncover: 'نوبت آنکاوری', impr: 'نوبت قالب‌گیری', labready: 'کار لابراتوار آماده', recall: 'ریکال', fol1: 'پیگیری اول (مردد)', fol4: 'پیگیری دوم (مردد)', fol3: 'پیگیری سوم (مردد)', book: 'نوبت‌دهی جراحی', reno: 'نوبت دوباره', pweek: 'تماس یک هفته بعد از تحویل', pcall: 'تماس دوباره (توقف پروتز)', pfail: 'برداشتن ایمپلنت', repair: 'نوبت ترمیم بعد از تحویل' };
 const EV_PR = { tmpd: 'موقت فوری تحویل شد', tmpx: 'موقت فوری All-on-X', heal: 'ترمیم', impr: 'قالب‌گیری', jig: 'تست جیگ', lab: 'لابراتوار', rabt: 'تست اباتمنت', frame: 'تست فریم', bite: 'موم و بایت', tryin: 'تست رزین', deliv: 'تحویل', done: 'تحویل شد', fail: 'شکست ایمپلنت', pause: 'توقف به خواست بیمار', repair: 'مشکل بعد از تحویل' };
 const EV_LB = { new: 'ثبت شد', recv: 'لابراتوار دریافت کرد', making: 'در حال ساخت', ready: 'آماده شد', redo: 'برگشت برای اصلاح', done: 'تمام شد', cancel: 'لغو شد' };
-const EV_PAYK = { cash: 'نقد', card: 'کارتخوان', chq: 'چک' }, EV_PAYST = { ok: 'وصول شد', wait: 'در انتظار', bounce: 'برگشت خورد', del: 'حذف شد', set: 'تعیین شد' };
+const EV_PAYK = { cash: 'نقد', card: 'کارتخوان', chq: 'چک' }, EV_PAYST = { ok: 'وصول شد', wait: 'در انتظار', bounce: 'برگشت خورد', del: 'باطل شد', set: 'تعیین شد' };
 const EV_AST = { done: 'انجام شد', noshow: 'بیمار نیامد', cancel: 'لغو شد', set: 'به حالت تعیین‌شده برگشت' };
 const EV_RL = { staff: 'منشی', doctor: 'پزشک طرح درمان', consultant: 'مشاور', surgery: 'پزشک', manager: 'مدیر', accountant: 'حسابدار', lab: 'لابراتوار', inventory: 'انبار', system: 'سیستم' };
 const evMoney = n => { n = Math.round(Number(n) || 0); return n.toLocaleString('en-US') + ' تومان'; };

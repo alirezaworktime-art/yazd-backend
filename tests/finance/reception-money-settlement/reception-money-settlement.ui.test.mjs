@@ -94,10 +94,11 @@ try {
   s = await p.evaluate(id => !!document.querySelector(`[data-rjpick="${id}"]`), b); ok(s, '(1) the second file is found', s);
   await p.evaluate(id => document.querySelector(`[data-rjpick="${id}"]`).click(), b); await W(1500);
   s = await p.evaluate(() => (document.querySelector('#rcmJSheet .rcmjt') || {}).innerText || ''); ok(/جمع دو پرونده/.test(s) && /نمونه پذیرش الف/.test(s) && /نمونه پذیرش ب/.test(s), '(1) both files and their sum are shown', s);
-  const ra = Number(h.sql(`select total from plans where id='${a}'`)[0].total) - P(a).reduce((x, y) => x + Number(y.amount), 0);
+  // owner 2026-12-20: the first file's SURGERY part is filled first (prosthesis outside the split), never typed
+  const ra = (await h.call('staff', 'rcmJoint', { op: 'bal', ids: [a, b] })).files[0].sOwe;
   await p.fill('#rcmJSheet [data-rjam="0"]', String(ra + 1000000)); await W(300);
-  s = await p.evaluate(() => ({ sa: Number(toEn(document.querySelector('[data-rjsa="0"]').value).replace(/[^\d]/g, '')), sb: Number(toEn(document.querySelector('[data-rjsb="0"]').textContent).replace(/[^\d]/g, '')) }));
-  ok(s.sa === ra && s.sb === 1000000, '(1) the first file’s rest is filled first, the rest goes to the second file', { s, ra });
+  s = await p.evaluate(() => ({ sa: Number(toEn(document.querySelector('[data-rjsa="0"]').textContent).replace(/[^\d]/g, '')), sb: Number(toEn(document.querySelector('[data-rjsb="0"]').textContent).replace(/[^\d]/g, '')) }));
+  ok(s.sa === ra && s.sb === 1000000 && await p.evaluate(() => !document.querySelector('#rcmJSheet input[data-rjsa]')), '(1) the first file’s surgery part is filled first, the rest goes to the second file (shares shown, not typed)', { s, ra });
   await p.evaluate(() => { const b = document.querySelector('#rcmJSheet [data-rjpos="cash"]'); b && b.click() }); await p.evaluate(() => document.getElementById('rjSave').click()); await W(3000);
   const ja = P(a).filter(x => /مشترک/.test(x.note || '')), jb = P(b).filter(x => /مشترک/.test(x.note || ''));
   ok(ja.reduce((x, y) => x + Number(y.amount), 0) === ra && jb.reduce((x, y) => x + Number(y.amount), 0) === 1000000, '(1) saved: each file got exactly its share', { ja: ja.map(x => x.amount), jb: jb.map(x => x.amount) });
