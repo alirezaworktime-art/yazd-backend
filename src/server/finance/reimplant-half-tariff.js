@@ -4,9 +4,10 @@
    shares, reports and Excel need no other rule. A session saved by this release carries rh: 1 (the page sets it when it has a re-implant); sessions
    recorded before keep billing as they did.
    Units of a re-implanted tooth: its extraction («نسج سخت 1») and EXT IMPLANT, the alveoloplasty of its quadrant, the sinus of its side (upper teeth),
-   GBR of the tooth (old shape) or, in the totals shape (td2, no teeth), the units typed as re-implant (gbr.gt.r: GBR first, then GBR*). */
+   GBR of the tooth (old shape) or, in the totals shape (td2, no teeth), the units typed as re-implant (gbr.gt.r of the GBR, gbr.gt.rs of the GBR*), its
+   uncovery unit and its healing when ticked (ses.hlk; the return of a healing gives back what was charged: healingUnitPrices). */
 const RH_TAG = ' · کاشت مجدد', RH_K = '.rh';
-const RH_BASE = ['GBR 1', 'GBR ستاره‌دار', 'سینوس باز 1', 'سینوس بسته', 'آلوئولوپلاستی', 'نسج سخت 1', 'EXT IMPLANT'];
+const RH_BASE = ['GBR 1', 'GBR ستاره‌دار', 'سینوس باز 1', 'سینوس بسته', 'آلوئولوپلاستی', 'نسج سخت 1', 'EXT IMPLANT', 'آنکاوری', 'هیلینگ امانی'];
 const rhName = n => n + RH_TAG;
 const rhKb = (sk, kb) => sk + RH_K + String(kb || sk).slice(String(sk).length);
 const RH_Q = { UR: 'q1', UL: 'q2', LR: 'q4', LL: 'q3' }, RH_SIDE = { UR: 'راست', UL: 'چپ' };
@@ -27,21 +28,30 @@ async function reimplantHalfServices(db) {
   if (ops.length) { try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { } }
   return ops.length; }
 /* how many units of each section of the session are the re-implanted teeth's, per doctor: [[service, doctor name, units, section, item]] */
-function reimplantHalfUnits(ses, G2) { const R = reimplantTeeth(ses); if (!R.length) return []; const S = ses.s || {}, out = [], on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]);
+function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(ses); if (!R.length) return []; const S = ses.s || {}, out = [], on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]);
   const whoOf = (id, k) => { let w = null; try { w = p5Who(ses, id); } catch (e) { w = null; } const e = Object.entries(w || {}).find(([, keys]) => keys.includes(k)); return e ? e[0] : (ses.by || ''); };
   /* the extractions are billed in finSuggest (their own work keys): reimplantHalfKeys */
   { const sel = on((S.exi || {}).sel); R.filter(k => sel.includes(k)).forEach(k => out.push(['EXT IMPLANT', whoOf('exi', k), 1, 'exi'])); }
   const Q = [...new Set(R.map(k => k.slice(0, 2)))], alv = on((S.alv || {}).sel);
   Q.filter(q => alv.includes(RH_Q[q])).forEach(q => out.push(['آلوئولوپلاستی', whoOf('alv', RH_Q[q]), 1, 'alv']));
   const sin = on((S.sin || {}).isel); Q.filter(q => RH_SIDE[q]).forEach(q => [['o', 'سینوس باز 1'], ['c', 'سینوس بسته']].forEach(([t, nm]) => { const k = t + ':' + RH_SIDE[q]; if (sin.includes(k)) out.push([nm, whoOf('sin', k), 1, 'sin', t]); }));
-  if (G2) { let left = Math.min(Number(G2.r) || 0, G2.n + G2.s); const take = (L, nm) => { const sur = L.findIndex(([d]) => d === ses.by); const O = sur > 0 ? [L[sur]].concat(L.filter((x, i) => i !== sur)) : L; for (const [d, q] of O) { const u = Math.min(left, q); if (u > 0) { out.push([nm, d, u, 'gbr']); left -= u; } } };
-    take(G2.by, 'GBR 1'); take(G2.sby, TD1_STAR); }
+  if (G2) { const take = (L, nm, n) => { let left = n; const sur = L.findIndex(([d]) => d === ses.by); const O = sur > 0 ? [L[sur]].concat(L.filter((x, i) => i !== sur)) : L; for (const [d, q] of O) { const u = Math.min(left, q); if (u > 0) { out.push([nm, d, u, 'gbr']); left -= u; } } };
+    take(G2.by, 'GBR 1', Math.min(Number(G2.r) || 0, G2.n)); take(G2.sby, TD1_STAR, Math.min(Number(G2.rs) || 0, G2.s)); }
   else { const gs = on((S.gbr || {}).sel); R.filter(k => gs.includes(k)).forEach(k => { const st = gbrStar(S.gbr, [k]), u = gbrUnits(S.gbr, k); if (u - st > 0) out.push(['GBR 1', whoOf('gbr', k), u - st, 'gbr']); if (st) out.push([TD1_STAR, ses.by || '', st, 'gbr']); }); }
+  /* its uncovery unit (a tooth with a fixture recorded, as uncoveryUnits counts it) and its healing when ticked: the session's own lines (surgeon / clinic) */
+  const I = on((S.imp || {}).sel), nu = R.filter(k => I.includes(k) && (!X.uncTeeth || X.uncTeeth.includes(k))).length; if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
+  if (Array.isArray(ses.hlk) && X.hlP !== undefined) { const nh = R.filter(k => ses.hlk.includes(k)).length; if (nh) out.push([TD1_HL, '', nh, 'hl', '', X.hlP, 1]); }
   return out; }
 /* move those units from the session's full-price lines to the half service (finSuggest0): same doctor, the work key of the line + .rh */
 function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf, sk, TP } = o;
-  for (const [nm, dn, q0, sec, it] of U) { const w = payee(dn) || surgeon, c = normN(nm), kb0 = nm === 'EXT IMPLANT' ? exiKb(sk, kbOf(w)) : kbOf(w);
+  for (const [nm, dn, q0, sec, it, pf, clin] of U) { const w = clin ? null : (payee(dn) || surgeon), c = normN(nm), kb0 = nm === 'EXT IMPLANT' ? exiKb(sk, kbOf(w)) : clin || sec === 'unc' ? sk : kbOf(w);
     let q = q0; for (const l of out) { if (q <= 0) break; if (l.wkc !== c || l.payee !== (w ? w.id : '') || l.wkb !== kb0) continue; const t = Math.min(q, l.qty); l.qty -= t; q -= t; }
-    const moved = q0 - q; if (!moved) continue; const p = sec === 'sin' ? TP('sin', it) : TP(sec);
-    add(rhName(nm), moved, w, nm + ' · کاشت مجدد (نصف تعرفه)', rhKb(sk, kb0), wpOf(w), p === '' ? '' : Math.round(p / 2)); }
+    const moved = q0 - q; if (!moved) continue; const p = pf !== undefined ? pf : sec === 'sin' ? TP('sin', it) : TP(sec);
+    add(rhName(nm), moved, w, nm + ' · کاشت مجدد (نصف تعرفه)', rhKb(sk, kb0), clin || sec === 'unc' ? ses0By(out, kb0, c) : wpOf(w), p === '' || p === 0 ? '' : Math.round(p / 2)); }
   for (let i = out.length - 1; i >= 0; i--) if (out[i] && out[i].qty <= 0) out.splice(i, 1); }
+/* the name the line was recorded by (wkp), for the lines a session books in its own name (uncovery, healing) */
+function ses0By(out, kb, c) { const l = out.find(z => z && z.wkb === kb && z.wkc === c); return l ? l.wkp : ''; }
+/* the price of each healing charged (re-implant ones at half), highest first: a return gives back the next ones, never more than was charged */
+function healingUnitPrices(sg, p) { const L = []; for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || x.hl == null) continue; const R = reimplantTeeth(x);
+    if (Array.isArray(x.hlk)) x.hlk.forEach(k => L.push(R.includes(k) ? Math.round(p / 2) : p)); else for (let i = 0; i < td1HlN(x.hl); i++) L.push(p); }
+  return L.sort((a, b) => b - a); }

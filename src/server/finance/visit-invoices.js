@@ -551,10 +551,10 @@ const TD2_GMAX = 40;
 const td2N = v => Math.max(0, Math.min(TD2_GMAX, Math.round(Number(toEnD(String(v == null ? '' : v)).replace(/[^0-9]/g, '')) || 0)));
 function td2GtClean(g) { if (!g || typeof g !== 'object' || Array.isArray(g)) return null; const n = td2N(g.n), s = td2N(g.s);
   const map = (m, tot) => { const o = {}; let left = tot; for (const [k0, v] of Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {}).slice(0, 12)) { const k = tcut(k0, 60), q = Math.min(left, td2N(v)); if (!k || q <= 0) continue; o[k] = (o[k] || 0) + q; left -= q; } return o; };
-  return Object.assign({ n, s, by: map(g.by, n), sby: map(g.sby, s) }, g.r === undefined || g.r === null || g.r === '' ? {} : { r: Math.min(n + s, td2N(g.r)) }); } /* r: units of a re-implanted tooth (half tariff) */
+  return Object.assign({ n, s, by: map(g.by, n), sby: map(g.sby, s) }, g.r === undefined || g.r === null || g.r === '' ? {} : { r: Math.min(n, td2N(g.r)) }, g.rs === undefined || g.rs === null || g.rs === '' ? {} : { rs: Math.min(s, td2N(g.rs)) }); } /* r: units of a re-implanted tooth (half tariff) */
 function td2Gt(ses) { const x = ses && ses.s && ses.s.gbr, g = x && td2GtClean(x.gt); if (!g) return null; const sur = tcut(ses.by, 60);
   const L = (m, tot) => { const E = Object.entries(m).filter(([, q]) => q > 0), left = tot - E.reduce((a, [, q]) => a + q, 0); if (left > 0) { const e = E.find(([k]) => k === sur); if (e) e[1] += left; else E.push([sur, left]); } return E; };
-  return { n: g.n, s: g.s, r: g.r || 0, by: L(g.by, g.n), sby: L(g.sby, g.s) }; }
+  return { n: g.n, s: g.s, r: g.r || 0, rs: g.rs || 0, by: L(g.by, g.n), sby: L(g.sby, g.s) }; }
 /* the section of a session that carries gt, made consistent for every other reader: no teeth, no jaw counts, no per-tooth GBR counts, cnt = n + s */
 function td2GbrClean(ses) { try { const x = ses && ses.s && typeof ses.s === 'object' ? ses.s.gbr : null; if (!x || typeof x !== 'object' || x.gt === undefined) return;
   const g = td2GtClean(x.gt); if (!g || !(g.n + g.s)) { delete x.gt; if (g) { x.cnt = ''; x.sel = []; } return; }
@@ -660,7 +660,6 @@ async function finSuggest0__0(db, req) {
     sinW(/^o/).forEach(([w, q]) => add('سینوس باز 1', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'o'))); sinW(/^c/).forEach(([w, q]) => add('سینوس بسته', q, w, 'سینوس', kbOf(w), wpOf(w), TP('sin', 'c')));
     td1Shares(ses, 'alv', td1U('alv'), surgeon, payee).forEach(([w, q]) => add('آلوئولوپلاستی', q, w, 'آلوئولوپلاستی', kbOf(w), wpOf(w), TP('alv'))); td1Shares(ses, 'fgg', td1U('fgg'), surgeon, payee).forEach(([w, q]) => add('FGG', q, w, 'FGG', kbOf(w), wpOf(w), TP('fgg')));
     td1Shares(ses, 'exi', td1U('exi'), surgeon, payee).forEach(([w, q]) => add('EXT IMPLANT', q, w, 'EXT IMPLANT (کشیدن و کاشت فوری)', M1D ? exiKb(sk, kbOf(w)) : kbOf(w), wpOf(w), TP('exi'))); /* each tooth at the plan's EXT IMPLANT tariff; the implant of the tooth is its own line */
-    if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2), { add, payee, surgeon, kbOf, wpOf, sk, TP }); /* re-implant: the surgery of that tooth at half tariff (finance/reimplant-half-tariff.js) */
     { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
       for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); td1Shares(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w) + (M1D ? '.k' + kd : ''), wpOf(w), TP('surg', kd))); } /* merge review: each kind its own work (a canine never takes a wisdom tooth's recorded unit) */
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); td1Shares(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
@@ -669,7 +668,9 @@ async function finSuggest0__0(db, req) {
        cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff: the service
        list price (td1 #15, as every service without a plan tariff). */
     { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by a2Dedup is not counted again) */ nu = uncoveryUnits(S, im);
-      if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, uncNum((d.pay || {}).unc) || ''); }
+      if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, uncNum((d.pay || {}).unc) || '');
+      /* re-implant: the surgery of that tooth at half tariff, its uncovery and healing too (finance/reimplant-half-tariff.js) */
+      if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2, { uncTeeth: im, uncP: uncNum((d.pay || {}).unc) || '', hlP: TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || '' }), { add, payee, surgeon, kbOf, wpOf, sk, TP }); }
     if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);

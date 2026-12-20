@@ -33,7 +33,7 @@ async function hlReturn(db, req, role) {
   if (n > I.out) return { ok: false, error: I.out ? 'فقط ' + I.out + ' هیلینگ برگشت‌نشده دارد.' : 'هیلینگ برگشت‌نشده‌ای ثبت نشده است.' };
   const p = await td1HlP(db, d); if (!p) return { ok: false, error: 'تعرفه‌ی هیلینگ (در طرح یا تنظیمات) خالی است.' };
   if (!healingOwedInFile(o, sg)) return { ok: false, error: 'هزینه‌ی جراحی این بیمار هنوز بسته نشده؛ عودت هیلینگ بعد از پایان جراحی ثبت می‌شود.' };
-  const by = tcut(req.by, 60), now = nowIso(), a = n * p;
+  const by = tcut(req.by, 60), now = nowIso(), a = healingUnitPrices(sg, p).slice(I.ret, I.ret + n).reduce((t, x) => t + x, 0) || n * p; /* re-implant: a healing charged at half gives back half */
   /* td3 (owner, 2026-12-20): «بیمار بعد از عودت بدهکار نشود» — the healings were billed on the surgery day's invoice (receivable of the patient), so the
      return takes the same amount back off the patient's account (clinic income back); the refund then pays out what he had paid, and his account ends at 0 */
   const fv = finPostOps(db, { day: tehranDay(), desc: 'عودت ' + n + ' هیلینگ امانی — ' + (o.name || ''), src: 'hlr', ref: o.id + ':' + (I.ret + n), by: by || 'پذیرش',
