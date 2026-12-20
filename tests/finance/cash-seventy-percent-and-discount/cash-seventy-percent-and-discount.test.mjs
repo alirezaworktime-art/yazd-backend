@@ -1,5 +1,5 @@
-// cash-seventy-percent-and-discount.test.mjs (server): td2 #7 option 3 «۷۰٪ نقد» — the referral gate stays at 70%, but the remaining 30% of the surgery part is owed (file header owe, badges of
-// reception / consultant / accountant, discharge card) until paid; #8 100% cash with 5% discount — the automatic invoice holds «تخفیف نقدی» in its clinic
+// cash-seventy-percent-and-discount.test.mjs (server): td2 #7 option 3 «۷۰٪ نقد» — the referral gate stays at 70%; td3 #14: the remaining 30% of the surgery part is shown with
+// when it is due («تا روز آنکاوری/قالب‌گیری»: file header later, badge l, booking card oweL), never as plain debt, and is owed (header, badges, discharge card) from the uncovering day; #8 100% cash with 5% discount — the automatic invoice holds «تخفیف نقدی» in its clinic
 // discount (doctor shares untouched, ledger balance 0), never twice, the manager's rebuild adds it to an invoice recorded without it; #9 the balance only for
 // money roles. Run: WORKER=<bundle> node cash-seventy-percent-and-discount.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
@@ -17,15 +17,19 @@ try {
   setData(c, d => { d.pay = Object.assign({}, d.pay, { opt: '3', c3: '70', n1: '', n3: '', cash: '', rcv: '' }); d.parts = { S: 30000000, P: 21000000 }; }, 51000000);
   await pay(c, 21000000);
   let g = await h.must('staff', 'get', { id: c });
-  ok(g.owe && g.owe.d === 9000000 && !g.owe.c, '#7 before surgery: 70% paid → the file shows 9,000,000 (30% of the surgery part) still owed', g.owe);
+  const o3l = w => ((w && w.later) || []).find(x => x.k === 'o3');
+  ok(g.owe && g.owe.d === 0 && !g.owe.c && (o3l(g.owe) || {}).a === 9000000 && /۳۰٪ پارت جراحی — تا روز آنکاوری/.test(o3l(g.owe).t), '#14 before surgery: 70% paid → 9,000,000 (30%) shown as due on the uncovering day, not as debt', g.owe);
   const tk = (await h.must('staff', 'queue', { ver: '', qh: '' })).tasks.find(t => t.plan === c && t.kind === 'book');
-  ok(tk && tk.owe === 9000000, '#7 the booking card shows the remaining 30% of the surgery part', tk);
-  ok((await qBal('staff', c) || {}).d === 9000000, '#7 reception badge «بدهکار» 9,000,000 (not settled)', await qBal('staff', c));
+  ok(tk && !tk.owe && tk.oweL && tk.oweL[0].a === 9000000, '#14 the booking card shows the remaining 30% with when it is due (no «کامل نیست»)', tk);
+  ok(!(await qBal('staff', c) || {}).d && (await qBal('staff', c) || {}).l === 9000000, '#14 reception badge: «بعداً» 9,000,000, not «بدهکار»', await qBal('staff', c));
   { const t2 = h.tasks(c).find(t => t.kind === 'book'); await h.appt(c, n7, 'surg', h.today(), t2.id); }
   let r = await h.call('staff', 'toSurgery', { id: c }); ok(r.ok, '#7 the referral to surgery still passes at 70% (rule kept)', r);
   r = await surg(c, n7); ok(r.ok, '#7 surgery saved', r);
-  const b7 = (await h.must('consultant', 'get', { id: c })).bal; const s7 = (await h.must('staff', 'get', { id: c })).owe;
-  ok(s7.d > 0 && s7.d === Math.min(b7.rest, 9000000 + Math.max(0, (b7.diff || 0) - (b7.waived || 0))), '#7 after surgery: owed now = rest of the surgery part (+ a surgery cost difference)', { s7, b7 });
+  const b7 = (await h.must('consultant', 'get', { id: c })).bal; let s7 = (await h.must('staff', 'get', { id: c })).owe;
+  ok(s7.d === Math.min(b7.rest, Math.max(0, (b7.diff || 0) - (b7.waived || 0))) && (o3l(s7) || {}).a > 0, '#14 after surgery, before the uncovering day: the 30% still waits (only a surgery cost difference is owed now)', { s7, b7 });
+  await h.appt(c, n7, 'uncover', h.today()); /* the uncovering day: the remaining 30% is owed now */
+  s7 = (await h.must('staff', 'get', { id: c })).owe;
+  ok(s7.d > 0 && s7.d === Math.min(b7.rest, 9000000 + Math.max(0, (b7.diff || 0) - (b7.waived || 0))) && !o3l(s7), '#14 on the uncovering day: owed now = rest of the surgery part (+ a surgery cost difference)', { s7, b7 });
   ok((await qBal('staff', c) || {}).d === s7.d, '#7 after surgery the reception badge shows it (before td2: nothing)', await qBal('staff', c));
   const it = (await h.must('staff', 'queue', { ver: '', qh: '' })).items.find(x => x.id === c);
   ok(it && it.owe === s7.d, '#7 the discharge card carries the amount still owed (no «settled»)', it && it.owe);

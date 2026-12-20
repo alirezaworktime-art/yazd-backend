@@ -136,22 +136,60 @@ async function rcmRedo(db, req, role) {
    patient file header): credit c, or debt d = after surgery the whole surgery part (option 3 too: its agreed % only lets the patient go to surgery /
    be discharged, the rest is still owed) plus an open surgery cost difference, after the prosthesis is done the whole rest; before surgery only an
    option-3 plan that has reached its % shows the rest of its surgery part (other plans show it as «پرداخت پارت جراحی کامل نیست» on the booking card) */
+/* td3 #12 / #14 (owner, 2026-12-20): the same answer, split by what each amount is for (d = owed now, why = its parts; later = owed later, each with
+   when it is due — never shown as plain debt): after a surgery session the cost of the session(s) done is owed now and the rest of the surgery part
+   waits «برای جلسه‌ی بعد»; option 3 («۷۰٪ نقد») owes its % of the surgery part, the remaining % waits until the uncovering / impression day; the
+   prosthesis part waits until the prosthesis is delivered; after the delivery everything is owed now. */
 async function td2Owe(db, o, b) {
   b = b || await fx4Bal(db, o); const c = Math.max(0, Number(b.credit) || 0);
-  if (c > 0) return { d: 0, c };
-  if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0 };
-  const rest = Number(b.rest) || 0;
-  if (!b.treated) { const d0 = parse(o.data, {}) || {}; if (!pl10Opt3(d0) || !['confirmed', 'modified'].includes(o.status || '') || (await fx4Short(db, o, 'surg')) > 0) return { d: 0, c: 0 };
-    return { d: Math.max(0, Math.min(rest, await fx4Short(db, o, 'surg', 1))), c: 0 }; }
-  const pr = parse(o.pros, null) || {}, d = pr.stage === 'done' ? rest : await fx4Short(db, o, 'dis', 1);
-  return { d: Math.max(0, Math.min(rest, d)), c: 0 };
+  if (c > 0) return { d: 0, c, why: [], later: [] };
+  if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0, why: [], later: [] };
+  return owedNowAndLater(db, o, b);
+}
+const OWE_T = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
+  pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
+const oweO3T = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی — تا روز آنکاوری/قالب‌گیری';
+/* option 3: the remaining % of the surgery part is due once the patient comes for the uncovering or the impression (an appointment today or
+   done, an uncovering recorded, or the prosthesis started) */
+async function surgeryRestDueNow(db, o) {
+  const pr = parse(o.pros, null) || {};
+  if (FX3_OPEN(pr) || pr.stage === 'done' || (pr.unc && typeof pr.unc === 'object' && Object.keys(pr.unc).length)) return true;
+  return !!(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind IN ('uncover','impr') AND st IN ('set','done') AND day<=? LIMIT 1").bind(o.id, tehranDay()).first());
+}
+async function owedNowAndLater(db, o, b) {
+  const rest = Math.max(0, Number(b.rest) || 0), pr = parse(o.pros, null) || {};
+  if (pr.stage === 'done') return { d: rest, c: 0, why: [{ a: rest, t: OWE_T.all, k: 'all' }], later: [] };
+  const d = parse(o.data, {}) || {}, sg = parse(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
+  /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (fx4Short) */
+  const bg = await fx4Bal(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
+  let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
+  const got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
+  const o3 = pl10Opt3(d) && !(await surgeryRestDueNow(db, o)), pct = pl10Pct(d), cap = o3 ? Math.min(S, Math.round(S * pct / 100 / 1e5) * 1e5) : S, O3 = oweO3T(pct);
+  const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0), L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || OWE_T[k] }); };
+  const done = surgeryDoneCost(o, S);
+  if (!b.treated) { add(cap, 'pre', 0); if (o3) add(S - cap, 'o3', 0, O3); }
+  else if (done !== null) { const Ss = S + td2OthOpen(sg);
+    if (o3) { add(Math.min(done, cap), 'ses', 1); add(cap - done, 'next', 0); add(Ss - Math.max(cap, Math.min(done, cap)), 'o3', 0, O3); }
+    else { add(done, 'ses', 1); add(Ss - done, 'next', 0); } }
+  else { const E = Math.max(0, S + dw);
+    if (o3) { const base = Math.min(E, cap), x = dw > 0 ? dw : 0; add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3); }
+    else { add(Math.min(E, S), 'surg', 1); add(E - S, 'diff', 1); } }
+  /* payments fill the amounts in their order (what is owed now first) */
+  let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
+  let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
+  if (dn > 0 && dn <= 1e6 && b.treated && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
+  const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? OWE_T.pros : OWE_T.rest });
+  return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 let RCM_BC = { v: '', m: null };
 async function rcmBalMap(db, ids) {
   const M = {};
   for (const id of ids.slice(0, 400)) {
     try { const o = await getRow(db, id); if (!o) continue; const w = await td2Owe(db, o);
-      if (w.c >= RCM_MIN) M[id] = { c: w.c }; else if (w.d >= RCM_MIN) M[id] = { d: w.d }; } catch (e) { }
+      /* td3 #14: the badge says what the debt is for (w); an amount waiting for the next surgery session or the uncovering day is its own badge (l), never «بدهکار» */
+      const n = (w.later || []).filter(x => x.k === 'next' || x.k === 'o3'), l = n.reduce((s, x) => s + x.a, 0);
+      if (w.c >= RCM_MIN) M[id] = { c: w.c }; else if (w.d >= RCM_MIN) M[id] = { d: w.d, w: (w.why || []).map(x => x.t).join(' + ') };
+      if (l >= RCM_MIN && !(w.c >= RCM_MIN)) M[id] = Object.assign(M[id] || {}, { l, lw: n.map(x => x.t).join(' + ') }); } catch (e) { }
   }
   return M;
 }

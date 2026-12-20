@@ -255,8 +255,12 @@ async function queue0__2(db, v, sv, role, td) {
     const T = (Array.isArray(r.tasks) ? r.tasks : []).filter(t => t && t.kind === 'book' && !Number(t.done) && t.plan);
     const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && a.kind === 'surg' && a.st === 'set' && a.day >= td);
     const ids = [...new Set(T.map(t => t.plan).concat(A.map(a => a.plan)))].slice(0, 150), M = {};
-    for (const id of ids) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const s = await fx3Short(db, o, 'surg'); if (s > 0) M[id] = s; }
-    T.forEach(t => { if (M[t.plan]) t.owe = M[t.plan]; }); A.forEach(a => { if (M[a.plan]) a.owe = M[a.plan]; });
+    const W = {}; /* td3 #9 / #14: a creditor shows as one (cred); option 3 owes its % before surgery, its remaining % is shown with when it is due (oweL) */
+    for (const id of ids) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue;
+      const s = pl10Opt3(parse(o.data, {}) || {}) ? await fx4Short(db, o, 'surg') : await fx3Short(db, o, 'surg'); if (s > 0) M[id] = s;
+      try { const w = await td2Owe(db, o); const l = (w.later || []).filter(x => x.k === 'o3' || x.k === 'next'); if (w.c >= RCM_MIN || l.length) W[id] = { c: w.c >= RCM_MIN ? w.c : 0, l }; } catch (e) { } }
+    const put = x => { if (M[x.plan]) x.owe = M[x.plan]; const w = W[x.plan]; if (w) { if (w.c) x.cred = w.c; if (w.l.length) x.oweL = w.l; } };
+    T.forEach(put); A.forEach(put);
   } catch (e) { console.error('pl9 owe', e && e.message); } }
   return r;
 }
@@ -298,7 +302,11 @@ async function queue0__6(db, v, sv, role, td) {
   const r = await queue0__5.apply(this, arguments);
   if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
     const L = r.items.filter(x => x && x.sg && x.sg.lastDay && !x.sg.dis).slice(0, 60);
-    for (const it of L) { const o = await getRow(db, it.id); if (!o) continue; const s = await fx4Short(db, o, 'dis', 1); if (s > 0) it.owe = s; /* td2 #7: the whole surgery part still owed (option 3 too); the discharge gate itself is unchanged */ }
+    for (const it of L) { const o = await getRow(db, it.id); if (!o) continue;
+      /* td3 #9 / #12 / #14: what is owed now (the session(s) done while the surgery goes on) with what it is for, what waits (next session, option 3's
+         remaining %, prosthesis) and a credit — the same answer as the file header and the badges */
+      const w = await td2Owe(db, o); if (w.d > 0) { it.owe = w.d; it.oweW = (w.why || []).map(x => x.t).join(' + '); }
+      if (w.c >= RCM_MIN) it.cred = w.c; const l = (w.later || []).filter(x => x.k === 'next' || x.k === 'o3'); if (l.length) it.oweL = l; }
   } catch (e) { console.error('m50a owe', e && e.message); } }
   return r; }
 /* queue0 layer 7: m53a (was plans/patient-flow-gaps.js) */
