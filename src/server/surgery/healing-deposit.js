@@ -32,7 +32,7 @@ async function dropUnchargedHealing(db, o, req) { const ses = req && req.session
   const c = { hl: ses.hl, hlk: ses.hlk, imp: ses.imp }; cleanSessionHealing(c); const n = c.hl == null || c.hl === '' ? 0 : td1HlN(c.hl);
   if (!n) { ses.hl = 0; ses.hlk = []; return null; }
   if (Number(req.cq) > 0 || j1DiscOn(d, Number(o.total) || 0)) return { ok: false, error: HL_REFRESH };
-  const a = n * (await td1HlP(db, d)), v = Math.round(Number(toEnD(String(req.actual == null ? '' : req.actual))));
+  const a = healingUnitPrices({ sessions: [Object.assign({}, c, { rh: ses.rh })] }, await td1HlP(db, d)).reduce((t, x) => t + x, 0), v = /* re-implant: a healing charged at half, as on the invoice and the return */ Math.round(Number(toEnD(String(req.actual == null ? '' : req.actual))));
   ses.hl = 0; ses.hlk = []; if (a > 0 && req.actual !== '' && req.actual != null && Number.isFinite(v)) req.actual = Math.max(0, v - a); return null; }
 /* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
    before that the healings are not owed yet, so taking them off would leave the file in credit */

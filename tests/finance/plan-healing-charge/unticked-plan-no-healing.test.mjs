@@ -27,6 +27,9 @@ try {
     if (keep) ok(s.hl === 3 && g.actual === BASEAMT + 3 * HP && hlLines(id).join() === '3', tag + ': the 3 healings are kept (hl 3, amount + 3,000,000, invoice × 3)', { hl: s.hl, actual: g.actual, inv: hlLines(id) });
     else ok(s.hl === 0 && J(s.hlk) === '[]' && g.actual === BASEAMT && !hlLines(id).length, tag + ': no healing (hl 0, amount without 3,000,000, no invoice line)', { hl: s.hl, hlk: s.hlk, actual: g.actual, inv: hlLines(id) });
   }
+  /* a re-implanted healing base (rh 1, UR3 redo): the page charged it at half (1,000,000 + 1,000,000 + 500,000); exactly that comes off */
+  { const nm = 'بیمار هیلینگ ۰ کاشت مجدد', id = await mk(nm, '0'); const q = body(id, nm); q.session.rh = 1; q.session.imp.UR3 = Object.assign({}, q.session.imp.UR3, { rs: 'redo', ri: 1, rp: 0 }); q.actual = BASEAMT + 2.5 * HP;
+    const r = await h.call('surgery', 'surgSave', q); const g = sg(id); ok(r.ok && g.sessions[0].hl === 0 && g.actual === BASEAMT, 're-implant: the half-priced healing comes off at half (amount back to the base exactly)', { r: r.ok, hl: g.sessions[0].hl, actual: g.actual, want: BASEAMT }); }
   /* the file correction of an unticked plan's session, sent with healings */
   const nm = 'بیمار اصلاح هیلینگ ۰', id = await mk(nm, '0'); let r = await h.call('surgery', 'surgSave', Object.assign(body(id, nm), { finish: true })); ok(r.ok, 'fix: saved', r);
   const q = body(id, nm); q.n = 1; q.sendId = uuid(); r = await h.call('manager', 'surgFix', q); ok(r && r.ok, 'fix: surgFix accepted', r);
