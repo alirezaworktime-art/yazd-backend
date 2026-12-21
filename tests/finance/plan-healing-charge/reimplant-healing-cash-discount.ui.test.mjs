@@ -1,0 +1,34 @@
+// reimplant-healing-cash-discount.ui.test.mjs (UI + server chain): td4 «هیلینگ تخفیف نقدی نگیرد» with the td3 re-implant rule — a healing on a
+// re-implanted tooth is charged at half, so exactly that half (not the full tariff) stays out of the 5% cash discount base on the surgery day.
+// A plan with «هزینه هیلینگ» ticked (hlc '1', tariff 10,000,000), 100% cash; one session: UR6 re-implant + LR6 new, both healings closed:
+// charged 5,000,000 + 10,000,000 = 15,000,000; the page discount = the page's cash discount of (surgery part − 15,000,000); the amount saved is the page's.
+import { createRequire } from 'node:module';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
+const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
+const { uuid, REC } = A; const OLD = REC.queueAdd[0].req.id;
+const setData = (id, f) => { const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data); f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`); };
+const T = id => Number(h.sql(`select total from plans where id='${id}'`)[0].total);
+const sg = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}');
+const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const login = async role => { const c = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.accept().catch(() => { })); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); return p };
+const HP = 10000000;
+const mk = async (nm, f) => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); setData(id, f);
+  const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id);
+  await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: T(id), by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
+const session = (id, nm) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action; const S = q.session;
+  S.at = new Date(Date.now() + h.off() * 864e5).toISOString(); S.fu = []; S.st = {}; S.ucv = 1; S.rh = 1;
+  S.imp.UR6 = Object.assign({}, S.imp.UR6, { rs: 'redo', ri: 1, rp: 0, ht: 'heal' }); S.imp.LR6 = Object.assign({}, S.imp.LR6, { ht: 'heal', rs: 'new' }); S.hlk = ['UR6', 'LR6']; S.hl = 2; return q };
+try {
+  const pc = await login('consultant');
+  const nm = 'بیمار هیلینگ کاشت مجدد نقد', id = await mk(nm, d => { d.pay.unc = ''; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: String(HP), hlc: '1' }); d.pay.cs = '100'; d.pay.disc = '5'; });
+  const q = session(id, nm), charged = HP / 2 + HP;
+  const a = await pc.evaluate(async ([id, ses, charged]) => { const j = await api('get', { id }); const rec = fromDoc(id, j.data); const a0 = surgActual(rec, [ses]); const pr = surgActual.pr, hl = surgActual.hl;
+    return { a0, pr, hl, net: surgeryNetAfterCashDiscount(rec, a0), want: discAmt(rec, Math.max(0, a0 - pr - charged)), planned: planTotal(rec), pct: discPct(rec) } }, [id, q.session, charged]);
+  ok(a.hl === charged, 'surgery day: the healing kept out of the cash discount is the healing charged (re-implanted tooth at half)', { hl: a.hl, want: charged });
+  ok(a.a0 - a.net === a.want, 'surgery day: the cash discount comes off the surgery part less the charged healing only', a);
+  Object.assign(q, { pm: 1, cq: a.pct, planned: a.planned, actual: a.net, finish: true, sendId: uuid() });
+  const r = await h.call('surgery', 'surgSave', q); ok(r && r.ok && sg(id).actual === a.net, 'the server keeps the page amount', { r, actual: sg(id).actual, net: a.net });
+  ok(!PE.length, 'no page errors', PE);
+} catch (e) { console.log('ERR', e.stack); bad++ }
+await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
