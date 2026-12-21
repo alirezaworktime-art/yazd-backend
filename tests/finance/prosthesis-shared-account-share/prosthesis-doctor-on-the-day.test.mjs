@@ -33,6 +33,12 @@ try {
   r = await h.call('accountant', 'finXlWork', { op: 'add', plan: C, day: c1, svc: ws.id, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, 'C: accountant adds a day work to c1 (' + ws.name + ')', r);
   const L2 = lines(C, c1).filter(l => l.n === 'قالبگیری پایه'); console.log('C c1 after', J(L2));
   ok(L2.length === 1 && /صادقی/.test(L2[0].sp) && L2[0].fee === 700000, 'C: c1 impression share stays صادقی 700,000 (he did it that day)', L2);
+  /* the session's doctor corrected to مرتضی پور (personal) → the recorded unit's share is his, never صادقی's 700,000 at his name */
+  const pr = JSON.parse(h.sql(`select pros from plans where id='${C}'`)[0].pros); pr.sess.forEach(z => { if (z.ty === 'impr') z.by = 'د. مرتضی پور'; });
+  h.sql(`update plans set pros='${JSON.stringify(pr).replace(/'/g, "''")}' where id='${C}'`);
+  r = await h.call('accountant', 'finXlWork', { op: 'add', plan: C, day: c1, svc: ws.id, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, 'C: c1 rebuilt again', r);
+  const L3 = lines(C, c1).filter(l => l.n === 'قالبگیری پایه'); ok(L3.length === 1 && /مرتضی/.test(L3[0].sp) && L3[0].fee === 600000 && L3[0].amt === L2[0].amt, 'C: corrected to مرتضی پور → his share 2 × 300,000, amount unchanged', L3);
+  const u = h.sql(`select sp, fee from wk_unit where plan='${C}' and day='${c1}' and svc='${I.id}'`); ok(u.length === 2 && u.every(x => x.sp === mp && Number(x.fee) === 300000), 'C: the units record مرتضی پور and his share', u);
   const dr2 = await h.must('manager', 'm1Rep', { op: 'drRep', from: c1, to: c1 }); console.log('drRep C', J((dr2.rows || []).filter(x => x.plan === C && x.fee)));
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

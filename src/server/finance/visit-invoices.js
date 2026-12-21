@@ -59,6 +59,8 @@ async function wkuInit(db) { if (WKU_INIT) return;
   /* audit2 money W14: tt — the ONE tooth whose work created this unit (an assistant's extraction); the unit follows its tooth (xlAuto). W13's t (the
      work's whole tooth list) is no longer written; it is read once to seed tt on a row written before W14 */
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN tt TEXT').run(); } catch (e) { }
+  /* td4 review: sp — on a clinic-income line (td4 #8), the doctor whose share the unit's recorded fee is; a unit is never paid to another doctor at it */
+  try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN sp TEXT').run(); } catch (e) { }
   /* audit2 money (owner decision 2026-12-14, «مبلغ ثبت‌شده‌ی قبلی»): wk_rec — the record of a unit nobody bills any more (its tooth done by no work, its
      work gone from the day, or fewer units of it), kept so that when the tooth / unit is done again it comes back at its recorded amount and share, never
      at today's tariff. k: 'T:<work code>|<tooth>' (a per-tooth unit) or 'W:<work>' (any other unit); u: the unit as recorded (JSON). Used once, then deleted. */
@@ -93,8 +95,8 @@ function wkRestore(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) return; TK
 /* the units of a plan's day: {wk: {n: unit}} */
 async function wkuGet(db, plan, day) { await wkuInit(db); const M = {};
   (await db.prepare('SELECT * FROM wk_unit WHERE plan=? AND day=? ORDER BY wk, n').bind(String(plan), String(day)).all()).results.forEach(u => { (M[u.wk] = M[u.wk] || {})[Number(u.n)] = u; }); return M; }
-const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h,t,pf,tt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null, u.t ? String(u.t) : null, u.pf ? String(u.pf) : null, u.tt ? String(u.tt) : null);
+const wkuPut = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h,t,pf,tt,sp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), tcut(u.wkn || '', 200), tcut(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null, u.t ? String(u.t) : null, u.pf ? String(u.pf) : null, u.tt ? String(u.tt) : null, u.sp ? String(u.sp) : null);
 /* audit2 money W10: hand out the units of ONE work. U: {n: ledger row} (n >= 1 are units; h = who bills it now), H: the holders in order [{h, d (units
    wanted), keep (a person's form line / free mark: keeps its own units first)}]. Returns {A: {h: [n…] ascending}, drop: [n…] (units nobody takes)}.
    W14 (a unit follows its tooth): a holder may name units it takes from the free ones first (pre) and how many NEW units it takes before any other

@@ -336,7 +336,10 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
         for (const n of AA) { const u = U[n];
           if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = wkPfK(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (wkPfK) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
             Object.assign(u, { payee: l.payee, wkp: typeof l.wkp === 'string' ? l.wkp : null, init: l.init || '', fee: f, pf: wkPfS(P, k, l.payee, f) || '' }); LZ.push(rowSt(k, n)); }
-          else if (same(u)) { const g = gOf(u.svc); if (!reprice) { g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : Number(u.fee) || 0; g.P.push(Number(u.amt) || 0); g.rec++; } else { g.idx.push(n); g.P.push(PRC(u.svc)); } }
+          else if (same(u)) { const g = gOf(u.svc); if (!reprice) { g.ra += Number(u.amt) || 0;
+              /* td4 review: a clinic-income line — the unit's recorded share is kept only for the doctor it was recorded for (sp); another doctor gets his share */
+              if (fk !== l.payee && !Number(u.fee0) && String(u.sp || '') !== String(fk)) { Object.assign(u, { sp: fk, fee: FEE[u.svc + '|' + fk] || 0 }); LZ.push(rowSt(k, n)); }
+              g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : Number(u.fee) || 0; g.P.push(Number(u.amt) || 0); g.rec++; } else { g.idx.push(n); g.P.push(PRC(u.svc)); } }
           else if (ns) { const g = gOf(ns); g.idx.push(n); g.P.push(PRC(ns)); }
           else if (sl[i].wkna && !(reprice && u)) blk++; else { const g = gOf(l.svc); g.idx.push(n); g.P.push(PRC(l.svc)); } }
         if (blk) MISS.push({ wk: k, wkn: l.wkn || sl[i].wkn || l.name || '', qty: blk });
@@ -405,7 +408,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     if (r.ok && LW.length) { try { const v = await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(r.id).first(), SL = v ? parse(v.lines, []) || [] : [], ops = [];
       LW.forEach(w => { const z = SL.find(x => x && x.wk === w.k && x.svc === w.svc); if (!z || Number(z.qty) !== w.q) { console.error('xlAuto wk_unit: line not saved as sent', plan, day, w.k); return; } const n = w.idx.length;
         const A = w.ra === null ? wkuSplit(z.amt, w.q).slice(w.q - n) : wkuSplit((Number(z.amt) || 0) - w.ra, n), F = wkuSplit(Math.max(0, (Number(z.fee) || 0) - w.rf), n);
-        w.idx.forEach((k, j) => ops.push(wkuPut(db, plan, day, w.k, k, { svc: z.svc, wkc: w.wkc, payee: z.payee, wkp: w.wkp, init: z.init, wkn: z.wkn || w.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: z.fee0 ? 0 : F[j], h: 'a', tt: TTF(w.k, k) }, reprice ? 'reprice' : 'auto'))); });
+        w.idx.forEach((k, j) => ops.push(wkuPut(db, plan, day, w.k, k, { svc: z.svc, wkc: w.wkc, payee: z.payee, wkp: w.wkp, init: z.init, wkn: z.wkn || w.wkn, why: z.why, fee0: z.fee0, amt: A[j], fee: z.fee0 ? 0 : F[j], h: 'a', tt: TTF(w.k, k), sp: z.sp || '' }, reprice ? 'reprice' : 'auto'))); });
       for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60)); } catch (e) { console.error('xlAuto wk_unit', e && e.message); } }
     /* audit2 money W6: the automatic invoice's lasting warning — a recorded payee kept although the catalog lookup now names another (or none) */
     if (r.ok && M1D) { const P = {}; (ADO.length || CORW.length ? (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results : []).forEach(p => P[p.id] = p);
