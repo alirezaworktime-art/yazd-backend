@@ -1,6 +1,9 @@
 // Full regression, cross-platform (PowerShell, cmd, Git Bash, Linux): node scripts/reg-all.mjs <bundle> <tag>
 // Same tests, same order, same output as tests/reg-all.sh: the list is read from that file,
 // 4 parallel streams (REG_STREAMS to change), 580 s per test (REG_TIMEOUT, seconds), output tests/out/reg-<tag>.out.
+// The streams share one queue, longest test first (durations of the last run, tests/out/reg-times.json or REG_TIMES; unknown = first),
+// so no stream idles while another still has a long tail. A test that fails is then run again alone, with nothing else
+// running (REG_RERUN=0 to skip); both results are kept: the line shows the first run, a "rerun alone:" line follows.
 // Differences, only where reg-all.sh cannot work on Windows: --import shims are file:// URLs, CHROME is found like
 // scripts/run-test.mjs, a timeout kills the whole process tree (Chrome and test servers too), and a summary line is printed.
 // Exit code 0 as before; results are in the .out file. OLD (bundle for paper-file-credit.test.mjs) can be set in the environment.
@@ -33,28 +36,37 @@ const killTree = p => { try { if (process.platform === 'win32') execFileSync('ta
 
 // one test: like one() in reg-all.sh — keep lines matching ^FAIL|ALL OK|FAILED|ERR|Error, each cut to 260 chars, joined by spaces
 const KEEP = /^FAIL|ALL OK|FAILED|ERR|Error/;
-const one = ([kind, dir, file]) => new Promise(res => {
+const one = ([kind, dir, file]) => new Promise(res => { const s0 = Date.now();
   const args = ['--no-warnings', '--import', shim('harness/same-day-shim.mjs'), ...(kind === 'run' ? ['--import', shim('harness/lab-old-shim.mjs')] : []), file];
   const p = spawn(process.execPath, args, { cwd: path.join(W, dir), env: process.env.API_TRACE_DIR ? { ...env, API_TRACE: path.join(process.env.API_TRACE_DIR, (dir + "_" + file).replace(/[^A-Za-z0-9._-]+/g, "_") + ".trace") } : env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let buf = '';
   p.stdout.on('data', d => buf += d); p.stderr.on('data', d => buf += d);
   const t = setTimeout(() => killTree(p), TIMEOUT);
   p.on('close', () => { clearTimeout(t); const out = buf.replace(/\r/g, '').split('\n').filter(l => KEEP.test(l)).map(l => l.slice(0, 260)).join(' ');
-    res(`== ${file}: ${out ? out + ' ' : 'NO OUTPUT'}`); }); // trailing space as in reg-all.sh (tr '\n' ' ')
-  p.on('error', e => { clearTimeout(t); res(`== ${file}: ERR spawn ${e.message}`); });
+    res({ line: `== ${file}: ${out ? out + ' ' : 'NO OUTPUT'}`, ms: Date.now() - s0 }); }); // trailing space as in reg-all.sh (tr '\n' ' ')
+  p.on('error', e => { clearTimeout(t); res({ line: `== ${file}: ERR spawn ${e.message}`, ms: Date.now() - s0 }); });
 });
 
 const OUT = path.join(W, 'out'), O = path.join(OUT, 'reg-' + tag); fs.mkdirSync(O, { recursive: true });
 for (const f of fs.readdirSync(O)) if (f.endsWith('.out')) fs.rmSync(path.join(O, f));
 const t0 = Date.now();
+const TIMES = process.env.REG_TIMES || path.join(OUT, 'reg-times.json'), key = e => e.join(' ');
+let last = {}; try { last = JSON.parse(fs.readFileSync(TIMES, 'utf8')); } catch { }
+const order = L.map((e, i) => i).sort((a, b) => (last[key(L[b])] ?? Infinity) - (last[key(L[a])] ?? Infinity) || a - b);
+const res = new Array(L.length); let next = 0;
 await Promise.all(Array.from({ length: STREAMS }, async (_, s) => {
   const f = path.join(O, `s${s}.out`);
-  for (let i = s; i < L.length; i += STREAMS) { const line = await one(L[i]); fs.appendFileSync(f, line + '\n'); console.log(line.slice(0, 160)); }
+  while (next < order.length) { const i = order[next++]; res[i] = await one(L[i]); fs.appendFileSync(f, res[i].line + '\n'); console.log(res[i].line.slice(0, 160)); }
   fs.appendFileSync(f, 'DONE\n');
 }));
-const all = Array.from({ length: STREAMS }, (_, s) => fs.readFileSync(path.join(O, `s${s}.out`), 'utf8')).join('') + 'ALLDONE\n';
+const bad = r => !(/ALL OK/.test(r.line) && !/FAIL|ERR|Error/.test(r.line));
+const t1 = Date.now();
+if (process.env.REG_RERUN !== '0') for (let i = 0; i < L.length; i++) if (bad(res[i])) { const r = await one(L[i]); res[i].again = r.line; console.log('rerun alone: ' + r.line.slice(0, 160)); }
+const times = { ...last }; L.forEach((e, i) => { times[key(e)] = res[i].ms; }); fs.writeFileSync(TIMES, JSON.stringify(times, null, 1));
+const all = res.map(r => r.line + '\n' + (r.again ? 'rerun alone: ' + r.again + '\n' : '')).join('') + 'ALLDONE\n';
 fs.writeFileSync(path.join(OUT, `reg-${tag}.out`), all);
-const lines = all.split('\n').filter(l => l.startsWith('== '));
+const lines = res.map(r => r.line);
 const ok = lines.filter(l => /ALL OK/.test(l) && !/FAIL|ERR|Error/.test(l)).length;
 const none = lines.filter(l => l.endsWith('NO OUTPUT')).length;
-console.log(`summary: ${lines.length} tests, ${ok} ALL OK, ${lines.length - ok - none} with FAIL/ERR, ${none} no output, ${Math.round((Date.now() - t0) / 1000)} s → tests/out/reg-${tag}.out`);
+const again = res.filter(r => r.again), fixed = again.filter(r => !bad({ line: r.again })).length;
+console.log(`summary: ${lines.length} tests, ${ok} ALL OK, ${lines.length - ok - none} with FAIL/ERR, ${none} no output, ${Math.round((t1 - t0) / 1000)} s` + (again.length ? `; rerun alone: ${again.length}, ${fixed} ALL OK alone, ${Math.round((Date.now() - t1) / 1000)} s` : '') + ` → tests/out/reg-${tag}.out`);
