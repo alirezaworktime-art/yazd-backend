@@ -56,7 +56,7 @@ async function clinicIncomeRebuild(db) { if (TD4_CI) return; TD4_CI = true;
     for (const p of (await db.prepare(`SELECT id, pros, surg FROM plans WHERE pros LIKE '%"unc"%'`).all()).results) { const pr = parse(p.pros, null) || {}, sg = parse(p.surg, null) || {}, own = new Set();
       (sg.sessions || []).forEach(s => { if (s && !s.arc) Object.keys(s.imp || {}).forEach(k => own.add(k)); });
       Object.keys(pr.unc || {}).forEach(k => { const u = pr.unc[k]; if (own.has(k) && u && u.at) { const d = tehranDay(u.at); D.set(p.id + '|' + d, [p.id, d]); } }); }
-    for (const [plan, day] of D.values()) { out.days++;
+    for (const [plan, day] of [...D.values()].sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)) { out.days++; /* td4 review: by date (a surgery day before its uncovery day) */
       if (day < m1) { out.old++; continue; }
       if ((lock && day <= lock) || await fx7Closed(db, day)) { out.closed++; continue; }
       if (await db.prepare("SELECT id FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(plan, day).first()) { out.human++; continue; }

@@ -678,9 +678,12 @@ async function finSuggest0__0(db, req) {
   /* td4 #8: the doctor who uncovered gets his uncovery share on that day (pr.unc: tooth → when and by whom, p5Unc); the patient paid the uncovery with
      the surgery (clinic income), so this line has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). */
   { const U = pr && pr.unc && typeof pr.unc === 'object' ? pr.unc : {}, own = new Map(), G = new Map(); (sg.sessions || []).forEach(x => { if (x && !x.arc) Object.keys(x.imp || {}).forEach(k => own.set(k, x)); });
-    /* one share per base: a surgery day whose invoice already paid an uncovery share (the old shape, kept: by hand, a closed day, before m1) pays none again */
-    const PD = {}, paidOn = async d => { if (PD[d] === undefined) { PD[d] = false; for (const v of (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(o.id, d).all()).results)
-      if ((parse(v.lines, []) || []).some(l => l && /^آنکاوری/.test(String(l.name || '')) && !l.ci && !l.shOnly && Number(l.fee) > 0)) PD[d] = true; } return PD[d]; };
+    /* one share per base: a surgery day whose invoice already paid an uncovery share in the old shape AND keeps it (an invoice by hand, a day before m1,
+       a closed cash day or period — never rebuilt) pays none again; an automatic invoice in the old shape is rebuilt as clinic income without a share
+       (td4ci, xlAuto), so the uncovery day pays it — whichever of the two days is rebuilt first (td4 review: the same result in any order) */
+    const PD = {}, m1d = await m1From(db), fs0 = await finSet(db), lk = (fs0 && fs0.lockDay) || '', kept = async d => d < m1d || (lk && d <= lk) || await fx7Closed(db, d);
+    const paidOn = async d => { if (PD[d] === undefined) { PD[d] = false; for (const v of (await db.prepare("SELECT by, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(o.id, d).all()).results)
+      if ((parse(v.lines, []) || []).some(l => l && /^آنکاوری/.test(String(l.name || '')) && !l.ci && !l.shOnly && Number(l.fee) > 0) && (v.by !== 'خودکار' || await kept(d))) PD[d] = true; } return PD[d]; };
     for (const k of Object.keys(U).sort()) { const u = U[k]; if (!own.has(k) || !u || !u.at || tehranDay(u.at) !== day) continue; if (await paidOn(tehranDay(own.get(k).at))) continue;
       const rh = reimplantTeeth(own.get(k)).includes(k) ? 1 : 0, by = await uncoveryDoer(db, o.id, u.by, day) /* td4: an old record by reception → the appointment's doctor, else the surgeon */, g = rh + '|' + by; /* a re-implanted base: the half service's share (td3 #15) */
       if (!G.has(g)) G.set(g, { by, rh, K: [] }); G.get(g).K.push(k); }
