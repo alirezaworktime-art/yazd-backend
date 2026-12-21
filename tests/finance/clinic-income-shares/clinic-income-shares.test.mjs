@@ -63,6 +63,8 @@ try {
   ok(SB.length === 1 && SB[0].q === 1 && SB[0].amt === 0 && SB[0].fee === 250000 && /صادقی/.test(SB[0].sp) && SB[0].p === 'کلینیک', 'B: the uncovering doctor\'s share 1 × 250,000, no amount', SB);
   const bB2 = (await h.must('consultant', 'get', { id: B })).bal || {}; ok(bB2.rest === bB.rest, 'B: the share line changes nothing the patient owes', { before: bB, after: bB2 });
   const dB = await drRows(B, 'آنکاوری'); ok(dB.reduce((a, x) => a + x.fee, 0) === 250000 && dB.filter(x => x.fee).every(x => /صادقی/.test(x.doc)), 'B: «گزارش پزشکان»: the uncovery share under صادقی', dB);
+  { const st = await h.must('accountant', 'finPayee', { pid: sad, from: h.today(), to: h.today() }), R = (st.rows || []).filter(x => x.svc === 'آنکاوری');
+    ok(R.length === 1 && Number(R[0].fee) === 250000, 'B: the payee statement of صادقی lists his uncovery share (a clinic line with his share)', st.rows); }
   /* C: prosthesis impression by صادقی → «قالبگیری پایه» the clinic's, his share */
   const nC = 'بیمار قالب کلینیک', C = await mk(nC); const now = new Date(Date.now() + h.off() * 864e5).toISOString();
   h.sql(`update plans set pros='${JSON.stringify({ stage: 'impr', map: { UR6: 'a' }, sess: [{ at: now, work: 'impr', by: 'دکتر صادقی' }], log: [{ k: 'impr', at: now, by: 'دکتر صادقی' }] })}' where id='${C}'`);
