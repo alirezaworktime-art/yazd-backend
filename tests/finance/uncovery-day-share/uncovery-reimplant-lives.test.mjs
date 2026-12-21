@@ -27,7 +27,7 @@ try {
   const S1 = lines(A, d1).filter(l => l.sh); console.log('d1 shares', J(S1)); ok(S1.reduce((a, l) => a + l.fee, 0) === teeth.length * 250000, 'd1: ' + teeth.length + ' × 250,000', S1);
   await h.travel(1); const d2 = h.today();
   { const sg = JSON.parse(h.sql(`select surg from plans where id='${A}'`)[0].surg), s1 = sg.sessions[0], k = teeth[0];
-    const s2 = { at: new Date(Date.now() + h.off() * 864e5).toISOString(), n: 2, rh: 1, imp: { [k]: Object.assign({}, s1.imp[k], { rs: 'redo', ri: 1, rp: 0, ht: 'cover' }) }, s: {}, st: {} };
+    const s2 = { at: new Date(Date.now() + h.off() * 864e5).toISOString(), n: 2, rh: 1, ci: 1 /* recorded by this server */, imp: { [k]: Object.assign({}, s1.imp[k], { rs: 'redo', ri: 1, rp: 0, ht: 'cover' }) }, s: {}, st: {} };
     sg.sessions.push(s2); h.sql(`update plans set surg='${esc(JSON.stringify(sg))}' where id='${A}'`); console.log('d2: re-implant session injected for', k); }
   const SVA = (Object.values(h.sql(`select id from fin_svc where name='آنکاوری · کاشت مجدد'`))[0] || {}).id; if (SVA) h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${SVA}','${sad}',125000)`); console.log('half svc', SVA);
   await h.travel(1); const d3 = h.today(); r = await uncAppt(A, nm, d3, [teeth[0]]); ok(r.ok !== false, 'd3: the re-implanted base uncovered', r);

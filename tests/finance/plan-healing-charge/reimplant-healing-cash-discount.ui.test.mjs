@@ -41,5 +41,13 @@ try {
   ok(a.a0 - a.pr - a.hl === sb, 'surgery day: the page discount base (without the re-implanted tooth\'s crown, never charged) = the invoice base', { page: a.a0 - a.pr - a.hl, sb, a });
   ok(cdA === a.a0 - a.net, 'invoice: its cash discount equals the page discount', { cd, page: a.a0 - a.net });
   ok(!PE.length, 'no page errors', PE);
+  /* td4 (owner: no rebuild of the past): a session recorded before the release (no ses.ci) keeps the old cash-discount base — its re-implant healing
+     line discounted, as the code before did — when its automatic invoice is saved again (a day work outside the surgery services added) */
+  { const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg); sg.sessions.forEach(x => delete x.ci); h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
+    const rhA = L.filter(l => /^هیلینگ امانی · کاشت مجدد/.test(l.name || '')).reduce((x, l) => x + Number(l.amt), 0), iv = h.sql(`select day from fin_inv where plan='${id}' and st='ok' and by='خودکار'`)[0];
+    const ws = h.sql(`select id from fin_svc where active=1 and (cat is null or cat<>'s') and (rule is null or rule<>'clinic')`)[0].id;
+    await h.must('accountant', 'finXlWork', { op: 'add', plan: id, day: iv.day, svc: ws, qty: 1, doc: '', by: 'حسابدار' });
+    const cd2 = h.sql(`select cd from fin_inv where plan='${id}' and st='ok'`).map(v => JSON.parse(v.cd || 'null')).filter(Boolean), b2 = cd2.reduce((x, v) => x + (Number(v.b) || 0), 0);
+    ok(rhA > 0 && b2 === sb + rhA, 'old session: the cash discount base keeps its re-implant healing line, as billed before', { cd2, sb, rhA }); }
 } catch (e) { console.log('ERR', e.stack); bad++ }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

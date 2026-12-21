@@ -519,8 +519,9 @@ async function td2CdPlan(db, plan) { const o = await getRow(db, plan); if (!o) r
   return null; }
 const TD2_CDRE = / ?· ?تخفیف نقدی [\d.]+٪: \d+|^تخفیف نقدی [\d.]+٪: \d+ ?·? ?/g;
 const TD2_HL = () => typeof TD1_HL !== 'undefined' ? TD1_HL : 'هیلینگ امانی'; /* the healing deposit (surgery/196) is refunded on return: never discounted */
-/* td4: every healing deposit line, the re-implant one («هیلینگ امانی · کاشت مجدد», finance/reimplant-half-tariff.js) too */
-const td2HlLine = l => !!l && (l.name === TD2_HL() || l.name === rhName(TD2_HL()));
+/* td4: every healing deposit line, the re-implant one («هیلینگ امانی · کاشت مجدد», finance/reimplant-half-tariff.js) too — that one only for a new
+   record (K: clinicIncomeKeys of the plan; its work key's record), an older one was discounted and stays so */
+const td2HlLine = (l, K) => !!l && (l.name === TD2_HL() || (l.name === rhName(TD2_HL()) && (!K || K.has(String(String(l.wk || '').split('@')[1] || '').split('.')[0]))));
 /* the cash discount amount an invoice row holds (its cd), 0 = none */
 const td2CdA = v => { if (!v || !v.cd) return 0; const c = typeof v.cd === 'string' ? parse(v.cd, null) : v.cd; return c && typeof c === 'object' ? Math.max(0, Number(c.a) || 0) : 0; };
 /* which recorded line is which: a day work by its own id, an implant by its tooth (xlAuto and the cover of a person's form) */
@@ -800,8 +801,8 @@ async function finInvSave(db, req, role) {
     const o0 = x.id ? await db.prepare('SELECT cd FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
     if (!o0 || o0.cd || req._cdRe) { const P = await td2CdPlan(db, x.plan);
       x.note = String(x.note || '').replace(TD2_CDRE, '').trim();
-      if (P) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) {
-        const sb = c.lines.filter(l => l.cat === 's' && !td2HlLine(l)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
+      if (P) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
+        const sb = c.lines.filter(l => l.cat === 's' && !td2HlLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
         if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>?").bind(x.plan, String(x.id || '')).all()).results || []).map(v => parse(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
           let cum = j1Rnd((ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);

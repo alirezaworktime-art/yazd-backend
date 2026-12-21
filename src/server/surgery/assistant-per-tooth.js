@@ -279,11 +279,11 @@ async function uncoveryDoer(db, plan, by, day) {
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg);
   /* td4 review: one uncovery per base and life — a base already uncovered in its current life (on any day) keeps its first record; a re-implant is a
-     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), only for a life placed from td4from on (an older one was paid with
-     its surgery) */
-  const td = tehranDay(), now = nowIso(), life = k => (uncLifeAt(L, k, now) || {}).life, F = await td4From(db);
+     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), only for a life whose placing session is new (sesNew; an older one
+     was paid with its surgery) */
+  const td = tehranDay(), now = nowIso(), lf = k => uncLifeAt(L, k, now) || {}, life = k => lf(k).life;
   const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter((v, i, a) => a.indexOf(v) === i && life(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= life(v))); if (!T.length) return;
-  const doer = await uncoveryDoer(db, o.id, by, td), NW = T.filter(k => String(life(k)) >= F);
+  const doer = await uncoveryDoer(db, o.id, by, td), NW = T.filter(k => sesNew(lf(k).ses));
   if (NW.length) { await uncRecInit(db); await db.batch(NW.map(k => uncRecPut(db, o.id, k, life(k), td, doer))); }
   pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; }); /* the page's «uncovered» mark (the latest life) */
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
@@ -368,7 +368,8 @@ async function finSuggest(db, req) {
   } } catch (e) { console.error('pk4 finSuggest', e && e.message); }
   /* audit2 money W1: every suggested line is one work of the day with its identity (wk) and Persian label (wkn); on a day >= m1from a person's form links
      its lines to these (wkOn), and wkHeld says what the live persons' forms of the day already hold ({inv, wk, qty, fr}) — the page shows what is free */
-  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); clinicIncomeLines(r.lines, pe); /* td4 #8 */ const day = isDay(req.day) ? req.day : tehranDay();
+  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results, CK = await clinicIncomeKeys(db, String(req.id || '')), NL = new Set((r.lines || []).filter(l => clinicIncomeNew(CK, l))); /* td4: before wkTag drops wkb */
+    wkTag(r.lines, pe); clinicIncomeLines(r.lines, pe, l => NL.has(l)); /* td4 #8 */ const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await m1From(db); r.wkHeld = [];
     if (r.wkOn) await wkSvcFix(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */
     if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results

@@ -24,8 +24,9 @@ async function m42dList(db) { await m42dInit(db);
 /* audit2 money W4: put the session's own save time back on session n (a restore through surgSave stamps a new one); none before → none after */
 async function m42dKeepSaved(db, id, n, oldSes) {
   try { const o = await getRow(db, id), sg = parse(o && o.surg, null), x = sg && Array.isArray(sg.sessions) ? sg.sessions[n - 1] : null; if (!x) return;
-    if (oldSes.savedAt ? x.savedAt === oldSes.savedAt : x.savedAt === undefined) return;
+    if ((oldSes.savedAt ? x.savedAt === oldSes.savedAt : x.savedAt === undefined) && x.ci === oldSes.ci) return;
     if (oldSes.savedAt) x.savedAt = oldSes.savedAt; else delete x.savedAt;
+    if (oldSes.ci !== undefined) x.ci = oldSes.ci; else delete x.ci; /* td4: the corrected session keeps its recorded shape (ses.ci) */
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), bump(db)]); } catch (e) { console.error('m42d keep savedAt', e && e.message); } }
 async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف جلسه‌ی تکراری» (manager) = the same rollback without a new save */
   await m42dInit(db); const id = String(req.id || ''), n = Math.round(Number(req.n) || 0);
@@ -82,7 +83,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
     try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { }
     try { const post = await m42dSnap(db, id); if (B2 && post) await db.prepare('UPDATE surg_snap SET before=?, after=? WHERE pid=? AND n=?').bind(JSON.stringify(B2), JSON.stringify(post), id, n).run(); } catch (e) { console.error('m42d resnap', e && e.message); }
     return { ok: false, error: ((r && r.error) || 'ویرایش ثبت نشد.') + (rr && rr.ok !== false ? ' جلسه‌ی قبلی بدون تغییر ماند.' : ' جلسه‌ی قبلی هم برنگشت؛ همین حالا به مدیر خبر بدهید.') }; }
-  try { const o = await getRow(db, id), sg = parse(o && o.surg, null); if (sg && Array.isArray(sg.sessions) && sg.sessions[n - 1]) { const e0 = (oldSes.edited && Number(oldSes.edited.c)) || 0; sg.sessions[n - 1].edited = { at: nowIso(), by, c: e0 + 1 }; if (oldSes.savedAt) sg.sessions[n - 1].savedAt = oldSes.savedAt; else delete sg.sessions[n - 1].savedAt; /* audit2 money W4: a session that had no save time keeps its key from «at» */
+  try { const o = await getRow(db, id), sg = parse(o && o.surg, null); if (sg && Array.isArray(sg.sessions) && sg.sessions[n - 1]) { const e0 = (oldSes.edited && Number(oldSes.edited.c)) || 0; sg.sessions[n - 1].edited = { at: nowIso(), by, c: e0 + 1 }; if (oldSes.savedAt) sg.sessions[n - 1].savedAt = oldSes.savedAt; else delete sg.sessions[n - 1].savedAt; /* audit2 money W4: a session that had no save time keeps its key from «at» */ if (oldSes.ci !== undefined) sg.sessions[n - 1].ci = oldSes.ci; else delete sg.sessions[n - 1].ci; /* td4: it keeps its recorded shape (ses.ci) */
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), fx7Ev(db, id, 'surgEdit', 'جلسه‌ی ' + n + ' جراحی ویرایش شد', 'ثبت قبلی برگشت و جلسه‌ی اصلاح‌شده جایگزین شد؛ انبار و مبلغ دوباره حساب شد.', by, role), bump(db)]); } } catch (e) { console.error('m42d mark', e && e.message); }
   if (dis0) try { await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(Object.assign({}, dis0, { edAt: nowIso(), edBy: by })), id),
     fx7Ev(db, id, 'surgEdit', 'اصلاح جلسه‌ی ' + n + ' بعد از ترخیص', 'جلسه بعد از ترخیص همان روز اصلاح شد؛ ترخیص و نسخه سر جایشان ماندند.', by, role), bump(db)]); } catch (e) { console.error('td1 dis', e && e.message); }

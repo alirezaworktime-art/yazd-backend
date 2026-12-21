@@ -41,23 +41,33 @@ const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
 const CLINIC_INCOME_SVC = [TD2_PON, 'آنکاوری', 'هیلینگ امانی', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
 const clinicIncomeBase = n => normN(String(n || '').split(' · کاشت مجدد')[0]);
 const clinicIncomeService = n => { const k = clinicIncomeBase(n); return !!k && CLINIC_INCOME_SVC.some(x => normN(x) === k); };
-/* the suggested lines of a day (finSuggest, after the work ids are set): each clinic-income line goes to the clinic, its doctor to l.sp */
-function clinicIncomeLines(lines, pe) { const P = pe || [], clinic = P.find(p => p.kind === 'clinic'); if (!clinic) return lines;
+/* td4 (owner: no rebuild of the past) — old or new shape, one stored fact per record: a surgery session recorded by this server carries ses.ci = 1
+   (surgSave; a correction keeps the stored value), never the page's value nor its time; a prosthesis step (pros.log / pros.sess) is stamped with the
+   server's own time, so it is new from kv td4from (the first start of this server) on. Only a new record's lines take the clinic-income shape and its
+   bases the uncovery record; an older one keeps the old shape everywhere (as billed). */
+const sesNew = ses => !!ses && Number(ses.ci) === 1;
+/* the work keys (wkb) of a plan's new records; a share-only uncovery line («U…») comes from the uncovery record, always new */
+async function clinicIncomeKeys(db, id) { const K = new Set(), o = await getRow(db, id); if (!o) return K; const sg = parse(o.surg, null) || {}, pr = parse(o.pros, null) || {}, F = await td4From(db);
+  (sg.sessions || []).forEach(s => { if (sesNew(s)) K.add(wkSK(s)); });
+  (Array.isArray(pr.log) ? pr.log : []).forEach(l => { if (l && l.at && String(l.at) >= F) K.add('L' + wkH(l.at)); });
+  (Array.isArray(pr.sess) ? pr.sess : []).forEach(s => { if (s && s.at && String(s.at) >= F) K.add('P' + wkH(s.at)); });
+  return K; }
+const clinicIncomeNew = (K, l) => { const b = String((l && l.wkb) || ''); return b.startsWith('U') || K.has(b.split('.')[0]); };
+/* the suggested lines of a day (finSuggest, after the work ids are set): each clinic-income line of a new record (isNew) goes to the clinic, its doctor to l.sp */
+function clinicIncomeLines(lines, pe, isNew) { const P = pe || [], clinic = P.find(p => p.kind === 'clinic'); if (!clinic) return lines;
   const byName = n => { const k = normN(n); return k ? P.find(p => p.kind !== 'clinic' && normN(p.name) === k) || P.find(p => p.kind !== 'clinic' && k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name)))) || null : null; };
-  for (const l of (lines || [])) { if (!l || !clinicIncomeService(l.name)) continue; const p = P.find(x => x.id === l.payee), unc = clinicIncomeBase(l.name) === normN('آنکاوری');
+  for (const l of (lines || [])) { if (!l || !clinicIncomeService(l.name) || (isNew && !isNew(l))) continue; const p = P.find(x => x.id === l.payee), unc = clinicIncomeBase(l.name) === normN('آنکاوری');
     let w = p && p.kind !== 'clinic' ? p : null; if (!p && !unc) w = byName(l.wkp) || byName(td2Surg()); /* healing: the doctor of the session */
     if (unc && !l.shOnly && /^آنکاوری( · کاشت مجدد|$)/.test(String(l.why || ''))) w = null; /* the uncovery charged with the surgery session: its share is the uncovering doctor's, on that day */
     l.payee = clinic.id; l.ci = 1; if (w) { l.sp = w.id; if (!l.init) l.init = w.id; } else delete l.sp; }
   return lines; }
-/* td4 (owner, 2026-12-21): no rebuild of the past — the uncovery share on its own day is only for a base placed from the release on: kv td4from, the
-   time of the first run of this code, a stable fact compared with the placing session's time. A session saved before it was billed then in the old
-   shape (its surgery day pays the uncovery share, kept as billed), so its uncovery pays none; one saved after it is billed in the new shape. */
+/* td4: kv td4from — the time of the first start of this server; only the prosthesis steps (stamped with the server's time) are told old or new by it */
 async function td4From(db) {
   const ok = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v), nw = nowIso();
   try { let v = await kvGet(db, 'td4from'); if (!ok(v)) { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td4from', nw, Date.now()).run(); v = await kvGet(db, 'td4from'); } return ok(v) ? v : nw; } catch (e) { return nw; }
 }
 /* td4 review: the uncovery-share record — ONE per base and life (plan, tooth, life = the time of the visit session that placed it; a re-implant is a
-   new life): the day its share is paid on and to whom. Written once by p5Unc (only for a life placed from td4from on) and never changed; the invoice
+   new life): the day its share is paid on and to whom. Written once by p5Unc (only for a life whose placing session is new, sesNew) and never changed; the invoice
    reads only it (finSuggest0), so each life is paid once and a later rebuild of an uncovery day never loses an earlier life's share. */
 let UNC_REC_INIT = false;
 async function uncRecInit(db) { if (UNC_REC_INIT) return; await db.prepare('CREATE TABLE IF NOT EXISTS unc_rec (plan TEXT, tooth TEXT, life TEXT, day TEXT, by TEXT, src TEXT, at TEXT, PRIMARY KEY (plan, tooth, life))').run(); UNC_REC_INIT = true; }

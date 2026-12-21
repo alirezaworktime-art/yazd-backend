@@ -18,7 +18,7 @@ async function td1Reshare(db, req, role) {
       const auto = ex.find(v => v.by === 'خودکار'), pe = (await db.prepare("SELECT id FROM fin_payee WHERE active=1 AND kind='clinic'").all()).results, cl = pe.length ? pe[0].id : '';
       const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl })));
       /* td2 #8: an automatic invoice of surgery services of a plan with the cash discount, recorded without it, is a change too */
-      const cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && !td2HlLine(l) && Number(l.amt) > 0) && await td2CdPlan(db, id));
+      const CK = await clinicIncomeKeys(db, id), cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && !td2HlLine(l, CK) && Number(l.amt) > 0) && await td2CdPlan(db, id));
       if (auto && key(parse(auto.lines, [])) === want && !cdMiss) { out.same++; continue; }
       out.change++; if (!run) continue;
       try { await xlAuto(db, id, day, by, false, null, true); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
