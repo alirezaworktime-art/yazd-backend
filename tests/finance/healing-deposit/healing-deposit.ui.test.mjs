@@ -17,11 +17,11 @@ try {
   s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no healing count on the surgery day', s);
   await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { SURG = null } catch (e) { } } }); await W(800);
   await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
-  /* td3: the count is the bases ticked «هیلینگ بسته شد» (no typed count any more) */
+  /* td3/td4: the count is the bases closed with a healing (the base sheet's choice; no typed count any more) */
   s = await ps.evaluate(() => { const K = impKeys().map(o => o.k); K.forEach(k => SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
     const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { K, vis: !w.hidden && r.width > 0, f: surgeryHealingSessionFields() } });
   ok(s.K.length && s.vis && s.f.hl === 0, '«فقط پایه»: the «هیلینگ امانی» summary is shown; nothing ticked = 0', s);
-  await ps.click(`#sgImps [data-hltick="${s.K[0]}"]`); await W(300);
+  await ps.click(`#sgImps [data-impedit="${s.K[0]}"]`); await W(300); await ps.click('#impSheet [data-ht="heal"]'); await ps.click('#impOk'); await W(300); /* td4: the base sheet's «هیلینگ» choice */
   s = await ps.evaluate(() => ({ f: surgeryHealingSessionFields(), n: closedHealingBases().length }));
   ok(s.f.hl === 1 && s.f.hlk.length === 1 && s.n === 1, 'the session takes the ticked bases', s);
   const el = await ps.$('#sgHlW'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-hl.png' });
