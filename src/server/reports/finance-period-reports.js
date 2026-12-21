@@ -44,9 +44,9 @@ async function m1Rep0(db, req, role) {
   const S = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normN(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
   const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0 };
   for (const v of iv.results) { const L = parse(v.lines, []) || [];
-    for (const l of L) { const s = S[l.svc] || {}, q = Number(l.qty) || 0; let fee = Number(l.feeNet) || 0, who = l.pname || '', note = '';
+    for (const l of L) { const s = S[l.svc] || {}, q = Number(l.qty) || 0; let fee = Number(l.feeNet) || 0, who = (l.sp ? l.spn : l.pname) || '', note = ''; /* td4 #8: the share of a clinic-income line is its doctor's */
       const clin = !l.payee || !P[l.payee] || P[l.payee].kind === 'clinic';
-      if (!fee && !l.fee0 && s.rule !== 'clinic' && clin) { const p = PN[normN(v.doc || l.initName || '')]; if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
+      if (!fee && !l.fee0 && !l.ci && s.rule !== 'clinic' && clin) { /* td4 #8: a clinic-income line without a share has none (no fallback) */ const p = PN[normN(v.doc || l.initName || '')]; if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
       if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: v.pfile || '', svc: l.name || s.name || l.svc, qty: q, amt: Number(l.amt) || 0, doc: who, fee, note }); } }

@@ -36,9 +36,9 @@ try {
   const H = L.filter(l => l.n === 'هیلینگ امانی'), Un = L.filter(l => l.n === 'آنکاوری');
   ok(H.length === 1 && H[0].q === 3 && H[0].price === HP, '#2/#5 invoice: «هیلینگ امانی» × 3 at the tariff', H);
   ok(Un.length === 1 && Un[0].q === 4 && Un[0].price === UNC && Un[0].amt === 4 * UNC, '#16 invoice: «آنکاوری» × 4 (every base) at the plan tariff', Un);
-  ok(Un.length === 1 && Un[0].fee === 4 * 200000 && /علوی/.test(Un[0].p), '#16 the surgeon\'s share × 4', Un);
+  ok(Un.length === 1 && Un[0].fee === 0 && Un[0].p === 'کلینیک', '#16 td4 #8: the uncovery is clinic income, no share on the surgery day (the uncovering doctor gets it that day)', Un);
   const from = h.today(), dr = await h.must('manager', 'm1Rep', { op: 'drRep', from, to: from }); const DR = (dr.rows || []).filter(x => x.plan === A && x.svc === 'آنکاوری');
-  ok(DR.length && DR.reduce((a, x) => a + x.fee, 0) === 800000, '#16 «گزارش پزشکان»: the same uncovery share', DR);
+  ok(DR.length && DR.reduce((a, x) => a + x.fee, 0) === 0, '#16 «گزارش پزشکان»: no uncovery share on the surgery day', DR);
   { const t = await h.call('staff', 'toSurgery', { id: A }); if (!t.ok) await h.must('consultant', 'toSurgery', { id: A, ok: 1, force: 1 }); }
   const qF = body(A, nA, true, []); qF.session.imp = {}; qF.session.s.ovd.sel = []; qF.session.hlk = []; qF.dupOk = 1; qF.planned = T(A); qF.actual = T(A) + 3 * HP; qF.session.fu = [];
   r = await h.call('surgery', 'surgSave', qF); ok(r.ok, 'A: surgery finished (an empty last session)', r);
@@ -63,6 +63,6 @@ try {
   /* D: a plan without the uncovery tariff: the service list price (td1 #15), still one per base */
   const nD = 'بیمار بدون تعرفه آنکاوری', D = await mk(nD); setData(D, d => { d.pay.unc = ''; });
   r = await h.call('surgery', 'surgSave', body(D, nD, true, [])); ok(r.ok, 'D: saved', r);
-  const UD = lines(D).filter(l => l.n === 'آنکاوری'); ok(UD.length === 1 && UD[0].q === 4 && UD[0].price === Number(SV('آنکاوری').price) && UD[0].fee === 800000, 'D: «آنکاوری» × 4 at the service list price, share × 4', UD);
+  const UD = lines(D).filter(l => l.n === 'آنکاوری'); ok(UD.length === 1 && UD[0].q === 4 && UD[0].price === Number(SV('آنکاوری').price) && UD[0].fee === 0, 'D: «آنکاوری» × 4 at the service list price (clinic income)', UD);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

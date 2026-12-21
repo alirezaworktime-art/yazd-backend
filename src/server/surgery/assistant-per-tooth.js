@@ -36,7 +36,7 @@ async function surgSave__0(db, req) {
   catch (e) { console.error('m42e clock', e && e.message); }
   /* m31: «oth» — other treatments of the session, at most 20 rows { t, amt } */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.oth !== undefined) {
-    const L = (Array.isArray(ses.oth) ? ses.oth : []).slice(0, 200).map(o => { const t = tcut(String((o && o.t) || '').trim(), 80), raw = toEnD(String(o && o.amt != null ? o.amt : '')).trim(), n = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? { t, amt: Number.isFinite(n) && n > 0 && n <= 1e10 ? n : 0 } : null; }).filter(Boolean).slice(0, 20);
+    const L = (Array.isArray(ses.oth) ? ses.oth : []).slice(0, 200).map(o => { const t = tcut(String((o && o.t) || '').trim(), 80), raw = toEnD(String(o && o.amt != null ? o.amt : '')).trim(), n = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(n) && n > 0 && n <= 1e10 ? n : 0 }, o.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); /* td4 #5: u = the amount is one unit's */
     if (L.length) ses.oth = L; else delete ses.oth; } } catch (e) { console.error('m31 surgSave', e && e.message); if (req && req.session) delete req.session.oth; }
   /* fix7b: A9 every fixture needs brand, diameter and length; A3 a prosthesis record without a stage is put aside while the session is stored; the open
      uncovering / impression tasks as they are now */
@@ -257,13 +257,38 @@ async function apptSet(db, req) {
   try { if (r && r.ok !== false && req.aid) { const a = await db.prepare('SELECT plan FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.plan) await pl11Clean(db, a.plan); } } catch (e) { console.error('pl11 appt', e && e.message); }
   return r;
 }
+/* td4 (owner, 2026-12-21): the prosthesis doctor of a file — a prosthesis step recorded by the shared doctor account (no personal doctor) takes its share
+   here: the doctor the file was handed to (pr.pdoc, with reason and history), else settings prosDoc, else the clinic default (as the page: PROSDOC());
+   never the plan's surgeon. payee: name → fin_payee row or null. at: the session's time — the doctor in force then (pr.pdocs, each hand-over with its
+   time): a later hand-over never moves an earlier day's share; before the first hand-over the clinic's prosthesis doctor; a file with a hand-over
+   but no history (pdocs) keeps pdoc. */
+const PROS_DOC0 = 'د. مرتضی پور';
+const prosthesisDoctorOf = (pr, s0, payee, at) => { const H = pr && Array.isArray(pr.pdocs) && pr.pdocs.length ? pr.pdocs.filter(x => x && x.name) : null, t = String(at || '');
+  const cur = H ? (t ? H.filter(x => !x.at || String(x.at) <= t).pop() : H[H.length - 1]) : pr && pr.pdoc;
+  return payee(cur && cur.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null; };
+/* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the doctor of the uncovery appointment (that day's latest,
+   else the latest of any day), else the default surgeon; never a non-doctor (reception, a role label) nor the plan's doctor. One rule for the record (p5Unc) and
+   the invoice (finSuggest0, an old record too) */
+async function uncoveryDoer(db, plan, by, day) {
+  try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normN(p.name)).filter(Boolean),
+      isDoc = n => { const k = normN(n); return !!k && D.some(q => q === k || (k.length > 3 && (q.includes(k) || k.includes(q)))); };
+    if (isDoc(by)) return String(by);
+    const ap = await db.prepare("SELECT doc FROM appts WHERE plan=? AND kind='uncover' AND st IN ('set','done') AND COALESCE(doc,'')<>'' ORDER BY (day=?) DESC, day DESC, created DESC LIMIT 1").bind(String(plan), String(day || '')).first();
+    return ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } catch (e) { return td2Surg(); } }
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
-  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Set(); (sg.sessions || []).forEach(s => Object.keys(s.imp || {}).forEach(k => all.add(k)));
-  const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && tehranDay(pr.unc[v].at) === td)); if (!T.length) return; /* audit2 review: already recorded today (two callers of one uncovering) — no second line */
-  const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(by, 60) }; });
+  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg);
+  /* td4 review: one uncovery per base and life — a base already uncovered in its current life (on any day) keeps its first record; a re-implant is a
+     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), only for a life placed from td4from on (an older one was paid with
+     its surgery) */
+  const td = tehranDay(), now = nowIso(), life = k => (uncLifeAt(L, k, now) || {}).life, F = await td4From(db);
+  const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter((v, i, a) => a.indexOf(v) === i && life(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= life(v))); if (!T.length) return;
+  const doer = await uncoveryDoer(db, o.id, by, td), NW = T.filter(k => String(life(k)) >= F);
+  if (NW.length) { await uncRecInit(db); await db.batch(NW.map(k => uncRecPut(db, o.id, k, life(k), td, doer))); }
+  pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; }); /* the page's «uncovered» mark (the latest life) */
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
+  try { await xlAuto(db, o.id, td, by); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* td4 #8: the uncovering doctor's share, on this day */
 }
 /* reception: the re-implant appointment one week ahead shows in «صف من» (book task with a future due is listed from 7 days before) */
 /* accounting suggestions: assistants' extractions per assistant; sedation only when recorded as a name */
@@ -330,12 +355,12 @@ async function finSuggest(db, req) {
     const S = (pr && Array.isArray(pr.sess) ? pr.sess : []).filter(s => s && s.ty && PK4_TY[s.ty] && tehranDay(s.at) === day); if (!S.length) break pk4;
     const old = new Set(['قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'تحویل مجدد پایه', 'تحویل مجدد پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت']);
     const lines = (r.lines || []).filter(l => !old.has(l.name) && !/#pk4/.test(String(l.why || '')));
-    const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await settings(db), h = (parse(o.data, {}) || {}).h || {};
+    const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await settings(db);
     const payee = n => { const k = normN(n); return k ? pe.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    const clinic = pe.find(p => p.kind === 'clinic'), docDef = payee(s0.prosDoc) || payee(h.doc) || null, M4 = day >= await m1From(db); /* audit2 money W7 */
-    for (const s of S) { const who = payee(s.by) || docDef, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
+    const clinic = pe.find(p => p.kind === 'clinic'), M4 = day >= await m1From(db); /* audit2 money W7 */
+    for (const s of S) { const who = payee(s.by) || prosthesisDoctorOf(pr, s0, payee, s.at) /* td4: the shared account → the prosthesis doctor of that day */, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
       const why = PK4_TY[s.ty] + (Object.keys(pt).length ? ' | ' + pk4Roles(pt) : '') + (s.redo ? ' | مجدد' : '') + (s.cem ? ' | چسب ' + (PK4_CEM[s.cem] || s.cem) : '') + ' | ' + tag;
-      const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || docDef) : null;
+      const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || prosthesisDoctorOf(pr, s0, payee, first.at)) : null;
       const push = async (name, qty, rule) => { if (!qty) return; const sv = await pk4Svc(db, name, 'p', rule); const l = { svc: sv.id, name: sv.name, qty, payee: who ? who.id : '', why, wkb: 'P' + wkH(s.at || s.dk || ''), wkp: typeof s.by === 'string' ? normN(s.by) : '' }; if (M4) l.wkc = normN(name); /* audit2 money W7 */ /* audit2 money W1 R2: the session's own key */ if (rule === 'clinic') l.init = (init || who || clinic || {}).id || ''; if (s.amt) { l.price = Math.round(s.amt / qty); l.amtFix = s.amt; } if (s.redo && !(s.re2 && s.amt)) { l.price = 0; l.amtFix = 0; l.fee0 = 1; } lines.push(l); };
       if (s.ty === 'impr' || s.ty === 'deliv' || s.ty === 'deliv2') { if (s.amt) await push(N[0], Math.max(1, na) , 'doctor'); else { await push(s.redo ? N[2] : N[0], Math.max(1, na), s.redo ? 'clinic' : 'doctor'); await push(s.redo ? N[3] : N[1], np, s.redo ? 'clinic' : 'doctor'); } }
       else await push(N[0], 1, 'doctor'); }
@@ -343,7 +368,7 @@ async function finSuggest(db, req) {
   } } catch (e) { console.error('pk4 finSuggest', e && e.message); }
   /* audit2 money W1: every suggested line is one work of the day with its identity (wk) and Persian label (wkn); on a day >= m1from a person's form links
      its lines to these (wkOn), and wkHeld says what the live persons' forms of the day already hold ({inv, wk, qty, fr}) — the page shows what is free */
-  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); const day = isDay(req.day) ? req.day : tehranDay();
+  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); clinicIncomeLines(r.lines, pe); /* td4 #8 */ const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await m1From(db); r.wkHeld = [];
     if (r.wkOn) await wkSvcFix(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */
     if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results

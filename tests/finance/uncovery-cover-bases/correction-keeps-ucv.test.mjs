@@ -30,7 +30,7 @@ try {
     r = await fix(id, nm, ucv1, act); ok(r && r.ok, tag + ': ' + act + ' accepted', r);
     const s = ses(id); ok(ucv0 ? s.ucv === 1 : s.ucv === undefined, tag + ': the stored session keeps its own ucv (' + (ucv0 ? '1' : 'none') + ')', { ucv: s.ucv });
     await h.must('accountant', 'finSync', {}); const L = lines(id).filter(l => l.n === 'آنکاوری');
-    ok(L.length === 1 && L[0].q === want && L[0].amt === want * UNC && L[0].fee === want * FEE, tag + ': invoice «آنکاوری» × ' + want + ' after the correction', L); };
+    ok(L.length === 1 && L[0].q === want && L[0].amt === want * UNC && L[0].fee === 0 && L[0].p === 'کلینیک', tag + ': invoice «آنکاوری» × ' + want + ' after the correction (td4 #8: clinic income, the share on the uncovery day)', L); };
   await run('A', 'surgEdit', true, false, 2);   /* td4 session, same-day edit from a page without ucv */
   await run('B', 'surgEdit', false, true, 6);   /* old session, same-day edit carrying ucv: 1 */
   await run('C', 'surgFix', true, false, 2);    /* td4 session, file correction without ucv */

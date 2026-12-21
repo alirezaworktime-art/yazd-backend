@@ -33,12 +33,51 @@ try { M1_ARC_NM.ext = TD2_EXT; M1_ARC_NM.ext2 = TD2_EXT; M1_ARC_NM.ext3 = TD2_EX
 try { M14_SVC.io_heal = TD1_HL; } catch (e) { }
 /* #5 pontic is clinic income: its doctor share comes only from the manager's share table */
 const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
+/* td4 #8 (owner, 2026-12-21): pontic, crowns (the impression / try-in / delivery steps of the crown), uncovery and healing are clinic income — the
+   invoice line is the clinic's (payee «کلینیک», l.ci = 1) and the doctor who did the work gets his share apart (l.sp), from the manager's share table
+   (fin_fee of the service for him; none → 0), on the day he did it. Uncovery: the patient pays it with the surgery (a clinic line with no share); the
+   doctor who uncovered gets his share on the uncovery day (a share-only line without an amount, shOnly). Re-implant half services follow their base. */
+/* the redo steps («… مجدد …») stay as they were: already the clinic's, no share */
+const CLINIC_INCOME_SVC = [TD2_PON, 'آنکاوری', 'هیلینگ امانی', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
+const clinicIncomeBase = n => normN(String(n || '').split(' · کاشت مجدد')[0]);
+const clinicIncomeService = n => { const k = clinicIncomeBase(n); return !!k && CLINIC_INCOME_SVC.some(x => normN(x) === k); };
+/* the suggested lines of a day (finSuggest, after the work ids are set): each clinic-income line goes to the clinic, its doctor to l.sp */
+function clinicIncomeLines(lines, pe) { const P = pe || [], clinic = P.find(p => p.kind === 'clinic'); if (!clinic) return lines;
+  const byName = n => { const k = normN(n); return k ? P.find(p => p.kind !== 'clinic' && normN(p.name) === k) || P.find(p => p.kind !== 'clinic' && k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name)))) || null : null; };
+  for (const l of (lines || [])) { if (!l || !clinicIncomeService(l.name)) continue; const p = P.find(x => x.id === l.payee), unc = clinicIncomeBase(l.name) === normN('آنکاوری');
+    let w = p && p.kind !== 'clinic' ? p : null; if (!p && !unc) w = byName(l.wkp) || byName(td2Surg()); /* healing: the doctor of the session */
+    if (unc && !l.shOnly && /^آنکاوری( · کاشت مجدد|$)/.test(String(l.why || ''))) w = null; /* the uncovery charged with the surgery session: its share is the uncovering doctor's, on that day */
+    l.payee = clinic.id; l.ci = 1; if (w) { l.sp = w.id; if (!l.init) l.init = w.id; } else delete l.sp; }
+  return lines; }
+/* td4 (owner, 2026-12-21): no rebuild of the past — the uncovery share on its own day is only for a base placed from the release on: kv td4from, the
+   time of the first run of this code, a stable fact compared with the placing session's time. A session saved before it was billed then in the old
+   shape (its surgery day pays the uncovery share, kept as billed), so its uncovery pays none; one saved after it is billed in the new shape. */
+async function td4From(db) {
+  const ok = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v), nw = nowIso();
+  try { let v = await kvGet(db, 'td4from'); if (!ok(v)) { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td4from', nw, Date.now()).run(); v = await kvGet(db, 'td4from'); } return ok(v) ? v : nw; } catch (e) { return nw; }
+}
+/* td4 review: the uncovery-share record — ONE per base and life (plan, tooth, life = the time of the visit session that placed it; a re-implant is a
+   new life): the day its share is paid on and to whom. Written once by p5Unc (only for a life placed from td4from on) and never changed; the invoice
+   reads only it (finSuggest0), so each life is paid once and a later rebuild of an uncovery day never loses an earlier life's share. */
+let UNC_REC_INIT = false;
+async function uncRecInit(db) { if (UNC_REC_INIT) return; await db.prepare('CREATE TABLE IF NOT EXISTS unc_rec (plan TEXT, tooth TEXT, life TEXT, day TEXT, by TEXT, src TEXT, at TEXT, PRIMARY KEY (plan, tooth, life))').run(); UNC_REC_INIT = true; }
+/* the lives of a plan's bases: [{k, life, ses}] — every visit session (not archived) with that implant tooth */
+const uncLives = sg => { const L = []; ((sg && sg.sessions) || []).forEach(s => { if (s && !s.arc && s.at) Object.keys(s.imp || {}).forEach(k => L.push({ k, life: String(s.at), ses: s })); }); return L; };
+/* the life a tooth is in at a time: its latest placement at or before it (none: its first) */
+const uncLifeAt = (L, k, t) => { const M = L.filter(x => x.k === k).sort((a, b) => a.life < b.life ? -1 : 1); return M.filter(x => x.life <= String(t || '')).pop() || M[0] || null; };
+const uncRecPut = (db, plan, k, life, day, by) => db.prepare('INSERT OR IGNORE INTO unc_rec (plan, tooth, life, day, by, src, at) VALUES (?,?,?,?,?,?,?)').bind(String(plan), k, life, day, tcut(by, 80), 'unc', nowIso());
+const uncRecsOn = async (db, plan, day) => { await uncRecInit(db); return (await db.prepare('SELECT * FROM unc_rec WHERE plan=? AND day=?').bind(String(plan), day).all()).results; };
 /* #6 «سایر خدمات»: a line is one of them by its work id (…@<session>.o<row>) */
 const td2OthL = l => !!l && /@S[0-9a-z]+\.o\d+(#\d+)?$/.test(String(l.wk || ''));
 
+/* td4 #5 (owner, 2026-12-21): the amount typed in a row is the price of ONE unit (row.u = 1), the row costs count × amount (count = the row's «تعداد»
+   in othx, else its teeth, else 1). A row saved before td4 has no u: its amount stays the whole cost (old sessions bill as before). The patient cost, the
+   balance and the invoice line all use this rule. */
+const otherServiceCount = x => Math.max(1, Math.min(99, Number(x && x.n) || (x && Array.isArray(x.teeth) ? x.teeth.length : 0) || 1));
+const otherServiceRowTotal = (row, x) => { const a = Math.max(0, Math.round(Number(row && row.amt) || 0)); return row && row.u ? a * otherServiceCount(x) : a; };
 /* the rows of the sessions after the last finish (a surgery not finished): owed now; the finish puts them in the surgery difference */
 function td2OthOpen(sg) { const f = String((sg && sg.finishedAt) || ''); let a = 0;
-  for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || !Array.isArray(x.oth) || !(String(x.savedAt || x.at || '') > f)) continue; for (const y of x.oth.slice(0, 20)) a += Math.max(0, Math.round(Number(y && y.amt) || 0)); } return a; }
+  for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || !Array.isArray(x.oth) || !(String(x.savedAt || x.at || '') > f)) continue; const X = Array.isArray(x.othx) ? x.othx : []; x.oth.slice(0, 20).forEach((y, i) => { a += otherServiceRowTotal(y, X[i]); }); } return a; }
 
 /* #13 the doctor shares and the service prices of the clinic's Excel were seeded in rial; the seeds are in toman now (prosthesis/042, finance/048).
    td2Fee, once per database (kv td2fee, written in the same batch as the change): every fin_fee amount ÷10, except a row the manager typed in the
