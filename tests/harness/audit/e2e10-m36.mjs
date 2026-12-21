@@ -58,7 +58,9 @@ ok(sql(`select count(*) n from appts where kind='surg'`)[0].n===1,'4 surgery app
 if (STEP < 5) throw 'stop';
 /* 5 surgery day: arrival + financial gate */
 await p.evaluate(()=>goTile('surg')); await W(1500); await shot(p,'5-st-today');
-await p.click('[data-p4rest]'); await W(1500); await shot(p,'5-st-pay');
+// «تعیین تکلیف مالی» is in the card's «بیشتر» menu since td3 (owner item 3): open the menu, then the item
+await p.evaluate(()=>{const b=[...document.querySelectorAll('details.more [data-settlemenu][data-p4rest]')].find(x=>x.closest('.item')&&x.closest('.item').offsetParent);b.closest('details').querySelector('summary').click()}); await W(500);
+await p.locator('details.more[open] [data-settlemenu][data-p4rest]').first().click(); await W(1500); await shot(p,'5-st-pay');
 console.log((await vis(p)).split('\n').filter(l=>!/data-k=|,k=/.test(l)).slice(14,90).join('\n'));
 const shTxt=()=>p.evaluate(()=>{const b=document.getElementById('pcSave');const s=b&&b.closest('[id]:not(button)');return s?s.id+' :: '+s.innerText.replace(/\n+/g,' | ').slice(0,1800):''});
 await W(3000); console.log(await shTxt());
@@ -80,7 +82,7 @@ if (STEP < 6) throw 'stop';
 /* 6 surgery */
 p = await login(b, h, 'surgery'); keep(p); await shot(p,'6-sg-home');
 await p.click(`[data-qopen="${ID}"]`); await W(2500); await shot(p,'6-sg-open');
-await p.click('[data-sgas="دکتر صادقی"]'); await W(400);
+// «پزشک دستیار امروز» was removed for site files (owner, cl15 2026-12-12; only paper files keep it): no overall assistant to pick
 await p.click('[data-impedit="UR6"]'); await W(1200); await shot(p,'6-sg-impsheet');
 console.log(await p.evaluate(()=>[...document.querySelectorAll('#imp_cat option')].map(o=>o.value+'='+o.textContent).join(' | ')));
 const impPick = async (k, ci, d, l) => { await p.click(`[data-impedit="${k}"]`); await W(800); await p.selectOption('#imp_cat', ci); await W(300); console.log('dbg', await p.evaluate(()=>JSON.stringify({v:$('imp_cat').value,dS:$('imp_dS').hidden,dSo:$('imp_dS').options.length,par:$('imp_dS').closest('[hidden]')?.id||$('imp_dS').closest('[hidden]')?.className,d:$('imp_d').hidden}))); console.log('vis', await p.evaluate(()=>{const e=$('imp_dS');const r=e.getBoundingClientRect();return JSON.stringify({r:[r.x,r.y,r.width,r.height],disp:getComputedStyle(e).display,pd:getComputedStyle(e.parentElement).display,pcls:e.parentElement.outerHTML.slice(0,200)})}));
@@ -94,7 +96,8 @@ await p.click('[data-m9pen="دکتر اکبرپور"]'); await W(200); console.l
 { const bb = await p.locator('#surgSecs [data-sid="ext"][data-k="LL7"]').boundingBox(); await p.mouse.click(bb.x+bb.width/2, bb.y+bb.height/2); await W(400) }
 console.log('ext after', await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel,st:SURG.pl9st})));
 await shot(p,'6-sg-filled'); { const st = await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel.LL7,who:(SURG.pl9st&&SURG.pl9st.ext||{}).LL7,crw:Object.values(SURG.s.crw.sel).some(Boolean)})); const j=JSON.parse(st); ok(j.sel===true && j.who==='دکتر اکبرپور','m10 pen re-assigns a plan tooth', st); ok(!j.crw,'m10 crown not pre-ticked on surgery day', st) }
-await p.click('#sgSave'); await W(1500); await clickTxt(p,'#sgRev button','تأیید و ثبت'); await W(3000); await shot(p,'6-sg-saved');
+await p.click('#sgSave'); await W(1500); /* the review's confirm (#srOk) reads «با وجود موارد باقی‌مانده، ثبت و پایان جراحی» when plan items are left on the last session (crowns here) */
+ok(await clickTxt(p,'#sgRev button','تأیید و ثبت|ثبت و پایان جراحی'),'6 session review confirmed'); await W(3000); await shot(p,'6-sg-saved');
 console.log('msgs', await p.evaluate(()=>[...document.querySelectorAll('.msg,.toast,#toast')].filter(x=>x.offsetParent&&x.textContent.trim()).map(x=>x.textContent.trim().slice(0,200))));
 r=sql(`select * from plans`); console.log('queue',r[0].queue, 'cols', Object.keys(r[0]).join(','), 'crw', JSON.stringify(JSON.parse(r[0].surg).sessions[0].s.crw.sel), 'tmp', JSON.stringify(JSON.parse(r[0].surg).sessions[0].s.tmp.sel));
 ok(sql(`select count(*) n from inv_moves where type='use'`)[0].n>=2,'6 implants deducted from stock');
