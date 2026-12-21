@@ -675,8 +675,12 @@ async function finSuggest0__0(db, req) {
   }
   /* td4 #8: the doctor who uncovered gets his uncovery share on that day (pr.unc: tooth → when and by whom, p5Unc); the patient paid the uncovery with
      the surgery (clinic income), so this line has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). */
-  { const U = pr && pr.unc && typeof pr.unc === 'object' ? pr.unc : {}, own = new Set(), G = new Map(); (sg.sessions || []).forEach(x => { if (x && !x.arc) Object.keys(x.imp || {}).forEach(k => own.add(k)); });
-    Object.keys(U).sort().forEach(k => { const u = U[k]; if (!own.has(k) || !u || !u.at || tehranDay(u.at) !== day) return; const by = String(u.by || ''); if (!G.has(by)) G.set(by, []); G.get(by).push(k); });
+  { const U = pr && pr.unc && typeof pr.unc === 'object' ? pr.unc : {}, own = new Map(), G = new Map(); (sg.sessions || []).forEach(x => { if (x && !x.arc) Object.keys(x.imp || {}).forEach(k => own.set(k, x)); });
+    /* one share per base: a surgery day whose invoice already paid an uncovery share (the old shape, kept: by hand, a closed day, before m1) pays none again */
+    const PD = {}, paidOn = async d => { if (PD[d] === undefined) { PD[d] = false; for (const v of (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(o.id, d).all()).results)
+      if ((parse(v.lines, []) || []).some(l => l && /^آنکاوری/.test(String(l.name || '')) && !l.ci && !l.shOnly && Number(l.fee) > 0)) PD[d] = true; } return PD[d]; };
+    for (const k of Object.keys(U).sort()) { const u = U[k]; if (!own.has(k) || !u || !u.at || tehranDay(u.at) !== day) continue; if (await paidOn(tehranDay(own.get(k).at))) continue;
+      const by = String(u.by || ''); if (!G.has(by)) G.set(by, []); G.get(by).push(k); }
     const xu = byName('آنکاوری'); if (xu || M1D) G.forEach((K, by) => { const w = payee(by) || doc; out.push(Object.assign({ svc: xu ? xu.id : '', name: xu ? xu.name : 'آنکاوری', qty: K.length, payee: w ? w.id : '', price: 0, amtFix: 0, shOnly: 1,
       why: 'سهم آنکاوری دندان ' + K.join('، ') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + wkH(day + '|' + normN(by)), wkp: wkP(by) }, M1D ? { wkc: normN('آنکاوری') } : {})); }); }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
