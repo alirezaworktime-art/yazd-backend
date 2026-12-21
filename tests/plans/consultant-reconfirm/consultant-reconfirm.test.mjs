@@ -183,16 +183,16 @@ try {
       await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1500);
       await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
       const s = await p.evaluate(() => ({ out: !document.getElementById('outSheet').hidden, n: document.querySelectorAll('#outSheet [data-out]').length, st: F.status }));
-      ok(s.out && s.n === 4 && s.st === 'modified', '#14 page ' + tag + ': re-confirm of a reopened patient shows the outcome sheet', s);
+      ok(s.out && s.n === 5 && s.st === 'modified', '#14 page ' + tag + ': re-confirm of a reopened patient shows the outcome sheet', s);
       const lay = await p.evaluate(() => { const sh = document.querySelector('#outSheet .sheet, #outSheet > div') || document.getElementById('outSheet'); const r = sh.getBoundingClientRect(); const btn = [...document.querySelectorAll('#outSheet [data-out]')].map(x => { const q = x.getBoundingClientRect(); return [q.left, q.right, q.width, q.height] });
         return { sw: document.documentElement.scrollWidth, iw: innerWidth, l: r.left, r: r.right, btn } });
       ok(lay.sw <= lay.iw + 1 && lay.btn.every(([l, r, w, hh]) => l >= -1 && r <= lay.iw + 1 && w > 40 && hh > 20), '#14 page ' + tag + ': the sheet fits, no sideways scroll', lay);
       await shot(p, 'out-' + tag);
       { const sg = h.sql(`select status, json_extract(data,'$.fx4chg') c from plans where id='${id}'`)[0], signed = sg.status === 'confirmed' || (sg.status === 'modified' && !sg.c);
         const vis = await p.evaluate(() => [...document.querySelectorAll('#outSheet [data-out]')].filter(b => b.offsetParent && !b.hidden).map(b => b.dataset.out).join(','));
-        ok(vis === (signed ? 'book,today' : 'book,today,think,lost'), '#14 review page ' + tag + ': ' + (signed ? 'a signed plan shows only the two accepted outcomes (the server refuses «فکر کند» / «پشیمان شد»)' : 'all four outcomes'), [vis, sg]); }
+        ok(vis === (signed ? 'book,today' : 'book,today,think,other,lost'), '#14 review page ' + tag + ': ' + (signed ? 'a signed plan shows only the two accepted outcomes (the server refuses «فکر کند» / «سایر» / «پشیمان شد»)' : 'all five outcomes'), [vis, sg]); }
       await p.click('#outClose'); await W(300);
-      ok(await p.evaluate(() => [...document.querySelectorAll('#outSheet [data-out]')].every(b => !b.hidden)), '#14 review page ' + tag + ': closing the sheet shows all four again (a first confirm)', 0);
+      ok(await p.evaluate(() => [...document.querySelectorAll('#outSheet [data-out]')].every(b => !b.hidden)), '#14 review page ' + tag + ': closing the sheet shows all five again (a first confirm)', 0);
       { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, idSg); await W(1500); await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
         const vis = await p.evaluate(() => !document.getElementById('outSheet').hidden && [...document.querySelectorAll('#outSheet [data-out]')].filter(b => b.offsetParent && !b.hidden).map(b => b.dataset.out).join(','));
         ok(vis === 'book,today' && S0(idSg).status === 'confirmed', '#14 review page ' + tag + ': archive re-confirm of a signed plan: sheet with only «نوبت روزهای بعد» / «جراحی امروز»', [vis, S0(idSg)]);

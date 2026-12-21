@@ -26,7 +26,7 @@ try {
   // (7) result sheet after a failed attempt
   await c.click('#confirmBtn'); await W(400); ok(await c.evaluate(() => !document.getElementById('outSheet').hidden), '(7) a first press asks the result'); await c.click('#outClose'); await W(200);
   await c.evaluate(() => { F._next = 'book' }); await c.click('#confirmBtn'); await W(400);
-  ok(await c.evaluate(() => !document.getElementById('outSheet').hidden), '(7) after a failed attempt the four choices are asked again'); ok(await c.evaluate(() => document.querySelectorAll('#outSheet [data-out]').length === 4 && !F._next), '(7) four choices, old choice forgotten');
+  ok(await c.evaluate(() => !document.getElementById('outSheet').hidden), '(7) after a failed attempt the choices are asked again'); ok(await c.evaluate(() => document.querySelectorAll('#outSheet [data-out]').length === 5 && !F._next), '(7) five choices (td4: «سایر»), old choice forgotten');
   await c.click('#outClose'); await W(200);
   await c.click('#saveBtn'); await W(1800);
   const d1 = JSON.parse(h.sql(`select data from plans where id='${p1}'`)[0].data || '{}'); ok(d1.h && d1.h.gen === 1 && d1.h.genN === 'ترمیم دو دندان', '(2) stored with the plan', d1.h);
