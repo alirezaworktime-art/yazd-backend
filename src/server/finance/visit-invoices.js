@@ -224,29 +224,29 @@ async function wkuForm(db, plan, day, x, W, oth, PL) {
   const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); });
   const nil = v => v === undefined || v === null || v === '';
   const FEEm = FEE, on1 = (u, l) => wkuOn(u, l, W[l.wk], FEEm), usedP = new Set(), TP0 = new Map(); /* F7: the plan-tariff price taken off a line, put back when no unit priced it */
-  (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LP[k] || {}, U0 = LG[k] || {}, fT = FEE[l.svc + '|' + l.payee] || 0;
+  (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LP[k] || {}, U0 = LG[k] || {}, fk = l.sp && CL.has(l.payee) && !CL.has(l.sp) ? String(l.sp) : l.payee /* td4: a clinic-income line's share is its doctor's */, fT = FEE[l.svc + '|' + fk] || 0;
     /* verifier round 4 (F7): a price that is exactly the suggestion's plan tariff (tp) of this work is no typed price — the page copies it from finSuggest;
        the units are priced from the ledger (a recorded unit keeps its amount) and a new unit at the plan tariff (wkNewP), never the tariff over a record */
     if (W[k] && W[k].tp && l.svc === W[k].svc /* round 5 (F8): only on the work's own service — a changed service keeps the typed price */ && !nil(l.price) && nil(l.amtFix) && Math.round(Number(String(l.price).replace(/[^0-9.]/g, ''))) === Math.round(Number(W[k].price))) { TP0.set(l, l.price); l.price = ''; }
     /* audit2 money W20 (owner policy P5): an unchanged line is unchanged money — a re-save (the list / Excel form; no share or a share / amount equal to the
        stored one sent) of a stored line of this person's form whose link (work + line key), service, payee and quantity did not change keeps the stored
        line's amount AND share exactly, whoever it pays; only a changed line is priced again from the ledger / the new-unit rule below */
-    if (old && !oA && nil(l.feeFix)) { const j = oL.findIndex((z, i) => !usedP.has(i) && z && z.wk === k && z.svc === l.svc && z.payee === l.payee && Number(z.qty) === wkQ(l.qty) && !!z.fee0 === !!l.fee0
+    if (old && !oA && nil(l.feeFix)) { const j = oL.findIndex((z, i) => !usedP.has(i) && z && z.wk === k && z.svc === l.svc && z.payee === l.payee && String(z.sp || '') === String(l.sp || '') /* td4: a clinic-income line's doctor */ && Number(z.qty) === wkQ(l.qty) && !!z.fee0 === !!l.fee0
         && (!l.wkl || !z.wkl || z.wkl === l.wkl) && (nil(l.price) || Number(l.price) === Number(z.price)) && (nil(l.amtFix) || Number(l.amtFix) === Number(z.amt)));
       /* audit2 money W27: a stored line still billing the record a cover took from it (pf.lx, xlAuto's lasting warning) whose price the accountant cleared
          (no price, no amount sent) is priced again from the units it holds now — exactly what the page shows; sent unchanged it keeps its stored money (P5) */
       const stale = j >= 0 && nil(l.price) && nil(l.amtFix) && (() => { const z = oL[j], on = N || [], U1 = LP[k] || {}, hl = wkuHL(me, z, j), X = on.filter(n => U1[n] && (wkLx(U1[n]) || {}).h === hl);
         return X.length > 0 && on.every(n => U1[n]) && on.reduce((t, n) => t + (X.includes(n) ? Number(wkLx(U1[n]).a) || 0 : Number(U1[n].amt) || 0), 0) === Number(z.amt); })();
       if (j >= 0 && stale) usedP.add(j);
-      else if (j >= 0) { usedP.add(j); const z = oL[j]; l.price = z.price; l.amtFix = z.amt; if (!l.fee0 && !CL.has(l.payee)) l.feeFix = z.fee; return; } }
+      else if (j >= 0) { usedP.add(j); const z = oL[j]; l.price = z.price; l.amtFix = z.amt; if (!l.fee0 && (!CL.has(l.payee) || (l.sp && !CL.has(l.sp)))) l.feeFix = z.fee; /* td4 review: a clinic-income line keeps its doctor's share too */ return; } }
     /* W10: the stored unit price sent back with a changed quantity (no amount sent) — the stored line was its recorded units, so it is no typed price */
     if (!nil(l.price) && nil(l.amtFix)) { const j = oL.findIndex((z, i) => !usedO.has(i) && OL[i] && z.wk === k && z.svc === l.svc && z.payee === l.payee && Number(z.price) === Number(l.price) && (!l.wkl || !z.wkl || z.wkl === l.wkl));
       if (j >= 0) { usedO.add(j); const z = oL[j], on = OL[j]; if (on.length && on.every(n => on1(U0[n], z)) && on.reduce((t, n) => t + (Number(U0[n].amt) || 0), 0) === Number(z.amt)) l.price = ''; } }
     let m = 0, ra = 0, rf = 0; const P = [];
-    N.forEach(n => { const r = on1(U[n], l); if (r) { m++; ra += r.a; rf += r.f; P.push(r.a); } else { const p0 = wkNewP(W[l.wk], l.svc, SVP); ra += p0; rf += fT; P.push(p0); } });
+    N.forEach(n => { const r = on1(U[n], l); if (r) { m++; ra += r.a; rf += fk !== l.payee && (Number(U[n].fee0) || String(U[n].sp || '') !== fk) ? fT : r.f; /* td4: a clinic-income unit's recorded share only for its own doctor (as xlAuto) */ P.push(r.a); } else { const p0 = wkNewP(W[l.wk], l.svc, SVP); ra += p0; rf += fT; P.push(p0); } });
     if (!m) { if (TP0.has(l)) l.price = TP0.get(l); return; } /* round 6 note: no recorded unit priced it — the plan tariff sent stays */ const q = N.length || 1;
     if (nil(l.price) && nil(l.amtFix)) { l.amtFix = ra; l.price = P.every(p => p === P[0]) ? P[0] : Math.round(ra / q); }
-    if (!l.fee0 && !CL.has(l.payee) && nil(l.feeFix)) l.feeFix = rf; }); }
+    if (!l.fee0 && (!CL.has(l.payee) || fk !== l.payee) && nil(l.feeFix)) l.feeFix = rf; }); }
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
    guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth AND its session (t:16@key), any other work by its
    service and the recorded session / log row it comes from (s:svc@key — wkb, the session's own save time; never its doctor or its place in the list).

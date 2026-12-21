@@ -393,7 +393,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
         if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
         if (!z || reprice) return;
         if (sl[i].price === undefined || sl[i].price === '' || (sl[i].tp && !useTp)) { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by finInvSave as before */
-        if (!z.fee0 && !l.fee0 && !cl.has(l.payee)) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one */ });
+        if (!z.fee0 && !l.fee0 && (!cl.has(l.payee) || (l.sp && String(l.sp) === String(z.sp || '')))) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one (td4: a clinic-income line, of the same doctor) */ });
     }
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
