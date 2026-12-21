@@ -680,9 +680,11 @@ async function finSuggest0__0(db, req) {
     const PD = {}, paidOn = async d => { if (PD[d] === undefined) { PD[d] = false; for (const v of (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(o.id, d).all()).results)
       if ((parse(v.lines, []) || []).some(l => l && /^آنکاوری/.test(String(l.name || '')) && !l.ci && !l.shOnly && Number(l.fee) > 0)) PD[d] = true; } return PD[d]; };
     for (const k of Object.keys(U).sort()) { const u = U[k]; if (!own.has(k) || !u || !u.at || tehranDay(u.at) !== day) continue; if (await paidOn(tehranDay(own.get(k).at))) continue;
-      const by = String(u.by || ''); if (!G.has(by)) G.set(by, []); G.get(by).push(k); }
-    const xu = byName('آنکاوری'); if (xu || M1D) G.forEach((K, by) => { const w = payee(by) || doc; out.push(Object.assign({ svc: xu ? xu.id : '', name: xu ? xu.name : 'آنکاوری', qty: K.length, payee: w ? w.id : '', price: 0, amtFix: 0, shOnly: 1,
-      why: 'سهم آنکاوری دندان ' + K.join('، ') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + wkH(day + '|' + normN(by)), wkp: wkP(by) }, M1D ? { wkc: normN('آنکاوری') } : {})); }); }
+      const rh = reimplantTeeth(own.get(k)).includes(k) ? 1 : 0, by = String(u.by || ''), g = rh + '|' + by; /* a re-implanted base: the half service's share (td3 #15) */
+      if (!G.has(g)) G.set(g, { by, rh, K: [] }); G.get(g).K.push(k); }
+    G.forEach(({ by, rh, K }) => { const nm = rh && byName(rhName('آنکاوری')) ? rhName('آنکاوری') : 'آنکاوری', xu = byName(nm); if (!xu && !M1D) return; const w = payee(by) || doc;
+      out.push(Object.assign({ svc: xu ? xu.id : '', name: xu ? xu.name : nm, qty: K.length, payee: w ? w.id : '', price: 0, amtFix: 0, shOnly: 1,
+        why: 'سهم آنکاوری دندان ' + K.join('، ') + (rh ? ' · کاشت مجدد' : '') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + wkH(day + '|' + normN(by) + (rh ? '|rh' : '')), wkp: wkP(by) }, M1D ? { wkc: normN(nm) } : {})); }); }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
      it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines (surgery/024),
      an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */
