@@ -31,9 +31,9 @@ try {
   await h.must('accountant', 'finSync', {});
   const L = lines(A), Un = L.filter(l => l.n === 'آنکاوری'); console.log('linesA', J(L.map(l => [l.n, l.q, l.price, l.fee, l.p]), 900));
   ok(Un.length === 1 && Un[0].q === 2 && Un[0].price === UNC && Un[0].amt === 2 * UNC, '#11 invoice: «آنکاوری» × 2 (cover bases only) at the plan tariff', Un);
-  ok(Un.length === 1 && Un[0].fee === 2 * FEE, '#11 the uncovery share × 2', Un);
+  ok(Un.length === 1 && Un[0].fee === 0 && Un[0].p === 'کلینیک', '#11 td4 #8: the uncovery × 2 is clinic income, no share on the surgery day (the doctor who uncovers gets it that day)', Un);
   const from = h.today(), dr = await h.must('manager', 'm1Rep', { op: 'drRep', from, to: from }); const DR = (dr.rows || []).filter(x => x.plan === A && x.svc === 'آنکاوری');
-  ok(DR.length && DR.reduce((a, x) => a + x.fee, 0) === 2 * FEE, '#11 «گزارش پزشکان»: uncovery share 2 × 200,000', DR);
+  ok(DR.length && DR.reduce((a, x) => a + x.fee, 0) === 0, '#11 «گزارش پزشکان»: no uncovery share on the surgery day (td4 #8)', DR);
   const tk = h.tasks(A).filter(t => t.kind === 'uncover'); ok(tk.length === 1 && J(tk[0].info.split(',').sort()) === J(['UR5', 'UR6']), '#11 uncovery booking: the 2 cover teeth only', tk.map(t => t.info));
   const st = stockKinds(A); ok(st.cover === 2 && st.heal === 2 && st.fix === 6, '#6 stock: 6 fixtures, 2 cover screws, 2 healings (custom healing and «none»: neither)', st);
   /* #9 the Excel reports name the base's choice: «آرشيو ايمپلنت» (finXl) and the visit form (finXlForm) */
@@ -43,7 +43,7 @@ try {
   /* B: the same session saved by a page before td4 (no ucv): uncovery on every base, as billed before */
   const nB = 'بیمار جلسه‌ی قدیمی', B = await mk(nB);
   r = await h.call('surgery', 'surgSave', body(B, nB, false)); ok(r.ok, 'B: old-shape session saved', r); await h.must('accountant', 'finSync', {});
-  const UB = lines(B).filter(l => l.n === 'آنکاوری'); ok(UB.length === 1 && UB[0].q === 6 && UB[0].amt === 6 * UNC && UB[0].fee === 6 * FEE, 'B: a session without ucv keeps «آنکاوری» × 6', UB);
+  const UB = lines(B).filter(l => l.n === 'آنکاوری'); ok(UB.length === 1 && UB[0].q === 6 && UB[0].amt === 6 * UNC && UB[0].fee === 0 && UB[0].p === 'کلینیک', 'B: a session without ucv keeps «آنکاوری» × 6 (clinic income, td4 #8)', UB);
   /* C: a re-implanted healing base: no half uncovery line for it; the 2 cover bases at full tariff */
   const nC = 'بیمار کاشت مجدد هیلینگ', C = await mk(nC);
   r = await h.call('surgery', 'surgSave', body(C, nC, true, 'UR4')); ok(r.ok, 'C: session with a re-implanted healing base saved', r); await h.must('accountant', 'finSync', {});
