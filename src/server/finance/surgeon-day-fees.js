@@ -36,9 +36,14 @@ const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
 /* #6 «سایر خدمات»: a line is one of them by its work id (…@<session>.o<row>) */
 const td2OthL = l => !!l && /@S[0-9a-z]+\.o\d+(#\d+)?$/.test(String(l.wk || ''));
 
+/* td4 #5 (owner, 2026-12-21): the amount typed in a row is the price of ONE unit (row.u = 1), the row costs count × amount (count = the row's «تعداد»
+   in othx, else its teeth, else 1). A row saved before td4 has no u: its amount stays the whole cost (old sessions bill as before). The patient cost, the
+   balance and the invoice line all use this rule. */
+const otherServiceCount = x => Math.max(1, Math.min(99, Number(x && x.n) || (x && Array.isArray(x.teeth) ? x.teeth.length : 0) || 1));
+const otherServiceRowTotal = (row, x) => { const a = Math.max(0, Math.round(Number(row && row.amt) || 0)); return row && row.u ? a * otherServiceCount(x) : a; };
 /* the rows of the sessions after the last finish (a surgery not finished): owed now; the finish puts them in the surgery difference */
 function td2OthOpen(sg) { const f = String((sg && sg.finishedAt) || ''); let a = 0;
-  for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || !Array.isArray(x.oth) || !(String(x.savedAt || x.at || '') > f)) continue; for (const y of x.oth.slice(0, 20)) a += Math.max(0, Math.round(Number(y && y.amt) || 0)); } return a; }
+  for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || !Array.isArray(x.oth) || !(String(x.savedAt || x.at || '') > f)) continue; const X = Array.isArray(x.othx) ? x.othx : []; x.oth.slice(0, 20).forEach((y, i) => { a += otherServiceRowTotal(y, X[i]); }); } return a; }
 
 /* #13 the doctor shares and the service prices of the clinic's Excel were seeded in rial; the seeds are in toman now (prosthesis/042, finance/048).
    td2Fee, once per database (kv td2fee, written in the same batch as the change): every fin_fee amount ÷10, except a row the manager typed in the

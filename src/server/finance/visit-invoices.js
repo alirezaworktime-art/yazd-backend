@@ -715,10 +715,10 @@ async function finSuggest0(db, req) { const r = await finSuggest0__0.apply(this,
     const byName = n => sv.results.find(x => normN(x.name) === normN(n)), payee = n => { const k = normN(n); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
     for (const ses of S) { const sk = wkSK(ses), X = Array.isArray(ses.othx) ? ses.othx : [];
       ses.oth.slice(0, 20).forEach((x, i) => { const t = String((x && x.t) || '').trim(), amt = Math.round(Number(x && x.amt) || 0); if (!t || !(amt > 0)) return; /* a row without an amount is free: nothing to bill */
-        const xx = X[i] && typeof X[i] === 'object' ? X[i] : {}, n = Math.max(1, Math.min(99, Number(xx.n) || (Array.isArray(xx.teeth) ? xx.teeth.length : 0) || 1));
-        const nm = (t.startsWith(M45_GD) && byName(PK1_SVC) ? PK1_SVC : byName(t) ? byName(t).name : TD2_MISC), x0 = byName(nm), q = amt % n === 0 ? n : 1;
+        const xx = X[i] && typeof X[i] === 'object' ? X[i] : {}, n = otherServiceCount(xx);
+        const nm = (t.startsWith(M45_GD) && byName(PK1_SVC) ? PK1_SVC : byName(t) ? byName(t).name : TD2_MISC), x0 = byName(nm), q = x.u || amt % n === 0 ? n : 1; /* td4 #5: a unit-priced row: n × the typed amount; an older row: its total split when it divides */
         const who = payee(xx.doc) || payee(ses.by) || payee(s.surgeon) || payee(TD2_SURG0) || payee(h.doc);
-        r.lines.push({ svc: x0 ? x0.id : '', name: x0 ? x0.name : nm, qty: q, price: amt / q, tp: 1 /* the amount typed on the surgery day, priced like a plan tariff */, payee: who ? who.id : '',
+        r.lines.push({ svc: x0 ? x0.id : '', name: x0 ? x0.name : nm, qty: q, price: x.u ? amt : amt / q, tp: 1 /* the amount typed on the surgery day, priced like a plan tariff */, payee: who ? who.id : '',
           why: 'سایر خدمات: ' + tcut(t, 60) + (q !== n ? ' (' + n + ' عدد)' : '') + (Array.isArray(xx.teeth) && xx.teeth.length ? ' (' + xx.teeth.slice(0, 16).join('، ') + ')' : ''), wkb: sk + '.o' + i, wkp: normN(xx.doc || ses.by || ''), wkc: normN(nm) }); }); }
   } catch (e) { console.error('td2 oth', e && e.message); } return r; }
 async function finInvCalc(db, x) {

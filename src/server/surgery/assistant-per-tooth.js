@@ -36,7 +36,7 @@ async function surgSave__0(db, req) {
   catch (e) { console.error('m42e clock', e && e.message); }
   /* m31: «oth» — other treatments of the session, at most 20 rows { t, amt } */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.oth !== undefined) {
-    const L = (Array.isArray(ses.oth) ? ses.oth : []).slice(0, 200).map(o => { const t = tcut(String((o && o.t) || '').trim(), 80), raw = toEnD(String(o && o.amt != null ? o.amt : '')).trim(), n = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? { t, amt: Number.isFinite(n) && n > 0 && n <= 1e10 ? n : 0 } : null; }).filter(Boolean).slice(0, 20);
+    const L = (Array.isArray(ses.oth) ? ses.oth : []).slice(0, 200).map(o => { const t = tcut(String((o && o.t) || '').trim(), 80), raw = toEnD(String(o && o.amt != null ? o.amt : '')).trim(), n = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(n) && n > 0 && n <= 1e10 ? n : 0 }, o.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); /* td4 #5: u = the amount is one unit's */
     if (L.length) ses.oth = L; else delete ses.oth; } } catch (e) { console.error('m31 surgSave', e && e.message); if (req && req.session) delete req.session.oth; }
   /* fix7b: A9 every fixture needs brand, diameter and length; A3 a prosthesis record without a stage is put aside while the session is stored; the open
      uncovering / impression tasks as they are now */
