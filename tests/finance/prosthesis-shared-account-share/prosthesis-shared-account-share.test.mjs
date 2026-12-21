@@ -1,7 +1,6 @@
 // prosthesis-shared-account-share.test.mjs (server): td4 owner rule — a prosthesis step (impression, try-in, delivery) recorded with the shared doctor
 // account goes to the file's prosthesis doctor (the doctor the file was handed to, else settings prosDoc, else «د. مرتضی پور»), never the plan's
-// surgeon: invoice line (clinic income, share sp), «گزارش پزشکان», payee statement; a personal doctor keeps his own share; and the one-time rebuild moves
-// an old automatic invoice that paid the surgeon. Run: WORKER=<bundle> node prosthesis-shared-account-share.test.mjs
+// surgeon: invoice line (clinic income, share sp), «گزارش پزشکان», payee statement; a personal doctor keeps his own share. Run: WORKER=<bundle> node prosthesis-shared-account-share.test.mjs
 import { start, uuid, REC, PW } from '../../harness/audit/A.mjs';
 import { spawn } from 'node:child_process'; import path from 'node:path';
 const W = ms => new Promise(r => setTimeout(r, ms));
@@ -41,16 +40,6 @@ try {
   const dr = await h.must('manager', 'm1Rep', { op: 'drRep', from: d, to: d }), DA = (dr.rows || []).filter(x => x.plan === A && x.fee);
   ok(DA.length && DA.every(x => /مرتضی/.test(x.doc)) && DA.reduce((a, x) => a + x.fee, 0) === 600000, '«گزارش پزشکان»: A\'s share under مرتضی پور', DA);
   const st = await h.must('accountant', 'finPayee', { pid: mp, from: d, to: d }); ok((st.rows || []).some(r => r.svc === 'قالبگیری پایه' && Number(r.fee) === 600000), 'payee statement of مرتضی پور lists it', st.rows);
-  /* the one-time rebuild: A's invoice recorded the old way (share on the surgeon) */
-  const iv = h.sql(`select id, lines, total from fin_inv where plan='${A}' and st='ok' and day='${d}' and by='خودکار'`)[0], L0 = JSON.parse(iv.lines);
-  L0.forEach(l => { if (l.name === 'قالبگیری پایه') { l.payee = alv; l.pname = 'د.علوی کیا'; delete l.sp; delete l.spn; delete l.ci; l.fee = l.feeNet = 2 * 999000; } });
-  h.sql(`update fin_inv set lines='${JSON.stringify(L0).replace(/'/g, "''")}' where id='${iv.id}'`); h.sql(`update wk_unit set payee='${alv}', fee=999000, fee0=0 where plan='${A}' and svc='${I.id}'`); h.sql(`delete from kv where k='td4ci'`);
-  ok(lines(A, d).some(l => l.n === 'قالبگیری پایه' && /علوی/.test(l.p)), 'A: old-shape invoice (the surgeon paid)');
-  h.stop(); await W(1500); const call = await boot(); await call(null, 'ping');
-  for (let i = 0; i < 60; i++) { const v = JSON.parse((h.sql(`select v from kv where k='td4ci'`)[0] || {}).v || 'null'); if (v && v.st === 'done') break; await W(1000); if (i % 5 === 4) await call(null, 'ping'); }
-  const RA = lines(A, d).filter(l => l.n === 'قالبگیری پایه'), iv2 = h.sql(`select total from fin_inv where id='${iv.id}'`)[0] || h.sql(`select total from fin_inv where plan='${A}' and st='ok' and day='${d}' and by='خودکار'`)[0];
-  ok(RA.length === 1 && /مرتضی/.test(RA[0].sp) && RA[0].fee === 600000 && RA[0].p === 'کلینیک', 'rebuild: the share moves from the surgeon to مرتضی پور', RA);
-  ok(iv2 && Number(iv2.total) === Number(iv.total), 'rebuild: the invoice total unchanged', { before: iv.total, after: iv2 && iv2.total });
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 try { p && p.kill(); } catch (e) { } try { h.stop(); } catch (e) { }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

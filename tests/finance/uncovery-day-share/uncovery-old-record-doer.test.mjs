@@ -19,13 +19,15 @@ const lines = (id, day) => { const pn = PN(), L = []; for (const v of h.sql(`sel
 const lnF = L => L.map(l => Object.assign({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, amtFix: l.amt, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk || '' }, l.wkl ? { wkl: l.wkl } : {}, l.sp ? { sp: l.sp } : {}, l.ci ? { ci: 1 } : {}, l.shOnly ? { shOnly: 1 } : {}));
 try {
   const alv = PID('علوی'), sad = PID('صادقی'); let r;
-  /* E: plan doctor صادقی; an old uncovery record by reception (no appointment) → rebuild of that day */
+  /* E: plan doctor صادقی; an uncovery record by reception (no appointment) → a re-save of that day */
   const U = SV('آنکاوری'); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000),('${U.id}','${sad}',250000)`);
   const nE = 'بیمار آنکاوری قدیمی منشی', E = await mk(nE, d => { d.h.doc = 'دکتر صادقی'; }); const qE = body(E, nE); Object.keys(qE.session.imp).forEach(k => { qE.session.imp[k] = Object.assign({}, qE.session.imp[k], { ht: 'cover' }); });
   r = await h.call('surgery', 'surgSave', qE); ok(r.ok, 'E: surgery saved', r);
   await h.travel(1); const d1 = h.today(), at = new Date(Date.now() + h.off() * 864e5).toISOString();
   const pr = JSON.parse(h.sql(`select pros from plans where id='${E}'`)[0].pros || '{}'); pr.unc = {}; Object.keys(qE.session.imp).forEach(k => { pr.unc[k] = { at, by: 'منشی' }; });
   h.sql(`update plans set pros='${JSON.stringify(pr).replace(/'/g, "''")}' where id='${E}'`);
+  h.sql('CREATE TABLE IF NOT EXISTS unc_rec (plan TEXT, tooth TEXT, life TEXT, day TEXT, by TEXT, src TEXT, at TEXT, PRIMARY KEY (plan, tooth, life))');
+  Object.keys(qE.session.imp).forEach(k => h.sql(`insert or ignore into unc_rec (plan, tooth, life, day, by, src, at) values ('${E}','${k}','${qE.session.at}','${d1}','منشی','unc','${at}')`));
   r = await h.call('accountant', 'finXlWork', { op: 'add', plan: E, day: d1, svc: h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic')`)[0].id, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, 'E: a rebuild of the uncovery day', r);
   const SE = lines(E, d1).filter(l => l.sh); console.log('E', J(SE));
   ok(SE.length === 1 && /علوی/.test(SE[0].sp), 'E: reception, no appointment → the default surgeon (not the plan doctor صادقی)', SE);

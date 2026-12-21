@@ -27,6 +27,8 @@ try {
   const dE = h.today(), iv = h.sql(`select id, lines from fin_inv where plan='${E}' and st='ok'`)[0], L0 = JSON.parse(iv.lines); let nU = 0;
   L0.forEach(l => { if (l.name === 'آنکاوری') { nU = Number(l.qty); l.payee = alv; l.pname = 'د.علوی کیا'; l.fee = l.feeNet = nU * 200000; delete l.ci; delete l.sp; delete l.spn; } });
   h.sql(`update fin_inv set by='حسابدار', lines='${JSON.stringify(L0).replace(/'/g, "''")}' where id='${iv.id}'`); ok(nU === 2, 'E: the kept day paid the surgeon 2 uncovery shares', L0.map(l => [l.name, l.qty, l.fee]));
+  /* td4 (owner): E's surgery was recorded before the release (kv td4from): its session is moved before it — a base placed then had its share paid with the surgery */
+  { const sg = JSON.parse(h.sql(`select surg from plans where id='${E}'`)[0].surg); sg.sessions.forEach(s => { s.at = new Date(Date.parse(s.at) - 3 * 864e5).toISOString(); }); h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${E}'`); }
   /* F: a re-implant session (rh) with the re-implanted base UR6 and LR6, both covered */
   const nF = 'بیمار آنکاوری کاشت مجدد', F = await mk(nF); const qF = body(F, nF); qF.session.rh = 1; qF.session.imp.UR6 = Object.assign({}, qF.session.imp.UR6, { rs: 'redo', ri: 1, rp: 0 });
   r = await h.call('surgery', 'surgSave', qF); ok(r.ok, 'F: re-implant surgery saved', r);
@@ -35,7 +37,7 @@ try {
   /* E uncovered by reception, no appointment: the doctor is the default surgeon (6) — and no second share (3) */
   r = await uncover(E, ''); ok(r.ok, 'E: uncovered (reception closes the task, no appointment)', r);
   const uE = unc(E); ok(Object.keys(uE).length === 2 && Object.values(uE).every(u => /علوی/.test(u.by)), '6: no doctor recorded → the default surgeon, never «منشی»', uE);
-  const LE = lines(E, d1).filter(l => l.n.startsWith('آنکاوری')); ok(!LE.some(l => l.fee > 0), '3: the surgery day already paid those bases: no uncovery share again', LE);
+  const LE = lines(E, d1).filter(l => l.n.startsWith('آنکاوری')); ok(!LE.some(l => l.fee > 0), '3: a base placed before the release (its share paid with the surgery): no uncovery share again', LE);
   /* F uncovered by صادقی (appointment): the re-implanted base at the half share, the other full */
   r = await uncover(F, 'دکتر صادقی'); ok(r.ok, 'F: uncovered by دکتر صادقی', r);
   const LF = lines(F, d1).filter(l => l.sh); console.log('F', J(LF));

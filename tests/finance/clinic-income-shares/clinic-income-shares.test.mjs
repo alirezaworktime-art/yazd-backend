@@ -81,20 +81,20 @@ try {
   { const sg0 = await h.must('accountant', 'finSuggest', { id: C, day: h.today() }); const LC = (sg0.lines || []).filter(l => l.name === 'قالبگیری پایه');
     ok(LC.length === 1 && LC[0].payee === PID('کلینیک') && LC[0].sp === sad && LC[0].ci === 1, 'C: suggested «قالبگیری پایه» is the clinic\'s, the share to صادقی who took it', LC);
   }
-  /* D: one-time rebuild — an automatic invoice recorded the old way (pontic line to the surgeon), and one patient with a manual invoice that day */
+  /* D (owner, 2026-12-21: no rebuild of the past): a day billed before the release (kv td4from) in the old shape — the pontic line to the surgeon with
+     his share — stays exactly as billed when that day is billed again (the accountant adds a day work) */
   const nD = 'بیمار پونتیک قدیمی', D = await mk(nD); const qD = body(D, nD, true); qD.session.s.ext.sel = []; qD.session.st = {}; qD.session.s.pon = Object.assign({}, qD.session.s.pon, { sel: ['UR4'] });
   r = await h.call('surgery', 'surgSave', qD); ok(r.ok, 'D: surgery with 1 pontic saved', r);
-  const inv = h.sql(`select id, lines, total from fin_inv where plan='${D}' and st='ok' and by='خودکار'`)[0]; const L0 = JSON.parse(inv.lines);
-  L0.forEach(l => { if (l.name === 'پوینتیک') { l.payee = alv; l.pname = 'د.علوی کیا'; delete l.sp; delete l.spn; delete l.ci; l.fee = 0; l.feeNet = 0; } });
-  h.sql(`update fin_inv set lines='${JSON.stringify(L0).replace(/'/g, "''")}' where id='${inv.id}'`); h.sql(`update wk_unit set payee='${alv}', fee=0, fee0=0 where plan='${D}' and svc='${SV('پوینتیک').id}'`);
-  h.sql(`delete from kv where k='td4ci'`);
-  ok(lines(D).some(l => l.n === 'پوینتیک' && /علوی/.test(l.p) && !l.sp), 'D: the old-shape invoice (line to the surgeon)', lines(D));
-  h.stop(); await W(1500); let call = await boot(); await call(null, 'ping');
-  for (let i = 0; i < 60; i++) { const v = JSON.parse((h.sql(`select v from kv where k='td4ci'`)[0] || {}).v || 'null'); if (v && v.st === 'done') break; await W(1000); if (i % 5 === 4) await call(null, 'ping'); }
-  const kv = JSON.parse((h.sql(`select v from kv where k='td4ci'`)[0] || {}).v || 'null'); ok(kv && kv.st === 'done' && kv.done >= 1 && kv.failed === 0 && /td4 clinic income rebuild: days/.test(log), 'D: the one-time rebuild ran (kv td4ci, logged)', { kv, log: log.slice(-300) });
-  const PD = lines(D).filter(l => l.n === 'پوینتیک'); const inv2 = h.sql(`select total from fin_inv where plan='${D}' and st='ok' and by='خودکار'`)[0];
-  ok(PD.length === 1 && PD[0].p === 'کلینیک' && /علوی/.test(PD[0].sp) && PD[0].fee === 400000, 'D: rebuilt: the clinic\'s line, the surgeon\'s share from the table', PD);
-  ok(inv2 && Number(inv2.total) === Number(inv.total), 'D: the invoice total is unchanged', { before: inv.total, after: inv2 && inv2.total });
-  const kv1 = h.sql(`select v from kv where k='td4ci'`)[0].v; call = await boot(); await call(null, 'ping'); await W(2000); ok(h.sql(`select v from kv where k='td4ci'`)[0].v === kv1, 'D: a second restart does not run it again', kv1);
+  const inv = h.sql(`select id, day, lines, total from fin_inv where plan='${D}' and st='ok' and by='خودکار'`)[0]; const L0 = JSON.parse(inv.lines);
+  L0.forEach(l => { if (l.name === 'پوینتیک') { l.payee = alv; l.pname = 'د.علوی کیا'; delete l.sp; delete l.spn; delete l.ci; l.fee = 400000; l.feeNet = 400000; } });
+  h.sql(`update fin_inv set lines='${JSON.stringify(L0).replace(/'/g, "''")}' where id='${inv.id}'`); h.sql(`update wk_unit set payee='${alv}', fee=400000, fee0=0, sp=null where plan='${D}' and svc='${SV('پوینتیک').id}'`);
+  const tf = h.sql(`select v from kv where k='td4from'`)[0].v; h.sql(`update kv set v='9999-12-31' where k='td4from'`); /* the release is after this day */
+  fee('پوینتیک', alv, 500000); /* the share table changed since */
+  const ws = h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic') and name like '%ویزیت%'`)[0]?.id || h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic')`)[0].id;
+  r = await h.call('accountant', 'finXlWork', { op: 'add', plan: D, day: inv.day, svc: ws, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, 'D: the old day billed again (a day work added)', r);
+  const PD = lines(D).filter(l => l.n === 'پوینتیک');
+  ok(PD.length === 1 && /علوی/.test(PD[0].p) && !PD[0].sp && PD[0].fee === 400000, 'D: the old day stays as billed — the surgeon\'s line with his recorded share', PD);
+  ok(PD.length === 1 && PD[0].amt === Number(L0.find(l => l.name === 'پوینتیک').amt), 'D: the pontic amount unchanged', { PD, L0: L0.filter(l => l.name === 'پوینتیک') });
+  h.sql(`update kv set v='${tf}' where k='td4from'`);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 if (p) p.kill(); await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

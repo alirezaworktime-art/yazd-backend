@@ -279,12 +279,12 @@ async function uncoveryDoer(db, plan, by, day) {
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg);
   /* td4 review: one uncovery per base and life — a base already uncovered in its current life (on any day) keeps its first record; a re-implant is a
-     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), written once — a life whose old-shape share stays on the surgery
-     day already has one (uncRecs, before this uncovery), so it gets no second */
-  const td = tehranDay(), now = nowIso(), life = k => (uncLifeAt(L, k, now) || {}).life; await uncRecs(db, o, pr, sg);
+     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), only for a life placed from td4from on (an older one was paid with
+     its surgery) */
+  const td = tehranDay(), now = nowIso(), life = k => (uncLifeAt(L, k, now) || {}).life, F = await td4From(db);
   const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter((v, i, a) => a.indexOf(v) === i && life(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= life(v))); if (!T.length) return;
-  const doer = await uncoveryDoer(db, o.id, by, td);
-  await db.batch(T.map(k => uncRecPut(db, o.id, k, life(k), td, doer, 'unc')));
+  const doer = await uncoveryDoer(db, o.id, by, td), NW = T.filter(k => String(life(k)) >= F);
+  if (NW.length) { await uncRecInit(db); await db.batch(NW.map(k => uncRecPut(db, o.id, k, life(k), td, doer))); }
   pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; }); /* the page's «uncovered» mark (the latest life) */
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);

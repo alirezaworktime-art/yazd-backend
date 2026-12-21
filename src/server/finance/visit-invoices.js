@@ -677,12 +677,9 @@ async function finSuggest0__0(db, req) {
   }
   /* td4 #8: the doctor who uncovered gets his uncovery share on that day; the patient paid the uncovery with the surgery (clinic income), so this line
      has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). td4 review: read ONLY from the uncovery-share record
-     (one per base and life, finance/surgeon-day-fees.js) of this day — an old-shape share kept on the surgery day (src 'surg') is paid here once its
-     day is billed again, unless a person's form of the day still holds that old line */
-  { const G = new Map(), R = (await uncRecs(db, o, pr, sg)).filter(r => r.day === day), L = uncLives(sg);
-    const formOld = R.some(r => r.src === 'surg') && (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(o.id, day).all()).results
-      .some(v => (parse(v.lines, []) || []).some(l => l && /^آنکاوری/.test(String(l.name || '')) && !l.ci && !l.shOnly && Number(l.fee) > 0));
-    for (const r of R.sort((a, b) => a.tooth < b.tooth ? -1 : a.tooth > b.tooth ? 1 : 0)) { const x = L.find(z => z.k === r.tooth && z.life === r.life); if (!x || (r.src === 'surg' && formOld)) continue;
+     of this day (one per base and life, finance/surgeon-day-fees.js) */
+  { const G = new Map(), R = await uncRecsOn(db, o.id, day), L = uncLives(sg);
+    for (const r of R.sort((a, b) => a.tooth < b.tooth ? -1 : a.tooth > b.tooth ? 1 : 0)) { const x = L.find(z => z.k === r.tooth && z.life === r.life); if (!x) continue;
       const rh = reimplantTeeth(x.ses).includes(r.tooth) ? 1 : 0, by = String(r.by || ''), g = rh + '|' + by; /* a re-implanted base: the half service's share (td3 #15) */
       if (!G.has(g)) G.set(g, { by, rh, K: [] }); G.get(g).K.push(r.tooth); }
     G.forEach(({ by, rh, K }) => { const nm = rh && byName(rhName('آنکاوری')) ? rhName('آنکاوری') : 'آنکاوری', xu = byName(nm); if (!xu && !M1D) return; const w = payee(by) || surgeon0;
