@@ -259,9 +259,13 @@ async function apptSet(db, req) {
 }
 /* td4 (owner, 2026-12-21): the prosthesis doctor of a file — a prosthesis step recorded by the shared doctor account (no personal doctor) takes its share
    here: the doctor the file was handed to (pr.pdoc, with reason and history), else settings prosDoc, else the clinic default (as the page: PROSDOC());
-   never the plan's surgeon. payee: name → fin_payee row or null. */
+   never the plan's surgeon. payee: name → fin_payee row or null. at: the session's time — the doctor in force then (pr.pdocs, each hand-over with its
+   time): a later hand-over never moves an earlier day's share; before the first hand-over the clinic's prosthesis doctor; a file with a hand-over
+   but no history (pdocs) keeps pdoc. */
 const PROS_DOC0 = 'د. مرتضی پور';
-const prosthesisDoctorOf = (pr, s0, payee) => payee(pr && pr.pdoc && pr.pdoc.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null;
+const prosthesisDoctorOf = (pr, s0, payee, at) => { const H = pr && Array.isArray(pr.pdocs) && pr.pdocs.length ? pr.pdocs.filter(x => x && x.name) : null, t = String(at || '');
+  const cur = H ? (t ? H.filter(x => !x.at || String(x.at) <= t).pop() : H[H.length - 1]) : pr && pr.pdoc;
+  return payee(cur && cur.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null; };
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Map(); (sg.sessions || []).forEach(s => { if (s) Object.keys(s.imp || {}).forEach(k => { const t = String(s.at || ''); if (!all.has(k) || t > all.get(k)) all.set(k, t); }); });
@@ -344,12 +348,12 @@ async function finSuggest(db, req) {
     const S = (pr && Array.isArray(pr.sess) ? pr.sess : []).filter(s => s && s.ty && PK4_TY[s.ty] && tehranDay(s.at) === day); if (!S.length) break pk4;
     const old = new Set(['قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'تحویل مجدد پایه', 'تحویل مجدد پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت']);
     const lines = (r.lines || []).filter(l => !old.has(l.name) && !/#pk4/.test(String(l.why || '')));
-    const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await settings(db), h = (parse(o.data, {}) || {}).h || {};
+    const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await settings(db);
     const payee = n => { const k = normN(n); return k ? pe.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    const clinic = pe.find(p => p.kind === 'clinic'), docDef = prosthesisDoctorOf(pr, s0, payee) /* td4: never the plan's surgeon */, M4 = day >= await m1From(db); /* audit2 money W7 */
-    for (const s of S) { const who = payee(s.by) || docDef, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
+    const clinic = pe.find(p => p.kind === 'clinic'), M4 = day >= await m1From(db); /* audit2 money W7 */
+    for (const s of S) { const who = payee(s.by) || prosthesisDoctorOf(pr, s0, payee, s.at) /* td4: the shared account → the prosthesis doctor of that day */, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
       const why = PK4_TY[s.ty] + (Object.keys(pt).length ? ' | ' + pk4Roles(pt) : '') + (s.redo ? ' | مجدد' : '') + (s.cem ? ' | چسب ' + (PK4_CEM[s.cem] || s.cem) : '') + ' | ' + tag;
-      const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || docDef) : null;
+      const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || prosthesisDoctorOf(pr, s0, payee, first.at)) : null;
       const push = async (name, qty, rule) => { if (!qty) return; const sv = await pk4Svc(db, name, 'p', rule); const l = { svc: sv.id, name: sv.name, qty, payee: who ? who.id : '', why, wkb: 'P' + wkH(s.at || s.dk || ''), wkp: typeof s.by === 'string' ? normN(s.by) : '' }; if (M4) l.wkc = normN(name); /* audit2 money W7 */ /* audit2 money W1 R2: the session's own key */ if (rule === 'clinic') l.init = (init || who || clinic || {}).id || ''; if (s.amt) { l.price = Math.round(s.amt / qty); l.amtFix = s.amt; } if (s.redo && !(s.re2 && s.amt)) { l.price = 0; l.amtFix = 0; l.fee0 = 1; } lines.push(l); };
       if (s.ty === 'impr' || s.ty === 'deliv' || s.ty === 'deliv2') { if (s.amt) await push(N[0], Math.max(1, na) , 'doctor'); else { await push(s.redo ? N[2] : N[0], Math.max(1, na), s.redo ? 'clinic' : 'doctor'); await push(s.redo ? N[3] : N[1], np, s.redo ? 'clinic' : 'doctor'); } }
       else await push(N[0], 1, 'doctor'); }
