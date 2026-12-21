@@ -33,6 +33,22 @@ try { M1_ARC_NM.ext = TD2_EXT; M1_ARC_NM.ext2 = TD2_EXT; M1_ARC_NM.ext3 = TD2_EX
 try { M14_SVC.io_heal = TD1_HL; } catch (e) { }
 /* #5 pontic is clinic income: its doctor share comes only from the manager's share table */
 const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
+/* td4 #8 (owner, 2026-12-21): pontic, crowns (the impression / try-in / delivery steps of the crown), uncovery and healing are clinic income — the
+   invoice line is the clinic's (payee «کلینیک», l.ci = 1) and the doctor who did the work gets his share apart (l.sp), from the manager's share table
+   (fin_fee of the service for him; none → 0), on the day he did it. Uncovery: the patient pays it with the surgery (a clinic line with no share); the
+   doctor who uncovered gets his share on the uncovery day (a share-only line without an amount, shOnly). Re-implant half services follow their base. */
+const CLINIC_INCOME_SVC = [TD2_PON, 'آنکاوری', 'هیلینگ امانی', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک', 'تحویل پایه', 'تحویل پوینتیک',
+  'تحویل مجدد پایه', 'تحویل مجدد پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
+const clinicIncomeBase = n => normN(String(n || '').split(' · کاشت مجدد')[0]);
+const clinicIncomeService = n => { const k = clinicIncomeBase(n); return !!k && CLINIC_INCOME_SVC.some(x => normN(x) === k); };
+/* the suggested lines of a day (finSuggest, after the work ids are set): each clinic-income line goes to the clinic, its doctor to l.sp */
+function clinicIncomeLines(lines, pe) { const P = pe || [], clinic = P.find(p => p.kind === 'clinic'); if (!clinic) return lines;
+  const byName = n => { const k = normN(n); return k ? P.find(p => p.kind !== 'clinic' && normN(p.name) === k) || P.find(p => p.kind !== 'clinic' && k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name)))) || null : null; };
+  for (const l of (lines || [])) { if (!l || !clinicIncomeService(l.name)) continue; const p = P.find(x => x.id === l.payee), unc = clinicIncomeBase(l.name) === normN('آنکاوری');
+    let w = p && p.kind !== 'clinic' ? p : null; if (!p && !unc) w = byName(l.wkp) || byName(td2Surg()); /* healing: the doctor of the session */
+    if (unc && !l.shOnly && /^آنکاوری( · کاشت مجدد|$)/.test(String(l.why || ''))) w = null; /* the uncovery charged with the surgery session: its share is the uncovering doctor's, on that day */
+    l.payee = clinic.id; l.ci = 1; if (w) { l.sp = w.id; if (!l.init) l.init = w.id; } else delete l.sp; }
+  return lines; }
 /* #6 «سایر خدمات»: a line is one of them by its work id (…@<session>.o<row>) */
 const td2OthL = l => !!l && /@S[0-9a-z]+\.o\d+(#\d+)?$/.test(String(l.wk || ''));
 

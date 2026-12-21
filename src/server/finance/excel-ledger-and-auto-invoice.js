@@ -59,7 +59,8 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
     /* audit2 money W7: a work without a service row (sug.wkMiss, or a line left without one) is never billed silently — a lasting warning below */
     const MISS = (sug.wkMiss || []).slice(); (sug.lines || []).forEach(l => { if (l && l.qty > 0 && !l.svc) MISS.push({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }); });
-    const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), sl0 = sl.slice(), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.tp && l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff (tp) of a new line */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref }));
+    const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), sl0 = sl.slice(), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.tp && l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff (tp) of a new line */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref,
+      ...(l.sp ? { sp: l.sp } : {}), ...(l.ci ? { ci: 1 } : {}), ...(l.shOnly ? { shOnly: 1, price: 0, amtFix: 0 } : {}) })); /* td4 #8: a clinic-income line and its doctor's share (sp); a share-only line has no amount */
     const ex = (await db.prepare(`SELECT id, no, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw, cd FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.filter(v => v.by !== 'خودکار');
     /* which recorded line is which: the work link (wk) first, else a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
@@ -320,7 +321,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
            work resolves to when that is another row (wkns: a replaced row) at today's tariff and share; only when no active row resolves (wkna without
            wkns) is it kept off the invoice (MISS). One line per row, the recorded row first — usually one line, as before. A typed / server-priced line
            (pk1 guide, pk2, pk4, a typed price) keeps the W8 rule (one row). */
-        const typed = wkTyped(sl[i]), ns = !typed && sl[i].wkns && SVP[sl[i].wkns] !== undefined ? sl[i].wkns : '', fx = !l.fee0 && !pe0.has(l.payee), G = [], gOf = sv => G.find(g => g.svc === sv) || (G.push({ svc: sv, idx: [], P: [], ra: 0, rf: 0, rec: 0 }), G[G.length - 1]);
+        const typed = wkTyped(sl[i]), ns = !typed && sl[i].wkns && SVP[sl[i].wkns] !== undefined ? sl[i].wkns : '', fk = l.sp && pe0.has(l.payee) ? l.sp : l.payee /* td4 #8: whose share */, fx = !l.fee0 && !pe0.has(fk), G = [], gOf = sv => G.find(g => g.svc === sv) || (G.push({ svc: sv, idx: [], P: [], ra: 0, rf: 0, rec: 0 }), G[G.length - 1]);
         const same = u => !!u && Number(u.n) >= 1 && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!typed && !!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         /* audit2 money W13 (verifier R1): a recorded unit whose person was corrected in the session (another payee on the same work, same recorded
            service) keeps its recorded amount — the patient's bill never changes by a correction — and takes the new person's share (W6), his own
@@ -333,15 +334,15 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
         if (useTp && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && Number(u.n) >= 1 && u.svc === l.svc && u.payee === l.payee && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
         let blk = 0; gOf(l.svc);
         for (const n of AA) { const u = U[n];
-          if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = wkPfK(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (wkPfK) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + l.payee] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
+          if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = wkPfK(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (wkPfK) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
             Object.assign(u, { payee: l.payee, wkp: typeof l.wkp === 'string' ? l.wkp : null, init: l.init || '', fee: f, pf: wkPfS(P, k, l.payee, f) || '' }); LZ.push(rowSt(k, n)); }
-          else if (same(u)) { const g = gOf(u.svc); if (!reprice) { g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + l.payee] || 0 : Number(u.fee) || 0; g.P.push(Number(u.amt) || 0); g.rec++; } else { g.idx.push(n); g.P.push(PRC(u.svc)); } }
+          else if (same(u)) { const g = gOf(u.svc); if (!reprice) { g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : Number(u.fee) || 0; g.P.push(Number(u.amt) || 0); g.rec++; } else { g.idx.push(n); g.P.push(PRC(u.svc)); } }
           else if (ns) { const g = gOf(ns); g.idx.push(n); g.P.push(PRC(ns)); }
           else if (sl[i].wkna && !(reprice && u)) blk++; else { const g = gOf(l.svc); g.idx.push(n); g.P.push(PRC(l.svc)); } }
         if (blk) MISS.push({ wk: k, wkn: l.wkn || sl[i].wkn || l.name || '', qty: blk });
         const GL = G.filter(g => g.P.length), az = auto ? (parse(auto.lines, []) || []).find(z => z && z.wk === k) : null;
         const out = GL.map((g, j) => { const m = g.svc === l.svc ? l : Object.assign({}, l, { svc: g.svc }), sv = g.svc === l.svc ? sl[i] : Object.assign({}, sl[i], { svc: g.svc, wkv: g.svc === sl[i].wkcur ? 0 : g.rec ? 1 : 2 });
-          m.qty = g.P.length; const own = !reprice && !typed && !(/^svpk/.test(g.svc) && g.idx.length), fT = FEE[g.svc + '|' + l.payee] || 0;
+          m.qty = g.P.length; const own = !reprice && !typed && !(/^svpk/.test(g.svc) && g.idx.length), fT = FEE[g.svc + '|' + fk] || 0;
           if (own) { m.amtFix = g.ra + g.idx.reduce(a => a + PRC(g.svc), 0); m.price = g.P.every(x => x === g.P[0]) ? g.P[0] : Math.round(m.amtFix / (Number(m.qty) || 1)); }
           if (!reprice && fx) m.feeFix = g.rf + g.idx.length * fT;
           if (az && !az.ref) delete m.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */

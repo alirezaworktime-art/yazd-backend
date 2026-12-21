@@ -451,7 +451,7 @@ function wkSvcChg(z, U, w, SN, SP) { if (!z || !w || !z.svc || !w.svc || z.svc =
 /* td1 #15 (merge): the price of a NEW unit of work s (its suggestion line) on service sv — the patient's plan tariff when the line carries one (tp),
    else today's list price; every path that records a new unit (automatic invoice, cover, a person's form) uses it, so they agree */
 const wkNewP = (s, sv, SVP) => s && s.tp && s.svc === sv && Number(s.price) > 0 ? Math.round(Number(s.price)) : (Number(SVP[sv]) || 0);
-const wkTyped = l => !!l && !l.tp && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')));
+const wkTyped = l => !!l && (!!l.shOnly /* td4 #8: a share-only line has no amount */ || (!l.tp && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')))));
 /* audit2 money W7 (fa1-d; a recorded work never depends on the service catalog): on a day >= m1from, after wkTag, the service row of every line with a
    work code (wkc) is chosen in this order — (1) the service its units were recorded with (W8: the unit ledger wk_unit, same id and code; a day recorded
    before the ledger: its recorded automatic line, the live automatic invoice first, then m1a / voided automatic invoices), even when the catalog's active
@@ -673,6 +673,12 @@ async function finSuggest0__0(db, req) {
       if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2, { uncTeeth: im, uncP: uncNum((d.pay || {}).unc) || '', hlP: TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || '' }), { add, payee, surgeon, kbOf, wpOf, sk, TP }); }
     if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
+  /* td4 #8: the doctor who uncovered gets his uncovery share on that day (pr.unc: tooth → when and by whom, p5Unc); the patient paid the uncovery with
+     the surgery (clinic income), so this line has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). */
+  { const U = pr && pr.unc && typeof pr.unc === 'object' ? pr.unc : {}, own = new Set(), G = new Map(); (sg.sessions || []).forEach(x => { if (x && !x.arc) Object.keys(x.imp || {}).forEach(k => own.add(k)); });
+    Object.keys(U).sort().forEach(k => { const u = U[k]; if (!own.has(k) || !u || !u.at || tehranDay(u.at) !== day) return; const by = String(u.by || ''); if (!G.has(by)) G.set(by, []); G.get(by).push(k); });
+    const xu = byName('آنکاوری'); if (xu || M1D) G.forEach((K, by) => { const w = payee(by) || doc; out.push(Object.assign({ svc: xu ? xu.id : '', name: xu ? xu.name : 'آنکاوری', qty: K.length, payee: w ? w.id : '', price: 0, amtFix: 0, shOnly: 1,
+      why: 'سهم آنکاوری دندان ' + K.join('، ') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + wkH(day + '|' + normN(by)), wkp: wkP(by) }, M1D ? { wkc: normN('آنکاوری') } : {})); }); }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
      it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines (surgery/024),
      an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */
@@ -731,11 +737,13 @@ async function finInvCalc(db, x) {
     if (s.rule === 'clinic' && !l.init) { err = 'برای «' + s.name + '» پزشک اولیه را انتخاب کنید.'; break; }
     const price = l.price !== undefined && l.price !== '' ? pAmt(l.price) : s.price, amt = l.amtFix !== undefined && l.amtFix !== '' && l.amtFix !== null ? pAmt(l.amtFix) : Math.round(price * q);
     const fee0 = l.fee0 ? 1 : 0, fx = l.feeFix !== undefined && l.feeFix !== '' && l.feeFix !== null ? pAmt(l.feeFix) : null, clin = !p || p.kind === 'clinic';
-    const fee = fee0 || clin ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + p.id] || 0) * q);
+    const sp = clin && l.sp && P[l.sp] && P[l.sp].kind !== 'clinic' ? P[l.sp] : null; /* td4 #8: a clinic-income line still pays the doctor who did the work his share */
+    const fee = fee0 || (clin && !sp) ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + (sp || p).id] || 0) * q);
     const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
+    if (sp) { ln.sp = sp.id; ln.spn = sp.name; } if (l.ci && clin) ln.ci = 1; if (l.shOnly) ln.shOnly = 1;
     if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
     if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = tcut(l.wkc, 120); if (typeof l.wkl === 'string' && l.wkl) ln.wkl = tcut(l.wkl, 40); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
-    if (fx !== null && clin) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
+    if (fx !== null && clin && !sp) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
     lines.push(ln);
   }
   if (err) return { err };
@@ -915,8 +923,8 @@ async function finInvSave(db, req, role) {
   if (c.discC + c.discD) L.push({ acc: '4201', dr: c.discC + c.discD, note: 'تخفیف کلینیک ' + c.discC + ' / پزشک ' + c.discD });
   Object.keys(inc).forEach(a => L.push({ acc: a, cr: inc[a] }));
   if (c.parts) L.push({ acc: '4103', cr: c.parts, note: 'فروش قطعات' });
-  const fee = {}; c.lines.forEach(l => { if (l.feeNet > 0) fee[l.payee] = (fee[l.payee] || 0) + l.feeNet; });
-  Object.keys(fee).forEach(pid => { const nm = (c.lines.find(l => l.payee === pid) || {}).pname || ''; L.push({ acc: '5101', dr: fee[pid], party: 'd:' + pid, pname: nm }, { acc: '2103', cr: fee[pid], party: 'd:' + pid, pname: nm }); });
+  const fee = {}, fp = l => l.sp || l.payee; /* td4 #8: a clinic-income line's share is the doctor's (sp) */ c.lines.forEach(l => { if (l.feeNet > 0) fee[fp(l)] = (fee[fp(l)] || 0) + l.feeNet; });
+  Object.keys(fee).forEach(pid => { const z = c.lines.find(l => fp(l) === pid) || {}, nm = (z.sp ? z.spn : z.pname) || ''; L.push({ acc: '5101', dr: fee[pid], party: 'd:' + pid, pname: nm }, { acc: '2103', cr: fee[pid], party: 'd:' + pid, pname: nm }); });
   /* xl2 */ const r = L.some(l => pAmt(l.dr) || pAmt(l.cr)) ? finPostOps(db, { day, desc: 'صورتحساب ' + pname + (x.note ? ' — ' + x.note : ''), src: 'inv', ref: id, by: req.by, lines: L }, set) : { ops: [], id: '' };
   if (r.error) return { ok: false, error: r.error };
   const ops = old && old.doc ? finVoidOps(db, old.doc, req.by, 'ویرایش صورتحساب') : [];

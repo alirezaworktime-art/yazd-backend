@@ -140,9 +140,9 @@ async function m35Rows(db, from, to) {
     const tS = tot ? m35Split(pkT, amts) : amts.map(() => 0), cS0 = tot ? m35Split(xC, amts) : m35Split(discC, amts), dS = tot ? m35Split(xD, fees) : m35Split(discD, fees);
     const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(m35Split(cdA, amts)) : cS0;
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';
-      const dName = clinic ? (l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name;
+      const dName = clinic ? (l.spn || l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */
       rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: v.pfile || '', svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,
-        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '' }); }); }
+        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '' }); }); }
   for (const r of rows) { if (r.src !== 'inv') continue; r.ded = Math.min(r.fee, r.dD + Math.round(r.dT / 2)); r.pay = r.fee - r.ded; }
   rows.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : String(a.pat).localeCompare(String(b.pat), 'fa'));
   return { rows, skip: Object.entries(skip).map(([k, n]) => ({ k, n })), svcs: sv.results.map(s => ({ name: s.name, rule: s.rule || '' })), docs: pe.results.filter(p => p.kind !== 'clinic').map(p => p.name) };

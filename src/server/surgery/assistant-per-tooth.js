@@ -264,6 +264,7 @@ async function p5Unc(db, id, teeth, by) {
   const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(by, 60) }; });
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
+  try { await xlAuto(db, o.id, td, by); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* td4 #8: the uncovering doctor's share, on this day */
 }
 /* reception: the re-implant appointment one week ahead shows in «صف من» (book task with a future due is listed from 7 days before) */
 /* accounting suggestions: assistants' extractions per assistant; sedation only when recorded as a name */
@@ -343,7 +344,7 @@ async function finSuggest(db, req) {
   } } catch (e) { console.error('pk4 finSuggest', e && e.message); }
   /* audit2 money W1: every suggested line is one work of the day with its identity (wk) and Persian label (wkn); on a day >= m1from a person's form links
      its lines to these (wkOn), and wkHeld says what the live persons' forms of the day already hold ({inv, wk, qty, fr}) — the page shows what is free */
-  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); const day = isDay(req.day) ? req.day : tehranDay();
+  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results; wkTag(r.lines, pe); clinicIncomeLines(r.lines, pe); /* td4 #8 */ const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await m1From(db); r.wkHeld = [];
     if (r.wkOn) await wkSvcFix(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */
     if (r.wkOn) { await m1Init(db); (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results

@@ -29,7 +29,7 @@ async function finPayee(db, req) {
   const pid = String(req.pid || ''), from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay();
   const p = await db.prepare('SELECT * FROM fin_payee WHERE id=?').bind(pid).first(); if (!p) return { ok: false, error: 'پیدا نشد.' };
   const inv = await db.prepare(`SELECT id, no, day, pname, lines, discD FROM fin_inv WHERE st='ok' AND day>=? AND day<=? AND lines LIKE ? ORDER BY day`).bind(from, to, '%"payee":"' + pid + '"%').all();
-  const rows = []; inv.results.forEach(v => parse(v.lines, []).forEach(l => { if (l.payee === pid) rows.push({ day: v.day, no: v.no, pname: v.pname, svc: l.name, qty: l.qty, amt: l.amt, fee: l.fee, feeNet: l.feeNet }); }));
+  const rows = []; inv.results.forEach(v => parse(v.lines, []).forEach(l => { if (l.sp ? l.sp === pid : l.payee === pid) rows.push({ day: v.day, no: v.no, pname: v.pname, svc: l.name, qty: l.qty, amt: l.amt, fee: l.fee, feeNet: l.feeNet }); })); /* td4 #8: a clinic-income line is its doctor's for the share */
   const led = await finLedger(db, { acc: '2103', party: 'd:' + pid, from, to });
   return { ok: true, payee: p, from, to, rows, open: led.open, lines: led.lines };
 }
@@ -61,7 +61,8 @@ async function finProfit(db, req) {
   const C = {}; co.results.forEach(c => C[c.k] = c.cost);
   const P = {}, D = {}, pat = (party, name) => P[party] = P[party] || { party, name, rev: 0, disc: 0, parts: 0, fees: 0, imp: 0, lab: 0, docs: {} };
   iv.results.forEach(v => { const x = pat(v.party, v.pname); x.rev += v.total; x.disc += v.discC + v.discD; x.parts += v.parts; x.fees += v.fees;
-    parse(v.lines, []).forEach(l => { const d = D[l.pname] = D[l.pname] || { name: l.pname, rev: 0, fees: 0, n: 0, pats: new Set() }; d.rev += l.amt; d.fees += l.feeNet || 0; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1; }); });
+    parse(v.lines, []).forEach(l => { const one = n => D[n] = D[n] || { name: n, rev: 0, fees: 0, n: 0, pats: new Set() }, d = one(l.pname); d.rev += l.amt; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
+      if (l.sp && l.spn) { const e = one(l.spn); e.fees += l.feeNet || 0; e.pats.add(v.party); } else d.fees += l.feeNet || 0; }); }); /* td4 #8: the revenue of a clinic-income line is the clinic's, its share the doctor's */
   mv.results.forEach(m => { const x = pat('p:' + m.ref, ''); x.imp += -m.delta * (C[m.kind + ':' + m.b] || C[m.kind] || 0); });
   lb.results.forEach(l => { const x = pat('p:' + l.plan, ''); const d = parse(l.data, {}); x.lab += ((d.teeth || []).length || 1) * (set.labUnit || 0); });
   const names = Object.keys(P).filter(k => k.startsWith('p:') && !P[k].name).map(k => k.slice(2));
