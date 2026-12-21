@@ -65,6 +65,16 @@ try {
   const dB = await drRows(B, 'آنکاوری'); ok(dB.reduce((a, x) => a + x.fee, 0) === 250000 && dB.filter(x => x.fee).every(x => /صادقی/.test(x.doc)), 'B: «گزارش پزشکان»: the uncovery share under صادقی', dB);
   { const st = await h.must('accountant', 'finPayee', { pid: sad, from: h.today(), to: h.today() }), R = (st.rows || []).filter(x => x.svc === 'آنکاوری');
     ok(R.length === 1 && Number(R[0].fee) === 250000, 'B: the payee statement of صادقی lists his uncovery share (a clinic line with his share)', st.rows); }
+  { /* every per-doctor report gives the share to the doctor in sp, as «گزارش پزشکان» does */
+    const d = h.today(), x = await h.must('accountant', 'finXl', { from: d, to: d }), pd = x.perDoc || [], sd = pd.find(r => /صادقی/.test(r.doc)), cl = pd.find(r => r.doc === 'کلینیک');
+    ok(sd && sd.fee === 250000 && !(cl && cl.fee), 'finXl «دستمزد پزشکان»: the uncovery share under صادقی, none under «کلینیک»', pd);
+    const mx = (x.matrix || []).find(m => m.svc === 'آنکاوری'); ok(mx && Object.entries(mx.c).some(([k, v]) => /صادقی/.test(k) && v === 250000) && !mx.c['کلینیک'], 'finXl matrix: آنکاوری × صادقی = 250,000', mx);
+    const ds = await h.must('accountant', 'finXlSheet', { kind: 'docs', from: d, to: d }), dr = (ds.rows || []).filter(r => r.svc === 'آنکاوری' && r.fee);
+    ok(dr.length === 1 && /صادقی/.test(dr[0].doc) && dr[0].fee === 250000, 'finXlSheet docs: the share row is صادقی\'s', ds.rows && ds.rows.filter(r => r.svc === 'آنکاوری'));
+    const s2 = await h.must('accountant', 'finXlSheet', { kind: 's2', from: d, to: d }), sr = (s2.rows || []).filter(r => r.plan === B);
+    ok(sr.some(r => /صادقی/.test(r.doc) && r.c['آنکاوری'] === 1) && sr.some(r => /علوی/.test(r.doc) && r.c['هیلینگ امانی'] === 3), 'finXlSheet s2: each doctor\'s own works (uncovery share صادقی, healing علوی)', sr.map(r => [r.doc, r.c]));
+    const mr = await h.must('manager', 'mgrReport', { kind: 'svcrev', from: d, to: d }), md = mr.byDoc || [], ms = md.find(r => /صادقی/.test(r.k || r.name || r.doc || ''));
+    ok(ms && ms.fee === 250000 && !(md.find(r => (r.k || r.name || r.doc) === 'کلینیک') || {}).fee, 'mgrReport svcrev byDoc: the share under صادقی, none under «کلینیک»', md); }
   /* C: prosthesis impression by صادقی → «قالبگیری پایه» the clinic's, his share */
   const nC = 'بیمار قالب کلینیک', C = await mk(nC); const now = new Date(Date.now() + h.off() * 864e5).toISOString();
   h.sql(`update plans set pros='${JSON.stringify({ stage: 'impr', map: { UR6: 'a' }, sess: [{ at: now, work: 'impr', by: 'دکتر صادقی' }], log: [{ k: 'impr', at: now, by: 'دکتر صادقی' }] })}' where id='${C}'`);
