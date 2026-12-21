@@ -54,6 +54,8 @@ try {
     /* #11 the surgery amount: uncovery 500,000 only for the 1 cover base of a ucv session; an older session (no ucv): every base */
     s = await ps.evaluate(() => { const ses = { s: secDoc(SURG.s), imp: JSON.parse(JSON.stringify(SURG.imp)) }; const a = surgActual(SURG.rec, [Object.assign({}, ses, { ucv: 1 })]), b = surgActual(SURG.rec, [ses]); return { a, b, d: b - a } });
     ok(s.d === 3 * 500000, tag + ': #11 surgActual: a ucv session is 3 uncoveries (1,500,000) less than the same session saved before td4', s);
+    s = await ps.evaluate(() => { const ses = { s: secDoc(SURG.s), imp: JSON.parse(JSON.stringify(SURG.imp)) }; const a = rcmSessCost(SURG.rec, [Object.assign({}, ses, { ucv: 1 })]).ovd, b = rcmSessCost(SURG.rec, [ses]).ovd; return { a, b } });
+    ok(s.a && s.a.plan - s.a.done === 3 * 500000 && !s.b, tag + ': #11 reception «بابت» breakdown (rcmSessCost): the overdenture row is 1,500,000 under the plan for the ucv session (3 bases without a cover); the old-shape session matches the plan', s);
     await ps.context().close();
   }
   /* the patient file timeline names the choice too */
