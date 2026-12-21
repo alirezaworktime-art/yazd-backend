@@ -278,13 +278,14 @@ async function uncoveryDoer(db, plan, by, day) {
     return ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } catch (e) { return td2Surg(); } }
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
-  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg);
+  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg), all = new Set(); (sg.sessions || []).forEach(s => Object.keys((s && s.imp) || {}).forEach(k => all.add(k)));
   /* td4 review: one uncovery per base and life — a base already uncovered in its current life (on any day) keeps its first record; a re-implant is a
      new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), only for a life whose placing session is new (sesNew; an older one
      was paid with its surgery) */
   const td = tehranDay(), now = nowIso(), lf = k => uncLifeAt(L, k, now) || {}, life = k => lf(k).life;
-  const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter((v, i, a) => a.indexOf(v) === i && life(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= life(v))); if (!T.length) return;
-  const doer = await uncoveryDoer(db, o.id, by, td), NW = T.filter(k => sesNew(lf(k).ses));
+  const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter((v, i, a) => a.indexOf(v) === i && all.has(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && (life(v) ? String(pr.unc[v].at) >= life(v) : tehranDay(pr.unc[v].at) === td))); if (!T.length) return;
+  /* every recorded tooth is marked and logged (as before td4), a paper-course one (no life) too; only a tooth with a life gets the share record */
+  const doer = await uncoveryDoer(db, o.id, by, td), NW = T.filter(k => life(k) && sesNew(lf(k).ses));
   if (NW.length) { await uncRecInit(db); await db.batch(NW.map(k => uncRecPut(db, o.id, k, life(k), td, doer))); }
   pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; }); /* the page's «uncovered» mark (the latest life) */
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
