@@ -91,6 +91,7 @@ async function setSettings__0(db, s, role) {
     docs: Array.isArray(s.docs) ? s.docs.map(x => tcut(x, 80)).filter(Boolean).slice(0, 30) : (cur.docs || []),
     nonClin: Array.isArray(s.nonClin) ? s.nonClin.map(x => tcut(x, 80)).filter(Boolean).slice(0, 30) : (cur.nonClin || []),
     consent: s.consent !== undefined ? tcut(s.consent, 6000) : (cur.consent || ''),
+    anesText: s.anesText !== undefined ? tcut(s.anesText, 4000) : (cur.anesText || ''), /* anesthesia instructions page of the plan PDF */
     cons2: s.cons2 && typeof s.cons2 === 'object' ? Object.fromEntries(['ext', 'nerve', 'sed', 'minor'].map(k => [k, tcut(s.cons2[k], 2000)])) : (cur.cons2 || null), /* cons2 */
     cap: s.cap !== undefined ? Math.max(0, Math.min(50, parseInt(toEnD(s.cap), 10) || 0)) : (cur.cap || 0) };
   // every password must differ from all the others (old and new); salted hashes are compared by verifying the plaintext
