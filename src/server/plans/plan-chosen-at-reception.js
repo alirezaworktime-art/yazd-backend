@@ -17,11 +17,11 @@ async function q7Plan(db, req, role) {
      plan 2+ reception's page sends the amounts of every plan (req.q7t), computed from the stored plans by the consultant's calculation (q7Tot) under
      the consultant's terms; taken only for such a row, only when plan 1 gives back the stored total, then the path of data.q7t below */
   let q7o = 0;
-  if (n >= 2 && !Array.isArray(d.q7t) && req.q7t != null) { const q = j1SheetIn(req.q7t, d); if (!q || !q7OldOk(d, q, n, old, hasB, cashOn)) return { ok: false, error: J1_BAD }; d.q7t = q; q7o = 1; }
+  if (n >= 2 && !Array.isArray(d.q7t) && req.q7t != null) { const q = j1SheetIn(req.q7t, d); if (!q || !q7OldOk(d, q, n, old, hasB, cashOn, await td1HlP(db, null))) return { ok: false, error: J1_BAD }; d.q7t = q; q7o = 1; }
   const sh = hasB ? j1Sheet(d, n - 1, d.brand) : 0;
   const ev = await j1EvOf(db, o.id, d);
   if (n >= 2 && !(hasB ? sh : (Array.isArray(d.q7t) && d.q7t[n - 1]))) return { ok: false, error: J1_NOQ };
-  if (hasB) { const want = sh ? (cashOn ? j1CashOf(d, sh, n - 1, req.parts) : sh) : old;
+  if (hasB) { const want = sh ? (cashOn ? j1CashOf(d, sh, n - 1, req.parts, await td1HlP(db, null)) : sh) : old;
     if (req.total != null) { const t = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
       if (![t, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || t !== want) return { ok: false, error: J1_BAD };
       total = t; if (S0 + P0 > 0) { const s2 = Math.round(S0 * t / (S0 + P0)); pt = { S: s2, P: t - s2 }; }
@@ -39,11 +39,11 @@ async function q7Plan(db, req, role) {
 }
 /* L-old-plan-choice: the amounts the page sent fit the stored plan — plan n has an amount for the brand(s) it may still get, and plan 1 is the stored
    total (with the brand; «برند بعداً»: the cheapest brand, as planTotal; «نقدی کامل»: after the same cash rule j1CashOf) */
-function q7OldOk(d, q, n, old, hasB, cashOn) {
+function q7OldOk(d, q, n, old, hasB, cashOn, hd) {
   const ks = hasB ? [d.brand] : PL10_B, has = x => ks.every(k => Number(x && x.t && x.t[k]) > 0);
   if (!has(q[0]) || !has(q[n - 1])) return false;
   const x = hasB ? Number(q[0].t[d.brand]) : Math.min(...PL10_B.map(k => Number(q[0].t[k])));
-  return x === old || (cashOn && j1CashOf(Object.assign({}, d, { q7t: q }), x, 0) === old);
+  return x === old || (cashOn && j1CashOf(Object.assign({}, d, { q7t: q }), x, 0, null, hd) === old);
 }
 STAFF_ACTIONS.q7Plan = 1;
 /* reception cannot refer to the surgeon while the plan is not chosen: the q7 part of the single fx4Gate definition (finance/053) */
