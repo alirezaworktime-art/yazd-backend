@@ -32,7 +32,11 @@ try {
         if (process.env.OUT) { const sh = await ps.$('#impSheet .sheet') || await ps.$('#impSheet'); await sh.screenshot({ path: process.env.OUT + '/td4-base-sheet-' + tag + '.png' }); }
         s = await ps.evaluate(() => { const L = [...document.querySelectorAll('#impSheet [data-ht]')].map(b => b.getBoundingClientRect()), P = document.querySelector('#impSheet [data-ht]').closest('.chips').getBoundingClientRect();
           return { out: L.some(r => r.left < P.left - 1 || r.right > P.right + 1), small: L.some(r => r.height < 30), sw: document.documentElement.scrollWidth, vw: innerWidth } });
-        ok(!s.out && !s.small && s.sw <= s.vw + 1, tag + ': the four chips sit inside the sheet, no sideways scroll', s); }
+        ok(!s.out && !s.small && s.sw <= s.vw + 1, tag + ': the four chips sit inside the sheet, no sideways scroll', s);
+        s = await ps.evaluate(() => { const w = document.getElementById('ex1LoanW'), sh = document.querySelector('#impSheet .sheet') || document.getElementById('impSheet'); if (!w || w.hidden) return { none: 1 }; w.scrollIntoView({ block: 'center' }); const r = w.getBoundingClientRect(), q = sh.getBoundingClientRect(), t = document.createRange(); t.selectNodeContents(w); const x = t.getBoundingClientRect();
+          return { inR: r.left >= q.left - 1 && r.right <= q.right + 1, textIn: x.left >= q.left - 1 && x.right <= q.right + 1, sw: w.scrollWidth, cw: w.clientWidth } });
+        ok(!s.none && s.inR && s.textIn && s.sw <= s.cw + 1, tag + ': «از انبار کلینیک نیست» row wraps inside the sheet, nothing cut off', s);
+        if (process.env.OUT) { const sh = await ps.$('#impSheet .sheet') || await ps.$('#impSheet'); await sh.screenshot({ path: process.env.OUT + '/td4-loan-row-' + tag + '.png' }); } }
       await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); /* a second tap keeps the choice (one is always chosen) */
       await ps.click('#impOk'); await W(300);
     }
