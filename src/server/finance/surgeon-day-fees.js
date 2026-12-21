@@ -37,8 +37,8 @@ const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
    invoice line is the clinic's (payee «کلینیک», l.ci = 1) and the doctor who did the work gets his share apart (l.sp), from the manager's share table
    (fin_fee of the service for him; none → 0), on the day he did it. Uncovery: the patient pays it with the surgery (a clinic line with no share); the
    doctor who uncovered gets his share on the uncovery day (a share-only line without an amount, shOnly). Re-implant half services follow their base. */
-const CLINIC_INCOME_SVC = [TD2_PON, 'آنکاوری', 'هیلینگ امانی', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک', 'تحویل پایه', 'تحویل پوینتیک',
-  'تحویل مجدد پایه', 'تحویل مجدد پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
+/* the redo steps («… مجدد …») stay as they were: already the clinic's, no share */
+const CLINIC_INCOME_SVC = [TD2_PON, 'آنکاوری', 'هیلینگ امانی', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
 const clinicIncomeBase = n => normN(String(n || '').split(' · کاشت مجدد')[0]);
 const clinicIncomeService = n => { const k = clinicIncomeBase(n); return !!k && CLINIC_INCOME_SVC.some(x => normN(x) === k); };
 /* the suggested lines of a day (finSuggest, after the work ids are set): each clinic-income line goes to the clinic, its doctor to l.sp */
