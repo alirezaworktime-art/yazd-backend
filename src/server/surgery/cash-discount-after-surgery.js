@@ -14,7 +14,7 @@ async function m52SurgDisc(db, req, role) {
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
   else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی دارد.';
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0), s0 = pt ? Math.max(0, Number(pt.S) || 0) : 0, p0 = pt ? Math.max(0, Number(pt.P) || 0) : 0;
-  const S = s0 + p0 > 0 && T ? Math.round(s0 * T / (s0 + p0)) : s0, pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, amt = m52Rnd(S * pct / 100);
+  const S = s0 + p0 > 0 && T ? Math.round(s0 * T / (s0 + p0)) : s0, pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, amt = m52Rnd(Math.max(0, S - j1Hl(d, null, await td1HlP(db, null))) * pct / 100); /* td4: the ticked healing is not discounted */
   if (!why && !(amt > 0)) why = 'پارت جراحی این طرح مبلغی ندارد.';
   if (op === 'info') return { ok: true, on: cur ? 1 : 0, amt: cur ? Number(cur.amt) || 0 : amt, pct: cur ? Number(cur.pct) || pct : pct, S, can: why ? 0 : 1, why };
   if (op !== 'on' && op !== 'off') return { ok: false, error: 'درخواست درست نیست.' };

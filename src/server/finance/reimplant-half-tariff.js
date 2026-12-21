@@ -39,7 +39,7 @@ function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(
     take(G2.by, 'GBR 1', Math.min(Number(G2.r) || 0, G2.n)); take(G2.sby, TD1_STAR, Math.min(Number(G2.rs) || 0, G2.s)); }
   else { const gs = on((S.gbr || {}).sel); R.filter(k => gs.includes(k)).forEach(k => { const st = gbrStar(S.gbr, [k]), u = gbrUnits(S.gbr, k); if (u - st > 0) out.push(['GBR 1', whoOf('gbr', k), u - st, 'gbr']); if (st) out.push([TD1_STAR, ses.by || '', st, 'gbr']); }); }
   /* its uncovery unit (a tooth with a fixture recorded, as uncoveryUnits counts it) and its healing when ticked: the session's own lines (surgeon / clinic) */
-  const I = on((S.imp || {}).sel), nu = R.filter(k => I.includes(k) && (!X.uncTeeth || X.uncTeeth.includes(k))).length; if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
+  const I = on((S.imp || {}).sel), cv = k => !Number(ses.ucv) || !((ses.imp || {})[k] && ses.imp[k].ht && ses.imp[k].ht !== 'cover') /* td4: cover bases only */, nu = R.filter(k => I.includes(k) && (!X.uncTeeth || X.uncTeeth.includes(k)) && cv(k)).length; if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
   if (Array.isArray(ses.hlk) && X.hlP !== undefined) { const nh = R.filter(k => ses.hlk.includes(k)).length; if (nh) out.push([TD1_HL, '', nh, 'hl', '', X.hlP, 1]); }
   return out; }
 /* move those units from the session's full-price lines to the half service (finSuggest0): same doctor, the work key of the line + .rh */

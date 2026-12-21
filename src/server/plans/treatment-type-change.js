@@ -12,8 +12,13 @@ function storedProsthesisPart(d, old, was) {
   if (Number.isFinite(ws) && Number.isFinite(wp) && ws >= 0 && wp >= 0 && Math.abs(ws + wp - old) <= 1) return wp;
   return null;
 }
-/* null = same type; { error } = refused; else the new flags, total, parts and the history line */
-function treatmentTypeChange(o, d, p, amt) {
+/* td4 #4 (owner, 2026-12-21): the healing a ticked plan (imp.ip.hlc '1') has in its total, for a type: «فقط پایه» charges it on every implant unit,
+   any other type only on overdenture bases (the page's cl15Heal); a typed count (imp.ip.iohn) wins. hp = the plan's healing tariff. */
+function planHealingForType(d, iOnly, hp) { const S = (d && d.s) || {}, ip = (S.imp && S.imp.ip) || {}; if (String(ip.hlc) !== '1' || !(hp > 0)) return 0;
+  const ovd = uncoveryUnits({ ovd: S.ovd }); if (!iOnly && !ovd) return 0;
+  const n = String(ip.iohn == null ? '' : ip.iohn).trim() !== '' ? uncNum(String(ip.iohn)) : iOnly ? uncoveryUnits(S) : ovd; return Math.round(n * hp); }
+/* null = same type; { error } = refused; else the new flags, total, parts and the history line. hp: the plan's healing tariff (td4 #4) */
+function treatmentTypeChange(o, d, p, amt, hp) {
   const h0 = d.h || {}, nx = {}; TYPE_KEYS.forEach(k => { nx[k] = p[k] ? 1 : 0; });
   if (nx.pOnly + nx.iOnly + nx.oOnly > 1) return { error: 'فقط یکی از «فقط پروتز»، «فقط پایه ایمپلنت» و «فقط اوردنچر» را بزنید.' };
   if (TYPE_KEYS.every(k => (h0[k] ? 1 : 0) === nx[k])) return null;
@@ -25,11 +30,12 @@ function treatmentTypeChange(o, d, p, amt) {
     if (agreed && nx.iOnly) { /* the prosthesis part leaves the plan */
       const P = storedProsthesisPart(d, old, amt && amt.was);
       if (P == null) return { error: J1_NOQ };
-      total = Math.max(0, old - Math.max(0, P)); parts = { S: total, P: 0 };
+      total = Math.max(0, old - Math.max(0, P) + planHealingForType(d, 1, hp) - planHealingForType(d, 0, hp)); parts = { S: total, P: 0 }; /* td4 #4: the healing follows the type */
     } else if (agreed) { /* the prosthesis part comes back, priced by the page from the stored plan */
       const P = N(amt && amt.parts && amt.parts.P); /* the prosthesis part is never discounted: it adds to the stored total as it is */
       if (!Number.isFinite(P) || P < 0 || old + P >= 1e13) return { error: J1_BAD };
-      total = old + P; parts = { S: old, P };
+      const dH = planHealingForType(d, 0, hp) - planHealingForType(d, 1, hp); /* td4 #4: a ticked healing «کامل» no longer charges leaves the surgery part */
+      total = Math.max(0, old + P + dH); parts = { S: Math.max(0, old + dH), P };
     } else if (amt && Number.isFinite(N(amt.total)) && N(amt.total) >= 0 && N(amt.total) < 1e13) total = N(amt.total); /* a plan not agreed yet: the page's amount (not owed) */
   }
   const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '');

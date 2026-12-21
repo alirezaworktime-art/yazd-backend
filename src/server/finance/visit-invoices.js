@@ -517,6 +517,8 @@ async function td2CdPlan(db, plan) { const o = await getRow(db, plan); if (!o) r
   return null; }
 const TD2_CDRE = / ?· ?تخفیف نقدی [\d.]+٪: \d+|^تخفیف نقدی [\d.]+٪: \d+ ?·? ?/g;
 const TD2_HL = () => typeof TD1_HL !== 'undefined' ? TD1_HL : 'هیلینگ امانی'; /* the healing deposit (surgery/196) is refunded on return: never discounted */
+/* td4: every healing deposit line, the re-implant one («هیلینگ امانی · کاشت مجدد», finance/reimplant-half-tariff.js) too */
+const td2HlLine = l => !!l && (l.name === TD2_HL() || l.name === rhName(TD2_HL()));
 /* the cash discount amount an invoice row holds (its cd), 0 = none */
 const td2CdA = v => { if (!v || !v.cd) return 0; const c = typeof v.cd === 'string' ? parse(v.cd, null) : v.cd; return c && typeof c === 'object' ? Math.max(0, Number(c.a) || 0) : 0; };
 /* which recorded line is which: a day work by its own id, an implant by its tooth (xlAuto and the cover of a person's form) */
@@ -667,7 +669,7 @@ async function finSuggest0__0(db, req) {
     /* td3 (owner, 2026-12-20): uncovery — one for every implant unit placed in the session (implants, All on X and overdenture bases, as the patient's
        cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff: the service
        list price (td1 #15, as every service without a plan tariff). */
-    { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by a2Dedup is not counted again) */ nu = uncoveryUnits(S, im);
+    { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by a2Dedup is not counted again) */ nu = sessionUncoveryUnits(ses, S, im);
       if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, uncNum((d.pay || {}).unc) || '');
       /* re-implant: the surgery of that tooth at half tariff, its uncovery and healing too (finance/reimplant-half-tariff.js) */
       if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2, { uncTeeth: im, uncP: uncNum((d.pay || {}).unc) || '', hlP: TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || '' }), { add, payee, surgeon, kbOf, wpOf, sk, TP }); }
@@ -785,7 +787,7 @@ async function finInvSave(db, req, role) {
     if (!o0 || o0.cd || req._cdRe) { const P = await td2CdPlan(db, x.plan);
       x.note = String(x.note || '').replace(TD2_CDRE, '').trim();
       if (P) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) {
-        const sb = c.lines.filter(l => l.cat === 's' && l.name !== TD2_HL()).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
+        const sb = c.lines.filter(l => l.cat === 's' && !td2HlLine(l)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
         if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>?").bind(x.plan, String(x.id || '')).all()).results || []).map(v => parse(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
           let cum = j1Rnd((ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);
