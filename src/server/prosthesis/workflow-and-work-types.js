@@ -331,7 +331,7 @@ async function queueUpdate(db, id, p, req, role) {
      editable at any stage. The treatment type (فقط پروتز / فقط پایه / فقط اوردنچر) too (owner, 2026-12-20): after the waiting stage the change is
      priced and written to the history (plans/treatment-type-change.js) */
   const W = o.queue === 'waiting', d = parse(o.data, {}), now = nowIso(), h0 = d.h || {};
-  const tc = W ? null : treatmentTypeChange(o, d, p, req && req.type);
+  const tc = W ? null : treatmentTypeChange(o, d, p, req && req.type, await td1HlP(db, d));
   if (tc && tc.error) return { ok: false, error: tc.error };
   d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : tc ? tc.nx : {});
   d.note = p.note; d.med = p.med;
