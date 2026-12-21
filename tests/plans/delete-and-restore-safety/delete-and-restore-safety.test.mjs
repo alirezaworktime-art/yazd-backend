@@ -108,6 +108,8 @@ try {
     d.prepare(`INSERT INTO lab_pay (id,acct,day,amount,method,note,by,created,del,type,chq,chqday,fac) VALUES ('lp1','a1',?,3000000,'chq','چک لاب','مدیر',?,0,'in','777','2027-02-01','f1')`).run(D, now);
     d.prepare(`INSERT OR REPLACE INTO surg_snap (pid,n,at,day,by,name,edits,before,after) VALUES (?,1,?,?,'جراحی','بیمار ب آزمایشی',1,'{}','{}')`).run(PB.id, now, D);
     d.prepare(`INSERT OR REPLACE INTO lab_fchunk (fid,i,d) VALUES ('fc1',0,'AAAA'),('fc1',1,'BBBB')`).run();
+    d.exec('CREATE TABLE IF NOT EXISTS unc_rec (plan TEXT, tooth TEXT, life TEXT, day TEXT, by TEXT, src TEXT, at TEXT, PRIMARY KEY (plan, tooth, life))'); /* td4: the uncovery-share records */
+    d.prepare(`INSERT OR REPLACE INTO unc_rec (plan,tooth,life,day,by,src,at) VALUES (?,'UR6',?,?,'دکتر صادقی','unc',?)`).run(PB.id, now, D, now);
     d.prepare(`UPDATE lab_acct SET ext='{"x":1}' WHERE id=(SELECT id FROM lab_acct LIMIT 1)`).run();
     d.close(); }
   const PE = await mkLab('بیمار ه آزمایشی'); const dE = await h.call('manager', 'm1Rep', { op: 'ptDel', id: PE.id, by: 'مدیر' }); ok(dE.ok, '#9 setup: one file waits in the 30-day trash (m33_trash)', dE);
@@ -115,7 +117,7 @@ try {
   const tablesOf = f => { const d = new sqlite.DatabaseSync(f, { readOnly: true }); try { return d.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name`).all().map(r => r.name) } finally { d.close() } };
   const T1 = tablesOf(DBF);
   ok(bk.ok && T1.every(t => Array.isArray(T[t])), '#9 the backup carries every table of the real schema', T1.filter(t => !Array.isArray(T[t])));
-  ok(['fin_share', 'lab_fac', 'lab_fchunk', 'surg_snap', 'm33_trash'].every(t => (T[t] || []).length), '#9 fin_share, lab_fac, lab_fchunk, surg_snap, m33_trash have their rows', ['fin_share', 'lab_fac', 'lab_fchunk', 'surg_snap', 'm33_trash'].map(t => [t, (T[t] || []).length]));
+  ok(['fin_share', 'lab_fac', 'lab_fchunk', 'surg_snap', 'm33_trash', 'unc_rec'].every(t => (T[t] || []).length), '#9 fin_share, lab_fac, lab_fchunk, surg_snap, m33_trash, unc_rec have their rows', ['fin_share', 'lab_fac', 'lab_fchunk', 'surg_snap', 'm33_trash', 'unc_rec'].map(t => [t, (T[t] || []).length]));
   ok((T.pays || []).find(p => p.id === 'p-c')?.payee === 'دکتر الف' && (T.users || []).find(u => u.id === 'u-r')?.roles, '#9 money / role columns are in the backup rows (pays.payee, users.roles)', 0);
   // restore into a fresh server: wipe everything the import may wipe, then import
   const h2 = await A.start(); servers.push(h2); const DBF2 = h2.sql(`select file from pragma_database_list where name='main'`)[0].file;
@@ -134,7 +136,7 @@ try {
     const sa = a.rows.map(r => norm(t, r)).sort(), sb = b.rows.map(r => norm(t, r)).sort();
     if (J(sa) !== J(sb)) { const SB = new Set(sb), SA = new Set(sa); const ma = sa.filter(x => !SB.has(x))[0], mb = sb.filter(x => !SA.has(x))[0]; const oa = ma ? JSON.parse(ma) : {}, ob = mb ? JSON.parse(mb) : {}; diff.push(t + `: ${sa.length} vs ${sb.length} rows; differs in ` + J(Object.keys(Object.assign({}, oa, ob)).filter(k => J(oa[k]) !== J(ob[k])).map(k => [k, String(oa[k]).slice(0, 80), String(ob[k]).slice(0, 80)]))); }
   }
-  ok(!diff.length, `#9 round trip: all ${T1.length} tables equal row by row and column by column (pays.acct/payee/ctype, users.roles, lab_inv.fac/part/mat/dpct/kind, lab_pay.chq/chqday/fac, fin_share, lab_fac, lab_fchunk, surg_snap, m33_trash)`, diff);
+  ok(!diff.length, `#9 round trip: all ${T1.length} tables equal row by row and column by column (pays.acct/payee/ctype, users.roles, lab_inv.fac/part/mat/dpct/kind, lab_pay.chq/chqday/fac, fin_share, lab_fac, lab_fchunk, surg_snap, m33_trash, unc_rec)`, diff);
   const money = f => { const d = new sqlite.DatabaseSync(f, { readOnly: true }); try { return d.prepare(`SELECT (SELECT SUM(amount) FROM pays) p, (SELECT SUM(dr) FROM fin_line) dr, (SELECT SUM(cr) FROM fin_line) cr, (SELECT SUM(total) FROM fin_inv) i, (SELECT SUM(total) FROM lab_fac) lf, (SELECT SUM(amount) FROM lab_pay) lp, (SELECT SUM(total) FROM lab_inv) li`).get() } finally { d.close() } };
   ok(J(money(DBF)) === J(money(DBF2)), '#9 money totals equal after the restore', [money(DBF), money(DBF2)]);
   // an old-format backup (no new tables, no new columns) still imports
