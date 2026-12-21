@@ -68,9 +68,10 @@ function j1BrandTotals(d, t0, b, fb) {
   const gv = Number(toEnD(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, list = [];
   /* cl15 #9: the discount is of the surgery part only — the stored parts give the surgery part after its discount (S) and the prosthesis part (P) */
   const pS = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.P) >= 0 && Number(d.parts.S) + Number(d.parts.P) > 0 ? Number(d.parts.S) : t0, pP = Math.max(0, t0 - pS);
-  for (const s0 of (on ? j1Undisc(pS, pct) : [pS])) for (let k = 0; k <= I.sp; k++) {
-    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - j1Rnd(s1 * pct / 100);
-    list.push(on && (j1Blank(pay.cash) || j1Num(pay.cash) >= s1 - j1Rnd(s1 * pct / 100)) ? t1 : g1);
+  const H = Math.min(pS, j1Hl(d)); /* td4: the ticked healing is in the surgery part undiscounted */
+  for (const s0 of (on ? j1Undisc(pS - H, pct).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
+    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - j1Rnd(Math.max(0, s1 - H) * pct / 100);
+    list.push(on && (j1Blank(pay.cash) || j1Num(pay.cash) >= s1 - j1Rnd(Math.max(0, s1 - H) * pct / 100)) ? t1 : g1);
   }
   return { list, slack: gp ? 2 : 0 };
 }
@@ -86,7 +87,10 @@ function j1SheetIn(q, d) {
 }
 /* the page's cash discount of a total g with the terms pay (m50PayMode «نقدی کامل», and q7Plan while the file is in that mode): g less the rounded discount */
 /* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
-const j1Cash = (pay, g, S) => g - j1Rnd(Math.min(g, S == null ? g : S) * j1Pct(pay || {}) / 100);
+/* td4 (owner, 2026-12-21): H = the ticked healing in that surgery part (j1Hl): a deposit, never discounted */
+const j1Cash = (pay, g, S, H) => g - j1Rnd(Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * j1Pct(pay || {}) / 100);
+/* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
+const j1Hl = (d, s) => { try { const v = { s: s || (d && d.s), h: d && d.h }; return planHealingForType(v, !!(v.h && v.h.iOnly), j1Num((((v.s || {}).imp || {}).ip || {}).ioh)); } catch (e) { return 0; } };
 /* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them; finance/164) */
 function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; M50_K.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
 /* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already.
@@ -95,7 +99,7 @@ function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.
    parts the page sends for that plan (rq) */
 function j1CashOf(d, g, i, rq) {
   const q = Array.isArray(d.q7t) ? d.q7t[i || 0] : null, P = q && (q.p === 0 || q.p === 1) ? q.p : !i ? Number(d.parts && d.parts.P) || 0 : Number(rq && rq.P) || 0;
-  return j1DiscOn({ pay: j1Terms(d.pay), parts: { P } }, g) ? g : j1Cash(d.pay, g, j1SOf(d, g, rq));
+  return j1DiscOn({ pay: j1Terms(d.pay), parts: { P } }, g) ? g : j1Cash(d.pay, g, j1SOf(d, g, rq), j1Hl(d, i ? ((Array.isArray(d.sx) && d.sx[i - 1]) || d.s2) : d.s));
 }
 /* the time of reception's last change of the total (m50PayMode / pl10Brand / q7Plan) */
 const j1Act = d => { const p = (d && d.pay) || {}; return [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop() || ''; };

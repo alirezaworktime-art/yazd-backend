@@ -31,12 +31,12 @@ async function m50PayMode(db, req, role) {
     if (!(Number(toEnD(String(d.pay.disc == null ? '' : d.pay.disc)).replace(/[^\d.]/g, '')) > 0)) d.pay.disc = '5';
     if (String(d.pay.opt) === '3') d.pay.opt = '2';
     const Sx = j1SOf(d, old, null) < old || !(S0 + P0 === old) ? j1SOf(d, old, null) : S0; /* cl15 #9: the stored split of the plan first; the page split only without one, and only when it adds up */
-    if (Sx > old || total !== j1Cash(d.pay, old, Sx)) return { ok: false, error: J1_BAD }; /* fa1 J: the discount of the page, nothing else; cl15 #9: of the surgery part S0 only */
+    if (Sx > old || total !== j1Cash(d.pay, old, Sx, j1Hl(d))) return { ok: false, error: J1_BAD }; /* fa1 J: the discount of the page, nothing else; cl15 #9: of the surgery part S0 only */
     cl15P = old - Sx;
     if (await j1Under(db, o, total, d, ev)) return { ok: false, error: J1_PAID };
   } else { /* fa1 J: back = the consultant's amount when it is known, else the total that the discount was taken from */
-    const ca = [j1Num(d.pay.m50o.t), Array.isArray(d.q7t) && d.q7t.length === 1 && d.brand ? j1Sheet(d, 0, d.brand) : 0].find(x => x > 0 && (x === old || j1Cash(d.pay, x, j1SOf(d, x, req.parts)) === old));
-    if (ca ? total !== ca : j1Cash(d.pay, total, j1SOf(d, total, req.parts)) !== old) return { ok: false, error: J1_BAD };
+    const ca = [j1Num(d.pay.m50o.t), Array.isArray(d.q7t) && d.q7t.length === 1 && d.brand ? j1Sheet(d, 0, d.brand) : 0].find(x => x > 0 && (x === old || j1Cash(d.pay, x, j1SOf(d, x, req.parts), j1Hl(d)) === old));
+    if (ca ? total !== ca : j1Cash(d.pay, total, j1SOf(d, total, req.parts), j1Hl(d)) !== old) return { ok: false, error: J1_BAD };
     const k0 = d.pay.m50o; M50_K.forEach(k => { if (k0[k] !== undefined) d.pay[k] = k0[k]; else delete d.pay[k]; }); delete d.pay.m50o; }
   const now = nowIso(), who = tcut((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور' })[role], 60);
   j1Step(d, old, total, now, ev);
