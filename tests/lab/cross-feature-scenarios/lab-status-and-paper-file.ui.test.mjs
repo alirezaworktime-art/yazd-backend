@@ -10,7 +10,7 @@ const login = async role => { const c = await b.newContext({ viewport: { width: 
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3200); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
 try {
   let p = await login('staff');
-  ok(await p.evaluate(() => /---------- m30 \(/.test(document.documentElement.innerHTML)), 'm30 marker in the page');
+  ok(await p.evaluate(() => !!document.getElementById('rS')), 'reception page open with the file search (the old «m30» bundle marker is gone since 2.1.0; the box itself is checked below)');
   await p.fill('#rS', '6611'); await W(500); await p.click('#rSRes [data-file]'); await W(2500);
   const T = await p.evaluate(() => { const s = document.getElementById('pfSheet'); const e = s && !s.hidden && s.querySelector('.m30sub'); return e ? e.innerText.replace(/\s+/g, ' ') : (s && !s.hidden ? 'no box: ' + s.innerText.slice(0, 200) : 'no sheet') });
   ok(/مرحله‌ی بعد \(فرعی\): پیگیری — /.test(T) && /فیلد شدن ایمپلنت .*: کاشت مجدد ۵ ماه بعد/.test(T), 'the patient file shows the sub-stage with its date and the re-implant months', T);
