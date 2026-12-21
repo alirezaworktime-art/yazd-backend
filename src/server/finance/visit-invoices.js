@@ -690,11 +690,11 @@ async function finSuggest0__0(db, req) {
      an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */
   const prReal = !!(pr && Array.isArray(pr.sess) && pr.sess.some(z => z && z.work && z.work !== 'other' && tehranDay(z.at) === day)) || (pr && day < await m1From(db)); /* audit2 M1 review: a day before this release keeps its old lines */
   if (prReal && Array.isArray(pr.log)) { const map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;
-    pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || '')) && !A2_NOBILL.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || doc, re = l.rep ? 'مجدد ' : '', lk = 'L' + wkH(l.at);
+    pr.log.filter(l => l && tehranDay(l.at) === day && !A6_LOGN.test(String(l.note || '')) && !A2_NOBILL.test(String(l.note || ''))).forEach(l => { const who = payee(l.by) || prosthesisDoctorOf(pr, s, payee) /* td4: a step of the shared account → the file's prosthesis doctor */, re = l.rep ? 'مجدد ' : '', lk = 'L' + wkH(l.at);
       if (l.k === 'impr') { add('قالبگیری ' + re + 'پایه', na, who, 'قالب‌گیری', lk, l.by); if (np) add('قالبگیری ' + re + 'پوینتیک', np, who, 'قالب‌گیری', lk, l.by); }
       if (l.k === 'deliv') { add('تحویل ' + re + 'پایه', na, who, 'تحویل پروتز', lk, l.by); if (np) add('تحویل ' + re + 'پوینتیک', np, who, 'تحویل پروتز', lk, l.by); }
       if (l.k === 'tryin') add('امتحان رزین', 1, who, 'امتحان پروتز', lk, l.by); if (l.k === 'rabt') add('امتحان رزین اباتمنت', 1, who, 'امتحان پروتز', lk, l.by); });
-    out.forEach(l => { if (!/مجدد/.test(l.name) || l.init) return; const f0 = pr.log.find(z => z.k === (/قالبگیری/.test(l.name) ? 'impr' : 'deliv') && !z.rep), w = (f0 && payee(f0.by)) || doc; if (w) l.init = w.id; }); }
+    out.forEach(l => { if (!/مجدد/.test(l.name) || l.init) return; const f0 = pr.log.find(z => z.k === (/قالبگیری/.test(l.name) ? 'impr' : 'deliv') && !z.rep), w = (f0 && payee(f0.by)) || prosthesisDoctorOf(pr, s, payee); if (w) l.init = w.id; }); }
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=?').bind('1106', partyOfPlan(o.id)).first();
   return Object.assign({ ok: true, lines: out, patient: { plan: o.id, name: o.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', doc: h.doc || '' }, balance: bal.b }, DD && DD.W.length ? { a2dup: DD.W } : {});
   })();

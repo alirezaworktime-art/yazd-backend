@@ -257,6 +257,11 @@ async function apptSet(db, req) {
   try { if (r && r.ok !== false && req.aid) { const a = await db.prepare('SELECT plan FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.plan) await pl11Clean(db, a.plan); } } catch (e) { console.error('pl11 appt', e && e.message); }
   return r;
 }
+/* td4 (owner, 2026-12-21): the prosthesis doctor of a file — a prosthesis step recorded by the shared doctor account (no personal doctor) takes its share
+   here: the doctor the file was handed to (pr.pdoc, with reason and history), else settings prosDoc, else the clinic default (as the page: PROSDOC());
+   never the plan's surgeon. payee: name → fin_payee row or null. */
+const PROS_DOC0 = 'د. مرتضی پور';
+const prosthesisDoctorOf = (pr, s0, payee) => payee(pr && pr.pdoc && pr.pdoc.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null;
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Set(); (sg.sessions || []).forEach(s => Object.keys(s.imp || {}).forEach(k => all.add(k)));
@@ -339,7 +344,7 @@ async function finSuggest(db, req) {
     const lines = (r.lines || []).filter(l => !old.has(l.name) && !/#pk4/.test(String(l.why || '')));
     const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await settings(db), h = (parse(o.data, {}) || {}).h || {};
     const payee = n => { const k = normN(n); return k ? pe.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    const clinic = pe.find(p => p.kind === 'clinic'), docDef = payee(s0.prosDoc) || payee(h.doc) || null, M4 = day >= await m1From(db); /* audit2 money W7 */
+    const clinic = pe.find(p => p.kind === 'clinic'), docDef = prosthesisDoctorOf(pr, s0, payee) /* td4: never the plan's surgeon */, M4 = day >= await m1From(db); /* audit2 money W7 */
     for (const s of S) { const who = payee(s.by) || docDef, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
       const why = PK4_TY[s.ty] + (Object.keys(pt).length ? ' | ' + pk4Roles(pt) : '') + (s.redo ? ' | مجدد' : '') + (s.cem ? ' | چسب ' + (PK4_CEM[s.cem] || s.cem) : '') + ' | ' + tag;
       const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || docDef) : null;
