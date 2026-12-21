@@ -261,9 +261,10 @@ async function apptSet(db, req) {
    here: the doctor the file was handed to (pr.pdoc, with reason and history), else settings prosDoc, else the clinic default (as the page: PROSDOC());
    never the plan's surgeon. payee: name → fin_payee row or null. at: the session's time — the doctor in force then (pr.pdocs, each hand-over with its
    time): a later hand-over never moves an earlier day's share; before the first hand-over the clinic's prosthesis doctor; a file with a hand-over
-   but no history (pdocs) keeps pdoc. */
+   but no history (pdocs) keeps pdoc. Only a step recorded from the release on (at >= F, kv td4from; every prosthesis step is stamped with the server's
+   time): an older one keeps the payee it was billed with (old — the code before: the settings / plan doctor), so its day billed again is unchanged. */
 const PROS_DOC0 = 'د. مرتضی پور';
-const prosthesisDoctorOf = (pr, s0, payee, at) => { const H = pr && Array.isArray(pr.pdocs) && pr.pdocs.length ? pr.pdocs.filter(x => x && x.name) : null, t = String(at || '');
+const prosthesisDoctorOf = (pr, s0, payee, at, F, old) => { if (F && !(String(at || '') >= F)) return old || null; const H = pr && Array.isArray(pr.pdocs) && pr.pdocs.length ? pr.pdocs.filter(x => x && x.name) : null, t = String(at || '');
   const cur = H ? (t ? H.filter(x => !x.at || String(x.at) <= t).pop() : H[H.length - 1]) : pr && pr.pdoc;
   return payee(cur && cur.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null; };
 /* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the doctor of the uncovery appointment (that day's latest,
@@ -357,10 +358,10 @@ async function finSuggest(db, req) {
     const lines = (r.lines || []).filter(l => !old.has(l.name) && !/#pk4/.test(String(l.why || '')));
     const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await settings(db);
     const payee = n => { const k = normN(n); return k ? pe.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
-    const clinic = pe.find(p => p.kind === 'clinic'), M4 = day >= await m1From(db); /* audit2 money W7 */
-    for (const s of S) { const who = payee(s.by) || prosthesisDoctorOf(pr, s0, payee, s.at) /* td4: the shared account → the prosthesis doctor of that day */, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
+    const clinic = pe.find(p => p.kind === 'clinic'), M4 = day >= await m1From(db) /* audit2 money W7 */, F = await td4From(db), docOld = payee(s0.prosDoc) || payee(((parse(o.data, {}) || {}).h || {}).doc) || null; /* td4: an older step's payee, as before */
+    for (const s of S) { const who = payee(s.by) || prosthesisDoctorOf(pr, s0, payee, s.at, F, docOld) /* td4: the shared account → the prosthesis doctor of that day */, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PK4_SVC[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
       const why = PK4_TY[s.ty] + (Object.keys(pt).length ? ' | ' + pk4Roles(pt) : '') + (s.redo ? ' | مجدد' : '') + (s.cem ? ' | چسب ' + (PK4_CEM[s.cem] || s.cem) : '') + ' | ' + tag;
-      const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || prosthesisDoctorOf(pr, s0, payee, first.at)) : null;
+      const first = (pr.sess || []).find(z => z && z.ty === s.ty && !z.redo), init = first ? (payee(first.by) || prosthesisDoctorOf(pr, s0, payee, first.at, F, docOld)) : null;
       const push = async (name, qty, rule) => { if (!qty) return; const sv = await pk4Svc(db, name, 'p', rule); const l = { svc: sv.id, name: sv.name, qty, payee: who ? who.id : '', why, wkb: 'P' + wkH(s.at || s.dk || ''), wkp: typeof s.by === 'string' ? normN(s.by) : '' }; if (M4) l.wkc = normN(name); /* audit2 money W7 */ /* audit2 money W1 R2: the session's own key */ if (rule === 'clinic') l.init = (init || who || clinic || {}).id || ''; if (s.amt) { l.price = Math.round(s.amt / qty); l.amtFix = s.amt; } if (s.redo && !(s.re2 && s.amt)) { l.price = 0; l.amtFix = 0; l.fee0 = 1; } lines.push(l); };
       if (s.ty === 'impr' || s.ty === 'deliv' || s.ty === 'deliv2') { if (s.amt) await push(N[0], Math.max(1, na) , 'doctor'); else { await push(s.redo ? N[2] : N[0], Math.max(1, na), s.redo ? 'clinic' : 'doctor'); await push(s.redo ? N[3] : N[1], np, s.redo ? 'clinic' : 'doctor'); } }
       else await push(N[0], 1, 'doctor'); }
