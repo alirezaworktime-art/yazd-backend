@@ -22,7 +22,8 @@ import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-const BE = path.resolve(here, '../../..'), FE = path.resolve(BE, '../yazd-frontend');
+import { FE } from '../../harness/frontend-dir.mjs';
+const BE = path.resolve(here, '../../..');
 const req = createRequire(process.env.NODE_TOOLS || path.join(BE, 'package.json')); const { chromium } = req('playwright-core');
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n); const W = ms => new Promise(r => setTimeout(r, ms));
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -147,7 +148,8 @@ try {
     // leaving the box stops listening and releases the microphone
     await W(6500); await p.evaluate(() => { document.activeElement.blur() }); g = await waitFor(p, g => !g.rec && !g.busy, 4000);
     ok(!g.rec && !g.shown, 'leaving the box stops listening and hides the button', g);
-    const v2 = await p.evaluate(() => document.getElementById('rc_note').value); ok((v2.match(/عرضه/g) || []).length === 2, '… and still puts what was said (second sentence added)', v2);
+    const v2 = await p.evaluate(() => document.getElementById('rc_note').value); // the fake microphone loops the recording, so 6.5 s may catch one sentence and part of the next: at least one more, the first text kept
+    ok(v2.startsWith(v.v) && (v2.match(/عرضه/g) || []).length >= 2, '… and still puts what was said (second sentence added)', v2);
     // a new page load on this device: the model is kept (IndexedDB) — no progress line, no download
     const p2 = await c.newPage(); p2.on('pageerror', e => PE.push(e.message.slice(0, 200))); const r2 = []; p2.on('request', q => r2.push(q.url()));
     await p2.goto(url); await W(2500); await p2.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(e => e.remove()));
