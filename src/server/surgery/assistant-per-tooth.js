@@ -261,7 +261,13 @@ async function apptSet(db, req) {
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Set(); (sg.sessions || []).forEach(s => Object.keys(s.imp || {}).forEach(k => all.add(k)));
   const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && tehranDay(pr.unc[v].at) === td)); if (!T.length) return; /* audit2 review: already recorded today (two callers of one uncovering) — no second line */
-  const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(by, 60) }; });
+  /* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the uncovery appointment's doctor, else the default surgeon;
+     never a non-doctor (reception, a role label) */
+  let doer = String(by || ''); try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normN(p.name)).filter(Boolean),
+      isDoc = n => { const k = normN(n); return !!k && D.some(q => q === k || (k.length > 3 && (q.includes(k) || k.includes(q)))); };
+    if (!isDoc(doer)) { const ap = await db.prepare("SELECT doc FROM appts WHERE plan=? AND kind='uncover' AND st IN ('set','done') AND COALESCE(doc,'')<>'' ORDER BY day DESC, created DESC LIMIT 1").bind(o.id).first();
+      doer = ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } } catch (e) { doer = td2Surg(); }
+  const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; });
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
   try { await xlAuto(db, o.id, td, by); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* td4 #8: the uncovering doctor's share, on this day */
