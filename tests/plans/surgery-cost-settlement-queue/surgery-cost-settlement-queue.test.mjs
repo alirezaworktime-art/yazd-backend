@@ -16,8 +16,8 @@ try {
   ok((qs.settle || []).some(x => x.id === id) && (qs.items || []).some(x => x.id === id), 'reception has the patient in «تسویه‌ی اختلاف جراحی»', { n: (qs.settle || []).length });
   ok(!(qc.items || []).some(x => x.id === id), 'the consultant\'s cartable no longer carries the patient', (qc.items || []).filter(x => x.id === id));
   const w = await h.add('منتظر مشاور'); await h.plan(w, 'منتظر مشاور'); const qc2 = await h.call('consultant', 'queue', {}); ok((qc2.items || []).some(x => x.id === w), 'patients waiting for a consultation are still there');
-  const cp = await login('consultant'); let v = await cp.evaluate(id => ({ mark: /---------- m54b \(/.test(document.documentElement.innerHTML), inQ: QITEMS.some(x => x.id === id), kpi: document.body.innerText.includes('تسویه اختلاف') }), id);
-  ok(v.mark && !v.inQ && !v.kpi, 'consultant page: not in the queue, no «تسویه اختلاف» counter', v);
+  const cp = await login('consultant'); let v = await cp.evaluate(([id, w]) => ({ loaded: QITEMS.some(x => x.id === w), inQ: QITEMS.some(x => x.id === id), kpi: document.body.innerText.includes('تسویه اختلاف') }), [id, w]);
+  ok(v.loaded && !v.inQ && !v.kpi, 'consultant page (queue loaded, the waiting patient is there): not in the queue, no «تسویه اختلاف» counter', v);
   await cp.evaluate(() => { show('list'); return loadList() }); await W(2500); ok(await cp.evaluate(id => !!document.querySelector(`#viewList [data-settle="${id}"]`), id), 'the consultant can still open the settlement from the archive');
   const sp = await login('staff'); await W(800); v = await sp.evaluate(id => ({ setl: !!document.querySelector(`#setlList [data-settle="${id}"]`), n: QSET.length }), id); ok(v.setl && v.n === 1, 'reception page lists the patient with «تعیین تکلیف»', v);
   r = await h.call('staff', 'settleDone', { id, by: 'منشی', pays: [{ kind: 'cash', amount: 3000000, part: 's', by: 'منشی', note: '', pos: '', acct: '' }] }); ok(r.ok === true && h.sql(`select settle from plans where id='${id}'`)[0].settle === 'done', 'reception settles it', r);
