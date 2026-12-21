@@ -37,6 +37,9 @@ try {
   ok(hl === charged && L.some(l => /^هیلینگ امانی · کاشت مجدد/.test(l.name || '')), 'invoice: the healing lines (one at the re-implant half) = the healing charged', { hl, lines: L.map(l => [l.name, l.amt]) });
   const sb = L.filter(l => l.cat === 's' && !/^هیلینگ امانی/.test(l.name || '')).reduce((x, l) => x + Number(l.amt), 0), cdB = cd.reduce((x, v) => x + (Number(v.b) || 0), 0);
   ok(cd.length && sb > 0 && cdB === sb, 'invoice: its cash discount base is the surgery lines without any healing line', { cd, sb });
+  const cdA = cd.reduce((x, v) => x + (Number(v.a) || 0), 0);
+  ok(a.a0 - a.pr - a.hl === sb, 'surgery day: the page discount base (without the re-implanted tooth\'s crown, never charged) = the invoice base', { page: a.a0 - a.pr - a.hl, sb, a });
+  ok(cdA === a.a0 - a.net, 'invoice: its cash discount equals the page discount', { cd, page: a.a0 - a.net });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', e.stack); bad++ }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
