@@ -264,8 +264,10 @@ const PROS_DOC0 = 'د. مرتضی پور';
 const prosthesisDoctorOf = (pr, s0, payee) => payee(pr && pr.pdoc && pr.pdoc.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null;
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
-  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Set(); (sg.sessions || []).forEach(s => Object.keys(s.imp || {}).forEach(k => all.add(k)));
-  const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && tehranDay(pr.unc[v].at) === td)); if (!T.length) return; /* audit2 review: already recorded today (two callers of one uncovering) — no second line */
+  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Map(); (sg.sessions || []).forEach(s => { if (s) Object.keys(s.imp || {}).forEach(k => { const t = String(s.at || ''); if (!all.has(k) || t > all.get(k)) all.set(k, t); }); });
+  /* td4 review: one uncovery (and one share) per base for its whole life — a base already uncovered on any day keeps its first record (its day and
+     doer); only a base placed again after that record (a re-implant: a session later than the uncovery) is uncovered anew */
+  const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= all.get(v))); if (!T.length) return;
   /* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the uncovery appointment's doctor, else the default surgeon;
      never a non-doctor (reception, a role label) */
   let doer = String(by || ''); try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normN(p.name)).filter(Boolean),
