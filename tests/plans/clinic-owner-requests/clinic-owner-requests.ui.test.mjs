@@ -40,7 +40,7 @@ try {
   const s = await login('surgery'); await s.evaluate(() => { try { goTile('surg') } catch (e) { } }); await W(900); await s.evaluate(pid => openSurg(QITEMS.find(x => x.id === pid)), id); await W(1500);
   const g = await s.evaluate(() => { const grp = $('sgAsst') && $('sgAsst').closest('.grp'); const x = SECTIONS.find(v => !SOLO.includes(v.id) && v.kind === 'teeth'); return { hid: !grp || grp.hidden, sec: x && x.id, html: x ? asstSel(x) : '' } });
   ok(g.hid, '#10 no «پزشک دستیار امروز» on the surgery day', g);
-  ok(/data-sgasst="/.test(g.html) && /بدون دستیار \(جراح\)/.test(g.html), '#10 a treatment section has its own assistant menu (td2: empty = the surgeon)', g);
+  ok(/data-sgasst="/.test(g.html) && /پزشک انجام‌دهنده/.test(g.html) && /\(جراح\)/.test(g.html), '#10 a treatment section has its own doctor menu «پزشک انجام‌دهنده» (td2: empty = the surgeon)', g);
   const r6 = await s.evaluate(() => { const st = SURG.s.imp; const add = k => { if (Array.isArray(st.sel)) { if (!st.sel.includes(k)) st.sel.push(k) } else { st.sel = st.sel || {}; st.sel[k] = 1 } };
     add('UR5'); SURG.need = Object.assign({}, SURG.need || {}, { imp: { U: 1, L: 1 } }); const keys = impKeys().map(o => o.k); keys.forEach(k => { SURG.imp[k] = Object.assign({ b: 'ko', sys: 'x', g: 'ko', d: '4', l: '10' }, SURG.imp[k] || {}) }); $('sg_by').value = 'دکتر آزمون'; SECTIONS.forEach(x => { if (!SOLO.includes(x.id)) SURG.sa[x.id] = ASSTS()[0] }); surgSave(); const o={keys,msg:$('sgMsg').textContent,sel:JSON.stringify(SURG.s.imp.sel),wantU:sgWant('imp','U'),gotU:teethSel(SURG.s.imp,'U')};return o });
   const q6 = await askW(s);

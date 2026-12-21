@@ -17,7 +17,7 @@ try {
     s = await ps.evaluate(() => { const x = SECTIONS.find(v => v.id === 'ext'); const sec = document.querySelector('[data-sec="ext"]'); return { t: x && x.t, open: !!sec, h: sec ? sec.querySelector('h2').textContent.replace(/\s+/g, ' ').trim() : '' } });
     ok(s.t === 'نسج سخت (کشیدن دندان)', tag + ': the extraction section is «نسج سخت (کشیدن دندان)»', s);
     s = await ps.evaluate(() => { const x = SECTIONS.find(v => !SOLO.includes(v.id) && v.kind === 'teeth'); const h = asstSel(x); return { h: h.slice(0, 400), need: /cl15need/.test(h) } });
-    ok(/بدون دستیار \(جراح\)/.test(s.h) && !s.need, tag + ': the section assistant menu says «بدون دستیار (جراح)» and is not marked as missing', s);
+    ok(/پزشک انجام‌دهنده/.test(s.h) && /\(جراح\)/.test(s.h) && !/دستیار/.test(s.h) && !s.need, tag + ': the card menu «پزشک انجام‌دهنده» starts at the surgeon «(جراح)» and is not marked as missing', s);
     s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), m = document.getElementById('td2HlW'); const r = m ? m.getBoundingClientRect() : null, P = m ? m.parentElement.getBoundingClientRect() : null;
       return { hl: w && !w.hidden, warn: m ? m.textContent : '', over: r ? (r.right > P.right + 1 || r.left < P.left - 1 || r.width < 120) : null } });
     ok(s.hl && /هیلینگ.{1,3}هر واحد/.test(s.warn) && s.over === false, tag + ': «فقط پایه»: the healing count warns that its tariff is not set, inside its box', s);
