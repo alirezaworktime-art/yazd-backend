@@ -22,13 +22,18 @@ function cleanSessionHealing(ses) { if (!ses || typeof ses !== 'object') return;
     ses.hlk = [...new Set(ses.hlk.map(String))].filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && isHealingCover(imp[k].ht)).slice(0, 40); ses.hl = ses.hlk.length; return; }
   if (ses.hl == null || ses.hl === '') delete ses.hl; else ses.hl = td1HlN(ses.hl); }
 /* td4 #4 (owner, 2026-12-21): a plan with «هزینه هیلینگ» not ticked (imp.ip.hlc '0') charges no healing: a session sent with healings anyway (an older
-   page, a session queued offline) is recorded with none, and the amount the page added for them (n × the plan's healing tariff, less the cash discount
-   that page gave it) comes off the request. '1' and no mark keep the rules above. */
-async function dropUnchargedHealing(db, o, req) { const ses = req && req.session; if (!o || !ses || typeof ses !== 'object') return;
-  const d = parse(o.data, {}) || {}; if (String(((((d.s || {}).imp) || {}).ip || {}).hlc) !== '0') return;
-  const n = ses.hl == null || ses.hl === '' ? 0 : td1HlN(ses.hl); ses.hl = 0; ses.hlk = []; if (!n) return;
-  const p = await td1HlP(db, d); let a = n * p; if (a > 0 && j1DiscOn(d, Number(o.total) || 0)) a -= Math.round(a * j1Pct(d.pay || {}) / 100);
-  const v = Math.round(Number(toEnD(String(req.actual == null ? '' : req.actual)))); if (a > 0 && req.actual !== '' && req.actual != null && Number.isFinite(v)) req.actual = Math.max(0, v - a); }
+   page, a session queued offline) is recorded with none, and n × the plan's healing tariff (n = the bases the server itself finds ticked with a healing
+   cover) comes off the amount the page added them to. When that page also took the cash discount off them, its rounding cannot be undone exactly here:
+   the save is refused (nothing recorded; the page keeps its draft) and a refreshed page sends the session without healing. '1' and no mark keep the
+   rules above. Returns an error to send back, or null. */
+const HL_REFRESH = 'صفحه را تازه کنید و دوباره ثبت کنید.';
+async function dropUnchargedHealing(db, o, req) { const ses = req && req.session; if (!o || !ses || typeof ses !== 'object') return null;
+  const d = parse(o.data, {}) || {}; if (String(((((d.s || {}).imp) || {}).ip || {}).hlc) !== '0') return null;
+  const c = { hl: ses.hl, hlk: ses.hlk, imp: ses.imp }; cleanSessionHealing(c); const n = c.hl == null || c.hl === '' ? 0 : td1HlN(c.hl);
+  if (!n) { ses.hl = 0; ses.hlk = []; return null; }
+  if (Number(req.cq) > 0 || j1DiscOn(d, Number(o.total) || 0)) return { ok: false, error: HL_REFRESH };
+  const a = n * (await td1HlP(db, d)), v = Math.round(Number(toEnD(String(req.actual == null ? '' : req.actual))));
+  ses.hl = 0; ses.hlk = []; if (a > 0 && req.actual !== '' && req.actual != null && Number.isFinite(v)) req.actual = Math.max(0, v - a); return null; }
 /* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
    before that the healings are not owed yet, so taking them off would leave the file in credit */
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
