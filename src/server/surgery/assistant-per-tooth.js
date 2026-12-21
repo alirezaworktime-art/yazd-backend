@@ -266,8 +266,8 @@ const PROS_DOC0 = 'د. مرتضی پور';
 const prosthesisDoctorOf = (pr, s0, payee, at) => { const H = pr && Array.isArray(pr.pdocs) && pr.pdocs.length ? pr.pdocs.filter(x => x && x.name) : null, t = String(at || '');
   const cur = H ? (t ? H.filter(x => !x.at || String(x.at) <= t).pop() : H[H.length - 1]) : pr && pr.pdoc;
   return payee(cur && cur.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null; };
-/* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the doctor of the uncovery appointment (that day's first,
-   else the latest), else the default surgeon; never a non-doctor (reception, a role label) nor the plan's doctor. One rule for the record (p5Unc) and
+/* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the doctor of the uncovery appointment (that day's latest,
+   else the latest of any day), else the default surgeon; never a non-doctor (reception, a role label) nor the plan's doctor. One rule for the record (p5Unc) and
    the invoice (finSuggest0, an old record too) */
 async function uncoveryDoer(db, plan, by, day) {
   try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normN(p.name)).filter(Boolean),
