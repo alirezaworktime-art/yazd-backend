@@ -51,12 +51,14 @@ async function clinicIncomeRebuild(db) { if (TD4_CI) return; TD4_CI = true;
     const [sv, pe] = await db.batch([db.prepare('SELECT id, name FROM fin_svc'), db.prepare('SELECT id, kind, active FROM fin_payee')]);
     const ids = sv.results.filter(s => clinicIncomeService(s.name)).map(s => s.id), I = new Set(ids), clinic = pe.results.find(p => p.kind === 'clinic' && Number(p.active) !== 0) || pe.results.find(p => p.kind === 'clinic');
     const out = { days: 0, done: 0, human: 0, closed: 0, old: 0, failed: 0 }; if (!clinic || !ids.length) { await db.batch([kvSet(db, 'td4ci', JSON.stringify(Object.assign({ at: nowIso(), st: 'done' }, out)))]); return; }
-    const D = new Map(), m1 = await m1From(db), set = await finSet(db), lock = (set && set.lockDay) || '';
-    for (const x of (await db.prepare("SELECT plan, day, lines FROM fin_inv WHERE st='ok' AND by='خودکار'").all()).results) if ((parse(x.lines, []) || []).some(l => l && I.has(l.svc) && !l.ci)) D.set(x.plan + '|' + x.day, [x.plan, x.day]);
-    for (const p of (await db.prepare(`SELECT id, pros, surg FROM plans WHERE pros LIKE '%"unc"%'`).all()).results) { const pr = parse(p.pros, null) || {}, sg = parse(p.surg, null) || {}, own = new Set();
-      (sg.sessions || []).forEach(s => { if (s && !s.arc) Object.keys(s.imp || {}).forEach(k => own.add(k)); });
-      Object.keys(pr.unc || {}).forEach(k => { const u = pr.unc[k]; if (own.has(k) && u && u.at) { const d = tehranDay(u.at); D.set(p.id + '|' + d, [p.id, d]); } }); }
-    for (const [plan, day] of [...D.values()].sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)) { out.days++; /* td4 review: by date (a surgery day before its uncovery day) */
+    const D = new Map(), m1 = await m1From(db), set = await finSet(db), lock = (set && set.lockDay) || '', P = new Set();
+    for (const x of (await db.prepare("SELECT plan, day, lines FROM fin_inv WHERE st='ok' AND by='خودکار'").all()).results) if ((parse(x.lines, []) || []).some(l => l && I.has(l.svc) && !l.ci)) { D.set(x.plan + '|' + x.day, [x.plan, x.day]); P.add(x.plan); }
+    (await db.prepare(`SELECT id FROM plans WHERE pros LIKE '%"unc"%'`).all()).results.forEach(p => P.add(p.id));
+    /* td4 review: every base's uncovery-share record is decided BEFORE any day is rebuilt (from the old shape as it is now) and kept for good — an
+       old-shape share on a day left as it is, or whose uncovery day is left as it is, stays on its surgery day; the uncovery days paid get rebuilt */
+    for (const id of P) { const p = await getRow(db, id); if (!p) continue;
+      for (const r of await uncRecs(db, p, parse(p.pros, null) || {}, parse(p.surg, null) || {})) if (r.src === 'unc') D.set(id + '|' + r.day, [id, r.day]); }
+    for (const [plan, day] of [...D.values()].sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)) { out.days++; /* by date */
       if (day < m1) { out.old++; continue; }
       if ((lock && day <= lock) || await fx7Closed(db, day)) { out.closed++; continue; }
       if (await db.prepare("SELECT id FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(plan, day).first()) { out.human++; continue; }

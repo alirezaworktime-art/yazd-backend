@@ -49,6 +49,33 @@ function clinicIncomeLines(lines, pe) { const P = pe || [], clinic = P.find(p =>
     if (unc && !l.shOnly && /^آنکاوری( · کاشت مجدد|$)/.test(String(l.why || ''))) w = null; /* the uncovery charged with the surgery session: its share is the uncovering doctor's, on that day */
     l.payee = clinic.id; l.ci = 1; if (w) { l.sp = w.id; if (!l.init) l.init = w.id; } else delete l.sp; }
   return lines; }
+/* td4 review: the uncovery-share record — ONE per base and life (plan, tooth, life = the time of the visit session that placed it; a re-implant is a
+   new life): the day its share is paid on, to whom, and where it comes from (src 'unc': the uncovery day; 'surg': an old-shape share on the surgery
+   day that stays). Written once and never changed — by p5Unc for an uncovery, by uncRecSeed for older data (td4ci, or the first time the plan is
+   billed); the invoice reads only it (finSuggest0), so one share per base and life whatever the order, the locks, the forms or a reopened period. */
+let UNC_REC_INIT = false;
+async function uncRecInit(db) { if (UNC_REC_INIT) return; await db.prepare('CREATE TABLE IF NOT EXISTS unc_rec (plan TEXT, tooth TEXT, life TEXT, day TEXT, by TEXT, src TEXT, at TEXT, PRIMARY KEY (plan, tooth, life))').run(); UNC_REC_INIT = true; }
+/* the lives of a plan's bases: [{k, life, ses}] — every visit session (not archived) with that implant tooth */
+const uncLives = sg => { const L = []; ((sg && sg.sessions) || []).forEach(s => { if (s && !s.arc && s.at) Object.keys(s.imp || {}).forEach(k => L.push({ k, life: String(s.at), ses: s })); }); return L; };
+/* the life a tooth is in at a time: its latest placement at or before it (none: its first) */
+const uncLifeAt = (L, k, t) => { const M = L.filter(x => x.k === k).sort((a, b) => a.life < b.life ? -1 : 1); return M.filter(x => x.life <= String(t || '')).pop() || M[0] || null; };
+const uncRecPut = (db, plan, k, life, day, by, src) => db.prepare('INSERT OR IGNORE INTO unc_rec (plan, tooth, life, day, by, src, at) VALUES (?,?,?,?,?,?,?)').bind(String(plan), k, life, day, tcut(by, 80), src, nowIso());
+/* a day the td4 clinic-income rebuild leaves as it is (td4ci): before the work identities (m1), a closed period or cash day, a person's form */
+async function td4Kept(db, plan, day) { if (day < await m1From(db)) return true; const set = await finSet(db); if ((set && set.lockDay) && day <= set.lockDay) return true;
+  if (await fx7Closed(db, day)) return true; return !!(await db.prepare("SELECT id FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), day).first()); }
+/* the old-shape uncovery share of a day (a non-clinic-income «آنکاوری» line with a share): its payee's name, or null */
+async function uncOldShare(db, plan, day) { for (const v of (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(String(plan), day).all()).results) {
+    const l = (parse(v.lines, []) || []).find(z => z && /^آنکاوری/.test(String(z.name || '')) && !z.ci && !z.shOnly && Number(z.fee) > 0); if (l) return l.pname || td2Surg(); } return null; }
+/* the records of a plan, every life without one decided once from its data: an old-shape share on its surgery day stays there (src 'surg') when that
+   day or its uncovery day is left as it is (td4Kept) or the base is not uncovered yet and the surgery day is left; else the uncovery (pr.unc of that
+   life) pays it on its day (src 'unc'); a life with neither has no record yet (its uncovery will write one) */
+async function uncRecs(db, o, pr, sg) { await uncRecInit(db); const plan = String(o.id), L = uncLives(sg); if (!L.length) return [];
+  const R = (await db.prepare('SELECT * FROM unc_rec WHERE plan=?').bind(plan).all()).results, has = new Set(R.map(r => r.tooth + '|' + r.life)), U = (pr && pr.unc && typeof pr.unc === 'object') ? pr.unc : {}, ops = [], OS = {};
+  for (const x of L) { if (has.has(x.k + '|' + x.life)) continue; const u = U[x.k] && U[x.k].at && (uncLifeAt(L, x.k, U[x.k].at) || {}).life === x.life ? U[x.k] : null, d0 = tehranDay(x.life);
+    if (OS[d0] === undefined) OS[d0] = await uncOldShare(db, plan, d0); const old = OS[d0], d1 = u ? tehranDay(u.at) : '';
+    if (old && ((u && (await td4Kept(db, plan, d0) || await td4Kept(db, plan, d1))) || (!u && await td4Kept(db, plan, d0)))) ops.push(uncRecPut(db, plan, x.k, x.life, d0, old, 'surg'));
+    else if (u) ops.push(uncRecPut(db, plan, x.k, x.life, d1, await uncoveryDoer(db, plan, u.by, d1), 'unc')); }
+  if (!ops.length) return R; await db.batch(ops); return (await db.prepare('SELECT * FROM unc_rec WHERE plan=?').bind(plan).all()).results; }
 /* #6 «سایر خدمات»: a line is one of them by its work id (…@<session>.o<row>) */
 const td2OthL = l => !!l && /@S[0-9a-z]+\.o\d+(#\d+)?$/.test(String(l.wk || ''));
 

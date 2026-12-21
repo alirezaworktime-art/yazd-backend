@@ -46,7 +46,7 @@ try {
     const v1 = h.sql(`select id, lines from fin_inv where plan='${id}' and st='ok' and day='${d1}' and by='خودکار'`)[0], L1 = JSON.parse(v1.lines).filter(l => !l.shOnly);
     L1.forEach(l => { if (l.name === 'قالبگیری پایه') { l.payee = sad; l.pname = 'د.صادقی'; delete l.ci; delete l.sp; delete l.spn; } });
     h.sql(`update fin_inv set lines='${esc(JSON.stringify(L1))}' where id='${v1.id}'`); h.sql(`update wk_unit set payee='${sad}', fee0=0 where plan='${id}' and day='${d1}' and svc='${I.id}'`);
-    h.sql(`delete from wk_unit where plan='${id}' and day='${d1}' and svc='${U.id}'`); }
+    h.sql(`delete from wk_unit where plan='${id}' and day='${d1}' and svc='${U.id}'`); h.sql(`delete from unc_rec where plan='${id}'`); /* data from before this release: no uncovery-share record yet */ }
   { const v = h.sql(`select id from fin_inv where plan='${P}' and st='ok' and day='${d0}' and by='خودکار'`)[0].id; /* P: the surgery-day row written again (an edit after the uncovery day) */
     h.sql(`create table tx as select * from fin_inv where id='${v}'`); h.sql(`delete from fin_inv where id='${v}'`); h.sql(`insert into fin_inv select * from tx`); h.sql(`drop table tx`); }
   console.log('rowid order P', J(h.sql(`select rowid, day from fin_inv where plan='${P}' and st='ok' order by rowid`)), 'Q', J(h.sql(`select rowid, day from fin_inv where plan='${Q}' and st='ok' order by rowid`)));

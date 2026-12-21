@@ -277,12 +277,15 @@ async function uncoveryDoer(db, plan, by, day) {
     return ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } catch (e) { return td2Surg(); } }
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
-  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Map(); (sg.sessions || []).forEach(s => { if (s) Object.keys(s.imp || {}).forEach(k => { const t = String(s.at || ''); if (!all.has(k) || t > all.get(k)) all.set(k, t); }); });
-  /* td4 review: one uncovery (and one share) per base for its whole life — a base already uncovered on any day keeps its first record (its day and
-     doer); only a base placed again after that record (a re-implant: a session later than the uncovery) is uncovered anew */
-  const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= all.get(v))); if (!T.length) return;
+  const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg);
+  /* td4 review: one uncovery per base and life — a base already uncovered in its current life (on any day) keeps its first record; a re-implant is a
+     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), written once — a life whose old-shape share stays on the surgery
+     day already has one (uncRecs, before this uncovery), so it gets no second */
+  const td = tehranDay(), now = nowIso(), life = k => (uncLifeAt(L, k, now) || {}).life; await uncRecs(db, o, pr, sg);
+  const T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter((v, i, a) => a.indexOf(v) === i && life(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= life(v))); if (!T.length) return;
   const doer = await uncoveryDoer(db, o.id, by, td);
-  const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; });
+  await db.batch(T.map(k => uncRecPut(db, o.id, k, life(k), td, doer, 'unc')));
+  pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; }); /* the page's «uncovered» mark (the latest life) */
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
   try { await xlAuto(db, o.id, td, by); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* td4 #8: the uncovering doctor's share, on this day */
