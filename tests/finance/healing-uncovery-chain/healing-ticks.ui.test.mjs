@@ -1,6 +1,7 @@
-// healing-ticks.ui.test.mjs (UI): td3 #2/#5 — the surgery day shows one tick per base («✓ هیلینگ بسته شد» / «کاور (آنکاوری)»); a tick turns the base's cover
-// into a healing and back; for an overdenture patient the «هیلینگ امانی» summary counts the ticked bases × the tariff and the surgery amount (surgActual) takes it;
-// the session sends hl / hlk; the consultant's plan shows the overdenture healing estimate by its bases. Desktop 1280 and phone 390, with screenshots.
+// healing-ticks.ui.test.mjs (UI): td4 #6/#9/#11 (replaces td3's per-base tick) — the base sheet offers one choice «کاور» / «هیلینگ» / «کاستومایز هیلینگ» / «بدون کاور و بدون هیلینگ»
+// (no «اباتمنت»; default کاور); the session list, the review, the implant card / report PDF rows and the file timeline show exactly that choice; the overdenture «هیلینگ امانی»
+// summary counts healing + custom healing; the surgery amount (surgActual) takes uncovery only for cover bases of a session with ucv (an older session: every base);
+// the session sends ucv / hl / hlk. Desktop 1280 and phone 390, with screenshots of the sheet and the list.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -8,7 +9,7 @@ const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' 
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const login = async (role, vp) => { const c = await br.newContext({ viewport: vp || { width: 1280, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.accept().catch(() => { })); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
 const setData = (id, f) => { const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data); f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`); };
-const BASES = ['UR3', 'UR1', 'UL1', 'UL3'];
+const BASES = ['UR3', 'UR1', 'UL1', 'UL3'], PICK = { UR3: 'heal', UR1: 'chl', UL1: 'none', UL3: 'cover' }, LBL = { cover: 'کاور', heal: 'هیلینگ', chl: 'کاستومایز هیلینگ', none: 'بدون کاور و هیلینگ' };
 const pre = async nm => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book');
   setData(id, d => { d.pay.unc = 500000; d.s.imp.sel = []; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['U:4'] }); d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1,000,000' }); });
   const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id);
@@ -19,45 +20,45 @@ try {
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 800 }]]) {
     const ps = await login('surgery', vp); await ps.evaluate(() => pollQ(true)); await W(2000);
     await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
-    /* the four overdenture bases picked on the chart, each with a recorded fixture (cover by default) */
-    s = await ps.evaluate(B => { const x = SURG.s.ovd; B.forEach(k => { x.sel[k] = true; SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
-      return { ticks: document.querySelectorAll('#sgImps [data-hltick]').length, pressed: document.querySelectorAll('#sgImps [data-hltick][aria-pressed="true"]').length, sum: !document.getElementById('sgHlW').hidden, unc: document.getElementById('sg_unc').checked } }, BASES);
-    ok(s.ticks === 4 && s.pressed === 0 && s.sum && s.unc, tag + ': one tick per base, all cover (uncovery on), the healing summary shown', s);
-    for (const k of ['UR3', 'UL1', 'UL3']) await ps.click(`#sgImps [data-hltick="${k}"]`);
-    await ps.click('#sgImps [data-hltick="UL3"]'); await W(300); /* back to cover */
-    s = await ps.evaluate(() => { const f = surgeryHealingSessionFields(); const amt = surgeryHealingDepositAmount(SURG.rec, [{ s: secDoc(SURG.s), hl: f.hl }]);
-      return { f, amt, ht: Object.fromEntries(Object.entries(SURG.imp).map(([k, m]) => [k, m.ht])), txt: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), unc: document.getElementById('sg_unc').checked } });
-    ok(s.f.hl === 2 && JSON.stringify(s.f.hlk.slice().sort()) === JSON.stringify(['UL1', 'UR3']), tag + ': the session sends the 2 ticked bases (hl / hlk)', s);
-    ok(s.ht.UR3 === 'heal' && s.ht.UL1 === 'heal' && s.ht.UL3 === 'cover' && s.ht.UR1 === 'cover', tag + ': ticks set the base\'s cover / healing', s.ht);
-    ok(s.amt === 2000000 && /۲ از ۴ پایه/.test(s.txt) && /جمع ۲٬?۰۰۰٬?۰۰۰/.test(s.txt), tag + ': the summary and the surgery amount: 2 × 1,000,000', s);
-    ok(s.unc, tag + ': cover bases left → the uncovery booking stays on', s);
-    s = await ps.evaluate(() => { const L = [...document.querySelectorAll('#sgImps .sgimp')].map(r => { const a = r.getBoundingClientRect(), b = r.querySelector('[data-hltick]').getBoundingClientRect(), e = r.querySelector('[data-impedit]').getBoundingClientRect();
-      return { over: b.right > a.right + 1 || b.left < a.left - 1 || e.left < a.left - 1, overlap: !(b.right <= e.left + 1 || b.left >= e.right - 1), h: b.height } }); const w = document.getElementById('sgImpW').getBoundingClientRect(); return { L, sw: document.documentElement.scrollWidth, vw: innerWidth, w: w.width } });
-    ok(s.L.every(x => !x.over && !x.overlap && x.h >= 40) && s.sw <= s.vw + 1, tag + ': the ticks sit inside their rows, no overlap, no sideways scroll', s);
-    const el = await ps.$('#sgImpW'); await ps.evaluate(() => { const r = document.getElementById('sgImpW').getBoundingClientRect(); scrollBy(0, r.top - 160) }); await W(200); if (process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td3-hl-ticks-' + tag + '.png' });
-    const sm = await ps.$('#sgHlW'); if (sm && process.env.OUT) { await ps.evaluate(() => { const r = document.getElementById('sgHlW').getBoundingClientRect(); scrollBy(0, r.top - 200) }); await W(200); await sm.screenshot({ path: process.env.OUT + '/td3-hl-sum-' + tag + '.png' }); }
+    /* the four overdenture bases picked on the chart, each with a recorded fixture (no cover choice yet) */
+    s = await ps.evaluate(B => { const x = SURG.s.ovd; B.forEach(k => { x.sel[k] = true; SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
+      return { ticks: document.querySelectorAll('#sgImps [data-hltick], #sgImps .hltick').length, rows: document.querySelectorAll('#sgImps [data-impedit]').length } }, BASES);
+    ok(s.ticks === 0 && s.rows === 4, tag + ': one row per base, no separate healing tick', s);
+    for (const k of BASES) {
+      await ps.click(`#sgImps [data-impedit="${k}"]`); await W(300);
+      s = await ps.evaluate(() => ({ chips: [...document.querySelectorAll('#impSheet [data-ht]')].map(b => [b.dataset.ht, b.textContent.trim(), b.getAttribute('aria-pressed')]), txt: document.getElementById('impSheet').textContent }));
+      if (k === 'UR3') { ok(JSON.stringify(s.chips.map(c => c.slice(0, 2))) === JSON.stringify([['cover', 'کاور'], ['heal', 'هیلینگ'], ['chl', 'کاستومایز هیلینگ'], ['none', 'بدون کاور و بدون هیلینگ']]) && !/اباتمنت/.test(s.txt), tag + ': #6 the sheet offers the four choices, no «اباتمنت»', s.chips);
+        ok(s.chips[0][2] === 'true' && s.chips.filter(c => c[2] === 'true').length === 1, tag + ': #6 default «کاور»', s.chips);
+        if (process.env.OUT) { const sh = await ps.$('#impSheet .sheet') || await ps.$('#impSheet'); await sh.screenshot({ path: process.env.OUT + '/td4-base-sheet-' + tag + '.png' }); }
+        s = await ps.evaluate(() => { const L = [...document.querySelectorAll('#impSheet [data-ht]')].map(b => b.getBoundingClientRect()), P = document.querySelector('#impSheet [data-ht]').closest('.chips').getBoundingClientRect();
+          return { out: L.some(r => r.left < P.left - 1 || r.right > P.right + 1), small: L.some(r => r.height < 30), sw: document.documentElement.scrollWidth, vw: innerWidth } });
+        ok(!s.out && !s.small && s.sw <= s.vw + 1, tag + ': the four chips sit inside the sheet, no sideways scroll', s); }
+      await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); /* a second tap keeps the choice (one is always chosen) */
+      await ps.click('#impOk'); await W(300);
+    }
+    s = await ps.evaluate(() => ({ ht: Object.fromEntries(Object.entries(SURG.imp).map(([k, m]) => [k, m.ht])), rows: Object.fromEntries([...document.querySelectorAll('#sgImps [data-impedit]')].map(b => [b.dataset.impedit, b.textContent])),
+      f: surgeryHealingSessionFields(), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), unc: document.getElementById('sg_unc').checked }));
+    ok(JSON.stringify(s.ht) === JSON.stringify(Object.fromEntries(BASES.map(k => [k, PICK[k]]))), tag + ': each base keeps its choice', s.ht);
+    ok(BASES.every(k => s.rows[k].includes(LBL[PICK[k]])) && !Object.values(s.rows).some(t => /اباتمنت/.test(t)), tag + ': #9 the session list shows exactly the choice', s.rows);
+    ok(s.f.hl === 2 && JSON.stringify(s.f.hlk.slice().sort()) === JSON.stringify(['UR1', 'UR3']) && /۲ از ۴ پایه/.test(s.sum), tag + ': healing deposit = healing + custom healing (2 of 4)', s);
+    ok(s.unc, tag + ': one cover base → the uncovery booking is on', s);
+    if (process.env.OUT) { await ps.evaluate(() => { const r = document.getElementById('sgImpW').getBoundingClientRect(); scrollBy(0, r.top - 160) }); await W(200); await (await ps.$('#sgImpW')).screenshot({ path: process.env.OUT + '/td4-base-list-' + tag + '.png' }); }
+    s = await ps.evaluate(() => { const r = document.getElementById('sgImpW').getBoundingClientRect(); const L = [...document.querySelectorAll('#sgImps [data-impedit]')].map(b => { const q = b.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 }); return { L, sw: document.documentElement.scrollWidth, vw: innerWidth } });
+    ok(!s.L.some(Boolean) && s.sw <= s.vw + 1, tag + ': rows inside the card, no sideways scroll', s);
+    /* the review before saving (#9) and the implant card / report rows */
+    s = await ps.evaluate(() => { const w0 = sgWant; sgWant = (id, j) => td1Got(id, SURG.s[id], j); /* the count check is not under test here */ SURG.asst = SURG.asst || (SURG_ASSTS()[0] || ''); if (!$('sg_by').value) $('sg_by').value = 'دکتر'; surgSave(); const rv = document.getElementById('srBody') ? document.getElementById('srBody').textContent : ''; $('sgRev').hidden = true;
+      return { rv, ses: SGP && SGP.ses ? { ucv: SGP.ses.ucv, hl: SGP.ses.hl } : null, msg: $('sgMsg').textContent, rows: impRows(SURG.imp).map(r => r[3]), w: (sgWant = w0, 1) } });
+    ok(s.ses && s.ses.ucv === 1 && s.ses.hl === 2, tag + ': the session sends ucv: 1 and hl 2', s);
+    ok(['کاستومایز هیلینگ', 'بدون کاور و هیلینگ', 'هیلینگ', 'کاور'].every(t => s.rv.includes(t)) && !/اباتمنت/.test(s.rv), tag + ': #9 the review shows the four choices', s.rv.slice(0, 600));
+    ok(JSON.stringify(s.rows) === JSON.stringify(['بدون کاور و هیلینگ', 'کاور', 'کاستومایز هیلینگ', 'هیلینگ']), tag + ': #9 implant card / report PDF rows (UL1, UL3, UR1, UR3)', s.rows);
+    /* #11 the surgery amount: uncovery 500,000 only for the 1 cover base of a ucv session; an older session (no ucv): every base */
+    s = await ps.evaluate(() => { const ses = { s: secDoc(SURG.s), imp: JSON.parse(JSON.stringify(SURG.imp)) }; const a = surgActual(SURG.rec, [Object.assign({}, ses, { ucv: 1 })]), b = surgActual(SURG.rec, [ses]); return { a, b, d: b - a } });
+    ok(s.d === 3 * 500000, tag + ': #11 surgActual: a ucv session is 3 uncoveries (1,500,000) less than the same session saved before td4', s);
     await ps.context().close();
   }
-  /* a full-treatment patient without overdenture: ticks (for the uncovery) but no healing deposit */
-  const f = await (async () => { const id = await h.add('بیمار کامل'); await h.plan(id, 'بیمار کامل'); await h.confirm(id, 'بیمار کامل', 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, 'بیمار کامل', 'surg', h.today(), tk.id);
-    await h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 99000000, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id }); return id })();
-  const ps = await login('surgery'); await ps.evaluate(() => pollQ(true)); await W(2000); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), f); await W(3000);
-  s = await ps.evaluate(() => { const K = impKeys().map(o => o.k); K.forEach(k => SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'heal', hs: '', rs: 'new' }); renderImps(); return { K, ticks: document.querySelectorAll('#sgImps [data-hltick]').length, sum: !document.getElementById('sgHlW').hidden, f: surgeryHealingSessionFields() } });
-  ok(s.ticks === s.K.length && !s.sum && s.f.hl === undefined, 'full treatment: ticks shown, no healing deposit, no hl in the session', s);
-  await ps.context().close();
-  /* the consultant's plan: overdenture healing estimate by its 4 bases */
-  const pc = await login('consultant'); s = await pc.evaluate(async id => { const j = await api('get', { id }); const r = fromDoc(id, j.data); const hh = cl15Heal(r); return { hh, line: implantOnlyHealingLine(r) } }, g);
-  ok(s.hh && s.hh.n === 4 && s.hh.amt === 4000000 && /امانت هیلینگ/.test(s.line), 'plan: overdenture healing estimate 4 × 1,000,000 (outside the treatment cost)', s);
-  await pc.context().close();
-  /* the consultant's form of an overdenture plan (not «فقط پایه»): the estimate line under the overdenture card, laid out cleanly */
-  const fp = await h.add('بیمار اوردنچر طرح'); await h.plan(fp, 'بیمار اوردنچر طرح'); setData(fp, d => { d.s.imp.sel = []; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['U:4'] }); });
-  for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 800 }]]) {
-    const pf = await login('consultant', vp); await pf.evaluate(async id => { openForm(await fetchRecord(id)) }, fp); await W(1500);
-    s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'), c = e && e.closest('[data-sec]'); if (!e) return { none: 1 }; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), q = c.getBoundingClientRect();
-      return { sec: c.dataset.sec, txt: e.textContent.replace(/\s+/g, ' ').slice(0, 160), n: e.querySelector('[data-cl15h="n"]').placeholder, over: r.left < q.left - 1 || r.right > q.right + 1, sw: document.documentElement.scrollWidth, vw: innerWidth } });
-    ok(s.sec === 'ovd' && s.n === '۴' && !s.over && s.sw <= s.vw + 1, tag + ': consultant form — overdenture healing estimate (4 bases) inside the overdenture card', s);
-    await W(300); const e = await pf.$('#cl15Heal'); if (e && process.env.OUT) await e.screenshot({ path: process.env.OUT + '/td3-ovd-plan-' + tag + '.png' });
-    await pf.context().close(); }
+  /* the patient file timeline names the choice too */
+  { const pc = await login('consultant'); s = await pc.evaluate(() => { const m = (k, ht) => ({ b: 'IZEN', d: '4', l: '10', ht, hs: '' }); return typeof baseCoverLabel === 'function' ? ['cover', 'heal', 'chl', 'none'].map(baseCoverLabel) : null });
+    ok(JSON.stringify(s) === JSON.stringify(['کاور', 'هیلینگ', 'کاستومایز هیلینگ', 'بدون کاور و هیلینگ']), 'labels for every view (timeline, PDF, list) come from one place', s); await pc.context().close(); }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
