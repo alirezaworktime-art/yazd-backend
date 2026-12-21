@@ -34,6 +34,14 @@ async function dropUnchargedHealing(db, o, req) { const ses = req && req.session
   if (Number(req.cq) > 0 || j1DiscOn(d, Number(o.total) || 0)) return { ok: false, error: HL_REFRESH };
   const a = healingUnitPrices({ sessions: [Object.assign({}, c, { rh: ses.rh })] }, await td1HlP(db, d)).reduce((t, x) => t + x, 0), v = /* re-implant: a healing charged at half, as on the invoice and the return */ Math.round(Number(toEnD(String(req.actual == null ? '' : req.actual))));
   ses.hl = 0; ses.hlk = []; if (a > 0 && req.actual !== '' && req.actual != null && Number.isFinite(v)) req.actual = Math.max(0, v - a); return null; }
+/* td4: once a surgery session has recorded healing for the plan, its «هزینه هیلینگ» mark (imp.ip.hlc) stays: changing it would move the healing between
+   the plan total and the surgery day again (and a return already given back would be credited twice). save / confirm / toConsult / undecided */
+const HL_MARK_LOCKED = 'برای این بیمار در روز جراحی هیلینگ ثبت شده است؛ تیک «هزینه هیلینگ» طرح دیگر عوض نمی‌شود.';
+const healingMarkOf = d => { const v = String(((((d || {}).s || {}).imp || {}).ip || {}).hlc == null ? '' : d.s.imp.ip.hlc); return v === '1' || v === '0' ? v : ''; };
+async function healingMarkGuard(db, req) { const rec = req && req.record; if (!rec || !rec.id || !rec.data || typeof rec.data !== 'object') return null;
+  const o = await getRow(db, String(rec.id)); if (!o) return null; const sg = parse(o.surg, null);
+  if (!sg || !(sg.sessions || []).some(x => x && x.hl != null && x.hl !== '' && td1HlN(x.hl) > 0)) return null;
+  return healingMarkOf(parse(o.data, {}) || {}) === healingMarkOf(rec.data) ? null : { ok: false, error: HL_MARK_LOCKED }; }
 /* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
    before that the healings are not owed yet, so taking them off would leave the file in credit */
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
