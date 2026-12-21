@@ -1,4 +1,4 @@
-// suture-guide-cost.ui.test.mjs: surgery sheet — suture kind, surgical guide, repeated-tooth and far-cost confirmations. Run: WORKER=<m45a bundle> node suture-guide-cost.ui.test.mjs
+// suture-guide-cost.ui.test.mjs: surgery sheet — suture kind, surgical guide, repeated-tooth confirmation; a far cost asks nothing (td4 #7). Run: WORKER=<m45a bundle> node suture-guide-cost.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid } = A; const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0;
@@ -39,12 +39,12 @@ try {
       await p.evaluate(() => { const r = document.getElementById('sgRev'); if (r && !r.hidden) document.getElementById('srBack').click() }); await W(300);
       await p.evaluate(k => { SURG.imp[k].rs = 'new'; renderSurg(); document.getElementById('sgSave').click() }, k); await W(700); await answer(p, /بله، «جدید»/); await W(1200);
       ok(await p.evaluate(() => !document.getElementById('sgRev').hidden), 'phone: «بله، جدید ثبت شود» goes on to the review');
-      // far from the plan on finishing
+      // far from the plan on finishing: td4 #7 — no question any more
       const far = await p.evaluate(async () => { let asked = ''; const of = window.fetch; let sent = 0; window.fetch = async (u, o) => { try { const j = JSON.parse(o.body); if (j.action === 'surgSave') { sent++; return new Response(JSON.stringify({ ok: false, error: 'test' }), { headers: { 'content-type': 'application/json' } }) } } catch (e) { } return of(u, o) };
         const pr = api('surgSave', { id: SURG.id, session: {}, finish: true, actual: 1000, planned: 50000000, sendId: 'x' }).then(() => 'sent', e => e.message); await new Promise(r => setTimeout(r, 500));
         { const q = document.getElementById('uxAskSh'); asked = q && !q.hidden ? q.innerText : '' } const no = [...document.querySelectorAll('button')].filter(x => x.offsetParent !== null && /برمی‌گردم و نگاه/.test(x.textContent)).pop(); if (no) no.click(); const r1 = await pr;
         const pr2 = api('surgSave', { id: SURG.id, session: {}, finish: true, actual: 49000000, planned: 50000000, sendId: 'y' }).then(() => 'sent', e => e.message); const r2 = await pr2; window.fetch = of; return { asked: asked.slice(0, 200), r1, r2, sent } });
-      ok(/فرق زیادی دارد/.test(far.asked) && /بازبینی/.test(far.r1) && far.sent === 1 && /test/.test(far.r2), 'phone: finishing with a cost far from the plan asks first («برمی‌گردم» sends nothing); a normal cost goes straight to the server', far) }
+      ok(!far.asked && /test/.test(far.r1) && far.sent >= 2 && /test/.test(far.r2), 'phone: finishing with a cost far from the plan asks nothing (td4 #7); both go straight to the server', far) }
     await p.context().close(); }
 } catch (e) { console.log('ERR', e.message.slice(0, 600)); bad++ }
 ok(!PE.length, 'no page errors', PE.slice(0, 3)); await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

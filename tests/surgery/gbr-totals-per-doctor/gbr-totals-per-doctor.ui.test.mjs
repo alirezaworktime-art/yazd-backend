@@ -76,12 +76,12 @@ try {
   ok(ar.reduce((a, r) => a + r.n, 0) === 5 && ar.some(r => /صادقی/.test(r.by) && r.n === 2), 'assistants report: 5 GBR units, 2 of them the assistant\'s', ar);
   // ---- 2) GBR in the plan: the total starts at the plan's; more asks once
   await qopen(p, IN); await click(p, '[data-sgsec="gbr"]'); B = await blk(p);
-  ok(B.n.tot === '۱' && !B.chart && (await p.evaluate(() => SURG.td2W)) === 1, 'GBR in the plan: the total starts at the plan\'s 1', B);
+  ok(B.n.tot === '۱' && !B.chart, 'GBR in the plan: the total starts at the plan\'s 1', B);
   await click(p, '[data-td2="n||1"]'); await ready(p);
   await p.evaluate(() => surgSave(document.createElement('button'))); await W(700);
-  const ask = await p.evaluate(() => { const t = document.body.innerText, i = t.indexOf('کار بیشتر از طرح'); return i < 0 ? 'none: ' + document.getElementById('sgMsg').textContent + ' | ' + JSON.stringify(SURG.s.gbr.gt) + ' W=' + SURG.td2W : t.slice(i, i + 300).replace(/\s+/g, ' ') });
-  ok(/GBR/.test(ask) && /در طرح ۱ عدد، امروز ۲ عدد/.test(ask), 'more GBR than the plan: one question before saving', ask);
-  await p.evaluate(() => { const y = [...document.querySelectorAll('button')].find(x => x.offsetParent && x.textContent.trim() === 'برگشت'); if (y) y.click() }); await W(500);
+  const ask = await p.evaluate(() => ({ q: document.body.innerText.includes('کار بیشتر از طرح'), rev: !document.getElementById('sgRev').hidden, msg: document.getElementById('sgMsg').textContent }));
+  ok(!ask.q && ask.rev, 'more GBR than the plan: no question (td4 #7), straight to the review', ask);
+  await p.evaluate(() => { const y = document.getElementById('srBack') || [...document.querySelectorAll('#sgRev button')].find(x => x.offsetParent && /برگشت|بازگشت/.test(x.textContent)); if (y) y.click(); else document.getElementById('sgRev').hidden = true }); await W(500);
   // ---- 3) an old-shape draft opens as totals (each tooth's doctor kept, its stars the surgeon's)
   await p.evaluate(([id, n]) => { localStorage.setItem(SGDK(id), JSON.stringify({ d: jalali(new Date()).slash, n: 0, s: { gbr: { sel: ['UR6', 'UL6'], icnt: { 'gn:UR6': '3', 'gs:UR6': '1' }, isel: [], jc: {} } }, imp: {}, asst: '', sa: {}, sa2: {}, st: { gbr: { UL6: 'دکتر صادقی' } }, os: ['gbr'] })) }, [idOl]);
   await qopen(p, OL); const go = JSON.parse(await gt(p) || 'null');
