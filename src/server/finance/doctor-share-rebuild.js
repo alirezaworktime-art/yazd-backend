@@ -60,7 +60,9 @@ async function clinicIncomeRebuild(db) { if (TD4_CI) return; TD4_CI = true;
       if (day < m1) { out.old++; continue; }
       if ((lock && day <= lock) || await fx7Closed(db, day)) { out.closed++; continue; }
       if (await db.prepare("SELECT id FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(plan, day).first()) { out.human++; continue; }
-      try { await db.prepare(`UPDATE wk_unit SET payee=?, fee0=1 WHERE plan=? AND day=? AND svc IN (${ids.map(() => '?').join(',')})`).bind(clinic.id, plan, day, ...ids).run();
+      /* td4 review: the units move to the clinic and keep their doctor (sp) and the share recorded at the time of the work — a later share-table change
+         never touches them (as a unit billed by the td4 code); a unit already the clinic's stays as it is */
+      try { await db.prepare(`UPDATE wk_unit SET sp=payee, payee=? WHERE plan=? AND day=? AND COALESCE(payee,'')<>'' AND payee<>? AND svc IN (${ids.map(() => '?').join(',')})`).bind(clinic.id, plan, day, clinic.id, ...ids).run();
         await xlAuto(db, plan, day, 'خودکار (درآمد کلینیک)', false, null, false); out.done++; } catch (e) { out.failed++; console.error('td4 clinic income', e && e.message); } }
     await db.batch([kvSet(db, 'td4ci', JSON.stringify(Object.assign({ at: nowIso(), st: 'done' }, out)))]); try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
     console.log('td4 clinic income rebuild: days', out.days, 'rebuilt', out.done, 'manual kept', out.human, 'closed', out.closed, 'failed', out.failed); }
