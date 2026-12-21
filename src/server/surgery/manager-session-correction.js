@@ -20,6 +20,7 @@ async function m43bFix(db, req, role) {
   const actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
   const by = tcut(req.by, 60) || WHO, now = nowIso(), ops = [];
   const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp });
+  if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   neu.st = p5CleanSt(neu.st); if (!Object.keys(neu.st).length) delete neu.st; td2GbrClean(neu); /* td2 */
   if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = tcut(String((x && x.t) || '').trim(), 80), raw = toEnD(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 }, x.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; } /* td4 #5: u kept */
   if (old.clk) neu.clk = old.clk;

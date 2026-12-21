@@ -667,7 +667,7 @@ async function finSuggest0__0(db, req) {
     /* td3 (owner, 2026-12-20): uncovery — one for every implant unit placed in the session (implants, All on X and overdenture bases, as the patient's
        cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff: the service
        list price (td1 #15, as every service without a plan tariff). */
-    { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by a2Dedup is not counted again) */ nu = uncoveryUnits(S, im);
+    { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by a2Dedup is not counted again) */ nu = sessionUncoveryUnits(ses, S, im);
       if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, uncNum((d.pay || {}).unc) || '');
       /* re-implant: the surgery of that tooth at half tariff, its uncovery and healing too (finance/reimplant-half-tariff.js) */
       if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2, { uncTeeth: im, uncP: uncNum((d.pay || {}).unc) || '', hlP: TP('imp', 'ioh') || td1Num((((s || {}).prices || {}).io_heal || {}).price) || '' }), { add, payee, surgeon, kbOf, wpOf, sk, TP }); }

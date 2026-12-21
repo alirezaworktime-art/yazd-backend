@@ -14,6 +14,9 @@ function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessi
    teeth; each one an implant of the session whose cover is a healing, ht heal / chl); the rest are cover screws and get the uncovery booking. ses.hl is
    the number ticked. A session sent without the ticks (an older page or a session queued offline before) keeps its typed count. */
 const isHealingCover = ht => ht === 'heal' || ht === 'chl';
+/* td4 (owner, 2026-12-21): the base's cover / healing as the surgery day names it (cover / heal / chl / none) — one label table for the Excel reports */
+const BASE_COVER_LBL = { cover: 'کاور', heal: 'هیلینگ', chl: 'کاستومایز هیلینگ', none: 'بدون کاور و هیلینگ' };
+const baseCoverLabel = ht => BASE_COVER_LBL[ht] || 'کاور';
 function cleanSessionHealing(ses) { if (!ses || typeof ses !== 'object') return;
   if (Array.isArray(ses.hlk)) { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {};
     ses.hlk = [...new Set(ses.hlk.map(String))].filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && isHealingCover(imp[k].ht)).slice(0, 40); ses.hl = ses.hlk.length; return; }

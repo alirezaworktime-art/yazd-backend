@@ -28,7 +28,7 @@ async function finXl(db, req) {
     (sg.sessions || []).forEach(ses => { const day = tehranDay(ses.at || ses.savedAt); if (!day || day < from || day > to) return;
       const S = ses.s || {}, aox = S.aox && S.aox.sel ? S.aox.sel : {};
       Object.entries(ses.imp || {}).forEach(([k, m]) => { if (!m) return; const size = xlSize(m), brand = [m.b, m.sys].filter(Boolean).join(' ');
-        arch.push({ day, plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', doc: s.surgeon || h.doc || '', kind: aox[k] ? 'All on X' : 'ایمپلنت', tooth: k, rs: XL_RS[m.rs] || XL_RS.new, brand, size, note: m.ht ? (m.ht === 'heal' ? 'هیلینگ اباتمنت' : 'کاور اسکرو') + (m.hs ? ' ' + m.hs : '') : '', n: ses.n || 0 });
+        arch.push({ day, plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', doc: s.surgeon || h.doc || '', kind: aox[k] ? 'All on X' : 'ایمپلنت', tooth: k, rs: XL_RS[m.rs] || XL_RS.new, brand, size, note: m.ht ? baseCoverLabel(m.ht) + (m.hs ? ' ' + m.hs : '') : '', n: ses.n || 0 });
         const key = brand + '|' + size, f = FX[key] = FX[key] || { brand, size, n: 0, new: 0, redo: 0, fail: 0 }; f.n++; f[m.rs === 'redo' || m.rs === 'fail' ? m.rs : 'new']++; if (m.rs === 'fail' && Number(m.rep)) { const s2 = m44It(m) || m, b2 = [s2.b, s2.sys].filter(Boolean).join(' '), z2 = xlSize(s2), k2 = b2 + '|' + z2, g2 = FX[k2] = FX[k2] || { brand: b2, size: z2, n: 0, new: 0, redo: 0, fail: 0 }; g2.n++; g2.new++; } /* m44a: the fixture placed after the failed one */ }); }); });
   arch.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
   const fixtures = Object.values(FX).sort((a, b) => a.brand.localeCompare(b.brand, 'fa') || a.size.localeCompare(b.size, 'en', { numeric: true }));
