@@ -266,18 +266,22 @@ const PROS_DOC0 = 'د. مرتضی پور';
 const prosthesisDoctorOf = (pr, s0, payee, at) => { const H = pr && Array.isArray(pr.pdocs) && pr.pdocs.length ? pr.pdocs.filter(x => x && x.name) : null, t = String(at || '');
   const cur = H ? (t ? H.filter(x => !x.at || String(x.at) <= t).pop() : H[H.length - 1]) : pr && pr.pdoc;
   return payee(cur && cur.name) || payee(s0 && s0.prosDoc) || payee(PROS_DOC0) || null; };
+/* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the doctor of the uncovery appointment (that day's first,
+   else the latest), else the default surgeon; never a non-doctor (reception, a role label) nor the plan's doctor. One rule for the record (p5Unc) and
+   the invoice (finSuggest0, an old record too) */
+async function uncoveryDoer(db, plan, by, day) {
+  try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normN(p.name)).filter(Boolean),
+      isDoc = n => { const k = normN(n); return !!k && D.some(q => q === k || (k.length > 3 && (q.includes(k) || k.includes(q)))); };
+    if (isDoc(by)) return String(by);
+    const ap = await db.prepare("SELECT doc FROM appts WHERE plan=? AND kind='uncover' AND st IN ('set','done') AND COALESCE(doc,'')<>'' ORDER BY (day=?) DESC, day DESC, created DESC LIMIT 1").bind(String(plan), String(day || '')).first();
+    return ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } catch (e) { return td2Surg(); } }
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, all = new Map(); (sg.sessions || []).forEach(s => { if (s) Object.keys(s.imp || {}).forEach(k => { const t = String(s.at || ''); if (!all.has(k) || t > all.get(k)) all.set(k, t); }); });
   /* td4 review: one uncovery (and one share) per base for its whole life — a base already uncovered on any day keeps its first record (its day and
      doer); only a base placed again after that record (a re-implant: a session later than the uncovery) is uncovered anew */
   const td = tehranDay(), T = teeth.slice(0, 32).map(v => tcut(v, 4)).filter(v => all.has(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && String(pr.unc[v].at) >= all.get(v))); if (!T.length) return;
-  /* td4 #8 (owner): who uncovered gets the share — the name given if it is a doctor, else the uncovery appointment's doctor, else the default surgeon;
-     never a non-doctor (reception, a role label) */
-  let doer = String(by || ''); try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normN(p.name)).filter(Boolean),
-      isDoc = n => { const k = normN(n); return !!k && D.some(q => q === k || (k.length > 3 && (q.includes(k) || k.includes(q)))); };
-    if (!isDoc(doer)) { const ap = await db.prepare("SELECT doc FROM appts WHERE plan=? AND kind='uncover' AND st IN ('set','done') AND COALESCE(doc,'')<>'' ORDER BY day DESC, created DESC LIMIT 1").bind(o.id).first();
-      doer = ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } } catch (e) { doer = td2Surg(); }
+  const doer = await uncoveryDoer(db, o.id, by, td);
   const now = nowIso(); pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: tcut(doer, 60) }; });
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: tcut(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
