@@ -42,7 +42,7 @@ try {
   ok(s.n >= 1 && s.q === 3 && !s.chart, '(9)(14) GBR 2 + GBR* 1 on the surgery day: recalculated at once, 3 units, no tooth chart', s);
   s = await ps.evaluate(() => { const S = { gbr: { sel: ['UR6'], isel: [] } }, base = { by: 'دکتر علویکیا', sa: { gbr: 'دکتر صادقی' }, s: S };
     return { none: surgeryAssistantWarningHtml(Object.assign({}, base, { st: {} })), marked: surgeryAssistantWarningHtml(Object.assign({}, base, { st: { gbr: { UR6: 'دکتر صادقی' } } })), solo: surgeryAssistantWarningHtml({ by: 'دکتر علویکیا', sa: { imp: 'دکتر صادقی' }, s: { imp: { sel: ['UR6'] } }, st: {} }) } });
-  ok(/دکتر صادقی/.test(s.none) && /قلم پزشک/.test(s.none) && !s.marked && !s.solo, '(8) review warns only when an assistant doctor of a split section has no pen mark', s);
+  ok(/دکتر صادقی/.test(s.none) && /پزشک انجام‌دهنده/.test(s.none) && !/قلم پزشک/.test(s.none) && !s.marked && !s.solo, '(8) review warns only when an assistant doctor of a split section has no tooth marked (td4: «پزشک انجام‌دهنده» of the card)', s);
   const el = await ps.$('[data-sec="gbr"] .td2g'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-star.png' });
   await ps.context().close();
   ok(!PE.length, 'no page errors', PE);

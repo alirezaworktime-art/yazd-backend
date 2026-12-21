@@ -90,10 +90,11 @@ await impPick('UR6','0','4','10'); await impPick('LR6','0','4.5','11.5');
 console.log('stock text', await p.evaluate(()=>JSON.stringify(SURG.imp)));
 await p.click('[data-sgsec="ext"]').catch(()=>{}); await W(600);
 console.log('ext open', await p.evaluate(()=>JSON.stringify(SURG.s.ext.sel)), await p.evaluate(()=>!!document.getElementById('m9Pen')));
-await p.click('[data-m9pen="دکتر اکبرپور"]'); await W(200); console.log('pen', await p.evaluate(()=>JSON.stringify({pen:SURG.m9pen,asst:SURG.asst,sa:SURG.sa,btn:document.querySelector('[data-sid="ext"][data-k="LL7"]').outerHTML.slice(0,200),inSecs:!!document.querySelector('#surgSecs [data-sid="ext"][data-k="LL7"]')})));
+/* td4: no «قلم پزشک» row; the extraction card's own «پزشک انجام‌دهنده» menu picks the doctor, then his teeth are tapped */
+await p.selectOption('#surgSecs [data-sgasst="ext"]', 'دکتر اکبرپور'); await W(300); console.log('pen', await p.evaluate(()=>JSON.stringify({pen:surgerySectionPen('ext'),asst:SURG.asst,sa:SURG.sa,btn:document.querySelector('[data-sid="ext"][data-k="LL7"]').outerHTML.slice(0,200),inSecs:!!document.querySelector('#surgSecs [data-sid="ext"][data-k="LL7"]')})));
 { const bb = await p.locator('#surgSecs [data-sid="ext"][data-k="LL7"]').boundingBox(); await p.mouse.click(bb.x+bb.width/2, bb.y+bb.height/2); await W(400) }
 console.log('ext after', await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel,st:SURG.pl9st})));
-await shot(p,'6-sg-filled'); { const st = await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel.LL7,who:(SURG.pl9st&&SURG.pl9st.ext||{}).LL7,crw:Object.values(SURG.s.crw.sel).some(Boolean)})); const j=JSON.parse(st); ok(j.sel===true && j.who==='دکتر اکبرپور','m10 pen re-assigns a plan tooth', st); ok(!j.crw,'m10 crown not pre-ticked on surgery day', st) }
+await shot(p,'6-sg-filled'); { const st = await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel.LL7,who:(SURG.pl9st&&SURG.pl9st.ext||{}).LL7,crw:Object.values(SURG.s.crw.sel).some(Boolean)})); const j=JSON.parse(st); ok(j.sel===true && j.who==='دکتر اکبرپور','td4: the card doctor menu re-assigns a plan tooth', st); ok(!j.crw,'m10 crown not pre-ticked on surgery day', st) }
 await p.click('#sgSave'); await W(1500); await clickTxt(p,'#sgRev button','تأیید و ثبت'); await W(3000); await shot(p,'6-sg-saved');
 console.log('msgs', await p.evaluate(()=>[...document.querySelectorAll('.msg,.toast,#toast')].filter(x=>x.offsetParent&&x.textContent.trim()).map(x=>x.textContent.trim().slice(0,200))));
 r=sql(`select * from plans`); console.log('queue',r[0].queue, 'cols', Object.keys(r[0]).join(','), 'crw', JSON.stringify(JSON.parse(r[0].surg).sessions[0].s.crw.sel), 'tmp', JSON.stringify(JSON.parse(r[0].surg).sessions[0].s.tmp.sel));
