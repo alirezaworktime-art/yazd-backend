@@ -1,12 +1,15 @@
 /* ---- consultant: patient did not decide yet ---- */
+/* consultation outcome «سایر» (req.out 'other'): the typed text is required; reception's follow-ups (fol1 / fol4) carry «سایر: <text>» */
 async function undecided(db, req) {
+  const other = req.out === 'other';
+  if (other && !tcut(req.note, 500)) return { ok: false, error: 'متن «سایر» را بنویسید.' };
   const r0 = await save(db, req.record);
   if (!r0.ok) return r0;
   const o = await getRow(db, r0.id);
-  const reason = tcut(req.reason, 40), note = tcut(req.note, 500), now = nowIso();
-  const lost = Object.assign(parse(o.lost, {}) || {}, { r: reason, note, at: now, by: tcut(req.by, 60) });
+  const reason = other ? 'سایر' : tcut(req.reason, 40), note = tcut(req.note, 500), now = nowIso(), info = other ? 'سایر: ' + note : reason;
+  const lost = Object.assign(parse(o.lost, {}) || {}, { r: reason, note, at: now, by: tcut(req.by, 60) }); if (other) lost.o = 'other'; else delete lost.o;
   const ops = [db.prepare(`UPDATE plans SET queue='undecided', lost=? WHERE id=?`).bind(JSON.stringify(lost), o.id), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3'], 'جایگزین شد'),
-    taskIns(db, o, 'fol1', addDays(7), reason), taskIns(db, o, 'fol4', addDays(28), reason), bump(db)];
+    taskIns(db, o, 'fol1', addDays(7), info), taskIns(db, o, 'fol4', addDays(28), info), bump(db)];
   await db.batch(ops);
   /* fix7a (plans/064; W10): no surgery booking stays open; its failure is only logged */
   if (o.id) { try { await fx7aUndTidy(db, o.id); } catch (e) { console.error('fx7a undecided', e && e.message); } }
