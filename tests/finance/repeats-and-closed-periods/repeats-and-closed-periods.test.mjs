@@ -46,7 +46,7 @@ try {
   r = await edit('manager', c1, { note: 'توضیح مدیر' }); await sync();
   ok(r.ok && J(live('pchq', c1)) === J(v1), '1.1 a note corrected by the manager after closing leaves it too', docs('pchq', c1));
   r = await edit('manager', c1, { payee: 'مائده سادات' }); await sync(); await sync(); v = live('pchq', c1);
-  ok(r.ok && v.length === 1 && v[0].day === D0 && lines(v[0].id)[0].acc === KA && docs('pchq', c1).length === 2, '1.1 a payee corrected by the manager after closing is followed, once', docs('pchq', c1));
+  ok(r.ok && net(D0) === n0 && v.length === 2 && v[1].day === h.today() && lines(v[1].id)[0].acc === KA && live('pchr', c1).length === 1, '1.1 a payee corrected by the manager after closing is followed today, once; the closed period stays', docs('pchq', c1));
   await lock('');
 
   // ---------- 1.3: «کار امروز» twice

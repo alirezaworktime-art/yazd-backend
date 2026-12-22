@@ -134,7 +134,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
       /* audit2 money (owner decision 2026-12-14): the kept records (wk_rec) — a work done again takes its own back before any new unit at today's tariff;
          a unit nobody bills any more in this rebuild is kept (PKP; written after the save unless its tooth is recorded again by then) */
       const PK = await wkrGet(db, plan, day), PKP = [], PKU = [];
-      wkRestore(LG, PK, SQ, TK, nxt, (k, n, e) => { LZ.push(rowSt(k, n)); PKU.push(e.id); }, HF, (j, n, k, n2) => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(uid(j, n))); DN[j] = Math.max(DN[j] || 0, n); LZ.push(rowSt(k, n2)); });
+      wkRestore(LG, PK, SQ, TK, nxt, (k, n, e) => { const g = (sug.lines || []).find(l => l && l.wk === k && l.lg); if (g) LG[k][n].amt = Number(g.price) || 0; /* a base of All on X «لانگ» done again: its part of the plan's price as it is now */ LZ.push(rowSt(k, n)); PKU.push(e.id); }, HF, (j, n, k, n2) => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(uid(j, n))); DN[j] = Math.max(DN[j] || 0, n); LZ.push(rowSt(k, n2)); });
       LZ.push(() => { const S = PKU.map(id => db.prepare('DELETE FROM wk_rec WHERE id=?').bind(id)); /* a kept record used: one tooth, one record */
         const live = (cd, t) => Object.keys(LG).some(j => wkCd(j) === cd && Object.values(LG[j] || {}).some(u => Number(u.n) >= 1 && u.svc && String(u.tt || '') === String(t)));
         PKP.forEach(({ k, n, u }) => { if (!u || !u.svc) return; const key = wkrKey(k, u); if (key.startsWith('T:')) { const i = key.lastIndexOf('|'); if (live(key.slice(2, i), key.slice(i + 1))) return; }
@@ -329,9 +329,9 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
         const cor = u => !!u && Number(u.n) >= 1 && !!u.svc && u.payee !== l.payee && (u.svc === l.svc || (!!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         /* td1 #15: a new unit of the line's own service is priced at the patient's plan tariff (tp), else today's list price; useTp (the manager's rebuild)
            prices a recorded unit of it at the plan tariff too (recorded again, with today's share) */
-        const tpP = sl[i].tp && Number(sl[i].price) > 0 ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
+        const tpP = sl[i].tp && (Number(sl[i].price) > 0 || sl[i].lg) ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
         /* td1 #15 useTp (the manager's rebuild): a recorded unit of the line's own service takes the plan tariff in place — its recorded share is kept (as td1) */
-        if (useTp && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && Number(u.n) >= 1 && u.svc === l.svc && u.payee === l.payee && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
+        if ((useTp || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && Number(u.n) >= 1 && u.svc === l.svc && u.payee === l.payee && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
         let blk = 0; gOf(l.svc);
         for (const n of AA) { const u = U[n];
           if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = wkPfK(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (wkPfK) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;

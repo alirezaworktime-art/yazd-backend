@@ -49,6 +49,8 @@ async function surgStop(db, req) {
   if (r && r.ok && req._ex1owe) await ex1Apply(db, o1, req, 'ادامه ندادن جراحی').catch(e => console.error('ex1 apply', e && e.message));
   /* m53a (3): the held impression task comes back */
   try { if (r && r.ok && req && req.id) await m53Release(db, String(req.id)); } catch (e) { console.error('m53a stop', e && e.message); }
+  /* an All on X «لانگ» is charged whole: what its placed bases did not bill goes on today's automatic invoice */
+  if (r && r.ok) try { const S = ((parse((await getRow(db, id)).surg, {}) || {}).sessions || []); if (S.some(x => td2On((((x && x.s) || {}).aox || {}).isel).includes('t:long'))) await xlAuto(db, id, tehranDay(), req.by); } catch (e) { console.error('long stop', e && e.message); }
   return r;
 }
 /* ===== hist: recorded patient history (events) + full undo ===== */
