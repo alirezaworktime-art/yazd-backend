@@ -26,14 +26,18 @@ async function m53Hold(db, id) {
 }
 /* impressions of different teeth more than a month apart stay two works (as for the uncovering) */
 const m53Apart = (k, t) => { const K = teethOf(k.info), T = teethOf(t.info); return K.length > 0 && T.length > 0 && !K.some(x => T.includes(x)) && Math.abs(Date.parse(t.due) - Date.parse(k.due)) / 864e5 > 30; };
+/* the held teeth not delivered yet: once the prosthesis is done, a tooth delivered since its last placement needs no impression; one whose delivery is not known stays held */
+const m53Left = (o, k) => { const pr = o && parse(o.pros, null), K = teethOf(k.info); if (!pr || pr.stage !== 'done' || !K.length) return k;
+  const S = (parse(o.surg, null) || {}).sessions || [], map = pr.map || {}, at = t => S.reduce((m, s) => s && s.imp && s.imp[t] && String(s.savedAt || s.at || '') > m ? String(s.savedAt || s.at) : m, '');
+  const got = t => (pr.sess || []).some(x => x && (x.ty || x.work) === 'deliv' && x.pt && x.pt[t] === 'a' && String(x.at || '') > at(t)) || ((pr.ts || {})[t] === 'done' && (!Object.keys(map).length || map[t] === 'a'));
+  const left = K.filter(t => !got(t)); return !left.length ? {} : left.length === K.length ? k : Object.assign({}, k, { info: left.join(',') }); };
 async function m53Release(db, id) {
   const k1 = parse(await kvGet(db, 'm53impr:' + id), null); if (!k1 || !k1.due) return;
-  const L = await m53Rows(db, id), k = m53Own(k1, L);
-  const o = await getRow(db, id), ops = [db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id)];
+  const o = await getRow(db, id), L = await m53Rows(db, id), k = m53Left(o, m53Own(k1, L)), ops = [db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id)];
   /* audit2 review: a hold made only by an uncovering (m53UncHold) that was undone since (no done uncovering visit, no uncovered teeth) brings nothing back */
   if (k1.unc && !(await m53UncLive(db, o))) { ops.push(bump(db)); await db.batch(ops); return; }
   const t = k.due ? L.find(x => !m53Apart(k, x)) || L.find(x => x.due > k.due) : null;
-  if (!k.due) { /* every held tooth has its own open impression */ }
+  if (!k.due) { /* every held tooth has its own open impression, or was delivered */ }
   else if (t && !m53Apart(k, t)) { const due = t.due > k.due ? t.due : k.due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(due, m53Teeth(k.info, t.info), t.id), db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set'`).bind(due, t.id)); }
   else if (o) { /* beside a later impression this one is the first: made before it, so the task tidy does not take the other for the first */
     const made = t && k.due < t.due && Date.parse(t.created) ? new Date(Date.parse(t.created) - 1000).toISOString() : nowIso(), tid = uuid(), now = nowIso(), h = (parse(o.data, {}) || {}).h || {}, ph = tcut(h.phone, 30);
