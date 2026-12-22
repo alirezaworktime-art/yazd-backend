@@ -41,6 +41,16 @@ try {
   const d1 = await cashed(p, 8000000, ''); await sync(); ok(accs(d1) === '110301', '9.2 a cheque with no payee still goes to the first bank', accs(d1));
   const pos = await h.must('staff', 'posList', {}), k0 = pos.items[0]; await h.must('manager', 'posSave', { x: { id: k0.id, name: k0.name } }); ok(J((await h.must('staff', 'posList', {})).items) === J(pos.items), '9.2 the card readers keep their order');
 
+  const BM = () => h.sql(`select * from fin_bank where id='bank-main'`)[0]; await save(BM(), { active: false }); await edit(d1, { amount: 8100000 }); await sync();
+  ok(accs(d1) === '110301' && docs(d1).length === 2, '9.1 a corrected amount stays on the default bank it was collected into, though another bank is the default now', docs(d1));
+  await edit(d1, { payee: M }); await sync(); ok(accs(d1) === KA, '9.1 with a payee it goes to the account of that payee', accs(d1));
+  await save(BM(), { active: true }); await edit(d1, { payee: '' }); await sync(); ok(accs(d1) === '110301', '9.1 and without one back to the default bank', accs(d1));
+
+  // ---------- 9.1: an account given to another payee of the list
+  const X = 'مبینا سادات', XA = bank(X).acc, e1 = await cashed(p, 2000000, X); await sync(); await save(bank(M), { active: false }); await save(bank(X), { name: M });
+  const e2 = await cashed(p, 2100000, X), e3 = await cashed(p, 2200000, M); await edit(e1, { amount: 2050000 }); await sync();
+  ok(accs(e1) === XA && accs(e2) === '110301' && accs(e3) === XA, '9.1 an account now in the name of another payee takes no new cheque in its old name', [accs(e1), accs(e2), accs(e3)]);
+
   // ---------- 9.10: voiding an invoice whose receipt was refunded
   const svc = h.sql(`select id from fin_svc where name='معاینه'`)[0].id, day = h.today();
   const inv = (plan, o) => Object.assign({ id: '', sendId: uuid(), day, plan, lines: [{ svc, payee: 'py0', qty: 1, price: 1000000 }], discC: 0, discD: 0, parts: 0, note: '', pays: [] }, o);

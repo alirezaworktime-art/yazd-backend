@@ -1,5 +1,5 @@
 /* ---- M3: the collected cheque goes into the bank account of its payee ---- */
-/* FX7_PACC: payee → its active account (also by a name the account had before); FX7_PNAME: every account that has or had that name, active or not */
+/* FX7_PACC: payee → its active account (also by a name the account had before, unless it now has the name of another payee); FX7_PNAME: every account that has or had that name, active or not */
 let FX7_PACC = {}, FX7_PNAME = {}, FX7_LOCK = '';
 /* d: the live voucher of the cheque. Its account stays while it is an account of the same payee (a corrected amount after the account was renamed or deactivated) */
 const fx7PchqAcc = (p, sd, d) => { const c = String(d && d.sig || '').split('|'); if (c[0] === 'ok' && p.payee && (FX7_PNAME[p.payee] || []).includes(c[2])) return c[2]; const a = p && p.payee && FX7_PACC[p.payee]; return a && (Number(p.cver) > 0 || !(FX7_LOCK && sd <= FX7_LOCK)) ? a : ''; };
