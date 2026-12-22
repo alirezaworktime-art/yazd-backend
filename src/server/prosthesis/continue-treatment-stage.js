@@ -105,7 +105,7 @@ async function m61(db, req, role) {
       const reload = async () => { const p2 = parse((await getRow(db, o.id)).pros, null) || {}; Object.keys(pr).forEach(k => { delete pr[k]; }); Object.assign(pr, p2); };
       if (!rec()) {
         const live = m61Live(o, pr); if ((dec === 'pon' || dec === 'wo') && live.length && live.every(k => h.teeth.includes(k))) return { ok: false, error: 'همه‌ی ایمپلنت‌های این بیمار در این ارجاع هستند؛ «توقف پروتز تا کاشت دوباره» را بزنید.' };
-        const r = await prosAct0(db, { id: o.id, op: 'fail', teeth: h.teeth, cont: dec === 'stop' ? 0 : 1, removed: !!req.removed, months: req.months, note: tcut(req.note, 300) || L[dec], by });
+        const r = await prosAct0(db, { id: o.id, op: 'fail', teeth: h.teeth, cont: dec === 'stop' ? 0 : 1, wo: dec === 'wo' ? 1 : 0, removed: !!req.removed, months: req.months, note: tcut(req.note, 300) || L[dec], by });
         await reload(); if (!rec()) return r && r.ok === false ? r : { ok: false, error: 'شکست ایمپلنت ثبت نشد.' };
         if (r && r.ok === false) warn = r.error || '';
       } else if (dec === 'stop' && req.removed && !(pr.fail && pr.fail.removed)) {
