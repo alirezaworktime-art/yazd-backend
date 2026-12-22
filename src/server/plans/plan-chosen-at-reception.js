@@ -46,6 +46,6 @@ function q7OldOk(d, q, n, old, hasB, cashOn, hd) {
   return x === old || (cashOn && j1CashOf(Object.assign({}, d, { q7t: q }), x, 0, null, hd) === old);
 }
 STAFF_ACTIONS.q7Plan = 1;
-/* reception cannot refer to the surgeon while the plan is not chosen: the q7 part of the single fx4Gate definition (finance/053) */
+/* reception cannot refer to the surgeon while the plan is not chosen: fx4Gate */
 
 

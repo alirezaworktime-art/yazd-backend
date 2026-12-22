@@ -11,11 +11,11 @@ function p5Who(ses, id) {
   if (!ses.by && a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
   return out;
 }
-/* surgSave — one definition, contains layers (in the order they run): m46c (surgery/159), m45a (surgery/157), m42e (surgery/152) and m31 (surgery/140)
-   tidy the session that was sent; fix7b (surgery/065) checks the fixtures and remembers the state before; pa5 (the base) stores the session (surgSave0,
-   surgery/014); then fix7b, R2 (finance/071), pl11 (plans/101), m45a and m53a (plans/170) follow up. It is only called while a request is handled, so
-   everything the later layers use (M45_GD, fx7bStash, fx7NetPlan, pl11Clean, m53Hold, …) exists by then. */
-async function surgSave__0(db, req) {
+/* saves a surgery session: tidies the session that was sent, checks the fixtures and remembers the state before, stores the session (surgSave0), then the
+   follow-ups (uncovering / impression tasks, refund netting, surgery-only patients, history, the held impression task) */
+async function surgSave(db, req) {
+  /* healing: the marks are cleaned; healing the plan does not charge is dropped or refused */
+  try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const e = await dropUnchargedHealing(db, await getRow(db, String(req.id || '')), req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); }
   /* m46c: «othx» — teeth, count and doctor of every «oth» row (counted before m31 tidies «oth») */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.othx !== undefined) {
     const n = Array.isArray(ses.oth) ? ses.oth.filter(o => o && String(o.t || '').trim()).length : 0;
@@ -47,7 +47,7 @@ async function surgSave__0(db, req) {
   const stash = o && o.queue === 'surgery' && req.finish ? await fx7bStash(db, o) : null;
   const before = o ? (await db.prepare("SELECT id, kind, due, info, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(id).all()).results : [];
   let r; try {
-    /* pa5 (the base): the assistant per unit (st), the session itself, then the re-implant of failed abutments */
+    /* the assistant per unit (st), the session itself, then the re-implant of failed abutments */
     if (req.session && typeof req.session === 'object') { req.session.st = p5CleanSt(req.session.st); if (!Object.keys(req.session.st).length) delete req.session.st; td2GbrClean(req.session); /* td2: GBR / GBR* totals per doctor */ }
     r = await surgSave0(db, req);
     if (r && r.ok !== false) await p5AfterSurg(db, req).catch(e => console.error('p5AfterSurg', e && e.message));
@@ -66,10 +66,8 @@ async function surgSave__0(db, req) {
   try { if (r && r.ok && req && req.id) { if (r.finished === false) await m53Hold(db, String(req.id)); else if (r.finished === true) await m53Release(db, String(req.id)); } } catch (e) { console.error('m53a impr', e && e.message); }
   return r;
 }
-/* surgSave layer 1 (was surgery/healing-deposit.js) */
-async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const e = await dropUnchargedHealing(db, await getRow(db, String(req.id || '')), req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); } return surgSave__0.apply(this, arguments); }
 /* a new surgery session re-places failed abutments: close the pending partial failure and its re-implant task */
-/* p5AfterSurg — one definition, contains layers: pa5 (the base) and fix7c A3 (prosthesis/066), which compares the failures before and after the base part */
+/* after a saved session: a placed tooth ends its failure record; the failures before and after are compared, so a re-implanted tooth is back on the prosthesis chart */
 async function p5AfterSurg(db, req) {
   const o0 = await getRow(db, req.id), p0 = o0 ? parse(o0.pros, null) : null; /* fix7c A3: the failures as they were */
   pa5: {
@@ -98,8 +96,7 @@ async function p5AfterSurg(db, req) {
 }
 const p5Months = v => { const n = parseInt(toEnD(v), 10); return n >= 1 && n <= 24 ? n : 3; };
 /* failure of some abutments while the rest of the prosthesis goes on (cont), and the re-implant date months ahead */
-/* prosAct0 — one definition, contains layers (in the order they run): fix7c R6 / W9 (prosthesis/066), pa5 (the base; every other op goes on to prosAct00,
-   prosthesis/042), fix7c B2 (prosthesis/066). Only called while a request is handled, so F7C_CLIN, PR2_TEST, pr2Path … exist by then. */
+/* one prosthesis action: the checks, partial failures (cont), then every other op in prosAct00 */
 async function prosAct0(db, req) {
   /* fix7c: R6 a clinical decision by reception / consultant needs the doctor's name; W9 an in-flight case off its path goes to the resin test */
   const op = String(req.op || '');
@@ -115,7 +112,7 @@ async function prosAct0(db, req) {
       await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(p0), o.id), bump(db)]);
     }
   }
-  /* pa5 (the base): failure of some abutments while the rest goes on (cont), removal of those (reimp), months until the re-implant */
+  /* failure of some abutments while the rest goes on (cont), removal of those (reimp), months until the re-implant */
   let r;
   pa5: {
     if (op === 'fail' && req.cont) { r = await p5FailCont(db, req); break pa5; }
@@ -181,10 +178,9 @@ async function p5FixReimpDue(db, id) {
   const m = pr.fail.months || 3, due = addMonths(m, tehranDay(pr.fail.removed)); pr.fail.due = due;
   await db.batch([db.prepare(`UPDATE tasks SET due=?, note=? WHERE plan=? AND done=0 AND kind='book' AND info='reimp'`).bind(due, 'کاشت دوباره · ' + pr2N(m) + ' ماه بعد از برداشتن', o.id), db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
 }
-/* prosAct — one definition, contains layers (in the order they run): m22 (3) (plans/133), ex1 (surgery/103), pl11 (plans/101), pa5 (the base; the action
-   itself is prosAct1, prosthesis/042), then ex1 again, m22 (5) (plans/133) and m23 (lab/134) follow up.
-   Ops with a part of their own here: «doc» (m22: answered here alone), «stop» (ex1: the open balance), «reimp» / «fail» + removed (pa5: date of the
-   re-implant), «resume» (m22: «lab work is ready» task), «pause» / «resume» / «stop» (m23: note on the open lab orders). */
+/* a prosthesis action with what goes around it; the action itself is prosAct1.
+   Ops with a part of their own here: «doc» (answered here alone), «stop» (the open balance), «reimp» / «fail» + removed (date of the re-implant),
+   «resume» («lab work is ready» task), «pause» / «resume» / «stop» (note on the open lab orders). */
 async function prosAct(db, req) {
   /* m22 (3): hand the prosthesis over to another doctor */
   if (req && req.op === 'doc') {
@@ -207,7 +203,7 @@ async function prosAct(db, req) {
     if (oStop) { const pr = parse(oStop.pros, null); if (pr && pr.stage === 'pause' && !(pr.pause && pr.pause.stop)) { const owe = await ex1Owe(db, oStop); if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (oStop.name || '') }; req._ex1owe = owe; } } } }
   /* pl11: a «surgery only» patient has no prosthesis here */
   try { const o = await getRow(db, String((req && req.id) || '')); if (o && pl11IO(o)) return { ok: false, error: 'این بیمار «فقط ایمپلنت» است؛ پروتز در جای دیگر انجام می‌شود.' }; } catch (e) { }
-  /* pa5 (the base) */
+  /* the action itself */
   const r = await prosAct1(db, req); if (r && r.ok && (req.op === 'reimp' || (req.op === 'fail' && req.removed))) await p5FixReimpDue(db, String(req.id || '')).catch(e => console.error('p5 due', e && e.message));
   /* ex1: the balance is waived or a «collect» task is left */
   if (stop && r && r.ok && req._ex1owe) await ex1Apply(db, oStop, req, 'ادامه ندادن درمان پروتز').catch(e => console.error('ex1 apply', e && e.message));
@@ -223,14 +219,13 @@ async function prosAct(db, req) {
     ops.push(lbump(db)); await db.batch(ops); } } catch (e) { console.error('m23 pause', e && e.message); }
   return r;
 }
-/* apptSet — one definition, contains layers (in the order they run): fix7e (inventory/079) may refuse; pa5 (the base; the change itself is apptSet2,
-   surgery/038, with its undo snapshot); then fix7b (surgery/065), fix7c A7 (prosthesis/066), fix7e again and pl11 (plans/101) follow up. An error in a
-   follow-up part is only logged, as in the old chain. */
+/* changes the state of an appointment: may refuse first, then the change itself (apptSet2, with its undo snapshot), then the follow-ups.
+   An error in a follow-up part is only logged. */
 async function apptSet(db, req) {
   /* fix7e: a cancelled / missed surgery appointment of a patient who left (lost / undecided) is not set back by hand */
   if (req && req.st === 'set' && !req.sms) { const a = await db.prepare('SELECT plan, kind, st FROM appts WHERE id=?').bind(String(req.aid || '')).first();
     if (a && a.plan && a.st !== 'set' && FX7E_BK.includes(a.kind)) { const o = await getRow(db, a.plan); if (o && ['lost', 'undecided'].includes(o.queue || '')) return { ok: false, error: o.queue === 'lost' ? 'بیمار انصراف داده است؛ اول انصراف را برگردانید یا او را دوباره به پزشک بفرستید.' : 'بیمار هنوز تصمیم نگرفته است؛ اول نتیجه‌ی مشاوره را ثبت کنید.' }; } }
-  /* pa5 (the base): a done «remove the implant» visit sets the re-implant date; a done uncovering records which abutments were uncovered */
+  /* a done «remove the implant» visit sets the re-implant date; a done uncovering records which abutments were uncovered */
   const r = await apptSet2(db, req); if (r && r.ok !== false && req.st === 'done' && req.aid) { try { const a = await db.prepare('SELECT plan, kind, doc FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.kind === 'rmv' && a.plan) { const o2 = await getRow(db, a.plan), pr2 = o2 ? parse(o2.pros, null) : null; if (pr2 && pr2.stage !== 'fail' && Array.isArray(pr2.fails) && pr2.fails.some(f => f.cont && !f.end && !f.removed)) await p5ReimpCont(db, o2, pr2, { by: a.doc || req.doc, note: 'نوبت برداشتن ایمپلنت انجام شد' }); else await p5FixReimpDue(db, a.plan); } if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc)) await p5Unc(db, a.plan, req.unc, a.doc || req.doc); } catch (e) { console.error('p5 appt', e && e.message); } }
   /* fix7b: an appointment set back to «set» reopens its follow-up task; another open task of the same kind is merged, not doubled */
   try { if (r && r.ok !== false && req && req.st === 'set' && req.aid) { const a = await db.prepare('SELECT plan, task FROM appts WHERE id=?').bind(String(req.aid)).first();
@@ -294,8 +289,7 @@ async function p5Unc(db, id, teeth, by) {
 }
 /* reception: the re-implant appointment one week ahead shows in «صف من» (book task with a future due is listed from 7 days before) */
 /* accounting suggestions: assistants' extractions per assistant; sedation only when recorded as a name */
-/* finSuggest — one definition, contains layers (in the order they run): the suggestions themselves (finSuggest0, finance/044), pa5 (the base), pk1
-   (finance/115), pk2 (finance/116), pk4 (prosthesis/118). Each part reads the row again by itself and an error in it is only logged, as in the old chain;
+/* the suggested invoice lines (finSuggest0) and the parts that complete them. Each part reads the row again by itself and an error in it is only logged;
    a part that has nothing to add leaves by «break». */
 async function finSuggest(db, req) {
   const r = await finSuggest0(db, req); if (!r || r.ok === false) return r;

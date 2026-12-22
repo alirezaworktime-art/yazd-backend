@@ -1,6 +1,5 @@
 /* ---- flow4: partial surgery that the patient does not continue ---- */
-/* surgStop — one definition, contains layers (in the order they run): ex1 (surgery/103) asks about the open balance, fix7b A3 (surgery/065) puts a
-   prosthesis record without a stage aside, flow4 (the base) closes the unfinished surgery, then fix7b, R2 (finance/071), ex1 and m53a (plans/170) follow up. */
+/* stops an unfinished surgery: asks about the open balance, puts a prosthesis record without a stage aside, closes the surgery, then the follow-ups */
 async function surgStop(db, req) {
   /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
   const o1 = await getRow(db, req.id); req._ex1owe = 0;
@@ -9,7 +8,7 @@ async function surgStop(db, req) {
   /* fix7b A3 */
   const id = String(req.id || ''), o7 = await getRow(db, id), stash = o7 && o7.queue === 'surgpart' ? await fx7bStash(db, o7) : null;
   let r; try {
-    /* flow4 (the base) */
+    /* the surgery is closed */
     base: {
       const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break base; }
       if (o.queue !== 'surgpart') { r = { ok: false, error: 'این بیمار جراحی ناتمام ندارد.' }; break base; }
@@ -85,8 +84,7 @@ async function evPlanOf(db, req, out) {
   if (req.eid) { const e = await db.prepare('SELECT plan FROM events WHERE id=?').bind(String(req.eid)).first(); return e ? e.plan : ''; }
   return '';
 }
-/* evTitle — title and detail of a history line, one case per action. One definition, contains layers: fix7a (plans/064: the four titles checked
-   first), hist (the base: the switch). */
+/* title and detail of a history line, one case per action (four actions of the queue are answered first) */
 async function evTitle(db, req, out) {
   /* fix7a */
   const a7 = req && req.action;
@@ -94,7 +92,7 @@ async function evTitle(db, req, out) {
   if (a7 === 'fx7aLeft') return ['بیمار رفت؛ به پیگیری مردد رفت', [out && out.from ? 'از ' + (out.from === 'waiting' || out.from === 'reviewing' ? 'کارتابل پزشک طرح درمان' : 'کارتابل مشاور') : '', tcut(req.note, 300)].filter(Boolean).join(' · ')];
   if (a7 === 'fx7aBack') return ['مشاور طرح را به پزشک طرح درمان برگرداند', tcut(req.note, 400)];
   if (a7 === 'fx7aName') return ['نام بیمار ثبت شد', tcut(req.name, 200)];
-  /* hist (the base) */
+  /* every other action */
   const a = req.action, d = (req.record && req.record.data) || {};
   switch (a) {
     case 'queueAdd': return ['پذیرش شد', [req.patient && req.patient.city ? 'شهر ' + req.patient.city : '', req.patient && req.patient.ref ? 'معرف: ' + req.patient.ref : ''].filter(Boolean).join(' · ')];
@@ -144,7 +142,9 @@ async function evTitle(db, req, out) {
     default: return null;
   }
 }
-async function evLog__0(db, req, out) {
+/* writes the history line of a change; the row also carries who recorded it (whoDb) */
+async function evLog(db, req, out) {
+  db = whoDb(db, req);
   if (!req || !req._role || !out || out.ok === false || out.same || out.stale) return;
   if (!EV_CAT[req.action] && req.action !== 'payAdd' && req.action !== 'wbSnooze') return;
   const plan = await evPlanOf(db, req, out); if (!plan) return;
@@ -154,25 +154,20 @@ async function evLog__0(db, req, out) {
     .bind(eid, plan, nowIso(), tcut(who, 60), req._role, tcut(req.action, 30), EV_CAT[req.action] || 'fin', tcut(t[0], 200), tcut(t[1] || '', 500), out._undo ? JSON.stringify(out._undo).slice(0, 20000) : '').run();
   return eid;
 }
-/* evLog layer 1 (was auth/record-author-stamp.js) */
-function evLog(db, req, out) { return evLog__0.call(this, whoDb(db, req), req, out); }
-/* events — one definition, contains layers: hist (the base), fix6a (prosthesis/056: only the newest change of a patient can be undone) */
-async function events__0(db, req, role) {
+/* the history of a patient; only the newest change can be undone, and each line says who recorded it */
+async function events(db, req, role) {
   const id = String(req.id || ''); if (!id) return { ok: false, error: 'شناسه نیست.' };
   const lim = Math.min(500, Math.max(20, Number(req.limit) || 300));
   const r = await db.prepare('SELECT id, at, user, role, kind, cat, title, detail, undone, CASE WHEN undo<>\'\' THEN 1 ELSE 0 END canUndo FROM events WHERE plan=? ORDER BY at DESC LIMIT ?').bind(id, lim).all();
   let items = r.results.map(e => Object.assign(e, { who: e.user || EV_RL[e.role] || e.role, canUndo: e.canUndo && !e.undone && Date.now() - Date.parse(e.at) < 864e5 ? 1 : 0 }));
   if (role === 'doctor' || role === 'surgery') items = items.filter(e => e.cat !== 'fin').map(e => Object.assign(e, { title: sec6Money(e.title), detail: sec6Money(e.detail) }));
   if (!['staff', 'consultant', 'doctor'].includes(role)) items.forEach(e => { e.canUndo = 0; });
-  const nw = await f6Newest(db, String(req.id || '')); items.forEach(x => { if (!nw || x.id !== nw.id) x.canUndo = 0; }); /* fix6a */
+  const nw = await f6Newest(db, String(req.id || '')); items.forEach(x => { if (!nw || x.id !== nw.id) x.canUndo = 0; });
+  try { if (items.length) { const ids = items.map(e => e.id), M = {};
+    for (let i = 0; i < ids.length; i += 200) { const part = ids.slice(i, i + 200); (await db.prepare(`SELECT id, wrec FROM events WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(x => { M[x.id] = x.wrec; }); }
+    items.forEach(e => { const t = whoTxt(M[e.id]); if (t) { e.who0 = e.who; e.who = t; e.wk = (parse(M[e.id], {}) || {}).k || ''; } }); } } catch (e) { console.error('who1 events', e && e.message); }
   return { ok: true, items };
 }
-/* events layer 1 (was auth/record-author-stamp.js) */
-async function events(db, req, role) { const r = await events__0.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const ids = r.items.map(e => e.id), M = {};
-    for (let i = 0; i < ids.length; i += 200) { const part = ids.slice(i, i + 200); (await db.prepare(`SELECT id, wrec FROM events WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(x => { M[x.id] = x.wrec; }); }
-    r.items.forEach(e => { const t = whoTxt(M[e.id]); if (t) { e.who0 = e.who; e.who = t; e.wk = (parse(M[e.id], {}) || {}).k || ''; } }); } } catch (e) { console.error('who1 events', e && e.message); }
-  return r; }
 /* snapshot around a mutation, so it can be undone as a whole */
 async function evSnap(db, plan) {
   const [o, t, a, l] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan)]);
@@ -198,7 +193,7 @@ async function apptSet2(db, req) {
   if (out && out.ok && before) { const after = await evSnap(db, a0.plan); out._undo = Object.assign(evDiffSnap(before, after), { plan: a0.plan }); }
   return out;
 }
-/* evUndo — one definition, contains layers: fix6a (prosthesis/056: only the newest change of a patient can be undone), hist (the base) */
+/* undoes a change; only the newest change of a patient can be undone */
 async function evUndo(db, req) {
   { /* fix6a */
     const e = await db.prepare('SELECT id, plan, undone FROM events WHERE id=?').bind(String(req.eid || '')).first();

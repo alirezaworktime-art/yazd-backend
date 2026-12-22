@@ -133,8 +133,7 @@ async function m54Auto(db, req, out, t0) {
 STAFF_ACTIONS.m54Pat = 1; STAFF_ACTIONS.m54Surg = 1; STAFF_ACTIONS.m54Close = 1; SURG_ACTIONS.m54Pat = 1; SURG_ACTIONS.m54Surg = 1; DOC_ACTIONS.m54Pat = 1; DOC_ACTIONS.m54Surg = 1; MGR_ACTIONS.m54Pat = 1; ACC_ACTIONS.m54Pat = 1; AUDIT_SKIP.m54Pat = 1;
 
 /* tick */
-/* m53Tick — one definition with the patch layers m53a (plans/170, the base), m53b (surgery/171) and m54a (surgery/172); it lives here because
-   the m54a part uses m54Closed (above). The three parts run in this order, each with its own change counter, exactly as the old chain did. */
+/* the automatic follow-ups of the patients: three parts, in this order, each with its own change counter */
 async function m53Tick(db) {
   /* m53a: stuck patients (stuckq / stucks), tasks that closed by themselves, overdue follow-ups */
   {
@@ -217,7 +216,5 @@ async function m53Tick(db) {
 /* closed files leave the lists (cards of patients who are in a queue again stay); audit2 #10: money lists stay — the consultant's cheques (chq) and refunds
    (rfd), reception's surgery-cost settlement (settle) and money tasks (M54_MT) — with m54cl: 1, so the page can say the file is closed */
 const M54_KEEP = { chq: 1, rfd: 1, settle: 1 }; /* review: a «nodis» task stays only while its plan's surgery-cost difference is open (m54IsMT) */
-/* queue0: this m54a layer is folded into queue0 (core/000), layer 8 */
 /* win-back */
-/* winback: this m54a part is inside the single definition (prosthesis/042) */
 

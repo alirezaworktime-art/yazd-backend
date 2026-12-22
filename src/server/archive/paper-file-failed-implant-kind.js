@@ -4,6 +4,5 @@
 try { ARC6_K.ifail = 1; if (typeof M1_ARC === 'object' && M1_ARC) M1_ARC.ifail = 'فیلد شدن ایمپلنت'; } catch (e) { }
 const m29Tooth = t => (({ UR: '1', UL: '2', LL: '3', LR: '4' })[String(t).slice(0, 2)] || '') + String(t).slice(2);
 const M29_SUB = { exam: ['aexam', 'معاینه'], fup: ['afup', 'پیگیری'] };
-/* (1) lines: merged into a6Lines (archive/124-m2) */
 
 

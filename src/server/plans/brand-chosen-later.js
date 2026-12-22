@@ -4,11 +4,9 @@
 const PL10_B = ['ir', 'ko', 'it', 'sw', 'rt'];
 const pl10Opt3 = d => d && d.pay && String(d.pay.opt) === '3';
 const pl10Pct = d => { const v = Number(toEnD(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
-/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for */
-/* this rule (the pl10 part of fx4Short) is inside the single fx4Short definition (finance/053); since o3s it only answers when the o3s calculation fails */
+/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for (fx4Short uses it when the full calculation fails) */
 /* referral to the surgeon: reception cannot go on with a short payment; the consultant / manager allow it (fx4ok) */
-/* this check is the pl10 part of the single fx4Gate definition (finance/053) */
-/* reception cannot allow a referral to the surgeon without settlement: checked first in the single fx4Allow definition (finance/053) */
+/* reception cannot allow a referral to the surgeon without settlement: checked first in fx4Allow */
 /* ---- fa1 J (audit integrity/1, balance/0, balance/5, integrity/4): the three changes reception (or the consultant) makes to a confirmed plan —
    pl10Brand, q7Plan (plans/119), m50PayMode (finance/164) — no longer store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's
@@ -151,7 +149,10 @@ async function j1Under(db, o, total, d, ev) {
   const b0 = await fx4Bal(db, o), b1 = await fx4Bal(db, Object.assign({}, o, { total, data: JSON.stringify(d1) })); return b1.credit > b0.credit;
 }
 /* reception (or the consultant) records the brand the patient chose later */
-async function pl10Brand__0(db, req, role) {
+async function pl10Brand(db, req, role) {
+  /* All on X takes only the brands its plan allows */
+  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
+    if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (!['confirmed', 'modified'].includes(o.status)) return { ok: false, error: 'طرح این بیمار تأیید نشده است.' };
@@ -172,11 +173,5 @@ async function pl10Brand__0(db, req, role) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', tcut('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bump(db)]);
   return { ok: true, brand: b, total, was: old };
 }
-/* pl10Brand layer 1 (was plans/all-on-x-brand.js) */
-async function pl10Brand(db, req, role) {
-  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
-    if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
-  return pl10Brand__0.apply(this, arguments); }
 STAFF_ACTIONS.pl10Brand = 1;
-/* queue0: this pl10 layer is folded into queue0 (core/000), layer 3 */
 

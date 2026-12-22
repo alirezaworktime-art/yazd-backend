@@ -7,7 +7,13 @@ const isDay = v => { v = String(v || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) re
 const addDays = (n, from) => tehranDay((from ? Date.parse(from + 'T12:00:00Z') : Date.now()) + n * 864e5);
 const addMonths = (n, from) => { const [y, m, dd] = (from || tehranDay(Date.now())).split('-').map(Number); const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate(); return tehranDay(Date.UTC(y, m - 1 + n, Math.min(dd, last), 12)); };
 const lbump = db => kvSet(db, 'lver', String(Date.now()));
-async function extInit__0(db) {
+async function extInit(db) {
+  await createTreatmentTables(db);
+  await scheduleDoctorShareRebuild(db);
+  try { await td4From(db); } catch (e) { } /* the release time, set at the first start */
+  await scheduleSurgeonFeeUpdate(db);
+}
+async function createTreatmentTables(db) {
   for (const c of ['pros TEXT', 'sign TEXT', 'tok TEXT', 'snap TEXT', 'lost TEXT', 'fprint TEXT', 'fprintF TEXT']) { try { await db.prepare('ALTER TABLE plans ADD COLUMN ' + c).run(); } catch (e) { } }
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS pays (id TEXT PRIMARY KEY, plan TEXT, name TEXT, kind TEXT, part TEXT, amount INTEGER, due TEXT, no TEXT, bank TEXT, st TEXT, at TEXT, by TEXT, note TEXT, upd TEXT)`),
@@ -59,12 +65,12 @@ async function extInit__0(db) {
   try { await sec6Repair(db); } catch (e) { }
   try { await evBackfill(db); } catch (e) { }
 }
-/* extInit layer 1 (was finance/doctor-share-rebuild.js) */
-async function extInit__1(db) { const r = await extInit__0.apply(this, arguments); if (TD1_RS_SCHED) return r; TD1_RS_SCHED = true;
+/* once per start: the recorded automatic invoices get the doctors' shares by the current rules (nothing to do without such an invoice) */
+async function scheduleDoctorShareRebuild(db) { if (TD1_RS_SCHED) return; TD1_RS_SCHED = true;
   try { if (!(await td1RsDone(db))) { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
-    if (!n) { TD1_RS_AUTO = true; await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td1 reshare auto: scheduled'); setTimeout(() => { td1ReshareAuto(db).catch(() => { }); }, 20000); } } } catch (e) { TD1_RS_SCHED = false; console.error('td1 reshare auto check (tried again on the next request)', e && e.message); } return r; }
-/* extInit layer 2 (was finance/surgeon-day-fees.js) */
-async function extInit(db) { const r = await extInit__1.apply(this, arguments); try { await td4From(db); } catch (e) { } /* td4: the release time, set at the first start */ if (TD2_AP_SCHED) return r; TD2_AP_SCHED = true;
+    if (!n) { TD1_RS_AUTO = true; await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td1 reshare auto: scheduled'); setTimeout(() => { td1ReshareAuto(db).catch(() => { }); }, 20000); } } } catch (e) { TD1_RS_SCHED = false; console.error('td1 reshare auto check (tried again on the next request)', e && e.message); } }
+/* once per start: the surgeon-day fees are applied, then the automatic invoices rebuilt */
+async function scheduleSurgeonFeeUpdate(db) { if (TD2_AP_SCHED) return; TD2_AP_SCHED = true;
   try { if (await kvGet(db, 'td2feeApply')) { const v = parse(await kvGet(db, 'td2rs'), null); if (!(v && v.st === 'done') && !(v && v.st === 'empty')) { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); if (!(Number(x && x.n) > 0)) await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); else setTimeout(() => { td2Rebuild(db).catch(() => { }); }, 25000); } } else { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }
     if (!n) { TD2_AP = true; TD2_RS = true; await db.batch([kvSet(db, 'td2feeApply', JSON.stringify({ at: nowIso(), st: 'empty' })), kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'empty' }))]); } else { console.log('td2 fee apply: scheduled'); setTimeout(() => { td2FeeApply(db).catch(() => { }); }, 25000); } } }
-  catch (e) { TD2_AP_SCHED = false; console.error('td2 fee apply check', e && e.message); } return r; }
+  catch (e) { TD2_AP_SCHED = false; console.error('td2 fee apply check', e && e.message); } }

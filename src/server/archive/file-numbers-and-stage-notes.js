@@ -4,7 +4,7 @@ const FX_W = { staff: 1, doctor: 1, consultant: 1, surgery: 1, accountant: 1 };
 Object.assign(STAFF_ACTIONS, { fxNote: 1, fxFile: 1, fxArc: 1 }); Object.assign(DOC_ACTIONS, { fxNote: 1 }); Object.assign(SURG_ACTIONS, { fxNote: 1 }); Object.assign(ACC_ACTIONS, { fxNote: 1 }); Object.assign(MGR_ACTIONS, { fxNote: 1 });
 Object.assign(EV_CAT, { fxNote: 'plan', fxFile: 'plan', fxArc: 'plan' });
 let FX_READY = false;
-/* fxInit = layers fx1 (base: table + index) + nt2 (columns author, tos once; NT2_MIG in plans/107) */
+/* the notes table with its index, and the columns author and tos (added once) */
 async function fxInit(db) {
   if (!FX_READY) {
     await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS fx_note (id TEXT PRIMARY KEY, plan TEXT, at TEXT, stage TEXT, role TEXT, by TEXT, kind TEXT, text TEXT, img TEXT, upd TEXT, updBy TEXT, del INTEGER DEFAULT 0)'),
@@ -53,10 +53,36 @@ async function fxFile(db, req, role) {
   await db.batch(ops);
   return { ok: true, file: f, old };
 }
-/* fxNote = layers fx1 (base) + nt2 (author required on add/edit; author + recipients saved) + pk3 (lab: stage «لابراتوار», default author, only its own notes) */
-async function fxNote__0(db, req, role) {
+/* the notes of a patient, for every role */
+async function fxNote(db, req, role) {
+  const refused = await checkNoteWriter(db, req, role); if (refused) return refused;
+  const r = await listOrSaveNote(db, req, role);
+  if (role === 'lab' && r && r.ok && Array.isArray(r.notes)) r.notes = r.notes.filter(nt3ForLab);
+  await addNoteRecorders(db, r);
+  return r;
+}
+/* a note is written in the name of the signed-in person; only its own cartable (or the manager) changes it, and its writer never changes */
+async function checkNoteWriter(db, req, role) {
   const op = String((req && req.op) || 'list');
-  if (role === 'lab') { /* pk3 */
+  if (role === 'lab' && !(await nt3LabOk(db, req, String((req && req.id) || '')))) return M40_NOT;
+  const nm = req && req._user && tcut(String(req._user.name || '').trim(), 60);
+  if ((op === 'edit' || op === 'del') && req && req.nid) {
+    await fxInit(db); const n = await db.prepare('SELECT role, author, by FROM fx_note WHERE id=? AND del=0').bind(tcut(req.nid, 60)).first();
+    if (n && role !== 'manager' && n.role !== role) return { ok: false, error: 'هر توضیح را فقط کارتابلی که آن را نوشته (یا مدیر) تغییر می‌دهد.' };
+    if (n && op === 'edit') req.author = tcut(String(n.author || n.by || '').trim(), 60) || nm || req.author; }
+  else if (nm && op === 'add') req.author = nm;
+  return null;
+}
+/* who recorded and who last changed each note */
+async function addNoteRecorders(db, r) {
+  try { const L = r && r.ok !== false && Array.isArray(r.notes) ? r.notes : null; const ids = L ? L.map(x => x && x.id).filter(Boolean).slice(0, 400) : [];
+    if (ids.length) { const M = {}; (await db.prepare(`SELECT id, wrec, wupd FROM fx_note WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
+      L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 notes', e && e.message); }
+}
+/* add / edit need an author and store the recipients; the lab writes at the stage «لابراتوار», with a default author, and changes only its own notes */
+async function listOrSaveNote(db, req, role) {
+  const op = String((req && req.op) || 'list');
+  if (role === 'lab') {
     if (op === 'add' || op === 'edit') { req.stage = 'lab'; if (!tcut(String(req.author || '').trim(), 60)) req.author = tcut(req.by, 60) || 'لابراتوار'; }
     if (op === 'edit' || op === 'del') { const n = await db.prepare('SELECT role FROM fx_note WHERE id=? AND del=0').bind(tcut(req.nid, 60)).first(); if (!n) return { ok: false, error: 'این توضیح پیدا نشد.' }; if (n.role !== 'lab') return { ok: false, error: 'لابراتوار فقط توضیح‌های خودش را می‌تواند تغییر دهد.' }; } }
   if (op === 'add' || op === 'edit') { if (!tcut(String(req.author || '').trim(), 60)) return { ok: false, error: 'نویسنده‌ی توضیح را بنویسید.' }; } /* nt2 */
@@ -90,25 +116,6 @@ async function fxNote__0(db, req, role) {
   }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-/* fxNote layer 1 (was archive/notes-for-all-roles.js) */
-async function fxNote__1(db, req, role) {
-  const op = String((req && req.op) || 'list');
-  if (role === 'lab' && !(await nt3LabOk(db, req, String((req && req.id) || '')))) return M40_NOT;
-  const nm = req && req._user && tcut(String(req._user.name || '').trim(), 60);
-  if ((op === 'edit' || op === 'del') && req && req.nid) { /* the note's own cartable (or the manager) changes it; the writer never changes */
-    await fxInit(db); const n = await db.prepare('SELECT role, author, by FROM fx_note WHERE id=? AND del=0').bind(tcut(req.nid, 60)).first();
-    if (n && role !== 'manager' && n.role !== role) return { ok: false, error: 'هر توضیح را فقط کارتابلی که آن را نوشته (یا مدیر) تغییر می‌دهد.' };
-    if (n && op === 'edit') req.author = tcut(String(n.author || n.by || '').trim(), 60) || nm || req.author; }
-  else if (nm && op === 'add') req.author = nm;
-  const r = await fxNote__0.apply(this, arguments);
-  if (role === 'lab' && r && r.ok && Array.isArray(r.notes)) r.notes = r.notes.filter(nt3ForLab);
-  return r; }
-/* fxNote layer 2 (was auth/record-author-stamp.js) */
-async function fxNote(db) { const r = await fxNote__1.apply(this, arguments);
-  try { const L = r && r.ok !== false && Array.isArray(r.notes) ? r.notes : null; const ids = L ? L.map(x => x && x.id).filter(Boolean).slice(0, 400) : [];
-    if (ids.length) { const M = {}; (await db.prepare(`SELECT id, wrec, wupd FROM fx_note WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
-      L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 notes', e && e.message); }
-  return r; }
 async function fxArc0(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'پرونده‌ی کاغذی را پذیرش (منشی) یا مشاور وارد می‌کند.' };
   const a = req.arc && typeof req.arc === 'object' ? req.arc : {}, who = tcut(req.by, 60) || '', now = nowIso(), td = tehranDay();

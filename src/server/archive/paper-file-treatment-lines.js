@@ -11,7 +11,7 @@ async function arc6Init(db) { if (A6_READY) return; try { await db.prepare('ALTE
 const a6Amt = v => Math.max(0, Math.min(1e12, parseInt(fxNum(v == null ? '' : v).replace(/[^\d]/g, ''), 10) || 0));
 const a6G = b => { b = String(b || ''); return /root|روت/i.test(b) ? 'rt' : /jd/i.test(b) ? 'it' : /avita|اویتا|آویتا/i.test(b) ? 'ir' : /stra?uman|اشترومن|استرومن/i.test(b) ? 'sw' : b ? 'ko' : ''; };
 const a6Ph = v => String(v || '').replace(/[^\d]/g, '').slice(-10);
-/* a6Lines0 = layers arc6 (base) + m43d (esx / dnt: jaws U / L / B decide the count; essix step keeps its jaw; M43D_J in prosthesis/155) */
+/* cleans the lines sent by the page. esx / dnt: the jaws U / L / B decide the count (M43D_J); an essix step keeps its jaw */
 function a6Lines0(L, td) {
   if (!Array.isArray(L)) return { err: 'فهرست درمان‌ها نامعتبر است.' };
   if (L.length > 300) return { err: 'تعداد درمان‌ها بیش از حد است (حداکثر ۳۰۰).' };
@@ -63,7 +63,6 @@ function a6Pays(P, td) {
 }
 const a6PayNote = p => tcut('پرداخت قبلی (' + (ARC6_M[p.meth] || '') + (p.meth === 'xfer' && p.bank ? ' به حساب ' + p.bank : '') + ')' + (p.note ? ' — ' + p.note : ''), 300);
 /* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt */
-/* arc6Sync = arc6 (base), replaced whole by m1 B1 (finance/070) and then by m41b (archive/149) before any call: the m41b version */
 async function arc6Sync(db, id) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parse(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
   const entry = tehranDay(a.at || o.createdAt) || tehranDay();
@@ -198,8 +197,8 @@ async function arc6Save0(db, req, role) {
   return { ok: true, id: pid, money };
 }
 /* «مالی بیماران»: a payment dated before today is an earlier payment — not in today's cash box; posted against 3103 like paper payments */
-/* arc6PastPay = layers arc6 (base: a paper file, posted against 3103) + R12/B3 (finance/069: amount digits only; a closed day is the accountant's;
-   an earlier-dated payment of a normal patient is cash/POS money of that day). The base part runs for a paper file or when no patient is found. */
+/* a payment with an earlier date: amount digits only; a closed day is the accountant's; for a normal patient it is cash / POS money of that day, for a paper file
+   (or when no patient is found) it is posted against 3103 */
 async function arc6PastPay(db, req, role) {
   await fx7Init(db); /* R12 + B3 */
   const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e };
@@ -246,108 +245,80 @@ async function arc6Meta(db) {
   const { results } = await db.prepare(`SELECT name FROM fin_payee WHERE kind='doctor' AND active=1 ORDER BY ord, name`).all();
   return { ok: true, docs: results.map(r => r.name), def: { unc: 500000, heal: 160000 } };
 }
-/* before the role switch: v6 save, earlier-dated payments, master doctor list */
-async function arc6Route__0(db, req, role) {
+/* before the role switch of handle: the actions with their own access rules, and the checks that may refuse an action (null = go on to the role switch) */
+async function arc6Route(db, req, role) {
   const a = req.action;
-  if (a === 'fxArc' && req.arc && typeof req.arc === 'object' && req.arc.v6) return req.sendId ? once(db, req.sendId, () => arc6Save(db, req, role), 'fxArc6') : arc6Save(db, req, role);
-  if (a === 'payAdd' && req.pay && typeof req.pay === 'object' && req.pay.day && req.pay.day !== tehranDay()) return req.sendId ? once(db, req.sendId, () => arc6PastPay(db, req, role), 'payAdd') : arc6PastPay(db, req, role);
-  if (a === 'arc6Meta') return arc6Meta(db);
-  return null;
+  /* the manager's edit of a queued patient keeps the phone and national id the manager is not shown */
+  if (a === 'queueUpdate' && role === 'manager') { const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+    const h = ((parse(o.data, {}) || {}).h) || {}; req.patient = Object.assign({}, req.patient && typeof req.patient === 'object' ? req.patient : {}, { phone: h.phone || '', nid: o.nid || h.nid || '', nophone: h.nophone ? 1 : 0 }); req.dupOk = 1; }
+  /* these four also answer for a file that was deleted completely */
+  if (a === 'hlReturn') return req.op === 'info' ? hlReturn(db, req, role) : once(db, req.sendId, () => hlReturn(db, req, role), 'hlReturn');
+  if (a === 'td1Reshare') return td1Reshare(db, req, role);
+  if (a === 'mktList') return td1Mkt(db, req, role);
+  if (a === 'cl15ChqMark' || a === 'cl15ChqGet') return cl15ChqOp(db, req, role);
+  return warnChequesOnArrival(db, req, await routeFileAction(db, req, role));
 }
-/* arc6Route layer 1 (was plans/admission-to-surgery-booking.js) */
-async function arc6Route__1(db, req, role) {
-  const a = req && req.action;
+/* the patient came to the clinic: his unregistered / bounced cheques go with the answer */
+async function warnChequesOnArrival(db, req, r) {
+  try { if (['apptSet', 'sendDoc', 'queueReopen', 'apptRef', 'queueAdd', 'queueUpdate'].includes(req.action)) {
+      const plan = await cl15CamePlan(db, req); if (plan) { const x = (await cl15ChqMap(db, plan))[plan];
+        if (x && (x.u || x.b)) { const out = r || { ok: true }; if (out.ok !== false) { out.cl15Chq = x; return out; } } } } } catch (e) { console.error('cl15 came', e && e.message); }
+  return r;
+}
+async function routeFileAction(db, req, role) {
+  const a = req.action;
+  if (a !== 'm1Rep') { const g = await cl15Gone(db, req); if (g) return { ok: false, gone: 1, id: g, error: 'این پرونده را مدیر به‌طور کامل حذف کرده است.' }; }
+  if (a === 'nt3') return nt3(db, req, role);
+  /* payments */
+  if (a === 'rcmJoint') return req.op === 'pay' && req.sendId ? once(db, req.sendId, () => rcmJoint(db, req, role), 'rcmJoint') : rcmJoint(db, req, role);
+  if (a === 'rcmRedo') return req.sendId ? once(db, req.sendId, () => rcmRedo(db, req, role), 'rcmRedo') : rcmRedo(db, req, role);
+  if (a === 'payEdit') return req.sendId ? once(db, req.sendId, () => payEdit(db, req, role), 'payEdit') : payEdit(db, req, role); /* finance/payment-corrections */
+  if (a === 'creditMove') return req.sendId ? once(db, req.sendId, () => creditMove(db, req, role), 'creditMove') : creditMove(db, req, role);
+  /* the same patient twice */
+  if (a === 'queueAdd' || a === 'queueUpdate') { const g = await rcp1Gate(db, req, typeof req.id === 'string' ? req.id.slice(0, 60) : ''); if (g) return g; }
+  if (a === 'rcp1Dup') { if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' }; return { ok: true, dup: (req.patient && req.patient.prev) ? [] : await rcp1Dup(db, req.patient, typeof req.id === 'string' ? req.id.slice(0, 60) : '') }; }
+  /* deposit */
+  if (a === 'depDay') { if (role !== 'consultant') return { ok: false, error: 'این کار با مشاور است.' }; await fx7Init(db); return { ok: true, closed: await fx7Closed(db, tehranDay()) ? 1 : 0, msg: FX7_CLOSED(tehranDay()) }; }
+  if (a === 'depEdit') { if (!['consultant', 'manager', 'staff'].includes(role)) return { ok: false, error: 'اصلاح بیعانه با مشاور، مدیر یا پذیرش است.' }; return once(db, req.sendId, () => depEdit(db, req, role), 'depEdit'); }
+  /* treatment and file */
+  if (a === 'm61') { if (!['surgery', 'doctor', 'manager'].includes(role)) return { ok: false, error: 'این کار با پزشک است.' }; return req.sendId ? once(db, req.sendId, () => m61(db, req, role), 'm61') : m61(db, req, role); }
+  if (a === 'm57Sms') return m57Sms(db, req, role);
+  if (a === 'm54Surg' || (a === 'm54Pat' && String(req.op || 'get') !== 'get')) return { ok: false, error: 'این بخش برداشته شده است.' };
+  if (a === 'm54Pat') { const id = String(req.id || ''); if (!id) return { ok: false, error: 'بیمار مشخص نیست.' }; const c = parse(await kvGet(db, 'm54c:' + id), null); if (c) { delete c.t; delete c.a; } /* the ids the close shut stay on the server */ return { ok: true, p: {}, s: {}, c }; }
+  if (a === 'm54Close') return m54Close(db, req, role);
+  if (a === 'm52SurgDisc') return m52SurgDisc(db, req, role);
+  if (a === 'm51Dup') return m51Dup(db, req, role);
+  if (a === 'm50PayMode') return m50PayMode(db, req, role);
+  /* the manager's tariffs and shares of the doctors */
+  if (['m43Get', 'm43Save', 'm43Apply'].includes(a)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };
+    return a === 'm43Get' ? m43Get(db) : a === 'm43Save' ? m43Save(db, req) : m43Apply(db, req); }
+  /* corrections of a surgery session */
+  if (a === 'surgFix') return once(db, req.sendId, () => m43bFix(db, req, role), 'surgFix');
+  if (a === 'surgDrop') return once(db, req.sendId, () => td1Drop(db, req, role), 'surgDrop');
+  if (a === 'surgEditList') return role === 'surgery' ? m42dList(db) : { ok: false, error: 'این فهرست برای ورود پزشک است.' };
+  if (a === 'surgEdit') { if (role !== 'surgery') return { ok: false, error: 'ویرایش جلسه‌ی جراحی فقط با ورود پزشک (کارتابل روز جراحی) ممکن است.' };
+    return once(db, req.sendId, () => m42dEdit(db, req, role), 'surgEdit'); }
+  if (a === 'pwShared' || a === 'pwSharedGet') return role === 'manager' ? m42Shared(db, req) : { ok: false, error: 'فقط مدیر رمزهای مشترک را خاموش و روشن می‌کند.' };
+  /* admission */
   if (a === 'fx7aLeft') return fx7aLeft(db, req, role);
   if (a === 'fx7aBack') return fx7aBack(db, req, role);
   if (a === 'fx7aName') return fx7aName(db, req, role);
   if (a === 'sendDoc' && req.kind !== 'surg' && req.id && !tcut(req.name, 200) && role === 'staff') { const o = await getRow(db, tcut(req.id, 60)); if (o && !o.name) return { ok: false, error: 'NONAME|' + o.id + '|این بیمار نام ندارد. برای ارسال به پزشک، نام بیمار لازم است؛ نام را بنویسید تا در پرونده ثبت شود.' }; }
   if (a === 'queueAdd' && req.intake && (role === 'staff' || role === 'consultant')) { const g = await fx7aIntakeClaim(db, req); if (g) return g; }
-  return arc6Route__0.apply(this, arguments); }
-/* arc6Route layer 2 (was auth/multi-role-login.js) */
-async function arc6Route__2(db, req, role) {
-  if (req && (req.action === 'pwShared' || req.action === 'pwSharedGet')) return role === 'manager' ? m42Shared(db, req) : { ok: false, error: 'فقط مدیر رمزهای مشترک را خاموش و روشن می‌کند.' };
-  return arc6Route__1.apply(this, arguments); }
-/* arc6Route layer 3 (was surgery/assistant-correction.js) */
-async function arc6Route__3(db, req, role) {
-  if (req && req.action === 'surgEditList') return role === 'surgery' ? m42dList(db) : { ok: false, error: 'این فهرست برای ورود پزشک است.' };
-  if (req && req.action === 'surgEdit') { if (role !== 'surgery') return { ok: false, error: 'ویرایش جلسه‌ی جراحی فقط با ورود پزشک (کارتابل روز جراحی) ممکن است.' };
-    return once(db, req.sendId, () => m42dEdit(db, req, role), 'surgEdit'); }
-  return arc6Route__2.apply(this, arguments); }
-/* arc6Route layer 4 (was surgery/assistant-correction.js) */
-async function arc6Route__4(db, req, role) {
-  if (req && req.action === 'surgDrop') return once(db, req.sendId, () => td1Drop(db, req, role), 'surgDrop');
-  return arc6Route__3.apply(this, arguments); }
-/* arc6Route layer 5 (was surgery/manager-session-correction.js) */
-async function arc6Route__5(db, req, role) {
-  if (req && req.action === 'surgFix') return once(db, req.sendId, () => m43bFix(db, req, role), 'surgFix');
-  return arc6Route__4.apply(this, arguments); }
-/* arc6Route layer 6 (was finance/doctor-tariffs-and-shares.js) */
-async function arc6Route__6(db, req, role) {
-  if (req && ['m43Get', 'm43Save', 'm43Apply'].includes(req.action)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };
-    return req.action === 'm43Get' ? m43Get(db) : req.action === 'm43Save' ? m43Save(db, req) : m43Apply(db, req); }
-  return arc6Route__5.apply(this, arguments); }
-/* arc6Route layer 7 (was finance/payment-method-change.js) */
-async function arc6Route__7(db, req, role) { if (req && req.action === 'm50PayMode') return m50PayMode(db, req, role); return arc6Route__6.apply(this, arguments); }
-/* arc6Route layer 8 (was archive/paper-file-duplicate-check.js) */
-async function arc6Route__8(db, req, role) { if (req && req.action === 'm51Dup') return m51Dup(db, req, role); return arc6Route__7.apply(this, arguments); }
-/* arc6Route layer 9 (was surgery/cash-discount-after-surgery.js) */
-async function arc6Route__9(db, req, role) { if (req && req.action === 'm52SurgDisc') return m52SurgDisc(db, req, role); return arc6Route__8.apply(this, arguments); }
-/* arc6Route layer 10 (was surgery/flow-audit-fixes.js) */
-async function arc6Route__10(db, req, role) { const a = req && req.action;
-  /* m54Pat and m54Surg never get here: m54c (174) answers both first, so their old code is gone */
-  if (a === 'm54Close') return m54Close(db, req, role);
-  return arc6Route__9.apply(this, arguments); }
-/* arc6Route layer 11 (was surgery/174-m54c-the-extra-fields-of-m54a.js) */
-async function arc6Route__11(db, req, role) { const a = req && req.action;
-  if (a === 'm54Surg' || (a === 'm54Pat' && String(req.op || 'get') !== 'get')) return { ok: false, error: 'این بخش برداشته شده است.' };
-  if (a === 'm54Pat') { const id = String(req.id || ''); if (!id) return { ok: false, error: 'بیمار مشخص نیست.' }; const c = parse(await kvGet(db, 'm54c:' + id), null); if (c) { delete c.t; delete c.a; } /* audit2 #27: the ids the close shut stay on the server */ return { ok: true, p: {}, s: {}, c }; }
-  return arc6Route__10.apply(this, arguments); }
-/* arc6Route layer 12 (was plans/patient-sms-number.js) */
-async function arc6Route__12(db, req, role) { if (req && req.action === 'm57Sms') return m57Sms(db, req, role); return arc6Route__11.apply(this, arguments); }
-/* arc6Route layer 13 (was prosthesis/continue-treatment-stage.js) */
-async function arc6Route__13(db, req, role) { if (req && req.action === 'm61') { if (!['surgery', 'doctor', 'manager'].includes(role)) return { ok: false, error: 'این کار با پزشک است.' }; return req.sendId ? once(db, req.sendId, () => m61(db, req, role), 'm61') : m61(db, req, role); } return arc6Route__12.apply(this, arguments); }
-/* arc6Route layer 14 (was finance/deposit-correction.js) */
-async function arc6Route__14(db, req, role) { if (req && req.action === 'depDay') { if (role !== 'consultant') return { ok: false, error: 'این کار با مشاور است.' }; await fx7Init(db); return { ok: true, closed: await fx7Closed(db, tehranDay()) ? 1 : 0, msg: FX7_CLOSED(tehranDay()) }; }
-  if (req && req.action === 'depEdit') { if (!['consultant', 'manager', 'staff'].includes(role)) return { ok: false, error: 'اصلاح بیعانه با مشاور، مدیر یا پذیرش است.' }; return once(db, req.sendId, () => depEdit(db, req, role), 'depEdit'); } return arc6Route__13.apply(this, arguments); }
-/* arc6Route layer 15 (was plans/duplicate-identity-check.js) */
-async function arc6Route__15(db, req, role) { if (req && (req.action === 'queueAdd' || req.action === 'queueUpdate')) { const g = await rcp1Gate(db, req, typeof req.id === 'string' ? req.id.slice(0, 60) : ''); if (g) return g; }
-  if (req && req.action === 'rcp1Dup') { if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' }; return { ok: true, dup: (req.patient && req.patient.prev) ? [] : await rcp1Dup(db, req.patient, typeof req.id === 'string' ? req.id.slice(0, 60) : '') }; } return arc6Route__14.apply(this, arguments); }
-/* arc6Route layer 16 (was finance/reception-money-requests.js) */
-async function arc6Route__16(db, req, role) {
-  if (req && req.action === 'rcmJoint') return req.op === 'pay' && req.sendId ? once(db, req.sendId, () => rcmJoint(db, req, role), 'rcmJoint') : rcmJoint(db, req, role);
-  if (req && req.action === 'rcmRedo') return req.sendId ? once(db, req.sendId, () => rcmRedo(db, req, role), 'rcmRedo') : rcmRedo(db, req, role);
-  if (req && req.action === 'payEdit') return req.sendId ? once(db, req.sendId, () => payEdit(db, req, role), 'payEdit') : payEdit(db, req, role); /* finance/payment-corrections */
-  if (req && req.action === 'creditMove') return req.sendId ? once(db, req.sendId, () => creditMove(db, req, role), 'creditMove') : creditMove(db, req, role);
-  return arc6Route__15.apply(this, arguments); }
-/* arc6Route layer 17 (was archive/notes-for-all-roles.js) */
-async function arc6Route__17(db, req, role) {
-  if (req && req.action === 'nt3') return nt3(db, req, role);
-  return arc6Route__16.apply(this, arguments); }
-/* arc6Route layer 18 (was archive/patient-full-delete.js) */
-async function arc6Route__18(db, req, role) {
-  if (req && req.action !== 'm1Rep') { const g = await cl15Gone(db, req); if (g) return { ok: false, gone: 1, id: g, error: 'این پرونده را مدیر به‌طور کامل حذف کرده است.' }; }
-  return arc6Route__17.apply(this, arguments); }
-/* arc6Route layer 19 (was finance/cheque-alarm.js) */
-async function arc6Route__19(db, req, role) {
-  if (req && (req.action === 'cl15ChqMark' || req.action === 'cl15ChqGet')) return cl15ChqOp(db, req, role);
-  const r = await arc6Route__18.apply(this, arguments);
-  try { if (req && ['apptSet', 'sendDoc', 'queueReopen', 'apptRef', 'queueAdd', 'queueUpdate'].includes(req.action)) {
-      const plan = await cl15CamePlan(db, req); if (plan) { const x = (await cl15ChqMap(db, plan))[plan];
-        if (x && (x.u || x.b)) { const out = r || { ok: true }; if (out.ok !== false) { out.cl15Chq = x; return out; } } } } } catch (e) { console.error('cl15 came', e && e.message); }
-  return r; }
-/* arc6Route layer 20 (was plans/marketers.js) */
-async function arc6Route__20(db, req, role) { if (req && req.action === 'mktList') return td1Mkt(db, req, role); return arc6Route__19.apply(this, arguments); }
-/* arc6Route layer 21 (was finance/doctor-share-rebuild.js) */
-async function arc6Route__21(db, req, role) { if (req && req.action === 'td1Reshare') return td1Reshare(db, req, role); return arc6Route__20.apply(this, arguments); }
-/* arc6Route layer 22 (was surgery/healing-deposit.js) */
-async function arc6Route__22(db, req, role) { if (req && req.action === 'hlReturn') return req.op === 'info' ? hlReturn(db, req, role) : once(db, req.sendId, () => hlReturn(db, req, role), 'hlReturn'); return arc6Route__21.apply(this, arguments); }
-/* arc6Route layer 23 (was plans/all-on-x-brand.js) */
-async function arc6Route(db, req, role) {
-  if (req && req.action === 'queueUpdate' && role === 'manager') { const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-    const h = ((parse(o.data, {}) || {}).h) || {}; req.patient = Object.assign({}, req.patient && typeof req.patient === 'object' ? req.patient : {}, { phone: h.phone || '', nid: o.nid || h.nid || '', nophone: h.nophone ? 1 : 0 }); req.dupOk = 1; }
-  return arc6Route__22.apply(this, arguments); }
-/* after any payment change: a settled / remaining-debt paper file keeps its balance */
-async function arc6After__0(out, req, env) {
+  /* paper files: the save, a payment with an earlier date, the list of doctors */
+  if (a === 'fxArc' && req.arc && typeof req.arc === 'object' && req.arc.v6) return req.sendId ? once(db, req.sendId, () => arc6Save(db, req, role), 'fxArc6') : arc6Save(db, req, role);
+  if (a === 'payAdd' && req.pay && typeof req.pay === 'object' && req.pay.day && req.pay.day !== tehranDay()) return req.sendId ? once(db, req.sendId, () => arc6PastPay(db, req, role), 'payAdd') : arc6PastPay(db, req, role);
+  if (a === 'arc6Meta') return arc6Meta(db);
+  return null;
+}
+/* what an answer still needs before it goes to the page */
+async function arc6After(out, req, env) {
+  const r = await finishPaperFileAnswer(out, req, env);
+  try { if (r && r.ok && req && req.action === 'finChqoList' && Array.isArray(r.in)) r.in = rcmMerge(r.in, x => x.grp || ''); } catch (e) { console.error('rcm1 chq list', e && e.message); } /* a grouped cheque shows once */
+  return r;
+}
+/* a paper file shows its money only to the roles that may see it; after any payment change a settled / remaining-debt paper file keeps its balance */
+async function finishPaperFileAnswer(out, req, env) {
   try {
     if (!out || typeof out !== 'object' || out.ok === false) return out;
     const a = req.action, db = env.DB;
@@ -362,10 +333,5 @@ async function arc6After__0(out, req, env) {
   } catch (e) { console.error('arc6After', e && e.message); }
   return out;
 }
-/* arc6After layer 1 (was finance/reception-money-requests.js) */
-async function arc6After(out, req, env) {
-  const r = await arc6After__0.apply(this, arguments);
-  try { if (r && r.ok && req && req.action === 'finChqoList' && Array.isArray(r.in)) r.in = rcmMerge(r.in, x => x.grp || ''); } catch (e) { console.error('rcm1 chq list', e && e.message); }
-  return r; }
 Object.assign(STAFF_ACTIONS, { arc6Meta: 1 }); Object.assign(ACC_ACTIONS, { arc6Meta: 1, fxArc: 1 }); Object.assign(SURG_ACTIONS, { arc6Meta: 1 }); Object.assign(DOC_ACTIONS, { arc6Meta: 1 }); Object.assign(MGR_ACTIONS, { arc6Meta: 1 });
 
