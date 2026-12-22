@@ -29,6 +29,9 @@ try {
     const p = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'بیمار کاغذی چک', phone: '09130000001', nid: '', age: '40', city: 'یزد', doc: AK, pfile: '', disc: {}, settled: false, rem: '', open: false,
       lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day: dd(-200), doc: AK, teeth: ['UR5'], n: 1, price: 10e6, imp: { UR5: { b: 'Root', d: '4', l: '10' } } }], pays: [] } })).id;
     r = await h.call('accountant', 'payAdd', { id: p, pay: Object.assign({ part: 's', day: dd(-5) }, chq('70005', 5e6, PE, 'digi')), sendId: uuid() });
-    const d = row('70005'); ok(r.ok && d.payee === PE && d.ctype === 'digi', 'paper file, earlier-dated cheque: payee and kind are kept', { r, d }) }
+    const d = row('70005'); ok(r.ok && d.payee === PE && d.ctype === 'digi', 'paper file, earlier-dated cheque: payee and kind are kept', { r, d });
+    // a payee nobody typed before is kept too, on a paper file and on a normal one; «سایر» without a name is refused
+    for (const [i, x] of [p, id2].entries()) { const nm = 'گیرنده‌ی تازه ' + (i ? 'دو' : 'یک'), add = (no, pe) => h.call('accountant', 'payAdd', { id: x, pay: Object.assign({ part: 's', day: dd(-5) }, chq(no, 2e6, pe, 'sayad')), sendId: uuid() });
+      r = await add('7001' + i, nm); ok(r.ok && row('7001' + i).payee === nm, 'earlier-dated cheque, typed payee kept', { r, d: row('7001' + i) }); r = await add('7002' + i, '*'); ok(r.ok === false && !row('7002' + i).id, 'earlier-dated cheque, «سایر» without a name refused', r) } }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
