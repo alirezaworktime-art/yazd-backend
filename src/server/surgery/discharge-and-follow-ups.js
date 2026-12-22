@@ -52,7 +52,7 @@ async function fx7bAfterSurg(db, o, req, before) {
     if (appt) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), id, o.name, ph, due, '', 30, appt[0], doc, appt[1] + (kind === 'uncover' && info ? ' — دندان ' + info : ''), 'set', '', now, 'خودکار', tid)); };
   /* a tooth implanted again in the last session starts its months again: its impression leaves the date of its earlier implant. While the surgery is not
      finished the impressions wait together (m53Hold) and keep the one date */
-  const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, redo = new Set(req.finish ? Object.keys(imp).filter(k => (imp[k] || {}).rs === 'redo') : []);
+  const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, redo = new Set(req.finish ? Object.keys(imp).filter(k => (imp[k] || {}).rs === 'redo' || ((imp[k] || {}).rs === 'fail' && Number((imp[k] || {}).rep))) : []);
   const moveVisit = (d, tid) => db.prepare("UPDATE appts SET day=? WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(d, tid);
   for (const b of before.filter(x => x.kind === 'impr')) {
     const cur = await db.prepare('SELECT id, due, info, done FROM tasks WHERE id=?').bind(b.id).first(); if (!cur || Number(cur.done)) continue;
@@ -72,13 +72,16 @@ async function fx7bAfterSurg(db, o, req, before) {
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
   /* an implant removed, or placed again with a cover screw, is in no impression, open or held (m53Hold); one placed again with a healing abutment in the last
      session only in the latest */
-  const gone = new Set(Object.keys(imp).filter(k => { const m = imp[k] || {}; return (m.rs === 'fail' && !Number(m.rep)) || (m.rs === 'redo' && m.ht === 'cover'); })), ends = [];
+  const gone = new Set(Object.keys(imp).filter(k => { const m = imp[k] || {}; return (m.rs === 'fail' && !Number(m.rep)) || ((m.rs === 'redo' || m.rs === 'fail') && m.ht === 'cover'); })), ends = [], n0 = ops.length;
   if (gone.size) { const hk = 'm53impr:' + id, k = parse(await kvGet(db, hk), null), K = teethOf((k || {}).info), L = K.filter(x => !gone.has(x));
     if (L.length < K.length) ends.push(L.length ? kvSet(db, hk, JSON.stringify(Object.assign({}, k, { info: L.join(',') }))) : db.prepare('DELETE FROM kv WHERE k=?').bind(hk)); }
-  if (gone.size || redo.size) for (const t of (await db.prepare("SELECT id, info FROM tasks WHERE plan=? AND kind='impr' AND done=0 ORDER BY due DESC, created DESC, id").bind(id).all()).results) {
-    const T = teethOf(t.info), L = T.filter(k => !gone.has(k)); L.forEach(k => { if (redo.has(k)) gone.add(k); }); if (L.length === T.length) continue;
+  /* beside a new cover-screw tooth the session makes no impression: a tooth placed again with a healing abutment leaves its old one for its own, on the new date */
+  const early = new Set(Object.keys(imp).some(k => (imp[k] || {}).ht === 'cover' && !gone.has(k)) || [...gone].some(k => (imp[k] || {}).ht === 'cover') ? [...redo].filter(k => !gone.has(k)) : []), moved = [], again = new Set(req.finish ? Object.keys(imp) : []);
+  if (gone.size || again.size) for (const t of (await db.prepare("SELECT id, info, done FROM tasks WHERE plan=? AND kind='impr' AND (done=0 OR EXISTS (SELECT 1 FROM appts a WHERE a.task=tasks.id AND a.st='set' AND COALESCE(a.time,'')<>'')) ORDER BY due DESC, created DESC, id").bind(id).all()).results) {
+    const T = teethOf(t.info), L = T.filter(k => !gone.has(k) && !early.has(k)); T.forEach(k => { if (early.has(k) && !moved.includes(k)) moved.push(k); }); L.forEach(k => { if (again.has(k)) gone.add(k); }); if (L.length === T.length) continue;
     if (L.length) ends.push(db.prepare('UPDATE tasks SET info=? WHERE id=?').bind(L.join(','), t.id));
-    else ends.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='خودکار: دندانی برای قالب‌گیری در این کار نمانده' WHERE id=?").bind(now, t.id), db.prepare("UPDATE appts SET st='cancel' WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(t.id)); }
+    else if (!Number(t.done)) /* booked only for this tooth: reception decides about the visit */ ends.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='خودکار: دندانی برای قالب‌گیری در این کار نمانده' WHERE id=?").bind(now, t.id), db.prepare("UPDATE appts SET st='cancel' WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(t.id)); }
+  if (moved.length) { const m = Math.round(Number(ses.unc)) || 0; newTask('impr', fx7bFri(addMonths(m >= 2 && m <= 7 ? m : moved.some(k => imp[k].g === 'ko' || (!imp[k].g && req.brand === 'ko')) ? 4 : 3)), moved.join(','), '', FX7B_AK.impr); ends.push(...ops.slice(n0)); }
   if (ends.length) await db.batch(ends.concat(bump(db)));
 }
 /* surgSave: the fix7b part (A9 fixture check, A3 stash, follow-ups after the session — fx7bAfterSurg) is inside the single definition (surgery/024) */

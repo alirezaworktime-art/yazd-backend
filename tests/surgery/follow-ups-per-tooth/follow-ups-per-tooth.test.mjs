@@ -59,6 +59,31 @@ try {
   await done('overdue', 'uncover', 'LR6', ['LR6']); await h.travel(14); { const v = h.sql(`select a.id, t.info from appts a join tasks t on t.id=a.task where a.plan='${M.overdue.id}' and t.kind='impr' and a.st='set'`)[0]; good(await h.call('staff', 'apptSet', { aid: v.id, st: 'done', by: 'منشی' }), 'impr'); ok(show('overdue', 'uncover') === 'UR6', 'the impression after one uncovering does not close another overdue uncovering', [v, show('overdue', 'uncover')]); }
   await sess('left', 'impr', 'UL6'); ok(show('left', 'impr') === '', 'its own session closes the later impression', show('left', 'impr'));
   { good(await h.call('staff', 'prosSet', { noLabAck: 1, id: M.order.id, stage: 'done', by: 'مدیر', note: 'دستی', doc: 'دکتر مرتضی پور' }), 'done'); ok(show('order', 'impr') === '', 'the delivery ends an overdue impression', show('order', 'impr')); }
-  if (process.env.DBG) for (const k of ['holdCover', 'order']) console.log(k, h.sql(`select kind, info, done, doneAt, note from tasks where plan='${M[k].id}' and kind in ('impr','uncover')`));
+  /* a booked, done, undone or partly done visit beside an edited or removed session (a second set of patients) */
+  const book = async (k, kind, tooth, time) => { const t = list(k, kind).find(x => x.info.includes(tooth)); return good(await h.appt(M[k].id, M[k].nm, kind, t.due < h.today() ? h.today() : t.due, t.id, time), k + ' book') };
+  const held = k => { const v = h.sql(`select v from kv where k='m53impr:${M[k].id}'`)[0]; return v ? JSON.parse(v.v).info : '' };
+  const booked = (k, kind) => h.sql(`select t.info from appts a join tasks t on t.id=a.task where a.plan='${M[k].id}' and a.kind='${kind}' and a.st='set' and a.time<>'' order by a.day`).map(x => x.info).join(' | ');
+  for (const k of ['open1', 'open2']) await first(k, { LR6: 'heal' }, 0, true); for (const k of ['rel', 'undoHeld']) await first(k, { LR6: 'heal' }, 0, false);
+  for (const k of ['part', 'partSet', 'bookedU', 'bookedD']) await first(k, C2, 3, true); await first('bookedI', H2, 0, true); await first('mixR', H2, 0, true); await first('partHeld', C2, 3, false); await first('later', { UR6: 'cover' }, 3, true);
+  const d0 = h.off(); await h.travel(5);
+  for (const k of ['open1', 'open2']) await next(k, { UL7: 'heal' }, 0, false);
+  await drop('open1', 2); ok(show('open1', 'impr') === 'LR6' && visits('open1', 'impr') === 1 && !held('open1'), 'an unfinished session removed: the impression open before it is open again', [show('open1', 'impr'), held('open1')]);
+  { const q = body('open2', {}, 0, false); q.n = 2; good(await h.call('surgery', 'surgEdit', q), 'open2 edit'); ok(held('open2') === 'LR6' && !show('open2', 'impr'), 'edited the same day: it is held', [held('open2'), show('open2', 'impr')]); await next('open2', {}, 0, true); ok(show('open2', 'impr') === 'LR6' && visits('open2', 'impr') === 1, 'and comes back', show('open2', 'impr')); }
+  await next('undoHeld', { UR6: 'cover' }, 3, false); await h.travel(d0 + 60 - h.off()); await next('later', { LR6: 'heal' }, 0, true);
+  await h.travel(d0 + 80 - h.off()); await next('mixR', { UR6: 'heal', UL6: 'cover' }, 3, true, R('UR6')); ok(show('mixR', 'impr') === 'LR6 | UR6' && show('mixR', 'uncover') === 'UL6', 'placed again beside a new cover tooth: its impression starts again', list('mixR', 'impr'));
+  await book('bookedI', 'impr', 'UR6', '09:00'); await next('bookedI', { UR6: 'cover' }, 3, true, R('UR6')); ok(booked('bookedI', 'impr') === 'LR6' && show('bookedI', 'uncover') === 'UR6', 'an impression booked for an hour leaves a tooth placed again', [booked('bookedI', 'impr'), show('bookedI', 'uncover')]);
+  await next('bookedU', { UR6: 'cover' }, 3, true, R('UR6')); await book('bookedU', 'uncover', 'UR6', '10:00');
+  { const q = body('bookedU', { UR6: 'cover' }, 3, true, R('UR6')); q.n = 2; good(await h.call('surgery', 'surgEdit', q), 'bookedU edit'); ok(show('bookedU', 'uncover') === 'LR6' && booked('bookedU', 'uncover') === 'UR6', 'edited after its new visit was booked: the tooth is in that visit only', [show('bookedU', 'uncover'), booked('bookedU', 'uncover')]); }
+  await book('bookedD', 'uncover', 'UR6', '11:00'); await next('bookedD', { UR6: 'cover' }, 3, true, R('UR6'));
+  await h.travel(d0 + 91 - h.off());
+  await done('bookedD', 'uncover', 'LR6', ['LR6']); await drop('bookedD', 2); ok(show('bookedD', 'uncover') === 'UR6', 'removed after the booked visit was done without the tooth: it waits', show('bookedD', 'uncover'));
+  await done('part', 'uncover', 'LR6', ['LR6']); ok(show('part', 'uncover') === 'UR6' && rec('part') === 'LR6', 'a visit that uncovered one of its two teeth: the other waits', [show('part', 'uncover'), rec('part')]);
+  await undo('part'); ok(show('part', 'uncover') === 'LR6,UR6' && !rec('part') && visits('part', 'uncover') === 1, 'undone: one work with both', [show('part', 'uncover'), rec('part')]);
+  { const v = await done('partSet', 'uncover', 'LR6', ['LR6', 'UR6']); good(await h.call('staff', 'apptSet', { aid: v, st: 'set', by: 'منشی' }), 'set back'); ok(show('partSet', 'uncover') === 'LR6,UR6' && !rec('partSet') && !show('partSet', 'impr'), 'set back to «تعیین‌شده»: the same as undo', [show('partSet', 'uncover'), rec('partSet'), show('partSet', 'impr')]); }
+  await done('partHeld', 'uncover', 'LR6', ['LR6']); ok(show('partHeld', 'uncover') === 'UR6' && held('partHeld') === 'LR6' && rec('partHeld') === 'LR6', 'the same while the surgery is unfinished', [show('partHeld', 'uncover'), held('partHeld'), rec('partHeld')]);
+  await done('later', 'uncover', 'UR6', ['UR6']); ok(show('later', 'impr') === 'UR6 | LR6', 'uncovered while another tooth has an impression: it gets its own', list('later', 'impr'));
+  await done('undoHeld', 'uncover', 'UR6', ['UR6']); await undo('undoHeld'); ok(held('undoHeld') === 'LR6' && show('undoHeld', 'uncover') === 'UR6', 'an undone uncovering leaves the held impression', [held('undoHeld'), show('undoHeld', 'uncover')]);
+  await h.travel(d0 + 95 - h.off()); await next('rel', {}, 0, true); await book('rel', 'impr', 'LR6', '12:00'); await drop('rel', 2); ok(!held('rel') && booked('rel', 'impr') === 'LR6', 'the last session removed after its impression was booked: the booked visit only', [held('rel'), booked('rel', 'impr')]);
+  await next('rel', {}, 0, true); ok(!show('rel', 'impr') && booked('rel', 'impr') === 'LR6', 'and not twice after the next last session', show('rel', 'impr'));
 } catch (e) { console.log('ERR', e && e.stack || e); bad++ }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); h.stop(); process.exit(bad ? 1 : 0);

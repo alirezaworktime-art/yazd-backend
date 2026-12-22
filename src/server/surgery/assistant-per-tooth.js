@@ -231,7 +231,13 @@ async function apptSet(db, req) {
   if (req && req.st === 'set' && !req.sms) { const a = await db.prepare('SELECT plan, kind, st FROM appts WHERE id=?').bind(String(req.aid || '')).first();
     if (a && a.plan && a.st !== 'set' && FX7E_BK.includes(a.kind)) { const o = await getRow(db, a.plan); if (o && ['lost', 'undecided'].includes(o.queue || '')) return { ok: false, error: o.queue === 'lost' ? 'بیمار انصراف داده است؛ اول انصراف را برگردانید یا او را دوباره به پزشک بفرستید.' : 'بیمار هنوز تصمیم نگرفته است؛ اول نتیجه‌ی مشاوره را ثبت کنید.' }; } }
   /* pa5 (the base): a done «remove the implant» visit sets the re-implant date; a done uncovering records which abutments were uncovered */
-  const r = await apptSet2(db, req, async () => { if (req.st === 'done' && req.aid) try { const a = await db.prepare('SELECT plan, kind, doc FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.kind === 'rmv' && a.plan) { const o2 = await getRow(db, a.plan), pr2 = o2 ? parse(o2.pros, null) : null; if (pr2 && pr2.stage !== 'fail' && Array.isArray(pr2.fails) && pr2.fails.some(f => f.cont && !f.end && !f.removed)) await p5ReimpCont(db, o2, pr2, { by: a.doc || req.doc, note: 'نوبت برداشتن ایمپلنت انجام شد' }); else await p5FixReimpDue(db, a.plan); } if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc)) await p5Unc(db, a.plan, req.unc, a.doc || req.doc); } catch (e) { console.error('p5 appt', e && e.message); } });
+  /* a done uncovering set back to «تعیین‌شده» is an undo: the recorded change is put back as a whole (the uncovered teeth, their share, the next step) */
+  if (req && req.st === 'set' && req.aid && !req.sms) { const a = await db.prepare("SELECT plan FROM appts WHERE id=? AND kind='uncover' AND st='done'").bind(String(req.aid)).first();
+    const e = a && a.plan ? await f6Newest(db, a.plan) : null, u = e ? parse(((await db.prepare("SELECT undo FROM events WHERE id=? AND kind='apptSet'").bind(e.id).first()) || {}).undo, null) : null;
+    if (u && u.appts && u.appts[String(req.aid)] === 'set') { const x = await evUndo(db, { eid: e.id, by: req.by }); if (x && x.ok) return x; } }
+  const r = await apptSet2(db, req, async () => { if (req.st === 'done' && req.aid) try { const a = await db.prepare('SELECT plan, kind, doc FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.kind === 'rmv' && a.plan) { const o2 = await getRow(db, a.plan), pr2 = o2 ? parse(o2.pros, null) : null; if (pr2 && pr2.stage !== 'fail' && Array.isArray(pr2.fails) && pr2.fails.some(f => f.cont && !f.end && !f.removed)) await p5ReimpCont(db, o2, pr2, { by: a.doc || req.doc, note: 'نوبت برداشتن ایمپلنت انجام شد' }); else await p5FixReimpDue(db, a.plan); } if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc)) await p5Unc(db, a.plan, req.unc, a.doc || req.doc);
+    if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc) && req.unc.length) await uncoverRest(db, String(req.aid), req.unc.map(String));
+    if (a && a.plan && ['suture', 'uncover', 'impr'].includes(a.kind)) await fx5Tidy(db, a.plan); /* inside the undo's snapshot */ } catch (e) { console.error('p5 appt', e && e.message); } });
   /* fix7b: an appointment set back to «set» reopens its follow-up task; another open task of the same kind is merged, not doubled */
   try { if (r && r.ok !== false && req && req.st === 'set' && req.aid) { const a = await db.prepare('SELECT plan, task FROM appts WHERE id=?').bind(String(req.aid)).first();
     const t = a && a.task ? await db.prepare('SELECT id, plan, kind, done, info FROM tasks WHERE id=?').bind(a.task).first() : null;
@@ -277,6 +283,12 @@ async function uncoveryDoer(db, plan, by, day) {
     if (isDoc(by)) return String(by);
     const ap = await db.prepare("SELECT doc FROM appts WHERE plan=? AND kind='uncover' AND st IN ('set','done') AND COALESCE(doc,'')<>'' ORDER BY (day=?) DESC, day DESC, created DESC LIMIT 1").bind(String(plan), String(day || '')).first();
     return ap && isDoc(ap.doc) ? ap.doc : td2Surg(); } catch (e) { return td2Surg(); } }
+/* the teeth of a done uncovering visit that were not uncovered in it still wait: their own work, for reception to give a visit */
+async function uncoverRest(db, aid, done) {
+  const t = await db.prepare('SELECT k.id, k.plan, k.name, k.phone, k.info FROM appts a JOIN tasks k ON k.id=a.task WHERE a.id=? AND k.kind=\'uncover\'').bind(aid).first(); if (!t) return;
+  const o = await getRow(db, t.plan), pr = (o && parse(o.pros, null)) || {}, all = teethOf(t.info), rest = all.filter(k => !done.includes(k) && !(pr.unc && pr.unc[k])); if (!rest.length || !all.some(k => done.includes(k))) return;
+  await db.batch([db.prepare("INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,'uncover',?,0,'','تعیین انکاوری','',?,?)").bind(uuid(), t.plan, t.name || '', t.phone || '', tehranDay(), nowIso(), rest.join(',')), bump(db)]);
+}
 /* which abutments were uncovered, and by whom */
 async function p5Unc(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parse(o.pros, null) || { log: [] }; const sg = parse(o.surg, null) || {}, L = uncLives(sg), all = new Set(); (sg.sessions || []).forEach(s => Object.keys((s && s.imp) || {}).forEach(k => all.add(k)));

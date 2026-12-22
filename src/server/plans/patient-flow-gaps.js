@@ -46,7 +46,7 @@ async function m53Release(db, id) {
 async function m53UncHold(db, o, a, aid, by) {
   const ap = aid ? await db.prepare('SELECT task FROM appts WHERE id=?').bind(String(aid)).first() : null, tid = (a && a.task) || (ap && ap.task) || '';
   const tk = tid ? await db.prepare('SELECT info FROM tasks WHERE id=?').bind(String(tid)).first() : null;
-  const T = String((tk && tk.info) || '').split(',').map(x => x.trim()).filter(k => /^[UL][RL][1-8]$/.test(k)).slice(0, 32), td = tehranDay();
+  const T = String((tk && tk.info) || '').split(',').map(x => x.trim()).filter(k => /^[UL][RL][1-8]$/.test(k) && (!Array.isArray(a.unc) || !a.unc.length || a.unc.includes(k))).slice(0, 32), td = tehranDay();
   let due = addDays(14); if (new Date(due + 'T12:00:00Z').getUTCDay() === 5) due = addDays(15);
   const k = parse(await kvGet(db, 'm53impr:' + o.id), null) || {};
   /* audit2 review: a new hold is asked about again («ask» dropped); «unc» marks a hold made only by this uncovering, checked by m53Release / surgStop */

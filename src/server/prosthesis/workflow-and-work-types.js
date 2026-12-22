@@ -207,9 +207,17 @@ async function pr2ApptDone__0(db, a, aid, doc) {
   else if (a.kind === 'deliv' && st === 'tmpx') { ns = 'heal'; note = 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت'; }
   else if (a.kind === 'deliv' && !['tmpd', 'heal'].includes(st)) { if (!(await m61DelivPart(db, o, pr, null, by, 'نوبت تحویل انجام شد'))) { ns = 'done'; note = 'پروتز تحویل شد'; } } /* audit2 #18 */
   if (ns) { try { await prosSet(db, { id: a.plan, stage: ns, by, note, _auto: 1 }); } catch (e) { } }
-  if (ns === 'impr' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(a.plan).first())) {
+  /* the uncovered teeth go to an impression: an open one that names them (or names none) is theirs; beside one of other teeth, or once the prosthesis of
+     the other teeth went on, they get their own */
+  let U = [], own = ns === 'impr';
+  if (a.kind === 'uncover') { const tk = a.task ? await db.prepare('SELECT info FROM tasks WHERE id=?').bind(a.task).first() : null, isT = k => /^[UL][RL][1-8]$/.test(k);
+    U = Array.isArray(a.unc) && a.unc.length ? a.unc.map(String).filter(isT) : teethOf(tk && tk.info).filter(isT);
+    const P = pr2Path(t), past = k => P.indexOf((pr.ts || {})[k]) > P.indexOf('impr'); if (st !== 'impr') U = U.filter(k => !past(k)); if (!own && U.length && st !== 'tmpx') own = true; }
+  const IM = own ? (await db.prepare(`SELECT info FROM tasks WHERE plan=? AND kind='impr' AND done=0`).bind(a.plan).all()).results.map(x => teethOf(x.info).filter(k => /^[UL][RL][1-8]$/.test(k))) : [];
+  if (IM.some(x => !x.length)) own = false; else if (U.length) U = U.filter(k => !IM.some(x => x.includes(k)));
+  if (own && (U.length || !IM.length)) { const info = IM.length || ns !== 'impr' ? U.join(',') : 'بعد از آنکاوری';
     let due = addDays(14); if (new Date(due + 'T12:00:00Z').getUTCDay() === 5) due = addDays(15); const tid = uuid(), now = nowIso();
-    await db.batch([db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(tid, a.plan, a.name, a.phone || '', 'impr', due, now, 'بعد از آنکاوری'),
+    await db.batch([db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(tid, a.plan, a.name, a.phone || '', 'impr', due, now, info),
       db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), a.plan, a.name, a.phone || '', due, '', 30, 'impr', a.doc || '', 'قالب‌گیری (بعد از آنکاوری)', 'set', '', now, 'خودکار', tid)]);
   }
 }

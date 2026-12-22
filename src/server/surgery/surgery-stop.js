@@ -175,14 +175,15 @@ async function events(db, req, role) { const r = await events__0.apply(this, arg
   return r; }
 /* snapshot around a mutation, so it can be undone as a whole */
 async function evSnap(db, plan) {
-  const [o, t, a, l] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan)]);
+  const [o, t, a, l, h] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan), db.prepare('SELECT v FROM kv WHERE k=?').bind('m53impr:' + plan)]);
   const pr = o.results[0] ? parse(o.results[0].pros, null) : null, o0 = o.results[0], sg = o0 ? parse(o0.surg, null) || {} : null;
   /* audit2 #15: the plan's place (queue, surgAt and the two surg keys fx5SurgCancel changes), so an undo puts the patient back where he was */
   const q = o0 ? JSON.stringify([o0.queue || '', o0.surgAt || '', sg.fx7back === undefined ? null : sg.fx7back, sg.finished === undefined ? null : sg.finished]) : '';
-  return { q, pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
+  return { q, held: (h.results[0] || {}).v || '', pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
 }
 function evDiffSnap(b, a) {
   const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {}, q: b.q !== undefined && a.q !== undefined && b.q !== a.q ? b.q : undefined };
+  if (b.held !== undefined && b.held !== a.held) { u.held = b.held; u.held1 = a.held; } /* the held impression (plans/patient-flow-gaps.js) */
   if (u.q !== undefined) u.q1 = a.q; /* audit2 review: the place right after the change — an undo restores it only while it is still so */
   for (const k in b.labd || {}) if (a.labd && k in a.labd && b.labd[k] !== a.labd[k]) u.labd[k] = b.labd[k];
   for (const k in b.tasks) if (k in a.tasks && (b.tasks[k][0] !== a.tasks[k][0])) u.tasks[k] = b.tasks[k];
@@ -230,6 +231,7 @@ async function evUndoOps(db, u, by, at) {
   for (const id in u.appts || {}) ops.push(db.prepare('UPDATE appts SET st=? WHERE id=?').bind(u.appts[id], id));
   for (const id in u.labs || {}) ops.push(db.prepare('UPDATE labs SET st=?, upd=? WHERE id=?').bind(u.labs[id], nowIso(), id));
   for (const id in u.labd || {}) ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(u.labd[id], id));
+  if (typeof u.held === 'string' && ((await kvGet(db, 'm53impr:' + u.plan)) || '') === u.held1) ops.push(u.held ? kvSet(db, 'm53impr:' + u.plan, u.held) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + u.plan));
   if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); const cur = o ? parse(o.pros, null) : null, pb = u.pros ? parse(u.pros, null) : null;
     for (const k of Object.keys((cur && cur.unc) || {})) { const x = cur.unc[k] || {}; if (!x.at || ((pb && pb.unc && pb.unc[k]) || {}).at === x.at) continue;
       await uncRecInit(db); ops.uncDay = tehranDay(x.at); ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND at>=?').bind(u.plan, k, x.at)); }

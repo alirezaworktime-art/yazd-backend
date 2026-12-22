@@ -60,13 +60,13 @@ async function taskDone(db, req) {
     const td = tehranDay(); await db.prepare(`UPDATE appts SET st='done', day=CASE WHEN day>? THEN ? ELSE day END WHERE task=? AND st='set'`).bind(td, td, tid).run();
     if (tk && tk.kind === 'uncover' && tk.plan) { /* audit2 #21: the same follow-up as a done uncovering appointment (apptSet): prosthesis heal → impression with its task and visit, the uncovered teeth, the tidy */
       const ap = await db.prepare(`SELECT id, doc FROM appts WHERE task=? AND st='done' ORDER BY day DESC LIMIT 1`).bind(tid).first(), by = tcut(req.by, 60);
-      try { await pr2ApptDone(db, { plan: tk.plan, name: tk.name, phone: tk.phone, kind: 'uncover', doc: (ap && ap.doc) || '' }, ap ? ap.id : '', by);
+      try { await pr2ApptDone(db, { plan: tk.plan, name: tk.name, phone: tk.phone, kind: 'uncover', doc: (ap && ap.doc) || '', task: tid }, ap ? ap.id : '', by);
         await p5Unc(db, tk.plan, String(tk.info || '').split(',').map(x => x.trim()).filter(Boolean), (ap && ap.doc) || by); await fx5Tidy(db, tk.plan); } catch (e) { console.error('taskDone uncover', e && e.message); } } }
   else await db.prepare(`UPDATE appts SET st='done' WHERE task=? AND st='set'`).bind(tid).run();
   if (snap0) { const snap1 = await evSnap(db, t1.plan), u = Object.assign(evDiffSnap(snap0, snap1), { plan: t1.plan }); delete u.tasks[tid];
     const tst = {}, lst = {}, ldt = {}; for (const k in u.tasks) tst[k] = snap1.tasks[k][0]; for (const k in u.labs) lst[k] = snap1.labs[k]; for (const k in u.labd) ldt[k] = snap1.labd[k];
     const days = {}, dnew = {}; if (req.how === 'did') for (const x of (await db.prepare('SELECT id, day FROM appts WHERE task=?').bind(tid).all()).results) { const p = day0[x.id]; if (p && p !== x.day) { days[x.id] = p; dnew[x.id] = x.day; } }
-    if (u.newTasks.length || u.newAppts.length || Object.keys(u.tasks).length || Object.keys(u.appts).length || Object.keys(u.labs).length || Object.keys(u.labd).length || u.pros !== undefined || u.q !== undefined || Object.keys(days).length) {
+    if (u.newTasks.length || u.newAppts.length || Object.keys(u.tasks).length || Object.keys(u.appts).length || Object.keys(u.labs).length || Object.keys(u.labd).length || u.pros !== undefined || u.q !== undefined || u.held !== undefined || Object.keys(days).length) {
       const pr = await getRow(db, t1.plan), ps = pr ? parse(pr.pros, null) : null, ast = {}; for (const k in u.appts) ast[k] = snap1.appts[k];
       await db.batch([kvSet(db, UK, JSON.stringify({ at: nowIso(), doneAt: String((tk && tk.doneAt) || ''), u, ast, tst, lst, ldt, p1: snap1.pros, days, dnew, stage: ps ? ps.stage : null })), db.prepare("DELETE FROM kv WHERE k LIKE 'm18u:%' AND t<?").bind(Date.now() - 60 * 864e5)]); }
     else await db.prepare('DELETE FROM kv WHERE k=?').bind(UK).run(); /* audit2 review: nothing to put back for this close — an older record does not survive it */ }
