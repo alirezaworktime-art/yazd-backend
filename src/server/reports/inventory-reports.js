@@ -380,7 +380,7 @@ R2.bud = async (db, C, q) => {
   return { rows };
 };
 async function i2PoData(db, from, to) {
-  const P = (await db.prepare(`SELECT * FROM inv_po WHERE day>=? AND day<=? OR st IN ('open','partial') ORDER BY no`).bind(from, to).all()).results, ids = P.map(p => p.id), L = {}, MV = {};
+  const P = await inv2PoReal(db, (await db.prepare(`SELECT * FROM inv_po WHERE day>=? AND day<=? OR st IN ('open','partial') OR (${INV2_PO_SHORT}) ORDER BY no`).bind(from, to).all()).results), ids = P.map(p => p.id), L = {}, MV = {};
   for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300), ph = part.map(() => '?').join(',');
     (await db.prepare(`SELECT * FROM inv_po_line WHERE po IN (${ph}) ORDER BY rowid`).bind(...part).all()).results.forEach(l => { (L[l.po] = L[l.po] || []).push(l); });
     (await db.prepare(`SELECT * FROM inv_moves WHERE type='in' AND po IN (${ph}) ORDER BY day, at`).bind(...part).all()).results.forEach(m => { (MV[m.po] = MV[m.po] || []).push(m); }); }

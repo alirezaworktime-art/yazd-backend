@@ -64,7 +64,7 @@ async function fx6bInvCat(db, req, role) {
       if (a.price) more.push(db.prepare("INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,price,cost,val,day,consign) VALUES (?,?,0,?,'adj',?,?,?,'','',?,?,0,0,?,1)").bind(uuid(), tg.id, tq, at, by, tcut('امانی · ' + note, 300), it.csup || null, a.price, day)); }
     /* what is still to come lands on the listed item: open loans, and the part of open orders that has not arrived (what arrived stays on the old line, like its stock rows) */
     more.push(db.prepare("UPDATE inv_loan SET item=? WHERE item=? AND st='open'").bind(tg.id, it.id));
-    const PL = {}; (await db.prepare("SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l JOIN inv_po p ON p.id=l.po WHERE l.item=? AND p.st IN ('open','partial') ORDER BY l.rowid").bind(it.id).all()).results.forEach(l => { (PL[l.po] = PL[l.po] || []).push(l); });
+    const PL = {}; (await db.prepare("SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l JOIN inv_po p ON p.id=l.po WHERE l.item=? AND p.st<>'cancel' ORDER BY l.rowid").bind(it.id).all()).results.forEach(l => { (PL[l.po] = PL[l.po] || []).push(l); });
     for (const l of Object.values(PL).flatMap(poLinesGot)) { if (l.got >= l.qty) continue;
       if (!l.got) more.push(db.prepare('UPDATE inv_po_line SET item=? WHERE id=?').bind(tg.id, l.id));
       else more.push(db.prepare('UPDATE inv_po_line SET qty=? WHERE id=?').bind(l.got, l.id), db.prepare('INSERT INTO inv_po_line (id,po,item,qty,price) VALUES (?,?,?,?,?)').bind(uuid(), l.po, tg.id, l.qty - l.got, l.price)); }
