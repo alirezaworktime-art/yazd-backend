@@ -33,12 +33,17 @@ function inv2Grp(i) {
 }
 async function inv2FcMap(db) { const M = {}; try { (await db.prepare('SELECT k, cost FROM fin_cost').all()).results.forEach(r => { M[r.k] = Number(r.cost) || 0; }); } catch (e) { } return M; }
 const inv2Fc = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
-// issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value
+/* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
+const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
+/* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
+   cu = the supplier's (consigned) units in the move: an issue takes them first; what comes back with a ref (patient or loan) puts back the ones that ref
+   took, as a negative cu, so the debt to the supplier and the clinic's own value are as before. Only the clinic's own units (delta + cu) have a value. */
 function invMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay();
-  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+(CASE WHEN ?<0 THEN MIN(-?, COALESCE(cq,0)) ELSE 0 END)<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+(CASE WHEN ?<0 THEN MIN(-?, COALESCE(cq,0)) ELSE 0 END))*avg) AS INTEGER) END, ?, ?, NULL, CASE WHEN ?<0 THEN MIN(-?, COALESCE(cq,0)) ELSE 0 END FROM inv_items WHERE id=?`) /* sec8 X2 */
-    .bind(id, delta, delta, type, at, tcut(by, 60), tcut(note, 300), tcut(ref, 60), tcut(refName, 200), x.sup || null, x.inv || null, delta, delta, delta, delta, delta, delta, day, x.cid || null, delta, delta, item),
-    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=CASE WHEN ?<0 THEN MAX(0, COALESCE(cq,0)+?) ELSE COALESCE(cq,0) END, val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, delta, delta, id, at, item)];
+  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
+      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(-?, COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`) /* sec8 X2 */
+    .bind(id, delta, delta, type, at, tcut(by, 60), tcut(note, 300), tcut(ref, 60), tcut(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, delta, tcut(ref, 60), item),
+    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
 }
 /* fa1 F: what each patient really took, from the stock rows in write order (M: 'use' rows and a patient's 'ret' rows) → the units that are still out, each
    with its tooth. A give-back (a positive row) takes off a use of the same patient and item: first one whose tooth no longer holds that item in the
@@ -252,7 +257,7 @@ async function invGet(db, ver, role) {
   const [it, mv, us, sp] = await db.batch([
     db.prepare('SELECT id,kind,b,sys,d,l,name,unit,min,qty,upd,avg,cq FROM inv_items WHERE act=1 OR qty<>0'),
     db.prepare('SELECT m.id,m.item,m.delta,m.qty,m.type,m.at,m.by,m.note,m.ref,m.refName,m.sup,m.inv,m.price,m.cost,m.val,m.day FROM inv_moves m ORDER BY m.at DESC LIMIT 300'),
-    db.prepare(`SELECT item, -SUM(delta) AS n FROM inv_moves WHERE type IN ('use','out') AND at>=? GROUP BY item`).bind(since),
+    db.prepare(`SELECT item, -SUM(delta) AS n FROM inv_moves WHERE ${INV_USED} AND at>=? GROUP BY item`).bind(since),
     db.prepare('SELECT id,name,phone,note,act FROM inv_sup ORDER BY name')]);
   const items = it.results.map(x => { const o = Object.assign({}, x); if (P) o.avg = o.avg === null ? null : Math.round(o.avg); else delete o.avg; return o; });
   const moves = mv.results.map(m => { const o = Object.assign({}, m); if (!P) { delete o.sup; delete o.inv; delete o.price; delete o.cost; delete o.val; } else if (o.cost !== null) o.cost = Math.round(o.cost); return o; });

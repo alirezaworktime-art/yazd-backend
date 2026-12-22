@@ -594,7 +594,7 @@ async function handle__0(req, env) {
     case 'invBudget': return invBudget(db, req);
     case 'invPo': return req.op === 'new' ? once(db, req.sendId, () => invPo(db, req, role), 'invPo') : invPo(db, req, role);
     case 'invMove': return once(db, req.sendId, () => invMove(db, req), 'invMove');
-    case 'inv3': return inv3(db, req, role);
+    case 'inv3': return INV3_READ[String(req.op || 'list')] ? inv3(db, req, role) : once(db, req.sendId, () => inv3(db, req, role), 'inv3');
     case 'invItem': return invItem(db, req);
     case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await a17Tick(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } await m35Back(db); /* fa1 E: once after the release (reports/143); never throws */ } return list(db, role); }
     case 'get': return fx4Post(db, await get(db, req.id, role), 'get', role);
