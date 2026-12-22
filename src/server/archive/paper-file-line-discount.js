@@ -20,7 +20,8 @@ async function arc8Stage(db, o, a0, a, lines, h, who, now, td) {
   const note = open ? 'ویرایش پرونده‌ی کاغذی: مرحله‌ی بعدی ' + (want || st) : 'ویرایش پرونده‌ی کاغذی: درمان تمام شده';
   log.push({ k: open ? st : 'done', at: now, by: who, note });
   const pros = open ? Object.assign({}, pr0, { type, stage: st, at: now, ready: '', arc: 1, log }) : Object.assign({}, pr0, { type, stage: 'done', at: now, arc: 1, log });
-  const ops = [db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pros), o.id), closeTasks(db, o.id, ['suture', 'uncover', 'impr', 'book'], 'جایگزین با ویرایش پرونده‌ی کاغذی')];
+  const ops = [db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pros), o.id), closeTasks(db, o.id, ['suture', 'uncover', 'impr'], 'جایگزین با ویرایش پرونده‌ی کاغذی'),
+    db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book' AND COALESCE(info,'')<>'reimp'`).bind(nowIso(), 'جایگزین با ویرایش پرونده‌ی کاغذی', o.id)]; /* the re-implant follow-up (reimp) belongs to its «فیلد شدن» line, not to the stage */
   if (task) ops.push(taskIns(db, { id: o.id, name: h.name }, task, due, task === 'book' ? 'cont' : lines.filter(l => l.k === 'imp').flatMap(l => l.teeth).join(','), h.phone));
   if (task === 'book') { ops.push(db.prepare("UPDATE plans SET queue='surgpart' WHERE id=?").bind(o.id)); } else if (a0.stage === 'impw') { ops.push(db.prepare("UPDATE plans SET queue=CASE WHEN surg<>'' THEN 'surgdone' ELSE 'done' END WHERE id=? AND queue='surgpart'").bind(o.id)); } /* arc9 */
   await db.batch(ops);
