@@ -47,7 +47,7 @@ async function m33Collect(db, id) { const out = await m33Collect__0.apply(this, 
     const { results } = await db.prepare("SELECT k, v FROM kv WHERE k IN (?, ?) OR k LIKE ?").bind('m54c:' + id, 'm53impr:' + id, 'fx4ok:' + id + ':%').all();
     (results || []).forEach(r => { if (!have.has(r.k)) { kv.push({ k: r.k, v: r.v }); have.add(r.k); } }); if (kv.length) out._kv = kv; } catch (e) { console.error('cl15 kv', e && e.message); }
   try { const pids = (out.pays || []).map(p => p.id); if (pids.length) { const docs = [];
-      for (let i = 0; i < pids.length; i += 80) { const s = pids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_doc WHERE src IN ('pay','mpay') AND ref IN (${s.map(() => '?').join(',')})`).bind(...s).all(); docs.push(...(results || [])); }
+      for (let i = 0; i < pids.length; i += 80) { const s = pids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_doc WHERE src IN ('pay','mpay','pchq','pchr') AND ref IN (${s.map(() => '?').join(',')})`).bind(...s).all(); docs.push(...(results || [])); }
       const have = new Set((out.fin_doc || []).map(d => d.id)), add = docs.filter(d => !have.has(d.id));
       if (add.length) { out.fin_doc = (out.fin_doc || []).concat(add); const ids = add.map(d => d.id), L = [];
         for (let i = 0; i < ids.length; i += 80) { const s = ids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_line WHERE doc IN (${s.map(() => '?').join(',')})`).bind(...s).all(); L.push(...(results || [])); }

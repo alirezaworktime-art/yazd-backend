@@ -46,6 +46,12 @@ try {
 
   // without a closed period: voided as before
   const c7 = await chq(6000000); await st(c7, 'ok'); await sync(); await st(c7, 'bounce'); await sync(); ok(live('pchq', c7).length === 1 && live('pchr', c7).length === 0 && net('1103', c7) === 0, 'an open period: the collection is voided, no reversal', live('pchq', c7));
+
+  // the patient is deleted completely and brought back: the reversals go and come back with the vouchers they reverse
+  const c8 = await chq(8000000), c9 = await chq(9000000); await st(c8, 'ok'); await sync(); const D2 = h.today(); await h.travel(1); await lock(D2); await st(c8, 'bounce'); await edit(c9, { amount: 9500000 }); await sync();
+  const bal = () => ['1103', '1105', '1106'].map(a => Number(h.sql(`select coalesce(sum(dr-cr),0) s from fin_line where live=1 and acc like '${a}%'`)[0].s)), a0 = bal(), refs = h.sql(`select id from pays where plan='${id}' and kind='chq'`).map(p => p.id);
+  const t = await h.must('manager', 'm1Rep', { op: 'ptDel', id, by: 'مدیر' }); await sync(); ok(live('pchr', c8).length === 0 && refs.every(c => ['1103', '1105', '1106'].every(a => net(a, c) === 0)), 'patient deleted: no voucher of his cheques is left', bal());
+  await h.must('manager', 'm1Rep', { op: 'ptRest', tid: t.trash, by: 'مدیر' }); await sync(); ok(J(bal()) === J(a0) && live('pchr', c8).length === 1, 'patient brought back: the same balances', [a0, bal()]);
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 h.stop();
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
