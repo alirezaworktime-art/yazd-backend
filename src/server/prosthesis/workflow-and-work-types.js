@@ -342,8 +342,8 @@ async function queueUpdate(db, id, p, req, role) {
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   /* td2 #10 (owner, 2026-12-17): reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
      editable at any stage. The treatment type (فقط پروتز / فقط پایه / فقط اوردنچر) too (owner, 2026-12-20): after the waiting stage the change is
-     priced and written to the history (plans/treatment-type-change.js) */
-  const W = o.queue === 'waiting', d = parse(o.data, {}), now = nowIso(), h0 = d.h || {};
+     priced and written to the history (plans/treatment-type-change.js); a confirmed file waiting again (sent back to the doctor) too: its total is owed */
+  const W = o.queue === 'waiting' && !['confirmed', 'modified'].includes(o.status || ''), d = parse(o.data, {}), now = nowIso(), h0 = d.h || {};
   const tc = W ? null : treatmentTypeChange(o, d, p, req && req.type, await td1HlP(db, d));
   if (tc && tc.error) return { ok: false, error: tc.error };
   d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : tc ? tc.nx : {});
