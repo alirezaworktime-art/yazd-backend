@@ -73,8 +73,8 @@ async function l5List(db, req) {
   if (V[v]) W.push(V[v]);
   const q = tcut(String(req.q || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/^#/, '').trim(), 60);
   if (q) { if (/^\d+$/.test(q)) { W.push('(l.no=? OR l.name LIKE ?)'); B.push(Number(q), '%' + q + '%'); } else { W.push("(l.name LIKE ? OR json_extract(l.data,'$.doc') LIKE ? OR json_extract(l.data,'$.clinic') LIKE ?)"); B.push('%' + q + '%', '%' + q + '%', '%' + q + '%'); } }
-  if (isDay(req.from)) { W.push('l.created>=?'); B.push(req.from + 'T00:00:00'); }
-  if (isDay(req.to)) { W.push('l.created<?'); B.push(addDaysTo(req.to, 1) + 'T00:00:00'); }
+  if (isDay(req.from)) { W.push('l.created>=?'); B.push(tehStart(req.from)); }
+  if (isDay(req.to)) { W.push('l.created<?'); B.push(tehStart(addDaysTo(req.to, 1))); }
   if (req.acct) { W.push("json_extract(l.data,'$.acct')=?"); B.push(String(req.acct)); }
   if (req.wt) { W.push("CAST(json_extract(l.data,'$.wtid') AS INTEGER)=?"); B.push(Number(req.wt)); }
   if (req.st && LAB_ST.includes(req.st)) { W.push('l.st=?'); B.push(req.st); }
@@ -135,7 +135,7 @@ async function l5Balances(db) {
 }
 async function l5Report(db, req) {
   await l5Backfill(db);
-  const from = isDay(req.from) ? req.from : addDaysTo(tehranDay(), -30), to = isDay(req.to) ? req.to : tehranDay(), F = from + 'T00:00:00', T = addDaysTo(to, 1) + 'T00:00:00';
+  const from = isDay(req.from) ? req.from : addDaysTo(tehranDay(), -30), to = isDay(req.to) ? req.to : tehranDay(), F = tehStart(from), T = tehStart(addDaysTo(to, 1));
   const labs = (await db.prepare('SELECT * FROM labs WHERE created>=? AND created<?').bind(F, T).all()).results.map(l => Object.assign(l, { d: parse(l.data, {}) || {} }));
   const S = await l5Set(db), A = await l5Accts(db), an = Object.fromEntries(A.map(a => [a.id, a.name]));
   const inc = (m, k, f) => { m[k] = m[k] || { k, n: 0, units: 0, late: 0, redo: 0, amt: 0 }; f(m[k]); };
