@@ -13,8 +13,7 @@ const l6Q = s => tcut(String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷
 const l6TB = x => { const o = {}; if (x && typeof x === 'object') for (const k of Object.keys(x).slice(0, 32)) { if (/^([UL][RL][1-8])$/.test(k) && tcut(x[k], 60)) o[k] = tcut(x[k], 60); } return o; };
 const l6TK = v => /^([UL][RL][1-8])$/.test(v);
 const l6Log = (l, e) => { const g = parse(l.log, []) || []; g.push(Object.assign({ st: '', at: nowIso(), lab: 1 }, e)); return JSON.stringify(g.slice(-80)); };
-/* moein rows (lab_inv): one per order, or one per part
-   layers: lab7 M1 / O2 / A1 / M3 (the lab6 body was replaced at import, before any call): moein rows follow the order's shape; a shape change never
+/* moein rows (lab_inv): one per order, or one per part. They follow the order's shape; a shape change never
    bills the same teeth twice; 'keep' re-price keeps the agreed unit price */
 async function l6Make(db, l, d, by, force) {
   const S = await l5Set(db), A = await l5Accts(db), acct = await l5AcctOf(db, l, d, S, A);
@@ -63,11 +62,10 @@ async function l6StartParts(db, req) {
   try { await l2AutoScan(db, l.id); } catch (e) { }
   return { ok: true };
 }
-/* labStart (parts start, data.partsOld): merged into its definition (lab/027) */
 /* orders list with Hani filters */
 const L6_STAT = { wait: "l.st IN ('new','recv')", doing: "l.st='making' AND COALESCE(json_extract(l.data,'$.cur.all'),0)=0", staffdone: "l.st='making' AND json_extract(l.data,'$.cur.all')=1", done: "l.st='ready'", deliv: "l.st='done'", redo: "l.st='redo'",
   cancelInv: "l.st='cancel' AND EXISTS (SELECT 1 FROM lab_inv i WHERE i.lab=l.id AND i.st<>'void')", cancelNo: "l.st='cancel' AND NOT EXISTS (SELECT 1 FROM lab_inv i WHERE i.lab=l.id AND i.st<>'void')" };
-/* layers: lab6 + pk3 + m23 */
+/* the filtered orders list, with the notes for the lab and the paused-prosthesis flag */
 async function l6List(db, req) {
   await l5Backfill(db);
   const v = String(req.view || 'all'), W = [], B = [];
@@ -103,15 +101,15 @@ async function l6List(db, req) {
     if (x.data.parts && r.st === 'making') x.cur = x.data.parts.map(p => { const ss = S.filter(s => s.part === p.p), c = ss.filter(s => s.st === 'acc')[0] || ss.filter(s => s.st === 'pend' && l2Avail(S, s, 'making'))[0]; return p.label + ': ' + (c ? c.dname : 'تمام'); }).join(' · ');
     return x; });
   const res = { ok: true, items, total, page: Number(req.page || 0), lim };
-  /* pk3 (lab/117): the notes addressed to the lab ride on the cards */
+  /* pk3: the notes addressed to the lab ride on the cards */
   try { if (res && res.ok && Array.isArray(res.items) && res.items.length) await pk3Attach(db, res.items); } catch (e) { console.error('pk3 l6List', e && e.message); }
-  /* m23 (lab/134): open orders of a patient whose prosthesis is paused carry data.pz (computed, never stored) */
+  /* m23: open orders of a patient whose prosthesis is paused carry data.pz (computed, never stored) */
   try { if (res && res.ok && Array.isArray(res.items) && res.items.length) { const S = await m23Paused(db); res.items.forEach(x => m23Mark(S, x)); } } catch (e) { console.error('m23 l6List', e && e.message); }
   return res;
 }
 /* moein / invoices */
 const l6Bal = async (db, acct) => { const a = await db.prepare(`SELECT COALESCE(SUM(total),0) s FROM lab_inv WHERE acct=? AND st<>'void'`).bind(acct).first(), p = await db.prepare('SELECT COALESCE(SUM(amount),0) s FROM lab_pay WHERE acct=? AND del=0').bind(acct).first(); return { deb: a.s, cred: p.s, bal: a.s - p.s }; };
-/* layers: lab7 M6 (the lab6 body was replaced at import, before any call): the invoice discount is taken before VAT */
+/* the invoice discount is taken before VAT */
 async function l6FacSum(db, fid) {
   const f = await db.prepare('SELECT * FROM lab_fac WHERE id=?').bind(fid).first(); if (!f) return;
   const r = await db.prepare(`SELECT COALESCE(SUM(total),0) s FROM lab_inv WHERE fac=? AND st<>'void' AND COALESCE(kind,'')<>'fdisc'`).bind(fid).first(), S = await l5Set(db);
@@ -161,13 +159,11 @@ async function l6Agg(db, req) {
   for (const r of rows) { const k = req.by === 'month' ? String(r.day || '').slice(0, 7) : (r.doc || '—'); M[k] = M[k] || { k, n: 0, teeth: 0, sum: 0 }; M[k].n++; M[k].teeth += (r.teeth || []).length; M[k].sum += r.total; }
   return { ok: true, items: Object.values(M).sort((a, b) => req.by === 'month' ? (a.k < b.k ? 1 : -1) : b.n - a.n) };
 }
-/* lab6 ops (inside lab5)
-   layers: lab6 + lab7 (checks before anything else: test needs reception / supervisor; a moein row with material or discount is not edited from the
-   invoice; a manual row needs a live order and a known account; after: VAT on a manual row and the new invoice re-summed, errors there swallowed).
-   prosthesis/066 still wraps it. */
-async function lab6__0(db, req, role, me, sup) {
+/* lab6: orders, moein rows and invoices inside lab5 (null = not an operation of this part). Checked before anything else: test needs reception / the
+   supervisor; a moein row with material or discount is not edited from the invoice; a manual row needs a live order and a known account. */
+async function lab6(db, req, role, me, sup) {
   const op = String(req.op || '');
-  /* lab7 */
+  if (op === 'undel' && sup) { const e = await checkLabOrderRestore(db, req); if (e) return e; }
   if (op === 'test' || op === 'testClear') { if (!sup && !me.recep) return { ok: false, error: 'ارسال جهت تست با حساب سرپرست یا پذیرش لابراتوار است.' }; }
   if (op === 'invSet') { const i = await db.prepare('SELECT fac, mat, dpct FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (i && !i.fac && ((Number(i.mat) || 0) || (Number(i.dpct) || 0))) return { ok: false, error: 'این ردیف هزینه‌ی متریال یا درصد تخفیف دارد؛ از «دفتر معین فاکتورها» ویرایش کنید.' }; }
   if (op === 'madd' && sup) { await l6Init(db); const l = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid || '')).first(); const d = l ? parse(l.data, {}) || {} : {};
@@ -280,18 +276,15 @@ async function lab6__0(db, req, role, me, sup) {
     await db.prepare('INSERT INTO lab_pay (id,acct,day,amount,method,note,by,created,del,type,chq,chqday,fac) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)').bind(uuid(), a.id, isDay(req.day) ? req.day : tehranDay(), amt, T[type], tcut(req.note, 200), tcut(me.name, 60), now, type, l6Q(req.chq) || null, isDay(req.chqday) ? req.chqday : null, req.fac ? String(req.fac) : null).run(); return { ok: true }; }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-/* lab6 layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* A9: a deleted order is not restored over a newer order or a finished case */
-async function lab6(db, req, role, me, sup) {
-  if (String(req.op || '') === 'undel' && sup) {
-    const l = await db.prepare('SELECT id, plan, created FROM labs WHERE id=?').bind(String(req.lid || '')).first();
-    if (l && l.plan) {
-      const nw = await db.prepare(`SELECT no FROM labs WHERE plan=? AND id<>? AND created>? AND ${F7C_OPEN} LIMIT 1`).bind(l.plan, l.id, l.created || '').first();
-      if (nw) return { ok: false, error: 'برای این بیمار سفارش تازه‌تری' + (nw.no ? ' (#' + nw.no + ')' : '') + ' باز است؛ سفارش حذف‌شده برگردانده نمی‌شود.' };
-      const o = await getRow(db, l.plan), pr = o ? parse(o.pros, null) : null;
-      if (pr && ['done', 'fail'].includes(pr.stage)) return { ok: false, error: pr.stage === 'done' ? 'پروتز این بیمار تحویل شده است؛ سفارش حذف‌شده برگردانده نمی‌شود.' : 'برای این بیمار شکست ایمپلنت ثبت شده است؛ سفارش حذف‌شده برگردانده نمی‌شود.' };
-    }
+/* a deleted order is not restored over a newer order or a finished case */
+async function checkLabOrderRestore(db, req) {
+  const l = await db.prepare('SELECT id, plan, created FROM labs WHERE id=?').bind(String(req.lid || '')).first();
+  if (l && l.plan) {
+    const nw = await db.prepare(`SELECT no FROM labs WHERE plan=? AND id<>? AND created>? AND ${F7C_OPEN} LIMIT 1`).bind(l.plan, l.id, l.created || '').first();
+    if (nw) return { ok: false, error: 'برای این بیمار سفارش تازه‌تری' + (nw.no ? ' (#' + nw.no + ')' : '') + ' باز است؛ سفارش حذف‌شده برگردانده نمی‌شود.' };
+    const o = await getRow(db, l.plan), pr = o ? parse(o.pros, null) : null;
+    if (pr && ['done', 'fail'].includes(pr.stage)) return { ok: false, error: pr.stage === 'done' ? 'پروتز این بیمار تحویل شده است؛ سفارش حذف‌شده برگردانده نمی‌شود.' : 'برای این بیمار شکست ایمپلنت ثبت شده است؛ سفارش حذف‌شده برگردانده نمی‌شود.' };
   }
-  return lab6__0.apply(this, arguments);
+  return null;
 }
 

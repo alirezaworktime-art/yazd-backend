@@ -132,7 +132,6 @@ async function whoStamp(db, req, S) {
   for (const x of lab.results) { if (!x.log || x.log === S.l[x.id]) continue; const a = parse(x.log, null); if (!Array.isArray(a)) continue;
     if (whoArr(parse(S.l[x.id], []), a, w, S.bw)) await db.prepare('UPDATE labs SET log=? WHERE id=? AND log=?').bind(JSON.stringify(a), x.id, x.log).run(); }
 }
-/* handle: this who1 layer is folded into handle (finance/049), layer 7 */
 /* m42d (same-day session edit) compares snapshots of the plan and its rows: compare them without the recorder (stamped after its
    snapshot); the edit's own request then gives the rows their recorders back (matched by content) */
 function whoNoRec(v) { if (typeof v === 'string') { const t = v.trim(); if ((t[0] === '{' || t[0] === '[') && /"(wrec|we|wupd)"/.test(t)) { try { return JSON.stringify(whoNoRec(JSON.parse(t))); } catch (e) { } } return v; }
@@ -140,8 +139,6 @@ function whoNoRec(v) { if (typeof v === 'string') { const t = v.trim(); if ((t[0
   for (const k of Object.keys(v)) if (k !== 'wrec' && k !== 'we' && k !== 'wupd') o[k] = whoNoRec(v[k]); return o; }
 
 /* the change log and the patient history are written after handle, with the same stamp */
-
-
 
 /* the patient history shows the recorder (old rows: as before) */
 

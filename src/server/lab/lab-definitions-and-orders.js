@@ -26,7 +26,7 @@ async function l5Set(db) { return Object.assign({}, L5_SET0, parse(await kvGet(d
 const l5Num = v => Math.max(0, Math.round(Number(String(v ?? '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[,،٬\s]/g, '')) || 0));
 const l5Day = iso => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch (e) { return String(iso || '').slice(0, 10); } };
 const l5Units = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (u === 'jaw') return Math.max(1, new Set(t.map(k => /^[UL]/.test(k) ? k[0] : (Number(String(k)[0]) <= 2 ? 'U' : 'L'))).size); return Math.max(1, t.length); };
-/* layers: lab5 + lab8 «billing goes to the center» (a found account that is a doctor under a center bills the center; an order's own acct stays) */
+/* billing goes to the center (a found account that is a doctor under a center bills the center; an order's own acct stays) */
 async function l5AcctOf(db, l, d, S, A) {
   if (d.acct && A.some(a => a.id === d.acct)) return d.acct;
   const center = id => { const a = (A || []).find(x => x.id === id); if (a && a.parent) { const p = A.find(x => x.id === a.parent && x.active); if (p) return p.id; } return id; };
@@ -45,7 +45,7 @@ async function l5Price(db, l, d, acct, A) {
   const q = l5Units(d, it.u), amt = Math.round(Number(it.p) * q + Number(it.b || 0));
   return { lines: [{ t: it.n + (it.v ? ' (' + it.v + ')' : ''), q, u: it.u, p: Number(it.p), b: Number(it.b || 0), amt }], plist: pl.name };
 }
-/* layers: lab6 (the lab5 body was replaced at import, before any call): moein rows are made by l6Make (lab/036) */
+/* moein rows are made by l6Make */
 async function l5InvMake(db, lid, by, force) {
   await l6Init(db);
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
@@ -65,7 +65,7 @@ async function l5Backfill(db) {
   for (const r of rows) { const d = parse(r.data, {}) || {}; d.acct = await l5AcctOf(db, r, d, S, A); if (d.acct) d.acctName = an[d.acct]; ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), r.id)); }
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
 }
-/* layers: lab5 + pk3 */
+/* the orders of the lab cartable, with the notes for the lab */
 async function l5List(db, req) {
   await l5Backfill(db);
   const v = String(req.view || 'all'), W = ['1=1'], B = [];
@@ -86,7 +86,7 @@ async function l5List(db, req) {
   if (ids.length) for (const s of (await db.prepare(`SELECT * FROM lab_step WHERE lab IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results) (st[s.lab] = st[s.lab] || []).push(s);
   let items = rows.map(r => l5Row(r, st[r.id]));
   const res = { ok: true, items, total, page: Number(req.page || 0), lim };
-  /* pk3 (lab/117): the notes addressed to the lab ride on the cards */
+  /* pk3: the notes addressed to the lab ride on the cards */
   try { if (res && res.ok && Array.isArray(res.items) && res.items.length) await pk3Attach(db, res.items); } catch (e) { console.error('pk3 l5List', e && e.message); }
   return res;
 }
@@ -174,7 +174,8 @@ async function l5Files(db, req) {
   return { ok: true, total: tot.n, size: tot.s, kinds, files: rows.map(r => { const x = l5Row({ id: r.lab, st: r.st, data: r.data, name: r.pname, no: r.no }, st[r.lab]); return { id: r.id, lab: r.lab, kind: r.kind, name: r.name, size: r.size, by: r.by, at: r.at, no: r.no, pname: r.pname, st: r.st, cur: x.cur || (LAB_ST_FA[r.st] || r.st || '') }; }) };
 }
 const LAB_ST_FA = { new: 'سفارش تازه', recv: 'دریافت‌شده', making: 'در حال ساخت', ready: 'ارسال‌شده به کلینیک', redo: 'برگشت برای اصلاح', done: 'تحویل‌شده', cancel: 'لغو' };
-async function lab5__0(db, req, role) {
+/* the basic operations of the lab office: orders, files, invoices, payments, accounts, price lists, boxes, staff, settings (lab6: moein and invoices) */
+async function runLabOfficeOp(db, req, role) {
   await l5Init(db);
   const op = String(req.op || ''), me = await l2Me(db, req), sup = role === 'manager' || (role === 'lab' && me.sup);
   const need = () => sup ? null : { ok: false, error: 'این کار با حساب سرپرست لابراتوار است.' };
@@ -229,8 +230,8 @@ async function lab5__0(db, req, role) {
     await kvSet(db, 'l5set', JSON.stringify(out)).run(); return { ok: true }; }
   return { ok: false, error: 'درخواست نامعتبر' };
 }
-/* lab5 layer 1 (was lab/093-lab5-ops.js) */
-async function lab5__1(db, req, role) {
+/* boxes, events, processes and accounts under a center; every other operation goes to runLabOfficeOp and leaves its «نظارت» events */
+async function runLabOpWithEvents(db, req, role) {
   await l8Init(db);
   const op = String(req.op || ''), me = await l2Me(db, req), sup = role === 'manager' || (role === 'lab' && me.sup);
   const need = () => sup ? null : { ok: false, error: 'این کار با حساب سرپرست لابراتوار است.' };
@@ -250,12 +251,12 @@ async function lab5__1(db, req, role) {
     if (x.parent !== undefined && x.parent !== '' && x.parent !== null) { const p = await db.prepare('SELECT id, parent FROM lab_acct WHERE id=?').bind(String(x.parent)).first(); if (!p || p.parent) return { ok: false, error: 'مرکز انتخاب‌شده درست نیست.' };
       if (x.id && String(x.id) === p.id) return { ok: false, error: 'یک طرف حساب زیر خودش نمی‌رود.' }; if (x.id && (await db.prepare('SELECT 1 x FROM lab_acct WHERE parent=?').bind(String(x.id)).first())) return { ok: false, error: 'این طرف حساب خودش پزشک‌هایی دارد و زیر مرکز دیگری نمی‌رود.' };
       req = Object.assign({}, req, { x: Object.assign({}, x, { kind: 'doctor' }) }); }
-    const r = await lab5__0.call(this, db, req, role);
+    const r = await runLabOfficeOp(db, req, role);
     if (r && r.ok && x.parent !== undefined) await db.prepare('UPDATE lab_acct SET parent=? WHERE id=?').bind(x.parent ? String(x.parent) : null, r.id).run();
     return r; }
   const L0 = req.lid ? await db.prepare('SELECT st, data FROM labs WHERE id=?').bind(String(req.lid)).first() : null, d0 = L0 ? parse(L0.data, {}) || {} : {};
   const s0 = req.sid ? await db.prepare('SELECT * FROM lab_step WHERE id=?').bind(String(req.sid)).first() : null;
-  const r = await lab5__0.apply(this, arguments);
+  const r = await runLabOfficeOp(db, req, role);
   if (r && r.ok && !r.same) {
     if (op === 'boot') { const x = await l8Boxes(db); r.boxes = x.boxes; }
     else if (op === 'edit') { if (req.x && req.x.acct !== undefined) await l8FillDoc(db, req.lid);
@@ -275,10 +276,9 @@ async function lab5__1(db, req, role) {
     else if (op === 'fileDel') { for (const id of (Array.isArray(req.ids) ? req.ids : []).slice(0, 200)) { const f = await db.prepare('SELECT lab, name FROM lab_file WHERE id=?').bind(String(id)).first(); if (f) await l8Ev(db, req, f.lab, 'fileDel', { detail: f.name }); } }
   }
   return r; }
-/* lab5 layer 2 (was lab/order-return.js) */
-async function lab5__2(db, req, role) {
+/* «مرجوع سفارش» of a sent / delivered order (ret), its undo (retUndo) and the list of remakes (renewals) */
+async function runLabReturnOp(db, req, role) {
   const op = String((req && req.op) || '');
-  if (op !== 'ret' && op !== 'retUndo' && op !== 'renewals') return lab5__1.apply(this, arguments);
   if (role !== 'lab' && role !== 'manager') return { ok: false, error: 'این بخش برای لابراتوار است.' };
   await l5Init(db); try { await l6Init(db); } catch (e) { }
   const me = await l2Me(db, req), sup = role === 'manager' || (role === 'lab' && me.sup), now = nowIso();
@@ -316,27 +316,27 @@ async function lab5__2(db, req, role) {
   ops.push(db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db));
   await db.batch(ops); return { ok: true };
 }
-/* lab5 layer 3 (was lab/department-settings.js) */
-async function lab5__3(db, req, role) {
-  const op = String((req && req.op) || '');
-  if (op === 'acctSave') { const x = (req && req.x) || {}, has = M26_EXT.some(([k]) => x['e_' + k] !== undefined); let ext = null;
-    if (has) { ext = {}; for (const [k, n, num] of M26_EXT) { let v = tcut(String(x['e_' + k] ?? '').trim(), n); if (num) { v = m26En(v).replace(/[^\d+\-\s]/g, '').trim(); } if (v) ext[k] = v; }
-      if (ext.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ext.email)) return { ok: false, error: 'نشانی ایمیل درست نیست.' }; }
-    const r = await lab5__2.apply(this, arguments);
-    if (r && r.ok && r.id && ext) { try { await db.prepare('ALTER TABLE lab_acct ADD COLUMN ext TEXT').run(); } catch (e) { } await db.prepare('UPDATE lab_acct SET ext=? WHERE id=?').bind(Object.keys(ext).length ? JSON.stringify(ext) : null, String(r.id)).run(); }
-    return r; }
-  if (op === 'boxDelMany') { await l5Init(db); const me = await l2Me(db, req), sup = role === 'manager' || (role === 'lab' && me.sup); if (!sup) return { ok: false, error: 'این کار با حساب سرپرست لابراتوار است.' };
-    const nos = [...new Set((Array.isArray(req.nos) ? req.nos : []).map(v => tcut(m26En(v), 12)).filter(Boolean))].slice(0, 600); if (!nos.length) return { ok: false, error: 'جعبه‌ای انتخاب نشده است.' };
-    const B = (await l8Boxes(db)).boxes, del = [], busy = [];
-    for (const n of nos) { const b = B.find(x => String(x.no) === n && x.active); if (!b) continue; if (b.works.length) busy.push(n); else del.push(n); }
-    for (let i = 0; i < del.length; i += 80) await db.batch(del.slice(i, i + 80).map(n => db.prepare('UPDATE lab_box SET active=0 WHERE no=?').bind(n)));
-    return { ok: true, n: del.length, busy }; }
-  return lab5__2.apply(this, arguments);
+/* acctSave with the extra contact fields of the account (e_*) */
+async function saveLabAccount(db, req, role) {
+  const x = (req && req.x) || {}, has = M26_EXT.some(([k]) => x['e_' + k] !== undefined); let ext = null;
+  if (has) { ext = {}; for (const [k, n, num] of M26_EXT) { let v = tcut(String(x['e_' + k] ?? '').trim(), n); if (num) { v = m26En(v).replace(/[^\d+\-\s]/g, '').trim(); } if (v) ext[k] = v; }
+    if (ext.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ext.email)) return { ok: false, error: 'نشانی ایمیل درست نیست.' }; }
+  const r = await runLabOpWithEvents(db, req, role);
+  if (r && r.ok && r.id && ext) { try { await db.prepare('ALTER TABLE lab_acct ADD COLUMN ext TEXT').run(); } catch (e) { } await db.prepare('UPDATE lab_acct SET ext=? WHERE id=?').bind(Object.keys(ext).length ? JSON.stringify(ext) : null, String(r.id)).run(); }
+  return r;
 }
-/* lab5 layer 4 (was lab/department-outsourcing.js) */
-async function lab5__4(db, req, role) {
+/* several boxes off at once; a box with work in it stays */
+async function switchOffLabBoxes(db, req, role) {
+  await l5Init(db); const me = await l2Me(db, req), sup = role === 'manager' || (role === 'lab' && me.sup); if (!sup) return { ok: false, error: 'این کار با حساب سرپرست لابراتوار است.' };
+  const nos = [...new Set((Array.isArray(req.nos) ? req.nos : []).map(v => tcut(m26En(v), 12)).filter(Boolean))].slice(0, 600); if (!nos.length) return { ok: false, error: 'جعبه‌ای انتخاب نشده است.' };
+  const B = (await l8Boxes(db)).boxes, del = [], busy = [];
+  for (const n of nos) { const b = B.find(x => String(x.no) === n && x.active); if (!b) continue; if (b.works.length) busy.push(n); else del.push(n); }
+  for (let i = 0; i < del.length; i += 80) await db.batch(del.slice(i, i + 80).map(n => db.prepare('UPDATE lab_box SET active=0 WHERE no=?').bind(n)));
+  return { ok: true, n: del.length, busy };
+}
+/* «برون‌سپاری دپارتمان»: a step goes to an outside company (out), comes back (outBack), and their list (outs) */
+async function runLabOutsourcingOp(db, req, role) {
   const op = String((req && req.op) || '');
-  if (op !== 'out' && op !== 'outBack' && op !== 'outs') return lab5__3.apply(this, arguments);
   if (role !== 'lab' && role !== 'manager') return { ok: false, error: 'این بخش برای لابراتوار است.' };
   await l5Init(db); const me = await l2Me(db, req), sup = role === 'manager' || (role === 'lab' && me.sup);
   if (!sup && !me.recep) return { ok: false, error: 'برون‌سپاری با حساب سرپرست یا پذیرش لابراتوار است.' };
@@ -360,44 +360,52 @@ async function lab5__4(db, req, role) {
   await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db)]);
   return { ok: true, out: d.outs[sid] };
 }
-/* lab5 layer 5 (was lab/referral-flow.js) */
-async function lab5__5(db, req, role) {
+/* the order must be referred to someone before it is accepted for a person or finished as a whole */
+async function checkLabOpReferral(db, req, op) {
+  if (op === 'acceptFor') {
+    if (!req.uid) return { ok: false, error: 'انجام‌دهنده را انتخاب کنید.' };
+    const s = await db.prepare('SELECT * FROM lab_step WHERE id=?').bind(String(req.sid || '')).first(); if (s && m36Fin(s)) return { ok: false, error: 'مرحله‌ی «' + s.dname + '» پذیرش ندارد؛ سفارش خودکار به «آماده‌ی خروج» می‌رود.' };
+  }
+  if (op === 'finishAll') {
+    const F = (await l2Defs(db)).staff.filter(x => x.active), l9 = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid)).first(), na = (parse(l9 && l9.data, {}) || {}).noauto || [], one = s => !na.includes(s.id) && F.filter(x => (x.depts || []).map(Number).includes(Number(s.dept))).length === 1;
+    const bad = (await l2Steps(db, String(req.lid))).filter(s => !l2Done(s) && !m36Fin(s) && !s.asg && !m36Real(s.acc_by) && !one(s));
+    if (bad.length) return { ok: false, error: 'این مرحله‌ها هنوز به کسی ارجاع نشده‌اند: ' + bad.map(s => '«' + s.dname + '»').join('، '), needAsg: 1 };
+  }
+  return null;
+}
+/* one operation of the lab cartable. A change by the lab on an order: referral is checked first, afterwards the current step and its referral are brought up
+   to date. */
+async function runLabOp(db, req, role) {
+  const op = String((req && req.op) || ''), changes = role === 'lab' && req && req.lid && !L8_RO[op];
+  if (changes) { await m36Mig(db); const e = await checkLabOpReferral(db, req, op); if (e) return e; }
+  const run = { out: runLabOutsourcingOp, outBack: runLabOutsourcingOp, outs: runLabOutsourcingOp, acctSave: saveLabAccount, boxDelMany: switchOffLabBoxes, ret: runLabReturnOp, retUndo: runLabReturnOp, renewals: runLabReturnOp };
+  const r = await (Object.prototype.hasOwnProperty.call(run, op) ? run[op] : runLabOpWithEvents)(db, req, role);
+  if (changes && r && r.ok) {
+    try { const cur = await m36After(db, req.lid, { next: op === 'perf' ? req.next : '' }); if (cur && (op === 'perf' || (op === 'finishAll' && r.all !== undefined))) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
+  }
+  return r;
+}
+/* the steps the employee finished himself */
+async function listMyDoneSteps(db, req) {
+  const me = await l2Me(db, req); if (!me.id) return { ok: true, items: [], days: 0 };
+  const days = Math.max(0, Math.min(3650, Number(req.days) || 0)), since = days ? new Date(Date.now() - days * 864e5).toISOString() : '';
+  const { results } = await db.prepare(`SELECT s.id AS sid, s.lab, s.dname, s.done_at, s.part, l.no, l.name, l.st, l.due, l.data FROM lab_step s JOIN labs l ON l.id=s.lab WHERE s.done_by=? AND s.st='done' AND COALESCE(s.done_at,'')>=? ORDER BY s.done_at DESC LIMIT 400`).bind(me.id, since).all();
+  return { ok: true, days, items: results.map(x => { const d = parse(x.data, {}) || {}, p = x.part && (d.parts || []).find(v => v.p === x.part); return { sid: x.sid, lid: x.lab, no: x.no || null, name: x.name, st: x.st, due: x.due, dname: x.dname, at: x.done_at, part: p ? p.label : '', teeth: Array.isArray(d.teeth) ? d.teeth : [], wt: d.wtName || d.type || '', del: d.del ? 1 : 0 }; }) };
+}
+/* lab5: the lab cartable. A plain lab employee gets the names only, and works only on the orders referred to him. */
+async function lab5(db, req, role) {
   const op = String((req && req.op) || '');
-  if (role === 'lab' && req && req.lid && !L8_RO[op]) {
-    await m36Mig(db);
-    if (op === 'acceptFor') {
-      if (!req.uid) return { ok: false, error: 'انجام‌دهنده را انتخاب کنید.' };
-      const s = await db.prepare('SELECT * FROM lab_step WHERE id=?').bind(String(req.sid || '')).first(); if (s && m36Fin(s)) return { ok: false, error: 'مرحله‌ی «' + s.dname + '» پذیرش ندارد؛ سفارش خودکار به «آماده‌ی خروج» می‌رود.' };
-    }
-    if (op === 'finishAll') {
-      const F = (await l2Defs(db)).staff.filter(x => x.active), l9 = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid)).first(), na = (parse(l9 && l9.data, {}) || {}).noauto || [], one = s => !na.includes(s.id) && F.filter(x => (x.depts || []).map(Number).includes(Number(s.dept))).length === 1;
-      const bad = (await l2Steps(db, String(req.lid))).filter(s => !l2Done(s) && !m36Fin(s) && !s.asg && !m36Real(s.acc_by) && !one(s));
-      if (bad.length) return { ok: false, error: 'این مرحله‌ها هنوز به کسی ارجاع نشده‌اند: ' + bad.map(s => '«' + s.dname + '»').join('، '), needAsg: 1 };
-    }
-  }
-  const r = await lab5__4.apply(this, arguments);
-  if (role === 'lab' && r && r.ok && req && req.lid && !L8_RO[op]) {
-    try { const cur = await m36After(db, req.lid, { next: op === 'perf' ? req.next : '' }); if (cur && (op === 'perf' || op === 'finishAll') && r.all !== undefined || (cur && op === 'perf')) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
-  }
-  return r; }
-/* lab5 layer 6 (was lab/employee-order-access.js) */
-async function lab5(db, req, role) { const op = String((req && req.op) || '');
-  if (role === 'lab' && op === 'm40mine') { const me = await l2Me(db, req); if (!me.id) return { ok: true, items: [], days: 0 };
-    const days = Math.max(0, Math.min(3650, Number(req.days) || 0)), since = days ? new Date(Date.now() - days * 864e5).toISOString() : '';
-    const { results } = await db.prepare(`SELECT s.id AS sid, s.lab, s.dname, s.done_at, s.part, l.no, l.name, l.st, l.due, l.data FROM lab_step s JOIN labs l ON l.id=s.lab WHERE s.done_by=? AND s.st='done' AND COALESCE(s.done_at,'')>=? ORDER BY s.done_at DESC LIMIT 400`).bind(me.id, since).all();
-    return { ok: true, days, items: results.map(x => { const d = parse(x.data, {}) || {}, p = x.part && (d.parts || []).find(v => v.p === x.part); return { sid: x.sid, lid: x.lab, no: x.no || null, name: x.name, st: x.st, due: x.due, dname: x.dname, at: x.done_at, part: p ? p.label : '', teeth: Array.isArray(d.teeth) ? d.teeth : [], wt: d.wtName || d.type || '', del: d.del ? 1 : 0 }; }) }; }
-  const me = role === 'lab' ? await m40Me(db, req) : null;
-  if (me) {
-    if (op === 'boot') { const r = await lab5__5.apply(this, arguments); if (!r || !r.ok) return r; return { ok: true, set: { lab_name: (r.set || {}).lab_name || '' }, accts: [], plists: [], boxes: [], me: r.me, m40: 1 }; }
+  if (role === 'lab' && op === 'm40mine') return listMyDoneSteps(db, req);
+  const emp = role === 'lab' ? await m40Me(db, req) : null;
+  if (emp) {
+    if (op === 'boot') { const r = await runLabOp(db, req, role); if (!r || !r.ok) return r; return { ok: true, set: { lab_name: (r.set || {}).lab_name || '' }, accts: [], plists: [], boxes: [], me: r.me, m40: 1 }; }
     if (op === 'bstats') return { ok: true, today: 0, month: 0, all: 0, docs: 0, accts: 0, m40: 1 };
-    if (!M40_OPS[op]) return M40_NO; if (!req.lid || !(await m40Mine(db, me, req.lid))) return M40_NOT; req._m40in = 1; }
-  return lab5__5.apply(this, arguments); }
-/* layers: lab5 + lab6 (the order's readyAt is stamped first; an error there is swallowed) */
-async function l5AutoInv__0(db, lid) {
-  try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parse(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
-  await l5Init(db); const S = await l5Set(db); if (Number(S.auto_invoice)) await l5InvMake(db, lid, 'خودکار', false); }
-/* l5AutoInv layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* B3: no automatic invoice of 0 when the price list has no price for the work type (the supervisor issues it by hand) */
+    if (!M40_OPS[op]) return M40_NO; if (!req.lid || !(await m40Mine(db, emp, req.lid))) return M40_NOT; req._m40in = 1;
+  }
+  return runLabOp(db, req, role);
+}
+/* l5AutoInv: the automatic invoice of a ready order (when it is switched on in the settings). No automatic invoice of 0 when the price list has no price
+   for the work type: the supervisor issues it by hand. The order's readyAt is stamped before the invoice; an error there is swallowed. */
 async function l5AutoInv(db, lid) {
   try {
     await l5Init(db); const S = await l5Set(db); if (!Number(S.auto_invoice)) return;
@@ -405,6 +413,7 @@ async function l5AutoInv(db, lid) {
     const d = parse(l.data, {}) || {}, A = await l5Accts(db), acct = await l5AcctOf(db, l, d, S, A);
     if (acct && !(await db.prepare(`SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' LIMIT 1`).bind(l.id).first())) { const pr = await l5Price(db, l, d, acct, A); if (!pr.lines.length) return; }
   } catch (e) { console.error('fix7c inv', e && e.message); }
-  return l5AutoInv__0.apply(this, arguments);
+  try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parse(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
+  await l5Init(db); const S = await l5Set(db); if (Number(S.auto_invoice)) await l5InvMake(db, lid, 'خودکار', false);
 }
 

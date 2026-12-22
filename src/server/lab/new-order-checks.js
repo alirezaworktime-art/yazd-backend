@@ -12,4 +12,3 @@ async function l8FillDoc(db, lid) {
   const k = K.find(x => x.name === String(d.doc || '').trim()); if (k && d.docId !== k.id) { d.docId = k.id; ch = true; } else if (!k && d.docId) { delete d.docId; ch = true; }
   if (ch) await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), String(lid)).run();
 }
-/* lab4New checks the sheet, the box and the account and logs the event itself (lab/034) */

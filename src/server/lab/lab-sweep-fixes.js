@@ -1,7 +1,4 @@
 /* ---------- lab7 (owner, 2026-11-03): fixes from the lab sweep (docs: implant/audits/2026-11-03-lab6.md) ---------- */
-/* M1 / O2 / A1 / M3 (l6Make), M6 (l6FacSum) and the lab6 checks below are now in lab/036 */
-
-/* taskDone: one definition with its fix7b / fix7e / m18 layers in appointments/130 */
 async function setPhoto(db, req) {
   const v = String(req.photo || '');
   if (v && (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 600000)) return { ok: false, error: 'عکس نامعتبر یا خیلی بزرگ است.' };
@@ -9,7 +6,8 @@ async function setPhoto(db, req) {
   if (!r.meta.changes) return { ok: false, error: 'این بیمار پیدا نشد؛ اول طرح را ذخیره کنید.' };
   return { ok: true };
 }
-async function settleDone__0(db, req) {
+/* records the settlement of the surgery difference: payments, waived part, refund, «collect» task for the rest */
+async function recordSettlement(db, req) {
   req._wv = 0;
   const o = await getRow(db, req.id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -46,8 +44,8 @@ async function settleDone__0(db, req) {
   await db.batch(ops);
   return { ok: true };
 }
-/* settleDone layer 1 (was finance/072-settledone-amounts-m7-closed-day-m2.js) */
-/* ---- settleDone: amounts (M7), closed day (M2), card terminal (B5), card-to-card (M3), netting of an earlier open refund (R2) ---- */
+/* settleDone: amounts, closed cash day, card terminal or card-to-card account and cheque dates are checked, an earlier open refund is netted, then the
+   settlement is recorded */
 async function settleDone(db, req) {
   await fx7Init(db);
   const role = req._role || req._r5 || '';
@@ -64,7 +62,7 @@ async function settleDone(db, req) {
       if (sum + wv > dry.open - dry.used) return { ok: false, error: 'استرداد باز ' + dry.used + ' تومانی بیمار با این مبلغ تهاتر می‌شود؛ فقط ' + (dry.open - dry.used) + ' تومان دریافت کنید.' };
       const n = await fx7NetPlan(db, o.id, req.by, role);
       if (n.settle === 'done') return { ok: true, fx7net: n.used, msg: 'با استرداد باز تهاتر شد؛ دریافتی لازم نیست.' }; } }
-  const out = await settleDone__0(db, Object.assign({}, req, { pays }));
+  const out = await recordSettlement(db, Object.assign({}, req, { pays }));
   if (out && out.ok && o) { try { await fx7FixXfer(db, o.id); } catch (x) { } }
   return out;
 }

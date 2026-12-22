@@ -3,12 +3,6 @@ const M23_OPEN = ['new', 'recv', 'making', 'redo'];
 /* (1) paused prosthesis → flag on the open lab orders in every list / order sheet (computed, never stored) */
 const m23Paused = async db => { const S = {}; try { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pause.until') u, json_extract(pros,'$.pause.note') n, json_extract(pros,'$.pause.stop') s FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.stage')='pause'").all(); results.forEach(x => { S[x.id] = { until: x.u || '', note: x.n || '', stop: x.s ? 1 : 0 }; }); } catch (e) { console.error('m23 paused', e && e.message); } return S; };
 const m23Mark = (S, x) => { if (x && x.plan && S[x.plan] && M23_OPEN.includes(x.st)) { x.data = x.data || {}; x.data.pz = S[x.plan]; } };
-/* labList: the m23 part (paused-prosthesis flag) is merged into the single definition (auth/009) */
-/* l6List (lab/036) and labOrder (lab/027) mark their items themselves */
-/* prosAct: the m23 (1) part (pause / resume / stop noted on the open lab orders) is inside the single definition (surgery/024) */
 /* (3) delivery date in the past: only with an explicit confirmation */
 const m23DuePast = req => (req && isDay(req.due) && req.due < tehranDay() && !req.duePast) ? { ok: false, duePast: 1, error: 'DUEPAST|' + pr2J(req.due) + '|تاریخ تحویل سفارش لابراتوار (' + pr2J(req.due) + ') گذشته است. اگر عمداً همین تاریخ را می‌خواهید تأیید کنید؛ وگرنه تاریخ تحویل را اصلاح کنید.' } : null;
-/* labNew: this layer is folded into its single definition (auth/009) */
-/* labSet: this layer is folded into its single definition (auth/009) */
-/* prosSess: this layer is folded into its single definition (prosthesis/033) */
 

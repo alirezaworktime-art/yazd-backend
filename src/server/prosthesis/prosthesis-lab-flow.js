@@ -1,6 +1,5 @@
 /* ---- fix7c: prosthesis and lab flow (journey review 2026-11-04: rv3 A1–A9, B1–B4; walker W7–W9; owner R6, R7) ----
-   wraps: fx5Tidy, labNew, labSet, prosSess, prosAct0, prosMap, prosSet, p5AfterSurg, pr2ApptDone, apptSet, fx4Gate,
-   patientView, lab6, l5AutoInv, prosList, handle. Adds the lab order purpose «tmp» (temporary) to PR2_FOR. */
+   Adds the lab order purpose «tmp» (temporary) to PR2_FOR. */
 if (!PR2_FOR.includes('tmp')) PR2_FOR.push('tmp'); /* fix7c: A2 */
 const F7C_EARLY = ['tmpx', 'tmpd'];
 const F7C_FOR = { fix: ['tryin', 'rabt', 'frame', 'deliv', 'abut'], tmp1: ['tryin', 'rabt', 'frame', 'deliv', 'abut'], aox: ['jig', 'frame', 'tryin', 'deliv'], ovd: ['bite', 'tryin', 'deliv'] };
@@ -25,7 +24,7 @@ function f7cForErr(pr, f) {
   return '';
 }
 /* B4: the order of a prosthesis session is checked before anything is written.
-   One definition of the patch layers fix7c (B4) and m47a (160: an order marked m47 skips the teeth / base-pontic checks; the route rules stay). */
+   An order opened from the prosthesis card / session skips the teeth / base-pontic checks; the route rules stay. */
 function f7cOrderErr(pr, ord, asImpr) {
   const m47 = ord && ord.m47, d = cleanOrder(ord);
   if (!m47) {
@@ -47,28 +46,12 @@ async function f7cTmpClose(db, plan, by) {
 
 /* A1 / A6: suture, uncover and impression reminders are not closed by the prosthesis stage before an impression really happened
    (tmpx / tmpd are «after surgery», not «after impression»); the suture reminder closes only by a done visit */
-/* fx5Tidy: this part (fix7c A1 / A6) is inside the single definition (finance/054) */
-
-/* labNew: this layer is folded into its single definition (auth/009) */
-
-/* labSet: this layer is folded into its single definition (auth/009) */
-
-/* prosSess: this layer is folded into its single definition (prosthesis/033) */
 
 /* R6 clinical decision by reception / consultant needs the doctor's name; W9 an in-flight case off its path; B2 the piece made meanwhile */
-/* prosAct0: the fix7c parts (R6, W9, B2) are inside the single definition (surgery/024) */
 
 /* W8: no prosthesis case for a patient without surgery (prosthesis-only and paper files excepted) */
-/* prosMap: this W8 check is merged into the single definition (auth/009) */
-/* prosSet: this layer is folded into its single definition (prosthesis/007) */
 
 /* A3: re-implant after a partial failure — the tooth is back on the chart; a delivered case reopens at «ترمیم و جوش خوردن» */
-/* p5AfterSurg: this fix7c A3 part is inside the single definition (surgery/024) */
-
-/* pr2ApptDone: this layer is folded into its single definition (prosthesis/042) */
-
-/* A7 the next checkup is planned when this one is done (not when it is booked); A8 a test / delivery visit booked from the calendar closes «ready» — merged into apptSave (appointments/010) */
-/* apptSet: the fix7c A7 part (next yearly checkup) is inside the single definition (surgery/024) */
 
 /* R7: delivery when no lab order was ever placed asks first («F7NOLAB|…»; «noLabAck» continues) */
 async function f7cNoLabAsk(db, req) {
@@ -83,13 +66,7 @@ async function f7cNoLabAsk(db, req) {
   if (n && n.n > 0) return null;
   return { ok: false, error: 'F7NOLAB|برای این بیمار هیچ سفارش لابراتواری ثبت نشده است. پروتز واقعاً تحویل بیمار شد؟ با «بله» مرحله‌ی پروتز «تحویل شد» می‌شود و چکاپ دوره‌ای شروع می‌شود.' };
 }
-/* the «no lab order» question (f7cNoLabAsk, unless req.noLabAck) is asked inside the single fx4Gate definition (finance/053) */
-
-/* patientView: this layer is folded into its single definition (plans/012) */
-
-/* lab6: this layer is folded into its single definition (lab/036) */
-
-/* l5AutoInv: this layer is folded into its single definition (lab/035) */
+/* the «no lab order» question (f7cNoLabAsk, unless req.noLabAck) is asked in fx4Gate */
 
 /* W7: a prosthesis-only patient who left before any prosthesis work — tasks close, the case leaves the prosthesis lists; back again → reopened */
 /* a lost prosthesis-only patient (not delivered) — also when fix7a has paused the case on «انصراف» */
@@ -114,6 +91,4 @@ async function f7cLostSync(db, id) {
   }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
-/* prosList: the fix7c part (lost prosthesis-only patients dropped) is merged into the single definition (auth/009) */
-/* handle: this fix7c layer is folded into handle (finance/049), layer 2 */
 
