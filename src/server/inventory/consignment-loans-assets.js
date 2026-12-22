@@ -43,10 +43,9 @@ async function inv3(db, req, role) {
     }
     case 'consign': {
       const from = isDay(req.from) ? req.from : addDays(-365), to = isDay(req.to) ? req.to : tehranDay();
-      const took = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='' AND (COALESCE(sup,'')='' OR EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_moves.item AND c.consign=1 AND c.sup=inv_moves.sup)))`; // units given back to their own supplier are not owed
       const [it, used, setl, usedAll, setAll, sups] = await db.batch([db.prepare('SELECT * FROM inv_items WHERE COALESCE(cq,0)>0 OR csup IS NOT NULL'),
-        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${took} AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
-        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${took} GROUP BY item`), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
+        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${CONSIGN_TAKEN} AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
+        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${CONSIGN_TAKEN} GROUP BY item`), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
       const M = o => { const r = {}; o.results.forEach(x => r[x.item] = x); return r; }; const U = M(used), S = M(setl), UA = M(usedAll), SA = M(setAll), SN = {}; sups.results.forEach(s => SN[s.id] = s.name);
       const lastP = {}; (await db.prepare(`SELECT item, price FROM inv_moves WHERE consign=1 AND price IS NOT NULL ORDER BY at`).all()).results.forEach(m => lastP[m.item] = m.price);
       const rows = it.results.map(x => { const owed = ((UA[x.id] || {}).n || 0) - ((SA[x.id] || {}).n || 0), price = lastP[x.id] || (SA[x.id] || {}).price || 0;
@@ -154,9 +153,11 @@ async function inv3(db, req, role) {
     default: return { ok: false, error: 'عملیات ناشناخته' };
   }
 }
+/* the consigned units an item owes its supplier for: units given back to their own supplier are not owed */
+const CONSIGN_TAKEN = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='' AND (COALESCE(sup,'')='' OR EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_moves.item AND c.consign=1 AND c.sup=inv_moves.sup)))`;
 /* the consigned state of an item: price = the last consignment price, owed = used units not settled yet */
 async function i3ConsignOf(db, id) {
-  const r = await db.prepare(`SELECT (SELECT price FROM inv_moves WHERE item=? AND consign=1 AND price IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1) p, (SELECT MAX(price) FROM inv_cset WHERE item=?) sp, COALESCE((SELECT SUM(cu) FROM inv_moves WHERE item=? AND cu>0),0)-COALESCE((SELECT SUM(n) FROM inv_cset WHERE item=?),0) owed`).bind(id, id, id, id).first();
+  const r = await db.prepare(`SELECT (SELECT price FROM inv_moves WHERE item=? AND consign=1 AND price IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1) p, (SELECT MAX(price) FROM inv_cset WHERE item=?) sp, COALESCE((SELECT SUM(cu) FROM inv_moves WHERE item=? AND ${CONSIGN_TAKEN}),0)-COALESCE((SELECT SUM(n) FROM inv_cset WHERE item=?),0) owed`).bind(id, id, id, id).first();
   return { price: r.p || r.sp || 0, owed: r.owed };
 }
 function invLabel(i) { if (!i) return ''; if (i.kind === 'other' || i.kind === 'gen') return i.name || ''; const bs = [i.b, i.sys].filter(Boolean).join(' '); return bs + (i.kind === 'fix' ? ' ' + [i.d, i.l].filter(Boolean).join('×') : ' ' + (i.kind === 'heal' ? 'هیلینگ ' : i.kind === 'cover' ? 'کاور ' : i.kind === 'abut' ? 'اباتمنت ' : '') + (i.d || '')); }

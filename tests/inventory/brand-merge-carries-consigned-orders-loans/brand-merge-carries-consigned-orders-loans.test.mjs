@@ -36,6 +36,10 @@ try {
   { const o = await mk(old(4)), t = await mk(lst(4)); await use(t, 1); await i3('cin', { item: t, n: 2, sup: A }); await use(t, 2); await i3('cin', { item: o, n: 3, sup: A, price: 700000 }); let r = await map(o, 4); const x = await row(t);
     ok(r.ok === false && x.owed === 2 && x.val === 0, 'an open debt recorded without a price does not get the price of the merged units: refused', [r, x]);
     await i3('cset', { item: t, n: 2, price: 600000 }); r = await map(o, 4); const y = await row(t); ok(r.ok && y.cq === 3 && y.price === 700000 && y.owed === 0, 'after settling it merges', [r, y]); }
+  /* consigned units given back to their supplier leave no debt */
+  { const [ot, tt] = [{ b: 'OldBrand9', sys: '', d: cat[7].d, l: cat[7].l }, { b: cat[7].b, sys: cat[7].sys, d: cat[7].d, l: cat[7].l }], o = await mk(ot), t = await mk(tt); await use(t, 1); await i3('cin', { item: t, n: 2, sup: B, price: 500000 });
+    await I('invMove', { type: 'ret', item: t, n: 2, sup: B, note: 'x' }); await i3('cin', { item: o, n: 3, sup: A, price: 700000 }); const x = await row(t); ok(q(t).qty === 0 && !(x && x.owed), 'the units are back with their supplier', [q(t), x]);
+    const r = await h.call('inventory', 'invCat', { op: 'map', item: o, ...tt, by: 'انبار' }), y = await row(t); ok(r.ok && r.merged && y.cq === 3 && y.sup === 'تأمین الف' && y.owed === 0, 'nothing owed: it merges', [r, y]); }
   /* 3) open orders and loans */
   { const o = await mk(old(3), 10), t = await mk(lst(3)), po = async lines => (await I('invPo', { op: 'new', po: { sup: A, lines } })).id, get = async id => { const g = await I('invPo', { op: 'get', id }); return g.po.st + ' ' + g.lines.map(l => (l.item === o ? 'old' : l.item === t ? 'new' : '?') + l.qty + '/' + l.got + '@' + l.price).join(' ') };
     const recv = (id, item, n) => I('invRecv', { r: { po: id, day: h.today(), lines: [{ item, n, price: 1000000 }] } });
