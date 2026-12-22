@@ -74,7 +74,7 @@ async function finSync(db, force) {
   if (!force && fp === FIN_FP) return;
   const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY rowid LIMIT 1`).first() || {}).acc || '1103';
   const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee, grp, ed, fol, cday, cver FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
-    db.prepare(`SELECT id, src, ref, sig FROM fin_doc WHERE st='ok' AND src IN ('pay','exp','cash','rfd','arcc','pchq') AND by='خودکار'`)]);
+    db.prepare(`SELECT d.id, d.no, d.day, d.desc, d.src, d.ref, d.sig FROM fin_doc d WHERE d.st='ok' AND d.src IN ('pay','exp','cash','rfd','arcc','pchq') AND d.by='خودکار' AND NOT EXISTS (SELECT 1 FROM fin_doc r WHERE r.id='rv-'||d.id AND r.st='ok')`)]); /* a voucher of a closed period already reversed (rcvChqBack) is finished */
   const rfd = await db.prepare(`SELECT * FROM refunds WHERE st='paid'`).all();
   const posM = {}; (await db.prepare(`SELECT id, acc FROM fin_bank WHERE kind='pos'`).all()).results.forEach(b => posM[b.id] = b.acc);
   const have = {}; dc.results.forEach(d => { (have[d.src + '|' + d.ref] = have[d.src + '|' + d.ref] || []).push(d); });
@@ -92,7 +92,8 @@ async function finSync(db, force) {
       else if (p.kind !== 'chq' && p.st === 'ok') v = { day, desc: (p.kind === 'card' ? 'دریافت کارتخوان' : 'دریافت نقدی') + ' — ' + (p.name || ''), lines: [{ acc: p.kind === 'card' ? (posM[p.pos] || posA) : cashA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
     }
     if (p.kind === 'chq' && a > 0 && p.st !== 'del') { const sd = chqStDay(p) || day, pty = partyOfPlan(p.plan), h = have['pchq|' + p.id] || [], sg = h.length === 1 && pchqKeep(h[0], p, sd) ? h[0].sig : p.st + '|' + sd + (p.st === 'ok' ? fx7PchqSig(p, sd) : '') /* fix7d M3 */ + chqVerSig(p); want.push(['pchq', p.id, sg, p.st === 'ok' ? { day: sd, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: fx7PchqAcc(p, sd) || bankA, dr: a }, { acc: '1105', cr: a }] } : p.st === 'bounce' ? { day: sd, desc: 'برگشت چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: pty, pname: p.name }, { acc: '1105', cr: a }] } : null]); } /* fx4: cashing or bouncing a cheque is a new voucher; the receipt stays */
-    want.push(['pay', p.id, p.kind === 'chq' ? ['chq', a, p.due, p.no || '', p.bank || ''].join('|') + (p.st === 'del' ? '|del' : '') + ed : sig, v]); /* fix6b: a deleted cheque takes its receipt voucher with it */
+    const rc = p.kind === 'chq' && p.st !== 'del' && (have['pay|' + p.id] || []).length === 1 ? have['pay|' + p.id][0] : null;
+    want.push(['pay', p.id, rc && rcvChqSame(rc, a, day) ? rc.sig : p.kind === 'chq' ? ['chq', a, p.due, p.no || '', p.bank || ''].join('|') + (p.st === 'del' ? '|del' : '') + ed : sig, v]); /* fix6b: a deleted cheque takes its receipt voucher with it */
   }
   { const ap = await db.prepare("SELECT id, name, total, data FROM plans WHERE id LIKE 'arc-%'").all(); /* fx2: earlier debt of a forgotten (paper) file */
     for (const o of ap.results) { const d = parse(o.data, {}) || {}, a2 = d.arc || {}, t = a2.vt != null ? (Number(a2.vt) || 0) : (Number(o.total) || 0), day = a2.day || ((a2.visits || [])[0] || {}).day || tehranDay(); if (a2.v6) { arc6Want(want, o, d); continue; } /* arc6 */
@@ -103,15 +104,24 @@ async function finSync(db, force) {
     want.push(['rfd', x.id, sig, a > 0 ? { day, desc: 'استرداد به بیمار — ' + (x.name || '') + (x.note ? ' (' + x.note + ')' : ''), lines: [{ acc: '1106', dr: a, party, pname: x.name }, { acc: x.method === 'card' ? posA : x.method === 'bank' ? bankA : cashA, cr: a }] } : null]); }
   for (const c of cs.results) { const d = Number(c.diff) || 0, sig = String(d);
     const v = !d ? null : { day: c.day, desc: 'بستن صندوق — ' + (d < 0 ? 'کسری' : 'اضافه'), lines: d < 0 ? [{ acc: '6110', dr: -d }, { acc: cashA, cr: -d }] : [{ acc: cashA, dr: d }, { acc: '4104', cr: d }] }; want.push(['cash', c.day, sig, v]); }
-  const ops = [];
+  const ops = [], KD = {}, RV = new Set((await db.prepare(`SELECT DISTINCT ref FROM fin_doc WHERE src='pchr' AND st='ok'`).all()).results.map(d => d.ref)); py.results.forEach(p => { KD[p.id] = p.kind; });
+  /* owner, 2026-12-22: the vouchers of a received cheque inside a closed period stay as they are — a cheque bounced, set back to waiting or corrected
+     after the closing gets a reversing voucher today (once: its id is the voucher's), and what takes its place is posted today too; a later correction
+     keeps the day of that open voucher */
+  const rcvChqBack = d => !!set.lockDay && d.day <= set.lockDay && !!KD[d.ref] && (d.src === 'pchq' || (d.src === 'pay' && String(d.sig).startsWith('chq|')));
+  const takeBack = async (d, note) => { if (!rcvChqBack(d)) { ops.push(...finVoidOps(db, d.id, 'سیستم', note)); return false; }
+    const L = (await db.prepare('SELECT acc, party, pname, dr, cr, note FROM fin_line WHERE doc=?').bind(d.id).all()).results;
+    const r = finPostOps(db, { id: 'rv-' + d.id, day: tehranDay(), desc: 'برگشت سند ' + d.no + ' (دوره‌ی بسته‌شده): ' + d.desc, src: 'pchr', ref: d.ref, by: 'خودکار', sync: 1, lines: L.map(l => Object.assign({}, l, { dr: l.cr, cr: l.dr })) }, set);
+    if (r.ops) ops.push(...r.ops); return true; };
   for (const [src, ref, sig, v] of want) {
     const h = have[src + '|' + ref] || []; delete have[src + '|' + ref];
     if (h.length === 1 && h[0].sig === sig) continue;
     if (!h.length && !v) continue;
-    h.forEach(d => ops.push(...finVoidOps(db, d.id, 'سیستم', 'تغییر در پرونده')));
+    let back = false; for (const d of h) if (await takeBack(d, 'تغییر در پرونده')) back = true;
+    if (v && (back || (RV.has(ref) && (src === 'pay' || src === 'pchq'))) && set.lockDay && v.day <= set.lockDay && KD[ref] !== 'cash' /* cash stays on the day whose box counted it */) v.day = (h.find(d => d.day > set.lockDay) || {}).day || tehranDay();
     if (v) { const r = finPostOps(db, Object.assign(v, { src, ref, sig, by: 'خودکار', sync: 1 }), set); if (r.ops) ops.push(...r.ops); }
   }
-  Object.values(have).flat().forEach(d => ops.push(...finVoidOps(db, d.id, 'سیستم', 'رکورد اصلی حذف شد')));
+  for (const d of Object.values(have).flat()) await takeBack(d, 'رکورد اصلی حذف شد');
   for (let i = 0; i < ops.length; i += 200) await db.batch(ops.slice(i, i + 200));
   FIN_FP = fp;
 }
