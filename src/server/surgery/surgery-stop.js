@@ -4,7 +4,7 @@
 async function surgStop(db, req) {
   /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
   const o1 = await getRow(db, req.id); req._ex1owe = 0;
-  if (o1 && o1.queue === 'surgpart') { const s1 = parse(o1.surg, null) || {}; { const ac = Number(s1.actual), pl = Number(s1.planned); s1.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); s1.finished = true; await fitSurgeryDiscount(db, o1, s1); }
+  if (o1 && o1.queue === 'surgpart') { const s1 = parse(o1.surg, null) || {}; { const ac = Number(s1.actual), pl = Number(s1.planned); s1.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); s1.finished = true; s1.finishedAt = nowIso(); /* as the stop writes it: «سایر خدمات» is inside «actual» then (td2OthOpen) */ await fitSurgeryDiscount(db, o1, s1); }
     const owe = await ex1Owe(db, o1, r => Object.assign({}, r, { surg: JSON.stringify(s1), queue: 'surgdone' }));
     if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
   /* fix7b A3 */

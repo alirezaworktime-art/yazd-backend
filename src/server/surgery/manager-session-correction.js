@@ -11,8 +11,13 @@ const m43bBag = ses => { const B = []; for (const k of Object.keys((ses && ses.i
 const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => { const r = Object.values((x && x.imp) || {}).map(m => (((m && m.rpLog) || []).slice(-1)[0] || {}).at || '').filter(Boolean).join(); return ((x && x.savedAt) || '') + '|' + ((x && x.edited && x.edited.at) || '') + (r ? '|' + r : ''); });
 const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.stringify(seen.s) === JSON.stringify(sessionMarks(sg.sessions)) && (seen.a == null || Number(seen.a) === (Number(sg.actual) || 0))) ? null
   : { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
-/* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (m42dEdit) */
-const surgFixMoved = (sg, n, x) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); };
+/* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (m42dEdit)
+   surg.fixl: the same and the same-day edits (m42dEdit), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
+const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
+const surgFixMoved = (sg, n, x, at, p) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p); };
+/* a new session priced from a sheet opened earlier (seen, S = the sessions already recorded): what the corrections made since moved */
+const surgMovedSince = (seen, sg, S) => { const L = seen && Array.isArray(seen.s) ? seen.s : [], r = { x: 0, p: 0 }; (Array.isArray(sg.fixl) ? sg.fixl : []).forEach(f => { const m = String(L[f.n - 1] || '').split(/[|,]/), s = S[f.n - 1];
+  if (s && m[0] && m[0] === s.savedAt && !m.some(t => t >= f.at)) { r.x += Number(f.x) || 0; r.p += Number(f.p) || 0; } }); return r; };
 async function m43bFix(db, req, role) {
   /* td2 #10 (owner, 2026-12-17): each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
   if (role !== 'manager' && role !== 'surgery') return { ok: false, error: 'اصلاح جلسه‌ی جراحی با ورود پزشک (روز جراحی) یا مدیر است.' };
@@ -39,11 +44,11 @@ async function m43bFix(db, req, role) {
   const net = {}; for (const [bag, sign] of [[m43bBag(old), 1], [m43bBag(neu), -1]]) for (const [spec, q] of bag) { const it = await invFind(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...invMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(invBump(db));
-  S[n - 1] = neu; const was = Number(sg.actual) || 0; sg.actual = actual;
-  if (actual !== was) surgFixMoved(sg, n, actual - was);
+  S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
   let settle = o.settle || '';
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnD(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
+  { const p = prs0 === undefined ? 0 : sg.prs - prs0; if (actual !== was || p) surgFixMoved(sg, n, actual - was, now, p); }
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
   ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg),
@@ -56,6 +61,6 @@ async function m43bFix(db, req, role) {
   req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;
 }
-FX4_SGM.push('fixd'); MGR_ACTIONS.surgFix = 1; SURG_ACTIONS.surgFix = 1; /* td2 #10 */
+FX4_SGM.push('fixd', 'fixl'); MGR_ACTIONS.surgFix = 1; SURG_ACTIONS.surgFix = 1; /* td2 #10 */
 
 

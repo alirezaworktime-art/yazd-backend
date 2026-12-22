@@ -130,6 +130,7 @@ function inv2InOps(db, S, it, n, price, FC, x) {
 }
 function inv2Day(v) { const td = tehranDay(); if (!v) return td; if (!isDay(v) || v > td || v < addDays(-30)) return ''; return v; }
 async function inv2Sup(db, id) { if (!id) return null; return db.prepare('SELECT * FROM inv_sup WHERE id=?').bind(tcut(id, 60)).first(); }
+const INV_RET_SUP = 'این قلم هم کالای خودمان دارد و هم امانی؛ تأمین‌کننده را انتخاب کنید.';
 async function invMove(db, req) { /* layers: inv2 (base) + fix7e (count check before the item lookup) */
   const type = ['in', 'out', 'adj', 'ret', 'waste'].includes(req.type) ? req.type : '';
   if (!type) return { ok: false, error: 'نوع جابه‌جایی مشخص نیست.' };
@@ -142,6 +143,7 @@ async function invMove(db, req) { /* layers: inv2 (base) + fix7e (count check be
   const n = parseInt(toEnD(req.n), 10);
   if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' };
   const sup = req.sup ? await inv2Sup(db, req.sup) : null; if (req.sup && !sup) return { ok: false, error: 'تأمین‌کننده پیدا نشد.' };
+  if (type === 'ret' && !sup && Number(it.cq) > 0 && (Number(it.qty) || 0) > Number(it.cq)) return { ok: false, error: INV_RET_SUP }; /* whose units go back decides what is owed */
   if (type === 'waste' && !tcut(req.note, 300)) return { ok: false, error: 'دلیل ضایعات را بنویسید (مثلاً شکسته، آلوده، تاریخ گذشته).' };
   if (type === 'in') {
     const price = i2Int(req.price); if (Number.isNaN(price)) return { ok: false, error: 'قیمت واحد را درست وارد کنید.' };
@@ -161,7 +163,7 @@ async function invRecv(db, req) {
   const r = req.r && typeof req.r === 'object' ? req.r : {}, L = Array.isArray(r.lines) ? r.lines : [];
   if (!L.length) return { ok: false, error: 'حداقل یک ردیف وارد کنید.' }; if (L.length > 60) return { ok: false, error: 'حداکثر ۶۰ ردیف در یک رسید.' };
   const day = inv2Day(r.day); if (!day) return { ok: false, error: 'تاریخ رسید باید امروز یا حداکثر ۳۰ روز قبل باشد.' };
-  let po = null; if (r.po) { po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(r.po, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' }; if (po.st === 'cancel' || po.st === 'received') return { ok: false, error: 'این سفارش خرید ' + (po.st === 'cancel' ? 'لغو شده' : 'کامل دریافت شده') + ' است.' }; }
+  let po = null; if (r.po) { po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(r.po, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' }; await inv2PoReal(db, [po]); if (po.st === 'cancel' || po.st === 'received') return { ok: false, error: 'این سفارش خرید ' + (po.st === 'cancel' ? 'لغو شده' : 'کامل دریافت شده') + ' است.' }; }
   const supId = po ? po.sup : r.sup; const sup = supId ? await inv2Sup(db, supId) : null; if (supId && !sup) return { ok: false, error: 'تأمین‌کننده پیدا نشد.' };
   const invNo = tcut(r.inv, 40);
   if (invNo && sup && !r.again && await db.prepare(`SELECT id FROM inv_moves WHERE type='in' AND sup=? AND inv=? LIMIT 1`).bind(sup.id, invNo).first()) return { ok: false, dup: 1, error: 'این شماره فاکتور برای این تأمین‌کننده قبلاً ثبت شده است.' };
@@ -229,6 +231,12 @@ function poLinesGot(L) {
 async function inv2PoLines(db, id) {
   return poLinesGot((await db.prepare(`SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(id).all()).results);
 }
+/* an order stored as received whose lines still wait for goods (closed too early by an older version) is partly received; nobody closes an order by hand, only «لغو» */
+const INV2_PO_SHORT = "st='received' AND EXISTS (SELECT 1 FROM inv_po_line l WHERE l.po=inv_po.id GROUP BY l.item HAVING SUM(l.qty)>COALESCE((SELECT SUM(m.delta) FROM inv_moves m WHERE m.po=inv_po.id AND m.item=l.item AND m.type='in'),0))";
+async function inv2PoReal(db, P) {
+  if (P.some(p => p.st === 'received')) { const S = new Set((await db.prepare('SELECT id FROM inv_po WHERE ' + INV2_PO_SHORT).all()).results.map(x => x.id)); P.forEach(p => { if (S.has(p.id)) p.st = 'partial'; }); }
+  return P;
+}
 async function inv2PoSt(db, id) {
   const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(id).first(); if (!po || po.st === 'cancel') return;
   const L = await inv2PoLines(db, id);
@@ -238,13 +246,13 @@ async function inv2PoSt(db, id) {
 }
 async function invPo(db, req, role) {
   const op = String(req.op || 'list');
-  if (op === 'list') { const L = (await db.prepare(`SELECT * FROM inv_po WHERE st IN ('open','partial') OR day>=? ORDER BY no DESC LIMIT 300`).bind(addDays(-120)).all()).results; return { ok: true, items: L }; }
+  if (op === 'list') { const L = (await db.prepare(`SELECT * FROM inv_po WHERE st IN ('open','partial') OR day>=? OR (${INV2_PO_SHORT}) ORDER BY no DESC LIMIT 300`).bind(addDays(-120)).all()).results; return { ok: true, items: await inv2PoReal(db, L) }; }
   if (op === 'get') { const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(req.id, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' };
-    const L = await inv2PoLines(db, po.id);
+    const L = await inv2PoLines(db, po.id); await inv2PoReal(db, [po]);
     return { ok: true, po, lines: L }; }
   if (role !== 'inventory') return { ok: false, error: 'ثبت سفارش خرید فقط با ورود انباردار ممکن است.' };
   if (op === 'cancel') { const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(req.id, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' };
-    if (po.st === 'received') return { ok: false, error: 'سفارش کامل دریافت شده و لغو نمی‌شود.' };
+    await inv2PoReal(db, [po]); if (po.st === 'received') return { ok: false, error: 'سفارش کامل دریافت شده و لغو نمی‌شود.' };
     await db.prepare(`UPDATE inv_po SET st='cancel', note=? WHERE id=?`).bind(tcut((po.note ? po.note + ' — ' : '') + 'لغو: ' + tcut(req.note, 120), 300), po.id).run(); return { ok: true, id: po.id }; }
   if (op !== 'new') return { ok: false, error: 'عملیات نامعتبر' };
   const x = req.po && typeof req.po === 'object' ? req.po : {}, L = Array.isArray(x.lines) ? x.lines : [];
