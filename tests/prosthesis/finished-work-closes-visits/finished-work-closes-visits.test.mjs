@@ -40,6 +40,13 @@ await part('delivery beside a later implant', async () => {
   if (p0.stage !== 'deliv') await stage(id, 'deliv'); const r = await ps(id, 'deliv', { UR6: 'a' });
   ok(r.ok && L().length === 1 && set(id, 'impr').some(a => a.task === x.id), 'the impression and visit of the implant not delivered yet stay', [r, pros(id).stage, open(id), set(id)]);
 });
+await part('a later implant past its impression', async () => {
+  const n = 'دو کار ۲', id = await mk(n, ['UR6'], 110); await stage(id, 'impr'); await ps(id, 'impr', { UR6: 'a' }); await again(id, n); await h.must('surgery', 'surgSave', sess(id, n, ['LR6'], { ht: 'heal' })); await disch(id); await h.travel(120);
+  await stage(id, 'deliv'); await m61(id, 'ts', { ts: { UR6: 'deliv', LR6: 'tryin' } }); const v = await book(id, n, 'tryin', day(4)); let r = await ps(id, 'deliv', { UR6: 'a' });
+  ok(r.ok && pros(id).stage === 'done' && ap(v).st === 'set', 'the first crown is delivered: the test visit of the other tooth stays', [r, ap(v)]);
+  await h.travel(4); await answer(v, 'done'); const w = await book(id, n, 'deliv', day(7)); await m61(id, 'next', { st: 'tryin', days: 3 }); r = await ps(id, 'deliv', { LR6: 'a' });
+  ok(r.ok && ap(w).st === 'cancel' && !open(id, 'reno').length && /دیگر لازم نبود و لغو شد/.test(log(id)), 'its own delivery, in a case already done, closes its visit and task', [r, ap(w), open(id)]);
+});
 await part('repair after the delivery', async () => {
   for (const op of ['rfix', 'rlab']) { const n = 'ترمیم ' + op, id = await mk(n); await stage(id, 'deliv'); await ps(id, 'deliv', { UR6: 'a' }); await h.must('doctor', 'prosAct', { id, op: 'repair', kind: 'screw', note: 'م', by, sendId: uuid() });
     const v = await book(id, n, 'rpr', day(4), open(id, 'repair')[0].id); const r = await act(id, op); ok(r.ok && ap(v).st === 'cancel' && !open(id, 'repair').length && !open(id, 'reno', 'rpr').length, op + ': the repair visit booked for later is cancelled', [r.error, ap(v), open(id)]); }
@@ -72,6 +79,11 @@ await part('next step with the visit already booked', async () => {
   r = await m61(id, 'next', { st: 'deliv', day: day(14) }); const t = open(id, 'reno', 'deliv'); ok(r.has === day(5) && t.length === 1 && /از قبل دارد؛ جابه‌جا شود/.test(t[0].note), 'the doctor wants it later: the task names the visit to move', [r, t]);
   r = await m61(id, 'next', { st: 'tryin', day: day(2) }); ok(!r.has && open(id, 'reno', 'tryin').length === 1 && !open(id, 'reno', 'deliv').length, 'another kind of visit covers nothing', [r, open(id)]);
 });
+await part('next impression beside the booked impression of a later implant', async () => {
+  const n = 'دو قالب', id = await mk(n, ['UR6'], 110); await again(id, n); await h.must('surgery', 'surgSave', sess(id, n, ['LR6'], { ht: 'heal' })); await disch(id);
+  const v = await book(id, n, 'impr', day(90), open(id, 'impr').find(t => t.info === 'LR6').id); await stage(id, 'impr'); const r = await m61(id, 'next', { st: 'impr', days: 14 });
+  ok(r.ok && !r.has && open(id, 'reno', 'impr').length === 1 && ap(v).st === 'set', "the other tooth's visit does not stand for this one", [r, open(id)]);
+});
 await part('held impression', async () => {
   const run = async (n, deliver) => { const id = await mk(n, ['UR6'], 60, { ht: 'heal' }); await again(id, n); await h.must('surgery', 'surgSave', sess(id, n, ['LR6'], { ht: 'heal', finish: false })); if (!h.sql(`select v from kv where k='m53impr:${id}'`).length) throw new Error('not held');
     await h.travel(100); if (deliver) { await stage(id, 'deliv'); const r = await ps(id, 'deliv', { UR6: 'a', LR6: 'a' }); if (!r.ok || pros(id).stage !== 'done') throw new Error('deliv ' + JSON.stringify([r, pros(id).stage])); } await h.must('staff', 'surgStop', { id, note: 'ادامه نمی‌دهد', by: 'م', sendId: uuid() }); return id; };
@@ -91,6 +103,11 @@ await part('surgery session repeated after an interrupted answer', async () => {
   h.sql(`delete from kv where k='m53impr:${j}'`); h.sql(`insert into tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) values ('${uuid()}','${j}','${m}','','impr','${t0.due}',0,'','','','${new Date().toISOString()}','UR6')`);
   r = await h.call('surgery', 'surgSave', p); ok(r.ok && r.finished === false && S(j).sessions.length === 2, 'the same for a session that is not the last', r); ok(!open(j, 'impr').some(t => t.info.includes('UR6')) && h.sql(`select v from kv where k='m53impr:${j}'`).length === 1, 'the part the interruption left out (the held impression) is done', [held, open(j)]);
   const e = await h.call('surgery', 'surgSave', sess(j, m, ['UL6'])); ok(e.ok === false, 'another session of a patient who is not in the surgery list is still refused', e);
+});
+await part('the last surgery session sent again days later', async () => {
+  const n = 'ارسال دیر', id = await h.add(n); await toSurg(id, n); const q = sess(id, n, ['UR6']); await h.must('surgery', 'surgSave', q); await disch(id); await h.travel(2);
+  await h.must('staff', 'apptSave', { appt: { plan: id, name: n, phone: '09131234567', day: day(10), time: '09:00', dur: '60', kind: 'surg', doc: 'د', note: '', by: 'م', onl: '0' }, aid: '', task: '', force: 1, sendId: uuid() }); const v = set(id, 'surg')[0].id;
+  for (const cut of [1, 0]) { if (cut) h.sql(`update kv set v='{"pending":1}', t=0 where k='sid:surgSave:${q.sendId}'`); const r = await h.call('surgery', 'surgSave', q); ok(r.ok && ap(v).st === 'set', 'a surgery visit booked since stays' + (cut ? ' (interrupted answer)' : ''), [r, ap(v)]); }
 });
 const errs = h.log().split('\n').filter(l => /TypeError|ReferenceError|SQLITE/i.test(l)); ok(!errs.length, 'no server errors', errs.slice(0, 3));
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
