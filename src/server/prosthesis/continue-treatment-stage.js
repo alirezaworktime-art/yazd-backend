@@ -79,8 +79,10 @@ async function m61(db, req, role) {
     if (req.day && !isDay(req.day)) return { ok: false, error: 'تاریخ مرحله‌ی بعد درست نیست.' };
     const days = Math.max(0, Math.min(400, parseInt(toEnD(req.days), 10) || 0)), day = isDay(req.day) ? req.day : addDays(days || 14);
     pr.nxt = { st, day, at: now, by, note: tcut(req.note, 200) };
-    /* the same visit is already booked for an hour: on or after the doctor's date it is this step; earlier, the task asks reception to move it */
-    const B = (await db.prepare(`SELECT day FROM appts WHERE plan=? AND st='set' AND kind=? AND day>? AND COALESCE(time,'')<>'' ORDER BY day`).bind(o.id, M61_AK[st], tehranDay()).all()).results.map(x => x.day), cov = B.find(d => d >= day), has = cov || B[B.length - 1] || '';
+    /* the same visit is already booked for an hour: on or after the doctor's date it is this step; earlier, the task asks reception to move it.
+       An impression visit booked for some teeth only (a later implant) is not the impression of the others */
+    const ts = m61Ts(pr, m61Live(o, pr)), W = Object.keys(ts).filter(k => P.indexOf(ts[k]) <= P.indexOf('impr')), mine = x => { const T = teethOf(x.info).filter(k => /^[UL][RL][1-8]$/.test(k)); return st !== 'impr' || !T.length || W.every(k => T.includes(k)); };
+    const B = (await db.prepare(`SELECT a.day, t.info FROM appts a LEFT JOIN tasks t ON t.id=a.task AND t.kind='impr' WHERE a.plan=? AND a.st='set' AND a.kind=? AND a.day>? AND COALESCE(a.time,'')<>'' ORDER BY a.day`).bind(o.id, M61_AK[st], tehranDay()).all()).results.filter(mine).map(x => x.day), cov = B.find(d => d >= day), has = cov || B[B.length - 1] || '';
     await m61Task(db, o, day, cov ? '' : M61_AK[st], 'مرحله‌ی بعد پروتز: ' + M61_NL[st] + (has ? ' — نوبت ' + pr2J(has) + ' از قبل دارد؛ جابه‌جا شود' : '') + (req.note ? ' — ' + tcut(req.note, 200) : ''), by);
     await save('مرحله‌ی بعد: ' + M61_NL[st] + ' — ' + pr2J(day));
     return Object.assign({ ok: true, nxt: pr.nxt }, has ? { has } : {});
