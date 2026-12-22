@@ -2,14 +2,14 @@
 // The consigned units keep their supplier and price, a debt already recorded on either item does not change (another supplier or price: refused, nothing
 // written), and what is still to come — the rest of open orders, open loans — lands on the listed item.
 // Run: node scripts/run-test.mjs tests/inventory/brand-merge-carries-consigned-orders-loans/brand-merge-carries-consigned-orders-loans.test.mjs
-import { start } from '../../harness/audit/A.mjs';
+import { DatabaseSync } from 'node:sqlite'; import { start } from '../../harness/audit/A.mjs';
 let bad = 0; const J = x => JSON.stringify(x).slice(0, 600);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const h = await start();
 try {
   const I = (a, b) => h.must('inventory', a, Object.assign({ by: 'انبار' }, b)), i3 = (op, b) => I('inv3', Object.assign({ op }, b));
-  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10'], h: [] }] } });
-  const cat = (await I('invCat', { op: 'list' })).cat, T = cat.slice(0, 4); ok(T.length === 4, 'the surgery list has fixtures', cat.length);
+  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10', '12', '14'], h: [] }] } });
+  const cat = (await I('invCat', { op: 'list' })).cat, T = cat.slice(0, 7); ok(T.length === 7, 'the surgery list has fixtures', cat.length);
   const sup = async n => (await I('invSup', { s: { name: n } })).id, A = await sup('تأمین الف'), B = await sup('تأمین ب');
   const mk = async (spec, n = 1) => (await I('invRecv', { r: { day: h.today(), lines: [{ spec: { kind: 'fix', ...spec }, n, price: 1000000 }] } })).id;
   const old = k => ({ b: 'OldBrand' + k, sys: '', d: T[k].d, l: T[k].l }), lst = k => ({ b: T[k].b, sys: T[k].sys, d: T[k].d, l: T[k].l });
@@ -33,6 +33,9 @@ try {
     await i3('cset', { item: t, n: 2, price: 500000 }); r = await map(o, 1); const y = await row(t); ok(r.ok && y.cq === 3 && y.sup === 'تأمین الف' && y.price === 700000, 'after settling it merges with the new supplier and price', [r, y]); }
   { const o = await mk(old(2)), t = await mk(lst(2)); await i3('cin', { item: t, n: 2, sup: A, price: 500000 }); await i3('cin', { item: o, n: 2, sup: A, price: 700000 }); let r = await map(o, 2); ok(r.ok === false, 'same supplier, another price: refused', r);
     await i3('cin', { item: t, n: 1, sup: A, price: 700000 }); r = await map(o, 2); const y = await row(t); ok(r.ok && y.cq === 5 && y.price === 700000, 'same supplier and price: merged', [r, y]); }
+  { const o = await mk(old(4)), t = await mk(lst(4)); await use(t, 1); await i3('cin', { item: t, n: 2, sup: A }); await use(t, 2); await i3('cin', { item: o, n: 3, sup: A, price: 700000 }); let r = await map(o, 4); const x = await row(t);
+    ok(r.ok === false && x.owed === 2 && x.val === 0, 'an open debt recorded without a price does not get the price of the merged units: refused', [r, x]);
+    await i3('cset', { item: t, n: 2, price: 600000 }); r = await map(o, 4); const y = await row(t); ok(r.ok && y.cq === 3 && y.price === 700000 && y.owed === 0, 'after settling it merges', [r, y]); }
   /* 3) open orders and loans */
   { const o = await mk(old(3), 10), t = await mk(lst(3)), po = async lines => (await I('invPo', { op: 'new', po: { sup: A, lines } })).id, get = async id => { const g = await I('invPo', { op: 'get', id }); return g.po.st + ' ' + g.lines.map(l => (l.item === o ? 'old' : l.item === t ? 'new' : '?') + l.qty + '/' + l.got + '@' + l.price).join(' ') };
     const recv = (id, item, n) => I('invRecv', { r: { po: id, day: h.today(), lines: [{ item, n, price: 1000000 }] } });
@@ -47,5 +50,14 @@ try {
     const s = await i3('loanret', { id: l1 }); ok(s.st === 'closed' && q(t).qty === q0 + 14, 'the orders and the returned loan are on the listed item', [s, q(t), q0]);
     ok(q(o).qty === 0 && q(o).act === 0 && !(await I('invCat', { op: 'list' })).orphans.some(x => x.id === o), 'the old item stays empty and hidden', q(o));
     ok(bal(o) === 0 && bal(t) === q(t).qty, 'the stock rows of both items add up to their stock', [bal(o), bal(t)]); }
+  { const o = await mk(old(5)), t = await mk(lst(5)), po = async lines => (await I('invPo', { op: 'new', po: { sup: A, lines } })).id, st = async id => (await I('invPo', { op: 'get', id })).po.st;
+    const recv = (id, item, n) => h.call('inventory', 'invRecv', { r: { po: id, day: h.today(), lines: [{ item, n, price: 1000000 }] }, by: 'انبار' });
+    const p1 = await po([{ item: t, n: 2 }, { item: o, n: 5 }]), p2 = await po([{ item: o, n: 5 }]); await recv(p1, t, 7); await recv(p2, o, 2); await map(o, 5);
+    ok(await st(p1) === 'received', 'an excess of the listed item covers the moved line: the order closes', await st(p1));
+    const m0 = h.sql('select count(*) n from inv_moves')[0].n, r = await recv(p2, o, 3); ok(r.ok === false && /یکی شده/.test(r.error) && q(o).act === 0 && h.sql('select count(*) n from inv_moves')[0].n === m0, 'a receipt form opened before the merge: refused, the old item stays hidden', [r, q(o)]);
+    ok((await recv(p2, t, 3)).ok && await st(p2) === 'received', 'opened again it is recorded and closes the order', await st(p2)); }
+  /* an old order still waiting for an item merged before orders followed the merge can be received */
+  { const o = await mk(old(6)), id = (await I('invPo', { op: 'new', po: { sup: A, lines: [{ item: o, n: 2 }] } })).id; const d = new DatabaseSync(h.sql('pragma database_list')[0].file); d.exec("update inv_items set act=0 where id='" + o + "'"); d.close();
+    const r = await h.call('inventory', 'invRecv', { r: { po: id, day: h.today(), lines: [{ item: o, n: 2, price: 1000000 }] }, by: 'انبار' }); ok(r.ok && (await I('invPo', { op: 'get', id })).po.st === 'received', 'a hidden item that is still on the order is received', r); }
 } catch (e) { bad++; console.log('FAIL ' + (e.stack || e)) } finally { h.stop() }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -168,6 +168,9 @@ async function invRecv(db, req) {
     else if (x.spec) { const o = invSpec(x.spec), e = invValid(o); if (e) return { ok: false, error: row + e }; P.push({ spec: x.spec, n, price }); }
     else return { ok: false, error: row + 'قلم را انتخاب کنید.' };
   }
+  /* a receipt form opened before the item was merged into the surgery list (invCat map): the order waits for the listed item now */
+  if (po && P.some(p => p.it && p.it.act === 0)) { const W = (await inv2PoLines(db, po.id)).filter(l => l.got < l.qty).map(l => l.item);
+    const k = P.findIndex(p => p.it && p.it.act === 0 && !W.includes(p.it.id)); if (k >= 0) return { ok: false, error: 'ردیف ' + (k + 1) + ': این قلم با فهرست جراحی یکی شده است. «دریافت کالا» را از فهرست سفارش‌ها دوباره باز کنید.' }; }
   for (const p of P) if (!p.it) p.it = await invFind(db, p.spec);
   const FC = await inv2FcMap(db), S = {}, ops = [], meta = { by: req.by, note: r.note, sup: sup ? sup.id : null, inv: invNo || null, day, po: po ? po.id : null };
   for (const p of P) ops.push(...inv2InOps(db, S, p.it, p.n, p.price, FC, meta));
@@ -217,9 +220,12 @@ function poLinesGot(L) {
   L.forEach(l => { l.got = --n[l.item] ? Math.min(l.qty, left[l.item]) : left[l.item]; left[l.item] -= l.got; });
   return L;
 }
+async function inv2PoLines(db, id) {
+  return poLinesGot((await db.prepare(`SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(id).all()).results);
+}
 async function inv2PoSt(db, id) {
   const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(id).first(); if (!po || po.st === 'cancel') return;
-  const L = poLinesGot((await db.prepare(`SELECT l.item, l.qty, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(id).all()).results);
+  const L = await inv2PoLines(db, id);
   const any = await db.prepare(`SELECT COUNT(*) n FROM inv_moves WHERE po=? AND type='in'`).bind(id).first();
   const st = L.length && L.every(l => l.got >= l.qty) ? 'received' : (any && any.n ? 'partial' : 'open');
   if (st !== po.st) await db.prepare('UPDATE inv_po SET st=? WHERE id=?').bind(st, id).run();
@@ -228,7 +234,7 @@ async function invPo(db, req, role) {
   const op = String(req.op || 'list');
   if (op === 'list') { const L = (await db.prepare(`SELECT * FROM inv_po WHERE st IN ('open','partial') OR day>=? ORDER BY no DESC LIMIT 300`).bind(addDays(-120)).all()).results; return { ok: true, items: L }; }
   if (op === 'get') { const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(req.id, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' };
-    const L = poLinesGot((await db.prepare(`SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(po.id).all()).results);
+    const L = await inv2PoLines(db, po.id);
     return { ok: true, po, lines: L }; }
   if (role !== 'inventory') return { ok: false, error: 'ثبت سفارش خرید فقط با ورود انباردار ممکن است.' };
   if (op === 'cancel') { const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(req.id, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' };
