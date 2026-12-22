@@ -24,7 +24,7 @@ try {
     s = await p.evaluate(id => ({ open: !document.getElementById('arbSh').hidden, title: document.querySelector('#arbSh h3').textContent, t: ARB.p && ARB.p.t, other: ARB.p && ARB.p.lid !== id, n: A6.lines.filter(l => l.k === 'imp').length, fp: a6L(id).fp, f: !!a6L(id).imp.UR6.f }), id1);
     ok(s.open && /فیکسچر دوم/.test(s.title) && s.t === 'UR6' && s.other && s.n === 2 && s.fp === 0 && s.f, tag + ': «ثبت» keeps the failed fixture and opens the window of the second fixture in a new row', s);
     await setFix(p, 'Root', '5', '11'); await p.click('#arbOk'); await W(400);
-    s = await p.evaluate(id => { const l = a6L(id), c = m44b.comp(l, 'UR6'); return { c: c && { day: c.day === l.day, doc: c.doc === l.doc, teeth: c.teeth, imp: c.imp.UR6 }, amt1: arbAmt(l), amt2: c && arbAmt(c), note: !!document.querySelector('.m44bn'), tag: [...document.querySelectorAll(`[data-arbt="UR6"][data-l="${id}"]`)].map(x => x.textContent).join(' '), wide: document.documentElement.scrollWidth <= innerWidth + 2 } }, id1);
+    s = await p.evaluate(id => { const l = a6L(id), c = secondFixtureLine(l, 'UR6'); return { c: c && { day: c.day === l.day, doc: c.doc === l.doc, teeth: c.teeth, imp: c.imp.UR6 }, amt1: arbAmt(l), amt2: c && arbAmt(c), note: !!document.querySelector('.m44bn'), tag: [...document.querySelectorAll(`[data-arbt="UR6"][data-l="${id}"]`)].map(x => x.textContent).join(' '), wide: document.documentElement.scrollWidth <= innerWidth + 2 } }, id1);
     ok(s.c && s.c.day && s.c.doc && s.c.teeth.join() === 'UR6' && s.c.imp.b === 'Root' && s.c.imp.d === '5' && !s.c.imp.f, tag + ': second row has the same date and doctor, tooth UR6 with its own brand and size', s.c);
     ok(s.amt1 === 10000000 && s.amt2 === 21000000 && s.note && /فیکسچر دوم/.test(s.tag) && s.wide, tag + ': failed fixture not charged (0), UR5 at the Korean tariff, second fixture at the Root tariff; both rows are labelled', s);
     // reopening the failed tooth: «بله» is remembered; no third row
@@ -41,7 +41,7 @@ try {
       ok(r.ok, 'the rows built by the page are accepted by the server', r); const d = diff(S0, stock());
       ok(d['IZEN/4/10'] === -2 && d['Root/5/11'] === -1 && d['IZEN/4/8'] === -1 && Object.keys(d).length === 3, 'store: failed fixtures and the second fixture each leave their own item', d);
       const tot = h.sql(`select total from plans where id='${r.id}'`)[0].total; ok(tot === 31000000, 'file total: 10,000,000 (UR5) + 21,000,000 (second fixture); failed ones 0', tot);
-      const back = await p.evaluate(async id => { const j = await api('get', { id }); const S = a6From(j); A6 = Object.assign(A6, { lines: S.lines }); const I = S.lines.filter(l => l.k === 'imp'); const f = I.find(l => (l.imp.UR6 || {}).f), c = f && m44b.comp(f, 'UR6'); return { n: I.length, f: !!f, c: c && c.imp.UR6.b, tw: c ? m44b.twins(c) : [] } }, r.id);
+      const back = await p.evaluate(async id => { const j = await api('get', { id }); const S = a6From(j); A6 = Object.assign(A6, { lines: S.lines }); const I = S.lines.filter(l => l.k === 'imp'); const f = I.find(l => (l.imp.UR6 || {}).f), c = f && secondFixtureLine(f, 'UR6'); return { n: I.length, f: !!f, c: c && c.imp.UR6.b, tw: c ? teethAsSecondFixture(c) : [] } }, r.id);
       ok(back.n === 2 && back.f && back.c === 'Root' && back.tw.join() === 'UR6', 'reopened file: two rows, the second fixture is recognised again', back) }
     await p.context().close(); }
 } catch (e) { console.log('ERR', e.message.slice(0, 600)); bad++ }

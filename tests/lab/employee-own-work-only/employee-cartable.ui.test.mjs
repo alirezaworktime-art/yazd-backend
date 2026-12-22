@@ -20,7 +20,7 @@ const names = p => p.evaluate(() => [...document.querySelectorAll('#lbList .m36c
 const vis = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return !!e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none' }, sel);
 try {
   let { p, c } = await login(P.A, 1366); await W(800);
-  ok(await p.evaluate(() => document.body.classList.contains('m40plain') && m40.plain()), 'employee: the limited cartable is on');
+  ok(await p.evaluate(() => document.body.classList.contains('m40plain') && isPlainLabEmployee()), 'employee: the limited cartable is on');
   ok(!(await vis(p, '#l5Nav')) && !(await vis(p, '#l4Fab')) && !(await vis(p, '#m39tabs')), 'no side menu, no «کار جدید / جست‌وجو» buttons, no group tiles');
   let T = await tiles(p); ok(T.join() === 'برای من آمده=۲*,نیمه‌تمام=۰,تمام‌کرده‌ام=۰', 'three tiles with their counts', T);
   let N = await names(p); ok(N.length === 2 && N.every(n => /نمونه (یک|دو)/.test(n)), 'only the two orders referred to him are listed', N);

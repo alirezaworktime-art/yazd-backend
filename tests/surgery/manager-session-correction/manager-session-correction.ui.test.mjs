@@ -23,7 +23,7 @@ try {
     const P = plan(id), e = P.sg.sessions[0].edited; ok(e && e.mgr === 1 && P.n === 1 && P.queue === P1.queue && P.sg.finished === P1.sg.finished, tag + ': saved as a manager correction; flow and «finished» unchanged', { e, q: P.queue });
     ok(P.sg.actual === P1.sg.actual && P.settle === P1.settle, tag + ': the amount computed in the manager\'s browser equals what was recorded → nothing to settle', { a: P.sg.actual, a1: P1.sg.actual, s: P.settle });
     ok(stock() === S1 && tsig(id) === T1, tag + ': stock and follow-ups unchanged');
-    const af = await p.evaluate(() => ({ surg: !document.getElementById('viewSurg').hidden, file: !document.getElementById('pfSheet').hidden, edit: !!window.m43b.state().edit, finDis: document.getElementById('sg_fin').disabled })); ok(!af.surg && af.file && !af.edit && !af.finDis, tag + ': back to the patient file; the sheet locks are released', af);
+    const af = await p.evaluate(() => ({ surg: !document.getElementById('viewSurg').hidden, file: !document.getElementById('pfSheet').hidden, edit: !!surgerySessionCorrection.edit, finDis: document.getElementById('sg_fin').disabled })); ok(!af.surg && af.file && !af.edit && !af.finDis, tag + ': back to the patient file; the sheet locks are released', af);
     await p.context().close(); }
   let p = await login('consultant'); await p.evaluate(({ id }) => openFile(id, 'x'), { id }); await W(1500); ok(await p.evaluate(() => !document.querySelector('#pfActs [data-m43bfix]')), 'other roles do not get the button'); await p.context().close();
 } catch (e) { console.log('ERR', e.message.slice(0, 400)); bad++ }

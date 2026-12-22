@@ -26,7 +26,7 @@ try {
   const a0 = sg(id).actual, u0 = unc(id); ok(u0.length === 1 && u0[0].q === 6, 'before: «آنکاوری» × 6 (every base, no ucv)', u0);
   /* the manager corrects only the surgeon's name */
   const p = await login('manager'); await p.evaluate(i => openFile(i, 'x'), id); await W(1800); await p.click('#pfActs [data-m43bfix]'); await W(2800);
-  let s = await p.evaluate(() => ({ edit: !!window.m43b.state().edit, ucv: SURG.ucv, by: $('sg_by').value }));
+  let s = await p.evaluate(() => ({ edit: !!surgerySessionCorrection.edit, ucv: SURG.ucv, by: $('sg_by').value }));
   ok(s.edit && s.ucv === 0, 'the correction sheet keeps the session\'s old uncovery rule (ucv 0)', s);
   await p.evaluate(() => { $('sg_by').value = 'دکتر اصلاح‌شده'; }); await p.click('#sgSave'); await W(800);
   s = await p.evaluate(() => ({ rev: !$('sgRev').hidden, msg: $('sgMsg').textContent, ses: SGP && SGP.ses ? { ucv: SGP.ses.ucv, by: SGP.ses.by } : null }));

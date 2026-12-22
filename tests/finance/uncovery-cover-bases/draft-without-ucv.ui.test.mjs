@@ -26,18 +26,18 @@ try {
   const A0 = await mk('بیمار پیش‌نویس قدیمی', false), A1 = await mk('بیمار پیش‌نویس تازه', true), B0 = await mk('بیمار ویرایش قدیمی', false), B1 = await mk('بیمار ویرایش تازه', true);
   const pm = await login('manager'); await oldPage(pm);
   for (const [id, want] of [[A0, 0], [A1, 1]]) { await pm.evaluate(i => openFile(i, 'x'), id); await W(1800); await pm.click('#pfActs [data-m43bfix]'); await W(2800);
-    const s = await pm.evaluate(() => ({ edit: !!window.m43b.state().edit, ucv: SURG.ucv })); ok(s.edit && s.ucv === want, 'manager correction, draft without ucv: the session\'s own rule (' + want + ')', s);
+    const s = await pm.evaluate(() => ({ edit: !!surgerySessionCorrection.edit, ucv: SURG.ucv })); ok(s.edit && s.ucv === want, 'manager correction, draft without ucv: the session\'s own rule (' + want + ')', s);
     await pm.evaluate(() => show('queue')); await W(600); }
   await pm.context().close();
   const ps = await login('surgery'); await oldPage(ps);
-  for (const [id, want] of [[B0, 0], [B1, 1]]) { await ps.evaluate(i => window.m42d.startEdit(i, 1), id); await W(2800);
-    const s = await ps.evaluate(() => ({ edit: !!window.m42d.state().edit, ucv: SURG.ucv })); ok(s.edit && s.ucv === want, 'same-day edit, draft without ucv: the session\'s own rule (' + want + ')', s);
+  for (const [id, want] of [[B0, 0], [B1, 1]]) { await ps.evaluate(i => editSameDaySession(i, 1), id); await W(2800);
+    const s = await ps.evaluate(() => ({ edit: !!sameDaySessions.edit, ucv: SURG.ucv })); ok(s.edit && s.ucv === want, 'same-day edit, draft without ucv: the session\'s own rule (' + want + ')', s);
     await ps.evaluate(() => show('queue')); await W(600); }
   /* a new session's draft without ucv takes 1 */
   const n2 = 'بیمار جلسه‌ی تازه‌ی پیش‌نویس', id2 = await h.add(n2); await h.plan(id2, n2); await h.confirm(id2, n2, 'book'); const tk2 = h.tasks(id2).find(t => t.kind === 'book'); await h.appt(id2, n2, 'surg', h.today(), tk2.id); await h.must('consultant', 'payAdd', { id: id2, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: T(id2), by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: id2 });
   await ps.evaluate(id => { localStorage.setItem(SGDK(id), JSON.stringify({ d: jalali(new Date()).slash, n: 0, s: {}, imp: {}, unc: 3 })); }, id2);
   await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id2); await W(2500);
-  const s = await ps.evaluate(() => ({ ucv: SURG.ucv, edit: !!window.m42d.state().edit })); ok(s.ucv === 1 && !s.edit, 'a new session\'s draft without ucv takes 1', s);
+  const s = await ps.evaluate(() => ({ ucv: SURG.ucv, edit: !!sameDaySessions.edit })); ok(s.ucv === 1 && !s.edit, 'a new session\'s draft without ucv takes 1', s);
   await ps.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

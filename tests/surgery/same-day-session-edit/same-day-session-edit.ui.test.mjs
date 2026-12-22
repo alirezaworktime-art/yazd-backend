@@ -17,11 +17,11 @@ try {
     let p = await login('surgery', vw, vh); await p.evaluate(() => goTile('surg')); await W(1200);
     let bx = await boxSt(p); ok(bx.vis && bx.rows.length === 1 && /بیمار ویرایش/.test(bx.rows[0]) && /ویرایش جلسه/.test(bx.rows[0]) && bx.wide, tag + ': the surgery tile lists today\'s recorded session with «ویرایش جلسه»', bx); if (tag === 'phone') await p.screenshot({ path: 'list-phone.png' });
     await p.click('[data-m42de]'); await W(2500);
-    let s = await p.evaluate(() => ({ view: !document.getElementById('viewSurg').hidden, ban: (document.getElementById('m42dBan') || {}).textContent || '', title: document.getElementById('sgName').textContent, imp: Object.keys((SURG && SURG.imp) || {}).sort(), prev: SURG ? SURG.prev.length : -1, fin: document.getElementById('sg_fin').checked, edit: !!(window.m42d.state().edit), wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
+    let s = await p.evaluate(() => ({ view: !document.getElementById('viewSurg').hidden, ban: (document.getElementById('m42dBan') || {}).textContent || '', title: document.getElementById('sgName').textContent, imp: Object.keys((SURG && SURG.imp) || {}).sort(), prev: SURG ? SURG.prev.length : -1, fin: document.getElementById('sg_fin').checked, edit: !!(sameDaySessions.edit), wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
     ok(s.view && /در حال ویرایش جلسه/.test(s.ban) && /ویرایش/.test(s.title) && s.edit && s.wide, tag + ': the sheet opens in edit mode with the notice', s);
     ok(s.imp.join() === Object.keys(P1.sg.sessions[0].imp).sort().join() && s.prev === 0 && s.fin === false, tag + ': filled with the recorded implants; counted as session 1 again', s); if (tag === 'desktop') await p.screenshot({ path: 'edit-desktop.png' });
     if (tag === 'desktop') { // leave without saving: nothing changes
-      await p.evaluate(() => show('queue')); await W(1200); ok(stock() === S1 && plan(id).sg.sessions.length === 1 && !plan(id).sg.sessions[0].edited && await p.evaluate(() => !window.m42d.state().edit), 'leaving without «ثبت جلسه» changes nothing');
+      await p.evaluate(() => show('queue')); await W(1200); ok(stock() === S1 && plan(id).sg.sessions.length === 1 && !plan(id).sg.sessions[0].edited && await p.evaluate(() => !sameDaySessions.edit), 'leaving without «ثبت جلسه» changes nothing');
       await p.evaluate(() => goTile('surg')); await W(800); await p.click('[data-m42de]'); await W(2500); }
     // save → review → confirm
     await p.evaluate(() => { const bt = document.getElementById('sgSave'); bt.scrollIntoView(); bt.click() }); await W(1200);
@@ -30,10 +30,10 @@ try {
     const P = plan(id), e = P.sg.sessions[0].edited; ok(P.n === 1 && P.sg.sessions.length === 1 && e && e.c === (tag === 'desktop' ? 1 : 2), tag + ': confirmed → the session is replaced (marked edited)', { n: P.n, e });
     ok(JSON.stringify(P.sg.sessions[0].imp) === JSON.stringify(P1.sg.sessions[0].imp) && P.sg.actual === Number(P1.sg.planned) && P.queue === P1.queue, tag + ': same implants, the amount = the plan done as planned (rcm1: the recorded fixture lacked the 2 uncoveries; editing prices them like the plan), same place in the flow', { a: P.sg.actual, a1: P1.sg.actual, q: P.queue });
     ok(stock() === S1 && tsig(id) === T1, tag + ': stock and follow-ups unchanged by an edit without changes');
-    const after = await p.evaluate(() => ({ queue: !document.getElementById('viewQueue').hidden, edit: !!window.m42d.state().edit, err: [...document.querySelectorAll('.msg.err')].filter(x => x.offsetParent !== null).map(x => x.textContent).join('|') })); ok(after.queue && !after.edit && !after.err, tag + ': back on the cartable, edit mode off', after);
+    const after = await p.evaluate(() => ({ queue: !document.getElementById('viewQueue').hidden, edit: !!sameDaySessions.edit, err: [...document.querySelectorAll('.msg.err')].filter(x => x.offsetParent !== null).map(x => x.textContent).join('|') })); ok(after.queue && !after.edit && !after.err, tag + ': back on the cartable, edit mode off', after);
     // a normal new session is not turned into an edit
     await p.evaluate(() => { goTile('surg'); openSurg(QITEMS.find(q => q.name === 'بیمار منتظر')) }); await W(1500);
-    ok(await p.evaluate(() => !window.m42d.state().edit && !document.getElementById('m42dBan') && !/ویرایش/.test(document.getElementById('sgName').textContent)), tag + ': opening another patient is a normal new session');
+    ok(await p.evaluate(() => !sameDaySessions.edit && !document.getElementById('m42dBan') && !/ویرایش/.test(document.getElementById('sgName').textContent)), tag + ': opening another patient is a normal new session');
     await p.context().close(); }
   // finish through the edit
   let p = await login('surgery'); await p.evaluate(() => goTile('surg')); await W(1000); await p.click('[data-m42de]'); await W(2500); await p.evaluate(() => { document.getElementById('sg_fin').checked = true; document.getElementById('sgSave').click() }); await W(1200); await p.click('#srOk'); await W(3500);

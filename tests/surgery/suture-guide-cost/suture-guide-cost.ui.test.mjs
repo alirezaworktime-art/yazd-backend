@@ -21,7 +21,7 @@ try {
     await p.click('#m45Sut [data-m45sut="abs"]'); await W(150); s = await p.evaluate(() => ({ v: SURG.sut, fu: document.querySelector('#viewSurg [data-fu="suture"]').checked })); ok(s.v === 'abs' && !s.fu, tag + ': «جذبی» → «دو هفته بعد: کشیدن بخیه» is switched off', s);
     await p.click('#m45Sut [data-m45sut="non"]'); await W(150); s = await p.evaluate(() => ({ v: SURG.sut, fu: document.querySelector('#viewSurg [data-fu="suture"]').checked })); ok(s.v === 'non' && s.fu, tag + ': «غیرجذبی» → the suture follow-up is on again', s);
     await p.evaluate(() => document.querySelector('#sgPick2 [data-m45gd]').click()); await W(250); await p.click('#m45Gd [data-m45j="B"]'); await W(150); await p.click('#m45GdOk'); await W(300);
-    s = await p.evaluate(() => ({ row: m45a.gdRow(), chip: document.querySelector('#sgPick2 [data-m45gd]').textContent, oth: !!document.getElementById('m31Oth'), wide: document.documentElement.scrollWidth <= innerWidth + 2 }));
+    s = await p.evaluate(() => ({ row: surgicalGuideRow(), chip: document.querySelector('#sgPick2 [data-m45gd]').textContent, oth: !!document.getElementById('m31Oth'), wide: document.documentElement.scrollWidth <= innerWidth + 2 }));
     ok(s.row && s.row.t === 'سرجیکال گاید — هر دو فک' && /✓/.test(s.chip) && s.oth && s.wide, tag + ': guide for both jaws is written as a row of «سایر درمان‌ها»', s);
     if (tag === 'desktop') { await p.screenshot({ path: 'surg.png', fullPage: true }).catch(() => 0);
       await p.evaluate(() => { const bt = document.getElementById('sgSave'); bt.scrollIntoView(); bt.click() }); await W(1000); 
@@ -31,7 +31,7 @@ try {
       const pc = await login('consultant'); await pc.evaluate(({ id }) => openFile(id, 'x'), { id: id1 }); await W(2000); ok(await pc.evaluate(() => /بخیه‌ی غیرجذبی/.test((document.querySelector('#pfBody .tl .m45s') || {}).textContent || '')), 'desktop: the patient file shows the suture kind of the session'); await pc.context().close() }
     else { // second session of a patient: the same tooth again as «جدید»
       const k = await p.evaluate(() => { const prev = SURG.prev[0], k = Object.keys(prev.imp)[0], m = prev.imp[k]; SURG.s.imp.sel[k] = true; SURG.imp[k] = { b: m.b, sys: m.sys || '', g: m.g || '', d: m.d, l: m.l, ht: 'heal', hs: '', rs: 'new' }; renderSurg(); return k });
-      ok((await p.evaluate(() => m45a.dups().length)) === 1, 'phone: a tooth implanted in session 1 and recorded «جدید» again is noticed');
+      ok((await p.evaluate(() => repeatedImplants().length)) === 1, 'phone: a tooth implanted in session 1 and recorded «جدید» again is noticed');
       await p.evaluate(() => { const bt = document.getElementById('sgSave'); bt.scrollIntoView(); bt.click() }); await W(700); let t = await ask(p);
       ok(/قبلاً ایمپلنت گرفته/.test(t) && await p.evaluate(() => document.getElementById('sgRev').hidden), 'phone: «ثبت جلسه» asks before the review opens', t);
       await answer(p, /برمی‌گردم/); await W(400); ok(await p.evaluate(() => document.getElementById('sgRev').hidden), 'phone: «برمی‌گردم» stays on the sheet');
