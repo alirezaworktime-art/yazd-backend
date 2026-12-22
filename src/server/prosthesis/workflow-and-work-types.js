@@ -111,7 +111,7 @@ async function prosAct00__0(db, req) {
   } else if (op === 'reimp') {
     if (st !== 'fail') return { ok: false, error: 'شکست ایمپلنت برای این بیمار ثبت نشده است.' };
     pr.fail = pr.fail || {}; if (!pr.fail.removed) pr.fail.removed = now;
-    ops.push(closeTasks(db, o.id, ['pfail'], note || 'ایمپلنت برداشته شد'));
+    ops.push(...await p5PfailOps(db, o.id, pr, pr.fail.teeth || [], note || 'ایمپلنت برداشته شد')); /* another failed implant not removed yet keeps its task */
     if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(o.id).first())) ops.push(taskIns(db, o, 'book', td, 'reimp'));
     L('fail', 'ایمپلنت برداشته شد؛ نوبت کاشت دوباره' + (note ? ' — ' + note : ''));
     evt = ['ایمپلنت برداشته شد؛ نوبت کاشت دوباره', note];
@@ -195,7 +195,7 @@ async function pr2ApptDone__0(db, a, aid, doc) {
   const o = await getRow(db, a.plan); const pr = o ? parse(o.pros, null) : null;
   if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await m53UncHold(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; } /* audit2 #35 */
   const t = pr2Type(pr), st = pr.stage, by = doc || a.doc || 'ثبت نوبت';
-  if (a.kind === 'rmv') { if (st === 'fail') await prosAct0(db, { id: a.plan, op: 'reimp', by, note: 'نوبت برداشتن ایمپلنت انجام شد' }); return; }
+  if (a.kind === 'rmv') { if (st === 'fail') await prosAct0(db, { id: a.plan, op: 'reimp', teeth: await p5VisitTeeth(db, a.task), by, note: 'نوبت برداشتن ایمپلنت انجام شد' }); return; }
   if ((PR2_TEST.includes(st) || (st === 'done' && pr.repair && !pr.repair.lab)) && PR2_APK.includes(a.kind)) {
     pr.wait = { aid: String(aid || ''), day: tehranDay(), kind: a.kind };
     await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]); return;
