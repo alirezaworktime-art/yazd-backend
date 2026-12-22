@@ -50,7 +50,7 @@ async function finXlWork(db, req, role) {
 /* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's m43Apply only) prices every line with today's tables. */
-/* only: what the caller changed just now — { cd: 1 } the cash discount alone (no price is touched), { oth: a session's key } its typed «سایر خدمات» amounts */
+/* only: what the caller changed just now — { oth: a session's key } its typed «سایر خدمات» amounts */
 async function xlAuto(db, plan, day, by, reprice, restore, useTp, only) { /* td1 #15: useTp (the manager's rebuild button, td1Reshare) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
   try {
     await finInit(db); await xl3Init(db); await m1Init(db);
@@ -400,8 +400,8 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp, only) { /* td1
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
     /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — finInvSave's td2 part puts it back, never twice;
-       only the manager's rebuild (useTp) and a discount given or changed just now (only.cd, cashDiscountInvoices) let a recorded invoice without one get it (_cdRe); a re-pricing (m43, td2feeApply) keeps it as recorded */
-    const r = await finInvSave(db, { by: 'خودکار', _cdRe: !!(useTp || (only && only.cd)), inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - td2CdA(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
+       only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe; a discount given or changed just now: cashDiscountInvoices); a re-pricing (m43, td2feeApply) keeps it as recorded */
+    const r = await finInvSave(db, { by: 'خودکار', _cdRe: !!useTp, inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - td2CdA(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
     else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and finance/076); W8: never tied to the unit ledger below */
@@ -496,6 +496,7 @@ async function finHandle(db, req, role) {
   if (role === 'surgery' && a !== 'finXlWork' && a !== 'finCatalog') return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };
   if (!['staff', 'consultant', 'surgery', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };
   if (role === 'manager' && FIN_WRITE[a]) return { ok: false, error: 'ورود مدیر فقط برای دیدن گزارش‌هاست.' };
+  if (a === 'finXlForm' || a === 'finXlSheet') FIN_SYNC_AT = 0; /* they compare the payments of the day with the ledger: a payment recorded a moment ago must be posted first */
   if (FIN_READ[a] && a !== 'finCatalog' && a !== 'finSuggest') await finSync(db, false);
   switch (a) {
     case 'finSync': await finSync(db, true); return { ok: true };
