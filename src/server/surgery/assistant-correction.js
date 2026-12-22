@@ -48,6 +48,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   { const amt = v => { const x = Math.round(Number(toEnD(v))); return Number.isFinite(x) && x >= 0 && x <= 1e13; }, t = await db.prepare('SELECT total FROM plans WHERE id=?').bind(id).first();
     if (!D && (!amt(req.actual) || !(Number(t && t.total) > 0 || amt(req.planned)))) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' }; }
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
+  { const e = returnedHealingGuard(cs, n, D ? null : ses); if (e) return e; }
   const by = tcut(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
   /* the plan as it was before the session; what others changed since (settlement, prosthesis) is kept */
   const SKIP = ['sessions', 'actual', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];

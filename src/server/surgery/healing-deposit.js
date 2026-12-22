@@ -42,6 +42,12 @@ async function healingMarkGuard(db, req) { const rec = req && req.record; if (!r
   const o = await getRow(db, String(rec.id)); if (!o) return null; const sg = parse(o.surg, null);
   if (!sg || !(sg.sessions || []).some(x => x && x.hl != null && x.hl !== '' && td1HlN(x.hl) > 0)) return null;
   return healingMarkOf(parse(o.data, {}) || {}) === healingMarkOf(rec.data) ? null : { ok: false, error: HL_MARK_LOCKED }; }
+/* a corrected or removed session may not leave the file with fewer healings than were already returned: the returned ones came off the cost (sg.hlBack), so the
+   file would fall below the treatment. sg = the file as stored, n = the session, ses = its corrected form (null = removed). Returns an error or null. */
+function returnedHealingGuard(sg, n, ses) { const I = td1HlInfo(sg); if (!I.ret) return null;
+  const c = ses ? { hl: ses.hl, hlk: ses.hlk, imp: ses.imp } : null; if (c) cleanSessionHealing(c);
+  const left = td1HlInfo({ sessions: (sg.sessions || []).map((x, i) => i === n - 1 ? c : x) }).n;
+  return left < I.ret ? { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است؛ با این تغییر فقط ' + left + ' هیلینگ در پرونده می‌ماند. تعداد هیلینگ نباید کمتر از عودت‌شده‌ها باشد.' } : null; }
 /* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
    before that the healings are not owed yet, so taking them off would leave the file in credit */
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
