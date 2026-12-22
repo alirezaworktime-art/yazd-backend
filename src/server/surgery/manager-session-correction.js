@@ -6,10 +6,13 @@ const m43bBag = ses => { const B = []; for (const k of Object.keys((ses && ses.i
   if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? m44It(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); } /* m44a */
   if ((m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; }; /* fa1 F: each entry names its tooth (third element), for the reports that net give-backs (invNet) */
 /* the sheet of a recorded session replaces it and the surgery amount: refused when the surgery record is not the one the sheet was opened from
-   (seen: { a: the recorded amount, where the login sees it; s: the mark of every session }; an older page sends none) */
-const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => ((x && x.savedAt) || '') + '|' + ((x && x.edited && x.edited.at) || ''));
+   (seen: { a: the recorded amount, where the login sees it; s: the mark of every session: its save, its last correction and reception's last change of a
+   re-implant amount (rcmRedo) }; an older page sends none) */
+const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => { const r = Object.values((x && x.imp) || {}).map(m => (((m && m.rpLog) || []).slice(-1)[0] || {}).at || '').filter(Boolean).join(); return ((x && x.savedAt) || '') + '|' + ((x && x.edited && x.edited.at) || '') + (r ? '|' + r : ''); });
 const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.stringify(seen.s) === JSON.stringify(sessionMarks(sg.sessions)) && (seen.a == null || Number(seen.a) === (Number(sg.actual) || 0))) ? null
   : { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
+/* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (m42dEdit) */
+const surgFixMoved = (sg, n, x) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); };
 async function m43bFix(db, req, role) {
   /* td2 #10 (owner, 2026-12-17): each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
   if (role !== 'manager' && role !== 'surgery') return { ok: false, error: 'اصلاح جلسه‌ی جراحی با ورود پزشک (روز جراحی) یا مدیر است.' };
@@ -37,7 +40,7 @@ async function m43bFix(db, req, role) {
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...invMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(invBump(db));
   S[n - 1] = neu; const was = Number(sg.actual) || 0; sg.actual = actual;
-  if (actual !== was) sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + actual - was }); /* what the corrections of each session moved (m42dEdit) */
+  if (actual !== was) surgFixMoved(sg, n, actual - was);
   let settle = o.settle || '';
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnD(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }

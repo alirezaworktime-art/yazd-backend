@@ -56,7 +56,11 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   for (const k of Object.keys(cs)) if (!SKIP.includes(k) && J(cs[k]) !== J(as[k])) { ns = ns || { sessions: [] }; ns[k] = cs[k]; if (/settle/i.test(k)) keptSettle = true; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
   let moved = 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
-    for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0); if (Object.keys(fd).length) ns.fixd = fd;
+    for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
+    /* corrections made before fixd was kept: the rest of what the amount moved since this save is theirs, unless this session was corrected so too or the settlement counted it again */
+    { const c = sessionMarks(cs.sessions), a = sessionMarks(as.sessions), un = i => c[i] !== a[i] && !(cs.fixd || {})[i + 1], sum = x => Object.values(x || {}).reduce((t, v) => t + (Number(v) || 0), 0);
+      if (!un(n - 1) && ns.sessions.some((x, i) => un(i)) && J(cs.fx4ac) === J(as.fx4ac)) moved += (Number(cs.actual) || 0) - (Number(as.actual) || 0) - sum(cs.fixd) + sum(as.fixd); }
+    if (Object.keys(fd).length) ns.fixd = fd;
     if (moved) { ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved); if (ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); } }
   const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
