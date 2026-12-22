@@ -96,9 +96,10 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
       for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...invMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
     if (back) ops.push(invBump(db)); }
   ops.push(bump(db));
+  const day0 = tehranDay(oldSes.at), shut = await dayClosed(db, day0) ? await dayWorkValue(db, id, day0).catch(e => console.error('closed day value', e && e.message)) : null, cdA = x => Number(((x || {}).m52d || {}).amt) || 0; /* the works of a closed day before this change; the cash discount of the surgery part */
   await db.batch(ops);
   if (D) await p5KeepBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
-  if (D) return td1DropDone(db, id, n, oldSes, by, role);
+  if (D) return td1DropDone(db, id, n, oldSes, by, role, shut, cdA(cs) !== cdA(ns));
   const B2 = await m42dSnap(db, id); /* the patient without this session, with what others did since: the new «before» */
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
@@ -117,11 +118,12 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), fx7Ev(db, id, 'surgEdit', 'جلسه‌ی ' + n + ' جراحی ویرایش شد', 'ثبت قبلی برگشت و جلسه‌ی اصلاح‌شده جایگزین شد؛ انبار و مبلغ دوباره حساب شد.', by, role), bump(db)]); } } catch (e) { console.error('m42d mark', e && e.message); }
   if (dis0) try { await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(Object.assign({}, dis0, { edAt: nowIso(), edBy: by })), id),
     fx7Ev(db, id, 'surgEdit', 'اصلاح جلسه‌ی ' + n + ' بعد از ترخیص', 'جلسه بعد از ترخیص همان روز اصلاح شد؛ ترخیص و نسخه سر جایشان ماندند.', by, role), bump(db)]); } catch (e) { console.error('td1 dis', e && e.message); }
-  try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('m42d xl', e && e.message); }
+  let warn = '';
+  try { if (shut) warn = await closedDayWarning(db, id, day0, shut, n, by, role); else await xlAuto(db, id, day0, by, false, null, false, { oth: wkSK(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */
   req.action = 'surgSave'; req.session = req2.session; req.finish = req2.finish; req.note = 'ویرایش جلسه‌ی ' + n; req._m42dEdit = { n, before: B2 };
-  return Object.assign({}, r, { edit: 1 });
+  return Object.assign({}, r, { edit: 1 }, warn ? { warn } : {});
 }
 /* a visit of the first save that was booked or done meanwhile keeps its teeth: the corrected session's own work of the same kind does not name them again */
 async function keptFollowUps(db, id, kept) {
@@ -140,12 +142,14 @@ SURG_ACTIONS.surgEdit = 1; SURG_ACTIONS.surgEditList = 1; AUDIT_SKIP.surgEditLis
 /* ---------- td1 (owner, 2026-12-14): a surgery session recorded twice by mistake — the manager removes the last session («حذف جلسه‌ی تکراری»):
    exactly what that save changed goes back (fixtures and parts to the store, follow-ups, appointments, surgery amount, stage), what others did since
    (payments, settlement, discharge) stays; it needs the picture of that save (kept 7 days) and at least one session before it. ---------- */
-async function td1DropDone(db, id, n, oldSes, by, role) {
+async function td1DropDone(db, id, n, oldSes, by, role, shut, cdFit) {
   await db.batch([fx7Ev(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
     db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bump(db)]);
-  try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  let warn = '';
+  try { if (shut) warn = await closedDayWarning(db, id, tehranDay(oldSes.at), shut, n, by, role); else await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  if (cdFit) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
-  return { ok: true, n, dropped: 1 };
+  return Object.assign({ ok: true, n, dropped: 1 }, warn ? { warn } : {});
 }
 async function td1Drop(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'حذف جلسه‌ی تکراری فقط با مدیر است.' };

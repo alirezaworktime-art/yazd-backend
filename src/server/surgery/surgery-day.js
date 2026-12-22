@@ -85,7 +85,7 @@ async function surgSave0(db, req) {
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: TD1_DUP }; }
   sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ci: 1 })); /* td4: recorded by this server — billed in the clinic-income shape (sesNew) */
-  unfitSurgeryDiscount(sg);
+  const cdBack = unfitSurgeryDiscount(sg);
   const amt = v => { const n = Math.round(Number(toEnD(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = tcut(req.brand, 4);
   if (!Number.isFinite(sg.actual) || !Number.isFinite(sg.planned)) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' };
@@ -152,7 +152,7 @@ async function surgSave0(db, req) {
   ops.push(...await uncoverOps(db, o, ses, /* fix6b B1 */ mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
   if (heal.length && !cov.length) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
   await db.batch(ops);
-  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SG_OUT]: { actual: sg.actual, est: sg.est ? 1 : 0 } };
+  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SG_OUT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: cdBack ? 1 : 0 } };
 }
 /* audit2 #1: the uncover fee (pay.unc per implant unit, m11 on the page: sections imp / aox / ovd) of the units in the sessions minus the units of
    the plan, after the cash discount the tablet applied (cq %). Units are counted as the page's qty(): implants = teeth (or the typed count per jaw),
