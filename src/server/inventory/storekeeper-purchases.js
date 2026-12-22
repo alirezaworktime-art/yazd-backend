@@ -5,7 +5,7 @@ async function invFin(db, req, role) {
   const op = String(req.op || ''), from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay();
   if (op === 'buy') {
     const j = await finJournal(db, { from, to, src: 'buy' }), v = await finParties(db, { acc: '2101', all: 1 });
-    return { ok: true, from, to,
+    return { ok: true, from, to, more: j.more,
       buys: j.docs.map(d => ({ no: d.no, day: d.day, desc: d.desc, pname: ((d.lines || []).find(l => l.pname) || {}).pname || '', amount: (d.lines || []).reduce((a, l) => a + (Number(l.dr) || 0), 0) })),
       vendors: v.rows.map(r => ({ pname: r.pname || '', buy: r.cr || 0, paid: r.dr || 0, owe: -(r.bal || 0), last: r.last || '' })) };
   }
