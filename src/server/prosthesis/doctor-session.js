@@ -1,13 +1,9 @@
 /* ---------- psess: prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order) ---------- */
 const L5_W = { impr: 'قالب‌گیری', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', other: 'سایر' };
-/* prosSess — the base. A long chain that stays in layers; a request passes them in this order: m61a (prosthesis/181: refused while the surgeon's opinion is awaited), m53a (plans/170:
-   after a session the surgery follow-ups are tidied, m53Pros), m47a (prosthesis/160: an order marked m47 is filled in), m23 (lab/134: impression on the surgery day and a delivery date
-   in the past ask for a confirmation), m22 (plans/133: work «deliv2» is handled there alone), pk4 (prosthesis/118: the typed works, teeth, cement, amount), lab8 (lab/084: the order
-   fields are checked / stored), fix7c (prosthesis/066: the order is checked first, the stage moves), then this base. */
 /* audit2 money R3 (#4) + R2-B (round 2): «ادامه درمان» marks its session request with dk (an opt-in: a page that can ask the doctor). The server keys
    the session itself: patient + Tehran day + work + type + teeth (pt) + result — not the free-text note, not the assistant, not who saved it. A session
    whose key this patient already holds today is not recorded again (another device or login, a form filled in again): prosDup answers dup1 at the
-   route, before any layer acts; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. A request
+   route, before anything is saved; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. A request
    without dk works as before. */
 const prosDk = req => { const k = req && typeof req.dk === 'string' ? req.dk.trim() : ''; return /^m61\|\d{4}-\d{2}-\d{2}\|[0-9a-z]{4,40}$/.test(k) ? k : ''; };
 /* audit2 money R3-B (round 3): the teeth of the key are only the worked teeth the doctor picked: dkt (the page's list; empty = none picked), else the
@@ -17,10 +13,11 @@ const prosKey = (req, td) => { const pt = req && req.pt && typeof req.pt === 'ob
   const kt = Array.isArray(req.dkt) ? req.dkt.map(k => tcut(String(k), 8)) : Object.keys(pt).filter(k => pt[k] === 'a').map(k => tcut(k, 8));
   const t = Array.from(new Set(kt)).filter(Boolean).sort().join(',');
   return 'm61|' + td + '|' + (req.work || '') + '|' + (req.ty === 'impr' ? 'impr' : '') + '|' + (req.result === 'redo' ? 'redo' : req.result === 'ok' ? 'ok' : '') + '|' + t.slice(0, 600); };
-async function prosDup(db, req) { req._pk = ''; if (!prosDk(req)) return null; const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the layers may change req) */
+async function prosDup(db, req) { req._pk = ''; if (!prosDk(req)) return null; const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the steps after may change req) */
   if (req.force === true) return null; const o = await getRow(db, String(req.id || '')); if (!o) return null; const pr = parse(o.pros, null) || {};
   const s = (Array.isArray(pr.sess) ? pr.sess : []).find(x => x && x.dk === k && x.day === td); return s ? { ok: true, dup: true, dup1: 1, lid: s.lid || '', msg: '', stage: pr.stage, ts: pr.ts || null } : null; }
-async function prosSess__0(db, req) {
+/* records the session: the impression, test or delivery moves the stage, a lab order is placed or joins the returned one, the visit of today is done */
+async function recordSession(db, req) {
   let o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   let pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };
   const work = Object.prototype.hasOwnProperty.call(L5_W, req.work) ? req.work : ''; if (!work) return { ok: false, error: 'کار این جلسه را انتخاب کنید.' };
@@ -61,39 +58,39 @@ async function prosSess__0(db, req) {
   await db.batch(ops);
   return { ok: true, lid, msg, stage: pr.stage, ts: pr.ts || null };
 }
-/* prosSess layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* B4 order checked first; impression on heal / tmpd moves to «قالب‌گیری» before the order; temporary delivery → heal */
-async function prosSess__1(db, req) {
+/* the order is checked before anything is saved; an impression on «ترمیم» / «موقت» moves to «قالب‌گیری» before the order; after a temporary delivery → heal */
+async function saveSessionOnPath(db, req) {
   const o = await getRow(db, req.id), pr = o ? parse(o.pros, null) : null;
-  if (!o || !pr || !pr.stage || ['pause', 'fail'].includes(pr.stage)) return prosSess__0.apply(this, arguments);
+  if (!o || !pr || !pr.stage || ['pause', 'fail'].includes(pr.stage)) return recordSession(db, req);
   const work = String(req.work || ''), ord = req.order && typeof req.order === 'object' ? req.order : null, by = tcut(req.by, 60) || 'پزشک';
   if (ord) {
     const joins = work !== 'impr' && req.result === 'redo' && await db.prepare(`SELECT id FROM labs WHERE plan=? AND st NOT IN ('done','cancel') LIMIT 1`).bind(o.id).first();
     if (!joins) { const e = f7cOrderErr(pr, ord, work === 'impr'); if (e) return { ok: false, error: e }; }
   }
   if (work === 'impr' && ['heal', 'tmpd'].includes(pr.stage) && !(ord && ord.for === 'tmp')) await prosSet(db, { id: o.id, stage: 'impr', by, note: 'قالب‌گیری در جلسه‌ی پروتز', _auto: 1 });
-  const r = await prosSess__0.apply(this, arguments);
+  const r = await recordSession(db, req);
   if (r && r.ok && work === 'deliv' && F7C_EARLY.includes(pr.stage)) {
     if (pr.stage === 'tmpd') { await prosSet(db, { id: o.id, stage: 'heal', by, note: 'پروتز موقت تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت', _auto: 1 }); r.stage = 'heal'; }
     await f7cTmpClose(db, o.id, by);
   }
   return r;
 }
-/* prosSess layer 2 (was lab/084-the-clinic-side-labnew-prossess-with.js) */
-async function prosSess__2(db, req) {
+/* the mandatory fields of the order sheet, and its sheet fields stored with the order */
+async function saveSessionWithSheet(db, req) {
   if (req && req.order && typeof req.order === 'object') { const e = l8OrdErr(req.order); if (e) return { ok: false, error: e }; }
-  const r = await prosSess__1.apply(this, arguments);
+  const r = await saveSessionOnPath(db, req);
   if (r && r.ok && r.lid && req.order && typeof req.order === 'object') { try { await l8PutFields(db, r.lid, req.order); } catch (e) { } }
-  return r; }
-/* prosSess layer 3 (was prosthesis/session-step-types.js) */
-async function prosSess__3(db, req) {
-  const ty = PK4_TY[req && req.work] ? req.work : ''; if (!ty) return prosSess__2.apply(this, arguments);
+  return r;
+}
+/* a session of one of the listed step types: its teeth, «مجدد» (free), cement and amount are kept with the session for accounting */
+async function saveTypedSession(db, req) {
+  const ty = req.work;
   const x = { ty, pt: PK4_TEETH[ty] ? pk4Pt(req.pt) : {}, redo: !!PK4_TEETH[ty] && !!req.redo, cem: ty === 'cem' ? (PK4_CEM[req.cem] ? req.cem : '') : '', amt: pk4Num(req.amt) };
   if (PK4_TEETH[ty] && !Object.keys(x.pt).length) { try { const o0 = await getRow(db, req.id); const pr0 = parse(o0 && o0.pros, null); if (pr0 && pr0.map) x.pt = pk4Pt(pr0.map); } catch (e) { } if (!Object.keys(x.pt).length) return { ok: false, error: 'دندان‌های پایه / پونتیک این جلسه را بزنید.' }; }
   if (ty === 'cem' && !x.cem) return { ok: false, error: 'نوع چسب را انتخاب کنید (Kerr / GC / PC).' };
   if (x.redo) x.amt = 0;
   if (Object.keys(x.pt).length) { try { const o0 = await getRow(db, req.id); const pr0 = parse(o0 && o0.pros, null); if (pr0 && pr0.stage && !(pr0.map && Object.keys(pr0.map).length)) await prosMap(db, { id: o0.id, map: Object.assign({}, x.pt), by: tcut(req.by, 60) || 'پزشک' }); } catch (e) { console.error('pk4 map', e && e.message); } }
-  const r = await prosSess__2.call(this, db, Object.assign({}, req, { work: ty === 'crimpr' ? 'impr' : ty }));
+  const r = await saveSessionWithSheet(db, Object.assign({}, req, { work: ty === 'crimpr' ? 'impr' : ty }));
   if (!(r && r.ok)) return r;
   try { const o = await getRow(db, req.id); const pr = parse(o && o.pros, null); if (!pr || !Array.isArray(pr.sess) || !pr.sess.length) return r;
     const last = pr.sess[pr.sess.length - 1]; Object.assign(last, { work: ty, ty, pt: x.pt, redo: x.redo ? 1 : 0, cem: x.cem, amt: x.amt }); pr.lastSess = last;
@@ -102,11 +99,10 @@ async function prosSess__3(db, req) {
     const lg = pr.log && pr.log[pr.log.length - 1]; if (lg && /^جلسه‌ی پروتز: /.test(String(lg.note || ''))) lg.note = 'جلسه‌ی پروتز: ' + PK4_TY[ty] + String(lg.note).slice(('جلسه‌ی پروتز: ' + L5_W[ty === 'crimpr' ? 'impr' : ty]).length) + (ex ? ' · ' + ex : '');
     await db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id).run();
   } catch (e) { console.error('pk4 prosSess', e && e.message); }
-  return r; }
-/* prosSess layer 4 (was plans/root-price-group.js) */
-/* (2) second delivery of the final crown: a prosthesis session of its own kind; the stage does not move, nothing is asked from the payment gate */
-async function prosSess__4(db, req) {
-  if (!req || req.work !== 'deliv2') return prosSess__3.apply(this, arguments);
+  return r;
+}
+/* second delivery of the final crown: a prosthesis session of its own kind; the stage does not move, nothing is asked from the payment gate */
+async function saveSecondDelivery(db, req) {
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const pr = parse(o.pros, null);
   if (!pr || !pr.stage) return { ok: false, error: 'برای این بیمار پرونده‌ی پروتز باز نشده است.' };
@@ -125,19 +121,18 @@ async function prosSess__4(db, req) {
   await db.batch(ops);
   return { ok: true, msg: '', stage: pr.stage, re2: n };
 }
-/* prosSess layer 5 (was lab/prosthesis-pause-flag.js) */
-/* (3) + (4) on a prosthesis session */
-async function prosSess__5(db, req) {
+/* an impression on the day of the surgery and a delivery date in the past need a confirmation */
+async function checkSessionDates(db, req) {
   try { if (req && req.work === 'impr' && !req.sameDay) { const o = await getRow(db, String(req.id || '')); if (o) { const pr = parse(o.pros, null) || {}, sg = parse(o.surg, null) || {}, td = tehranDay();
       const days = (Array.isArray(sg.sessions) ? sg.sessions : []).map(s => s && s.at ? tehranDay(s.at) : '').concat([sg.finishedAt ? tehranDay(sg.finishedAt) : '', sg.lastDay || '']);
       if (days.includes(td) && !['aox', 'tmp1'].includes(pr2Type(pr))) return { ok: false, sameDay: 1, error: 'SAMEDAY||جراحی این بیمار همین امروز ثبت شده است. قالب‌گیری در روز جراحی فقط برای بارگذاری فوری معمول است. اگر واقعاً امروز قالب گرفته شده تأیید کنید.' }; } }
     if (req && req.order && typeof req.order === 'object') { const e = m23DuePast(req);
       if (e) { const joins = req.work !== 'impr' && req.result === 'redo' && await db.prepare("SELECT id FROM labs WHERE plan=? AND st='redo' LIMIT 1").bind(String(req.id || '')).first(); if (!joins) return e; } }
   } catch (e) { console.error('m23 prosSess', e && e.message); }
-  return prosSess__4.apply(this, arguments);
+  return null;
 }
-/* prosSess layer 6 (was prosthesis/160-m47a-prosthesis-session-opens-the-work.js) */
-async function prosSess__6(db, req) {
+/* an order opened from the session: nothing on the sheet is required; its stage and teeth come from the session or the patient's case */
+async function fillSessionLabOrder(db, req) {
   try { const ord = req && req.order && typeof req.order === 'object' && req.order.m47 ? req.order : null;
     if (ord) { ord.m47 = 1; if (!isDay(req.due)) delete req.due;
       const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null;
@@ -151,16 +146,22 @@ async function prosSess__6(db, req) {
       }
     }
   } catch (e) { console.error('m47a prosSess', e && e.message); }
-  return prosSess__5.apply(this, arguments); }
-/* prosSess layer 7 (was plans/patient-flow-gaps.js) */
-async function prosSess__7(db, req) {
-  let st0 = ''; try { const o0 = req && req.id ? await getRow(db, String(req.id)) : null, p0 = o0 ? parse(o0.pros, null) : null; st0 = (p0 && p0.stage) || ''; } catch (e) { } /* audit2 #25 */
-  const r = await prosSess__6.apply(this, arguments);
+}
+/* the surgeon's opinion is awaited: no prosthesis session and no lab order until then */
+async function waitsForSurgeon(db, req) {
+  try { const o = await getRow(db, String(req && req.id || '')), pr = o ? parse(o.pros, null) : null; return !!(pr && pr.hold); } catch (e) { return false; }
+}
+/* prosSess: a prosthesis session by the prosthesis doctor; after it the surgery follow-ups that are no longer needed are tidied */
+async function prosSess(db, req) {
+  if (await waitsForSurgeon(db, req)) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح ادامه دهید.' };
+  let st0 = ''; try { const o0 = req && req.id ? await getRow(db, String(req.id)) : null, p0 = o0 ? parse(o0.pros, null) : null; st0 = (p0 && p0.stage) || ''; } catch (e) { }
+  await fillSessionLabOrder(db, req);
+  const ask = await checkSessionDates(db, req); if (ask) return ask;
+  const save = req && req.work === 'deliv2' ? saveSecondDelivery : req && req.work && PK4_TY[req.work] ? saveTypedSession : saveSessionWithSheet;
+  const r = await save(db, req);
   try { if (r && r.ok !== false && req && req.id) await m53Pros(db, String(req.id), st0, String(req.work || '')); } catch (e) { console.error('m53a pros', e && e.message); }
-  return r; }
-/* prosSess layer 8 (was prosthesis/continue-treatment-stage.js) */
-/* while the surgeon has not decided, no prosthesis session and no lab order */
-async function prosSess(db, req) { try { const o = await getRow(db, String(req && req.id || '')), pr = o ? parse(o.pros, null) : null; if (pr && pr.hold) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح ادامه دهید.' }; } catch (e) { } return prosSess__7.apply(this, arguments); }
+  return r;
+}
 async function l5Today(db, td) {
   const { results } = await db.prepare(`SELECT id, name, pros FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.lastSess.day')=?`).bind(td).all();
   if (!results.length) return [];

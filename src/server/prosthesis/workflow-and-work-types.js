@@ -14,20 +14,14 @@ const pr2Path = t => PR2_PATH[PR2_TYPES.includes(t) ? t : 'fix'];
 const pr2L = s => EV_PR[s] || s;
 const pr2N = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const pr2J = d => { try { return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
-// the step after a stage on the path; a following «lab» carries what the lab builds next (optional steps skipped by default)
-function pr2Next__0(t, st) {
-  const P = pr2Path(t), i = P.indexOf(st); if (i < 0) return null;
-  const n = P[i + 1]; if (n !== 'lab') return { st: n };
-  let j = i + 2; while (j < P.length - 1 && (PR2_OPT[t] || []).includes(P[j])) j++;
-  return { st: 'lab', for: P[j] };
-}
-/* pr2Next layer 1 (was prosthesis/prosthesis-path.js) */
-/* after an approved (or skipped) test the next piece is always made by the lab */
+// the step after a stage on the path; a following «lab» carries what the lab builds next
+// (optional steps skipped by default); after an approved (or skipped) test the next piece is always made by the lab
 function pr2Next(t, st) {
-  const n = pr2Next__0(t, st);
-  if (!n || !PR2_TEST.includes(st) || n.st === 'lab' || n.st === 'done') return n;
-  const P = pr2Path(t); let j = P.indexOf(st) + 1;
-  while (j < P.length - 1 && (P[j] === 'lab' || (F6_DEFSKIP[t] || []).includes(P[j]))) j++;
+  const P = pr2Path(t), i = P.indexOf(st); if (i < 0) return null;
+  const n = P[i + 1]; let j;
+  if (n === 'lab') { j = i + 2; while (j < P.length - 1 && (PR2_OPT[t] || []).includes(P[j])) j++; }
+  else if (!PR2_TEST.includes(st) || n === 'done') return { st: n };
+  else { j = i + 1; while (j < P.length - 1 && (P[j] === 'lab' || (F6_DEFSKIP[t] || []).includes(P[j]))) j++; }
   return { st: 'lab', for: P[j] };
 }
 function pr2TypeOf(o, ses) {
@@ -45,7 +39,8 @@ function pr2Init(o, ses, ready, by, note) {
 const pr2OpenTasks = (db, plan) => db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND (kind IN ('impr','uncover','labready','repair') OR (kind='reno' AND info IN ('impr','tryin','rabt','deliv','rscr','rpr','rmv','uncover')))`).bind(plan).all();
 const pr2FutAppts = (db, plan) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','uncover','rmv')`).bind(plan, tehranDay()).all();
 const pr2TodayDone = (db, plan) => db.prepare(`UPDATE appts SET st='done' WHERE plan=? AND st='set' AND day=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr')`).bind(plan, tehranDay());
-async function prosAct00__0(db, req) {
+/* the prosthesis operations themselves: work type, test result, pause, failure, repair … */
+async function saveProsAction(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };
   pr.log = pr.log || []; pr.type = pr2Type(pr);
@@ -167,22 +162,22 @@ async function prosAct00__0(db, req) {
   await db.batch(ops);
   return { ok: true, pros: pr, evt };
 }
-/* prosAct00 layer 1 (was prosthesis/prosthesis-path.js) */
 /* the tested piece the lab sent («ready») is taken over when the test is approved, so the next step gets its own order */
-async function prosAct00(db, req) {
-  const op = String(req.op || '');
-  if (op === 'ok' || op === 'skip') {
-    const o = await getRow(db, req.id), pr = o ? parse(o.pros, null) : null;
-    if (pr && pr.stage && PR2_TEST.includes(pr.stage)) {
-      const t = pr2Type(pr), valid = op === 'ok' ? pr2Path(t).includes(pr.stage) : (PR2_OPT[t] || []).includes(pr.stage), n = valid ? pr2Next(t, pr.stage) : null;
-      if (n && n.st === 'lab') {
-        const rd = (await db.prepare(`SELECT id, log FROM labs WHERE plan=? AND st='ready'`).bind(o.id).all()).results, now = nowIso();
-        const ops = rd.map(l => { const lg = parse(l.log, []) || []; lg.push({ st: 'done', at: now, by: tcut(req.by, 60), note: 'تست تأیید شد؛ کار تحویل کلینیک شد', lab: 0 }); return db.prepare(`UPDATE labs SET st='done', upd=?, log=? WHERE id=? AND st='ready'`).bind(now, JSON.stringify(lg.slice(-80)), l.id); });
-        if (ops.length) { ops.push(lbump(db)); await db.batch(ops); }
-      }
+async function takeOverTestedWork(db, req, op) {
+  const o = await getRow(db, req.id), pr = o ? parse(o.pros, null) : null;
+  if (pr && pr.stage && PR2_TEST.includes(pr.stage)) {
+    const t = pr2Type(pr), valid = op === 'ok' ? pr2Path(t).includes(pr.stage) : (PR2_OPT[t] || []).includes(pr.stage), n = valid ? pr2Next(t, pr.stage) : null;
+    if (n && n.st === 'lab') {
+      const rd = (await db.prepare(`SELECT id, log FROM labs WHERE plan=? AND st='ready'`).bind(o.id).all()).results, now = nowIso();
+      const ops = rd.map(l => { const lg = parse(l.log, []) || []; lg.push({ st: 'done', at: now, by: tcut(req.by, 60), note: 'تست تأیید شد؛ کار تحویل کلینیک شد', lab: 0 }); return db.prepare(`UPDATE labs SET st='done', upd=?, log=? WHERE id=? AND st='ready'`).bind(now, JSON.stringify(lg.slice(-80)), l.id); });
+      if (ops.length) { ops.push(lbump(db)); await db.batch(ops); }
     }
   }
-  return prosAct00__0(db, req);
+}
+async function prosAct00(db, req) {
+  const op = String(req.op || '');
+  if (op === 'ok' || op === 'skip') await takeOverTestedWork(db, req, op);
+  return saveProsAction(db, req);
 }
 async function prosAct1(db, req) {
   const before = await evSnap(db, String(req.id || ''));
@@ -191,7 +186,7 @@ async function prosAct1(db, req) {
   return out;
 }
 // appointment «انجام شد» → prosthesis: impression/delivery/uncover advance; tests and repair visits wait for the doctor's decision
-async function pr2ApptDone__0(db, a, aid, doc) {
+async function moveStageAfterVisit(db, a, aid, doc) {
   const o = await getRow(db, a.plan); const pr = o ? parse(o.pros, null) : null;
   if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await m53UncHold(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; } /* audit2 #35 */
   const t = pr2Type(pr), st = pr.stage, by = doc || a.doc || 'ثبت نوبت';
@@ -213,16 +208,14 @@ async function pr2ApptDone__0(db, a, aid, doc) {
       db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), a.plan, a.name, a.phone || '', due, '', 30, 'impr', a.doc || '', 'قالب‌گیری (بعد از آنکاوری)', 'set', '', now, 'خودکار', tid)]);
   }
 }
-/* pr2ApptDone layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* A2: a delivery visit at tmpd (lab-made temporary) → heal; the temporary order closes */
+/* pr2ApptDone: a visit marked done. A delivery visit of a lab-made temporary moves the case to «ترمیم و جوش خوردن» and closes the temporary order. */
 async function pr2ApptDone(db, a, aid, doc) {
   const o = a && a.plan ? await getRow(db, a.plan) : null, pr = o ? parse(o.pros, null) : null, st0 = pr && pr.stage;
-  const r = await pr2ApptDone__0.apply(this, arguments);
+  await moveStageAfterVisit(db, a, aid, doc);
   if (a && a.kind === 'deliv' && F7C_EARLY.includes(st0)) {
     if (st0 === 'tmpd') { try { await prosSet(db, { id: a.plan, stage: 'heal', by: doc || a.doc || 'ثبت نوبت', note: 'پروتز موقت تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت', _auto: 1 }); } catch (e) { } }
     await f7cTmpClose(db, a.plan, doc || a.doc || '');
   }
-  return r;
 }
 // a patient still in the discharge window after surgery (reception shows the «ترخیص» row) — prosthesis rows wait until discharge or day 60
 const pr2InDis = o => { if (!['surgdone', 'surgpart'].includes(o.queue || '')) return false; const sg = parse(o.surg, null) || {}; return !!(sg.lastDay && sg.lastDay >= addDays(-60) && !sg.dis); };
@@ -279,7 +272,7 @@ async function refundList(db) {
   const r = await db.prepare(`SELECT * FROM refunds WHERE st='open' OR paidAt>=? ORDER BY st DESC, at`).bind(new Date(Date.now() - 60 * 864e5).toISOString()).all();
   return { ok: true, items: r.results };
 }
-/* refundPay — one definition with the patch layers pros2 (the base: the open refund is marked paid) and W2 (finance/073: for an open refund — not on a closed cash day unless
+/* refundPay: pros2 (the main part: the open refund is marked paid) and W2 (for an open refund — not on a closed cash day unless
    the accountant does it, and only from money the patient still has with the clinic). */
 async function refundPay(db, req) {
   { const x = await db.prepare('SELECT * FROM refunds WHERE id=?').bind(String(req.rid || '')).first();
@@ -300,7 +293,7 @@ async function refundPay(db, req) {
   await db.batch([db.prepare(`UPDATE refunds SET st='paid', paidAt=?, paidBy=?, method=?, upd=? WHERE id=? AND st='open'`).bind(now, tcut(req.by, 60), m, now, x.id), bump(db)]);
   return { ok: true };
 }
-/* queueAdd — one definition with the patch layers pros2 (the base) and ex1 c) (surgery/103: a new treatment course — the new file remembers the old one and the old one
+/* queueAdd: pros2 (the main part) and ex1 c) (a new treatment course — the new file remembers the old one and the old one
    lists the new; this part also runs when the file was already there, i.e. on a repeated send). */
 async function queueAdd(db, p, id) {
   const prev = tcut(p && p.prev, 60); /* ex1 c): read before the patient is cleaned */
@@ -344,8 +337,8 @@ async function queueUpdate(db, id, p, req, role) {
   try { const ph0 = String(((parse(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
   return tc ? { ok: true, total, was: tc.old, type: tc.nx } : { ok: true };
 }
-/* queueReopen — one definition with the patch layers, in the order they run: fix7e (inventory/079: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
-   without surgery here), pros2 (the base), fix7a A11 (plans/064: after a reopen the still-open surgery appointments, past ones too, are closed). */
+/* queueReopen: in the order they run: fix7e («ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
+   without surgery here), pros2 (the main part), fix7a A11 (after a reopen the still-open surgery appointments, past ones too, are closed). */
 async function queueReopen(db, id, p) {
   /* fix7e */
   try { const o = await getRow(db, tcut(id, 60));
@@ -407,8 +400,8 @@ async function queueOpen(db, id, role) {
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   return { ok: true, id: o.id, data: role === 'doctor' ? hideMoney(parse(o.data, {}), role) : parse(o.data, {}), status: o.status, jalali: o.jalali, emailStatus: o.emailStatus, pdfName: o.fileName, edits: Number(o.edits) || 0 };
 }
-/* save — one definition with the patch layers, in the order they run: fix6b A4 (finance/057: refused when the file changed since the form was opened; the answer carries the new
-   version), pros2 (the base), m18 (2) (appointments/130: a confirmed plan whose treatments or total changed before surgery goes back to the consultant), m50a (A) (plans/163: the
+/* save: in the order they run: fix6b A4 (refused when the file changed since the form was opened; the answer carries the new
+   version), pros2 (the main part), m18 (2) (a confirmed plan whose treatments or total changed before surgery goes back to the consultant), m50a (A) (the
    reception task «gen», m50Gen). The three added parts run only after a real save (not on an error, not on «stale»), as before. */
 async function save(db, rec, extra) {
   const pre = await fx6bPre(db, rec); if (pre.err) return pre.err; /* fix6b A4 */
@@ -444,7 +437,7 @@ async function save(db, rec, extra) {
   try { if (r && r.ok && !r.stale && !extra && r.status === 'modified') { const o = await getRow(db, r.id), d = o ? (parse(o.data, {}) || {}) : {};
     if (o && d.fx4chg && (!o.queue || o.queue === 'done') && !Number(o.surgN)) { await db.batch([db.prepare("UPDATE plans SET queue='consult', consultAt=? WHERE id=?").bind(nowIso(), o.id), bump(db)]); r.toConsult = 1; }
     /* audit2 #33: after surgery the queue stays (the surgery is under way), so the change goes to the consultant as a task «reconf» that confirm closes;
-       the fx4 gate (finance/053) still holds the next surgery step and the delivery until that re-confirmation */
+       the fx4 gate still holds the next surgery step and the delivery until that re-confirmation */
     else if (o && d.fx4chg && (Number(o.surgN) || ['surgery', 'surgpart', 'surgdone'].includes(o.queue || '')) && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='reconf' AND done=0").bind(o.id).first())) {
       await db.batch([taskIns(db, o, 'reconf', tehranDay(), 'طرح بعد از جراحی تغییر کرد؛ تأیید دوباره'), bump(db)]); r.reconf = 1; } } } catch (e) { console.error('m18 / reconf', e && e.message); }
   /* m50a (A) */
@@ -455,10 +448,10 @@ async function save(db, rec, extra) {
 }
 const toConsult = async (db, rec) => { const ex = rec && rec.id ? await getRow(db, String(rec.id)) : null; if (ex && ['surgery', 'surgdone', 'surgpart'].includes(ex.queue || '')) return { ok: false, error: 'این بیمار در مرحله‌ی جراحی است؛ ارسال دوباره به مشاور ممکن نیست. برای درمان تازه، طرح جدید بسازید.' }; return toConsult0(db, rec); };
 const toConsult0 = (db, rec) => save(db, rec, (o, now) => { o.queue = 'consult'; o.consultAt = now; if (!o.queuedAt) o.queuedAt = now; });
-/* confirm — one definition with the patch layers, in the order they run: fix7e (inventory/079: a patient who is already in the surgery room gets no surgery booking), fix7a A13
-   (plans/064: confirming the same plan twice is not an «edit»), fix6b A4 / A2 / A3 (finance/057: the version the form was opened with, the one-split discount mark, «sgDiff zero»),
-   pros2 (the base). The rows are read again by each part, as before. */
-/* audit2 G1 review: an open impression task, or one f7cLostSync (prosthesis/066) opens again after this confirm: closed F7C_LOSTN (its own انصراف), or
+/* confirm: in the order they run: fix7e (a patient who is already in the surgery room gets no surgery booking), fix7a A13
+   (confirming the same plan twice is not an «edit»), fix6b A4 / A2 / A3 (the version the form was opened with, the one-split discount mark, «sgDiff zero»),
+   pros2 (the main part). The rows are read again by each part, as before. */
+/* audit2 G1 review: an open impression task, or one f7cLostSync opens again after this confirm: closed F7C_LOSTN (its own انصراف), or
    closed «انصراف؛ نوبت نگرفت» since fix7a's pause of the case (pause note F7C_A7N) */
 async function a2PoTask(db, o) { const pr = parse(o && o.pros, null), pz = pr && pr.stage === 'pause' && pr.pause && pr.pause.note === F7C_A7N ? String(pr.pause.at || '') : null;
   return !!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND (done=0 OR note=?${pz !== null ? " OR (done=1 AND note='انصراف؛ نوبت نگرفت' AND doneAt>=?)" : ''}) LIMIT 1`).bind(o.id, F7C_LOSTN, ...(pz !== null ? [pz] : [])).first()); }
@@ -503,13 +496,13 @@ async function confirm(db, req) {
   { const od = parse(o.data, {}) || {}; if (od.arc && od.h && od.h.arc && !od.fx4c) { rec.data.arc = Object.assign({}, od.arc, rec.data.arc || {}); if (rec.data.arc.vt == null) rec.data.arc.vt = (req._prev && Number(req._prev.total)) || 0; } /* fx4 */
     if (rec.data.arc && typeof rec.data.arc === 'object') m35ShKeep(od.arc, rec.data.arc); /* fa1 E: the page sends the lines of a paper file back without the recorded doctor share (first confirm and every later one) */
     const pt = rec.data.parts; if (pt && typeof pt === 'object') { const S0 = Math.max(0, Number(pt.S) || 0), P0 = Math.max(0, Number(pt.P) || 0), T0 = Number(o.total) || 0; if (S0 + P0 > 0 && T0) { const s2 = Math.round(S0 * T0 / (S0 + P0)); rec.data.parts = { S: s2, P: T0 - s2 }; } else delete rec.data.parts; }
-    rec.data.fx4c = 1; delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; { const q = j1SheetIn(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J (plans/100) */ { const od5 = parse(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
+    rec.data.fx4c = 1; delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; { const q = j1SheetIn(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J */ { const od5 = parse(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
   fxKeep(parse(o.data, {}) || {}, rec.data); /* fx1 */
   o.data = JSON.stringify(rec.data);
   const ops = [putRow(db, o), bump(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf'], 'طرح تأیید شد')];
   const nx0 = String(req.next || ''), hh = (rec.data && rec.data.h) || {}, PO = !!hh.pOnly, nx = PO ? '' : nx0;
   if (PO) { { const now4 = nowIso(), t4 = l4PrType(rec.data); ops.push(db.prepare(`UPDATE plans SET pros=? WHERE id=? AND (pros IS NULL OR pros='')`).bind(JSON.stringify({ stage: 'impr', at: now4, type: t4, pOnly: 1, log: [{ k: 'impr', at: now4, by: 'مشاور', note: 'فقط پروتز (ایمپلنت در جای دیگر)؛ طرح تأیید شد' }] }), o.id)); }
-    /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from fix7c (prosthesis/066, after confirm), the impression tasks and
+    /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from fix7c (after confirm), the impression tasks and
        appointments its انصراف closed (a2PoTask / a2PoBack): those count as already there, so nothing is doubled */
     if (nx0 === 'book' && !(await a2PoTask(db, o)) && !(await a2PoBack(db, o, tehranDay(), '9999-12-31'))) ops.push(taskIns(db, o, 'impr', tehranDay(), 'قالب‌گیری (فقط پروتز؛ طرح پذیرفته شد)'));
     if (nx0 === 'today' && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND day=? AND st='set'`).bind(o.id, tehranDay()).first()) && !(await a2PoBack(db, o, tehranDay(), tehranDay()))) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', tcut(hh.phone, 30), tehranDay(), '', 30, 'impr', tcut(hh.doc, 80), 'قالب‌گیری امروز (فقط پروتز)', 'set', '', nowIso(), 'مشاور', '')); }
@@ -576,7 +569,7 @@ async function once(db, sendId, fn, act) {
   if (r && r.ok) await kvSet(db, k, JSON.stringify(r)).run(); else await db.prepare('DELETE FROM kv WHERE k=?').bind(k).run();
   return r;
 }
-/* backupAll — pros2 (the base) + the tables of the two retired sections (core/059: oc_plan, lf_case, lf_img; the other oc_ tables are in the list below): their old rows stay in every backup. */
+/* backupAll — pros2 (the main part) + the tables of the two retired sections (oc_plan, lf_case, lf_img; the other oc_ tables are in the list below): their old rows stay in every backup. */
 async function backupAll(db) {
   const q = sql => db.prepare(sql).all().then(r => r.results);
   const [plans, kv, items, moves, tasks, pays, labs, appts] = await Promise.all([q('SELECT * FROM plans'), q("SELECT k, v, t FROM kv WHERE k NOT LIKE 'sid:%'"), q('SELECT * FROM inv_items'), q('SELECT * FROM inv_moves'), q('SELECT * FROM tasks'), q('SELECT * FROM pays'), q('SELECT * FROM labs'), q('SELECT * FROM appts')]);
@@ -631,8 +624,8 @@ async function bkTrash(db, after, budget, strict) {
   const rows = []; for (let i = 0; i < take.length; i += 50) { const ids = take.slice(i, i + 50); rows.push(...(await db.prepare(`SELECT * FROM m33_trash WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`).bind(...ids).all()).results); }
   return { rows, next, size: sum };
 }
-/* importAll — one definition with the patch layers, in the order they run: lf1 (the retired lab-feedback tables lf_case / lf_img are stored here and taken out of the request),
-   ex1 d2 (surgery/103: oc_plan is stored after the import, or after the count), ex1 d (surgery/103: a «count» request only answers the row counts), pros2 (the base). */
+/* importAll: in the order they run: lf1 (the retired lab-feedback tables lf_case / lf_img are stored here and taken out of the request),
+   ex1 d2 (oc_plan is stored after the import, or after the count), ex1 d (a «count» request only answers the row counts), pros2 (the main part). */
 async function importAll(db, req) {
   if (!Array.isArray(req.count)) { /* lf1 */
     const T = req.tables || {}, W = Array.isArray(req.wipe) ? req.wipe : [], C = { lf_case: ['id', 'no', 'st', 'at', 'upd', 'data'], lf_img: ['id', 'cs', 'at', 'd'] };

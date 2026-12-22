@@ -1,5 +1,6 @@
 /* ---- prosthesis stages + lab orders ---- */
-async function prosSet__0(db, req) {
+/* writes the new stage; «تحویل» also closes the lab orders and plans the recall and the one-week call */
+async function saveProsStage(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const st = PROS_ST.includes(req.stage) && !['fail', 'pause'].includes(req.stage) ? req.stage : '';
   if (!st) return { ok: false, error: 'مرحله نامعتبر است.' };
@@ -20,14 +21,12 @@ async function prosSet__0(db, req) {
   await db.batch(ops);
   return { ok: true, pros: pr };
 }
-/* prosSet layer 1 (was prosthesis/prosthesis-path.js) */
-/* delivered by any path → the «کار لابراتوار آماده» task is closed */
-async function prosSet__1(db, req) {
-  const r = await prosSet__0(db, req);
+/* prosSet: moves the prosthesis to a stage. A patient who only wants implants has no prosthesis; no prosthesis case for a patient without surgery
+   (prosthesis-only and paper files excepted); delivered by any path closes the «کار لابراتوار آماده است» task. */
+async function prosSet(db, req) {
+  try { const o = await getRow(db, String((req && req.id) || '')); if (o && pl11IO(o)) return { ok: true, skipped: 'iOnly' }; } catch (e) { }
+  if (!req._auto) { const o = await getRow(db, req.id); if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; }
+  const r = await saveProsStage(db, req);
   if (r && r.ok && r.pros && r.pros.stage === 'done') { const id = String(req.id || ''); const c = await closeTasks(db, id, ['labready'], 'پروتز تحویل شد').run(); if (c && c.meta && c.meta.changes) await bump(db).run(); }
   return r;
 }
-/* prosSet layer 2 (was prosthesis/prosthesis-lab-flow.js): W8 — no prosthesis case for a patient without surgery (prosthesis-only and paper files excepted) */
-async function prosSet__2(db, req) { if (!req._auto) { const o = await getRow(db, req.id); if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; } return prosSet__1.apply(this, arguments); }
-/* prosSet layer 3 (was plans/surgery-only-patients.js) */
-async function prosSet(db, req) { try { const o = await getRow(db, String((req && req.id) || '')); if (o && pl11IO(o)) return { ok: true, skipped: 'iOnly' }; } catch (e) { } return prosSet__2.apply(this, arguments); }

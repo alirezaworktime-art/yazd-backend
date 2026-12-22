@@ -5,24 +5,10 @@ Object.keys(PK4_TY).forEach(k => { L5_W[k] = PK4_TY[k]; }); /* audit2 #32: «س�
 const pk4Num = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
 const pk4Pt = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const pk4Roles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };
-/* prosSess: this layer is folded into its single definition (prosthesis/033) */
 /* accounting: one line per typed session of the day (replaces the old impression / delivery / try-in lines of that day) */
 const PK4_SVC = { impr: ['قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک'], deliv: ['تحویل پایه', 'تحویل پوینتیک', 'تحویل مجدد پایه', 'تحویل مجدد پوینتیک'], crimpr: ['قالبگیری روکش دندانی'], rscr: ['امتحان رزین'], rabt: ['امتحان رزین اباتمنت'], cem: ['چسب مجدد'], fix: ['اصلاحیه'], ng: ['قالبگیری نایت‌گارد'], essix: ['قالبگیری پایه ESSIX- PMMA'], pmma: ['قالبگیری پایه ESSIX- PMMA'], sgd: ['قالبگیری سرجیکال گاید'], pmmail: ['قالبگیری PMMA ایمدیت لود'] };
 async function pk4Svc(db, name, cat, rule) { let s = await db.prepare('SELECT id, name FROM fin_svc WHERE name=?').bind(name).first(); if (s) return s;
   const id = 'svpk4' + Buffer.from(name).toString('hex').slice(0, 24); await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind(id, name, cat || 'p', 0, rule || 'doctor', 995).run(); return { id, name }; }
-/* the lines are the pk4 part of the single finSuggest definition (surgery/024) */
-/* the automatic invoice drops the price: put the typed amount (or 0 for «مجدد») back */
-/* this is the pk4 part of the single finInvSave definition (finance/044) */
-
-
-
-
-
-
-
-
-
-
-
-
+/* the lines are made in finSuggest */
+/* the automatic invoice drops the price: finInvSave puts the typed amount (or 0 for «مجدد») back */
 

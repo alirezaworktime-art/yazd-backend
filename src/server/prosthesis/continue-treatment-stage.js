@@ -131,7 +131,4 @@ async function m61(db, req, role) {
 }
 STAFF_ACTIONS.m61 = 1; MGR_ACTIONS.m61 = 1; DOC_ACTIONS.m61 = 1; SURG_ACTIONS.m61 = 1;
 
-/* prosSess: this layer is folded into its single definition (prosthesis/033) */
-/* labNew: this layer is folded into its single definition (auth/009) */
-/* prosList: the m61a part (surgeon hold) is merged into the single definition (auth/009) */
 
