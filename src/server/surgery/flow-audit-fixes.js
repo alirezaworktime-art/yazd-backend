@@ -130,7 +130,6 @@ async function m54Auto(db, req, out, t0) {
   if (!why) return;
   const r = await m54Reopen(db, plan, (req._user && req._user.name) || (typeof req.by === 'string' && req.by.trim()) || '', req._role, why); if (r) out.m54re = plan;
 }
-STAFF_ACTIONS.m54Pat = 1; STAFF_ACTIONS.m54Surg = 1; STAFF_ACTIONS.m54Close = 1; SURG_ACTIONS.m54Pat = 1; SURG_ACTIONS.m54Surg = 1; DOC_ACTIONS.m54Pat = 1; DOC_ACTIONS.m54Surg = 1; MGR_ACTIONS.m54Pat = 1; ACC_ACTIONS.m54Pat = 1; AUDIT_SKIP.m54Pat = 1;
 
 /* tick */
 /* the automatic follow-ups of the patients: three parts, in this order, each with its own change counter */

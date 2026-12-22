@@ -116,7 +116,6 @@
     "reports/finance-period-reports.js",
     "archive/paper-file-implant-lines.js",
     "surgery/implants-used-report.js",
-    "surgery/pontics.js",
     "finance/cheque-totals.js",
     "finance/settings-payee-sync.js",
     "appointments/booking-task-completion.js",

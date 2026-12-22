@@ -1,5 +1,6 @@
 /* ---------- pa5: assistant per tooth in surgery sessions; implant failure per abutment at uncovering or any prosthesis stage, with a future re-implant appointment ---------- */
-const P5_SOLO = ['imp', 'ovd', 'aox', 'sub'];
+/* sections that are the surgeon's alone, never split to assistants (pontics too) */
+const P5_SOLO = ['imp', 'ovd', 'aox', 'sub', 'pon'];
 /* units of a section = the selected keys (teeth, items, quadrants); ses.st[sec][key] = the assistant who did that unit */
 const p5Units = s => { if (!s || typeof s !== 'object') return []; const on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]); return [...on(s.sel), ...on(s.isel)]; };
 const p5CleanSt = st => { const out = {}; if (!st || typeof st !== 'object') return out; Object.keys(st).slice(0, 30).forEach(id => { const m = st[id]; if (!m || typeof m !== 'object' || P5_SOLO.includes(id)) return; const o = {}; Object.keys(m).slice(0, 64).forEach(k => { const v = tcut(m[k], 60); if (v) o[tcut(k, 12)] = v; }); if (Object.keys(o).length) out[id] = o; }); return out; };
@@ -425,7 +426,6 @@ async function finSuggest(db, req) {
   return r;
 }
 /* manager report: work per assistant per section (units), and the failures with their re-implant dates */
-MR_KINDS.push('asst');
 MR.asst = async (db, q) => {
   const a = tehStart(q.from), b = tehStart(addDays(1, q.to));
   const rows = (await db.prepare(`SELECT id, surg, pros FROM plans WHERE surg IS NOT NULL OR pros IS NOT NULL`).all()).results, A = {}, F = { open: 0, due: 0, re: 0, wait: 0 };
