@@ -17,7 +17,7 @@ async function m43bFix(db, req, role) {
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => tcut(k, 4)).join('، ') }; }
-  { let e = null; try { e = await dropUnchargedHealing(db, o, req); } catch (x) { console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
+  { let e = null; try { e = healingBelowReturned(sg, old, ses) || await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); } catch (x) { console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
   const actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
   const by = tcut(req.by, 60) || WHO, now = nowIso(), ops = [];
   const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
@@ -35,7 +35,7 @@ async function m43bFix(db, req, role) {
   { const p = Math.round(Number(toEnD(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id),
+  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg),
     fx7Ev(db, o.id, 'surgFix', 'جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' (' + by + ') اصلاح شد', [moved ? 'انبار: ' + moved + ' قلم جابه‌جا شد' : 'انبار بدون تغییر', was !== actual ? 'هزینه‌ی جراحی از ' + was + ' به ' + actual + ' تومان' : ''].filter(Boolean).join(' · '), by, role), bump(db));
   await db.batch(ops);
   let out = { ok: true, n, settle, moved };

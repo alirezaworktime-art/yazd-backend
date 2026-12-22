@@ -19,7 +19,7 @@ async function settleDone__0(db, req) {
      login could not see (sgGap: uncover fee, general discount, guide, rounding); otherwise the stored amount stays, as before */
   const stOk = ac => sg.est === 1 && Math.abs(ac - (Number(sg.actual) || 0)) <= sgGap(parse(o.data, {}) || {});
   if (req.actual !== undefined && (req._role === 'consultant' || req._role === 'manager' || req._role === 'staff') && !sg.arc) { const ac = Math.round(Number(req.actual)); if (Number.isFinite(ac) && ac >= 0 && ac < 1e13 && ac !== Number(sg.actual) && (req._role !== 'staff' || stOk(ac))) { await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), tcut(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac).run(); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); } } /* fx4: counted again by the person who settles */
-  const P = (Array.isArray(req.pays) ? req.pays : []).slice(0, 24).map(cleanPay), open = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0);
+  const P = (Array.isArray(req.pays) ? req.pays : []).slice(0, 24).map(cleanPay), open = await healingOffDiff(db, o.id, sg);
   for (const p of P) {
     if (!p.kind || !p.amount) return { ok: false, error: 'نوع و مبلغ پرداخت را درست وارد کنید.' };
     if (p.kind === 'chq' && !p.due) return { ok: false, error: 'تاریخ سررسید چک را درست وارد کنید.' }; { const e1 = id1Chq(p); if (e1) return { ok: false, error: e1 }; }

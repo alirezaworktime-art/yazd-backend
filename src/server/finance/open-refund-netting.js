@@ -1,7 +1,7 @@
 /* ---- R2 (rv2 A2): an open refund is netted against a new extra surgery cost; only the remainder is collected ---- */
 async function fx7NetPlan(db, id, by, role, dry) {
   const o = await getRow(db, String(id || '')); if (!o || o.settle !== 'pending') return { used: 0 };
-  const sg = parse(o.surg, null) || {}, open = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0); if (!(open > 0)) return { used: 0, open };
+  const sg = parse(o.surg, null) || {}, open = await healingOffDiff(db, o.id, sg); if (!(open > 0)) return { used: 0, open };
   const rfs = (await db.prepare(`SELECT id, amount, note FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(o.id).all()).results;
   const have = rfs.reduce((s, r) => s + (Number(r.amount) || 0), 0); if (!have) return { used: 0, open };
   const used = Math.min(open, have); if (dry) return { used, open };

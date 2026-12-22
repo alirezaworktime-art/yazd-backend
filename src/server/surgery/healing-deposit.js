@@ -8,6 +8,25 @@ const TD1_HL = 'هیلینگ امانی';
 const td1HlN = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)))); return Number.isFinite(n) ? Math.max(0, Math.min(99, n)) : 0; };
 async function td1HlP(db, d) { const ip = (((d || {}).s || {}).imp || {}).ip || {}, a = td1Num(ip.ioh); if (a > 0) return a;
   try { const s = await settings(db); return td1Num((((s || {}).prices || {}).io_heal || {}).price) || 0; } catch (e) { return 0; } }
+/* a surgery that charges healing for a plan without its own healing tariff keeps the tariff charged (the settings one, as the page took it) in the plan
+   (imp.ip.ioh), so a later change of the settings moves neither the invoice, a corrected session nor the return. Returns the statements to run */
+async function keepHealingPrice(db, o, sg) { const d = parse(o.data, {}) || {}, im = (d.s || {}).imp; if (!im || typeof im !== 'object' || String((im.ip || {}).ioh == null ? '' : im.ip.ioh).trim() !== '' || !(td1HlInfo(sg).n > 0)) return [];
+  const p = await td1HlP(db, d); return p > 0 ? [healingPriceIntoPlan(db, o.id, p)] : []; }
+const healingPriceIntoPlan = (db, id, p) => db.prepare("UPDATE plans SET data=json_set(CASE WHEN json_type(data,'$.s.imp.ip')='object' THEN data ELSE json_set(data,'$.s.imp.ip',json('{}')) END,'$.s.imp.ip.ioh',?) WHERE id=? AND json_valid(data)").bind(String(p), id);
+/* the price a return gives back: the plan's; a plan without one (a session recorded before keepHealingPrice): the newest «هیلینگ امانی» line of its
+   surgery-day invoices; never invoiced: the settings */
+async function chargedHealingPrice(db, o, d) { if (!(td1Num((((d.s || {}).imp || {}).ip || {}).ioh) > 0)) { await finInit(db);
+    for (const v of (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day DESC, no DESC").bind(o.id).all()).results) { const L = parse(v.lines, []) || [], one = nm => L.find(l => l && normN(l.name) === normN(nm));
+      const l = one(TD1_HL), l2 = l ? null : one(rhName(TD1_HL)); if (l || l2) return l ? Number(l.price) || 0 : (Number(l2.price) || 0) * 2; } }
+  return td1HlP(db, d); }
+/* a plan without its own tariff whose healings were billed at another price than the settings of today (recorded before keepHealingPrice): the page has
+   priced them all at today's — the price charged goes into the plan and a refreshed page sends the amount again. Returns an error to send back, or null */
+async function chargedHealingPriceGuard(db, o) { const d = parse(o && o.data, {}) || {}, im = (d.s || {}).imp, sg = parse(o && o.surg, null); if (!im || typeof im !== 'object' || healingMarkOf(d) === '0' || !(td1HlInfo(sg).n > 0) || String((im.ip || {}).ioh == null ? '' : im.ip.ioh).trim() !== '') return null;
+  const p = await chargedHealingPrice(db, o, d); if (!(p > 0) || p === await td1HlP(db, d)) return null;
+  await db.batch([healingPriceIntoPlan(db, o.id, p), bump(db)]); return { ok: false, error: 'تعرفه‌ی هیلینگ بعد از جراحی این بیمار عوض شده است؛ ' + HL_REFRESH }; }
+/* a corrected / removed session cannot leave fewer healings than the patient has already returned (their money went back) */
+function healingBelowReturned(sg, oldSes, ses) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, imp: ses.imp } : {}; cleanSessionHealing(c); const I = td1HlInfo(sg), n = I.n - td1HlN(oldSes.hl) + td1HlN(c.hl);
+  return n < I.n && n < I.ret ? { ok: false, error: I.ret + ' هیلینگ این بیمار برگشت داده شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
 function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += td1HlN(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
@@ -47,15 +66,26 @@ async function healingMarkGuard(db, req) { const rec = req && req.record; if (!r
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
 
 /* the balance: returned healings are no longer owed */
+/* an open surgery cost difference falls by the healings returned since it was last settled, each return once (hlLog.off); also asked before a settlement
+   or a netting, for returns recorded before this rule. When the cost changed after such an earlier return (last), the difference open now may be other
+   work: a return whose money went back, or one after a settlement, is not taken off it. Returns the difference still open */
+async function healingOffDiff(db, id, sg) { let open = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0);
+  const L = (Array.isArray(sg.hlLog) ? sg.hlLog : []).filter(x => x && x.off === undefined); if (!L.length) return open;
+  const back = new Set((await db.prepare("SELECT at FROM refunds WHERE plan=? AND id LIKE 'rfhl-%'").bind(id).all()).results.map(r => r.at));
+  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push((s.edited || {}).at, ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
+  const last = T.map(t => String(t || '')).sort().pop();
+  for (const x of L) { const at = String(x.at || ''); x.off = open > 0 && at > String(sg.settledAt || '') && !(last > at && (sg.settledAt || back.has(x.at))) ? Math.min(open, Math.max(0, Number(x.a) || 0)) : 0;
+    if (x.off) { sg.settledDiff = (Number(sg.settledDiff) || 0) + x.off; open -= x.off; } }
+  return open; }
 
 async function hlReturn(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const sg = parse(o.surg, {}) || {}, d = parse(o.data, {}) || {}, I = td1HlInfo(sg);
-  if (req.op === 'info') return { ok: true, ...I, p: await td1HlP(db, d) };
+  if (req.op === 'info') return { ok: true, ...I, p: await chargedHealingPrice(db, o, d) };
   const n = td1HlN(req.n); if (!n) return { ok: false, error: 'تعداد هیلینگ برگشتی را وارد کنید.' };
   if (n > I.out) return { ok: false, error: I.out ? 'فقط ' + I.out + ' هیلینگ برگشت‌نشده دارد.' : 'هیلینگ برگشت‌نشده‌ای ثبت نشده است.' };
-  const p = await td1HlP(db, d); if (!p) return { ok: false, error: 'تعرفه‌ی هیلینگ (در طرح یا تنظیمات) خالی است.' };
+  const p = await chargedHealingPrice(db, o, d); if (!p) return { ok: false, error: 'تعرفه‌ی هیلینگ (در طرح یا تنظیمات) خالی است.' };
   if (!healingOwedInFile(o, sg)) return { ok: false, error: 'هزینه‌ی جراحی این بیمار هنوز بسته نشده؛ عودت هیلینگ بعد از پایان جراحی ثبت می‌شود.' };
   const by = tcut(req.by, 60), now = nowIso(), a = healingUnitPrices(sg, p).slice(I.ret, I.ret + n).reduce((t, x) => t + x, 0) || n * p; /* re-implant: a healing charged at half gives back half */
   /* td3 (owner, 2026-12-20): «بیمار بعد از عودت بدهکار نشود» — the healings were billed on the surgery day's invoice (receivable of the patient), so the
@@ -64,9 +94,9 @@ async function hlReturn(db, req, role) {
     lines: [{ acc: '4101', dr: a, note: 'عودت هیلینگ امانی' }, { acc: '1106', cr: a, party: partyOfPlan(o.id), pname: o.name || '' }] }, await finSet(db));
   if (fv.error) return { ok: false, error: fv.error };
   sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([{ at: now, n, p, a, by }]).slice(-50);
-  await db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), o.id).run();
-  const b = await fx4Bal(db, await getRow(db, o.id)), rf = Math.min(a, Math.max(0, b.credit || 0));
-  const q = [...fv.ops, bump(db)]; let rid = '';
+  let settle = o.settle || ''; if (await healingOffDiff(db, o.id, sg) === 0 && settle === 'pending') { settle = 'done'; sg.settledAt = now; sg.settleNote = 'عودت هیلینگ'; sg.settleBy = by; } /* nothing left of the difference = settled */
+  const b = await fx4Bal(db, Object.assign({}, o, { surg: JSON.stringify(sg) })), rf = Math.min(a, Math.max(0, b.credit || 0));
+  const q = [db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=?').bind(JSON.stringify(sg), settle, o.id), ...fv.ops, bump(db)]; let rid = '';
   if (rf > 0) { rid = 'rfhl-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
     q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, 'عودت ' + n + ' هیلینگ امانی', 'open', by, now, '', '', '', now)); }
   await db.batch(q);

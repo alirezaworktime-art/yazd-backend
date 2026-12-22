@@ -38,7 +38,7 @@ async function rcmSurgNeed(db, o) {
   const b = await fx4Bal(db, Object.assign({}, o, { _fx7gate: 'dis' })), d = parse(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
   const S = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T;
-  const need = Math.max(0, S + (Number(b.diff) || 0) - (Number(b.waived) || 0));
+  const need = Math.max(0, S + (Number(b.diff) || 0) - (Number(b.waived) || 0) - (Number(b.hlBack) || 0));
   const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0);
   return { need, got, owed: Math.max(0, need - got) };
 }
@@ -46,7 +46,9 @@ async function rcmSurgNeed(db, o) {
 async function rcmFindFiles(db, req) {
   const q = toEnD(String(req.q || '')).trim().slice(0, 40); if (q.length < 2) return { ok: true, items: [] };
   const like = '%' + q.replace(/[%_]/g, '') + '%', me = tcut((Array.isArray(req.ids) && req.ids[0]) || '', 60);
-  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR data LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, like).all();
+  /* only the patient's own fields: the same text elsewhere in newer plans (staff names, notes) must not fill the limit */
+  const hf = k => `CAST(json_extract(CASE WHEN json_valid(data) THEN data ELSE '{}' END,'$.h.${k}') AS TEXT)`;
+  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR ${hf('nid')} = ? OR ${hf('file')} = ? OR COALESCE(NULLIF(${hf('mobile')},''),${hf('phone')}) LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, q, q, like).all();
   const items = []; for (const o of results || []) { const h = (parse(o.data, {}) || {}).h || {}; const file = String(h.file || ''), ph = String(h.mobile || h.phone || ''); if (!(String(o.name || '').includes(q) || file === q || ph.includes(q) || String(h.nid || '') === q)) continue; items.push({ id: o.id, name: o.name || '', file, phone: ph.length >= 4 ? '…' + ph.slice(-4) : '' }); if (items.length >= 20) break; }
   return { ok: true, items };
 }
@@ -210,6 +212,8 @@ async function rcmRedo(db, req, role) {
   const u = await db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=? AND surg=?').bind(JSON.stringify(sg), settle, o.id, raw).run();
   if (!u.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   await db.batch([rcmEv(db, o.id, by, role, 'مبلغ کاشت مجدد دندان ' + k + ' (جلسه‌ی ' + n + ')', 'از ' + (old ? ux2N(old) + ' تومان' : 'رایگان') + ' به ' + (nw ? ux2N(nw) + ' تومان' : 'رایگان') + (dd !== ch ? ' (هزینه‌ی پرونده ' + ux2N(dd) + ' تومان با تخفیف نقدی)' : '')), bump(db)]);
+  try { await xlAuto(db, o.id, tehranDay(ses.at), by); } catch (e) { console.error('rcmRedo xl', e && e.message); } /* the automatic invoice of the surgery day, as every correction of a session */
+  try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return { ok: true, rp: nw, old, actual: sg.actual, diff: sg.finished ? sg.diff : null, settle };
 }
 
@@ -247,7 +251,7 @@ async function owedNowAndLater(db, o, b) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
   const o3 = pl10Opt3(d) && !(await surgeryRestDueNow(db, o)), pct = pl10Pct(d), cap = o3 ? Math.min(S, Math.round(S * pct / 100 / 1e5) * 1e5) : S, O3 = oweO3T(pct);
-  const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0), L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || OWE_T[k] }); };
+  const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0) - (Number(bg.hlBack) || 0) /* returned healings are not owed */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || OWE_T[k] }); };
   const done = surgeryDoneCost(o, S);
   if (!b.treated) { add(cap, 'pre', 0); if (o3) add(S - cap, 'o3', 0, O3); }
   else if (done !== null) { const Ss = S + td2OthOpen(sg);
