@@ -41,9 +41,13 @@ async function finInvVoid(db, req) {
 }
 /* a voided invoice takes its counter payments with it — layers: fx4 (finance/053) + M4/M5 (FX7_X dropped after every answer) */
 async function fx4InvVoid(db, req) {
-  const o = await db.prepare('SELECT id, st FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first();
+  const o = await db.prepare('SELECT id, st FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first(), pre = o ? 'iv-' + o.id.slice(0, 36) + '-' : '';
+  /* a receipt that backs a refund of the file is not deleted (the same rule as payEdit) */
+  if (o && o.st !== 'void') for (const z of (await db.prepare(`SELECT plan, SUM(amount) s FROM pays WHERE substr(id, 1, ?) = ? AND st='ok' GROUP BY plan`).bind(pre.length, pre).all()).results) {
+    const { rf, short } = await refundCover(db, z.plan, Number(z.s) || 0);
+    if (short) { FX7_X = null; return { ok: false, error: (rf ? 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به دریافتِ همین صورتحساب تکیه دارد؛ با ابطال، دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید.' : 'بستانکاری این بیمار به پرونده‌ی دیگری منتقل شده و به دریافتِ همین صورتحساب تکیه دارد؛ اول انتقال را برگردانید.') + ' چیزی تغییر نکرد.' }; } }
   const r = await finInvVoid(db, req); if (!r || !r.ok || !o) { FX7_X = null; return r; }
-  const now = nowIso(), u = await db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — صورتحساب باطل شد' WHERE substr(id, 1, ?) = ? AND st<>'del'`).bind(now, ('iv-' + o.id.slice(0, 36) + '-').length, 'iv-' + o.id.slice(0, 36) + '-').run();
+  const now = nowIso(), u = await db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — صورتحساب باطل شد' WHERE substr(id, 1, ?) = ? AND st<>'del'`).bind(now, pre.length, pre).run();
   if (u.meta.changes) { await bump(db).run(); FIN_SYNC_AT = 0; FIN_FP = ''; }
   FX7_X = null; return Object.assign({}, r, { pays: u.meta.changes || 0 });
 }

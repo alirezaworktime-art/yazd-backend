@@ -35,6 +35,13 @@ async function payHistOf(db, plan) {
 }
 const payFixDayMsg = d => 'صندوق روز ' + ux2J(d) + ' بسته شده است (نقد آن روز شمرده شده)؛ اصلاح پرداخت آن روز فقط با مدیر است.';
 
+/* would the refunds of this file (open and paid, rf) no longer be covered by its received money without `cut` toman of it? */
+async function refundCover(db, plan, cut) {
+  const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(plan).first()).s) || 0;
+  const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(plan).first()).s) || 0;
+  return { rf, short: rf > okS - cut };
+}
+
 /* (1) correction */
 async function payEdit(db, req, role) {
   if (!PAYFIX_ROLES[role]) return { ok: false, error: 'اصلاح پرداخت با پذیرش، حسابدار یا مدیر است.' };
@@ -71,9 +78,8 @@ async function payEdit(db, req, role) {
   /* a payment that backs a refund of this file cannot drop below it */
   const okOld = row.st === 'ok' ? Number(row.amount) || 0 : 0, okNew = st === 'ok' ? p.amount : 0;
   if (okNew < okOld) {
-    const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0;
-    const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(row.plan).first()).s) || 0;
-    if (rf > okS - okOld + okNew) return { ok: false, error: 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
+    const { rf, short } = await refundCover(db, row.plan, okOld - okNew);
+    if (short) return { ok: false, error: 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
   }
   const at = day === d0 ? row.at : new Date(Date.parse(row.at) + (Date.parse(day + 'T12:00:00Z') - Date.parse(d0 + 'T12:00:00Z'))).toISOString(), now = nowIso(), by = payWho(req);
   /* a cashed / bounced cheque keeps the day it was cashed / bounced; only a corrected amount or payee writes that voucher again, on the same day */
@@ -140,9 +146,8 @@ async function creditMoveUndo(db, req, role) {
   if (a.st === 'del' && b.st === 'del') return { ok: true, same: 1 };
   const why = tcut(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل برگرداندن را بنویسید.' };
   const set = await finSet(db); if (set.lockDay && tehranDay(b.at) <= set.lockDay && role !== 'manager') return { ok: false, error: 'این انتقال در دوره‌ی بسته‌شده‌ی حسابداری است؛ برگرداندن آن فقط با مدیر است.' };
-  const x = Number(b.amount) || 0, okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(b.plan).first()).s) || 0;
-  const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(b.plan).first()).s) || 0;
-  if (rf > okS - x) return { ok: false, error: 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
+  const x = Number(b.amount) || 0;
+  if ((await refundCover(db, b.plan, x)).short) return { ok: false, error: 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
   const now = nowIso(), by = payWho(req);
   const u = await db.prepare(`UPDATE pays SET st='del', upd=? WHERE grp=? AND kind='tr' AND st<>'del'`).bind(now, g).run();
   if (!u.meta.changes) return { ok: true, same: 1 };
