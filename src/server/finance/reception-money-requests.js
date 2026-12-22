@@ -46,7 +46,9 @@ async function rcmSurgNeed(db, o) {
 async function rcmFindFiles(db, req) {
   const q = toEnD(String(req.q || '')).trim().slice(0, 40); if (q.length < 2) return { ok: true, items: [] };
   const like = '%' + q.replace(/[%_]/g, '') + '%', me = tcut((Array.isArray(req.ids) && req.ids[0]) || '', 60);
-  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR data LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, like).all();
+  /* only the patient's own fields: the same text elsewhere in newer plans (staff names, notes) must not fill the limit */
+  const hf = k => `CAST(json_extract(CASE WHEN json_valid(data) THEN data ELSE '{}' END,'$.h.${k}') AS TEXT)`;
+  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR ${hf('nid')} = ? OR ${hf('file')} = ? OR COALESCE(NULLIF(${hf('mobile')},''),${hf('phone')}) LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, q, q, like).all();
   const items = []; for (const o of results || []) { const h = (parse(o.data, {}) || {}).h || {}; const file = String(h.file || ''), ph = String(h.mobile || h.phone || ''); if (!(String(o.name || '').includes(q) || file === q || ph.includes(q) || String(h.nid || '') === q)) continue; items.push({ id: o.id, name: o.name || '', file, phone: ph.length >= 4 ? '…' + ph.slice(-4) : '' }); if (items.length >= 20) break; }
   return { ok: true, items };
 }
