@@ -205,7 +205,7 @@ async function queue0__0(db, v, sv, role, td) {
     extra.tasks = t.results.filter(x => role === 'consultant' ? CONS_KINDS[x.kind] : true);
   }
   if (role === 'staff' || role === 'surgery' || role === 'manager') {
-    const a = await db.prepare(`SELECT * FROM appts WHERE day>=? AND day<=? AND st<>'cancel' ORDER BY day, time`).bind(td, addDays(1)).all();
+    const a = await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE day>=? AND day<=? AND st<>'cancel' ORDER BY day, time`).bind(td, addDays(1)).all();
     if (role === 'manager') a.results.forEach(x => { x.phone = ''; });
     extra.appts = role === 'surgery' ? a.results.filter(x => x.day === td && x.kind !== 'visit' && x.kind !== 'other' && ap1DocSees(x)) : a.results;
   }
@@ -228,7 +228,7 @@ async function queue0__0(db, v, sv, role, td) {
   }
   if (role === 'staff') {
     try { extra.fnext = await fxNextNo(db); } catch (e) { extra.fnext = ''; } /* fx1 */
-    extra.past = (await db.prepare(`SELECT * FROM appts WHERE st='set' AND day<? AND day>=? AND time<>'' ORDER BY day, time`).bind(td, addDays(-30)).all()).results;
+    extra.past = (await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE st='set' AND day<? AND day>=? AND time<>'' ORDER BY day, time`).bind(td, addDays(-30)).all()).results;
     extra.pidle = await pr2Idle(db, td);
     extra.labLate = (await db.prepare(`SELECT l.id, l.plan, l.name, l.st, l.due FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.st IN ('new','recv','making','redo') AND l.due<>'' AND l.due<? AND NOT (p.pros IS NOT NULL AND json_valid(p.pros) AND COALESCE(json_extract(p.pros,'$.stage'),'') IN ('pause','fail')) ORDER BY l.due`).bind(td).all()).results;
     const sa = (extra.appts || []).filter(a => a.plan && SURG_AK.includes(a.kind) && a.st === 'set'); const sids = [...new Set(sa.map(a => a.plan))];
@@ -246,7 +246,7 @@ async function queue0__0(db, v, sv, role, td) {
 /* R10: automatic appointments without an hour whose day passed are listed with the unresolved past visits */
 async function queue0__1(db, v, sv, role, td) {
   const r = await queue0__0.apply(this, arguments);
-  if (role === 'staff' && r && Array.isArray(r.past)) { try { const add = (await db.prepare("SELECT * FROM appts WHERE st='set' AND day<? AND day>=? AND COALESCE(time,'')='' ORDER BY day LIMIT 300").bind(td, addDays(-30)).all()).results; const have = new Set(r.past.map(a => a.id)); r.past = r.past.concat(add.filter(a => !have.has(a.id))); } catch (e) { console.error('fix7b past', e && e.message); } }
+  if (role === 'staff' && r && Array.isArray(r.past)) { try { const add = (await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE st='set' AND day<? AND day>=? AND COALESCE(time,'')='' ORDER BY day LIMIT 300`).bind(td, addDays(-30)).all()).results; const have = new Set(r.past.map(a => a.id)); r.past = r.past.concat(add.filter(a => !have.has(a.id))); } catch (e) { console.error('fix7b past', e && e.message); } }
   return r;
 }
 /* queue0 layer 2: pl9 (was finance/097-pl9-reception-sees-who-still-owes.js) */
@@ -392,7 +392,7 @@ async function get0(db, id) {
   if (!o) return { ok: false, error: 'این فرم پیدا نشد.' };
   const [t, py, lb, ap] = await db.batch([db.prepare('SELECT id, kind, due, done, doneAt, note, info FROM tasks WHERE plan=? ORDER BY due').bind(o.id),
     db.prepare('SELECT * FROM pays WHERE plan=? ORDER BY at').bind(o.id), db.prepare('SELECT * FROM labs WHERE plan=? ORDER BY created').bind(o.id),
-    db.prepare('SELECT * FROM appts WHERE plan=? ORDER BY day, time').bind(o.id)]);
+    db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE plan=? ORDER BY day, time`).bind(o.id)]);
   const fl = await db.prepare('SELECT id, kind, name, mime, size, thumb, note, at, by FROM files WHERE plan=? AND del=0 ORDER BY at').bind(o.id).all();
   const rf = await db.prepare('SELECT * FROM refunds WHERE plan=? ORDER BY at').bind(o.id).all();
   await fxInit(db); const fxn = await fxNotes(db, o.id), fxs = fxStage(o, t.results); /* fx1 */
