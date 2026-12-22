@@ -19,13 +19,16 @@ async function fx5Tidy(db, planId) {
   const AK = (await db.prepare(`SELECT id, kind, created, info FROM tasks WHERE plan=? AND kind IN ('uncover','impr')`).bind(o.id).all()).results;
   /* 2026-12-22: an uncovering that names its teeth also closes only for them when the patient has another uncovering, older or newer, or an impression of other teeth */
   const apart = (t, u) => t.kind === 'uncover' && TH(t.info).length > 0 && TH(u.info).length > 0 && (u.kind === 'uncover' || !TH(u.info).some(k => TH(t.info).includes(k)));
-  const later = t => t.kind !== 'suture' && AK.some(u => u.id !== t.id && ((u.kind === t.kind && String(u.created || '') < String(t.created || '')) || apart(t, u)));
+  const older = t => AK.some(u => u.id !== t.id && u.kind === t.kind && String(u.created || '') < String(t.created || ''));
+  const later = t => t.kind !== 'suture' && (older(t) || AK.some(u => u.id !== t.id && apart(t, u)));
   const uncT = new Set(Object.keys(pr.unc || {})); A.forEach(a => { if (a.kind === 'uncover') TH(a.info).forEach(k => uncT.add(k)); });
-  const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); return tT.length && aT.length ? tT.every(k => aT.includes(k)) : String(t.due || '') <= a.day; };
+  const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); return tT.length && aT.length ? tT.every(k => aT.includes(k)) : (a.kind === 'uncover' && !older(t)) || String(t.due || '') <= a.day; }; /* an uncovering visit that names no teeth is the first uncovering */
   /* audit2 review: the stage closes a later session's task that names its teeth only when those teeth are done (uncovering: uncovered; impression: their
      per-tooth stage is past the impression) — not by its due day; the due day is used only when the task names no teeth */
   const P = pr.stage ? pr2Path(pr2Type(pr)) : [], iI = P.indexOf('impr'), ts = pr.ts && typeof pr.ts === 'object' ? pr.ts : {};
-  const tDone = (t, tT) => t.kind === 'uncover' ? tT.every(k => uncT.has(k)) : tT.every(k => iI >= 0 && P.indexOf(ts[k]) > iI);
+  /* a tooth that had an impression, resin or delivery session since the task was made is uncovered, also when nobody recorded it; an overdue uncovering ends with the delivery */
+  const worked = (t, k) => (Array.isArray(pr.sess) ? pr.sess : []).some(x => x && ['impr', 'crimpr', 'rscr', 'rabt', 'deliv'].includes(x.ty || x.work) && x.pt && x.pt[k] === 'a' && String(x.at || '') >= String(t.created || ''));
+  const tDone = (t, tT) => t.kind === 'uncover' ? (st === 'done' && String(t.due || '') <= today) || tT.every(k => uncT.has(k) || worked(t, k)) : tT.every(k => iI >= 0 && P.indexOf(ts[k]) > iI);
   for (const t of T) {
     const td = tehranDay(t.created) || '0000-00-00', lv = FX5_LV[t.kind], lt = later(t), tT = TH(t.info);
     const hit = A.some(a => FX5_LV[a.kind] >= lv && a.day >= td && (!lt || covers(a, t))) || (prLv >= lv && String(pr.at || '') >= String(t.created || '') && (!lt || (tT.length ? tDone(t, tT) : String(t.due || '') <= today)));
