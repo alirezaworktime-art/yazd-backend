@@ -25,14 +25,17 @@ async function m43bFix(db, req, role) {
   const id = String(req.id || ''), n = Math.round(Number(req.n) || 0), o = await getRow(db, id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const sg = parse(o.surg, null) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
-  if (sg.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
+  if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
   { const e = surgSeenErr(req.seen, sg); if (e) return e; }
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => tcut(k, 4)).join('، ') }; }
   { let e = null; try { e = healingBelowReturned(sg, old, ses) || await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); } catch (x) { console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
-  const actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
+  let actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
+  /* the surgery login is not given the recorded amount: its page sends the sessions priced before (was) and after (actual), and the recorded amount moves by the
+     difference only (what is in it besides the sessions — the work of a paper file, a reception price change — stays) */
+  { const was = req.was == null || req.was === '' ? NaN : Math.round(Number(toEnD(String(req.was)))); if (role === 'surgery' && Number.isFinite(was) && was >= 0 && sg.actual != null && Number.isFinite(Number(sg.actual))) actual = Math.max(0, Number(sg.actual) + actual - was); }
   const by = tcut(req.by, 60) || WHO, now = nowIso(), ops = [];
   const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
   if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */

@@ -52,6 +52,10 @@ async function m33Collect(db, id) { const out = await m33Collect__0.apply(this, 
       if (add.length) { out.fin_doc = (out.fin_doc || []).concat(add); const ids = add.map(d => d.id), L = [];
         for (let i = 0; i < ids.length; i += 80) { const s = ids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_line WHERE doc IN (${s.map(() => '?').join(',')})`).bind(...s).all(); L.push(...(results || [])); }
         if (L.length) out.fin_line = (out.fin_line || []).concat(L); } } } catch (e) { console.error('cl15 docs', e && e.message); }
+  /* the vouchers of returned healings (src 'hlr', ref «plan:n») */
+  try { const { results: hd } = await db.prepare("SELECT * FROM fin_doc WHERE src='hlr' AND substr(ref,1,?)=?").bind(id.length + 1, id + ':').all();
+    if ((hd || []).length) { const { results: hl } = await db.prepare("SELECT * FROM fin_line WHERE doc IN (SELECT id FROM fin_doc WHERE src='hlr' AND substr(ref,1,?)=?)").bind(id.length + 1, id + ':').all();
+      out.fin_doc = (out.fin_doc || []).concat(hd); if ((hl || []).length) out.fin_line = (out.fin_line || []).concat(hl); } } catch (e) { console.error('hlr docs', e && e.message); }
   return out; }
 const M33_LB = { appts: 'نوبت', pays: 'پرداخت', refunds: 'بازپرداخت', tasks: 'کار منشی', labs: 'کار لابراتوار', files: 'فایل/تصویر', lab_file: 'فایل لابراتوار', fx_note: 'یادداشت', fin_inv: 'صورتحساب', rxlog: 'نسخه', xl_work: 'کار ثبت‌شده' };
 function m33Info(S) { const n = {}; for (const t of Object.keys(S)) if (!t.startsWith('_') && t !== 'plans' && Array.isArray(S[t]) && S[t].length) n[t] = S[t].length;

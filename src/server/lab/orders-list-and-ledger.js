@@ -107,9 +107,9 @@ async function l6List(db, req) {
   if (l6Q(req.file)) { W.push("json_extract(l.data,'$.file') LIKE ?"); B.push('%' + l6Q(req.file) + '%'); }
   if (L6_STAT[req.stat]) W.push(L6_STAT[req.stat]); else if (req.st && LAB_ST.includes(req.st)) { W.push('l.st=?'); B.push(req.st); }
   const dcol = req.dm === 'end' ? "COALESCE(json_extract(l.data,'$.readyAt'), CASE WHEN l.st IN ('ready','done') THEN l.upd END)" : 'l.created';
-  if (isDay(req.from)) { W.push(dcol + '>=?'); B.push(req.from + 'T00:00:00'); } if (isDay(req.to)) { W.push(dcol + '<?'); B.push(addDaysTo(req.to, 1) + 'T00:00:00'); }
+  if (isDay(req.from)) { W.push(dcol + '>=?'); B.push(tehStart(req.from)); } if (isDay(req.to)) { W.push(dcol + '<?'); B.push(tehStart(addDaysTo(req.to, 1))); }
   const lcol = '(SELECT MAX(done_at) FROM lab_step s WHERE s.lab=l.id)';
-  if (isDay(req.lfrom)) { W.push(lcol + '>=?'); B.push(req.lfrom + 'T00:00:00'); } if (isDay(req.lto)) { W.push(lcol + '<?'); B.push(addDaysTo(req.lto, 1) + 'T00:00:00'); }
+  if (isDay(req.lfrom)) { W.push(lcol + '>=?'); B.push(tehStart(req.lfrom)); } if (isDay(req.lto)) { W.push(lcol + '<?'); B.push(tehStart(addDaysTo(req.lto, 1))); }
   const lim = Math.min(200, Number(req.limit) || 100), off = Math.max(0, Number(req.page || 0)) * lim;
   const base = `FROM labs l LEFT JOIN plans p ON p.id=l.plan LEFT JOIN lab_acct a ON a.id=json_extract(l.data,'$.acct') WHERE ${W.join(' AND ')}`;
   const rows = (await db.prepare(`SELECT l.*, p.data AS pdata, a.id AS acct_id, a.name AS acct_name, a.code AS acct_code, ${lcol} AS last_at,
@@ -221,7 +221,7 @@ async function lab6__0(db, req, role, me, sup) {
     await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(l.d), l6Log(l, { by: me.name, note: op === 'test' ? 'ارسال جهت تست: ' + l.d.test.items.join('، ') + (l.d.test.note ? ' — ' + l.d.test.note : '') : 'پایان تست' }), now, l.id), lbump(db), bump(db)]); return { ok: true }; }
   if (op === 'bstats') { const day = tehranDay(), mf = isDay(req.mfrom) ? req.mfrom : day.slice(0, 8) + '01';
     const c = async (w, b) => (await db.prepare(`SELECT COUNT(*) n FROM labs WHERE json_extract(data,'$.del') IS NULL AND ${w}`).bind(...b).first()).n;
-    return { ok: true, today: await c('created>=?', [day + 'T00:00:00']), month: await c('created>=?', [mf + 'T00:00:00']), all: await c('1=1', []), docs: await c("COALESCE(plan,'')<>''", []), accts: (await db.prepare(`SELECT COUNT(DISTINCT json_extract(data,'$.acct')) n FROM labs WHERE COALESCE(json_extract(data,'$.acct'),'')<>''`).first()).n }; }
+    return { ok: true, today: await c('created>=?', [tehStart(day)]), month: await c('created>=?', [tehStart(mf)]), all: await c('1=1', []), docs: await c("COALESCE(plan,'')<>''", []), accts: (await db.prepare(`SELECT COUNT(DISTINCT json_extract(data,'$.acct')) n FROM labs WHERE COALESCE(json_extract(data,'$.acct'),'')<>''`).first()).n }; }
   if (['acceptFor', 'perf', 'finishAll', 'renew', 'reproc'].includes(op)) {
     const l = await getL(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' }; const steps = await l2Steps(db, l.id), defs = await l2Defs(db);
     if (op === 'acceptFor') { const e = need(); if (e) return e; const s = steps.find(x => x.id === String(req.sid || '')); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
@@ -236,7 +236,7 @@ async function lab6__0(db, req, role, me, sup) {
       if (dc < tot) { await db.prepare('UPDATE lab_step SET dc=?, note=COALESCE(NULLIF(?,\'\'),note) WHERE id=?').bind(dc, tcut(req.note, 500), s.id).run(); const o2 = []; await l2SaveCur(db, l, l.d, o2, { st: '', at: now, by: me.name, note: `ثبت عملکرد «${s.dname}»: ${dc} از ${tot}`, lab: 1 }); await db.batch(o2); return { ok: true, dc, tot }; }
       await db.prepare('UPDATE lab_step SET dc=? WHERE id=?').bind(dc, s.id).run();
       const r = await labStep(db, Object.assign({}, req, { op: 'done', text: req.note || '' })); if (!r.ok) return r;
-      if (isDay(req.day) && req.day < tehranDay() && req.day >= l5Day(s.acc_at || now)) await db.prepare('UPDATE lab_step SET done_at=? WHERE id=?').bind(req.day + 'T' + now.slice(11), s.id).run();
+      if (isDay(req.day) && req.day < tehranDay() && req.day >= l5Day(s.acc_at || now)) await db.prepare('UPDATE lab_step SET done_at=? WHERE id=?').bind(new Date(Date.parse(tehStart(req.day)) + Date.parse(now) - Date.parse(tehStart(tehranDay()))).toISOString() /* the same Tehran hour on that day */, s.id).run();
       return Object.assign(r, { dc, tot }); }
     if (op === 'finishAll') { const e = need(); if (e) return e; if (l.st !== 'making') return { ok: false, error: 'فقط سفارش در حال ساخت.' };
       const open = steps.filter(s => !l2Done(s)); if (!open.length) return { ok: true, all: 1 };
