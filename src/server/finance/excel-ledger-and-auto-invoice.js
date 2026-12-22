@@ -495,7 +495,7 @@ async function finHandle(db, req, role) {
     case 'finInvVoid': return fx4InvVoid(db, req);
     case 'finInvList': return finInvList(db, req, role);
     case 'finMove': return once(db, req.sendId, () => finMove(db, req), 'finMove');
-    case 'finChqo': return finChqo(db, req);
+    case 'finChqo': return req.op === 'new' ? once(db, req.sendId, () => finChqo(db, req), 'finChqo') : finChqo(db, req);
     case 'finChqoList': { const r = await db.prepare(`SELECT c.*, b.name bname FROM fin_chqo c LEFT JOIN fin_bank b ON b.id=c.bank ORDER BY c.due DESC LIMIT 3000`).all(); const p = await db.prepare(`SELECT * FROM pays WHERE kind='chq' AND st<>'del' ORDER BY due DESC LIMIT 5000`).all(); return { ok: true, out: r.results, in: p.results }; }
     case 'finDocVoid': return finDocVoid(db, req);
     case 'finRec': return finRec(db, req);
@@ -509,7 +509,7 @@ async function finHandle(db, req, role) {
     case 'finProfit': return finProfit(db, req);
     case 'finXl': return finXl(db, req);
     case 'finXlForm': return finXlForm(db, req, role);
-    case 'finXlWork': return finXlWork(db, req, role);
+    case 'finXlWork': return req.op === 'add' ? once(db, req.sendId, () => finXlWork(db, req, role), 'finXlWork') : finXlWork(db, req, role);
     case 'finXlSheet': if (role !== 'accountant' && role !== 'manager') return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' }; return finXlSheet(db, req);
     case 'finBudget': if (role === 'manager' && req.op === 'save') return { ok: false, error: 'ورود مدیر فقط برای دیدن گزارش‌هاست.' }; return finBudget(db, req);
     case 'finTax': return finTax(db, req);
@@ -630,7 +630,7 @@ async function handle__0(req, env) {
     case 'evUndo': return evUndo(db, req);
     case 'surgStop': return surgStop(db, req);
     case 'settleDone': req._role = role; return once(db, req.sendId, () => settleDone(db, req), 'settleDone');
-    case 'payAdd': return once(db, req.sendId, () => payAdd(db, req), 'payAdd');
+    case 'payAdd': return payAddOnce(db, req, () => payAdd(db, req));
     case 'paySet': return fx4PaySet(db, req, role);
     case 'prosSet': return prosSet(db, req);
     case 'prosMap': return prosMap(db, req);

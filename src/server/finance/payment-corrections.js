@@ -17,6 +17,8 @@ async function payFixInit(db) {
   if (PAYFIX_INIT) return;
   try { await db.prepare('ALTER TABLE pays ADD COLUMN ed INTEGER').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE pays ADD COLUMN fol TEXT').run(); } catch (e) { } /* a moved part of a cheque share: the cheque (its grp, else its id) whose status it follows */
+  try { await db.prepare('ALTER TABLE pays ADD COLUMN cday TEXT').run(); } catch (e) { } /* the day a cheque was cashed / bounced */
+  try { await db.prepare('ALTER TABLE pays ADD COLUMN cver INTEGER').run(); } catch (e) { }
   await db.prepare('CREATE TABLE IF NOT EXISTS pay_hist (id TEXT PRIMARY KEY, pid TEXT, plan TEXT, at TEXT, by TEXT, role TEXT, act TEXT, reason TEXT, old TEXT, nw TEXT)').run();
   try { await db.prepare('CREATE INDEX IF NOT EXISTS pay_hist_plan ON pay_hist(plan, at)').run(); } catch (e) { }
   await rcmInit(db); PAYFIX_INIT = true;
@@ -74,8 +76,10 @@ async function payEdit(db, req, role) {
     if (rf > okS - okOld + okNew) return { ok: false, error: 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
   }
   const at = day === d0 ? row.at : new Date(Date.parse(row.at) + (Date.parse(day + 'T12:00:00Z') - Date.parse(d0 + 'T12:00:00Z'))).toISOString(), now = nowIso(), by = payWho(req);
-  const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
-    .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, st, now, row.id, row.upd || '').run();
+  /* a cashed / bounced cheque keeps the day it was cashed / bounced; only a corrected amount or payee writes that voucher again, on the same day */
+  const done = row.kind === 'chq' && p.kind === 'chq' && ['ok', 'bounce'].includes(row.st), cday = done ? chqStDay(row) : '', cver = (Number(row.cver) || 0) + (done && (old.amount !== nw.amount || String(old.payee) !== nw.payee) ? 1 : 0);
+  const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, cday=?, cver=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
+    .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, st, now, cday, cver, row.id, row.upd || '').run();
   if (!u.meta.changes) return { ok: false, error: 'این پرداخت هم‌زمان تغییر کرد؛ پرونده را دوباره باز کنید.' };
   const K = { cash: 'نقد', card: 'کارت', chq: 'چک' }, ch = [];
   if (old.amount !== nw.amount) ch.push('مبلغ ' + ux2N(old.amount) + ' ← ' + ux2N(nw.amount));

@@ -250,7 +250,7 @@ async function arc6Meta(db) {
 async function arc6Route__0(db, req, role) {
   const a = req.action;
   if (a === 'fxArc' && req.arc && typeof req.arc === 'object' && req.arc.v6) return req.sendId ? once(db, req.sendId, () => arc6Save(db, req, role), 'fxArc6') : arc6Save(db, req, role);
-  if (a === 'payAdd' && req.pay && typeof req.pay === 'object' && req.pay.day && req.pay.day !== tehranDay()) return req.sendId ? once(db, req.sendId, () => arc6PastPay(db, req, role), 'payAdd') : arc6PastPay(db, req, role);
+  if (a === 'payAdd' && req.pay && typeof req.pay === 'object' && req.pay.day && req.pay.day !== tehranDay()) return payAddOnce(db, req, () => arc6PastPay(db, req, role));
   if (a === 'arc6Meta') return arc6Meta(db);
   return null;
 }
