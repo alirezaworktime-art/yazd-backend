@@ -1,7 +1,8 @@
 // settlement-sheet-remaining.ui.test.mjs (page + server): what «تعیین تکلیف مالی» still asks for, against the server's balance.
 //  A) a bounced cheque is not money received: it is asked for again until it is replaced (cash or a new cheque); a bounced joint part is not cash received;
 //  B) a refund paid to the patient is no longer money received; a payment typed after a full refund is stored;
-//  C) a refund of a cost taken off the account (surgery cheaper than the plan, healing given back) is not asked for again.
+//  C) a refund of a cost taken off the account (surgery cheaper than the plan, healing given back) is not asked for again;
+//  D) a bounced cheque with the rest of the sheet: each part gets its own money, the cheque is replaced on its own part, the cash discount after surgery, never more than the balance.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid } = A; const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [], M = 1e6;
@@ -64,5 +65,24 @@ await part('C', async () => {
   for (const [nm, sg] of [['بیمار جراحی ارزان‌تر', { diff: -9 * M }], ['بیمار عودت هیلینگ', { diff: 0, hlBack: 9 * M }]]) { const id = await plan(nm); await pay(id, 30 * M); await pay(id, 21 * M, 'p');
     h.sql(`update plans set surgN=1, queue='surgdone', surg='${JSON.stringify(Object.assign({ finished: 1, planned: 30 * M, actual: 30 * M + sg.diff, sessions: [{ n: 1, at: new Date().toISOString(), imp: {} }] }, sg))}' where id='${id}'`); await refund(id, 9 * M);
     const b = await bal(id), s = await ask(id, 's'), t = await see('p'); ok(b.rest === 0 && s.cash === 0 && t.cash === 0, nm + ': the account is settled, nothing is asked for', { b, s, t }) } });
+
+await part('D', async () => {
+  const surg = (id, sg) => h.sql(`update plans set surgN=1, queue='surgdone', surg='${JSON.stringify(Object.assign({ finished: 1, planned: 30 * M, actual: 30 * M, diff: 0, sessions: [{ n: 1, at: new Date().toISOString(), imp: {} }] }, sg))}' where id='${id}'`);
+  /* both parts paid together: the surgery part gets what is left of it, the rest is the prosthesis part's */
+  const id = await plan('بیمار هر دو پارت'); await pay(id, 15 * M); await bounce(await chq(id, 15 * M)); await ask(id, 'b'); await p.evaluate(() => { PC.via = 'cash'; PC.chq = []; $('pcSave').click() }); await W(2500);
+  const P = h.sql(`select part, sum(amount) a from pays where plan='${id}' and kind='cash' and st='ok' group by part order by part`).map(x => x.part + x.a / M).join(); ok(P === 'p6,s30', 'both parts paid in cash: 30,000,000 on the surgery part and 6,000,000 on the prosthesis part', P);
+  let s = await ask(id, 's'), t = await see('p'), b = await bal(id); ok(s.all === 0 && t.all === 15 * M && b.rest === 15 * M, 'then only the prosthesis cheque is left, as the balance', { s, t, b });
+  /* a bounced prosthesis cheque replaced by a new cheque in the sheet */
+  const i2 = await plan('بیمار چک پروتز'); await pay(i2, 30 * M); await pay(i2, 6 * M, 'p'); await bounce(await chq(i2, 15 * M, 'p')); t = await ask(i2, 'p'); ok(t.all === 15 * M, 'the prosthesis cheque bounced: 15,000,000 is asked for', t);
+  await p.click('#pcList [data-m12add]'); await p.fill('#pcList [data-m12a]', '15000000'); await p.fill('#pcList [data-m12d]', await p.evaluate(d => jDay(d), day(40))); await p.fill('#pcList .id1no', '778899'); await p.selectOption('#pcList [data-rcmct]', 'sayad'); await p.fill('#pc_cash', '0');
+  await p.evaluate(() => { PC.payee = PC.payee || 'مریم بیرجندی'; $('pcSave').click() }); await W(2500); const Q = h.sql(`select part, amount from pays where plan='${i2}' and kind='chq' and st='wait'`); ok(Q.length === 1 && Q[0].part === 'p' && Q[0].amount === 15 * M, 'the new cheque is booked on the prosthesis part', { Q, m: await p.evaluate(() => ($('pcMsg') || {}).textContent) });
+  t = await ask(i2, 'p'); ok(t.all === 0, 'and nothing is asked for again', t);
+  /* «نقد جراحی با تخفیف» after the cheque bounced */
+  const i3 = await plan('بیمار تخفیف بعد از برگشت'); await pay(i3, 15 * M); await bounce(await chq(i3, 15 * M)); surg(i3, {}); const r = await h.must('staff', 'm52SurgDisc', { id: i3, op: 'on' }); s = await ask(i3, 's'); ok(r.amt > 0 && s.all === 15 * M - r.amt, 'the cash discount is taken off what is asked for', { s, r });
+  const i4 = await plan('بیمار دو چک برگشتی'); await pay(i4, 15 * M); const q1 = await chq(i4, 15 * M), q2 = await chq(i4, 21 * M, 'p'); surg(i4, { diff: -9 * M, actual: 21 * M }); await bounce(q1); await bounce(q2); b = await bal(i4); t = await ask(i4, 'b'); ok(b.rest === 27 * M && t.cash === 27 * M, 'both cheques bounced after a cheaper surgery: not more than the balance', { t, b });
+  /* healing priced in the surgery cost and given back, then the plan rises: the refund is not money received */
+  const i5 = await plan('بیمار هیلینگ و تغییر طرح'); await pay(i5, 39 * M); await pay(i5, 21 * M, 'p'); surg(i5, { diff: 9 * M, actual: 39 * M, hlBack: 9 * M }); await refund(i5, 9 * M); s = await ask(i5, 's'); t = await see('p'); ok(s.all + t.all === 0, 'healing of the surgery cost given back: settled', { s, t });
+  const D = JSON.parse(h.sql(`select data from plans where id='${i5}'`)[0].data), bp = D.s.imp.bp; Object.keys(bp).forEach(k => bp[k] = String(Number(String(bp[k]).replace(/\D/g, '')) + 9.5 * M).replace(/\B(?=(\d{3})+$)/g, ',')); D.parts = { S: 49 * M, P: 21 * M }; h.sql(`update plans set total=${70 * M}, data='${JSON.stringify(D).replace(/'/g, "''")}' where id='${i5}'`);
+  s = await ask(i5, 's'); t = await see('p'); b = await bal(i5); ok(b.rest === 19 * M && s.all + t.all === 19 * M, 'the plan is now 70: 19,000,000 is asked for', { s, t, b }) });
 
 ok(!PE.length, 'no page errors', PE); await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -1,7 +1,8 @@
 // decimal-rates.ui.test.mjs (page + server): rates and hours with a decimal part keep it in the finance forms.
 //  A) «تنظیمات مالی ← عمومی»: the stored rates are shown exactly, an untouched save changes nothing, «۷٫۵» / «7.5» / «۷/۵» is 7.5;
 //  B) payroll: the overtime hours are shown exactly and «۷٫۵» is 7.5 hours;
-//  C) a percent typed as «۷٫۵» in the doctor-share sheet is 7.5, not 75.
+//  C) a percent typed as «۷٫۵» in the doctor-share sheet is 7.5, not 75;
+//  D) the invoice quantity and the discount percents of a paper file: the same; an amount typed with separators stays whole.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -34,5 +35,10 @@ await part('C', async () => {
   await p.evaluate(() => document.querySelector('[data-m43t="share"]').click()); await W(500); const svc = await p.evaluate(() => document.querySelector('[data-m43row]').dataset.m43row), row = `[data-m43row="${svc}"] `;
   await p.selectOption(row + '[data-m43m]', 'p'); await p.fill(row + '[data-m43v]', '۷٫۵'); await p.evaluate(() => $('m43Save').click()); await W(2500);
   const r = h.sql(`select mode, val from fin_share where svc='${svc}' and payee='*'`); ok(r.length === 1 && r[0].mode === 'p' && r[0].val === 7.5, 'a share of «۷٫۵» percent is 7.5', r); await c.close() });
+
+await part('D', async () => {
+  const q = await p.evaluate(async () => { await fiOpen({}); const x = FIN.cat.svc.find(z => z.active); FIN.inv.lines = [{ svc: x.id, payee: '', qty: 1, init: '' }]; fiDraw(); const i = document.querySelector('[data-fil="qty"]'); i.value = '۱٫۵'; i.dispatchEvent(new Event('change', { bubbles: true })); const o = { q: FIN.inv.lines[0].qty, v: document.querySelector('[data-fil="qty"]').value }; $('fiClose').click(); return o }); ok(q.q === 1.5 && q.v === '۱.۵', 'invoice quantity «۱٫۵» is 1.5', q);
+  const d = await p.evaluate(() => { const keep = A6, type = (a, v) => { const i = document.createElement('input'); a(i); document.body.append(i); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.remove() }; const g = document.createElement('b'); g.id = 'a9gdo'; document.body.append(g);
+    A6 = { lines: [{ id: 'l1', ds: { c: { m: 'p', v: '' }, d: { m: 'a', v: '' } } }], gd: { m: 'p', v: '' }, disc: { c: {}, d: {} } }; try { type(i => { i.dataset.a8v = 'c'; i.dataset.l = 'l1' }, '۷٫۵'); type(i => { i.dataset.a8v = 'd'; i.dataset.l = 'l1' }, '۱,۲۵۰,۰۰۰'); type(i => { i.id = 'a9gd' }, '۷/۵'); return [A6.lines[0].ds.c.v, A6.lines[0].ds.d.v, A6.gd.v].join() } finally { A6 = keep; g.remove() } }); ok(d === '7.5,1250000,7.5', 'paper file: a percent keeps its decimal part, an amount stays whole', d) });
 
 ok(!PE.length, 'no page errors', PE); await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
