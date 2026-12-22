@@ -4,7 +4,8 @@
 async function surgStop(db, req) {
   /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
   const o1 = await getRow(db, req.id); req._ex1owe = 0;
-  if (o1 && o1.queue === 'surgpart') { const owe = await ex1Owe(db, o1, r => { const sg = parse(r.surg, null) || {}; const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); return Object.assign({}, r, { surg: JSON.stringify(sg), queue: 'surgdone' }); });
+  if (o1 && o1.queue === 'surgpart') { const s1 = parse(o1.surg, null) || {}; { const ac = Number(s1.actual), pl = Number(s1.planned); s1.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); s1.finished = true; await fitSurgeryDiscount(db, o1, s1); }
+    const owe = await ex1Owe(db, o1, r => Object.assign({}, r, { surg: JSON.stringify(s1), queue: 'surgdone' }));
     if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
   /* fix7b A3 */
   const id = String(req.id || ''), o7 = await getRow(db, id), stash = o7 && o7.queue === 'surgpart' ? await fx7bStash(db, o7) : null;
@@ -17,9 +18,11 @@ async function surgStop(db, req) {
       const fin0 = String(sg.finishedAt || ''); /* audit2 review: only this run's sessions count for sgRemoved */
       sg.finished = true; sg.finishedAt = now; sg.stopped = { at: now, by, note: tcut(req.note, 300) || 'بیمار جلسه‌های بعد را ادامه نداد' };
       const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0);
+      const cd = await fitSurgeryDiscount(db, o, sg); /* «نقد جراحی با تخفیف» given before the stop: of the work done */
       const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
       const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
         db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
+      if (cd) ops.push(db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, by, req._role || '', 'm52SurgDisc', 'fin', 'تخفیف نقدی پارت جراحی به اندازه‌ی کار انجام‌شده شد', 'از ' + cd.was + ' به ' + cd.amt + ' تومان (جراحی ناتمام بسته شد)'));
       const gone = sgRemoved(sg, fin0); let prW = null; /* audit2 #20: an implant removed on a surgery day is not a prosthesis abutment */
       if (!o.pros && gone.kept.length) { prW = pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت');
         /* audit2 #35: the implants were already uncovered (a done uncovering visit while the surgery was open): the prosthesis starts at the impression,
