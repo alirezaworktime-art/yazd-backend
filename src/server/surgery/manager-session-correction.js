@@ -5,6 +5,11 @@
 const m43bBag = ses => { const B = []; for (const k of Object.keys((ses && ses.imp) || {}).slice(0, 40)) { const m = ses.imp[k] || {};
   if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? m44It(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); } /* m44a */
   if ((m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; }; /* fa1 F: each entry names its tooth (third element), for the reports that net give-backs (invNet) */
+/* the sheet of a recorded session replaces it and the surgery amount: refused when the surgery record is not the one the sheet was opened from
+   (seen: { a: the recorded amount, where the login sees it; s: the mark of every session }; an older page sends none) */
+const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => ((x && x.savedAt) || '') + '|' + ((x && x.edited && x.edited.at) || ''));
+const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.stringify(seen.s) === JSON.stringify(sessionMarks(sg.sessions)) && (seen.a == null || Number(seen.a) === (Number(sg.actual) || 0))) ? null
+  : { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
 async function m43bFix(db, req, role) {
   /* td2 #10 (owner, 2026-12-17): each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
   if (role !== 'manager' && role !== 'surgery') return { ok: false, error: 'اصلاح جلسه‌ی جراحی با ورود پزشک (روز جراحی) یا مدیر است.' };
@@ -13,6 +18,7 @@ async function m43bFix(db, req, role) {
   const sg = parse(o.surg, null) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   if (sg.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
+  { const e = surgSeenErr(req.seen, sg); if (e) return e; }
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
@@ -30,7 +36,9 @@ async function m43bFix(db, req, role) {
   const net = {}; for (const [bag, sign] of [[m43bBag(old), 1], [m43bBag(neu), -1]]) for (const [spec, q] of bag) { const it = await invFind(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...invMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(invBump(db));
-  S[n - 1] = neu; const was = Number(sg.actual) || 0; sg.actual = actual; let settle = o.settle || '';
+  S[n - 1] = neu; const was = Number(sg.actual) || 0; sg.actual = actual;
+  if (actual !== was) sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + actual - was }); /* what the corrections of each session moved (m42dEdit) */
+  let settle = o.settle || '';
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnD(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
@@ -45,6 +53,6 @@ async function m43bFix(db, req, role) {
   req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;
 }
-MGR_ACTIONS.surgFix = 1; SURG_ACTIONS.surgFix = 1; /* td2 #10 */
+FX4_SGM.push('fixd'); MGR_ACTIONS.surgFix = 1; SURG_ACTIONS.surgFix = 1; /* td2 #10 */
 
 
