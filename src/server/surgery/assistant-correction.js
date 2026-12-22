@@ -10,7 +10,7 @@ const M42D_T = ['tasks', 'appts', 'refunds'];
 async function m42dSnap__0(db, id) {
   const o = await db.prepare('SELECT id, name, surg, surgN, queue, settle, pros, surgAt FROM plans WHERE id=?').bind(id).first(); if (!o) return null;
   const S = { plan: o }; for (const t of M42D_T) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
-  S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); return S;
+  S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); S.held = await kvGet(db, 'm53impr:' + id) || ''; /* the held impression (plans/patient-flow-gaps.js) */ return S;
 }
 /* m42dSnap layer 1 (was auth/record-author-stamp.js) */
 async function m42dSnap() { const S = await m42dSnap__0.apply(this, arguments); if (!S) return S;
@@ -61,7 +61,16 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
     for (const ar of (A[t] || [])) { const br = bm.get(ar.id), cr = cm.get(ar.id); if (!cr) continue;
       if (!br) { if (J(cr) === J(ar)) ops.push(db.prepare(`DELETE FROM ${t} WHERE id=?`).bind(ar.id)); continue; }
       const set = Object.keys(ar).filter(c => c !== 'id' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c) && J(ar[c]) !== J(br[c]) && J(cr[c]) === J(ar[c]));
+      if (t === 'tasks' && ['uncover', 'impr'].includes(br.kind) && Number(cr.done)) {
+        /* teeth this session took out of a work that was done since without them wait again, on their first date; the done work keeps its own teeth */
+        const lost = Number(br.done) || Number(ar.done) ? [] : teethOf(br.info).filter(k => !teethOf(ar.info).includes(k));
+        if (lost.length) { const tid = uuid(), now = nowIso(), [ak, an] = br.kind === 'uncover' ? FX7B_AK.uncover : ['impr', 'قالب‌گیری']; if (set.includes('info')) set.splice(set.indexOf('info'), 1);
+          ops.push(db.prepare("INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,'','','',?,?)").bind(tid, id, br.name || '', br.phone || '', br.kind, br.due, now, lost.join(',')),
+            db.prepare("INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,'',30,?,'',?,'set','',?,'خودکار',?)").bind(uuid(), id, br.name || '', br.phone || '', br.due, ak, an + ' — دندان ' + lost.join(','), now, tid)); }
+        else if (Number(br.done) && cr.note === 'همین کار باز است') ops.push(db.prepare("UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?").bind(ar.id)); /* closed only because this session's work was open */
+      }
       if (set.length) ops.push(db.prepare(`UPDATE ${t} SET ${set.map(c => c + '=?').join(', ')} WHERE id=?`).bind(...set.map(c => br[c] === undefined ? null : br[c]), ar.id)); } }
+  if (typeof B.held === 'string' && B.held !== A.held && cur.held === A.held) ops.push(B.held ? kvSet(db, 'm53impr:' + id, B.held) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id));
   /* fixtures and parts of this session go back to the store */
   { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), mine = D ? (A.moves || []).filter(x => !b0.has(x) && cm0.has(x)) : (cur.moves || []).filter(x => !b0.has(x)); let back = 0;
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
