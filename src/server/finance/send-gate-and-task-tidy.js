@@ -71,10 +71,11 @@ async function fx5Before(req, env) {
   if (a === 'apptSet' && req.aid) return { ap: await db.prepare('SELECT id, plan, kind, task FROM appts WHERE id=?').bind(String(req.aid)).first() };
   return null;
 }
-async function fx5After__0(out, req, env, b) {
+/* after a request that succeeded: the follow-ups of its action (used approval, booking tasks, file counter). Its writes carry the recorder too (whoDb) */
+async function fx5After(out, req, env, b) {
   try {
     if (!out || typeof out !== 'object' || out.ok === false) return out;
-    const db = env.DB, a = req.action;
+    const db = whoDb(env.DB, req), a = req.action;
     if (typeof req._fx4ok === 'string' && /^fx4ok:.+:(surg|dis|deliv)$/.test(req._fx4ok)) await db.prepare('DELETE FROM kv WHERE k=?').bind(req._fx4ok).run(); /* the reception approval is used only when the step really happened */
     if (a === 'apptSet' && b && b.ap) {
       const ap = b.ap, t = ap.task ? await db.prepare('SELECT id, kind FROM tasks WHERE id=?').bind(ap.task).first() : null;
@@ -96,8 +97,6 @@ async function fx5After__0(out, req, env, b) {
   } catch (e) { console.error('fx5After', e && e.message); }
   return out;
 }
-/* fx5After layer 1 (was auth/record-author-stamp.js) */
-function fx5After(out, req, env, b) { return fx5After__0.call(this, out, req, env && env.DB ? Object.assign({}, env, { DB: whoDb(env.DB, req) }) : env, b); }
 /* «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from; today's surgery appointment is not «done» */
 /* layers: fix7b (surgery/065) — the fx5 body was replaced at import, before any call, so only the fix7b version is here */
 async function fx5SurgCancel(db, req, role) {

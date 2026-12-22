@@ -5,7 +5,8 @@
    automatic invoices too (owner's rule); after that only new work. ---------- */
 const M43_IR = 'هزینه جراحی ایرانی', M43_KO = 'هزینه جراحی کره ای', M43_RT = 'هزینه جراحی رووت';
 let M43_READY = false;
-async function m43Init__0(db) { if (M43_READY) return; await finInit(db);
+/* the share table, the Iranian brand row and the shares of the brand rows that have none yet; once per running server */
+async function seedDoctorShares(db) { if (M43_READY) return; await finInit(db);
   await db.prepare('CREATE TABLE IF NOT EXISTS fin_share (svc TEXT, payee TEXT, mode TEXT, val REAL, upd TEXT, by TEXT, PRIMARY KEY (svc, payee))').run();
   try { const sv = (await db.prepare('SELECT id, name, price, ord FROM fin_svc').all()).results, by = n => sv.find(x => normN(x.name) === normN(n)), ko = by(M43_KO), ops = [];
     let ir = by(M43_IR); const rt = by(M43_RT);
@@ -16,16 +17,17 @@ async function m43Init__0(db) { if (M43_READY) return; await finInit(db);
     if (!(await kvGet(db, 'm43Start'))) ops.push(kvSet(db, 'm43Start', nowIso()));
     if (ops.length) await db.batch(ops); } catch (e) { console.error('m43 init', e && e.message); }
   M43_READY = true; }
-/* m43Init layer 1 (was finance/gbr-star-service.js) */
-async function m43Init__1(db) { await m43Init__0.apply(this, arguments); await td1StarInit(db); }
-/* m43Init layer 2 (was surgery/healing-deposit.js) */
-async function m43Init__2(db) { await m43Init__1.apply(this, arguments); await td1HlInit(db); }
-/* m43Init layer 3 (was finance/surgeon-day-fees.js) */
-async function m43Init(db) { await m43Init__2.apply(this, arguments);
-  if (!TD2_FEE_P) TD2_FEE_P = td2Fee(db).catch(e => { TD2_FEE_P = null; console.error('td2 fee', e && e.message); }); await TD2_FEE_P; }
+/* everything a share read needs: the share table, the «GBR ستاره‌دار» and healing services, and the one-time change of the seeded shares to toman
+   (one run at a time; a failed run is tried again) */
+async function m43Init(db) {
+  await seedDoctorShares(db);
+  await td1StarInit(db);
+  await td1HlInit(db);
+  if (!TD2_FEE_P) TD2_FEE_P = td2Fee(db).catch(e => { TD2_FEE_P = null; console.error('td2 fee', e && e.message); });
+  await TD2_FEE_P;
+}
 try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* implants of a live surgery session are invoiced on their own brand row (before: Iranian and Root went to the Korean row) */
-/* finSuggest0 (finance/044) calls m43Init first (layer m43c) */
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
 async function m43Mat(db) { await m43Init(db); if (!(await m35Back(db))) return 0; /* fa1 E: paper-file shares are recorded before the table changes; until then fin_fee is not written */

@@ -566,8 +566,6 @@ function td2GbrClean(ses) { try { const x = ses && ses.s && typeof ses.s === 'ob
   x.gt = g; x.sel = []; x.jc = { U: '', L: '' }; x.cnt = String(g.n + g.s);
   if (x.icnt && typeof x.icnt === 'object') Object.keys(x.icnt).forEach(k => { if (/^g[ns]:/.test(k)) delete x.icnt[k]; });
   if (ses.st && ses.st.gbr) { delete ses.st.gbr; if (!Object.keys(ses.st).length) delete ses.st; } } catch (e) { console.error('td2 gbr', e && e.message); } }
-/* finSuggest0 — one definition, contains layers: m43c (finance/154: m43Init first, so every brand group has its own service row) + invoices (the
-   base) + m11 (surgery/127: the pontics of that day's surgery sessions get one pontic line for the surgeon; an error there is swallowed) */
 /* audit2 money (owner decision 2026-12-14, «یک دندان، یک ردیف»): on a day >= m1from a tooth (or sinus side / quadrant / area / impacted tooth) recorded with
    the same work in two sessions of the SAME day is one work: the first session in order bills it, a later session's repeat is left out of the day's works
    (so it is never billed twice) and a lasting warning names it — the manual fix (owner «هشدار + اصلاح دستی»). A new implant of a tooth: the same; a
@@ -582,12 +580,12 @@ const A2_SVC = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز
 const EXI_K = '.ei', exiKb = (sk, kb) => sk + EXI_K + String(kb || sk).slice(String(sk).length);
 const a2Base = w => String(w || '').replace(/#\d+$/, '').replace(/(\.(x|k)[0-9a-z]*)+$/, ''); /* verifier round 2 (F5): every per-doctor / per-kind part */
 /* verifier round 3 (F6): how many units the live forms hold of each work (lines + free marks), by its base id */
-async function a2Held__0(db, plan, day) { const H = new Map(); try { (await db.prepare("SELECT lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), String(day)).all()).results
-  .forEach(v => [].concat(parse(v.lines, []) || [], parse(v.fr, []) || []).forEach(z => { if (z && z.wk) { const b = a2Base(z.wk); H.set(b, (H.get(b) || 0) + (Number(z.qty) || 0)); } })); } catch (e) { } return H; }
-/* a2Held layer 1 (was finance/surgeon-day-fees.js) */
-async function a2Held(db, plan, day) { const H = await a2Held__0.apply(this, arguments);
+async function a2Held(db, plan, day) { const H = new Map(); try { (await db.prepare("SELECT lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), String(day)).all()).results
+  .forEach(v => [].concat(parse(v.lines, []) || [], parse(v.fr, []) || []).forEach(z => { if (z && z.wk) { const b = a2Base(z.wk); H.set(b, (H.get(b) || 0) + (Number(z.qty) || 0)); } })); } catch (e) { }
+  /* what is held under the extraction's service name counts for its older name too */
   try { const nw = 's:c' + wkH(normN(TD2_EXT)) + '@', od = 's:c' + wkH(normN(TD2_EXT_OLD)) + '@';
-    [...H.keys()].forEach(k => { if (k.startsWith(nw)) { const o = od + k.slice(nw.length); H.set(o, (H.get(o) || 0) + (H.get(k) || 0)); } }); } catch (e) { } return H; }
+    [...H.keys()].forEach(k => { if (k.startsWith(nw)) { const o = od + k.slice(nw.length); H.set(o, (H.get(o) || 0) + (H.get(k) || 0)); } }); } catch (e) { }
+  return H; }
 function a2Dedup(sg, day, held) {
   const M = new Map(), W = [], prev = {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], H = held instanceof Map ? held : new Map();
   const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]), lbl = k => fa(String(k).replace(/^[ocw]:?/, '')), jd = ses => { try { return ux2J(tehranDay(ses.at)); } catch (e) { return tehranDay(ses.at); } };
@@ -622,9 +620,16 @@ function a2Dedup(sg, day, held) {
       if (x.st && typeof x.st === 'object' && x.st[k] !== undefined) { x.st = Object.assign({}, x.st); delete x.st[k]; } });
     M.set(ses, c); });
   return { M, W: [...new Set(W)] }; }
-async function finSuggest0__0(db, req) {
-  await m43Init(db); /* m43c */
-  const r = await (async () => { /* invoices (base) */
+/* the suggested invoice lines of a patient's day: the day's works, the pontics of its surgery sessions and the typed «سایر خدمات» rows */
+async function finSuggest0(db, req) {
+  await m43Init(db); /* every brand group has its own service row */
+  const r = await suggestDayWorkLines(db, req); if (!r || r.ok === false || !Array.isArray(r.lines)) return r;
+  await addPonticLines(db, req, r);
+  await addOtherServiceLines(db, req, r);
+  return r;
+}
+/* surgery sessions and prosthesis steps of the day, with the patient and his balance */
+async function suggestDayWorkLines(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const day = isDay(req.day) ? req.day : tehranDay(), s = await settings(db), d = parse(o.data, {}), h = d.h || {}, sg = parse(o.surg, {}) || {}, pr = parse(o.pros, null);
   if (rhDay(sg, day)) await reimplantHalfServices(db); /* re-implant: the half-tariff services and shares, before the catalog is read */
@@ -700,17 +705,17 @@ async function finSuggest0__0(db, req) {
     out.forEach(l => { if (!/مجدد/.test(l.name) || l.init) return; const f0 = pr.log.find(z => z.k === (/قالبگیری/.test(l.name) ? 'impr' : 'deliv') && !z.rep), w = (f0 && payee(f0.by)) || prosthesisDoctorOf(pr, s, payee, f0 && f0.at, F4, doc); if (w) l.init = w.id; }); }
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=?').bind('1106', partyOfPlan(o.id)).first();
   return Object.assign({ ok: true, lines: out, patient: { plan: o.id, name: o.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', doc: h.doc || '' }, balance: bal.b }, DD && DD.W.length ? { a2dup: DD.W } : {});
-  })();
-  /* m11 */
-  if (!r || r.ok === false || !Array.isArray(r.lines)) return r;
+}
+/* the pontics of the day's surgery sessions (an error adds nothing) */
+async function addPonticLines(db, req, r) {
   try {
-    const o = await getRow(db, req.id); if (!o) return r; const day = isDay(req.day) ? req.day : tehranDay(), sg = parse(o.surg, {}) || {}, d = parse(o.data, {}) || {}, h = d.h || {}, s = await settings(db);
+    const o = await getRow(db, req.id); if (!o) return; const day = isDay(req.day) ? req.day : tehranDay(), sg = parse(o.surg, {}) || {}, d = parse(o.data, {}) || {}, h = d.h || {}, s = await settings(db);
     let n = 0, by = '', pk = ''; const M1D = day >= await m1From(db), G = []; /* audit2 money W3: a day >= m1from — one pontic line per session (its own doctor and key) */
     const DDp = M1D ? a2Dedup(sg, day, await a2Held(db, o.id, day)) : null;
     for (const ses0 of (sg.sessions || [])) { const ses = DDp && ses0 && DDp.M.get(ses0) || ses0; if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N */ const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; pk = pk || wkSK(ses); G.push({ n: k, by: ses.by || '', pk: wkSK(ses), ses }); } }
-    if (!n) return r;
+    if (!n) return;
     const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
-    const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if ((!svc && !M1D) || r.lines.some(l => (svc && l.svc === svc.id) || l.wkc === normN('پوینتیک'))) return r; /* audit2 money W7: a day >= m1from keeps the work without an active row (wkSvcFix) */
+    const svc = sv.results.find(x => normN(x.name) === normN('پوینتیک')); if ((!svc && !M1D) || r.lines.some(l => (svc && l.svc === svc.id) || l.wkc === normN('پوینتیک'))) return; /* audit2 money W7: a day >= m1from keeps the work without an active row (wkSvcFix) */
     const payee = nm => { const k = normN(nm); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
     /* td1 (owner, 2026-12-14): each doctor's pontics (td1Shares) at the plan's pontic tariff (td1 #15); audit2 money W3: on a day >= m1from one line per
        session and doctor (the session's own doctor keeps the session key; another doctor: key .x<his name>), before it one line per doctor for the day */
@@ -719,12 +724,11 @@ async function finSuggest0__0(db, req) {
       const e = T.get(k) || { w, q: 0, kb, wp: other ? w.name : (M1D ? g.by : by) }; e.q += q; T.set(k, e); } }
     for (const e of T.values()) r.lines.push(Object.assign({ svc: svc ? svc.id : '', name: svc ? svc.name : 'پوینتیک', qty: e.q, payee: e.w ? e.w.id : '', why: e.w && w0 && e.w.id !== w0.id ? 'پوینتیک' : 'پوینتیک (جراح)', wkb: e.kb, wkp: typeof e.wp === 'string' ? normN(e.wp) : '' }, M1D ? { wkc: normN('پوینتیک') } : {}, ppon === '' ? {} : { price: ppon, tp: 1 })); /* audit2 money W6: wkp — see finSuggest0 */
   } catch (e) { }
-  return r;
 }
-/* finSuggest0 layer 1 (was finance/surgeon-day-fees.js) */
-async function finSuggest0(db, req) { const r = await finSuggest0__0.apply(this, arguments); if (!r || r.ok === false || !Array.isArray(r.lines)) return r;
-  try { const day = isDay(req.day) ? req.day : tehranDay(); if (!(day >= await m1From(db))) return r; /* a day before the work identities: as it was */
-    const o = await getRow(db, req.id); if (!o) return r; const sg = parse(o.surg, {}) || {}, S = (sg.sessions || []).filter(x => x && !x.arc && Array.isArray(x.oth) && x.oth.length && tehranDay(x.at) === day); if (!S.length) return r;
+/* «سایر خدمات» typed in the day's surgery sessions: one line per priced row, for the doctor who did it */
+async function addOtherServiceLines(db, req, r) {
+  try { const day = isDay(req.day) ? req.day : tehranDay(); if (!(day >= await m1From(db))) return; /* a day before the work identities: as it was */
+    const o = await getRow(db, req.id); if (!o) return; const sg = parse(o.surg, {}) || {}, S = (sg.sessions || []).filter(x => x && !x.arc && Array.isArray(x.oth) && x.oth.length && tehranDay(x.at) === day); if (!S.length) return;
     const s = await settings(db), h = (parse(o.data, {}) || {}).h || {};
     const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
     const byName = n => sv.results.find(x => normN(x.name) === normN(n)), payee = n => { const k = normN(n); return k ? pe.results.find(p => normN(p.name) === k || (k.length > 3 && (normN(p.name).includes(k) || k.includes(normN(p.name))))) : null; };
@@ -735,7 +739,7 @@ async function finSuggest0(db, req) { const r = await finSuggest0__0.apply(this,
         const who = payee(xx.doc) || payee(ses.by) || payee(s.surgeon) || payee(TD2_SURG0) || payee(h.doc);
         r.lines.push({ svc: x0 ? x0.id : '', name: x0 ? x0.name : nm, qty: q, price: x.u ? amt : amt / q, tp: 1 /* the amount typed on the surgery day, priced like a plan tariff */, payee: who ? who.id : '',
           why: 'سایر خدمات: ' + tcut(t, 60) + (q !== n ? ' (' + n + ' عدد)' : '') + (Array.isArray(xx.teeth) && xx.teeth.length ? ' (' + xx.teeth.slice(0, 16).join('، ') + ')' : ''), wkb: sk + '.o' + i, wkp: normN(xx.doc || ses.by || ''), wkc: normN(nm) }); }); }
-  } catch (e) { console.error('td2 oth', e && e.message); } return r; }
+  } catch (e) { console.error('td2 oth', e && e.message); } }
 async function finInvCalc(db, x) {
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
   const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
