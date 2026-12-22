@@ -68,8 +68,18 @@ async function surgSave__0(db, req) {
   try { if (r && r.ok && req && req.id) { if (r.finished === false) await m53Hold(db, String(req.id)); else if (r.finished === true) await m53Release(db, String(req.id)); } } catch (e) { console.error('m53a impr', e && e.message); }
   return r;
 }
+/* the same save sent again after the first answer was lost in a server stop: the session (its sendId is kept with it) is answered as recorded, and the
+   follow-ups after the main write that can run twice without harm are done; no money is counted again */
+async function surgSaveAgain(db, req) {
+  const sid = tcut(req && req.sendId, 80), o = sid ? await getRow(db, String(req.id || '')) : null, sg = o ? parse(o.surg, null) : null, L = (sg && sg.sessions) || [], i = L.findIndex(x => x && x.sid === sid); if (i < 0) return null;
+  if (i === L.length - 1 && o.queue === (req.finish ? 'surgdone' : 'surgpart')) try {
+    const pr = parse(o.pros, null); if (pr && !(pr.fails || []).some(f => f && String(f.at || '') > String(L[i].savedAt || ''))) await p5AfterSurg(db, req);
+    await pl11Clean(db, o.id); if (req.finish) await m53Release(db, o.id); else await m53Hold(db, o.id);
+  } catch (e) { console.error('surgSave again', e && e.message); }
+  return { ok: true, n: i + 1, finished: !!req.finish, settle: o.settle || '', [SG_OUT]: { actual: sg.actual, est: sg.est ? 1 : 0 } };
+}
 /* surgSave layer 1 (was surgery/healing-deposit.js) */
-async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const o = await getRow(db, String(req.id || '')), e = await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); } return surgSave__0.apply(this, arguments); }
+async function surgSave(db, req) { const again = await surgSaveAgain(db, req); if (again) return again; try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const o = await getRow(db, String(req.id || '')), e = await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); } return surgSave__0.apply(this, arguments); }
 /* a new surgery session and the failed abutments: a failed tooth placed again ends its failure and is back on the chart (fix7c A3: a delivered case
    reopens at the healing stage); the teeth of the same failure not placed yet stay an open failure with their own removal task / re-implant booking */
 async function p5AfterSurg(db, req) {
