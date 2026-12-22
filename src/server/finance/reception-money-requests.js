@@ -126,7 +126,7 @@ async function rcmJoint(db, req, role) {
 /* the joint payments of a file (or one, jid) with the re-split question: when the first file's surgery part is no longer the one the split was last
    answered for, the first file's share would be min(whole, max(0, what it owed then + the change)); the difference to its share now is the move
    (> 0: from the second file to the first). Asked only while every share is still live (received or a cheque in hand). A move to the first file is at most
-   what it still owes of its surgery part, and every move at most what the giving file still holds of this payment (rcmGive). */
+   what it still owes of its surgery part, a move from it at most what it holds beyond that part, and every move at most what the giving file still holds of this payment (rcmGive). */
 async function rcmJointList(db, plan, jid) {
   await rcmInit(db);
   const L = jid ? (await db.prepare('SELECT * FROM joint_pay WHERE jid=?').bind(jid).all()).results : (await db.prepare('SELECT * FROM joint_pay WHERE a=? OR b=? ORDER BY at').bind(plan, plan).all()).results;
@@ -137,7 +137,7 @@ async function rcmJointList(db, plan, jid) {
     const oa = await getRow(db, j.a), ob = await getRow(db, j.b); if (!oa || !ob) continue;
     const x = { jid: j.jid, a: j.a, b: j.b, an: oa.name || '', bn: ob.name || '', af: rcmFile(oa), bf: rcmFile(ob), total: Number(j.total) || 0, sa: Number(j.sa) || 0, at: j.at, by: j.by || '', live, log: parse(j.log, []) || [] };
     x.sb = x.total - x.sa;
-    if (live === x.total) { const s = await rcmSurgNeed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = Math.min(ideal - x.sa, s.owed);
+    if (live === x.total) { const s = await rcmSurgNeed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = ideal > x.sa ? Math.min(ideal - x.sa, s.owed) : Math.max(ideal - x.sa, Math.min(0, s.need - s.got));
       x.need = s.need; x.nack = Number(j.nack) || 0;
       const move = s.need !== x.nack && d !== 0 ? Math.sign(d) * (await rcmGive(db, j.jid, d > 0 ? j.b : j.a, d > 0 ? 'b' : 'a', Math.abs(d))).amt : 0;
       if (move !== 0) x.ask = { from: x.nack, to: s.need, move, sa: x.sa + move, sb: x.sb - move }; }
