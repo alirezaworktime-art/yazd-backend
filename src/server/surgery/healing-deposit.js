@@ -78,6 +78,13 @@ async function healingOffDiff(db, id, sg) { let open = (Number(sg.diff) || 0) - 
     if (x.off) { sg.settledDiff = (Number(sg.settledDiff) || 0) + x.off; open -= x.off; } }
   return open; }
 
+/* once per database: an open settlement whose healings were returned before returns came off the difference (hlLog without off): its open difference falls
+   by them now, as at a return today, so the settlement list and sheet ask for what is really left */
+async function healingOffOnce(db) { if (await kvGet(db, 'hlOffOnce')) return;
+  for (const o of (await db.prepare("SELECT * FROM plans WHERE settle='pending' AND surg LIKE '%\"hlLog\"%'").all()).results) { const sg = parse(o.surg, null) || {}, n = sg.settledDiff, open = await healingOffDiff(db, o.id, sg); if (sg.settledDiff === n) continue;
+    const L = sg.hlLog[sg.hlLog.length - 1] || {}, done = open === 0; if (done) { sg.settledAt = L.at || nowIso(); sg.settleNote = 'عودت هیلینگ'; sg.settleBy = L.by || ''; }
+    await db.batch([db.prepare("UPDATE plans SET surg=?, settle=? WHERE id=? AND settle='pending' AND surg=?").bind(JSON.stringify(sg), done ? 'done' : 'pending', o.id, o.surg), bump(db)]); }
+  await db.batch([kvSet(db, 'hlOffOnce', JSON.stringify({ at: nowIso() }))]); }
 async function hlReturn(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };

@@ -28,7 +28,7 @@ async function settleDone__0(db, req) {
   const rfq = req.refund && typeof req.refund === 'object' ? req.refund : null, rfa = rfq ? Math.max(0, Math.min(1e13, parseInt(String(rfq.amount || '').replace(/[^\d]/g, ''), 10) || 0)) : 0;
   if (rfq && !(open < 0)) return { ok: false, error: 'این بیمار بستانکار نیست.' };
   if (rfq && (!rfa || rfa > -open)) return { ok: false, error: 'مبلغ استرداد درست نیست.' };
-  if (P.length && P.reduce((a, p) => a + p.amount, 0) > open) return { ok: false, error: 'جمع مبلغ‌ها از اختلاف بیشتر است.' };
+  if (P.length && P.reduce((a, p) => a + p.amount, 0) > open) return { ok: false, error: 'جمع مبلغ‌ها از اختلاف بیشتر است؛ فقط ' + open + ' تومان مانده است.' };
   { const wq = req.waive && typeof req.waive === 'object' ? req.waive : null, wv = wq ? Math.max(0, Math.min(1e13, parseInt(String(wq.amount || '').replace(/[^\d]/g, ''), 10) || 0)) : 0; /* fx4: free (waived) part of a higher surgery cost */
     if (wq) { if (!(open > 0)) return { ok: false, error: 'برای این بیمار مبلغی برای بخشودن نمانده است.' }; if (!wv) return { ok: false, error: 'مبلغ رایگان را وارد کنید.' }; if (tcut(wq.note, 300).length < 3) return { ok: false, error: 'دلیل رایگان بودن را بنویسید.' }; if (wv + P.reduce((a, p) => a + p.amount, 0) > open) return { ok: false, error: 'مبلغ رایگان و دریافتی از اختلاف بیشتر است.' };
       sg.waived = (Number(sg.waived) || 0) + wv; sg.waiveNote = tcut(wq.note, 300); req._wv = wv; } }

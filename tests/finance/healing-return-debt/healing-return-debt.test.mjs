@@ -1,7 +1,7 @@
 // healing-return-debt.test.mjs (server): «عودت هیلینگ» — a returned healing is no longer owed anywhere (badge, open surgery difference, settlement), whether
 // the healing was on top of the plan or inside its surgery part, and it gives back the price charged on the surgery day, whatever the settings say later.
 // Run: WORKER=<bundle> node healing-return-debt.test.mjs
-import { start, uuid, REC } from '../../harness/audit/A.mjs';
+import { start, uuid, REC } from '../../harness/audit/A.mjs'; import { spawn } from 'node:child_process'; import path from 'node:path';
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const h = await start(), OLD = REC.queueAdd[0].req.id;
@@ -18,6 +18,9 @@ const owe = async id => (await h.must('staff', 'get', { id })).owe || {};
 const paidSum = id => Number(h.sql(`select coalesce(sum(amount),0) s from pays where plan='${id}' and st='ok'`)[0].s);
 const refunds = id => h.sql(`select amount, st from refunds where plan='${id}'`);
 const ret = (id, n) => h.call('staff', 'hlReturn', { id, n, by: 'پذیرش', sendId: uuid() });
+/* a second process on the same database = the next start of the server; gives back its stop */
+const second = async h => { const db = h.sql('pragma database_list')[0].file, dir = path.dirname(db), port = 23000 + Math.floor(Math.random() * 900); let log = ''; const p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '', CLOCK: path.join(dir, 'clock') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await new Promise(r => setTimeout(r, 100)); await fetch('http://127.0.0.1:' + port + '/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ping' }) }); return () => p.kill('SIGTERM') };
 const cash = amount => [{ kind: 'cash', amount }];
 try {
   // ---------- the healing on top of the plan (no «هزینه هیلینگ» mark), not paid
@@ -46,6 +49,12 @@ try {
   r = await h.call('staff', 'settleDone', { id: k.id, pays: cash(3000000), by: 'م', sendId: uuid() }); ok(!r.ok && paidSum(k.id) === k.S && (await owe(k.id)).d === 0, 'an earlier return: nothing is collected for it', r);
   r = await h.call('staff', 'settleDone', { id: k.id, by: 'م', sendId: uuid() }); ok(r.ok && row(k.id).settle === 'done', '… and the difference can be closed without money', r);
   old(e.id); r = await h.call('staff', 'settleDone', { id: e.id, by: 'م', sendId: uuid() }); ok(r.ok && refunds(e.id).length === 1 && refunds(e.id)[0].st === 'open' && refunds(e.id)[0].amount === 2000000, 'an earlier paid return: its refund stays open', { r, f: refunds(e.id) });
+  // ---------- the first start of this version: an open settlement with such an earlier return asks for the rest only
+  { const n = await operated('نمونه عودت پیش از نسخه', { ioh: '3,000,000' }, 2, 6000000, S => S), z = await operated('نمونه عودت کامل پیش از نسخه', { ioh: '3,000,000' }, 1, 3000000, S => S); for (const y of [n, z]) { await ret(y.id, 1); old(y.id) }
+    h.sql("delete from kv where k='hlOffOnce'"); const u = await second(h), s = JSON.parse(h.sql(`select surg from plans where id='${n.id}'`)[0].surg);
+    ok(s.diff - s.settledDiff === 3000000 && row(n.id).settle === 'pending', 'the open difference is the healing he kept', [s.diff, s.settledDiff]); ok(row(z.id).settle === 'done', 'nothing left: closed'); u(); 
+    r = await h.call('staff', 'settleDone', { id: n.id, pays: cash(6000000), by: 'م', sendId: uuid() }); ok(!r.ok && /3000000/.test(r.error), 'a page opened before is told what is left', r);
+    r = await h.call('staff', 'settleDone', { id: n.id, pays: cash(3000000), by: 'م', sendId: uuid() }); ok(r.ok && row(n.id).settle === 'done' && (await owe(n.id)).d === 0, 'the rest is collected', r); }
   // ---------- the price of the surgery day
   await heal(1000000);
   const f = await operated('نمونه عودت ث', {}, 2, 2000000, (S, T) => T + 2000000);
