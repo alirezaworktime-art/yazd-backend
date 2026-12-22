@@ -70,8 +70,11 @@ async function fx7bAfterSurg(db, o, req, before) {
   const calls = (await db.prepare("SELECT id, kind, due FROM tasks WHERE plan=? AND done=0 AND kind IN ('numb','week') ORDER BY created, id").bind(id).all()).results, seen = new Set();
   calls.forEach(t => { const k = t.kind + '|' + t.due; if (seen.has(k)) ops.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='تکراری (دو جلسه در یک روز)' WHERE id=?").bind(now, t.id)); seen.add(k); });
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
-  /* the last session: an implant removed, or placed again with a cover screw, is in no impression; one placed again with a healing abutment only in the latest */
-  const gone = new Set(req.finish ? Object.keys(imp).filter(k => { const m = imp[k] || {}; return (m.rs === 'fail' && !Number(m.rep)) || (m.rs === 'redo' && m.ht === 'cover'); }) : []), ends = [];
+  /* an implant removed, or placed again with a cover screw, is in no impression, open or held (m53Hold); one placed again with a healing abutment in the last
+     session only in the latest */
+  const gone = new Set(Object.keys(imp).filter(k => { const m = imp[k] || {}; return (m.rs === 'fail' && !Number(m.rep)) || (m.rs === 'redo' && m.ht === 'cover'); })), ends = [];
+  if (gone.size) { const hk = 'm53impr:' + id, k = parse(await kvGet(db, hk), null), K = teethOf((k || {}).info), L = K.filter(x => !gone.has(x));
+    if (L.length < K.length) ends.push(L.length ? kvSet(db, hk, JSON.stringify(Object.assign({}, k, { info: L.join(',') }))) : db.prepare('DELETE FROM kv WHERE k=?').bind(hk)); }
   if (gone.size || redo.size) for (const t of (await db.prepare("SELECT id, info FROM tasks WHERE plan=? AND kind='impr' AND done=0 ORDER BY due DESC, created DESC, id").bind(id).all()).results) {
     const T = teethOf(t.info), L = T.filter(k => !gone.has(k)); L.forEach(k => { if (redo.has(k)) gone.add(k); }); if (L.length === T.length) continue;
     if (L.length) ends.push(db.prepare('UPDATE tasks SET info=? WHERE id=?').bind(L.join(','), t.id));
