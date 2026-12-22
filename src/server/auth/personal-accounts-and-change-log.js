@@ -1,8 +1,7 @@
 /* ---- personal accounts (manager) and the change log ---- */
 const USER_ROLES = ['doctor', 'consultant', 'staff', 'surgery', 'lab', 'inventory', 'manager', 'accountant'];
-/* userList: single definition in auth/150 (m42) */
-/* userSave — one definition, contains layers: base (auth/009) + m36 a switched-off lab employee no longer holds waiting steps (lab/146) + m42 several
-   roles per person (auth/150), applied in their old order: m42 roles first, then the base save, then the m36 and m42 after-steps */
+/* userSave: a person may have several roles; the roles are checked first, then the user is saved. A lab employee who is switched off no longer holds
+   waiting steps. */
 async function userSave(db, req) {
   await m42Init(db); const u = (req && req.u) || {}; let roles = null; /* m42 */
   if (Array.isArray(u.roles)) { roles = [...new Set(u.roles.filter(x => USER_ROLES.includes(x)))]; if (!roles.length) return { ok: false, error: 'دست‌کم یک نقش انتخاب کنید.' };
@@ -38,10 +37,11 @@ async function userSave(db, req) {
   return r;
 }
 const AUDIT_SKIP = { labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1 };
-/* auditLog — one definition, contains layers: base change log (auth/009) + lab8 lab rows (lab/094: lab5 reads are not logged; lab actions of the
-   lab / manager carry the person and the step and skip the base row) */
-async function auditLog__0(db, req, out) {
-  if (req && req._role) { /* lab8 (lab/094) */
+/* auditLog: the change log. Reads of the lab cartable are not logged; a change by the lab / the manager in the lab carries the person and the step.
+   The row is written through whoDb, which adds who recorded it. */
+async function auditLog(db, req, out) {
+  db = whoDb(db, req);
+  if (req && req._role) {
     const a = req.action, lab = req._role === 'lab' || req._role === 'manager';
     if (a === 'lab5' && L8_RO[String(req.op || '')]) return;
     if (lab && (a === 'lab5' || a === 'labStep' || a === 'labStart' || a === 'lab4New' || a === 'labSet' || (a === 'labFile' && ['begin', 'del'].includes(req.op)) || (a === 'labDefs' && (req.op || 'get') !== 'get'))) {
@@ -84,9 +84,7 @@ async function auditLog__0(db, req, out) {
   if (Math.random() < 0.01) await db.prepare('DELETE FROM audit WHERE at < ?').bind(new Date(Date.now() - 400 * 864e5).toISOString()).run();
   await db.prepare('INSERT INTO audit (at,user,role,action,target,info,ip) VALUES (?,?,?,?,?,?,?)').bind(nowIso(), req._user ? req._user.name : '', req._role, tcut(req.action, 30), target, JSON.stringify(s).slice(0, 700), tcut(req._ip, 60)).run();
 }
-/* auditLog layer 1 (was auth/record-author-stamp.js) */
-function auditLog(db, req, out) { return auditLog__0.call(this, whoDb(db, req), req, out); }
-async function auditList__0(db, req) {
+async function auditList(db, req) {
   const lim = Math.min(500, Math.max(20, Number(req.limit) || 200)), w = [], a = [];
   if (isDay(req.from)) { w.push('a.at >= ?'); a.push(tehStart(req.from)); }
   if (isDay(req.to)) { w.push('a.at < ?'); a.push(tehStart(addDays(1, req.to))); }
@@ -94,16 +92,14 @@ async function auditList__0(db, req) {
   if (req.act) { w.push('a.action = ?'); a.push(tcut(req.act, 30)); }
   if (req.before) { w.push('a.n < ?'); a.push(Number(req.before) || 0); }
   const { results } = await db.prepare(`SELECT a.*, COALESCE(p.name, l.name, ap.name, pp.name, fp.name, '') AS pname FROM audit a LEFT JOIN plans p ON p.id=a.target LEFT JOIN labs l ON l.id=a.target LEFT JOIN appts ap ON ap.id=a.target LEFT JOIN pays py ON py.id=a.target LEFT JOIN plans pp ON pp.id=py.plan LEFT JOIN files f ON f.id=a.target LEFT JOIN plans fp ON fp.id=f.plan ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY a.n DESC LIMIT ${lim}`).bind(...a).all();
+  /* who recorded the row, from its attribution stamp */
+  try { results.forEach(a => { const t = whoTxt(a.wrec); if (t) { a.who = t; a.wk = (parse(a.wrec, {}) || {}).k || ''; } }); } catch (e) { }
   return { ok: true, items: results };
 }
-/* auditList layer 1 (was auth/record-author-stamp.js) */
-async function auditList(db, req) { const r = await auditList__0.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items)) r.items.forEach(a => { const t = whoTxt(a.wrec); if (t) { a.who = t; a.wk = (parse(a.wrec, {}) || {}).k || ''; } }); } catch (e) { }
-  return r; }
-/* prosMap — one definition, contains layers: base (auth/009) + fix7c W8 no prosthesis case for a patient without surgery (prosthesis/066) */
+/* prosMap: abutment / pontic teeth of the prosthesis; no prosthesis case for a patient without surgery */
 async function prosMap(db, req) {
   const o = await getRow(db, req.id);
-  if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; /* fix7c W8 */
+  if (o && !o.pros && !f7cCanPros(o)) return { ok: false, error: F7C_NOSURG };
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const src = req.map && typeof req.map === 'object' && !Array.isArray(req.map) ? req.map : {}, m = {};
   Object.keys(src).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (src[k] === 'a' || src[k] === 'p')) m[k] = src[k]; });
@@ -112,18 +108,19 @@ async function prosMap(db, req) {
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)]);
   return { ok: true, pros: pr };
 }
-/* cleanOrder — one definition, contains layers: base (auth/009) + lab8 work-order sheet fields implant / ctype / cmat (lab/082) */
+/* cleanOrder: the fields a lab order may hold, with the work-order sheet fields implant / ctype / cmat */
 function cleanOrder(x) {
   x = x || {}; const t = (v, n) => tcut(v, n);
   const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
   const d = { for: PR2_FOR.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(PR2_METH, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
     shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: l6Q(x.file).slice(0, 30), tbrand: l6TB(x.tbrand) };
-  /* lab15 #9 (owner, 2026-12-13): «جدا کردن دندان‌ها» — 2 to 8 groups of the order's teeth, each started with its own work type and stages (lab/036 parts) */
+  /* lab15 #9 (owner, 2026-12-13): «جدا کردن دندان‌ها» — 2 to 8 groups of the order's teeth, each started with its own work type and stages */
   if (Array.isArray(x.split)) { const seen = new Set(), g = x.split.slice(0, 8).map((p, i) => ({ label: t((p && p.label) || ('گروه ' + (i + 1)), 40), teeth: (Array.isArray(p && p.teeth) ? p.teeth : []).map(v => t(v, 4)).filter(v => teeth.includes(v) && !seen.has(v) && seen.add(v)) })).filter(p => p.teeth.length); if (g.length >= 2) d.split = g; }
   const f = l8OrdF(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat; /* lab8 */
   return d;
 }
-async function labNew__0(db, req) {
+/* writes the order and moves the case to «لابراتوار» */
+async function insertLabOrder(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const d = cleanOrder(req.order);
   if (!(req.order && req.order.m47) && !d.teeth.length && !d.note) return { ok: false, error: 'دندان‌ها یا توضیح سفارش را مشخص کنید.' };
@@ -142,41 +139,30 @@ async function labNew__0(db, req) {
   try { await l3Init(db); await db.prepare('UPDATE plans SET pref=NULL WHERE id=?').bind(o.id).run(); } catch (e) { }
   return { ok: true, id };
 }
-/* labNew layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* W8 + A2 + A6 + W9: lab orders */
-async function labNew__1(db, req) {
-  const o = await getRow(db, req.id); if (!o) return labNew__0.apply(this, arguments);
+/* the order must fit the patient's prosthesis path; a temporary is ordered without moving the stage */
+async function placeLabOrder(db, req) {
+  const o = await getRow(db, req.id); if (!o) return insertLabOrder(db, req);
   const pr = parse(o.pros, null), d = cleanOrder(req.order);
-  if (!pr || !pr.stage) { if (!f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; if (d.for === 'tmp') return { ok: false, error: f7cForErr({ stage: '' }, 'tmp') }; return labNew__0.apply(this, arguments); }
+  if (!pr || !pr.stage) { if (!f7cCanPros(o)) return { ok: false, error: F7C_NOSURG }; if (d.for === 'tmp') return { ok: false, error: f7cForErr({ stage: '' }, 'tmp') }; return insertLabOrder(db, req); }
   if (!['pause', 'fail'].includes(pr.stage)) { const e = f7cForErr(pr, d.for); if (e) return { ok: false, error: e }; }
-  if (d.for !== 'tmp' || ['pause', 'fail'].includes(pr.stage)) return labNew__0.apply(this, arguments);
-  const r = await labNew__0.apply(this, arguments); if (!r || !r.ok || r.dup) return r;
+  if (d.for !== 'tmp' || ['pause', 'fail'].includes(pr.stage)) return insertLabOrder(db, req);
+  const r = await insertLabOrder(db, req); if (!r || !r.ok || r.dup) return r;
   /* a temporary does not start the final prosthesis: the stage stays */
   const o2 = await getRow(db, o.id), p2 = parse(o2.pros, null) || {}; p2.stage = pr.stage; p2.at = pr.at; p2.tmpLab = r.id; if (pr.after) p2.after = pr.after; else delete p2.after;
   const lg = p2.log || []; if (lg.length && lg[lg.length - 1].k === 'lab') Object.assign(lg[lg.length - 1], { k: pr.stage, note: 'سفارش پروتز موقت به لابراتوار' });
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(p2), o.id), bump(db)]);
   return r;
 }
-/* labNew layer 2 (was lab/084-the-clinic-side-labnew-prossess-with.js) */
-async function labNew__2(db, req) {
-  if (req && req.order && typeof req.order === 'object') { const e = l8OrdErr(req.order); if (e) return { ok: false, error: e }; }
-  const r = await labNew__1.apply(this, arguments);
-  if (r && r.ok && !r.dup) await l8Ev(db, req, r.id, 'reg', { detail: 'ثبت سفارش از کلینیک' + (req.order && req.order.for ? ' · ' + ({ tryin: 'رزین پیچ‌شونده', rabt: 'رزین اباتمنت', deliv: 'کار نهایی', abut: 'اباتمنت' }[req.order.for] || '') : '') });
-  return r; }
-/* labNew layer 3 (was plans/root-price-group.js) */
-async function labNew__3(db, req) {
-  try { if (req && req.action === 'labNew' && !req.dup2) { const o = await getRow(db, String(req.id || '')); if (o) { const f = cleanOrder(req.order).for, lid = tcut(req.lid, 60);
+/* an open order of the same stage: a second one only after the doctor confirms (dup2) */
+async function findOpenSameStageOrder(db, req) {
+  try { const o = await getRow(db, String(req.id || '')); if (o) { const f = cleanOrder(req.order).for, lid = tcut(req.lid, 60);
     const ex = (await m22OpenLabs(db, o.id)).find(l => l.id !== lid && ((parse(l.data, {}) || {}).for || 'tryin') === f);
-    if (ex) return { ok: false, dup2: 1, error: 'DUP2|' + (ex.no || '') + '|برای این بیمار یک سفارش بازِ همین مرحله (شماره‌ی ' + (ex.no || '') + ') در لابراتوار هست. اگر واقعاً سفارش دیگری لازم است دوباره تأیید کنید؛ وگرنه همان سفارش را ویرایش یا «اصلاح» کنید.' }; } } } catch (e) { console.error('m22 labNew', e && e.message); }
-  return labNew__2.apply(this, arguments);
+    if (ex) return { ok: false, dup2: 1, error: 'DUP2|' + (ex.no || '') + '|برای این بیمار یک سفارش بازِ همین مرحله (شماره‌ی ' + (ex.no || '') + ') در لابراتوار هست. اگر واقعاً سفارش دیگری لازم است دوباره تأیید کنید؛ وگرنه همان سفارش را ویرایش یا «اصلاح» کنید.' }; } } catch (e) { console.error('m22 labNew', e && e.message); }
+  return null;
 }
-/* labNew layer 4 (was lab/prosthesis-pause-flag.js) */
-async function labNew__4(db, req) { if (req && req.action === 'labNew') { const e = m23DuePast(req); if (e) return e; } return labNew__3.apply(this, arguments); }
-/* labNew layer 5 (was prosthesis/160-m47a-prosthesis-session-opens-the-work.js) */
-async function labNew__5(db, req) { try { if (req && req.action && req.order && typeof req.order === 'object') if (!req.order.m58) delete req.order.m47; } catch (e) { } return labNew__4.apply(this, arguments); }
-/* labNew layer 6 (was lab/178-m58b-the-lab-order-from-the.js) */
-async function labNew__6(db, req) {
-  try { const ord = req && req.action === 'labNew' && req.order && typeof req.order === 'object' && req.order.m58 ? req.order : null;
+/* an order from the prosthesis card: nothing on the sheet is required; the stage and the teeth it leaves empty come from the patient's case */
+async function fillCardLabOrder(db, req) {
+  try { const ord = req.order && typeof req.order === 'object' && req.order.m58 ? req.order : null;
     if (ord) { ord.m47 = 1; if (!isDay(req.due)) delete req.due;
       const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null;
       if (pr && pr.stage && !['pause', 'fail'].includes(pr.stage)) {
@@ -187,10 +173,22 @@ async function labNew__6(db, req) {
       }
     }
   } catch (e) { console.error('m58b labNew', e && e.message); }
-  return labNew__5.apply(this, arguments); }
-/* labNew layer 7 (was prosthesis/continue-treatment-stage.js) */
-async function labNew(db, req) { try { if (req && req.action === 'labNew') { const o = await getRow(db, String(req.id || '')), pr = o ? parse(o.pros, null) : null; if (pr && pr.hold) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح سفارش بدهید.' }; } } catch (e) { } return labNew__6.apply(this, arguments); }
-async function labSet__0(db, req, role) {
+}
+/* labNew: a lab order from the clinic. An order inside a prosthesis session arrives without an action: the session has already done the page checks. */
+async function labNew(db, req) {
+  const fromPage = req && req.action === 'labNew';
+  if (fromPage && await waitsForSurgeon(db, req)) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح سفارش بدهید.' };
+  if (fromPage) await fillCardLabOrder(db, req);
+  if (req && req.action && req.order && typeof req.order === 'object' && !req.order.m58) delete req.order.m47; /* the «nothing required» mark is never taken from the page */
+  if (fromPage) { const e = m23DuePast(req); if (e) return e; }
+  if (fromPage && !req.dup2) { const e = await findOpenSameStageOrder(db, req); if (e) return e; }
+  if (req && req.order && typeof req.order === 'object') { const e = l8OrdErr(req.order); if (e) return { ok: false, error: e }; }
+  const r = await placeLabOrder(db, req);
+  if (r && r.ok && !r.dup) await l8Ev(db, req, r.id, 'reg', { detail: 'ثبت سفارش از کلینیک' + (req.order && req.order.for ? ' · ' + ({ tryin: 'رزین پیچ‌شونده', rabt: 'رزین اباتمنت', deliv: 'کار نهایی', abut: 'اباتمنت' }[req.order.for] || '') : '') });
+  return r;
+}
+/* writes the new status / note of the order and moves the prosthesis case with it */
+async function saveLabStatus(db, req, role) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first();
   if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const st = LAB_ST.includes(req.st) ? req.st : '';
@@ -221,14 +219,14 @@ async function labSet__0(db, req, role) {
   await db.batch(ops);
   return { ok: true };
 }
-/* labSet layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* A2 temporary, A4 the lab's own work, A5 return / cancel, B2 next piece while a test decision is pending, W9 off-path stage */
-async function labSet__1(db, req, role) {
+/* what the status change must not do to the case: the lab's own work never moves it, a temporary keeps the stage, a piece that is ready while a test
+   decision is pending waits, a stage off the patient's path becomes «تست رزین»; a return / cancel closes «کار لابراتوار آماده است» */
+async function changeLabStatus(db, req, role) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first();
-  if (!l || !l.plan) return labSet__0.apply(this, arguments);
+  if (!l || !l.plan) return saveLabStatus(db, req, role);
   const d = parse(l.data, {}) || {}, o0 = await getRow(db, l.plan), p0s = o0 ? o0.pros : null, p0 = parse(p0s, null), t0 = nowIso();
   const st = LAB_ST.includes(req.st) ? req.st : '', changed = !!st && st !== l.st;
-  const r = await labSet__0.apply(this, arguments);
+  const r = await saveLabStatus(db, req, role);
   if (!r || r.ok === false || !changed || !o0) return r;
   const o1 = await getRow(db, l.plan), p1 = parse(o1 && o1.pros, null), ops = [];
   if (d.byLab) { /* the lab's own work never moves the clinic's prosthesis */
@@ -251,16 +249,8 @@ async function labSet__1(db, req, role) {
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
   return r;
 }
-/* labSet layer 2 (was lab/087-lab-steps-start-status-files-the.js) */
-async function labSet__2(db, req, role) {
-  const l0 = await db.prepare('SELECT st FROM labs WHERE id=?').bind(String(req.lid || '')).first();
-  const r = await labSet__1.apply(this, arguments);
-  if (r && r.ok && l0 && req.st && req.st !== l0.st) { const A = { ready: 'send', redo: 'clientRedo', done: 'deliv', cancel: 'cancel', new: 'reopenClin' }[req.st]; if (A) await l8Ev(db, req, req.lid, A, { detail: tcut(req.note, 300) }); }
-  return r; }
-/* labSet layer 3 (was plans/root-price-group.js) */
-async function labSet__3(db, req, role) {
-  let l0 = null; try { l0 = await db.prepare('SELECT id, plan, st, data FROM labs WHERE id=?').bind(String((req && req.lid) || '')).first(); } catch (e) { }
-  const r = await labSet__2.apply(this, arguments);
+/* the clinic cancelled the order or took a ready one back: the case and its «کار لابراتوار آماده است» task follow. l0 = the order before the change */
+async function followClinicCancelOrReopen(db, req, role, r, l0) {
   try { if (r && r.ok && l0 && l0.plan && role !== 'lab' && req.st && req.st !== l0.st && (req.st === 'cancel' || req.st === 'new')) {
     const o = await getRow(db, l0.plan), pr = o ? parse(o.pros, null) : null;
     if (o && pr && pr.stage && !['done', 'fail', 'pause'].includes(pr.stage)) { const now = nowIso(), by = tcut(req.by, 60) || '', ops = [];
@@ -273,33 +263,43 @@ async function labSet__3(db, req, role) {
         pr.log = (pr.log || []).concat([{ k: 'lab', at: now, by, note: 'سفارش لابراتوار لغو شد؛ سفارش تازه لازم است' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id));
       }
       if (ops.length) { ops.push(bump(db)); await db.batch(ops); } } } } catch (e) { console.error('m22 labSet', e && e.message); }
+}
+/* a change by the clinic: a delivery date in the past needs a confirmation; «اصلاح» on an order the lab has not started is an edit of the order, not a
+   return. Gives the answer when the request ends here, else null. */
+async function checkClinicLabChange(db, req) {
+  let l0 = null; try { l0 = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); } catch (e) { }
+  if (l0 && isDay(req.due) && req.due !== l0.due) { const e = m23DuePast(req); if (e) return e; }
+  if (l0 && req.st === 'redo' && (l0.st === 'new' || l0.st === 'recv') && !(await l2Steps(db, l0.id)).length) { /* the lab has not touched it: edit, not a return */
+    const note = tcut(req.note, 500), now = nowIso(), by = tcut(req.by, 60) || '', d = parse(l0.data, {}) || {}, log = parse(l0.log, []) || [];
+    if (!note) return { ok: false, error: 'بنویسید چه اصلاحی لازم است.' };
+    d.note = tcut((d.note ? d.note + '\n' : '') + 'اصلاح: ' + note, 1000);
+    d.edits = (Number(d.edits) || 0) + 1; d.editLog = (d.editLog || []).concat([{ at: now, by, ch: [{ k: 'note', l: 'اصلاح پیش از شروع لابراتوار', o: '', n: note }] }]).slice(-30);
+    log.push({ st: '', at: now, by, note: 'اصلاح سفارش پیش از شروع لابراتوار (برگشتی نیست): ' + note, lab: 0 });
+    await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=?, due=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, isDay(req.due) ? req.due : l0.due, l0.id), lbump(db), bump(db)]);
+    req.st = ''; req.note = 'اصلاح پیش از شروع لابراتوار: ' + note;
+    return { ok: true, edit0: 1 };
+  }
+  return null;
+}
+/* the steps closed automatically without a person get the name of the one who sent the work */
+async function nameSenderOnAutoSteps(db, req) {
+  try { const me = await l2Me(db, req); await db.prepare(`UPDATE lab_step SET done_by=?, done_name=?, done_at=? WHERE lab=? AND done_by='system' AND st='done' AND note='بدون پذیرش'`).bind(me.id || 'shared', me.name || 'لابراتوار', nowIso(), String(req.lid || '')).run(); } catch (e) { }
+}
+/* labSet: status, note or date of a lab order, by the clinic or the lab. Not for a plain lab employee when called directly (req._m40in marks a call
+   made from inside an allowed step operation). */
+async function labSet(db, req, role) {
+  if (req && !req._m40in && await m40Me(db, req)) return M40_NO;
+  if (req && role !== 'lab') { const early = await checkClinicLabChange(db, req); if (early) return early; }
+  let l0 = null; try { l0 = await db.prepare('SELECT id, plan, st, data FROM labs WHERE id=?').bind(String((req && req.lid) || '')).first(); } catch (e) { }
+  const was = await db.prepare('SELECT st FROM labs WHERE id=?').bind(String(req.lid || '')).first();
+  const r = await changeLabStatus(db, req, role);
+  if (r && r.ok && was && req.st && req.st !== was.st) { const A = { ready: 'send', redo: 'clientRedo', done: 'deliv', cancel: 'cancel', new: 'reopenClin' }[req.st]; if (A) await l8Ev(db, req, req.lid, A, { detail: tcut(req.note, 300) }); }
+  await followClinicCancelOrReopen(db, req, role, r, l0);
+  if (r && r.ok && role === 'lab' && req.st === 'ready') await nameSenderOnAutoSteps(db, req);
   return r;
 }
-/* labSet layer 4 (was lab/prosthesis-pause-flag.js) */
-/* (2) + (3) on labSet */
-async function labSet__4(db, req, role) {
-  if (req && role !== 'lab') { let l0 = null; try { l0 = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); } catch (e) { }
-    if (l0 && isDay(req.due) && req.due !== l0.due) { const e = m23DuePast(req); if (e) return e; }
-    if (l0 && req.st === 'redo' && (l0.st === 'new' || l0.st === 'recv') && !(await l2Steps(db, l0.id)).length) { /* the lab has not touched it: edit, not a return */
-      const note = tcut(req.note, 500), now = nowIso(), by = tcut(req.by, 60) || '', d = parse(l0.data, {}) || {}, log = parse(l0.log, []) || [];
-      if (!note) return { ok: false, error: 'بنویسید چه اصلاحی لازم است.' };
-      d.note = tcut((d.note ? d.note + '\n' : '') + 'اصلاح: ' + note, 1000);
-      d.edits = (Number(d.edits) || 0) + 1; d.editLog = (d.editLog || []).concat([{ at: now, by, ch: [{ k: 'note', l: 'اصلاح پیش از شروع لابراتوار', o: '', n: note }] }]).slice(-30);
-      log.push({ st: '', at: now, by, note: 'اصلاح سفارش پیش از شروع لابراتوار (برگشتی نیست): ' + note, lab: 0 });
-      await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=?, due=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, isDay(req.due) ? req.due : l0.due, l0.id), lbump(db), bump(db)]);
-      req.st = ''; req.note = 'اصلاح پیش از شروع لابراتوار: ' + note;
-      return { ok: true, edit0: 1 }; } }
-  return labSet__3.apply(this, arguments);
-}
-/* labSet layer 5 (was lab/referral-flow.js) */
-async function labSet__5(db, req, role) {
-  const r = await labSet__4.apply(this, arguments);
-  if (r && r.ok && role === 'lab' && req && req.st === 'ready') { try { const me = await l2Me(db, req); await db.prepare(`UPDATE lab_step SET done_by=?, done_name=?, done_at=? WHERE lab=? AND done_by='system' AND st='done' AND note='بدون پذیرش'`).bind(me.id || 'shared', me.name || 'لابراتوار', nowIso(), String(req.lid || '')).run(); } catch (e) { } }
-  return r; }
-/* labSet layer 6 (was lab/employee-order-access.js): m40 — not for a plain lab employee when called directly (req._m40in marks a call made from inside an allowed step operation) */
-async function labSet(db, req) { if (req && !req._m40in && await m40Me(db, req)) return M40_NO; return labSet__5.apply(this, arguments); }
-/* labList — one definition, contains layers: base (auth/009) + pk3 notes for the lab (lab/117) + m23 paused-prosthesis flag (lab/134) + m36
-   migration and remembered work types (lab/146), applied in their old order. A «same» answer skips pk3 and m23 but still gets m36, as before. */
+/* labList: the lab orders of the page (with the notes for the lab and the paused-prosthesis flag); the lab also gets the remembered work types, even
+   when nothing changed since its version */
 async function labList(db, ver, role) {
   if (role === 'lab') await m36Mig(db); /* m36 */
   const v = (await kvGet(db, 'lver')) || '0';
@@ -318,8 +318,7 @@ async function labList(db, ver, role) {
   if (r && r.ok && role === 'lab') { try { r.m36 = { stwt: parse(await kvGet(db, 'm36:stwt'), {}) || {} }; } catch (e) { } } /* m36 */
   return r;
 }
-/* prosList — one definition, contains layers: base (auth/009) + fix7c drops lost prosthesis-only patients (prosthesis/066) + m22 the assigned
-   prosthesis doctor (plans/133) + m61a the surgeon hold (prosthesis/181), applied in their old order */
+/* prosList: patients with a prosthesis case (lost prosthesis-only patients dropped), with the assigned prosthesis doctor and the surgeon hold */
 async function prosList(db) {
   const { results } = await db.prepare(`SELECT id, name, data, pros, surg FROM plans WHERE pros IS NOT NULL AND pros<>'' AND NOT (json_valid(pros) AND json_extract(pros,'$.stage')='done' AND json_extract(pros,'$.repair') IS NULL AND COALESCE(json_extract(pros,'$.at'),'')<?)`).bind(new Date(Date.now() - 14 * 864e5).toISOString()).all(); /* perf2 */
   const open = await db.prepare(`SELECT id, plan, st, due, upd FROM labs WHERE st NOT IN ('done','cancel')`).all();

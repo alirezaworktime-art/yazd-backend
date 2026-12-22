@@ -27,8 +27,8 @@ async function p7Kv(db) {
   return o;
 }
 /* login: hardcoded hash (only while the manager has not set that role's password), then kv role passwords, then personal accounts by tag.
-   p7Login — one definition, contains layers: base sec7a (auth/041) + m20 observer «ناظر» login (lab/132) + m42 switched-off shared passwords and the
-   roles of a personal account (auth/150), applied in their old order */
+   p7Login: the login, the observer «ناظر» login, switched-off shared passwords and the
+   roles of a personal account */
 async function p7Login(db, pw) {
   await m42Init(db); /* m42 */
   let r = await (async () => { /* base (sec7a) */
