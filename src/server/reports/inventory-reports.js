@@ -43,10 +43,12 @@ async function i2Plans(db, ids, cols) {
   for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT ${cols} FROM plans WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(o => { out[o.id] = o; }); }
   return out;
 }
-// surgery sessions (savedAt day in range) with their implants
+// the time of a surgery session: a paper file's session is on its real day (as its stock use, a17Keys), the others when they were saved
+const i2SesAt = s => (s.arc && isDay(String(s.at || '').slice(0, 10)) ? s.at : s.savedAt || s.at || '');
+// surgery sessions (their day in range) with their implants
 async function i2Sessions(db, from, to) {
   const r = (await db.prepare(`SELECT id, name, data, surg, pros, total FROM plans WHERE surg IS NOT NULL AND surg<>'' AND surgAt IS NOT NULL`).all()).results, out = [];
-  r.forEach(o => { const sg = parse(o.surg, null); if (!sg) return; (sg.sessions || []).forEach((s, k) => { const day = tehranDay(s.savedAt || s.at); if (day >= from && day <= to) out.push({ plan: o, sg, s, k, day }); }); });
+  r.forEach(o => { const sg = parse(o.surg, null); if (!sg) return; (sg.sessions || []).forEach((s, k) => { const day = tehranDay(i2SesAt(s)); if (day >= from && day <= to) out.push({ plan: o, sg, s, k, day }); }); });
   return { rows: out, plans: r };
 }
 const i2RecvSup = (rc, id, day) => { const L = rc[id] || []; let s = ''; for (const x of L) { if (x.day > day) break; if (x.sup) s = x.sup; } return s; };
@@ -182,25 +184,26 @@ R2.recon = async (db, C, q) => {
   const { rows: SS, plans } = await i2Sessions(db, q.from, q.to), K = {};
   const M = (await db.prepare(`SELECT * FROM inv_moves WHERE (type='use' OR (type='ret' AND COALESCE(ref,'')<>'')) AND (day>=? OR ref IN (${INV_BACK})) ORDER BY at, rowid LIMIT 30000`).bind(q.from, q.from).all()).results;
   Object.values(C.I).forEach(i => { K[i.k] = i.id; });
-  const E = {}, A = {}, out = [], key = (p, t, c) => p + '|' + t + '|' + c;
-  SS.forEach(({ plan, s, day }) => Object.keys(s.imp || {}).forEach(t => { const m = s.imp[t] || {}, by = s.by || '';
-    if (m.b && m.d && m.l) E[key(plan.id, t, 'f')] = { plan: plan.id, name: plan.name, t, c: 'f', day, by, k: invSpec({ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }).k, spec: { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l } };
-    if ((m.ht === 'heal' || m.ht === 'cover') && m.b) E[key(plan.id, t, 'h')] = { plan: plan.id, name: plan.name, t, c: 'h', day, by, k: invSpec({ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }).k, spec: { kind: m.ht, b: m.b, sys: m.sys || '', d: m.hs || '-' } }; }));
+  const E = {}, A = {}, out = [], key = (p, t, c) => p + '|' + t + '|' + c, tOf = t => (String(t || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0]; let checked = 0;
+  /* what each session took from the store, as its stock rows are written (m43bBag; a paper file: a17Keys); a tooth can have several units (re-implant, second fixture) */
+  SS.forEach(({ plan, s, day }) => (s.arc ? Object.values(a17Keys({ sessions: [s] })).map(w => [{ kind: w.kind, b: w.b, sys: w.sys, d: w.d, l: w.l }, 1, w.k]) : m43bBag(s)).forEach(([sp, n, t]) => { const c = sp.kind === 'fix' ? 'f' : 'h', k = key(plan.id, tOf(t), c);
+    for (let i = 0; i < n; i++) { (E[k] = E[k] || []).push({ plan: plan.id, name: plan.name, t, c, day, by: s.by || '', k: invSpec(sp).k, spec: Object.assign({}, sp, { sys: sp.sys || '' }) }); checked++; } }));
   /* fa1 F: give-backs are netted before the check (invNet, inventory/016) — a positive 'use' row (session edit m42d / manager correction m43b) or a
      patient's 'ret' row takes off the use it cancels, also when it comes after the period or the use is before it. The fixture a manager correction took from the store has
      no tooth in its note: it belongs to the session it names and answers a «miss» of that patient and item, one per unit. */
   const Z = {}, PM = {}, SG = {}; let moves = 0;
   plans.forEach(p => { PM[p.id] = p; });
   const ses = ref => (ref in SG ? SG[ref] : (SG[ref] = PM[ref] ? (((parse(PM[ref].surg, null) || {}).sessions) || []) : null));
-  invNet(M.filter(m => { const i = C.I[m.item]; return i && ['fix', 'heal', 'cover'].includes(i.kind); }), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ses).forEach(u => { const m = u.m, c = C.I[m.item].kind === 'fix' ? 'f' : 'h';
-    if (u.fx && !(m.note || '').match(/(UR|UL|LR|LL)[1-8]/)) { const s = (ses(m.ref) || [])[u.fx - 1], sd = s ? tehranDay(s.savedAt || s.at) : m.day; if (sd < q.from || sd > q.to) return; moves += u.n; const z = Z[m.ref + '|' + c] = Z[m.ref + '|' + c] || []; for (let i = 0; i < u.n; i++) z.push(m); return; }
+  invNet(M.filter(m => { const i = C.I[m.item]; return i && ['fix', 'heal', 'cover'].includes(i.kind); }), m => C.I[m.item].k, tOf, ses).forEach(u => { const m = u.m, c = C.I[m.item].kind === 'fix' ? 'f' : 'h';
+    if (u.fx && !tOf(m.note)) { const s = (ses(m.ref) || [])[u.fx - 1], sd = s ? tehranDay(i2SesAt(s)) : m.day; if (sd < q.from || sd > q.to) return; moves += u.n; const z = Z[m.ref + '|' + c] = Z[m.ref + '|' + c] || []; for (let i = 0; i < u.n; i++) z.push(m); return; }
     if (m.day < q.from || m.day > q.to) return; moves += u.n; const k = key(m.ref, u.tooth, c); A[k] = A[k] || []; for (let i = 0; i < u.n; i++) A[k].push(m); });
-  Object.keys(E).forEach(k => { const e = E[k], a = A[k]; const f = q.F; if (f.doc && e.by !== f.doc) return;
-    if (!a || !a.length) { const z = Z[e.plan + '|' + e.c] || [], j = z.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) z.splice(j, 1); else out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by }); }
-    else { const m = a.shift(); if (C.I[m.item].k !== e.k) out.push({ st: 'diff', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: m.item, doc: e.by }); if (!a.length) delete A[k]; } });
+  Object.keys(E).forEach(k => { const a = A[k] || []; /* the same item first, what is left is a «diff» or a «miss» */
+    E[k].filter(e => !q.F.doc || e.by === q.F.doc).filter(e => { const j = a.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) a.splice(j, 1); return j < 0; }).forEach(e => {
+    if (!a.length) { const z = Z[e.plan + '|' + e.c] || [], j = z.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) z.splice(j, 1); else out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by }); }
+    else out.push({ st: 'diff', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: a.shift().item, doc: e.by }); }); });
   Object.keys(Z).forEach(k => Z[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: '', exp: null, item: m.item, doc: m.by || '' }); }));
-  Object.keys(A).forEach(k => A[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], exp: null, item: m.item, doc: m.by || '' }); }));
-  return { rows: out.sort((a, b) => a.day.localeCompare(b.day)), checked: Object.keys(E).length, moves };
+  Object.keys(A).forEach(k => A[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: tOf(m.note), exp: null, item: m.item, doc: m.by || '' }); }));
+  return { rows: out.sort((a, b) => a.day.localeCompare(b.day)), checked, moves };
 };
 R2.users = async (db, C, q) => {
   const M = await inv2Mv(db, C, q.from, q.to, q.F), A = {};
@@ -228,8 +231,8 @@ R2.fail = async (db, C, q) => {
   const FL = {}; plans.forEach(o => { const pr = parse(o.pros, null); if (!pr) return; [].concat(pr.fails || [], pr.fail ? [pr.fail] : []).forEach(f => { (f.teeth || []).forEach(t => { (FL[o.id + '|' + t] = FL[o.id + '|' + t] || []).push(f.at); }); }); });
   const rows = [];
   SS.forEach(({ plan, sg, s, k, day }) => Object.keys(s.imp || {}).forEach(t => { const m = s.imp[t] || {}; if (!(m.b && m.d && m.l)) return;
-    const spec = { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l }, id = K[invSpec(spec).k] || '', at = s.savedAt || s.at || '';
-    const nextAt = ((sg.sessions || []).slice(k + 1).find(x => (x.imp || {})[t]) || {}).savedAt || '9999';
+    const spec = { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l }, id = K[invSpec(spec).k] || '', at = i2SesAt(s);
+    const nx = (sg.sessions || []).slice(k + 1).find(x => (x.imp || {})[t]), nextAt = (nx && i2SesAt(nx)) || '9999';
     const fa = (FL[plan.id + '|' + t] || []).filter(x => x > at && x < nextAt).sort()[0] || '';
     const r = { day, ref: plan.id, name: plan.name, tooth: t, item: id, b: m.b, sys: m.sys || '', d: m.d, l: m.l, g: m.g || C.G[nrm(m.b)] || '', doc: s.by || '', sup: id ? i2RecvSup(rc, id, day) : '', failed: fa ? 1 : 0, fday: fa ? tehranDay(fa) : '', ttf: fa ? i2Days(day, tehranDay(fa)) : null };
     r.supName = C.S[r.sup] || ''; if (q.F.doc && r.doc !== q.F.doc) return; if (q.F.b && nrm(r.b) !== q.F.b) return; if (q.F.sup && r.sup !== q.F.sup) return; rows.push(r); }));
@@ -256,7 +259,7 @@ R2.fore = async (db, C, q) => {
   const fixes = Object.values(C.I).filter(i => i.kind === 'fix'), SP = {};
   const stockOf = key => key.startsWith('k:') ? fixes.filter(i => match(i, SP[key])).reduce((a, i) => a + Math.max(0, Number(i.qty) || 0), 0) : fixes.filter(i => (C.G[nrm(i.b)] || '') === key.slice(2)).reduce((a, i) => a + Math.max(0, Number(i.qty) || 0), 0);
   AP.forEach(a => { const o = P[a.plan]; if (!o || seen.has(a.plan)) return; seen.add(a.plan); const d = parse(o.data, {}) || {}, pl = i2Planned(d), sg = parse(o.surg, {}) || {}, done = new Set();
-    (sg.sessions || []).forEach(s => Object.keys(s.imp || {}).forEach(t => done.add(t)));
+    (sg.sessions || []).forEach(s => Object.entries(s.imp || {}).forEach(([t, m]) => { if (m && m.rs === 'fail' && !Number(m.rep)) done.delete(t); else done.add(t); })); /* removed and not placed again = still to place */
     const req = {}; let left = pl.n - done.size;
     pl.teeth.filter(t => !done.has(t)).forEach(t => { const sp = pl.sp[t]; if (sp && sp.b && sp.d && sp.l) { const k = spKey(sp); SP[k] = { b: sp.b, sys: sp.sys || '', d: sp.d, l: sp.l }; req[k] = (req[k] || 0) + 1; left--; } });
     if (left > 0) { const k = 'g:' + (pl.g || '?'); req[k] = (req[k] || 0) + left; }
@@ -271,15 +274,16 @@ R2.fore = async (db, C, q) => {
   return { rows, appts: list.map(a => Object.assign({}, a, { req: undefined })), n: N, to };
 };
 R2.pva = async (db, C, q) => {
-  const { rows: SS } = await i2Sessions(db, q.from, q.to), BY = {};
-  SS.forEach(r => { const x = BY[r.plan.id] || (BY[r.plan.id] = { plan: r.plan, sg: r.sg, day: r.day, doc: r.s.by || '' }); if (r.day >= x.day) { x.day = r.day; x.doc = r.s.by || x.doc; } });
+  const { rows: SS } = await i2Sessions(db, q.from, q.to), BY = {}, SG = {};
+  SS.forEach(r => { SG[r.plan.id] = r.sg.sessions || []; const x = BY[r.plan.id] || (BY[r.plan.id] = { plan: r.plan, sg: r.sg, day: r.day, doc: r.s.by || '' }); if (r.day >= x.day) { x.day = r.day; x.doc = r.s.by || x.doc; } });
   const ids = Object.keys(BY), U = {};
-  for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type='use' AND day<=? AND ref IN (${part.map(() => '?').join(',')})`).bind(q.to, ...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
-  const rows = ids.map(id => { const x = BY[id], d = parse(x.plan.data, {}) || {}, pl = i2Planned(d), fx = (U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), un = fx.reduce((a, m) => a - (Number(m.delta) || 0), 0);
-    const ug = [...new Set(fx.map(m => C.G[nrm((C.I[m.item] || {}).b)] || ''))].filter(Boolean), mis = [];
+  for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type IN ('use','ret') AND day<=? AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(q.to, ...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
+  const rows = ids.map(id => { const x = BY[id], d = parse(x.plan.data, {}) || {}, pl = i2Planned(d), /* give-backs netted (invNet): a fixture that was corrected away is not «used» */
+      fx = invNet((U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ref => SG[ref] || null), un = fx.reduce((a, u) => a + u.n, 0);
+    const ug = [...new Set(fx.map(u => C.G[nrm(C.I[u.m.item].b)] || ''))].filter(Boolean), mis = [];
     if (pl.n !== un) mis.push('count'); if (pl.g && ug.some(g => g !== pl.g)) mis.push('brand');
-    fx.forEach(m => { const t = (String(m.note || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], sp = pl.sp[t], i = C.I[m.item]; if (sp && sp.d && sp.l && i && (nnum(sp.d) !== nnum(i.d) || nnum(sp.l) !== nnum(i.l))) mis.push('size:' + t); });
-    return { ref: id, name: x.plan.name || '', day: x.day, doc: x.doc, pn: pl.n, pg: pl.g, un, ug, items: fx.map(m => m.item), mis: [...new Set(mis)] }; }).filter(r => !q.F.doc || r.doc === q.F.doc);
+    fx.forEach(u => { const t = u.tooth, sp = pl.sp[t], i = C.I[u.m.item]; if (sp && sp.d && sp.l && i && (nnum(sp.d) !== nnum(i.d) || nnum(sp.l) !== nnum(i.l))) mis.push('size:' + t); });
+    return { ref: id, name: x.plan.name || '', day: x.day, doc: x.doc, pn: pl.n, pg: pl.g, un, ug, items: fx.flatMap(u => Array(u.n).fill(u.m.item)), mis: [...new Set(mis)] }; }).filter(r => !q.F.doc || r.doc === q.F.doc);
   return { rows };
 };
 async function i2Kpi(db, C, from, to, F) {
