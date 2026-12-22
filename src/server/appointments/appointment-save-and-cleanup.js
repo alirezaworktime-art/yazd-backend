@@ -100,6 +100,7 @@ async function apptSet0(db, req) {
     if (BK.includes(a.kind)) { if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(a.plan).first())) await taskIns(db, po, 'book', tehranDay(), 'noshow', a.phone).run(); }
     else if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='reno' AND done=0 AND info=?`).bind(a.plan, a.kind).first())) await taskIns(db, po, 'reno', tehranDay(), a.kind, a.phone).run();
   }
+  if (a && a.plan && st !== 'done' && (PR2_APK.includes(a.kind) || a.kind === 'uncover')) await pr2StoppedVisit(db, a);
   if (a && a.plan && st === 'done') await pr2ApptDone(db, Object.assign(a, { unc: req.unc }), id, doc);
   await bump(db).run();
   return { ok: true };

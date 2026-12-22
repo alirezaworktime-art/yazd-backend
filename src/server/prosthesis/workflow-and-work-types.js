@@ -45,6 +45,8 @@ function pr2Init(o, ses, ready, by, note) {
 const pr2OpenTasks = (db, plan) => db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND (kind IN ('impr','uncover','labready','repair') OR (kind='reno' AND info IN ('impr','tryin','rabt','deliv','rscr','rpr','rmv','uncover')))`).bind(plan).all();
 const pr2FutAppts = (db, plan) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','uncover','rmv')`).bind(plan, tehranDay()).all();
 const pr2TodayDone = (db, plan) => db.prepare(`UPDATE appts SET st='done' WHERE plan=? AND st='set' AND day=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr')`).bind(plan, tehranDay());
+/* the automatic visits (no hour yet) of these tasks whose day has passed: they close with their tasks; a past visit booked for an hour stays for reception to answer */
+const pr2PastAuto = (db, plan, tids) => db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day<? AND COALESCE(time,'')='' AND task IN (SELECT value FROM json_each(?))`).bind(plan, tehranDay(), JSON.stringify(tids));
 /* visits whose work is recorded: today's are done, the others are cancelled; mine: which of them; txt names the cancelled ones for the history */
 async function pr2EndVisits(db, plan, kinds, mine) {
   const td = tehranDay(), { results } = await db.prepare(`SELECT id, kind, day, task, created FROM appts WHERE plan=? AND st='set' AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY day`).bind(plan, ...kinds).all(), L = results.filter(mine || (() => true)), off = L.filter(a => a.day !== td);
@@ -59,6 +61,14 @@ async function pr2DoneOps(db, o, pr, rep) {
   const V = await pr2EndVisits(db, o.id, ['tryin', 'rabt', 'rscr', 'deliv', 'impr'].concat(rep ? ['rpr'] : []), a => a.kind !== 'impr' || over(TI[a.task]));
   const T = (await db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND kind IN ('impr','reno')`).bind(o.id).all()).results.filter(t => t.kind === 'impr' ? over(t.info) : ['tryin', 'rabt', 'rscr', 'deliv'].includes(t.info) || (rep && t.info === 'rpr') || (t.info === 'impr' && over('')));
   return { ops: V.ops.concat(T.map(t => db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=CASE WHEN COALESCE(note,'')='' THEN 'پروتز تحویل شد' ELSE note END WHERE id=?`).bind(nowIso(), t.id))), txt: V.txt };
+}
+/* reception answers «نیامد» / «لغو» on a visit of a prosthesis that is stopped (failure / pause): its work stays closed; after a pause «ادامه» opens it again */
+async function pr2StoppedVisit(db, a) {
+  const o = await getRow(db, a.plan), pr = o ? parse(o.pros, null) : null; if (!pr || !['fail', 'pause'].includes(pr.stage)) return;
+  const T = (await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND (id=? OR (kind='reno' AND info=?))`).bind(o.id, a.task || '', a.kind).all()).results.map(x => x.id); if (!T.length) return;
+  const ops = T.map(id => db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=?').bind(nowIso(), pr.stage === 'pause' ? 'توقف درمان پروتز' : 'شکست ایمپلنت', id));
+  if (pr.stage === 'pause' && pr.pause) { pr.pause.tids = [...new Set(T.concat(pr.pause.tids || []))]; ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); }
+  await db.batch([...ops, bump(db)]);
 }
 async function prosAct00__0(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -116,7 +126,7 @@ async function prosAct00__0(db, req) {
     if (!teeth.length && all.size) return { ok: false, error: 'ایمپلنت(های) شکست‌خورده را انتخاب کنید.' };
     const prev = st === 'pause' ? (pr.prev || 'heal') : st;
     if (st === 'pause') { ops.push(closeTasks(db, o.id, ['pcall'], 'شکست ایمپلنت')); delete pr.pause; }
-    const tk = await pr2OpenTasks(db, o.id); tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='شکست ایمپلنت' WHERE id=?`).bind(now, x.id)));
+    const tk = await pr2OpenTasks(db, o.id); tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='شکست ایمپلنت' WHERE id=?`).bind(now, x.id))); ops.push(pr2PastAuto(db, o.id, tk.results.map(x => x.id)));
     const fa = await pr2FutAppts(db, o.id); fa.results.forEach(x => ops.push(db.prepare(`UPDATE appts SET st='cancel' WHERE id=?`).bind(x.id)));
     const ol = await db.prepare(`SELECT * FROM labs WHERE plan=? AND st NOT IN ('done','cancel')`).bind(o.id).all(); ol.results.forEach(l => labUpd(l, 'cancel', parse(l.data, {}) || {}, 'شکست ایمپلنت؛ سفارش لغو شد'));
     pr.fail = { at: now, by, teeth, note, prev }; pr.prev = prev; delete pr.after;
@@ -135,7 +145,7 @@ async function prosAct00__0(db, req) {
     const until = isDay(req.until) ? req.until : addDays(30);
     if (until <= td) return { ok: false, error: 'تاریخ تماس دوباره باید بعد از امروز باشد.' };
     const tk = await pr2OpenTasks(db, o.id), fa = await pr2FutAppts(db, o.id);
-    tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='توقف درمان پروتز' WHERE id=?`).bind(now, x.id)));
+    tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='توقف درمان پروتز' WHERE id=?`).bind(now, x.id))); ops.push(pr2PastAuto(db, o.id, tk.results.map(x => x.id)));
     fa.results.forEach(x => ops.push(db.prepare(`UPDATE appts SET st='cancel' WHERE id=?`).bind(x.id)));
     pr.prev = st; pr.pause = { at: now, by, until, note, tids: tk.results.map(x => x.id), ca: fa.results.map(x => x.id) };
     ops.push(taskIns(db, o, 'pcall', until, st));
