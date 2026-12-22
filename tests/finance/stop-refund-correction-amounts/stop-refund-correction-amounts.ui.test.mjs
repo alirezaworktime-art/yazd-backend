@@ -36,6 +36,12 @@ try {
     let s = await settle(p.id, { pays: [{ kind: 'cash', amount: 1000000 }] }); ok(!s.ok && /لازم نیست/.test(s.error || '') && row(p.id).settle === 'pending', '2 nothing is owed: money is not taken again', s);
     s = await settle(p.id); const b = await bal(p.id); ok(s.ok && row(p.id).settle === 'done' && !(s.fx7net > 0), '2 the settlement closes without money', s);
     ok(refunds(p.id).length === 1 && refunds(p.id)[0].st === 'open' && refunds(p.id)[0].amount === 2000000 && b.rfOpen === 2000000 && b.rest === -2000000, '2 the refund stays open', { f: refunds(p.id), b }); ok(!openC(p.id).length, '2 no task to collect money that is not owed', openC(p.id)); }
+  /* the page of the consultant and reception also sends the cost it counted (actual) */
+  { const p = await operated('استرداد صفحه', T => T + 4000000); await pay(p.id, 500000); await back(p.id); const act = sg(p.id).actual, m = amount => ({ actual: act, pays: [{ kind: 'cash', amount }] }), f0 = refunds(p.id)[0].amount; ok(f0 === 1500000, '2 setup: 1,500,000 comes back', f0);
+    let s = await settle(p.id, m(3000000)); ok(!s.ok && /لازم نیست/.test(s.error || '') && row(p.id).settle === 'pending', '2 the page: money is not taken again', s);
+    s = await settle(p.id, { actual: act, waive: { amount: 3000000, note: 'آزمون' } }); ok(!s.ok && !sg(p.id).waived, '2 the page: nor waived', s);
+    set(`update pays set amount=amount-1000000 where plan='${p.id}' and amount>=4000000`); s = await settle(p.id, m(1500000)); ok(!s.ok && /فقط 1000000 /.test(s.error || ''), '2 the page: only the part not paid', s);
+    s = await settle(p.id, m(1000000)); const b = await bal(p.id); ok(s.ok && row(p.id).settle === 'done' && b.rest === -1500000 && b.rfOpen === 1500000 && !(b.credit > 0) && !openC(p.id).length, '2 the page: that part is taken, the refund stays his', [s, b]); }
   { const p = await operated('استرداد دو', T => T + 4000000); await h.must('staff', 'hlReturn', { id: p.id, n: 2, by: 'پذیرش', sendId: uuid() }); ok(refunds(p.id)[0].amount === 1000000, '2 setup: 4,000,000 of 5,000,000 was paid, 1,000,000 comes back', refunds(p.id));
     const s = await settle(p.id); ok(s.ok && refunds(p.id)[0].st === 'open' && refunds(p.id)[0].amount === 1000000 && (await bal(p.id)).rest === -1000000, '2 partly paid: his own money is not taken for it either', [s, refunds(p.id)]); }
   { /* an open refund and new extra work not paid: netted as before */
@@ -58,6 +64,12 @@ try {
   { const p = await two('اصلاح سه'); await fix(p.id, 22000000); await h.must('surgery', 'surgSave', body(p, ['UL6'], 38000000, { prs: 0, seen: { s: marks(p.id) } })); ok(sg(p.id).actual === 38000000, '4 opened after the correction: nothing is added', sg(p.id).actual); }
   { const p = await two('اصلاح چهار'); await fix(p.id, 22000000); await h.must('surgery', 'surgSave', body(p, ['UL6'], 36000000, { prs: 0 })); ok(sg(p.id).actual === 36000000, '4 an older page that says nothing: as before', sg(p.id).actual); }
 
+  { /* the visit was cancelled and session 1 edited twice the same day, before the sheet of the new session was sent */
+    const p = await two('اصلاح پنج'), seen = { s: marks(p.id) }; await fix(p.id, 21000000); await h.must('staff', 'fx5SurgCancel', { id: p.id, reason: 'امروز انجام نشد', by: 'م', sendId: uuid() });
+    for (const a of [23000000, 24000000]) await h.must('surgery', 'surgEdit', Object.assign(body(p, ['LR6', 'UR6'], a, { prs: 1000000, seen: { s: marks(p.id) } }), { n: 1 })); await again(p.id);
+    await h.must('surgery', 'surgSave', body(p, ['UL6'], 36000000, { prs: 0, seen })); ok(sg(p.id).actual === 40000000, '4 same-day edits of the earlier session are kept like corrections (+4,000,000)', [sg(p.id).actual, sg(p.id).fixl]); await again(p.id);
+    await h.must('surgery', 'surgSave', body(p, ['LL6'], 50000000, { prs: 0, seen: { s: marks(p.id) } })); ok(sg(p.id).actual === 50000000, '4 and not added to a sheet opened after them', sg(p.id).actual); }
+
   /* ---- the page */
   const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   try {
@@ -78,6 +90,7 @@ try {
       const fill = async no0 => { const L = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < L.length; i++) await L[i].fill(String(no0 + i)); const b = await p.$('#cq_bank'); if (b) await b.selectOption({ index: 1 }); return L.length };
       const press = async () => { await p.click('#cqReg'); await W(1300 + 400 * n); return p.evaluate(() => ({ cls: $('cqMsg').className, t: $('cqMsg').textContent, toast: $('toast').textContent })) };
       let n = await sheet(); ok(n > 1, '3 setup: the plan has cheques to register', n);
+      await p.setViewportSize({ width: 390, height: 844 }); const vw = await p.evaluate(() => [$('cqBody').scrollWidth, $('cqBody').clientWidth, ...[...document.querySelectorAll('#cqBody [data-cqp]')].map(b => b.getBoundingClientRect().left)]); ok(vw[0] <= vw[1] && vw.slice(2).every(x => x >= 0), '3 on a phone the whole row is in view', vw); await p.setViewportSize({ width: 1280, height: 900 });
       let m = await press(); ok(!chq().length && /err/.test(m.cls) && /شماره/.test(m.t), '3 without the cheque numbers: a message, nothing recorded', m);
       ok(await fill(1000) === n, '3 a number for every new cheque'); m = await press(); const first = chq(); ok(first.length === n && first.every(r => r.no && r.bank), '3 all are recorded with number and bank', [m, first]);
       for (const r of first) await h.must('accountant', 'paySet', { pid: r.id, st: 'del', note: 'اشتباه', sendId: uuid() }); ok(!chq().length, 'setup: deleted');
