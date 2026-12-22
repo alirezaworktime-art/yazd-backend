@@ -349,7 +349,7 @@ async function queue0__11(db, v, sv, role, td) {
   const r = await queue0__10.apply(this, arguments);
   if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
     const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
-    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].slice(0, 600).forEach(add);
+    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
     const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = TD2_BC[role] || {};
     if (C.v !== key) TD2_BC[role] = { v: key, m: await rcmBalMap(db, ids) };
     r.rcmBal = TD2_BC[role].m;

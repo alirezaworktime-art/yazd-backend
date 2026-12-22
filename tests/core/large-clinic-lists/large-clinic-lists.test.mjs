@@ -1,5 +1,5 @@
 // large-clinic-lists.test.mjs (server): the lists of a clinic with many files.
-// 1) every patient of a cartable has the debt / credit badge, beyond the first 400 too   2) the order of the files list and of the duplicate check (equal
+// 1) every patient of a cartable has the debt / credit badge, beyond the first 400 patients and beyond row 600 of one list too   2) the order of the files list and of the duplicate check (equal
 // times, more than five matches) and the first matches of a paper file   3) the lookups read an index, not every file; one patient's account reads his lines only
 // 4) debtors and creditors carry the same amounts as the file itself (surgery difference, waiver, returned healing)   5) activity counts per person
 // 6) the Persian date of a voucher is made without a new formatter each time
@@ -28,6 +28,10 @@ try {
   const q = await h.must('staff', 'queue', { ver: '', qh: '' }), seen = new Set((q.tasks || []).map(t => t.plan));
   ok(C.filter(id => seen.has(id)).length > 400, 'more than 400 patients are in the reception lists', seen.size);
   const no = [...seen].filter(id => C.includes(id) && J((q.rcmBal || {})[id]) !== '{"c":3000000}'); ok(!no.length, 'every one of them has the credit badge of 3,000,000', { without: no.length, x: (q.rcmBal || {})[no[0]] });
+  /* a list of more than 600 rows (cheques due) on the consultant's cartable: the patients at its end too */
+  const Z = copies(A, 650); db(d => { const s = d.prepare("INSERT INTO pays (id, plan, name, kind, amount, due, st, at) VALUES (?,?,'بیمار الف','chq',1000,?,'wait',?)"); d.exec('BEGIN'); Z.forEach(id => s.run('x-' + uuid(), id, h.today(), new Date().toISOString())); d.exec('COMMIT') }); wrote();
+  { const c = await h.must('consultant', 'queue', { ver: '', qh: '' }), L = (c.chq || []).map(x => x.plan).filter(id => Z.includes(id)), no = L.filter(id => J((c.rcmBal || {})[id]) !== '{"c":3000000}');
+    ok(L.length === 650 && !no.length, 'consultant: every patient of a list of 650 cheques has the credit badge', { rows: L.length, without: no.length, x: (c.rcmBal || {})[no[0]] }) }
   /* ---- 2) order ---- */
   db(d => d.exec("UPDATE plans SET updatedAt='2026-01-02T00:00:00.000Z' WHERE rowid%3=0"));  wrote();
   const li = (await h.must('staff', 'list')).items.map(x => x.id), want = h.sql('select id from plans order by updatedAt desc, rowid desc').map(x => x.id);
