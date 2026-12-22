@@ -39,6 +39,7 @@ async function surgStop(db, req) {
     }
   } catch (e) { if (stash) await fx7bUnstash(db, id, stash, false); throw e; }
   if (stash) await fx7bUnstash(db, id, stash, !!(r && r.ok !== false));
+  if (r && r.ok) await p5KeepBooking(db, id, req.by).catch(e => console.error('p5 stop', e && e.message)); /* the booking tasks were closed: a removed implant still waits for its re-implant */
   /* R2: an open refund is netted against the extra surgery cost */
   if (r && r.ok) { try { const n = await fx7NetPlan(db, req.id, req.by || 'سیستم', 'staff'); if (n.used) { r.settle = n.settle; r.fx7net = n.used; } } catch (e) { console.error('fix7d net', e && e.message); } }
   /* ex1: the balance is waived or a «collect» task is left */
