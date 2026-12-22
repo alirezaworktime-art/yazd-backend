@@ -17,9 +17,9 @@ MR.task = async (db, q) => {
 };
 MR.perf = async (db, q) => {
   const a = tehStart(q.from), b = tehStart(addDays(1, q.to));
-  const [au, ap] = await db.batch([db.prepare(`SELECT user, role, action FROM audit WHERE at>=? AND at<?`).bind(a, b), db.prepare(`SELECT by, st, COUNT(*) n FROM appts WHERE day>=? AND day<=? GROUP BY by, st`).bind(q.from, q.to)]);
+  const [au, ap] = await db.batch([db.prepare(`SELECT user, role, action, COUNT(*) n FROM audit WHERE at>=? AND at<? GROUP BY user, role, action ORDER BY MIN(at), MIN(rowid)`).bind(a, b), db.prepare(`SELECT by, st, COUNT(*) n FROM appts WHERE day>=? AND day<=? GROUP BY by, st`).bind(q.from, q.to)]);
   const A = {}, K = { queueAdd: 'recv', confirm: 'conf', apptSave: 'appt', taskDone: 'task', surgSave: 'surg', labNew: 'lab', toConsult: 'plan', save: 'save' };
-  au.results.forEach(r => { const k = r.user || ('رمز مشترک ' + (ROLE_FA[r.role] || r.role)), x = A[k] || (A[k] = { k, role: ROLE_FA[r.role] || r.role, n: 0 }); x.n++; const c = K[r.action]; if (c) x[c] = (x[c] || 0) + 1; });
+  au.results.forEach(r => { const k = r.user || ('رمز مشترک ' + (ROLE_FA[r.role] || r.role)), x = A[k] || (A[k] = { k, role: ROLE_FA[r.role] || r.role, n: 0 }); x.n += Number(r.n); const c = K[r.action]; if (c) x[c] = (x[c] || 0) + Number(r.n); });
   Object.entries(await perfPays(db, a, b)).forEach(([k, p]) => { const x = A[k] || (A[k] = { k, role: ROLE_FA[p.role] || p.role, n: 0 }); x.pay = p.n; x.paysum = p.sum; });
   ap.results.forEach(r => { const k = r.by || ''; if (!k || !A[k]) return; const x = A[k]; if (r.st === 'done') x.apd = (x.apd || 0) + Number(r.n); if (r.st === 'noshow') x.apn = (x.apn || 0) + Number(r.n); });
   return { rows: Object.values(A) };
