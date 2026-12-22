@@ -24,10 +24,10 @@ async function fx4Short(db, o, step, full) {
     const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
     const S = pt && pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : T;
     const need = Math.min(T, Math.round(S * pl10Pct(d) / 100 / 1e5) * 1e5), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, S) : null;
-    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) : need + Math.max(0, (b.diff || 0) - (b.waived || 0))) : need) - got); } } }
+    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) : need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0))) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* pl10 (the rule before o3s: the % of the whole plan) still answers when the o3s calculation above threw — as the old chain did */
-    try { if (o && step !== 'deliv' && !full) { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
+    try { if (o && step !== 'deliv' && !full) { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
   /* M4: the balance is asked with the step (_fx7gate, on a copy of the row), so money paid for services outside the plan does not count for the plan's gate */
   const og = o ? Object.assign({}, o, { _fx7gate: step }) : o;
   /* fx4 (base) */
@@ -37,7 +37,7 @@ async function fx4Short(db, o, step, full) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const done = step === 'dis' ? surgeryDoneCost(og, S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
-  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived)) : Math.min(S, T || S);
+  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived - (b.hlBack || 0))) : Math.min(S, T || S);
   const s = Math.max(0, need - got);
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parse(og.data, {}) || {}; if (!d6.fx6b) return 0; }
@@ -51,7 +51,7 @@ function surgeryDoneCost(o, S) {
   const sg = typeof (o && o.surg) === 'string' ? (parse(o.surg, {}) || {}) : ((o && o.surg) || {});
   if (!Array.isArray(sg.sessions) || !sg.sessions.length || sg.finished || sg.arc || sg.prs === undefined) return null;
   const a = Number(sg.actual), p = Number(sg.prs); if (!Number.isFinite(a) || !Number.isFinite(p)) return null;
-  return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + td2OthOpen(sg), a - Math.max(0, p)));
+  return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + td2OthOpen(sg), a - Math.max(0, p) - Math.max(0, Number(sg.hlBack) || 0) /* healings given back in an earlier course */));
 }
 /* fx4Gate — the payment gate before a step (fx3Step: referral to surgery, discharge, prosthesis delivery). One definition, contains layers, in the
    order they run: q7 (plans/119), pl10 (plans/100), fix7c (prosthesis/066), fix7b (surgery/065), fix6a (prosthesis/056), fx4 (the base).
