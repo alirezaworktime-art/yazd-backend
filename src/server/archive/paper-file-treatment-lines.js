@@ -202,7 +202,7 @@ async function arc6Save0(db, req, role) {
    an earlier-dated payment of a normal patient is cash/POS money of that day). The base part runs for a paper file or when no patient is found. */
 async function arc6PastPay(db, req, role) {
   await fx7Init(db); /* R12 + B3 */
-  const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e };
+  const e = q10Payee(req) || fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e }; /* q10: a typed cheque payee, as in payAdd */
   { const o = await getRow(db, String(req.id || ''));
     if (o) {
       const d = parse(o.data, {}) || {}, paper = String(o.id).startsWith('arc-') || !!(d.h && d.h.arc), q0 = fx7NoXfer(req.pay || {}), day = q0.day, td = tehranDay();
