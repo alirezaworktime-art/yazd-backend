@@ -49,10 +49,10 @@ async function finStatements(db, req) {
   return { ok: true, from, to, pl: pl.results, bs: bs.results, accs: ac.results };
 }
 async function finDash(db, req) {
-  const td = tehranDay(), m0 = addDays(-29), w = addDays(7);
+  await rcmInit(db); const td = tehranDay(), m0 = addDays(-29), w = addDays(7);
   const [bal, pl, cin, cout, ar, dp, mon] = await db.batch([db.prepare(`SELECT acc, SUM(dr-cr) b FROM fin_line WHERE live=1 AND (acc LIKE '1101%' OR acc LIKE '1102%' OR acc LIKE '1103%' OR acc LIKE '1104%') GROUP BY acc`),
     db.prepare(`SELECT SUBSTR(acc,1,1) g, SUM(cr-dr) v FROM fin_line WHERE live=1 AND day>=? AND (acc LIKE '4%' OR acc LIKE '5%' OR acc LIKE '6%') GROUP BY g`).bind(m0),
-    db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM pays WHERE kind='chq' AND st='wait' AND due<=?`).bind(w), db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM fin_chqo WHERE st='wait' AND due<=?`).bind(w),
+    db.prepare(`SELECT COUNT(DISTINCT CASE WHEN COALESCE(grp,'')<>'' THEN grp ELSE id END) n, COALESCE(SUM(amount),0) s FROM pays WHERE kind='chq' AND st='wait' AND due<=?`).bind(w), db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM fin_chqo WHERE st='wait' AND due<=?`).bind(w),
     db.prepare(`SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc='1106'`), db.prepare(`SELECT COALESCE(SUM(cr-dr),0) b FROM fin_line WHERE live=1 AND acc='2103'`),
     db.prepare('SELECT 1')]);
   const months = [];

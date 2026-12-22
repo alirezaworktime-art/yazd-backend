@@ -47,16 +47,17 @@ function invMoveOps(db, item, delta, type, by, note, ref, refName, x) {
 }
 /* fa1 F: what each patient really took, from the stock rows in write order (M: 'use' rows and a patient's 'ret' rows) → the units that are still out, each
    with its tooth. A give-back (a positive row) takes off a use of the same patient and item: first one whose tooth no longer holds that item in the
-   patient's record (a manager correction names no tooth), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
+   patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
    back. The fixture a correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
    kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there). */
 function invNet(M, kOf, toothOf, sesOf) {
   const FX = /اصلاح جلسه‌ی (\d+) جراحی/, RS = /بازگردانی پرونده‌ی حذف‌شده/, open = {}, shut = {}, all = [];
   const teeth = (m, n) => { const S = sesOf(m.ref); if (!S) return null; const ik = kOf(m), T = [];
     (n ? [S[n - 1]] : S).forEach(s => m43bBag(s).forEach(([spec, q, tk]) => { if (invSpec(spec).k === ik) for (let i = 0; i < q; i++) T.push(String(tk).replace(/b+$/, '')); })); return T; };
+  const held = (m, t) => sesOf(m.ref).some(s => (!s.arc || !m.day || String(s.at || '').slice(0, 10) === m.day) && m43bBag(s).some(([spec, , tk]) => invSpec(spec).k === kOf(m) && String(tk).replace(/b+$/, '') === t));
   M.forEach((m, seq) => { const d = Number(m.delta) || 0, k = m.ref + '|' + m.item, S = open[k] || (open[k] = []);
-    if (d > 0) { let g = d; const T = S.length > 1 ? teeth(m, 0) : null;
-      while (g > 0 && S.length) { let j = S.length - 1; if (T) for (let i = j; i >= 0; i--) if (S[i].tooth && !T.includes(S[i].tooth)) { j = i; break; }
+    if (d > 0) { let g = d; const T = S.length > 1 && sesOf(m.ref);
+      while (g > 0 && S.length) { let j = S.length - 1; if (T) for (let i = j; i >= 0; i--) if (S[i].tooth && !held(S[i].m, S[i].tooth)) { j = i; break; }
         const u = S[j], t = Math.min(u.n, g); u.n -= t; g -= t; if (m.type === 'ret') (shut[k] = shut[k] || []).push({ u, t }); if (!u.n) S.splice(j, 1); }
       return; }
     if (!d || m.type !== 'use') return; let n = -d;

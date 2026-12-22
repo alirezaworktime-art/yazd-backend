@@ -15,7 +15,10 @@ const cl15Dd = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return Nu
 MR.cl15wait = async (db, q) => { const td = tehranDay(), AP = await cl15Ap(db, ['surg'], td), wait = [], booked = [];
   (await cl15Pl(db)).forEach(p => { if (!p.conf || p.lost || p.sg.finishedAt || (q.f.doc && p.doc !== q.f.doc)) return;
     const plan = uncoveryUnits(p.s); if (!plan) return;
-    const placed = (p.sg.sessions || []).reduce((a, s) => a + Object.values(s.imp || {}).filter(m => m && m.b && m.rs !== 'redo').length, 0), left = plan - placed; if (left <= 0) return;
+    /* the last record of a tooth decides: failed without a replacement = not placed; a re-implant of a tooth that is neither in the plan nor recorded before is not a planned unit */
+    const on = {}, pt = i2Teeth((p.s.imp || {}).sel); (p.sg.sessions || []).forEach(s => Object.entries(s.imp || {}).forEach(([k, m]) => { if (!m) return;
+      if (m.rs === 'fail' && !Number(m.rep)) on[k] = 0; else if (m.b && (m.rs !== 'redo' || k in on || pt.includes(k))) on[k] = 1; }));
+    const placed = Object.values(on).filter(Boolean).length, left = plan - placed; if (left <= 0) return;
     const ca = mrDay(p.ca), row = { id: p.id, name: p.name, file: p.file, doc: p.doc, plan, placed, left, conf: ca, days: ca ? cl15Dd(ca, td) : null };
     if (AP[p.id]) booked.push(Object.assign(row, { ap: AP[p.id] })); else wait.push(row); });
   wait.sort((a, b) => (b.days || 0) - (a.days || 0)); booked.sort((a, b) => a.ap < b.ap ? -1 : 1);
