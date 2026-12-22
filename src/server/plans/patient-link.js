@@ -8,7 +8,7 @@ async function patLink(db, req) {
   await db.prepare('UPDATE plans SET tok=?, snap=? WHERE id=?').bind(tok, snap, o.id).run();
   return { ok: true, tok };
 }
-async function patientView__0(db, req) {
+async function patientView(db, req) {
   const tok = String(req.tok || '');
   if (!/^[0-9a-f]{36}$/.test(tok)) { await new Promise(r => setTimeout(r, 500)); return { ok: false, error: 'لینک نامعتبر است.' }; }
   const o = await db.prepare('SELECT * FROM plans WHERE tok=?').bind(tok).first();
@@ -19,16 +19,12 @@ async function patientView__0(db, req) {
     db.prepare(`SELECT kind, part, amount, due, st, at FROM pays WHERE plan=? AND st<>'del' ORDER BY COALESCE(NULLIF(due,''), at)`).bind(o.id),
     db.prepare(`SELECT kind, due FROM tasks WHERE plan=? AND done=0 AND kind IN ('recall') ORDER BY due`).bind(o.id)]);
   const pr = parse(o.pros, null), sg = parse(o.surg, null) || {}, rxr = await db.prepare('SELECT at, items FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
-  return { ok: true, rx: rxr ? { at: rxr.at, items: parse(rxr.items, []) } : null, clinic: s.clinic || '', phone: s.phone || '', doctor: s.doctor || '', name: o.name || '', snap: parse(o.snap, {}), status: o.status, jalali: o.jalali || '',
+  const r = { ok: true, rx: rxr ? { at: rxr.at, items: parse(rxr.items, []) } : null, clinic: s.clinic || '', phone: s.phone || '', doctor: s.doctor || '', name: o.name || '', snap: parse(o.snap, {}), status: o.status, jalali: o.jalali || '',
     appts: ap.results, pays: py.results.map(p => ({ kind: p.kind, part: p.part, amount: p.amount, due: p.due, st: p.st, at: (p.at || '').slice(0, 10) })),
     pros: pr ? pr.stage : '', prosType: pr ? pr2Type(pr) : '', surgDone: !!sg.finished, recall: tk.results.length ? tk.results[0].due : '',
     total: (await fx4Bal(db, o)).total, refunded: Number(((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'`).bind(o.id).first()) || {}).s) || 0 };
-}
-/* patientView layer 1 (was prosthesis/prosthesis-lab-flow.js) */
-/* B1: the patient page shows what the lab is making instead of going back a step */
-async function patientView(db, req) {
-  const r = await patientView__0.apply(this, arguments);
-  try { if (r && r.ok && r.pros === 'lab') { const o = await db.prepare('SELECT pros FROM plans WHERE tok=?').bind(String(req.tok || '')).first(); const pr = o ? parse(o.pros, null) : null; if (pr && pr.after) r.prosAfter = pr.after; } } catch (e) { }
+  /* the patient page shows what the lab is making instead of going back a step */
+  try { if (r.pros === 'lab') { const o = await db.prepare('SELECT pros FROM plans WHERE tok=?').bind(String(req.tok || '')).first(); const pr = o ? parse(o.pros, null) : null; if (pr && pr.after) r.prosAfter = pr.after; } } catch (e) { }
   return r;
 }
 

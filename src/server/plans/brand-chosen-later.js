@@ -151,7 +151,10 @@ async function j1Under(db, o, total, d, ev) {
   const b0 = await fx4Bal(db, o), b1 = await fx4Bal(db, Object.assign({}, o, { total, data: JSON.stringify(d1) })); return b1.credit > b0.credit;
 }
 /* reception (or the consultant) records the brand the patient chose later */
-async function pl10Brand__0(db, req, role) {
+async function pl10Brand(db, req, role) {
+  /* All on X takes only the brands its plan allows */
+  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
+    if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (!['confirmed', 'modified'].includes(o.status)) return { ok: false, error: 'طرح این بیمار تأیید نشده است.' };
@@ -172,11 +175,6 @@ async function pl10Brand__0(db, req, role) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', tcut('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bump(db)]);
   return { ok: true, brand: b, total, was: old };
 }
-/* pl10Brand layer 1 (was plans/all-on-x-brand.js) */
-async function pl10Brand(db, req, role) {
-  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
-    if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
-  return pl10Brand__0.apply(this, arguments); }
 STAFF_ACTIONS.pl10Brand = 1;
 /* queue0: this pl10 layer is folded into queue0 (core/000), layer 3 */
 
