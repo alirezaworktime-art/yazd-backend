@@ -12,10 +12,9 @@ async function m40Mine(db, me, lid) { if (!lid) return false; if (await l15New(d
 function m40Data(d) { if (!d || typeof d !== 'object') return d; const o = {}; for (const k of Object.keys(d)) if (!/^(acct|acctName|pay|price|cost|inv|fac|plist|disc)/.test(k)) o[k] = d[k]; return o; }
 const m40Log = L => (Array.isArray(L) ? L : []).filter(e => !/تومان|مبلغ|قیمت|فاکتور|صورت.?حساب|تعرفه/.test(JSON.stringify(e)));
 async function m40Me(db, req) { if (!req || req._role !== 'lab') return null; const me = await l2Me(db, req); return m40Plain(me) ? me : null; }
-/* handle: this m40 layer is folded into handle (finance/049), layer 3 */
-/* one order: checked in labOrder (lab/027) */
-/* files of an order — labFile, layers in run order: m40 (here: a plain lab employee, only his orders) → up2 (prosthesis/106: scans of the patient file, lab='',
-   ops begin without lid + pid / chunk / del of such a file / plist / attach) → lab8 (lab/087: file names keep the extension; «نظارت» events fileUp / fileDel) → lab2 (lab/027: files of a lab order, ops begin / chunk / get / del) */
+/* one order: checked in labOrder */
+/* files of an order — labFile, in run order: m40 (here: a plain lab employee, only his orders) → up2 (scans of the patient file, lab='',
+   ops begin without lid + pid / chunk / del of such a file / plist / attach) → lab8 (file names keep the extension; «نظارت» events fileUp / fileDel) → lab2 (files of a lab order, ops begin / chunk / get / del) */
 async function labFile(db, req, role) {
   const op = String((req && req.op) || '');
   /* m40 */
@@ -117,8 +116,7 @@ async function labFile(db, req, role) {
 /* the rest of the lab operations */
 const M40_OPS = { perf: 1, seen: 1 };
 
-/* definitions: names only (needed for department names and choosing the next person) — checked in labDefs (lab/027) */
+/* definitions: names only (needed for department names and choosing the next person) — checked in labDefs */
 /* starting, creating, searching patients, changing the order state, returns from the clinic: not for a plain employee when called directly
    (req._m40in marks a call made from inside an allowed step operation; the dispatcher removes that mark from every incoming request) */
-/* labSet (auth/009), labStart, labRet (lab/027), lab4Start, lab4New, lab4Pats, lab4Find (lab/034): this m40 check is folded into their single definitions */
 

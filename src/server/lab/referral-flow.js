@@ -90,13 +90,3 @@ async function m36Assign(db, req, s) {
   return { ok: true };
 }
 
-
-/* lab4Start starts with the remembered work type itself (lab/034) */
-/* labStart (remembered work type per stage, m36After): merged into its definition (lab/027) */
-/* labList: the m36 part (migration first, remembered work types last) is merged into the single definition (auth/009) */
-/* labDefs runs m36Mig itself (lab/027) */
-/* labSet: this layer is folded into its single definition (auth/009) */
-/* new work for another clinic: nothing is required — merged into l8OrdErr (lab/082) */
-/* lab4New fills the new work for another clinic itself (lab/034) */
-/* userSave: the m36 part (a switched-off employee no longer holds waiting steps) is merged into the single definition (auth/009) */
-
