@@ -581,7 +581,7 @@ async function handle__0(req, env) {
   req._r5 = role; if (FX3_G[req.action]) { const g = await fx4Gate(db, req, role); if (g) return g; } /* fx4 */
   switch (req.action) {
     case 'ping': { const noQ = role === 'inventory' || role === 'lab' || role === 'accountant';
-      const [s, q] = await Promise.all([settings(db), noQ ? { ok: true, ver: '0', items: [] } : queue(db, '', role)]);
+      const [s, q] = await Promise.all([settings(db), noQ ? { ok: true, ver: '0', items: [] } : queue(db, '', role).then(r => fx4Post(db, r, 'queue', role)).then(r => queueReply(r))]); /* the same answer as «queue» */
       if (role === 'inventory' || role === 'surgery' || role === 'lab') { s.prices = {}; } if (role === 'lab' || role === 'inventory') { s.recep = []; s.consent = ''; s.recipient = ''; s.docs = []; s.assts = []; s.surgeon = ''; if (role === 'lab') s.catalog = []; } return { ok: true, role, user: req._user ? req._user.name : '', settings: s, sender: (role === 'doctor' || role === 'consultant' || role === 'staff') ? SENDER : '', queue: q }; }
     case 'invGet': return invGet(db, req.ver, role);
     case 'invFin': return invFin(db, req, role);
@@ -599,7 +599,7 @@ async function handle__0(req, env) {
     case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await a17Tick(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } await m35Back(db); /* fa1 E: once after the release (reports/143); never throws */ } return list(db, role); }
     case 'get': return fx4Post(db, await get(db, req.id, role), 'get', role);
     case 'pdfFull': return fx4Post(db, await pdfFull(db, req.id, role), 'pdfFull', role);
-    case 'queue': return fx4Post(db, await queue(db, req.ver, role, typeof req.qh === 'string' ? req.qh.slice(0, 40) : ''), 'queue', role);
+    case 'queue': return queueReply(await fx4Post(db, await queue(db, req.ver, role), 'queue', role), typeof req.qhash === 'string' ? req.qhash : '');
     case 'queueAdd': { const r = await queueAdd(db, req.patient, req.id); if (r.ok && req.intake) await intakeUse(db, req.intake, r.id, req.by); if (r.ok) { try { await xlFileNo(db, await getRow(db, r.id)); } catch (e) { } } return r; }
     case 'queueUpdate': return queueUpdate(db, req.id, req.patient, req, role);
     case 'queueReopen': return queueReopen(db, req.id, req.patient, req, role);
