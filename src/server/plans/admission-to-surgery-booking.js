@@ -53,8 +53,6 @@ async function fx7aUndTidy(db, id, lost) {
 /* A7a: a prosthesis-only patient is never referred to surgery */
 /* A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
 /* A13: confirming the same plan twice (two tabs, double tap) is not an «edit» */
-/* history titles */
-Object.assign(EV_CAT, { fx7aLeft: 'plan', fx7aBack: 'plan', fx7aName: 'plan' });
 /* R4: reception «بیمار رفت» — a patient in the plan doctor's or the consultant's cartable becomes undecided with a phone follow-up tomorrow */
 async function fx7aLeft(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'این کار با ورود منشی است.' };
@@ -106,6 +104,5 @@ async function fx7aIntakeClaim(db, req) {
   if (r.plan && (await getRow(db, r.plan))) return { ok: false, error: 'این فرم را همکارتان همین حالا پذیرش کرد؛ بیمار در صف هست.', id: r.plan };
   return { ok: false, error: 'این فرم حذف یا بسته شده است؛ صفحه را تازه کنید.' };
 }
-Object.assign(STAFF_ACTIONS, { fx7aLeft: 1, fx7aName: 1 });
 
 

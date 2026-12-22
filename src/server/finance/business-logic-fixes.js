@@ -33,7 +33,6 @@ async function fx6bSgZero(db, id, req) {
 /* B6: discharge says why it is refused */
 /* discharge: these reasons are the fix6b B6 part of the single definition (surgery/014) */
 /* A7: stocked fixtures that the surgery catalog never reaches; map them (rename / merge) or mark them «خارج از فهرست» */
-INV_ACTIONS.invCat = 1;
 const FX6_INVX = 'fx6b:invx';
 async function fx6bInvCat(db, req, role) {
   if (role !== 'inventory') return { ok: false, error: 'این بخش با ورود انباردار است.' };

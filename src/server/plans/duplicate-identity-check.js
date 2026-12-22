@@ -3,6 +3,7 @@
    patient (prev) and a retry of the same admission are not duplicates. The answer carries dup: [{id, name, f: 'nid'|'phone'}] for the page's question. ---------- */
 const rcp1Dg = v => toEnD(String(v || '')).replace(/\D/g, '');
 const rcp1Ph = v => { const d = rcp1Dg(v); return d.length >= 10 ? d.slice(-10) : ''; }; /* 0912…, +98912…, 0098912… are one number */
+/* read only: the page asks before sending (action rcp1Dup {patient, id}) → {ok, dup} */
 async function rcp1Dup(db, p, self) {
   p = p || {}; const nid = rcp1Dg(p.nid), ph = p.nophone ? '' : rcp1Ph(p.phone);
   if (nid.length < 5 && !ph) return [];
@@ -28,7 +29,5 @@ async function rcp1Gate(db, req, self) {
   const x = d[0];
   return { ok: false, error: `این کد ملی تکراری است: برای «${x.name || 'بیمار بدون نام'}» ثبت شده است. پرونده‌ی همان بیمار را باز کنید.`, dup: d };
 }
-/* read only: the page asks before sending (rcp1Dup {patient, id}) → {ok, dup} */
-STAFF_ACTIONS.rcp1Dup = 1; AUDIT_SKIP.rcp1Dup = 1;
 /* the gate runs here, before every other step of queueAdd / queueUpdate (e.g. fx7a's claim of an online form), so a refusal changes nothing */
 

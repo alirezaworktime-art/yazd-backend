@@ -4,7 +4,6 @@
    cl15unc   (#3, a Jalali month = from..to): uncovery due dates the surgeon set (open «uncover» tasks), split into days 1–15 and 16–end, with units.
    cl15impr  (#4, range): uncovered in the range and no impression yet; days since, impression appointment yes / no.
    cl15crown (#5, today; p.g = days, default 20): first impression more than N days ago and the final crown not delivered. ---------- */
-MR_KINDS.push('cl15wait', 'cl15unc', 'cl15impr', 'cl15crown'); MR_NONE.push('cl15wait', 'cl15crown');
 const cl15SelN = v => { if (!v || !v.sel) return 0; const s = v.sel; return Array.isArray(s) ? s.filter(Boolean).length : Object.values(s).filter(Boolean).length; };
 async function cl15Pl(db) { const { results } = await db.prepare('SELECT id, name, status, doneAt, createdAt, data, surg, pros, lost FROM plans').all();
   return (results || []).map(o => { const d = parse(o.data, {}) || {}, h = d.h || {}, sg = parse(o.surg, null) || {}, pr = parse(o.pros, null) || {};

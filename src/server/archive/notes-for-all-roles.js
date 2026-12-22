@@ -1,5 +1,5 @@
-/* ---------- nt3 (owner, 2026-12-10): «بخش توضیحات در تمام کارتابل‌ها برای تمام نقش‌ها»
-   (1) every role reads and writes the stage notes (fx_note): the manager and the storekeeper now write too (FX_W); the storekeeper reads them.
+/* ---------- «بخش توضیحات در تمام کارتابل‌ها برای تمام نقش‌ها»
+   (1) every role reads and writes the stage notes (fx_note): the manager and the storekeeper too (FX_W).
    (2) the writer is the logged-in person: with a personal account the server puts that account's name as the author of a new note; with a
        shared role password the typed name stays (required, as before). An edit never changes the writer (the editor goes to updBy), and a note
        is edited / deleted only from the cartable that wrote it, or by the manager (review 1).
@@ -8,10 +8,6 @@
        only for patients that have an order referred to him.
    (4) action nt3: op 'counts' = notes per patient for the «📝 توضیحات (n)» button on cartable cards; op 'find' = the storekeeper's patient search
        (name or file number; id, name and file number only). ---------- */
-FX_W.manager = 1; FX_W.inventory = 1;
-Object.assign(INV_ACTIONS, { fxNote: 1, nt3: 1 });
-for (const M of [STAFF_ACTIONS, DOC_ACTIONS, SURG_ACTIONS, ACC_ACTIONS, MGR_ACTIONS, LAB_ACTIONS]) M.nt3 = 1;
-AUDIT_SKIP.nt3 = 1;
 const nt3Tos = n => { try { const t = JSON.parse((n && n.tos) || '[]'); return Array.isArray(t) ? t : []; } catch (e) { return []; } };
 const nt3ForLab = n => !!n && (n.role === 'lab' || nt3Tos(n).includes('lab'));
 async function nt3LabOk(db, req, plan) { const me = await m40Me(db, req); if (!me) return true; if (!plan) return false;

@@ -45,6 +45,5 @@ async function m43bFix(db, req, role) {
   req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;
 }
-MGR_ACTIONS.surgFix = 1; SURG_ACTIONS.surgFix = 1; /* td2 #10 */
 
 

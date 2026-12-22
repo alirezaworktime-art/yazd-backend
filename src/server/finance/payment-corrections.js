@@ -148,4 +148,3 @@ async function creditMoveUndo(db, req, role) {
   return { ok: true, undone: x };
 }
 
-STAFF_ACTIONS.payEdit = 1; STAFF_ACTIONS.creditMove = 1; ACC_ACTIONS.payEdit = 1; ACC_ACTIONS.creditMove = 1; MGR_ACTIONS.payEdit = 1; MGR_ACTIONS.creditMove = 1;

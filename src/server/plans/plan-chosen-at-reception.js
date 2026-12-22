@@ -45,7 +45,6 @@ function q7OldOk(d, q, n, old, hasB, cashOn, hd) {
   const x = hasB ? Number(q[0].t[d.brand]) : Math.min(...PL10_B.map(k => Number(q[0].t[k])));
   return x === old || (cashOn && j1CashOf(Object.assign({}, d, { q7t: q }), x, 0, null, hd) === old);
 }
-STAFF_ACTIONS.q7Plan = 1;
 /* reception cannot refer to the surgeon while the plan is not chosen: fx4Gate */
 
 

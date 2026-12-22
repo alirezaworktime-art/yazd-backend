@@ -1,6 +1,6 @@
 /* ---------- mgr2: management reports (manager only; counts and sums, no patient names) ---------- */
-const MR_KINDS = ['funnel', 'conv', 'lost', 'times', 'monthly', 'svc', 'rev', 'paym', 'ar', 'chq', 'refund', 'settle', 'pl', 'svcrev', 'disc', 'imp', 'fail', 'prost', 'prosnow', 'lab', 'rpr', 'appt', 'heat', 'task', 'perf', 'att'];
-const MR_NONE = ['ar', 'prosnow'];
+const MR_KINDS = ['funnel', 'conv', 'lost', 'times', 'monthly', 'svc', 'rev', 'paym', 'ar', 'chq', 'refund', 'settle', 'pl', 'svcrev', 'disc', 'imp', 'fail', 'prost', 'prosnow', 'lab', 'rpr', 'appt', 'heat', 'task', 'perf', 'att', 'asst', 'cl15wait', 'cl15unc', 'cl15impr', 'cl15crown'];
+const MR_NONE = ['ar', 'prosnow', 'cl15wait', 'cl15crown'];
 const MR_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false });
 const mrDay = iso => (iso ? tehranDay(iso) : '');
 const mrIn = (d, q) => !!d && d >= q.from && d <= q.to;

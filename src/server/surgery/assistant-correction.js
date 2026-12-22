@@ -90,7 +90,6 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   req.action = 'surgSave'; req.session = req2.session; req.finish = req2.finish; req.note = 'ویرایش جلسه‌ی ' + n; req._m42dEdit = { n, before: B2 };
   return Object.assign({}, r, { edit: 1 });
 }
-SURG_ACTIONS.surgEdit = 1; SURG_ACTIONS.surgEditList = 1; AUDIT_SKIP.surgEditList = 1;
 
 
 
@@ -113,5 +112,4 @@ async function td1Drop(db, req, role) {
   if (r && r.ok) try { await db.batch([fx7Ev(db, id, 'surgDel', 'دلیل حذف جلسه‌ی ' + n, why, tcut(req.by, 60) || 'مدیر', role)]); } catch (e) { }
   return r;
 }
-MGR_ACTIONS.surgDrop = 1;
 

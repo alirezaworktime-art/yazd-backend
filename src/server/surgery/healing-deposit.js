@@ -72,7 +72,6 @@ async function hlReturn(db, req, role) {
   await db.batch(q);
   return { ok: true, n, p, amount: a, refund: rf, rid, ...td1HlInfo(sg) };
 }
-STAFF_ACTIONS.hlReturn = 1; DOC_ACTIONS.hlReturn = 1; ACC_ACTIONS.hlReturn = 1; MGR_ACTIONS.hlReturn = 1;
 
 /* the service «هیلینگ امانی» exists in every database: clinic income, price = settings «هیلینگ · هر واحد» (the line itself carries the plan tariff) */
 let TD1_HL_READY = false;

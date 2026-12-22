@@ -26,7 +26,6 @@ async function m43Init(db) {
   if (!TD2_FEE_P) TD2_FEE_P = td2Fee(db).catch(e => { TD2_FEE_P = null; console.error('td2 fee', e && e.message); });
   await TD2_FEE_P;
 }
-try { M1_BR.ir = M43_IR; M14_BR.ir = M43_IR; } catch (e) { }
 /* implants of a live surgery session are invoiced on their own brand row (before: Iranian and Root went to the Korean row) */
 const m43Amt = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
@@ -68,6 +67,5 @@ async function m43Apply(db, req) { await m43Init(db); const after = tcut(req.aft
   if (c.n) out.note = c.n + ' صورتحساب خودکار با سهم امروز (و تعرفه‌ی طرح هر بیمار) دوباره ساخته شد: جمع از ' + m(c.t0) + ' به ' + m(c.t1) + ' · سهم پزشک از ' + m(c.f0) + ' به ' + m(c.f1); else out.same = true; /* nothing changed: no row in the change log */
   return out; }
 /* a changed patient tariff moves the percent shares with it: m43Mat is called at the end of m14Sync (finance/129) and of finCatSave (finance/043) */
-Object.assign(MGR_ACTIONS, { m43Get: 1, m43Save: 1, m43Apply: 1 }); AUDIT_SKIP.m43Get = 1;
 
 

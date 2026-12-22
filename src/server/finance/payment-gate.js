@@ -1,5 +1,5 @@
-/* ---- fx3: payment gate (warning + logged reason + collection task), payment fixes ---- */
-const FX3_G = { toSurgery: 1, discharge: 1, prosSet: 1, prosSess: 1, apptSet: 1 };
+/* payment gate: warning + logged reason + collection task */
+const FX3_G = { toSurgery: 1, discharge: 1, prosSet: 1, prosSess: 1, apptSet: 1, sendDoc: 1 };
 const FX3_SL = { surg: 'ارجاع به جراحی', dis: 'ترخیص', deliv: 'تحویل پروتز' };
 const FX3_OPEN = pr => pr && pr.stage && !['done', 'tmpd', 'heal', 'tmpx', 'fail', 'pause'].includes(pr.stage);
 /* fx3Step — which gated step (surg / dis / deliv) this request is, or null. One definition, contains layers: fx3 (the base) + fix7a A12 (plans/064)

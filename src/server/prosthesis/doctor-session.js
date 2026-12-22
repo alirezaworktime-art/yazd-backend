@@ -1,5 +1,5 @@
-/* ---------- psess: prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order) ---------- */
-const L5_W = { impr: 'قالب‌گیری', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', other: 'سایر' };
+/* prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order). The works are the step types (PK4_TY) plus «سایر»: a note-only session, no accounting line */
+const L5_W = { impr: 'قالب‌گیری ایمپلنت', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', other: 'سایر', crimpr: 'قالب‌گیری روکش دندانی', cem: 'چسب مجدد', fix: 'اصلاح روکش', ng: 'قالب‌گیری نایت‌گارد', essix: 'قالب‌گیری Essix', pmma: 'قالب‌گیری PMMA', sgd: 'قالب‌گیری سرجیکال گاید', pmmail: 'قالب‌گیری PMMA ایمدیت لود', deliv2: 'تحویل مجدد روکش نهایی' };
 /* audit2 money R3 (#4) + R2-B (round 2): «ادامه درمان» marks its session request with dk (an opt-in: a page that can ask the doctor). The server keys
    the session itself: patient + Tehran day + work + type + teeth (pt) + result — not the free-text note, not the assistant, not who saved it. A session
    whose key this patient already holds today is not recorded again (another device or login, a form filled in again): prosDup answers dup1 at the

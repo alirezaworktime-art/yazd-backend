@@ -1,7 +1,7 @@
-/* ---- fin1: the clinic's card readers / accounts, card-to-card destination, cheque kind and payee ---- */
-const FIN1_ACC = ['پاد', 'K70', 'K797', 'نگارین', 'ربی طب', 'مائده سادات', 'حسین علویکیا'];
+/* the clinic's card readers / accounts, card-to-card destination, cheque kind and payee */
+const FIN1_ACC = ['K10', 'K700', 'K797', 'نگارین', 'ربی طب', 'مائده سادات', 'حسین علویکیا'];
 const FIN1_OLD = ['مریم بیرجندی', 'سادات الحسینی'];
-const FIN1_PAYEE = ['مجتبی سادات‌الحسینی', 'مریم بیرجندی', 'ربابه کاظمی', 'سید مجتبی علویکیا'];
+const FIN1_PAYEE = ['مجتبی سادات‌الحسینی', 'مریم بیرجندی', 'ربابه کاظمی', 'سید مجتبی علویکیا', 'مائده سادات', 'مبینا سادات', 'نگارین'];
 const FIN1_CT = { sayad: 'چک صیادی', digi: 'چک دیجیتال' };
 /* layers: fin1 (seed once) + q10 (account rename migration q10Mig — runs also when the seed was already done; its error is only logged) */
 async function fin1Seed(db) {
@@ -19,5 +19,4 @@ function fin1Pay(p, r) {
   if (parts.length) r.note = tcut(parts.concat(r.note ? [r.note] : []).join(' · '), 300);
   return r;
 }
-STAFF_ACTIONS.payAdd = 1; STAFF_ACTIONS.paySet = 1; /* fin1: reception receives the patient's money */
 
