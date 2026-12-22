@@ -8,6 +8,7 @@ async function winback(db) {
     db.prepare(`SELECT t.plan, t.name, t.phone, t.due FROM tasks t WHERE t.kind='recall' AND t.done=0 AND t.due < ?`).bind(addDays(-14)),
     db.prepare(`SELECT plan, kind, until FROM wb WHERE until > ?`).bind(now)]);
   const skip = new Set(sn.results.map(x => x.plan + '|' + x.kind)), out = [], BUSY = await pr2Busy(db, td);
+  const SURG_SET = new Set((await db.prepare(`SELECT DISTINCT plan FROM appts WHERE st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(td).all()).results.map(x => x.plan)); /* a surgery appointment is set: not «جراحی نکرده» */
   const add = (kind, o, since, info, phone) => { if (!skip.has(o.id + '|' + kind)) out.push({ kind, id: o.id, name: o.name || '', phone: phone || '', since: since || '', info: info || '' }); };
   for (const o of pl.results) {
     const h = (parse(o.data, {}).h) || {};
@@ -17,7 +18,7 @@ async function winback(db) {
     if (pr && pr.stage === 'fail') continue;
     if (pr && pr.stage && pr.stage !== 'done' && BUSY.has(o.id)) continue;
     if (pr && pr.stage && pr.stage !== 'done') { const at = pr.at || '', late = pr.stage === 'heal' ? (pr.ready && pr.ready < addDays(-30)) : (at && at < new Date(Date.now() - 45 * 864e5).toISOString()); if (late) add('pros', o, pr.stage === 'heal' ? pr.ready : at, pr.stage, h.phone); continue; }
-    if ((o.status === 'confirmed' || o.status === 'modified') && !Number(o.surgN) && (o.doneAt || o.updatedAt) < d30) add('nosurg', o, o.doneAt || o.updatedAt, '', h.phone);
+    if ((o.status === 'confirmed' || o.status === 'modified') && !Number(o.surgN) && (o.doneAt || o.updatedAt) < d30 && !SURG_SET.has(o.id)) add('nosurg', o, o.doneAt || o.updatedAt, '', h.phone);
   }
   for (const t of rc.results) if (!skip.has(t.plan + '|recall')) out.push({ kind: 'recall', id: t.plan, name: t.name || '', phone: t.phone || '', since: t.due, info: '' });
   out.sort((a, b) => String(b.since).localeCompare(String(a.since)));
@@ -26,7 +27,7 @@ async function winback(db) {
   try { if (r && r.ok && Array.isArray(r.items)) {
     const rows = (await db.prepare(`SELECT t.plan, t.name, t.phone, t.kind, t.info, t.doneAt, t.note FROM tasks t JOIN plans p ON p.id=t.plan WHERE t.done=1 AND t.note LIKE ? AND COALESCE(p.queue,'')<>'lost' AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.plan=t.plan AND x.created>t.doneAt) AND NOT EXISTS (SELECT 1 FROM appts a WHERE a.plan=t.plan AND a.created>t.doneAt) ORDER BY t.doneAt DESC`).bind(M18_NO + '%').all()).results;
     const sn = (await db.prepare('SELECT plan, kind FROM wb WHERE until > ?').bind(nowIso()).all()).results, skip = new Set(sn.map(x => x.plan + '|' + x.kind)), have = new Set(r.items.map(x => x.id));
-    for (const t of rows) { const kind = (t.kind === 'book' || t.kind === 'reno') && t.info !== 'reimp' && t.info !== 'cont' ? 'nosurg' : 'pros'; /* re-implant / unfinished surgery: the patient was operated, not «جراحی نکرده» */ if (have.has(t.plan) || skip.has(t.plan + '|' + kind)) continue; have.add(t.plan);
+    for (const t of rows) { const kind = (t.kind === 'book' || t.kind === 'reno') && t.info !== 'reimp' && t.info !== 'cont' ? 'nosurg' : 'pros'; /* re-implant / unfinished surgery: the patient was operated, not «جراحی نکرده» */ if (have.has(t.plan) || skip.has(t.plan + '|' + kind) || (kind === 'nosurg' && SURG_SET.has(t.plan))) continue; have.add(t.plan);
       r.items.push({ kind, id: t.plan, name: t.name || '', phone: t.phone || '', since: t.doneAt || '', info: String(t.note || '').slice(M18_NO.length) }); }
     r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = Math.max(Number(r.total) || 0, r.items.length); } } catch (e) { }
   /* m54a */
