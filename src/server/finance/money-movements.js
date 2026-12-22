@@ -26,6 +26,8 @@ async function chqoBackOps(db, id, by, note, set) {
 async function finChqo(db, req) {
   const x = req.c || {}, set = await finSet(db), accs = await finAccMap(db), op = String(req.op || '');
   if (op === 'new') { const amt = pAmt(x.amount); if (!amt || !isDay(x.due) || !isDay(x.day) || !x.bank || !x.acc) return { ok: false, error: 'بانک، شماره، مبلغ، تاریخ صدور، سررسید و طرف حساب را کامل کنید.' };
+    { const no = toEnD(tcut(x.no, 30)).trim(), same = no ? (await db.prepare("SELECT no, amount FROM fin_chqo WHERE bank=? AND st IN ('wait','paid')").bind(tcut(x.bank, 40)).all()).results.find(c => toEnD(c.no).trim() === no) : null;
+      if (same) return { ok: false, error: 'چک شماره‌ی ' + no + ' از همین بانک قبلاً به مبلغ ' + ux2N(Number(same.amount) || 0) + ' تومان صادر شده است؛ دوباره ثبت نشد.' }; }
     const id = uuid(), pname = tcut(x.pname, 120), party = tcut(x.party, 80);
     const r = finPostOps(db, { day: x.day, desc: 'صدور چک ' + tcut(x.no, 30) + ' در وجه ' + pname + ' سررسید ' + ux2J(x.due), src: 'chqo', ref: id, by: req.by, lines: [{ acc: String(x.acc), dr: amt, party, pname }, { acc: '2102', cr: amt, party: 'c:' + id, pname }] }, set, accs);
     if (r.error) return { ok: false, error: r.error };
