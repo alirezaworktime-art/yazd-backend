@@ -75,6 +75,7 @@ async function m61(db, req, role) {
   }
   if (op === 'next') {
     const st = String(req.st || ''); if (!M61_AK[st]) return { ok: false, error: 'مرحله‌ی بعد را انتخاب کنید.' };
+    if (req.day && !isDay(req.day)) return { ok: false, error: 'تاریخ مرحله‌ی بعد درست نیست.' };
     const days = Math.max(0, Math.min(400, parseInt(toEnD(req.days), 10) || 0)), day = isDay(req.day) ? req.day : addDays(days || 14);
     pr.nxt = { st, day, at: now, by, note: tcut(req.note, 200) };
     await m61Task(db, o, day, M61_AK[st], 'مرحله‌ی بعد پروتز: ' + M61_NL[st] + (req.note ? ' — ' + tcut(req.note, 200) : ''), by);

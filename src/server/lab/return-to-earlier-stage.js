@@ -17,12 +17,12 @@ async function lb1Goto(db, req) {
   const back = l2Done(t) || !cur.length || t.idx < Math.min(...cur.map(x => x.idx));
   const text = tcut(String(req.text || '').trim(), 500), now = nowIso(), ops = [], who = x => x.acc_name || x.asg_name || '';
   const fromTxt = cur.length ? cur.map(x => '«' + x.dname + '»' + (who(x) ? ' (در دست ' + who(x) + ')' : '')).join('، ') : 'پایان ساخت';
-  const snap = x => ({ id: x.id, dname: x.dname, st: x.st, asg: x.asg_name || '', acc: x.acc_name || '', acc_at: x.acc_at || '', done: x.done_name || '', done_at: x.done_at || '', note: x.note || '' });
+  const snap = x => ({ id: x.id, dname: x.dname, st: x.st, asg: x.asg_name || '', acc: x.acc_name || '', acc_at: x.acc_at || '', done: x.done_name || '', done_at: x.done_at || '', dc: x.dc || 0, note: x.note || '' });
   let moved;
   if (back) {
     moved = P.filter(x => x.idx >= t.idx && !m36Fin(x));
     ops.push(await l2Ret(db, l, 'refresh', steps, t, text || 'برگشت به مرحله‌ی «' + t.dname + '»', me.name));
-    P.filter(x => x.idx >= t.idx).forEach(x => ops.push(db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, done_by=NULL, done_name=NULL, done_at=NULL WHERE id=?`).bind(x.id)));
+    P.filter(x => x.idx >= t.idx).forEach(x => ops.push(db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, done_by=NULL, done_name=NULL, done_at=NULL, dc=NULL WHERE id=?`).bind(x.id)));
     d.rets = (Number(d.rets) || 0) + 1;
     d.reop = d.reop && typeof d.reop === 'object' ? d.reop : {}; d.reop[t.id] = now; { const ks = Object.keys(d.reop); if (ks.length > 60) delete d.reop[ks[0]]; }
   } else {
