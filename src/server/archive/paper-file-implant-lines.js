@@ -42,11 +42,11 @@ async function arc6Save__1(db, req, role) {
   const r = await arc6Save__0.call(this, db, req2, role); if (!r || !r.ok || !r.id) return r;
   try { const o = await getRow(db, r.id); if (!o) return r; const d = parse(o.data, {}) || {}, arc = d.arc || (d.arc = {}), h = d.h || {}, who = tcut(req.by, 60) || '', now = nowIso(), ops = []; let ch = false;
     const shut = (tid, note) => db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, note, String(tid));
-    const seen = {};
-    (Array.isArray(arc.lines) ? arc.lines : []).forEach(l => { if (!l || l.k !== 'ifail') return; seen[l.id] = 1; const ol = oldL[l.id];
-      if (ol && Number(ol.rm || 0) === Number(l.rm || 0) && ol.day === l.day && (ol.teeth || []).join() === (l.teeth || []).join()) { if (ol.rmT) { l.rmT = ol.rmT; l.rmDue = ol.rmDue; ch = true; } return; }
+    const seen = {}, redone = (l, L) => (l.teeth || []).length > 0 && l.teeth.every(t => (L || []).some(x => (x.k === 'reimp' || x.ri > 0) && x.day > l.day && (x.teeth || []).includes(t))); /* a later «کاشت مجدد» line covers its teeth: no follow-up is left */
+    (Array.isArray(arc.lines) ? arc.lines : []).forEach(l => { if (!l || l.k !== 'ifail') return; seen[l.id] = 1; const ol = oldL[l.id], rd = redone(l, arc.lines);
+      if (ol && Number(ol.rm || 0) === Number(l.rm || 0) && ol.day === l.day && (ol.teeth || []).join() === (l.teeth || []).join() && (rd || !redone(ol, a0.lines))) { if (ol.rmT) { l.rmT = ol.rmT; l.rmDue = ol.rmDue; ch = true; if (rd) ops.push(shut(ol.rmT, 'کاشت دوباره انجام شد')); } return; }
       if (ol && ol.rmT) ops.push(shut(ol.rmT, 'جایگزین با ویرایش پرونده‌ی جا مانده'));
-      if (l.rm) { let due = addMonths(l.rm, l.day); if (due < td) due = td; const tid = uuid();
+      if (l.rm && !rd) { let due = addMonths(l.rm, l.day); if (due < td) due = td; const tid = uuid();
         ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)').bind(tid, o.id, o.name || '', tcut(h.phone, 30), 'book', due, 'کاشت دوباره — دندان ' + (l.teeth || []).map(m29Tooth).join('، ') + ' · ' + pr2N(l.rm) + ' ماه بعد از فیلد شدن (پرونده‌ی جا مانده)', who, now, 'reimp'));
         l.rmT = tid; l.rmDue = due; ch = true; } });
     Object.values(oldL).forEach(ol => { if (!seen[ol.id] && ol.rmT) ops.push(shut(ol.rmT, 'ردیف «فیلد شدن ایمپلنت» از پرونده حذف شد')); });
