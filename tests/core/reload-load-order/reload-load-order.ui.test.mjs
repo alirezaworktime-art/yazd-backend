@@ -6,7 +6,7 @@ const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).hre
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 1500))); if (!c) bad++ };
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const run = async (role, id, open) => { const c = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); const E = new Map(); p.on('dialog', d => d.accept());
-  const s = await c.newCDPSession(p); await s.send('Debugger.enable'); await s.send('Debugger.setPauseOnExceptions', { state: 'all' });
+  const s = await c.newCDPSession(p); await s.send('Emulation.setCPUThrottlingRate', { rate: 3 }) /* a slow tablet: more is drawn between two scripts */; await s.send('Debugger.enable'); await s.send('Debugger.setPauseOnExceptions', { state: 'all' });
   s.on('Debugger.paused', async e => { const d = String((e.data && e.data.description) || ''); if (/^ReferenceError/.test(d)) E.set(d.split('\n')[0], (e.callFrames || []).slice(0, 3).map(f => f.functionName).join(' < ')); await s.send('Debugger.resume').catch(() => { }) });
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); if (open) { await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); await open(p, id); }
   const view = () => p.evaluate(() => [...document.querySelectorAll('[id^="view"]')].filter(x => !x.hidden).map(x => x.id).join()); const v0 = await view(); await p.reload(); await W(3500);
