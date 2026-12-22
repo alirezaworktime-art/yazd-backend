@@ -210,6 +210,8 @@ async function rcmRedo(db, req, role) {
   const u = await db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=? AND surg=?').bind(JSON.stringify(sg), settle, o.id, raw).run();
   if (!u.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   await db.batch([rcmEv(db, o.id, by, role, 'مبلغ کاشت مجدد دندان ' + k + ' (جلسه‌ی ' + n + ')', 'از ' + (old ? ux2N(old) + ' تومان' : 'رایگان') + ' به ' + (nw ? ux2N(nw) + ' تومان' : 'رایگان') + (dd !== ch ? ' (هزینه‌ی پرونده ' + ux2N(dd) + ' تومان با تخفیف نقدی)' : '')), bump(db)]);
+  try { await xlAuto(db, o.id, tehranDay(ses.at), by); } catch (e) { console.error('rcmRedo xl', e && e.message); } /* the automatic invoice of the surgery day, as every correction of a session */
+  try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return { ok: true, rp: nw, old, actual: sg.actual, diff: sg.finished ? sg.diff : null, settle };
 }
 
