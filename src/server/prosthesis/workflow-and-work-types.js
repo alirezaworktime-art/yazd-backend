@@ -322,11 +322,23 @@ async function queueAdd(db, p, id) {
           db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), po.id, nowIso(), '', 'staff', 'ex1Next', 'plan', 'دوره‌ی درمان تازه آغاز شد', tcut('پرونده‌ی تازه ' + no.id, 300)), bump(db)]); } } } catch (e) { console.error('ex1 prev', e && e.message); } }
   return r;
 }
+/* a form saved from an older copy: p0 = the values the page loaded into the form, cur = the recorded ones now. A field the user left alone keeps the newer
+   recorded value (written into p); a field changed both here and meanwhile by a colleague comes back in the list, and the save is refused. No p0 = no check. */
+function keepNewer(p, p0, cur, keys) {
+  const s = v => fxNum(v && typeof v === 'object' ? JSON.stringify(v) : v).replace(/\s+/g, ' '), bad = [];
+  for (const k of keys) { if (!p0 || typeof p0 !== 'object' || !(k in p0)) continue; const c = s(cur[k]), l = s(p0[k]), n = s(p[k]);
+    if (c === l || c === n) continue; if (n === l) p[k] = cur[k] == null ? '' : cur[k]; else bad.push(k); }
+  return bad;
+}
+const KEEP_LB = { name: 'نام', nid: 'کد ملی', date: 'تاریخ', phone: 'موبایل', nophone: 'موبایل ندارد', age: 'سن', asst: 'پذیرنده', city: 'شهر', ref: 'معرف', note: 'توضیح', med: 'سابقه‌ی پزشکی', doc: 'پزشک', pfile: 'شماره پرونده', pOnly: 'نوع درمان', iOnly: 'نوع درمان', oOnly: 'نوع درمان' };
+const keepNewerMsg = bad => 'پرونده هم‌زمان تغییر کرد (' + [...new Set(bad.map(k => KEEP_LB[k] || k))].join('، ') + ')؛ دوباره باز کنید و ثبت کنید.';
 async function queueUpdate(db, id, p, req, role) {
   p = cleanPatient(p);
-  { const e = patErr(p); if (e) return { ok: false, error: e }; }
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  if (req && req.p0 && typeof req.p0 === 'object') { const d1 = parse(o.data, {}) || {}, h1 = d1.h || {}, l = cleanPatient(req.p0), p0 = {}; for (const k of Object.keys(l)) if (k in req.p0) p0[k] = l[k];
+    const bad = keepNewer(p, p0, cleanPatient(Object.assign({}, h1, { name: h1.name || o.name, nid: h1.nid || o.nid, note: d1.note, med: d1.med })), Object.keys(p)); if (bad.length) return { ok: false, error: keepNewerMsg(bad) }; }
+  { const e = patErr(p); if (e) return { ok: false, error: e }; }
   /* td2 #10 (owner, 2026-12-17): reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
      editable at any stage. The treatment type (فقط پروتز / فقط پایه / فقط اوردنچر) too (owner, 2026-12-20): after the waiting stage the change is
      priced and written to the history (plans/treatment-type-change.js) */
