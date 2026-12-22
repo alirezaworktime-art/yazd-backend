@@ -43,9 +43,10 @@ async function inv3(db, req, role) {
     }
     case 'consign': {
       const from = isDay(req.from) ? req.from : addDays(-365), to = isDay(req.to) ? req.to : tehranDay();
+      const took = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='' AND (COALESCE(sup,'')='' OR EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_moves.item AND c.consign=1 AND c.sup=inv_moves.sup)))`; // units given back to their own supplier are not owed
       const [it, used, setl, usedAll, setAll, sups] = await db.batch([db.prepare('SELECT * FROM inv_items WHERE COALESCE(cq,0)>0 OR csup IS NOT NULL'),
-        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE cu>0 AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
-        db.prepare('SELECT item, SUM(cu) n FROM inv_moves WHERE cu>0 GROUP BY item'), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
+        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${took} AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
+        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${took} GROUP BY item`), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
       const M = o => { const r = {}; o.results.forEach(x => r[x.item] = x); return r; }; const U = M(used), S = M(setl), UA = M(usedAll), SA = M(setAll), SN = {}; sups.results.forEach(s => SN[s.id] = s.name);
       const lastP = {}; (await db.prepare(`SELECT item, price FROM inv_moves WHERE consign=1 AND price IS NOT NULL ORDER BY at`).all()).results.forEach(m => lastP[m.item] = m.price);
       const rows = it.results.map(x => { const owed = ((UA[x.id] || {}).n || 0) - ((SA[x.id] || {}).n || 0), price = lastP[x.id] || (SA[x.id] || {}).price || 0;
@@ -66,9 +67,8 @@ async function inv3(db, req, role) {
     case 'loanret': {
       const l = await db.prepare('SELECT * FROM inv_loan WHERE id=?').bind(String(req.id || '')).first(); if (!l) return { ok: false, error: 'امانت پیدا نشد.' };
       const n = i3Int(req.n) || (l.n - l.ret); if (n <= 0 || n > l.n - l.ret) return { ok: false, error: 'تعداد برگشتی درست نیست.' };
-      const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open', id = uuid();
-      await db.batch([db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,price,cost,val,day) SELECT ?, id, ?, COALESCE(qty,0)+?, 'in', ?, ?, ?, ?, ?, NULL, avg, CAST(ROUND(?*COALESCE(avg,0)) AS INTEGER), ? FROM inv_items WHERE id=?`).bind(id, n, n, now, by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, n, i3Day(req.day), l.item),
-        db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=? WHERE id=?').bind(n, id, now, l.item),
+      const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open';
+      await db.batch([...invMoveOps(db, l.item, n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: i3Day(req.day) }),
         db.prepare('UPDATE inv_loan SET ret=?, st=? WHERE id=?').bind(ret, st, l.id), invBump(db)]);
       return { ok: true, st };
     }
@@ -145,9 +145,9 @@ async function inv3(db, req, role) {
     /* ---- brand × size chart: stock, used in the period, need ---- */
     case 'chart': {
       const days = Math.max(7, Math.min(365, i3Int(req.days) || 90)), cover = Math.max(7, Math.min(365, i3Int(req.cover) || 60)), since = addDays(-days);
-      const [it, us] = await db.batch([db.prepare(`SELECT id, kind, b, sys, d, l, name, qty, min, cq FROM inv_items WHERE kind='fix' AND (act=1 OR qty<>0)`), db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE type IN ('use','out') AND day>=? GROUP BY item`).bind(since)]);
+      const [it, us] = await db.batch([db.prepare(`SELECT id, kind, b, sys, d, l, name, qty, min, cq FROM inv_items WHERE kind='fix' AND (act=1 OR qty<>0)`), db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE ${INV_USED} AND day>=? GROUP BY item`).bind(since)]);
       const U = {}; us.results.forEach(x => U[x.item] = x.n);
-      const rows = it.results.map(x => { const used = U[x.id] || 0, qty = Math.max(0, Number(x.qty) || 0), target = Math.max(Number(x.min) || 0, Math.ceil(used / days * cover)); return { item: x.id, b: [x.b, x.sys].filter(Boolean).join(' '), size: [x.d, x.l].filter(Boolean).join('×'), d: x.d, l: x.l, qty, cq: Number(x.cq) || 0, used, need: Math.max(0, target - qty), min: Number(x.min) || 0 }; });
+      const rows = it.results.map(x => { const used = Math.max(0, U[x.id] || 0), qty = Math.max(0, Number(x.qty) || 0), target = Math.max(Number(x.min) || 0, Math.ceil(used / days * cover)); return { item: x.id, b: [x.b, x.sys].filter(Boolean).join(' '), size: [x.d, x.l].filter(Boolean).join('×'), d: x.d, l: x.l, qty, cq: Number(x.cq) || 0, used, need: Math.max(0, target - qty), min: Number(x.min) || 0 }; });
       return { ok: true, days, cover, rows };
     }
     default: return { ok: false, error: 'عملیات ناشناخته' };

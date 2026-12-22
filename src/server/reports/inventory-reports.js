@@ -4,11 +4,14 @@ const INV2_KINDS = ['stock', 'asof', 'kardex', 'flow', 'buy', 'bysup', 'bypat', 
 const i2Days = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5);
 const i2Num = (v, d, lo, hi) => { const n = parseInt(toEnD(v), 10); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 async function inv2Ctx(db) {
-  const [it, sp] = await db.batch([db.prepare('SELECT * FROM inv_items'), db.prepare('SELECT * FROM inv_sup')]);
+  const [it, sp, np] = await db.batch([db.prepare('SELECT * FROM inv_items'), db.prepare('SELECT * FROM inv_sup'),
+    db.prepare('SELECT item, SUM(COALESCE(val,0)) v, SUM(CASE WHEN val IS NULL THEN delta+COALESCE(cu,0) ELSE 0 END) nq FROM inv_moves GROUP BY item HAVING nq<>0')]);
   const I = {}; it.results.forEach(x => { I[x.id] = x; });
+  // unpriced rows of an item that has a price since: what its value holds for them, per unit (0 when the first priced receipt valued them in a row of its own)
+  const NU = {}; np.results.forEach(x => { const i = I[x.item]; if (i && i.avg !== null && i.avg !== undefined) NU[x.item] = ((Number(i.val) || 0) - (Number(x.v) || 0)) / Number(x.nq); });
   const S = {}; sp.results.forEach(x => { S[x.id] = x.name; });
   const st = parse(await kvGet(db, 'settings'), {}) || {}, G = {}; (st.catalog || []).forEach(c => { if (c && c.b) G[nrm(c.b)] = c.g || ''; });
-  return { I, S, G, FC: await inv2FcMap(db), clinic: st.clinic || '' };
+  return { I, S, G, NU, FC: await inv2FcMap(db), clinic: st.clinic || '' };
 }
 // filters: item, kind (fix / heal / cover / other / hc), b, sys, d, l (item); sup, doc, by, type (move)
 function inv2Filt(f) {
@@ -18,18 +21,44 @@ function inv2Filt(f) {
   F.moveOk = m => (!F.type || m.type === F.type) && (!F.sup || m.sup === F.sup) && (!F.by || m.by === F.by) && (!F.doc || (m.type === 'use' && m.by === F.doc));
   return F;
 }
-const i2V = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : (Number(m.delta) || 0) * inv2Fc(C.FC, C.I[m.item]));
-const i2Est = m => (m.val === null || m.val === undefined) && Number(m.delta) !== 0;
+const i2Own = m => (Number(m.delta) || 0) + (Number(m.cu) || 0); // the clinic's own units of a move, without the supplier's (consigned) ones
+const i2V = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : i2Own(m) * inv2Fc(C.FC, C.I[m.item]));
+// the same for the stock value: an unpriced row counts as the item value holds it, so a cost typed later does not move stock that has a price
+const i2Nu = (C, id) => (C.NU[id] !== undefined ? C.NU[id] : inv2Fc(C.FC, C.I[id]));
+const i2Sv = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : i2Own(m) * i2Nu(C, m.item));
+const i2Est = m => (m.val === null || m.val === undefined) && i2Own(m) !== 0;
+const i2Loan = m => String(m.ref || '').startsWith('loan:');
 async function inv2Open(db, C, before) {
-  const r = (await db.prepare(`SELECT item, SUM(delta) q, SUM(COALESCE(val,0)) v, SUM(CASE WHEN val IS NULL THEN delta ELSE 0 END) nq FROM inv_moves WHERE day<? GROUP BY item`).bind(before).all()).results, O = {};
-  r.forEach(x => { O[x.item] = { q: Number(x.q) || 0, v: (Number(x.v) || 0) + (Number(x.nq) || 0) * inv2Fc(C.FC, C.I[x.item]), est: !!Number(x.nq) }; });
+  const r = (await db.prepare(`SELECT item, SUM(delta) q, SUM(COALESCE(val,0)) v, SUM(CASE WHEN val IS NULL THEN delta+COALESCE(cu,0) ELSE 0 END) nq FROM inv_moves WHERE day<? GROUP BY item`).bind(before).all()).results, O = {};
+  r.forEach(x => { O[x.item] = { q: Number(x.q) || 0, v: (Number(x.v) || 0) + (Number(x.nq) || 0) * i2Nu(C, x.item), est: !!Number(x.nq) }; });
   return O;
 }
 async function inv2Mv(db, C, from, to, F, types) {
   const r = (await db.prepare(`SELECT * FROM inv_moves WHERE day>=? AND day<=?${types ? ` AND type IN (${types.map(t => `'${t}'`).join(',')})` : ''} ORDER BY day, at LIMIT 30001`).bind(from, to).all()).results;
   const out = r.slice(0, 30000).filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m)); out.trunc = r.length > 30000; return out;
 }
-const i2Cons = m => m.type === 'use' || m.type === 'out';
+/* consumption rows of a period: surgery use and, with out, the plain issues (a loan is not consumption). A patient's give-back («ret» row, e.g. of a deleted
+   file) is a negative use of the doctor whose use it takes back, a restored file gives it to him again; a patient who has nothing left is not listed. */
+async function i2Use(db, C, from, to, F, out) {
+  const M = await inv2Mv(db, C, from, to, inv2Filt({}), out ? ['use', 'out', 'ret'] : ['use', 'ret']), RS = /بازگردانی پرونده‌ی حذف‌شده/;
+  const ids = [...new Set(M.filter(m => m.type === 'ret' && m.ref).map(m => m.ref).concat(M.filter(m => m.ref && RS.test(m.note || '')).map(m => m.ref)))], open = {}, shut = {}, who = {};
+  for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90);
+    (await db.prepare(`SELECT id, item, ref, delta, type, by, note FROM inv_moves WHERE type IN ('use','ret') AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(...part).all()).results.forEach(m => {
+      const k = m.ref + '|' + m.item, L = open[k] || (open[k] = []), X = shut[k] || (shut[k] = []), d = Number(m.delta) || 0, rs = d < 0 && RS.test(m.note || ''), P = []; let n = Math.abs(d);
+      const take = (A, j) => { const u = A[j], t = Math.min(u.n, n); u.n -= t; n -= t; if (!u.n) A.splice(j, 1); P.push({ by: u.by, n: t }); };
+      if (rs) while (n > 0 && X.length) take(X, X.length - 1);
+      if (d > 0) while (n > 0 && L.length) { let j = L.length - 1; if (m.type === 'use') for (let i = j; i >= 0; i--) if (L[i].by === m.by) { j = i; break; } take(L, j); }
+      if (n > 0) P.push({ by: m.by, n });
+      if (d < 0) P.forEach(p => L.push(Object.assign({}, p))); else if (m.type === 'ret') P.forEach(p => X.push(Object.assign({}, p)));
+      if (rs || m.type === 'ret') who[m.id] = P; }); }
+  const all = []; M.forEach(m => { if (i2Loan(m) || (m.type === 'ret' && !m.ref)) return; if (!who[m.id]) { all.push(m); return; }
+    let n = Math.abs(Number(m.delta)), v = m.val, c = Number(m.cu) || 0; const g = Math.sign(Number(m.delta));
+    who[m.id].forEach(p => { const pv = v === null || v === undefined ? null : Math.round(Number(v) * p.n / n), pc = Math.sign(c) * Math.min(Math.abs(c), p.n); all.push(Object.assign({}, m, { type: 'use', by: p.by, delta: g * p.n, val: pv, cu: pc })); n -= p.n; if (pv !== null) v -= pv; c -= pc; }); });
+  const R = all.filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m)), net = {}, left = {};
+  R.forEach(m => { if (m.ref) { const x = net[m.ref] || (net[m.ref] = {}); x[m.item] = (x[m.item] || 0) + (Number(m.delta) || 0); } });
+  Object.keys(net).forEach(p => { left[p] = Object.values(net[p]).some(Boolean); });
+  const o = R.filter(m => !m.ref || left[m.ref]); o.trunc = M.trunc; return o;
+}
 const i2ItemOut = (C, ids) => { const o = {}; ids.forEach(id => { const i = C.I[id]; if (i && !o[id]) o[id] = { id, kind: i.kind, b: i.b, sys: i.sys, d: i.d, l: i.l, name: i.name, unit: i.unit, g: C.G[nrm(i.b)] || '' }; }); return o; };
 const i2Teeth = s => (Array.isArray(s) ? s : Object.keys(s || {}).filter(k => s[k]));
 function i2Planned(d) {
@@ -66,8 +95,8 @@ R2.asof = async (db, C, q) => {
 R2.kardex = async (db, C, q) => {
   if (!q.F.item || !C.I[q.F.item]) return { ok: false, error: 'برای کاردکس یک قلم را انتخاب کنید.' };
   const O = (await inv2Open(db, C, q.from))[q.F.item] || { q: 0, v: 0 }, F2 = inv2Filt({ item: q.F.item }), M = await inv2Mv(db, C, q.from, q.to, F2);
-  let b = O.q, bv = O.v; const fc = inv2Fc(C.FC, C.I[q.F.item]);
-  const rows = M.map(m => { const d = Number(m.delta) || 0, v = i2V(C, m); b += d; bv += v;
+  let b = O.q, bv = O.v; const fc = Math.round(i2Nu(C, q.F.item));
+  const rows = M.map(m => { const d = Number(m.delta) || 0, v = i2Sv(C, m); b += d; bv += v;
     return { day: m.day, at: m.at, type: m.type, inq: d > 0 ? d : 0, outq: d < 0 ? -d : 0, bal: b, cost: m.cost !== null && m.cost !== undefined ? Math.round(m.cost) : (m.price !== null && m.price !== undefined ? m.price : fc), val: Math.round(v), runv: Math.round(bv), est: i2Est(m),
       sup: m.sup ? (C.S[m.sup] || '') : '', inv: m.inv || '', ref: m.ref || '', refName: m.refName || '', by: m.by || '', note: m.note || '', po: m.po || '' }; });
   return { rows, open: { q: O.q, v: Math.round(O.v) }, close: { q: b, v: Math.round(bv) }, trunc: M.trunc };
@@ -77,9 +106,10 @@ R2.flow = async (db, C, q) => {
   const O = await inv2Open(db, C, q.from), M = await inv2Mv(db, C, q.from, q.to, q.F), A = {};
   const a = id => A[id] || (A[id] = { item: id, oq: (O[id] || {}).q || 0, ov: (O[id] || {}).v || 0, inq: 0, inv: 0, useq: 0, usev: 0, outq: 0, outv: 0, retq: 0, retv: 0, wasteq: 0, wastev: 0, apq: 0, apv: 0, amq: 0, amv: 0 });
   Object.keys(O).forEach(id => { if (q.F.itemOk(C.I[id])) a(id); });
-  M.forEach(m => { const x = a(m.item), d = Number(m.delta) || 0, v = i2V(C, m), k = I2_FK[m.type];
+  M.forEach(m => { const x = a(m.item), d = Number(m.delta) || 0, v = i2Sv(C, m), k = I2_FK[m.type];
     /* fa1 F: surgery use is netted — a give-back (the positive 'use' row of a session edit / correction, a patient's positive 'ret') lowers it, so the closing count holds */
     if (m.type === 'use' || (m.type === 'ret' && d > 0)) { x.useq += -d; x.usev += -v; } else
+    if (i2Loan(m)) { x.outq += -d; x.outv += -v; } else // a returned loan lowers the issues; it is not a purchase
     if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
   const rows = Object.values(A).map(x => { x.cq = x.oq + x.inq - x.useq - x.outq - x.retq - x.wasteq + x.apq - x.amq; x.cv = x.ov + x.inv - x.usev - x.outv - x.retv - x.wastev + x.apv - x.amv;
     Object.keys(x).forEach(k => { if (k !== 'item') x[k] = Math.round(x[k]); }); return x; }).filter(x => x.oq || x.cq || x.inq || x.useq || x.outq || x.retq || x.wasteq || x.apq || x.amq || x.ov || x.cv);
@@ -87,7 +117,7 @@ R2.flow = async (db, C, q) => {
 };
 R2.buy = async (db, C, q) => {
   const M = await inv2Mv(db, C, q.from, q.to, q.F, ['in']), BS = {}, BI = {};
-  const rows = M.filter(m => Number(m.delta) > 0).map(m => { const v = Math.round(i2V(C, m)), n = Number(m.delta), sup = m.sup || '';
+  const rows = M.filter(m => Number(m.delta) > 0 && !i2Loan(m)).map(m => { const v = Math.round(i2V(C, m)), n = Number(m.delta), sup = m.sup || '';
     const s = BS[sup] || (BS[sup] = { sup, name: C.S[sup] || '', lines: 0, n: 0, val: 0, inv: new Set() }); s.lines++; s.n += n; s.val += v; s.inv.add(m.inv || ('-' + m.day));
     const i = BI[m.item] || (BI[m.item] = { item: m.item, n: 0, val: 0, pn: 0, pv: 0, min: null, max: null, last: null, lastDay: '' });
     i.n += n; i.val += v; if (m.price !== null && m.price !== undefined) { const p = Number(m.price); i.pn += n; i.pv += p * n; i.min = i.min === null ? p : Math.min(i.min, p); i.max = i.max === null ? p : Math.max(i.max, p); if (m.day >= i.lastDay) { i.last = p; i.lastDay = m.day; } }
@@ -96,12 +126,12 @@ R2.buy = async (db, C, q) => {
 };
 R2.bysup = async (db, C, q) => {
   const M = await inv2Mv(db, C, q.from, q.to, q.F, ['in', 'ret']), A = {};
-  M.forEach(m => { const s = m.sup || '', x = A[s] || (A[s] = { sup: s, name: C.S[s] || '', inv: new Set(), items: new Set(), lines: 0, n: 0, val: 0, retn: 0, retv: 0 }), v = Math.abs(Math.round(i2V(C, m))), n = Math.abs(Number(m.delta) || 0);
+  M.filter(m => !i2Loan(m) && (m.type === 'in' || !m.ref)).forEach(m => { const s = m.sup || '', x = A[s] || (A[s] = { sup: s, name: C.S[s] || '', inv: new Set(), items: new Set(), lines: 0, n: 0, val: 0, retn: 0, retv: 0 }), v = Math.abs(Math.round(i2V(C, m))), n = Math.abs(Number(m.delta) || 0);
     if (m.type === 'in') { x.lines++; x.n += n; x.val += v; x.inv.add(m.inv || ('-' + m.day)); x.items.add(m.item); } else { x.retn += n; x.retv += v; } });
   return { rows: Object.values(A).map(x => ({ sup: x.sup, name: x.name, invs: x.inv.size, items: x.items.size, lines: x.lines, n: x.n, val: x.val, retn: x.retn, retv: x.retv, net: x.val - x.retv })) };
 };
 R2.bypat = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['use']), P = {};
+  const M = await i2Use(db, C, q.from, q.to, q.F), P = {};
   const nidOk = q.role === 'inventory' || q.role === 'accountant', pl = nidOk ? await i2Plans(db, M.map(m => m.ref), 'id, nid, data') : {};
   const rows = M.map(m => { const n = -(Number(m.delta) || 0), v = -Math.round(i2V(C, m)), x = P[m.ref] || (P[m.ref] = { ref: m.ref, name: m.refName || '', n: 0, val: 0, lines: 0 }); x.n += n; x.val += v; x.lines++;
     const r = { day: m.day, ref: m.ref || '', name: m.refName || '', item: m.item, n, cost: n ? Math.round(v / n) : 0, val: v, est: i2Est(m), doc: m.by || '', note: m.note || '' }; if (nidOk) { const o = pl[m.ref] || {}; r.nid = o.nid || ((parse(o.data, {}) || {}).h || {}).nid || ''; } return r; });
@@ -111,28 +141,28 @@ const i2Key = (C, id, g) => { const i = C.I[id] || {}; if (i.kind === 'other') r
   if (g === 'b') return i.b || ''; if (g === 'sys') return bs; return bs + ' ' + (i.kind === 'fix' ? i.d + '×' + i.l : (i.kind === 'heal' ? 'هیلینگ ' : 'کاور ') + i.d); };
 R2.bybrand = async (db, C, q) => {
   const g = ['b', 'sys', 'size'].includes(q.p.g) ? q.p.g : 'b', len = i2Days(q.from, q.to) + 1, pf = addDays(-len, q.from), pt = addDays(-1, q.from);
-  const [M, P] = [await inv2Mv(db, C, q.from, q.to, q.F, ['use', 'out']), await inv2Mv(db, C, pf, pt, q.F, ['use', 'out'])], A = {};
+  const [M, P] = [await i2Use(db, C, q.from, q.to, q.F, 1), await i2Use(db, C, pf, pt, q.F, 1)], A = {};
   const add = (m, cur) => { const k = i2Key(C, m.item, g), x = A[k] || (A[k] = { k, kind: (C.I[m.item] || {}).kind || '', n: 0, val: 0, pn: 0, pval: 0 }), n = -(Number(m.delta) || 0), v = -Math.round(i2V(C, m)); if (cur) { x.n += n; x.val += v; } else { x.pn += n; x.pval += v; } };
   M.forEach(m => add(m, 1)); P.forEach(m => add(m, 0));
   const tn = Object.values(A).reduce((a, x) => a + x.n, 0), tv = Object.values(A).reduce((a, x) => a + x.val, 0);
   return { rows: Object.values(A).map(x => Object.assign(x, { shq: tn ? Math.round(x.n / tn * 1000) / 10 : 0, shv: tv ? Math.round(x.val / tv * 1000) / 10 : 0, chg: x.pval ? Math.round((x.val - x.pval) / x.pval * 1000) / 10 : null })), g, prev: { from: pf, to: pt } };
 };
 R2.bydoc = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['use']), A = {}, D = {};
+  const M = await i2Use(db, C, q.from, q.to, q.F), A = {}, D = {};
   M.forEach(m => { const doc = m.by || '', b = (C.I[m.item] || {}).b || (C.I[m.item] || {}).name || '', n = -(Number(m.delta) || 0), v = -Math.round(i2V(C, m));
     const x = A[doc + '|' + b] || (A[doc + '|' + b] = { doc, b, n: 0, val: 0 }); x.n += n; x.val += v;
     const d = D[doc] || (D[doc] = { doc, n: 0, val: 0, pats: new Set(), surg: new Set(), fix: 0 }); d.n += n; d.val += v; d.pats.add(m.ref); d.surg.add(m.ref + '|' + m.day); if ((C.I[m.item] || {}).kind === 'fix') d.fix += n; });
   return { rows: Object.values(A), byDoc: Object.values(D).map(d => ({ doc: d.doc, n: d.n, val: d.val, fix: d.fix, pats: d.pats.size, surg: d.surg.size })) };
 };
 R2.monthly = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['use', 'out']), A = {};
+  const M = await i2Use(db, C, q.from, q.to, q.F, 1), A = {};
   M.forEach(m => { const g = inv2Grp(C.I[m.item]), k = m.day + '|' + g, x = A[k] || (A[k] = { day: m.day, grp: g, n: 0, val: 0 }); x.n += -(Number(m.delta) || 0); x.val += -Math.round(i2V(C, m)); });
   return { rows: Object.values(A) };
 };
-async function i2LastIn(db) { const L = {}; (await db.prepare(`SELECT item, day, sup, price FROM inv_moves WHERE type='in' AND delta>0 ORDER BY day, at`).all()).results.forEach(m => { L[m.item] = { day: m.day, sup: m.sup || '', price: m.price }; }); return L; }
+async function i2LastIn(db) { const L = {}; (await db.prepare(`SELECT item, day, sup, price FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' ORDER BY day, at`).all()).results.forEach(m => { L[m.item] = { day: m.day, sup: m.sup || '', price: m.price }; }); return L; }
 R2.suggest = async (db, C, q) => {
   const N = i2Num(q.p.n, 90, 7, 730), cov = i2Num(q.p.cover, 60, 7, 365), td = tehranDay(), since = addDays(-N + 1, td), U = {}, L = await i2LastIn(db);
-  (await db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE type IN ('use','out') AND day>=? AND day<=? GROUP BY item`).bind(since, td).all()).results.forEach(x => { U[x.item] = Number(x.n) || 0; });
+  (await db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE ${INV_USED} AND day>=? AND day<=? GROUP BY item`).bind(since, td).all()).results.forEach(x => { U[x.item] = Math.max(0, Number(x.n) || 0); });
   const rows = Object.values(C.I).filter(i => i.act && q.F.itemOk(i)).map(i => { const qty = Number(i.qty) || 0, used = U[i.id] || 0, daily = used / N, min = Number(i.min) || 0, target = Math.max(Math.ceil(cov * daily), min), sug = target - qty, l = L[i.id] || {};
     const up = l.price !== null && l.price !== undefined ? Number(l.price) : (i.avg !== null && i.avg !== undefined ? Math.round(i.avg) : inv2Fc(C.FC, i));
     return { item: i.id, qty, used, daily: Math.round(daily * 100) / 100, cover: daily ? Math.round(qty / daily) : null, min, target, sug: sug > 0 ? sug : 0, sup: l.sup || '', supName: C.S[l.sup] || '', price: up, cost: sug > 0 ? sug * up : 0 }; })
@@ -141,7 +171,7 @@ R2.suggest = async (db, C, q) => {
 };
 R2.stale = async (db, C, q) => {
   const N = i2Num(q.p.n, 90, 7, 1000), mode = q.p.mode === 'any' ? 'any' : 'use', td = tehranDay(), LA = {}, LU = {}, O = await inv2Open(db, C, '9999-12-31');
-  (await db.prepare(`SELECT item, MAX(day) a, MAX(CASE WHEN type IN ('use','out') THEN day END) u FROM inv_moves GROUP BY item`).all()).results.forEach(x => { LA[x.item] = x.a || ''; LU[x.item] = x.u || ''; });
+  (await db.prepare(`SELECT item, MAX(day) a, MAX(CASE WHEN type IN ('use','out') AND COALESCE(ref,'') NOT LIKE 'loan:%' THEN day END) u FROM inv_moves GROUP BY item`).all()).results.forEach(x => { LA[x.item] = x.a || ''; LU[x.item] = x.u || ''; });
   const rows = Object.values(C.I).filter(i => Number(i.qty) > 0 && q.F.itemOk(i)).map(i => { const last = mode === 'any' ? LA[i.id] : LU[i.id];
     return { item: i.id, qty: Number(i.qty), val: Math.round((O[i.id] || {}).v || 0), lastAny: LA[i.id] || '', lastUse: LU[i.id] || '', days: last ? i2Days(last, td) : null }; }).filter(x => x.days === null || x.days > N);
   return { rows, n: N, mode };
@@ -154,7 +184,7 @@ R2.low = async (db, C, q) => {
 };
 R2.count = async (db, C, q) => {
   const S = (await db.prepare('SELECT * FROM inv_cnt WHERE day>=? AND day<=? ORDER BY at').bind(q.from, q.to).all()).results, V = {};
-  (await db.prepare(`SELECT cid, item, val, delta FROM inv_moves WHERE type='adj' AND cid IS NOT NULL AND day>=? AND day<=?`).bind(q.from, q.to).all()).results.forEach(m => { V[m.cid + '|' + m.item] = m; });
+  (await db.prepare(`SELECT cid, item, val, delta, cu FROM inv_moves WHERE type='adj' AND cid IS NOT NULL AND day>=? AND day<=?`).bind(q.from, q.to).all()).results.forEach(m => { V[m.cid + '|' + m.item] = m; });
   const rows = [], sess = [];
   S.forEach(s => { const L = parse(s.lines, []) || []; let nd = 0, dv = 0;
     L.forEach(l => { if (!q.F.itemOk(C.I[l.item])) return; const m = V[s.id + '|' + l.item], v = m ? Math.round(i2V(C, m)) : 0; if (l.cnt !== l.sys) nd++; dv += v;
@@ -164,7 +194,7 @@ R2.count = async (db, C, q) => {
   return { rows, sess, adj };
 };
 R2.waste = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['waste', 'ret']);
+  const M = (await inv2Mv(db, C, q.from, q.to, q.F, ['waste', 'ret'])).filter(m => m.type === 'waste' || !m.ref);
   return { rows: M.map(m => { const n = -(Number(m.delta) || 0), v = -Math.round(i2V(C, m)); return { day: m.day, type: m.type, item: m.item, n, cost: n ? Math.round(v / n) : 0, val: v, est: i2Est(m), note: m.note || '', sup: m.sup || '', supName: C.S[m.sup] || '', inv: m.inv || '', by: m.by || '' }; }) };
 };
 R2.value = async (db, C, q) => {
@@ -172,8 +202,8 @@ R2.value = async (db, C, q) => {
   const g = k => G[k] || (G[k] = { grp: k, open: 0, buy: 0, cogs: 0, adj: 0, ret: 0, close: 0, est: false });
   Object.keys(O).forEach(id => { if (q.F.itemOk(C.I[id])) { const x = g(inv2Grp(C.I[id])); x.open += O[id].v; x.est = x.est || O[id].est; } });
   Object.keys(E).forEach(id => { if (q.F.itemOk(C.I[id])) { const x = g(inv2Grp(C.I[id])); x.close += E[id].v; x.est = x.est || E[id].est; } });
-  M.forEach(m => { const x = g(inv2Grp(C.I[m.item])), v = i2V(C, m); if (i2Est(m)) x.est = true;
-    if (m.type === 'in') x.buy += v; else if (m.type === 'ret') x.ret += -v; else if (m.type === 'adj') x.adj += v; else x.cogs += -v; });
+  M.forEach(m => { const x = g(inv2Grp(C.I[m.item])), v = i2Sv(C, m); if (i2Est(m)) x.est = true;
+    if (i2Loan(m)) x.adj += v; else if (m.type === 'in') x.buy += v; else if (m.type === 'ret' && !m.ref) x.ret += -v; else if (m.type === 'adj') x.adj += v; else x.cogs += -v; });
   const rows = INV2_GRP.filter(k => G[k]).map(k => { const x = G[k]; ['open', 'buy', 'cogs', 'adj', 'ret', 'close'].forEach(f => { x[f] = Math.round(x[f]); }); x.diff = x.close - (x.open + x.buy - x.cogs + x.adj - x.ret); return x; });
   const T = { grp: 'all', est: rows.some(x => x.est) }; ['open', 'buy', 'cogs', 'adj', 'ret', 'close', 'diff'].forEach(f => { T[f] = rows.reduce((a, x) => a + x[f], 0); });
   return { rows, total: T, ok: rows.every(x => x.diff === 0), trunc: M.trunc };
@@ -214,7 +244,7 @@ R2.daily = async (db, C, q) => {
   return { rows: Object.values(A).map(x => Object.assign(x, { net: x.inv - x.outv })) };
 };
 R2.abc = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['use', 'out']), A = {};
+  const M = await i2Use(db, C, q.from, q.to, q.F, 1), A = {};
   M.forEach(m => { const x = A[m.item] || (A[m.item] = { item: m.item, n: 0, val: 0 }); x.n += -(Number(m.delta) || 0); x.val += -Math.round(i2V(C, m)); });
   const R = Object.values(A).filter(x => x.val > 0 || x.n > 0).sort((a, b) => b.val - a.val || b.n - a.n), T = R.reduce((a, x) => a + x.val, 0); let cum = 0;
   return { rows: R.map((x, i) => { const prev = cum; cum += x.val; return Object.assign(x, { rank: i + 1, sh: T ? Math.round(x.val / T * 1000) / 10 : 0, cum: T ? Math.round(cum / T * 1000) / 10 : 0, cls: !T ? 'C' : prev / T < 0.8 ? 'A' : prev / T < 0.95 ? 'B' : 'C' }); }), total: T };
@@ -237,7 +267,7 @@ R2.fail = async (db, C, q) => {
   return { rows, placed: n, failed: f, rate: n ? Math.round(f / n * 1000) / 10 : 0 };
 };
 R2.margin = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['use']), A = {};
+  const M = await i2Use(db, C, q.from, q.to, q.F), A = {};
   M.forEach(m => { if (!m.ref) return; const x = A[m.ref] || (A[m.ref] = { ref: m.ref, name: m.refName || '', day: m.day, doc: m.by || '', cost: 0, n: 0, fix: 0, est: false }); x.cost += -Math.round(i2V(C, m)); x.n += -(Number(m.delta) || 0); if ((C.I[m.item] || {}).kind === 'fix') x.fix += -(Number(m.delta) || 0); if (i2Est(m)) x.est = true; });
   const P = await i2Plans(db, Object.keys(A), 'id, data, surg, total'), rev = !!INV2_REV[q.role];
   const rows = Object.values(A).map(x => { const o = P[x.ref] || {}, d = parse(o.data, {}) || {}, sg = parse(o.surg, {}) || {};
@@ -274,7 +304,7 @@ R2.pva = async (db, C, q) => {
   const { rows: SS } = await i2Sessions(db, q.from, q.to), BY = {};
   SS.forEach(r => { const x = BY[r.plan.id] || (BY[r.plan.id] = { plan: r.plan, sg: r.sg, day: r.day, doc: r.s.by || '' }); if (r.day >= x.day) { x.day = r.day; x.doc = r.s.by || x.doc; } });
   const ids = Object.keys(BY), U = {};
-  for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type='use' AND day<=? AND ref IN (${part.map(() => '?').join(',')})`).bind(q.to, ...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
+  for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type IN ('use','ret') AND day<=? AND ref IN (${part.map(() => '?').join(',')})`).bind(q.to, ...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
   const rows = ids.map(id => { const x = BY[id], d = parse(x.plan.data, {}) || {}, pl = i2Planned(d), fx = (U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), un = fx.reduce((a, m) => a - (Number(m.delta) || 0), 0);
     const ug = [...new Set(fx.map(m => C.G[nrm((C.I[m.item] || {}).b)] || ''))].filter(Boolean), mis = [];
     if (pl.n !== un) mis.push('count'); if (pl.g && ug.some(g => g !== pl.g)) mis.push('brand');
@@ -283,10 +313,10 @@ R2.pva = async (db, C, q) => {
   return { rows };
 };
 async function i2Kpi(db, C, from, to, F) {
-  const O = await inv2Open(db, C, from), E = await inv2Open(db, C, addDays(1, to)), M = await inv2Mv(db, C, from, to, F), days = i2Days(from, to) + 1;
+  const O = await inv2Open(db, C, from), E = await inv2Open(db, C, addDays(1, to)), M = (await i2Use(db, C, from, to, F, 1)).concat(await inv2Mv(db, C, from, to, F, ['waste'])), days = i2Days(from, to) + 1;
   const ok = id => F.itemOk(C.I[id]), sum = (X, f) => Object.keys(X).filter(ok).reduce((a, id) => a + f(X[id]), 0);
   const ov = sum(O, x => x.v), cv = sum(E, x => x.v); let cogs = 0; const cons = new Set();
-  M.forEach(m => { if (['use', 'out', 'waste'].includes(m.type)) cogs += -i2V(C, m); if (i2Cons(m)) cons.add(m.item); });
+  M.forEach(m => { cogs += -i2Sv(C, m); if (m.type !== 'waste') cons.add(m.item); });
   const avgInv = (ov + cv) / 2, turn = avgInv > 0 ? Math.round(cogs / avgInv * 100) / 100 : null, doh = cogs > 0 ? Math.round(avgInv / (cogs / days) * 10) / 10 : null;
   // stock-out: running end-of-day balance per tracked item (min set or ever received)
   const D = {}; (await db.prepare(`SELECT item, day, SUM(delta) d FROM inv_moves WHERE day>=? AND day<=? GROUP BY item, day`).bind(from, to).all()).results.forEach(x => { (D[x.item] = D[x.item] || {})[x.day] = Number(x.d) || 0; });
@@ -305,7 +335,7 @@ async function i2Kpi(db, C, from, to, F) {
 R2.kpi = async (db, C, q) => { const len = i2Days(q.from, q.to) + 1; const cur = await i2Kpi(db, C, q.from, q.to, q.F), prev = await i2Kpi(db, C, addDays(-len, q.from), addDays(-1, q.from), q.F); return { cur, prev, rows: cur.per }; };
 R2.age = async (db, C, q) => {
   const td = tehranDay(), R = {};
-  (await db.prepare(`SELECT item, day, delta, price, cost FROM inv_moves WHERE type='in' AND delta>0 ORDER BY day DESC, at DESC`).all()).results.forEach(m => { (R[m.item] = R[m.item] || []).push(m); });
+  (await db.prepare(`SELECT item, day, delta, price, cost FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' ORDER BY day DESC, at DESC`).all()).results.forEach(m => { (R[m.item] = R[m.item] || []).push(m); });
   const B = [['b1', 30], ['b2', 90], ['b3', 180], ['b4', 1e9]];
   const rows = Object.values(C.I).filter(i => Number(i.qty) > 0 && q.F.itemOk(i)).map(i => { let left = Number(i.qty); const x = { item: i.id, qty: left, b1: 0, b2: 0, b3: 0, b4: 0, nd: 0, v1: 0, v2: 0, v3: 0, v4: 0, vnd: 0, oldest: '' }, avg = i.avg !== null && i.avg !== undefined ? i.avg : inv2Fc(C.FC, i);
     for (const m of R[i.id] || []) { if (left <= 0) break; const n = Math.min(left, Number(m.delta)), age = i2Days(m.day, td), b = B.find(z => age <= z[1])[0], up = m.price !== null && m.price !== undefined ? Number(m.price) : (m.cost !== null && m.cost !== undefined ? m.cost : avg);
@@ -324,11 +354,11 @@ R2.price = async (db, C, q) => {
   return { rows, bySup };
 };
 R2.so = async (db, C, q) => {
-  const M = (await inv2Mv(db, C, q.from, q.to, q.F, ['use'])).filter(m => Number(m.qty) <= 0);
+  const M = (await i2Use(db, C, q.from, q.to, q.F)).filter(m => Number(m.delta) < 0 && Number(m.qty) <= 0);
   return { rows: M.map(m => ({ day: m.day, at: m.at, ref: m.ref || '', name: m.refName || '', item: m.item, doc: m.by || '', qty: Number(m.qty) || 0, note: m.note || '' })) };
 };
 R2.pers = async (db, C, q) => {
-  const M = await inv2Mv(db, C, q.from, q.to, q.F, ['use']), S = {};
+  const M = await i2Use(db, C, q.from, q.to, q.F), S = {};
   M.forEach(m => { const k = (m.ref || '') + '|' + m.day, x = S[k] || (S[k] = { doc: m.by || '', g: {} }), g = inv2Grp(C.I[m.item]); x.g[g] = (x.g[g] || 0) - (Number(m.delta) || 0); });
   const D = {}; Object.values(S).forEach(s => { (D[s.doc] = D[s.doc] || []).push(s); });
   const rows = []; Object.keys(D).forEach(doc => { const L = D[doc], gs = new Set(); L.forEach(s => Object.keys(s.g).forEach(g => gs.add(g)));
@@ -340,7 +370,7 @@ R2.bud = async (db, C, q) => {
   if (!months.length) return { ok: false, error: 'ماه‌ها مشخص نیست.' };
   const B = {}; (await db.prepare(`SELECT * FROM inv_budget WHERE month IN (${months.map(() => '?').join(',')})`).bind(...months.map(m => m.k)).all()).results.forEach(b => { B[b.month + '|' + b.grp] = Number(b.amount) || 0; });
   const rows = [];
-  for (const m of months) { const M = await inv2Mv(db, C, m.from, m.to, q.F, ['in']), A = {}; M.forEach(x => { const g = inv2Grp(C.I[x.item]); A[g] = (A[g] || 0) + Math.round(i2V(C, x)); });
+  for (const m of months) { const M = await inv2Mv(db, C, m.from, m.to, q.F, ['in']), A = {}; M.filter(x => !i2Loan(x)).forEach(x => { const g = inv2Grp(C.I[x.item]); A[g] = (A[g] || 0) + Math.round(i2V(C, x)); });
     INV2_GRP.forEach(g => { const b = B[m.k + '|' + g] || 0, a = A[g] || 0; if (b || a) rows.push({ month: m.k, grp: g, bud: b, act: a, var: a - b, pct: b ? Math.round(a / b * 1000) / 10 : null }); }); }
   return { rows };
 };
