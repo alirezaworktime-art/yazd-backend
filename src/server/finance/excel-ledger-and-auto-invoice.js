@@ -523,16 +523,70 @@ const FIN_TB = { fin_acc: ['code', 'name', 'type', 'parent', 'sys', 'active'], f
   fin_bank: ['id', 'name', 'kind', 'accno', 'acc', 'active'], fin_chqo: ['id', 'no', 'bank', 'payee', 'party', 'acc', 'amount', 'day', 'due', 'st', 'note', 'by', 'at', 'doc', 'pdoc'], fin_emp: ['id', 'name', 'uid', 'base', 'hourly', 'allow', 'insured', 'active', 'note'],
   fin_payroll: ['id', 'month', 'emp', 'data', 'gross', 'net', 'st', 'doc', 'at', 'by'], fin_budget: ['month', 'acc', 'amount'], fin_cost: ['k', 'cost'] };
 
-/* handle — the dispatcher of every POST request (this function is the base). Six later files still wrap it; they are left as separate layers on
-   purpose (one long chain over six features — not merged into one giant function). Outermost first, i.e. in the order a request passes them:
-     m42d  surgery/151     surgSave / surgEdit of the surgery login: a snapshot of the patient before, the surg_snap row after (errors only logged)
-     m42   auth/150        ping: the answer also carries the roles and the id of a personal account
-     m41b  archive/149     any request with a password: the one-time paper-file migration m41bMig runs first (errors swallowed)
-     m40   lab/148         a plain lab employee: req._m40in is dropped first; afterwards labList shows only his own open orders, without money
-     fix7c prosthesis/066  bookLost / undecidedSet / undecided / bookUndo / queueReopen / confirm, when ok: f7cLostSync of that patient (errors only logged)
-     fix7b surgery/065     any request: what fx4Gate collected in req._fx7acks (note + «collect» task) is written by fx4AckLog when the answer is ok, dropped otherwise */
-async function handle__0(req, env) {
-  const db = env.DB;
+/* handle — every POST request: what has to happen before the answer, the answer itself (answerRequest) and what follows from it */
+async function handle(req, env) {
+  resetRequestUser(req);
+  let db = env.DB, recorded = null;
+  if (db) { recorded = await rememberRecordedRows(db, req); db = whoDb(db, req); } /* every write below carries its recorder */
+  const surgeryBefore = await snapshotBeforeSurgerySave(db, req);
+  try { if (db && req.password) await m41bMig(db); } catch (e) { } /* once: the credit of the paper files */
+  delete req._m40in; req._fx7acks = [];
+  let out = await answerRequest(db, req);
+  await writePaymentGateNotes(db, req, out);
+  await syncLostPatient(db, req, out);
+  out = ownOrdersOnly(req, out);
+  addLoginRoles(req, out);
+  await saveSurgerySnapshot(db, req, out, surgeryBefore);
+  if (recorded && out && out.ok !== false && req._role) { try { await whoStamp(env.DB, req, recorded); } catch (e) { console.error('who1 stamp', e && e.message); } }
+  return out;
+}
+/* the server sets the role and the person itself; «خودکار» is never a person's name, and the page's own name is kept only as a claim */
+function resetRequestUser(req) {
+  delete req._role; delete req._user; delete req._whoClaim;
+  for (const o of [req, req.pay, req.order, req.appt]) if (o && typeof o === 'object' && typeof o.by === 'string' && o.by.trim() === WHO_AUTO) o.by = '';
+  if (typeof req.by === 'string') req._whoClaim = req.by;
+}
+/* the rows of this request as they were, so that afterwards only what it added or changed gets its recorder (whoStamp) */
+async function rememberRecordedRows(db, req) {
+  try { await init(db); await whoInit(db); } catch (e) { console.error('who1', e && e.message); }
+  let S = null; try { S = await whoSnap(db, req); if (S) S.bw = whoBodyW(req); } catch (e) { console.error('who1 snap', e && e.message); }
+  return S;
+}
+/* surgery login: the patient before a session is saved or corrected, for the same-day correction (surg_snap, kept 7 days) */
+async function snapshotBeforeSurgerySave(db, req) {
+  try { if ((req.action === 'surgSave' || req.action === 'surgEdit') && db && typeof req.id === 'string' && req.id && req.id.length < 80) { const id = req.id; await m42dInit(db); const pre = await m42dSnap(db, id); return pre ? { id, pre } : null; } } catch (e) { console.error('m42d pre', e && e.message); }
+  return null;
+}
+async function saveSurgerySnapshot(db, req, r, before) {
+  try { if (before && r && r.ok && req._role === 'surgery') { const { id, pre } = before, post = await m42dSnap(db, id), now = nowIso();
+    if (post && req._m42dEdit) { if (req._m42dEdit.before) await db.prepare('UPDATE surg_snap SET before=?, after=?, edits=COALESCE(edits,0)+1 WHERE pid=? AND n=?').bind(JSON.stringify(req._m42dEdit.before), JSON.stringify(post), id, req._m42dEdit.n).run(); else await db.prepare('UPDATE surg_snap SET after=?, edits=COALESCE(edits,0)+1 WHERE pid=? AND n=?').bind(JSON.stringify(post), id, req._m42dEdit.n).run(); }
+    else if (post && Number(post.plan.surgN) === Number(pre.plan.surgN) + 1) await db.batch([
+      db.prepare('INSERT OR REPLACE INTO surg_snap (pid,n,at,day,by,name,edits,before,after) VALUES (?,?,?,?,?,?,0,?,?)').bind(id, Number(post.plan.surgN), now, tehranDay(), tcut(req.by || (req.session && req.session.by), 60), tcut(post.plan.name, 80), JSON.stringify(pre), JSON.stringify(post)),
+      db.prepare('DELETE FROM surg_snap WHERE at<?').bind(new Date(Date.now() - 7 * 864e5).toISOString())]); } }
+  catch (e) { console.error('m42d snap', e && e.message); }
+}
+/* the notes and «collect» tasks the payment gate (fx4Gate) put in req._fx7acks are written only when the step succeeded */
+async function writePaymentGateNotes(db, req, out) {
+  const A = req._fx7acks; if (!Array.isArray(A) || !A.length) return; req._fx7acks = [];
+  if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(db, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } }
+}
+/* a booking lost, taken back or a plan confirmed: the tasks and appointments of that patient follow */
+async function syncLostPatient(db, req, out) {
+  try { if (out && out.ok !== false && ['bookLost', 'undecidedSet', 'undecided', 'bookUndo', 'queueReopen', 'confirm'].includes(req.action)) { const id = String(req.id || (req.record && req.record.id) || out.id || ''); if (id) await f7cLostSync(db, id); } } catch (e) { console.error('fix7c lost', e && e.message); }
+}
+/* the work list of a plain lab employee: only his own open orders, without money */
+function ownOrdersOnly(req, r) {
+  try { if (req.action === 'labList' && r && r.ok && Array.isArray(r.items) && m40Plain(r.me)) { const id = r.me.id;
+    r.items = r.items.filter(x => !['done', 'cancel'].includes(x.st) && ((r.me.nw && L15_NEW.includes(x.st)) || (x.steps || []).some(s => (s.st === 'pend' || s.st === 'acc') && (s.asg === id || s.acc_by === id)))).map(x => Object.assign({}, x, { data: m40Data(x.data), log: m40Log(x.log) })); r.m40 = 1; } }
+  catch (e) { console.error('m40 list', e && e.message); if (req.action === 'labList' && r && m40Plain(r.me)) return { ok: false, error: 'فهرست کارها آماده نشد. دوباره تلاش کنید.' }; }
+  return r;
+}
+/* ping tells the page which roles this person holds */
+function addLoginRoles(req, r) {
+  if (req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; }
+}
+/* the login, the access of each role, the payment gate and then the action itself */
+async function answerRequest(db, req) {
   await init(db);
   if (req.action === 'backup') {
     const bip = tcut(req._ip, 60) || 'x'; if (await bkChk(db, bip)) return { ok: false, error: 'auth' }; if (typeof BACKUP_HASH === 'undefined' || !BACKUP_HASH || (await sha('ipk-bk|' + String(req.key || ''))) !== BACKUP_HASH) { await bkAdd(db, bip); await new Promise(r => setTimeout(r, 600)); return { ok: false, error: 'auth' }; }
@@ -689,58 +743,4 @@ async function handle__0(req, env) {
     default: if (/^fin[A-Z]/.test(String(req.action))) return finHandle(db, req, role); return { ok: false, error: 'عملیات ناشناخته' };
   }
 }
-/* handle: patch removal — the 7 later layers follow in run order (innermost first) as handle__1 … handle__6; the last (outermost) keeps the name handle */
-/* handle layer 1: fix7b W1 (was surgery/discharge-and-follow-ups.js) */
-async function handle__1(req, env) {
-  if (req && typeof req === 'object') req._fx7acks = [];
-  const out = await handle__0.apply(this, arguments);
-  if (req && Array.isArray(req._fx7acks) && req._fx7acks.length) { const A = req._fx7acks; req._fx7acks = [];
-    if (out && typeof out === 'object' && out.ok !== false) for (const a of A) { try { await fx4AckLog(env.DB, a[0], a[1], a[2], a[3], req, a[4]); } catch (e) { console.error('fix7b ack', e && e.message); } } }
-  return out;
-}
-/* handle layer 2: fix7c (was prosthesis/prosthesis-lab-flow.js) */
-async function handle__2(req, env) {
-  const out = await handle__1.apply(this, arguments);
-  try { if (out && out.ok !== false && req && ['bookLost', 'undecidedSet', 'undecided', 'bookUndo', 'queueReopen', 'confirm'].includes(req.action)) { const id = String(req.id || (req.record && req.record.id) || (out && out.id) || ''); if (id) await f7cLostSync(env.DB, id); } } catch (e) { console.error('fix7c lost', e && e.message); }
-  return out;
-}
-/* handle layer 3: m40 (was lab/employee-order-access.js) */
-/* work list: only my open orders, without money */
-async function handle__3(req, env) {
-  if (req && typeof req === 'object') delete req._m40in;
-  const r = await handle__2.apply(this, arguments);
-  try { if (req && req.action === 'labList' && r && r.ok && Array.isArray(r.items) && m40Plain(r.me)) { const id = r.me.id;
-    r.items = r.items.filter(x => !['done', 'cancel'].includes(x.st) && ((r.me.nw && L15_NEW.includes(x.st)) || (x.steps || []).some(s => (s.st === 'pend' || s.st === 'acc') && (s.asg === id || s.acc_by === id)))).map(x => Object.assign({}, x, { data: m40Data(x.data), log: m40Log(x.log) })); r.m40 = 1; } }
-  catch (e) { console.error('m40 list', e && e.message); if (req && req.action === 'labList' && r && m40Plain(r.me)) return { ok: false, error: 'فهرست کارها آماده نشد. دوباره تلاش کنید.' }; }
-  return r; }
-/* handle layer 4: m41b (was archive/paper-file-credit-balance.js) */
-async function handle__4(req, env) { try { if (env && env.DB && req && req.password) await m41bMig(env.DB); } catch (e) { } return handle__3.apply(this, arguments); }
-/* handle layer 5: m42 (was auth/multi-role-login.js) */
-/* ping tells the page which roles this person holds */
-async function handle__5(req, env) { const r = await handle__4.apply(this, arguments);
-  try { if (req && req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; } } catch (e) { }
-  return r; }
-/* handle layer 6: m42d (was surgery/assistant-correction.js) */
-async function handle__6(req, env) { let pre = null, id = '';
-  try { if (req && (req.action === 'surgSave' || req.action === 'surgEdit') && env && env.DB && typeof req.id === 'string' && req.id && req.id.length < 80) { id = req.id; await m42dInit(env.DB); pre = await m42dSnap(env.DB, id); } } catch (e) { console.error('m42d pre', e && e.message); pre = null; }
-  const r = await handle__5.apply(this, arguments);
-  try { if (pre && r && r.ok && req._role === 'surgery') { const db = env.DB, post = await m42dSnap(db, id), now = nowIso();
-    if (post && req._m42dEdit) { if (req._m42dEdit.before) await db.prepare('UPDATE surg_snap SET before=?, after=?, edits=COALESCE(edits,0)+1 WHERE pid=? AND n=?').bind(JSON.stringify(req._m42dEdit.before), JSON.stringify(post), id, req._m42dEdit.n).run(); else await db.prepare('UPDATE surg_snap SET after=?, edits=COALESCE(edits,0)+1 WHERE pid=? AND n=?').bind(JSON.stringify(post), id, req._m42dEdit.n).run(); }
-    else if (post && Number(post.plan.surgN) === Number(pre.plan.surgN) + 1) await db.batch([
-      db.prepare('INSERT OR REPLACE INTO surg_snap (pid,n,at,day,by,name,edits,before,after) VALUES (?,?,?,?,?,?,0,?,?)').bind(id, Number(post.plan.surgN), now, tehranDay(), tcut(req.by || (req.session && req.session.by), 60), tcut(post.plan.name, 80), JSON.stringify(pre), JSON.stringify(post)),
-      db.prepare('DELETE FROM surg_snap WHERE at<?').bind(new Date(Date.now() - 7 * 864e5).toISOString())]); } }
-  catch (e) { console.error('m42d snap', e && e.message); }
-  return r; }
-/* handle layer 7 (last, keeps the name): who1 (was auth/record-author-stamp.js) */
-/* outermost layer of handle: drop session keys sent in the body, refuse «خودکار» from the page, keep the page's own name as a claim */
-async function handle(req, env) {
-  if (req && typeof req === 'object') { delete req._role; delete req._user; delete req._whoClaim;
-    for (const o of [req, req.pay, req.order, req.appt]) if (o && typeof o === 'object' && typeof o.by === 'string' && o.by.trim() === WHO_AUTO) o.by = '';
-    if (typeof req.by === 'string') req._whoClaim = req.by; }
-  if (!env || !env.DB) return handle__6.apply(this, arguments);
-  try { await init(env.DB); await whoInit(env.DB); } catch (e) { console.error('who1', e && e.message); }
-  let S = null; try { S = await whoSnap(env.DB, req); if (S) S.bw = whoBodyW(req); } catch (e) { console.error('who1 snap', e && e.message); }
-  const out = await handle__6.call(this, req, Object.assign({}, env, { DB: whoDb(env.DB, req) }));
-  if (S && out && out.ok !== false && req._role) { try { await whoStamp(env.DB, req, S); } catch (e) { console.error('who1 stamp', e && e.message); } }
-  return out; }
 
