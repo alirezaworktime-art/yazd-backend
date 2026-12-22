@@ -16,8 +16,10 @@ async function fx5Tidy(db, planId) {
      whose task names all its teeth, or (teeth unknown) a done visit on or after its due day; the stage closes it only when it is due or its teeth were
      uncovered (pros.unc / a done uncovering of those teeth) */
   const TH = s => String(s || '').split(',').map(x => x.trim()).filter(k => /^[UL][RL][1-8]$/.test(k)), today = tehranDay();
-  const AK = (await db.prepare(`SELECT id, kind, created FROM tasks WHERE plan=? AND kind IN ('uncover','impr')`).bind(o.id).all()).results;
-  const later = t => t.kind !== 'suture' && AK.some(u => u.kind === t.kind && u.id !== t.id && String(u.created || '') < String(t.created || ''));
+  const AK = (await db.prepare(`SELECT id, kind, created, info FROM tasks WHERE plan=? AND kind IN ('uncover','impr')`).bind(o.id).all()).results;
+  /* 2026-12-22: an uncovering that names its teeth also closes only for them when the patient has another uncovering, older or newer, or an impression of other teeth */
+  const apart = (t, u) => t.kind === 'uncover' && TH(t.info).length > 0 && TH(u.info).length > 0 && (u.kind === 'uncover' || !TH(u.info).some(k => TH(t.info).includes(k)));
+  const later = t => t.kind !== 'suture' && AK.some(u => u.id !== t.id && ((u.kind === t.kind && String(u.created || '') < String(t.created || '')) || apart(t, u)));
   const uncT = new Set(Object.keys(pr.unc || {})); A.forEach(a => { if (a.kind === 'uncover') TH(a.info).forEach(k => uncT.add(k)); });
   const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); return tT.length && aT.length ? tT.every(k => aT.includes(k)) : String(t.due || '') <= a.day; };
   /* audit2 review: the stage closes a later session's task that names its teeth only when those teeth are done (uncovering: uncovered; impression: their

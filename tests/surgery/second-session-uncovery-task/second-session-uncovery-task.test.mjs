@@ -79,5 +79,17 @@ try {
   { const x = Q.back; await st(x.v.id, 'noshow'); await st(x.v.id, 'set'); ok(S(open(x.id)).includes('UR6'), 'missed and set back: the re-implanted tooth still waits', open(x.id)); }
   { const x = Q.undo; let r = await h.call('staff', 'taskDone', { id: x.t.id, how: 'did', note: '', by: 'منشی' }); ok(r.ok, 'uncovered', r); await again(x.id, x.nm, ['UR6'], 3, 'cover', { rs: 'redo' }, true); r = await h.call('staff', 'taskDone', { id: x.t.id, undo: 1, by: 'منشی' }); ok(!r.ok && S(open(x.id)) === 'UR6', 'an uncovering whose tooth has its own work again is not undone', [r, open(x.id)]); }
   await h.travel(42); { const x = Q.life, L = open(x.id), ul = L.find(t => t.info === 'UL6'); const r = await h.call('staff', 'taskDone', { id: ul.id, how: 'did', note: '', by: 'منشی' }); ok(r.ok && S(open(x.id)) === 'LR6' && visits(x.id).length === 1, 'the other tooth uncovered: the re-implanted one keeps its work and visit', [L, open(x.id)]); }
+  /* the teeth of one uncovering are not closed by the work of other teeth; an impression keeps its date over an unfinished session */
+  const Z = {}; for (const k of ['late', 'visit', 'mix', 'hold']) { const nm = 'ترتیب ' + k, id = await mk(nm), q = body(id, nm, ['LR6', 'UR6'], 3, k === 'mix' || k === 'hold' ? 'heal' : 'cover'); q.finish = true; const r = await h.call('surgery', 'surgSave', q); if (!r.ok) ok(false, nm, r); Z[k] = { nm, id, i: impr(id)[0] }; }
+  await h.travel(80);
+  for (const k of ['late', 'visit', 'mix', 'hold']) await again(Z[k].id, Z[k].nm, ['UR6'], 3, k === 'hold' ? 'heal' : 'cover', { rs: 'redo' }, true);
+  await h.travel(2); await again(Z.hold.id, Z.hold.nm, [], 0, 'heal'); await h.travel(3); await again(Z.hold.id, Z.hold.nm, [], 0, 'heal', {}, true);
+  { const b = impr(Z.hold.id); ok(S(b) === 'LR6 | UR6' && b[0].info === 'LR6' && b[0].due === Z.hold.i.due, 'an unfinished session between: the first impression keeps its date', { b, i: Z.hold.i }); }
+  await h.travel(12);
+  { const id = Z.mix.id, v = h.sql(`select a.id from appts a join tasks t on t.id=a.task where a.plan='${id}' and t.kind='impr' and a.st='set'`)[0]; await st(v.id, 'done'); ok(S(open(id)) === 'UR6' && visits(id).length === 1, 'the impression of one tooth does not close the uncovering of the other', [open(id), impr(id)]); }
+  await h.travel(78);
+  for (const k of ['late', 'visit']) { const id = Z[k].id, L = open(id), y = L.find(t => t.info === 'UR6'), rec = () => h.sql(`select tooth from unc_rec where plan='${id}'`).map(x => x.tooth).sort().join(); ok(S(L) === 'LR6 | UR6', 'two uncoverings wait (' + k + ')', L);
+    if (k === 'late') { let r = await h.call('staff', 'taskDone', { id: y.id, how: 'did', note: '', by: 'منشی' }); ok(r.ok && S(open(id)) === 'LR6', 'the later uncovering done first: the earlier one still waits', [r, open(id)]); r = await h.call('staff', 'taskDone', { id: L.find(t => t.info === 'LR6').id, how: 'did', note: '', by: 'منشی' }); ok(r.ok && !open(id).length && rec() === 'LR6,UR6', 'both uncoverings are recorded for the share', [r, rec()]); }
+    else { await st(vis(y.id).id, 'done'); ok(S(open(id)) === 'LR6', 'the same by its visit', open(id)); } }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
