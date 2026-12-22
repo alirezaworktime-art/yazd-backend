@@ -25,11 +25,13 @@ async function surgSave__0(db, req) {
   /* m45a: suture kind; a «surgical guide» row without an amount gets the manager's tariff × jaws (added to the cost of the session) */
   try { const ses = req && req.session; if (ses && typeof ses === 'object') {
     if (ses.sut !== undefined && !['no', 'abs', 'non'].includes(ses.sut)) delete ses.sut;
-    if (Array.isArray(ses.oth)) { let price = null;
+    if (Array.isArray(ses.oth)) { let price = null, inPlan = null;
       for (const o of ses.oth.slice(0, 20)) { if (!o || typeof o.t !== 'string' || !o.t.trim().startsWith(M45_GD)) continue;
         const a = Number(toEnD(String(o.amt == null ? '' : o.amt)).replace(/[^\d.]/g, '')) || 0; if (a > 0) continue;
         if (price === null) { const s = await settings(db); price = m14N(((((s || {}).prices) || {}).arc_sgd || {}).price) || 0; } if (!price) continue;
-        const n = /هر دو/.test(o.t) ? 2 : 1; o.amt = price * n; if (req.actual !== undefined && req.actual !== null && Number.isFinite(Number(req.actual))) req.actual = Number(req.actual) + price * n; } } } } catch (e) { console.error('m45a pre', e && e.message); }
+        if (inPlan === null) { const row = await getRow(db, String(req.id || '')); inPlan = planGuideJaws(row ? parse(row.data, {}) || {} : {}); }
+        const J = guideRowJaws(o.t), L = J.filter(j => !inPlan.includes(j)), n = L.length; if (!n) continue; /* the plan has it: the row stays without amount */
+        if (n < J.length) o.t = M45_GD + ' — ' + GUIDE_JAW[L[0]]; /* the plan has the other jaw */ o.amt = price * n; if (req.actual !== undefined && req.actual !== null && Number.isFinite(Number(req.actual))) req.actual = Number(req.actual) + price * n; } } } } catch (e) { console.error('m45a pre', e && e.message); }
   /* m42e: a session time from a wrong tablet clock is replaced by the server time (the tablet's value stays in «clk») */
   try { const ses = req && req.session; if (ses && typeof ses === 'object') { const t = Date.parse(ses.at), now = Date.now();
     if (!Number.isFinite(t) || t > now + 10 * 60000 || t < now - 7 * 864e5) { ses.clk = tcut(String(ses.at == null ? '' : ses.at), 40); ses.at = nowIso(); ses.jalali = pr2J(tehranDay()); } } }
@@ -353,7 +355,8 @@ async function finSuggest(db, req) {
   /* pk1: the surgical guide — one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
   try { pk1: { const o = await getRow(db, req.id); if (!o) break pk1; const d = parse(o.data, {}) || {}, sg = parse(o.surg, {}) || {}, g = pk1Sgd(d);
     if (!g) break pk1; const day = isDay(req.day) ? req.day : tehranDay(), first = (sg.sessions || []).filter(x => x && !x.arc)[0] /* fa1 N: the first surgery on the site, not the paper course */; if (!first || tehranDay(first.at) !== day) break pk1;
-    const id = await pk1SgdSvc(db); if ((r.lines || []).some(l => l.svc === id)) break pk1;
+    const id = await pk1SgdSvc(db); const S = (sg.sessions || []).filter(x => x && !x.arc && tehranDay(x.at) === day), had = S.flatMap(x => (Array.isArray(x.oth) ? x.oth : []).filter(y => y && Number(y.amt) > 0 && String(y.t || '').trim().startsWith(M45_GD)).flatMap(y => guideRowJaws(y.t)));
+    if ((r.lines || []).some(l => l.svc === id) && (!had.length || planGuideJaws(d).some(j => had.includes(j)))) break pk1; /* a guide row of the day for another jaw is its own line */
     const s = await settings(db), pe = (await db.prepare('SELECT id, name FROM fin_payee WHERE active=1').all()).results, nm = normN(first.by || s.surgeon || (d.h || {}).doc || ''), who = pe.find(p => normN(p.name) === nm) || pe.find(p => nm && nm.length > 3 && (normN(p.name).includes(nm) || nm.includes(normN(p.name)))) || null;
     r.lines = (r.lines || []).concat([{ svc: id, name: PK1_SVC, qty: g.n, price: g.a, payee: who ? who.id : '', wkb: 'G', wkc: day >= await m1From(db) ? normN(PK1_SVC) : undefined /* audit2 money W7 */, wkp: typeof first.by === 'string' ? normN(first.by) : '', why: 'گاید جراحی — ' + ({ U: 'فک بالا', L: 'فک پایین', B: 'هر دو فک' })[g.j] + ' (مبلغ مشاور)' }]);
   } } catch (e) { console.error('pk1 finSuggest', e && e.message); }
