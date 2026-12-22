@@ -33,9 +33,20 @@ async function fx7bAfterSurg(db, o, req, before) {
   calls.forEach(t => { const k = t.kind + '|' + t.due; if (seen.has(k)) ops.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='تکراری (دو جلسه در یک روز)' WHERE id=?").bind(now, t.id)); seen.add(k); });
   /* R9: cover screws without the uncovering tick → reception decides the uncovering 3 months later */
   const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, cov = Object.keys(imp).filter(k => (imp[k] || {}).ht === 'cover');
-  if (cov.length && ses.unc !== undefined && ses.unc !== null && ses.unc !== '' && Number(ses.unc) === 0 && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='uncover' AND done=0").bind(id).first()))
-    newTask('uncover', fx7bFri(addMonths(3)), cov.join(','), 'تعیین انکاوری', null);
+  if (cov.length && ses.unc !== undefined && ses.unc !== null && ses.unc !== '' && Number(ses.unc) === 0) {
+    /* a second session (2026-12-22): its cover bases join the open uncovering task (none was left out of it before); sessions more than a month apart (B1),
+       or a task that names no teeth, get their own */
+    const open = (await db.prepare("SELECT id, due, info, created FROM tasks WHERE plan=? AND kind='uncover' AND done=0 ORDER BY created, id").bind(id).all()).results;
+    const named = t => String(t.info || '').split(',').map(x => x.trim()).filter(Boolean), have = new Set(open.flatMap(named)), add = cov.filter(k => !have.has(k));
+    const due = fx7bFri(addMonths(3)), days = (a, b) => (Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5;
+    const t = open.filter(x => named(x).length && !(days(due, x.due) > 30 && days(tehranDay(), tehranDay(x.created) || tehranDay()) > 30)).pop();
+    if (add.length && t) { const d = t.due > due ? t.due : due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(d, tcut(named(t).concat(add).join(','), 300), t.id), db.prepare("UPDATE appts SET day=? WHERE task=? AND st='set'").bind(d, t.id)); }
+    else if (add.length) newTask('uncover', due, add.join(','), 'تعیین انکاوری', null); }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
+  /* the automatic uncovering visit names the teeth of its task: a session that added teeth to the task updates it (a note a person changed stays) */
+  const nt = i => FX7B_AK.uncover[1] + (i ? ' — دندان ' + i : '');
+  for (const b of before.filter(x => x.kind === 'uncover')) await db.prepare("UPDATE appts SET note=? || (SELECT ' — دندان ' || info FROM tasks WHERE id=?) WHERE task=? AND st='set' AND note=? AND EXISTS (SELECT 1 FROM tasks WHERE id=? AND COALESCE(info,'')<>'' AND info<>?)")
+    .bind(FX7B_AK.uncover[1], b.id, b.id, nt(b.info || ''), b.id, b.info || '').run();
 }
 /* surgSave: the fix7b part (A9 fixture check, A3 stash, follow-ups after the session — fx7bAfterSurg) is inside the single definition (surgery/024) */
 /* surgStop: the fix7b A3 part (stash) is inside the single definition (surgery/038) */
