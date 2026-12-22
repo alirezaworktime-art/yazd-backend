@@ -647,7 +647,7 @@ async function handle__0(req, env) {
     case 'lab4New': return once(db, req.sendId || req.lid, () => lab4New(db, req), 'lab4New');
     case 'lab4Pats': return lab4Pats(db, req);
     case 'lab4Find': return lab4Find(db, req);
-    case 'lab5': return lab5(db, req, role);
+    case 'lab5': return LAB5_ONCE[String(req.op || '')] ? once(db, req.sendId, () => lab5(db, req, role), 'lab5:' + req.op) : lab5(db, req, role);
     case 'labList': { try { await lab4Init(db); } catch (e) { } if (role === 'lab') { try { await l6Init(db); } catch (e) { } } const r = await labList(db, req.ver, role); if (role === 'lab' && r.ok) { r.me = await l2Me(db, req); r.dv = (await kvGet(db, 'l2ver')) || '0'; } return r; }
     case 'prosRef': return prosRef(db, req, role);
     case 'apptRef': return apptRef(db, req, role);
