@@ -102,6 +102,8 @@ async function surgSave0(db, req) {
   /* td3 #12: the prosthesis part inside «actual» (the sessions carry the plan's crowns too, priced by the page); the settlement of a surgery not
      finished yet asks only for the rest (finance/patient-balance surgeryDoneCost). A request without it (an older page) leaves it out: the old rule. */
   { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
+  /* a session corrected while this sheet was open (or waited in the offline queue): its new contents are in the file, so its amount is kept too; an older page sends no «seen» */
+  { const mv = surgMovedSince(req.seen, sg, sg.sessions.slice(0, -1)); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — sgRemoved looks only at the sessions after it */
