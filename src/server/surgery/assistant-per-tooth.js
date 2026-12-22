@@ -11,11 +11,11 @@ function p5Who(ses, id) {
   if (!ses.by && a2 && !out[a2] && !Object.keys(st).length) { /* second assistant named but no split recorded: both names, no per-tooth data */ out[a2] = []; }
   return out;
 }
-/* surgSave — one definition, contains layers (in the order they run): m46c (surgery/159), m45a (surgery/157), m42e (surgery/152) and m31 (surgery/140)
-   tidy the session that was sent; fix7b (surgery/065) checks the fixtures and remembers the state before; pa5 (the base) stores the session (surgSave0,
-   surgery/014); then fix7b, R2 (finance/071), pl11 (plans/101), m45a and m53a (plans/170) follow up. It is only called while a request is handled, so
-   everything the later layers use (M45_GD, fx7bStash, fx7NetPlan, pl11Clean, m53Hold, …) exists by then. */
-async function surgSave__0(db, req) {
+/* saves a surgery session: tidies the session that was sent, checks the fixtures and remembers the state before, stores the session (surgSave0), then the
+   follow-ups (uncovering / impression tasks, refund netting, surgery-only patients, history, the held impression task) */
+async function surgSave(db, req) {
+  /* healing: the marks are cleaned; healing the plan does not charge is dropped or refused */
+  try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const e = await dropUnchargedHealing(db, await getRow(db, String(req.id || '')), req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); }
   /* m46c: «othx» — teeth, count and doctor of every «oth» row (counted before m31 tidies «oth») */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.othx !== undefined) {
     const n = Array.isArray(ses.oth) ? ses.oth.filter(o => o && String(o.t || '').trim()).length : 0;
@@ -66,8 +66,6 @@ async function surgSave__0(db, req) {
   try { if (r && r.ok && req && req.id) { if (r.finished === false) await m53Hold(db, String(req.id)); else if (r.finished === true) await m53Release(db, String(req.id)); } } catch (e) { console.error('m53a impr', e && e.message); }
   return r;
 }
-/* surgSave layer 1 (was surgery/healing-deposit.js) */
-async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const e = await dropUnchargedHealing(db, await getRow(db, String(req.id || '')), req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); } return surgSave__0.apply(this, arguments); }
 /* a new surgery session re-places failed abutments: close the pending partial failure and its re-implant task */
 /* p5AfterSurg — one definition, contains layers: pa5 (the base) and fix7c A3 (prosthesis/066), which compares the failures before and after the base part */
 async function p5AfterSurg(db, req) {

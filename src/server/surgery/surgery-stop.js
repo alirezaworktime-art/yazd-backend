@@ -144,7 +144,9 @@ async function evTitle(db, req, out) {
     default: return null;
   }
 }
-async function evLog__0(db, req, out) {
+/* writes the history line of a change; the row also carries who recorded it (whoDb) */
+async function evLog(db, req, out) {
+  db = whoDb(db, req);
   if (!req || !req._role || !out || out.ok === false || out.same || out.stale) return;
   if (!EV_CAT[req.action] && req.action !== 'payAdd' && req.action !== 'wbSnooze') return;
   const plan = await evPlanOf(db, req, out); if (!plan) return;
@@ -154,25 +156,20 @@ async function evLog__0(db, req, out) {
     .bind(eid, plan, nowIso(), tcut(who, 60), req._role, tcut(req.action, 30), EV_CAT[req.action] || 'fin', tcut(t[0], 200), tcut(t[1] || '', 500), out._undo ? JSON.stringify(out._undo).slice(0, 20000) : '').run();
   return eid;
 }
-/* evLog layer 1 (was auth/record-author-stamp.js) */
-function evLog(db, req, out) { return evLog__0.call(this, whoDb(db, req), req, out); }
-/* events — one definition, contains layers: hist (the base), fix6a (prosthesis/056: only the newest change of a patient can be undone) */
-async function events__0(db, req, role) {
+/* the history of a patient; only the newest change can be undone, and each line says who recorded it */
+async function events(db, req, role) {
   const id = String(req.id || ''); if (!id) return { ok: false, error: 'شناسه نیست.' };
   const lim = Math.min(500, Math.max(20, Number(req.limit) || 300));
   const r = await db.prepare('SELECT id, at, user, role, kind, cat, title, detail, undone, CASE WHEN undo<>\'\' THEN 1 ELSE 0 END canUndo FROM events WHERE plan=? ORDER BY at DESC LIMIT ?').bind(id, lim).all();
   let items = r.results.map(e => Object.assign(e, { who: e.user || EV_RL[e.role] || e.role, canUndo: e.canUndo && !e.undone && Date.now() - Date.parse(e.at) < 864e5 ? 1 : 0 }));
   if (role === 'doctor' || role === 'surgery') items = items.filter(e => e.cat !== 'fin').map(e => Object.assign(e, { title: sec6Money(e.title), detail: sec6Money(e.detail) }));
   if (!['staff', 'consultant', 'doctor'].includes(role)) items.forEach(e => { e.canUndo = 0; });
-  const nw = await f6Newest(db, String(req.id || '')); items.forEach(x => { if (!nw || x.id !== nw.id) x.canUndo = 0; }); /* fix6a */
+  const nw = await f6Newest(db, String(req.id || '')); items.forEach(x => { if (!nw || x.id !== nw.id) x.canUndo = 0; });
+  try { if (items.length) { const ids = items.map(e => e.id), M = {};
+    for (let i = 0; i < ids.length; i += 200) { const part = ids.slice(i, i + 200); (await db.prepare(`SELECT id, wrec FROM events WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(x => { M[x.id] = x.wrec; }); }
+    items.forEach(e => { const t = whoTxt(M[e.id]); if (t) { e.who0 = e.who; e.who = t; e.wk = (parse(M[e.id], {}) || {}).k || ''; } }); } } catch (e) { console.error('who1 events', e && e.message); }
   return { ok: true, items };
 }
-/* events layer 1 (was auth/record-author-stamp.js) */
-async function events(db, req, role) { const r = await events__0.apply(this, arguments);
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const ids = r.items.map(e => e.id), M = {};
-    for (let i = 0; i < ids.length; i += 200) { const part = ids.slice(i, i + 200); (await db.prepare(`SELECT id, wrec FROM events WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(x => { M[x.id] = x.wrec; }); }
-    r.items.forEach(e => { const t = whoTxt(M[e.id]); if (t) { e.who0 = e.who; e.who = t; e.wk = (parse(M[e.id], {}) || {}).k || ''; } }); } } catch (e) { console.error('who1 events', e && e.message); }
-  return r; }
 /* snapshot around a mutation, so it can be undone as a whole */
 async function evSnap(db, plan) {
   const [o, t, a, l] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan)]);
