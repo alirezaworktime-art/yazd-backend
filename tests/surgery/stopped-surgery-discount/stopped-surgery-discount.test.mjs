@@ -33,6 +33,19 @@ try {
   { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(u.id)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = false; q.pm = 1; q.dupOk = 1; q.planned = u.T; q.actual = 20000000; q.prs = 0; r = await h.call('surgery', 'surgSave', q); }
   s = sg(u.id); ok(r.ok && s.waived === was && s.m52d.amt === was && s.m52d.was === undefined, 'the next session: as it was given', { r, w: s.waived, m: s.m52d });
   r = await stop(u.id); ok(r.ok && sg(u.id).waived === rnd(20000000 * 0.05), 'stopped again: of the work of both sessions', { r, w: sg(u.id).waived });
+  // ---- given after the stop, then the patient goes on: of the plan again; and a same-day edit of that session keeps what was changed since
+  const next = async (id, T, x) => { await h.call('staff', 'q9Allow', { id, reason: 'ادامه‌ی جراحی در آزمون' }); await h.must('staff', 'toSurgery', { id, payAck: 'ادامه‌ی جراحی در آزمون' }); return h.must('surgery', 'surgSave', sess(id, T, x)) };
+  const sess = (id, T, x) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = !!x.finish; q.pm = 1; q.dupOk = 1; q.planned = T; q.actual = x.actual; q.prs = 0; return q };
+  const g = await operated('نمونه توقف هفت', { actual: 14500000, prs: 0 }), full = rnd(g.S * 0.05); await stop(g.id); await disc(g.id, 'on'); ok(sg(g.id).waived === 725000, 'given after the stop: of the work done');
+  await next(g.id, g.T, { actual: 30000000, finish: true }); s = sg(g.id); ok(s.waived === full && s.m52d.amt === full && s.m52d.was === undefined, 'the patient goes on: of the plan surgery part', { w: s.waived, m: s.m52d });
+  const k = await operated('نمونه توقف هشت', { actual: 14500000, prs: 0 }); await disc(k.id, 'on'); await stop(k.id); await next(k.id, k.T, { actual: 20000000 }); await disc(k.id, 'off');
+  r = await h.call('surgery', 'surgEdit', Object.assign(sess(k.id, k.T, { actual: 20000000 }), { n: 2 })); s = sg(k.id); ok(r.ok && !s.waived && !s.m52d, 'taken off, then the session edited: it stays off', { r, w: s.waived, m: s.m52d });
+  const l = await operated('نمونه توقف نه', { actual: 14500000, prs: 0 }); await disc(l.id, 'on'); await stop(l.id); await next(l.id, l.T, { actual: 20000000 }); h.sql(`update plans set surg=json_set(surg,'$.waived',${full + 1000000}) where id='${l.id}'`);
+  r = await h.call('surgery', 'surgEdit', Object.assign(sess(l.id, l.T, { actual: 20000000 }), { n: 2 })); s = sg(l.id); ok(r.ok && s.waived === full + 1000000 && s.m52d.amt === full, 'another 1,000,000 waived, then the session edited: both as they were', { r, w: s.waived, m: s.m52d });
+  // ---- stopped again with less work: the amount first given is still the one that comes back
+  const m = await operated('نمونه توقف ده', { actual: 14500000, prs: 0 }); await disc(m.id, 'on'); await stop(m.id); await next(m.id, m.T, { actual: 20000000 }); await h.must('manager', 'surgDrop', { id: m.id, n: 2, by: 'مدیر', why: 'ثبت تکراری در آزمون' });
+  await h.must('manager', 'surgFix', Object.assign(sess(m.id, m.T, { actual: 12000000 }), { n: 1 })); await stop(m.id); s = sg(m.id); ok(s.waived === 600000 && s.m52d.was === full, 'stopped again after a correction: of 12,000,000', { w: s.waived, m: s.m52d });
+  await next(m.id, m.T, { actual: 30000000, finish: true }); ok(sg(m.id).waived === full, 'and back as first given when he goes on', sg(m.id).m52d);
   // ---- the prosthesis share and the healing deposit are not discounted
   const HP = 1000000, c = await operated('نمونه توقف سه', { actual: 20000000, prs: 4000000, hl: 2 });
   { const d = JSON.parse(h.sql(`select data from plans where id='${c.id}'`)[0].data); d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: String(HP) }); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${c.id}'`); }
