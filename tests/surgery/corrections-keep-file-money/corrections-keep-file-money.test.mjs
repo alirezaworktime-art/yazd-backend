@@ -25,6 +25,8 @@ await section('healing', async () => {
   ok((await bal(id)).total === T + 1e6 && row(id).surg === s0, 'the file total stays');
   r = await h.call('surgery', 'surgEdit', again(2)); ok(r.ok && (await bal(id)).total === T, 'edit to two healings (all returned) is accepted: the file is the treatment alone', { r, b: await bal(id) });
   r = await h.call('manager', 'surgFix', again(3)); ok(r.ok && (await bal(id)).total === T + 1e6, 'correction back to three is accepted', { r, b: await bal(id) });
+  { const g = sg(id); g.hlRet = 5; h.sql(`update plans set surg='${JSON.stringify(g).replace(/'/g, "''")}' where id='${id}'`); }
+  r = await h.call('manager', 'surgFix', again(3)); const r2 = await h.call('manager', 'surgFix', again(2)); ok(r.ok && !r2.ok && /عودت/.test(r2.error), 'a file already below its returned count: corrected with the same healings, not with fewer', { r, r2 });
 });
 await section('duplicate session', async () => {
   const nm = 'بیمار حذف جلسه', { id, T } = await healing(nm, 1, 1); /* one healing, returned; a second session with one more, returned too */
@@ -73,7 +75,14 @@ await section('paper file', async () => {
   await h.travel(1); const k = Object.keys(b.sessions[1].imp)[0];
   r = await h.call('surgery', 'surgFix', body(id, nm, q => { q.n = 2; q.actual = 31e6; q.session.imp = JSON.parse(JSON.stringify(b.sessions[1].imp)); q.session.imp[k].d = '5' })); const c = sg(id);
   ok(r.ok && c.sessions[1].imp[k].d === '5' && c.actual === 31e6 && J(c.sessions[0]) === J(b.sessions[0]), 'the site session of a paper file is corrected on a later day', { r, d: c.sessions[1].imp[k] });
+  r = await h.call('surgery', 'surgFix', body(id, nm, q => { q.n = 2; q.actual = 32e6; q.was = 3e7; q.session.imp = JSON.parse(JSON.stringify(b.sessions[1].imp)) }));
+  ok(r.ok && sg(id).actual === 33e6, 'the surgery login: the recorded amount moves by the difference of the two prices', { r, a: sg(id).actual });
   await h.travel(-1);
+  // the current page (pm: 1): its amounts do not know the work of the paper file
+  const n2 = 'بیمار کاغذی دوم', i2 = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: arc({ name: n2, phone: '09131112244', pfile: '7789' }) })).id; h.sql(`update plans set sign='x' where id='${i2}'`);
+  const N = Number(row(i2).total), sv = (n, x) => body(i2, n2, q => { q.session.n = 2; q.pm = 1; q.planned = 0; q.actual = x; if (n) q.n = n });
+  await h.must('staff', 'toSurgery', { id: i2 }); await h.must('surgery', 'surgSave', sv(0, 3e7)); ok(N === 8e5 && (await bal(i2)).total === N + 3e7, 'a surgery on the site is added to the work of the paper file', await bal(i2));
+  r = await h.call('surgery', 'surgEdit', sv(2, 29e6)); ok(r.ok && (await bal(i2)).total === N + 29e6, 'and after its same-day edit', { r, b: await bal(i2) });
 });
 await section('lab days', async () => {
   const lid = uuid(); await h.must('lab', 'lab4New', { id: '', name: 'سفارش نیمه‌شب', clinic: 'کلینیک نمونه', lid, sendId: uuid(), order: { teeth: ['UR6'] } }); const t = h.today(), day = n => new Date(Date.parse(t + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), oid = h.sql(`select id from labs where name='سفارش نیمه‌شب'`)[0].id;

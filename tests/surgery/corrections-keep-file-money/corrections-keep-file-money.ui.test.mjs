@@ -29,9 +29,11 @@ try {
   s = await pick('L'); ok(!s.note && s.amt && Number(s.row.amt) === 3e6, 'the other jaw alone is priced as before', s);
   // the paper file
   ok(!(await btn(p, ip)), 'a paper file with paper sessions only has no «اصلاح جلسه‌ی جراحی»');
-  await h.must('staff', 'toSurgery', { id: ip }); { const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(A.REC.queueAdd[0].req.id).join(ip).split('رضا آزمایشی').join(np)); delete q.action; Object.assign(q, { sendId: uuid(), finish: true, actual: 3e7, planned: 0 }); q.session.at = new Date().toISOString(); await h.must('surgery', 'surgSave', q) }
+  await h.must('staff', 'toSurgery', { id: ip }); { const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(A.REC.queueAdd[0].req.id).join(ip).split('رضا آزمایشی').join(np)); delete q.action; Object.assign(q, { sendId: uuid(), finish: true, pm: 1, actual: 3e7, planned: 0 }); q.session.at = new Date().toISOString(); await h.must('surgery', 'surgSave', q) }
   ok(await btn(p, ip), 'after a surgery on the site it has the button');
   await p.evaluate(() => document.querySelector('#pfActs [data-m43bfix]').click()); await W(2000); s = await p.evaluate(() => ({ n: (m43b.state().edit || {}).n, ask: !!(document.getElementById('uxAskSh') && !document.getElementById('uxAskSh').hidden), prev: SURG && SURG.prev.length })); ok(s.n === 2 && !s.ask && s.prev === 1, 'it opens the site session (the paper one is not offered)', s);
+  { const a0 = JSON.parse(row(ip).surg).actual; await p.evaluate(() => { SURG.dirty = true; surgSave(document.getElementById('sgSave')) }); await W(800); await p.evaluate(() => { const b = document.getElementById('srOk'); if (b && !document.getElementById('sgRev').hidden) b.click() }); await W(2500);
+    const g = JSON.parse(row(ip).surg); ok(!!g.sessions[1].edited && g.actual === a0 && a0 === 3e7 + 8e5, 'saved without a change: the recorded amount, with the work of the paper file in it, stays', { a0, a: g.actual, e: g.sessions[1].edited, msg: await p.evaluate(() => document.getElementById('sgMsg').textContent) }) }
   await p.context().close();
   // back to the doctor
   const r = await login('staff'), send = async () => { await r.evaluate(({ i, n }) => sendToDoctor(i, n, ''), { i: ir, n: nr }); await W(1500) }, box = () => r.evaluate(() => ['rc_ponly', 'rc_ionly', 'rc_oonly'].map(k => document.getElementById(k).checked).join());
