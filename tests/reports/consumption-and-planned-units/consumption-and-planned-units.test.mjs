@@ -19,13 +19,17 @@ try {
     for (const k of ['bypat', 'bydoc', 'bybrand', 'monthly', 'abc']) o[k] = sum((await r(k)).rows, 'val'); o.margin = sum((await r('margin')).rows, 'cost'); o.kpi = (await r('kpi')).cur.cogs; const v = await r('value'); o.value = v.total.cogs; o.bal = v.ok;
     o.names = [...new Set((await r('bypat')).rows.map(x => x.name).concat((await r('margin')).rows.map(x => x.name)))].sort().join('،'); o.docs = (await r('bydoc')).byDoc.map(x => x.doc + ':' + x.val).sort().join('،'); o.used = sum((await r('suggest', { n: 7, cover: 365 })).rows, 'used'); o.pers = sum((await r('pers')).rows, 'tot'); return o };
   const want = (o, v, n) => ['bypat', 'bydoc', 'bybrand', 'monthly', 'abc', 'margin', 'kpi', 'value'].every(k => o[k] === v) && o.bal && o.pers === n;
+  await h.must('inventory', 'invFin', { op: 'costSave', rows: imp.map(m => ({ k: 'fix:' + m.b, cost: 500 })) });
+  const prof = async () => (await h.must('accountant', 'finProfit', { from: d0, to: h.today() })).rows.map(r => r.name + ':' + r.imp).sort().join('،'), p0 = await prof();
   const b0 = await all({}), f0 = await all({ item: it }), N = b0.pers / 2; ok(want(b0, b0.value, N * 2) && b0.value > 0 && b0.names === 'بیمار الف،بیمار ب', 'two files: every report has the same consumption', b0);
   await h.travel(1); const del = await h.must('manager', 'm1Rep', { op: 'ptDel', id: A, by: 'مدیر' });
   const b1 = await all({}), f1 = await all({ item: it }); ok(want(b1, b0.value / 2, N) && b1.names === 'بیمار ب' && b1.docs.startsWith('دستیار دو:') && !b1.docs.includes('،'), '2.8 one deleted: its consumption is gone, the patient is not listed, the other stays', b1);
   ok(want(f1, f0.value / 2, f0.pers / 2) && f1.names === 'بیمار ب', '2.8 the same with a filter on one fixture', f1); ok(f1.used === f0.used / 2, '2.8 purchase suggestion counts only what was used', [f0.used, f1.used]);
+  { const p1 = await prof(); ok(p0.includes('بیمار الف:') && !p0.includes('الف:0') && p1 === p0.split('،').filter(x => x.startsWith('بیمار ب')).join('،'), '2.8 profit report of the accountant: the same', [p0, p1]); }
   const dA = await all({ doc: 'دستیار یک' }); ok(dA.bypat === 0 && dA.bydoc === 0 && !dA.names, '2.8 filter on the doctor of the deleted file: nothing', dA);
   const by = await h.must('manager', 'invReport', { kind: 'bysup', from: d0, to: h.today() }), ws = await h.must('manager', 'invReport', { kind: 'waste', from: d0, to: h.today() }); ok(sum(by.rows, 'retn') === 0 && !ws.rows.length, '2.8 the give-back of a patient is no return to a supplier', [by.rows, ws.rows]);
   await h.must('manager', 'm1Rep', { op: 'ptRest', tid: del.trash, by: 'مدیر' }); const b2 = await all({}); ok(want(b2, b0.value, N * 2) && b2.names === b0.names && b2.docs === b0.docs, '2.8 restored: as before the deletion, under the same doctor', [b0, b2]);
+  ok(await prof() === p0, '2.8 profit report after the restore: as before', await prof());
   // ---- planned units
   const plan = async (name, s) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); h.sql(`update plans set data=json_set(data,'$.s.imp',json('${JSON.stringify(s.imp || {})}'),'$.s.aox',json('${JSON.stringify(s.aox || {})}'),'$.s.ovd',json('${JSON.stringify(s.ovd || {})}')) where id='${id}'`); return id };
   const conv = async () => sum((await h.must('manager', 'mgrReport', { kind: 'conv', from: d0, to: h.today() })).rows, 'imp'), c0 = await conv();

@@ -56,7 +56,7 @@ async function finDash(db, req) {
 async function finProfit(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), set = await finSet(db);
   const [iv, co, mv, lb] = await db.batch([db.prepare(`SELECT * FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(from, to), db.prepare('SELECT * FROM fin_cost'),
-    db.prepare(`SELECT m.ref, m.delta, i.kind, i.b FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.type='use' AND m.at>=? AND m.at<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
+    db.prepare(`SELECT m.ref, m.delta, i.kind, i.b FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.at>=? AND m.at<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
     db.prepare(`SELECT plan, data FROM labs WHERE st<>'cancel' AND created>=? AND created<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString())]);
   const C = {}; co.results.forEach(c => C[c.k] = c.cost);
   const P = {}, D = {}, pat = (party, name) => P[party] = P[party] || { party, name, rev: 0, disc: 0, parts: 0, fees: 0, imp: 0, lab: 0, docs: {} };
@@ -67,7 +67,7 @@ async function finProfit(db, req) {
   lb.results.forEach(l => { const x = pat('p:' + l.plan, ''); const d = parse(l.data, {}); x.lab += ((d.teeth || []).length || 1) * (set.labUnit || 0); });
   const names = Object.keys(P).filter(k => k.startsWith('p:') && !P[k].name).map(k => k.slice(2));
   for (let i = 0; i < names.length; i += 300) { const part = names.slice(i, i + 300); const r = await db.prepare(`SELECT id, name FROM plans WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all(); r.results.forEach(o => { if (P['p:' + o.id]) P['p:' + o.id].name = o.name; }); }
-  const rows = Object.values(P).map(x => Object.assign(x, { docs: Object.keys(x.docs).join('، '), profit: x.rev - x.disc + x.parts - x.fees - x.imp - x.lab }));
+  const rows = Object.values(P).filter(x => x.name || x.rev || x.disc || x.parts || x.fees || x.imp || x.lab /* not a deleted file whose stock is back */).map(x => Object.assign(x, { docs: Object.keys(x.docs).join('، '), profit: x.rev - x.disc + x.parts - x.fees - x.imp - x.lab }));
   return { ok: true, from, to, rows: rows.sort((a, b) => b.profit - a.profit), docs: Object.values(D).map(d => Object.assign(d, { pats: d.pats.size, share: d.rev - d.fees })).sort((a, b) => b.rev - a.rev) };
 }
 async function finBudget(db, req) {

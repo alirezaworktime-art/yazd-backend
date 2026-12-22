@@ -43,7 +43,7 @@ async function inv3(db, req, role) {
     }
     case 'consign': {
       const from = isDay(req.from) ? req.from : addDays(-365), to = isDay(req.to) ? req.to : tehranDay();
-      const took = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='')`; // units given back to the supplier are not owed
+      const took = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='' AND (COALESCE(sup,'')='' OR EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_moves.item AND c.consign=1 AND c.sup=inv_moves.sup)))`; // units given back to their own supplier are not owed
       const [it, used, setl, usedAll, setAll, sups] = await db.batch([db.prepare('SELECT * FROM inv_items WHERE COALESCE(cq,0)>0 OR csup IS NOT NULL'),
         db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${took} AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
         db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${took} GROUP BY item`), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);

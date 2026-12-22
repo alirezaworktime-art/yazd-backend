@@ -36,13 +36,13 @@ const inv2Fc = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
 /* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
 /* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
-   cu = the supplier's (consigned) units in the move: an issue takes them first; what comes back with a ref (patient or loan) puts back the ones that ref
+   cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
    took, as a negative cu, so the debt to the supplier and the clinic's own value are as before. Only the clinic's own units (delta + cu) have a value. */
 function invMoveOps(db, item, delta, type, by, note, ref, refName, x) {
-  x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay();
+  x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(-?, COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`) /* sec8 X2 */
-    .bind(id, delta, delta, type, at, tcut(by, 60), tcut(note, 300), tcut(ref, 60), tcut(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, delta, tcut(ref, 60), item),
+      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`) /* sec8 X2 */
+    .bind(id, delta, delta, type, at, tcut(by, 60), tcut(note, 300), tcut(ref, 60), tcut(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, tcut(ref, 60), item),
     db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
 }
 /* fa1 F: what each patient really took, from the stock rows in write order (M: 'use' rows and a patient's 'ret' rows) → the units that are still out, each
