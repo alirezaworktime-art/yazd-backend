@@ -14,8 +14,14 @@ function a6Lines(L,td) {
   try { if (r && Array.isArray(r.lines) && Array.isArray(L)) r.lines.forEach((o, i) => { if (o.k !== 'ifail') return; const x = L[i] || {}; o.price = 0; o.amt = 0; delete o.ds; delete o.sut; const m = parseInt(fxNum(x.rm == null ? '' : x.rm), 10); if (m >= 1 && m <= 24) o.rm = m; }); } catch (e) { console.error('m29 lines', e && e.message); } /* m29 */
   return r;
 }
-/* layers: m2 (the function below) + M1 (finance/070: the amounts are digits only — checked first); m29 (archive/138) and m33 (archive/141) still wrap it */
-async function arc6Save__0(db, req, role) {
+/* saves a paper file; a save refused because of a likely duplicate says who the other patients are */
+async function arc6Save(db, req, role) {
+  const r = await savePaperFileWithFollowUps(db, req, role);
+  await describeDuplicateFiles(db, req, r);
+  return r;
+}
+/* the amounts are digits only (checked first); the kind of the file (complete / only implant / only prosthesis) is stored with it */
+async function savePaperFileOfKind(db, req, role) {
   { const a = (req && req.arc) || {};
     const e = fx7AmtList(a.pays, 'پرداخت') || fx7AmtErr(a.rem, 'مانده‌ی بدهی') || (Array.isArray(a.lines) ? a.lines.map(l => l && fx7AmtErr(l.price, 'تعرفه')).find(Boolean) : '') || '';
     if (e) return { ok: false, error: e }; }
@@ -28,9 +34,9 @@ async function arc6Save__0(db, req, role) {
     if (was !== only || only) await db.batch([db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id), bump(db)]); } } catch (e) { console.error('m2 only', e && e.message); } }
   return r;
 }
-/* arc6Save layer 1 (was archive/paper-file-failed-implant-kind.js) */
-async function arc6Save__1(db, req, role) {
-  const a = req && req.arc && typeof req.arc === 'object' ? req.arc : null; if (!a || !a.v6) return arc6Save__0.apply(this, arguments);
+/* the save, then what it starts: the re-implant booking of a failed implant and the next stage of an open file (examination / follow-up) */
+async function savePaperFileWithFollowUps(db, req, role) {
+  const a = req && req.arc && typeof req.arc === 'object' ? req.arc : null; if (!a || !a.v6) return savePaperFileOfKind(db, req, role);
   const td = tehranDay(), sub = a.open && M29_SUB[a.stage] ? String(a.stage) : '';
   const id0 = tcut(req.id, 80), o0 = id0 ? await getRow(db, id0) : null, d0 = o0 ? (parse(o0.data, {}) || {}) : {}, a0 = d0.arc || {}, sub0 = a0.sub && a0.sub.k ? a0.sub : null;
   let sdue = '';
@@ -39,7 +45,7 @@ async function arc6Save__1(db, req, role) {
   const oldL = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.k === 'ifail') oldL[l.id] = l; });
   let req2 = req;
   if (sub) { const a2 = Object.assign({}, a); if (o0) { delete a2.open; delete a2.type; delete a2.stage; delete a2.due; } else { a2.open = false; a2.stage = ''; a2.due = ''; } req2 = Object.assign({}, req, { arc: a2 }); }
-  const r = await arc6Save__0.call(this, db, req2, role); if (!r || !r.ok || !r.id) return r;
+  const r = await savePaperFileOfKind(db, req2, role); if (!r || !r.ok || !r.id) return r;
   try { const o = await getRow(db, r.id); if (!o) return r; const d = parse(o.data, {}) || {}, arc = d.arc || (d.arc = {}), h = d.h || {}, who = tcut(req.by, 60) || '', now = nowIso(), ops = []; let ch = false;
     const shut = (tid, note) => db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(now, note, String(tid));
     const seen = {};
@@ -59,9 +65,8 @@ async function arc6Save__1(db, req, role) {
   } catch (e) { console.error('m29 arc6Save', e && e.message); }
   return r;
 }
-/* arc6Save layer 2 (was archive/paper-file-core.js) */
-async function arc6Save(db, req, role) {
-  const r = await arc6Save__1.apply(this, arguments);
+/* which of name / mobile / national id is the same, for each likely duplicate (numbers shortened) */
+async function describeDuplicateFiles(db, req, r) {
   try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {
     const a = (req && req.arc) || {}, nn = normN(a.name), ph = a6Ph(a.phone), ni = String(a.nid || '').replace(/[^\d]/g, '');
     const parts = [];
@@ -71,7 +76,7 @@ async function arc6Save(db, req, role) {
       const f = d.f || h.file || h.pfile || '', day = String(o.createdAt || '').slice(0, 10);
       parts.push([o.name || d.name || '', f ? 'پرونده ' + f : 'بدون شماره پرونده', p ? 'موبایل …' + p.slice(-4) : 'بدون موبایل', n2 ? 'کد ملی …' + n2.slice(-3) : '', day ? 'ثبت ' + day : '', why.length ? 'یکسان: ' + why.join(' و ') : ''].filter(Boolean).join('، ')); }
     if (parts.length) r.error = 'A6DUP|' + parts.join(' ؛ '); } } catch (e) { console.error('m33 dup', e && e.message); }
-  return r; }
+}
 
 /* «فیل اولیه» in the implant sessions of a paper file (rs = fail, counted by the failure reports; the fixture still leaves the store) */
 function a6Sessions(lines,now,hdoc) {
