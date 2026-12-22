@@ -76,6 +76,17 @@ async function m33Money(db, S) {
 /* the cash of the file's rows by day (received payments +, refunds paid in cash −), as the closing of a cash day counts it: a delete takes it out of the closed days, a restore puts it back */
 function m33CashDays(S, k) { const sh = {}, add = (at, v) => { let d = ''; try { d = tehranDay(at); } catch (e) { } if (at && isDay(d) && v) sh[d] = (sh[d] || 0) + k * v; };
   (S.pays || []).forEach(p => { if (p.kind === 'cash' && p.st !== 'del') add(p.at, Number(p.amount) || 0); }); (S.refunds || []).forEach(r => { if (r.st === 'paid' && r.method === 'cash') add(r.paidAt, -(Number(r.amount) || 0)); }); return sh; }
+/* money of another, still existing file that hangs on this one: stop = this file received a credit transfer («انتقال بستانکاری») that is still live, so a delete
+   would take the amount from the giver too and the transfer could no longer be undone; warn = the same for a re-split joint payment, which has no undo */
+async function m33Linked(db, id, S) {
+  const own = (S.pays || []).filter(p => p.kind === 'tr' && p.st !== 'del' && p.grp), stop = [], warn = {}, N = v => ux2N(v) + ' تومان';
+  for (const g of [...new Set(own.map(p => p.grp))]) { const v = own.filter(p => p.grp === g).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const o = await db.prepare("SELECT o.id, o.name, o.data FROM pays p JOIN plans o ON o.id=p.plan WHERE p.grp=? AND p.kind='tr' AND p.st<>'del' AND p.plan<>? LIMIT 1").bind(g, id).first(); if (!o) continue;
+    const nm = '«' + (o.name || 'بیمار') + '»' + (rcmFile(o) ? ' (پرونده ' + rcmFile(o) + ')' : '');
+    if (/^cm-/.test(g)) { if (v > 0) stop.push(N(v) + ' از بستانکاری ' + nm); } else (warn[o.id] = warn[o.id] || { nm, v: 0 }).v += v; }
+  const w = Object.values(warn).filter(x => x.v > 0).map(x => N(x.v) + ' از سهم ' + x.nm);
+  return { stop: stop.length ? stop.join(' و ') + ' به این پرونده منتقل شده است. اول «برگرداندن انتقال» را در بخش پرداخت‌ها بزنید، بعد پرونده را حذف کنید. چیزی حذف نشد.' : '',
+    warn: w.length ? w.join(' و ') + ' در پرداخت مشترک به این پرونده منتقل شده است؛ با حذف این پرونده، این مبلغ به آن پرونده برنمی‌گردد.' : '' }; }
 const m33Ini = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
 /* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
    closed day / locked period were looked up now and the kind of login is not known */
@@ -95,7 +106,9 @@ async function m33Op__0(db, req, role) {
   if (op === 'ptInfo' || op === 'ptDel') {
     const id = tcut(req.id, 80), o = id ? await getRow(db, id) : null; if (!o) return { ok: false, error: 'این پرونده پیدا نشد (شاید همین حالا حذف شده).' };
     const S = await m33Collect(db, id), I = m33Info(S), x = parse(o.data, {}) || {}, h = x.h || {}, file = tcut(h.file || h.pfile || '', 20);
-    if (op === 'ptInfo') return { ok: true, name: o.name || '', file, info: I };
+    const X = await m33Linked(db, id, S);
+    if (op === 'ptInfo') return Object.assign({ ok: true, name: o.name || '', file, info: I }, X.stop ? { stop: X.stop } : {}, X.warn ? { warn: X.warn } : {});
+    if (X.stop) return { ok: false, error: X.stop };
     const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [...closedCashOps(db, m33CashDays(S, -1), 'EXISTS (SELECT 1 FROM plans WHERE id=?)', id), db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
     ops.push(db.prepare('INSERT INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(tid, now, by, req._user ? tcut(req._user.name, 60) : '', tcut(req._role || role, 20), id, file, m33Ini(o.name), JSON.stringify(await m33Money(db, S)), '', ''));
     for (const t of Object.keys(M33_NO)) if (Array.isArray(S[t]) && S[t].length) ops.push(db.prepare(`INSERT INTO kv (k,v,t) VALUES (?, CAST((SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),0),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k=?),0))) AS TEXT), ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t`).bind('m33no:' + t, 'm33no:' + t, Date.now())); /* audit2 #13 */
