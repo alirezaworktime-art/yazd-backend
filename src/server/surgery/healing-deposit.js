@@ -26,7 +26,7 @@ async function chargedHealingPriceGuard(db, o) { const d = parse(o && o.data, {}
   await db.batch([healingPriceIntoPlan(db, o.id, p), bump(db)]); return { ok: false, error: 'تعرفه‌ی هیلینگ بعد از جراحی این بیمار عوض شده است؛ ' + HL_REFRESH }; }
 /* a corrected / removed session cannot leave fewer healings than the patient has already returned (their money went back) */
 function healingBelowReturned(sg, oldSes, ses) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, imp: ses.imp } : {}; cleanSessionHealing(c); const I = td1HlInfo(sg), n = I.n - td1HlN(oldSes.hl) + td1HlN(c.hl);
-  return n < I.n && n < I.ret ? { ok: false, error: I.ret + ' هیلینگ این بیمار برگشت داده شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
+  return n < I.n && n < I.ret ? { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
 function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += td1HlN(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their

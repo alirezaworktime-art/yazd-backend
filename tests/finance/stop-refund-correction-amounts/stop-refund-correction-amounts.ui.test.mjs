@@ -87,7 +87,7 @@ try {
       const sheet = async () => { await p.evaluate(async id => { $('cqSheet') && ($('cqSheet').hidden = true); openFile(id, 'چک طرح', 'pay') }, id); await W(2000); await p.evaluate(() => openChqPlan()); await W(300);
         for (const pt of ['s', 'p']) if (await p.$(`#cqSheet [data-cqf="${pt}"]`)) await p.fill(`#cqSheet [data-cqf="${pt}"]`, await p.evaluate(() => jDay(jmAdd(tDay(), 1))));
         return p.evaluate(() => cqRows().filter(x => !x.rec).length) };
-      const fill = async no0 => { const L = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < L.length; i++) await L[i].fill(String(no0 + i)); const b = await p.$('#cq_bank'); if (b) await b.selectOption({ index: 1 }); return L.length };
+      const fill = async no0 => { const L = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < L.length; i++) await L[i].fill(String(no0 + i)); if (await p.$('#cqBank')) { await p.selectOption('#cqBank', { index: 1 }); await p.click('#cqSheet [data-cqct="sayad"]'); await p.locator('#cqSheet [data-cqpe]').first().click(); } return L.length };
       const press = async () => { await p.click('#cqReg'); await W(1300 + 400 * n); return p.evaluate(() => ({ cls: $('cqMsg').className, t: $('cqMsg').textContent, toast: $('toast').textContent })) };
       let n = await sheet(); ok(n > 1, '3 setup: the plan has cheques to register', n);
       await p.setViewportSize({ width: 390, height: 844 }); const vw = await p.evaluate(() => [$('cqBody').scrollWidth, $('cqBody').clientWidth, ...[...document.querySelectorAll('#cqBody [data-cqp]')].map(b => b.getBoundingClientRect().left)]); ok(vw[0] <= vw[1] && vw.slice(2).every(x => x >= 0), '3 on a phone the whole row is in view', vw); await p.setViewportSize({ width: 1280, height: 900 });
@@ -100,7 +100,7 @@ try {
       m = await press(); if (chq().length < n) { await fill(2000); m = await press() } const L = chq(); ok(L.length === n && new Set(L.map(r => r.no)).size === n && L.every(r => /^2/.test(r.no)), '3 typed again: new rows, one for each cheque', [m, L]);
       const all = h.sql(`select count(*) n from pays where plan='${id}' and kind='chq'`)[0].n; ok(all === 2 * n, '3 the deleted rows stay as they were', all);
       /* another device has registered them meanwhile: the page does not claim them as new */
-      for (const r of L) await h.must('accountant', 'paySet', { pid: r.id, st: 'del', note: 'اشتباه', sendId: uuid() }); await sheet(); await fill(3000); const R = await p.evaluate(() => cqRows().filter(x => !x.rec)); const bank = await p.evaluate(() => $('cq_bank').value);
+      for (const r of L) await h.must('accountant', 'paySet', { pid: r.id, st: 'del', note: 'اشتباه', sendId: uuid() }); await sheet(); await fill(3000); const R = await p.evaluate(() => cqRows().filter(x => !x.rec)); const bank = await p.evaluate(() => $('cqBank').value);
       for (const [i, x] of R.entries()) await h.must('consultant', 'payAdd', { id, pid: 'cq-' + id.slice(0, 36) + '-' + x.part + x.i, pay: { kind: 'chq', part: x.part, amount: x.amount, due: x.due, no: String(3000 + i), bank, note: '' }, sendId: uuid() });
       m = await press(); ok(chq().length === n && /تکرار نشد/.test(m.t + m.toast), '3 already recorded: not repeated, and the message says so', [m, chq().length]); await c.close(); }
   } finally { await br.close() }
