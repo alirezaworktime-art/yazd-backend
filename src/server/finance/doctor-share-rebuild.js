@@ -25,7 +25,6 @@ async function td1Reshare(db, req, role) {
   if (run && out.done) try { await db.batch([kvSet(db, 'td1reshare', JSON.stringify({ at: nowIso(), by, done: out.done, human: out.human }))]); FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return out;
 }
-MGR_ACTIONS.td1Reshare = 1;
 
 /* td1 (owner, 2026-12-14: «خودکار یک بار بعد از انتشار»): the rebuild runs by itself once per database, right after the server starts
    (the deploy takes a database backup just before); manual invoices and payments are never touched; the counts are kept in kv td1reshare. */

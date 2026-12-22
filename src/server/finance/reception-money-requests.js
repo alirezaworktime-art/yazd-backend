@@ -278,7 +278,5 @@ async function rcmBalMap(db, ids) {
 /* queue0: this rcm1 layer is folded into queue0 (core/000), layer 10 */
 /* td2 #9: the same badge on the cartables of the consultant, the accountant and the manager (cache of its own per role) */
 const TD2_BC = {};
-/* queue0: this td2 #9 layer is folded into queue0 (core/000), layer 11 */
 
-STAFF_ACTIONS.rcmJoint = 1; STAFF_ACTIONS.rcmRedo = 1; MGR_ACTIONS.rcmJoint = 1; MGR_ACTIONS.rcmRedo = 1;
 

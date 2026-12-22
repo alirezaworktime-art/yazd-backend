@@ -126,7 +126,6 @@
     "lab/department-settings.js",
     "lab/department-outsourcing.js",
     "archive/paper-file-failed-implant-kind.js",
-    "finance/failed-implant-line-exclusion.js",
     "archive/paper-file-core.js",
     "reports/doctor-services-report.js",
     "surgery/discharge-drug-code.js",

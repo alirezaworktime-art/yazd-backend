@@ -25,8 +25,6 @@ async function cl15ChqOp(db, req, role) {
     await db.batch([db.prepare('INSERT OR REPLACE INTO cl15_chq (id, plan, at, by) VALUES (?,?,?,?)').bind(id, row.plan || '', nowIso(), tcut(req.by, 60) || role), bump(db)]); }
   else await db.batch([db.prepare('DELETE FROM cl15_chq WHERE id=?').bind(id), bump(db)]);
   return { ok: true }; }
-STAFF_ACTIONS.cl15ChqMark = 1; STAFF_ACTIONS.cl15ChqGet = 1; AUDIT_SKIP.cl15ChqGet = 1;
-MGR_ACTIONS.cl15ChqMark = 1; MGR_ACTIONS.cl15ChqGet = 1; ACC_ACTIONS.cl15ChqMark = 1; ACC_ACTIONS.cl15ChqGet = 1;
 /* the plan a «the patient came» request is about */
 async function cl15CamePlan(db, req) { const a = req.action;
   if (a === 'apptSet' && req.st === 'done' && req.aid) { const r = await db.prepare('SELECT plan FROM appts WHERE id=?').bind(tcut(req.aid, 80)).first(); return r && r.plan || ''; }

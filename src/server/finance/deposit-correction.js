@@ -69,6 +69,5 @@ async function depEdit(db, req, role) {
   }
   return done(amt ? '' : 'بیعانه حذف شد', { voided: voided.length, id: nid });
 }
-STAFF_ACTIONS.depEdit = 1; MGR_ACTIONS.depEdit = 1; AUDIT_SKIP.depDay = 1; PERF2_READ.depDay = 1; /* depDay only reads */
 /* audit2 #5 (M2): depDay — the consultant's page asks, before the confirm form closes, whether today's cash day is closed (a deposit would be refused) */
 

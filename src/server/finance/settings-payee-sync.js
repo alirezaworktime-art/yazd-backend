@@ -1,7 +1,7 @@
-/* ---- m14 (owner, 2026-11-11): manager settings ↔ accounting — names in the settings lists become finance payees; patient tariffs of the settings are the accounting tariffs (fin_svc); the manager edits doctor shares (fin_fee), payees and services from the settings ---- */
-/* the settings extraction tariff (ext) is not a service price: extractions are «نسج سخت 1» at the patient's tariff (td2); EXT IMPLANT has its own tariff (exi) */
-const M14_SVC = { exi: 'EXT IMPLANT', gbr: 'GBR 1', sin_o: 'سینوس باز 1', sin_c: 'سینوس بسته', alv: 'آلوئولوپلاستی', hard: 'نسج سخت 1', pon: 'پوینتیک', fgg: 'FGG', arc_unc: 'آنکاوری', crw: 'هزینه روکش', ram: 'پیوند استخوان بلاک راموس', cbct: 'CT scan', tmp: 'روکش موقت', arc_sgd: 'سرجیکال گاید' };
-const M14_BR = { ko: 'هزینه جراحی کره ای', it: 'هزینه جراحی ایتالیایی', sw: 'هزینه جراحی سویسی' };
+/* manager settings ↔ accounting: names in the settings lists become finance payees; patient tariffs of the settings are the accounting tariffs (fin_svc); the manager edits doctor shares (fin_fee), payees and services from the settings */
+/* the settings extraction tariff (ext) is not a service price: extractions are «نسج سخت 1» at the patient's tariff; EXT IMPLANT has its own tariff (exi); the healing deposit follows the settings «هیلینگ · هر واحد» */
+const M14_SVC = { exi: 'EXT IMPLANT', gbr: 'GBR 1', sin_o: 'سینوس باز 1', sin_c: 'سینوس بسته', alv: 'آلوئولوپلاستی', hard: 'نسج سخت 1', pon: 'پوینتیک', fgg: 'FGG', arc_unc: 'آنکاوری', crw: 'هزینه روکش', ram: 'پیوند استخوان بلاک راموس', cbct: 'CT scan', tmp: 'روکش موقت', arc_sgd: 'سرجیکال گاید', tmp_es: 'روکش موقت Essix', tmp_dn: 'روکش موقت دنچر', io_heal: 'هیلینگ امانی' };
+const M14_BR = { ko: 'هزینه جراحی کره ای', it: 'هزینه جراحی ایتالیایی', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' };
 const m14N = v => Number(String(v == null ? '' : v).replace(/[^\d]/g, '')) || 0;
 async function m14Sync(db) {
   await finInit(db); await m35Back(db); /* fa1 E: before new doctors' names reach the payees */ const s = await settings(db);
@@ -32,7 +32,6 @@ async function m14Save(db, req, role) {
   if (req.t === 'payee') { const n = tcut(String((req.x || {}).name || '').trim(), 80); if (!n) return { ok: false, error: 'نام را بنویسید.' }; const e = (await db.prepare('SELECT id, name FROM fin_payee').all()).results.find(p => normN(p.name) === normN(n)); if (e) return { ok: true, id: e.id, dup: 1 }; }
   return finCatSave(db, { t: req.t, x: req.x || {} });
 }
-Object.assign(MGR_ACTIONS, { m14Cat: 1, m14Save: 1 });
 
 
 

@@ -27,10 +27,6 @@ async function td2Ext(db, plan, day) {
 async function td2ExtP(db) { try { const s = await settings(db); return m14N((((s || {}).prices || {}).ext || {}).price) || ''; } catch (e) { return ''; } }
 /* one tooth, one record (a2Dedup): a person's form holding the extraction work under its new code counts for the same work */
 
-/* paper files: «کشیدن دندان» 1 / 2 / 3 → «نسج سخت 1» (a line whose share was recorded keeps its record) */
-try { M1_ARC_NM.ext = TD2_EXT; M1_ARC_NM.ext2 = TD2_EXT; M1_ARC_NM.ext3 = TD2_EXT; ['ext2', 'ext3'].forEach(k => { if (!M35_KEYS.includes(k)) M35_KEYS.push(k); }); } catch (e) { console.error('td2 arc', e && e.message); }
-/* #6 healing: the service «هیلینگ امانی» follows the settings «هیلینگ · هر واحد» */
-try { M14_SVC.io_heal = TD1_HL; } catch (e) { }
 /* #5 pontic is clinic income: its doctor share comes only from the manager's share table */
 const td2Pon = s => !!s && normN(s.name) === normN(TD2_PON);
 /* td4 #8 (owner, 2026-12-21): pontic, crowns (the impression / try-in / delivery steps of the crown), uncovery and healing are clinic income — the

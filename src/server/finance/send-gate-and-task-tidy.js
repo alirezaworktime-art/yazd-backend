@@ -1,6 +1,4 @@
-/* ---- fx5: full-sweep fixes (2026-11-03): sendDoc gate, approvals after success, task/appointment tidy, surgery not done, backup in parts ---- */
-FX3_G.sendDoc = 1;
-STAFF_ACTIONS.fx5SurgCancel = 1; SURG_ACTIONS.fx5SurgCancel = 1;
+/* tasks and appointments tidy themselves; surgery not done; backup in parts */
 const fx5PonlyNew = pros => { const p = parse(pros, null); return !!(p && p.pOnly && p.stage === 'impr' && (p.log || []).length <= 1); };
 const FX5_LV = { suture: 1, uncover: 2, impr: 3 };
 /* automatic suture / uncover / impression tasks close when that step (or a later one) is done by any path */

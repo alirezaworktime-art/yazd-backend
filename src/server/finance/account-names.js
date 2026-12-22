@@ -1,6 +1,4 @@
-/* ---- q10 (owner, 2026-11-10): account names K70 → K700 and پاد → K10 (lists + old records); cheque payees + مائده سادات، مبینا سادات، نگارین and a typed («سایر») payee ---- */
-FIN1_ACC.splice(0, FIN1_ACC.length, 'K10', 'K700', 'K797', 'نگارین', 'ربی طب', 'مائده سادات', 'حسین علویکیا');
-['مائده سادات', 'مبینا سادات', 'نگارین'].forEach(n => { if (!FIN1_PAYEE.includes(n)) FIN1_PAYEE.push(n); });
+/* the clinic's accounts are named K10 and K700 (earlier: پاد, K70): old records are renamed once; a typed («سایر») cheque payee is accepted */
 const Q10_REN = [['پاد', 'K10'], ['K70', 'K700']];
 async function q10Mig(db) {
   if (await kvGet(db, 'q10Mig')) return;
