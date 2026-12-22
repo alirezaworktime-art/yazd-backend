@@ -1,9 +1,5 @@
-/* ---- fix6a (owner, 2026-11-04): prosthesis path in the owner's order (impression → lab → resin → lab → resin abutment → lab → final);
-   an approved test waits at «لابراتوار» for the next order and the clinic's earlier lab piece is closed; «سفارش لاب ثبت نشده» list;
-   undo only the newest change of a patient; the «کار لابراتوار آماده» task closes on delivery; delivery with lab work still open asks first ---- */
-const F6_PATH = ['heal', 'impr', 'lab', 'tryin', 'rabt', 'frame', 'deliv', 'done'];
-PR2_PATH.fix.splice(0, PR2_PATH.fix.length, ...F6_PATH);
-PR2_PATH.tmp1.splice(0, PR2_PATH.tmp1.length, 'tmpd', ...F6_PATH);
+/* prosthesis path: an approved test waits at «لابراتوار» for the next order and the clinic's earlier lab piece is closed; «سفارش لاب ثبت نشده» list;
+   undo only the newest change of a patient; the «کار لابراتوار آماده» task closes on delivery; delivery with lab work still open asks first */
 const F6_DEFSKIP = { fix: ['frame'], tmp1: ['frame'], aox: [], ovd: [] };
 const F6_LABOPEN = "st IN ('new','recv','making','redo')";
 /* «سفارش لاب ثبت نشده»: prosthesis at «لابراتوار» with no order the lab is working on */

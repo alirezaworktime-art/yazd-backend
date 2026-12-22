@@ -129,6 +129,5 @@ async function m61(db, req, role) {
   }
   return { ok: false, error: 'درخواست درست نیست.' };
 }
-STAFF_ACTIONS.m61 = 1; MGR_ACTIONS.m61 = 1; DOC_ACTIONS.m61 = 1; SURG_ACTIONS.m61 = 1;
 
 
