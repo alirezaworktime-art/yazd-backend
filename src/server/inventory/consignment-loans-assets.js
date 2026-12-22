@@ -82,7 +82,8 @@ async function inv3(db, req, role) {
       const x = req.a || {}, cls = x.cls === 'g' ? 'g' : 's', name = tcut(x.name, 120); if (!name) return { ok: false, error: 'نام دارایی را بنویسید.' };
       let a = x.id ? await db.prepare('SELECT * FROM inv_asset WHERE id=?').bind(String(x.id)).first() : null;
       let no = tcut(x.no, 30);
-      if (!no) { const k = 'inv3:asset:' + cls; let c = i3Int(await kvGet(db, k)); if (!c) { const m = await db.prepare(`SELECT MAX(CAST(substr(no, 3) AS INTEGER)) m FROM inv_asset WHERE cls=? AND no LIKE ?`).bind(cls, (cls === 'g' ? 'ع-' : 'ت-') + '%').first(); c = (m && m.m) || 0; } c++; await kvSet(db, k, String(c)).run(); no = (cls === 'g' ? 'ع-' : 'ت-') + String(c).padStart(4, '0'); }
+      if (!no) { const k = 'inv3:asset:' + cls; let c = i3Int(await kvGet(db, k)); if (!c) { const m = await db.prepare(`SELECT MAX(CAST(substr(no, 3) AS INTEGER)) m FROM inv_asset WHERE cls=? AND no LIKE ?`).bind(cls, (cls === 'g' ? 'ع-' : 'ت-') + '%').first(); c = (m && m.m) || 0; }
+        do { c++; no = (cls === 'g' ? 'ع-' : 'ت-') + String(c).padStart(4, '0'); } while (await db.prepare('SELECT id FROM inv_asset WHERE no=?').bind(no).first()); /* a number typed by hand is skipped */ await kvSet(db, k, String(c)).run(); }
       const dup = await db.prepare('SELECT id FROM inv_asset WHERE no=? AND id<>?').bind(no, a ? a.id : '').first(); if (dup) return { ok: false, error: 'این شماره اموال قبلاً ثبت شده.' };
       const st = I3_ASSET_ST[x.st] ? x.st : (a ? a.st : 'ok'), vals = [no, cls, name, tcut(x.model, 120), tcut(x.serial, 80), tcut(x.loc, 120), isDay(x.buyDay) ? x.buyDay : (a ? a.buyDay : ''), i3Int(x.price), tcut(x.sup, 120), st, tcut(x.note, 1000), now];
       if (a) { await db.prepare('UPDATE inv_asset SET no=?, cls=?, name=?, model=?, serial=?, loc=?, buyDay=?, price=?, sup=?, st=?, note=?, upd=?, act=? WHERE id=?').bind(...vals, x.act === false ? 0 : 1, a.id).run(); if (st !== a.st) await db.prepare('INSERT INTO inv_asset_log (id,asset,kind,day,note,cost,who,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), a.id, 'status', tehranDay(), 'وضعیت: ' + I3_ASSET_ST[st], 0, '', by, now).run(); return { ok: true, id: a.id, no }; }
@@ -124,12 +125,12 @@ async function inv3(db, req, role) {
       const id = uuid(); await db.prepare('INSERT INTO inv_kitlog (id,kit,kind,plan,pname,asst,day,chk,missing,note,by,at,ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, k.id, 'out', plan, pname, asst, i3Day(req.day), JSON.stringify(chk), JSON.stringify(missing), tcut(req.note, 300), by, now, '').run();
       return { ok: true, id, missing };
     }
-    case 'kitIn': { // back from the assistant: checklist; short parts are recorded as missing with the responsible assistant
+    case 'kitIn': { // back from the assistant: checklist of the parts handed out (the kit may have been edited since); short parts, or parts not on the checklist sent, are recorded as missing with the responsible assistant
       const o = await db.prepare(`SELECT * FROM inv_kitlog WHERE id=? AND kind='out' AND ref=''`).bind(String(req.id || '')).first(); if (!o) return { ok: false, error: 'تحویل باز پیدا نشد.' };
-      const k = await db.prepare('SELECT * FROM inv_kit WHERE id=?').bind(o.kit).first(); const parts = parse(k.parts, []), out = parse(o.chk, {}), chk = {}, missing = {};
-      parts.forEach(p => { const had = out[p.name] === undefined ? p.n : out[p.name]; const got = req.chk && req.chk[p.name] !== undefined ? Math.max(0, Math.min(999, i3Int(req.chk[p.name]))) : had; chk[p.name] = got; if (got < had) missing[p.name] = had - got; });
+      const out = parse(o.chk, {}), chk = {}, missing = {};
+      Object.keys(out).forEach(p => { const had = out[p], got = req.chk ? Math.max(0, Math.min(999, i3Int(req.chk[p]))) : had; chk[p] = got; if (got < had) missing[p] = had - got; });
       const id = uuid();
-      await db.batch([db.prepare('INSERT INTO inv_kitlog (id,kit,kind,plan,pname,asst,day,chk,missing,note,by,at,ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, k.id, 'in', o.plan, o.pname, o.asst, i3Day(req.day), JSON.stringify(chk), JSON.stringify(missing), tcut(req.note, 300), by, now, o.id),
+      await db.batch([db.prepare('INSERT INTO inv_kitlog (id,kit,kind,plan,pname,asst,day,chk,missing,note,by,at,ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.kit, 'in', o.plan, o.pname, o.asst, i3Day(req.day), JSON.stringify(chk), JSON.stringify(missing), tcut(req.note, 300), by, now, o.id),
         db.prepare('UPDATE inv_kitlog SET ref=? WHERE id=?').bind(id, o.id)]);
       return { ok: true, id, missing, lost: Object.keys(missing).length };
     }
@@ -152,5 +153,10 @@ async function inv3(db, req, role) {
     }
     default: return { ok: false, error: 'عملیات ناشناخته' };
   }
+}
+/* the consigned state of an item: price = the last consignment price, owed = used units not settled yet */
+async function i3ConsignOf(db, id) {
+  const r = await db.prepare(`SELECT (SELECT price FROM inv_moves WHERE item=? AND consign=1 AND price IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1) p, (SELECT MAX(price) FROM inv_cset WHERE item=?) sp, COALESCE((SELECT SUM(cu) FROM inv_moves WHERE item=? AND cu>0),0)-COALESCE((SELECT SUM(n) FROM inv_cset WHERE item=?),0) owed`).bind(id, id, id, id).first();
+  return { price: r.p || r.sp || 0, owed: r.owed };
 }
 function invLabel(i) { if (!i) return ''; if (i.kind === 'other' || i.kind === 'gen') return i.name || ''; const bs = [i.b, i.sys].filter(Boolean).join(' '); return bs + (i.kind === 'fix' ? ' ' + [i.d, i.l].filter(Boolean).join('×') : ' ' + (i.kind === 'heal' ? 'هیلینگ ' : i.kind === 'cover' ? 'کاور ' : i.kind === 'abut' ? 'اباتمنت ' : '') + (i.d || '')); }
