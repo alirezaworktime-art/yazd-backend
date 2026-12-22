@@ -119,7 +119,6 @@
     "appointments/booking-task-completion.js",
     "plans/root-price-group.js",
     "lab/prosthesis-pause-flag.js",
-    "lab/order-return.js",
     "lab/department-settings.js",
     "lab/department-outsourcing.js",
     "archive/paper-file-failed-implant-kind.js",
