@@ -46,8 +46,9 @@ async function m61DelivPart(db, o, pr, pt, by, note) {
   return true;
 }
 function m61Low(pr, ts, live) { const P = pr2Path(pr2Type(pr)), S = live.map(k => ts[k] || pr.stage).filter(s => P.includes(s)); if (!S.length) return pr.stage; return S.sort((a, b) => P.indexOf(a) - P.indexOf(b))[0]; }
-async function m61Task(db, o, due, ak, note, by) {
+async function m61Task(db, o, due, ak, note, by) { /* without a kind: only the open one closes */
   await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=CASE WHEN note='' THEN 'جایگزین شد' ELSE note END WHERE plan=? AND kind='reno' AND done=0 AND info IN ('impr','rabt','tryin','rscr','deliv','chkp','check')`).bind(nowIso(), o.id).run();
+  if (!ak) return;
   await db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)')
     .bind(uuid(), o.id, o.name || '', tcut((parse(o.data, {}).h || {}).phone, 30), 'reno', due, tcut(note, 300), tcut(by, 60), nowIso(), ak).run();
 }
@@ -78,9 +79,11 @@ async function m61(db, req, role) {
     if (req.day && !isDay(req.day)) return { ok: false, error: 'تاریخ مرحله‌ی بعد درست نیست.' };
     const days = Math.max(0, Math.min(400, parseInt(toEnD(req.days), 10) || 0)), day = isDay(req.day) ? req.day : addDays(days || 14);
     pr.nxt = { st, day, at: now, by, note: tcut(req.note, 200) };
-    await m61Task(db, o, day, M61_AK[st], 'مرحله‌ی بعد پروتز: ' + M61_NL[st] + (req.note ? ' — ' + tcut(req.note, 200) : ''), by);
+    /* the same visit is already booked for an hour: on or after the doctor's date it is this step; earlier, the task asks reception to move it */
+    const B = (await db.prepare(`SELECT day FROM appts WHERE plan=? AND st='set' AND kind=? AND day>? AND COALESCE(time,'')<>'' ORDER BY day`).bind(o.id, M61_AK[st], tehranDay()).all()).results.map(x => x.day), cov = B.find(d => d >= day), has = cov || B[B.length - 1] || '';
+    await m61Task(db, o, day, cov ? '' : M61_AK[st], 'مرحله‌ی بعد پروتز: ' + M61_NL[st] + (has ? ' — نوبت ' + pr2J(has) + ' از قبل دارد؛ جابه‌جا شود' : '') + (req.note ? ' — ' + tcut(req.note, 200) : ''), by);
     await save('مرحله‌ی بعد: ' + M61_NL[st] + ' — ' + pr2J(day));
-    return { ok: true, nxt: pr.nxt };
+    return Object.assign({ ok: true, nxt: pr.nxt }, has ? { has } : {});
   }
   if (op === 'hold') {
     const all = m61Teeth(o), teeth = (Array.isArray(req.teeth) ? req.teeth : []).map(v => tcut(v, 4)).filter(k => all.includes(k));
