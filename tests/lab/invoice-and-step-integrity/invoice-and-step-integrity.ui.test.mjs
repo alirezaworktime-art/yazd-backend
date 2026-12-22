@@ -25,6 +25,8 @@ try {
   let lost = 0; const eat = async r => { if (/"pay6"/.test(r.request().postData() || '')) { lost++; await r.fetch(); await r.abort(); return } await r.continue() };
   await p.route(h.url, eat); await pay({ 'مبلغ': '۷۰۰۰۰۰' }); for (let k = -1; k !== lost;) { k = lost; await W(4000) } await p.unroute(h.url, eat); await closeAll(p); await pay({ 'مبلغ': '۷۰۰۰۰۰' }); ok(lost && pays().length === 1, 'the answer was lost and the same payment entered again: one payment', pays());
   await pay({ 'مبلغ': '۷۰۰۰۰۰' }); ok(pays().length === 2, 'after a success the same amount is a new payment', pays());
+  lost = 0; await p.route(h.url, eat); await pay({ 'مبلغ': '۹۰۰۰۰۰' }); for (let k = -1; k !== lost;) { k = lost; await W(4000) } await p.unroute(h.url, eat); await closeAll(p); const p9 = () => h.sql('select id, del from lab_pay where amount=900000 order by created');
+  await p.evaluate(id => { const x = document.createElement('button'); x.dataset.l5pd = id; x.id = 'delT'; document.body.append(x); x.click(); x.click(); x.remove() }, p9()[0].id); await W(1500); await pay({ 'مبلغ': '۹۰۰۰۰۰' }); ok(p9().map(x => x.del).join() === '1,0', 'the answer was lost, the payment was deleted, then entered again: it is recorded', p9());
 
   await p.evaluate(a => { goToLabSection('a/ledger'); L6.mo.acct = a; l6Go('moein') }, acct); await W(1800); await p.fill('#l6ap', '۳۰۰۰۰'); await p.evaluate(() => { const x = $('l6aok'); x.click(); x.click() }); await W(1500);
   const man = h.sql(`select count(*) n from lab_inv where kind='manual' and st<>'void'`)[0].n; ok(man === 1, 'two quick clicks on the manual row button: one row', man);
