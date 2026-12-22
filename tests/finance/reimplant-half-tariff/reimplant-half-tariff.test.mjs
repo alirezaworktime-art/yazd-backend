@@ -27,7 +27,7 @@ try {
   ok(sum(L, 'GBR 1 · کاشت مجدد') === 2 && L.find(l => l.n === 'GBR 1 · کاشت مجدد').price === half(P.gbr.price) && half(P.gbr.price) > 0, 'GBR: the 2 re-implant units at half the plan tariff', L);
   ok(sum(L, 'GBR 1') === 1, 'GBR: the other GBR at full tariff', L);
   ok(sum(L, 'GBR ستاره‌دار · کاشت مجدد') === 1 && sum(L, 'GBR ستاره‌دار') === 1 && sum(L, 'GBR ستاره‌دار · کاشت مجدد', 'fee') === 400000, 'GBR*: its own re-implant counter, 1 unit at half (share 400,000), 1 full', L);
-  ok(sum(L, 'آنکاوری · کاشت مجدد') === 1 && sum(L, 'آنکاوری') === 1 && L.find(l => l.n === 'آنکاوری · کاشت مجدد').price === 500000 && sum(L, 'آنکاوری · کاشت مجدد', 'fee') === 300000, 'uncovery: the re-implanted base at half (500,000, share 300,000), the other base full', L);
+  ok(sum(L, 'آنکاوری · کاشت مجدد') === 1 && sum(L, 'آنکاوری') === 1 && L.find(l => l.n === 'آنکاوری · کاشت مجدد').price === 500000 && sum(L, 'آنکاوری · کاشت مجدد', 'fee') === 0, 'uncovery: the re-implanted base at half (500,000), the other base full; td4 #8: clinic income, the share goes to who uncovers on that day', L);
   ok(sum(L, 'هیلینگ امانی · کاشت مجدد') === 1 && sum(L, 'هیلینگ امانی') === 1 && L.find(l => l.n === 'هیلینگ امانی · کاشت مجدد').price === 300000 && L.find(l => l.n === 'هیلینگ امانی').price === 600000, 'healing: the re-implanted base ticked → half (300,000), the other full', L);
   ok(sum(L, 'نسج سخت 1 · کاشت مجدد') === 1 && sum(L, 'نسج سخت 1') === 1, 'extraction: the re-implanted tooth half, the other tooth full', L);
   ok(L.find(l => l.n === 'نسج سخت 1 · کاشت مجدد').price * 2 === L.find(l => l.n === 'نسج سخت 1').price, 'extraction: half of the full extraction price', L);
@@ -38,7 +38,7 @@ try {
   ok(sum(L, 'نسج سخت 1 · کاشت مجدد', 'fee') === 200000 && sum(L, 'آلوئولوپلاستی · کاشت مجدد', 'fee') === 600000 && sum(L, 'سینوس باز 1 · کاشت مجدد', 'fee') === 1500000, 'doctor share: half for extraction, alveoloplasty and sinus', L);
   const H = SV('GBR 1 · کاشت مجدد'); ok(H && Number(H.price) === Math.round(Number(SV('GBR 1').price) / 2), 'the half service is in the catalog at half the list price', H);
   const day = h.today(), dr = await h.must('manager', 'm1Rep', { op: 'drRep', from: day, to: day }); const D = (dr.rows || []).filter(x => x.plan === id && /کاشت مجدد/.test(x.svc || ''));
-  ok(D.reduce((a, x) => a + x.fee, 0) === 1000000 + 200000 + 600000 + 1500000 + 400000 + 300000, '«گزارش پزشکان» shows the half shares', D);
+  ok(D.reduce((a, x) => a + x.fee, 0) === 1000000 + 200000 + 600000 + 1500000 + 400000, '«گزارش پزشکان» shows the half shares (td4 #8: no uncovery share on the surgery day)', D);
   /* the invoice built again: same lines, no second bill */
   const s2 = (await h.must('accountant', 'finSuggest', { id, day })).lines; ok(s2.filter(l => l.name === 'GBR 1 · کاشت مجدد').reduce((a, l) => a + l.qty, 0) === 2, 'the suggestion again: still 2 half GBR units', s2);
   /* the healing return gives back what was charged (600,000 + 300,000), and the patient owes nothing for it */

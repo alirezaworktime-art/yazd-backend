@@ -40,12 +40,12 @@ try {
   const s = await login('surgery'); await s.evaluate(() => { try { goTile('surg') } catch (e) { } }); await W(900); await s.evaluate(pid => openSurg(QITEMS.find(x => x.id === pid)), id); await W(1500);
   const g = await s.evaluate(() => { const grp = $('sgAsst') && $('sgAsst').closest('.grp'); const x = SECTIONS.find(v => !SOLO.includes(v.id) && v.kind === 'teeth'); return { hid: !grp || grp.hidden, sec: x && x.id, html: x ? asstSel(x) : '' } });
   ok(g.hid, '#10 no «پزشک دستیار امروز» on the surgery day', g);
-  ok(/data-sgasst="/.test(g.html) && /بدون دستیار \(جراح\)/.test(g.html), '#10 a treatment section has its own assistant menu (td2: empty = the surgeon)', g);
+  ok(/data-sgasst="/.test(g.html) && /پزشک انجام‌دهنده/.test(g.html) && /\(جراح\)/.test(g.html), '#10 a treatment section has its own doctor menu «پزشک انجام‌دهنده» (td2: empty = the surgeon)', g);
   const r6 = await s.evaluate(() => { const st = SURG.s.imp; const add = k => { if (Array.isArray(st.sel)) { if (!st.sel.includes(k)) st.sel.push(k) } else { st.sel = st.sel || {}; st.sel[k] = 1 } };
     add('UR5'); SURG.need = Object.assign({}, SURG.need || {}, { imp: { U: 1, L: 1 } }); const keys = impKeys().map(o => o.k); keys.forEach(k => { SURG.imp[k] = Object.assign({ b: 'ko', sys: 'x', g: 'ko', d: '4', l: '10' }, SURG.imp[k] || {}) }); $('sg_by').value = 'دکتر آزمون'; SECTIONS.forEach(x => { if (!SOLO.includes(x.id)) SURG.sa[x.id] = ASSTS()[0] }); surgSave(); const o={keys,msg:$('sgMsg').textContent,sel:JSON.stringify(SURG.s.imp.sel),wantU:sgWant('imp','U'),gotU:teethSel(SURG.s.imp,'U')};return o });
-  const q6 = await askW(s);
-  ok(q6 && q6.t === 'کار بیشتر از طرح' && /اختلاف هزینه/.test(q6.txt), '#6 more teeth than the plan asks one question', q6);
-  const before = s.ACTS.length; await s.evaluate(() => $('uxAskOk').click()); await W(2500);
+  await W(800); const q6 = await ask(s);
+  ok(!q6 && await s.evaluate(() => !$('sgRev').hidden), '#6 more teeth than the plan: no question (td4 #7), straight to the review', q6);
+  const before = s.ACTS.length; await s.evaluate(() => $('srOk').click()); await W(2500);
   const sent = s.ACTS.slice(before); const msg = await s.evaluate(() => $('sgMsg') ? $('sgMsg').textContent : '');
   ok(sent.some(a => /surg/i.test(a)) || !/تعداد دندان/.test(msg), '#6 after «بله» the surgery is saved (not blocked)', { sent, msg, r6 });
   ok(PE.length === 0, 'no page errors', PE);

@@ -17,11 +17,13 @@ async function m43bFix(db, req, role) {
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => tcut(k, 4)).join('، ') }; }
+  { let e = null; try { e = await dropUnchargedHealing(db, o, req); } catch (x) { console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
   const actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
   const by = tcut(req.by, 60) || WHO, now = nowIso(), ops = [];
-  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp });
+  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
+  if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   neu.st = p5CleanSt(neu.st); if (!Object.keys(neu.st).length) delete neu.st; td2GbrClean(neu); /* td2 */
-  if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = tcut(String((x && x.t) || '').trim(), 80), raw = toEnD(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? { t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 } : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; }
+  if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = tcut(String((x && x.t) || '').trim(), 80), raw = toEnD(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 }, x.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; } /* td4 #5: u kept */
   if (old.clk) neu.clk = old.clk;
   neu.edited = Object.assign({ at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1 }, MG ? { mgr: 1 } : { role });
   /* store: the difference between what was recorded and what is recorded now */

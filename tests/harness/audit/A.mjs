@@ -18,7 +18,9 @@ export async function start() {
   await call(null, 'ping');
   const s = new DatabaseSync(db); for (const [r, pw] of Object.entries(PW)) s.prepare("INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, 0)").run('pw:' + r, sha('ipk|' + pw));
   /* audit2 money W3: the server starts the new invoice rules the day after its first run (kv m1from); these tests check the new rules from today on */
-  s.prepare("INSERT OR IGNORE INTO kv (k, v, t) VALUES ('m1from', ?, 0)").run(new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10)); s.close();
+  s.prepare("INSERT OR IGNORE INTO kv (k, v, t) VALUES ('m1from', ?, 0)").run(new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10));
+  /* td4: the uncovery share on its own day is for a base placed from the first run of that code (kv td4from); these tests check it from an hour ago */
+  s.prepare("INSERT OR IGNORE INTO kv (k, v, t) VALUES ('td4from', ?, 0)").run(new Date(Date.now() - 36e5).toISOString()); s.close();
   await call('manager', 'userSave', { u: { name: 'حسابدار تست', role: 'accountant', pw: PW.accountant } });
   const sql = q => { const d = new DatabaseSync(db); try { return d.prepare(q).all() } finally { d.close() } };
   let off = 0; const travel = async days => { off += days; fs.writeFileSync(clock, String(off)); await new Promise(r => setTimeout(r, 30)) };

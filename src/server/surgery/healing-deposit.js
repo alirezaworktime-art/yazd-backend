@@ -14,10 +14,34 @@ function td1HlInfo(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessi
    teeth; each one an implant of the session whose cover is a healing, ht heal / chl); the rest are cover screws and get the uncovery booking. ses.hl is
    the number ticked. A session sent without the ticks (an older page or a session queued offline before) keeps its typed count. */
 const isHealingCover = ht => ht === 'heal' || ht === 'chl';
+/* td4 (owner, 2026-12-21): the base's cover / healing as the surgery day names it (cover / heal / chl / none) — one label table for the Excel reports */
+const BASE_COVER_LBL = { cover: 'کاور', heal: 'هیلینگ', chl: 'کاستومایز هیلینگ', none: 'بدون کاور و هیلینگ' };
+const baseCoverLabel = ht => BASE_COVER_LBL[ht] || 'کاور';
 function cleanSessionHealing(ses) { if (!ses || typeof ses !== 'object') return;
   if (Array.isArray(ses.hlk)) { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {};
     ses.hlk = [...new Set(ses.hlk.map(String))].filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && isHealingCover(imp[k].ht)).slice(0, 40); ses.hl = ses.hlk.length; return; }
   if (ses.hl == null || ses.hl === '') delete ses.hl; else ses.hl = td1HlN(ses.hl); }
+/* td4 #4 (owner, 2026-12-21): a plan with «هزینه هیلینگ» not ticked (imp.ip.hlc '0') charges no healing: a session sent with healings anyway (an older
+   page, a session queued offline) is recorded with none, and n × the plan's healing tariff (n = the bases the server itself finds ticked with a healing
+   cover) comes off the amount the page added them to. When that page also took the cash discount off them, its rounding cannot be undone exactly here:
+   the save is refused (nothing recorded; the page keeps its draft) and a refreshed page sends the session without healing. '1' and no mark keep the
+   rules above. Returns an error to send back, or null. */
+const HL_REFRESH = 'صفحه را تازه کنید و دوباره ثبت کنید.';
+async function dropUnchargedHealing(db, o, req) { const ses = req && req.session; if (!o || !ses || typeof ses !== 'object') return null;
+  const d = parse(o.data, {}) || {}; if (String(((((d.s || {}).imp) || {}).ip || {}).hlc) !== '0') return null;
+  const c = { hl: ses.hl, hlk: ses.hlk, imp: ses.imp }; cleanSessionHealing(c); const n = c.hl == null || c.hl === '' ? 0 : td1HlN(c.hl);
+  if (!n) { ses.hl = 0; ses.hlk = []; return null; }
+  if (Number(req.cq) > 0 || j1DiscOn(d, Number(o.total) || 0)) return { ok: false, error: HL_REFRESH };
+  const a = healingUnitPrices({ sessions: [Object.assign({}, c, { rh: ses.rh })] }, await td1HlP(db, d)).reduce((t, x) => t + x, 0), v = /* re-implant: a healing charged at half, as on the invoice and the return */ Math.round(Number(toEnD(String(req.actual == null ? '' : req.actual))));
+  ses.hl = 0; ses.hlk = []; if (a > 0 && req.actual !== '' && req.actual != null && Number.isFinite(v)) req.actual = Math.max(0, v - a); return null; }
+/* td4: once a surgery session has recorded healing for the plan, its «هزینه هیلینگ» mark (imp.ip.hlc) stays: changing it would move the healing between
+   the plan total and the surgery day again (and a return already given back would be credited twice). save / confirm / toConsult / undecided */
+const HL_MARK_LOCKED = 'برای این بیمار در روز جراحی هیلینگ ثبت شده است؛ تیک «هزینه هیلینگ» طرح دیگر عوض نمی‌شود.';
+const healingMarkOf = d => { const v = String(((((d || {}).s || {}).imp || {}).ip || {}).hlc == null ? '' : d.s.imp.ip.hlc); return v === '1' || v === '0' ? v : ''; };
+async function healingMarkGuard(db, req) { const rec = req && req.record; if (!rec || !rec.id || !rec.data || typeof rec.data !== 'object') return null;
+  const o = await getRow(db, String(rec.id)); if (!o) return null; const sg = parse(o.surg, null);
+  if (!sg || !(sg.sessions || []).some(x => x && x.hl != null && x.hl !== '' && td1HlN(x.hl) > 0)) return null;
+  return healingMarkOf(parse(o.data, {}) || {}) === healingMarkOf(rec.data) ? null : { ok: false, error: HL_MARK_LOCKED }; }
 /* td3 (owner, 2026-12-20): a return is recorded once the surgery cost is in the file (the surgery finished or stopped; not during a surgery course) —
    before that the healings are not owed yet, so taking them off would leave the file in credit */
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);

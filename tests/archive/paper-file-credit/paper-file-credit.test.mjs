@@ -9,7 +9,8 @@ const L = (price = 10000000) => [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day:
 const pay = a => [{ id: 'p' + uuid().slice(0, 12), amount: a, day: yd, meth: 'cash', note: '' }];
 const mkWith = h => (name, extra, lines, pays) => h.call('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: Object.assign({ v6: 1, name, phone: '0913' + String(1000000 + Math.floor(Math.random() * 8999999)), nid: '', age: '40', city: 'یزد', doc: 'دکتر نمونه', pfile: '', lines, pays, disc: {}, settled: false, rem: '' }, extra) });
 const balWith = sql => id => { const o = sql(`select total, data from plans where id='${id}'`)[0], a = JSON.parse(o.data).arc, paid = sql(`select coalesce(sum(amount),0) s from pays where plan='${id}' and st='ok'`)[0].s; return { total: o.total, paid, credit: Math.max(0, paid - o.total), rest: o.total - paid, vt: a.vt, imp: a.imp, over: a.over || 0, net: a.net } };
-const NEW = process.env.WORKER, OLD = process.env.OLD;
+// the old bundle (sanitized m41) is not in the repository: OLD if that file exists, else the laptop copy in claude-code-kit/work/m41
+const OLD = [process.env.OLD, path.join(os.homedir(), 'Desktop/implant-cowork/claude-code-kit/work/m41/m41-clean.mjs')].find(f => f && fs.existsSync(f)), NEW = process.env.WORKER;
 try {
   // ---- new rule
   const h = await start(), mk = mkWith(h), bal = balWith(h.sql);
@@ -28,7 +29,7 @@ try {
   // a later payment on a credit file keeps the credit growing, an edit keeps the rule
   h.stop();
   // ---- migration: files stored by the old bundle
-  if (!OLD) { ok(false, 'OLD bundle not given — migration not tested'); }
+  if (!OLD) { ok(false, 'OLD bundle not found (OLD=' + process.env.OLD + ') — migration not tested'); }
   else {
     process.env.WORKER = OLD; const before = new Set(fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('au-')));
     const h1 = await start(), mk1 = mkWith(h1), bal1 = balWith(h1.sql);

@@ -43,7 +43,7 @@ try {
   await p.click('#srOk'); await W(3500);
   const ss = (SG(id).sessions || [])[0] || {};
   /* merge with rcp1: the page prices with the plan's money keys and sends pm — its actual cost is stored as sent (audit2 #1 only for older pages) */
-  ok(JSON.stringify(ss.oth) === JSON.stringify([{ t: 'فرنکتومی', amt: 1500000 }, { t: 'برداشتن کیست', amt: 200000 }]) && ss.imp && ss.imp.LL5 && ss.imp.LL5.rs === 'fail' && ss.imp.LL5.rep === 0 && SG(id).actual === base[0], 'stored: session.oth, the failed implant, and the actual cost', [ss.oth, ss.imp && ss.imp.LL5, SG(id).actual, base, await p.evaluate(() => document.getElementById('srMsg').textContent)]);
+  ok(JSON.stringify(ss.oth) === JSON.stringify([{ t: 'فرنکتومی', amt: 1500000, u: 1 }, { t: 'برداشتن کیست', amt: 200000, u: 1 }]) /* td4 #5: new rows carry the unit mark */ && ss.imp && ss.imp.LL5 && ss.imp.LL5.rs === 'fail' && ss.imp.LL5.rep === 0 && SG(id).actual === base[0], 'stored: session.oth, the failed implant, and the actual cost', [ss.oth, ss.imp && ss.imp.LL5, SG(id).actual, base, await p.evaluate(() => document.getElementById('srMsg').textContent)]);
   ok(await p.evaluate(i => !localStorage.getItem('implantSurgOth:' + i), id), 'the draft of «سایر درمان‌ها» is cleared after saving');
   const mv = h.sql(`select delta, note from inv_moves where refName='بیمار جراحی'`); ok(mv.filter(x => /LL5/.test(x.note)).length === mv.filter(x => /UR6/.test(x.note)).length && !mv.some(x => /فیکسچر دوم/.test(x.note)), 'stock: the failed, removed implant uses the same items as a normal one, no second fixture (existing rule)', mv);
   ok(!h.tasks(id).some(t => t.kind === 'uncover' && /LL5/.test(t.info || '')), 'no uncovering is planned for the removed implant (existing rule)', h.tasks(id).filter(t => t.kind === 'uncover'));
@@ -53,7 +53,7 @@ try {
   await p.click('[data-m31oth]'); await W(400); await p.fill('[data-m31on="0"]', 'پانسمان'); await W(200);
   ok(await p.evaluate(i => /پانسمان/.test(localStorage.getItem('implantSurgOth:' + i) || ''), id2), 'typed rows are kept as a draft in this browser');
   await p.evaluate(() => { document.getElementById('sg_fin').checked = false; return surgSave(document.createElement('button')) }); await W(600); ok(await p.evaluate(() => !document.getElementById('sgRev').hidden && /پانسمان — بدون مبلغ/.test(document.getElementById('srBody').innerText)), 'a session with only «سایر درمان‌ها» can be reviewed', await p.evaluate(() => document.getElementById('sgMsg').textContent));
-  await p.click('#srOk'); await W(3500); const s2 = (SG(id2).sessions || [])[0] || {}; ok(JSON.stringify(s2.oth) === JSON.stringify([{ t: 'پانسمان', amt: 0 }]), 'and saved', [s2.oth, await p.evaluate(() => document.getElementById('srMsg').textContent)]);
+  await p.click('#srOk'); await W(3500); const s2 = (SG(id2).sessions || [])[0] || {}; ok(JSON.stringify(s2.oth) === JSON.stringify([{ t: 'پانسمان', amt: 0, u: 1 }]), 'and saved', [s2.oth, await p.evaluate(() => document.getElementById('srMsg').textContent)]);
   ok(p.PE.length === 0, 'surgery: no page errors', p.PE);
   // ---- patient file (reception) shows it
   const q = await login('staff'); await q.fill('#rS', 'بیمار جراحی'); await W(600); await q.click('#rSRes [data-file]'); await W(2500);

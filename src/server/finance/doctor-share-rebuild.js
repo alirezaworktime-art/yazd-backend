@@ -6,7 +6,7 @@ async function td1Reshare(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'این کار با مدیر است.' };
   const run = req.op === 'run', by = tcut(req.by, 60) || 'مدیر'; await finInit(db); await xl3Init(db);
   const { results } = await db.prepare("SELECT id FROM plans WHERE surg IS NOT NULL AND json_valid(surg) AND json_array_length(json_extract(surg,'$.sessions'))>0").all();
-  const key = L => (L || []).filter(l => l && Number(l.qty) > 0).map(l => [l.svc, l.payee || '', Number(l.qty), l.price === undefined || l.price === null || l.price === '' ? (SP[l.svc] || 0) : Number(String(l.price).replace(/[^0-9]/g, ''))].join('|')) /* td1 #15: a count or plan-tariff change is a change too */.sort().join(';');
+  const key = L => (L || []).filter(l => l && Number(l.qty) > 0).map(l => [l.svc, l.payee || '', l.sp || '' /* td4 #8 */, Number(l.qty), l.price === undefined || l.price === null || l.price === '' ? (SP[l.svc] || 0) : Number(String(l.price).replace(/[^0-9]/g, ''))].join('|')) /* td1 #15: a count or plan-tariff change is a change too */.sort().join(';');
   const SP = Object.fromEntries(((await db.prepare('SELECT id, price FROM fin_svc').all()).results || []).map(x => [x.id, Number(x.price) || 0])); /* a line without a plan tariff = the list price */
   const out = { ok: true, plans: results.length, days: 0, same: 0, change: 0, human: 0, done: 0, failed: 0 };
   for (const { id } of results) { const o = await getRow(db, id); const sg = parse(o && o.surg, null) || {};
@@ -18,7 +18,7 @@ async function td1Reshare(db, req, role) {
       const auto = ex.find(v => v.by === 'خودکار'), pe = (await db.prepare("SELECT id FROM fin_payee WHERE active=1 AND kind='clinic'").all()).results, cl = pe.length ? pe[0].id : '';
       const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl })));
       /* td2 #8: an automatic invoice of surgery services of a plan with the cash discount, recorded without it, is a change too */
-      const cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && l.name !== TD2_HL() && Number(l.amt) > 0) && await td2CdPlan(db, id));
+      const CK = await clinicIncomeKeys(db, id), cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && !td2HlLine(l, CK) && Number(l.amt) > 0) && await td2CdPlan(db, id));
       if (auto && key(parse(auto.lines, [])) === want && !cdMiss) { out.same++; continue; }
       out.change++; if (!run) continue;
       try { await xlAuto(db, id, day, by, false, null, true); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
@@ -37,4 +37,3 @@ async function td1ReshareAuto(db) { if (TD1_RS_AUTO) return; TD1_RS_AUTO = true;
     await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'done', days: r.days, same: r.same, change: r.change, done: r.done, human: r.human, failed: r.failed }))]);
     console.log('td1 reshare auto: days', r.days, 'changed', r.done, 'manual kept', r.human, 'failed', r.failed); } catch (e) { TD1_RS_AUTO = false; TD1_RS_SCHED = false; console.error('td1 reshare auto (tried again on the next request)', e && e.message); } }
 let TD1_RS_SCHED = false; /* a database with no automatic invoice yet (a new or test database) has nothing to rebuild: it is marked at once */
-

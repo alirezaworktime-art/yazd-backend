@@ -2,7 +2,7 @@
 const ARC3_SEC = /^[a-z0-9_]{1,16}$/i;
 function arc3Names(o) { const r = {}; if (o && typeof o === 'object' && !Array.isArray(o)) Object.keys(o).slice(0, 40).forEach(k => { if (ARC3_SEC.test(k) && typeof o[k] === 'string' && o[k].trim()) r[k] = tcut(o[k], 80); }); return r; }
 function arc3Imp(m) { m = m && typeof m === 'object' ? m : {};
-  return { b: tcut(m.b, 60) || '', sys: tcut(m.sys, 60) || '', g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(m.g) ? m.g : '', d: tcut(fxNum(m.d), 8) || '', l: tcut(fxNum(m.l), 8) || '', ht: ['cover', 'heal', 'chl'].includes(m.ht) ? m.ht : '', hs: tcut(m.hs, 12) || '', rs: tcut(m.rs, 12) || 'new', note: tcut(m.note, 120) || 'پرونده‌ی کاغذی' }; }
+  return { b: tcut(m.b, 60) || '', sys: tcut(m.sys, 60) || '', g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(m.g) ? m.g : '', d: tcut(fxNum(m.d), 8) || '', l: tcut(fxNum(m.l), 8) || '', ht: ['cover', 'heal', 'chl', 'none'].includes(m.ht) ? m.ht : '' /* td4: «بدون کاور و هیلینگ» kept */, hs: tcut(m.hs, 12) || '', rs: tcut(m.rs, 12) || 'new', note: tcut(m.note, 120) || 'پرونده‌ی کاغذی' }; }
 /* null = old client (sessions built from the implant rows); an array (maybe empty) = the sessions as entered; {error} = refused */
 function arc3Ses(a, td, now, hdoc) {
   if (!Array.isArray(a.ses)) return null;

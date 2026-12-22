@@ -61,7 +61,7 @@ async function mrInv(db, q) {
 MR.svcrev = async (db, q) => {
   const S = {}, D = {};
   (await mrInv(db, q)).forEach(x => (parse(x.lines, []) || []).forEach(l => { const amt = Number(l.amt) || 0, fee = Number(l.feeNet != null ? l.feeNet : l.fee) || 0;
-    mrAdd(S, l.name || l.svc || 'نامشخص', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); mrAdd(D, l.pname || 'کلینیک', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); }));
+    mrAdd(S, l.name || l.svc || 'نامشخص', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); mrAdd(D, (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8: a clinic-income line is its doctor's */, { qty: Number(l.qty) || 0, amt, fee, n: 1 }); }));
   return { rows: Object.values(S), byDoc: Object.values(D) };
 };
 MR.disc = async (db, q) => {

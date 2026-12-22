@@ -1,5 +1,6 @@
 // multi-patient-drafts.ui.test.mjs: surgery cartable — several patients open in the bar (like the consultant, m57a), and nothing typed on the surgery sheet is ever lost
-// (leaving, switching patient, the top tiles, a reload, another day); saving clears the draft and the tab; the amounts are those of a normal save.
+// (switching patient in the bar, a reload, another day); leaving by a tile or closing a tab asks «آیا تغییرات ذخیره شوند؟» (td4: انصراف stays, خیر deletes the draft);
+// saving clears the draft and the tab; the amounts are those of a normal save.
 // Run: WORKER=<bundle> node multi-patient-drafts.ui.test.mjs
 import { h, A, W, chromium } from '../../harness/browser/page-probe.mjs'; import { uuid } from '../../harness/audit/A.mjs';
 let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
@@ -52,10 +53,13 @@ try {
   same(s, 'A comes back exactly as left: tooth, fixture, open table, surgeon, assistant, «سایر خدمات» and amount, suture, ticks');
   await p.click('.m57t [data-m57o="' + idB + '"]'); await W(1600); s = await p.evaluate(() => ({ id: SURG.id, ll5: !!SURG.s.imp.sel.LL5, d: (SURG.imp.LL5 || {}).d }));
   ok(s.id === idB && s.ll5 && s.d === '3.7', 'switching straight from A to B keeps what was done on B a moment before', s);
-  // ---- the top tiles (the cartable exit the owner hit): no question, nothing dropped
+  // ---- the top tiles: td4 (owner, 2026-12-21) — leaving asks «آیا تغییرات ذخیره شوند؟» بله / خیر / انصراف; «انصراف» stays and keeps everything
   await p.click('.m57t [data-m57o="' + idA + '"]'); await W(1500); await p.evaluate(() => { SURG.dirty = true; document.getElementById('sg_by').value = 'دکتر نمونه' });
   const tile = await p.evaluate(() => { const t = [...document.querySelectorAll('#tiles .htile[data-tile]')].find(x => x.offsetParent !== null && !x.matches('[data-tile="m1more"]')); if (t) t.click(); return t ? t.dataset.tile : '' }); await W(900);
-  ok(await p.evaluate(() => { const m = document.getElementById('m4Sh'); return !m || m.hidden }) && await p.evaluate(i => !!localStorage.getItem(SGDK(i)), idA), 'a top tile leaves without «تغییرات ذخیره شوند؟» and the draft stays', tile);
+  const ask0 = await p.evaluate(() => { const m = document.getElementById('m4Sh'); return m && !m.hidden ? m.innerText : '' });
+  ok(/آیا تغییرات ذخیره شوند؟/.test(ask0) && /بله/.test(ask0) && /خیر/.test(ask0) && /انصراف/.test(ask0), 'a top tile asks «آیا تغییرات ذخیره شوند؟» بله / خیر / انصراف', [tile, ask0]);
+  await p.click('#m4Sh [data-m4a="back"]'); await W(500); await p.evaluate(() => sgDraftSave());
+  ok(await p.evaluate(() => !document.getElementById('viewSurg').hidden && SURG.dirty) && await p.evaluate(i => !!localStorage.getItem(SGDK(i)), idA), '«انصراف»: the sheet stays open with its work, the draft stays', '');
   // ---- reload: the bar and the work survive
   await p.reload(); await W(3500); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); await toQueue(p);
   if (await p.evaluate(() => !document.getElementById('viewLogin').hidden)) { await login(p, 'surgery'); await toQueue(p) }
@@ -66,12 +70,16 @@ try {
   await p.evaluate(i => { const k = SGDK(i), d = JSON.parse(localStorage.getItem(k)); d.d = '1400/01/01'; localStorage.setItem(k, JSON.stringify(d)); for (const kk of ['implantSurgOth:', 'implantSurgSut:']) { const v = JSON.parse(localStorage.getItem(kk + i) || 'null'); if (v) { v.d = '1400/01/01'; localStorage.setItem(kk + i, JSON.stringify(v)) } } }, idA);
   await p.click('.m57t [data-m57o="' + idA + '"]'); await W(1600); same(await state(p), 'a draft from an earlier day comes back too');
   ok(/۱۴۰۰\/۰۱\/۰۱|1400\/01\/01/.test(await p.evaluate(() => document.getElementById('toast').textContent)), 'the message says which day the work is from', await p.evaluate(() => document.getElementById('toast').textContent));
-  // ---- closing a tab keeps the draft (asks first)
+  // ---- closing a tab with work asks the same question; «انصراف» keeps the tab, «خیر» deletes the device draft (td4: the file stays as last saved)
   await p.click('.m57t [data-m57c="' + idB + '"]'); await W(500); const ask = await p.evaluate(() => [...document.querySelectorAll('.sheet:not([hidden])')].map(x => x.innerText).join(' ').slice(0, 200));
-  ok(/روی این دستگاه می‌ماند/.test(ask), 'closing a tab with work asks; the work stays on the device', ask);
-  await p.evaluate(() => { const y = [...document.querySelectorAll('.sheet:not([hidden]) button')].find(x => x.textContent.trim() === 'بله'); if (y) y.click() }); await W(500);
-  B = await bar(p); ok(B && B.tabs.length === 1 && await p.evaluate(i => !!localStorage.getItem(SGDK(i)), idB), 'B left the bar; its draft is still on the device', B);
-  await toQueue(p); await qopen(p, NM[1]); s = await p.evaluate(() => ({ id: SURG.id, ll5: !!SURG.s.imp.sel.LL5 })); ok(s.id === idB && s.ll5, 'opening B again from the cartable brings its work back', s);
+  ok(/آیا تغییرات ذخیره شوند؟/.test(ask) && /بیمار دوم/.test(ask), 'closing a tab with work asks «آیا تغییرات ذخیره شوند؟» (the patient named)', ask);
+  await p.click('#m4Sh [data-m4a="back"]'); await W(400); B = await bar(p);
+  ok(B && B.tabs.length === 2 && await p.evaluate(i => !!localStorage.getItem(SGDK(i)), idB), '«انصراف»: B stays in the bar with its draft', B);
+  await p.click('.m57t [data-m57c="' + idB + '"]'); await W(500); await p.click('#m4Sh [data-m4a="drop"]'); await W(500);
+  B = await bar(p); ok(B && B.tabs.length === 1 && await p.evaluate(i => !localStorage.getItem(SGDK(i)), idB), '«خیر»: B left the bar and its device draft is deleted', B);
+  /* A (on screen, with work) is left by the bar's «+ بیمار دیگر»: switching patient keeps A's draft without a question */
+  await p.click('[data-m57q]'); await W(700); await qopen(p, NM[1]); s = await p.evaluate(() => ({ id: SURG.id, ll5: !!SURG.s.imp.sel.LL5 })); ok(s.id === idB && !s.ll5, 'opening B again: the sheet as last saved (the dropped work does not come back)', s);
+  await p.evaluate(() => { SURG.s.imp.sel.LL5 = true; SURG.imp.LL5 = { b: 'JD', sys: '', g: 'ko', d: '3.7', l: '8', ht: 'heal', hs: '', rs: 'new' }; SURG.dirty = true; renderImps() }); await W(100);
   // ---- a session recorded elsewhere in between: the old draft (and its side drafts) are dropped, not mixed into the next session
   await p.click('[data-m57q]'); await W(700); await p.evaluate(i => { const k = SGDK(i), d = JSON.parse(localStorage.getItem(k)); d.n = 5; localStorage.setItem(k, JSON.stringify(d)); localStorage.setItem('implantSurgOth:' + i, JSON.stringify({ d: '1400/01/01', oth: [{ t: 'کهنه', amt: '1' }] })) }, idB);
   await p.click('.m57t [data-m57o="' + idB + '"]'); await W(1500); s = await p.evaluate(i => ({ ll5: !!SURG.s.imp.sel.LL5, oth: SURG.oth, side: localStorage.getItem('implantSurgOth:' + i) }), idB);
@@ -85,7 +93,7 @@ try {
   const exp = await p.evaluate(() => { const a0 = surgActual(SURG.rec, SGP.all); return { actual: (typeof discOn === 'function' && discOn(SURG.rec)) ? a0 - discAmt(SURG.rec, a0) : a0, planned: planTotal(SURG.rec), a0, noOth: surgActual(SURG.rec, SGP.all.map(x => Object.assign({}, x, { oth: undefined }))) } });
   await p.click('#srOk'); await W(3500);
   const G = SG(idA), ss = (G.sessions || [])[0] || {};
-  ok(ss.by === 'دکتر نمونه' && ss.tmp === 1 && !G.finished && ss.imp && ss.imp.LL4 && ss.imp.LL4.d === '4.3' && (ss.s.imp.sel.LL4 || (Array.isArray(ss.s.imp.sel) && ss.s.imp.sel.includes('LL4'))) && JSON.stringify(ss.oth) === JSON.stringify([{ t: 'پانسمان ویژه', amt: 300000 }]) && !(ss.fu || []).includes('week') && ss.sut === 'abs', 'stored session = what was typed before all the leaving and coming back', ss);
+  ok(ss.by === 'دکتر نمونه' && ss.tmp === 1 && !G.finished && ss.imp && ss.imp.LL4 && ss.imp.LL4.d === '4.3' && (ss.s.imp.sel.LL4 || (Array.isArray(ss.s.imp.sel) && ss.s.imp.sel.includes('LL4'))) && JSON.stringify(ss.oth) === JSON.stringify([{ t: 'پانسمان ویژه', amt: 300000, u: 1 }]) /* td4 #5 */ && !(ss.fu || []).includes('week') && ss.sut === 'abs', 'stored session = what was typed before all the leaving and coming back', ss);
   const tot = Number(h.sql(`select total from plans where id='${idA}'`)[0].total);
   ok(G.actual === exp.actual && G.planned === (tot > 0 ? tot : exp.planned) && exp.a0 - exp.noOth === 300000, 'money: actual exactly as the page computes for a normal save, planned = the plan total (server rule); «سایر خدمات» adds exactly its amount', [G.actual, G.planned, tot, exp]);
   B = await bar(p); s = await p.evaluate(i => ['implantSurgDraft:', 'implantSurgOth:', 'implantSurgSut:', 'implantSurgOthX:'].filter(k => localStorage.getItem(k + i)), idA);

@@ -84,7 +84,7 @@ async function surgSave0(db, req) {
     const fp = x => { const S = (x && x.s && typeof x.s === 'object') ? x.s : {}, w = Object.keys(S).sort().map(id => { const y = S[id] || {}; const u = on(y.sel).concat(on(y.isel)).sort(); const jc = y.jc && typeof y.jc === 'object' ? Object.values(y.jc).filter(Boolean).join('') : ''; return u.length || jc ? id + ':' + u.join(',') + (jc ? '/' + jc : '') : ''; }).filter(Boolean);
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: TD1_DUP }; }
-  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso() }));
+  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ci: 1 })); /* td4: recorded by this server — billed in the clinic-income shape (sesNew) */
   const amt = v => { const n = Math.round(Number(toEnD(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = tcut(req.brand, 4);
   if (!Number.isFinite(sg.actual) || !Number.isFinite(sg.planned)) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' };
@@ -151,7 +151,7 @@ async function surgSave0(db, req) {
    All on X / overdenture = the number in each chosen chip («U:4»). */
 function sgUncAdj(d, sessions, cq) {
   const unc = uncNum(d && d.pay && d.pay.unc); if (!unc) return 0;
-  const done = (sessions || []).reduce((a, s) => a + uncoveryUnits(s && s.s), 0), plan = uncoveryUnits(d && d.s);
+  const done = (sessions || []).reduce((a, s) => a + sessionUncoveryUnits(s, s && s.s), 0), plan = uncoveryUnits(d && d.s);
   return Math.round((done - plan) * unc * (1 - (Number(cq) || 0) / 100));
 }
 const uncNum = v => { const x = Number(toEnD(v).replace(/[^\d.]/g, '')); return Number.isFinite(x) ? x : 0; };
@@ -163,6 +163,12 @@ function uncoveryUnits(S, onlyTeeth) { let q = 0; if (!S || typeof S !== 'object
   const im = S.imp; if (im && typeof im === 'object') { const k = on(im.sel).filter(t => !onlyTeeth || onlyTeeth.includes(t)), jc = im.jc || {}; ['U', 'L'].forEach(j => { q += uncNum(jc[j]) || k.filter(t => new RegExp('^' + j + '[RL]\\d$').test(t)).length; }); }
   ['aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).forEach(k => { q += uncNum(String(k).split(':')[1]); }); });
   return q; }
+/* td4 (owner, 2026-12-21): a session saved with ucv: 1 has uncovery only on its cover bases — a base recorded with a healing, a custom healing or
+   neither (ses.imp[k].ht heal / chl / none) takes none. A session saved before (no ucv) keeps uncovery on every unit, as it was billed. */
+function sessionUncoveryUnits(ses, S, onlyTeeth) { const q = uncoveryUnits(S, onlyTeeth); if (!ses || !Number(ses.ucv) || !S || typeof S !== 'object') return q;
+  const im = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
+  let free = 0; ['imp', 'aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).filter(k => /^[UL][RL]\d$/.test(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))).forEach(k => { const m = im[k]; if (m && m.ht && m.ht !== 'cover') free++; }); });
+  return Math.max(0, q - free); }
 /* audit2 M1 review: how far reception's recount at settlement may move an estimated surgery cost — only what the surgery login could not see: the uncover
    fee of the plan's units (= minus sgUncAdj with no session), the general discount and the guide, plus 1,000,000 for the page's rounding of the cash
    discount to the million */
