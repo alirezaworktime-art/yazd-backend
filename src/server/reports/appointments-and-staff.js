@@ -42,6 +42,6 @@ async function mgrReport(db, req) {
   const f = req.f && typeof req.f === 'object' ? { doc: tcut(req.f.doc, 80), brand: ['ir', 'ko', 'it', 'sw', 'rt'].includes(req.f.brand) ? req.f.brand : '' } : {};
   const p = req.p && typeof req.p === 'object' ? { g: tcut(req.p.g, 10) } : {};
   const r = await MR[kind](db, { from, to, f, p }); if (r && r.ok === false) return r;
-  const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued'`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();
+  const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued' AND json_valid(data) AND typeof(id)<>''`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();
   return Object.assign({ ok: true, kind, from, to, today: td, docs }, r);
 }
