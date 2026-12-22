@@ -1,6 +1,6 @@
 // page-request-savings.ui.test.mjs (page + server, a made-up clinic of some 300 files): the page does not ask, send or draw the same thing twice,
 // and what it shows stays as fresh as before while somebody else writes.
-// live poll: a change that is not on this screen costs a short answer; the booked-visits list still gets it; a slow answer is used, not thrown away
+// live poll: a change that is not on this screen costs a short answer; the booked-visits list still gets it; a slow answer is used, not thrown away, but does not hold up background work
 // surgery sheet: one «get» per opening, the stock list only when it changed · accountant: one list of files after a reload · archive: one «get» per file
 // reception tiles: «صف من» is counted once per draw · section search draws only the open section without a limit · surgery day: today's sessions once at login
 import { createRequire } from 'node:module'; import { DatabaseSync } from 'node:sqlite';
@@ -90,6 +90,10 @@ try {
   { const { c, p, RQ } = await login('staff'); await until(() => poke(p, () => QITEMS.length > 20)); let slow = 0;
     await p.route(h.url, async r => { if (/"action":"queue"/.test(r.request().postData() || '')) { slow++; await W(5500) } await r.continue().catch(() => { }) });
     const id = await h.add('بیمار روی خط کند'); ok(await until(() => poke(p, id => QITEMS.some(x => x.id === id), id), 14000), 'an answer that takes 5.5 s is used: the new patient is on the screen', { slow, live: await poke(p, () => $('rLive').textContent) });
+    /* background work (a plan on its way, the images of an open sheet) does not wait for the whole slow poll */
+    await p.unroute(h.url); await p.route(h.url, async r => { if (/"action":"queue"/.test(r.request().postData() || '')) await W(10000); await r.continue().catch(() => { }) }); await visit(id, 'بیمار روی خط کند', 60);
+    await until(() => poke(p, () => !!RQ.cur && RQ.cur.prio === 'poll' && Date.now() - RQ.cur.at < 1000)); const t = await poke(p, async id => { const t0 = Date.now(); await api('get', { id }, { prio: 'bg' }); return Date.now() - t0 }, id);
+    ok(t < 6500, 'a background read behind a poll that hangs starts after 4 s at the latest', t);
     await c.close() }
 
   /* ---- surgery ---- */
@@ -113,6 +117,9 @@ try {
     /* a session recorded on this page is in the list at once */
     await poke(p, id => { window.__s = api('ping') }, 0); k = RQ.length; await poke(p, async ([id, q]) => { await m42d.load(true); await api('surgSave', JSON.parse(q)); show('surg'); show('queue') }, [f, (() => { const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(A.REC.queueAdd[0].req.id).join(f)); delete q.action; delete q.password; q.sendId = A.uuid(); q.session.at = new Date().toISOString(); return JSON.stringify(q) })()]);
     ok(await until(() => poke(p, () => $('m42dBox').textContent.includes('بیمار برگه')), 5000), 'a session recorded a moment after the list was read is in «جلسه‌های امروز» at once', await poke(p, () => $('m42dBox').textContent.slice(0, 200)));
+    /* a list that cannot be read: a forced read asks again at once, the live polls do not ask every 3 s */
+    { let n = 0; await W(1000); /* the read 400 ms after show('queue') */ await p.route(h.url, async r => { if (/"action":"surgEditList"/.test(r.request().postData() || '')) { n++; return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":false,"error":"x"}' }) } await r.continue().catch(() => { }) });
+      await poke(p, async () => { m42d.state().t = 0; await m42d.load(true); await m42d.load(true) }); const n1 = n; await W(8000); ok(n1 === 2 && n === 2, 'after a failed read: asked again when forced, not with every poll', { n1, n }); await p.unroute(h.url) }
     await c.close() }
 
   /* ---- accountant ---- */
