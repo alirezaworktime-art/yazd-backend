@@ -8,10 +8,11 @@ async function prosSet__0(db, req) {
   if (!pr2Path(pr.type).includes(st)) return { ok: false, error: 'این مرحله در مسیر «' + PR2_TL[pr.type] + '» نیست.' };
   if (pr.stage === st && !req.note && !req.rep) return { ok: true, pros: pr };
   if (pr.stage !== st) { delete pr.wait; if (st !== 'lab') delete pr.after; }
-  if (st === 'done' && pr.repair) { pr.repairs = (pr.repairs || []).concat([Object.assign({}, pr.repair, { end: nowIso(), res: 'lab' })]).slice(-10); delete pr.repair; }
-  const pv = pr.stage; pr.stage = st; pr.at = nowIso(); m61Up(pr, pv); pr.log.push(Object.assign({ k: st, at: pr.at, by: tcut(req.by, 60), note: tcut(req.note, 300) }, req.rep ? { rep: 1 } : {})); pr.log = pr.log.slice(-60);
+  const rep = st === 'done' && !!pr.repair; if (rep) { pr.repairs = (pr.repairs || []).concat([Object.assign({}, pr.repair, { end: nowIso(), res: 'lab' })]).slice(-10); delete pr.repair; }
+  const pv = pr.stage; pr.stage = st; pr.at = nowIso(); m61Up(pr, pv); const E = st === 'done' ? await pr2DoneOps(db, o, pr, rep) : null; pr.log.push(Object.assign({ k: st, at: pr.at, by: tcut(req.by, 60), note: [tcut(req.note, 300), E && E.txt].filter(Boolean).join(' · ') }, req.rep ? { rep: 1 } : {})); pr.log = pr.log.slice(-60);
   const ops = [db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db)];
   if (st === 'done') {
+    ops.push(...E.ops);
     ops.push(db.prepare(`UPDATE labs SET st='done', upd=? WHERE plan=? AND st NOT IN ('done','cancel')`).bind(nowIso(), o.id), lbump(db));
     const has = await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(o.id).first();
     if (!has) ops.push(taskIns(db, o, 'recall', addMonths(6), 'چکاپ ۶ ماهه بعد از تحویل پروتز'));

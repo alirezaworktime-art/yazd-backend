@@ -119,9 +119,11 @@ async function m61(db, req, role) {
       if (dec !== 'stop' && pr.ts && typeof pr.ts === 'object') h.teeth.forEach(k => { delete pr.ts[k]; }); /* the failed teeth leave the stages */
       if (dec === 'pon') { pr.map = pr.map && typeof pr.map === 'object' ? pr.map : {}; h.teeth.forEach(k => { pr.map[k] = 'p'; }); (pr.fails || []).forEach(f => { if (f && f.cont && !f.end && (f.teeth || []).some(k => h.teeth.includes(k))) f.pon = 1; }); }
     }
+    /* the visit booked for this examination is over; other check-ups stay */
+    const CT = new Set((await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='reno' AND info='check' AND created>=?`).bind(o.id, String(h.at || '')).all()).results.map(x => x.id)), V = await pr2EndVisits(db, o.id, ['check'], a => CT.has(a.task) || String(a.created || '') >= String(h.at || ''));
     pr.hold = null; delete pr.hold; pr.holds = (pr.holds || []).concat([Object.assign({}, h, { end: now, dec, decBy: by })]).slice(-10);
-    pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'نظر جراح (' + by + '): ' + L[dec] + ' — دندان ' + h.teeth.join('، ') + (req.note ? ' — ' + tcut(req.note, 200) : '') }].concat(dec === 'pon' ? [{ k: pr.stage, at: now, by, note: 'دندان ' + h.teeth.join('، ') + ' در طرح پونتیک شد' }] : [])).slice(-80);
-    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='جراح معاینه کرد' WHERE plan=? AND kind='reno' AND info='check' AND done=0`).bind(now, o.id), bump(db)]);
+    pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'نظر جراح (' + by + '): ' + L[dec] + ' — دندان ' + h.teeth.join('، ') + (req.note ? ' — ' + tcut(req.note, 200) : '') + (V.txt ? ' · ' + V.txt : '') }].concat(dec === 'pon' ? [{ k: pr.stage, at: now, by, note: 'دندان ' + h.teeth.join('، ') + ' در طرح پونتیک شد' }] : [])).slice(-80);
+    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='جراح معاینه کرد' WHERE plan=? AND kind='reno' AND info='check' AND done=0`).bind(now, o.id), ...V.ops, bump(db)]);
     return warn ? { ok: true, dec, warn } : { ok: true, dec };
   }
   if (op === 'pon') {
