@@ -127,9 +127,12 @@ async function surgSave0(db, req) {
   let prW = null; /* the prosthesis record this session writes */
   { const pr0 = o.pros ? parse(o.pros, null) : null;
     if (pr0 && pr0.stage === 'fail' && impK.length /* audit2 #20: only an implant that stayed in */) { const t0 = pr2Type(pr0), s0 = pr2Path(t0)[0], at0 = nowIso();
-      pr0.fails = (pr0.fails || []).concat([Object.assign({}, pr0.fail || {}, { end: at0, res: 'reimp' })]).slice(-10); delete pr0.fail; delete pr0.prev; delete pr0.after; delete pr0.wait; pr0.redo = {};
+      /* some of the failed teeth placed: the others go on as an open failure of their own (not abutments; booking: p5AfterSurg) */
+      const f0 = Object.assign({}, pr0.fail || {}), back = (f0.teeth || []).some(k => impK.includes(k)) ? p5SplitFail(f0, impK) : null;
+      if (back) { Object.assign(f0, { cont: 1, stage: s0 }); (f0.teeth || []).forEach(k => { if (pr0.map && pr0.map[k]) { f0.map = Object.assign({}, f0.map, { [k]: pr0.map[k] }); delete pr0.map[k]; } }); }
+      pr0.fails = (pr0.fails || []).concat(back ? [f0] : [], [Object.assign(back || f0, { end: at0, res: 'reimp' })]).slice(-10); delete pr0.fail; delete pr0.prev; delete pr0.after; delete pr0.wait; pr0.redo = {};
       pr0.stage = s0; pr0.at = at0; pr0.ready = t0 === 'aox' && !Number(ses.unc) ? addMonths(4) : cov_ready(ses, req.brand); pr0.log = (pr0.log || []).concat([{ k: s0, at: at0, by: tcut(ses.by, 60), note: 'کاشت دوباره؛ مراحل پروتز از اول شروع شد' }]).slice(-80);
-      prW = pr0; ops.push(closeTasks(db, o.id, ['pfail'], 'کاشت دوباره انجام شد')); } }
+      prW = pr0; ops.push(...await p5PfailOps(db, o.id, pr0, back ? back.teeth : f0.teeth || [], 'کاشت دوباره انجام شد')); } }
   const gone = sgRemoved(sg, fin0); /* audit2 #20 */
   if (req.finish && !o.pros && gone.kept.length) prW = pr2Init(o, ses, cov_ready(ses, req.brand), ses.by, 'پایان جراحی؛ دوره‌ی جوش خوردن ایمپلنت');
   if (req.finish) { const e = await sgGoneOps(db, o, prW || (o.pros ? parse(o.pros, null) : null), gone.gone, ses.by, ses, false); ops.push(...e.ops); if (e.pr) prW = e.pr; }

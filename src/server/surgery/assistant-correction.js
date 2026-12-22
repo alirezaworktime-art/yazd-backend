@@ -41,6 +41,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   const cs = parse(cur.plan.surg, null) || {}, as = parse(A.plan.surg, null) || {}, bs = parse(B.plan.surg, null);
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
+  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
@@ -54,7 +55,15 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   const SKIP = ['sessions', 'actual', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false;
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (J(cs[k]) !== J(as[k]) || (k === 'm52d' && J(cs.waived) !== J(as.waived)) /* the discount is part of waived: the two stay together */)) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
-  const settle = cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
+  let moved = 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
+    for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
+    /* corrections made before fixd was kept: the rest of what the amount moved since this save is theirs, unless this session was corrected so too or the settlement counted it again */
+    { const c = sessionMarks(cs.sessions), a = sessionMarks(as.sessions), un = i => c[i] !== a[i] && !(cs.fixd || {})[i + 1], sum = x => Object.values(x || {}).reduce((t, v) => t + (Number(v) || 0), 0);
+      if (!un(n - 1) && ns.sessions.some((x, i) => un(i)) && J(cs.fx4ac) === J(as.fx4ac)) moved += (Number(cs.actual) || 0) - (Number(as.actual) || 0) - sum(cs.fixd) + sum(as.fixd); }
+    if (Object.keys(fd).length) ns.fixd = fd;
+    if (moved) { ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved); if (ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); } }
+  const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));
   /* follow-ups this session made that somebody booked or did since stay: their teeth are not put back in another work or in the hold */
@@ -81,19 +90,21 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
     /* the impressions this session put in the hold are open works again (their visits are set back above) */
     for (const x of (B.tasks || []).filter(x => x.kind === 'impr' && !inS(A, x.id) && !inS(cur, x.id))) { const c = Object.keys(x).filter(n => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)); ops.push(db.prepare(`INSERT OR IGNORE INTO tasks (${c.join(',')}) VALUES (${c.map(() => '?').join(',')})`).bind(...c.map(n => x[n] === undefined ? null : x[n]))); } }
   /* fixtures and parts of this session go back to the store */
-  { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), mine = D ? (A.moves || []).filter(x => !b0.has(x) && cm0.has(x)) : (cur.moves || []).filter(x => !b0.has(x)); let back = 0;
+  { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), fx = (await db.prepare("SELECT id FROM inv_moves WHERE ref=? AND type='use' AND note LIKE ?").bind(id, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط %').all()).results.map(r => r.id),
+      mine = [...new Set((A.moves || []).concat(fx))].filter(x => !b0.has(x) && cm0.has(x)); let back = 0; /* its own save and its corrections since (surgFix), not those of an earlier session */
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
       for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...invMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
     if (back) ops.push(invBump(db)); }
   ops.push(bump(db));
   await db.batch(ops);
+  if (D) await p5KeepBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
   if (D) return td1DropDone(db, id, n, oldSes, by, role);
   const B2 = await m42dSnap(db, id); /* the patient without this session, with what others did since: the new «before» */
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs /* td3 #12 */, cq: req.cq /* audit2 #1 */, pm: req.pm, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1 };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
-  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: as.actual, planned: as.planned, prs: as.prs, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SG_SRV]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
+  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SG_SRV]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     /* audit2 money W4: the session put back keeps its own save time (surgSave stamps a new one) — its key is part of every work id of the session
        (wkSK), so the persons' forms linked to its works still hold them (no false «gone» warning, no second bill) */
     if (rr && rr.ok !== false) await m42dKeepSaved(db, id, n, oldSes);
