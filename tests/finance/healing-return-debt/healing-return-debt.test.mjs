@@ -58,5 +58,20 @@ try {
   r = await ret(f.id, 1); ok(r.ok && r.amount === 1000000 && r.refund === 1000000, 'an older session: the price is read from that day’s invoice', r);
   const g = await operated('نمونه عودت ج', { ioh: '700,000' }, 1, 700000, (S, T) => T + 700000);
   r = await ret(g.id, 1); ok(r.ok && r.amount === 700000 && JSON.parse(row(g.id).data).s.imp.ip.ioh === '700,000', 'a plan with its own price keeps it', r);
+  // ---------- another extra cost after an earlier paid return: all of it is asked, less the open refund only
+  const fix = (id, delta, f) => { const s = sg(id), ses = JSON.parse(JSON.stringify(s.sessions[0])); if (f) f(ses); return h.call('manager', 'surgFix', { id, n: 1, session: ses, actual: s.actual + delta, by: 'مدیر', sendId: uuid() }) };
+  const unmark = id => { const s = sg(id); s.hlLog.forEach(x => delete x.off); h.sql(`update plans set surg='${JSON.stringify(s).replace(/'/g, "''")}' where id='${id}'`) };
+  const m = await operated('نمونه عودت چ', { ioh: '1,000,000', hlc: '1' }, 1, 0, (S, T) => T); await ret(m.id, 1); unmark(m.id);
+  r = await fix(m.id, 5000000); ok(r.ok && r.fx7net === 1000000 && sg(m.id).diff - sg(m.id).settledDiff === 4000000, 'an earlier paid return, then 5,000,000 more work: 1,000,000 netted once, 4,000,000 left', { r, sd: sg(m.id).settledDiff });
+  r = await h.call('staff', 'settleDone', { id: m.id, pays: cash(4000000), by: 'م', sendId: uuid() }); w = (await h.must('consultant', 'get', { id: m.id })).bal; ok(r.ok && w.rest === 0 && w.credit === 0 && row(m.id).settle === 'done', '… collected, and the file ends at 0', { r, w });
+  // ---------- a session cannot lose healings that were already returned
+  const p = await operated('نمونه عودت ح', { ioh: '3,000,000' }, 1, 3000000, S => S); await ret(p.id, 1); const none = x => { x.hl = 0; delete x.hlk };
+  r = await fix(p.id, -3000000, none); ok(!r.ok && row(p.id).settle === 'done' && sg(p.id).sessions[0].hl === 1, 'manager correction: fewer healings than returned is refused, nothing changes', r);
+  { const s = sg(p.id), x = JSON.parse(JSON.stringify(s.sessions[0])); none(x); r = await h.call('surgery', 'surgEdit', { id: p.id, n: 1, session: x, actual: s.actual - 3000000, planned: s.planned, finish: true, by: 'م', sendId: uuid() }); ok(!r.ok && J(sg(p.id), 1e6) === J(s, 1e6), 'same-day correction: refused too, nothing changes', r); }
+  r = await fix(p.id, 0); ok(r.ok && row(p.id).settle === 'done', 'a correction that keeps the healings is saved', r);
+  // ---------- an older session (no price in the plan) corrected after the settings changed: the price charged stays
+  await heal(1000000); const q = await operated('نمونه عودت خ', {}, 2, 2000000, (S, T) => T + 2000000); setIp(q.id, {}); await heal(1500000);
+  const s0 = J(sg(q.id), 1e6); r = await fix(q.id, 1000000); ok(!r.ok && J(sg(q.id), 1e6) === s0 && JSON.parse(row(q.id).data).s.imp.ip.ioh === '1000000', 'the page priced it at the new tariff: asked to refresh, the price charged is kept in the plan', r);
+  r = await fix(q.id, 0); ok(r.ok, 'sent again after the refresh: saved', r); r = await ret(q.id, 2); ok(r.ok && r.amount === 2000000 && r.refund === 2000000, 'the return gives back the 2,000,000 charged', r);
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
