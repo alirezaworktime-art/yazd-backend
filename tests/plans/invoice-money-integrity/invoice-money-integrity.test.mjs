@@ -322,7 +322,7 @@ try {
     ok(vd.ok && vd.auto === a.id && b.st === 'ok' && b1.length === 1 && b1[0].qty === 2 && b1[0].amt === w0.amt && b1[0].fee === w0.fee && amtOf(a.id).total === a0.total && live(id).length === 1,
       'R4 (b): voiding the form gives the day work back whole at its recorded ' + (w0 && w0.amt) + ' and share ' + (w0 && w0.fee) + ' (not the new tariff)', [vd, w0, b1, a0, amtOf(a.id)]);
   });
-  { const fs = await import('node:fs'), P = (process.env.FRONTEND || '') + '/src/app/scripts/finance/finance-panel.js', s = fs.existsSync(P) ? fs.readFileSync(P, 'utf8') : '', i = s.indexOf("api('finInvVoid'"), t = i < 0 ? '' : s.slice(i, i + 900);
+  { const fs = await import('node:fs'), { FE } = await import('../../harness/frontend-dir.mjs'), P = FE + '/src/app/scripts/finance/finance-panel.js', s = fs.existsSync(P) ? fs.readFileSync(P, 'utf8') : '', i = s.indexOf("api('finInvVoid'"), t = i < 0 ? '' : s.slice(i, i + 900);
     ok(t && /nf\(j\.autoTotal/.test(t) && /تومان/.test(t) && !/ریال/.test(t), 'R3: the void message shows the restored invoice in تومان, as the invoice list', t.slice(0, 300)); }
 
   /* ================= #4 reception / consultant edits ================= */
