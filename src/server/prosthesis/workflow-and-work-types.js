@@ -330,6 +330,11 @@ async function queueAdd(db, p, id) {
           db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), po.id, nowIso(), '', 'staff', 'ex1Next', 'plan', 'دوره‌ی درمان تازه آغاز شد', tcut('پرونده‌ی تازه ' + no.id, 300)), bump(db)]); } } } catch (e) { console.error('ex1 prev', e && e.message); } }
   return r;
 }
+/* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
+const typeChangeBy = (req, role) => tcut((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
+async function typeChangeDone(db, id, d, tc, now, role) {
+  await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', tcut(tc.detail, 300)).run();
+  if (tc.toIOnly) await pl11Clean(db, id); }
 async function queueUpdate(db, id, p, req, role) {
   p = cleanPatient(p);
   { const e = patErr(p); if (e) return { ok: false, error: e }; }
@@ -344,20 +349,20 @@ async function queueUpdate(db, id, p, req, role) {
   d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : tc ? tc.nx : {});
   d.note = p.note; d.med = p.med;
   let total = Number(o.total) || 0;
-  if (tc) { const ev = await j1EvOf(db, o.id, d); total = tc.total; j1Step(d, tc.old, total, now, ev); if (tc.parts) d.parts = tc.parts; d.h.typeBy = tcut((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60); d.h.typeAt = now; }
+  if (tc) { const ev = await j1EvOf(db, o.id, d); total = tc.total; j1Step(d, tc.old, total, now, ev); if (tc.parts) d.parts = tc.parts; d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; }
   const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=? WHERE id=? AND (queue=? OR ?) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, id, o.queue || '', W ? 0 : 1, Number(o.total) || 0).run();
   if (!r.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
-  if (tc) { await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', tcut(tc.detail, 300)).run(); if (tc.toIOnly) await pl11Clean(db, o.id); }
+  if (tc) { await typeChangeDone(db, o.id, d, tc, now, role); }
   await bump(db).run();
   try { const ph0 = String(((parse(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
   return tc ? { ok: true, total, was: tc.old, type: tc.nx } : { ok: true };
 }
 /* queueReopen — one definition with the patch layers, in the order they run: fix7e (inventory/079: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
    without surgery here), pros2 (the base), fix7a A11 (plans/064: after a reopen the still-open surgery appointments, past ones too, are closed). */
-async function queueReopen(db, id, p) {
+async function queueReopen(db, id, p, req, role) {
   /* fix7e */
   try { const o = await getRow(db, tcut(id, 60));
-    if (o && fx7aPOnly(o) && !(p && p.pOnly)) { const sg = parse(o.surg, null) || {}; const pr = parse(o.pros, null);
+    if (o && fx7aPOnly(o) && !(p && (p.pOnly || p.iOnly || p.oOnly))) { const sg = parse(o.surg, null) || {}; const pr = parse(o.pros, null);
       if (pr && pr.stage && !(sg.sessions || []).some(s => Object.keys(s.imp || {}).length)) p = Object.assign({}, p || {}, { pOnly: 1 }); } } catch (e) { console.error('fix7e reopen', e && e.message); }
   /* the base */
   p = cleanPatient(p);
@@ -368,10 +373,15 @@ async function queueReopen(db, id, p) {
   if (['waiting', 'reviewing', 'consult', 'consulting'].includes(q)) return { ok: false, error: 'این بیمار همین الان در کارتابل است.' };
   if (q === 'surgery' || q === 'surgdone' || q === 'surgpart') return { ok: false, error: 'طرح این بیمار در مرحله‌ی جراحی است؛ برای او طرح تازه بسازید.' };
   const d = parse(o.data, {}), now = nowIso(), ph0 = String((d.h || {}).phone || '');
-  d.h = Object.assign(d.h || {}, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, pOnly: p.pOnly, nophone: p.nophone ? 1 : 0, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 });
-  d.note = p.note; d.med = p.med; d.updatedAt = now;
-  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, updatedAt=?, queue='waiting', queuedAt=?, lost=NULL WHERE id=? AND (queue IS NULL OR queue IN ('','done','undecided','lost'))`).bind(p.name, p.nid, JSON.stringify(d), now, now, o.id).run();
+  /* a change of the treatment type in the same form is priced and written to the history as in queueUpdate */
+  const tc = treatmentTypeChange(o, d, p, req && req.type, await td1HlP(db, d)); if (tc && tc.error) return { ok: false, error: tc.error };
+  d.h = Object.assign(d.h || {}, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, tc ? tc.nx : {});
+  d.note = p.note; d.med = p.med;
+  let total = Number(o.total) || 0;
+  if (tc) { const ev = await j1EvOf(db, o.id, d); total = tc.total; j1Step(d, tc.old, total, now, ev); if (tc.parts) d.parts = tc.parts; d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; } else d.updatedAt = now;
+  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=?, queue='waiting', queuedAt=?, lost=NULL WHERE id=? AND (queue IS NULL OR queue IN ('','done','undecided','lost')) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, now, o.id, Number(o.total) || 0).run();
   if (!r.meta.changes) return { ok: false, error: 'وضعیت این بیمار همین حالا عوض شد؛ دوباره امتحان کنید.' };
+  if (tc) await typeChangeDone(db, o.id, d, tc, now, role);
   await db.batch([closeTasks(db, o.id, ['book', 'fol1', 'fol4', 'fol3', 'reno'], 'طرح بازنگری شد'), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay())]);
   await bump(db).run();
   const out = { ok: true, id: o.id };
