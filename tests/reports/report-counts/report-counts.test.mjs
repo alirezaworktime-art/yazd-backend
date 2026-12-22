@@ -66,16 +66,23 @@ try {
   ok((await rc(D)).length === 0, 'reconciliation: three fixtures for one tooth agree', await rc(D));
   { const m = h.sql(`select id from inv_moves where ref='${D}' and note like '%LR6%' and item in (select id from inv_items where kind='fix') order by at desc limit 1`)[0]; put('DELETE FROM inv_moves WHERE id=?', m.id); const r = await rc(D); ok(r.length === 1 && /^miss LR6/.test(r[0]), 'reconciliation: a stock row that is really missing is still shown', r) }
   /* ---- 7) paper file ---- */
-  { const day = dd(-44), P = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'کاغذی یک', phone: '09131234599', nid: '', age: '40', city: 'یزد', doc: 'دکتر نمونه', pfile: '', pays: [], disc: {}, settled: false, rem: '', open: false,
-      lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day, doc: 'دکتر نمونه', teeth: ['UR6'], n: 1, price: 10000000, imp: { UR6: { b: 'Root', d: '4', l: '10' } } }] } })).id;
+  { const day = dd(-44), arc = (id, day) => h.must('staff', 'fxArc', { id, by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'کاغذی یک', phone: '09131234599', nid: '', age: '40', city: 'یزد', doc: 'دکتر نمونه', pfile: '', pays: [], disc: {}, settled: false, rem: '', open: false,
+      lines: [{ id: 'l1aaaaaaaa', k: 'imp', day, doc: 'دکتر نمونه', teeth: ['UR6'], n: 1, price: 10000000, imp: { UR6: { b: 'Root', d: '4', l: '10' } } }] } }), P = (await arc('', day)).id;
     ok(h.sql(`select day from inv_moves where ref='${P}'`).map(x => x.day).join() === day, 'the stock use of the paper file is on its real day'); const td = h.today();
     ok((await rc(P, day, day)).length === 0 && (await rc(P, td, td)).length === 0 && (await inv('recon', day, day)).checked === 1, 'reconciliation: nothing for the paper file, on its day or today', [await rc(P, day, day), await rc(P, td, td)]);
     const F = await inv('fail', day, day), F2 = await inv('fail', td, td); ok(F.placed === 1 && F.rows[0].ref === P && !F2.rows.some(x => x.ref === P), 'failure report: placed on its real day', [F, F2.placed]);
-    const V = (await inv('pva', day, day)).rows; ok(V.length === 1 && V[0].ref === P && V[0].un === 1, 'planned / used: the paper file is on its real day', V) }
+    const V = (await inv('pva', day, day)).rows; ok(V.length === 1 && V[0].ref === P && V[0].un === 1, 'planned / used: the paper file is on its real day', V);
+    const d2 = dd(-20); await arc(P, d2); const R = [await rc(P, day, day), await rc(P, d2, d2), await rc(P, day, td)]; ok(J(R) === '[[],[],[]]', 'reconciliation: the day of the paper surgery corrected = nothing on the old or the new day', R) }
   /* ---- 8) a wrong brand corrected back ---- */
+  { const st = JSON.parse((h.sql("select v from kv where k='settings'")[0] || {}).v || '{}'); st.catalog = [{ b: 'IZEN', g: 'ko' }, { b: 'Straumann', g: 'sw' }]; put("INSERT OR REPLACE INTO kv (k,v,t) VALUES ('settings',?,0)", JSON.stringify(st)); }
   { const NF = 'بیمار ج', id = await mk(NF); await surg(id, NF); const ed = async imp => { const q = body(id, NF); Object.assign(q.session.imp.LR6, imp); await h.must('surgery', 'surgEdit', { ...q, n: 1 }) }, pv = async () => (await inv('pva', h.today(), h.today())).rows.find(x => x.ref === id);
     const p0 = await pv(); await ed({ b: 'Straumann', g: 'sw' }); const p1 = await pv(); await ed({}); const p2 = await pv();
     ok(p0.un === 2 && p0.items.length === 2, 'planned / used: two fixtures', p0); ok(p1.un === 2 && p1.items.length === 2 && J(p1.items) !== J(p0.items), 'planned / used: the edited brand is what is used now', p1);
-    ok(J(p2.ug) === J(p0.ug) && J(p2.mis) === J(p0.mis) && J([...p2.items].sort()) === J([...p0.items].sort()), 'planned / used: corrected back reads as at first', [p0, p2]) }
+    ok(J(p2.ug) === J(p0.ug) && J(p2.mis) === J(p0.mis) && J([...p2.items].sort()) === J([...p0.items].sort()), 'planned / used: corrected back reads as at first', [p0, p2]);
+    ok(J(p1.ug.sort()) === '["ko","sw"]' && p1.mis.includes('brand') && J(p2.ug) === '["ko"]' && !p2.mis.length, 'planned / used: the brand mismatch is shown while it is there and gone when corrected', [p1, p2]);
+    /* the manager corrects it days later: the report of the surgery's own day follows the record */
+    const NG = 'بیمار چ', g = await mk(NG), sd = h.today(); await surg(g, NG, { UR6: {}, LR6: { b: 'Straumann', g: 'sw' } }); const pg = async () => (await inv('pva', sd, sd)).rows.find(x => x.ref === g), g0 = await pg();
+    await h.travel(3); await h.must('manager', 'surgFix', { ...body(g, NG, { UR6: {}, LR6: {} }), n: 1, by: 'مدیر' }); const g1 = await pg();
+    ok(g0.mis.includes('brand') && g1.un === 2 && J(g1.ug) === '["ko"]' && !g1.mis.length, 'planned / used: a brand corrected after the period is not a mismatch of the period', [g0, g1]) }
 } catch (e) { bad++; console.log('ERR', e.stack.slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

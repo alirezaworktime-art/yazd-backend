@@ -277,9 +277,10 @@ R2.pva = async (db, C, q) => {
   const { rows: SS } = await i2Sessions(db, q.from, q.to), BY = {}, SG = {};
   SS.forEach(r => { SG[r.plan.id] = r.sg.sessions || []; const x = BY[r.plan.id] || (BY[r.plan.id] = { plan: r.plan, sg: r.sg, day: r.day, doc: r.s.by || '' }); if (r.day >= x.day) { x.day = r.day; x.doc = r.s.by || x.doc; } });
   const ids = Object.keys(BY), U = {};
-  for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type IN ('use','ret') AND day<=? AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(q.to, ...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
-  const rows = ids.map(id => { const x = BY[id], d = parse(x.plan.data, {}) || {}, pl = i2Planned(d), /* give-backs netted (invNet): a fixture that was corrected away is not «used» */
-      fx = invNet((U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ref => SG[ref] || null), un = fx.reduce((a, u) => a + u.n, 0);
+  for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type IN ('use','ret') AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
+  const rows = ids.map(id => { const x = BY[id], d = parse(x.plan.data, {}) || {}, pl = i2Planned(d), /* give-backs netted (invNet), also one after the period: a fixture that was corrected away is not «used»; the one a correction took is on the day of the session it names */
+      fx = invNet((U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ref => SG[ref] || null)
+        .filter(u => { const s = u.fx ? SG[id][u.fx - 1] : null; return (s ? tehranDay(i2SesAt(s)) : u.m.day) <= q.to; }), un = fx.reduce((a, u) => a + u.n, 0);
     const ug = [...new Set(fx.map(u => C.G[nrm(C.I[u.m.item].b)] || ''))].filter(Boolean), mis = [];
     if (pl.n !== un) mis.push('count'); if (pl.g && ug.some(g => g !== pl.g)) mis.push('brand');
     fx.forEach(u => { const t = u.tooth, sp = pl.sp[t], i = C.I[u.m.item]; if (sp && sp.d && sp.l && i && (nnum(sp.d) !== nnum(i.d) || nnum(sp.l) !== nnum(i.l))) mis.push('size:' + t); });
