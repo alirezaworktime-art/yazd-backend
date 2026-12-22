@@ -15,12 +15,13 @@ async function finTrial(db, req) {
   const m = {}; op.results.forEach(r => { m[r.acc] = { odr: r.dr || 0, ocr: r.cr || 0, dr: 0, cr: 0 }; }); pe.results.forEach(r => { (m[r.acc] = m[r.acc] || { odr: 0, ocr: 0, dr: 0, cr: 0 }); m[r.acc].dr = r.dr || 0; m[r.acc].cr = r.cr || 0; });
   return { ok: true, from, to, accs: ac.results, rows: Object.keys(m).map(a => Object.assign({ acc: a }, m[a])) };
 }
-/* the ledger of an account and everything under it (fin_acc.parent), as the trial balance adds them up. A period longer than FIN_LED_MAX lines sends the
+/* the ledger of an account and everything under it (fin_acc.parent), as the trial balance adds them up (own: only the account itself, for the
+   bank reconciliation: 1101 and 1104 are money accounts with others under them). A period longer than FIN_LED_MAX lines sends the
    newest ones; skip = { n, dr, cr, rec } sums the older lines of the period that are not sent (rec: the reconciled part, dr − cr), so the page's totals
    and running balance stay those of the whole period */
 async function finLedger(db, req) {
   const acc = String(req.acc || ''), party = req.party !== undefined ? String(req.party) : null, from = isDay(req.from) ? req.from : '0000-01-01', to = isDay(req.to) ? req.to : tehranDay();
-  const inA = 'IN (WITH RECURSIVE a(code) AS (SELECT ? UNION SELECT f.code FROM fin_acc f JOIN a ON f.parent=a.code) SELECT code FROM a)', pc = party !== null ? ' AND l.party=?' : '', pa = party !== null ? [party] : [];
+  const inA = req.own ? '=?' : 'IN (WITH RECURSIVE a(code) AS (SELECT ? UNION SELECT f.code FROM fin_acc f JOIN a ON f.parent=a.code) SELECT code FROM a)', pc = party !== null ? ' AND l.party=?' : '', pa = party !== null ? [party] : [];
   const [ob, ln, pt] = await db.batch([db.prepare(`SELECT COALESCE(SUM(dr),0) dr, COALESCE(SUM(cr),0) cr FROM fin_line l WHERE live=1 AND acc ${inA} AND day<?${pc}`).bind(acc, from, ...pa),
     db.prepare(`SELECT l.*, d.no, d.desc, d.src, d.ref FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc ${inA} AND l.day>=? AND l.day<=?${pc} ORDER BY l.day DESC, d.no DESC, l.rowid DESC LIMIT ${FIN_LED_MAX}`).bind(acc, from, to, ...pa),
     db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(l.dr),0) dr, COALESCE(SUM(l.cr),0) cr, COALESCE(SUM(CASE WHEN l.rec=1 THEN l.dr-l.cr ELSE 0 END),0) rec FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc ${inA} AND l.day>=? AND l.day<=?${pc}`).bind(acc, from, to, ...pa)]);

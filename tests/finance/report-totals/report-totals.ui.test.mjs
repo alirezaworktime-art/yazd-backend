@@ -57,6 +57,10 @@ try {
   await sec('jrn', 'jrn'); v = await p.evaluate(() => document.body.innerText); ok(/۲٬۳۰۲ سند قدیمی‌تر/.test(v), 'the journal page says how many vouchers are left out');
   await p.evaluate(() => { FIN.rec.acc = '6101' }); await sec('bank', 'rec'); v = await p.evaluate(() => ({ run: FTD.fbR.rows[FTD.fbR.rows.length - 1].run, box: document.querySelector('.diffbox').innerText, chk: document.querySelectorAll('[data-ft="fbR"] tbody tr:first-child [data-frec]').length }));
   ok(v.run === all && v.box.includes((20000).toLocaleString('fa-IR')) && v.chk === 0, 'the bank reconciliation counts them too (the summed row cannot be ticked)', v);
+  // the card readers' own account 1104 is a money account with others under it: its reconciliation is of its own lines, as in the balances table
+  h.sql(`insert into fin_acc (code,name,type,parent,sys,active) values ('110499','کارتخوان آزمون','A','1104',0,1)`); doc('a3x', td, '1104', 300000, 1); doc('a4x', td, '110499', 900000, 1);
+  await p.evaluate(() => { FIN.rec.acc = '1104' }); await sec('bank', 'rec'); v = await p.evaluate(() => ({ run: FTD.fbR.rows[FTD.fbR.rows.length - 1].run, b: (FTD.fbB.rows.find(r => r.acc === '1104') || {}).b }));
+  ok(v.run === 300000 && v.b === 300000 && sum(await L('1104')) === 1200000, 'the bank reconciliation of 1104 leaves its sub-accounts out, the ledger holds them', v);
   await p.evaluate(() => { FIN.led = { acc: '1103' } }); await sec('led', 'led'); v = await p.evaluate(() => ({ run: (FTD.flL.rows.slice(-1)[0] || {}).run, tb: (FTD.flT.rows.find(r => r.code === '1103') || {}).cdr })); ok(v.run === v.tb && v.run >= 5700000, 'the ledger of 1103 closes at its trial balance row', v);
   ok(PE.length === 0, 'no page error', PE);
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
