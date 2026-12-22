@@ -1,7 +1,8 @@
 /* ---- treatment type after the waiting stage (owner, 2026-12-20): reception, the consultant or the manager may change «فقط پروتز / فقط پایه
    ایمپلنت / فقط اوردنچر» at any stage. Only «فقط پایه» changes money: the prosthesis part leaves the plan (total less the stored prosthesis part)
-   or comes back (the page prices the prosthesis part; it is added to the stored total). The history keeps who, when, before and after; version and accepted amount
-   follow the new total (j1Step), so balance, settlement, invoice and reports all read the new total. ---- */
+   or comes back (the page prices the prosthesis part; it is added to the stored total);
+   the amounts stored per plan for reception's choice (data.q7t) are of the old type: typeChangeAmounts. The history keeps who, when, before and
+   after; version and accepted amount follow the new total (j1Step), so balance, settlement, invoice and reports all read the new total. ---- */
 const TYPE_KEYS = ['pOnly', 'iOnly', 'oOnly'];
 const treatmentTypeLabel = h => h && h.iOnly ? 'فقط پایه ایمپلنت' : h && h.pOnly ? 'فقط پروتز' : h && h.oOnly ? 'فقط اوردنچر' : 'کامل';
 /* the prosthesis part of the stored total: the stored parts (scaled when they no longer add up), else the page's split of the old plan */
@@ -17,6 +18,15 @@ function storedProsthesisPart(d, old, was) {
 function planHealingForType(d, iOnly, hp) { const S = (d && d.s) || {}, ip = (S.imp && S.imp.ip) || {}; if (String(ip.hlc) !== '1' || !(hp > 0)) return 0;
   const ovd = uncoveryUnits({ ovd: S.ovd }); if (!iOnly && !ovd) return 0;
   const n = String(ip.iohn == null ? '' : ip.iohn).trim() !== '' ? uncNum(String(ip.iohn)) : iOnly ? uncoveryUnits(S) : ovd; return Math.round(n * hp); }
+/* the stored amounts of the plans when «فقط پایه» changes. Plan not chosen yet, or no brand to choose: they go, and plan / brand are chosen as on a plan
+   without them (q7Plan checks the page's amounts against the total). Plan chosen, brand still open: the total is not of this plan yet, so the page's new
+   amounts of it (amt.q7t) replace the stored ones, no higher without the prosthesis part and no lower with it, but for the ticked healing. null = refused */
+function typeChangeAmounts(d, iOnly, amt, hp) {
+  const q = d.q7t; if (!(Array.isArray(q) && q.length === 1 && d.brand === 'ref' && d.pay && d.pay.blater)) return [];
+  const x = (amt && amt.q7t) || {}, old = (q[0] && q[0].t) || {}, H = Math.max(planHealingForType(d, 0, hp), planHealingForType(d, 1, hp)), t = {};
+  for (const k of PL10_B) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
+  return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];
+}
 /* null = same type; { error } = refused; else the new flags, total, parts and the history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
   const h0 = d.h || {}, nx = {}; TYPE_KEYS.forEach(k => { nx[k] = p[k] ? 1 : 0; });
@@ -38,6 +48,8 @@ function treatmentTypeChange(o, d, p, amt, hp) {
       total = Math.max(0, old + P + dH); parts = { S: Math.max(0, old + dH), P };
     } else if (amt && Number.isFinite(N(amt.total)) && N(amt.total) >= 0 && N(amt.total) < 1e13) total = N(amt.total); /* a plan not agreed yet: the page's amount (not owed) */
   }
+  let q7t; /* undefined = as stored */
+  if (d.q7t && (h0.iOnly ? 1 : 0) !== nx.iOnly) { q7t = typeChangeAmounts(d, nx.iOnly, amt, hp); if (!q7t) return { error: J1_BAD }; }
   const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '');
-  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly };
+  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t };
 }

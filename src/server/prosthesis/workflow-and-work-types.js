@@ -336,7 +336,7 @@ async function queueUpdate(db, id, p, req, role) {
   d.h = Object.assign(h0, { name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, nophone: p.nophone ? 1 : 0 }, W ? { pOnly: p.pOnly, iOnly: p.iOnly ? 1 : 0, oOnly: p.oOnly ? 1 : 0 } : tc ? tc.nx : {});
   d.note = p.note; d.med = p.med;
   let total = Number(o.total) || 0;
-  if (tc) { const ev = await j1EvOf(db, o.id, d); total = tc.total; j1Step(d, tc.old, total, now, ev); if (tc.parts) d.parts = tc.parts; d.h.typeBy = tcut((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60); d.h.typeAt = now; }
+  if (tc) { const ev = await j1EvOf(db, o.id, d); total = tc.total; j1Step(d, tc.old, total, now, ev); if (tc.parts) d.parts = tc.parts; if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; } d.h.typeBy = tcut((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60); d.h.typeAt = now; }
   const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=? WHERE id=? AND (queue=? OR ?) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, id, o.queue || '', W ? 0 : 1, Number(o.total) || 0).run();
   if (!r.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   if (tc) { await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', tcut(tc.detail, 300)).run(); if (tc.toIOnly) await pl11Clean(db, o.id); }
