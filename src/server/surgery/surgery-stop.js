@@ -190,11 +190,13 @@ function evDiffSnap(b, a) {
   for (const k in b.labs) if (k in a.labs && b.labs[k] !== a.labs[k]) u.labs[k] = b.labs[k];
   return u;
 }
-async function apptSet2(db, req) {
+/* also: what follows the change (e.g. the uncovered teeth) — inside the snapshot, so an undo puts it back too */
+async function apptSet2(db, req, also) {
   if (req.sms) return apptSet0(db, req);
   const a0 = await db.prepare('SELECT plan FROM appts WHERE id=?').bind(String(req.aid || '')).first();
   const before = a0 && a0.plan ? await evSnap(db, a0.plan) : null;
   const out = await apptSet0(db, req);
+  if (also && out && out.ok !== false) await also();
   if (out && out.ok && before) { const after = await evSnap(db, a0.plan); out._undo = Object.assign(evDiffSnap(before, after), { plan: a0.plan }); }
   return out;
 }
@@ -213,10 +215,12 @@ async function evUndo(db, req) {
   /* audit2 review: the «returned to booking» line written inside the same change (fx5SurgCancel) is undone with it */
   if (typeof u.q === 'string' && u.q) ops.push(db.prepare("UPDATE events SET undone=1 WHERE plan=? AND kind='fx5sc' AND undone=0 AND at>=? AND at<=?").bind(u.plan, new Date(Date.parse(e.at) - 5000).toISOString(), e.at));
   ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(e.id), bump(db), lbump(db));
-  await db.batch(ops);
+  await db.batch(ops); await uncUndoBill(db, u.plan, ops, req.by);
   return { ok: true, title: e.title, id: u.plan };
 }
 const EV_QMOVED = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
+/* an undone uncovering is not paid: its share record went with it (evUndoOps), and that day's automatic invoice is made again */
+async function uncUndoBill(db, plan, ops, by) { if (ops.uncDay) try { await xlAuto(db, plan, ops.uncDay, tcut(by, 60)); } catch (e) { console.error('undo uncovery share', e && e.message); } }
 /* the statements that put back what a snapshot diff (evDiffSnap) recorded; at = when the change was made */
 async function evUndoOps(db, u, by, at) {
   const ops = [];
@@ -227,6 +231,8 @@ async function evUndoOps(db, u, by, at) {
   for (const id in u.labs || {}) ops.push(db.prepare('UPDATE labs SET st=?, upd=? WHERE id=?').bind(u.labs[id], nowIso(), id));
   for (const id in u.labd || {}) ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(u.labd[id], id));
   if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); const cur = o ? parse(o.pros, null) : null, pb = u.pros ? parse(u.pros, null) : null;
+    for (const k of Object.keys((cur && cur.unc) || {})) { const x = cur.unc[k] || {}; if (!x.at || ((pb && pb.unc && pb.unc[k]) || {}).at === x.at) continue;
+      await uncRecInit(db); ops.uncDay = tehranDay(x.at); ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND at>=?').bind(u.plan, k, x.at)); }
     if (pb && o) { pb.log = ((cur && cur.log) || []).concat([{ k: pb.stage, at: nowIso(), by: tcut(by, 60), note: 'برگردانده شد' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pb), u.plan)); }
     else if (!pb && o) ops.push(db.prepare('UPDATE plans SET pros=NULL WHERE id=?').bind(u.plan)); }
   else if (u.stage !== undefined && u.stage !== null) { const o = await getRow(db, u.plan); const pr = o ? parse(o.pros, null) : null; if (pr) { pr.log = (pr.log || []).filter(x => !(x.k === pr.stage && Date.parse(x.at) >= Date.parse(at) - 5000)); pr.stage = u.stage; pr.at = nowIso(); pr.log.push({ k: u.stage, at: pr.at, by: tcut(by, 60), note: 'برگردانده شد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), u.plan)); } }

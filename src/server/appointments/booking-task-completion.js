@@ -53,7 +53,7 @@ async function taskDone(db, req) {
       for (const k of Object.keys(u.labd || {})) if (!rec.ldt || cs.labd[k] !== rec.ldt[k]) delete u.labd[k];
       const ops = await evUndoOps(db, u, req.by, rec.at);
       for (const k in rec.days || {}) { const c = cur.get(k); if (c && c.day === (rec.dnew || {})[k]) ops.push(db.prepare('UPDATE appts SET day=? WHERE id=?').bind(rec.days[k], k)); }
-      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); }
+      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); await uncUndoBill(db, t1.plan, ops, req.by); }
     else await db.prepare(`UPDATE appts SET st='set' WHERE task=? AND st='done'`).bind(tid).run(); /* closed before this record existed */
   } else if (req.how === 'no') await db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(tid).run(); /* audit2 #16: the patient is not coming: the visit did not happen */
   else if (req.how === 'did') { /* audit2 #16: the visit happened today — an automatic visit of a later day is not left «done» in the future */
