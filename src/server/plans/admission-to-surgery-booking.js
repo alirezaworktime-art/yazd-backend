@@ -42,11 +42,7 @@ async function fx7aTick(db) {
     if (ok) await fx7aEvent(db, o.id, '', 'جراحی امروز انجام نشد', 'روز ' + a.day + ' «جراحی امروز» داشت ولی به جراح ارجاع نشد؛ کار نوبت‌دهی جراحی برای پذیرش ساخته شد.');
   }
 }
-/* queue: the fix7a parts (tick first, R8 note last) are merged into the single definition (core/000) */
-/* apptSave (nameless, A3, R5) and apptSet0 (R5 / A4 / A5 / W3b / W3c): the fix7a parts are merged into those single definitions (appointments/010) */
-/* bookLost, bookUndo (plans/011), undecided (plans/011) and undecidedSet (plans/025): the fix7a parts are merged into those single definitions */
 /* A9: «فکر می‌کند» only for a plan the patient has not signed (or a changed plan waiting for a new signature) */
-/* this check is the fix7a part of the single fx4UndCheck definition (finance/053) */
 /* undecided (consultant) and «بیمار رفت»: no surgery booking stays open (W10) */
 async function fx7aUndTidy(db, id, lost) {
   const ca = await fx7aCancelSurg(db, id, '');
@@ -54,16 +50,11 @@ async function fx7aUndTidy(db, id, lost) {
   return ca;
 }
 /* A11: reopening for the plan doctor also closes past still-open surgery appointments */
-/* queueReopen: this A11 part is inside the single definition (prosthesis/042) */
 /* A7a: a prosthesis-only patient is never referred to surgery */
-/* toSurgery: this A7a check is the fix7a part of the single definition (surgery/014) */
 /* A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
-/* this check is the fix7a part of the single fx3Step definition (finance/052) */
 /* A13: confirming the same plan twice (two tabs, double tap) is not an «edit» */
-/* confirm: this A13 part is inside the single definition (prosthesis/042) */
 /* history titles */
 Object.assign(EV_CAT, { fx7aLeft: 'plan', fx7aBack: 'plan', fx7aName: 'plan' });
-/* evTitle: these four titles (queueOpen by the consultant, fx7aLeft, fx7aBack, fx7aName) are the fix7a part of the single definition (surgery/038) */
 /* R4: reception «بیمار رفت» — a patient in the plan doctor's or the consultant's cartable becomes undecided with a phone follow-up tomorrow */
 async function fx7aLeft(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'این کار با ورود منشی است.' };

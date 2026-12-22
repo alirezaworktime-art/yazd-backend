@@ -1,6 +1,5 @@
 /* ---------- surgery day ---------- */
-/* toSurgery — one definition, contains layers (in the order they run): fix7b R1 / A1 / A4 (surgery/065) reads where the patient is now, fix7a A7a
-   (plans/064), the base, then fix7b stores where the patient came from (surg.fx7back). Each part reads the row again by itself, as in the old chain. */
+/* sends a patient to the surgery cartable and remembers where he came from (surg.fx7back). Each part reads the row again by itself. */
 async function toSurgery(db, id) {
   /* fix7b: where the patient is now, and today's surgery appointments */
   const o0 = await getRow(db, id), pq = o0 ? (o0.queue || '') : null, sg0 = o0 ? (parse(o0.surg, null) || {}) : {};
@@ -29,9 +28,8 @@ async function toSurgery(db, id) {
   return { ok: true };
 }
 /* 13. discharge after surgery (reception): prescription printed, care explained, (rcm1: an open cost difference no longer stops it) */
-/* discharge — one definition, contains layers (in the order they run): m35 (surgery/144: «rxcOnly» only corrects the drug tracking code), fix7b A8
-   (surgery/065), fix6b B6 (finance/057), the base, then m35 again (the tracking code of this discharge). Each part reads the row again by itself, as in
-   the old chain; a refusal leaves by «break» so that the m35 part still sees the answer. */
+/* the discharge. «rxcOnly» only corrects the drug tracking code. Each part reads the row again by itself;
+   a refusal leaves by «break», so that the tracking-code part at the end still sees the answer. */
 async function discharge(db, req) {
   if (req && req.rxcOnly) return m35RxcSet(db, req, 'staff'); /* m35 */
   let r;
@@ -203,5 +201,5 @@ async function sgGoneOps(db, o, pr, gone, by, ses, fresh) {
   pr.log = (pr.log || []).concat([{ k: 'fail', at: now, by: who, note: ln }]).slice(-80);
   return { ops, pr };
 }
-/* layers: base + fix7b A7 (the surgeon's 3 / 4 months, ses.unc 2..7, wins) */
+/* when the uncovering is due: the surgeon's own choice (ses.unc, 2..7 months) wins */
 function cov_ready(ses, brand) { const m = Number(ses && ses.unc); if (m >= 2 && m <= 7) return addMonths(Math.round(m)); const ko = Object.keys(ses.imp || {}).some(k => (ses.imp[k] || {}).g === 'ko' || (!(ses.imp[k] || {}).g && brand === 'ko')); return addMonths(ko ? 4 : 3); }

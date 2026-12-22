@@ -4,7 +4,7 @@ const FX_W = { staff: 1, doctor: 1, consultant: 1, surgery: 1, accountant: 1 };
 Object.assign(STAFF_ACTIONS, { fxNote: 1, fxFile: 1, fxArc: 1 }); Object.assign(DOC_ACTIONS, { fxNote: 1 }); Object.assign(SURG_ACTIONS, { fxNote: 1 }); Object.assign(ACC_ACTIONS, { fxNote: 1 }); Object.assign(MGR_ACTIONS, { fxNote: 1 });
 Object.assign(EV_CAT, { fxNote: 'plan', fxFile: 'plan', fxArc: 'plan' });
 let FX_READY = false;
-/* fxInit = layers fx1 (base: table + index) + nt2 (columns author, tos once; NT2_MIG in plans/107) */
+/* the notes table with its index, and the columns author and tos (added once) */
 async function fxInit(db) {
   if (!FX_READY) {
     await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS fx_note (id TEXT PRIMARY KEY, plan TEXT, at TEXT, stage TEXT, role TEXT, by TEXT, kind TEXT, text TEXT, img TEXT, upd TEXT, updBy TEXT, del INTEGER DEFAULT 0)'),

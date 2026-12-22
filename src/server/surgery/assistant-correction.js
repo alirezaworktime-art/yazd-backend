@@ -15,7 +15,6 @@ async function m42dSnap(db, id) {
   try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = whoNoRec(S.plan[c]); }
     for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? whoNoRec(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
   return S; }
-/* handle: this m42d layer is folded into handle (finance/049), layer 6 */
 async function m42dList(db) { await m42dInit(db);
   const { results } = await db.prepare(`SELECT s.pid id, s.name, s.n, s.at, s.by, s.edits, p.queue FROM surg_snap s JOIN plans p ON p.id=s.pid WHERE s.day=? AND p.surgN=s.n ORDER BY s.at DESC LIMIT 80`).bind(tehranDay()).all();
   return { ok: true, items: results.map(x => ({ id: x.id, name: x.name, n: x.n, at: x.at, by: x.by, edits: Number(x.edits) || 0, fin: x.queue === 'surgdone' ? 1 : 0 })) }; }

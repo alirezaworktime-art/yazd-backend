@@ -4,7 +4,7 @@ ARC6_K.pros = 1;
 const A13_TY = { impr: 1, rscr: 1, rabt: 1, deliv: 1, cem: 1, fix: 1, ng: 1, essix: 1, pmma: 1, sgd: 1, pmmail: 1 };
 const A13_TEETH = { impr: 1, rscr: 1, rabt: 1, deliv: 1 }, A13_CEM = { kerr: 1, gc: 1, pc: 1 };
 const a13Free = x => (x.k === 'pros' && !!x.redo && !!A13_TEETH[x.ty]); /* arc16: re-implant keeps its typed tariff */
-/* a13Chk = layers arc13 (base) + m43d (a PMMA step saved before m43d has no teeth; it can still be saved again) */
+/* checks the prosthesis steps; an old PMMA step without teeth can still be saved again */
 function a13Chk(x) {
   if (x && x.k === 'pros' && (x.ty === 'pmma' || x.ty === 'pmmail') && !(Array.isArray(x.teeth) && x.teeth.length)) return ''; /* m43d */
   if (x.k !== 'pros') return '';
@@ -13,7 +13,7 @@ function a13Chk(x) {
   if (x.ty === 'cem' && !A13_CEM[x.cem]) return 'مراحل پروتز: نوع چسب (Kerr، GC یا PC) را انتخاب کنید.';
   return '';
 }
-/* a13X = layers arc13 (base) + arc15 (pros: note up to 1000 characters, last key) + m34 (imp: grp kept, last key) */
+/* the extra fields of a line: pros (note up to 1000 characters) and imp (its group is kept) */
 function a13X(x) {
   if (x.k === 'imp') { const ri = Number(x.ri); const r = ri === 1 || ri === 2 ? { ri } : {};
     try { if (/^[\w-]{4,40}$/.test(String(x.grp || ''))) return Object.assign({}, r, { grp: String(x.grp) }); } catch (e) { } /* m34 */

@@ -1,7 +1,6 @@
 /* ---- fix7b: surgery day → discharge → follow-ups → uncovering (journey review 2026-11-04) ---- */
 const fx7bFri = d => (isDay(d) && new Date(d + 'T12:00:00Z').getUTCDay() === 5) ? addDays(1, d) : d;
 /* R1 / A1 / A4: remember where the patient came from when sent to the surgeon */
-/* toSurgery: «fx7back» is the fix7b part of the single definition (surgery/014) */
 /* fx5SurgCancel (the fix7b version, the only one that ever ran) is defined once in finance/054 */
 /* A7: the approximate uncovering date follows the surgeon's 3 / 4 months — now inside cov_ready (014-surgery-day.js) */
 /* A3: a prosthesis record without a stage (uncovering recorded before the last session) does not stop the prosthesis start */
@@ -37,8 +36,6 @@ async function fx7bAfterSurg(db, o, req, before) {
     newTask('uncover', fx7bFri(addMonths(3)), cov.join(','), 'تعیین انکاوری', null);
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
-/* surgSave: the fix7b part (A9 fixture check, A3 stash, follow-ups after the session — fx7bAfterSurg) is inside the single definition (surgery/024) */
-/* surgStop: the fix7b A3 part (stash) is inside the single definition (surgery/038) */
 /* A8: the prescription must be printed after the last surgery session (not earlier the same day) */
 async function fx7bRxErr(db, o) {
   const sg = parse(o.surg, null) || {}; if (sg.dis || !['surgdone', 'surgpart'].includes(o.queue || '') || !sg.lastDay) return ''; /* m45b */
@@ -48,7 +45,7 @@ async function fx7bRxErr(db, o) {
   if (rx && last && String(rx.at) < last) return 'نسخه‌ی چاپ‌شده مال قبل از آخرین جلسه‌ی جراحی است؛ نسخه و دستورات بعد از جراحی را دوباره چاپ کنید.';
   return '';
 }
-/* discharge: this A8 check (fx7bRxErr) is the fix7b part of the single definition (surgery/014) */
+/* fx4Gate sets req._fx7defer while it runs, and fx4AckLog then only collects into req._fx7acks */
 /* A5 / W1: the payment gate asks only for a step that can happen, and its note / «collect» task are written only after the step succeeded */
 function fx7bRefBad(o) { const q = o.queue || ''; return q === 'lost' || q === 'surgery' || (o.status !== 'confirmed' && o.status !== 'modified') || !o.sign || !['', 'done', 'surgdone', 'surgpart'].includes(q); }
 async function fx7bDisBad(db, o) {
@@ -59,13 +56,7 @@ async function fx7bDisBad(db, o) {
   if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) return true;
   return !!(await fx7bRxErr(db, o));
 }
-/* fx3Step: the fix7b part (fx7bRefBad / fx7bDisBad) is inside the single definition (finance/052) */
-/* fx4Gate sets req._fx7defer while it runs and fx4AckLog then only collects into req._fx7acks: both parts are inside those single definitions (finance/053) */
-/* handle: this fix7b W1 layer is folded into handle (finance/049), layer 1 */
-/* W4 (follow-up): «undo» of a closed follow-up does not create a second open one of the same kind — merged into taskDone (appointments/130) */
+/* W4 (follow-up): «undo» of a closed follow-up does not create a second open one of the same kind (taskDone) */
 /* an appointment set back to «تعیین‌شده» reopens its follow-up task; another open task of the same kind is merged, not doubled */
-/* apptSet: this fix7b part is inside the single definition (surgery/024) */
-/* queue0: this fix7b R10 layer is folded into queue0 (core/000), layer 1 */
 /* B2: an uncovering of earlier implants does not close the suture visit of a later session that is not due yet */
-/* fx5Tidy: this part (fix7b B2) is inside the single definition (finance/054) */
 

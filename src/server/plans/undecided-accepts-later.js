@@ -1,5 +1,5 @@
 /* ---------- pa6: an undecided patient who accepts later goes back to the consultant (sign + pay) when the plan was never confirmed ---------- */
-/* one definition for the layers pa6 + fix7a (plans/064: R4 and W10). Order: fix7a R4 «back» → pa6 «back» → undecidedSet0 (011) → fix7a tidy after «lost» */
+/* an undecided patient: «back» is checked first, then the change (undecidedSet0), then the tidy-up after «lost» */
 async function undecidedSet(db, req) {
   if (req.to === 'back') {
     const o = await getRow(db, req.id); const l = o ? (parse(o.lost, {}) || {}) : {};

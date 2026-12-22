@@ -11,7 +11,7 @@ async function arc6Init(db) { if (A6_READY) return; try { await db.prepare('ALTE
 const a6Amt = v => Math.max(0, Math.min(1e12, parseInt(fxNum(v == null ? '' : v).replace(/[^\d]/g, ''), 10) || 0));
 const a6G = b => { b = String(b || ''); return /root|روت/i.test(b) ? 'rt' : /jd/i.test(b) ? 'it' : /avita|اویتا|آویتا/i.test(b) ? 'ir' : /stra?uman|اشترومن|استرومن/i.test(b) ? 'sw' : b ? 'ko' : ''; };
 const a6Ph = v => String(v || '').replace(/[^\d]/g, '').slice(-10);
-/* a6Lines0 = layers arc6 (base) + m43d (esx / dnt: jaws U / L / B decide the count; essix step keeps its jaw; M43D_J in prosthesis/155) */
+/* cleans the lines sent by the page. esx / dnt: the jaws U / L / B decide the count (M43D_J); an essix step keeps its jaw */
 function a6Lines0(L, td) {
   if (!Array.isArray(L)) return { err: 'فهرست درمان‌ها نامعتبر است.' };
   if (L.length > 300) return { err: 'تعداد درمان‌ها بیش از حد است (حداکثر ۳۰۰).' };
@@ -63,7 +63,6 @@ function a6Pays(P, td) {
 }
 const a6PayNote = p => tcut('پرداخت قبلی (' + (ARC6_M[p.meth] || '') + (p.meth === 'xfer' && p.bank ? ' به حساب ' + p.bank : '') + ')' + (p.note ? ' — ' + p.note : ''), 300);
 /* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt */
-/* arc6Sync = arc6 (base), replaced whole by m1 B1 (finance/070) and then by m41b (archive/149) before any call: the m41b version */
 async function arc6Sync(db, id) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parse(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
   const entry = tehranDay(a.at || o.createdAt) || tehranDay();
@@ -198,8 +197,8 @@ async function arc6Save0(db, req, role) {
   return { ok: true, id: pid, money };
 }
 /* «مالی بیماران»: a payment dated before today is an earlier payment — not in today's cash box; posted against 3103 like paper payments */
-/* arc6PastPay = layers arc6 (base: a paper file, posted against 3103) + R12/B3 (finance/069: amount digits only; a closed day is the accountant's;
-   an earlier-dated payment of a normal patient is cash/POS money of that day). The base part runs for a paper file or when no patient is found. */
+/* a payment with an earlier date: amount digits only; a closed day is the accountant's; for a normal patient it is cash / POS money of that day, for a paper file
+   (or when no patient is found) it is posted against 3103 */
 async function arc6PastPay(db, req, role) {
   await fx7Init(db); /* R12 + B3 */
   const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e };

@@ -154,5 +154,4 @@ async function runFullDeleteOp(db, req, role) {
     return { ok: true, id: t.plan, name: t.name || '', skipped, renum }; }
   return { ok: false, error: 'عملیات نامعتبر.' };
 }
-/* m1Rep: ops «ptInfo» / «ptDel» / «ptTrash» / «ptRest» go to m33Op — the m33 part of the single definition (surgery/125) */
 

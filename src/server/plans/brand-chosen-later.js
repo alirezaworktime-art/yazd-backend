@@ -4,11 +4,9 @@
 const PL10_B = ['ir', 'ko', 'it', 'sw', 'rt'];
 const pl10Opt3 = d => d && d.pay && String(d.pay.opt) === '3';
 const pl10Pct = d => { const v = Number(toEnD(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
-/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for */
-/* this rule (the pl10 part of fx4Short) is inside the single fx4Short definition (finance/053); since o3s it only answers when the o3s calculation fails */
+/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for (fx4Short uses it when the full calculation fails) */
 /* referral to the surgeon: reception cannot go on with a short payment; the consultant / manager allow it (fx4ok) */
-/* this check is the pl10 part of the single fx4Gate definition (finance/053) */
-/* reception cannot allow a referral to the surgeon without settlement: checked first in the single fx4Allow definition (finance/053) */
+/* reception cannot allow a referral to the surgeon without settlement: checked first in fx4Allow */
 /* ---- fa1 J (audit integrity/1, balance/0, balance/5, integrity/4): the three changes reception (or the consultant) makes to a confirmed plan —
    pl10Brand, q7Plan (plans/119), m50PayMode (finance/164) — no longer store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's
@@ -176,5 +174,4 @@ async function pl10Brand(db, req, role) {
   return { ok: true, brand: b, total, was: old };
 }
 STAFF_ACTIONS.pl10Brand = 1;
-/* queue0: this pl10 layer is folded into queue0 (core/000), layer 3 */
 

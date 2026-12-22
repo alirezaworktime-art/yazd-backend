@@ -1,15 +1,14 @@
 /* ---- m5 (owner 2026-11-10): «مالی» — implants used in the period: date, patient, file number, tooth, brand, system, diameter, length (fixtures that went back to the store are taken off) */
-/* m1Rep — the manager's report action, one definition; contains layers (in the order they run): m35 (reports/143), m33 (archive/141), m5 (the base), m49a
-   (reports/162). Ops answered by another feature: «drRxc» → m35RxcSet (surgery/144); «drRep» / «drMap» / «drMapSave» → m35Op (reports/143);
-   «ptInfo» / «ptDel» / «ptTrash» / «ptRest» → m33Op (archive/141). Every other request is the report itself (m1Rep0, reports/123) with the implants
-   used in the period (m5) and, on those rows, the file id and the kind of each fixture (m49a; as in the old chain it looks at every answer that has «imp»). */
+/* the manager's report action. Ops answered by another feature: «drRxc» → m35RxcSet; «drRep» / «drMap» / «drMapSave» → m35Op;
+   «ptInfo» / «ptDel» / «ptTrash» / «ptRest» → m33Op. Every other request is the report itself (m1Rep0) with the implants used in the period and,
+   on those rows, the file id and the kind of each fixture (every answer that has «imp»). */
 async function m1Rep(db,req,role) {
   let r, rep = false;
   if (req && req.op === 'drRxc') r = await m35RxcSet(db, req, role);
   else if (req && /^dr(Rep|Map|MapSave)$/.test(String(req.op || ''))) r = await m35Op(db, req, role);
   else if (req && /^pt(Info|Del|Trash|Rest)$/.test(String(req.op || ''))) r = await m33Op(db, req, role);
   else { rep = true; r = await m1Rep0(db, req, role); }
-  /* m5 (the base): implants used in the period */
+  /* implants used in the period */
   if (rep && r && r.ok) {
   try {
     const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND (m.day>=? OR m.ref IN (${INV_BACK})) ORDER BY m.at, m.rowid`).bind(r.from, r.from).all();

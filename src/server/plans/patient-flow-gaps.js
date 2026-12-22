@@ -10,7 +10,6 @@ const M53_MOVED = 'خودکار: بیمار از این مرحله گذشت', M5
 const M53_WHY = { waiting: 'منتظر پزشک مانده', reviewing: 'پزشک پرونده را باز کرده ولی طرح را نفرستاده', consult: 'منتظر مشاور مانده', consulting: 'نزد مشاور مانده؛ ثبت نهایی یا «تصمیم نگرفت» نخورده', surgery: 'جلسه‌ی جراحی ثبت نشده' };
 let M53_T = 0;
 /* m53Tick (the tick itself) is defined once in surgery/flow-audit-fixes.js, with the m53b and m54a parts */
-/* queue0: this m53a layer is folded into queue0 (core/000), layer 7 */
 /* (3) */
 const m53Teeth = (a, b) => [...new Set(String(a || '').split(',').concat(String(b || '').split(',')).filter(Boolean))].join(',');
 async function m53Hold(db, id) {
@@ -51,8 +50,6 @@ async function m53UncLive(db, o) {
   if (p && p.unc && Object.keys(p.unc).length) return true;
   return !!(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='uncover' AND st='done' LIMIT 1").bind(o.id).first());
 }
-/* surgSave: the m53a part (m53Hold / m53Release after a saved session) is inside the single definition (surgery/024) */
-/* surgStop: the m53a part (m53Release) is inside the single definition (surgery/038) */
 /* (4) + (5) */
 /* audit2 #25: st0 = the prosthesis stage before the session, work = its work. The delivery of an immediate temporary (stage tmpx / tmpd), or a session in
    the first ~3 weeks after the surgery that is not an impression or later (a check, a repair …), is not «prosthesis work started»: the post-op calls and
@@ -67,5 +64,4 @@ async function m53Pros(db, id, st0, work) {
     if ((pend || nd) && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='nodis' AND done=0").bind(id).first())) ops.push(taskIns(db, o, 'nodis', tehranDay(), pend ? 'اختلاف هزینه‌ی جراحی تسویه نشده' + (nd ? ' و ترخیص ثبت نشده' : '') : 'ترخیص ثبت نشده')); }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
 }
-/* prosSess: this layer is folded into its single definition (prosthesis/033) */
 

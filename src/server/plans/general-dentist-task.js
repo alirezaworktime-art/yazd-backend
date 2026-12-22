@@ -1,8 +1,8 @@
 /* ---------- m50a (owner, 2026-11-18):
    (A) a plan saved with h.gen («بیمار نیاز به مشاوره‌ی دندانپزشک عمومی دارد») makes one reception task of kind «gen» (once per file); unticking closes an open one;
    (B) reception queue: a patient waiting for discharge (surgery done, not discharged) carries «owe» = what the discharge gate still asks for (fx4Short step dis). ---------- */
-/* m50Gen — one definition with the patch layers m50a (here, the base) and m50b (finance/164: «ارجاع به پزشک دیگر» h.rdoc / h.rdocN gives reception
-   the same task as the general-dentist visit; the text says what it is). The base part always works on the copy h2, as before. */
+/* reception's task for the visit to the general dentist; «ارجاع به پزشک دیگر» (h.rdoc / h.rdocN) makes the same task and its text says what it is.
+   Works on a copy of h. */
 async function m50Gen(db, id, h, name) {
   const h2 = Object.assign({}, h || {});
   if (h2.rdoc) { const rd = 'ارجاع به پزشک دیگر' + (h2.rdocN ? ': ' + tcut(h2.rdocN, 80) : ''); h2.genN = [h2.gen ? 'ویزیت دندانپزشک عمومی' + (h2.genN ? ' (' + tcut(h2.genN, 80) + ')' : '') : '', rd].filter(Boolean).join(' · '); h2.gen = 1; }
@@ -11,6 +11,4 @@ async function m50Gen(db, id, h, name) {
   if (on && (!ex || (Number(ex.done) && ex.note === OFF))) await db.batch([taskIns(db, { id, name: tcut(name || (h && h.name) || '', 120) }, 'gen', tehranDay(), tcut((h && h.genN) || '', 200), tcut((h && h.phone) || '', 30)), bump(db)]);
   else if (!on && ex && !Number(ex.done)) await db.batch([db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(nowIso(), OFF, ex.id), bump(db)]);
 }
-/* save: this m50a (A) part (m50Gen after a saved plan) is inside the single definition (prosthesis/042) */
-/* queue0: this m50a (B) layer is folded into queue0 (core/000), layer 6 */
 
