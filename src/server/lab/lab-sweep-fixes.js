@@ -41,7 +41,8 @@ async function settleDone__0(db, req) {
   const ops = [db.prepare(`UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), o.id), bump(db)];
   P.forEach((p, i) => ops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind('st-' + o.id + '-' + sn + '-' + i, o.id, o.name || '', p.kind, 's', p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', now, by, p.note || 'تسویه‌ی اختلاف جراحی', now, p.pos)));
-  { const got = P.reduce((a, p) => a + p.amount, 0) + (req._wv || 0); if (open > 0 && got < open) ops.push(taskIns(db, o, 'collect', tehranDay(), tcut('تسویه‌ی اختلاف جراحی: ' + (open - got) + ' تومان مانده' + (req.note ? ' — ' + req.note : ''), 300))); } /* fx3 */
+  { const got = P.reduce((a, p) => a + p.amount, 0) + (req._wv || 0); let left = open > 0 ? open - got : 0; if (left > 0) { const b = await fx4Bal(db, Object.assign({}, o, { surg: JSON.stringify(sg) })); if (b.rfOpen > 0) left = Math.min(left, b.rest - P.reduce((a, p) => a + p.amount, 0)); } /* money is still to be given back to him: only what his payments do not cover */
+    if (left > 0) ops.push(taskIns(db, o, 'collect', tehranDay(), tcut('تسویه‌ی اختلاف جراحی: ' + left + ' تومان مانده' + (req.note ? ' — ' + req.note : ''), 300))); } /* fx3 */
   if (rfa) ops.push(db.prepare('INSERT OR IGNORE INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind('rf-' + o.id + '-' + sn, o.id, o.name || '', rfa, tcut(rfq.note, 300), 'open', by, now, '', '', '', now));
   await db.batch(ops);
   return { ok: true };
@@ -60,8 +61,9 @@ async function settleDone(db, req) {
   const o = await getRow(db, String(req.id || ''));
   if (o && o.settle === 'pending' && req.actual === undefined) { /* R2 for a difference that became pending before this version */
     const dry = await fx7NetPlan(db, o.id, req.by, role, true);
-    if (dry.used) { const sum = pays.reduce((s, p) => s + (cleanPay(p).amount || 0), 0), wv = req.waive && typeof req.waive === 'object' ? (parseInt(toEnD(req.waive.amount).replace(/[^\d]/g, ''), 10) || 0) : 0;
-      if (sum + wv > dry.open - dry.used) return { ok: false, error: 'استرداد باز ' + dry.used + ' تومانی بیمار با این مبلغ تهاتر می‌شود؛ فقط ' + (dry.open - dry.used) + ' تومان دریافت کنید.' };
+    if (dry.owe !== undefined) { const sum = pays.reduce((s, p) => s + (cleanPay(p).amount || 0), 0), wv = req.waive && typeof req.waive === 'object' ? (parseInt(toEnD(req.waive.amount).replace(/[^\d]/g, ''), 10) || 0) : 0;
+      const lim = Math.min(dry.open, dry.owe) - dry.used, net = dry.used ? 'استرداد باز ' + dry.used + ' تومانی بیمار با این مبلغ تهاتر می‌شود؛ ' : '';
+      if (sum + wv > lim) return { ok: false, error: lim > 0 ? net + 'فقط ' + lim + ' تومان دریافت کنید.' : net + (net ? '' : 'این هزینه قبلاً پرداخت شده است؛ ') + 'دریافتی لازم نیست.' };
       const n = await fx7NetPlan(db, o.id, req.by, role);
       if (n.settle === 'done') return { ok: true, fx7net: n.used, msg: 'با استرداد باز تهاتر شد؛ دریافتی لازم نیست.' }; } }
   const out = await settleDone__0(db, Object.assign({}, req, { pays }));
