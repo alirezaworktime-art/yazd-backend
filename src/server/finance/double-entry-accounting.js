@@ -61,7 +61,9 @@ async function finSync(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return;
   /* M3 */
   await fx7Init(db); await payFixInit(db); /* pays.grp / pays.ed (credit transfers, corrected payments) */
-  try { const m = {}; (await db.prepare(`SELECT name, acc FROM fin_bank WHERE kind='bank' AND active=1`).all()).results.forEach(b => { if (!m[b.name]) m[b.name] = b.acc; }); FX7_PACC = m; FX7_LOCK = (await finSet(db)).lockDay || ''; } catch (e) { }
+  try { const m = {}, nm = {}, B = (await db.prepare(`SELECT name, acc, active FROM fin_bank WHERE kind='bank'`).all()).results, was = parse(await kvGet(db, 'bankWas'), {}) || {}, on = new Set(B.filter(b => b.active).map(b => b.acc));
+    B.forEach(b => { if (b.active && !m[b.name]) m[b.name] = b.acc; (nm[b.name] = nm[b.name] || []).push(b.acc); });
+    Object.keys(was).forEach(n => { nm[n] = (nm[n] || []).concat(was[n]); const a = was[n].filter(x => on.has(x)).pop(); if (a && !m[n]) m[n] = a; }); FX7_PACC = m; FX7_PNAME = nm; FX7_LOCK = (await finSet(db)).lockDay || ''; } catch (e) { }
   /* the base (the same check again: another request may have synced during the reads above) */
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return; FIN_SYNC_AT = Date.now();
   const [f1, f2, f3, f4] = await db.batch([db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s, SUM(CASE st WHEN 'ok' THEN 1 WHEN 'bounce' THEN 2 ELSE 0 END) k FROM pays`), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(del) d, SUM(amount) s FROM exp'), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash'), db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s FROM refunds WHERE st='paid'`)]);
@@ -72,7 +74,7 @@ async function finSync(db, force) {
     if (force || cfp !== CASH_FP) { if (await cashCarryAll(db, cA)) f3.results[0] = await db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash').first(); CASH_FP = cfp; } } catch (e) { }
   const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5]);
   if (!force && fp === FIN_FP) return;
-  const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY rowid LIMIT 1`).first() || {}).acc || '1103';
+  const set = await finSet(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY acc LIMIT 1`).first() || {}).acc || '1103';
   const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee, grp, ed, fol, cday, cver FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
     db.prepare(`SELECT id, src, ref, sig FROM fin_doc WHERE st='ok' AND src IN ('pay','exp','cash','rfd','arcc','pchq') AND by='خودکار'`)]);
   const rfd = await db.prepare(`SELECT * FROM refunds WHERE st='paid'`).all();
@@ -91,7 +93,7 @@ async function finSync(db, force) {
       else if (p.kind === 'arc' && p.st === 'ok') v = { day, desc: 'پرداخت قبلی (پرونده‌ی کاغذی) — ' + (p.name || ''), lines: [{ acc: '3103', dr: a }, { acc: '1106', cr: a, party, pname: p.name }] }; /* fx2 */
       else if (p.kind !== 'chq' && p.st === 'ok') v = { day, desc: (p.kind === 'card' ? 'دریافت کارتخوان' : 'دریافت نقدی') + ' — ' + (p.name || ''), lines: [{ acc: p.kind === 'card' ? (posM[p.pos] || posA) : cashA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
     }
-    if (p.kind === 'chq' && a > 0 && p.st !== 'del') { const sd = chqStDay(p) || day, pty = partyOfPlan(p.plan), h = have['pchq|' + p.id] || [], sg = h.length === 1 && pchqKeep(h[0], p, sd) ? h[0].sig : p.st + '|' + sd + (p.st === 'ok' ? fx7PchqSig(p, sd) : '') /* fix7d M3 */ + chqVerSig(p); want.push(['pchq', p.id, sg, p.st === 'ok' ? { day: sd, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: fx7PchqAcc(p, sd) || bankA, dr: a }, { acc: '1105', cr: a }] } : p.st === 'bounce' ? { day: sd, desc: 'برگشت چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: pty, pname: p.name }, { acc: '1105', cr: a }] } : null]); } /* fx4: cashing or bouncing a cheque is a new voucher; the receipt stays */
+    if (p.kind === 'chq' && a > 0 && p.st !== 'del') { const sd = chqStDay(p) || day, pty = partyOfPlan(p.plan), h = have['pchq|' + p.id] || [], d0 = h.length === 1 ? h[0] : null, sg = d0 && pchqKeep(d0, p, sd) ? d0.sig : p.st + '|' + sd + (p.st === 'ok' ? fx7PchqSig(p, sd, d0) : '') /* fix7d M3 */ + chqVerSig(p); want.push(['pchq', p.id, sg, p.st === 'ok' ? { day: sd, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: fx7PchqAcc(p, sd, d0) || bankA, dr: a }, { acc: '1105', cr: a }] } : p.st === 'bounce' ? { day: sd, desc: 'برگشت چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: pty, pname: p.name }, { acc: '1105', cr: a }] } : null]); } /* fx4: cashing or bouncing a cheque is a new voucher; the receipt stays */
     want.push(['pay', p.id, p.kind === 'chq' ? ['chq', a, p.due, p.no || '', p.bank || ''].join('|') + (p.st === 'del' ? '|del' : '') + ed : sig, v]); /* fix6b: a deleted cheque takes its receipt voucher with it */
   }
   { const ap = await db.prepare("SELECT id, name, total, data FROM plans WHERE id LIKE 'arc-%'").all(); /* fx2: earlier debt of a forgotten (paper) file */

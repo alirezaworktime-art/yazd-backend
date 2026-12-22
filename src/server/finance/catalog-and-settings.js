@@ -14,14 +14,16 @@ async function finCatSave(db, req) {
   else if (t === 'payee') { const id = (await sec6Id(db, 'fin_payee', x.id)) || 'py' + hex(5); if (!tcut(x.name, 80)) return { ok: false, error: 'نام را بنویسید.' };
     ops.push(db.prepare('INSERT OR REPLACE INTO fin_payee (id,name,kind,ord,active) VALUES (?,?,?,?,?)').bind(id, tcut(x.name, 80), ['doctor', 'staff', 'clinic'].includes(x.kind) ? x.kind : 'doctor', Number(x.ord) || 0, x.active === false ? 0 : 1)); }
   else if (t === 'fees') { (Array.isArray(x.rows) ? x.rows : []).slice(0, 3000).forEach(r => { const a = pAmt(r.amount); ops.push(a ? db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind(tcut(r.svc, 40), tcut(r.payee, 40), a) : db.prepare('DELETE FROM fin_fee WHERE svc=? AND payee=?').bind(tcut(r.svc, 40), tcut(r.payee, 40))); }); }
-  else if (t === 'bank') { let id = tcut(x.id, 40), acc = '';
+  else if (t === 'bank') { let id = tcut(x.id, 40), acc = '', o = null;
     if (!tcut(x.name, 80)) return { ok: false, error: 'نام حساب را بنویسید.' };
     const kind = ['bank', 'pos', 'cash', 'petty'].includes(x.kind) ? x.kind : 'bank';
-    if (id) { const o = await db.prepare('SELECT * FROM fin_bank WHERE id=?').bind(id).first(); if (!o) return { ok: false, error: 'پیدا نشد.' }; acc = o.acc; }
+    if (id) { o = await db.prepare('SELECT * FROM fin_bank WHERE id=?').bind(id).first(); if (!o) return { ok: false, error: 'پیدا نشد.' }; acc = o.acc;
+      if (o.kind === 'bank' && o.name && o.name !== tcut(x.name, 80)) { const w = parse(await kvGet(db, 'bankWas'), {}) || {}; w[o.name] = (w[o.name] || []).filter(a => a !== acc).concat(acc); ops.push(kvSet(db, 'bankWas', JSON.stringify(w))); } } /* old name → account: a cheque in the name of the old payee still finds it (finSync) */
     else { id = 'bk' + hex(5); const par = kind === 'pos' ? '1104' : kind === 'petty' ? '1102' : kind === 'cash' ? '1101' : '1103';
       const last = await db.prepare(`SELECT MAX(code) m FROM fin_acc WHERE parent=?`).bind(par).first(); acc = last && last.m ? String(Number(last.m) + 1) : par + '01';
       ops.push(db.prepare('INSERT INTO fin_acc (code,name,type,parent,sys,active) VALUES (?,?,?,?,0,1)').bind(acc, tcut(x.name, 80), 'A', par)); }
-    ops.push(db.prepare('INSERT OR REPLACE INTO fin_bank (id,name,kind,accno,acc,active) VALUES (?,?,?,?,?,?)').bind(id, tcut(x.name, 80), kind, tcut(x.accno, 60), acc, x.active === false ? 0 : 1), db.prepare('UPDATE fin_acc SET name=? WHERE code=? AND sys=0').bind(tcut(x.name, 80), acc)); }
+    ops.push(o ? db.prepare('UPDATE fin_bank SET name=?, kind=?, accno=?, active=? WHERE id=?').bind(tcut(x.name, 80), kind, tcut(x.accno, 60), x.active === false ? 0 : 1, id) /* the row keeps its place in the lists */
+      : db.prepare('INSERT INTO fin_bank (id,name,kind,accno,acc,active) VALUES (?,?,?,?,?,?)').bind(id, tcut(x.name, 80), kind, tcut(x.accno, 60), acc, x.active === false ? 0 : 1), db.prepare('UPDATE fin_acc SET name=? WHERE code=? AND sys=0').bind(tcut(x.name, 80), acc)); }
   else if (t === 'emp') { const id = (await sec6Id(db, 'fin_emp', x.id)) || 'em' + hex(5); if (!tcut(x.name, 80)) return { ok: false, error: 'نام را بنویسید.' };
     ops.push(db.prepare('INSERT OR REPLACE INTO fin_emp (id,name,uid,base,hourly,allow,insured,active,note) VALUES (?,?,?,?,?,?,?,?,?)').bind(id, tcut(x.name, 80), tcut(x.uid, 60), pAmt(x.base), pAmt(x.hourly), pAmt(x.allow), x.insured === false ? 0 : 1, x.active === false ? 0 : 1, tcut(x.note, 200))); }
   else if (t === 'acc') { const code = String(x.code || '').replace(/[^\d]/g, ''), par = String(x.parent || ''); if (code.length < 4 || code.length > 8) return { ok: false, error: 'کد حساب ۴ تا ۸ رقم باشد.' };
