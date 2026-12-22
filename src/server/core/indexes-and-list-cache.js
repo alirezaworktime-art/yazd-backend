@@ -13,6 +13,6 @@ async function perf2Idx(db) {
 }
 /* archive list: rows cached until any write action (or 30 s, for writes made outside this process) */
 let PERF2_LIST = { k: '', t: 0, r: null };
-const PERF2_READ = { ping: 1, queue: 1, list: 1, get: 1, apptList: 1, prosList: 1, labList: 1, stats: 1, mgrReport: 1, accReport: 1, events: 1, invGet: 1, pdfFull: 1, winback: 1, refundList: 1, auditList: 1, cashDay: 1, fileGet: 1, rxGet: 1 };
+const PERF2_READ = { ping: 1, queue: 1, list: 1, get: 1, apptList: 1, prosList: 1, labList: 1, stats: 1, mgrReport: 1, accReport: 1, events: 1, invGet: 1, pdfFull: 1, winback: 1, refundList: 1, auditList: 1, cashDay: 1, fileGet: 1, rxGet: 1, depDay: 1 };
 function perf2Wrote(req) { if (!PERF2_READ[req && req.action]) PERF2_LIST.t = 0; }
 
