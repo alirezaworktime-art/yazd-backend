@@ -25,7 +25,4 @@ function td2AoxPrices(d, S, imp, TP) { try {
   const isKo = k => { const g = imp[k].g || imp[k].br || ''; return g === 'ko' || (!['it', 'ko', 'sw', 'rt', 'ir'].includes(g) && td2AoxG(d, null) === 'ko'); };
   const out = {}; let slots = Pn; fx.filter(isKo).forEach(k => { if (slots > 0) { out[k] = kp; slots--; } }); fx.filter(k => !isKo(k)).forEach(k => { if (slots > 0) { out[k] = cb; slots--; } });
   fx.filter(k => out[k] === undefined).forEach(k => { if (mx.length) out[k] = mx.shift(); }); return out; } catch (e) { console.error('td2 aox price', e && e.message); return null; } }
-/* td2 #10 (owner): the manager edits every section — reception's too (the patient's name, age, city, referrer, medical history, note). The manager login
-   never sees the mobile and national id, so the recorded ones are kept (never emptied by the manager's form); the change is in the audit log and events. */
-MGR_ACTIONS.queueUpdate = 1;
 

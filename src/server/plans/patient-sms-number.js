@@ -9,6 +9,5 @@ async function m57Sms(db, req, role) {
   if (v && !(v.length >= 8 && v.length <= 13)) return { ok: false, error: 'شماره‌ی پیامک درست نیست.' };
   await db.batch([kvSet(db, 'm57sms', v)]); return { ok: true, v };
 }
-STAFF_ACTIONS.m57Sms = 1; MGR_ACTIONS.m57Sms = 1; DOC_ACTIONS.m57Sms = 1; AUDIT_SKIP.m57Sms = 1;
 
 

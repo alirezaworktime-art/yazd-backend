@@ -12,5 +12,4 @@ async function td1Mkt(db, req, role) {
   for (const x of req.v) { const n = tcut(String(x == null ? '' : x).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim(), 60); if (!n || seen.has(n)) continue; seen.add(n); v.push(n); if (v.length >= 200) break; }
   await db.batch([kvSet(db, 'td1mkt', JSON.stringify(v))]); return { ok: true, v };
 }
-STAFF_ACTIONS.mktList = 1; MGR_ACTIONS.mktList = 1; DOC_ACTIONS.mktList = 1; AUDIT_SKIP.mktList = 1;
 
