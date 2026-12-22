@@ -211,9 +211,15 @@ async function invBudget(db, req) {
   await db.batch(ops); return { ok: true, n: ops.length };
 }
 /* purchase orders: open → partial → received (from the linked receipts) or cancel */
+/* the received count of an item (got, the same on each of its lines in one order) is shared out over those lines in order; an excess stays on the last one */
+function poLinesGot(L) {
+  const left = {}, n = {}; L.forEach(l => { left[l.item] = Number(l.got) || 0; n[l.item] = (n[l.item] || 0) + 1; });
+  L.forEach(l => { l.got = --n[l.item] ? Math.min(l.qty, left[l.item]) : left[l.item]; left[l.item] -= l.got; });
+  return L;
+}
 async function inv2PoSt(db, id) {
   const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(id).first(); if (!po || po.st === 'cancel') return;
-  const L = (await db.prepare(`SELECT l.item, l.qty, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=?`).bind(id).all()).results;
+  const L = poLinesGot((await db.prepare(`SELECT l.item, l.qty, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(id).all()).results);
   const any = await db.prepare(`SELECT COUNT(*) n FROM inv_moves WHERE po=? AND type='in'`).bind(id).first();
   const st = L.length && L.every(l => l.got >= l.qty) ? 'received' : (any && any.n ? 'partial' : 'open');
   if (st !== po.st) await db.prepare('UPDATE inv_po SET st=? WHERE id=?').bind(st, id).run();
@@ -222,7 +228,7 @@ async function invPo(db, req, role) {
   const op = String(req.op || 'list');
   if (op === 'list') { const L = (await db.prepare(`SELECT * FROM inv_po WHERE st IN ('open','partial') OR day>=? ORDER BY no DESC LIMIT 300`).bind(addDays(-120)).all()).results; return { ok: true, items: L }; }
   if (op === 'get') { const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(req.id, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' };
-    const L = (await db.prepare(`SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(po.id).all()).results;
+    const L = poLinesGot((await db.prepare(`SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l WHERE l.po=? ORDER BY rowid`).bind(po.id).all()).results);
     return { ok: true, po, lines: L }; }
   if (role !== 'inventory') return { ok: false, error: 'ثبت سفارش خرید فقط با ورود انباردار ممکن است.' };
   if (op === 'cancel') { const po = await db.prepare('SELECT * FROM inv_po WHERE id=?').bind(tcut(req.id, 60)).first(); if (!po) return { ok: false, error: 'سفارش خرید پیدا نشد.' };

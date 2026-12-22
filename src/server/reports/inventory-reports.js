@@ -349,17 +349,18 @@ async function i2PoData(db, from, to) {
   for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300), ph = part.map(() => '?').join(',');
     (await db.prepare(`SELECT * FROM inv_po_line WHERE po IN (${ph}) ORDER BY rowid`).bind(...part).all()).results.forEach(l => { (L[l.po] = L[l.po] || []).push(l); });
     (await db.prepare(`SELECT * FROM inv_moves WHERE type='in' AND po IN (${ph}) ORDER BY day, at`).bind(...part).all()).results.forEach(m => { (MV[m.po] = MV[m.po] || []).push(m); }); }
+  for (const k in L) { L[k].forEach(l => { l.got = (MV[k] || []).reduce((a, m) => a + (m.item === l.item ? Number(m.delta) : 0), 0); }); poLinesGot(L[k]); }
   return { P, L, MV };
 }
 R2.po = async (db, C, q) => {
   const { P, L, MV } = await i2PoData(db, q.from, q.to), td = tehranDay();
   const rows = P.filter(p => !q.F.sup || p.sup === q.F.sup).map(p => { const ord = (L[p.id] || []).reduce((a, l) => a + l.qty, 0), got = (MV[p.id] || []).reduce((a, m) => a + Number(m.delta), 0), val = (L[p.id] || []).reduce((a, l) => a + l.qty * (l.price || 0), 0);
-    const open = p.st === 'open' || p.st === 'partial'; return { id: p.id, no: p.no, day: p.day, due: p.due || '', sup: p.sup, supName: C.S[p.sup] || '', st: p.st, lines: (L[p.id] || []).length, ord, got, left: Math.max(0, ord - got), val, late: open && p.due && p.due < td ? i2Days(p.due, td) : 0, note: p.note || '', by: p.by || '' }; });
+    const open = p.st === 'open' || p.st === 'partial'; return { id: p.id, no: p.no, day: p.day, due: p.due || '', sup: p.sup, supName: C.S[p.sup] || '', st: p.st, lines: (L[p.id] || []).length, ord, got, left: (L[p.id] || []).reduce((a, l) => a + Math.max(0, l.qty - l.got), 0), val, late: open && p.due && p.due < td ? i2Days(p.due, td) : 0, note: p.note || '', by: p.by || '' }; });
   return { rows };
 };
 R2.po3 = async (db, C, q) => {
   const { P, L, MV } = await i2PoData(db, q.from, q.to), rows = [];
-  P.filter(p => p.st !== 'cancel' && (!q.F.sup || p.sup === q.F.sup)).forEach(p => (L[p.id] || []).forEach(l => { if (!q.F.itemOk(C.I[l.item])) return; const ms = (MV[p.id] || []).filter(m => m.item === l.item), got = ms.reduce((a, m) => a + Number(m.delta), 0);
+  P.filter(p => p.st !== 'cancel' && (!q.F.sup || p.sup === q.F.sup)).forEach(p => (L[p.id] || []).forEach(l => { if (!q.F.itemOk(C.I[l.item])) return; const ms = (MV[p.id] || []).filter(m => m.item === l.item), got = l.got;
     const pm = ms.filter(m => m.price !== null && m.price !== undefined), pn = pm.reduce((a, m) => a + Number(m.delta), 0), ip = pn ? Math.round(pm.reduce((a, m) => a + Number(m.delta) * Number(m.price), 0) / pn) : null;
     const st = []; if (got < l.qty) st.push('short'); if (got > l.qty) st.push('over'); if (ip !== null && l.price && ip !== l.price) st.push('price');
     rows.push({ po: p.id, no: p.no, day: p.day, sup: p.sup, supName: C.S[p.sup] || '', item: l.item, qty: l.qty, price: l.price, got, ip, dq: got - l.qty, dp: ip !== null && l.price ? ip - l.price : null, invs: [...new Set(ms.map(m => m.inv).filter(Boolean))].join('، '), st: st.length ? st : ['ok'], pst: p.st }); }));
