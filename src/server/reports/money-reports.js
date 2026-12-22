@@ -1,8 +1,10 @@
 /* ---- money ---- */
 /* fa1 G: the payments of paper files (kind 'arc', dated on their real day) are receipts like the others — the same rows as «مالی» (m1Rep) and the dashboard */
 async function mrPays(db, q) {
-  return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos FROM pays WHERE st<>'del' AND ((kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all()).results;
+  await rcmInit(db); return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos, grp FROM pays WHERE st<>'del' AND ((kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(tehStart(q.from), tehStart(addDays(1, q.to)), q.from, q.to).all()).results;
 }
+/* one cheque for two files is two rows with the same grp: counted once (as in cashDay), its shares summed */
+const mrOnce = () => { const S = new Set(); return x => { if (x.kind !== 'chq' || !x.grp) return 1; if (S.has(x.grp)) return 0; S.add(x.grp); return 1; }; };
 MR.rev = async (db, q) => {
   const P = mrFilt(await mrPlans(db), q.f), ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand), A = {};
   P.forEach(p => { const d = mrDay(p.ca); if (p.conf && mrIn(d, q)) mrAdd(A, d, { val: p.t, conf: 1 }); if (p.pv != null && mrIn(p.cd, q)) mrAdd(A, p.cd, { val: p.pv, conf: 1 }); });
@@ -14,8 +16,8 @@ MR.rev = async (db, q) => {
 };
 MR.paym = async (db, q) => {
   await posInit(db); const T = {}; (await db.prepare(`SELECT id, name FROM fin_bank WHERE kind='pos'`).all()).results.forEach(b => { T[b.id] = b.name; });
-  const L = (await mrPays(db, q)).filter(x => x.st === 'ok'), K = {}, TM = {}, PT = {};
-  L.forEach(x => { const v = Number(x.amount) || 0; mrAdd(K, x.kind, { n: 1, sum: v }); if (x.kind === 'card') mrAdd(TM, x.pos ? (T[x.pos] || 'کارتخوان حذف‌شده') : 'بدون کارتخوان', { n: 1, sum: v }); mrAdd(PT, x.part === 'p' ? 'پروتز' : x.part === 's' ? 'جراحی' : 'سایر', { n: 1, sum: v }); });
+  const L = (await mrPays(db, q)).filter(x => x.st === 'ok'), K = {}, TM = {}, PT = {}, one = mrOnce();
+  L.forEach(x => { const v = Number(x.amount) || 0, n = one(x); mrAdd(K, x.kind, { n, sum: v }); if (x.kind === 'card') mrAdd(TM, x.pos ? (T[x.pos] || 'کارتخوان حذف‌شده') : 'بدون کارتخوان', { n: 1, sum: v }); mrAdd(PT, x.part === 'p' ? 'پروتز' : x.part === 's' ? 'جراحی' : 'سایر', { n, sum: v }); });
   return { kinds: Object.values(K), pos: Object.values(TM), parts: Object.values(PT) };
 };
 MR.ar = async (db, q) => { /* fx5: same balance as debtors (fx4Lists); fa1 G: every debtor of that list (paper files too), so «طلب کل» is its sum */
@@ -27,8 +29,8 @@ MR.ar = async (db, q) => { /* fx5: same balance as debtors (fx4Lists); fa1 G: ev
   return { rows: B.map(([k, l]) => Object.assign({ k, l, n: 0, owe: 0, chq: 0, tot: 0 }, A[k] || {}, { l })), byDoc: Object.values(D), today: td };
 };
 MR.chq = async (db, q) => {
-  const td = tehranDay(), L = (await mrPays(db, q)).filter(x => x.kind === 'chq'), A = {};
-  L.forEach(x => { const v = Number(x.amount) || 0, s = x.st === 'ok' ? 'ok' : x.st === 'bounce' ? 'bounce' : 'wait'; mrAdd(A, x.due, { n: 1, sum: v, [s + 'n']: 1, [s]: v, latn: s === 'wait' && x.due < td ? 1 : 0, lat: s === 'wait' && x.due < td ? v : 0 }); });
+  const td = tehranDay(), L = (await mrPays(db, q)).filter(x => x.kind === 'chq'), A = {}, one = mrOnce();
+  L.forEach(x => { const v = Number(x.amount) || 0, n = one(x), s = x.st === 'ok' ? 'ok' : x.st === 'bounce' ? 'bounce' : 'wait'; mrAdd(A, x.due, { n, sum: v, [s + 'n']: n, [s]: v, latn: s === 'wait' && x.due < td ? n : 0, lat: s === 'wait' && x.due < td ? v : 0 }); });
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), today: td };
 };
 MR.refund = async (db, q) => {
