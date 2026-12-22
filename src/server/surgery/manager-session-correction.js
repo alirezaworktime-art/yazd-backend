@@ -13,6 +13,8 @@ async function m43bFix(db, req, role) {
   const sg = parse(o.surg, null) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
+  /* ec = how many times the session was corrected when the page opened it: corrected by someone else since, the page's amounts are of another session */
+  if (req.ec != null && Number(req.ec) !== ((old.edited && Number(old.edited.c)) || 0)) return { ok: false, error: 'این جلسه همین حالا در جای دیگری اصلاح شد؛ دوباره از پرونده باز کنید و اصلاح کنید.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });

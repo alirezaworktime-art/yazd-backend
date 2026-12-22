@@ -52,7 +52,7 @@ await section('guide', async () => {
   x = await run('گاید بدون طرح', '', 'هر دو فک'); ok(x.ok && x.add === 6e6 && x.inv === 6e6, 'no guide in the plan: both jaws added as before', x);
 });
 await section('type', async () => {
-  const nm = 'بیمار بازنگری', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const T = Number(row(id).total), P = 12e6; setData(id, d => { d.parts = { S: T - P, P } });
+  const nm = 'بیمار بازنگری', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const T = Number(row(id).total), P = 12e6; setData(id, d => { d.parts = { S: T - P, P }; d.h.nid = '5123456789' });
   const pat = x => { const p = data(id).h; return Object.assign({ name: p.name, nid: p.nid, date: p.date, phone: p.phone, age: p.age, asst: p.asst, city: p.city, ref: p.ref, note: '', med: data(id).med, pOnly: 0, iOnly: 0, oOnly: 0 }, x) }, ev = () => h.sql(`select detail from events where plan='${id}' and kind='planType'`);
   let r = await h.call('staff', 'queueReopen', { id, patient: pat({ iOnly: 1, pOnly: 1 }) }); ok(!r.ok && row(id).queue !== 'waiting', 'two types at once are refused', r);
   r = await h.call('staff', 'queueReopen', { id, patient: pat({ iOnly: 1 }) }); let d = data(id);
@@ -62,6 +62,11 @@ await section('type', async () => {
   r = await h.call('staff', 'queueReopen', { id, patient: pat({ iOnly: 1 }) }); ok(r.ok && Number(row(id).total) === T - P && ev().length === 1, 'the same type again: no money, no history line', { r, t: row(id).total });
   await h.must('staff', 'fx7aLeft', { id, note: 'رفت', by: 'منشی' });
   r = await h.call('staff', 'queueReopen', { id, patient: pat({}), type: { parts: { S: 0, P } } }); ok(r.ok && Number(row(id).total) === T && !data(id).h.iOnly, 'back to «کامل»: the prosthesis part returns', { r, t: row(id).total });
+  // the confirmed file waits for the doctor: a change of its type from the queue is priced too
+  r = await h.call('staff', 'queueUpdate', { id, patient: pat({ iOnly: 1 }) }); ok(row(id).queue === 'waiting' && r.ok && data(id).h.iOnly === 1 && Number(row(id).total) === T - P, 'waiting, «فقط پایه» ticked in the queue: the prosthesis part leaves the plan', { r, t: row(id).total });
+  r = await h.call('staff', 'queueUpdate', { id, patient: pat({}) }); ok(!r.ok && data(id).h.iOnly === 1 && Number(row(id).total) === T - P, 'waiting, back to «کامل» without the amounts (an older page): refused, nothing changes', { r, t: row(id).total });
+  r = await h.call('staff', 'queueUpdate', { id, patient: pat({}), type: { parts: { S: 0, P } } }); ok(r.ok && !data(id).h.iOnly && Number(row(id).total) === T, 'with the amounts: the prosthesis part returns', { r, t: row(id).total });
+  const n2 = 'بیمار تازه در صف', i2 = await h.add(n2), p2 = data(i2).h; r = await h.call('staff', 'queueUpdate', { id: i2, patient: Object.assign({}, p2, { note: '', med: null, iOnly: 1 }) }); ok(r.ok && r.total === undefined && data(i2).h.iOnly === 1, 'a new patient in the queue: the type only, no amounts needed', r);
 });
 await section('paper file', async () => {
   const D0 = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), DOC = 'د. اکبر پور', nm = 'بیمار کاغذی جراحی';
@@ -77,7 +82,11 @@ await section('paper file', async () => {
   ok(r.ok && c.sessions[1].imp[k].d === '5' && c.actual === 31e6 && J(c.sessions[0]) === J(b.sessions[0]), 'the site session of a paper file is corrected on a later day', { r, d: c.sessions[1].imp[k] });
   r = await h.call('surgery', 'surgFix', body(id, nm, q => { q.n = 2; q.actual = 32e6; q.was = 3e7; q.session.imp = JSON.parse(JSON.stringify(b.sessions[1].imp)) }));
   ok(r.ok && sg(id).actual === 33e6, 'the surgery login: the recorded amount moves by the difference of the two prices', { r, a: sg(id).actual });
+  r = await h.call('surgery', 'surgFix', body(id, nm, q => { q.n = 2; q.actual = 32e6; q.was = 3e7; q.ec = 1; q.session.imp = JSON.parse(JSON.stringify(b.sessions[1].imp)) })); ok(!r.ok && /دوباره/.test(r.error) && sg(id).actual === 33e6, 'a page opened before another correction of the session is refused: the difference is not added twice', { r, a: sg(id).actual });
+  { const q = body(id, nm, q => { q.n = 2; q.actual = 31e6; q.was = 3e7; q.ec = 2; q.session.imp = JSON.parse(JSON.stringify(b.sessions[1].imp)) }); await h.must('surgery', 'surgFix', q); r = await h.call('surgery', 'surgFix', q); ok(r.ok && sg(id).actual === 34e6, 'the same request sent again changes the amount once', { r, a: sg(id).actual }); }
   await h.travel(-1);
+  // the stage itself changed in the paper form: the queue moves, and the end of the surgery with it
+  for (const [s, f, q] of [['impw', true, 'surgdone'], ['unc', true, 'surgdone'], ['impw', false, 'surgpart'], ['unc', true, 'surgdone']]) { r = await h.call('staff', 'fxArc', { id, by: 'منشی', ackDup: 1, ackFile: 1, arc: arc({ stage: s }) }); const g = sg(id); ok(r.ok && g.finished === f && row(id).queue === q && !g.dis && g.diff === 332e5, 'paper form, stage ' + s + ': end of the surgery and queue agree, amount and discharge untouched', { r, f: g.finished, q: row(id).queue, d: g.diff }); }
   // the current page (pm: 1): its amounts do not know the work of the paper file
   const n2 = 'بیمار کاغذی دوم', i2 = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: arc({ name: n2, phone: '09131112244', pfile: '7789' }) })).id; h.sql(`update plans set sign='x' where id='${i2}'`);
   const N = Number(row(i2).total), sv = (n, x) => body(i2, n2, q => { q.session.n = 2; q.pm = 1; q.planned = 0; q.actual = x; if (n) q.n = n });

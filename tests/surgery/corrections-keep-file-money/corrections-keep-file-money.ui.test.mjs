@@ -10,7 +10,7 @@ await h.must('manager', 'settings', { settings: { prices: { arc_sgd: { price: '3
 const nm = 'بیمار گاید طرح', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); setData(id, d => { d.pay = Object.assign({}, d.pay, { sgdj: 'U', sgda: '3000000' }) });
 await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 6e7, by: 'م', note: '' }, sendId: uuid() });
 { const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await h.must('staff', 'toSurgery', { id }) }
-const nr = 'بیمار بازنگری', ir = await h.add(nr); await h.plan(ir, nr); await h.confirm(ir, nr, 'book');
+const nr = 'بیمار بازنگری', ir = await h.add(nr); await h.plan(ir, nr); await h.confirm(ir, nr, 'book'); setData(ir, d => { d.h.nid = '5123456780'; d.h.phone = '09135550011' });
 const D0 = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), DOC = 'د. اکبر پور', np = 'بیمار کاغذی جراحی';
 const ip = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: np, phone: '09131112233', nid: '', age: '40', city: 'یزد', doc: DOC, pfile: '7788', pays: [], disc: {}, settled: false, rem: '', open: true, stage: 'impw', type: 'fix', lines: [{ id: 'l-ext-1', k: 'ext', day: D0, doc: DOC, teeth: ['UR8'], n: 1, price: 800000 }] } })).id;
 h.sql(`update plans set sign='x' where id='${ip}'`);
@@ -33,7 +33,9 @@ try {
   ok(await btn(p, ip), 'after a surgery on the site it has the button');
   await p.evaluate(() => document.querySelector('#pfActs [data-m43bfix]').click()); await W(2000); s = await p.evaluate(() => ({ n: (m43b.state().edit || {}).n, ask: !!(document.getElementById('uxAskSh') && !document.getElementById('uxAskSh').hidden), prev: SURG && SURG.prev.length })); ok(s.n === 2 && !s.ask && s.prev === 1, 'it opens the site session (the paper one is not offered)', s);
   { const a0 = JSON.parse(row(ip).surg).actual; await p.evaluate(() => { SURG.dirty = true; surgSave(document.getElementById('sgSave')) }); await W(800); await p.evaluate(() => { const b = document.getElementById('srOk'); if (b && !document.getElementById('sgRev').hidden) b.click() }); await W(2500);
-    const g = JSON.parse(row(ip).surg); ok(!!g.sessions[1].edited && g.actual === a0 && a0 === 3e7 + 8e5, 'saved without a change: the recorded amount, with the work of the paper file in it, stays', { a0, a: g.actual, e: g.sessions[1].edited, msg: await p.evaluate(() => document.getElementById('sgMsg').textContent) }) }
+    const g = JSON.parse(row(ip).surg); ok(!!g.sessions[1].edited && g.sessions[1].edited.c === 1 && g.actual === a0 && a0 === 3e7 + 8e5, 'saved without a change: the recorded amount, with the work of the paper file in it, stays', { a0, a: g.actual, e: g.sessions[1].edited, msg: await p.evaluate(() => document.getElementById('sgMsg').textContent) }) }
+  { await btn(p, ip); await p.evaluate(() => document.querySelector('#pfActs [data-m43bfix]').click()); await W(2000); await p.evaluate(() => { SURG.dirty = true; surgSave(document.getElementById('sgSave')) }); await W(800); await p.evaluate(() => { const b = document.getElementById('srOk'); if (b && !document.getElementById('sgRev').hidden) b.click() }); await W(2500);
+    const g = JSON.parse(row(ip).surg); ok(g.sessions[1].edited.c === 2 && g.actual === 3e7 + 8e5, 'corrected a second time: accepted, the amount stays', { a: g.actual, e: g.sessions[1].edited, msg: await p.evaluate(() => document.getElementById('sgMsg').textContent) }) }
   await p.context().close();
   // back to the doctor
   const r = await login('staff'), send = async () => { await r.evaluate(({ i, n }) => sendToDoctor(i, n, ''), { i: ir, n: nr }); await W(1500) }, box = () => r.evaluate(() => ['rc_ponly', 'rc_ionly', 'rc_oonly'].map(k => document.getElementById(k).checked).join());
@@ -42,5 +44,8 @@ try {
   let d = JSON.parse(row(ir).data); ok(row(ir).queue === 'waiting' && d.h.iOnly === 1 && am && am.was.P > 0 && Number(row(ir).total) === T - am.was.P, '«فقط ایمپلنت» ticked: the prosthesis part leaves the plan', { q: row(ir).queue, T, t: row(ir).total, am, msg: await r.evaluate(() => document.getElementById('rcMsg').textContent) });
   await h.must('staff', 'fx7aLeft', { id: ir, note: 'رفت', by: 'منشی' }); await send(); ok(await box() === 'false,true,false', 'sent again: «فقط ایمپلنت» is already ticked', await box());
   await r.evaluate(() => { const e = document.getElementById('rc_asst'); if (e && !e.value && e.options) e.selectedIndex = Math.min(1, e.options.length - 1) }); await r.click('#rcSend'); await W(2500); d = JSON.parse(row(ir).data); ok(row(ir).queue === 'waiting' && d.h.iOnly === 1 && Number(row(ir).total) === T - am.was.P, 'sent without a change: type and total stay', { q: row(ir).queue, t: row(ir).total });
+  // the same file edited from the queue while it waits: the page reads its amounts
+  for (const [on, want] of [[false, T], [true, T - am.was.P]]) { await r.evaluate(i => rcEdit(i), ir); await W(500); await r.click('#rc_ionly'); await r.click('#rcSend'); await W(2500); d = JSON.parse(row(ir).data);
+    ok(row(ir).queue === 'waiting' && !!d.h.iOnly === on && Number(row(ir).total) === want, 'edited in the queue, «فقط ایمپلنت» ' + (on ? 'on' : 'off') + ': the total follows', { t: row(ir).total, want, msg: await r.evaluate(() => document.getElementById('rcMsg').textContent) }) }
 } catch (e) { console.log('ERR', e.message.slice(0, 600)); bad++ }
 ok(!PE.length, 'no page errors', PE.slice(0, 3)); await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
