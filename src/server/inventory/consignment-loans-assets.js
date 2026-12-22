@@ -154,4 +154,9 @@ async function inv3(db, req, role) {
     default: return { ok: false, error: 'عملیات ناشناخته' };
   }
 }
+/* the consigned state of an item: price = the last consignment price, owed = used units not settled yet */
+async function i3ConsignOf(db, id) {
+  const r = await db.prepare(`SELECT (SELECT price FROM inv_moves WHERE item=? AND consign=1 AND price IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1) p, (SELECT MAX(price) FROM inv_cset WHERE item=?) sp, COALESCE((SELECT SUM(cu) FROM inv_moves WHERE item=? AND cu>0),0)-COALESCE((SELECT SUM(n) FROM inv_cset WHERE item=?),0) owed`).bind(id, id, id, id).first();
+  return { price: r.p || r.sp || 0, owed: r.owed };
+}
 function invLabel(i) { if (!i) return ''; if (i.kind === 'other' || i.kind === 'gen') return i.name || ''; const bs = [i.b, i.sys].filter(Boolean).join(' '); return bs + (i.kind === 'fix' ? ' ' + [i.d, i.l].filter(Boolean).join('×') : ' ' + (i.kind === 'heal' ? 'هیلینگ ' : i.kind === 'cover' ? 'کاور ' : i.kind === 'abut' ? 'اباتمنت ' : '') + (i.d || '')); }
