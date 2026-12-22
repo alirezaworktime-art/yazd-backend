@@ -3,7 +3,7 @@ const FX4_ACK = { staff: 1, consultant: 1, manager: 1 };
 const FX4_MONEYR = { staff: 1, consultant: 1, manager: 1, accountant: 1 };
 const FX4_TREATQ = ['surgdone', 'surgpart'];
 const fx4Treated = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '' && !fx5PonlyNew(o.pros)) || FX4_TREATQ.includes(o.queue || '');
-/* the patient's balance from the plan row, its payments and its refunds: fx4BalCalc (with the M4 layer) is defined in finance/075-m4 */
+/* the patient's balance from the plan row, its payments and its refunds: fx4BalCalc is in outside-plan-invoices.js */
 /* layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
 async function fx4Bal(db, o) {
   await fx7XLoad(db);
@@ -177,8 +177,8 @@ async function fx4Lists(db, role) {
   debt.sort((x, y) => y.rest - x.rest); cred.sort((x, y) => y.credit - x.credit);
   return { debt, cred };
 }
-/* the period lock and the receipt-day cash close do not stop a cheque from being cashed or bounced later */
-async function fx4PaySet__0(db, req, role) {
+/* the status written on the row itself. The period lock and the receipt-day cash close do not stop a cheque from being cashed or bounced later */
+async function writePaymentStatus(db, req, role) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind !== 'chq' && (st === 'wait' || st === 'bounce')) return { ok: false, error: 'فقط چک وضعیت «در انتظار» یا «برگشتی» دارد.' };
@@ -190,62 +190,68 @@ async function fx4PaySet__0(db, req, role) {
   await bump(db).run();
   return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }
-/* fx4PaySet layer 1 (was finance/074-w2-deleting-bouncing-a-payment-that.js) */
-/* ---- W2: deleting / bouncing a payment that a refund relies on: warn, then cancel the open refund by the same amount ---- */
-async function fx4PaySet__1(db, req, role) {
+/* deleting / bouncing a received payment that a refund relies on: the page asks first (rfAck), then the open refund is cancelled by the missing amount;
+   a payment whose money was already paid back cannot be deleted → { stop: the answer } or { cut: the amount to cancel } */
+async function checkRefundsBackedByPayment(db, req, row, st) {
+  if (!(row && row.st === 'ok' && st && st !== 'ok')) return { cut: 0 };
+  const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0);
+  const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0;
+  if (!(rp + ro > after)) return { cut: 0 };
+  if (st === 'del' && rp > after) return { stop: { ok: false, error: 'از پول این پرداخت ' + Math.min(rp, Number(row.amount) || 0) + ' تومان به بیمار پس داده شده است؛ حذف آن ممکن نیست. اگر اشتباه ثبت شده، با حسابدار هماهنگ کنید.' } };
+  const cut = Math.min(ro, rp + ro - after);
+  if (!req.rfAck) return { stop: { ok: false, rfAck: 1, error: 'FX7RF|' + (rp + ro - after) + '|این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > after ? ' چون ' + (rp - Math.max(0, after)) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') } };
+  return { cut };
+}
+/* a part of this cheque moved to another file by a joint re-split follows the cheque's status (both of its linked rows) */
+async function moveLinkedTransfersWithCheque(db, req, role, row, st) {
+  try { const F = (await db.prepare("SELECT * FROM pays WHERE kind='tr' AND fol<>'' AND fol IN (?,?) AND st<>'del' AND st<>?").bind(row.grp || row.id, row.id, st).all()).results || [], now = nowIso();
+    if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => payHistOp(db, t, st, 'همراه چک ' + (row.no || ''), payWho(req), role, paySnap(t), Object.assign(paySnap(t), { st }))), [bump(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); }
+}
+/* the newest open refunds first, until the amount is cancelled */
+async function cancelOpenRefunds(db, req, role, row, st, cut) {
+  const rfs = (await db.prepare(`SELECT id, amount FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(row.plan).all()).results, now = nowIso(), ops = []; let left = cut;
+  for (const r of rfs) { if (left <= 0) break; const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x;
+    ops.push(x === a ? db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(' — لغو: پرداخت پشتوانه ' + (st === 'del' ? 'حذف شد' : st === 'bounce' ? 'برگشت خورد' : 'به انتظار برگشت'), now, r.id)
+      : db.prepare(`UPDATE refunds SET amount=amount-?, note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(x, ' — ' + x + ' تومان لغو (پرداخت پشتوانه تغییر کرد)', now, r.id)); }
+  ops.push(fx7Ev(db, row.plan, 'fx7rf', 'استرداد باز کم شد', cut + ' تومان از استرداد باز لغو شد چون پرداخت پشتوانه‌ی آن ' + (st === 'del' ? 'حذف شد' : st === 'bounce' ? 'برگشت خورد' : 'دوباره در انتظار شد') + '.', req.by, role), bump(db));
+  await db.batch(ops);
+}
+/* one payment row: the refund check, the status, its history, the transfers that follow a cheque and the refunds it backed */
+async function setOnePaymentStatus(db, req, role) {
   await fx7Init(db);
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind === 'tr') return { ok: false, error: 'انتقال بستانکاری با دکمه‌ی «برگرداندن انتقال» برمی‌گردد.' };
-  let cut = 0;
-  if (row && row.st === 'ok' && st && st !== 'ok') {
-    const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0);
-    const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0;
-    if (rp + ro > after) {
-      if (st === 'del' && rp > after) return { ok: false, error: 'از پول این پرداخت ' + Math.min(rp, Number(row.amount) || 0) + ' تومان به بیمار پس داده شده است؛ حذف آن ممکن نیست. اگر اشتباه ثبت شده، با حسابدار هماهنگ کنید.' };
-      cut = Math.min(ro, rp + ro - after);
-      if (!req.rfAck) return { ok: false, rfAck: 1, error: 'FX7RF|' + (rp + ro - after) + '|این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > after ? ' چون ' + (rp - Math.max(0, after)) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') };
-    }
-  }
-  const out = await fx4PaySet__0(db, req, role);
+  const { stop, cut } = await checkRefundsBackedByPayment(db, req, row, st); if (stop) return stop;
+  const out = await writePaymentStatus(db, req, role);
+  if (!out || !out.ok) return out;
   /* owner 2026-12-20: every status change (وصول / برگشت / «باطل») keeps the row as it was, who, when and the reason in pay_hist (the note typed with the
      change replaces the row's note; the earlier one stays there) */
-  if (out && out.ok && row && row.st !== st) { try { await payFixInit(db); await payHistOp(db, row, st, req.note, payWho(req), role, paySnap(row), Object.assign(paySnap(row), { st })).run(); } catch (e) { console.error('pay hist', e && e.message); } }
-  /* a part of this cheque moved to another file by a joint re-split follows the cheque's status (both of its linked rows) */
-  if (out && out.ok && row && row.kind === 'chq' && row.st !== st) { try { const F = (await db.prepare("SELECT * FROM pays WHERE kind='tr' AND fol<>'' AND fol IN (?,?) AND st<>'del' AND st<>?").bind(row.grp || row.id, row.id, st).all()).results || [], now = nowIso();
-    if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => payHistOp(db, t, st, 'همراه چک ' + (row.no || ''), payWho(req), role, paySnap(t), Object.assign(paySnap(t), { st }))), [bump(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); } }
-  if (out && out.ok && cut > 0) {
-    const rfs = (await db.prepare(`SELECT id, amount FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(row.plan).all()).results, now = nowIso(), ops = []; let left = cut;
-    for (const r of rfs) { if (left <= 0) break; const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x;
-      ops.push(x === a ? db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(' — لغو: پرداخت پشتوانه ' + (st === 'del' ? 'حذف شد' : st === 'bounce' ? 'برگشت خورد' : 'به انتظار برگشت'), now, r.id)
-        : db.prepare(`UPDATE refunds SET amount=amount-?, note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(x, ' — ' + x + ' تومان لغو (پرداخت پشتوانه تغییر کرد)', now, r.id)); }
-    ops.push(fx7Ev(db, row.plan, 'fx7rf', 'استرداد باز کم شد', cut + ' تومان از استرداد باز لغو شد چون پرداخت پشتوانه‌ی آن ' + (st === 'del' ? 'حذف شد' : st === 'bounce' ? 'برگشت خورد' : 'دوباره در انتظار شد') + '.', req.by, role), bump(db));
-    await db.batch(ops); out.fx7rf = cut;
-  }
+  if (row && row.st !== st) { try { await payFixInit(db); await payHistOp(db, row, st, req.note, payWho(req), role, paySnap(row), Object.assign(paySnap(row), { st })).run(); } catch (e) { console.error('pay hist', e && e.message); } }
+  if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
+  if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }
   return out;
 }
-/* fx4PaySet layer 2 (was finance/reception-money-requests.js) */
-/* (2) one cheque, two shares: paySet on a share does the other share too */
+/* the status of a payment (paySet). One cheque, two shares: a change on one share does the other share too, or nothing changes */
 async function fx4PaySet(db, req, role) {
-  if (req && req._rcmSib) return fx4PaySet__1.apply(this, arguments);
   await rcmInit(db);
-  const st = ['wait', 'ok', 'bounce', 'del'].includes(req && req.st) ? req.st : '';
+  const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
-  if (!sib.length) return fx4PaySet__1.apply(this, arguments);
+  if (!sib.length) return setOnePaymentStatus(db, req, role);
   /* the other share must be able to follow without a question of its own (a refund it backs); otherwise nothing changes */
   for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;
     const okS = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(x.plan).first()).s) || 0, after = okS - (Number(x.amount) || 0);
     const rf = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')").bind(x.plan).first()).s) || 0;
     if (rf > after) { const o = await getRow(db, x.plan); return { ok: false, error: 'این چک مشترک است و سهم پرونده‌ی دیگرش (' + ((o && o.name) || 'بیمار') + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; } }
-  const r = await fx4PaySet__1.apply(this, arguments);
+  const r = await setOnePaymentStatus(db, req, role);
   if (!r || r.ok === false) return r;
   const back = [];
   for (const x of sib) {
-    const q = Object.assign({}, req, { pid: x.id, _rcmSib: 1 }); delete q.rfAck;
-    const r2 = await fx4PaySet__1.call(this, db, q, role);
+    const q = Object.assign({}, req, { pid: x.id }); delete q.rfAck;
+    const r2 = await setOnePaymentStatus(db, q, role);
     if (r2 && r2.ok === false) { /* undo: the first share and any share already moved go back to where they were */
-      for (const y of [row].concat(back)) { if (y.st === 'del') continue; try { await fx4PaySet__1.call(this, db, { pid: y.id, st: y.st, note: 'برگشت خودکار: سهم دیگر چک مشترک تغییر نکرد', by: req.by, _rcmSib: 1 }, role); } catch (e) { console.error('rcm1 undo', e && e.message); } }
+      for (const y of [row].concat(back)) { if (y.st === 'del') continue; try { await setOnePaymentStatus(db, { pid: y.id, st: y.st, note: 'برگشت خودکار: سهم دیگر چک مشترک تغییر نکرد', by: req.by }, role); } catch (e) { console.error('rcm1 undo', e && e.message); } }
       const now = await db.prepare('SELECT st FROM pays WHERE id=?').bind(row.id).first();
       return { ok: false, error: 'سهم پرونده‌ی دیگر این چک مشترک تغییر نکرد (' + (r2.error || 'خطا') + ')' + (now && now.st === row.st ? '؛ هیچ چیز تغییر نکرد.' : '؛ با حسابدار هماهنگ کنید.') };
     }
