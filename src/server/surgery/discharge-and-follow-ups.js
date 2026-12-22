@@ -17,32 +17,48 @@ async function fx7bAfterSurg(db, o, req, before) {
   const id = o.id, ses = req.session || {}, ops = [], now = nowIso(), pd = parse(o.data, {}) || {}, ph = tcut((pd.h || {}).phone, 30), doc = tcut((pd.h || {}).doc, 80);
   const newTask = (kind, due, info, note, appt) => { const tid = uuid(); ops.push(db.prepare("INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,'',?,'',?,?)").bind(tid, id, o.name, ph, kind, due, note || '', now, tcut(info, 300)));
     if (appt) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), id, o.name, ph, due, '', 30, appt[0], doc, appt[1] + (kind === 'uncover' && info ? ' — دندان ' + info : ''), 'set', '', now, 'خودکار', tid)); };
+  const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, teethOf = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+  const kept = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !(m.rs === 'fail' && !Number(m.rep)); }); /* as surgSave0 (impK): an implant removed in the same session waits for nothing */
+  const cov = kept.filter(k => (imp[k] || {}).ht === 'cover'), heal = kept.filter(k => !cov.includes(k));
+  /* a tooth implanted again in this session starts its months again: it leaves the date of its earlier implant */
+  const redo = { uncover: new Set(cov.filter(k => (imp[k] || {}).rs === 'redo')), impr: new Set(heal.filter(k => (imp[k] || {}).rs === 'redo')) };
+  /* only the automatic visit (no time yet) follows its task; a visit booked for an hour stays where reception put it */
+  const moveVisit = (d, tid) => db.prepare("UPDATE appts SET day=? WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(d, tid);
   for (const b of before) {
     const cur = await db.prepare('SELECT id, due, info, done FROM tasks WHERE id=?').bind(b.id).first(); if (!cur || Number(cur.done)) continue;
     if (cur.due === b.due && cur.info === b.info) continue;
     const gap = (Date.parse(cur.due + 'T12:00:00Z') - Date.parse(b.due + 'T12:00:00Z')) / 864e5;
     const age = (Date.parse(tehranDay() + 'T12:00:00Z') - Date.parse((tehranDay(b.created) || tehranDay()) + 'T12:00:00Z')) / 864e5;
-    if (gap > 30 && age > 30) { /* B1 (sessions more than a month apart only): keep the earlier implants on their own date, the new ones get their own task */
-      const old = new Set(String(b.info || '').split(',').filter(Boolean)), add = String(cur.info || '').split(',').filter(k => k && !old.has(k));
-      ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(b.due, b.info || '', b.id), db.prepare("UPDATE appts SET day=? WHERE task=? AND st='set'").bind(b.due, b.id));
+    const old = new Set(teethOf(b.info).filter(k => !redo[b.kind].has(k)));
+    if (gap > 30 && age > 30 && (old.size || !teethOf(b.info).length)) { /* B1 (sessions more than a month apart only): keep the earlier implants on their own date, the new ones get their own task */
+      const add = teethOf(cur.info).filter(k => !old.has(k));
+      ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(b.due, [...old].join(','), b.id), moveVisit(b.due, b.id));
       if (add.length) newTask(b.kind, fx7bFri(cur.due), add.join(','), '', FX7B_AK[b.kind]);
-    } else if (fx7bFri(cur.due) !== cur.due) { const d = fx7bFri(cur.due); ops.push(db.prepare('UPDATE tasks SET due=? WHERE id=?').bind(d, b.id), db.prepare("UPDATE appts SET day=? WHERE task=? AND st='set'").bind(d, b.id)); }
+    } else if (fx7bFri(cur.due) !== cur.due) { const d = fx7bFri(cur.due); ops.push(db.prepare('UPDATE tasks SET due=? WHERE id=?').bind(d, b.id), moveVisit(d, b.id)); }
   }
   /* W4: two sessions the same day → one call of each kind per day */
   const calls = (await db.prepare("SELECT id, kind, due FROM tasks WHERE plan=? AND done=0 AND kind IN ('numb','week') ORDER BY created, id").bind(id).all()).results, seen = new Set();
   calls.forEach(t => { const k = t.kind + '|' + t.due; if (seen.has(k)) ops.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='تکراری (دو جلسه در یک روز)' WHERE id=?").bind(now, t.id)); seen.add(k); });
   /* R9: cover screws without the uncovering tick → reception decides the uncovering 3 months later */
-  const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, cov = Object.keys(imp).filter(k => (imp[k] || {}).ht === 'cover');
   if (cov.length && ses.unc !== undefined && ses.unc !== null && ses.unc !== '' && Number(ses.unc) === 0) {
     /* a second session (2026-12-22): its cover bases join the open uncovering task (none was left out of it before); sessions more than a month apart (B1),
-       or a task that names no teeth, get their own */
+       or a task that names no teeth, get their own. A task whose every tooth is implanted again is the new task itself */
     const open = (await db.prepare("SELECT id, due, info, created FROM tasks WHERE plan=? AND kind='uncover' AND done=0 ORDER BY created, id").bind(id).all()).results;
-    const named = t => String(t.info || '').split(',').map(x => x.trim()).filter(Boolean), have = new Set(open.flatMap(named)), add = cov.filter(k => !have.has(k));
     const due = fx7bFri(addMonths(3)), days = (a, b) => (Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5;
-    const t = open.filter(x => named(x).length && !(days(due, x.due) > 30 && days(tehranDay(), tehranDay(x.created) || tehranDay()) > 30)).pop();
-    if (add.length && t) { const d = t.due > due ? t.due : due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(d, tcut(named(t).concat(add).join(','), 300), t.id), db.prepare("UPDATE appts SET day=? WHERE task=? AND st='set'").bind(d, t.id)); }
+    const far = x => days(due, x.due) > 30 && days(tehranDay(), tehranDay(x.created) || tehranDay()) > 30, left = x => teethOf(x.info).filter(k => !redo.uncover.has(k));
+    const t = open.filter(x => teethOf(x.info).length && (!far(x) || !left(x).length)).pop(), stays = x => x !== t && far(x) && left(x).length ? left(x) : teethOf(x.info);
+    const have = new Set(open.flatMap(stays)), add = cov.filter(k => !have.has(k));
+    for (const x of open) if (stays(x).length < teethOf(x.info).length) ops.push(db.prepare('UPDATE tasks SET info=? WHERE id=?').bind(stays(x).join(','), x.id));
+    if (t && (add.length || teethOf(t.info).some(k => redo.uncover.has(k)))) { const d = t.due > due ? t.due : due;
+      ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(d, tcut(teethOf(t.info).concat(add).join(','), 300), t.id)); if (d !== t.due) ops.push(moveVisit(d, t.id)); }
     else if (add.length) newTask('uncover', due, add.join(','), 'تعیین انکاوری', null); }
   if (ops.length) { ops.push(bump(db)); await db.batch(ops); }
+  /* a tooth implanted again with a healing abutment has nothing to uncover any more */
+  if (redo.impr.size) { const ends = [];
+    for (const x of (await db.prepare("SELECT id, info FROM tasks WHERE plan=? AND kind='uncover' AND done=0").bind(id).all()).results) { const T = teethOf(x.info), L = T.filter(k => !redo.impr.has(k)); if (L.length === T.length) continue;
+      if (L.length) ends.push(db.prepare('UPDATE tasks SET info=? WHERE id=?').bind(L.join(','), x.id));
+      else ends.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='کاشت مجدد با هیلینگ؛ آنکاوری لازم ندارد' WHERE id=?").bind(now, x.id), db.prepare("UPDATE appts SET st='cancel' WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(x.id)); }
+    if (ends.length) await db.batch(ends.concat(bump(db))); }
   /* the automatic uncovering visit names the teeth of its task: a session that added teeth to the task updates it (a note a person changed stays) */
   const nt = i => FX7B_AK.uncover[1] + (i ? ' — دندان ' + i : '');
   for (const b of before.filter(x => x.kind === 'uncover')) await db.prepare("UPDATE appts SET note=? || (SELECT ' — دندان ' || info FROM tasks WHERE id=?) WHERE task=? AND st='set' AND note=? AND EXISTS (SELECT 1 FROM tasks WHERE id=? AND COALESCE(info,'')<>'' AND info<>?)")
