@@ -80,6 +80,18 @@ try {
   L = await fix({ UR4: 'it' }); ok(sum(L) === LT && L.length === 2, 'one more out: the rest grows', L);
   L = await fix({ UR4: 'it', UR5: 'it', UR2: 'it', UL2: 'it', UL4: 'it' }); ok(sum(L) === LT && L.length === 5, 'all back and one more: still the plan price', L);
 
+  // 10: the patient does not go on after four of six bases: the rest is billed on the day the surgery is closed
+  id = await long('نمونه لانگ یازده', ['0:6']); await save(id, 'نمونه لانگ یازده', { UR4: 'it', UR2: 'it', UL2: 'it', UL4: 'it' }, { last: false }); const d10 = J(inv(id)[0].L, 1e5); await h.travel(5);
+  await h.must('staff', 'surgStop', { id, by: 'منشی', ex1: { mode: 'collect' } }); L = lg(id); const r10 = inv(id).flatMap(v => v.L).find(l => /مانده‌ی مبلغ/.test(l.why)) || {};
+  ok(sum(L) === LT && L.length === 5 && L[4].day === h.today() && L[4].amt === 100000000 && L[4].fee === 0 && J(inv(id)[0].L, 1e5) === d10, 'surgery closed unfinished: the rest is on that day, the first invoice unchanged', L);
+  ok(r10.cat === 's', 'the rest is surgery income, like the bases (cash discount, income account)', r10);
+  await h.must('manager', 'td1Reshare', { op: 'run', by: 'مدیر', sendId: uuid() }); ok(sum(lg(id)) === LT && lg(id).length === 5, 'the manager\'s rebuild adds nothing', lg(id));
+
+  // 11: the first jaw on a day before the unit ledger (m1from): its recorded amounts count
+  id = await long('نمونه لانگ دوازده', ['0:4', '1:4']); h.sql(`update kv set v='${new Date(Date.parse(h.today()) + 864e5).toISOString().slice(0, 10)}' where k='m1from'`); await save(id, 'نمونه لانگ دوازده', { UR4: 'it', UR2: 'it', UL2: 'it', UL4: 'it' }, { last: false });
+  const o11 = inv(id)[0].L.filter(l => /دندان/.test(l.why)).reduce((a, l) => a + l.amt, 0), j11 = J(inv(id)[0].L, 1e5); await h.travel(1); await save(id, 'نمونه لانگ دوازده', { LR4: 'it', LR2: 'it', LL2: 'it', LL4: 'it' }, { n: 2 }); L = lg(id);
+  ok(o11 > 0 && L.length === 4 && sum(L) === LT - o11 && J(inv(id)[0].L, 1e5) === j11, 'an older first day: the second jaw takes what is left of the plan price', { o11, L });
+
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 if (bad) console.log(h.log().slice(-1500));
 h.stop();

@@ -642,11 +642,15 @@ async function finSuggest0__0(db, req) {
     const e = out.find(l => (M1D ? l.wkc === c : l.svc === sid) && l.payee === (who ? who.id : '') && (!M1D || (l.wkb === wkb && l.wkp === wkP(wkp))) && (l.price === undefined ? '' : l.price) === pr); if (e) e.qty += qty; else out.push(Object.assign({ svc: sid, name: x ? x.name : svc, qty, payee: who ? who.id : '', why, wkb, wkp: wkP(wkp) }, M1D ? { wkc: c } : {}, pr === '' ? {} : { price: pr, tp: 1 })); };
   const surgeon0 = payee(s.surgeon) || payee(TD2_SURG0) /* td2: the default surgeon */ || payee(h.doc), doc = payee(h.doc) || surgeon0; let surgeon = surgeon0;
   const DD = M1D ? a2Dedup(sg, day, await a2Held(db, o.id, day)) : null; /* audit2 money: one tooth, one record (a2Dedup) */
-  let LGP = null; /* All on X «لانگ»: longAoxPrices */
+  let LGP = null, stop = null; /* All on X «لانگ»: longAoxPrices; stop: a surgery the patient did not go on with (surgStop) — what is left of the price is billed on that day, as a session without works */
   if (M1D && td2On(((d.s || {}).aox || {}).isel).concat(...(sg.sessions || []).map(x => td2On((((x && x.s) || {}).aox || {}).isel))).includes('t:long')) { const RC = {};
     (await db.prepare("SELECT wk, amt, why FROM wk_unit WHERE plan=? AND n>0 AND (wk LIKE 't:%' OR wk LIKE 's:%.lg')").bind(String(o.id)).all()).results.forEach(u => { RC[String(u.wk).replace(/^s:.*@(.+)\.lg$/, 'rest@$1')] = { amt: Number(u.amt) || 0, lg: / \| لانگ · /.test(String(u.why || '')) }; });
-    LGP = longAoxPrices(d, Object.assign({}, sg, { sessions: (sg.sessions || []).map(x => x && DD.M.get(x) || x) }), TP, RC, day); }
-  for (const ses0 of (sg.sessions || [])) { const ses = DD && ses0 && DD.M.get(ses0) || ses0;
+    const SS = (sg.sessions || []).map(x => x && DD.M.get(x) || x), m0 = await m1From(db), old = SS.filter(x => x && !x.arc && x.imp && tehranDay(x.at) < m0);
+    /* a session of a day before the unit ledger: its recorded amounts are read from the invoices of that day */
+    if (old.length) (await db.prepare("SELECT day, lines FROM fin_inv WHERE plan=? AND day<? AND st='ok'").bind(String(o.id), m0).all()).results.forEach(v => (parse(v.lines, []) || []).forEach(l => { const k = (/ \| دندان (\S+)/.exec(String((l && l.why) || '')) || [])[1], x = k && old.find(z => z.imp[k] && tehranDay(z.at) === v.day); if (x) RC['t:' + k + '@' + wkSK(x)] = { amt: Number(l.amt) || 0, lg: false }; }));
+    if (sg.stopped && sg.stopped.at && SS.length) { const i = SS.findIndex(x => x && String(x.at) > String(sg.stopped.at)); stop = { at: sg.stopped.at, by: (SS[(i < 0 ? SS.length : i) - 1] || {}).by, s: {}, imp: {} }; SS.splice(i < 0 ? SS.length : i, 0, stop); }
+    LGP = longAoxPrices(d, Object.assign({}, sg, { sessions: SS }), TP, RC, day); }
+  for (const ses0 of (sg.sessions || []).concat(LGP && stop || [])) { const ses = DD && ses0 && DD.M.get(ses0) || ses0;
     if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N: a paper-course session (ses.arc) is already in the paper file's lines with its doctor share (m35Arc) — never on an invoice */
     surgeon =payee(ses.by) || surgeon0; const sk = wkSK(ses); /* audit2 money W1 R2: the session's own key (the work identity of its lines) */
     const BR = { it: 'هزینه جراحی ایتالیایی', ko: 'هزینه جراحی کره ای', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' }; /* m43c: every brand group on its own row */
@@ -753,7 +757,7 @@ async function finInvCalc(db, x) {
     const fee0 = l.fee0 ? 1 : 0, fx = l.feeFix !== undefined && l.feeFix !== '' && l.feeFix !== null ? pAmt(l.feeFix) : null, clin = !p || p.kind === 'clinic';
     const sp = clin && l.sp && P[l.sp] && P[l.sp].kind !== 'clinic' ? P[l.sp] : null; /* td4 #8: a clinic-income line still pays the doctor who did the work his share */
     const fee = fee0 || (clin && !sp) ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + (sp || p).id] || 0) * q);
-    const ln = { svc: s.id, name: s.name, cat: s.cat, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
+    const ln = { svc: s.id, name: s.name, cat: /\.lg$/.test(String(l.wk || '')) ? 's' : s.cat /* the rest of an All on X «لانگ» is surgery income (and surgery part of the cash discount) */, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
     if (sp) { ln.sp = sp.id; ln.spn = sp.name; } if (l.ci && clin) ln.ci = 1; if (l.shOnly) ln.shOnly = 1;
     if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
     if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = tcut(l.wkc, 120); if (typeof l.wkl === 'string' && l.wkl) ln.wkl = tcut(l.wkl, 40); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
