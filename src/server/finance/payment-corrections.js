@@ -97,7 +97,7 @@ async function payEdit(db, req, role) {
   const ops = [payHistOp(db, row, 'edit', why, by, role, old, nw), fx7Ev(db, row.plan, 'payEdit', 'اصلاح پرداخت', ch.join(' · ') + ' — دلیل: ' + why, by, role), bump(db)];
   /* a closed cash day the manager corrected: its expected cash moves by the cash that moved on it (its count stays), so its «کسری / اضافه» is right */
   const sh = {}; if (row.kind === 'cash' && row.st !== 'del') sh[d0] = (sh[d0] || 0) - (Number(row.amount) || 0); if (p.kind === 'cash') sh[day] = (sh[day] || 0) + p.amount;
-  for (const d of Object.keys(sh)) if (sh[d]) ops.push(db.prepare('UPDATE cash SET expected=expected+?, diff=counted-(expected+?) WHERE day=? AND expected IS NOT NULL').bind(sh[d], sh[d], d));
+  ops.push(...closedCashOps(db, sh));
   await db.batch(ops);
   for (const d of Object.keys(sh)) { try { await cashCarry(db, d); } catch (e) { } }
   try { if (String(row.plan).startsWith('arc-')) await arc6Sync(db, row.plan); } catch (e) { }

@@ -978,10 +978,11 @@ async function finInvSave(db, req, role) {
   /* a payment added while editing: its id comes from the form's sendId, so the same form sent again adds nothing */
   const payPre = 'iv-' + id.slice(0, 36) + '-' + (old ? 'e' + (sk.length >= 8 ? sk + '-' : Date.now().toString(36)) : ''), newPays = invNewPays(x, req.by, i => payPre + i);
   newPays.forEach(q => {
+    ops.push(...closedCashOps(db, q.kind === 'cash' ? { [tehranDay()]: q.amount } : {}, 'NOT EXISTS (SELECT 1 FROM pays WHERE id=?)', q.id));
     ops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(q.id, plan, pname, q.kind, q.part, q.amount, q.due, q.no, q.bank, q.kind === 'chq' ? 'wait' : 'ok', nowIso(), q.by, 'صورتحساب ' + day, nowIso(), q.pos || '')); });
   { const e = await invPaysOther(db, newPays, payPre); if (e) return { ok: false, error: e }; }
   ops.push(bump(db));
-  for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60));
+  await db.batch(ops); /* one batch: the voucher, the invoice, its money and the closed day's expected cash together */
   FIN_SYNC_AT = 0; FIN_FP = '';
   return { ok: true, id, was: old ? Number(old.total) || 0 : null, total: c.total, wasNet: old ? Number(old.net) || 0 : null, net: c.net }; /* audit2 #4 (+ review: net): the totals before / after go to the change log */
   })(Object.assign({}, req, { inv: Object.assign({}, x, { pays }) })); FX7_X = null;

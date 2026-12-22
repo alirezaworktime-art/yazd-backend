@@ -73,6 +73,9 @@ async function m33Money(db, S) {
   let lockDay = ''; try { lockDay = (await finSet(db)).lockDay || ''; } catch (e) { }
   return { pays: { n: pOk.length, sum: sum(pOk, 'amount'), wait: pW.length, waitSum: sum(pW, 'amount'), bounce: pB.length, bounceSum: sum(pB, 'amount'), other: pX.length, otherSum: sum(pX, 'amount') }, refunds: { n: rf.length, sum: sum(rf, 'amount'), open: rfo.length, openSum: sum(rfo, 'amount') }, inv: { n: inv.length, sum: sum(inv, 'net') },
     docs: { n: docs.length, sum: sum((S.fin_line || []).filter(l => live.has(l.doc) && num(l.live) === 1), 'dr') }, closed: days.filter(d => cl.has(d)).length, locked: lockDay ? days.filter(d => d <= lockDay).length : 0, lockDay }; }
+/* the cash of the file's rows by day (received payments +, refunds paid in cash −), as the closing of a cash day counts it: a delete takes it out of the closed days, a restore puts it back */
+function m33CashDays(S, k) { const sh = {}, add = (at, v) => { let d = ''; try { d = tehranDay(at); } catch (e) { } if (at && isDay(d) && v) sh[d] = (sh[d] || 0) + k * v; };
+  (S.pays || []).forEach(p => { if (p.kind === 'cash' && p.st !== 'del') add(p.at, Number(p.amount) || 0); }); (S.refunds || []).forEach(r => { if (r.st === 'paid' && r.method === 'cash') add(r.paidAt, -(Number(r.amount) || 0)); }); return sh; }
 const m33Ini = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
 /* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
    closed day / locked period were looked up now and the kind of login is not known */
@@ -93,7 +96,7 @@ async function m33Op__0(db, req, role) {
     const id = tcut(req.id, 80), o = id ? await getRow(db, id) : null; if (!o) return { ok: false, error: 'این پرونده پیدا نشد (شاید همین حالا حذف شده).' };
     const S = await m33Collect(db, id), I = m33Info(S), x = parse(o.data, {}) || {}, h = x.h || {}, file = tcut(h.file || h.pfile || '', 20);
     if (op === 'ptInfo') return { ok: true, name: o.name || '', file, info: I };
-    const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
+    const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [...closedCashOps(db, m33CashDays(S, -1), 'EXISTS (SELECT 1 FROM plans WHERE id=?)', id), db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
     ops.push(db.prepare('INSERT INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(tid, now, by, req._user ? tcut(req._user.name, 60) : '', tcut(req._role || role, 20), id, file, m33Ini(o.name), JSON.stringify(await m33Money(db, S)), '', ''));
     for (const t of Object.keys(M33_NO)) if (Array.isArray(S[t]) && S[t].length) ops.push(db.prepare(`INSERT INTO kv (k,v,t) VALUES (?, CAST((SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),0),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k=?),0))) AS TEXT), ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t`).bind('m33no:' + t, 'm33no:' + t, Date.now())); /* audit2 #13 */
     const del = (t, col, v) => { for (let i = 0; i < v.length; i += 80) { const s = v.slice(i, i + 80); ops.push(db.prepare(`DELETE FROM ${t} WHERE ${col} IN (${s.map(() => '?').join(',')})`).bind(...s)); } };
@@ -110,7 +113,7 @@ async function m33Op__0(db, req, role) {
     const tid = tcut(req.tid, 40), t = await db.prepare('SELECT * FROM m33_trash WHERE id=?').bind(tid).first(); if (!t) return { ok: false, error: 'این مورد در پرونده‌های حذف‌شده نیست (شاید بیش از ' + M33_DAYS + ' روز گذشته).' };
     if (await getRow(db, t.plan)) return { ok: false, error: 'پرونده‌ای با همین شناسه هم‌اکنون در بایگانی هست.' };
     const S = parse(t.data, {}) || {}, T0 = await m33Tables(db, true), T = {}; for (const k of Object.keys(T0)) if (!M33_SKIP[k] || k === 'plans') T[k] = T0[k];
-    const ops = [], skipped = [], nos = [];
+    const ops = closedCashOps(db, m33CashDays(S, 1), 'NOT EXISTS (SELECT 1 FROM plans WHERE id=?)', t.plan), skipped = [], nos = [];
     for (const tb of Object.keys(S)) { if (tb.startsWith('_') || !Array.isArray(S[tb])) continue; const cols0 = T[tb]; if (!cols0) { if (S[tb].length) skipped.push(tb); continue }
       for (const r of S[tb]) { const cols = Object.keys(r).filter(c => cols0.includes(c)); if (!cols.length) continue;
         if (M33_NO[tb] !== undefined && cols.includes('no') && cols.includes('id') && r.no != null && r.no !== '') { /* audit2 #13: a number taken meanwhile by another row gets the next free one */
