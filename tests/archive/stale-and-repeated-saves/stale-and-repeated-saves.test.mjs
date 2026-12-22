@@ -34,6 +34,9 @@ try {
     ok(a.ok && b.ok && a.id === newId && b.id === a.id && n() === 1 && D(a.id).arc.note === 'بعد', 'the second press lands on the first file, with its newer content', [a, b, n()]);
     ok(pays(newId).length === 1 && pays(newId)[0].amount === 2 * M, 'its payment is there once', pays(newId));
     ok(h.sql(`select coalesce(sum(delta),0) s from inv_moves where ref='${newId}'`)[0].s === -1, 'its fixture left the stock once');
+    { const id = 'arc-' + uuid(), p = (id, m) => ({ id, day: day(-90), amount: m * M, meth: 'cash', note: '' }), k = 'p' + uuid().slice(0, 10), x = 'p' + uuid().slice(0, 10), a = { name: nm + ' پرداخت', lines: L, pays0: [] };
+      await save('', Object.assign({ pays: [p(k, 2), p(x, 3)] }, a), { newId: id }); await later(); await h.must('accountant', 'payAdd', { id, pay: { kind: 'cash', part: 's', amount: 5 * M, day: day(-80), by: 'ح', note: '' }, sendId: uuid() });
+      const r = await save('', Object.assign({ pays: [p(k, 1)] }, a), { newId: id }), live = pays(id).filter(v => v.st === 'ok').map(v => v.amount / M).sort(); ok(r.ok && r.kept === 1 && String(live) === '1,5', 'a payment corrected and one taken out before the second press: as the form says; a colleague\'s payment stays', [r, pays(id)]); }
     const c = await save('', { name: nm, lines: [] }, { newId: 'arc-' + uuid() }); ok(c.ok && c.id !== newId && n() === 2, 'another new form is another file', c); }
   // ---------- 5.5 the re-implant follow-up and the stage
   { const F = { id: 'l' + uuid().slice(0, 10), k: 'ifail', day: day(-10), doc: DOC, teeth: ['LL6'], n: 1, price: 0, rm: 3 }, L = [imp(), F], nm = 'کاغذی فیلد', due = day(30);
@@ -47,20 +50,32 @@ try {
     r = await save(id, { name: nm, pfile: '4100', phone: '09130000001', city: 'تفت', lines: L, h0 }); H = D(id).h; ok(r.ok && H.file === '4200' && H.pfile === '4200' && H.city === 'تفت', 'a form opened before keeps the new number and saves its own change', [r, H]);
     r = await save(id, { name: nm, pfile: '4300', phone: '09130000001', lines: L, h0 }); ok(!r.ok && /شماره پرونده/.test(r.error) && D(id).h.file === '4200', 'the number changed in both places: refused', r);
     r = await save(id, { name: nm, pfile: '4300', phone: '09130000001', lines: L, h0: Object.assign({}, h0, { city: 'تفت', pfile: '4200' }) }); ok(r.ok && D(id).h.file === '4300', 'a fresh form changes it', r); }
+  { const nA = 'شماره‌ی الف', nB = 'شماره‌ی ب', a = await save('', { name: nA, pfile: '5100', lines: [imp()] }), L = [imp()], b = await save('', { name: nB, pfile: '5300', lines: L }), { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(h.sql('pragma database_list')[0].file); db.prepare("UPDATE plans SET data=json_set(data,'$.h.file','5200') WHERE id=?").run(a.id); db.close(); /* changed on the site before the two numbers were kept together */
+    await h.must('staff', 'fxFile', { op: 'set', id: b.id, file: '5100', by: 'منشی' }); let r = await save(b.id, { name: nB, pfile: '5100', lines: L, pays0: [] }); ok(r.ok && D(b.id).h.file === '5100', 'an out-of-date paper number of another file does not block the file that has the number', r);
+    r = await save(b.id, { name: nB, pfile: '5200', lines: L, pays0: [] }); ok(!r.ok && /5200/.test(r.error), 'a number in use is still refused', r); }
   // ---------- 5.7 patient details
   { const nm = 'بیمار مشخصات', id = await h.add(nm), d = D(id), nid = d.h.nid, p = o => Object.assign({ name: nm, nid, date: d.h.date, phone: d.h.phone, age: d.h.age, asst: d.h.asst, city: d.h.city || '', ref: d.h.ref || '', note: d.note || '', med: d.med, pOnly: 0, iOnly: 0, oOnly: 0, nophone: 0 }, o), p0 = p();
     let r = await h.call('staff', 'queueUpdate', { id, patient: p({ phone: '09138888877' }), p0 }); ok(r.ok && D(id).h.phone === '09138888877', 'the first user changes the mobile', r);
     r = await h.call('staff', 'queueUpdate', { id, patient: p({ city: 'میبد', note: 'تازه' }), p0 }); ok(r.ok && D(id).h.phone === '09138888877' && D(id).h.city === 'میبد' && D(id).note === 'تازه', 'the older form saves its own change and keeps the new mobile', [r, D(id).h]);
     r = await h.call('staff', 'queueUpdate', { id, patient: p({ phone: '09137777766' }), p0 }); ok(!r.ok && /هم‌زمان/.test(r.error) && /موبایل/.test(r.error) && D(id).h.phone === '09138888877', 'the mobile changed in both places: refused', r);
     r = await h.call('staff', 'queueUpdate', { id, patient: p({ phone: '09137777766', city: 'میبد', note: 'تازه' }), p0: p({ phone: '09138888877', city: 'میبد', note: 'تازه' }) }); ok(r.ok && D(id).h.phone === '09137777766', 'a fresh form changes it', r); }
+  { const nm = 'بیمار نوع', id = await h.add(nm), d = D(id), p = o => Object.assign({ name: nm, nid: d.h.nid, date: d.h.date, phone: d.h.phone, age: d.h.age, asst: d.h.asst, city: d.h.city || '', ref: d.h.ref || '', note: d.note || '', med: d.med, pOnly: 0, iOnly: 0, oOnly: 0 }, o), p0 = p(), ty = () => { const x = D(id).h; return [x.pOnly, x.iOnly, x.oOnly].map(v => v ? 1 : 0).join('') };
+    let r = await h.call('staff', 'queueUpdate', { id, patient: p({ pOnly: 1 }), p0 }); ok(r.ok && ty() === '100', 'the first user sets the treatment type', r);
+    r = await h.call('staff', 'queueUpdate', { id, patient: p({ iOnly: 1 }), p0 }); ok(!r.ok && /نوع درمان/.test(r.error) && ty() === '100', 'another type from an older form: refused, never two types', [r, ty()]);
+    r = await h.call('staff', 'queueUpdate', { id, patient: p({ city: 'میبد' }), p0 }); ok(r.ok && ty() === '100' && D(id).h.city === 'میبد', 'an older form that leaves the type alone keeps it', [r, ty()]);
+    r = await h.call('staff', 'queueUpdate', { id, patient: p({ city: 'میبد', oOnly: 1 }), p0: p({ city: 'میبد', pOnly: 1 }) }); ok(r.ok && ty() === '001', 'a fresh form changes the type', [r, ty()]);
+    r = await h.call('staff', 'queueUpdate', { id, patient: p({ phone: '', nophone: 1, oOnly: 1, city: 'میبد' }) }); ok(r.ok && D(id).h.nophone === 1, 'setup: «موبایل ندارد»', r);
+    r = await h.call('staff', 'queueUpdate', { id, patient: p({ oOnly: 1, city: 'میبد', note: 'ن' }), p0: p({ oOnly: 1, city: 'میبد' }) }); ok(r.ok && D(id).h.phone === '' && D(id).h.nophone === 1 && D(id).note === 'ن', '«موبایل ندارد» stays with the mobile that was kept', [r, D(id).h]); }
   // ---------- 5.4 full delete with an uncovery record
   { const nm = 'بیمار حذف', id = await h.add(nm), nm2 = 'بیمار دیگر', id2 = await h.add(nm2); const { DatabaseSync } = await import('node:sqlite');
     await h.plan(id, nm); await h.confirm(id, nm, 'book'); await h.call('manager', 'm1Rep', { op: 'ptInfo', id });
     const f = h.sql('pragma database_list')[0].file, db = new DatabaseSync(f); db.exec('CREATE TABLE IF NOT EXISTS unc_rec (plan TEXT, tooth TEXT, life TEXT, day TEXT, by TEXT, src TEXT, at TEXT, PRIMARY KEY (plan, tooth, life))');
     for (const [a, t] of [[id, 'LL6'], [id, 'LL7'], [id2, 'LL6']]) db.prepare("INSERT INTO unc_rec VALUES (?,?,'1',?,'د','unc','x')").run(a, t, day(-1)); db.close();
     const n = x => h.sql(`select count(*) n from unc_rec where plan='${x}'`)[0].n;
-    let r = await h.call('manager', 'm1Rep', { op: 'ptDel', id, by: 'مدیر' }); ok(r.ok && n(id) === 0 && n(id2) === 1 && !h.sql(`select id from plans where id='${id}'`).length, 'the patient and its uncovery records are deleted, no one else\'s', [r, n(id), n(id2)]);
-    r = await h.call('manager', 'm1Rep', { op: 'ptRest', tid: r.trash, by: 'مدیر' }); ok(r.ok && n(id) === 2 && h.sql(`select id from plans where id='${id}'`).length === 1, 'both come back on restore', [r, n(id)]); }
+    { const db = new DatabaseSync(f); db.prepare("INSERT INTO intake (tok, name, plan) VALUES ('t1','ف',?)").run(id); db.close(); }
+    let r = await h.call('manager', 'm1Rep', { op: 'ptDel', id, by: 'مدیر' }); ok(!h.sql(`select tok from intake where plan='${id}'`).length, 'its online form (no id column either) goes too'); ok(r.ok && n(id) === 0 && n(id2) === 1 && !h.sql(`select id from plans where id='${id}'`).length, 'the patient and its uncovery records are deleted, no one else\'s', [r, n(id), n(id2)]);
+    r = await h.call('manager', 'm1Rep', { op: 'ptRest', tid: r.trash, by: 'مدیر' }); ok(r.ok && n(id) === 2 && h.sql(`select tok from intake where plan='${id}'`).length === 1 && h.sql(`select id from plans where id='${id}'`).length === 1, 'all of it comes back on restore', [r, n(id)]); }
   // ---------- 5.9 a note sent again
   { const id = await h.add('بیمار توضیح'), b = { op: 'add', id, text: 'یک بار', kind: 'text', stage: 'reg', author: 'منشی', to: [], sendId: uuid() }; await h.must('staff', 'fxNote', b); await h.must('staff', 'fxNote', b);
     ok(h.sql(`select count(*) n from fx_note where plan='${id}'`)[0].n === 1, 'the same note sent twice is one note'); }
@@ -82,7 +97,7 @@ try {
     let r = await h.call('staff', 'apptSet', { aid: first.id, st: 'noshow', by: 'م' }); ok(r.ok && !open(id, 'book').length, 'no booking task: the other surgery appointment stands', T(id, 'book'));
     const sec = h.appts(id).find(a => a.st === 'set'); r = await h.call('staff', 'apptSet', { aid: sec.id, st: 'noshow', by: 'م' }); ok(r.ok && open(id, 'book').length === 1, 'the last one missed too: a booking task', T(id, 'book'));
     const id2 = await h.add('نیامد چکاپ'); await ap(id2, 'نیامد چکاپ', { day: h.today() }); await ap(id2, 'نیامد چکاپ', { day: day(6) }); const c = h.appts(id2);
-    await h.call('staff', 'apptSet', { aid: c[0].id, st: 'noshow', by: 'م' }); ok(!open(id2, 'reno').length, 'other visits: the same rule'); await h.call('staff', 'apptSet', { aid: c[1].id, st: 'noshow', by: 'م' }); ok(open(id2, 'reno').length === 1, 'and a renewal task when none is left', T(id2, 'reno')); }
+    await h.call('staff', 'apptSet', { aid: c[0].id, st: 'noshow', by: 'م' }); await h.call('staff', 'apptSet', { aid: c[1].id, st: 'cancel', by: 'م' }); ok(open(id2, 'reno').length === 1, 'a missed non-surgical visit keeps its renewal task, also when the other visit is cancelled later (a cancel makes none)', T(id2, 'reno')); }
   // ---------- 5.10 win-back
   { const nm = 'جراحی در راه', id = await h.add(nm), nm2 = 'بی‌نوبت', id2 = await h.add(nm2); for (const [i, n] of [[id, nm], [id2, nm2]]) { await h.plan(i, n); await h.confirm(i, n, 'book') }
     await ap(id, nm, { kind: 'surg', day: day(50) }); await h.travel(35); const wb = async () => (await h.must('staff', 'winback', {})).items.filter(x => x.kind === 'nosurg').map(x => x.id);

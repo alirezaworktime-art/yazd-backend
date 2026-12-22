@@ -89,13 +89,13 @@ async function apptSet0(db, req) {
   if (a && a.task) await db.prepare('UPDATE tasks SET done=?, doneAt=? WHERE id=?').bind(st === 'done' ? 1 : 0, st === 'done' ? nowIso() : '', a.task).run();
   if (a && a.plan && st === 'set' && !a.task) await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='نیامد برگردانده شد' WHERE plan=? AND done=0 AND created>=? AND ((kind='reno' AND info=?) OR (kind='book' AND info IN ('noshow','cancel')))`).bind(nowIso(), a.plan, new Date(Date.now() - 864e5).toISOString(), a.kind).run();
   const BK = ['surg', 'tooth', 'soft'];
-  /* another appointment of the same sort is already set: the patient needs no booking task (cancel and noshow alike) */
-  const other = kinds => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN (${kinds.map(() => '?').join(',')}) AND id<>?`).bind(a.plan, tehranDay(), ...kinds, id).first();
-  if (a && a.plan && st === 'cancel' && !a.task && BK.includes(a.kind) && !(await other(BK))) {
+  /* another surgery appointment is already set: the patient needs no booking task (cancel and noshow alike) */
+  const other = () => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft') AND id<>?`).bind(a.plan, tehranDay(), id).first();
+  if (a && a.plan && st === 'cancel' && !a.task && BK.includes(a.kind) && !(await other())) {
     const pq = await db.prepare('SELECT queue FROM plans WHERE id=?').bind(a.plan).first();
     if (pq && !['lost', 'undecided'].includes(pq.queue || '') && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(a.plan).first())) await taskIns(db, { id: a.plan, name: a.name, data: '{}' }, 'book', tehranDay(), pq.queue === 'surgpart' ? 'cont' : 'cancel', a.phone).run();
   }
-  if (a && a.plan && st === 'noshow' && !a.task && !(await other(BK.includes(a.kind) ? BK : [a.kind]))) {
+  if (a && a.plan && st === 'noshow' && !a.task && !(BK.includes(a.kind) && await other())) {
     const po = { id: a.plan, name: a.name, data: '{}' };
     if (BK.includes(a.kind)) { if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(a.plan).first())) await taskIns(db, po, 'book', tehranDay(), 'noshow', a.phone).run(); }
     else if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='reno' AND done=0 AND info=?`).bind(a.plan, a.kind).first())) await taskIns(db, po, 'reno', tehranDay(), a.kind, a.phone).run();

@@ -141,8 +141,8 @@ async function arc6Save0(db, req, role) {
     }
   }
   if (h.pfile) { const ex10 = await fxFileUsed(db, h.pfile, o ? o.id : ''); if (ex10) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' قبلاً به «' + (ex10.name || 'بیمار دیگر') + '» داده شده است.' }; h.file = h.pfile; if (/^\d{1,7}$/.test(h.pfile) && Number(h.pfile) > await fxMaxNo(db)) await kvSet(db, 'xl:fileno', h.pfile).run(); } /* arc10: the paper number is the site file number */
-  if (h.pfile) { const ex = await db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.pfile') AS TEXT)=? AND id<>? LIMIT 1").bind(h.pfile, o ? o.id : '').first();
-    if (ex) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' تکراری است: قبلاً به «' + (ex.name || 'بیمار دیگر') + '» داده شده است.' }; } /* cl15 #15: no override */
+  if (h.pfile) { const ex = await db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.pfile') AS TEXT)=? AND COALESCE(json_extract(data,'$.h.file'),'')='' AND id<>? LIMIT 1").bind(h.pfile, o ? o.id : '').first();
+    if (ex) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' تکراری است: قبلاً به «' + (ex.name || 'بیمار دیگر') + '» داده شده است.' }; } /* cl15 #15: no override; a file with a site number is checked by it above (its old paper number may be out of date) */
   const set = await finSet(db), lock = set.lockDay || '';
   const first = lines.map(l => l.day).concat(PP.pays.map(p => p.day)).sort()[0] || (o ? (a0.day || td) : td);
   /* payments: kept by id; new ones added, changed ones updated, removed ones soft-deleted */
@@ -152,6 +152,7 @@ async function arc6Save0(db, req, role) {
      touched here too = refused; a payment is removed only when the form had loaded it */
   const P0 = {}, RAW = {}, js = p => JSON.stringify(Object.assign({}, p, { upd: undefined })), PMSG = 'پرداخت‌های این پرونده هم‌زمان تغییر کرد؛ فرم را ببندید، پرونده را دوباره باز کنید و ثبت کنید.'; let kept = 0;
   (Array.isArray(a.pays0) ? a.pays0 : []).forEach(p => { if (p && p.id) P0[p.id] = p; }); (Array.isArray(a.pays) ? a.pays : []).forEach(p => { if (p && p.id) RAW[p.id] = p; });
+  if (req._again) cur.forEach(c => { if (c.upd === o.createdAt) P0[c.id] = { id: c.id, upd: c.upd }; }); /* a new file sent again: the payments its first press stored are this form's own, so one taken out since then is removed */
   const newer = c => P0[c.id] && String(P0[c.id].upd || '') !== String(c.upd || '');
   for (const p of PP.pays) {
     const c = C[p.id], at = p.day + 'T08:30:00.000Z', note = a6PayNote(p);

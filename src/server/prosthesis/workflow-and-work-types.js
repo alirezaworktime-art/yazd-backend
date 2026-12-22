@@ -330,14 +330,18 @@ function keepNewer(p, p0, cur, keys) {
     if (c === l || c === n) continue; if (n === l) p[k] = cur[k] == null ? '' : cur[k]; else bad.push(k); }
   return bad;
 }
-const KEEP_LB = { name: 'نام', nid: 'کد ملی', date: 'تاریخ', phone: 'موبایل', nophone: 'موبایل ندارد', age: 'سن', asst: 'پذیرنده', city: 'شهر', ref: 'معرف', note: 'توضیح', med: 'سابقه‌ی پزشکی', doc: 'پزشک', pfile: 'شماره پرونده', pOnly: 'نوع درمان', iOnly: 'نوع درمان', oOnly: 'نوع درمان' };
+const KEEP_LB = { name: 'نام', nid: 'کد ملی', date: 'تاریخ', phone: 'موبایل', nophone: 'موبایل ندارد', age: 'سن', asst: 'پذیرنده', city: 'شهر', ref: 'معرف', note: 'توضیح', med: 'سابقه‌ی پزشکی', doc: 'پزشک', pfile: 'شماره پرونده', type: 'نوع درمان' };
 const keepNewerMsg = bad => 'پرونده هم‌زمان تغییر کرد (' + [...new Set(bad.map(k => KEEP_LB[k] || k))].join('، ') + ')؛ دوباره باز کنید و ثبت کنید.';
 async function queueUpdate(db, id, p, req, role) {
   p = cleanPatient(p);
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (req && req.p0 && typeof req.p0 === 'object') { const d1 = parse(o.data, {}) || {}, h1 = d1.h || {}, l = cleanPatient(req.p0), p0 = {}; for (const k of Object.keys(l)) if (k in req.p0) p0[k] = l[k];
-    const bad = keepNewer(p, p0, cleanPatient(Object.assign({}, h1, { name: h1.name || o.name, nid: h1.nid || o.nid, note: d1.note, med: d1.med })), Object.keys(p)); if (bad.length) return { ok: false, error: keepNewerMsg(bad) }; }
+    const cur = cleanPatient(Object.assign({}, h1, { name: h1.name || o.name, nid: h1.nid || o.nid, note: d1.note, med: d1.med })), ph = p.phone;
+    /* the three type ticks are one field (at most one is on): never merged from two saves */
+    const ty = x => TYPE_KEYS.map(k => x[k] ? 1 : 0).join(''); p.type = ty(p); cur.type = ty(cur); if (TYPE_KEYS.every(k => k in p0)) p0.type = ty(p0);
+    const bad = keepNewer(p, p0, cur, Object.keys(p).filter(k => !TYPE_KEYS.includes(k))); if (bad.length) return { ok: false, error: keepNewerMsg(bad) };
+    TYPE_KEYS.forEach((k, i) => { p[k] = Number(p.type[i]); }); delete p.type; if (p.phone !== ph) p.nophone = cur.nophone; /* «موبایل ندارد» follows the mobile that was kept */ }
   { const e = patErr(p); if (e) return { ok: false, error: e }; }
   /* td2 #10 (owner, 2026-12-17): reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
      editable at any stage. The treatment type (فقط پروتز / فقط پایه / فقط اوردنچر) too (owner, 2026-12-20): after the waiting stage the change is

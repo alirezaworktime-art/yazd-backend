@@ -62,7 +62,7 @@ async function arc6Save__1(db, req, role) {
 /* arc6Save layer 2 (was archive/paper-file-core.js) */
 async function arc6Save(db, req, role) {
   /* newId: the id the page gave this new file; when an earlier press already stored it (its answer was lost) this press edits that file */
-  if (req && !req.id && a6NewId(req.newId) && (await getRow(db, req.newId))) req.id = req.newId;
+  if (req) { req._again = !req.id && a6NewId(req.newId) && (await getRow(db, req.newId)) ? 1 : 0; if (req._again) req.id = req.newId; }
   const r = await arc6Save__1.apply(this, arguments);
   try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {
     const a = (req && req.arc) || {}, nn = normN(a.name), ph = a6Ph(a.phone), ni = String(a.nid || '').replace(/[^\d]/g, '');
