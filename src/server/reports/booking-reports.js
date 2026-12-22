@@ -5,7 +5,6 @@
    cl15impr  (#4, range): uncovered in the range and no impression yet; days since, impression appointment yes / no.
    cl15crown (#5, today; p.g = days, default 20): first impression more than N days ago and the final crown not delivered. ---------- */
 MR_KINDS.push('cl15wait', 'cl15unc', 'cl15impr', 'cl15crown'); MR_NONE.push('cl15wait', 'cl15crown');
-const cl15SelN = v => { if (!v || !v.sel) return 0; const s = v.sel; return Array.isArray(s) ? s.filter(Boolean).length : Object.values(s).filter(Boolean).length; };
 async function cl15Pl(db) { const { results } = await db.prepare('SELECT id, name, status, doneAt, createdAt, data, surg, pros, lost FROM plans').all();
   return (results || []).map(o => { const d = parse(o.data, {}) || {}, h = d.h || {}, sg = parse(o.surg, null) || {}, pr = parse(o.pros, null) || {};
     return { id: o.id, name: String(o.name || h.name || '').slice(0, 120), file: String(h.file || h.pfile || ''), conf: o.status === 'confirmed' || o.status === 'modified',
@@ -15,7 +14,7 @@ async function cl15Ap(db, kinds, td) { const { results } = await db.prepare(`SEL
 const cl15Dd = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return Number.isFinite(x) && Number.isFinite(y) ? Math.max(0, Math.floor((y - x) / 864e5)) : null; };
 MR.cl15wait = async (db, q) => { const td = tehranDay(), AP = await cl15Ap(db, ['surg'], td), wait = [], booked = [];
   (await cl15Pl(db)).forEach(p => { if (!p.conf || p.lost || p.sg.finishedAt || (q.f.doc && p.doc !== q.f.doc)) return;
-    const plan = cl15SelN(p.s.imp) + cl15SelN(p.s.aox); if (!plan) return;
+    const plan = uncoveryUnits(p.s); if (!plan) return;
     const placed = (p.sg.sessions || []).reduce((a, s) => a + Object.values(s.imp || {}).filter(m => m && m.b && m.rs !== 'redo').length, 0), left = plan - placed; if (left <= 0) return;
     const ca = mrDay(p.ca), row = { id: p.id, name: p.name, file: p.file, doc: p.doc, plan, placed, left, conf: ca, days: ca ? cl15Dd(ca, td) : null };
     if (AP[p.id]) booked.push(Object.assign(row, { ap: AP[p.id] })); else wait.push(row); });
@@ -26,7 +25,7 @@ MR.cl15unc = async (db, q) => { const td = tehranDay(), AP = await cl15Ap(db, ['
   const mid = addDays(15, q.from), A = [], B = [], seen = {};
   (results || []).forEach(t => { const p = P[t.plan]; if (!p || p.lost || (q.f.doc && p.doc !== q.f.doc)) return;
     const teeth = String(t.info || '').split(/[,،\s]+/).filter(Boolean), unc = p.pr.unc || {}, open = teeth.filter(k => !unc[k]);
-    if (teeth.length && !open.length) return; const n = open.length || cl15SelN(p.s.imp) + cl15SelN(p.s.aox) || 1;
+    if (teeth.length && !open.length) return; const n = open.length || uncoveryUnits(p.s) || 1;
     const key = t.plan + '|' + t.due; if (seen[key]) return; seen[key] = 1;
     (t.due < mid ? A : B).push({ id: t.plan, name: p.name, file: p.file, doc: p.doc, due: t.due, teeth: open.join('، '), n, ap: AP[t.plan] || '' }); });
   const s = L => L.sort((a, b) => a.due < b.due ? -1 : 1);
