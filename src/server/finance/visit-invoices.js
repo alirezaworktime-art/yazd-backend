@@ -29,6 +29,8 @@ async function m1Init(db) { if (M1_INIT) return; await finInit(db); try { await 
   /* td2 #8: cd — the 5% cash discount an automatic invoice holds inside its clinic discount ({a: amount, b: the surgery amount it was taken of, p: %});
      written by finInvSave's td2 part, carried by a person's save; additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cd TEXT').run(); } catch (e) { }
+  /* sid — the sendId of the form that saved the invoice last (the same form sent again is no other person's change); additive, idempotent */
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN sid TEXT').run(); } catch (e) { }
   await wkuInit(db); /* audit2 money W8: the per-unit price ledger (backup / import / bkInit) */
   M1_INIT = true; }
 /* audit2 money W8 (fa1-d; owner: a recorded amount never changes by itself). wk_unit — the per-unit frozen price ledger of the works of a day >= m1from:
@@ -922,6 +924,8 @@ async function finInvSave(db, req, role) {
   if (old && old.st === 'void') return { ok: false, error: 'این صورتحساب باطل شده است.' };
   if (old && set.lockDay && old.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
   if (old && (role === 'staff' || role === 'consultant') && old.by !== 'خودکار') return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
+  /* x.at: when the invoice the form was opened from was saved; saved again since then by another form → refused, so that change is not erased */
+  if (old && req.by !== 'خودکار' && x.at && String(x.at) !== String(old.at || '') && !(x.sendId && old.sid === tcut(x.sendId, 60))) return { ok: false, error: 'این صورتحساب بعد از باز شدن فرم عوض شده است؛ فرم را ببندید و دوباره باز کنید. چیزی ثبت نشد.' };
   const party = partyOfPlan(plan), id = old ? old.id : (tcut(x.sendId, 60) || uuid());
   /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
   if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)
@@ -957,8 +961,8 @@ async function finInvSave(db, req, role) {
   const gdT = req.by === 'خودکار' ? (x.gdT !== undefined && x.gdT !== null && x.gdT !== '' ? Number(x.gdT) || 0 : null) : old ? (old.gdT !== undefined && old.gdT !== null && old.gdT !== '' ? Number(old.gdT) : old.by === 'خودکار' && String(old.note || '').includes(PK1_TAG) ? pk1T(old) : null) : null;
   /* td2 #8: cd — an automatic save takes the td2 part's amount; a person's save keeps the recorded one */
   const cdV = req.by === 'خودکار' ? (x.cd && typeof x.cd === 'object' ? JSON.stringify(x.cd) : null) : old ? old.cd || null : null;
-  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw,cd) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?,?)`)
-    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null, cdV));
+  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw,cd,sid) VALUES (?,${old ? '?' : m33NoNext('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?,?,?)`)
+    .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, tcut(x.nid, 20), tcut(x.phone, 30), tcut(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, tcut(x.note, 500), tcut(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null, cdV, tcut(x.sendId, 60) || null));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await posInit(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
   const sk = String(x.sendId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
