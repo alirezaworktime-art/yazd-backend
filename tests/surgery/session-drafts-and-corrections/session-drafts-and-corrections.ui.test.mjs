@@ -40,6 +40,9 @@ try {
   off = await slow(a2, 6000, 'این جلسه پذیرفته نشد'); await W(5500); await off(); v = await st(p); const t = await p.evaluate(() => $('toast').textContent);
   ok(v.id === b && v.vis && v.teeth === 'UL4,UL5' && (await keys(p, a2)).length > 0 && S(a2).length === 0, 'late refusal: B stays, the draft of A is kept', [v, await keys(p, a2)]);
   ok(/بیمار کند دو/.test(t) && /پذیرفته نشد/.test(t), 'late refusal: said with the name of A', t);
+  /* the same refusal with no other patient open: still on the sheet with the review closed, then from the cartable */
+  for (const go of ['sheet', 'cartable']) { await openS(p, a2); await review(p); off = await hold(p, a2, 'surgSave', 2000, 'این جلسه پذیرفته نشد'); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); if (go === 'cartable') await leave(p); await p.evaluate(() => { $('toast').textContent = '' }); await W(2600); await off();
+    const x = await p.evaluate(() => ({ t: $('toast').textContent, hid: $('toast').hidden, vis: !$('viewSurg').hidden })); ok(/بیمار کند دو/.test(x.t) && /پذیرفته نشد/.test(x.t) && !x.hid && x.vis === (go === 'sheet') && (await keys(p, a2)).length > 0, 'late refusal is said on the ' + go + ' too, the draft stays', x) }
   off = await slow(a3, 1800, 'lost'); await W(12000); await off(); v = await st(p);
   ok(await p.evaluate(i => m38.q().some(o => o.id === i && o.name), a3) && !(await keys(p, a3)).length, 'no connection: the session of A waits on the device, its draft is gone', await keys(p, a3));
   ok(v.id === b && v.vis && v.teeth === 'UL4,UL5' && v.dirty && (await keys(p, b)).includes('implantSurgDraft:' + b), 'no connection: B stays with its work', v);
@@ -69,6 +72,8 @@ try {
   await pick(p, c); await review(p); off = await hold(p, c, 'surgFix', 6000); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); await leave(p); await W(400); await openS(p, b); await W(4500); await off(); v = await st(p);
   ok(v.id === b && v.vis && v.teeth === 'UL4,UL5' && await p.evaluate(() => $('pfSheet').hidden), 'late answer of a correction: the sheet of B stays', v); await back('and the draft of the second session too');
   await openS(p, c); await save(p); ok(S(c).length === 2 && S(c)[1].sut === 'non' && Object.keys(S(c)[1].imp).sort().join() === 'UL4,UL5' && S(c)[1].oth[0].t === 'پانسمان', 'the second session is recorded with all of it', S(c)[1]); ok(!(await keys(p, c)).length, 'no draft left', await keys(p, c));
+  /* the late answer of a correction does not take the user off another page */
+  const d = await mk('بیمار اصلاح کند'); await openS(p, d); await put(p, ['LL4']); await save(p); await pick(p, d); await review(p); off = await hold(p, d, 'surgFix', 4000); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); await leave(p); await p.evaluate(i => openFile(i, 'x'), c); await W(5500); await off(); ok(await p.evaluate(i => !$('pfSheet').hidden && PF.id === i, c), 'late answer of a correction: the open file of another patient stays'); await p.evaluate(() => { $('pfSheet').hidden = true });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

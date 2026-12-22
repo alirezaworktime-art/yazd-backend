@@ -24,6 +24,8 @@ try {
   const g = sg(id); ok(g.sessions.length === 2 && g.finished && g.actual === ALL && !g.diff, 'recorded: the patient owes no difference', { a: g.actual, d: g.diff, p: g.planned }); 
   /* a correction of either session does not move the amount */
   for (const n of [1, 2]) { v = await p.evaluate(n => { const r = SD ? SD.rec : null, L = SD.sg.sessions; return surgActual(r, L.map((x, i) => i === n - 1 ? Object.assign({}, x, { by: 'د' }) : x)) }, n); ok(v === ALL, 'priced again with session ' + n + ' replaced: the same', v) }
+  await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => { x.hidden = true })); await p.evaluate(i => { show('queue'); return m42d.startEdit(i, 2) }, id); await W(2000); long = await p.evaluate(() => !!SURG.s.aox.isel['t:long']); v = await save(true); const e = sg(id);
+  ok(long && v.act === ALL && e.sessions.length === 2 && e.actual === ALL && !e.diff, 'same-day edit of session 2 saved: the same amount', { long, a: e.actual, d: e.diff, act: v.act });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
