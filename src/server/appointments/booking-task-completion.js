@@ -14,17 +14,17 @@ async function taskDone(db, req) {
     } }
   /* fix7e: undo of a done task — not when the same kind is already open for the patient (duplicate), and a surgery booking is not reopened for a patient who is in / past surgery */
   if (req && req.undo) {
-    const t = await db.prepare('SELECT id, plan, kind, done FROM tasks WHERE id=?').bind(String(req.id || '')).first();
+    const t = await db.prepare('SELECT id, plan, kind, done, info FROM tasks WHERE id=?').bind(String(req.id || '')).first();
     if (t && t.plan && Number(t.done)) {
-      if (await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).first()) return { ok: false, error: 'همین کار برای این بیمار باز است؛ برگرداندن لازم نیست.' };
+      if ((await db.prepare('SELECT id, info FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).all()).results.some(x => sameFollowUp(t, x))) return { ok: false, error: 'همین کار برای این بیمار باز است؛ برگرداندن لازم نیست.' };
       if (['fol1', 'fol4', 'fol3'].includes(t.kind)) { const o = await getRow(db, t.plan); if (o && o.queue !== 'undecided') return { ok: false, error: 'بیمار دیگر در فهرست «مردد» نیست؛ پیگیری مردد دوباره باز نمی‌شود.' }; }
       if (t.kind === 'book') { const o = await getRow(db, t.plan); if (o && ['surgery', 'surgpart', 'surgdone'].includes(o.queue || '')) return { ok: false, error: 'بیمار به جراحی ارجاع شده یا جراحی شده است؛ نوبت‌دهی جراحی دوباره باز نمی‌شود.' }; }
     }
   }
   /* fix7b W4: «undo» of a closed follow-up does not create a second open one of the same kind */
-  if (req && req.undo) { const t = await db.prepare('SELECT plan, kind, due FROM tasks WHERE id=?').bind(String(req.id || '')).first();
+  if (req && req.undo) { const t = await db.prepare('SELECT plan, kind, due, info FROM tasks WHERE id=?').bind(String(req.id || '')).first();
     if (t && t.plan && ['numb', 'week', 'suture', 'uncover', 'impr'].includes(t.kind)) { const sameDay = t.kind === 'numb' || t.kind === 'week';
-      const ex = await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?' + (sameDay ? ' AND due=?' : '')).bind(...[t.plan, t.kind, String(req.id || '')].concat(sameDay ? [t.due] : [])).first();
+      const ex = (await db.prepare('SELECT id, info FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?' + (sameDay ? ' AND due=?' : '')).bind(...[t.plan, t.kind, String(req.id || '')].concat(sameDay ? [t.due] : [])).all()).results.some(x => sameFollowUp(t, x));
       if (ex) return { ok: false, error: 'برای این بیمار همین کار یک مورد باز دیگر دارد؛ برگرداندن لازم نیست.' }; } }
   /* audit2 #16 / #21: an undo puts back exactly what the close changed (recorded below); later changes are not overwritten */
   const tid = String(req.id || ''), UK = 'm18u:' + tid, t1 = await db.prepare('SELECT plan, kind, done, doneAt, info, name, phone FROM tasks WHERE id=?').bind(tid).first();
