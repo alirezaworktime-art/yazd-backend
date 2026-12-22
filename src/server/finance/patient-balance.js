@@ -5,9 +5,10 @@ const FX4_TREATQ = ['surgdone', 'surgpart'];
 const fx4Treated = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '' && !fx5PonlyNew(o.pros)) || FX4_TREATQ.includes(o.queue || '');
 /* the patient's balance from the plan row, its payments and its refunds: fx4BalCalc (with the M4 layer) is defined in finance/075-m4 */
 /* layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
+/* o._money = [payments, refunds] of a row whose money was read already with many others (rcmBalMap) */
 async function fx4Bal(db, o) {
   await fx7XLoad(db);
-  const [p, r] = await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
+  const [p, r] = o._money || await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}); if (j1Need(d)) o = Object.assign({}, o, { _j1ev: (await j1Ev(db, [o.id]))[o.id] || [] }); } /* fa1 J (plans/100): an older accepted amount read from the history */
   return fx4BalCalc(o, p.results, r.results);
 }
