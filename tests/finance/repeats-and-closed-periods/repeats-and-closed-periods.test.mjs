@@ -101,7 +101,18 @@ try {
     r = await h.call('accountant', 'finInvSave', { inv: e }); await h.travel(0); const r2 = await h.call('accountant', 'finInvSave', { inv: e });
     ok(r.ok && r2.ok && sum() === 1500000, '3.7 the edit sent twice adds its payment once', { r, r2, P: P() });
     r = await h.call('accountant', 'finInvSave', { inv: Object.assign({}, e, { pays: [{ kind: 'cash', amount: 2000000, part: 's' }] }) }); ok(r.ok === false && /۱٬۰۰۰٬۰۰۰/.test(r.error) && sum() === 1500000, '3.7 the same edit with another amount is told the first is recorded', r);
-    r = await h.call('accountant', 'finInvSave', { inv: Object.assign({}, e, { sendId: uuid() }) }); ok(r.ok && sum() === 2500000, '3.7 a newly opened form adds its own payment', P()); }
+    r = await h.call('accountant', 'finInvSave', { inv: Object.assign({}, e, { sendId: uuid() }) }); ok(r.ok && sum() === 2500000, '3.7 a newly opened form adds its own payment', P());
+    // the payment changed in another field, taken out, or voided between the two sends
+    const mk = (pname, pays) => Object.assign({}, inv, { sendId: uuid(), pname, pays }), PL = i => h.sql(`select id, amount, no, st from pays where id like 'iv-${i.slice(0, 36)}-%' order by id`), send = inv => h.call('accountant', 'finInvSave', { inv });
+    const cq = no => [{ kind: 'chq', amount: 700000, part: 's', due: day, no, bank: 'ملی' }], n1 = mk('نمونه چک', cq('11')), i1 = (await send(n1)).id, e1 = Object.assign({}, n1, { id: i1, sendId: uuid(), pays: cq('33') });
+    r = await send(Object.assign({}, n1, { pays: cq('22') })); ok(r.ok === false && PL(i1).length === 1, '3.7 a new form again with another cheque number is told', r);
+    r = await send(e1); const r3 = await send(e1), r4 = await send(Object.assign({}, e1, { pays: cq('44') })); ok(r.ok && r3.ok && r4.ok === false && PL(i1).length === 2, '3.7 an edit again with another cheque number is told', { r3, r4, P: PL(i1) });
+    r = await send(Object.assign({}, e1, { pays: [] })); ok(r.ok === false && PL(i1).length === 2, '3.7 an edit again without its payment is told that it is recorded', r);
+    r = await send(Object.assign({}, n1, { pays: [] })); ok(r.ok === false && PL(i1).length === 2, '3.7 a new form again without its payment too', r);
+    r = await send(Object.assign({}, n1, { id: i1, sendId: uuid(), pays: [] })); ok(r.ok && PL(i1).length === 2, '3.7 a newly opened form without a payment is saved', r);
+    const kp = h.sql(`select id from fin_bank where kind='pos' limit 1`)[0].id, n2 = mk('نمونه کارت', [{ kind: 'card', amount: 300000, part: 's', pos: kp }, { kind: 'card', acct: 'K10', amount: 400000, part: 's' }]), i2 = (await send(n2)).id; r = await send(n2); ok(r.ok && r.dup && PL(i2).length === 2, '3.7 card payments: the same form again is a repeat', r);
+    const e2 = Object.assign({}, n2, { id: i2, sendId: uuid(), pays: [{ kind: 'cash', amount: 100000, part: 's' }] }); await send(e2); const pv = PL(i2).find(z => z.amount === 100000).id; await h.must('accountant', 'paySet', { pid: pv, st: 'del', note: 'نمونه' });
+    r = await send(e2); ok(r.ok === false && /باطل/.test(r.error) && PL(i2).length === 3, '3.7 the payment voided in between: told, not answered as recorded', r); }
 
   // ---------- 5.2: the amount changed between two sends
   { const s = uuid(), add = (amount, o = {}) => h.call('staff', 'payAdd', { id: p, pay: Object.assign({ kind: 'cash', part: 's', amount, by: 'م', note: '' }, o), sendId: s }), n = () => h.sql(`select count(*) n, sum(amount) s from pays where plan='${p}' and st<>'del'`)[0], a = n();

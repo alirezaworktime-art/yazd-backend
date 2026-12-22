@@ -24,6 +24,9 @@ try {
   await p.click('#xwAdd'); await until(() => p.evaluate(() => $('xwMsg').textContent === '' && !$('xwAdd').disabled)); await W(300);
   ok(lost.length === 1 && works() === 2, 'pressed again after a lost answer: still one more work', { lost, n: works() });
   await p.fill('#xw_qty', '2'); await p.click('#xwAdd'); await until(() => works() === 3); ok(works() === 3, 'the same work typed again on purpose is added', works());
+  LOSE = 'finXlWork'; await p.fill('#xw_qty', '4'); await p.click('#xwAdd'); await until(() => p.evaluate(() => $('xwMsg').textContent.includes('نرسید'))); LOSE = ''; const w4 = h.sql(`select id from xl_work where plan='${id}' and del=0 and qty=4`)[0].id;
+  await p.evaluate(id => xlWorkOpen(id, 'نمونه'), id); await p.waitForSelector(`[data-xwdel="${w4}"]`); await p.click(`[data-xwdel="${w4}"]`); await until(() => works() === 3); await W(500);
+  await p.selectOption('#xw_svc', { label: 'معاینه' }); await p.fill('#xw_qty', '4'); await p.click('#xwAdd'); await until(() => works() === 4); ok(works() === 4, 'a work deleted after the lost answer and typed again is recorded', works());
   await p.click('#xwClose');
   // ---- an issued cheque
   const chq = () => h.sql(`select count(*) n from fin_chqo`)[0].n;
@@ -31,6 +34,9 @@ try {
   await p.selectOption('#py_how', 'chq'); await p.fill('#py_amt', '1000000'); await p.fill('#py_due', await p.evaluate(() => jDay(tDay()))); await p.selectOption('#py_from', { index: 1 }).catch(() => { });
   LOSE = 'finChqo'; await p.click('#pyGo'); await until(() => lost.includes('finChqo')); await until(() => p.evaluate(() => !$('pyGo').disabled)); LOSE = ''; const n1 = chq();
   await p.click('#pyGo'); await W(2500); ok(n1 === 1 && chq() === 1, 'the cheque form pressed again after a lost answer issues one cheque', { n1, n: chq() });
+  const cid = h.sql('select id from fin_chqo')[0].id, D = h.today(); await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: D } }); await h.travel(1); await h.must('accountant', 'finChqo', { op: 'void', id: cid });
+  const LR = await p.evaluate(async a => { FIN.per.pay = { from: a[0], to: a[1] }; await finRender(); return [...document.querySelectorAll('#viewFin tr')].map(r => r.textContent).filter(x => x.includes('چک')) }, [D, h.today()]);
+  ok(LR.some(x => x.includes('برگشت چک صادره') && x.includes('(۱٬۰۰۰٬۰۰۰)')), 'a cheque reversed after closing is taken out of the list of payments', LR); await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: '' } });
   // ---- a payment changed after a lost answer
   const pays = () => h.sql(`select amount from pays where plan='${id}' and st<>'del'`).map(x => x.amount);
   await p.evaluate(id => openFile(id, 'x', 'pay'), id); await W(2500); await p.evaluate(() => { const b = document.querySelector('#pfSheet [data-pft="pay"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click() }); await W(800);

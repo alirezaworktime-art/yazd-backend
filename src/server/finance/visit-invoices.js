@@ -825,7 +825,7 @@ async function finInvSave(db, req, role) {
   /* audit2 money W1 R2: a retried save of a new form (same sendId, the first answer lost) is answered «already saved» before any check — the stored
      first save must never count against its own retry (work-link quantity) */
   if (!x.id && x.sendId && await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(tcut(x.sendId, 60)).first()) {
-    const e = await invPaysOther(db, invNewPays(x, req.by, i => 'iv-' + tcut(x.sendId, 60).slice(0, 36) + '-' + i), true); if (e) return { ok: false, error: e };
+    const pre = 'iv-' + tcut(x.sendId, 60).slice(0, 36) + '-', e = await invPaysOther(db, invNewPays(x, req.by, i => pre + i), pre, true); if (e) return { ok: false, error: e };
     return { ok: true, id: tcut(x.sendId, 60), dup: true }; }
   /* audit2 money W1 R2: a person's form moved to another day or patient. Its links belong to the works of its old day, so a move with any link or free
      mark is refused (never re-linked silently to a same-named work of the new day); a move without links is allowed and the old day's automatic
@@ -963,10 +963,10 @@ async function finInvSave(db, req, role) {
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await posInit(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
   const sk = String(x.sendId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
   /* a payment added while editing: its id comes from the form's sendId, so the same form sent again adds nothing */
-  const newPays = invNewPays(x, req.by, i => 'iv-' + id.slice(0, 36) + '-' + (old ? 'e' + (sk.length >= 8 ? sk + '-' : Date.now().toString(36)) + i : i));
+  const payPre = 'iv-' + id.slice(0, 36) + '-' + (old ? 'e' + (sk.length >= 8 ? sk + '-' : Date.now().toString(36)) : ''), newPays = invNewPays(x, req.by, i => payPre + i);
   newPays.forEach(q => {
     ops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(q.id, plan, pname, q.kind, q.part, q.amount, q.due, q.no, q.bank, q.kind === 'chq' ? 'wait' : 'ok', nowIso(), q.by, 'صورتحساب ' + day, nowIso(), q.pos || '')); });
-  { const e = await invPaysOther(db, newPays); if (e) return { ok: false, error: e }; }
+  { const e = await invPaysOther(db, newPays, payPre); if (e) return { ok: false, error: e }; }
   ops.push(bump(db));
   for (let i = 0; i < ops.length; i += 60) await db.batch(ops.slice(i, i + 60));
   FIN_SYNC_AT = 0; FIN_FP = '';
@@ -980,15 +980,18 @@ async function finInvSave(db, req, role) {
   if (out && out.ok && !out.same && !out.dup && MOVED && MOVED.plan && !String(MOVED.plan).startsWith('x:') && isDay(MOVED.day) && MOVED.day >= await m1From(db)) { try { await xlAuto(db, String(MOVED.plan), MOVED.day, req.by, false, MOVED.rec.length ? { rec: MOVED.rec } : null); } catch (z) { console.error('m1 xlAuto moved', z && z.message); } }
   return out;
 }
-/* the payments typed on an invoice form, with their ids; then: the same form sent again with another payment: the first one is already recorded, so nothing is saved and the person is told */
+/* the payments typed on an invoice form, with their ids; then: the same form sent again with another payment (changed, taken out or voided meanwhile; pre = the start of this form's payment ids): the first one is already recorded, so nothing is saved and the person is told */
 function invNewPays(x, by, payId) {
   const L = []; (Array.isArray(x.pays) ? x.pays : []).slice(0, 20).forEach((p, i) => { const q = cleanPay(Object.assign({ part: 's' }, p, { by })); if (!q.part) q.part = 's'; /* fx3 */ if (!q.kind || !q.amount || (q.kind === 'chq' && !q.due)) return; L.push(Object.assign(q, { id: payId(i) })); });
   return L;
 }
-async function invPaysOther(db, L, all) {
-  for (const p of L) { const e = await db.prepare('SELECT kind, amount, due FROM pays WHERE id=?').bind(p.id).first();
-    if (e && (e.kind !== p.kind || Number(e.amount) !== p.amount || String(e.due || '') !== String(p.due || ''))) return paySentMsg(e.amount);
+async function invPaysOther(db, L, pre, all) {
+  const R = ((await db.prepare('SELECT id, kind, part, amount, due, no, bank, pos, st FROM pays WHERE substr(id,1,?)=?').bind(pre.length, pre).all()).results || []).filter(e => /^\d+$/.test(String(e.id).slice(pre.length)));
+  for (const p of L) { const e = R.find(z => z.id === p.id);
+    if (e && e.st === 'del') return 'دریافت ' + ux2N(Number(e.amount) || 0) + ' تومان این فرم قبلاً ثبت و بعد باطل شده است؛ دوباره ثبت نشد. صورتحساب را از فهرست باز کنید و دریافت را اضافه کنید.';
+    if (e && (Number(e.amount) !== p.amount || ['kind', 'part', 'due', 'no', 'bank', 'pos'].some(k => String(e[k] || '') !== String(p[k] || '')))) return paySentMsg(e.amount);
     if (!e && all) return 'این صورتحساب قبلاً ثبت شده و دریافت ' + ux2N(p.amount) + ' تومان در آن ثبت نشد. صورتحساب را از فهرست باز کنید و دریافت را اضافه کنید.'; }
+  { const e = R.find(z => z.st !== 'del' && !L.some(p => p.id === z.id)); if (e) return paySentMsg(e.amount); }
   return '';
 }
 /* finInvVoid (with the M5 layer) is defined in finance/076-m5 */
