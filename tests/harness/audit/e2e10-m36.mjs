@@ -169,7 +169,7 @@ for (let it=0; it<20; it++) { const o = await h.call('lab','labOrder',{lid:LID})
 console.log('steps', JSON.stringify((await h.call('lab','labOrder',{lid:LID})).steps.map(x=>x.st)));
 {const j=await h.call('lab','labList',{}); console.log('labList', JSON.stringify(j).slice(0,300))} await p.evaluate(()=>pollLab(true)); await W(2500);
 console.log('lab after steps', JSON.stringify(sql(`select st from labs`)), (await vis(p)).split('\n').filter(l=>/lid=|ارسال/.test(l)).join(' || '));
-await shot(p,'9-lab-steps'); console.log('LB', await p.evaluate(()=>JSON.stringify({n:labBoard.items.length,it:labBoard.items.map(x=>({st:x.st,steps:(x.steps||[]).map(s=>s.st),del:(x.data||{}).del})),open:typeof L8_OPEN!=='undefined'&&L8_OPEN, rows:labOpenOrderWorkbenchRows().length})));
+await shot(p,'9-lab-steps'); console.log('LB', await p.evaluate(()=>JSON.stringify({n:labBoard.items.length,it:labBoard.items.map(x=>({st:x.st,steps:(x.steps||[]).map(s=>s.st),del:(x.data||{}).del})),rows:collectReferralBenchRows().length})));
 await p.locator('[data-l2send]:visible').first().click(); await W(1500); await shot(p,'9-lab-send');
 await p.click('#uxAskOk'); await W(2000);
 r=sql(`select st from labs`); ok(r[0].st==='ready','9 lab sent to clinic',r);
