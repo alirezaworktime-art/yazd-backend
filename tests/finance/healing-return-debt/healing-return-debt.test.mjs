@@ -1,6 +1,7 @@
 // healing-return-debt.test.mjs (server): «عودت هیلینگ» — a returned healing is no longer owed anywhere (badge, open surgery difference, settlement), whether
 // the healing was on top of the plan or inside its surgery part, and it gives back the price charged on the surgery day, whatever the settings say later.
 // Run: WORKER=<bundle> node healing-return-debt.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { start, uuid, REC } from '../../harness/audit/A.mjs'; import { spawn } from 'node:child_process'; import path from 'node:path';
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -19,7 +20,7 @@ const paidSum = id => Number(h.sql(`select coalesce(sum(amount),0) s from pays w
 const refunds = id => h.sql(`select amount, st from refunds where plan='${id}'`);
 const ret = (id, n) => h.call('staff', 'hlReturn', { id, n, by: 'پذیرش', sendId: uuid() });
 /* a second process on the same database = the next start of the server; gives back its stop */
-const second = async h => { const db = h.sql('pragma database_list')[0].file, dir = path.dirname(db), port = 23000 + Math.floor(Math.random() * 900); let log = ''; const p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '', CLOCK: path.join(dir, 'clock') }, stdio: ['ignore', 'pipe', 'pipe'] });
+const second = async h => { const db = h.sql('pragma database_list')[0].file, dir = path.dirname(db), port = await freePort(); let log = ''; const p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '', CLOCK: path.join(dir, 'clock') }, stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await new Promise(r => setTimeout(r, 100)); await fetch('http://127.0.0.1:' + port + '/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ping' }) }); return () => p.kill('SIGTERM') };
 const cash = amount => [{ kind: 'cash', amount }];
 try {
