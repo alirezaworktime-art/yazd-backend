@@ -1,6 +1,6 @@
 /* after a failed implant every surgery of that tooth is at half tariff */
 /* Re-implant at half tariff (owner, 2026-12-20): after a failure the new fixture is free and every surgery of that tooth is at half tariff — for the
-   patient (surgActual − ex1Adj on the page), on the invoice and in the doctors' shares. The half units are booked as their own service
+   patient (surgActual − calcReimplantReduction on the page), on the invoice and in the doctors' shares. The half units are booked as their own service
    «<service> · کاشت مجدد»: its list price and every doctor's share are half of the service's (kept in step here each time an invoice is built), so the
    shares, reports and Excel need no other rule. A session saved by this release carries rh: 1 (the page sets it when it has a re-implant); sessions
    recorded before keep billing as they did.

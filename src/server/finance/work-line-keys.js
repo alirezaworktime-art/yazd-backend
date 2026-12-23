@@ -10,7 +10,7 @@ const hashText = v => { const s = String(v === undefined || v === null ? '' : v)
 const getSurgerySessionKey = ses => 'S' + hashText((ses && (ses.savedAt || ses.at)) || (ses ? 'n' + ses.n : '')); /* a surgery session: its save time (kept by a correction, m42d) */
 function buildWorkLabel(l, pe) { const t = /\| دندان (\S+)/.exec(String(l && l.why || '')), p = (pe || []).find(x => x && x.id === l.payee), q = Number(l && l.qty) || 0;
   return (t ? 'دندان ' + t[1] + ' · ' : '') + String(l && l.name || '') + (/^w:/.test(String(l && l.wk || '')) ? ' · کار امروز' : '') + (p && p.kind !== 'clinic' ? ' · ' + p.name : '') + (q > 1 ? ' × ' + q : ''); }
-/* audit2 money W7: on a day >= m1from a line looked up by a fixed service name carries wkc — that name, normalised (the KIND of work); the «s:» part of
+/* audit2 money W7: on a day >= m1from a line looked up by a fixed service name carries wkc — that name, normalised (the kind of work); the «s:» part of
    its id is that code, never the fin_svc row, so deactivating, renaming or replacing a service row never renames a recorded work */
 const getWorkServiceCode = l => l && l.wkc ? 'c' + hashText(l.wkc) : String(l && l.svc || '');
 function tagLinesWithWorkIds(lines, pe) { const L = lines || [], m = {}, nl = {}, ml = {};

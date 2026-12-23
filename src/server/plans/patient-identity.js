@@ -13,7 +13,7 @@ const MOBILE_NUMBER_PATTERN = /^09\d{9}$/;
    patient (prev) and a retry of the same admission are not duplicates. The answer carries dup: [{id, name, f: 'nid'|'phone'}] for the page's question. ---------- */
 const keepDigitsOnly = v => toEnglishDigits(String(v || '')).replace(/\D/g, '');
 const normalizePhoneNumber = v => { const d = keepDigitsOnly(v); return d.length >= 10 ? d.slice(-10) : ''; }; /* 0912…, +98912…, 0098912… are one number */
-/* read only: the page asks before sending (action findDuplicatePatients {patient, id}) → {ok, dup} */
+/* read only: the page asks before sending (action rcp1Dup {patient, id}) → {ok, dup} */
 async function findDuplicatePatients(db, p, self) {
   p = p || {}; const nid = keepDigitsOnly(p.nid), ph = p.nophone ? '' : normalizePhoneNumber(p.phone);
   if (nid.length < 5 && !ph) return [];

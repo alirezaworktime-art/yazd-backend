@@ -5,7 +5,7 @@
    closed «انصراف؛ نوبت نگرفت» since fix7a's pause of the case (pause note LOST_PROSTHESIS_PAUSE_NOTE) */
 async function hasImpressionTask(db, o) { const pr = parseJsonOr(o && o.pros, null), pz = pr && pr.stage === 'pause' && pr.pause && pr.pause.note === LOST_PROSTHESIS_PAUSE_NOTE ? String(pr.pause.at || '') : null;
   return !!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='impr' AND (done=0 OR note=?${pz !== null ? " OR (done=1 AND note='انصراف؛ نوبت نگرفت' AND doneAt>=?)" : ''}) LIMIT 1`).bind(o.id, LOST_PROSTHESIS_NOTE, ...(pz !== null ? [pz] : [])).first()); }
-/* audit2 G1 review: an impression appointment of day d0..d1 that fix7c cancelled when the prosthesis-only patient left (pros.f7cCa) and puts back after this confirm */
+/* audit2 G1 review: an impression appointment of day d0..d1 that syncLostProsthesisPatient cancelled when the prosthesis-only patient left (pros.f7cCa) and puts back after this confirm */
 async function hasRestorableImpressionAppointment(db, o, d0, d1) { const pr = parseJsonOr(o && o.pros, null), ca = pr && Array.isArray(pr.f7cCa) ? pr.f7cCa.map(String) : [];
   return !!(ca.length && await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND st='cancel' AND day>=? AND day<=? AND id IN (SELECT value FROM json_each(?))`).bind(o.id, d0, d1, JSON.stringify(ca)).first()); }
 /* audit2 #33 (G1 review): plans changed after surgery before the task «reconf» existed (or by any path that made none) get it, once a day from the queue
@@ -51,7 +51,7 @@ async function confirmPlan(db, req) {
   const ops = [putRow(db, o), bumpQueueVersion(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf'], 'طرح تأیید شد')];
   const nx0 = String(req.next || ''), hh = (rec.data && rec.data.h) || {}, PO = !!hh.pOnly, nx = PO ? '' : nx0;
   if (PO) { { const now4 = nowIso(), t4 = getPlannedProsthesisType(rec.data); ops.push(db.prepare(`UPDATE plans SET pros=? WHERE id=? AND (pros IS NULL OR pros='')`).bind(JSON.stringify({ stage: 'impr', at: now4, type: t4, pOnly: 1, log: [{ k: 'impr', at: now4, by: 'مشاور', note: 'فقط پروتز (ایمپلنت در جای دیگر)؛ طرح تأیید شد' }] }), o.id)); }
-    /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from fix7c (after confirm), the impression tasks and
+    /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from syncLostProsthesisPatient (after confirm), the impression tasks and
        appointments its انصراف closed (hasImpressionTask / hasRestorableImpressionAppointment): those count as already there, so nothing is doubled */
     if (nx0 === 'book' && !(await hasImpressionTask(db, o)) && !(await hasRestorableImpressionAppointment(db, o, tehranDay(), '9999-12-31'))) ops.push(taskIns(db, o, 'impr', tehranDay(), 'قالب‌گیری (فقط پروتز؛ طرح پذیرفته شد)'));
     if (nx0 === 'today' && !(await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind='impr' AND day=? AND st='set'`).bind(o.id, tehranDay()).first()) && !(await hasRestorableImpressionAppointment(db, o, tehranDay(), tehranDay()))) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name || '', trimToLength(hh.phone, 30), tehranDay(), '', 30, 'impr', trimToLength(hh.doc, 80), 'قالب‌گیری امروز (فقط پروتز)', 'set', '', nowIso(), 'مشاور', '')); }

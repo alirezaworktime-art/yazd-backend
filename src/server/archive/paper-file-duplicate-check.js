@@ -13,7 +13,7 @@ async function describeDuplicateFiles(db, req, r) {
 }
 
 /* ---------- m51a (owner, 2026-11-18): paper files («پرونده‌ی جا مانده») — the page asks while the file number / national id is typed whether another file already has it.
-   Action checkPaperFileDuplicate {id, file, nid} → { file: {id, name} | null, nid: [{id, name, f}] }. Read only; reception and the consultant. ---------- */
+   Action m51Dup {id, file, nid} → { file: {id, name} | null, nid: [{id, name, f}] }. Read only; reception and the consultant. ---------- */
 async function checkPaperFileDuplicate(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const id = String(req.id || ''), file = trimToLength(toEnglishDigits(String(req.file == null ? '' : req.file)).trim(), 20), nid = toEnglishDigits(String(req.nid == null ? '' : req.nid)).replace(/[^\d]/g, '');

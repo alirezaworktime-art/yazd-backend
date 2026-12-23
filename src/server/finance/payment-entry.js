@@ -10,7 +10,7 @@ const PAY_CHQ_OTHER = 'چکی با همین سررسید و مبلغ قبلاً 
 const isDifferentCheque = (e, p) => p.kind === 'chq' && (String(e.no || '') !== p.no || String(e.bank || '') !== p.bank || String(e.part || '') !== p.part);
 /* records a payment. First the checks (the payee of a typed cheque, the amount, the closed cash day, the card-to-card / cheque fields): a refusal returns
    at once. Then the payment itself, and after it «وصول مانده» closes when nothing is left to collect.
-   audit2 M2 review: the consultation deposit 'dep-<id36>-f' (pl10Dep, kept in the page's send queue and sent again until recorded) is written only while
+   audit2 M2 review: the consultation deposit 'dep-<id36>-f' (enqueueConsultationDeposit, kept in the page's send queue and sent again until recorded) is written only while
    the deposit has no row of its own: a chain row of correctDeposit ('-x…' / '-c…', any state) or a '-f' voided by correctDeposit answers dup (never a second deposit);
    a live «بیعانه» row of another kind (reception's) refuses it (the same money twice); every refusal of it is kept in the patient history (depmiss),
    so the patient file keeps warning. audit2 money R3 (#3): also when its '-f' row was deleted (no correctDeposit): a live manual «بیعانه» row (the accountant's

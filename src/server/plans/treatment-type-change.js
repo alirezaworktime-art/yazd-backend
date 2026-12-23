@@ -35,7 +35,7 @@ function storedProsthesisPart(d, old, was) {
   return null;
 }
 /* td4 #4 (owner, 2026-12-21): the healing a ticked plan (imp.ip.hlc '1') has in its total, for a type: «فقط پایه» charges it on every implant unit,
-   any other type only on overdenture bases (the page's cl15Heal); a typed count (imp.ip.iohn) wins. hp = the plan's healing tariff. */
+   any other type only on overdenture bases (the page's calcPlanHealing); a typed count (imp.ip.iohn) wins. hp = the plan's healing tariff. */
 function planHealingForType(d, iOnly, hp) { const S = (d && d.s) || {}, ip = (S.imp && S.imp.ip) || {}; if (String(ip.hlc) !== '1' || !(hp > 0)) return 0;
   const ovd = uncoveryUnits({ ovd: S.ovd }); if (!iOnly && !ovd) return 0;
   const n = String(ip.iohn == null ? '' : ip.iohn).trim() !== '' ? parseDecimalOrZero(String(ip.iohn)) : iOnly ? uncoveryUnits(S) : ovd; return Math.round(n * hp); }

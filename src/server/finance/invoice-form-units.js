@@ -4,7 +4,7 @@
    the patient's, never re-priced because the line names another doctor / assistant); the share: the unit's recorded share when the line pays the
    person it was recorded for, else that person's own recorded share of this unit (pf, a corrected person) or today's table for the line's service
    and payee; a no-share unit (fee0): today's table, as before. null: no recorded unit of this line (a new unit: today's tariff and share).
-   One rule for saveInvoice (priceFormLinesFromWorkUnits), rebuildAutoInvoice (the units a form records) and the page (fiUA). */
+   One rule for saveInvoice (priceFormLinesFromWorkUnits), rebuildAutoInvoice (the units a form records) and the page (getRecordedUnitAmounts). */
 const getRecordedUnitPricing = (u, l, w, FEE) => { if (!u || !u.svc || !(Number(u.n) >= 1) || !l) return null; w = w || {};
   if (!(u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns)))) return null;
   const fT = (FEE || {})[l.svc + '|' + l.payee] || 0, P = u.payee === l.payee ? null : readUnitShares(u);

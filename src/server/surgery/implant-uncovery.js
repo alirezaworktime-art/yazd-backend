@@ -16,7 +16,7 @@ function uncoveryUnits(S, onlyTeeth) { let q = 0; if (!S || typeof S !== 'object
   const im = S.imp; if (im && typeof im === 'object') { const k = on(im.sel).filter(t => !onlyTeeth || onlyTeeth.includes(t)), jc = im.jc || {}; ['U', 'L'].forEach(j => { q += parseDecimalOrZero(jc[j]) || k.filter(t => new RegExp('^' + j + '[RL]\\d$').test(t)).length; }); }
   ['aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).forEach(k => { q += parseDecimalOrZero(String(k).split(':')[1]); }); });
   return q; }
-/* owner (, 2026-12-21): a session saved with ucv: 1 has uncovery only on its cover bases — a base recorded with a healing, a custom healing or
+/* owner (2026-12-21): a session saved with ucv: 1 has uncovery only on its cover bases — a base recorded with a healing, a custom healing or
    neither (ses.imp[k].ht heal / chl / none) takes none. A session saved before (no ucv) keeps uncovery on every unit, as it was billed. */
 function sessionUncoveryUnits(ses, S, onlyTeeth) { const q = uncoveryUnits(S, onlyTeeth); if (!ses || !Number(ses.ucv) || !S || typeof S !== 'object') return q;
   const im = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];

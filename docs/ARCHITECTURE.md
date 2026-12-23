@@ -34,8 +34,8 @@ treatment plan, surgery sessions and prosthesis are JSON columns (`data`, `surg`
 Lab: `labs`, `lab_*`. Stock: `inv_*`. Appointments: `appts`; work queue / reminders: `tasks` (kind + due).
 
 ## Front end
-`yazd-frontend/index.html` is the whole app (vanilla JS), built from `yazd-frontend/src/` by its `tools/build.mjs` (files by feature, joined in run order; see its `docs/STRUCTURE.md`). The site files for the bundle come from yazd-frontend `tools/assets.mjs`. Globals and functions are extended the same way as on the server
-(wrappers in later `<script>` blocks: one block per patch, marked `---------- mNN (`). PDFs are drawn on a canvas and written by the app.
+`yazd-frontend/index.html` is the whole app (vanilla JS), built from `yazd-frontend/src/` by its `tools/build.mjs` (files by feature, joined in run order; see its `docs/STRUCTURE.md`). The site files for the bundle come from yazd-frontend `tools/assets.mjs`. Every function is defined once;
+a change is made in the file that holds it, never in a later wrapper. PDFs are drawn on a canvas and written by the app.
 Offline: drafts and the surgery-day queue in `localStorage`; service worker for the app shell.
 
 ## Operations (Iran server)

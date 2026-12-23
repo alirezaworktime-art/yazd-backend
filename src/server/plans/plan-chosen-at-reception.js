@@ -15,7 +15,7 @@ async function recordChosenPlan(db, req, role) {
   const N = v => Math.round(Number(v)), old = Number(o.total) || 0, hasB = !!(d.brand && d.brand !== 'ref'); let total = old, pt = null, cash = null;
   const cashOn = !!(d.pay.m50o && typeof d.pay.m50o === 'object');
   /* L-old-plan-choice (owner, 2026-12-01: «the amount must follow the final treatment plan»): a plan confirmed before fa1 J has no data.q7t. For
-     plan 2+ reception's page sends the amounts of every plan (req.q7t), computed from the stored plans by the consultant's calculation (q7Tot) under
+     plan 2+ reception's page sends the amounts of every plan (req.q7t), computed from the stored plans by the consultant's calculation (calcProposedPlanTotals) under
      the consultant's terms; taken only for such a row, only when plan 1 gives back the stored total, then the path of data.q7t below */
   let q7o = 0;
   if (n >= 2 && !Array.isArray(d.q7t) && req.q7t != null) { const q = cleanPlanAmountSheet(req.q7t, d); if (!q || !matchesStoredPlanTotal(d, q, n, old, hasB, cashOn, await getHealingTariff(db, null))) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR }; d.q7t = q; q7o = 1; }

@@ -1,5 +1,5 @@
 /* editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) */
-/* The deposit typed at the consultation becomes a pays row only once (pl10Dep, pid 'dep-<id36>-f'); editing the plan later
+/* The deposit typed at the consultation becomes a pays row only once (enqueueConsultationDeposit, pid 'dep-<id36>-f'); editing the plan later
    never touched it, so the patient PDF and the debt kept the first amount. correctDeposit(id, amount = the new total deposit):
    - higher: one more row «بیعانه (تکمیلی)» for the difference, today (the first day's cash report stays as it was);
    - lower / 0: the newest deposit rows are voided with the usual guards (closed cash day, locked period, refunds) and a

@@ -1,6 +1,6 @@
-/* which doctor takes the share of a prosthesis step (owner, 2026-12-21):
+/* Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21).
    a prosthesis step recorded by the shared doctor account (no personal doctor) takes its share
-   here: the doctor the file was handed to (pr.pdoc, with reason and history), else settings prosDoc, else the clinic default (as the page: PROSDOC());
+   here: the doctor the file was handed to (pr.pdoc, with reason and history), else settings prosDoc, else the clinic default (as the page: getDefaultProsthesisDoctor());
    never the plan's surgeon. payee: name → fin_payee row or null. at: the session's time — the doctor in force then (pr.pdocs, each hand-over with its
    time): a later hand-over never moves an earlier day's share; before the first hand-over the clinic's prosthesis doctor; a file with a hand-over
    but no history (pdocs) keeps pdoc. Only a step recorded from the release on (at >= F, kv td4from; every prosthesis step is stamped with the server's
