@@ -48,6 +48,8 @@ try {
     /* «نوبت‌های داده‌شده» lists 90 days: a far booking is not in the live answer, but must appear there as before */
     await poke(p, () => goTile('bkd')); await W(2500); await visit(w, 'نوبت دور همکار', 50);
     ok(await until(() => poke(p, () => $('bkdList').textContent.includes('نوبت دور همکار') || BKD.items.some(a => a.name === 'نوبت دور همکار')), 9000), 'the booked-visits list gets a far booking of somebody else with the next poll', await poke(p, () => ({ v: BKD.ver, q: QV })));
+    { const n = await poke(p, () => { const d = x => Number(toEn(String(x || '')).replace(/\D/g, '')); return { list: BKD.items.length, tile: d((document.querySelector('.htile[data-tile="bkd"] .hn') || {}).textContent), head: d((document.querySelector('.tilehd .tnow') || {}).textContent), chip: d((document.querySelector('[data-bkdf="all"] b') || {}).textContent) } });
+      ok(n.list > 0 && n.tile === n.list && n.head === n.list && n.chip === n.list, 'the tile, its heading and the chip count the same booked visits as the loaded list', n) }
     /* waiting times and late visits are drawn again at least every minute while others work */
     await poke(p, () => { goTile('q'); window.__q = 0; const r = renderMyQ; window.renderMyQ = function () { window.__q++; return r.apply(this, arguments) }; const N = Date.now; window.__N = N; Date.now = () => N() + 61000 }); await visit(w, 'الگوی صف', 51);
     ok(await until(() => poke(p, () => __q > 0), 9000), '«صف من» (minutes late, waiting times) is drawn again when a minute passed'); await poke(p, () => { Date.now = __N });

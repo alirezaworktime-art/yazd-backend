@@ -22,7 +22,7 @@ export async function start() {
   /* td4: the uncovery share on its own day is for a base placed from the first run of that code (kv td4from); these tests check it from an hour ago */
   s.prepare("INSERT OR IGNORE INTO kv (k, v, t) VALUES ('td4from', ?, 0)").run(new Date(Date.now() - 36e5).toISOString()); s.close();
   await call('manager', 'userSave', { u: { name: 'حسابدار تست', role: 'accountant', pw: PW.accountant } });
-  const sql = q => { const d = new DatabaseSync(db); try { return d.prepare(q).all() } finally { d.close() } };
+  const sql = q => { const d = new DatabaseSync(db); try { d.exec('PRAGMA busy_timeout=5000'); /* the server may be writing */ return d.prepare(q).all() } finally { d.close() } };
   let off = 0; const travel = async days => { off += days; fs.writeFileSync(clock, String(off)); await new Promise(r => setTimeout(r, 30)) };
   const today = () => new Date(Date.now() + off * 864e5 + 3.5 * 36e5).toISOString().slice(0, 10);
   const H = { url, call, sql, travel, today, stop: () => p.kill('SIGTERM'), log: () => log, off: () => off };

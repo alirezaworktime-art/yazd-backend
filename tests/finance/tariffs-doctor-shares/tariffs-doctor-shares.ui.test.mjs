@@ -13,7 +13,8 @@ try {
     const p = await login('manager', vw, vh); await W(600);
     const tile = await p.evaluate(() => { const t = [...document.querySelectorAll('button,a,[role=button]')].find(x => /تعرفه و سهم پزشکان/.test(x.textContent) && x.offsetParent); if (t) t.click(); return !!t }); ok(tile, tag + ': the manager has the tile «تعرفه و سهم پزشکان»'); await W(1800);
     let s = await p.evaluate(() => ({ open: !document.getElementById('m43Sh').hidden, rows: document.querySelectorAll('#m43Body [data-m43row]').length, cats: [...document.querySelectorAll('#m43Body .m43cat')].map(x => x.textContent), wk: document.getElementById('m43Wk').textContent, over: document.documentElement.scrollWidth > innerWidth + 2 }));
-    ok(s.open && s.rows > 5 && /برند/.test(s.cats[0]) && !s.over, tag + ': sheet opens on the common shares, implant brands first, no sideways page scroll', s);
+    ok(s.open && s.rows > 5 && /برند/.test(s.cats[0]) && !s.over, tag + ': sheet opens on the first doctor\'s own shares, implant brands first, no sideways page scroll', s);
+    await p.click('#m43Body [data-m43t="share"]'); await W(300); /* m43e: the common shares are the second tab */
     const g = await p.evaluate(() => window.m43c.state().d); const ko = g.svc.find(x => x.name === 'هزینه جراحی کره ای'), ir = g.svc.find(x => x.name === 'هزینه جراحی ایرانی'), D = g.payees.filter(x => x.kind === 'doctor' && x.active !== 0);
     if (tag === 'desktop') { ok(/هفته‌ی اول/.test(s.wk), 'desktop: first-week notice shown', s.wk); const f0 = feeSum();
       await p.selectOption(`#m43Body [data-m43row="${ko.id}"] [data-m43m]`, 'a'); await p.fill(`#m43Body [data-m43row="${ko.id}"] [data-m43v]`, '۲٬۲۰۰٬۰۰۰'); await W(200);
@@ -23,7 +24,7 @@ try {
       ok(D.every(d => fee(ko.id, d.id) === 2200000) && fee(ir.id, D[0].id) === Math.round(Number(ir.price) * .25), 'desktop: amount and percent rules saved for every doctor', { ko: fee(ko.id, D[0].id), ir: fee(ir.id, D[0].id) });
       ok(/ذخیره شد/.test(m) && /صورتحساب خودکار امروز/.test(m) && feeSum() !== f0, 'desktop: first week → applied to the earlier automatic invoice (' + f0 + ' → ' + feeSum() + ')', m);
       await p.click('#m43Save'); await W(1200); ok(/تغییری نبود/.test(await p.evaluate(() => document.getElementById('m43Msg').textContent)), 'desktop: saving again changes nothing');
-      await p.click('#m43Body [data-m43t="exc"]'); await W(300); ok(await p.evaluate(() => !document.querySelector('#m43Body [data-m43row]') && document.querySelectorAll('#m43Body [data-m43who]').length >= 2), 'desktop: exceptions tab asks for a doctor first');
+      await p.click('#m43Body [data-m43t="exc"]'); await W(300); ok(await p.evaluate(() => { const w = [...document.querySelectorAll('#m43Body [data-m43who]')]; return !!document.querySelector('#m43Body [data-m43row]') && w.length >= 2 && w[0].getAttribute('aria-pressed') === 'true' }), 'desktop: the doctors tab opens on the first doctor');
       await p.click(`#m43Body [data-m43who="${D[1].id}"]`); await W(300); await p.selectOption(`#m43Body [data-m43row="${ko.id}"] [data-m43m]`, 'a'); await p.fill(`#m43Body [data-m43row="${ko.id}"] [data-m43v]`, '3000000'); await p.click('#m43Save'); await W(4000);
       ok(fee(ko.id, D[1].id) === 3000000 && fee(ko.id, D[0].id) === 2200000, 'desktop: exception for one doctor saved; the others keep the common share', { a: fee(ko.id, D[1].id), b: fee(ko.id, D[0].id) });
       ok(await p.evaluate(i => /•/.test(document.querySelector(`#m43Body [data-m43who="${i}"]`).textContent), D[1].id), 'desktop: the doctor with an exception is marked');
