@@ -11,7 +11,7 @@ try {
 for (const [b_,d,l] of [['IZEN','4','10'],['IZEN','4.5','11.5'],['DIO','4','10']]) console.log('seed', JSON.stringify(await h.call('inventory','invMove',{spec:{kind:'fix',b:b_,sys:'',d,l},delta:5,n:5,type:'in',note:'seed',price:3000000,sendId:'sd'+b_+d})).slice(0,80));
 console.log('cat', JSON.stringify(await h.call('manager','settings',{settings:{catalog:[{b:'IZEN',sys:'',g:'ko',d:['4','4.5'],l:['10','11.5']},{b:'DIO',sys:'',g:'ko',d:['4'],l:['10']}]}})).slice(0,60));
 /* 1 reception */
-let p = await submitLogin(b, h, 'staff'); keep(p);
+let p = await login(b, h, 'staff'); keep(p);
 await clickTxt(p, 'button', 'پذیرش بیمار'); await W(800);
 await p.fill('#rc_name', NAME); await p.fill('#rc_phone', PH); await p.fill('#rc_age', '45'); await p.fill('#rc_city', 'یزد'); await p.fill('#rc_nid', '4430000000');
 await p.evaluate(() => document.querySelectorAll('[data-mk][data-mv="0"]').forEach(b => b.click()));
@@ -21,7 +21,7 @@ let r = sql(`select id,status,queue,name from plans`); ok(r.length === 1, '1 rec
 const ID = r[0] && r[0].id; console.log('q', JSON.stringify(r[0]));
 if (STEP < 2) throw 'stop';
 /* 2 doctor */
-p = await submitLogin(b, h, 'doctor'); keep(p); await shot(p, '2-doc-home');
+p = await login(b, h, 'doctor'); keep(p); await shot(p, '2-doc-home');
 await p.click(`[data-qopen="${ID}"]`); await W(2000); await shot(p, '2-doc-form');
 for (const k of ['UR6','LR6']) { await p.click(`[data-sid="imp"][data-k="${k}"]`); await W(400) }
 await p.click('[data-sid="ext"][data-k="LL7"]'); await W(300);
@@ -32,7 +32,7 @@ await p.click('#confirmBtn'); await W(2000); await shot(p, '2-doc-sent');
 r = sql(`select status,queue from plans`); ok(r[0].queue==='consult','2 doctor → consult',r);
 if (STEP < 3) throw 'stop';
 /* 3 consultant */
-p = await submitLogin(b, h, 'consultant'); keep(p);
+p = await login(b, h, 'consultant'); keep(p);
 await p.click(`[data-qopen="${ID}"]`); await W(2500); await shot(p,'3-cons-form');
 await p.click('[data-brand="ko"]'); await W(400); await p.click('[data-pl9pm="inst"]'); await W(400); await p.click('[data-opt="1"]'); await W(400);
 await p.fill('#p_n1','3'); await p.dispatchEvent('#p_n1','input'); await W(300);
@@ -48,7 +48,7 @@ r = sql(`select status,queue,total from plans`); ok(r[0].status==='confirmed' ||
 console.log(JSON.stringify(sql(`select * from pays`)));
 if (STEP < 4) throw 'stop';
 /* 4 reception: financial settlement + appointment */
-p = await submitLogin(b, h, 'staff'); keep(p); await shot(p,'4-st-home');
+p = await login(b, h, 'staff'); keep(p); await shot(p,'4-st-home');
 await p.click('[data-tbook]'); await W(1800); await shot(p,'4-st-book');
 await p.click('[data-apk="surg"]'); await p.click(`[data-apd="${TD}"]`); await p.selectOption('#ap_time','09:00').catch(async()=>{await p.evaluate(()=>{const s=document.getElementById('ap_time');s.selectedIndex=9;s.dispatchEvent(new Event('change',{bubbles:true}))})});
 await p.evaluate(()=>{const s=document.getElementById('ap_doc');if(s.selectedIndex<1&&s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))}});
@@ -80,7 +80,7 @@ console.log(await p.evaluate(()=>document.body.innerText.match(/[^\n]*(تکلی�
 r=sql(`select queue,status from plans`); console.log(JSON.stringify(r)); ok(r[0].queue==='surgery','5 sent to surgeon',r);
 if (STEP < 6) throw 'stop';
 /* 6 surgery */
-p = await submitLogin(b, h, 'surgery'); keep(p); await shot(p,'6-sg-home');
+p = await login(b, h, 'surgery'); keep(p); await shot(p,'6-sg-home');
 await p.click(`[data-qopen="${ID}"]`); await W(2500); await shot(p,'6-sg-open');
 // «پزشک دستیار امروز» was removed for site files (owner, cl15 2026-12-12; only paper files keep it): no overall assistant to pick
 await p.click('[data-impedit="UR6"]'); await W(1200); await shot(p,'6-sg-impsheet');
@@ -104,7 +104,7 @@ r=sql(`select * from plans`); console.log('queue',r[0].queue, 'cols', Object.key
 ok(sql(`select count(*) n from inv_moves where type='use'`)[0].n>=2,'6 implants deducted from stock');
 if (STEP >= 7) {
 /* 7 staff after surgery: today's done list + book uncover */
-p = await submitLogin(b, h, 'staff'); keep(p);
+p = await login(b, h, 'staff'); keep(p);
 await p.evaluate(()=>openRoleTile('sdone')); await W(1500); await shot(p,'7-st-sdone');
 await p.fill('[data-fxsdin]','1001'); await p.click('[data-fxsdset]'); await W(1000);
 await p.evaluate(()=>{window.__pr=[];printHTML=s=>{window.__pr.push(s)};const c=document.querySelector('[data-sdcare]');if(c&&!c.checked)c.click()});
@@ -126,7 +126,7 @@ await p.click('[data-apref]'); await W(2000); await shot(p,'7-st-prosref');
 console.log('after ref', JSON.stringify(sql(`select kind,st,ref,refBy from appts where kind='impr' and time='10:00'`)), JSON.stringify(sql(`select queue from plans`)));
 if (STEP >= 8) {
 /* 8 prosthesis (m61a cards: «ادامه درمان» + «سفارش لابراتوار»): impression by the doctor, then the lab order */
-p = await submitLogin(b, h, 'surgery'); keep(p);
+p = await login(b, h, 'surgery'); keep(p);
 const ASKED = [];
 const answerAsk = async pp => { for (let i = 0; i < 8; i++) { const q = await pp.evaluate(()=>{const s=document.getElementById('uxAskSh');return s&&!s.hidden?document.getElementById('uxAskT').textContent:''}); if (!q) return; ASKED.push(q); await pp.click('#uxAskOk'); await W(1200) } };
 /* «ادامه درمان» on the patient's card: today's work (+ result), saved; returns the sheet state */
@@ -160,7 +160,7 @@ const LID = sql(`select id from labs`)[0].id;
 if (STEP >= 9) {
 /* 9 lab (m36: every step is referred to a person before it is done) */
 await h.call('manager','userSave',{u:{name:'کارمند آزمایشی',role:'lab',pw:'lab-e2e-test1',lab:{depts:[]}}}); const M36U=((await h.call('lab','labDefs',{op:'get'})).staff.find(x=>x.name==='کارمند آزمایشی')||{}).id; ok(!!M36U,'m36 lab employee for referral');
-p = await submitLogin(b, h, 'lab'); keep(p); await shot(p,'9-lab-home');
+p = await login(b, h, 'lab'); keep(p); await shot(p,'9-lab-home');
 const labTxt=()=>p.evaluate(()=>{const s=[...document.querySelectorAll('.sheet,dialog,.modal,[role=dialog]')].filter(x=>!x.hidden&&x.offsetParent);return s.map(x=>(x.id||x.className)+' :: '+x.innerText.replace(/\n+/g,' | ').slice(0,900)).join(' ### ')});
 await p.locator('[data-l2start]:visible').first().click(); await W(2000); await shot(p,'9-lab-start');
 await p.evaluate(()=>{const s=$('l2wt');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}));const d=$('l2des');if(d.options.length>1){d.selectedIndex=1;d.dispatchEvent(new Event('change',{bubbles:true}))}});
@@ -175,7 +175,7 @@ await p.click('#uxAskOk'); await W(2000);
 r=sql(`select st from labs`); ok(r[0].st==='ready','9 lab sent to clinic',r);
 if (STEP >= 10) {
 /* 10 clinic: try-in session, then final order */
-p = await submitLogin(b, h, 'staff'); keep(p);
+p = await login(b, h, 'staff'); keep(p);
 await p.evaluate(()=>openRoleTile('pros')); await W(1500); await shot(p,'10-st-pros');
 const book = async (kind, time) => { await p.evaluate(()=>openRoleTile('pros')); await W(1200); await p.locator('[data-tbook]:visible').first().click(); await W(1500);
   console.log('book kinds', await p.evaluate(()=>[...document.querySelectorAll('[data-apk]')].filter(x=>x.offsetParent).map(x=>x.dataset.apk+(x.getAttribute('aria-pressed')==='true'?'*':'')).join(',')));
@@ -184,7 +184,7 @@ const book = async (kind, time) => { await p.evaluate(()=>openRoleTile('pros'));
   await p.locator('[data-apref]:visible').first().click(); await W(1800) };
 await book('rscr','11:00');
 console.log('appts', JSON.stringify(sql(`select kind,day,time,st,ref from appts where day='${TD}'`)));
-const doc = await submitLogin(b, h, 'surgery'); keep(doc);
+const doc = await login(b, h, 'surgery'); keep(doc);
 const ms10 = await contTreat(doc, 'tryin', 'ok'); console.log('tryin', JSON.stringify(ms10));
 ok(!ms10.open && JSON.parse(sql(`select pros from plans`)[0].pros).sess.some(x=>x.ty==='rscr'), '10 try-in session stored (امتحان رزین، تأیید شد)', ms10);
 const lo2 = await labOrder(doc, 'deliv'); console.log('lab order 2', JSON.stringify(lo2));
@@ -193,7 +193,7 @@ console.log('pros stage', JSON.stringify(JSON.parse(sql(`select pros from plans`
 const LID2 = r[1] && r[1].id;
 if (STEP >= 11) {
 /* 11 lab final */
-const lp = await submitLogin(b, h, 'lab'); keep(lp);
+const lp = await login(b, h, 'lab'); keep(lp);
 await lp.locator('[data-l2start]:visible').first().click(); await W(1500);
 await lp.evaluate(()=>{const s=$('l2wt');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))}); await lp.click('#l2StOk'); await W(1800);
 for (let it=0; it<20; it++) { const o = await h.call('lab','labOrder',{lid:LID2}); const st=(o.steps||[]).find(x=>!['done','skip'].includes(x.st)); if(!st) break; if(!st.asg) await h.call('lab','labStep',{lid:LID2,sid:st.id,op:'assign',uid:M36U}); let q=await h.call('lab','labStep',{lid:LID2,sid:st.id,op:'quick'}); if(!q.ok){console.log('stuck',JSON.stringify(q));break} }

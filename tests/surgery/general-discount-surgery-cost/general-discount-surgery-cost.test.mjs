@@ -15,7 +15,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 try {
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort());
   const p = await c.newPage(); p.on('dialog', d => d.dismiss());
-  await p.goto(h.url); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', PDF_PAGE_WIDTH.consultant); await p.click('#lgGo'); await W(3000);
+  await p.goto(h.url); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', PW.consultant); await p.click('#lgGo'); await W(3000);
   /* plan: 2 Korean implants (20m each) + crown 5m on each = 50m. ses: what the sessions hold (teeth + the brand group of each implant) */
   const r = await p.evaluate(() => {
     const mk = (pay, ses, crown = '5,000,000') => { const S = blankSections(); ['UR6', 'LR6'].forEach(k => S.imp.sel[k] = true);

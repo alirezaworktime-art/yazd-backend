@@ -18,14 +18,14 @@ async function boot() {
   let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d);
   for (let i = 0; i < 150 && !/listening/.test(log); i++) await new Promise(r => setTimeout(r, 100));
   const url = `http://127.0.0.1:${port}/`;
-  const call = async (role, action, body = {}) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: role ? PDF_PAGE_WIDTH[role] : undefined, ...body }) })).json();
+  const call = async (role, action, body = {}) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: role ? PW[role] : undefined, ...body }) })).json();
   await call(null, 'ping');
   const stop = () => new Promise(r => { p.on('exit', r); p.kill('SIGTERM'); setTimeout(r, 3000) });
   return { call, stop, log: () => log };
 }
 let h = await boot();
-{ const s = new DatabaseSync(dbf); for (const [r, pw] of Object.entries(PDF_PAGE_WIDTH)) s.prepare('INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, 0)').run('pw:' + r, sha('ipk|' + pw)); s.close(); }
-await h.call('manager', 'userSave', { u: { name: 'حسابدار تست', role: 'accountant', pw: PDF_PAGE_WIDTH.accountant } });
+{ const s = new DatabaseSync(dbf); for (const [r, pw] of Object.entries(PW)) s.prepare('INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, 0)').run('pw:' + r, sha('ipk|' + pw)); s.close(); }
+await h.call('manager', 'userSave', { u: { name: 'حسابدار تست', role: 'accountant', pw: PW.accountant } });
 await h.call('manager', 'm1Rep', {}); sql('update fin_fee set amount=amount*10'); /* td2: the seeds are toman now; this test checks the discount rules on the Excel's full (100%) shares, so they are set back to 10× */
 
 const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), D1 = day(-40), D2 = day(-39), D3 = day(-3);

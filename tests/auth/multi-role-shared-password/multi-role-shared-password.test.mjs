@@ -17,7 +17,7 @@ try {
   r = await raw(P1, 'ping', { as: 'consultant' }); ok(r.ok && r.role === 'consultant', '«as consultant» → consultant cartable', r.role);
   r = await raw(P1, 'ping', { as: 'manager' }); ok(r.ok && r.role === 'staff', '«as manager» for someone without that role → ignored', r.role);
   r = await raw(P1, 'userList', { as: 'manager' }); ok(r.ok === false, 'cannot reach the manager list through «as»', r);
-  r = await raw(PDF_PAGE_WIDTH.staff, 'ping', { as: 'manager' }); ok(r.ok && r.role === 'staff' && !r.roles, 'shared password ignores «as»', r.role);
+  r = await raw(PW.staff, 'ping', { as: 'manager' }); ok(r.ok && r.role === 'staff' && !r.roles, 'shared password ignores «as»', r.role);
   r = await raw(P1, 'undecided', { as: 'staff', id: 'x' }); ok(r.ok === false, 'staff cartable cannot do a consultant-only action', r && r.error);
   r = await raw(P2, 'ping'); ok(r.ok && r.role === 'surgery' && J(r.roles) === J(['surgery']), 'one-role account as before', r.role);
   // work is recorded under the person's own name, in the chosen role
