@@ -26,7 +26,7 @@ try {
   const bk = await pre('مریم نوبتی');
   const rc = await h.add('کاوه پذیرشی');
   const p = await login('staff');
-  ok(await p.evaluate(() => /---------- rsq1 \(/.test(document.documentElement.innerHTML)), 'rsq1 marker in the page');
+  ok(await p.evaluate(() => typeof hideNonMatchingCards === 'function'), 'hideNonMatchingCards in the page');
   await p.evaluate(() => openRoleTile('sdone')); await W(1500);
   let v = await view(p); const sdCards = v.cards.filter(c => c.list === 'sdList');
   ok(v.tile === 'sdone' && sdCards.length === 30 && v.more === 1 && !v.on, 'without search: the discharge list shows 30 cards and «نمایش … مورد دیگر»', { n: sdCards.length, more: v.more });

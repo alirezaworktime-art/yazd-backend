@@ -16,7 +16,7 @@ const login = async (role, vw = 1280, vh = 800) => { const c = await b.newContex
 const st = p => p.evaluate(() => { const v = e => !!e && e.offsetParent !== null, q = s => document.querySelector(s); return { sheet: !q('#pfSheet').hidden, title: (q('#pfTitle') || {}).textContent || '', h3: (q('#pfBody .l5work h3') || {}).textContent || '', go: !!q('#m47Go'), lab: !!q('#pfActs #l5Lab'), save: (q('#pfActs #l5Save') || {}).textContent || '', note: v(q('#pfBody .m58n')), form: v(q('#pfBody .h9form')) || v(q('#pfBody #loSend')), loSend: v(q('#loSend')), chart: v(q('#pfBody .pk4teeth')), msg: (q('#l5Msg') || {}).textContent || '' } });
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m58a \(/.test(document.documentElement.innerHTML)), 'm58a marker in the page');
+  ok(await p.evaluate(() => typeof addWorkAndLabOrderButtons === 'function'), 'addWorkAndLabOrderButtons in the page');
   // 1) the prosthesis-day card has two buttons
   const card = await p.evaluate(id => { const d = document.createElement('div'); d.id = 'm58t'; d.innerHTML = buildProsthesisDayCardHtml(id, 'بیمار کار امروز', 'x', { stage: 'impr' }); document.body.append(d); return [...d.querySelectorAll('.acts button')].map(b => b.textContent) }, p1);
   ok(card[0] === 'کار امروز' && card[1] === 'سفارش لابراتوار' && !card.includes('جلسه‌ی پروتز'), 'prosthesis card: «کار امروز» then «سفارش لابراتوار»', card);

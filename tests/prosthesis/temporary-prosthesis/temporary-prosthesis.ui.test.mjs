@@ -50,7 +50,7 @@ try {
     ok(e.teeth3 === 32 && e.jw4 === 3 && e.jw5 === 0 && e.p5 === 1200000, tag + ': «مراحل پروتز» — PMMA shows the tooth chart, Essix the jaw; a per-session step takes its default amount', e);
     const [i1, i2, i3, i4] = e.ids;
     await p.click(`[data-m43scan="B"][data-l="${i1}"]`); await W(150); await p.click(`.a13ch [data-a6t="UR1"][data-l="${i3}"]`); await W(100); await p.click(`.a13ch [data-a6t="UR2"][data-l="${i3}"]`); await W(100); await p.click(`[data-m43scan="L"][data-l="${i4}"]`); await W(200);
-    let s = await p.evaluate(ids => { const L = ids.map(i => findPaperLine(i)); return { n1: L[0].n, amt1: parsePaperFileAmount(L[0]), pr3: L[2].price, pr4: L[3].price, lab4: buildPaperStepLineLabel(L[3]), wide: document.documentElement.scrollWidth <= innerWidth + 1 } }, e.ids);
+    let s = await p.evaluate(ids => { const L = ids.map(i => findPaperLine(i)); return { n1: L[0].n, amt1: calcPaperLineAmount(L[0]), pr3: L[2].price, pr4: L[3].price, lab4: buildPaperStepLineLabel(L[3]), wide: document.documentElement.scrollWidth <= innerWidth + 1 } }, e.ids);
     ok(s.n1 === 2 && s.amt1 === 5000000 && s.pr3 === 700000 && s.pr4 === 800000 && /فک پایین/.test(s.lab4) && s.wide, tag + ': both jaws → 2 × tariff; PMMA step = 2 teeth × 350,000; Essix step = 1 jaw × 800,000', s);
     await p.fill(`[data-a6f="price"][data-l="${i3}"]`, '999000'); await W(100); await p.click(`.a13ch [data-a6t="UR3"][data-l="${i3}"]`); await W(200);
     s = await p.evaluate(ids => ({ pr3: findPaperLine(ids[2]).price, teeth: findPaperLine(ids[2]).teeth.length }), e.ids); ok(num0(s.pr3) === 999000 && s.teeth === 3, tag + ': an amount typed by hand is kept when teeth change', s);

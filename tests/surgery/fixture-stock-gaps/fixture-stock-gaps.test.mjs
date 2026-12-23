@@ -16,7 +16,7 @@ const login = async (role, vw = 1280, vh = 800) => { const c = await b.newContex
 const sh = p => p.evaluate(() => { const s = document.querySelector('#m60Sheet'), q = x => s ? [...s.querySelectorAll(x)] : []; return { open: !!s && !s.hidden, txt: s ? s.innerText.replace(/\s+/g, ' ') : '', brands: q('[data-m60b].chip').map(b => b.textContent.trim()), on: q('.chip[aria-pressed="true"]').map(b => b.textContent.trim()), ok: q('td.ok').map(t => t.textContent), no: q('td.no').length, miss: q('.m60z').map(z => z.textContent) } });
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m60a \(/.test(document.documentElement.innerHTML)), 'm60a marker in the page');
+  ok(await p.evaluate(() => typeof openFixtureStockSheet === 'function'), 'openFixtureStockSheet in the page');
   const C = await p.evaluate(() => listCatalogSystems().map(c => ({ b: c.b, sys: c.sys, d: c.d, dl: c.dl })));
   ok(C.length > 1, 'catalog has brands', C.length);
   const c = C[0], d0 = c.d[0], L = c.dl[d0] || [];

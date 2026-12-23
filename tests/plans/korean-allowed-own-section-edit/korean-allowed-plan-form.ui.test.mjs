@@ -22,19 +22,19 @@ try {
     const box = await p.evaluate(() => { const g = document.querySelector('[data-sec="aox"] .grp.aok'), r = g.getBoundingClientRect(), cs = [...g.querySelectorAll('.chip')].map(c => c.getBoundingClientRect()); return { w: r.width, cw: innerWidth, over: cs.some(c => c.right > innerWidth + 1 || c.left < -1), h: r.height } });
     ok(!box.over && box.w <= box.cw, tag + ': the option row fits the screen', box);
     if (tag === 'desktop') {
-      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(Object.assign({}, F, { brand: "ref" }))'));
+      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(Object.assign({}, planForm, { brand: "ref" }))'));
       ok(v.rows.join() === 'ایتالیایی' && v.aox.some(t => /^پلاس: \u200e?۴ × ۲۱٬۰۰۰٬۰۰۰ = /.test(t)) && !v.aox.some(t => /کره/.test(t)), 'print without the option: Italian name and price only', v);
-      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(Object.assign({}, F, { brand: "ir" }))'));
+      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(Object.assign({}, planForm, { brand: "ir" }))'));
       ok(v.rows.join() === 'ایتالیایی' && !v.aox.some(t => /ایرانی/.test(t)), 'old plan with «ایرانی» on All on X prints Italian', v);
       // the option on
       await p.click('[data-sec="aox"] [data-aok="1"]'); await W(400);
       v = await p.evaluate(() => ({ tiles: [...document.querySelectorAll('#brandTotals [data-brand]')].map(e => e.dataset.brand).join(), nb: needBrand(planForm), it: calcPlanTotals(getPlanView(planForm, 1)).surg.it, ko: calcPlanTotals(getPlanView(planForm, 1)).surg.ko }));
       ok(v.tiles === 'ko,it,ref' && v.nb && v.ko < v.it, 'with the option: Italian and Korean tiles (both prices) + «ارجاع به مشاور»', v);
       await (await p.$('#totalsCard')).screenshot({ path: path.join(SHOT, 'aox-tiles-desktop.png') });
-      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(Object.assign({}, F, { brand: "ref" }))'));
+      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(Object.assign({}, planForm, { brand: "ref" }))'));
       ok(v.rows.join() === 'کره‌ای,ایتالیایی' && v.aox.some(t => /^ایتالیایی پلاس: .*۲۱٬۰۰۰٬۰۰۰/.test(t)) && v.aox.some(t => /^کره‌ای پلاس: .*۱۴٬۵۰۰٬۰۰۰/.test(t)) && v.aox.some(t => /^کره‌ای: /.test(t)), 'print with the option: both brands and both prices', v);
       await p.click('#brandTotals [data-brand="ko"]'); await W(300);
-      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(F)'));
+      v = await p.evaluate(new Function('return (' + PRINT.toString() + ')(planForm)'));
       ok(v.aox.some(t => /^کره‌ای پلاس: .*۱۴٬۵۰۰٬۰۰۰ = /.test(t)) && !v.aox.some(t => /ایتالیایی/.test(t)), 'Korean chosen: the All on X row shows the Korean price', v);
       // surgery-day pricing in this page (same functions the surgery day uses): Korean fixtures with the option → Korean price per Plus base
       v = await p.evaluate(() => { const P0 = JSON.stringify(getActiveSections()), rec = Object.assign({}, planForm, { s: getActiveSections(), brand: 'it', pay: planForm.pay }), S = JSON.parse(P0); S.imp.sel = {}; ['UR1', 'UR3', 'UL1', 'UL3'].forEach(k => S.aox.sel[k] = true); /* All on X alone */ const fx = g => Object.fromEntries(['UR1', 'UR3', 'UL1', 'UL3'].map(k => [k, { b: 'x', g, d: '4', l: '10' }]));

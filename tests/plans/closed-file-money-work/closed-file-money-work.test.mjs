@@ -2,7 +2,7 @@
 //  #10 closing a file (m54Close) never hides or stops money work:
 //      - m54Close {op:'check'} (read only, not in the change log) tells the page what is still open: waiting / bounced cheques, open refund, debt
 //      - closing leaves money tasks (collect, chqdue, payok, payokl, paylost) open; other tasks are closed as before
-//      - queue0 keeps the money lists of a closed file (consultant chq / rfd, reception settle, money tasks), each row marked m54cl; the card and
+//      - buildCartableQueue keeps the money lists of a closed file (consultant chq / rfd, reception settle, money tasks), each row marked m54cl; the card and
 //        non-money work stay out of the lists as before
 //      - the tick still makes the overdue-cheque task (chqdue) and the «payok» reminder (payokl) for a closed file; neither reopens it
 //      - money amounts never change
@@ -111,7 +111,7 @@ try {
     h.sql(`insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values ('${uuid()}','${p8}','${R4[1]}',3000000,'استرداد آزمایشی','open','مشاور','${new Date().toISOString()}','','','','')`); xR += 3000000;
     const p9 = await mk(R4[2]); h.sql(`update plans set queue='lost' where id='${p9}'`); pay(p9, 2000000); task(p9, 'paylost', 'دریافتی 2000000'); await close(p9); oldClose(p9, ['paylost']);
     const p10 = await mk(R4[3]); task(p10, 'collect', 'جراحی با ۵٬۰۰۰٬۰۰۰ مانده — قدیم'); await close(p10); oldClose(p10, ['collect']); task(p10, 'collect', 'تحویل با ۷٬۰۰۰٬۰۰۰ مانده — تازه');
-    /* round 2 (R4 review): paylost mirrors fx3LostPay — P11 a lost patient holding only a waiting cheque: back; P12 lost, its money refunded and paid out:
+    /* round 2 (R4 review): paylost mirrors addLostPatientPaymentTask — P11 a lost patient holding only a waiting cheque: back; P12 lost, its money refunded and paid out:
        stays done; collect keeps the earliest follow-up — P13 an old collect due earlier than the open one: back (two open); P14 due later: stays done */
     const R5 = ['آزمایشی مالی قدیم ک', 'آزمایشی مالی قدیم ل', 'آزمایشی مالی قدیم م', 'آزمایشی مالی قدیم ن'];
     const p11 = await mk(R5[0]); h.sql(`update plans set queue='lost' where id='${p11}'`);
@@ -187,7 +187,7 @@ try {
       await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => { x.hidden = true })); /* the patient file and the close sheet */
       await p.click('[data-tile="fol"]').catch(() => null); await W(800);
       const el = await p.$(`.item.task:has-text("${nm}")`); ok(el && await el.isVisible(), 'page ' + tag + ': the money task of the closed file is shown under «پیگیری‌ها»'); if (el && await el.isVisible()) { await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m4-task-' + tag + '.png' }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page ' + tag + ': task list fits'); }
-      /* review: a money task of a closed file done today (queue0 still returns it) does not say it stays open */
+      /* review: a money task of a closed file done today (buildCartableQueue still returns it) does not say it stays open */
       await h.must('staff', 'taskDone', { id: open(id, 'collect')[0].id, by: 'منشی' }); await p.evaluate(() => { try { pollQueue(true) } catch (e) { } }); await W(2500);
       await p.evaluate(() => { const b = document.querySelector('[data-tdall="fc"]'); if (b) b.click() }); await W(500);
       const dn4 = await p.evaluate(n => [...document.querySelectorAll('.item.task.done')].filter(x => x.textContent.includes(n)).map(x => x.textContent), nm);

@@ -25,7 +25,7 @@ try {
     // (1) the plan form of the roles that see the totals (manager, reception): the card is always there
     for (const role of ['manager', 'staff']) {
       const p = await login(role);
-      await p.evaluate(new Function('d', 'F = fromDoc("x-ref", JSON.parse(JSON.stringify(d))); F.status = "draft"; const S = AS(); Object.keys(S).forEach(k => { if (S[k] && S[k].sel) S[k].sel = {} }); CUR = 1; show("form"); renderForm(); (' + setup.toString() + ')(); F.brand = "it"; recalc()'), data); await W(500);
+      await p.evaluate(new Function('d', 'planForm = fromDoc("x-ref", JSON.parse(JSON.stringify(d))); planForm.status = "draft"; const S = getActiveSections(); Object.keys(S).forEach(k => { if (S[k] && S[k].sel) S[k].sel = {} }); currentPlanNumber = 1; showView("form"); renderForm(); (' + setup.toString() + ')(); planForm.brand = "it"; recalcPlanForm()'), data); await W(500);
       let v = await tiles(p);
       ok(v.tiles.some(t => t.startsWith('ref:')) && /ارجاع به مشاور/.test(v.refTxt) && !v.over, name + ' (' + role + '): «ارجاع به مشاور» is offered', v);
       if (name === 'implants') ok(v.nb && v.tiles.filter(t => !t.startsWith('ref')).length >= 2 && /برند/.test(v.refTxt), name + ' (' + role + '): with a brand choice: brand tiles + the card «مشاور برند را انتخاب می‌کند»', v);
@@ -39,7 +39,7 @@ try {
     // (2) the doctor writes the plan and sends it: it reaches the consultant's queue
     const nm = 'بیمار ارجاع ' + Object.keys(CASES).indexOf(name), id = await h.add(nm);
     const p = await login('doctor'); await openPlan(p, id);
-    await p.evaluate(new Function('(' + setup.toString() + ')(); recalc()')); await W(300);
+    await p.evaluate(new Function('(' + setup.toString() + ')(); recalcPlanForm()')); await W(300);
     await p.click('#confirmBtn'); await W(400); if (await p.evaluate(() => !!document.querySelector('#confirmBtn[data-armed]'))) { await p.click('#confirmBtn') } await W(3500);
     const row = h.sql(`select queue, json_extract(data,'$.brand') b, json_extract(data,'$.h.rdoc') rd from plans where id='${id}'`)[0];
     ok(row && row.queue === 'consult' && row.b === 'ref' && (name !== 'otherDoctor' || row.rd === 1), name + ': the doctor\'s plan reached the consultant queue («ارجاع به مشاور»)', row);
@@ -54,7 +54,7 @@ try {
   }
   // phone layout of the totals with the card
   { const p = await login('manager', 390, 844);
-    await p.evaluate(new Function('d', 'F = fromDoc("x-ref", JSON.parse(JSON.stringify(d))); F.status = "draft"; const S = AS(); Object.keys(S).forEach(k => { if (S[k] && S[k].sel) S[k].sel = {} }); CUR = 1; show("form"); renderForm(); (' + CASES.noImplant.toString() + ')(); recalc()'), data); await W(400);
+    await p.evaluate(new Function('d', 'planForm = fromDoc("x-ref", JSON.parse(JSON.stringify(d))); planForm.status = "draft"; const S = getActiveSections(); Object.keys(S).forEach(k => { if (S[k] && S[k].sel) S[k].sel = {} }); currentPlanNumber = 1; showView("form"); renderForm(); (' + CASES.noImplant.toString() + ')(); recalcPlanForm()'), data); await W(400);
     const v = await tiles(p); ok(!v.over && v.tiles.length === 1, 'phone: the total and the card fit the screen', v);
     if (process.env.OUT) { await p.evaluate(() => document.getElementById('totalsCard').scrollIntoView({ block: 'start' })); await W(300); await (await p.$('#totalsCard')).screenshot({ path: process.env.OUT + '/referral-noImplant-phone.png' }) }
     await p.context().close() }

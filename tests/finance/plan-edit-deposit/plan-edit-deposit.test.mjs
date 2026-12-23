@@ -11,7 +11,7 @@ const live = () => h.sql(`select id, amount, at, st, note from pays where plan='
 const depSum = () => live().reduce((s, r) => s + Number(r.amount), 0);
 const rest = async () => (await h.call('consultant', 'get', { id })).bal.rest;
 const dep = (role, amount, extra = {}) => h.call(role, 'depEdit', Object.assign({ id, amount, pay: { kind: 'cash', pos: '', acct: '', by: 'مشاور' }, sendId: uuid() }, extra));
-// the consultation deposit as pl10Dep posts it
+// the consultation deposit as enqueueConsultationDeposit posts it
 await h.must('consultant', 'payAdd', { id, pid: pre + 'f', pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 10000000, by: 'مشاور', note: 'بیعانه' }, sendId: uuid() });
 const r0 = await rest(), at0 = live()[0].at;
 ok(depSum() === 10000000, 'first deposit 10,000,000 recorded', live());
@@ -54,8 +54,8 @@ const pays = (await h.call('consultant', 'get', { id })).pays;
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const c = await b.newContext(); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); const PE = []; p.on('pageerror', e => PE.push(String(e)));
 await p.goto(h.url); await W(1500);
-const s = await p.evaluate(P => ({ mark: /---------- dep1 \(/.test(document.documentElement.innerHTML), fin: String(finalizePlan).includes('depEdit'), lines: (() => { const _tb = textBlock; let got = []; textBlock = (t, L) => { got = L; return _tb(t, L) }; try { pdfReceiptsRows({ pays: P, pay: {} }) } finally { textBlock = _tb } return got.join(' | ') })(), want: formatNumber(7000000) }), pays);
-ok(s.mark && s.fin, 'page has the dep1 block and finalize uses depEdit', s);
+const s = await p.evaluate(P => ({ mark: typeof finalizePlan === 'function', fin: String(finalizePlan).includes('depEdit'), lines: (() => { const _tb = textBlock; let got = []; textBlock = (t, L) => { got = L; return _tb(t, L) }; try { pdfReceiptsRows({ pays: P, pay: {} }) } finally { textBlock = _tb } return got.join(' | ') })(), want: formatNumber(7000000) }), pays);
+ok(s.mark && s.fin, 'finalizePlan is in the page and uses depEdit', s);
 ok(s.lines.includes('بیعانه: ' + s.want), 'patient PDF «دریافتی‌ها از بیمار» shows the corrected deposit (7,000,000)', s.lines.slice(0, 300));
 ok(!PE.length, 'no page errors', PE);
 await b.close(); h.stop();

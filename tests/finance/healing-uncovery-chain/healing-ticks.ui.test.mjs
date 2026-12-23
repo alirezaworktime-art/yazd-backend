@@ -59,7 +59,7 @@ try {
     s = await ps.evaluate(() => { const ses = { s: serializePlanSections(surgeryDay.s), imp: JSON.parse(JSON.stringify(surgeryDay.imp)) }; const a = surgActual(surgeryDay.rec, [Object.assign({}, ses, { ucv: 1 })]), b = surgActual(surgeryDay.rec, [ses]); return { a, b, d: b - a } });
     ok(s.d === 3 * 500000, tag + ': #11 surgActual: a ucv session is 3 uncoveries (1,500,000) less than the same session saved before td4', s);
     s = await ps.evaluate(() => { const ses = { s: serializePlanSections(surgeryDay.s), imp: JSON.parse(JSON.stringify(surgeryDay.imp)) }; const a = calcSessionCostBySection(surgeryDay.rec, [Object.assign({}, ses, { ucv: 1 })]).ovd, b = calcSessionCostBySection(surgeryDay.rec, [ses]).ovd; return { a, b } });
-    ok(s.a && s.a.plan - s.a.done === 3 * 500000 && !s.b, tag + ': #11 reception «بابت» breakdown (rcmSessCost): the overdenture row is 1,500,000 under the plan for the ucv session (3 bases without a cover); the old-shape session matches the plan', s);
+    ok(s.a && s.a.plan - s.a.done === 3 * 500000 && !s.b, tag + ': #11 reception «بابت» breakdown (calcSessionCostBySection): the overdenture row is 1,500,000 under the plan for the ucv session (3 bases without a cover); the old-shape session matches the plan', s);
     await ps.context().close();
   }
   /* the patient file timeline names the choice too */

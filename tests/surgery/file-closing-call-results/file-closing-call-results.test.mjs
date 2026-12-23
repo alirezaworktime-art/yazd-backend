@@ -48,7 +48,7 @@ try {
   const k2 = await h.add('برمی‌گردد'); await h.plan(k2, 'برمی‌گردد'); await h.confirm(k2, 'برمی‌گردد', 'book'); await h.must('staff', 'm54Close', { id: k2, op: 'close', reason: 'else' });
   const k3 = await base('در صف', true, null); r = await h.call('staff', 'm54Close', { id: k3, op: 'close', reason: 'done' }); ok(r.ok === false && /صف|اتاق جراحی/.test(r.error), 'a patient in a queue cannot be closed', r);
   // ---------- page
-  const st = await login('staff'); ok(await st.evaluate(() => /---------- m54a \(/.test(document.documentElement.innerHTML) && /---------- m54c \(/.test(document.documentElement.innerHTML) && !!TASK_LABELS.chqdue && !!TASK_LABELS.payokl), 'm54a + m54c markers + task names in the page');
+  const st = await login('staff'); ok(await st.evaluate(() => typeof canCloseFile === 'function' && !!TASK_LABELS.chqdue && !!TASK_LABELS.payokl), 'canCloseFile + task names in the page');
   await st.evaluate(id => openFile(id, 'ن'), p1); await W(3000);
   let v = await st.evaluate(() => { const c = document.getElementById('m54Card'); return c ? { t: c.textContent, al: c.querySelectorAll('.m54al').length, ed: !!document.getElementById('m54Edit'), cl: !!document.getElementById('m54CloseB') } : null });
   ok(v && !v.al && !v.ed && v.cl && v.t.trim() === 'بستن پرونده', 'patient file: only the «بستن پرونده» button is left', v);

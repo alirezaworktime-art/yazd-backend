@@ -10,7 +10,7 @@ const sheet = p => p.evaluate(() => { const s = document.getElementById('uxAskSh
 const idx = (f, l) => f.lbl.indexOf(l);
 try {
   const p = await login(1500);
-  ok(await p.evaluate(() => /---------- m26 \(/.test(document.documentElement.innerHTML)), 'm26 marker in the page');
+  ok(await p.evaluate(() => typeof decorateLabAccountRows === 'function'), 'decorateLabAccountRows in the page');
   // ---- accounts
   await p.evaluate(() => goToLabSection('d/acct')); await W(2500);
   await p.click('[data-l8ac=""]'); await W(600); let f = await sheet(p);

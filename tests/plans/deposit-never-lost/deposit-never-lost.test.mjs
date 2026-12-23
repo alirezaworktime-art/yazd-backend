@@ -1,5 +1,5 @@
 // deposit-never-lost.test.mjs: audit2 money group M2 — report items #5 (raw 9) and #6 (raw 24). Fake patients only.
-//  #5 the consultation deposit (pl10Dep) is never lost: a closed cash day stops the first confirm with a clear message while the form is still open
+//  #5 the consultation deposit (enqueueConsultationDeposit) is never lost: a closed cash day stops the first confirm with a clear message while the form is still open
 //     (depDay; nothing confirmed, nothing recorded); a network failure keeps the deposit in the background send queue (behind its confirm) until the
 //     server records it, once; a server refusal is a lasting red bar and a warning in the patient file; the same deposit typed again on the plan
 //     records the missing deposit (depEdit fill: once, guarded like payAdd, never beside reception's own deposit)

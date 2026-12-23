@@ -32,7 +32,7 @@ try {
   await ps.context().close();
   // ---------- reception page
   const p = await login('staff');
-  ok(await p.evaluate(() => /---------- rcm1 \(/.test(document.documentElement.innerHTML)), 'rcm1 in the page');
+  ok(await p.evaluate(() => typeof patientBalanceState !== 'undefined'), 'patientBalanceState in the page');
   await openPC(p, a);
   s = await p.evaluate(() => { const t = document.getElementById('rcmTop'); return t ? t.innerText : null });
   ok(s && /مبلغ کل پارت جراحی \(تعیین‌شده در مشاوره\)/.test(s) && /کل هزینه‌ی پرونده/.test(s) && /مانده/.test(s), '(6) the surgery-part total set at the consultation is at the top', s);

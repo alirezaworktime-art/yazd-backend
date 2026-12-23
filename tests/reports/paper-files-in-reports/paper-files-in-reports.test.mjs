@@ -37,7 +37,7 @@ await h.must('staff', 'payAdd', { id: P1, pid: cq, pay: { kind: 'chq', part: 's'
 
 const mr = (kind, per, extra) => h.must('manager', 'mgrReport', Object.assign({ kind, from: per.from, to: per.to }, extra || {}));
 const st = await h.must('manager', 'stats', {}); /* cached for a minute on the server: asked once, after everything is entered */
-/* a stored time (UTC ISO) is on its Tehran day, as the server's reports and the dashboard page (dDay) read it: between 00:00 and 03:30 Tehran the UTC date is the day before */
+/* a stored time (UTC ISO) is on its Tehran day, as the server's reports and the dashboard page (toLocalDay) read it: between 00:00 and 03:30 Tehran the UTC date is the day before */
 const TEH = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }), tday = v => { const s = String(v || ''); return s.length <= 10 ? s : TEH.format(new Date(s)) };
 const S = st.S, sp = st.plans.map(r => ({ st: S[r[0]], c: tday(S[r[1]]), d: tday(S[r[2]]), t: r[3], s1: tday(S[r[10]]) }));
 const inP = (d, per) => !!d && d >= per.from && d <= per.to;

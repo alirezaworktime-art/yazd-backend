@@ -1,7 +1,7 @@
 // old-plan-alternatives.test.mjs (server + page), work item fa1 L-old-plan-choice — owner decision 2026-12-01: plans confirmed before fa1 J that wait at reception with full
 // alternative plans (no data.q7t) must work: «the amount must follow the final treatment plan». Reception's page computes the amounts of every plan
-// from the stored plans with q7Tot (the consultant's calculation, under the consultant's terms) and sends them with the choice; the server takes them
-// only for a row without data.q7t, only when plan 1 gives back the stored total, and then follows the data.q7t path (exact amount, cash rule j1CashOf,
+// from the stored plans with calcProposedPlanTotals (the consultant's calculation, under the consultant's terms) and sends them with the choice; the server takes them
+// only for a row without data.q7t, only when plan 1 gives back the stored total, and then follows the data.q7t path (exact amount, cash rule getPlanTotalAfterCashDiscount,
 // accepted amount, version, history and change log with before / after). Rows with data.q7t keep the strict check; plan 1 is unchanged.
 // Run: WORKER=<bundle> node old-plan-alternatives.test.mjs   (node scripts/run-test.mjs tests/plans/old-plan-alternatives/old-plan-alternatives.test.mjs)
 import { createRequire } from 'node:module';
@@ -35,17 +35,17 @@ try {
     /* cl15 #9: the cash amount = the plan less 5% of its surgery part only */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { cs: '100', cp: '100' }) }));
     out.cash = { total: cz(r), alt: cz(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: 'ko' })) };
     out.res = await api('confirm', { record: { id, data: d, name: (r.h.name || '').trim(), nid: r.h.nid || '', status: d.status, total: out.total, jalali: d.jalali || '' }, next: 'book', sendId: uuid() }); return out }, { id, opt }) };
-  // what reception's page sends for the stored plan (previousPlanPayment = q7Tot under the consultant's terms)
+  // what reception's page sends for the stored plan (previousPlanPayment = calcProposedPlanTotals under the consultant's terms)
   const pageQ = id => sPage.evaluate(async id => { const j = await api('get', { id }); return previousPlanPayment(fromDoc(id, j.data || {})) }, id);
   const openSheet = async id => { await sPage.evaluate(async id => { const j = await api('get', { id }); alternativePlansPrintSheet(fromDoc(id, j.data || {})) }, id); await W(600) };
   const closeAll = () => sPage.evaluate(() => { const m = document.getElementById('q7PlMsg'), s = document.getElementById('q7PlSh'); const o = { hidden: !!(s && s.hidden), msg: m ? m.textContent : '' }; if (s) s.hidden = true; ['pl10BrSh', 'pcSheet'].forEach(i => { const x = document.getElementById(i); if (x) x.hidden = true }); return o });
   const planSheet = async (id, n) => { await openSheet(id); await sPage.click(`#q7PlSh [data-q7pick="${n}"]`); await W(2500); return closeAll() };
   const brandSheet = async (id, k) => { await sPage.evaluate(async id => { const j = await api('get', { id }); openPatientBrandSheet(fromDoc(id, j.data || {})) }, id); await W(600); await sPage.click(`#pl10BrSh [data-pl10br="${k}"]`); await W(2500); return sPage.evaluate(() => { const m = document.getElementById('pl10BrMsg'), s = document.getElementById('pl10BrSh'); const o = { hidden: !!(s && s.hidden), msg: m ? m.textContent : '' }; if (s) s.hidden = true; document.querySelectorAll('#pcSheet').forEach(x => x.hidden = true); return o }) };
 
-  { // 1) brand known, old-style confirmation: plan 2 takes exactly q7Tot's amount of the stored plan 2
+  { // 1) brand known, old-style confirmation: plan 2 takes exactly calcProposedPlanTotals's amount of the stored plan 2
     const name = 'قدیم طرح الف', id = await mk(name); const c = await pageConfirm(id, {}); ok(c.res && c.res.ok !== false && Array.isArray(row(id).q7t), 'two full plans confirmed', { total: c.total, alt: c.alt.ko });
     oldStyle(id); const r0 = row(id); ok(r0.q7t === undefined && r0.pay.plater === 1 && r0.total === c.total, 'made old-style: no stored amounts', { q7t: r0.q7t });
-    const q = await pageQ(id); ok(Array.isArray(q) && q.length === 2 && q[0].t.ko === c.total && q[1].t.ko === c.alt.ko && c.alt.ko > c.total, 'reception page computes the amounts from the stored plans (q7Tot)', q);
+    const q = await pageQ(id); ok(Array.isArray(q) && q.length === 2 && q[0].t.ko === c.total && q[1].t.ko === c.alt.ko && c.alt.ko > c.total, 'reception page computes the amounts from the stored plans (calcProposedPlanTotals)', q);
     let r = await h.call('staff', 'q7Plan', { id, pick: 2, total: c.alt.ko, parts: { S: 1, P: 0 } }); ok(r.ok === false && row(id).pay.plater === 1 && row(id).q7t === undefined, 'a page without the amounts: still refused (consultant)', r);
     r = await h.call('staff', 'q7Plan', { id, pick: 2, total: c.alt.ko + 1000000, parts: { S: 1, P: 0 }, q7t: q }); ok(r.ok === false && /حساب سرور/.test(r.error || '') && row(id).pay.plater === 1 && row(id).total === c.total && row(id).q7t === undefined, 'a different amount is refused, nothing stored', r);
     const qf = JSON.parse(JSON.stringify(q)); qf[0].t.ko = c.total - 1000000; qf[1].t.ko = c.alt.ko - 1000000;

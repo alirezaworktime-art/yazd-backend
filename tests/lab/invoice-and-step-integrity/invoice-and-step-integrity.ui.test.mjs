@@ -30,7 +30,7 @@ try {
 
   await p.evaluate(a => { goToLabSection('a/ledger'); labTablesState.mo.acct = a; goToLabLedgerView('moein') }, acct); await W(1800); await p.fill('#l6ap', '۳۰۰۰۰'); await p.evaluate(() => { const x = $('l6aok'); x.click(); x.click() }); await W(1500);
   const man = h.sql(`select count(*) n from lab_inv where kind='manual' and st<>'void'`)[0].n; ok(man === 1, 'two quick clicks on the manual row button: one row', man);
-  h.sql(`update lab_inv set day='2026-11-25' where kind='manual'`); h.sql(`update lab_inv set day='2026-11-10' where id='${inv}'`); await p.evaluate(a => summarizeLabLedger(a, 'month'), acct); await W(900);
+  h.sql(`update lab_inv set day='2026-11-25' where kind='manual'`); h.sql(`update lab_inv set day='2026-11-10' where id='${inv}'`); await p.evaluate(a => showLabAccountBreakdown(a, 'month'), acct); await W(900);
   const ms = await p.evaluate(() => [...document.querySelectorAll('#l6AggSh tbody tr')].map(r => r.cells[0].textContent)); ok(ms.join() === '۱۴۰۵/۰۹,۱۴۰۵/۰۸', 'the ledger by month shows Jalali months', ms);
 
   const q = await login('surgery'), pros = () => h.sql(`select pros from plans where id='${pid}'`)[0].pros, p0 = pros();

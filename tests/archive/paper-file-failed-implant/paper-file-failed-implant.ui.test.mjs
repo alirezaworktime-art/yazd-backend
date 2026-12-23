@@ -15,7 +15,7 @@ const login = async (role, vw = 1400) => { const c = await b.newContext({ viewpo
 const jd = d => new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z'));
 try {
   const p = await login('staff');
-  ok(await p.evaluate(() => /---------- m29 \(/.test(document.documentElement.innerHTML)), 'm29 marker in the page');
+  ok(await p.evaluate(() => typeof addPaperFileFailedImplants === 'function'), 'addPaperFileFailedImplants in the page');
   // ---- (3) quick search by file number and national id
   for (const [q, what] of [['7788', 'file number'], ['4420011223', 'national id'], ['رضا جاما', 'name']]) { await p.fill('#rS', q); await W(500);
     const R = await p.evaluate(() => [...document.querySelectorAll('#rSRes .qrow')].map(x => ({ t: x.innerText.replace(/\s+/g, ' '), go: !!x.querySelector('[data-m29arc]') })));

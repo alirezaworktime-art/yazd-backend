@@ -18,7 +18,7 @@ const save = async p => { await p.click('#m61Save'); for (let i = 0; i < 60 && (
 const tk = id => h.sql(`select kind, info, note, done, due from tasks where plan='${id}' and kind='reno'`);
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m61a \(/.test(document.documentElement.innerHTML)), 'm61a marker in the page');
+  ok(await p.evaluate(() => typeof listUniqueProsthesisStages === 'function'), 'listUniqueProsthesisStages in the page');
   // 0) cards: only two buttons
   const cards = await p.evaluate(async () => { showView('pday'); await loadPday(); return [...document.querySelectorAll('#pdAll .item .acts')].map(a => [...a.querySelectorAll('button')].map(b => b.textContent)) });
   ok(cards.length >= 2 && cards.every(c => c.join() === 'ادامه درمان,سفارش لابراتوار'), 'every prosthesis card: «ادامه درمان» + «سفارش لابراتوار» only', cards.slice(0, 3));

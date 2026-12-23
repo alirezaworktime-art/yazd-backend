@@ -1,9 +1,9 @@
 // settlement-previous-note.ui.test.mjs (page), work item fa1 R-pcprev-note — reception's «تعیین تکلیف مالی» sheet (openPostConfirm, #pcSheet): the yellow note #pcPrev
-// («برای این بیمار قبلاً ثبت شده: ... فقط مانده‌ی نقد پیشنهاد شد.», pcPrevLoad) was squeezed to one thin line and its text ran out under the box
+// («برای این بیمار قبلاً ثبت شده: ... فقط مانده‌ی نقد پیشنهاد شد.», loadRegisteredPaymentsIntoSheet) was squeezed to one thin line and its text ran out under the box
 // (light and dark): the sheet's .in is a scrolling flex column and .msg has an explicit min-height, so a .msg there shrank below its text.
 // Checks, desktop 1400px and phone 375px, light and dark theme: the note's text (Range box) is fully inside the note box, nothing hidden
 // (scrollHeight), the note does not overlap the next box; the same for a long message in #pcMsg and for .msg / .msg.err / .msg.ok / .msg.warn in
-// another tall sheet (mkSheet); an empty .msg keeps its one-line height; no horizontal page scroll, no page errors. (The sticky button bar at the bottom of a sheet may float over a box while scrolling: not counted.)
+// another tall sheet (createSheet); an empty .msg keeps its one-line height; no horizontal page scroll, no page errors. (The sticky button bar at the bottom of a sheet may float over a box while scrolling: not counted.)
 // Run: WORKER=<bundle> node settlement-previous-note.ui.test.mjs   (node scripts/run-test.mjs tests/finance/settlement-previous-note/settlement-previous-note.ui.test.mjs)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -46,7 +46,7 @@ try {
     await p.evaluate(() => { const m = document.getElementById('pcMsg'); m.className = 'msg err'; m.textContent = 'ثبت انجام نشد: ' + 'مبلغ نقد با مانده‌ی طرح نمی‌خواند؛ دوباره بررسی کنید و اگر لازم است با مدیر هماهنگ کنید. '.repeat(3) });
     const m2 = await p.evaluate(fit, '#pcSheet .in>.msg');
     ok(m2.length === 2 && m2.every(x => !x.out.length), tag + ': #pcPrev and a long #pcMsg fully inside their boxes', m2);
-    // another tall sheet (mkSheet) with every kind of .msg
+    // another tall sheet (createSheet) with every kind of .msg
     await p.evaluate(() => { const L = 'این یک پیام طولانی برای آزمایش است که باید کامل در کادر خودش دیده شود و بیرون نزند. '.repeat(3);
       const s = createSheet('fa1rSheet', '<h3>آزمایش</h3>' + '<div class="fields"><label class="f">فیلد<input></label></div>'.repeat(14) + ['msg', 'msg err', 'msg ok', 'msg warn'].map((k, i) => `<div class="${k}" id="fa1rM${i}">${L}</div>`).join('') + '<div class="msg" id="fa1rE"></div><div class="btns"><button class="btn" type="button">ذخیره</button></div>'); s.hidden = false });
     await W(300);

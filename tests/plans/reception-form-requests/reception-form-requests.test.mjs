@@ -68,7 +68,7 @@ try {
   const SD = await operated('سعید ترخیصی');
   let M0 = money();
   const p = await login('staff');
-  ok(await p.evaluate(() => /---------- rcp1 \(/.test(document.documentElement.innerHTML)), 'rcp1 marker in the page');
+  ok(await p.evaluate(() => typeof askReceptionDuplicateChoice === 'function'), 'askReceptionDuplicateChoice in the page');
 
   // ---------- 4) duplicate national id: انصراف
   let n0 = h.sql('select count(*) n from plans')[0].n;

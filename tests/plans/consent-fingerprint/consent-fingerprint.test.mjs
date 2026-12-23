@@ -10,7 +10,7 @@
 // Review fixes (sig1): (1) a device that never used the scanner sends no request to 127.0.0.1 when the sheet opens (Chrome / Edge would show the
 // «Local Network Access» prompt on every tablet and PC without a scanner): the box shows «گرفتن اثر انگشت» and a note about the one-time «اجازه»;
 // the helper is asked only on a press, and on open only on a device that reached it before (localStorage fpUsed). (2) A plan opened from the
-// queue (qOpen, no sign / fprint in the record) and finalized again: the patient PDF still carries the saved signature and fingerprint (fetched
+// queue (openQueuePatient, no sign / fprint in the record) and finalized again: the patient PDF still carries the saved signature and fingerprint (fetched
 // before buildPDF), which are not sent back with the confirm. (7a) A capture still running when the sheet is closed, hidden or opened again is
 // cancelled at the helper (POST /cancel).
 // Review rev-sigp2-1: the first press on a device is the first contact with the helper, and Chrome holds that request on its one-time «اجازه»
@@ -101,7 +101,7 @@ try {
       s = await st(p); if (how === 'reopen') ok(!s.dis && !s.spin && !s.img, '(7a) reopened: the box is ready again (no spinner, button enabled)', s);
       await p.evaluate(() => { if (!$('sgnSheet').hidden) $('sgnClose').click() }); await W(300) }
     fp.set({ delay: 300 }); { const k0 = fp.cancels; await sheet(p, id2); await W(600); await p.click('#sgnClose'); await W(500); ok(fp.cancels === k0, '(7a) closing the sheet with no capture running sends no /cancel', fp.cancels - k0) }
-    // (2) the plan opened from the queue (qOpen + meta(): neither sign nor fprint in the record) and finalized again: the patient PDF carries the
+    // (2) the plan opened from the queue (openQueuePatient + meta(): neither sign nor fprint in the record) and finalized again: the patient PDF carries the
     // saved signature and fingerprint; they are not sent back with the confirm; the server keeps them
     { const Q = await p.evaluate(async id => { const j = await api('get', { id }); queueItems.push({ id, queue: 'consulting', status: 'confirmed', jalali: j.jalali || '', name: (j.data && j.data.h && j.data.h.name) || 'بیمار آزمایشی', data: j.data });
         await openQueuePatient({ disabled: false, dataset: { qopen: id }, classList: { add() { }, remove() { } } }); await new Promise(r => setTimeout(r, 1500));
@@ -255,7 +255,7 @@ try {
     ok(s.img && s.src !== DARK && L.border > 225 && L.darkPx > 5000, '(5c) old print saved on black: the sheet shows it black on white', L);
     await p.evaluate(() => { $('fpBox').scrollIntoView({ block: 'center' }) }); await W(200); await p.screenshot({ path: path.join(SHOT, 'fp-old-black-shown-1400.png') });
     await p.click('#sgnClose'); await W(300);
-    const Q = await p.evaluate(async id => { const calls = []; const di = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (im, ...a) { if (this.canvas && this.canvas.width === PDF_PAGE_WIDTH) calls.push(im && im.src || ''); return di.call(this, im, ...a) }; /* page canvases only (fpNorm draws the raw image on its own small canvas) */
+    const Q = await p.evaluate(async id => { const calls = []; const di = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (im, ...a) { if (this.canvas && this.canvas.width === PDF_PAGE_WIDTH) calls.push(im && im.src || ''); return di.call(this, im, ...a) }; /* page canvases only (normalizeFingerprintImage draws the raw image on its own small canvas) */
       try { const r = await fetchRecord(id), u = await normalizeFingerprintImage(r.fprint); calls.length = 0; await buildPDF(r, { jalali: '۱۴۰۵/۰۹/۱۷' }); const a = calls.filter(x => x === u).length, raw = calls.filter(x => x === r.fprint).length;
         calls.length = 0; const B = await buildConsentPdfBlocks({ jalali: '۱۴۰۵/۰۹/۱۷', sign: r.sign, fprint: r.fprint, fprintF: '' }, r); const cv = document.createElement('canvas'); cv.width = PDF_PAGE_WIDTH; cv.height = 2400; const x = cv.getContext('2d'); let t = 0; for (const b of B) { try { b.draw(x, t) } catch (e) {} t += b.h || 0 }
         return { a, raw, b: calls.filter(x => x === u).length, braw: calls.filter(x => x === r.fprint).length, u } } finally { CanvasRenderingContext2D.prototype.drawImage = di } }, id1);

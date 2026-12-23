@@ -48,9 +48,9 @@ q = await chq(c, pc, { no: '43' }); ok(!q.ok && OTHER.test(q.error || '') && sum
 { const x = h.sql(`select amount, no, st from pays where id='${pc}'`)[0]; ok(x.st === 'del' && x.no === '41' && x.amount === 10000000, 'the deleted row is kept as it was', x) }
 // D) the id changed shape: a cheque written by the old page (id = plan + due + amount, every installment cheque in the live database) and the
 //    same cheque sent by the new page (id = key with number and part) is one cheque; another number / part / bank is still a second cheque
-{ const fs = await import('node:fs'); const src = fs.readFileSync(FE + '/src/app/scripts/ui/error-prevention-confirms.js', 'utf8');
-  const ux8Key = eval(src.match(/const ux8Key=(.*?);\n/s)[1]); // the page's own key, so the test follows the real id
-  const newId = (plan, due, amount, part, no) => ('ic-' + ux8Key([plan, due, amount, part || '', String(no || '').trim()].join('|')) + '-' + plan).slice(0, 60);
+{ const fs = await import('node:fs'); const src = fs.readFileSync(FE + '/src/app/scripts/ui/unusual-input-checks.js', 'utf8');
+  const hashText = eval(src.match(/const hashText=(.*?);\n/s)[1]); // the page's own key, so the test follows the real id
+  const newId = (plan, due, amount, part, no) => ('ic-' + hashText([plan, due, amount, part || '', String(no || '').trim()].join('|')) + '-' + plan).slice(0, 60);
   const oldId = (plan, due, amount) => ('ic-' + plan + '-' + due + '-' + amount).slice(0, 60);
   const e = await mk('بیمار اقساط پنج'), e0 = await rest(e), now = new Date().toISOString(), po = oldId(e, '2026-12-22', 10000000);
   h.sql(`insert into pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd) values ('${po}','${e}','x','chq','s',10000000,'2026-12-22','10000','ملی','wait','${now}','پذیرش','قسط ۱ از ۳','${now}')`);

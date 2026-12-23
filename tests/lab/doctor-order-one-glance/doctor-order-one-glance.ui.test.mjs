@@ -20,7 +20,7 @@ const send = async p => { await p.click('#loSend'); for (let i = 0; i < 60 && (a
 for (const id of [p1, p2]) await h.must('surgery', 'prosSess', { id, aid: '', work: 'impr', ty: 'impr', pt: { UR6: 'a' }, result: '', note: 'قالب', by: 'د', sendId: uuid() });
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m59a \(/.test(document.documentElement.innerHTML)), 'm59a marker in the page');
+  ok(await p.evaluate(() => typeof renderLabOrderTooth === 'function'), 'renderLabOrderTooth in the page');
   // 1) first order: the compact form, from the file
   await open(p, p1, 'بیمار کار امروز'); let s = await st(p);
   ok(s.blk && !s.sheetV && s.loSend && !s.star, 'compact «یک نگاه» form; the full sheet is closed; no stars', s);
@@ -41,7 +41,7 @@ try {
   await open(p, p2, 'بیمار سفارش'); await p.evaluate(() => { const b = document.querySelector('#pfBody .m59 [data-lofor][aria-pressed="true"]'); if (b) b.click() }); await W(300);
   await p.evaluate(() => { labOrderDraft.h9.base = []; labOrderDraft.h9.pon = []; labOrderDraft.h9.shade = ''; labOrderDraft.shade = ''; const i = document.querySelector('#lo_due'); if (i) i.value = '' }); await send(p);
   L = labsOf(p2); ok(L.length === 1, 'an order with nothing chosen is stored', { n: L.length, msg: (await st(p)).msg });
-  // 4) from the file tab too (the doctor's «ثبت سفارش» path = loForm in the file)
+  // 4) from the file tab too (the doctor's «ثبت سفارش» path = buildLabOrderFormHtml in the file)
   const f = await p.evaluate(async id => { $('pfSheet').hidden = true; labOrderDraft = null; await openFile(id, 'بیمار سفارش', 'pros'); initLabOrderForm(currentPatientFile.j); renderFile(); await new Promise(r => setTimeout(r, 400)); return !!document.querySelector('#pfBody .m59') }, p2); ok(f, 'the file order form is «یک نگاه» too');
   // 5) phone
   const ph = await login('surgery', 390, 800); await open(ph, p1, 'بیمار کار امروز'); const ov = await ph.evaluate(() => { const i = document.querySelector('#pfSheet .in'); return [document.documentElement.scrollWidth <= innerWidth + 1, i ? i.scrollWidth <= i.clientWidth + 1 : false] });

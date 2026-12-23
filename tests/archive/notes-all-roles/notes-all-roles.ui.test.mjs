@@ -48,7 +48,7 @@ try {
     ['accountant', PA, nmA, 'file'], ['manager', PO, nmO, 'file'], ['inventory', PA, nmA, 'tile'], ['lab', PO, nmO, 'lab']];
   for (const vw of [1400, 375]) for (const [role, id, nm, how] of CASES) {
     const tag = role + '@' + vw, p = await login(role, vw); const n0 = count(id);
-    ok(await p.evaluate(() => /---------- nt3 \(/.test(document.documentElement.innerHTML)), tag + ': nt3 in the page');
+    ok(await p.evaluate(() => typeof openPatientNotesSheet === 'function'), tag + ': openPatientNotesSheet in the page');
     let opened = false;
     if (how === 'card') { // a card with «📝 توضیحات (n)» somewhere in this role's cartable tiles
       const tiles = await p.evaluate(() => tileList().map(t => t.k)); let found = null;

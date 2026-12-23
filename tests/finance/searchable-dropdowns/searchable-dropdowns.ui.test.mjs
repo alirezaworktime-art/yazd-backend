@@ -11,7 +11,7 @@ const openImpSheet = async p => { await p.evaluate(() => openRoleTile('surg')); 
 const pk = p => p.evaluate(() => { const o = document.querySelector('.m32ov'); if (!o) return null; return { title: o.querySelector('.m32t').textContent, n: o.querySelectorAll('.m32o').length, vis: [...o.querySelectorAll('.m32o')].filter(x => !x.hidden).map(x => x.textContent), cur: (o.querySelector('.m32o.cur') || {}).textContent || '', act: (o.querySelector('.m32o.act') || {}).textContent || '', none: !o.querySelector('.m32n').hidden, focus: document.activeElement && document.activeElement.className } });
 try {
   const p = await login('lab');
-  ok(await p.evaluate(() => /---------- m32 \(/.test(document.documentElement.innerHTML)), 'm32 marker in the page');
+  ok(await p.evaluate(() => typeof filterSearchDropdown === 'function'), 'filterSearchDropdown in the page');
   /* since m36 the workbench has no page-size list; the real list under test is the widest one in the filters of «همه‌ی سفارش‌ها» */
   await p.evaluate(() => goToLabSection('o/all')); await W(1500); await p.evaluate(() => { const d = document.getElementById('l6fp'); if (d) d.open = true; const c = [...document.querySelectorAll('#l6fp select')].filter(x => x.offsetParent !== null).sort((a, b) => b.options.length - a.options.length)[0]; c.setAttribute('data-t32', '1') }); await W(200);
   const before = await p.evaluate(() => { const c = document.querySelector('[data-t32]'); window.__ev = []; c.addEventListener('change', () => __ev.push('change:' + c.value)); c.addEventListener('input', () => __ev.push('input:' + c.value)); return { v: c.value, opts: [...c.options].map(o => o.textContent.trim()), vals: [...c.options].map(o => o.value) } });

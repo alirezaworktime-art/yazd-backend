@@ -14,7 +14,7 @@ const open = (p, id) => p.evaluate(id => !document.getElementById(id).hidden, id
 try {
   // ---------- (A) general-dentist task
   const g1 = await h.add('نمونه عمومی'); await h.plan(g1, 'نمونه عمومی');
-  const c = await login('consultant'); ok(await c.evaluate(() => /---------- m50a \(/.test(document.documentElement.innerHTML)), 'm50a marker in the page');
+  const c = await login('consultant'); ok(await c.evaluate(() => typeof renderGeneralVisitTasks === 'function'), 'renderGeneralVisitTasks in the page');
   await c.evaluate(async id => { const j = await api('get', { id }); openForm(fromDoc(id, j.data || {})) }, g1); await W(1200);
   await c.check('#m48GenC'); await c.fill('#m48GenN', 'ترمیم'); await c.click('#saveBtn'); await W(1800);
   let T = gen(g1); ok(T.length === 1 && !Number(T[0].done) && T[0].info === 'ترمیم', 'ticking the option and saving makes one reception task', T);

@@ -8,7 +8,7 @@ const login = async (role) => { const c = await b.newContext({ viewport: { width
 const toastT = p => p.evaluate(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.className + '|' + t.textContent });
 try {
   let p = await login('lab');
-  ok(await p.evaluate(() => /---------- m28 \(/.test(document.documentElement.innerHTML)), 'm28 marker in the page');
+  ok(await p.evaluate(() => typeof closePickerOfRedrawnList === 'function'), 'closePickerOfRedrawnList in the page');
   await p.evaluate(() => goToLabSection('d/box')); await W(2500);
   await p.evaluate(() => alertMsg('پیام آزمایشی')); await W(200); ok(/err\|پیام آزمایشی/.test(await toastT(p)) && await p.evaluate(() => document.getElementById('editNote').hidden), 'lab view: alertMsg shows a red toast', await toastT(p));
   // a real case: adding boxes with a bad range

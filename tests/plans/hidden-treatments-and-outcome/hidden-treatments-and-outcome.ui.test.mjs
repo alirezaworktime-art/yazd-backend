@@ -12,7 +12,7 @@ const vis = (p, s) => p.evaluate(s => { const e = document.querySelector(s); ret
 try {
   // ---------- consultant: form
   const c = await login('consultant');
-  ok(await c.evaluate(() => /---------- m48a \(/.test(document.documentElement.innerHTML)), 'm48a marker in the page');
+  ok(await c.evaluate(() => typeof mountGeneralAnesthesiaCard === 'function'), 'mountGeneralAnesthesiaCard in the page');
   await c.evaluate(async id => { const j = await api('get', { id }); openForm(fromDoc(id, j.data || {})) }, p1); await W(1200);
   let s = await c.evaluate(() => ({ more: !!document.querySelector('#m11More .m48more'), bar: (document.getElementById('m48BarMore') || {}).textContent || '', gen: !!document.getElementById('m48GenC'), hid: document.querySelectorAll('#viewForm .m11hide:not(.m11show)').length }));
   ok(s.more && s.bar === 'درمان‌های انتخاب‌نشده' && s.hid > 0, '(3) the «not chosen» button is styled and is also in the floating bar', s);

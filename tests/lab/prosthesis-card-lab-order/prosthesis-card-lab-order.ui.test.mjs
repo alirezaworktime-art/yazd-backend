@@ -18,7 +18,7 @@ const open = async (p, id, nm) => { await p.evaluate(([id, nm]) => { $('pfSheet'
 for (const id of [p1, p2]) await h.must('surgery', 'prosSess', { id, aid: '', work: 'impr', ty: 'impr', pt: { UR6: 'a' }, result: '', note: 'قالب', by: 'د', sendId: uuid() });
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m58b \(/.test(document.documentElement.innerHTML)), 'm58b marker in the page');
+  ok(await p.evaluate(() => typeof sendLabOrderFromProsthesis === 'function'), 'sendLabOrderFromProsthesis in the page');
   // 1) nothing filled: the empty order goes
   await open(p, p1, 'بیمار کار امروز'); let s = await st(p);
   ok(s.sheet && s.loSend && s.note && !s.star && !s.pm, 'order form opens, no chart sheet, no stars, the note says nothing is mandatory', s);

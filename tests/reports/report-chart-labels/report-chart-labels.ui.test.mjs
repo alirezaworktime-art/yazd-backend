@@ -1,8 +1,8 @@
-// report-chart-labels.ui.test.mjs (page), work item fa1 P-chart-labels — the shared report chart (i2ChartHTML, used by the manager's reports MRS.chart and the
-// inventory reports INV2.chart) had a fixed 36px value column: a long value (246,913,578 in «دریافتی خالص ماهانه» of «درآمد و دریافتی ماهانه»)
+// report-chart-labels.ui.test.mjs (page), work item fa1 P-chart-labels — the shared report chart (buildBarChartHtml, used by the manager's reports MRS.chart and the
+// inventory reports stockReportState.chart) had a fixed 36px value column: a long value (246,913,578 in «دریافتی خالص ماهانه» of «درآمد و دریافتی ماهانه»)
 // ran out of the chart box at the left edge and was cut («۹۱۳,۵۷۸»). Every value label must be fully inside the chart box, not clipped, and not
 // over its bar — desktop 1400px and phone 375px, light and dark theme; no horizontal page scroll, no page errors.
-// Checks: the real report «rev» with paper-file payments of 123,456,789 (two in one month = 246,913,578), plus charts drawn by i2ChartHTML itself
+// Checks: the real report «rev» with paper-file payments of 123,456,789 (two in one month = 246,913,578), plus charts drawn by buildBarChartHtml itself
 // with very long, negative and tiny values and a long label.
 // Run: WORKER=<bundle> node report-chart-labels.ui.test.mjs   (node scripts/run-test.mjs tests/reports/report-chart-labels/report-chart-labels.ui.test.mjs)
 import { createRequire } from 'node:module';
@@ -55,8 +55,8 @@ for (const dark of [false, true]) for (const vw of [1400, 375]) {
   // the shared function itself: very long, negative and tiny values and a long label, in the same report box
   await p.evaluate(() => { const O = document.getElementById('mrOut'); O.innerHTML += buildBarChartHtml({ title: 'نمونه', bars: [{ l: 'فروردین ۱۴۰۴', v: 98765432109876 }, { l: 'یک نام بسیار بسیار طولانی برای یک قلم انبار که جا نمی‌شود', v: -246913578 }, { l: 'آبان', v: 5 }, { l: 'آذر', v: 0 }] }) });
   const m2 = await p.evaluate(measure, false);
-  ok(m2.length === 2 && m2[1].n === 4, tag + ' i2ChartHTML: sample chart drawn', m2.map(x => [x.title, x.n]));
-  ok(m2.every(x => !x.out.length), tag + ' i2ChartHTML: very long / negative values fully inside the chart box', m2.map(x => x.out));
+  ok(m2.length === 2 && m2[1].n === 4, tag + ' buildBarChartHtml: sample chart drawn', m2.map(x => [x.title, x.n]));
+  ok(m2.every(x => !x.out.length), tag + ' buildBarChartHtml: very long / negative values fully inside the chart box', m2.map(x => x.out));
   await p.locator('.i2chart').nth(1).scrollIntoViewIfNeeded(); await p.locator('.i2chart').nth(1).screenshot({ path: join(SHOT, 'fa1p-sample-' + tag.replace(' ', '-') + '.png') });
   const sw = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
   ok(sw[0] <= sw[1], tag + ' no horizontal page scroll', sw);

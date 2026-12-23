@@ -23,7 +23,7 @@ try {
   const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const cx = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await cx.route(/googleapis|gstatic/, x => x.abort()); const p = await cx.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="manager"]'); await p.fill('#lg_pw', A.PW.manager); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-  ok(await p.evaluate(() => /---------- m49a \(/.test(document.documentElement.innerHTML)), 'm49a marker in the page');
+  ok(await p.evaluate(() => typeof showImplantUsageReport === 'function'), 'showImplantUsageReport in the page');
   await p.evaluate(() => openRoleTile('m1')); await W(2500); await p.evaluate(() => { financeOverview.sec = 'imp'; renderFinanceOverview() }); await W(400);
   const tbl = id => p.evaluate(id => { const t = document.querySelector(`[data-ft="${id}"]`); if (!t) return null; return { head: [...t.querySelectorAll('thead th')].map(x => x.textContent.trim()), rows: [...t.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim())), foot: [...t.querySelectorAll('tfoot td')].map(x => x.textContent.trim()), sub: (t.querySelector('.fth small') || {}).textContent || '' } }, id);
   let B = await tbl('m49br'), S = await tbl('m5isz'), F = await tbl('m5imp');

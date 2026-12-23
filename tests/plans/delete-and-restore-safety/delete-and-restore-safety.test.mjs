@@ -9,7 +9,7 @@ const IK = 'tk' + crypto.randomBytes(8).toString('hex'), BK = 'bk' + crypto.rand
 { let src = fs.readFileSync(process.env.WORKER, 'utf8'); src = /const BACKUP_HASH='[0-9a-f]*';/.test(src) ? src.replace(/const BACKUP_HASH='[0-9a-f]*';/, `const BACKUP_HASH='${sha('ipk-bk|' + BK)}';`) : `const BACKUP_HASH='${sha('ipk-bk|' + BK)}';\n` + src;
   src = src.replace(/const IMPORT_KEY='[^']*';/, `const IMPORT_KEY='${IK}';`); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'm3w-')), f = path.join(dir, 'worker.mjs'); fs.writeFileSync(f, src); process.env.WORKER = f;
   /* review: the same bundle with a 2000-byte file budget, for the one-budget backup test */
-  if (!/const FX5_FILE_BUDGET = 120e6;/.test(src)) throw new Error('FX5_FILE_BUDGET not found'); const fs2 = path.join(dir, 'worker-small.mjs'); fs.writeFileSync(fs2, src.replace(/const FX5_FILE_BUDGET = 120e6;/, 'const FX5_FILE_BUDGET = 2000;')); process.env.WORKER_SMALL = fs2; }
+  if (!/const BACKUP_FILE_BYTES_LIMIT = 120e6;/.test(src)) throw new Error('BACKUP_FILE_BYTES_LIMIT not found'); const fs2 = path.join(dir, 'worker-small.mjs'); fs.writeFileSync(fs2, src.replace(/const BACKUP_FILE_BYTES_LIMIT = 120e6;/, 'const BACKUP_FILE_BYTES_LIMIT = 2000;')); process.env.WORKER_SMALL = fs2; }
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid, REC } = A;
 const h = await A.start(); let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 600))); if (!c) bad++ };
 const W = ms => new Promise(r => setTimeout(r, ms)); const J = x => JSON.stringify(x);

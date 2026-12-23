@@ -20,7 +20,7 @@ try {
       return { row: !!row, v: row ? row.querySelector('b.n').textContent : '' } });
     ok(s.row && s.v === '۰', tag + ': GBR totals ask «کاشت مجدد», 0 when another implant is new', s);
     await p.evaluate(() => { const b = document.querySelector('[data-td2="r||1"]'); b.click(); document.querySelector('[data-td2="r||1"]').click() }); await W(300);
-    s = await p.evaluate(() => { const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return { v: row.querySelector('b.n').textContent, r: getGbrTotalsByDoctor(surgeryDay.s.gbr).r, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
+    s = await p.evaluate(() => { const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return { v: row.querySelector('b.n').textContent, r: getGbrTotals(surgeryDay.s.gbr).r, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
     ok(s.v === '۲' && s.r === 2 && s.fit, tag + ': + twice → 2 units for the re-implant, inside the screen', s);
     if (OUT) { await W(300); await p.screenshot({ path: OUT + `/reimplant-gbr-${tag}.png` }); }
     if (tag === 'desk') {

@@ -11,7 +11,7 @@ const login = async (role, vw = 1400) => { const c = await b.newContext({ viewpo
 const openS = async (p, name) => { await p.evaluate(() => openRoleTile('surg')); await W(900); await p.evaluate(n => { const x = queueItems.find(q => q.name === n); openSurg(x) }, name); await W(1500) };
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m31 \(/.test(document.documentElement.innerHTML)), 'm31 marker in the page');
+  ok(await p.evaluate(() => typeof listInitialFailureTeeth === 'function'), 'listInitialFailureTeeth in the page');
   await openS(p, 'بیمار جراحی');
   let C = await p.evaluate(() => ({ a: [...document.querySelectorAll('#sgPick button')].map(x => x.textContent.trim()), b: [...document.querySelectorAll('#sgPick2 button')].map(x => x.textContent.trim()) }));
   ok((C.a.indexOf('فیل اولیه') === C.a.findIndex(x => /^پایه ایمپلنت/.test(x)) + 1 || (C.b[0] === 'فیل اولیه' && !C.a.includes('فیل اولیه'))) && ['سایر درمان‌ها', 'سایر خدمات'].includes(C.b[C.b.length - 1]) && C.a.concat(C.b).filter(x => /فیل اولیه/.test(x)).length === 1, '«فیل اولیه» sits right after «پایه ایمپلنت»; «سایر درمان‌ها» ends the second list', C);

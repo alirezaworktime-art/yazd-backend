@@ -73,14 +73,14 @@ try {
     await reopen(id); await h.plan(id, name); await conf(id, name, '');
     ok(open(id, 'impr').length === 1 && !open(id, 'book').length, '#14 pOnly re-confirm → still one impression task, no surgery booking', open(id));
   }
-  { // review: prosthesis only, lost → the impression task closed by the انصراف (fix7a pause: «انصراف؛ نوبت نگرفت»; fix7c: F7C_LOSTN + cancelled appointment in
+  { // review: prosthesis only, lost → the impression task closed by the انصراف (fix7a pause: «انصراف؛ نوبت نگرفت»; fix7c: LOST_PROSTHESIS_NOTE + cancelled appointment in
     // pros.f7cCa) comes back after the confirm → an archive re-confirm, with «نوبت روزهای بعد» or none, makes no second impression task / appointment
     const dayF = new Date(Date.parse(h.today()) + 6 * 864e5).toISOString().slice(0, 10);
     for (const [tag, next, withAppt, dead] of [['pause-book', 'book', false, false], ['pause-none', '', false, false], ['pause-book+appt', 'book', true, false], ['dead-book', 'book', true, true], ['dead-none', '', true, true], ['dead-book-noappt', 'book', false, true]]) {
       const name = 'آزمایشی پروتز انصراف ' + tag, id = await h.add(name, { pOnly: 1 }); await h.plan(id, name); await conf(id, name, 'book');
       let aid = ''; if (withAppt) { await h.appt(id, name, 'impr', dayF); aid = h.sql(`select id from appts where plan='${id}' and kind='impr'`)[0].id; }
       if (!dead) await h.must('staff', 'bookLost', { id, by: 'منشی' });
-      else { // the state f7cLostSync's «dead» branch leaves (prosthesis/066): tasks closed F7C_LOSTN, the impression appointment cancelled and listed in pros.f7cCa
+      else { // the state syncLostProsthesisPatient's «dead» branch leaves (prosthesis/066): tasks closed LOST_PROSTHESIS_NOTE, the impression appointment cancelled and listed in pros.f7cCa
         const pr = JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros); if (aid) pr.f7cCa = [aid];
         h.sql(`update plans set queue='lost', pros='${JSON.stringify(pr)}' where id='${id}'`); h.sql(`update tasks set done=1, doneAt='${new Date().toISOString()}', note='انصراف بیمار (فقط پروتز)' where plan='${id}' and kind='impr' and done=0`);
         if (aid) h.sql(`update appts set st='cancel' where id='${aid}'`); qbump(); }

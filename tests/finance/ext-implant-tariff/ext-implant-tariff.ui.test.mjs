@@ -27,7 +27,7 @@ try {
     ok(/EXT IMPLANT/.test(s.h) && s.fit, tag + ': plan form: an «EXT IMPLANT» card with the tooth chart, inside the screen', s);
     ok(s.a - s.b === 12000000, tag + ': 2 teeth × 6,000,000 added to the surgery part', s);
     if (OUT) { await W(300); await p.screenshot({ path: OUT + `/exi-plan-${tag}.png` }); }
-    if (tag === 'desk') { s = await p.evaluate(new Function('return (' + PRINT.toString() + ')(F)')); ok(s.lines.length === 1 && /۱۲٬۰۰۰٬۰۰۰/.test(s.lines[0]), 'desk: the printed plan prices EXT IMPLANT 2 × 6,000,000', s);
+    if (tag === 'desk') { s = await p.evaluate(new Function('return (' + PRINT.toString() + ')(planForm)')); ok(s.lines.length === 1 && /۱۲٬۰۰۰٬۰۰۰/.test(s.lines[0]), 'desk: the printed plan prices EXT IMPLANT 2 × 6,000,000', s);
       s = await p.evaluate(() => ({ used: isSectionUsed(getPlanView(planForm, 1), PLAN_SECTION_BY_ID.exi), t: PLAN_SECTION_BY_ID.exi.t })); ok(s.used && /EXT IMPLANT/.test(s.t), 'desk: the printed plan shows the EXT IMPLANT row (used)', s);
       s = await p.evaluate(() => { try { return { v: planTotal(planForm) } } catch (e) { return { e: String(e) } } }); ok(s.v > 12000000, 'desk: the plan total includes it', s); }
     await p.context().close(); }

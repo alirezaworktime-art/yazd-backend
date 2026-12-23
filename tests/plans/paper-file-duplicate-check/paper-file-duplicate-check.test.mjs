@@ -17,7 +17,7 @@ try {
   const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const c = await br.newContext({ viewport: { width: 1180, height: 860 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, x => x.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', A.PW.staff); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-  ok(await p.evaluate(() => /---------- m51a \(/.test(document.documentElement.innerHTML)), 'm51a marker in the page');
+  ok(await p.evaluate(() => typeof checkDuplicateFileNumber === 'function'), 'checkDuplicateFileNumber in the page');
   await p.evaluate(() => openPaperFileEditor(null)); await W(2500);
   const box = () => p.evaluate(() => { const b = document.getElementById('m51Dup'); return b && !b.hidden ? b.textContent : '' });
   ok(await p.evaluate(() => !!document.querySelector('[data-a6h="pfile"]')) && (await box()) === '', 'a new paper file opens without an alarm');

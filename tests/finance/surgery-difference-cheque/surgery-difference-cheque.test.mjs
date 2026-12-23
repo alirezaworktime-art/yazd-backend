@@ -1,6 +1,6 @@
 // surgery-difference-cheque.test.mjs (server): a cheque taken for the surgery-cost difference (settleDone) keeps its kind and «در وجه» in their own
 // fields, a listed payee and a typed one, like a cheque of «پرداخت‌ها» (payAdd); once collected it is booked on the payee's own bank account.
-// The same for an earlier-dated cheque of a paper file (arc6PastPay).
+// The same for an earlier-dated cheque of a paper file (savePastPayment).
 import { start, uuid } from '../../harness/audit/A.mjs';
 let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 700))); if (!c) bad++ };
 const h = await start(), PE = 'مریم بیرجندی';

@@ -38,10 +38,10 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const c = await b.newContext(); await c.route(/googleapis|gstatic/, x => x.abort()); const p = await c.newPage(); const PE = []; p.on('pageerror', e => PE.push(String(e)));
 await p.goto(h.url); await W(1500);
 const s = await p.evaluate(() => { const r = { pay: { opt: '3', c3: '70' } }, r60 = { pay: { opt: '3', c3: '60' } }, r1 = { pay: { opt: '1', cs: '50', n1: '2' } };
-  return { mark: /---------- o3s \(/.test(document.documentElement.innerHTML), cash: cashFor(r, 100000000, 40000000), cash60: cashFor(r60, 100000000, 40000000), cashDef: cashFor({ pay: { opt: '3' } }, 100000000, 40000000),
+  return { mark: typeof cashFor === 'function', cash: cashFor(r, 100000000, 40000000), cash60: cashFor(r60, 100000000, 40000000), cashDef: cashFor({ pay: { opt: '3' } }, 100000000, 40000000),
     q8s: pdfCashAmount(r, 100000000, 40000000, 's'), q8p: pdfCashAmount(r, 100000000, 40000000, 'p'), chqS: pdfChequeCellText(r, 100000000, 0.7, 1, ''), chqP: pdfChequeCellText(r, 40000000, 0, 1, ''),
     opt1: cashFor(r1, 100000000, 40000000) === cashFor(Object.assign({}, r1), 100000000, 40000000) }; });
-ok(s.mark, 'page has the o3s block', s);
+ok(s.mark, 'cashFor is in the page', s);
 ok(s.cash === 70000000 && s.cashDef === 70000000 && s.cash60 === 60000000, 'cash before surgery = 70% (default) / 60% of the surgery part', s);
 ok(s.q8s === 70000000 && s.q8p === 0, 'patient PDF cash column: surgery 70,000,000, prosthesis 0', s);
 ok(/بدون چک/.test(s.chqS) && /بدون چک/.test(s.chqP), 'patient PDF: no cheques for option 3 (the old PDF printed a prosthesis cheque)', s);

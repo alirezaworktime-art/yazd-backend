@@ -1,5 +1,5 @@
 // reload-load-order.ui.test.mjs (page): a page reloaded with a plan / the surgery sheet open is drawn while its later scripts are still loading. Nothing it calls
-// may be missing then, also not inside a try / catch: every ReferenceError of the page's own scripts is caught by the debugger (owner, 2026-12-22: m57Tit, mountConsultantMoreButton)
+// may be missing then, also not inside a try / catch: every ReferenceError of the page's own scripts is caught by the debugger (owner, 2026-12-22: setAllOnXBrandTitles, mountConsultantMoreButton)
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0;

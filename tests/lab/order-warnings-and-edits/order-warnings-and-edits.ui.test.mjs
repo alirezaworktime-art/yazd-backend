@@ -18,7 +18,7 @@ const login = async (role, vw = 1366) => { const c = await b.newContext({ viewpo
 const ask = async p => { for (let i = 0; i < 40; i++) { const t = await p.evaluate(() => { const s = document.getElementById('uxAskSh'); return s && !s.hidden ? { title: document.getElementById('uxAskT').textContent, msg: (s.querySelector('.uxmsg') || {}).textContent || '', ok: document.getElementById('uxAskOk').textContent, no: document.getElementById('uxAskNo').textContent } : null }); if (t) return t; await W(150) } return null };
 try {
   let p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m23 \(/.test(document.documentElement.innerHTML)), 'm23 marker in the page');
+  ok(await p.evaluate(() => typeof buildPausedProsthesisBadge === 'function'), 'buildPausedProsthesisBadge in the page');
   // ---- same-day impression: «نه» keeps everything, «بله» stores
   const sess = (extra) => ({ id: pat, aid: '', work: 'impr', result: '', note: '', by: 'د. تست', ty: 'impr', imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' }, lid: uuid(), due: h.today(), order: ord(), sendId: uuid(), ...extra });
   await p.evaluate(q => { window.__r = null; api('prosSess', q).then(r => { window.__r = { ok: true, r } }, e => { window.__r = { ok: false, m: e.message } }) }, sess({}));
@@ -35,7 +35,7 @@ try {
   r = await p.evaluate(() => window.__r); ok(r && r.ok === false && /تاریخ تحویل را اصلاح کنید/.test(r.m) && !/DUEPAST/.test(r.m) && labsOf(pat).length === 1, '«نه»: no order, clean message', [r, labsOf(pat).length]);
   // ---- «اصلاح» before the lab starts → toast says it is an edit
   const lid = labsOf(pat)[0].id;
-  await p.evaluate(async lid => { await updateLabOrderStatus(lid, 'redo', 'رنگ A3 شود') }, lid); await W(600);
+  await p.evaluate(async lid => { await setLabOrderStatus(lid, 'redo', 'رنگ A3 شود') }, lid); await W(600);
   const t = await p.evaluate(() => document.getElementById('toast').textContent); ok(/ویرایش سفارش ثبت شد/.test(t) && /برگشتی حساب نمی‌شود/.test(t), 'toast: edit, not a return', t); ok(labsOf(pat)[0].st === 'new', 'order still «جدید»', labsOf(pat));
   // ---- paused prosthesis: badge for the clinic and the lab
   ok(await p.evaluate(() => buildLabOrderSpecsHtml({ for: 'tryin' }).indexOf('m23pz') < 0), 'no badge without a pause');

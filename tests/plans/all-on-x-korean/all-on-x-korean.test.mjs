@@ -8,7 +8,7 @@ const login = async (role, vw = 1280, vh = 860) => { const c = await b.newContex
 try {
   // ---- (2) the number in settings
   let r = await h.call('consultant', 'm57Sms', { op: 'set', v: '09130000000' }); ok(r.ok === false, 'only the manager sets the number', r);
-  let p = await login('manager'); ok(await p.evaluate(() => /---------- m57a \(/.test(document.documentElement.innerHTML)), 'm57a marker in the page');
+  let p = await login('manager'); ok(await p.evaluate(() => typeof setAllOnXBrandTitles === 'function'), 'setAllOnXBrandTitles in the page');
   await p.evaluate(() => document.getElementById('tabSet').click()); await W(1500); ok(await p.evaluate(() => !!document.getElementById('m57sms')), 'settings has the SMS number field');
   await p.evaluate(() => { document.getElementById('m57sms').value = '۰۹۱۳۱۲۳۴۵۶۷'; document.getElementById('sSave').click() }); await W(2500);
   r = await h.call('staff', 'm57Sms', { op: 'get' }); ok(r.ok && r.v === '09131234567', 'saved with the settings (Persian digits accepted)', r);

@@ -7,7 +7,7 @@ const sent = []; p.on('request', q => { try { const j = JSON.parse(q.postData() 
 await p.goto(h.url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', A.PW.staff); await p.click('#lgGo'); await W(3000);
 try {
   const has = await p.evaluate(() => typeof renderDischargeSection === 'function');
-  ok(has, 'renderSd present');
+  ok(has, 'renderDischargeSection present');
   const id = await h.add('بیمار ترخیص ui'); h.sql(`update plans set queue='surgdone', surg=json('{"sessions":[{"at":"${new Date().toISOString()}"}],"lastDay":"${new Date(Date.now() + 3.5 * 36e5).toISOString().slice(0, 10)}","rxAt":"${new Date().toISOString()}"}'), data=json_set(data,'$.h.file','778') where id='${id}'`);
   h.sql(`insert into rxlog (id, plan, at, by) values ('rx-${uuid().slice(0, 6)}','${id}','${new Date().toISOString()}','x')`);
   await p.evaluate(() => pollQueue(true)); await W(2500); await p.evaluate(() => { try { openRoleTile('sdone') } catch (e) {} }); await W(1500);

@@ -12,7 +12,7 @@ const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/b
 try {
   const c = await br.newContext({ viewport: { width: 1180, height: 820 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="surgery"]'); await p.fill('#lg_pw', A.PW.surgery); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-  ok(await p.evaluate(() => /---------- m50e \(/.test(document.documentElement.innerHTML)), 'm50e marker in the page');
+  ok(await p.evaluate(() => typeof lastSurgeryImplantBrand === 'function'), 'lastSurgeryImplantBrand in the page');
   await p.evaluate(id => { try { localStorage.removeItem(getSurgeryDraftKey(id)) } catch (e) { } openSurg(queueItems.find(x => x.id === id)) }, id); await W(1200);
   const K = await p.evaluate(() => Object.keys(surgeryDay.s.imp.sel).filter(k => surgeryDay.s.imp.sel[k] && isTooth(k))); const grp = await p.evaluate(() => surgeryDay.rec.brand);
   const cur = () => p.evaluate(() => (document.getElementById('imp_cat').selectedOptions[0] || {}).textContent || '');

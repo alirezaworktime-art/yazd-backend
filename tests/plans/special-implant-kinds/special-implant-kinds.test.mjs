@@ -7,7 +7,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const login = async (role, vw = 1280, vh = 800) => { const c = await b.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss()); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
 try {
   // ---- settings: the three tariffs
-  let p = await login('manager'); ok(await p.evaluate(() => /---------- m55a \(/.test(document.documentElement.innerHTML)), 'm55a marker in the page');
+  let p = await login('manager'); ok(await p.evaluate(() => typeof detectSpecialImplantType === 'function'), 'detectSpecialImplantType in the page');
   const st = await p.evaluate(async () => { const s = await api('ping'); const P = Object.assign({}, (s.settings || settings).prices || {}); P.sp_z = { price: '45000000', bp: {} }; P.sp_n = { price: '38000000', bp: {} }; P.aox_t = { price: '33000000', bp: {} };
     let r; try { r = await api('settings', { settings: { prices: P } }) } catch (e) { r = { err: e.message } } const s2 = await api('ping'); return { r, z: ((s2.settings || {}).prices || {}).sp_z, n: ((s2.settings || {}).prices || {}).sp_n, t: ((s2.settings || {}).prices || {}).aox_t } });
   ok(st.z && st.z.price === '45000000' && st.n && st.n.price === '38000000', 'the server keeps the new tariffs (sp_z, sp_n)', st);

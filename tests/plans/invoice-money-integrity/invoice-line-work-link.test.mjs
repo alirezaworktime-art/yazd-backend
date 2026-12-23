@@ -323,7 +323,7 @@ try {
   const extA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('نسج سخت 1').id).reduce((t, l) => t + Number(l.qty), 0);
   const setX = (id, ext, who, st) => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel: ext } }); z.sa = { ext: who }; if (st) z.st = { ext: st }; else delete z.st; putSurg(id, g); };
   /* W5-1 (defect 1): an extraction's work id depends only on the session as recorded (the assistant's name as written), never on fin_payee — deactivating,
-     renaming or adding a payee (m14Sync from the settings' assistant list) renames nothing: no false «gone» warning, nothing billed twice */
+     renaming or adding a payee (syncSettingsToAccounting from the settings' assistant list) renames nothing: no false «gone» warning, nothing billed twice */
   await blk(async () => {
     const [dA] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی پنجم';
     const id = await mk('آزمایشی شناسه‌ی کشیدن'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], nA); await trig(id);
@@ -339,11 +339,11 @@ try {
       h.sql(`update fin_payee set active=0 where id='${dA.id}'`); await chk('the assistant\'s payee deactivated');
       h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")} (تغییر نام)' where id='${dA.id}'`); await chk('the assistant\'s payee renamed');
       h.sql(`update fin_payee set name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`);
-      h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw5a','${nA.replace(/'/g, "''")} دوم','doctor',250,1), ('pyw5b','${UNK}','doctor',251,1)`); await chk('payees added (one fuzzy-matching the assistant, one with the unknown name — as m14Sync adds from the settings list)');
+      h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw5a','${nA.replace(/'/g, "''")} دوم','doctor',250,1), ('pyw5b','${UNK}','doctor',251,1)`); await chk('payees added (one fuzzy-matching the assistant, one with the unknown name — as syncSettingsToAccounting adds from the settings list)');
       const cur = (await h.call('manager', 'settings', {})).settings || {}; let st = null;
       try { st = await h.call('manager', 'settings', { settings: Object.assign({}, cur, { assts: [].concat(Array.isArray(cur.assts) ? cur.assts : String(cur.assts || '').split(/\n+/).filter(Boolean), [UNK + ' ب']) }) });
-        ok(st && st.ok && st.m14 && st.m14.payees >= 1 && h.sql(`select id from fin_payee where name='${UNK} ب'`).length === 1, 'W5-1: saving the settings with a new assistant name adds the payee (m14Sync)', st && st.m14);
-        await chk('m14Sync added a payee from the assistant list of the settings'); }
+        ok(st && st.ok && st.m14 && st.m14.payees >= 1 && h.sql(`select id from fin_payee where name='${UNK} ب'`).length === 1, 'W5-1: saving the settings with a new assistant name adds the payee (syncSettingsToAccounting)', st && st.m14);
+        await chk('syncSettingsToAccounting added a payee from the assistant list of the settings'); }
       finally { await h.call('manager', 'settings', { settings: cur }); h.sql(`delete from fin_payee where name='${UNK} ب'`); }
     } finally { h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); h.sql(`delete from fin_payee where id in ('pyw5a','pyw5b')`); }
   });
@@ -413,7 +413,7 @@ try {
       h.sql(`update fin_payee set name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); await trig(id);
       ok(!AW(id) && JSON.stringify(XA(id)) === JSON.stringify(x0), 'W6: the payee back as it was — the warning is gone, the recorded line unchanged', [AW(id), XA(id)]);
       h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw6b','${UNK}','doctor',252,1)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','pyw6b',900000)`);
-      await chk('a payee added with the unknown assistant\'s name (as m14Sync adds it)', true);
+      await chk('a payee added with the unknown assistant\'s name (as syncSettingsToAccounting adds it)', true);
       ok((AW(id2) || []).some(t => /کلینیک/.test(t)), 'W6: the warning says the recorded payee (the clinic) was kept', AW(id2));
       /* a person corrected in the session (same work id, another recorded name) is a changed work: the new doctor and the new share, as before */
       const g = sesOf(id2), z = g.sessions[g.sessions.length - 1], k = Object.keys(z.imp || {})[0], i0 = autoOf(id2).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || ''));
@@ -1110,8 +1110,8 @@ try {
         ok(R.length === 6 && R.every(r => r.ok), 'W16-2 (CV) / W23 P1\': a held unit\'s tooth given to either other assistant — the held unit an orphan (warned, ' + P + '), the tooth billed for its doer at its record (' + P + ', W28), nothing covered, every other unit its recorded ' + P + ', the other assistants\' works stay linkable', R);
       } finally { T0(); TB0(); TC0(); }
     });
-    /* ===== W17 (verifier round 16): finInvSave prices a person's form on the ledger as the save will leave it (wkPlace, the placement xlAuto runs) and a
-       recorded unit keeps its amount whoever the line pays (wkuOn); the cover of a held unit is read only from the units the OTHER forms hold ===== */
+    /* ===== W17 (verifier round 16): finInvSave prices a person's form on the ledger as the save will leave it (placeUnitsByTooth, the placement xlAuto runs) and a
+       recorded unit keeps its amount whoever the line pays (getRecordedUnitPricing); the cover of a held unit is read only from the units the OTHER forms hold ===== */
     const UH = (id, d) => h.sql(`select n, tt, h from wk_unit where plan='${id}' and svc='${E.id}' and payee='${d.id}' and n >= 1 order by n`);
     const amt = id => Number(tot(id).split('/')[0]);
     const exOf = async (id, d) => (await sug(id)).find(l => l.svc === E.id && l.payee === d.id);

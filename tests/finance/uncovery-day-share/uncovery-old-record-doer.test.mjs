@@ -1,5 +1,5 @@
 // uncovery-old-record-doer.test.mjs (server): td4 #8 (owner) — an uncovery record without a doctor (by reception, no appointment) pays the default
-// surgeon on the invoice, never the plan's doctor; the same rule as the record (p5Unc). Fails on the code that fell back to the plan's doctor.
+// surgeon on the invoice, never the plan's doctor; the same rule as the record (recordUncoveredTeeth). Fails on the code that fell back to the plan's doctor.
 // appointment, rebuilt: the doctor should be the default surgeon, not the plan's doctor.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n);
