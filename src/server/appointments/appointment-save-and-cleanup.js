@@ -125,9 +125,11 @@ async function apptSet0(db, req) {
   catch (e) { console.error('m38 apptSet', e && e.message); }
   return out;
 }
+/* pok = 1: the appointment's patient has a confirmed plan on the site (a paper file alone is not one); read with the row, never stored */
+const APPT_COLS = `*, (SELECT 1 FROM plans p WHERE p.id=appts.plan AND p.status IN ('confirmed','modified') AND json_valid(p.data) AND (json_extract(p.data,'$.arc') IS NULL OR json_extract(p.data,'$.fx4c') IS NOT NULL)) pok`;
 async function apptList(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-7), to = isDay(req.to) ? req.to : addDays(60);
-  const { results } = await db.prepare('SELECT * FROM appts WHERE day>=? AND day<=? ORDER BY day, time').bind(from, to).all();
+  const { results } = await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE day>=? AND day<=? ORDER BY day, time`).bind(from, to).all();
   return { ok: true, items: results };
 }
 
