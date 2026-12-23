@@ -58,10 +58,12 @@ async function pr2EndVisits(db, plan, kinds, mine) {
    While another tooth is past its impression and not delivered, the test and delivery visits may be its own: they stay too */
 async function pr2DoneOps(db, o, pr, rep, pt) {
   const map = pr.map || {}, live = m61Live(o, pr), ts0 = (parse(o.pros, null) || {}).ts || {}, D = pt && typeof pt === 'object' && Object.keys(pt).length ? pt : null;
-  const got = Object.keys(map).length ? live.filter(k => map[k] === 'a' || (D && D[k] === 'a') || ts0[k] === 'done' || (!D && ts0[k] === 'deliv')) : live;
+  const wait = new Set((await db.prepare(`SELECT info FROM tasks WHERE plan=? AND kind IN ('uncover','impr') AND (done=0 OR id IN (SELECT task FROM appts WHERE plan=? AND st='set'))`).bind(o.id, o.id).all()).results.flatMap(t => teethOf(t.info)));
+  const all = Object.keys(map).length ? live.filter(k => map[k] === 'a' || (D && D[k] === 'a') || ts0[k] === 'done' || (!D && ts0[k] === 'deliv')) : live;
+  /* a tooth still waiting for its own uncovering or impression is delivered only when this delivery names it, or when every tooth waits (an old task left open) */
+  const named = k => !!(D && D[k] === 'a'), other = live.some(k => named(k) || !wait.has(k)), got = all.filter(k => named(k) || ts0[k] === 'done' || !wait.has(k) || !other);
   const over = info => { const T = teethOf(info).filter(k => /^[UL][RL][1-8]$/.test(k)); return (T.length ? T : live).every(k => got.includes(k)); };
   const TI = Object.fromEntries((await db.prepare(`SELECT id, info FROM tasks WHERE plan=? AND kind='impr'`).bind(o.id).all()).results.map(t => [t.id, t.info]));
-  const wait = new Set((await db.prepare(`SELECT info FROM tasks WHERE plan=? AND kind IN ('uncover','impr') AND (done=0 OR id IN (SELECT task FROM appts WHERE plan=? AND st='set'))`).bind(o.id, o.id).all()).results.flatMap(t => teethOf(t.info)));
   const P = pr2Path(pr2Type(pr)), going = live.some(k => !got.includes(k) && !wait.has(k) && !(P.indexOf(ts0[k]) >= 0 && P.indexOf(ts0[k]) <= P.indexOf('impr'))), K = going ? [] : ['tryin', 'rabt', 'rscr', 'deliv'];
   const V = await pr2EndVisits(db, o.id, K.concat(['impr'], rep ? ['rpr'] : []), a => a.kind !== 'impr' || over(TI[a.task]));
   const T = (await db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND kind IN ('impr','reno')`).bind(o.id).all()).results.filter(t => t.kind === 'impr' ? over(t.info) : K.includes(t.info) || (rep && t.info === 'rpr') || (t.info === 'impr' && over('')));

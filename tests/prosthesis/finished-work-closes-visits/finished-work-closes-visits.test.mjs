@@ -40,6 +40,18 @@ await part('delivery beside a later implant', async () => {
   if (p0.stage !== 'deliv') await stage(id, 'deliv'); const r = await ps(id, 'deliv', { UR6: 'a' });
   ok(r.ok && L().length === 1 && set(id, 'impr').some(a => a.task === x.id), 'the impression and visit of the implant not delivered yet stay', [r, pros(id).stage, open(id), set(id)]);
 });
+/* the delivery names no teeth (reception answers the visit, or the stage is set by hand): the tooth that waits for its own impression is not part of it */
+await part('delivery without teeth beside a tooth waiting for its impression', async () => {
+  const kept = (id, k, t) => { const w = open(id, 'impr').filter(x => x.info.includes(k)); ok(w.length === 1 && set(id, 'impr').some(a => a.task === w[0].id), t, [open(id), h.appts(id)]); };
+  { const n = 'بی‌نام ۱', id = await mk(n, ['UR6'], 110); await stage(id, 'deliv'); await again(id, n); await h.must('surgery', 'surgSave', sess(id, n, ['LR6'], { ht: 'heal' })); await disch(id); if (pros(id).stage !== 'deliv') await stage(id, 'deliv');
+    kept(id, 'LR6', 'the later implant waits for its impression'); const v = await book(id, n, 'deliv', h.today()); await h.must('staff', 'apptSet', { aid: v, st: 'done', by: 'م', noLabAck: 1 });
+    ok(pros(id).stage === 'done', 'reception answers the delivery visit', pros(id).stage); kept(id, 'LR6', 'its impression task and visit stay'); }
+  { const n = 'بی‌نام ۲', id = await mk(n, ['UR6'], 110); await stage(id, 'deliv'); await again(id, n); await h.must('surgery', 'surgSave', sess(id, n, ['LR6'], { ht: 'heal' })); await disch(id); if (pros(id).stage !== 'deliv') await stage(id, 'deliv');
+    await h.must('doctor', 'prosSet', { id, stage: 'done', by, note: '', noLabAck: 1 }); kept(id, 'LR6', 'the same when the stage is set to «تحویل شد»'); }
+  { const n = 'بی‌نام ۳', id = await mk(n, ['UR6', 'LR6', 'UL6'], 110); await stage(id, 'deliv'); await m61(id, 'hold', { teeth: ['UR6'] }); await m61(id, 'dec', { dec: 'wo', removed: 1 }); await again(id, n); const q = sess(id, n, ['UR6'], { ht: 'heal' }); q.session.imp.UR6.rep = 1; await h.must('surgery', 'surgSave', q); await disch(id);
+    if (pros(id).stage !== 'deliv') await stage(id, 'deliv'); kept(id, 'UR6', 'the re-implanted tooth waits for its impression'); const v = await book(id, n, 'deliv', h.today()); await h.must('staff', 'apptSet', { aid: v, st: 'done', by: 'م', noLabAck: 1 }); kept(id, 'UR6', 'and still waits after the other teeth are delivered'); }
+  { const n = 'بی‌نام ۴', id = await mk(n, ['UR6'], 0, { ht: 'heal' }); await stage(id, 'deliv'); await h.must('doctor', 'prosSet', { id, stage: 'done', by, note: '', noLabAck: 1 }); ok(!open(id, 'impr').length, 'the only tooth, with an old open impression: closed by the delivery', open(id)); }
+});
 await part('a later implant past its impression', async () => {
   const n = 'دو کار ۲', id = await mk(n, ['UR6'], 110); await stage(id, 'impr'); await ps(id, 'impr', { UR6: 'a' }); await again(id, n); await h.must('surgery', 'surgSave', sess(id, n, ['LR6'], { ht: 'heal' })); await disch(id); await h.travel(120);
   await stage(id, 'deliv'); await m61(id, 'ts', { ts: { UR6: 'deliv', LR6: 'tryin' } }); const v = await book(id, n, 'tryin', day(4)); let r = await ps(id, 'deliv', { UR6: 'a' });
