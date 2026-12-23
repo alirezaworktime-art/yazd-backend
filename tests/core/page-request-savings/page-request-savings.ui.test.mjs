@@ -94,7 +94,7 @@ try {
     const id = await h.add('بیمار روی خط کند'); ok(await until(() => poke(p, id => queueItems.some(x => x.id === id), id), 14000), 'an answer that takes 5.5 s is used: the new patient is on the screen', { slow, live: await poke(p, () => $('rLive').textContent) });
     /* background work (a plan on its way, the images of an open sheet) does not wait for the whole slow poll */
     await p.unroute(h.url); await p.route(h.url, async r => { if (/"action":"queue"/.test(r.request().postData() || '')) await W(10000); await r.continue().catch(() => { }) }); await visit(id, 'بیمار روی خط کند', 60);
-    await until(() => poke(p, () => !!RQ.cur && RQ.cur.prio === 'poll' && Date.now() - RQ.cur.at < 1000)); const t = await poke(p, async id => { const t0 = Date.now(); await api('get', { id }, { prio: 'bg' }); return Date.now() - t0 }, id);
+    await until(() => poke(p, () => !!requestQueue.cur && requestQueue.cur.prio === 'poll' && Date.now() - requestQueue.cur.at < 1000)); const t = await poke(p, async id => { const t0 = Date.now(); await api('get', { id }, { prio: 'bg' }); return Date.now() - t0 }, id);
     ok(t < 6500, 'a background read behind a poll that hangs starts after 4 s at the latest', t);
     await c.close() }
 
