@@ -47,7 +47,9 @@ async function fx4InvVoid(db, req) {
     const { rf, short } = await refundCover(db, z.plan, Number(z.s) || 0);
     if (short) { FX7_X = null; return { ok: false, error: (rf ? 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به دریافتِ همین صورتحساب تکیه دارد؛ با ابطال، دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید.' : 'بستانکاری این بیمار به پرونده‌ی دیگری منتقل شده و به دریافتِ همین صورتحساب تکیه دارد؛ اول انتقال را برگردانید.') + ' چیزی تغییر نکرد.' }; } }
   const r = await finInvVoid(db, req); if (!r || !r.ok || !o) { FX7_X = null; return r; }
-  const now = nowIso(), u = await db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — صورتحساب باطل شد' WHERE substr(id, 1, ?) = ? AND st<>'del'`).bind(now, pre.length, pre).run();
+  const cash = (await db.prepare(`SELECT id, amount, at FROM pays WHERE substr(id, 1, ?) = ? AND kind='cash' AND st<>'del'`).bind(pre.length, pre).all()).results || [];
+  const now = nowIso(), u = (await db.batch([...cash.flatMap(p => closedCashOps(db, { [tehranDay(p.at)]: -(Number(p.amount) || 0) }, "EXISTS (SELECT 1 FROM pays WHERE id=? AND st<>'del')", p.id)),
+    db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — صورتحساب باطل شد' WHERE substr(id, 1, ?) = ? AND st<>'del'`).bind(now, pre.length, pre)])).pop();
   if (u.meta.changes) { await bump(db).run(); FIN_SYNC_AT = 0; FIN_FP = ''; }
   FX7_X = null; return Object.assign({}, r, { pays: u.meta.changes || 0 });
 }

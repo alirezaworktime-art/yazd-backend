@@ -8,14 +8,15 @@ async function expAdd(db, req, role) {
   { const set = await finSet(db); if (set.lockDay && e.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
   const pay = ['cash', 'card', 'bank'].includes(e.pay) ? e.pay : 'cash';
   if (role !== 'accountant') { const hd = await cashHold(db, e.day, pay === 'cash'); if (hd) return { ok: false, error: hd === e.day ? 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' : cashHeldMsg(e.day, hd, 'ثبت یا حذف هزینه‌ی') }; }
-  await db.prepare('INSERT INTO exp (id,day,cat,amount,pay,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,0)').bind(uuid(), e.day, EXP_CAT.includes(e.cat) ? e.cat : 'other', amount, pay, tcut(e.note, 300), tcut(req.by, 60), nowIso()).run();
+  await db.batch([...closedCashOps(db, pay === 'cash' ? { [e.day]: -amount } : {}), db.prepare('INSERT INTO exp (id,day,cat,amount,pay,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,0)').bind(uuid(), e.day, EXP_CAT.includes(e.cat) ? e.cat : 'other', amount, pay, tcut(e.note, 300), tcut(req.by, 60), nowIso())]);
   /* fa1 K: a cash expense on a day that was not closed moves the opening of the next closed day (the accountant only: others are refused above) */
   return { ok: true, carry: pay === 'cash' ? await cashCarry(db, e.day) : null };
 }
-async function expDel(db, req, role) { const row = await db.prepare('SELECT day, pay FROM exp WHERE id=?').bind(String(req.eid || '')).first();
+async function expDel(db, req, role) { const row = await db.prepare('SELECT day, pay, amount FROM exp WHERE id=?').bind(String(req.eid || '')).first();
   { const set = await finSet(db); if (row && set.lockDay && row.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
     if (row && role !== 'accountant') { const hd = await cashHold(db, row.day, row.pay === 'cash'); if (hd) return { ok: false, error: hd === row.day ? 'صندوق آن روز بسته شده است؛ ثبت یا حذف هزینه‌ی آن روز فقط با حسابدار ممکن است.' : cashHeldMsg(row.day, hd, 'ثبت یا حذف هزینه‌ی') }; } }
-  const r = await db.prepare('UPDATE exp SET del=1 WHERE id=? AND del=0').bind(String(req.eid || '')).run(); if (!r.meta.changes) return { ok: false, error: 'پیدا نشد.' };
+  const r = (await db.batch([...closedCashOps(db, row && row.pay === 'cash' ? { [row.day]: Number(row.amount) || 0 } : {}, 'EXISTS (SELECT 1 FROM exp WHERE id=? AND del=0)', String(req.eid || '')),
+    db.prepare('UPDATE exp SET del=1 WHERE id=? AND del=0').bind(String(req.eid || ''))])).pop(); if (!r.meta.changes) return { ok: false, error: 'پیدا نشد.' };
   return { ok: true, carry: row.pay === 'cash' ? await cashCarry(db, row.day) : null }; /* fa1 K */ }
 /* fa1 C: accountant vouchers on the cash account are cash of the box too (not the vouchers finSync writes from the pays / exp / refunds rows or from the close itself, not the opening balance).
    fa1 K: x = 1 a transfer out of the box (to the bank…), x = 2 a transfer into the box, 0 any other voucher; days from..to (both included) */
@@ -124,6 +125,11 @@ async function cashOlder(db, cashA, day) {
     db.prepare(`SELECT 1 x FROM exp WHERE del=0 AND pay='cash' AND day<? LIMIT 1`).bind(day), db.prepare(`SELECT 1 x FROM refunds WHERE st='paid' AND method='cash' AND paidAt<? LIMIT 1`).bind(a)]);
   return !!(p.results.length || e.results.length || r.results.length || (await cashAccs(db, cashA, '1900-01-01', addDays(-1, day))).length);
 }
+/* a cash record of a closed day that is added, changed, voided or deleted (payment, expense, refund, a deleted / restored file): the stored expected cash and
+   difference of that day move by the same amount and its count stays (it was counted), so ledger 1101 keeps = counted cash. sh = { day: cash in (+) / out (−) }.
+   The statements go before the write of the record in the same batch; when (SQL + its values) = this batch really writes it, so a repeated request moves
+   nothing. A row closed before fa1 K (no stored expected) is left alone. */
+const closedCashOps = (db, sh, when = '', ...v) => Object.keys(sh).filter(d => isDay(d) && sh[d]).map(d => db.prepare('UPDATE cash SET expected=expected+?, diff=counted-(expected+?) WHERE day=? AND expected IS NOT NULL' + (when ? ' AND ' + when : '')).bind(sh[d], sh[d], d, ...v));
 /* the carry-over of closed row nx when the close before it is (prevDay, prevCounted): null for a row closed before fa1 K */
 async function cashCarryCalc(db, cashA, nx, prevDay, prevCounted) {
   if (!nx || nx.expected == null || nx.opening == null) return null;
@@ -164,7 +170,9 @@ async function accReport(db, req, role) {
   const paid = {}, wait = {}; for (const p of pa.results) { if (p.st === 'ok') paid[p.plan] = (paid[p.plan] || 0) + (Number(p.amount) || 0); else if (p.kind === 'chq' && p.st === 'wait') wait[p.plan] = (wait[p.plan] || 0) + (Number(p.amount) || 0); }
   const { debt, cred } = await fx4Lists(db, role); /* fx4 */
   debt.sort((x, y) => y.rest - x.rest);
+  /* walk-in patients (no file, party «x:…») with an unpaid invoice: their open balance in the ledger, a list of its own (not in debt / debtSum) */
+  let walk = []; try { await finInit(db); await finSync(db); walk = (await db.prepare(`SELECT MAX(pname) name, SUM(dr)-SUM(cr) rest FROM fin_line WHERE live=1 AND acc='1106' AND party LIKE 'x:%' GROUP BY party HAVING SUM(dr)-SUM(cr)>0 ORDER BY rest DESC`).all()).results; } catch (e) { console.error('accReport walk', e && e.message); }
   const byPos = (await db.prepare(`SELECT COALESCE(pos,'') id, SUM(amount) s, COUNT(*) n FROM pays WHERE kind='card' AND st='ok' AND at>=? AND at<? GROUP BY COALESCE(pos,'') ORDER BY s DESC`).bind(a, b).all()).results;
-  return { ok: true, byPos, from, to, inc, exp, debt: debt.slice(0, 300), debtSum: debt.reduce((s, d) => s + d.rest, 0), cred: cred.slice(0, 300), credSum: cred.reduce((s, d) => s + d.credit, 0) };
+  return { ok: true, byPos, from, to, inc, exp, debt: debt.slice(0, 300), debtSum: debt.reduce((s, d) => s + d.rest, 0), cred: cred.slice(0, 300), credSum: cred.reduce((s, d) => s + d.credit, 0), walk: walk.slice(0, 300), walkSum: walk.reduce((s, d) => s + d.rest, 0) };
 }
 

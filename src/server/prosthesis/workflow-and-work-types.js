@@ -305,7 +305,7 @@ async function refundPay(db, req) {
   if (!x) return { ok: false, error: 'مورد استرداد پیدا نشد.' };
   if (x.st !== 'open') return { ok: true };
   const m = ['cash', 'card', 'bank'].includes(req.method) ? req.method : 'cash', now = nowIso();
-  await db.batch([db.prepare(`UPDATE refunds SET st='paid', paidAt=?, paidBy=?, method=?, upd=? WHERE id=? AND st='open'`).bind(now, tcut(req.by, 60), m, now, x.id), bump(db)]);
+  await db.batch([...closedCashOps(db, m === 'cash' ? { [tehranDay(now)]: -(Number(x.amount) || 0) } : {}, "EXISTS (SELECT 1 FROM refunds WHERE id=? AND st='open')", x.id), db.prepare(`UPDATE refunds SET st='paid', paidAt=?, paidBy=?, method=?, upd=? WHERE id=? AND st='open'`).bind(now, tcut(req.by, 60), m, now, x.id), bump(db)]);
   return { ok: true };
 }
 /* queueAdd — one definition with the patch layers pros2 (the base) and ex1 c) (surgery/103: a new treatment course — the new file remembers the old one and the old one

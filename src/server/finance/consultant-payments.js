@@ -71,8 +71,8 @@ async function payAdd(db, req) {
     else if (ex0 && payChqOther(ex0, p)) return { ok: false, error: PAY_CHQ_OTHER };
     /* the installment-cheque id changed shape (plan-due-amount, now a key with number and part): the same cheque already in the file under the other shape is a resend, not a second cheque */
     else if (!ex0 && p.kind === 'chq' && /^ic-/.test(id)) { const tw = await db.prepare("SELECT id FROM pays WHERE plan=? AND kind='chq' AND st<>'del' AND id LIKE 'ic-%' AND amount=? AND due=? AND no=? AND COALESCE(bank,'')=? AND COALESCE(part,'')=? ORDER BY at LIMIT 1").bind(o.id, p.amount, p.due, p.no, p.bank, p.part).first(); if (tw) return { ok: true, id: tw.id, dup: true }; } }
-  const [ins] = await db.batch([db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, o.id, o.name || '', p.kind, p.part, p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', at0 || now, p.by, p.note, now, p.pos), bump(db)]);
+  const ins = (await db.batch([bump(db), ...closedCashOps(db, p.kind === 'cash' ? { [tehranDay(at0 || now)]: p.amount } : {}, 'NOT EXISTS (SELECT 1 FROM pays WHERE id=?)', id), db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, o.id, o.name || '', p.kind, p.part, p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', at0 || now, p.by, p.note, now, p.pos)])).pop();
   if (!ins.meta.changes) { const ex = await db.prepare('SELECT plan, kind, no, bank, part FROM pays WHERE id=?').bind(id).first(); if (!ex || ex.plan !== o.id || ex.kind !== p.kind) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ دوباره ثبت کنید.' }; if (payChqOther(ex, p)) return { ok: false, error: PAY_CHQ_OTHER }; return { ok: true, id, dup: true }; }
   return { ok: true, id };
   })(Object.assign({}, req, { pay: q }));

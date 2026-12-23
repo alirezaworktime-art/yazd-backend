@@ -125,7 +125,8 @@ async function rcmJoint(db, req, role) {
 }
 /* the joint payments of a file (or one, jid) with the re-split question: when the first file's surgery part is no longer the one the split was last
    answered for, the first file's share would be min(whole, max(0, what it owed then + the change)); the difference to its share now is the move
-   (> 0: from the second file to the first). Asked only while every share is still live (received or a cheque in hand). */
+   (> 0: from the second file to the first). Asked only while every share is still live (received or a cheque in hand). A move to the first file is at most
+   what it still owes of its surgery part, a move from it at most what it holds beyond that part, and every move at most what the giving file still holds of this payment (rcmGive). */
 async function rcmJointList(db, plan, jid) {
   await rcmInit(db);
   const L = jid ? (await db.prepare('SELECT * FROM joint_pay WHERE jid=?').bind(jid).all()).results : (await db.prepare('SELECT * FROM joint_pay WHERE a=? OR b=? ORDER BY at').bind(plan, plan).all()).results;
@@ -136,12 +137,29 @@ async function rcmJointList(db, plan, jid) {
     const oa = await getRow(db, j.a), ob = await getRow(db, j.b); if (!oa || !ob) continue;
     const x = { jid: j.jid, a: j.a, b: j.b, an: oa.name || '', bn: ob.name || '', af: rcmFile(oa), bf: rcmFile(ob), total: Number(j.total) || 0, sa: Number(j.sa) || 0, at: j.at, by: j.by || '', live, log: parse(j.log, []) || [] };
     x.sb = x.total - x.sa;
-    if (live === x.total) { const s = await rcmSurgNeed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), move = ideal - x.sa;
+    if (live === x.total) { const s = await rcmSurgNeed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = ideal > x.sa ? Math.min(ideal - x.sa, s.owed) : Math.max(ideal - x.sa, Math.min(0, s.need - s.got));
       x.need = s.need; x.nack = Number(j.nack) || 0;
-      if (s.need !== x.nack && move !== 0) x.ask = { from: x.nack, to: s.need, move, sa: ideal, sb: x.total - ideal }; }
+      const move = s.need !== x.nack && d !== 0 ? Math.sign(d) * (await rcmGive(db, j.jid, d > 0 ? j.b : j.a, d > 0 ? 'b' : 'a', Math.abs(d))).amt : 0;
+      if (move !== 0) x.ask = { from: x.nack, to: s.need, move, sa: x.sa + move, sb: x.sb - move }; }
     out.push(x);
   }
   return out;
+}
+/* up to `want` toman that file `plan` can give out of its shares of a joint payment (side 'a' | 'b', with the earlier re-splits): received money first, at most
+   what is left of the file's received money after its refunds, then cheques still in hand; a part taken from a cheque keeps the cheque's status and follows
+   it (never booked as received while the cheque has not cleared) */
+async function rcmGive(db, jid, plan, side, want) {
+  const sum = async (t, st) => Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM ${t} WHERE plan=? AND st IN (${st})`).bind(plan).first()).s) || 0;
+  let ok = await sum('pays', "'ok'") - await sum('refunds', "'open','paid'"), left = Math.min(want, Math.max(0, ok + await sum('pays', "'wait'"))); ok = Math.max(0, ok);
+  const S = ((await db.prepare("SELECT * FROM pays WHERE id LIKE ? AND plan=? AND st IN ('ok','wait') ORDER BY id").bind('jt-' + jid + '-%', plan).all()).results || []).filter(x => String(x.id).endsWith(side));
+  const T = (await db.prepare("SELECT fol, amount, st FROM pays WHERE kind='tr' AND grp LIKE ? AND plan=? AND st IN ('ok','wait') ORDER BY at, id").bind('js-' + jid + '-%', plan).all()).results || [];
+  const src = [], of = (fol, st) => { let z = src.find(y => y.fol === fol); if (!z) src.push(z = { fol, st, amt: 0 }); return z; };
+  for (const x of S) of(x.kind === 'chq' ? x.grp || x.id : '', x.st).amt += Number(x.amount) || 0;
+  for (const t of T) { const x = t.fol && S.find(y => y.id === t.fol && y.grp); of(x ? x.grp : t.fol || '', t.st).amt += Number(t.amount) || 0; }
+  const ord = z => z.st === 'wait' ? 2 : z.fol ? 1 : 0; src.sort((x, y) => ord(x) - ord(y));
+  const parts = []; let amt = 0;
+  for (const z of src) { const q = Math.min(left, Math.max(0, z.amt), z.st === 'ok' ? ok : Infinity); if (q <= 0) continue; left -= q; amt += q; if (z.st === 'ok') ok -= q; parts.push({ amt: q, st: z.st, fol: z.fol }); }
+  return { amt, parts };
 }
 /* the answer to the re-split question: yes = the difference moves between the two files (two linked rows, today); no = the split stays */
 async function rcmResplit(db, req, role) {
@@ -152,21 +170,14 @@ async function rcmResplit(db, req, role) {
   const yes = !!req.yes, mv = P.ask.move;
   if (Number(req.move) !== mv) return { ok: false, error: 'مبلغ‌ها عوض شده است؛ پرونده را دوباره باز کنید. چیزی تغییر نکرد.' };
   const by = tcut(req.by, 60) || ((req._user && req._user.name) || ''), n = P.log.length + 1, now = nowIso();
+  const G = yes ? await rcmGive(db, jid, mv > 0 ? P.b : P.a, mv > 0 ? 'b' : 'a', Math.abs(mv)) : null;
+  if (G && G.amt !== Math.abs(mv)) return { ok: false, error: 'پرونده‌ای که این مبلغ از آن کم می‌شود دیگر این پول را ندارد؛ استرداد و انتقال آن را بررسی کنید و پرونده را دوباره باز کنید. چیزی تغییر نکرد.' };
   const log = P.log.concat([{ at: now, by, role, from: P.ask.from, to: P.ask.to, move: yes ? mv : 0, yes: yes ? 1 : 0 }]).slice(-30);
   const u = await db.prepare('UPDATE joint_pay SET sa=?, nack=?, log=? WHERE jid=? AND sa=? AND nack=?').bind(yes ? P.ask.sa : P.sa, P.ask.to, JSON.stringify(log), jid, P.sa, P.nack).run();
   if (!u.meta.changes) return { ok: false, error: 'همین پرسش هم‌زمان جواب داده شد؛ پرونده را دوباره باز کنید.' };
   const oa = await getRow(db, P.a), ob = await getRow(db, P.b), ch = 'پارت جراحی «' + (oa.name || '') + '» از ' + ux2N(P.ask.from) + ' به ' + ux2N(P.ask.to) + ' تومان';
-  if (yes) { /* the moved amount is taken from the giving file's shares of this payment: received money first, then cheques still in hand; a part
-       taken from a cheque keeps the cheque's status and follows it (never booked as received while the cheque has not cleared) */
-    const give = mv > 0 ? ob : oa, side = mv > 0 ? 'b' : 'a', S = ((await db.prepare("SELECT * FROM pays WHERE id LIKE ? AND st IN ('ok','wait') ORDER BY id").bind('jt-' + jid + '-%').all()).results || []).filter(x => x.plan === give.id && String(x.id).endsWith(side));
-    const prev = ((await db.prepare("SELECT fol, amount FROM pays WHERE kind='tr' AND grp LIKE ? AND plan=? AND amount<0 AND st<>'del'").bind('js-' + jid + '-%', give.id).all()).results || []);
-    const usedOf = r0 => -prev.filter(t => t.fol && (t.fol === r0.grp || t.fol === r0.id)).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    S.sort((x, y) => (x.st === 'ok' && x.kind !== 'chq' ? 0 : x.st === 'ok' ? 1 : 2) - (y.st === 'ok' && y.kind !== 'chq' ? 0 : y.st === 'ok' ? 1 : 2));
-    let left = Math.abs(mv), prevOk = -prev.filter(t => !t.fol).reduce((s, t) => s + (Number(t.amount) || 0), 0); const parts = [], okA = { amt: 0, st: 'ok', fol: '' };
-    for (const x of S) { if (left <= 0) break; let room = Math.max(0, (Number(x.amount) || 0) - (x.kind === 'chq' ? usedOf(x) : 0)); if (x.kind !== 'chq' && x.st === 'ok') { const u = Math.min(room, prevOk); room -= u; prevOk -= u; } const q = Math.min(left, room); if (q <= 0) continue; left -= q;
-      if (x.kind === 'chq') parts.push({ amt: q, st: x.st, fol: x.grp || x.id }); else okA.amt += q; }
-    if (left > 0) okA.amt += left; if (okA.amt > 0) parts.unshift(okA);
-    const r = await moveMoney(db, { id: 'js-' + jid + '-' + n, from: give, to: mv > 0 ? oa : ob, amt: Math.abs(mv), parts, by, role, label: 'تقسیم دوباره‌ی پرداخت مشترک', why: ch });
+  if (yes) {
+    const r = await moveMoney(db, { id: 'js-' + jid + '-' + n, from: mv > 0 ? ob : oa, to: mv > 0 ? oa : ob, amt: Math.abs(mv), parts: G.parts, by, role, label: 'تقسیم دوباره‌ی پرداخت مشترک', why: ch });
     return { ok: true, moved: mv, sa: P.ask.sa, sb: P.ask.sb, id: r.id }; }
   await db.batch([rcmEv(db, P.a, by, role, 'تقسیم دوباره‌ی پرداخت مشترک انجام نشد', ch + '؛ سهم‌ها همان ماند'), rcmEv(db, P.b, by, role, 'تقسیم دوباره‌ی پرداخت مشترک انجام نشد', ch + '؛ سهم‌ها همان ماند'), bump(db)]);
   return { ok: true, moved: 0 };
