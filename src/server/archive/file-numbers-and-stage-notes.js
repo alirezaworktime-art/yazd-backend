@@ -46,8 +46,9 @@ async function fxFile(db, req, role) {
   if (!FX_FILE_RE.test(f)) return { ok: false, error: 'شماره پرونده را درست بنویسید (حداکثر ۲۰ حرف؛ عدد، حرف، / یا -).' };
   const ex = await fxFileUsed(db, f, o.id); if (ex) return { ok: false, error: 'شماره پرونده‌ی ' + f + ' قبلاً به «' + (ex.name || 'بیمار دیگر') + '» داده شده است.' };
   const d = parse(o.data, {}) || {}; d.h = d.h || {}; const old = d.h.file ? String(d.h.file) : '';
-  if (old === f) return { ok: true, file: f, old };
-  d.h.file = f;
+  const paper = d.h.arc && d.h.pfile; /* the paper number and the site number are one number */
+  if (old === f && !(paper && String(d.h.pfile) !== f)) return { ok: true, file: f, old };
+  d.h.file = f; if (paper) d.h.pfile = f;
   const ops = [db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id), bump(db)];
   if (/^\d{1,7}$/.test(f) && Number(f) > await fxMaxNo(db)) ops.push(kvSet(db, 'xl:fileno', f));
   await db.batch(ops);

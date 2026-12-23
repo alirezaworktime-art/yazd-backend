@@ -138,23 +138,22 @@ function cleanPatient(p) { p = p || {}; return { name: tcut(p.name, 200), nid: t
 /* perf1: FNV-1a hash of a role's queue */
 const qHash = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + t.length.toString(36); };
 /* queue: one definition = base + the old layers fix7a (plans/064: tick first, R8 note last), fix6a (prosthesis/056: «سفارش لاب ثبت نشده»)
-   and fix6b (finance/057 A4: version tag _v), applied in their old order. The «same» answers skip every added part after the tick, as before. */
-async function queue(db, ver, role, qh) {
+   and fix6b (finance/057 A4: version tag _v), applied in their old order. The «same» answer skips every added part after the tick, as before.
+   The version carries the Tehran day: the lists are the day's, so the first poll after midnight is never «same». */
+async function queue(db, ver, role) {
   try { await fx7aTick(db); } catch (e) { console.error('fx7a tick', e && e.message); } /* fix7a */
   try { await a2ReconfFill(db); } catch (e) { console.error('a2 reconf', e && e.message); } /* audit2 #33 */
-  const v = (await kvGet(db, 'qver')) || '0', sv = (await kvGet(db, 'sver')) || '0';
+  const td = tehranDay(), v = ((await kvGet(db, 'qver')) || '0') + '.' + td, sv = (await kvGet(db, 'sver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v, sv };
-  const td = tehranDay(), ck = role + '|' + v + '|' + td, hit = Q_CACHE.get(ck);
+  const ck = role + '|' + v, hit = Q_CACHE.get(ck);
   let r;
-  if (hit && Date.now() - hit.t < 20000) { if (qh && hit.r.qh === qh) return { ok: true, same: true, ver: v, sv, qh }; r = hit.r; }
+  if (hit && Date.now() - hit.t < 20000) r = hit.r;
   else {
     const r0 = await queue0(db, v, sv, role, td);
     if (role === 'staff' || role === 'surgery') { try { r0.pref = await l3Prefs(db, td); } catch (e) { r0.pref = []; } }
     if (role === 'staff') { try { r0.psess = await l5Today(db, td); } catch (e) { r0.psess = []; } }
-    r0.qh = qHash(JSON.stringify(r0)); /* perf1 */
     if (Q_CACHE.size > 30) Q_CACHE.clear();
     Q_CACHE.set(ck, { t: Date.now(), r: r0 });
-    if (qh && r0.qh === qh) return { ok: true, same: true, ver: v, sv, qh };
     r = r0;
   }
   /* fix6a: prosthesis at «لابراتوار» with no lab order (surgery: without phone) */
@@ -167,6 +166,14 @@ async function queue(db, ver, role, qh) {
         const m = {}; b.results.forEach(x => m[x.id] = (x.n || '') + (x.w ? ' (' + x.w + ')' : '')); r.items.forEach(x => { if (m[x.id]) x.back = m[x.id]; else delete x.back; }); } }
   } catch (e) { console.error('fx7a back', e && e.message); }
   return r;
+}
+/* perf1: the version moves with every write in the clinic. When nothing this role is shown changed, the page gets the short «same» answer with the new
+   version instead of all its rows. Called on the finished answer (after fx4Post), so the hash covers everything the page shows, and the day.
+   req.qhash = the hash of what the page shows; a page from before this sends qh (it does not take the new version over) and gets the full answer. */
+function queueReply(r, qhash) {
+  if (!r || r.ok === false || r.same) return r;
+  const qh = qHash(JSON.stringify(Object.assign({}, r, { ver: String(r.ver).split('.')[1], sv: '' })));
+  return qhash && qhash === qh ? { ok: true, same: true, ver: r.ver, sv: r.sv, qh } : Object.assign({}, r, { qh });
 }
 const Q_CACHE = new Map(), S_CACHE = { t: 0, r: null };
 async function queue0__0(db, v, sv, role, td) {
@@ -205,7 +212,7 @@ async function queue0__0(db, v, sv, role, td) {
     extra.tasks = t.results.filter(x => role === 'consultant' ? CONS_KINDS[x.kind] : true);
   }
   if (role === 'staff' || role === 'surgery' || role === 'manager') {
-    const a = await db.prepare(`SELECT * FROM appts WHERE day>=? AND day<=? AND st<>'cancel' ORDER BY day, time`).bind(td, addDays(1)).all();
+    const a = await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE day>=? AND day<=? AND st<>'cancel' ORDER BY day, time`).bind(td, addDays(1)).all();
     if (role === 'manager') a.results.forEach(x => { x.phone = ''; });
     extra.appts = role === 'surgery' ? a.results.filter(x => x.day === td && x.kind !== 'visit' && x.kind !== 'other' && ap1DocSees(x)) : a.results;
   }
@@ -228,7 +235,7 @@ async function queue0__0(db, v, sv, role, td) {
   }
   if (role === 'staff') {
     try { extra.fnext = await fxNextNo(db); } catch (e) { extra.fnext = ''; } /* fx1 */
-    extra.past = (await db.prepare(`SELECT * FROM appts WHERE st='set' AND day<? AND day>=? AND time<>'' ORDER BY day, time`).bind(td, addDays(-30)).all()).results;
+    extra.past = (await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE st='set' AND day<? AND day>=? AND time<>'' ORDER BY day, time`).bind(td, addDays(-30)).all()).results;
     extra.pidle = await pr2Idle(db, td);
     extra.labLate = (await db.prepare(`SELECT l.id, l.plan, l.name, l.st, l.due FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.st IN ('new','recv','making','redo') AND l.due<>'' AND l.due<? AND NOT (p.pros IS NOT NULL AND json_valid(p.pros) AND COALESCE(json_extract(p.pros,'$.stage'),'') IN ('pause','fail')) ORDER BY l.due`).bind(td).all()).results;
     const sa = (extra.appts || []).filter(a => a.plan && SURG_AK.includes(a.kind) && a.st === 'set'); const sids = [...new Set(sa.map(a => a.plan))];
@@ -246,7 +253,7 @@ async function queue0__0(db, v, sv, role, td) {
 /* R10: automatic appointments without an hour whose day passed are listed with the unresolved past visits */
 async function queue0__1(db, v, sv, role, td) {
   const r = await queue0__0.apply(this, arguments);
-  if (role === 'staff' && r && Array.isArray(r.past)) { try { const add = (await db.prepare("SELECT * FROM appts WHERE st='set' AND day<? AND day>=? AND COALESCE(time,'')='' ORDER BY day LIMIT 300").bind(td, addDays(-30)).all()).results; const have = new Set(r.past.map(a => a.id)); r.past = r.past.concat(add.filter(a => !have.has(a.id))); } catch (e) { console.error('fix7b past', e && e.message); } }
+  if (role === 'staff' && r && Array.isArray(r.past)) { try { const add = (await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE st='set' AND day<? AND day>=? AND COALESCE(time,'')='' ORDER BY day LIMIT 300`).bind(td, addDays(-30)).all()).results; const have = new Set(r.past.map(a => a.id)); r.past = r.past.concat(add.filter(a => !have.has(a.id))); } catch (e) { console.error('fix7b past', e && e.message); } }
   return r;
 }
 /* queue0 layer 2: pl9 (was finance/097-pl9-reception-sees-who-still-owes.js) */
@@ -349,7 +356,7 @@ async function queue0__11(db, v, sv, role, td) {
   const r = await queue0__10.apply(this, arguments);
   if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
     const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
-    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].slice(0, 600).forEach(add);
+    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
     const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = TD2_BC[role] || {};
     if (C.v !== key) TD2_BC[role] = { v: key, m: await rcmBalMap(db, ids) };
     r.rcmBal = TD2_BC[role].m;
@@ -363,7 +370,7 @@ async function queue0(db, v, sv, role, td) {
   return r; }
 async function list(db, role) {
   /* perf2 */ const k0 = ((await kvGet(db, 'qver')) || '') + '|' + JSON.stringify(await db.prepare('SELECT COUNT(*) n, MAX(updatedAt) u FROM plans').first());
-  if (!(PERF2_LIST.r && PERF2_LIST.k === k0 && Date.now() - PERF2_LIST.t < 30000)) PERF2_LIST = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${COLS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans ORDER BY updatedAt DESC`).all()).results };
+  if (!(PERF2_LIST.r && PERF2_LIST.k === k0 && Date.now() - PERF2_LIST.t < 30000)) PERF2_LIST = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${COLS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans WHERE typeof(id)<>'' ORDER BY +updatedAt DESC, rowid DESC`).all()).results };
   const results = PERF2_LIST.r.map(r => Object.assign({}, r)); /* fx1 */
   if (role === 'surgery') results.forEach(r => { r.total = 0; });
   if (role === 'manager') results.forEach(r => { r.nid = ''; });
@@ -392,7 +399,7 @@ async function get0(db, id) {
   if (!o) return { ok: false, error: 'این فرم پیدا نشد.' };
   const [t, py, lb, ap] = await db.batch([db.prepare('SELECT id, kind, due, done, doneAt, note, info FROM tasks WHERE plan=? ORDER BY due').bind(o.id),
     db.prepare('SELECT * FROM pays WHERE plan=? ORDER BY at').bind(o.id), db.prepare('SELECT * FROM labs WHERE plan=? ORDER BY created').bind(o.id),
-    db.prepare('SELECT * FROM appts WHERE plan=? ORDER BY day, time').bind(o.id)]);
+    db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE plan=? ORDER BY day, time`).bind(o.id)]);
   const fl = await db.prepare('SELECT id, kind, name, mime, size, thumb, note, at, by FROM files WHERE plan=? AND del=0 ORDER BY at').bind(o.id).all();
   const rf = await db.prepare('SELECT * FROM refunds WHERE plan=? ORDER BY at').bind(o.id).all();
   await fxInit(db); const fxn = await fxNotes(db, o.id), fxs = fxStage(o, t.results); /* fx1 */

@@ -27,7 +27,9 @@ async function paySet(db, req, role) {
   if (row.st === 'del') return { ok: false, error: 'این پرداخت قبلاً حذف شده است.' };
   { const set = await finSet(db); if (set.lockDay && tehranDay(row.at) <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
   if (role !== 'accountant') { const d0 = tehranDay(row.at), hd = await cashHold(db, d0, row.kind === 'cash'); if (hd) return { ok: false, error: hd === d0 ? 'صندوق آن روز بسته شده است؛ تغییر یا حذف این پرداخت فقط با حسابدار ممکن است.' : cashHeldMsg(d0, hd, 'تغییر یا حذف پرداخت') }; } /* fa1 K: also a day before a closed day that carries it */
-  const r = await db.prepare('UPDATE pays SET st=?, upd=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
+  await payFixInit(db); const cday = row.kind !== 'chq' ? '' : row.st === st ? chqStDay(row) : tehranDay(); /* the same status again does not move the day of a cashed cheque */
+  const r = (await db.batch([...closedCashOps(db, row.kind === 'cash' && st === 'del' ? { [tehranDay(row.at)]: -(Number(row.amount) || 0) } : {}, "EXISTS (SELECT 1 FROM pays WHERE id=? AND COALESCE(st,'')<>'del')", row.id),
+    db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), cday, tcut(req.note, 300), tcut(req.note, 300), row.id)])).pop();
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
   if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
   await bump(db).run();

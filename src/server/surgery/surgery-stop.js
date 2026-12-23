@@ -4,11 +4,12 @@
 async function surgStop(db, req) {
   /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
   const o1 = await getRow(db, req.id); req._ex1owe = 0;
-  if (o1 && o1.queue === 'surgpart') { const owe = await ex1Owe(db, o1, r => { const sg = parse(r.surg, null) || {}; const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); return Object.assign({}, r, { surg: JSON.stringify(sg), queue: 'surgdone' }); });
+  if (o1 && o1.queue === 'surgpart') { const s1 = parse(o1.surg, null) || {}; { const ac = Number(s1.actual), pl = Number(s1.planned); s1.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); s1.finished = true; s1.finishedAt = nowIso(); /* as the stop writes it: «سایر خدمات» is inside «actual» then (td2OthOpen) */ await fitSurgeryDiscount(db, o1, s1); }
+    const owe = await ex1Owe(db, o1, r => Object.assign({}, r, { surg: JSON.stringify(s1), queue: 'surgdone' }));
     if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
   /* fix7b A3 */
   const id = String(req.id || ''), o7 = await getRow(db, id), stash = o7 && o7.queue === 'surgpart' ? await fx7bStash(db, o7) : null;
-  let r; try {
+  let r, cdFit = null; try {
     /* flow4 (the base) */
     base: {
       const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break base; }
@@ -17,9 +18,11 @@ async function surgStop(db, req) {
       const fin0 = String(sg.finishedAt || ''); /* audit2 review: only this run's sessions count for sgRemoved */
       sg.finished = true; sg.finishedAt = now; sg.stopped = { at: now, by, note: tcut(req.note, 300) || 'بیمار جلسه‌های بعد را ادامه نداد' };
       const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0);
+      const cd = cdFit = await fitSurgeryDiscount(db, o, sg); /* «نقد جراحی با تخفیف» given before the stop: of the work done */
       const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
       const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
         db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
+      if (cd) ops.push(db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, by, req._role || '', 'm52SurgDisc', 'fin', 'تخفیف نقدی پارت جراحی به اندازه‌ی کار انجام‌شده شد', 'از ' + cd.was + ' به ' + cd.amt + ' تومان (جراحی ناتمام بسته شد)'));
       const gone = sgRemoved(sg, fin0); let prW = null; /* audit2 #20: an implant removed on a surgery day is not a prosthesis abutment */
       if (!o.pros && gone.kept.length) { prW = pr2Init(o, null, addMonths(4), by, 'جراحی ناتمام بسته شد؛ دوره‌ی جوش خوردن ایمپلنت');
         /* audit2 #35: the implants were already uncovered (a done uncovering visit while the surgery was open): the prosthesis starts at the impression,
@@ -39,12 +42,16 @@ async function surgStop(db, req) {
     }
   } catch (e) { if (stash) await fx7bUnstash(db, id, stash, false); throw e; }
   if (stash) await fx7bUnstash(db, id, stash, !!(r && r.ok !== false));
+  if (r && r.ok) await p5KeepBooking(db, id, req.by).catch(e => console.error('p5 stop', e && e.message)); /* the booking tasks were closed: a removed implant still waits for its re-implant */
   /* R2: an open refund is netted against the extra surgery cost */
   if (r && r.ok) { try { const n = await fx7NetPlan(db, req.id, req.by || 'سیستم', 'staff'); if (n.used) { r.settle = n.settle; r.fx7net = n.used; } } catch (e) { console.error('fix7d net', e && e.message); } }
   /* ex1: the balance is waived or a «collect» task is left */
   if (r && r.ok && req._ex1owe) await ex1Apply(db, o1, req, 'ادامه ندادن جراحی').catch(e => console.error('ex1 apply', e && e.message));
   /* m53a (3): the held impression task comes back */
   try { if (r && r.ok && req && req.id) await m53Release(db, String(req.id)); } catch (e) { console.error('m53a stop', e && e.message); }
+  /* an All on X «لانگ» is charged whole: what its placed bases did not bill goes on today's automatic invoice */
+  if (r && r.ok) try { const S = ((parse((await getRow(db, id)).surg, {}) || {}).sessions || []); if (S.some(x => td2On((((x && x.s) || {}).aox || {}).isel).includes('t:long'))) await xlAuto(db, id, tehranDay(), req.by); } catch (e) { console.error('long stop', e && e.message); }
+  if (r && r.ok && cdFit) { const w = await cashDiscountInvoices(db, id, tcut(req.by, 60), req._role || ''); if (w) r.warn = w; }
   return r;
 }
 /* ===== hist: recorded patient history (events) + full undo ===== */
@@ -175,14 +182,15 @@ async function events(db, req, role) { const r = await events__0.apply(this, arg
   return r; }
 /* snapshot around a mutation, so it can be undone as a whole */
 async function evSnap(db, plan) {
-  const [o, t, a, l] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan)]);
+  const [o, t, a, l, h] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan), db.prepare('SELECT v FROM kv WHERE k=?').bind('m53impr:' + plan)]);
   const pr = o.results[0] ? parse(o.results[0].pros, null) : null, o0 = o.results[0], sg = o0 ? parse(o0.surg, null) || {} : null;
   /* audit2 #15: the plan's place (queue, surgAt and the two surg keys fx5SurgCancel changes), so an undo puts the patient back where he was */
   const q = o0 ? JSON.stringify([o0.queue || '', o0.surgAt || '', sg.fx7back === undefined ? null : sg.fx7back, sg.finished === undefined ? null : sg.finished]) : '';
-  return { q, pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
+  return { q, held: (h.results[0] || {}).v || '', pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
 }
 function evDiffSnap(b, a) {
   const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {}, q: b.q !== undefined && a.q !== undefined && b.q !== a.q ? b.q : undefined };
+  if (b.held !== undefined && b.held !== a.held) { u.held = b.held; u.held1 = a.held; } /* the held impression (plans/patient-flow-gaps.js) */
   if (u.q !== undefined) u.q1 = a.q; /* audit2 review: the place right after the change — an undo restores it only while it is still so */
   for (const k in b.labd || {}) if (a.labd && k in a.labd && b.labd[k] !== a.labd[k]) u.labd[k] = b.labd[k];
   for (const k in b.tasks) if (k in a.tasks && (b.tasks[k][0] !== a.tasks[k][0])) u.tasks[k] = b.tasks[k];
@@ -190,11 +198,13 @@ function evDiffSnap(b, a) {
   for (const k in b.labs) if (k in a.labs && b.labs[k] !== a.labs[k]) u.labs[k] = b.labs[k];
   return u;
 }
-async function apptSet2(db, req) {
+/* also: what follows the change (e.g. the uncovered teeth) — inside the snapshot, so an undo puts it back too */
+async function apptSet2(db, req, also) {
   if (req.sms) return apptSet0(db, req);
   const a0 = await db.prepare('SELECT plan FROM appts WHERE id=?').bind(String(req.aid || '')).first();
   const before = a0 && a0.plan ? await evSnap(db, a0.plan) : null;
   const out = await apptSet0(db, req);
+  if (also && out && out.ok !== false) await also();
   if (out && out.ok && before) { const after = await evSnap(db, a0.plan); out._undo = Object.assign(evDiffSnap(before, after), { plan: a0.plan }); }
   return out;
 }
@@ -213,10 +223,12 @@ async function evUndo(db, req) {
   /* audit2 review: the «returned to booking» line written inside the same change (fx5SurgCancel) is undone with it */
   if (typeof u.q === 'string' && u.q) ops.push(db.prepare("UPDATE events SET undone=1 WHERE plan=? AND kind='fx5sc' AND undone=0 AND at>=? AND at<=?").bind(u.plan, new Date(Date.parse(e.at) - 5000).toISOString(), e.at));
   ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(e.id), bump(db), lbump(db));
-  await db.batch(ops);
+  await db.batch(ops); await uncUndoBill(db, u.plan, ops, req.by);
   return { ok: true, title: e.title, id: u.plan };
 }
 const EV_QMOVED = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
+/* an undone uncovering is not paid: its share record went with it (evUndoOps), and that day's automatic invoice is made again */
+async function uncUndoBill(db, plan, ops, by) { if (ops.uncDay) try { await xlAuto(db, plan, ops.uncDay, tcut(by, 60)); } catch (e) { console.error('undo uncovery share', e && e.message); } }
 /* the statements that put back what a snapshot diff (evDiffSnap) recorded; at = when the change was made */
 async function evUndoOps(db, u, by, at) {
   const ops = [];
@@ -226,7 +238,10 @@ async function evUndoOps(db, u, by, at) {
   for (const id in u.appts || {}) ops.push(db.prepare('UPDATE appts SET st=? WHERE id=?').bind(u.appts[id], id));
   for (const id in u.labs || {}) ops.push(db.prepare('UPDATE labs SET st=?, upd=? WHERE id=?').bind(u.labs[id], nowIso(), id));
   for (const id in u.labd || {}) ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(u.labd[id], id));
+  if (typeof u.held === 'string' && ((await kvGet(db, 'm53impr:' + u.plan)) || '') === u.held1) ops.push(u.held ? kvSet(db, 'm53impr:' + u.plan, u.held) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + u.plan));
   if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); const cur = o ? parse(o.pros, null) : null, pb = u.pros ? parse(u.pros, null) : null;
+    for (const k of Object.keys((cur && cur.unc) || {})) { const x = cur.unc[k] || {}; if (!x.at || ((pb && pb.unc && pb.unc[k]) || {}).at === x.at) continue;
+      await uncRecInit(db); ops.uncDay = tehranDay(x.at); ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND at>=?').bind(u.plan, k, x.at)); }
     if (pb && o) { pb.log = ((cur && cur.log) || []).concat([{ k: pb.stage, at: nowIso(), by: tcut(by, 60), note: 'برگردانده شد' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pb), u.plan)); }
     else if (!pb && o) ops.push(db.prepare('UPDATE plans SET pros=NULL WHERE id=?').bind(u.plan)); }
   else if (u.stage !== undefined && u.stage !== null) { const o = await getRow(db, u.plan); const pr = o ? parse(o.pros, null) : null; if (pr) { pr.log = (pr.log || []).filter(x => !(x.k === pr.stage && Date.parse(x.at) >= Date.parse(at) - 5000)); pr.stage = u.stage; pr.at = nowIso(); pr.log.push({ k: u.stage, at: pr.at, by: tcut(by, 60), note: 'برگردانده شد' }); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), u.plan)); } }

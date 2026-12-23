@@ -46,11 +46,11 @@ async function l5Price(db, l, d, acct, A) {
   return { lines: [{ t: it.n + (it.v ? ' (' + it.v + ')' : ''), q, u: it.u, p: Number(it.p), b: Number(it.b || 0), amt }], plist: pl.name };
 }
 /* layers: lab6 (the lab5 body was replaced at import, before any call): moein rows are made by l6Make (lab/036) */
-async function l5InvMake(db, lid, by, force) {
+async function l5InvMake(db, lid, by, force, old) {
   await l6Init(db);
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const d = parse(l.data, {}) || {}; if (d.del) return { ok: false, error: 'این سفارش حذف شده است.' };
-  return l6Make(db, l, d, by, force);
+  return l6Make(db, l, d, by, force, old);
 }
 function l5Row(r, steps) {
   const h = (parse(r.pdata, {}) || {}).h || {}, d = parse(r.data, {}) || {}, S = steps || [];
@@ -73,8 +73,8 @@ async function l5List(db, req) {
   if (V[v]) W.push(V[v]);
   const q = tcut(String(req.q || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/^#/, '').trim(), 60);
   if (q) { if (/^\d+$/.test(q)) { W.push('(l.no=? OR l.name LIKE ?)'); B.push(Number(q), '%' + q + '%'); } else { W.push("(l.name LIKE ? OR json_extract(l.data,'$.doc') LIKE ? OR json_extract(l.data,'$.clinic') LIKE ?)"); B.push('%' + q + '%', '%' + q + '%', '%' + q + '%'); } }
-  if (isDay(req.from)) { W.push('l.created>=?'); B.push(req.from + 'T00:00:00'); }
-  if (isDay(req.to)) { W.push('l.created<?'); B.push(addDaysTo(req.to, 1) + 'T00:00:00'); }
+  if (isDay(req.from)) { W.push('l.created>=?'); B.push(tehStart(req.from)); }
+  if (isDay(req.to)) { W.push('l.created<?'); B.push(tehStart(addDaysTo(req.to, 1))); }
   if (req.acct) { W.push("json_extract(l.data,'$.acct')=?"); B.push(String(req.acct)); }
   if (req.wt) { W.push("CAST(json_extract(l.data,'$.wtid') AS INTEGER)=?"); B.push(Number(req.wt)); }
   if (req.st && LAB_ST.includes(req.st)) { W.push('l.st=?'); B.push(req.st); }
@@ -109,13 +109,15 @@ async function l5Edit(db, req, me) {
   if (x.note !== undefined) set('note', tcut(x.note, 1000), 'توضیح');
   if (x.doc !== undefined) set('doc', tcut(x.doc, 80), 'پزشک');
   if (x.prio !== undefined) set('prio', x.prio === 'urgent' ? 'urgent' : '', 'اولویت');
-  if (x.wtid !== undefined && Number(x.wtid)) { const w = (await l2Defs(db)).wts.find(w => w.id === Number(x.wtid)); if (w && w.id !== Number(d.wtid)) { ch.push({ k: 'wt', l: 'نوع کار', o: d.wt || '', n: w.name }); d.wtid = w.id; d.wt = w.name; } }
+  if (x.wtid !== undefined && Number(x.wtid)) { const w = (await l2Defs(db)).wts.find(w => w.id === Number(x.wtid)); if (w && w.id !== Number(d.wtid)) { const P = Array.isArray(d.parts) ? d.parts : [];
+    if (new Set(P.map(p => Number(p.wtid))).size > 1) return { ok: false, error: 'بخش‌های این سفارش نوع کار متفاوت دارند؛ نوع کار آن از این‌جا عوض نمی‌شود.' };
+    ch.push({ k: 'wt', l: 'نوع کار', o: d.wt || '', n: w.name }); P.forEach(p => { p.wtid = w.id; p.wt = w.name; }); d.wtid = w.id; d.wt = P.length ? P.map(p => p.wt).join(' + ') : w.name; } }
   if (!ch.length) return { ok: true, same: true };
   d.edits = (Number(d.edits) || 0) + 1; d.editLog = (d.editLog || []).concat([{ at: now, by: tcut(me.name, 60), ch }]).slice(-30);
   const log = parse(l.log, []) || []; log.push({ st: '', at: now, by: tcut(me.name, 60), note: 'ویرایش سفارش: ' + ch.map(c => c.l + ' «' + (c.o || '—') + '» ← «' + (c.n || '—') + '»').join('، '), lab: 1 });
   await db.batch([db.prepare('UPDATE labs SET name=?, due=?, data=?, log=?, upd=? WHERE id=?').bind(name, due, JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db)]);
-  const inv = await db.prepare(`SELECT id FROM lab_inv WHERE lab=? AND st='open'`).bind(l.id).first(); if (inv && ch.some(c => ['acct', 'teeth', 'wt', 'pon'].includes(c.k))) await l5InvMake(db, l.id, me.name, (me.sup && ch.some(c => ['acct', 'wt'].includes(c.k))) ? true : 'keep');
-  return { ok: true, ch };
+  let r = null; const inv = await db.prepare(`SELECT id FROM lab_inv WHERE lab=? AND st='open'`).bind(l.id).first(); if (inv && ch.some(c => ['acct', 'teeth', 'wt', 'pon'].includes(c.k))) r = await l5InvMake(db, l.id, me.name, (me.sup && ch.some(c => ['acct', 'wt'].includes(c.k))) ? 'list' : 'keep', parse(l.data, {}) || {});
+  return Object.assign({ ok: true, ch }, r && r.warn ? { warn: r.warn } : {});
 }
 async function l5Ledger(db, req) {
   const acct = String(req.acct || ''), from = isDay(req.from) ? req.from : '', to = isDay(req.to) ? req.to : '';
@@ -135,7 +137,7 @@ async function l5Balances(db) {
 }
 async function l5Report(db, req) {
   await l5Backfill(db);
-  const from = isDay(req.from) ? req.from : addDaysTo(tehranDay(), -30), to = isDay(req.to) ? req.to : tehranDay(), F = from + 'T00:00:00', T = addDaysTo(to, 1) + 'T00:00:00';
+  const from = isDay(req.from) ? req.from : addDaysTo(tehranDay(), -30), to = isDay(req.to) ? req.to : tehranDay(), F = tehStart(from), T = tehStart(addDaysTo(to, 1));
   const labs = (await db.prepare('SELECT * FROM labs WHERE created>=? AND created<?').bind(F, T).all()).results.map(l => Object.assign(l, { d: parse(l.data, {}) || {} }));
   const S = await l5Set(db), A = await l5Accts(db), an = Object.fromEntries(A.map(a => [a.id, a.name]));
   const inc = (m, k, f) => { m[k] = m[k] || { k, n: 0, units: 0, late: 0, redo: 0, amt: 0 }; f(m[k]); };

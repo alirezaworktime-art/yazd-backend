@@ -18,6 +18,7 @@
 //    scrolled half out of its sheet keeps the button in its visible part; the RTL scrollbar stays free; a box hidden while listening
 //    stops listening; Alt+M toggles; an error stays while the model downloads in the background; dark red button contrast >= 3.
 // Run: WORKER=<bundle> node voice-to-text.test.mjs   (node scripts/run-test.mjs tests/plans/voice-to-text/voice-to-text.test.mjs)
+import { freePort } from '../../harness/free-port.mjs';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
@@ -61,7 +62,7 @@ try {
     ok(/trap 'rm -rf "\$NEW"' EXIT/.test(fs.readFileSync(INST, 'utf8')), 'stt-install: a half-built copy is always removed (trap)'); }
   // ---------- 2) the real Yazd host
   fs.copyFileSync(process.env.WORKER, path.join(app, 'worker.js'));
-  const port = 21000 + Math.floor(Math.random() * 2000), db = path.join(dir, 'd.db'), url = `http://127.0.0.1:${port}/`;
+  const port = await freePort(), db = path.join(dir, 'd.db'), url = `http://127.0.0.1:${port}/`;
   srv = spawn(process.execPath, ['--no-warnings', path.join(BE, 'ops/iran-server/server.mjs')], { env: { ...process.env, APP_DIR: app, DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
   for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);

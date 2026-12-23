@@ -2,6 +2,5 @@
 const m27Back = async (db, lid, sid, by, auto) => { const l = await db.prepare('SELECT id, data, log FROM labs WHERE id=?').bind(String(lid)).first(); if (!l) return false; const d = parse(l.data, {}) || {}, o = d.outs && d.outs[sid]; if (!o || o.st !== 'out') return false; const now = nowIso(), log = parse(l.log, []) || [];
   o.st = 'back'; o.back_at = now; o.back_by = tcut(by, 60); log.push({ st: '', at: now, by: tcut(by, 60), note: 'برگشت از برون‌سپاری: ' + (o.dname || '') + ' — ' + o.co + (auto ? ' (با تکمیل مرحله)' : ''), lab: 1 });
   await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), lbump(db), bump(db)]); return true; };
-
-
-
+/* steps that are removed, skipped or closed together: their open outsourcing is closed in d (the caller saves it); returns the text for the caller's log line */
+const m27Drop = (d, sids, by) => { const now = nowIso(), L = []; for (const sid of sids) { const o = d.outs && d.outs[sid]; if (!o || o.st !== 'out') continue; o.st = 'back'; o.back_at = now; o.back_by = tcut(by, 60); L.push((o.dname || '') + ' — ' + o.co); } return L.length ? '؛ برگشت از برون‌سپاری: ' + L.join('، ') : ''; };

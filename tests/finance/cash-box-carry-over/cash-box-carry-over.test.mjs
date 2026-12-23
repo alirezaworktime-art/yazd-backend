@@ -79,9 +79,9 @@ try {
   // ---- 5) a closed day shows the values stored by its close
   await h.must('accountant', 'expAdd', { sendId: uuid(), e: { day: D6, cat: 'supply', amount: 200000, pay: 'cash', note: 'بعد از بستن' } });
   c = await cd(D6);
-  ok(c.closed && c.closed.opening === 6500000 && c.closed.expected === 7500000 && c.closed.counted === 7400000 && c.closed.diff === -100000 && c.closed.cashIn === 1 * M && c.closed.xOut === 0 && c.closed.xIn === 0, 'stored close of D6: opening, expected, counted, diff', c.closed);
-  ok(c.expected === 7300000, 'the live expected follows the records (the page shows the stored values and a note)', c.expected);
-  await h.must('accountant', 'expDel', { eid: h.sql(`select id from exp where day='${D6}' and note='بعد از بستن'`)[0].id });
+  ok(c.closed && c.closed.opening === 6500000 && c.closed.expected === 7300000 && c.closed.counted === 7400000 && c.closed.diff === 100000 && c.closed.cashIn === 1 * M && c.closed.xOut === 0 && c.closed.xIn === 0, 'stored close of D6: opening and count kept, expected and diff follow the late cash expense', c.closed);
+  ok(c.expected === 7300000, 'the live expected is the same', c.expected);
+  await h.must('accountant', 'expDel', { eid: h.sql(`select id from exp where day='${D6}' and note='بعد از بستن'`)[0].id }); ok(row(D6).expected === 7500000 && row(D6).diff === -100000, '... and go back when it is deleted', row(D6));
 
   // ---- 6) re-close of a past day: the next closed day's opening, expected and diff follow; its count stays; later days do not change
   ok((await close(D3, 3500000, 'staff')).ok === false, 'reception cannot close a closed day again (as before)');

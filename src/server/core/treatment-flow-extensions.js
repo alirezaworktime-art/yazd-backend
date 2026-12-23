@@ -58,6 +58,7 @@ async function extInit__0(db) {
   try { await fix5Repair(db); } catch (e) { }
   try { await sec6Repair(db); } catch (e) { }
   try { await evBackfill(db); } catch (e) { }
+  try { await healingOffOnce(db); } catch (e) { console.error('healing off once', e && e.message); }
 }
 /* extInit layer 1 (was finance/doctor-share-rebuild.js) */
 async function extInit__1(db) { const r = await extInit__0.apply(this, arguments); if (TD1_RS_SCHED) return r; TD1_RS_SCHED = true;

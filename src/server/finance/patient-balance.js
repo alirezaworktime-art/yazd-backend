@@ -5,9 +5,10 @@ const FX4_TREATQ = ['surgdone', 'surgpart'];
 const fx4Treated = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '' && !fx5PonlyNew(o.pros)) || FX4_TREATQ.includes(o.queue || '');
 /* the patient's balance from the plan row, its payments and its refunds: fx4BalCalc (with the M4 layer) is defined in finance/075-m4 */
 /* layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
+/* o._money = [payments, refunds] of a row whose money was read already with many others (rcmBalMap) */
 async function fx4Bal(db, o) {
   await fx7XLoad(db);
-  const [p, r] = await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
+  const [p, r] = o._money || await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}); if (j1Need(d)) o = Object.assign({}, o, { _j1ev: (await j1Ev(db, [o.id]))[o.id] || [] }); } /* fa1 J (plans/100): an older accepted amount read from the history */
   return fx4BalCalc(o, p.results, r.results);
 }
@@ -24,10 +25,10 @@ async function fx4Short(db, o, step, full) {
     const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
     const S = pt && pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : T;
     const need = Math.min(T, Math.round(S * pl10Pct(d) / 100 / 1e5) * 1e5), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, S) : null;
-    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) : need + Math.max(0, (b.diff || 0) - (b.waived || 0))) : need) - got); } } }
+    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) : need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0))) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* pl10 (the rule before o3s: the % of the whole plan) still answers when the o3s calculation above threw — as the old chain did */
-    try { if (o && step !== 'deliv' && !full) { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
+    try { if (o && step !== 'deliv' && !full) { const d = parse(o.data, {}) || {}; if (pl10Opt3(d)) { const b = await fx4Bal(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * pl10Pct(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
   /* M4: the balance is asked with the step (_fx7gate, on a copy of the row), so money paid for services outside the plan does not count for the plan's gate */
   const og = o ? Object.assign({}, o, { _fx7gate: step }) : o;
   /* fx4 (base) */
@@ -37,7 +38,7 @@ async function fx4Short(db, o, step, full) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const done = step === 'dis' ? surgeryDoneCost(og, S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
-  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived)) : Math.min(S, T || S);
+  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived - (b.hlBack || 0))) : Math.min(S, T || S);
   const s = Math.max(0, need - got);
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parse(og.data, {}) || {}; if (!d6.fx6b) return 0; }
@@ -51,7 +52,7 @@ function surgeryDoneCost(o, S) {
   const sg = typeof (o && o.surg) === 'string' ? (parse(o.surg, {}) || {}) : ((o && o.surg) || {});
   if (!Array.isArray(sg.sessions) || !sg.sessions.length || sg.finished || sg.arc || sg.prs === undefined) return null;
   const a = Number(sg.actual), p = Number(sg.prs); if (!Number.isFinite(a) || !Number.isFinite(p)) return null;
-  return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + td2OthOpen(sg), a - Math.max(0, p)));
+  return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + td2OthOpen(sg), a - Math.max(0, p) - Math.max(0, Number(sg.hlBack) || 0) /* healings given back in an earlier course */));
 }
 /* fx4Gate — the payment gate before a step (fx3Step: referral to surgery, discharge, prosthesis delivery). One definition, contains layers, in the
    order they run: q7 (plans/119), pl10 (plans/100), fix7c (prosthesis/066), fix7b (surgery/065), fix6a (prosthesis/056), fx4 (the base).
@@ -166,10 +167,10 @@ async function fx4Lists(db, role) {
   const [pl, pa, rf] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status FROM plans`), db.prepare(`SELECT plan, kind, amount, st FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st FROM refunds')]);
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
   const debt = [], cred = [];
-  { const need = pl.results.filter(o => j1Need(parse(o.data, {}) || {})); if (need.length) { const E = await j1Ev(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J (plans/100) */
+  { const need = pl.results.filter(o => String(o.data || '').includes('"fx4chg"') && j1Need(parse(o.data, {}) || {})); if (need.length) { const E = await j1Ev(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J (plans/100) */
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
-    const b = fx4BalCalc(o, ps, rs), d = parse(o.data, {}) || {}, ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
+    const d = parse(o.data, {}) || {}, b = fx4BalCalc(Object.assign({}, o, { data: d, surg: parse(o.surg, {}) || {} }), ps, rs), ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
     const started = b.paid > 0 || b.wait > 0 || b.treated;
     if (b.rest > 0 && started && b.total > 0 && !b.hold) debt.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, q: o.queue || '' });
     if (b.credit > 0) cred.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, credit: b.credit, rfOpen: b.rfOpen, q: o.queue || '' });
@@ -184,7 +185,8 @@ async function fx4PaySet__0(db, req, role) {
   if (row && row.kind !== 'chq' && (st === 'wait' || st === 'bounce')) return { ok: false, error: 'فقط چک وضعیت «در انتظار» یا «برگشتی» دارد.' };
   if (!row || row.kind !== 'chq' || st === 'del' || row.st === 'del' || row.st === st) return paySet(db, req, role);
   const set = await finSet(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
-  const r = await db.prepare('UPDATE pays SET st=?, upd=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=? AND st<>\'del\'').bind(st, nowIso(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
+  await payFixInit(db);
+  const r = await db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=? AND st<>\'del\'').bind(st, nowIso(), tehranDay(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
   if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } }
   await bump(db).run();
@@ -192,6 +194,8 @@ async function fx4PaySet__0(db, req, role) {
 }
 /* fx4PaySet layer 1 (was finance/074-w2-deleting-bouncing-a-payment-that.js) */
 /* ---- W2: deleting / bouncing a payment that a refund relies on: warn, then cancel the open refund by the same amount ---- */
+/* the parts of a cheque moved between two files by a joint re-split (their fol names the cheque) change with it: their sum in the file of the cheque */
+const followSum = async (db, row) => row.kind !== 'chq' ? 0 : Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND fol<>'' AND fol IN (?,?)").bind(row.plan, row.grp || row.id, row.id).first()).s) || 0;
 async function fx4PaySet__1(db, req, role) {
   await fx7Init(db);
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
@@ -199,9 +203,9 @@ async function fx4PaySet__1(db, req, role) {
   if (row && row.kind === 'tr') return { ok: false, error: 'انتقال بستانکاری با دکمه‌ی «برگرداندن انتقال» برمی‌گردد.' };
   let cut = 0;
   if (row && row.st === 'ok' && st && st !== 'ok') {
-    const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0);
+    const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0) - await followSum(db, row);
     const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0;
-    if (rp + ro > after) {
+    if (rp + ro > 0 && rp + ro > after) {
       if (st === 'del' && rp > after) return { ok: false, error: 'از پول این پرداخت ' + Math.min(rp, Number(row.amount) || 0) + ' تومان به بیمار پس داده شده است؛ حذف آن ممکن نیست. اگر اشتباه ثبت شده، با حسابدار هماهنگ کنید.' };
       cut = Math.min(ro, rp + ro - after);
       if (!req.rfAck) return { ok: false, rfAck: 1, error: 'FX7RF|' + (rp + ro - after) + '|این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > after ? ' چون ' + (rp - Math.max(0, after)) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') };
@@ -235,9 +239,9 @@ async function fx4PaySet(db, req, role) {
   if (!sib.length) return fx4PaySet__1.apply(this, arguments);
   /* the other share must be able to follow without a question of its own (a refund it backs); otherwise nothing changes */
   for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;
-    const okS = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(x.plan).first()).s) || 0, after = okS - (Number(x.amount) || 0);
+    const okS = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(x.plan).first()).s) || 0, after = okS - (Number(x.amount) || 0) - await followSum(db, x);
     const rf = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')").bind(x.plan).first()).s) || 0;
-    if (rf > after) { const o = await getRow(db, x.plan); return { ok: false, error: 'این چک مشترک است و سهم پرونده‌ی دیگرش (' + ((o && o.name) || 'بیمار') + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; } }
+    if (rf > 0 && rf > after) { const o = await getRow(db, x.plan); return { ok: false, error: 'این چک مشترک است و سهم پرونده‌ی دیگرش (' + ((o && o.name) || 'بیمار') + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; } }
   const r = await fx4PaySet__1.apply(this, arguments);
   if (!r || r.ok === false) return r;
   const back = [];

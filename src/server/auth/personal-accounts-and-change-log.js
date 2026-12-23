@@ -37,7 +37,10 @@ async function userSave(db, req) {
     if (row) { await db.prepare('UPDATE users SET roles=? WHERE id=?').bind(JSON.stringify(roles), row.id).run(); PW_CACHE.clear(); } } } catch (e) { console.error('m42 save', e && e.message); return { ok: false, error: 'نقش‌ها ذخیره نشد. دوباره تلاش کنید.' }; }
   return r;
 }
-const AUDIT_SKIP = { labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1 };
+const AUDIT_SKIP = { events: 1, pdfFull: 1, posList: 1, refundList: 1, finXl: 1, finXlForm: 1, arc6Meta: 1, m14Cat: 1, finXlSheet: 1, lab4Pats: 1, lab4Find: 1, labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1 };
+/* actions that both show and change something: only these operations ('' = none sent) just show it and are not logged; any other one is */
+const AUDIT_READ_OP = { m1Rep: ['', 'drRep', 'drMap', 'ptInfo', 'ptTrash'], inv3: ['', 'list', 'consign', 'assets', 'assetLog', 'kits', 'kitlog', 'gen', 'chart', 'loans'], invCat: ['', 'list'], hlReturn: ['info'], rcmJoint: ['find', 'bal'],
+  td1Reshare: ['', 'dry'], finXlWork: ['', 'list'], finBudget: [''], fxNote: ['', 'list'], fxFile: ['next'] };
 /* auditLog — one definition, contains layers: base change log (auth/009) + lab8 lab rows (lab/094: lab5 reads are not logged; lab actions of the
    lab / manager carry the person and the step and skip the base row) */
 async function auditLog__0(db, req, out) {
@@ -56,7 +59,7 @@ async function auditLog__0(db, req, out) {
       return;
     }
   }
-  if (!req || !req._role || AUDIT_SKIP[req.action] || (req.action === 'invPo' && !['new', 'cancel'].includes(req.op)) || (req.action === 'invFin' && req.op !== 'costSave') || (req.action === 'labFile' && !['begin', 'del'].includes(req.op)) || (req.action === 'labDefs' && (req.op || 'get') === 'get') || (req.action === 'm54Close' && req.op === 'check') || (req.action === 'settings' && !(req.settings && typeof req.settings === 'object'))) return;
+  if (!req || !req._role || AUDIT_SKIP[req.action] || (AUDIT_READ_OP[req.action] || []).includes(String(req.op || '')) || (req.action === 'invPo' && !['new', 'cancel'].includes(req.op)) || (req.action === 'invFin' && req.op !== 'costSave') || (req.action === 'labFile' && !['begin', 'del'].includes(req.op)) || (req.action === 'labDefs' && (req.op || 'get') === 'get') || (req.action === 'm54Close' && req.op === 'check') || (req.action === 'settings' && !(req.settings && typeof req.settings === 'object'))) return;
   if (!out || out.ok === false || out.same || out.stale) return;
   const s = {}, put = (k, v) => { if (v !== undefined && v !== null && v !== '') s[k] = v; };
   ['stage', 'st', 'type', 'n', 'rep', 'kind', 'undo', 'next', 'note', 'actual', 'planned', 'finish', 'doc'].forEach(k => put(k, typeof req[k] === 'string' ? req[k].slice(0, 80) : req[k]));
@@ -71,6 +74,7 @@ async function auditLog__0(db, req, out) {
     if (req.c && typeof req.c === 'object') put('count', { lines: Array.isArray(req.c.lines) ? req.c.lines.length : 0, diff: out && out.diff });
     if (req.po && typeof req.po === 'object') put('po', { sup: tcut(req.po.sup, 60), lines: Array.isArray(req.po.lines) ? req.po.lines.length : 0, no: out && out.no }); if (req.op) put('op', tcut(req.op, 20));
     if (req.s && typeof req.s === 'object') put('supName', tcut(req.s.name, 60)); if (Array.isArray(req.rows)) put('rows', req.rows.length); }
+  if (req.action === 'm1Rep') put('op', tcut(req.op, 20)); /* deleting / restoring a file, the drug code, the mapping table */
   if (req.action === 'lab5') { put('op', tcut(req.op, 20)); if (req.lid) put('lid', tcut(req.lid, 60)); if (req.reason) put('reason', tcut(req.reason, 80)); if (req.amount) put('amount', tcut(req.amount, 20)); if (req.x && req.x.name) put('name', tcut(req.x.name, 60)); }
   if (req.file && typeof req.file === 'object') put('file', { kind: req.file.kind, name: tcut(req.file.name, 60) });
   if (req.settings && typeof req.settings === 'object') put('settings', Object.keys(req.settings).slice(0, 20));
@@ -330,8 +334,8 @@ async function prosList(db) {
     .filter(x => x.stage !== 'done' || x.repair || (x.at && x.at >= new Date(Date.now() - 14 * 864e5).toISOString()));
   const r = { ok: true, items };
   try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const D = new Set((await db.prepare(`SELECT id FROM plans WHERE ${F7C_DEAD}`).all()).results.map(x => x.id)); if (D.size) r.items = r.items.filter(x => !D.has(x.id)); } } catch (e) { } /* fix7c */
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pdoc.name') pd FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.pdoc.name') IS NOT NULL").all(); const M = {}; results.forEach(x => { M[x.id] = x.pd; }); r.items.forEach(x => { if (M[x.id]) { x.pdoc = M[x.id]; x.doc0 = x.doc; x.doc = M[x.id]; } }); } } catch (e) { console.error('m22 prosList', e && e.message); } /* m22 */
-  try { const { results } = await db.prepare(`SELECT id, json_extract(pros,'$.hold') AS h FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.hold') IS NOT NULL`).all(); const M = {}; results.forEach(x => { M[x.id] = parse(x.h, null); }); ((r && r.items) || []).forEach(x => { if (M[x.id]) x.hold = M[x.id]; }); } catch (e) { console.error('m61 prosList', e && e.message); } /* m61a */
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pdoc.name') pd FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.pdoc.name') IS NOT NULL)=1 AND typeof(id)<>''").all(); const M = {}; results.forEach(x => { M[x.id] = x.pd; }); r.items.forEach(x => { if (M[x.id]) { x.pdoc = M[x.id]; x.doc0 = x.doc; x.doc = M[x.id]; } }); } } catch (e) { console.error('m22 prosList', e && e.message); } /* m22 */
+  try { const { results } = await db.prepare(`SELECT id, json_extract(pros,'$.hold') AS h FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.hold') IS NOT NULL)=1 AND typeof(id)<>''`).all(); const M = {}; results.forEach(x => { M[x.id] = parse(x.h, null); }); ((r && r.items) || []).forEach(x => { if (M[x.id]) x.hold = M[x.id]; }); } catch (e) { console.error('m61 prosList', e && e.message); } /* m61a */
   return r;
 }
 

@@ -17,6 +17,8 @@ async function payFixInit(db) {
   if (PAYFIX_INIT) return;
   try { await db.prepare('ALTER TABLE pays ADD COLUMN ed INTEGER').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE pays ADD COLUMN fol TEXT').run(); } catch (e) { } /* a moved part of a cheque share: the cheque (its grp, else its id) whose status it follows */
+  try { await db.prepare('ALTER TABLE pays ADD COLUMN cday TEXT').run(); } catch (e) { } /* the day a cheque was cashed / bounced */
+  try { await db.prepare('ALTER TABLE pays ADD COLUMN cver INTEGER').run(); } catch (e) { }
   await db.prepare('CREATE TABLE IF NOT EXISTS pay_hist (id TEXT PRIMARY KEY, pid TEXT, plan TEXT, at TEXT, by TEXT, role TEXT, act TEXT, reason TEXT, old TEXT, nw TEXT)').run();
   try { await db.prepare('CREATE INDEX IF NOT EXISTS pay_hist_plan ON pay_hist(plan, at)').run(); } catch (e) { }
   await rcmInit(db); PAYFIX_INIT = true;
@@ -32,6 +34,13 @@ async function payHistOf(db, plan) {
   return ((await db.prepare('SELECT pid, at, by, role, act, reason, old, nw FROM pay_hist WHERE plan=? ORDER BY at').bind(plan).all()).results || []).map(h => Object.assign({}, h, { old: parse(h.old, null), nw: parse(h.nw, null) }));
 }
 const payFixDayMsg = d => 'صندوق روز ' + ux2J(d) + ' بسته شده است (نقد آن روز شمرده شده)؛ اصلاح پرداخت آن روز فقط با مدیر است.';
+
+/* would the refunds of this file (open and paid, rf) no longer be covered by its received money without `cut` toman of it? */
+async function refundCover(db, plan, cut) {
+  const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(plan).first()).s) || 0;
+  const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(plan).first()).s) || 0;
+  return { rf, short: rf > okS - cut };
+}
 
 /* (1) correction */
 async function payEdit(db, req, role) {
@@ -69,13 +78,14 @@ async function payEdit(db, req, role) {
   /* a payment that backs a refund of this file cannot drop below it */
   const okOld = row.st === 'ok' ? Number(row.amount) || 0 : 0, okNew = st === 'ok' ? p.amount : 0;
   if (okNew < okOld) {
-    const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0;
-    const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(row.plan).first()).s) || 0;
-    if (rf > okS - okOld + okNew) return { ok: false, error: 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
+    const { rf, short } = await refundCover(db, row.plan, okOld - okNew);
+    if (short) return { ok: false, error: 'استرداد ثبت‌شده‌ی این بیمار (' + ux2N(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
   }
   const at = day === d0 ? row.at : new Date(Date.parse(row.at) + (Date.parse(day + 'T12:00:00Z') - Date.parse(d0 + 'T12:00:00Z'))).toISOString(), now = nowIso(), by = payWho(req);
-  const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
-    .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, st, now, row.id, row.upd || '').run();
+  /* a cashed / bounced cheque keeps the day it was cashed / bounced; only a corrected amount or payee writes that voucher again, on the same day */
+  const done = row.kind === 'chq' && p.kind === 'chq' && ['ok', 'bounce'].includes(row.st), cday = done ? chqStDay(row) : '', cver = (Number(row.cver) || 0) + (done && (old.amount !== nw.amount || String(old.payee) !== nw.payee) ? 1 : 0);
+  const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, cday=?, cver=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
+    .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, st, now, cday, cver, row.id, row.upd || '').run();
   if (!u.meta.changes) return { ok: false, error: 'این پرداخت هم‌زمان تغییر کرد؛ پرونده را دوباره باز کنید.' };
   const K = { cash: 'نقد', card: 'کارت', chq: 'چک' }, ch = [];
   if (old.amount !== nw.amount) ch.push('مبلغ ' + ux2N(old.amount) + ' ← ' + ux2N(nw.amount));
@@ -87,7 +97,7 @@ async function payEdit(db, req, role) {
   const ops = [payHistOp(db, row, 'edit', why, by, role, old, nw), fx7Ev(db, row.plan, 'payEdit', 'اصلاح پرداخت', ch.join(' · ') + ' — دلیل: ' + why, by, role), bump(db)];
   /* a closed cash day the manager corrected: its expected cash moves by the cash that moved on it (its count stays), so its «کسری / اضافه» is right */
   const sh = {}; if (row.kind === 'cash' && row.st !== 'del') sh[d0] = (sh[d0] || 0) - (Number(row.amount) || 0); if (p.kind === 'cash') sh[day] = (sh[day] || 0) + p.amount;
-  for (const d of Object.keys(sh)) if (sh[d]) ops.push(db.prepare('UPDATE cash SET expected=expected+?, diff=counted-(expected+?) WHERE day=? AND expected IS NOT NULL').bind(sh[d], sh[d], d));
+  ops.push(...closedCashOps(db, sh));
   await db.batch(ops);
   for (const d of Object.keys(sh)) { try { await cashCarry(db, d); } catch (e) { } }
   try { if (String(row.plan).startsWith('arc-')) await arc6Sync(db, row.plan); } catch (e) { }
@@ -136,9 +146,8 @@ async function creditMoveUndo(db, req, role) {
   if (a.st === 'del' && b.st === 'del') return { ok: true, same: 1 };
   const why = tcut(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل برگرداندن را بنویسید.' };
   const set = await finSet(db); if (set.lockDay && tehranDay(b.at) <= set.lockDay && role !== 'manager') return { ok: false, error: 'این انتقال در دوره‌ی بسته‌شده‌ی حسابداری است؛ برگرداندن آن فقط با مدیر است.' };
-  const x = Number(b.amount) || 0, okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(b.plan).first()).s) || 0;
-  const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(b.plan).first()).s) || 0;
-  if (rf > okS - x) return { ok: false, error: 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
+  const x = Number(b.amount) || 0;
+  if ((await refundCover(db, b.plan, x)).short) return { ok: false, error: 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
   const now = nowIso(), by = payWho(req);
   const u = await db.prepare(`UPDATE pays SET st='del', upd=? WHERE grp=? AND kind='tr' AND st<>'del'`).bind(now, g).run();
   if (!u.meta.changes) return { ok: true, same: 1 };

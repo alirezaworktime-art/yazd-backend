@@ -23,12 +23,13 @@ MR.prosnow = async (db, q) => {
   const open = ALL.filter(p => p.pr && p.pr.stage === 'done' && p.pr.repair).length;
   return { rows: Object.values(A).map(x => Object.assign(x, { l: EV_PR[x.k] || x.k, avg: x.n ? Math.round(x.days / x.n * 10) / 10 : null })), types: PR2_TL, repairOpen: open };
 };
+const MR_LFOR = { tryin: 'رزین پیچ‌شونده', rabt: 'رزین اباتمنت', deliv: 'کار نهایی', abut: 'اباتمنت', frame: 'فریم', bite: 'موم و بایت', jig: 'جیگ', tmp: 'موقت' };
 MR.lab = async (db, q) => {
   const L = (await db.prepare(`SELECT plan, st, data, due, created, upd, log FROM labs WHERE created>=? AND created<?`).bind(tehStart(q.from), tehStart(addDays(1, q.to))).all()).results, td = tehranDay(), A = {}, ta = [], K = {};
   L.forEach(l => { const lg = parse(l.log, []) || [], d = parse(l.data, {}) || {}, rd = (lg.find(x => x && (x.st === 'ready' || x.k === 'ready')) || {}).at || (l.st === 'done' ? l.upd : ''), redo = lg.filter(x => x && (x.st === 'redo' || x.k === 'redo')).length || (Number(d.redo) || 0);
     const t = rd ? mrDays(l.created, rd) : null; if (t !== null) ta.push(t); const ontime = rd && l.due ? (mrDay(rd) <= l.due ? 1 : 0) : 0, late = !['ready', 'done', 'cancel'].includes(l.st) && l.due && l.due < td ? 1 : 0;
     mrAdd(A, mrDay(l.created), { n: 1, done: l.st === 'done' ? 1 : 0, cancel: l.st === 'cancel' ? 1 : 0, open: ['done', 'cancel'].includes(l.st) ? 0 : 1, ready: rd ? 1 : 0, ontime, redo: redo ? 1 : 0, redon: redo, late, tsum: t || 0, tn: t !== null ? 1 : 0 });
-    mrAdd(K, d.type || d.kind || d.mat || 'نامشخص', { n: 1, redo: redo ? 1 : 0, tsum: t || 0, tn: t !== null ? 1 : 0 }); });
+    mrAdd(K, d.wt || d.type || d.kind || MR_LFOR[d.for] || 'نامشخص' /* the work type the lab chose, before that the purpose of the order; never the material */, { n: 1, redo: redo ? 1 : 0, tsum: t || 0, tn: t !== null ? 1 : 0 }); });
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), turn: mrStat(ta), kinds: Object.values(K) };
 };
 MR.rpr = async (db, q) => {

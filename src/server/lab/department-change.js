@@ -23,7 +23,7 @@ async function l8DeptChange(db, req, me, sup) {
     detail = `مرحله‌ی اضافه «${dp.name}» پیش از «${s.dname}»` + (s.st === 'acc' && s.acc_name ? ' · پذیرش ' + s.acc_name + ' برداشته شد' : '');
   }
   const note = tcut(req.note, 300); if (note) detail += ' — ' + note;
-  await db.batch(ops); const d = parse(l.data, {}) || {}, o2 = [];
+  await db.batch(ops); const d = parse(l.data, {}) || {}, o2 = []; detail += m27Drop(d, skipped.map(x => x.id), who);
   await l2SaveCur(db, l, d, o2, { st: '', at: now, by: who, note: 'تغییر دپارتمان: ' + detail, lab: 1 }); o2.push(bump(db)); await db.batch(o2);
   return { ok: true, _l8: { act: 'dept', step: s.dname, dept: String(dp.id), detail } };
 }
