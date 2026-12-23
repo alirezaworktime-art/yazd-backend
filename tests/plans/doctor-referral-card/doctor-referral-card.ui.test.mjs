@@ -9,15 +9,15 @@ const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' 
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const login = async (role, vw = 1280, vh = 900) => { const c = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss());
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); return p };
-const openPlan = async (p, id) => { await p.evaluate(() => pollQ(true)); await W(2500); await p.evaluate(() => { show('queue'); renderQ() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200) };
+const openPlan = async (p, id) => { await p.evaluate(() => pollQueue(true)); await W(2500); await p.evaluate(() => { showView('queue'); renderQueue() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200) };
 /* the doctor's plan for each case */
 const CASES = {
-  implants: () => { const S = AS(); S.imp.sel['UR6'] = true; S.imp.sel['UL6'] = true; reSec('imp') },
-  noImplant: () => { const S = AS(); S.ext.sel['LL7'] = true; reSec('ext') },
-  aoxItalian: () => { const S = AS(); S.aox.sel['0:4'] = true; delete S.aox.isel['ko:ok']; reSec('aox') },
-  otherDoctor: () => { const S = AS(); S.ext.sel['LR7'] = true; reSec('ext'); F.h.rdoc = 1; F.h.rdocN = 'دکتر آزمایشی' },
+  implants: () => { const S = getActiveSections(); S.imp.sel['UR6'] = true; S.imp.sel['UL6'] = true; rerenderPlanSection('imp') },
+  noImplant: () => { const S = getActiveSections(); S.ext.sel['LL7'] = true; rerenderPlanSection('ext') },
+  aoxItalian: () => { const S = getActiveSections(); S.aox.sel['0:4'] = true; delete S.aox.isel['ko:ok']; rerenderPlanSection('aox') },
+  otherDoctor: () => { const S = getActiveSections(); S.ext.sel['LR7'] = true; rerenderPlanSection('ext'); planForm.h.rdoc = 1; planForm.h.rdocN = 'دکتر آزمایشی' },
 };
-const tiles = p => p.evaluate(() => ({ tiles: [...document.querySelectorAll('#brandTotals [data-brand]')].map(e => e.dataset.brand + ':' + e.getAttribute('aria-pressed')), refTxt: ((document.querySelector('#brandTotals [data-brand="ref"]') || {}).textContent || ''), nb: needBrand(F),
+const tiles = p => p.evaluate(() => ({ tiles: [...document.querySelectorAll('#brandTotals [data-brand]')].map(e => e.dataset.brand + ':' + e.getAttribute('aria-pressed')), refTxt: ((document.querySelector('#brandTotals [data-brand="ref"]') || {}).textContent || ''), nb: needBrand(planForm),
   over: [...document.querySelectorAll('#brandTotals .tot')].some(e => { const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1 }) }));
 try {
   const data = A.REC.toConsult[0].req.record.data;
@@ -32,7 +32,7 @@ try {
       else ok(!v.nb && /هزینه/.test(v.refTxt), name + ' (' + role + '): no brand choice: the total + the card «مشاور هزینه و شرایط پرداخت را تعیین می‌کند»', v);
       if (name !== 'implants') ok(!(await p.$('#brandTotals [data-pl10bl]')), name + ' (' + role + '): no brand → no «بیمار بعداً انتخاب می‌کند» card', '');
       await p.click('#brandTotals [data-brand="ref"]'); await W(300);
-      v = await tiles(p); ok(v.tiles.includes('ref:true') && await p.evaluate(() => F.brand === 'ref'), name + ' (' + role + '): the card is picked', v);
+      v = await tiles(p); ok(v.tiles.includes('ref:true') && await p.evaluate(() => planForm.brand === 'ref'), name + ' (' + role + '): the card is picked', v);
       if (process.env.OUT && role === 'manager' && (name === 'noImplant' || name === 'implants')) await (await p.$('#totalsCard')).screenshot({ path: process.env.OUT + '/referral-' + name + '-desk.png' });
       await p.context().close();
     }
@@ -47,7 +47,7 @@ try {
     await p.context().close();
     // (3) the consultant opens it; no brand needed → no blocking brand question, totals unchanged
     const c = await login('consultant'); await openPlan(c, id);
-    const v = await c.evaluate(() => ({ id: F.id, nb: needBrand(F), refBlock: F.brand === 'ref' && needBrand(F) && !(F.pay && F.pay.blater), tiles: [...document.querySelectorAll('#brandTotals [data-brand]')].map(e => e.dataset.brand), tot: (document.getElementById('t_all') || {}).textContent || '' }));
+    const v = await c.evaluate(() => ({ id: planForm.id, nb: needBrand(planForm), refBlock: planForm.brand === 'ref' && needBrand(planForm) && !(planForm.pay && planForm.pay.blater), tiles: [...document.querySelectorAll('#brandTotals [data-brand]')].map(e => e.dataset.brand), tot: (document.getElementById('t_all') || {}).textContent || '' }));
     ok(v.id === id && v.tot && !v.refBlock, name + ': the consultant opens the plan with its total and can confirm (no blocking brand question)', v);
     if (name !== 'implants') ok(!v.tiles.length, name + ': the consultant\'s totals unchanged (no tiles when no brand is needed)', v);
     await c.context().close();

@@ -14,7 +14,7 @@ const login = async (role, vw = 1400) => { const c = await b.newContext({ viewpo
 try {
   const { p, c } = await login('manager');
   ok(await p.evaluate(() => tileList().some(t => t.k === 'dr' && t.l === 'گزارش پزشکان')), 'the manager has the «گزارش پزشکان» tile');
-  await p.evaluate(() => goTile('dr')); await W(2200);
+  await p.evaluate(() => openRoleTile('dr')); await W(2200);
   let D = await p.evaluate(() => { const t = document.querySelector('[data-ft="drDayT"]'); if (!t) return null; const th = [...t.querySelectorAll('thead th')].map(x => x.textContent); const rows = [...t.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => td.textContent.trim())); const ft = [...t.querySelectorAll('tfoot td')].map(x => x.textContent.trim()); return { th, rows, ft, title: document.querySelector('.drttl b').textContent } });
   ok(D && D.th[0] === 'نام خدمت' && D.th.includes('د. اکبر پور') && D.th.includes('د.صادقی') && D.th[D.th.length - 1] === 'جمع کل', 'daily sheet: services × doctors with «جمع کل»', D && D.th);
   const row = n => D.rows.find(x => x[0] === n); const ia = D.th.indexOf('د. اکبر پور'), is = D.th.indexOf('د.صادقی');
@@ -36,18 +36,18 @@ try {
   await p.selectOption('#drDoc', ''); await W(300);
   D = await p.evaluate(() => [...document.querySelectorAll('[data-ft="drSumD"] tbody tr')].map(r => r.innerText.replace(/\s+/g, ' '))); ok(D.length === 2 && /۳۰٬۵۰۰٬۰۰۰/.test(D.join()), 'all doctors with what to pay each', D);
   await p.click('[data-drmap]'); await W(800); D = await p.evaluate(() => document.querySelectorAll('#drMapSh [data-drmk]').length); ok(D > 20, 'mapping table opens', D); await p.click('[data-drmapx]');
-  await p.click('[data-drpre="w"]'); await W(1500); ok(await p.evaluate(() => DR.pk === 'w' && DR.d && DR.d.ok), 'period chips reload');
+  await p.click('[data-drpre="w"]'); await W(1500); ok(await p.evaluate(() => doctorsReport.pk === 'w' && doctorsReport.d && doctorsReport.d.ok), 'period chips reload');
   ok(p.PE.length === 0, 'no page errors (manager)', p.PE);
   await p.screenshot({ path: '/tmp/dr.png' });
   // level tariffs in settings
   await p.evaluate(() => { const t = document.getElementById('tabSet'); if (t) t.click() }); await W(1000);
   D = await p.evaluate(() => [...document.querySelectorAll('#set_prices [data-tp^="lv_"]')].map(i => i.dataset.tp)); ok(D.length === 12 && D.includes('lv_gbrb'), 'level tariffs listed in settings', D);
   // phone
-  const q = (await login('manager', 390)).p; await q.evaluate(() => goTile('dr')); await W(2000);
+  const q = (await login('manager', 390)).p; await q.evaluate(() => openRoleTile('dr')); await W(2000);
   const w = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth })); ok(w.sw <= w.iw + 1, 'phone: no sideways page scroll', w);
   for (const role of ['accountant', 'staff']) { const x = (await login(role)).p; ok(await x.evaluate(() => !tileList().some(t => t.k === 'dr')), role + ' has no «گزارش پزشکان» tile') }
   // a paper file uses the level tariff
   const s = (await login('staff')).p; h.sql(`update kv set v=json_set(v,'$.prices.lv_gbrb',json('{"price":"12000000","bp":{}}')) where k='settings'`);
-  await s.reload(); await W(3000); D = await s.evaluate(() => { SET.prices.lv_gbrb = { price: '12000000', bp: {} }; return [A6C.gbr2.p({}), A6C.gbr1.p({}) ] }); ok(D[0] === 12000000 && D[1] !== 12000000, 'GBR ۲ takes its own tariff; GBR ۱ keeps the base', D);
+  await s.reload(); await W(3000); D = await s.evaluate(() => { settings.prices.lv_gbrb = { price: '12000000', bp: {} }; return [PAPER_TREATMENT_BY_KEY.gbr2.p({}), PAPER_TREATMENT_BY_KEY.gbr1.p({}) ] }); ok(D[0] === 12000000 && D[1] !== 12000000, 'GBR ۲ takes its own tariff; GBR ۱ keeps the base', D);
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

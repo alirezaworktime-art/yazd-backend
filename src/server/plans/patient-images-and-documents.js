@@ -10,7 +10,7 @@ async function fileAdd(db, req) {
   if (n && n.n >= 80) return { ok: false, error: 'برای این بیمار بیش از ۸۰ فایل ثبت شده است.' };
   const id = uuid(), now = nowIso();
   await db.batch([db.prepare('INSERT INTO files (id,plan,kind,name,mime,size,thumb,data,note,at,by,del) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)')
-    .bind(id, o.id, FILE_KINDS.includes(f.kind) ? f.kind : 'other', tcut(f.name, 120), f.mime, Math.round(data.length * 3 / 4), thumb, data, tcut(f.note, 300), now, tcut(req.by, 60)), bump(db)]);
+    .bind(id, o.id, FILE_KINDS.includes(f.kind) ? f.kind : 'other', trimToLength(f.name, 120), f.mime, Math.round(data.length * 3 / 4), thumb, data, trimToLength(f.note, 300), now, trimToLength(req.by, 60)), bumpQueueVersion(db)]);
   return { ok: true, id };
 }
 async function fileGet(db, req) {
@@ -20,7 +20,7 @@ async function fileGet(db, req) {
 async function fileDel(db, req) {
   const r = await db.prepare('UPDATE files SET del=1 WHERE id=? AND del=0').bind(String(req.fid || '')).run();
   if (!r.meta.changes) return { ok: false, error: 'این فایل پیدا نشد.' };
-  await bump(db).run(); return { ok: true };
+  await bumpQueueVersion(db).run(); return { ok: true };
 }
 
 async function setPhoto(db, req) {

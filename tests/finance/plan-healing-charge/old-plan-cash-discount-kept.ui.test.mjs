@@ -28,7 +28,7 @@ try {
   ok(a.net === a.td3, 'page: a plan without the healing mark keeps the td3 amount (healing inside the cash discount base)', a);
   Object.assign(q, { pm: 1, cq: a.pct, planned: a.planned, actual: a.td3, finish: true, sendId: uuid() });
   const r = await h.call('surgery', 'surgSave', q); ok(r && r.ok && sg(id).actual === a.td3, 'surgery day recorded with the td3 amount', { r, actual: sg(id).actual, td3: a.td3 });
-  const w = await pc.evaluate(async id => { const j = await api('get', { id }); return rcmDiffHTML(j) }, id);
+  const w = await pc.evaluate(async id => { const j = await api('get', { id }); return buildSurgeryDifferenceHtml(j) }, id);
   ok(w.includes('rcmdiff') && !w.includes('rcmwarn'), 'reception: the difference is shown without the «فرق دارد» warning', w.slice(0, 600));
   const s = await pc.evaluate(async id => { try { return await api('settleDone', { id, pays: [], by: 'مشاور', sendId: uuid() }) } catch (e) { return { err: e.message } } }, id);
   const g = sg(id); ok(s && s.ok && g.actual === a.td3 && !g.fx4ac, 'settlement: the recorded amount stays (no recount)', { s, actual: g.actual, fx4ac: g.fx4ac, td3: a.td3 });

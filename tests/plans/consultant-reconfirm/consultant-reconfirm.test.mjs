@@ -182,7 +182,7 @@ try {
       const tag = vw + (dark ? '-dark' : '-light'); const { c, p } = await login('consultant', vw, vh, dark);
       await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1500);
       await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
-      const s = await p.evaluate(() => ({ out: !document.getElementById('outSheet').hidden, n: document.querySelectorAll('#outSheet [data-out]').length, st: F.status }));
+      const s = await p.evaluate(() => ({ out: !document.getElementById('outSheet').hidden, n: document.querySelectorAll('#outSheet [data-out]').length, st: planForm.status }));
       ok(s.out && s.n === 5 && s.st === 'modified', '#14 page ' + tag + ': re-confirm of a reopened patient shows the outcome sheet', s);
       const lay = await p.evaluate(() => { const sh = document.querySelector('#outSheet .sheet, #outSheet > div') || document.getElementById('outSheet'); const r = sh.getBoundingClientRect(); const btn = [...document.querySelectorAll('#outSheet [data-out]')].map(x => { const q = x.getBoundingClientRect(); return [q.left, q.right, q.width, q.height] });
         return { sw: document.documentElement.scrollWidth, iw: innerWidth, l: r.left, r: r.right, btn } });
@@ -203,7 +203,7 @@ try {
         await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
         ok(await p.evaluate(() => document.getElementById('outSheet').hidden), '#14 review page ' + tag + ': a lost prosthesis-only patient whose impression work comes back asks no outcome', 0);
         await p.evaluate(() => { ['sgnSheet', 'pkSheet'].forEach(x => { const e = document.getElementById(x); if (e) e.hidden = true }) }); }
-      ok(await p.evaluate(() => !!(TLBL.reconf && /تأیید دوباره/.test(TLBL.reconf[0]) && TGRP.reconf)), '#33 review page ' + tag + ': task «reconf» has a Persian label', await p.evaluate(() => TLBL.reconf));
+      ok(await p.evaluate(() => !!(TASK_LABELS.reconf && /تأیید دوباره/.test(TASK_LABELS.reconf[0]) && TASK_GROUP_BY_KIND.reconf)), '#33 review page ' + tag + ': task «reconf» has a Persian label', await p.evaluate(() => TASK_LABELS.reconf));
       // control: a done + booked patient → no outcome sheet (the edit goes on to signing)
       await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id2); await W(1500);
       await p.evaluate(() => document.getElementById('confirmBtn').click()); await W(1500);
@@ -217,25 +217,25 @@ try {
       await h.must('doctor', 'save', { record: { id: id3, data: d, name: name3, nid: '', status: d.status, total: 1 } }); }
     for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) {
       const tag = vw + (dark ? '-dark' : '-light');
-      { const { c, p } = await login('consultant', vw, vh, dark); await p.evaluate(() => { show('queue'); renderQ() }); await W(600);
+      { const { c, p } = await login('consultant', vw, vh, dark); await p.evaluate(() => { showView('queue'); renderQueue() }); await W(600);
         const s = await p.evaluate(id => { const b = document.querySelector(`#rcfList [data-open="${id}"]`); const it = b && b.closest('.item'); const r = it && it.getBoundingClientRect(); return { b: !!b, w: !document.getElementById('rcfW').hidden, txt: it ? it.textContent : '', r: r ? [r.left, r.right] : null, sw: document.documentElement.scrollWidth, iw: innerWidth } }, id3);
         ok(s.b && s.w && /تأیید دوباره/.test(s.txt) && s.r[0] >= -1 && s.r[1] <= s.iw + 1 && s.sw <= s.iw + 1, '#33 page ' + tag + ': consultant cartable lists the re-confirmation with an open button', s);
         ok(await p.evaluate(() => document.querySelectorAll('#rcfList .item').length) === 1, '#33 page ' + tag + ': only the plan still waiting is listed (the re-confirmed one is gone)', await p.evaluate(() => document.querySelectorAll('#rcfList .item').length));
         await p.evaluate(id => document.querySelector(`#rcfList [data-open="${id}"]`).scrollIntoView({ block: 'center' }), id3); await shot(p, 'cons-' + tag);
-        await p.click(`#rcfList [data-open="${id3}"]`); await W(1800); ok(await p.evaluate(id => F && F.id === id && !document.getElementById('viewForm').hidden, id3), '#33 page ' + tag + ': the button opens the plan form', 0);
+        await p.click(`#rcfList [data-open="${id3}"]`); await W(1800); ok(await p.evaluate(id => planForm && planForm.id === id && !document.getElementById('viewForm').hidden, id3), '#33 page ' + tag + ': the button opens the plan form', 0);
         await c.close(); }
-      { const { c, p } = await login('staff', vw, vh, dark); await p.evaluate(() => { try { goTile('sdone') } catch (e) { } try { renderSd() } catch (e) { } }); await W(800);
+      { const { c, p } = await login('staff', vw, vh, dark); await p.evaluate(() => { try { openRoleTile('sdone') } catch (e) { } try { renderDischargeSection() } catch (e) { } }); await W(800);
         const s = await p.evaluate(id => { const card = document.querySelector(`#sdList [data-sd="${id}"]`); const b = card && card.querySelector('.fx4w'); const r = b && b.getBoundingClientRect(); return { card: !!card, b: !!b, txt: b ? b.textContent : '', r: r ? [r.left, r.right, r.height] : null, sw: document.documentElement.scrollWidth, iw: innerWidth } }, id3);
         ok(s.card && s.b && /منتظر تأیید دوباره‌ی مشاور/.test(s.txt) && s.r[0] >= -1 && s.r[1] <= s.iw + 1 && s.sw <= s.iw + 1, '#33 page ' + tag + ': reception surgery-done card shows the badge, inside the screen', s);
         await p.evaluate(id => { document.querySelector(`#sdList [data-sd="${id}"]`).scrollIntoView({ block: 'start' }); scrollBy(0, -90) }, id3); await shot(p, 'recep-' + tag);
         const o = await p.evaluate(() => [...document.querySelectorAll('#sdList [data-sd] .fx4w')].length); ok(o === 1, '#33 page ' + tag + ': only the changed patient carries it (not the re-confirmed one)', o);
         await c.close(); }
     }
-    { const { c, p } = await login('surgery', 375, 812, false); await p.evaluate(() => { QITEMS = QITEMS.concat([{ id: 'x1', name: 'آزمایشی کارت', queue: 'surgery', surgAt: new Date().toISOString(), surgN: 1, fx4w: 1 }]); renderSurgQ() }); await W(300);
+    { const { c, p } = await login('surgery', 375, 812, false); await p.evaluate(() => { queueItems = queueItems.concat([{ id: 'x1', name: 'آزمایشی کارت', queue: 'surgery', surgAt: new Date().toISOString(), surgN: 1, fx4w: 1 }]); renderSurgeryQueue() }); await W(300);
       const s = await p.evaluate(() => { const b = document.querySelector('#qList .fx4w'); const r = b && b.getBoundingClientRect(); return { b: !!b, r: r ? [r.left, r.right] : null, iw: innerWidth } });
       ok(s.b && s.r[0] >= -1 && s.r[1] <= s.iw + 1, '#33 page: the surgery card shows the badge (375px)', s); await c.close(); }
-    { const { c, p } = await login('staff', 1400, 900, false); ok(await p.evaluate(() => !!(TLBL.reconf && /تأیید دوباره/.test(TLBL.reconf[0]))), '#33 review page: reception has the «reconf» label too (file history, archive calendar)', 0);
-      const fh = await p.evaluate(async id => { try { const j = await api('get', { id }); return (j.tasks || []).filter(t => t.kind === 'reconf').map(t => (TLBL[t.kind] || [t.kind])[0]) } catch (e) { return String(e) } }, ids.S);
+    { const { c, p } = await login('staff', 1400, 900, false); ok(await p.evaluate(() => !!(TASK_LABELS.reconf && /تأیید دوباره/.test(TASK_LABELS.reconf[0]))), '#33 review page: reception has the «reconf» label too (file history, archive calendar)', 0);
+      const fh = await p.evaluate(async id => { try { const j = await api('get', { id }); return (j.tasks || []).filter(t => t.kind === 'reconf').map(t => (TASK_LABELS[t.kind] || [t.kind])[0]) } catch (e) { return String(e) } }, ids.S);
       ok(Array.isArray(fh) && fh.length && fh.every(x => /^تأیید دوباره/.test(x)), '#33 review page: the closed «reconf» task of the file is labelled in Persian, not «reconf»', fh); await c.close(); }
     // the server answer for the lost prosthesis-only patient after the page left it: «نوبت روزهای بعد» doubles nothing
     { const { id, name } = ids.PDB; T0 += 5000; await conf(id, name, 'book', d => { d.h.pOnly = 1 });

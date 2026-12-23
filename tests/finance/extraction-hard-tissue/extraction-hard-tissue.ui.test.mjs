@@ -12,20 +12,20 @@ const OUT = process.env.OUT || ''; let s;
 try {
   const g = await pre('بیمار نسج سخت صفحه');
   for (const [tag, vp] of [['desk', null], ['phone', { width: 375, height: 812 }]]) {
-    const ps = await login('surgery', vp); await ps.evaluate(() => pollQ(true)); await W(2000);
+    const ps = await login('surgery', vp); await ps.evaluate(() => pollQueue(true)); await W(2000);
     await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
-    s = await ps.evaluate(() => { const x = SECTIONS.find(v => v.id === 'ext'); const sec = document.querySelector('[data-sec="ext"]'); return { t: x && x.t, open: !!sec, h: sec ? sec.querySelector('h2').textContent.replace(/\s+/g, ' ').trim() : '' } });
+    s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => v.id === 'ext'); const sec = document.querySelector('[data-sec="ext"]'); return { t: x && x.t, open: !!sec, h: sec ? sec.querySelector('h2').textContent.replace(/\s+/g, ' ').trim() : '' } });
     ok(s.t === 'نسج سخت (کشیدن دندان)', tag + ': the extraction section is «نسج سخت (کشیدن دندان)»', s);
-    s = await ps.evaluate(() => { const x = SECTIONS.find(v => !SOLO.includes(v.id) && v.kind === 'teeth'); const h = asstSel(x); return { h: h.slice(0, 400), need: /cl15need/.test(h) } });
+    s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => !SURGEON_ONLY_SECTIONS.includes(v.id) && v.kind === 'teeth'); const h = asstSel(x); return { h: h.slice(0, 400), need: /cl15need/.test(h) } });
     ok(/پزشک انجام‌دهنده/.test(s.h) && /\(جراح\)/.test(s.h) && !/دستیار/.test(s.h) && !s.need, tag + ': the card menu «پزشک انجام‌دهنده» starts at the surgeon «(جراح)» and is not marked as missing', s);
     s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), m = document.getElementById('td2HlW'); const r = m ? m.getBoundingClientRect() : null, P = m ? m.parentElement.getBoundingClientRect() : null;
       return { hl: w && !w.hidden, warn: m ? m.textContent : '', over: r ? (r.right > P.right + 1 || r.left < P.left - 1 || r.width < 120) : null } });
     ok(s.hl && /هیلینگ.{1,3}هر واحد/.test(s.warn) && s.over === false, tag + ': «فقط پایه»: the healing count warns that its tariff is not set, inside its box', s);
     if (OUT) { const el = await ps.$('#sgHlW'); if (el) await ps.evaluate(() => document.getElementById('sgHlW').scrollIntoView({ block: 'center' })); await ps.screenshot({ path: OUT + `/td2b-surg-${tag}.png` }); }
     /* an extraction with nobody named: the save is not stopped for the assistant */
-    s = await ps.evaluate(() => { const st = SURG.s.ext; if (Array.isArray(st.sel)) { if (!st.sel.includes('LL6')) st.sel.push('LL6') } else { st.sel = st.sel || {}; st.sel.LL6 = 1 } SURG.sa = {}; SURG.asst = ''; reSec('ext');
+    s = await ps.evaluate(() => { const st = surgeryDay.s.ext; if (Array.isArray(st.sel)) { if (!st.sel.includes('LL6')) st.sel.push('LL6') } else { st.sel = st.sel || {}; st.sel.LL6 = 1 } surgeryDay.sa = {}; surgeryDay.asst = ''; rerenderPlanSection('ext');
       const sec = document.querySelector('[data-sec="ext"]'); const b = sec ? sec.getBoundingClientRect() : null; const hh = sec ? sec.querySelector('h2').getBoundingClientRect() : null;
-      $('sg_by').value = 'دکتر آزمون'; surgSave(); return { msg: $('sgMsg').textContent, who: typeof m9Who === 'function' ? m9Who('ext', 'LL6') : '', w: b && b.width, hw: hh && hh.width, hs: sec ? sec.querySelector('h2').scrollWidth : 0 } });
+      $('sg_by').value = 'دکتر آزمون'; surgSave(); return { msg: $('sgMsg').textContent, who: typeof getUnitDoctor === 'function' ? getUnitDoctor('ext', 'LL6') : '', w: b && b.width, hw: hh && hh.width, hs: sec ? sec.querySelector('h2').scrollWidth : 0 } });
     ok(!/دستیار این بخش/.test(s.msg), tag + ': no «پزشک دستیار این بخش‌ها را انتخاب کنید» stop', s);
     ok(s.who === 'دکتر آزمون', tag + ': the unmarked tooth is the surgeon\'s', s);
     ok(s.hs <= s.hw + 2, tag + ': the section title with its menu fits its row', s);
@@ -33,7 +33,7 @@ try {
     await ps.context().close(); }
   /* paper file: the extraction group is «نسج سخت (کشیدن دندان)», chip and header fit on desktop and phone */
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 740 }]]) {
-    const pa = await login('staff', vp); await pa.evaluate(() => a6Open()); await W(1800);
+    const pa = await login('staff', vp); await pa.evaluate(() => openPaperFileEditor()); await W(1800);
     await pa.evaluate(() => { const b = document.querySelector('[data-a6k="extg"]'); if (b) b.click() }); await W(500);
     s = await pa.evaluate(() => { const c = document.querySelector('[data-a6k="extg"]'), g = document.querySelector('[data-a6p="extg"] h3');
       return { chip: c ? c.textContent.trim() : '', h: g ? g.textContent.trim() : '', wide: document.documentElement.scrollWidth <= innerWidth + 2, cw: c ? c.scrollWidth <= c.clientWidth + 2 : null } });

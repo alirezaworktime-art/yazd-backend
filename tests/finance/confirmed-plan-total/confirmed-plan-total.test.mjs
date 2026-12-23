@@ -149,7 +149,7 @@ try {
   const pageConfirm = async (id, opt) => { await h.must('consultant', 'queueOpen', { id }); return cPage.evaluate(async ({ id, opt }) => { const j = await api('get', { id }); const r = fromDoc(id, j.data || {});
     if (opt.ref) { r.brand = 'ref'; r.pay.blater = 1 } else { r.brand = 'ko'; r.pay.blater = 0 } Object.assign(r.pay, opt.pay || {});
     if (opt.sp) { r.s.imp.ip.m43 = '1'; r.s.imp.sp = [{ k: 'UR6', b: 'Root', d: '', l: '' }] }
-    if (opt.alt) { const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); if (opt.np) { d2.crw.sel = []; d2.crw.price = '0'; d2.crw.isel = []; d2.crw.icnt = '' } r.alt = { mode: 'full', text: '' }; r.sx = [secFrom(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1 }
+    if (opt.alt) { const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); if (opt.np) { d2.crw.sel = []; d2.crw.price = '0'; d2.crw.isel = []; d2.crw.icnt = '' } r.alt = { mode: 'full', text: '' }; r.sx = [restorePlanSections(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1 }
     const d = toDoc(r); d.updatedAt = new Date().toISOString(); const tot = k => planTotal(Object.assign({}, r, { brand: k })), alt = k => r.sx && r.sx[0] ? planTotal(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: k })) : 0;
     const out = { total: planTotal(r), by: Object.fromEntries(BRANDS.map(b => [b.k, tot(b.k)])), alt: Object.fromEntries(BRANDS.map(b => [b.k, alt(b.k)])) };
     /* cl15 #9: the cash amounts (5% of the surgery part only) */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { cs: '100', cp: '100' }) }));

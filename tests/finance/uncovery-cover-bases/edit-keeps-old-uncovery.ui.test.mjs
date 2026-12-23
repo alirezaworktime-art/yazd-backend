@@ -26,10 +26,10 @@ try {
   const a0 = sg(id).actual, u0 = unc(id); ok(u0.length === 1 && u0[0].q === 6, 'before: «آنکاوری» × 6 (every base, no ucv)', u0);
   /* the manager corrects only the surgeon's name */
   const p = await login('manager'); await p.evaluate(i => openFile(i, 'x'), id); await W(1800); await p.click('#pfActs [data-m43bfix]'); await W(2800);
-  let s = await p.evaluate(() => ({ edit: !!surgerySessionCorrection.edit, ucv: SURG.ucv, by: $('sg_by').value }));
+  let s = await p.evaluate(() => ({ edit: !!surgerySessionCorrection.edit, ucv: surgeryDay.ucv, by: $('sg_by').value }));
   ok(s.edit && s.ucv === 0, 'the correction sheet keeps the session\'s old uncovery rule (ucv 0)', s);
   await p.evaluate(() => { $('sg_by').value = 'دکتر اصلاح‌شده'; }); await p.click('#sgSave'); await W(800);
-  s = await p.evaluate(() => ({ rev: !$('sgRev').hidden, msg: $('sgMsg').textContent, ses: SGP && SGP.ses ? { ucv: SGP.ses.ucv, by: SGP.ses.by } : null }));
+  s = await p.evaluate(() => ({ rev: !$('sgRev').hidden, msg: $('sgMsg').textContent, ses: pendingSessionReview && pendingSessionReview.ses ? { ucv: pendingSessionReview.ses.ucv, by: pendingSessionReview.ses.by } : null }));
   ok(s.rev && s.ses && s.ses.ucv === undefined && s.ses.by === 'دکتر اصلاح‌شده', 'the corrected session is sent without ucv', s);
   await p.click('#srOk'); await W(2500); await h.must('accountant', 'finSync', {});
   const S1 = sg(id).sessions[0]; ok(S1.by === 'دکتر اصلاح‌شده' && S1.ucv === undefined, 'the correction is recorded, still without ucv', { by: S1.by, ucv: S1.ucv });
@@ -38,8 +38,8 @@ try {
   await p.context().close();
   /* a brand-new session (another patient) gets ucv: 1 */
   const n2 = 'بیمار جلسه‌ی تازه', id2 = await h.add(n2); await h.plan(id2, n2); await h.confirm(id2, n2, 'book'); const tk2 = h.tasks(id2).find(t => t.kind === 'book'); await h.appt(id2, n2, 'surg', h.today(), tk2.id); await h.must('consultant', 'payAdd', { id: id2, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: T(id2), by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: id2 });
-  const ps = await login('surgery'); await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id2); await W(2500);
-  s = await ps.evaluate(() => ({ ucv: SURG.ucv, f: (() => { const o = sgDraftObj(); return o.ucv })() })); ok(s.f === 1, 'a new session\'s draft carries ucv 1', s);
+  const ps = await login('surgery'); await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id2); await W(2500);
+  s = await ps.evaluate(() => ({ ucv: surgeryDay.ucv, f: (() => { const o = buildSurgeryDraft(); return o.ucv })() })); ok(s.f === 1, 'a new session\'s draft carries ucv 1', s);
   await ps.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

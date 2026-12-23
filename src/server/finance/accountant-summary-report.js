@@ -1,5 +1,5 @@
-async function accReport(db, req, role) {
-  const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = tehStart(from), b = tehStart(addDays(1, to));
+async function getAccountingReport(db, req, role) {
+  const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = getTehranDayStartIso(from), b = getTehranDayStartIso(addDays(1, to));
   const [py, ex, pl, pa] = await db.batch([
     db.prepare(`SELECT kind, amount, st, due, at FROM pays WHERE (kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?)`).bind(a, b, from, to),
     db.prepare(`SELECT cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(from, to),
@@ -9,10 +9,10 @@ async function accReport(db, req, role) {
   const exp = {}; for (const e of ex.results) exp[e.cat] = (exp[e.cat] || 0) + e.amount;
   { const rf = await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(a, b).first(); if (rf && Number(rf.s)) exp.refund = Number(rf.s); }
   const paid = {}, wait = {}; for (const p of pa.results) { if (p.st === 'ok') paid[p.plan] = (paid[p.plan] || 0) + (Number(p.amount) || 0); else if (p.kind === 'chq' && p.st === 'wait') wait[p.plan] = (wait[p.plan] || 0) + (Number(p.amount) || 0); }
-  const { debt, cred } = await fx4Lists(db, role); /* fx4 */
+  const { debt, cred } = await listDebtorsAndCreditors(db, role); /* fx4 */
   debt.sort((x, y) => y.rest - x.rest);
   /* walk-in patients (no file, party «x:…») with an unpaid invoice: their open balance in the ledger, a list of its own (not in debt / debtSum) */
-  let walk = []; try { await finInit(db); await finSync(db); walk = (await db.prepare(`SELECT MAX(pname) name, SUM(dr)-SUM(cr) rest FROM fin_line WHERE live=1 AND acc='1106' AND party LIKE 'x:%' GROUP BY party HAVING SUM(dr)-SUM(cr)>0 ORDER BY rest DESC`).all()).results; } catch (e) { console.error('accReport walk', e && e.message); }
+  let walk = []; try { await initFinance(db); await syncVouchers(db); walk = (await db.prepare(`SELECT MAX(pname) name, SUM(dr)-SUM(cr) rest FROM fin_line WHERE live=1 AND acc='1106' AND party LIKE 'x:%' GROUP BY party HAVING SUM(dr)-SUM(cr)>0 ORDER BY rest DESC`).all()).results; } catch (e) { console.error('accReport walk', e && e.message); }
   const byPos = (await db.prepare(`SELECT COALESCE(pos,'') id, SUM(amount) s, COUNT(*) n FROM pays WHERE kind='card' AND st='ok' AND at>=? AND at<? GROUP BY COALESCE(pos,'') ORDER BY s DESC`).bind(a, b).all()).results;
   return { ok: true, byPos, from, to, inc, exp, debt: debt.slice(0, 300), debtSum: debt.reduce((s, d) => s + d.rest, 0), cred: cred.slice(0, 300), credSum: cred.reduce((s, d) => s + d.credit, 0), walk: walk.slice(0, 300), walkSum: walk.reduce((s, d) => s + d.rest, 0) };
 }

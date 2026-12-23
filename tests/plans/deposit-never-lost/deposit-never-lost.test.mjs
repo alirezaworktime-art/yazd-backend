@@ -202,13 +202,13 @@ try {
   const act = rq => { try { return JSON.parse(rq.postData() || '{}') } catch (e) { return {} } };
   /* the consultant's confirm (no signature sheet): the form with deposit 10,000,000 cash, outcome «نوبت بعد» */
   const confirmUI = async (p, id, amt = '10000000', ans = 'ok') => { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1300);
-    await p.evaluate(amt => { F.pay.rcv = amt; F.pay.mt = 'cash'; F.pay.rk = 'dep'; F._next = 'book'; window.__ask = ''; window.__done = 0; finalize($('confirmBtn')).finally(() => { window.__done = 1 }) }, amt);
+    await p.evaluate(amt => { planForm.pay.rcv = amt; planForm.pay.mt = 'cash'; planForm.pay.rk = 'dep'; planForm._next = 'book'; window.__ask = ''; window.__done = 0; finalizePlan($('confirmBtn')).finally(() => { window.__done = 1 }) }, amt);
     for (let i = 0; i < 80; i++) { const a = await p.evaluate(() => { const s = $('uxAskSh'); return s && !s.hidden ? ($('uxAskT') || {}).textContent + ' | ' + (s.querySelector('.uxmsg') || {}).textContent : '' }); if (a) { await p.evaluate(([a, ans]) => { window.__ask = a; $(ans === 'ok' ? 'uxAskOk' : 'uxAskNo').click() }, [a, ans]); }
       if (await p.evaluate(() => window.__done)) break; await W(150); }
-    return p.evaluate(() => ({ form: !$('viewForm').hidden && !!F.id, ask: window.__ask, note: ($('editNote') || {}).hidden ? '' : ($('editNote') || {}).textContent || '' })) };
+    return p.evaluate(() => ({ form: !$('viewForm').hidden && !!planForm.id, ask: window.__ask, note: ($('editNote') || {}).hidden ? '' : ($('editNote') || {}).textContent || '' })) };
   const waitQ = async (p, f, n = 60) => { for (let i = 0; i < n; i++) { if (await f()) return true; await W(250); } return false };
-  const qDep = p => p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => ({ id: o.id, err: o.err || '' })));
-  const qConf = p => p.evaluate(() => OUTBOX.filter(o => o.kind === 'confirm').length);
+  const qDep = p => p.evaluate(() => pendingSendJobs.filter(o => o.kind === 'dep').map(o => ({ id: o.id, err: o.err || '' })));
+  const qConf = p => p.evaluate(() => pendingSendJobs.filter(o => o.kind === 'confirm').length);
   const cons = await login('consultant');
   /* #5 a closed cash day stops the first confirm before the form closes */
   await blk(async () => {
@@ -216,7 +216,7 @@ try {
     const s = await confirmUI(cons.p, id); await W(800);
     ok(s.form && /صندوق امروز بسته/.test(s.note) && /حسابدار/.test(s.note), '#5 page: closed cash day — the form stays open with a clear message', s);
     ok(st(id) !== 'confirmed' && pays(id).length === 0 && (await qConf(cons.p)) === 0 && (await qDep(cons.p)).length === 0, '#5 page: nothing confirmed, nothing queued, nothing recorded', { st: st(id), q: await qDep(cons.p) });
-    reopen(); await cons.p.evaluate(() => { dirty = false; leaveForm('') });
+    reopen(); await cons.p.evaluate(() => { planFormDirty = false; leaveForm('') });
   });
   /* #5 a network failure keeps the deposit in the send queue until it is recorded (once) */
   await blk(async () => {
@@ -226,8 +226,8 @@ try {
     const s = await confirmUI(cons.p, id); ok(!s.form, '#5 page: open cash day — the form closes as before', s);
     const got = await waitQ(cons.p, async () => st(id) === 'confirmed' && n >= 2 && (await qDep(cons.p)).some(o => o.err));
     ok(got && pays(id).length === 0, '#5 page: deposit not sent (network) — kept in the queue with an error, after the confirm', { st: st(id), n, q: await qDep(cons.p) });
-    const ra = await cons.p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => o.payload.rcvAt)); ok(ra.length === 1 && Date.parse(ra[0]) <= Date.now() && Date.now() - Date.parse(ra[0]) < 300000, 'R3 #9 page: the queued deposit carries the time the money was received', ra);
-    const sa = await cons.p.evaluate(() => OUTBOX.filter(o => o.kind === 'dep').map(o => o.payload.sentAt)); ok(sa.length === 1 && Math.abs(Date.now() - Date.parse(sa[0])) < 300000 && Date.parse(sa[0]) >= Date.parse(ra[0]), 'R3-B page: each send carries the device clock at send time (sentAt)', sa);
+    const ra = await cons.p.evaluate(() => pendingSendJobs.filter(o => o.kind === 'dep').map(o => o.payload.rcvAt)); ok(ra.length === 1 && Date.parse(ra[0]) <= Date.now() && Date.now() - Date.parse(ra[0]) < 300000, 'R3 #9 page: the queued deposit carries the time the money was received', ra);
+    const sa = await cons.p.evaluate(() => pendingSendJobs.filter(o => o.kind === 'dep').map(o => o.payload.sentAt)); ok(sa.length === 1 && Math.abs(Date.now() - Date.parse(sa[0])) < 300000 && Date.parse(sa[0]) >= Date.parse(ra[0]), 'R3-B page: each send carries the device clock at send time (sentAt)', sa);
     const bar = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
     ok(bar.v && /بیعانه/.test(bar.t), '#5 page: the send bar says a deposit is waiting', bar);
     await cons.p.evaluate(async ([i, nm]) => openFile(i, nm), [id, name]); await W(1500);
@@ -245,7 +245,7 @@ try {
     const rt = (r, rq) => { if (rq.method() === 'POST' && act(rq).action === 'payAdd') close(); return r.fallback() }; /* the accountant closes the day just before the deposit arrives */
     await cons.p.route('**', rt);
     const s = await confirmUI(cons.p, id); ok(!s.form, '#5 page: confirm sent (cash day still open at the check)', s);
-    const got = await waitQ(cons.p, async () => st(id) === 'confirmed' && (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => OB_DEPERR.length > 0));
+    const got = await waitQ(cons.p, async () => st(id) === 'confirmed' && (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => failedDeposits.length > 0));
     await cons.p.unroute('**', rt); reopen();
     const bar = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden, c: $('obBar').className, ls: localStorage.getItem('implantDepErr') || '' }));
     ok(got && pays(id).length === 0 && bar.v && /dep/.test(bar.c) && /ثبت نشد/.test(bar.t) && /صندوق/.test(bar.t) && bar.ls.includes(id), '#5 page: refused deposit — not retried, a lasting red bar (kept on the device)', { got, bar, p: pays(id) });
@@ -267,20 +267,20 @@ try {
   /* R3 #9 page: a deposit job of an older page (no rcvAt) queued yesterday: recorded on yesterday; yesterday closed: the lasting red bar names that day */
   await blk(async () => {
     const yd = new Date(Date.now() + 3.5 * 36e5 - 864e5).toISOString().slice(0, 10), tday = d => new Date(Date.parse(d) + 3.5 * 36e5).toISOString().slice(0, 10);
-    const job = (id, nm, amt) => cons.p.evaluate(([id, nm, amt]) => { OB_DEPERR = []; OUTBOX.push({ kind: 'dep', id, role: ROLE, name: nm, at: Date.now() - 864e5, payload: { id, pid: 'dep-' + id.slice(0, 36) + '-f', _ux8: 1, pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: amt, by: 'مشاور', note: 'بیعانه' } } }); saveOutbox(); processOutbox() }, [id, nm, amt]);
+    const job = (id, nm, amt) => cons.p.evaluate(([id, nm, amt]) => { failedDeposits = []; pendingSendJobs.push({ kind: 'dep', id, role: currentRole, name: nm, at: Date.now() - 864e5, payload: { id, pid: 'dep-' + id.slice(0, 36) + '-f', _ux8: 1, pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: amt, by: 'مشاور', note: 'بیعانه' } } }); saveOutbox(); processOutbox() }, [id, nm, amt]);
     const n1 = 'آزمایشی بیعانه صف دیروز بسته', i1 = await h.add(n1); await h.plan(i1, n1); await h.confirm(i1, n1, 'book'); BD(i1); /* R2-B: the plan first saved before the receipt day */
     h.sql(`insert or ignore into cash (day) values ('${yd}')`); await job(i1, n1, 4000000);
-    const got = await waitQ(cons.p, async () => (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => OB_DEPERR.length > 0)); h.sql(`delete from cash where day='${yd}'`);
+    const got = await waitQ(cons.p, async () => (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => failedDeposits.length > 0)); h.sql(`delete from cash where day='${yd}'`);
     const bar = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
     ok(got && pays(i1).length === 0 && bar.v && /ثبت نشد/.test(bar.t) && /صندوق روز/.test(bar.t), 'R3 #9 page: the receipt day closed — not recorded on another day, lasting red bar names the day', { got, bar, p: pays(i1) });
-    await cons.p.evaluate(() => { OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); obBar() });
+    await cons.p.evaluate(() => { failedDeposits = []; localStorage.setItem('implantDepErr', '[]'); renderSendQueueBar() });
     const n2 = 'آزمایشی بیعانه صف دیروز', i2 = await h.add(n2); await h.plan(i2, n2); await h.confirm(i2, n2, 'book'); BD(i2); await job(i2, n2, 4000000);
     await waitQ(cons.p, async () => depRows(i2).length > 0 && (await qDep(cons.p)).length === 0); const d = depRows(i2);
     ok(d.length === 1 && d[0].amount === 4000000 && tday(d[0].at) === yd, 'R3 #9 page: an older queued job without rcvAt is recorded on the day it was queued', { d, yd });
     const n3 = 'آزمایشی بیعانه صف پیش از طرح', i3 = await h.add(n3); await h.plan(i3, n3); await h.confirm(i3, n3, 'book'); await job(i3, n3, 4000000); /* R2-B: the plan first saved today, the job says yesterday (device clock behind) */
-    const g3 = await waitQ(cons.p, async () => (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => OB_DEPERR.length > 0)); const b3 = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
+    const g3 = await waitQ(cons.p, async () => (await qDep(cons.p)).length === 0 && await cons.p.evaluate(() => failedDeposits.length > 0)); const b3 = await cons.p.evaluate(() => ({ t: $('obBar').textContent, v: !$('obBar').hidden }));
     ok(g3 && pays(i3).length === 0 && b3.v && /پیش از ثبت این طرح/.test(b3.t) && h.sql(`select count(*) n from events where plan='${i3}' and kind='depmiss'`)[0].n === 1, 'R2-B page: a queued deposit dated before the plan was saved — refused, never on a guessed day, lasting red bar', { g3, b3, p: pays(i3) });
-    await cons.p.evaluate(() => { OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); obBar() });
+    await cons.p.evaluate(() => { failedDeposits = []; localStorage.setItem('implantDepErr', '[]'); renderSendQueueBar() });
   });
   /* review: pages */
   await blk(async () => { /* the money is in the file under another note: a re-confirm never asks, never records */
@@ -294,18 +294,18 @@ try {
     let n = 0; const rt = (r, rq) => { if (rq.method() === 'POST' && act(rq).action === 'payAdd' && n < 1) { n++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای سرور؛ چند لحظه بعد دوباره امتحان کنید. (کد آزمون)' }) }) } return r.fallback() };
     await cons.p.route('**', rt); const s = await confirmUI(cons.p, id); ok(!s.form, 'review page: confirm sent', s);
     await waitQ(cons.p, async () => st(id) === 'confirmed' && n >= 1 && (await qDep(cons.p)).some(o => o.err));
-    ok(pays(id).length === 0 && (await qDep(cons.p)).length === 1 && await cons.p.evaluate(() => !OB_DEPERR.length), 'review page: a temporary server error keeps the deposit in the queue (no red bar)', { q: await qDep(cons.p), n });
+    ok(pays(id).length === 0 && (await qDep(cons.p)).length === 1 && await cons.p.evaluate(() => !failedDeposits.length), 'review page: a temporary server error keeps the deposit in the queue (no red bar)', { q: await qDep(cons.p), n });
     await cons.p.unroute('**', rt); await cons.p.evaluate(() => processOutbox()); await waitQ(cons.p, async () => depRows(id).length > 0 && (await qDep(cons.p)).length === 0);
     ok(depRows(id).length === 1 && depRows(id)[0].amount === 10000000, 'review page: retried and recorded once', depRows(id));
     await cons.p.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(600);
     ok((await qDep(cons.p)).length === 0 && depRows(id).length === 1, 'review page: a reopened collection sheet (m50b / m52a / q7) queues no deposit', await qDep(cons.p));
     // no correction while the plan or its deposit waits in the queue
-    await cons.p.evaluate(id => { OUTBOX.push({ kind: 'dep', id, role: 'آزمون', name: 'x', payload: { pay: { amount: 1 } }, at: Date.now() }) }, id);
-    const s2 = await confirmUI(cons.p, id, '12000000'); await cons.p.evaluate(id => { OUTBOX = OUTBOX.filter(o => o.role !== 'آزمون'); saveOutbox() }, id);
+    await cons.p.evaluate(id => { pendingSendJobs.push({ kind: 'dep', id, role: 'آزمون', name: 'x', payload: { pay: { amount: 1 } }, at: Date.now() }) }, id);
+    const s2 = await confirmUI(cons.p, id, '12000000'); await cons.p.evaluate(id => { pendingSendJobs = pendingSendJobs.filter(o => o.role !== 'آزمون'); saveOutbox() }, id);
     ok(s2.form && /صف ارسال/.test(s2.note) && depRows(id).length === 1 && depRows(id)[0].amount === 10000000, 'review page: a correction waits while this plan is still in the send queue (form open, nothing written)', { s2, d: depRows(id) });
-    await cons.p.evaluate(() => { dirty = false; leaveForm('') });
+    await cons.p.evaluate(() => { planFormDirty = false; leaveForm('') });
     // a stale confirm that drops the deposit job leaves the lasting red bar
-    const bar = await cons.p.evaluate(id => { OB_DEPERR = []; OUTBOX.push({ kind: 'dep', id, role: 'آزمون', name: 'بیمار آزمون', payload: { pay: { amount: 3000000 } }, at: Date.now() }); stashPlanDraftLocally({ id, data: {} }, true); const r = OB_DEPERR.slice(); OB_DEPERR = []; localStorage.setItem('implantDepErr', '[]'); try { localStorage.removeItem(FX6_SK + id) } catch (e) { } obBar(); return { r, q: OUTBOX.filter(o => o.role === 'آزمون').length } }, id);
+    const bar = await cons.p.evaluate(id => { failedDeposits = []; pendingSendJobs.push({ kind: 'dep', id, role: 'آزمون', name: 'بیمار آزمون', payload: { pay: { amount: 3000000 } }, at: Date.now() }); stashPlanDraftLocally({ id, data: {} }, true); const r = failedDeposits.slice(); failedDeposits = []; localStorage.setItem('implantDepErr', '[]'); try { localStorage.removeItem(STALE_DRAFT_KEY_PREFIX + id) } catch (e) { } renderSendQueueBar(); return { r, q: pendingSendJobs.filter(o => o.role === 'آزمون').length } }, id);
     ok(bar.r.length === 1 && bar.r[0].amt === 3000000 && /نسخه‌ی قدیمی/.test(bar.r[0].err) && bar.q === 0, 'review page: a stale confirm drops the deposit job with a lasting red-bar entry', bar);
   });
   await blk(async () => { /* the accountant's warning: check with the consultant first; a server refusal (depmiss) keeps the warning even when other payments reached the amount */
@@ -320,10 +320,10 @@ try {
   const nmW = 'آزمایشی بیعانه هشدار', idW = await h.add(nmW); await h.plan(idW, nmW); await h.confirm(idW, nmW, 'book'); /* deposit 5,000,000 in the plan, no row */
   for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) { await blk(async () => {
     const tag = vw + (dark ? '-dark' : '-light'), { cx, p } = await login('consultant', vw, vh, dark);
-    await p.evaluate(([i, nm]) => { OB_DEPERR = [{ id: i, name: nm, amt: 5000000, err: 'صندوق امروز بسته شده است؛ ثبت دریافت یا استرداد برای این روز فقط با حسابدار ممکن است.', role: ROLE, at: Date.now() }]; obBar() }, [idW, nmW]); await W(300);
+    await p.evaluate(([i, nm]) => { failedDeposits = [{ id: i, name: nm, amt: 5000000, err: 'صندوق امروز بسته شده است؛ ثبت دریافت یا استرداد برای این روز فقط با حسابدار ممکن است.', role: currentRole, at: Date.now() }]; renderSendQueueBar() }, [idW, nmW]); await W(300);
     const b = await p.evaluate(() => { const e = $('obBar'), r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { v: !e.hidden, l: r.left, r: r.right, h: r.height, iw: innerWidth, sw: document.documentElement.scrollWidth, fg: cs.color, bg: cs.backgroundColor } });
     ok(b.v && b.l >= 0 && b.r <= b.iw + 1 && b.sw <= b.iw + 1 && b.h < 200 && b.fg !== b.bg, '#5 page ' + tag + ': red deposit bar inside the screen, wraps, readable', b); await shot(p, 'bar-' + tag);
-    await p.evaluate(() => { OB_DEPERR = []; obBar() });
+    await p.evaluate(() => { failedDeposits = []; renderSendQueueBar() });
     await p.evaluate(async ([i, nm]) => openFile(i, nm), [idW, nmW]); await W(1600);
     const w = await p.evaluate(() => { const e = $('pfDepW'); if (!e) return null; const r = e.getBoundingClientRect(), s = document.querySelector('#pfSheet .in') || $('pfSheet'), q = s.getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, sl: q.left, sr: q.right, sw: e.scrollWidth <= e.clientWidth + 1, dsw: document.documentElement.scrollWidth <= innerWidth + 1, fg: getComputedStyle(e).color, bg: getComputedStyle(e).backgroundColor } });
     ok(w && /۵٬۰۰۰٬۰۰۰|5,000,000/.test(w.t) && /ثبت نشده است/.test(w.t) && w.l >= w.sl - 1 && w.r <= w.sr + 1 && w.sw && w.dsw && w.fg !== w.bg, '#5 page ' + tag + ': patient-file warning shown, inside the sheet, no side scroll', w);
@@ -346,7 +346,7 @@ try {
   await blk(async () => { /* every implant failed: no «پونتیک» / «بدون این دندان»; an old choice of them is refused before the session */
     const id = X[0]; await openM(p, id, N6[0]); await tryin(p); await ftAll(p);
     let s = await S(p); ok(s.fo.join() === 'surg,stop', '#6 page: every implant failed — only «ارجاع به جراح» / «توقف» offered', s.fo);
-    await p.evaluate(() => { M61.fo = 'wo' }); s = await save(p);
+    await p.evaluate(() => { continueTreatmentState.fo = 'wo' }); s = await save(p);
     ok(s.open && /همه‌ی ایمپلنت‌ها فیل/.test(s.msg) && rscr(id) === 0, '#6 page: «بدون این دندان» on every implant refused before anything is recorded', { msg: s.msg, n: rscr(id) });
     await p.click('#m61Sheet [data-m61g="fo"][data-v="stop"]'); await W(150); s = await save(p);
     ok(!s.open && rscr(id) === 1 && P(id).stage === 'fail' && await bill(id) === 1, '#6 page: «توقف» saves — one session, one «امتحان رزین» line', { msg: s.msg, n: rscr(id), st: P(id).stage, b: await bill(id) });
@@ -364,7 +364,7 @@ try {
   for (const [nm, pred, how, i] of cases) { await blk(async () => {
     const id = X[i]; await openM(p, id, N6[i]); await tryin(p);
     if (nm.startsWith('fail')) { const k = (await S(p)).im[0]; await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(120); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(120); await p.click('#m61Sheet [data-m61g="fo"][data-v="stop"]'); await W(120); }
-    else if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); } /* the next step chip (preset or chosen) */
+    else if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); } /* the next step chip (preset or chosen) */
     const rt = once(pred, how); await p.route('**', rt); let s = await save(p); await p.unroute('**', rt);
     ok(s.open && s.msg && rscr(id) === 1, '#6 page: ' + nm + ' failed — sheet open with the error; session stored once', { msg: s.msg, n: rscr(id) });
     s = await save(p); const pr = P(id);
@@ -373,33 +373,33 @@ try {
     if (nm.startsWith('fail')) ok(pr.stage === 'fail' && pr.fail && (pr.log || []).filter(g => g.k === 'fail').length === 1, '#6 page: the failure recorded once', { st: pr.stage, fail: pr.fail, log: (pr.log || []).map(g => g.k) });
   }); }
   await blk(async () => { /* review: the session saved, the next step refused, the sheet closed and opened again : one session, one line */
-    const id = X[6]; await openM(p, id, N6[6]); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    const id = X[6]; await openM(p, id, N6[6]); await tryin(p); if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
     const rt = once(b => b.action === 'm61' && b.op === 'next', 'err'); await p.route('**', rt); let s = await save(p); await p.unroute('**', rt);
     ok(s.open && rscr(id) === 1, 'review page: next refused — session stored once', { msg: s.msg, n: rscr(id) });
     await p.click('#m61Sheet [data-m61x]'); await W(300);
     await openM(p, id, N6[6]); s = await S(p); ok(/ثبت قبلی امروز/.test(s.msg) && /جلسه/.test(s.msg), 'review page: the reopened sheet says what is already recorded today', s.msg);
-    await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    await tryin(p); if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
     s = await save(p); const pr = P(id);
     ok(!s.open && rscr(id) === 1 && await bill(id) === 1 && pr.nxt && pr.nxt.st === 'deliv', 'review page: closed + opened + saved again — one session, one invoice line, next step recorded', { msg: s.msg, n: rscr(id), b: await bill(id), nxt: pr.nxt });
     ok(await p.evaluate(id => !localStorage.getItem('m61Did:' + id), id), 'review page: the kept steps are cleared after the full save');
     const w = await p.evaluate(() => { const m = $('m61Msg'); return m ? m.scrollWidth <= m.clientWidth + 1 : true }); ok(w, 'review page: message fits');
   });
   await blk(async () => { /* R3 #4 page: the session saved, next refused; the kept steps lost (another login / another device); saved again: one session, one line */
-    const nm = 'آزمایشی ادامه هشت', id = await toTryin(nm); await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    const nm = 'آزمایشی ادامه هشت', id = await toTryin(nm); await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
     let sent = null; const spy = rq => { const b = act(rq); if (rq.method() === 'POST' && b.action === 'prosSess') sent = b.dk || '' }; p.on('request', spy);
     const rt = once(b => b.action === 'm61' && b.op === 'next', 'err'); await p.route('**', rt); let s = await save(p); await p.unroute('**', rt);
     ok(s.open && rscr(id) === 1 && /^m61\|/.test(sent || ''), 'R3 #4 page: next refused — session stored once, sent with its key', { msg: s.msg, n: rscr(id), sent });
     await p.click('#m61Sheet [data-m61x]'); await W(300); await p.evaluate(id => localStorage.removeItem('m61Did:' + id), id);
-    await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
     const sv = p.click('#m61Save'); await sv; const q1 = await ans(p, 'no'); s = await S(p); for (let i = 0; i < 40 && s.open; i++) { await W(250); s = await S(p); }
     const t = await p.evaluate(() => $('toast').textContent); p.off('request', spy); const pr = P(id);
     ok(/قبلاً ثبت شده/.test(q1) && /جلسه‌ی دوم/.test(q1 + (await p.evaluate(() => ($('uxAskOk') || {}).textContent))) && !s.open && rscr(id) === 1 && await bill(id) === 1 && pr.nxt && pr.nxt.st === 'deliv' && /قبلاً ثبت شده/.test(t), 'R3 #4 / R2-B page: saved again without the device memory — the doctor is asked; «نه»: no second session or invoice line, says it was recorded already', { q1, msg: s.msg, n: rscr(id), b: await bill(id), t });
   });
   await blk(async () => { /* R2-B page: the same as above, but the doctor says «بله، جلسه‌ی دوم»: force:true once, a second session recorded */
-    const nm = 'آزمایشی ادامه نه', id = await toTryin(nm); await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    const nm = 'آزمایشی ادامه نه', id = await toTryin(nm); await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
     const rt = once(b => b.action === 'm61' && b.op === 'next', 'err'); await p.route('**', rt); let s = await save(p); await p.unroute('**', rt);
     await p.click('#m61Sheet [data-m61x]'); await W(300); await p.evaluate(id => localStorage.removeItem('m61Did:' + id), id);
-    await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => M61.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
+    await openM(p, id, nm); await tryin(p); if (!(await p.evaluate(() => continueTreatmentState.nx === 'deliv'))) { await p.click('#m61Sheet [data-m61g="nx"][data-v="deliv"]'); await W(150); }
     let forced = 0; const spy = rq => { const b = act(rq); if (rq.method() === 'POST' && b.action === 'prosSess' && b.force === true) forced++ }; p.on('request', spy);
     await p.click('#m61Save'); const q = await ans(p, 'ok'); s = await S(p); for (let i = 0; i < 40 && s.open; i++) { await W(250); s = await S(p); } p.off('request', spy);
     ok(/قبلاً ثبت شده/.test(q) && !s.open && rscr(id) === 2 && forced === 1 && P(id).nxt && P(id).nxt.st === 'deliv', 'R2-B page: «بله، جلسه‌ی دوم ثبت شود» sends force once — a second session recorded, the rest saved', { q, msg: s.msg, n: rscr(id), forced });

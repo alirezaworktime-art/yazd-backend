@@ -4,50 +4,50 @@
    column, leaves it alone — the pictures expire by themselves after 7 days). An edit puts back exactly what that save changed and nobody touched since, returns the fixtures to
    the store, and records the corrected session through the same surgSave path (stock, follow-ups, prosthesis start, money, accounting). Only the last
    session, only the same day, only the «پزشک» login. A settlement done in between is kept, so a changed amount goes back to «منتظر تسویه». ---------- */
-let M42D_READY = false;
-async function m42dInit(db) { if (M42D_READY) return; await db.prepare('CREATE TABLE IF NOT EXISTS surg_snap (pid TEXT, n INTEGER, at TEXT, day TEXT, by TEXT, name TEXT, edits INTEGER DEFAULT 0, before TEXT, after TEXT, PRIMARY KEY (pid, n))').run(); M42D_READY = true; }
-const M42D_T = ['tasks', 'appts', 'refunds'];
+let SESSION_SNAPSHOT_TABLE_READY = false;
+async function initSessionSnapshotTable(db) { if (SESSION_SNAPSHOT_TABLE_READY) return; await db.prepare('CREATE TABLE IF NOT EXISTS surg_snap (pid TEXT, n INTEGER, at TEXT, day TEXT, by TEXT, name TEXT, edits INTEGER DEFAULT 0, before TEXT, after TEXT, PRIMARY KEY (pid, n))').run(); SESSION_SNAPSHOT_TABLE_READY = true; }
+const SNAPSHOT_TABLES = ['tasks', 'appts', 'refunds'];
 /* the picture of a patient as it is now, without the «who recorded it» marks: two pictures are compared and those marks are stamped later */
-async function m42dSnap(db, id) {
+async function snapshotPatientRecords(db, id) {
   const o = await db.prepare('SELECT id, name, surg, surgN, queue, settle, pros, surgAt FROM plans WHERE id=?').bind(id).first(); if (!o) return null;
-  const S = { plan: o }; for (const t of M42D_T) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
+  const S = { plan: o }; for (const t of SNAPSHOT_TABLES) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
   S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); S.held = await kvGet(db, 'm53impr:' + id) || ''; /* the held impression (plans/patient-flow-gaps.js) */
-  try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = whoNoRec(S.plan[c]); }
-    for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? whoNoRec(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
+  try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = removeAuthorStamps(S.plan[c]); }
+    for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? removeAuthorStamps(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
   return S; }
-async function m42dList(db) { await m42dInit(db);
+async function listEditableSessions(db) { await initSessionSnapshotTable(db);
   const { results } = await db.prepare(`SELECT s.pid id, s.name, s.n, s.at, s.by, s.edits, p.queue FROM surg_snap s JOIN plans p ON p.id=s.pid WHERE s.day=? AND p.surgN=s.n ORDER BY s.at DESC LIMIT 80`).bind(tehranDay()).all();
   return { ok: true, items: results.map(x => ({ id: x.id, name: x.name, n: x.n, at: x.at, by: x.by, edits: Number(x.edits) || 0, fin: x.queue === 'surgdone' ? 1 : 0 })) }; }
 /* audit2 money W4: put the session's own save time back on session n (a restore through surgSave stamps a new one); none before → none after */
-async function m42dKeepSaved(db, id, n, oldSes) {
-  try { const o = await getRow(db, id), sg = parse(o && o.surg, null), x = sg && Array.isArray(sg.sessions) ? sg.sessions[n - 1] : null; if (!x) return;
+async function restoreSessionSaveTime(db, id, n, oldSes) {
+  try { const o = await getRow(db, id), sg = parseJsonOr(o && o.surg, null), x = sg && Array.isArray(sg.sessions) ? sg.sessions[n - 1] : null; if (!x) return;
     if ((oldSes.savedAt ? x.savedAt === oldSes.savedAt : x.savedAt === undefined) && x.ci === oldSes.ci) return;
     if (oldSes.savedAt) x.savedAt = oldSes.savedAt; else delete x.savedAt;
     if (oldSes.ci !== undefined) x.ci = oldSes.ci; else delete x.ci; /* td4: the corrected session keeps its recorded shape (ses.ci) */
-    await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), bump(db)]); } catch (e) { console.error('m42d keep savedAt', e && e.message); } }
-async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف جلسه‌ی تکراری» (manager) = the same rollback without a new save */
-  await m42dInit(db); const id = String(req.id || ''), n = Math.round(Number(req.n) || 0);
+    await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), bumpQueueVersion(db)]); } catch (e) { console.error('m42d keep savedAt', e && e.message); } }
+async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1: «حذف جلسه‌ی تکراری» (manager) = the same rollback without a new save */
+  await initSessionSnapshotTable(db); const id = String(req.id || ''), n = Math.round(Number(req.n) || 0);
   const sn = await db.prepare('SELECT * FROM surg_snap WHERE pid=? AND n=?').bind(id, n).first();
   if (!sn) return { ok: false, error: 'این جلسه از این‌جا ویرایش نمی‌شود؛ از پرونده‌ی بیمار «اصلاح جلسه‌ی جراحی» را بزنید.' };
   if (!D && sn.day !== tehranDay()) return { ok: false, error: 'این جلسه امروز ثبت نشده است؛ از پرونده‌ی بیمار «اصلاح جلسه‌ی جراحی» را بزنید.' };
-  const B = parse(sn.before, null), A = parse(sn.after, null), cur = await m42dSnap(db, id);
+  const B = parseJsonOr(sn.before, null), A = parseJsonOr(sn.after, null), cur = await snapshotPatientRecords(db, id);
   if (!B || !A || !B.plan || !A.plan) return { ok: false, error: 'اطلاعات این جلسه برای ویرایش کامل نیست.' };
   if (!cur) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (Number(cur.plan.surgN) !== n) return { ok: false, error: 'بعد از این جلسه، جلسه‌ی دیگری برای این بیمار ثبت شده است؛ فقط آخرین جلسه ویرایش می‌شود.' };
   if (cur.plan.queue !== A.plan.queue) return { ok: false, error: 'وضعیت این بیمار بعد از ثبت جلسه عوض شده است (دوباره به جراحی فرستاده شده یا جای دیگری رفته)؛ ویرایش این جلسه ممکن نیست.' };
-  const cs = parse(cur.plan.surg, null) || {}, as = parse(A.plan.surg, null) || {}, bs = parse(B.plan.surg, null);
+  const cs = parseJsonOr(cur.plan.surg, null) || {}, as = parseJsonOr(A.plan.surg, null) || {}, bs = parseJsonOr(B.plan.surg, null);
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
   if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
-    if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => tcut(k, 4)).join('، ') }; }
-  { const amt = v => { const x = Math.round(Number(toEnD(v))); return Number.isFinite(x) && x >= 0 && x <= 1e13; }, t = await db.prepare('SELECT total FROM plans WHERE id=?').bind(id).first();
+    if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => trimToLength(k, 4)).join('، ') }; }
+  { const amt = v => { const x = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(x) && x >= 0 && x <= 1e13; }, t = await db.prepare('SELECT total FROM plans WHERE id=?').bind(id).first();
     if (!D && (!amt(req.actual) || !(Number(t && t.total) > 0 || amt(req.planned)))) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' }; }
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const e = healingBelowReturned(cs, oldSes, D ? null : ses); if (e) return e; }
-  const by = tcut(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
+  const by = trimToLength(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
   /* the plan as it was before the session; what others changed since (settlement, prosthesis) is kept */
   const SKIP = ['sessions', 'actual', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false;
@@ -66,7 +66,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   /* follow-ups this session made that somebody booked or did since stay: their teeth are not put back in another work or in the hold */
   const FU = r => ['uncover', 'impr'].includes(r.kind), inS = (S, id) => (S.tasks || []).find(x => x.id === id), kept = (A.tasks || []).filter(r => FU(r) && !inS(B, r.id)).map(r => inS(cur, r.id)).filter(c => c && J(c) !== J(inS(A, c.id)));
   const waits = (S, r) => !Number(r.done) || (S.appts || []).some(x => x.task === r.id && x.st === 'set'), keptT = kind => new Set(kept.filter(r => r.kind === kind).flatMap(r => teethOf(r.info)));
-  for (const t of M42D_T) { if (t === 'refunds' && keptSettle) continue;
+  for (const t of SNAPSHOT_TABLES) { if (t === 'refunds' && keptSettle) continue;
     const bm = new Map((B[t] || []).map(r => [r.id, r])), cm = new Map((cur[t] || []).map(r => [r.id, r]));
     for (const ar of (A[t] || [])) { const br = bm.get(ar.id), cr = cm.get(ar.id); if (!cr) continue;
       if (!br) { if (J(cr) === J(ar)) ops.push(db.prepare(`DELETE FROM ${t} WHERE id=?`).bind(ar.id)); continue; }
@@ -74,7 +74,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
       if (t === 'tasks' && ['uncover', 'impr'].includes(br.kind) && Number(cr.done)) {
         /* teeth this session took out of a work that was done since without them wait again, on their first date; the done work keeps its own teeth */
         const lost = waits(B, br) && waits(A, ar) && (!Number(ar.done) || !waits(cur, cr)) ? teethOf(br.info).filter(k => !teethOf(ar.info).includes(k) && !keptT(br.kind).has(k)) : [];
-        if (lost.length) { const tid = uuid(), now = nowIso(), [ak, an] = br.kind === 'uncover' ? FX7B_AK.uncover : ['impr', 'قالب‌گیری']; if (set.includes('info')) set.splice(set.indexOf('info'), 1);
+        if (lost.length) { const tid = uuid(), now = nowIso(), [ak, an] = br.kind === 'uncover' ? FOLLOW_UP_APPOINTMENT_KINDS.uncover : ['impr', 'قالب‌گیری']; if (set.includes('info')) set.splice(set.indexOf('info'), 1);
           ops.push(db.prepare("INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,'','','',?,?)").bind(tid, id, br.name || '', br.phone || '', br.kind, br.due, now, lost.join(',')),
             db.prepare("INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,'',30,?,'',?,'set','',?,'خودکار',?)").bind(uuid(), id, br.name || '', br.phone || '', br.due, ak, an + ' — دندان ' + lost.join(','), now, tid)); }
         else if (Number(br.done) && cr.note === 'همین کار باز است') ops.push(db.prepare("UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?").bind(ar.id)); /* closed only because this session's work was open */
@@ -82,7 +82,7 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
       if (t === 'tasks' && FU(br) && set.includes('info')) br.info = teethOf(br.info).filter(k => !keptT(br.kind).has(k) || teethOf(ar.info).includes(k)).join(',');
       if (set.length) ops.push(db.prepare(`UPDATE ${t} SET ${set.map(c => c + '=?').join(', ')} WHERE id=?`).bind(...set.map(c => br[c] === undefined ? null : br[c]), ar.id)); } }
   if (typeof B.held === 'string' && B.held !== A.held && cur.held === A.held) {
-    let h = parse(B.held, null); const K = keptT('impr'), T = teethOf((h || {}).info), L = T.filter(k => !K.has(k)); if (h && kept.some(r => r.kind === 'impr') && L.length < Math.max(T.length, 1)) h = L.length ? Object.assign({}, h, { info: L.join(',') }) : null;
+    let h = parseJsonOr(B.held, null); const K = keptT('impr'), T = teethOf((h || {}).info), L = T.filter(k => !K.has(k)); if (h && kept.some(r => r.kind === 'impr') && L.length < Math.max(T.length, 1)) h = L.length ? Object.assign({}, h, { info: L.join(',') }) : null;
     ops.push(h ? kvSet(db, 'm53impr:' + id, JSON.stringify(h)) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id));
     /* the impressions this session put in the hold are open works again (their visits are set back above) */
     for (const x of (B.tasks || []).filter(x => x.kind === 'impr' && !inS(A, x.id) && !inS(cur, x.id))) { const c = Object.keys(x).filter(n => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)); ops.push(db.prepare(`INSERT OR IGNORE INTO tasks (${c.join(',')}) VALUES (${c.map(() => '?').join(',')})`).bind(...c.map(n => x[n] === undefined ? null : x[n]))); } }
@@ -90,34 +90,34 @@ async function m42dEdit(db, req, role) { const D = !!req._drop; /* td1: «حذف
   { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), fx = (await db.prepare("SELECT id FROM inv_moves WHERE ref=? AND type='use' AND note LIKE ?").bind(id, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط %').all()).results.map(r => r.id),
       mine = [...new Set((A.moves || []).concat(fx))].filter(x => !b0.has(x) && cm0.has(x)); let back = 0; /* its own save and its corrections since (surgFix), not those of an earlier session */
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
-      for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...invMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
-    if (back) ops.push(invBump(db)); }
-  ops.push(bump(db));
-  const day0 = tehranDay(oldSes.at), shut = await dayClosed(db, day0) ? await dayWorkValue(db, id, day0).catch(e => console.error('closed day value', e && e.message)) : null, cdA = x => Number(((x || {}).m52d || {}).amt) || 0; /* the works of a closed day before this change; the cash discount of the surgery part */
+      for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...buildStockMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
+    if (back) ops.push(bumpInventoryVersion(db)); }
+  ops.push(bumpQueueVersion(db));
+  const day0 = tehranDay(oldSes.at), shut = await isDayInClosedPeriod(db, day0) ? await calculateDayWorkValue(db, id, day0).catch(e => console.error('closed day value', e && e.message)) : null, cdA = x => Number(((x || {}).m52d || {}).amt) || 0; /* the works of a closed day before this change; the cash discount of the surgery part */
   await db.batch(ops);
-  if (D) await p5KeepBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
-  if (D) return td1DropDone(db, id, n, oldSes, by, role, shut, cdA(cs) !== cdA(ns));
-  const B2 = await m42dSnap(db, id); /* the patient without this session, with what others did since: the new «before» */
+  if (D) await restoreReimplantBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
+  if (D) return finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdA(cs) !== cdA(ns));
+  const B2 = await snapshotPatientRecords(db, id); /* the patient without this session, with what others did since: the new «before» */
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs /* td3 #12 */, cq: req.cq /* audit2 #1 */, pm: req.pm, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1 };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
-  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SG_SRV]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
+  if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SERVER_AMOUNTS_MARK]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     /* audit2 money W4: the session put back keeps its own save time (surgSave stamps a new one) — its key is part of every work id of the session
-       (wkSK), so the persons' forms linked to its works still hold them (no false «gone» warning, no second bill) */
-    if (rr && rr.ok !== false) await m42dKeepSaved(db, id, n, oldSes);
+       (getSurgerySessionKey), so the persons' forms linked to its works still hold them (no false «gone» warning, no second bill) */
+    if (rr && rr.ok !== false) await restoreSessionSaveTime(db, id, n, oldSes);
     if (dis0) try { await db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(dis0), id).run(); } catch (e) { console.error('td1 dis back', e && e.message); }
-    try { await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { }
-    try { const post = await m42dSnap(db, id); if (B2 && post) await db.prepare('UPDATE surg_snap SET before=?, after=? WHERE pid=? AND n=?').bind(JSON.stringify(B2), JSON.stringify(post), id, n).run(); } catch (e) { console.error('m42d resnap', e && e.message); }
+    try { await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { }
+    try { const post = await snapshotPatientRecords(db, id); if (B2 && post) await db.prepare('UPDATE surg_snap SET before=?, after=? WHERE pid=? AND n=?').bind(JSON.stringify(B2), JSON.stringify(post), id, n).run(); } catch (e) { console.error('m42d resnap', e && e.message); }
     return { ok: false, error: ((r && r.error) || 'ویرایش ثبت نشد.') + (rr && rr.ok !== false ? ' جلسه‌ی قبلی بدون تغییر ماند.' : ' جلسه‌ی قبلی هم برنگشت؛ همین حالا به مدیر خبر بدهید.') }; }
   try { await keptFollowUps(db, id, kept); } catch (e) { console.error('m42d follow-ups', e && e.message); }
-  try { const o = await getRow(db, id), sg = parse(o && o.surg, null); if (sg && Array.isArray(sg.sessions) && sg.sessions[n - 1]) { const e0 = (oldSes.edited && Number(oldSes.edited.c)) || 0; const at = nowIso(), x = (Number(sg.actual) || 0) - (Number(cs.actual) || 0), p = cs.prs === undefined || sg.prs === undefined ? 0 : sg.prs - cs.prs; sg.sessions[n - 1].edited = { at, by, c: e0 + 1 }; if (cs.fixl) sg.fixl = cs.fixl; if (x || p) surgFixLog(sg, n, x, at, p); /* for a new-session sheet opened before this edit (surgMovedSince) */ if (oldSes.savedAt) sg.sessions[n - 1].savedAt = oldSes.savedAt; else delete sg.sessions[n - 1].savedAt; /* audit2 money W4: a session that had no save time keeps its key from «at» */ if (oldSes.ci !== undefined) sg.sessions[n - 1].ci = oldSes.ci; else delete sg.sessions[n - 1].ci; /* td4: it keeps its recorded shape (ses.ci) */
-    await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), fx7Ev(db, id, 'surgEdit', 'جلسه‌ی ' + n + ' جراحی ویرایش شد', 'ثبت قبلی برگشت و جلسه‌ی اصلاح‌شده جایگزین شد؛ انبار و مبلغ دوباره حساب شد.', by, role), bump(db)]); } } catch (e) { console.error('m42d mark', e && e.message); }
+  try { const o = await getRow(db, id), sg = parseJsonOr(o && o.surg, null); if (sg && Array.isArray(sg.sessions) && sg.sessions[n - 1]) { const e0 = (oldSes.edited && Number(oldSes.edited.c)) || 0; const at = nowIso(), x = (Number(sg.actual) || 0) - (Number(cs.actual) || 0), p = cs.prs === undefined || sg.prs === undefined ? 0 : sg.prs - cs.prs; sg.sessions[n - 1].edited = { at, by, c: e0 + 1 }; if (cs.fixl) sg.fixl = cs.fixl; if (x || p) surgFixLog(sg, n, x, at, p); /* for a new-session sheet opened before this edit (surgMovedSince) */ if (oldSes.savedAt) sg.sessions[n - 1].savedAt = oldSes.savedAt; else delete sg.sessions[n - 1].savedAt; /* audit2 money W4: a session that had no save time keeps its key from «at» */ if (oldSes.ci !== undefined) sg.sessions[n - 1].ci = oldSes.ci; else delete sg.sessions[n - 1].ci; /* td4: it keeps its recorded shape (ses.ci) */
+    await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), prepareFinanceEventInsert(db, id, 'surgEdit', 'جلسه‌ی ' + n + ' جراحی ویرایش شد', 'ثبت قبلی برگشت و جلسه‌ی اصلاح‌شده جایگزین شد؛ انبار و مبلغ دوباره حساب شد.', by, role), bumpQueueVersion(db)]); } } catch (e) { console.error('m42d mark', e && e.message); }
   if (dis0) try { await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(Object.assign({}, dis0, { edAt: nowIso(), edBy: by })), id),
-    fx7Ev(db, id, 'surgEdit', 'اصلاح جلسه‌ی ' + n + ' بعد از ترخیص', 'جلسه بعد از ترخیص همان روز اصلاح شد؛ ترخیص و نسخه سر جایشان ماندند.', by, role), bump(db)]); } catch (e) { console.error('td1 dis', e && e.message); }
+    prepareFinanceEventInsert(db, id, 'surgEdit', 'اصلاح جلسه‌ی ' + n + ' بعد از ترخیص', 'جلسه بعد از ترخیص همان روز اصلاح شد؛ ترخیص و نسخه سر جایشان ماندند.', by, role), bumpQueueVersion(db)]); } catch (e) { console.error('td1 dis', e && e.message); }
   let warn = '';
-  try { if (shut) warn = await closedDayWarning(db, id, day0, shut, n, by, role); else await xlAuto(db, id, day0, by, false, null, false, { oth: wkSK(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
-  try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
+  try { if (shut) warn = await closedDayWarning(db, id, day0, shut, n, by, role); else await rebuildAutoInvoice(db, id, day0, by, false, null, false, { oth: getSurgerySessionKey(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
+  try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */
   req.action = 'surgSave'; req.session = req2.session; req.finish = req2.finish; req.note = 'ویرایش جلسه‌ی ' + n; req._m42dEdit = { n, before: B2 };
   return Object.assign({}, r, { edit: 1 }, warn ? { warn } : {});
@@ -130,7 +130,7 @@ async function keptFollowUps(db, id, kept) {
     t.T = t.T.filter(k => !now.T.includes(k)); t.ch = 1; }
   for (const t of M.values()) if (t.ch) { if (t.T.length) ops.push(db.prepare('UPDATE tasks SET info=? WHERE id=?').bind(t.T.join(','), t.id));
     else ops.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='نوبت دیگری برای همین کار تعیین شده' WHERE id=?").bind(nowIso(), t.id), db.prepare("UPDATE appts SET st='cancel' WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(t.id)); }
-  if (ops.length) await db.batch(ops.concat(bump(db)));
+  if (ops.length) await db.batch(ops.concat(bumpQueueVersion(db)));
 }
 
 
@@ -138,22 +138,22 @@ async function keptFollowUps(db, id, kept) {
 /* ---------- td1 (owner, 2026-12-14): a surgery session recorded twice by mistake — the manager removes the last session («حذف جلسه‌ی تکراری»):
    exactly what that save changed goes back (fixtures and parts to the store, follow-ups, appointments, surgery amount, stage), what others did since
    (payments, settlement, discharge) stays; it needs the picture of that save (kept 7 days) and at least one session before it. ---------- */
-async function td1DropDone(db, id, n, oldSes, by, role, shut, cdFit) {
-  await db.batch([fx7Ev(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
-    db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bump(db)]);
+async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdFit) {
+  await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
+    db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bumpQueueVersion(db)]);
   let warn = '';
-  try { if (shut) warn = await closedDayWarning(db, id, tehranDay(oldSes.at), shut, n, by, role); else await xlAuto(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  try { if (shut) warn = await closedDayWarning(db, id, tehranDay(oldSes.at), shut, n, by, role); else await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
   if (cdFit) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
-  try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
+  try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return Object.assign({ ok: true, n, dropped: 1 }, warn ? { warn } : {});
 }
-async function td1Drop(db, req, role) {
+async function removeDuplicateSession(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'حذف جلسه‌ی تکراری فقط با مدیر است.' };
   const id = String(req.id || ''), n = Math.round(Number(req.n) || 0); if (!id || n < 2) return { ok: false, error: 'فقط جلسه‌ای که پیش از آن جلسه‌ی دیگری ثبت شده حذف می‌شود.' };
-  const why = tcut(String(req.why || '').trim(), 300); if (!why) return { ok: false, error: 'دلیل حذف را بنویسید.' };
-  await m42dInit(db);
-  const r = await m42dEdit(db, { id, n, _drop: 1, by: tcut(req.by, 60) || 'مدیر', _role: req._role, _user: req._user }, role);
-  if (r && r.ok) try { await db.batch([fx7Ev(db, id, 'surgDel', 'دلیل حذف جلسه‌ی ' + n, why, tcut(req.by, 60) || 'مدیر', role)]); } catch (e) { }
+  const why = trimToLength(String(req.why || '').trim(), 300); if (!why) return { ok: false, error: 'دلیل حذف را بنویسید.' };
+  await initSessionSnapshotTable(db);
+  const r = await editSameDaySession(db, { id, n, _drop: 1, by: trimToLength(req.by, 60) || 'مدیر', _role: req._role, _user: req._user }, role);
+  if (r && r.ok) try { await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'دلیل حذف جلسه‌ی ' + n, why, trimToLength(req.by, 60) || 'مدیر', role)]); } catch (e) { }
   return r;
 }
 

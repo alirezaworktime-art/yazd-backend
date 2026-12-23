@@ -17,17 +17,17 @@ try {
   const id = await h.add('بیمار طرح دوم هیلینگ'); await h.plan(id, 'بیمار طرح دوم هیلینگ');
   setData(id, d => { ovd(d); d.s.imp.ip.hlc = '0'; const c = JSON.parse(JSON.stringify(d.s)); delete c.imp.ip.hlc; d.sx = [c]; d.s2 = c; d.alt = { mode: 'full', text: '' }; d.pay.plater = 1; });
   await pc.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1500);
-  const q0 = await pc.evaluate(() => q7Tot(F));
+  const q0 = await pc.evaluate(() => calcProposedPlanTotals(planForm));
   await pc.click('[data-plan="2"]'); await W(800);
-  s = await pc.evaluate(() => ({ cur: CUR, has: !!document.querySelector('#cl15Heal [data-cl15h="on"]') }));
+  s = await pc.evaluate(() => ({ cur: currentPlanNumber, has: !!document.querySelector('#cl15Heal [data-cl15h="on"]') }));
   ok(s.cur === 2 && s.has, 'plan 2 on screen shows the «هزینه هیلینگ» tick', s);
   await pc.click('#cl15Heal [data-cl15h="on"]'); await W(400);
-  s = await pc.evaluate(() => ({ m1: F.s.imp.ip.hlc, m2: F.sx[0].imp.ip.hlc, on: document.querySelector('#cl15Heal [data-cl15h="on"]').checked, q: q7Tot(F) }));
+  s = await pc.evaluate(() => ({ m1: planForm.s.imp.ip.hlc, m2: planForm.sx[0].imp.ip.hlc, on: document.querySelector('#cl15Heal [data-cl15h="on"]').checked, q: calcProposedPlanTotals(planForm) }));
   ok(s.m2 === '1' && s.m1 === '0' && s.on, 'the tick sets plan 2\'s own mark; plan 1 keeps «0»', s);
   const k = Object.keys(s.q[1].t)[0];
   ok(s.q[1].t[k] - q0[1].t[k] === 4 * HP && s.q[0].t[k] === q0[0].t[k], 'q7Tot: plan 2 + 4,000,000, plan 1 unchanged', { before: q0, after: s.q });
   await pc.click('[data-plan="1"]'); await W(600);
-  s = await pc.evaluate(() => ({ on: document.querySelector('#cl15Heal [data-cl15h="on"]').checked, t: planTotal(F) })); ok(!s.on, 'back on plan 1: its tick is off', s);
+  s = await pc.evaluate(() => ({ on: document.querySelector('#cl15Heal [data-cl15h="on"]').checked, t: planTotal(planForm) })); ok(!s.on, 'back on plan 1: its tick is off', s);
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

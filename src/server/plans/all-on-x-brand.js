@@ -1,28 +1,28 @@
 /* ---------- td2 #3 (owner, 2026-12-17): All on X brand of a plan. The doctor ticks «کره‌ای هم مجاز» in the plan's All on X card (s.aox.isel 'ko:ok');
    without it the patient's All on X is Italian only (never Iranian or another brand). A plan that already chose Korean keeps Korean.
-   td2AoxBr(d) → the brands offered for the plan's All on X, or null when the plan has no All on X. ---------- */
-function td2On(v) { return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v || {}).filter(k => v[k]); }
-function td2AoxBr(d) { const x = d && d.s && d.s.aox; if (!x || typeof x !== 'object') return null;
-  if (!td2On(x.sel).length && !(Number(String(x.cnt || '').replace(/[^0-9]/g, '')) > 0)) return null;
-  return td2On(x.isel).includes('ko:ok') || (d && d.brand === 'ko') ? ['it', 'ko'] : ['it']; }
+   getAllOnXBrands(d) → the brands offered for the plan's All on X, or null when the plan has no All on X. ---------- */
+function listSelectedKeys(v) { return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v || {}).filter(k => v[k]); }
+function getAllOnXBrands(d) { const x = d && d.s && d.s.aox; if (!x || typeof x !== 'object') return null;
+  if (!listSelectedKeys(x.sel).length && !(Number(String(x.cnt || '').replace(/[^0-9]/g, '')) > 0)) return null;
+  return listSelectedKeys(x.isel).includes('ko:ok') || (d && d.brand === 'ko') ? ['it', 'ko'] : ['it']; }
 /* the brand row of an All on X fixture placed on the surgery day whose price group is not Italian / Korean (typed by hand): Korean only when the plan
    allows it and its brand is Korean, else Italian */
-function td2AoxG(d, sg) { const B = td2AoxBr(d) || ['it']; return B.includes('ko') && ((sg && sg.brand === 'ko') || (d && d.brand === 'ko')) ? 'ko' : 'it'; }
-/* the brand chosen later (pl10Brand): only a brand the plan offers */
+function getAllOnXFixtureBrand(d, sg) { const B = getAllOnXBrands(d) || ['it']; return B.includes('ko') && ((sg && sg.brand === 'ko') || (d && d.brand === 'ko')) ? 'ko' : 'it'; }
+/* the brand chosen later (recordChosenBrand): only a brand the plan offers */
 
 /* td2 #3 (owner): the invoice of an All on X session of a plan with «کره‌ای هم مجاز» bills each Plus base as surgActual charges it (page:
    surgery/surgery-day.js td2AoxKo): a Korean fixture at the plan's Korean implant tariff, an Italian one at the plan's All on X Plus price (ip.cb),
    the Upper-jaw zygoma / pterygoid / nasal bases at their own prices, so the invoice net equals the patient's charge. A plan without the option and
    the long-term All on X keep the old pricing; a recorded invoice keeps its numbers (fa1).
-   td2AoxPrices(d, S, imp, TP) → { tooth: price } for the session's new All on X fixtures, or null */
-function td2AoxPrices(d, S, imp, TP) { try {
-  const P = d && d.s && d.s.aox, x = S && S.aox; if (!P || !x || typeof x !== 'object' || !td2On(P.isel).includes('ko:ok') || td2On(x.isel).includes('t:long')) return null;
-  const n = v => Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')) || 0, on = td2On(x.sel), ic = (x.icnt && typeof x.icnt === 'object') ? x.icnt : {};
+   getAllOnXFixturePrices(d, S, imp, TP) → { tooth: price } for the session's new All on X fixtures, or null */
+function getAllOnXFixturePrices(d, S, imp, TP) { try {
+  const P = d && d.s && d.s.aox, x = S && S.aox; if (!P || !x || typeof x !== 'object' || !listSelectedKeys(P.isel).includes('ko:ok') || listSelectedKeys(x.isel).includes('t:long')) return null;
+  const n = v => Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')) || 0, on = listSelectedKeys(x.sel), ic = (x.icnt && typeof x.icnt === 'object') ? x.icnt : {};
   const jaw = j => on.filter(k => /^\d:\d+$/.test(k) && k.split(':')[0] === (j === 'U' ? '0' : '1')).reduce((a, k) => a + n(k.split(':')[1]), 0);
   let left = jaw('U'); const mx = []; for (const [k, pk] of [['z', 'mz'], ['t', 'mt'], ['n', 'mn']]) { const v = Math.min(left, n(ic['mx:U:' + k])); left -= v; for (let i = 0; i < v; i++) mx.push(TP('aox', pk) || 0); }
   const Pn = left + jaw('L'), kp = TP('imp', 'bp:ko'), cb = TP('aox', 'cb'); if (!Pn || !kp || !cb) return null;
   const fx = on.filter(k => !/:/.test(k) && imp && imp[k] && (!imp[k].rs || imp[k].rs === 'new')); if (!fx.length) return null;
-  const isKo = k => { const g = imp[k].g || imp[k].br || ''; return g === 'ko' || (!['it', 'ko', 'sw', 'rt', 'ir'].includes(g) && td2AoxG(d, null) === 'ko'); };
+  const isKo = k => { const g = imp[k].g || imp[k].br || ''; return g === 'ko' || (!['it', 'ko', 'sw', 'rt', 'ir'].includes(g) && getAllOnXFixtureBrand(d, null) === 'ko'); };
   const out = {}; let slots = Pn; fx.filter(isKo).forEach(k => { if (slots > 0) { out[k] = kp; slots--; } }); fx.filter(k => !isKo(k)).forEach(k => { if (slots > 0) { out[k] = cb; slots--; } });
   fx.filter(k => out[k] === undefined).forEach(k => { if (mx.length) out[k] = mx.shift(); }); return out; } catch (e) { console.error('td2 aox price', e && e.message); return null; } }
 /* the invoice of an All on X «لانگ» (owner, 2026-12-22): every base on its own line with its kind (پلاس، زایگوما، تریگوئید، نازال) and brand; the bases of
@@ -35,16 +35,16 @@ function td2AoxPrices(d, S, imp, TP) { try {
 const LONG_KIND = { z: 'زایگوما', t: 'تریگوئید', n: 'نازال' };
 function longAoxPrices(d, sg, TP, R, day) {
   const P = d && d.s && d.s.aox, lt = Number(TP('aox', 'lt')) || 0; if (!P || !(lt > 0)) return null;
-  const n = v => Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')) || 0, chips = x => td2On(x && x.sel).filter(k => /^\d:\d+$/.test(k)).reduce((a, k) => a + n(k.split(':')[1]), 0);
+  const n = v => Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')) || 0, chips = x => listSelectedKeys(x && x.sel).filter(k => /^\d:\d+$/.test(k)).reduce((a, k) => a + n(k.split(':')[1]), 0);
   const mx = x => { const c = (x && x.icnt) || {}; return { z: n(c['mx:U:z']), t: n(c['mx:U:t']), n: n(c['mx:U:n']) }; }, sum = m => m.z + m.t + m.n;
   const S = (sg.sessions || []).filter(x => x && !x.arc && x.at), last = S[S.length - 1], L = [];
-  for (const ses of S) { const A = ses.s && ses.s.aox; if (!A || !td2On(A.isel).includes('t:long')) continue; const im = ses.imp || {}, on = td2On(A.sel).filter(k => !k.includes(':')), own = td2On(((ses.s || {}).imp || {}).sel);
-    const K = Object.keys(im).filter(k => (on.length ? on.includes(k) : !own.includes(k)) && !(im[k] && XL_RS[im[k].rs] && im[k].rs !== 'new')), rec = k => R['t:' + k + '@' + wkSK(ses)];
+  for (const ses of S) { const A = ses.s && ses.s.aox; if (!A || !listSelectedKeys(A.isel).includes('t:long')) continue; const im = ses.imp || {}, on = listSelectedKeys(A.sel).filter(k => !k.includes(':')), own = listSelectedKeys(((ses.s || {}).imp || {}).sel);
+    const K = Object.keys(im).filter(k => (on.length ? on.includes(k) : !own.includes(k)) && !(im[k] && IMPLANT_RESULT_LABELS[im[k].rs] && im[k].rs !== 'new')), rec = k => R['t:' + k + '@' + getSurgerySessionKey(ses)];
     L.push({ ses, A, im, K, rec, old: K.some(k => rec(k) && !rec(k).lg) }); }
   if (!L.length) return null;
   const all = L.reduce((a, x) => a + x.K.length, 0), N = Math.max(chips(P), all), pm = mx(P), capped = sum(pm) > 0, out = new Map();
   let left = Math.max(0, lt - L.reduce((a, x) => a + x.K.reduce((b, k) => b + (x.rec(k) ? x.rec(k).amt : 0), 0), 0)), slots = N - L.reduce((a, x) => a + x.K.filter(x.rec).length, 0);
-  const keep = new Map(); S.forEach(ses => { const r = R['rest@' + wkSK(ses)], dy = tehranDay(ses.at); if (!r || !(left > 0) || L.some(x => tehranDay(x.ses.at) === dy && x.K.some(k => !x.rec(k)))) return; const a = Math.min(r.amt, left); keep.set(ses, a); left -= a; });
+  const keep = new Map(); S.forEach(ses => { const r = R['rest@' + getSurgerySessionKey(ses)], dy = tehranDay(ses.at); if (!r || !(left > 0) || L.some(x => tehranDay(x.ses.at) === dy && x.K.some(k => !x.rec(k)))) return; const a = Math.min(r.amt, left); keep.set(ses, a); left -= a; });
   for (const x of L) { const o = { k: {}, rest: 0 }; out.set(x.ses, o); const fresh = x.K.filter(k => !x.rec(k)); if (x.old) { slots -= fresh.length; continue; }
     /* the kind: written on the fixture or the plan's special row, else the counts of the session / plan on the upper jaw from the back: تریگوئید، زایگوما، … نازال in front */
     const c = sum(mx(x.A)) ? mx(x.A) : Object.assign({}, pm), sp = ((d.s || {}).imp || {}).sp, kind = {};

@@ -26,9 +26,9 @@ try {
   h.sql(`update pays set wrec=NULL where plan='${id}' and amount=5000000`);
   const { c, p } = await login('manager');
   // ---------- the full PDF
-  const R = await p.evaluate(async id => { const j = await api('pdfFull', { id }); const TX = []; const _T = T; T = function (c, s) { TX.push(String(s)); return _T.apply(this, arguments) };
+  const R = await p.evaluate(async id => { const j = await api('pdfFull', { id }); const TX = []; const _T = drawPdfText; drawPdfText = function (c, s) { TX.push(String(s)); return _T.apply(this, arguments) };
     let cap = null; const _j = jpegPDF; jpegPDF = function (pg) { cap = pg; return _j.apply(this, arguments) };
-    try { await fullFilePDF(j) } finally { T = _T; jpegPDF = _j }
+    try { await fullFilePDF(j) } finally { drawPdfText = _T; jpegPDF = _j }
     const toU = a => { let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s) };
     return { TX, pages: cap.map(x => toU(x.jpg)) } }, id);
   R.pages.forEach((b, i) => fs.writeFileSync(path.join(SHOT, `pdf-${i + 1}.jpg`), Buffer.from(b, 'base64')));

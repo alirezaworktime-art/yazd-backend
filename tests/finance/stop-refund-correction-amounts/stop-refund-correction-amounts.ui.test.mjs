@@ -77,16 +77,16 @@ try {
       await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { c, p } };
     /* 4: the new-session sheet says what it was opened from */
     { const x = await two('اصلاح برگه'), { c, p } = await login('surgery'); const imp = body(x, ['UL6'], 0).session;
-      const open = await p.evaluate(name => { goTile('surg'); const q = QITEMS.find(q => q.name === name); if (q) openSurg(q); return !!q }, x.name); ok(open, 'setup: the sheet of the second session'); const a0 = sg(x.id).actual; await fix(x.id, a0 + 2000000);
+      const open = await p.evaluate(name => { openRoleTile('surg'); const q = queueItems.find(q => q.name === name); if (q) openSurg(q); return !!q }, x.name); ok(open, 'setup: the sheet of the second session'); const a0 = sg(x.id).actual; await fix(x.id, a0 + 2000000);
       let sent = null; p.on('request', r => { try { const j = JSON.parse(r.postData() || '{}'); if (j.action === 'surgSave') sent = j } catch (e) { } });
-      await p.evaluate(async s => { SGP = { ses: s, fin: false, all: SURG.prev.concat([s]) }; await surgCommit(document.createElement('button')) }, imp); await W(1500);
+      await p.evaluate(async s => { pendingSessionReview = { ses: s, fin: false, all: surgeryDay.prev.concat([s]) }; await surgCommit(document.createElement('button')) }, imp); await W(1500);
       ok(sent && sg(x.id).sessions.length === 2 && sg(x.id).actual === Number(sent.actual) + 2000000, '4 the page: saved, with the correction made while the sheet was open', [sent && sent.actual, sg(x.id).actual, sent && sent.seen]); await c.close(); }
     /* 3: the cheques of the plan */
     { const id = await h.add('چک طرح'); await h.plan(id, 'چک طرح'); await h.confirm(id, 'چک طرح', 'book'); const { c, p } = await login('consultant');
       const chq = () => h.sql(`select id, part, amount, due, no, bank from pays where plan='${id}' and kind='chq' and st<>'del' order by id`);
       const sheet = async () => { await p.evaluate(async id => { $('cqSheet') && ($('cqSheet').hidden = true); openFile(id, 'چک طرح', 'pay') }, id); await W(2000); await p.evaluate(() => openChqPlan()); await W(300);
-        for (const pt of ['s', 'p']) if (await p.$(`#cqSheet [data-cqf="${pt}"]`)) await p.fill(`#cqSheet [data-cqf="${pt}"]`, await p.evaluate(() => jDay(jmAdd(tDay(), 1))));
-        return p.evaluate(() => cqRows().filter(x => !x.rec).length) };
+        for (const pt of ['s', 'p']) if (await p.$(`#cqSheet [data-cqf="${pt}"]`)) await p.fill(`#cqSheet [data-cqf="${pt}"]`, await p.evaluate(() => formatJalaliDay(shiftJalaliMonths(getTehranDayIso(), 1))));
+        return p.evaluate(() => listChequePlanRows().filter(x => !x.rec).length) };
       const fill = async no0 => { const L = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < L.length; i++) await L[i].fill(String(no0 + i)); if (await p.$('#cqBank')) { await p.selectOption('#cqBank', { index: 1 }); await p.click('#cqSheet [data-cqct="sayad"]'); await p.locator('#cqSheet [data-cqpe]').first().click(); } return L.length };
       const press = async () => { await p.click('#cqReg'); await W(1300 + 400 * n); return p.evaluate(() => ({ cls: $('cqMsg').className, t: $('cqMsg').textContent, toast: $('toast').textContent })) };
       let n = await sheet(); ok(n > 1, '3 setup: the plan has cheques to register', n);
@@ -100,7 +100,7 @@ try {
       m = await press(); if (chq().length < n) { await fill(2000); m = await press() } const L = chq(); ok(L.length === n && new Set(L.map(r => r.no)).size === n && L.every(r => /^2/.test(r.no)), '3 typed again: new rows, one for each cheque', [m, L]);
       const all = h.sql(`select count(*) n from pays where plan='${id}' and kind='chq'`)[0].n; ok(all === 2 * n, '3 the deleted rows stay as they were', all);
       /* another device has registered them meanwhile: the page does not claim them as new */
-      for (const r of L) await h.must('accountant', 'paySet', { pid: r.id, st: 'del', note: 'اشتباه', sendId: uuid() }); await sheet(); await fill(3000); const R = await p.evaluate(() => cqRows().filter(x => !x.rec)); const bank = await p.evaluate(() => $('cqBank').value);
+      for (const r of L) await h.must('accountant', 'paySet', { pid: r.id, st: 'del', note: 'اشتباه', sendId: uuid() }); await sheet(); await fill(3000); const R = await p.evaluate(() => listChequePlanRows().filter(x => !x.rec)); const bank = await p.evaluate(() => $('cqBank').value);
       for (const [i, x] of R.entries()) await h.must('consultant', 'payAdd', { id, pid: 'cq-' + id.slice(0, 36) + '-' + x.part + x.i, pay: { kind: 'chq', part: x.part, amount: x.amount, due: x.due, no: String(3000 + i), bank, note: '' }, sendId: uuid() });
       m = await press(); ok(chq().length === n && /تکرار نشد/.test(m.t + m.toast), '3 already recorded: not repeated, and the message says so', [m, chq().length]); await c.close(); }
   } finally { await br.close() }

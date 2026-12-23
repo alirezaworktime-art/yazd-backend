@@ -17,12 +17,12 @@ const sh = p => p.evaluate(() => { const s = document.querySelector('#m60Sheet')
 try {
   const p = await login('surgery');
   ok(await p.evaluate(() => /---------- m60a \(/.test(document.documentElement.innerHTML)), 'm60a marker in the page');
-  const C = await p.evaluate(() => catM().map(c => ({ b: c.b, sys: c.sys, d: c.d, dl: c.dl })));
+  const C = await p.evaluate(() => listCatalogSystems().map(c => ({ b: c.b, sys: c.sys, d: c.d, dl: c.dl })));
   ok(C.length > 1, 'catalog has brands', C.length);
   const c = C[0], d0 = c.d[0], L = c.dl[d0] || [];
   const r = await h.call('inventory', 'invMove', { type: 'adj', spec: { kind: 'fix', b: c.b, sys: c.sys, d: d0, l: L[0] }, n: 3, by: 'انبار', note: 't' });
   ok(r && r.ok, 'stock 3 for one size', r);
-  const nm = await p.evaluate(async () => { await pollInv(true); return INV.items.filter(i => i.kind === 'fix').length });
+  const nm = await p.evaluate(async () => { await pollInv(true); return inventoryState.items.filter(i => i.kind === 'fix').length });
   ok(nm >= 1, 'stock loaded on the surgery page', nm);
   ok(await p.evaluate(() => !!document.querySelector('#viewSurg .sgpat #m60Top') && !!document.querySelector('#impSheet #m60Imp')), 'buttons: surgery day top + implant sheet');
   // 1) all brands → «نداریم» by brand
@@ -35,7 +35,7 @@ try {
   await p.evaluate(() => document.querySelector('#m60Sheet [data-m60o="1"]').click()); await W(300); s = await sh(p);
   ok(s.miss.length > 0 && !s.ok.length, '«فقط نداریم» lists only missing sizes', s);
   // 3) from the implant sheet: the chosen brand
-  await p.evaluate(() => { $('m60Sheet').hidden = true; const c = catM(), i = c.length - 1; $('imp_cat').innerHTML = c.map((x, k) => `<option value="${k}">${x.b}</option>`).join(''); $('imp_cat').value = String(i); $('m60Imp').click() }); await W(500); s = await sh(p);
+  await p.evaluate(() => { $('m60Sheet').hidden = true; const c = listCatalogSystems(), i = c.length - 1; $('imp_cat').innerHTML = c.map((x, k) => `<option value="${k}">${x.b}</option>`).join(''); $('imp_cat').value = String(i); $('m60Imp').click() }); await W(500); s = await sh(p);
   ok(s.open && s.on.includes(C[C.length - 1].b) || s.on.some(x => x.startsWith(C[C.length - 1].b)), 'implant sheet button opens on its brand', s.on);
   // 4) phone
   const ph = await login('surgery', 390, 800); await ph.evaluate(async () => { await pollInv(true); $('m60Top').click() }); await W(600);

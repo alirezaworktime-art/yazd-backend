@@ -181,14 +181,14 @@ try {
       ok(await fits(p), 'page ' + tag + ': close sheet fits (no side scroll)'); await shot(p, 'warn-' + tag);
       await p.selectOption('#m54Why', 'done'); await p.click('#m54CloseGo'); await W(1500);
       ok(isClosed(id) && open(id, 'collect').length === 1, 'page ' + tag + ': closed from the page; collect stays open', h.tasks(id));
-      await p.evaluate(() => { try { pollQ(true) } catch (e) { } }); await W(2500);
+      await p.evaluate(() => { try { pollQueue(true) } catch (e) { } }); await W(2500);
       const mk4 = await p.evaluate(n => { const L = [...document.querySelectorAll('.item.task')].filter(x => x.textContent.includes(n)); return L.map(x => ({ t: x.textContent, vis: !!x.offsetParent })) }, nm);
       ok(mk4.length && mk4.every(x => /پرونده بسته است؛ این کار مالی باز می‌ماند/.test(x.t)), 'page ' + tag + ': reception task of the closed file shows the closed mark', mk4);
       await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => { x.hidden = true })); /* the patient file and the close sheet */
       await p.click('[data-tile="fol"]').catch(() => null); await W(800);
       const el = await p.$(`.item.task:has-text("${nm}")`); ok(el && await el.isVisible(), 'page ' + tag + ': the money task of the closed file is shown under «پیگیری‌ها»'); if (el && await el.isVisible()) { await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: (process.env.SHOTS || process.env.TEMP || '/tmp') + '/m4-task-' + tag + '.png' }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page ' + tag + ': task list fits'); }
       /* review: a money task of a closed file done today (queue0 still returns it) does not say it stays open */
-      await h.must('staff', 'taskDone', { id: open(id, 'collect')[0].id, by: 'منشی' }); await p.evaluate(() => { try { pollQ(true) } catch (e) { } }); await W(2500);
+      await h.must('staff', 'taskDone', { id: open(id, 'collect')[0].id, by: 'منشی' }); await p.evaluate(() => { try { pollQueue(true) } catch (e) { } }); await W(2500);
       await p.evaluate(() => { const b = document.querySelector('[data-tdall="fc"]'); if (b) b.click() }); await W(500);
       const dn4 = await p.evaluate(n => [...document.querySelectorAll('.item.task.done')].filter(x => x.textContent.includes(n)).map(x => x.textContent), nm);
       ok(dn4.length === 1 && /انجام شد/.test(dn4[0]) && !/باز می‌ماند/.test(dn4[0]), 'page ' + tag + ': a done money task of the closed file shows «انجام شد» without the stays-open line', dn4);

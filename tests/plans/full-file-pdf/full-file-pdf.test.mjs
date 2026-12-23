@@ -27,11 +27,11 @@ const render = (p, id, extra) => p.evaluate(async ([id, extra]) => {
     j.pros = { stage: 'tryin', map: { UR6: 'a', LR6: 'a' }, log: [{ at: at(-2, 10), k: 'fail', by: 'دکتر نمونه', note: 'شکست ایمپلنت — دندان LR6' }, { at: at(-1, 16), k: 'impr', by: 'دکتر پروتز نمونه', note: 'قالب‌گیری باز' }, { at: at(0, 9), k: 'impr', rep: 1, by: 'دکتر پروتز نمونه', note: 'قالب دوباره' }] };
     j.labs = [{ created: at(0, 10), st: 'making', data: { for: 'tryin', shade: 'A2' }, due: day(5) }];
   }
-  const TX = []; const _T = T; T = function (c, s) { TX.push(String(s)); return _T.apply(this, arguments) };
+  const TX = []; const _T = drawPdfText; drawPdfText = function (c, s) { TX.push(String(s)); return _T.apply(this, arguments) };
   let cap = null; const _j = jpegPDF; jpegPDF = function (pg) { cap = pg; return _j.apply(this, arguments) };
-  let blob; try { blob = await fullFilePDF(j) } finally { T = _T; jpegPDF = _j }
+  let blob; try { blob = await fullFilePDF(j) } finally { drawPdfText = _T; jpegPDF = _j }
   const toU = a => { let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s) };
-  return { TX, pages: cap.map(x => toU(x.jpg)), size: blob.size, bal: j.bal || null, nofin: !!j.nofin, money: j.nofin ? null : (() => { const N = payNums(j); return [money(N.total), money(N.got), money(N.wait), money(Math.max(0, N.rest))] })() };
+  return { TX, pages: cap.map(x => toU(x.jpg)), size: blob.size, bal: j.bal || null, nofin: !!j.nofin, money: j.nofin ? null : (() => { const N = getPaymentSummary(j); return [formatToman(N.total), formatToman(N.got), formatToman(N.wait), formatToman(Math.max(0, N.rest))] })() };
 }, [id, extra || null]);
 try {
   const nm = 'بیمار آزمایشی پرونده', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book');
@@ -80,14 +80,14 @@ try {
     ok(tl.every(x => x.L.some(l => /^پایه ایمپلنت — بالا راست: ۶[،·] ⁦IZEN⁩[،·] ⁦Ø4 × L10⁩[،·] هیلینگ/.test(l)) && x.L.some(l => /^پایه ایمپلنت — پایین راست: ۶[،·] ⁦IZEN⁩/.test(l))), 'سیر درمان: every implant tooth its own line, in both sessions', tl.map(x => x.L));
     ok(tl.every(x => x.L.some(l => /^نسج سخت \(کشیدن دندان\) — /.test(l))) && tl.every(x => x.L.some(l => /^جراح: /.test(l))), 'سیر درمان: other works and the surgeon on their own lines', tl.map(x => x.L));
     // «سایر خدمات» of a session (m46c): one line each, before the surgeon line; amounts for the consultant
-    const oth = await p.evaluate(() => { PF.j.surg.sessions[0].oth = [{ t: 'بیوپسی', amt: 2000000 }, { t: 'برداشتن ضایعه', amt: 0 }]; renderFile(); const el = [...document.querySelectorAll('#pfBody .tl-i')].find(x => x.querySelector('b').textContent === 'جلسه‌ی ۱ جراحی'); return [...el.querySelectorAll('.tl-w li')].map(l => l.textContent) });
+    const oth = await p.evaluate(() => { currentPatientFile.j.surg.sessions[0].oth = [{ t: 'بیوپسی', amt: 2000000 }, { t: 'برداشتن ضایعه', amt: 0 }]; renderFile(); const el = [...document.querySelectorAll('#pfBody .tl-i')].find(x => x.querySelector('b').textContent === 'جلسه‌ی ۱ جراحی'); return [...el.querySelectorAll('.tl-w li')].map(l => l.textContent) });
     { const i1 = oth.findIndex(l => /^سایر خدمات — بیوپسی — ۲[,٬]۰۰۰[,٬]۰۰۰ تومان$/.test(l)), i2 = oth.findIndex(l => l === 'سایر خدمات — برداشتن ضایعه'), ij = oth.findIndex(l => /^جراح: /.test(l));
       ok(i1 > 0 && i2 === i1 + 1 && ij > i2 && oth.filter(l => /بیوپسی/.test(l)).length === 1, 'سیر درمان: each «سایر خدمات» its own line, before the surgeon line, once', oth) }
     await p.evaluate(() => { const el = [...document.querySelectorAll('#pfBody .tl-i')].find(x => x.querySelector('b').textContent === 'جلسه‌ی ۱ جراحی'); el.scrollIntoView({ block: 'start' }) }); await W(300);
     await p.screenshot({ path: path.join(SHOT, 'timeline-1300.png') });
     // price column: lines wider than the column are fitted; lines that fit are unchanged
     const pf = await p.evaluate(() => { const L = [{ t: 'آنکاوری (پارت جراحی): ۲ × ۵۰۰,۰۰۰ = ۱,۰۰۰,۰۰۰', c: '#444', s: 17 }, { t: '۲ دندان با ایمپلنت همین طرح (روکش در ایمپلنت حساب شد)', c: '#444', s: 16 }, { t: '۱,۰۰۰', b: 1 }]; const o = priceFit(L), c = document.createElement('canvas').getContext('2d');
-      return { n: o.length, same: o[o.length - 1] === L[2], fit: o.every(x => measurePdfTextWidth(c, x.t, { s: x.s || 20, w: x.b ? 800 : 400 }) <= C.priceW - 28), min: Math.min(...o.map(x => x.s || 20)) } });
+      return { n: o.length, same: o[o.length - 1] === L[2], fit: o.every(x => measurePdfTextWidth(c, x.t, { s: x.s || 20, w: x.b ? 800 : 400 }) <= PDF_COLUMNS.priceW - 28), min: Math.min(...o.map(x => x.s || 20)) } });
     ok(pf.fit && pf.same && pf.min >= 15 && pf.n >= 3, 'price column: every line fits the column (min 15px), a line that fits is the same object', pf);
     await c.close() }
 

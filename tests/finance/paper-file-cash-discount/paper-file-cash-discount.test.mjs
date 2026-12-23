@@ -54,7 +54,7 @@ try {
   // =========================================================== 2) page (reception)
   const sPage = await login('staff');
   const open = async (id, failM52) => { await sPage.evaluate(async ({ id, failM52 }) => { if (!window.__fa1mApi) { window.__fa1mApi = api; } api = failM52 ? function (a) { if (a === 'm52SurgDisc') return Promise.reject(new Error('x')); return window.__fa1mApi.apply(this, arguments) } : window.__fa1mApi;
-    try { delete PL10_GET[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, { id, failM52 }); await W(2500);
+    try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, { id, failM52 }); await W(2500);
     return sPage.evaluate(() => { const c = document.querySelector('#m50Pm [data-m50pm="cash"]'), m52 = document.querySelector('#m50Pm [data-m52pm="on"]'), n = document.getElementById('m50PmN'), s = document.getElementById('pcSheet');
       return { vis: !!(s && !s.hidden), cash: c ? (c.disabled ? 'off' : 'on') : 'none', m52: m52 ? (m52.disabled ? 'off' : 'on') : 'none', note: n ? n.textContent : '' } }) };
   const close = () => sPage.evaluate(() => { const s = document.getElementById('pcSheet'); if (s) s.hidden = true; api = window.__fa1mApi || api });

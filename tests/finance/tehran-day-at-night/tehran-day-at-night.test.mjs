@@ -47,8 +47,8 @@ try {
   await p.clock.install({ time: Date.now() });
   await p.goto(h.url); await W(1500);
   const en = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٬,]/g, '');
-  const k = await p.evaluate(j => { DASH.per = 'm1'; DASH.data = pf1Dash(j); renderDash(); const t = [...document.querySelectorAll('#dBody .dtable tr')].map(r => [...r.children].map(c => c.textContent));
-    return { from: perStart('m1'), kpi: [...document.querySelectorAll('#dBody .kpi')].map(x => [x.querySelector('span').textContent, x.querySelector('b').textContent]), last: t[t.length - 1] } }, st);
+  const k = await p.evaluate(j => { dashboardState.per = 'm1'; dashboardState.data = unpackDashboardStats(j); renderDash(); const t = [...document.querySelectorAll('#dBody .dtable tr')].map(r => [...r.children].map(c => c.textContent));
+    return { from: getDashboardPeriodStart('m1'), kpi: [...document.querySelectorAll('#dBody .kpi')].map(x => [x.querySelector('span').textContent, x.querySelector('b').textContent]), last: t[t.length - 1] } }, st);
   const K = l => (k.kpi.find(x => x[0].startsWith(l)) || [])[1];
   ok(k.from === DAY, 'the page: this month starts on ' + DAY, k.from);
   ok(en(K('بیمار پذیرش‌شده')) === '1' && en(K('طرح تأییدشده')) === '1' && en(K('ارزش طرح‌های تأییدشده')) === String(pr[3]), 'dashboard of this month: the patient received and the plan confirmed at 01:30 are in this month', k.kpi);

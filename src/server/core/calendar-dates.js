@@ -7,17 +7,17 @@ const addMonths = (n, from) => { const [y, m, dd] = (from || tehranDay(Date.now(
 
 const addDaysTo = (day, n) => { const t = new Date(day + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
-const PR2J_FMT = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }); /* made once: building it is slow */
-const pr2J = d => { try { return PR2J_FMT.format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
+const JALALI_DATE_FORMAT = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }); /* made once: building it is slow */
+const formatJalaliDate = d => { try { return JALALI_DATE_FORMAT.format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
 
-const tehStart = day => new Date(day + 'T00:00:00+03:30').toISOString();
+const getTehranDayStartIso = day => new Date(day + 'T00:00:00+03:30').toISOString();
 
-const ux2J = d => { try { return isDay(d) ? pr2J(d) : String(d || ''); } catch (e) { return String(d || ''); } };
+const formatJalaliDateOrText = d => { try { return isDay(d) ? formatJalaliDate(d) : String(d || ''); } catch (e) { return String(d || ''); } };
 
-const fx7bFri = d => (isDay(d) && new Date(d + 'T12:00:00Z').getUTCDay() === 5) ? addDays(1, d) : d;
+const moveFridayToSaturday = d => (isDay(d) && new Date(d + 'T12:00:00Z').getUTCDay() === 5) ? addDays(1, d) : d;
 
 /* h) official holidays (settings.holidays, ISO days): automatic follow-ups move to the next working day, like Fridays */
-async function ex1Hol(db) { try { const s = parse(await kvGet(db, 'settings'), {}) || {}; return Array.isArray(s.holidays) ? s.holidays.filter(isDay) : []; } catch (e) { return []; } }
-function ex1Shift(due, HOL) { if (!isDay(due)) return due; let n = 0; while (n++ < 12 && (new Date(due + 'T12:00:00Z').getUTCDay() === 5 || (HOL || []).includes(due))) due = tehranDay(Date.parse(due + 'T12:00:00Z') + 864e5); return due; }
+async function loadHolidays(db) { try { const s = parseJsonOr(await kvGet(db, 'settings'), {}) || {}; return Array.isArray(s.holidays) ? s.holidays.filter(isDay) : []; } catch (e) { return []; } }
+function shiftToWorkingDay(due, HOL) { if (!isDay(due)) return due; let n = 0; while (n++ < 12 && (new Date(due + 'T12:00:00Z').getUTCDay() === 5 || (HOL || []).includes(due))) due = tehranDay(Date.parse(due + 'T12:00:00Z') + 864e5); return due; }
 /* d) backup copy check: the nightly job asks the Cloudflare copy for its row counts (same import key, nothing written) */
 /* d2) the nightly copy sends oc_plan (other clinics' treatment plans) but the import never stored it — found by the new count check */

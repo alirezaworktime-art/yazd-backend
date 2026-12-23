@@ -21,7 +21,7 @@ try {
   ok(S.card && S.disp === 'grid' && S.head === 'none' && S.rows === 3, 'order list drawn as cards', S); ok(/بیمار نمونه/.test(S.h || '') && S.lab.includes('وضعیت') && S.lab.includes('تحویل'), 'card: patient on top, every value under its column name', S);
   ok(!S.lab.includes('ردیف'), 'row number column is left out of the card'); ok(S.bar, 'wide screen: «کارت / جدول» choice is shown');
   await p.click('#l5ol table tbody tr [data-l4open]'); await W(1200); ok(await p.evaluate(() => [...document.querySelectorAll('.sheet')].some(s => !s.hidden)), '«مشاهده» on a card opens the order'); await p.evaluate(() => document.querySelectorAll('.sheet').forEach(s => s.hidden = true));
-  await p.click('#m39tabs [data-l5sec="o/active"]'); await W(1300); T = await tabs(p); ok(T.includes('o/active*') && await p.evaluate(() => L5.sec === 'o/active'), 'a tile moves to its list', T);
+  await p.click('#m39tabs [data-l5sec="o/active"]'); await W(1300); T = await tabs(p); ok(T.includes('o/active*') && await p.evaluate(() => labOrSessionState.sec === 'o/active'), 'a tile moves to its list', T);
   await go(p, 'o/all'); await p.click('[data-m39v="t"]'); await W(300);
   S = await p.evaluate(() => { const t = document.querySelector('#l5ol table'); return { card: t.classList.contains('m39c'), head: getComputedStyle(t.tHead).display, row: getComputedStyle(t.tBodies[0].rows[0]).display, ls: localStorage.getItem('m39view') } }); ok(!S.card && S.head !== 'none' && S.row === 'table-row' && S.ls === 't', '«جدول» brings the old table back and is remembered', S);
   await go(p, 'd/acct'); S = await p.evaluate(() => !document.querySelector('#lbList table').classList.contains('m39c')); ok(S, 'the choice holds in other sections');
@@ -31,12 +31,12 @@ try {
   await go(p, 'bench'); ok((await tabs(p)).length === 0 && await p.evaluate(() => !!document.querySelector('.m36tile')), 'back on the workbench: tiles of the workbench only');
   await c.close();
   // phone: every section, no sideways scroll
-  ({ p, c } = await login(A.PW.lab, 390)); const secs = await p.evaluate(() => L5MENU.flatMap(g => g.items.map(i => i[0])).filter(s => s !== 'o/new')); const wide = [];
+  ({ p, c } = await login(A.PW.lab, 390)); const secs = await p.evaluate(() => LAB_MENU_GROUPS.flatMap(g => g.items.map(i => i[0])).filter(s => s !== 'o/new')); const wide = [];
   for (const s of secs) { await go(p, s); const w = await p.evaluate(() => ({ w: document.documentElement.scrollWidth > innerWidth + 1, bar: !!document.getElementById('m39bar') && !document.getElementById('m39bar').hidden, tbl: [...document.querySelectorAll('#lbList table.tbl')].filter(t => !t.classList.contains('m39c') && !t.closest('.m39s') && !t.closest('.l8ev')).length })); if (w.w || w.bar || w.tbl) wide.push(s + JSON.stringify(w)); }
   ok(!wide.length, 'phone: ' + secs.length + ' sections — no sideways scroll, no table left, no table choice', wide);
   await go(p, 'o/all'); S = await p.evaluate(() => { const el = document.getElementById('m39tabs'); return { sc: el.scrollWidth > el.clientWidth, n: el.children.length } }); ok(S.sc && S.n >= 6, 'phone: the tiles scroll sideways inside their own row', S);
   await c.close();
   // plain employee: since m40 he has no side sections at all (employee-cartable.ui.test.mjs covers his cartable)
-  ({ p, c } = await login('plain-test-11', 1366)); await go(p, 'o/all'); T = await tabs(p); ok(T.length === 0 && await p.evaluate(() => L5.sec === 'bench'), 'employee: no group tiles, stays on his own cartable', T); await c.close();
+  ({ p, c } = await login('plain-test-11', 1366)); await go(p, 'o/all'); T = await tabs(p); ok(T.length === 0 && await p.evaluate(() => labOrSessionState.sec === 'bench'), 'employee: no group tiles, stays on his own cartable', T); await c.close();
 } catch (e) { console.log('ERR', e.message.slice(0, 300)); bad++; }
 ok(!PE.length, 'no page errors', PE.slice(0, 3)); await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

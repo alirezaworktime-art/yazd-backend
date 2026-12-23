@@ -3,11 +3,11 @@
    patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
    back. The fixture a correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
    kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there). */
-function invNet(M, kOf, toothOf, sesOf) {
+function matchReturnsToUses(M, kOf, toothOf, sesOf) {
   const FX = /اصلاح جلسه‌ی (\d+) جراحی/, RS = /بازگردانی پرونده‌ی حذف‌شده/, open = {}, shut = {}, all = [];
   const teeth = (m, n) => { const S = sesOf(m.ref); if (!S) return null; const ik = kOf(m), T = [];
-    (n ? [S[n - 1]] : S).forEach(s => m43bBag(s).forEach(([spec, q, tk]) => { if (invSpec(spec).k === ik) for (let i = 0; i < q; i++) T.push(String(tk).replace(/b+$/, '')); })); return T; };
-  const held = (m, t) => sesOf(m.ref).some(s => (!s.arc || !m.day || String(s.at || '').slice(0, 10) === m.day) && m43bBag(s).some(([spec, , tk]) => invSpec(spec).k === kOf(m) && String(tk).replace(/b+$/, '') === t));
+    (n ? [S[n - 1]] : S).forEach(s => listSessionStockItems(s).forEach(([spec, q, tk]) => { if (buildStockItemSpec(spec).k === ik) for (let i = 0; i < q; i++) T.push(String(tk).replace(/b+$/, '')); })); return T; };
+  const held = (m, t) => sesOf(m.ref).some(s => (!s.arc || !m.day || String(s.at || '').slice(0, 10) === m.day) && listSessionStockItems(s).some(([spec, , tk]) => buildStockItemSpec(spec).k === kOf(m) && String(tk).replace(/b+$/, '') === t));
   M.forEach((m, seq) => { const d = Number(m.delta) || 0, k = m.ref + '|' + m.item, S = open[k] || (open[k] = []);
     if (d > 0) { let g = d; const T = S.length > 1 && sesOf(m.ref);
       while (g > 0 && S.length) { let j = S.length - 1; if (T) for (let i = j; i >= 0; i--) if (S[i].tooth && !held(S[i].m, S[i].tooth)) { j = i; break; }
@@ -32,7 +32,7 @@ function invNet(M, kOf, toothOf, sesOf) {
 const INV_BACK = `SELECT g.ref FROM inv_moves g WHERE g.type IN ('use','ret') AND (g.delta>0 OR g.note LIKE 'بازگردانی پرونده%') AND COALESCE(g.ref,'')<>'' AND g.day>=?`;
 /* fa1 F: the stock rows behind «بهای مواد مصرفی» of a period, in write order: 'use' rows and a patient's 'ret' rows of the period and, for a patient who
    has a give-back in the period, the earlier rows too */
-function invMatQ(db, from, to) {
+function prepareMaterialMovesQuery(db, from, to) {
   return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.item, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.day<=? AND (m.day>=? OR m.ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(to, from, from, to);
 }
 /* fa1 F: material cost from those rows — one definition for «مالی» and «هزینه در برابر درآمد». A use costs its value. A give-back (a positive row) takes
@@ -40,7 +40,7 @@ function invMatQ(db, from, to) {
    «بدون قیمت» count, and when the give-back itself has no value it takes off what that use cost — so a returned item never costs and never earns.
    → rows: per stock row of the period { day, n, cost (null = no price), nc (units without price) }; list: the lines to show { m, n, cost, back } —
    a give-back lowers the line of its use, or is a minus line (back) when that use is before the period; a restored file raises them again. */
-function invMatNet(M, from) {
+function netMaterialReturns(M, from) {
   const open = {}, shut = {}, rows = [], list = [], RS = /بازگردانی پرونده‌ی حذف‌شده/; let seq = 0;
   for (const m of M) { const d = Number(m.delta) || 0; if (!d) continue;
     const inP = m.day >= from, k = m.ref ? m.ref + '|' + m.item : '', S = k ? (open[k] || (open[k] = [])) : [];

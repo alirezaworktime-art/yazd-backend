@@ -19,7 +19,7 @@ try {
   await h.must('manager', 'fx4Allow', { id: c, step: 'surg', reason: 'آزمون' }); await h.must('staff', 'toSurgery', { id: c });
   { const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(OLD).join(c).split('رضا آزمایشی').join(nm)); delete q.action; q.sendId = A.uuid(); Object.assign(q, { pm: 1, dupOk: 1, finish: false, actual: 8000000, planned: 50000000, prs: 0 }); const r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'session 1 saved (not finished)', r); }
   for (const [vp, tag] of [[null, 'desk'], [{ width: 390, height: 844 }, 'phone']]) {
-    const p = await login('staff', vp); await p.evaluate(() => pollQ(true)); await W(2500);
+    const p = await login('staff', vp); await p.evaluate(() => pollQueue(true)); await W(2500);
     s = await p.evaluate(id => { const out = []; document.querySelectorAll(`[data-settlemenu][data-p4rest="${id}"]`).forEach(b => out.push({ inMore: !!b.closest('details.more'), txt: b.textContent })); return out }, c);
     ok(s.length >= 1 && s.every(x => x.inMore && x.txt === 'تعیین تکلیف مالی'), tag + ' #3 reception cards of the patient have «تعیین تکلیف مالی» inside «بیشتر»', s);
     s = await p.evaluate(() => [...document.querySelectorAll('.rcmb')].map(b => b.className + ':' + b.textContent));
@@ -49,7 +49,7 @@ try {
     s = await p.evaluate(n => { const t = document.getElementById('pfBody').innerText; const i = t.indexOf(n); return { has: i >= 0, around: i >= 0 ? t.slice(Math.max(0, i - 120), i).replace(/\s+/g, ' ') : '' } }, NOTE);
     ok(s.has && /پذیرش/.test(s.around) && !/طرح درمان\s*$/.test(s.around.trim()), '#4 «همه‌ی توضیح‌ها» labels the note «پذیرش»', s);
     if (OUT) await p.screenshot({ path: OUT + '/td3-surgery-file-desk.png' }); await p.context().close(); }
-  { const p = await login('accountant'); await p.evaluate(async () => { FIN.sec = 'inv'; await finRender() }); await W(1500);
+  { const p = await login('accountant'); await p.evaluate(async () => { financeState.sec = 'inv'; await renderFinancePanel() }); await W(1500);
     s = await p.evaluate(() => { const t = document.querySelector('[data-ft="fInv"]'); return { has: !!t, b: t ? [...t.querySelectorAll('.rcmb')].map(x => x.textContent) : [] } });
     ok(s.has && s.b.some(x => /بدهکار ۴٬۰۰۰٬۰۰۰/.test(x)) && s.b.some(x => /بعداً ۲۲٬۰۰۰٬۰۰۰/.test(x)), '#9 the accountant\'s invoice list shows the same badges', s);
     if (OUT) await p.screenshot({ path: OUT + '/td3-accountant-desk.png' }); await p.context().close(); }

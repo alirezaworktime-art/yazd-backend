@@ -11,7 +11,7 @@ const dock = p => p.evaluate(() => { const d = document.getElementById('m41Dock'
 try {
   for (const [vw, vh] of [[1280, 760], [390, 740]]) { const p = await login('surgery', vw, vh); const tag = vw > 500 ? 'desktop' : 'phone';
     ok((await dock(p)) === null, tag + ': no dock on the cartable');
-    await p.evaluate(() => { goTile('surg'); openSurg(QITEMS.find(q => q.name === 'بیمار نمونه')) }); await W(1500);
+    await p.evaluate(() => { openRoleTile('surg'); openSurg(queueItems.find(q => q.name === 'بیمار نمونه')) }); await W(1500);
     let D = await dock(p); ok(D && D.includes('ثبت جلسه'), tag + ': surgery sheet — dock shows «ثبت جلسه» while the real button is below', D);
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), tag + ': no sideways scroll'); if (tag === 'phone') await p.screenshot({ path: 'dock-phone.png' }); else await p.screenshot({ path: 'dock-desktop.png' });
     await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await W(500); ok((await dock(p)) === null, tag + ': dock hides when the real button is on screen');
@@ -19,8 +19,8 @@ try {
     const st = await p.evaluate(() => ({ rev: window.__c === 1, toast: !(document.getElementById('toast') || {}).hidden, sheet: [...document.querySelectorAll('.sheet')].some(s => !s.hidden) })); ok(st.rev || st.toast || st.sheet, tag + ': pressing the dock presses the real button', st);
     ok((await dock(p)) === null || !st.sheet, tag + ': no dock over an open window'); await p.context().close(); }
   // paper file preview
-  const p = await login('staff'); await p.evaluate(() => a6Open()); await W(1800);
-  const prev = async (rem, settled, paid) => p.evaluate(({ rem, settled, paid }) => { A6.lines = []; A6.pays = paid ? [{ id: 'p1', amount: String(paid), day: '', meth: 'cash', note: '' }] : []; A6.rem = rem; A6.settled = settled; const C = a6Calc(), h = a6MoneyHTML(); return { bal: C.bal, hint: /m41hint/.test(h), cred: /بستانکار/.test(h), first: /اول درمان‌های پرونده/.test(h), over: /به جمع پرونده اضافه می‌شود/.test(h) } }, { rem, settled, paid });
+  const p = await login('staff'); await p.evaluate(() => openPaperFileEditor()); await W(1800);
+  const prev = async (rem, settled, paid) => p.evaluate(({ rem, settled, paid }) => { paperFile.lines = []; paperFile.pays = paid ? [{ id: 'p1', amount: String(paid), day: '', meth: 'cash', note: '' }] : []; paperFile.rem = rem; paperFile.settled = settled; const C = calcPaperTotals(), h = buildPaperMoneyHtml(); return { bal: C.bal, hint: /m41hint/.test(h), cred: /بستانکار/.test(h), first: /اول درمان‌های پرونده/.test(h), over: /به جمع پرونده اضافه می‌شود/.test(h) } }, { rem, settled, paid });
   let r = await prev('', true, 16000000); ok(r.bal === 0 && !r.cred && r.hint, 'paper file: «تسویه» with a payment and no treatments shows zero, not «بستانکار»', r);
   r = await prev('16000000', false, 16000000); ok(r.bal === 16000000 && !r.cred && r.first && r.over, 'paper file: remaining 16 + paid 16 shows 16 owed (as the server stores) and says to enter treatments', r);
   r = await prev('', false, 0); ok(r.bal === 0 && r.hint && !r.over, 'paper file: empty file unchanged', r);

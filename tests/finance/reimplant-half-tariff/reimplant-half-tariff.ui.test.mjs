@@ -13,34 +13,34 @@ try {
     await h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: Number(h.sql(`select total from plans where id='${id}'`)[0].total), by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id }); } return id };
   const nm = 'بیمار کاشت مجدد صفحه', id = await mkP(nm), id2 = await mkP('بیمار کاشت مجدد مقایسه', nidOf(Date.now() % 1e9));
   for (const [tag, vp] of [['phone', { width: 390, height: 844 }], ['desk', null]]) {
-    const p = await login('surgery', vp); await p.evaluate(() => pollQ(true)); await W(2000); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(3000);
+    const p = await login('surgery', vp); await p.evaluate(() => pollQueue(true)); await W(2000); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(3000);
     /* UR6 a re-implant, LR6 new: the question shows, nothing typed = 0 */
-    s = await p.evaluate(() => { const S = SURG.s; S.imp.sel = { UR6: true, LR6: true }; const m = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'heal', hs: '' }; SURG.imp.UR6 = Object.assign({}, m, { rs: 'redo', ri: 1, rp: 0 }); SURG.imp.LR6 = Object.assign({}, m, { rs: 'new' });
-      SURG.openSecs = new Set(['gbr']); applyGbrTotals(S.gbr, normalizeGbrTotals({ n: 3, s: 1, by: {}, sby: {} }, td2Sur())); renderSurg(); const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]');
+    s = await p.evaluate(() => { const S = surgeryDay.s; S.imp.sel = { UR6: true, LR6: true }; const m = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'heal', hs: '' }; surgeryDay.imp.UR6 = Object.assign({}, m, { rs: 'redo', ri: 1, rp: 0 }); surgeryDay.imp.LR6 = Object.assign({}, m, { rs: 'new' });
+      surgeryDay.openSecs = new Set(['gbr']); applyGbrTotals(S.gbr, normalizeGbrTotals({ n: 3, s: 1, by: {}, sby: {} }, getGbrSurgeon())); renderSurg(); const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]');
       return { row: !!row, v: row ? row.querySelector('b.n').textContent : '' } });
     ok(s.row && s.v === '۰', tag + ': GBR totals ask «کاشت مجدد», 0 when another implant is new', s);
     await p.evaluate(() => { const b = document.querySelector('[data-td2="r||1"]'); b.click(); document.querySelector('[data-td2="r||1"]').click() }); await W(300);
-    s = await p.evaluate(() => { const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return { v: row.querySelector('b.n').textContent, r: td2Gt(SURG.s.gbr).r, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
+    s = await p.evaluate(() => { const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return { v: row.querySelector('b.n').textContent, r: getGbrTotalsByDoctor(surgeryDay.s.gbr).r, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
     ok(s.v === '۲' && s.r === 2 && s.fit, tag + ': + twice → 2 units for the re-implant, inside the screen', s);
     if (OUT) { await W(300); await p.screenshot({ path: OUT + `/reimplant-gbr-${tag}.png` }); }
     if (tag === 'desk') {
       /* the patient's cost: rh session vs the same without rh (the old rule) — GBR 2 of 3 and GBR* 1 of 2 as re-implant, its extraction, alveoloplasty,
          sinus, uncovery unit and ticked healing at half */
-      s = await p.evaluate(() => { const S = SURG.s, P = SURG.rec.s; S.ext.sel = { UR6: true }; S.alv.sel = { q1: true }; S.sin.isel = { 'o:راست': true }; applyGbrTotals(S.gbr, normalizeGbrTotals({ n: 3, s: 2, r: 2, rs: 1, by: {}, sby: {} }, td2Sur()));
-        SURG.imp.UR6.ht = 'heal'; SURG.imp.LR6.ht = 'heal'; const ss = { s: secDoc(S), imp: { UR6: SURG.imp.UR6, LR6: SURG.imp.LR6 }, hlk: ['UR6', 'LR6'], hl: 2 }, a = surgActual(SURG.rec, [Object.assign({ rh: 1 }, ss)]), b = surgActual(SURG.rec, [ss]);
-        const n = v => num(v), exp = 0.5 * (3 * n(P.gbr.price) + n(P.ext.price) + n(P.alv.price) + n((P.sin.ip || {}).o) + n(SURG.rec.pay.unc) + n(P.imp.ip.ioh)); return { d: b - a, exp: Math.round(exp), unc: n(SURG.rec.pay.unc), hp: n(P.imp.ip.ioh) } });
+      s = await p.evaluate(() => { const S = surgeryDay.s, P = surgeryDay.rec.s; S.ext.sel = { UR6: true }; S.alv.sel = { q1: true }; S.sin.isel = { 'o:راست': true }; applyGbrTotals(S.gbr, normalizeGbrTotals({ n: 3, s: 2, r: 2, rs: 1, by: {}, sby: {} }, getGbrSurgeon()));
+        surgeryDay.imp.UR6.ht = 'heal'; surgeryDay.imp.LR6.ht = 'heal'; const ss = { s: serializePlanSections(S), imp: { UR6: surgeryDay.imp.UR6, LR6: surgeryDay.imp.LR6 }, hlk: ['UR6', 'LR6'], hl: 2 }, a = surgActual(surgeryDay.rec, [Object.assign({ rh: 1 }, ss)]), b = surgActual(surgeryDay.rec, [ss]);
+        const n = v => parseNumber(v), exp = 0.5 * (3 * n(P.gbr.price) + n(P.ext.price) + n(P.alv.price) + n((P.sin.ip || {}).o) + n(surgeryDay.rec.pay.unc) + n(P.imp.ip.ioh)); return { d: b - a, exp: Math.round(exp), unc: n(surgeryDay.rec.pay.unc), hp: n(P.imp.ip.ioh) } });
       ok(s.d === s.exp && s.unc > 0 && s.hp > 0, 'desk: patient cost: half of 2 GBR + 1 GBR* + the tooth\'s extraction, alveoloplasty, sinus, uncovery and healing', s); const D = s.d;
       /* the same session saved: the invoice's half lines are exactly what the patient was spared, the balance follows the patient cost */
-      s = await p.evaluate(async id2 => { const ses = { n: 1, at: new Date().toISOString(), jalali: jalali(new Date()).slash, by: td2Sur(), asst: '', sa: {}, sa2: {}, st: {}, unc: 0, fu: [], note: '', s: secDoc(SURG.s), imp: { UR6: SURG.imp.UR6, LR6: SURG.imp.LR6 }, hlk: ['UR6', 'LR6'], hl: 2, rh: 1 };
-        const actual = surgActual(SURG.rec, [ses]), planned = planTotal(SURG.rec); await api('surgSave', { id: SURG.id, session: ses, finish: true, actual, planned, pm: 1, cq: 0, brand: SURG.rec.brand, sendId: 'rh' + Date.now() });
-        const ses2 = Object.assign({}, ses); delete ses2.rh; const actual2 = surgActual(SURG.rec, [ses2]); await api('surgSave', { id: id2, session: ses2, finish: true, actual: actual2, planned, pm: 1, cq: 0, brand: SURG.rec.brand, sendId: 'nr' + Date.now() }); return { actual, actual2, planned } }, id2);
+      s = await p.evaluate(async id2 => { const ses = { n: 1, at: new Date().toISOString(), jalali: toJalaliDate(new Date()).slash, by: getGbrSurgeon(), asst: '', sa: {}, sa2: {}, st: {}, unc: 0, fu: [], note: '', s: serializePlanSections(surgeryDay.s), imp: { UR6: surgeryDay.imp.UR6, LR6: surgeryDay.imp.LR6 }, hlk: ['UR6', 'LR6'], hl: 2, rh: 1 };
+        const actual = surgActual(surgeryDay.rec, [ses]), planned = planTotal(surgeryDay.rec); await api('surgSave', { id: surgeryDay.id, session: ses, finish: true, actual, planned, pm: 1, cq: 0, brand: surgeryDay.rec.brand, sendId: 'rh' + Date.now() });
+        const ses2 = Object.assign({}, ses); delete ses2.rh; const actual2 = surgActual(surgeryDay.rec, [ses2]); await api('surgSave', { id: id2, session: ses2, finish: true, actual: actual2, planned, pm: 1, cq: 0, brand: surgeryDay.rec.brand, sendId: 'nr' + Date.now() }); return { actual, actual2, planned } }, id2);
       const L = []; for (const v of h.sql(`select lines from fin_inv where plan='${id}' and st='ok'`)) for (const l of JSON.parse(v.lines || '[]')) L.push([l.name, Number(l.qty), Number(l.amt)]);
       const half = L.filter(l => /· کاشت مجدد/.test(l[0])).reduce((a, l) => a + l[2], 0); ok(half === D, 'chain: the invoice\'s half lines = what the patient cost was spared', { half, D, L });
       const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg), sg2 = JSON.parse(h.sql(`select surg from plans where id='${id2}'`)[0].surg);
       ok(Number(sg2.diff) - Number(sg.diff) === D && s.actual2 - s.actual === D, 'chain: the balance (surgery difference) is lower by exactly that amount than the same session without the rule', { d: [sg.diff, sg2.diff], D, s });
       /* every implant a re-implant: all GBR and GBR* units by default; the saved session carries both */
-      s = await p.evaluate(() => { SURG.imp.LR6.rs = 'redo'; const S = SURG.s; S.gbr.gt = { n: 3, s: 1, by: S.gbr.gt.by, sby: {} }; reSec('gbr'); const v = [...document.querySelectorAll('[data-sec="gbr"] [data-td2k="r"] b.n')].map(b => b.textContent).join();
-        const g = normalizeGbrTotals(S.gbr.gt, td2Sur(), true); return { v, r: g.r, rs: g.rs } });
+      s = await p.evaluate(() => { surgeryDay.imp.LR6.rs = 'redo'; const S = surgeryDay.s; S.gbr.gt = { n: 3, s: 1, by: S.gbr.gt.by, sby: {} }; rerenderPlanSection('gbr'); const v = [...document.querySelectorAll('[data-sec="gbr"] [data-td2k="r"] b.n')].map(b => b.textContent).join();
+        const g = normalizeGbrTotals(S.gbr.gt, getGbrSurgeon(), true); return { v, r: g.r, rs: g.rs } });
       ok(s.v === '۳,۱' && s.r === 3 && s.rs === 1, 'desk: every implant a re-implant → all 3 GBR and the 1 GBR* by default', s);
     }
     await p.context().close(); }

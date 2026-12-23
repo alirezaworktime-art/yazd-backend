@@ -7,7 +7,7 @@ await mkS('بیمار جستجو');
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const login = async (role, vw = 1400, touch = false) => { const c = await b.newContext({ viewport: { width: vw, height: touch ? 780 : 1000 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', hasTouch: touch, isMobile: touch }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.PE = []; p.on('pageerror', e => p.PE.push(e.message));
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3200); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
-const openImpSheet = async p => { await p.evaluate(() => goTile('surg')); await W(900); await p.evaluate(n => { const x = QITEMS.find(q => q.name === n); openSurg(x) }, 'بیمار جستجو'); await W(1500); await p.click('[data-m31pf]'); await W(400); await p.click('#m31Pf button.t[data-m31t="LL5"]'); await W(700) };
+const openImpSheet = async p => { await p.evaluate(() => openRoleTile('surg')); await W(900); await p.evaluate(n => { const x = queueItems.find(q => q.name === n); openSurg(x) }, 'بیمار جستجو'); await W(1500); await p.click('[data-m31pf]'); await W(400); await p.click('#m31Pf button.t[data-m31t="LL5"]'); await W(700) };
 const pk = p => p.evaluate(() => { const o = document.querySelector('.m32ov'); if (!o) return null; return { title: o.querySelector('.m32t').textContent, n: o.querySelectorAll('.m32o').length, vis: [...o.querySelectorAll('.m32o')].filter(x => !x.hidden).map(x => x.textContent), cur: (o.querySelector('.m32o.cur') || {}).textContent || '', act: (o.querySelector('.m32o.act') || {}).textContent || '', none: !o.querySelector('.m32n').hidden, focus: document.activeElement && document.activeElement.className } });
 try {
   const p = await login('lab');
@@ -63,13 +63,13 @@ try {
   await p.evaluate(() => document.getElementById('tWrap').remove());
   // (4b) a list inside a confirm dialog (lab «＋ نوع کار تازه»): Esc closes the picker only; Enter on the list still confirms the dialog
   await p.evaluate(() => goToLabSection('d/wt')); await W(1500); await p.evaluate(() => { const x = [...document.querySelectorAll('#viewLab .acts button.main')].filter(x => x.offsetParent !== null)[0]; x.click() }); await W(800);
-  const dlg = await p.evaluate(() => { const s = [...document.querySelectorAll('select[data-ak]')].find(s => s.offsetParent !== null && s.getBoundingClientRect().width > 30 && !s.hasAttribute('data-l8ss')); if (!s) return { all: [...document.querySelectorAll('[data-ak]')].map(e => e.tagName + (e.hasAttribute('data-l8ss') ? '*' : '')).join() }; s.id = s.id || 'tAk'; return { id: s.id, n: s.options.length, ux: !!UXA } });
+  const dlg = await p.evaluate(() => { const s = [...document.querySelectorAll('select[data-ak]')].find(s => s.offsetParent !== null && s.getBoundingClientRect().width > 30 && !s.hasAttribute('data-l8ss')); if (!s) return { all: [...document.querySelectorAll('[data-ak]')].map(e => e.tagName + (e.hasAttribute('data-l8ss') ? '*' : '')).join() }; s.id = s.id || 'tAk'; return { id: s.id, n: s.options.length, ux: !!activeDialog } });
   ok(dlg && dlg.ux && dlg.n > 1, 'a confirm dialog with a list is open', dlg);
   if (dlg) { await p.click('#' + dlg.id); await W(250); ok(!!(await pk(p)), 'the list inside the dialog opens the picker'); await p.keyboard.press('Escape'); await W(250);
-    S = await p.evaluate(() => ({ pk: !!document.querySelector('.m32ov'), ux: !!UXA && !UXA.s.hidden })); ok(!S.pk && S.ux, 'Esc closes the picker and the dialog stays', S);
+    S = await p.evaluate(() => ({ pk: !!document.querySelector('.m32ov'), ux: !!activeDialog && !activeDialog.s.hidden })); ok(!S.pk && S.ux, 'Esc closes the picker and the dialog stays', S);
     await p.click('#' + dlg.id); await W(250); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await W(250);
-    S = await p.evaluate(id => ({ pk: !!document.querySelector('.m32ov'), ux: !!UXA && !UXA.s.hidden, i: document.getElementById(id).selectedIndex }), dlg.id); ok(!S.pk && S.ux && S.i >= 0, 'Enter in the picker chooses; the dialog stays open', S);
-    await p.keyboard.press('Escape'); await W(300); ok(await p.evaluate(() => !UXA), 'a second Esc closes the dialog as before') }
+    S = await p.evaluate(id => ({ pk: !!document.querySelector('.m32ov'), ux: !!activeDialog && !activeDialog.s.hidden, i: document.getElementById(id).selectedIndex }), dlg.id); ok(!S.pk && S.ux && S.i >= 0, 'Enter in the picker chooses; the dialog stays open', S);
+    await p.keyboard.press('Escape'); await W(300); ok(await p.evaluate(() => !activeDialog), 'a second Esc closes the dialog as before') }
   ok(p.PE.length === 0, 'no page errors (desktop)', p.PE);
   await p.screenshot({ path: '/tmp/desk.png' });
   // (5) phone, touch

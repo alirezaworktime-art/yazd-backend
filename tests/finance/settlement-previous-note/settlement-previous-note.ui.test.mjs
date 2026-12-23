@@ -48,7 +48,7 @@ try {
     ok(m2.length === 2 && m2.every(x => !x.out.length), tag + ': #pcPrev and a long #pcMsg fully inside their boxes', m2);
     // another tall sheet (mkSheet) with every kind of .msg
     await p.evaluate(() => { const L = 'این یک پیام طولانی برای آزمایش است که باید کامل در کادر خودش دیده شود و بیرون نزند. '.repeat(3);
-      const s = mkSheet('fa1rSheet', '<h3>آزمایش</h3>' + '<div class="fields"><label class="f">فیلد<input></label></div>'.repeat(14) + ['msg', 'msg err', 'msg ok', 'msg warn'].map((k, i) => `<div class="${k}" id="fa1rM${i}">${L}</div>`).join('') + '<div class="msg" id="fa1rE"></div><div class="btns"><button class="btn" type="button">ذخیره</button></div>'); s.hidden = false });
+      const s = createSheet('fa1rSheet', '<h3>آزمایش</h3>' + '<div class="fields"><label class="f">فیلد<input></label></div>'.repeat(14) + ['msg', 'msg err', 'msg ok', 'msg warn'].map((k, i) => `<div class="${k}" id="fa1rM${i}">${L}</div>`).join('') + '<div class="msg" id="fa1rE"></div><div class="btns"><button class="btn" type="button">ذخیره</button></div>'); s.hidden = false });
     await W(300);
     const s3 = await p.evaluate(() => { const I = document.querySelector('#fa1rSheet .in'); return I.scrollHeight > I.clientHeight });
     ok(s3, tag + ': the test sheet scrolls', s3);

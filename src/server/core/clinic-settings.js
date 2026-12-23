@@ -1,5 +1,5 @@
-async function settings(db) {
-  const s = parse(await kvGet(db, 'settings'), {});
+async function readSettings(db) {
+  const s = parseJsonOr(await kvGet(db, 'settings'), {});
   const out = Object.assign({}, DEFAULT_SETTINGS, s);
   out.prices = Object.assign({}, DEFAULT_PRICES, s.prices || {});
   out.catalog = s.catalog || [];
@@ -12,7 +12,7 @@ async function settings(db) {
   out.staffPwSet = !!(await kvGet(db, 'pw:staff'));
   out.docPwSet = !!(await kvGet(db, 'pw:doctor'));
   out.consPwSet = !!(await kvGet(db, 'pw:consultant'));
-  try { TD2_SURG = String(out.surgeon || '').trim(); } catch (e) { } /* the default surgeon, for the parts that cannot wait for the settings */
+  try { SETTINGS_SURGEON_NAME = String(out.surgeon || '').trim(); } catch (e) { } /* the default surgeon, for the parts that cannot wait for the settings */
   return out;
 }
 function cleanPrices(p) {
@@ -25,39 +25,39 @@ async function setSettings(db, s, role) {
   if (s && s.mgrPw && role !== 'manager' && (role !== 'consultant' || await kvGet(db, 'pw:manager') || await db.prepare(`SELECT 1 FROM users WHERE role='manager' AND active=1`).first())) return { ok: false, error: 'رمز مدیر را فقط خود مدیر می‌تواند عوض کند (از ورود مدیر، بخش «کاربران»).' };
   if (s && (s.staffPw || s.docPw || s.consPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک منشی، پزشک و مشاور را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
   /* sec8 AR5 */ if (s && (s.surgPw || s.invPw || s.labPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک دستیار جراحی، انباردار و لابراتوار را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
-  s = s || {}; PW_CACHE.clear();
+  s = s || {}; PASSWORD_CACHE.clear();
   if (s.recipient && (String(s.recipient).length > 254 || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(String(s.recipient)))) return { ok: false, error: 'ایمیل گیرنده درست نیست.' };
-  const cur = Object.assign({}, DEFAULT_SETTINGS, parse(await kvGet(db, 'settings'), {}));
+  const cur = Object.assign({}, DEFAULT_SETTINGS, parseJsonOr(await kvGet(db, 'settings'), {}));
   const clean = { recipient: s.recipient !== undefined ? String(s.recipient || '').trim() : (cur.recipient || ''), clinic: s.clinic !== undefined ? String(s.clinic || '').slice(0, 200) : (cur.clinic || ''), doctor: s.doctor !== undefined ? String(s.doctor || '').slice(0, 200) : (cur.doctor || ''),
-    phone: s.phone !== undefined ? String(s.phone || '').slice(0, 100) : (cur.phone || ''), surgeon: s.surgeon !== undefined ? tcut(s.surgeon, 80) : (cur.surgeon || ''), prosDoc: s.prosDoc !== undefined ? tcut(s.prosDoc, 80) : (cur.prosDoc || ''), assts: Array.isArray(s.assts) ? s.assts.map(x => tcut(x, 80)).filter(Boolean).slice(0, 20) : (cur.assts || []), prices: s.prices ? Object.assign({}, cur.prices || {}, cleanPrices(s.prices)) : (cur.prices || {}),
+    phone: s.phone !== undefined ? String(s.phone || '').slice(0, 100) : (cur.phone || ''), surgeon: s.surgeon !== undefined ? trimToLength(s.surgeon, 80) : (cur.surgeon || ''), prosDoc: s.prosDoc !== undefined ? trimToLength(s.prosDoc, 80) : (cur.prosDoc || ''), assts: Array.isArray(s.assts) ? s.assts.map(x => trimToLength(x, 80)).filter(Boolean).slice(0, 20) : (cur.assts || []), prices: s.prices ? Object.assign({}, cur.prices || {}, cleanPrices(s.prices)) : (cur.prices || {}),
     catalog: s.catalog !== undefined ? cleanCatalog(s.catalog) : (cur.catalog || []),
-    recep: Array.isArray(s.recep) ? s.recep.map(x => tcut(x, 60)).filter(Boolean).slice(0, 30) : (cur.recep || []),
+    recep: Array.isArray(s.recep) ? s.recep.map(x => trimToLength(x, 60)).filter(Boolean).slice(0, 30) : (cur.recep || []),
     holidays: Array.isArray(s.holidays) ? s.holidays.map(x => String(x || '').trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(0, 60) : (cur.holidays || []), /* ex1 */
-    docs: Array.isArray(s.docs) ? s.docs.map(x => tcut(x, 80)).filter(Boolean).slice(0, 30) : (cur.docs || []),
-    nonClin: Array.isArray(s.nonClin) ? s.nonClin.map(x => tcut(x, 80)).filter(Boolean).slice(0, 30) : (cur.nonClin || []),
-    consent: s.consent !== undefined ? tcut(s.consent, 6000) : (cur.consent || ''),
-    anesText: s.anesText !== undefined ? tcut(s.anesText, 4000) : (cur.anesText || ''), /* anesthesia instructions page of the plan PDF */
-    cons2: s.cons2 && typeof s.cons2 === 'object' ? Object.fromEntries(['ext', 'nerve', 'sed', 'minor'].map(k => [k, tcut(s.cons2[k], 2000)])) : (cur.cons2 || null), /* cons2 */
-    cap: s.cap !== undefined ? Math.max(0, Math.min(50, parseInt(toEnD(s.cap), 10) || 0)) : (cur.cap || 0) };
+    docs: Array.isArray(s.docs) ? s.docs.map(x => trimToLength(x, 80)).filter(Boolean).slice(0, 30) : (cur.docs || []),
+    nonClin: Array.isArray(s.nonClin) ? s.nonClin.map(x => trimToLength(x, 80)).filter(Boolean).slice(0, 30) : (cur.nonClin || []),
+    consent: s.consent !== undefined ? trimToLength(s.consent, 6000) : (cur.consent || ''),
+    anesText: s.anesText !== undefined ? trimToLength(s.anesText, 4000) : (cur.anesText || ''), /* anesthesia instructions page of the plan PDF */
+    cons2: s.cons2 && typeof s.cons2 === 'object' ? Object.fromEntries(['ext', 'nerve', 'sed', 'minor'].map(k => [k, trimToLength(s.cons2[k], 2000)])) : (cur.cons2 || null), /* cons2 */
+    cap: s.cap !== undefined ? Math.max(0, Math.min(50, parseInt(toEnglishDigits(s.cap), 10) || 0)) : (cur.cap || 0) };
   // every password must differ from all the others (old and new); salted hashes are compared by verifying the plaintext
   const NEWPW = [];
-  for (const [f, r, lbl] of P7_FIELDS) {
+  for (const [f, r, lbl] of ROLE_PASSWORD_FIELDS) {
     if (!s[f]) continue;
-    if (String(s[f]).trim() === '-') { if (P7_SHARED[r]) return { ok: false, error: `رمز مشترک ${lbl} را نمی‌توان برداشت؛ فقط می‌توان آن را عوض کرد.` }; await db.prepare('DELETE FROM kv WHERE k=?').bind('pw:' + r).run(); s[f] = ''; continue; }
+    if (String(s[f]).trim() === '-') { if (REQUIRED_PASSWORD_ROLES[r]) return { ok: false, error: `رمز مشترک ${lbl} را نمی‌توان برداشت؛ فقط می‌توان آن را عوض کرد.` }; await db.prepare('DELETE FROM kv WHERE k=?').bind('pw:' + r).run(); s[f] = ''; continue; }
     if (String(s[f]).length < 8) return { ok: false, error: `رمز ${lbl} حداقل ۸ حرف باشد.` };
     NEWPW.push([r, String(s[f]), lbl]);
   }
   for (const [r, pw, lbl] of NEWPW) {
-    const c = NEWPW.some(([r2, pw2]) => r2 !== r && pw2 === pw) ? 'role' : await p7Clash(db, pw, r, '', true);
+    const c = NEWPW.some(([r2, pw2]) => r2 !== r && pw2 === pw) ? 'role' : await findPasswordClash(db, pw, r, '', true);
     if (c === 'role') return { ok: false, error: `رمز ${lbl} نباید با رمز بخش‌های دیگر یکی باشد.` };
     if (c === 'user') return { ok: false, error: `رمز ${lbl} با رمز یکی از حساب‌های شخصی یکی است؛ رمز دیگری انتخاب کنید.` };
   }
   await kvSet(db, 'settings', JSON.stringify(clean)).run();
   await kvSet(db, 'sver', String(Date.now())).run();
-  for (const [r, pw] of NEWPW) await kvSet(db, 'pw:' + r, await p7Hash(pw)).run();
-  PW_CACHE.clear(); /* sec8 AR3 */
-  const r = { ok: true, settings: await settings(db) };
-  try { r.m14 = await m14Sync(db); } catch (e) { console.error('m14 sync', e && e.message); } /* the doctors and payees of the accounting follow the settings */
+  for (const [r, pw] of NEWPW) await kvSet(db, 'pw:' + r, await hashPassword(pw)).run();
+  PASSWORD_CACHE.clear(); /* sec8 AR3 */
+  const r = { ok: true, settings: await readSettings(db) };
+  try { r.m14 = await syncSettingsToAccounting(db); } catch (e) { console.error('m14 sync', e && e.message); } /* the doctors and payees of the accounting follow the settings */
   return r;
 }
 function cleanCatalog(c) {
@@ -74,8 +74,8 @@ function cleanMed(m) {
 }
 
 /* X1: a catalog id from the request is kept only when it already exists or is a plain slug */
-async function sec6Id(db, tb, raw) {
-  const v = tcut(raw, 40); if (!v) return '';
+async function cleanCatalogId(db, tb, raw) {
+  const v = trimToLength(raw, 40); if (!v) return '';
   if (/^[a-z0-9-]{1,40}$/.test(v)) return v;
   const o = await db.prepare(`SELECT id FROM ${tb} WHERE id=?`).bind(v).first();
   return o ? v : '';

@@ -35,14 +35,14 @@ try {
   r = await p.evaluate(() => window.__r); ok(r && r.ok === false && /تاریخ تحویل را اصلاح کنید/.test(r.m) && !/DUEPAST/.test(r.m) && labsOf(pat).length === 1, '«نه»: no order, clean message', [r, labsOf(pat).length]);
   // ---- «اصلاح» before the lab starts → toast says it is an edit
   const lid = labsOf(pat)[0].id;
-  await p.evaluate(async lid => { await labSet(lid, 'redo', 'رنگ A3 شود') }, lid); await W(600);
+  await p.evaluate(async lid => { await updateLabOrderStatus(lid, 'redo', 'رنگ A3 شود') }, lid); await W(600);
   const t = await p.evaluate(() => document.getElementById('toast').textContent); ok(/ویرایش سفارش ثبت شد/.test(t) && /برگشتی حساب نمی‌شود/.test(t), 'toast: edit, not a return', t); ok(labsOf(pat)[0].st === 'new', 'order still «جدید»', labsOf(pat));
   // ---- paused prosthesis: badge for the clinic and the lab
-  ok(await p.evaluate(() => labSpecs({ for: 'tryin' }).indexOf('m23pz') < 0), 'no badge without a pause');
+  ok(await p.evaluate(() => buildLabOrderSpecsHtml({ for: 'tryin' }).indexOf('m23pz') < 0), 'no badge without a pause');
   await h.must('surgery', 'prosAct', { id: pat, op: 'pause', until: day(15), note: 'سفر', by: 'د' });
   ok(p.PE.length === 0, 'doctor: no page errors', p.PE); await p.context().close();
   p = await login('lab'); await W(1500);
-  const L = await p.evaluate(async lid => { try { await pollLab(true) } catch (e) { } const x = (LB.items || []).find(i => i.id === lid); const all = [...document.querySelectorAll('.m23pz')].map(e => e.textContent); return { pz: x && x.data && x.data.pz, spec: x ? labSpecs(x.data) : '', bd: x && typeof labOrderChangeBadges === 'function' ? labOrderChangeBadges(x) : '', dom: all } }, lid);
+  const L = await p.evaluate(async lid => { try { await pollLab(true) } catch (e) { } const x = (labBoard.items || []).find(i => i.id === lid); const all = [...document.querySelectorAll('.m23pz')].map(e => e.textContent); return { pz: x && x.data && x.data.pz, spec: x ? buildLabOrderSpecsHtml(x.data) : '', bd: x && typeof buildLabOrderBadgesHtml === 'function' ? buildLabOrderBadgesHtml(x) : '', dom: all } }, lid);
   ok(L.pz && L.pz.note === 'سفر' && /پروتز بیمار متوقف است/.test(L.spec) && /تماس دوباره/.test(L.spec) && /m23pz/.test(L.bd), 'lab: the order carries the warning (card + table badge)', L);
   ok(L.dom.length > 0 && /پروتز بیمار متوقف است/.test(L.dom[0]), 'lab: the warning is visible on the cartable', L.dom);
   const wide = await p.evaluate(() => { const e = document.querySelector('.m23pz'); if (!e) return null; const r = e.getBoundingClientRect(); return { w: Math.round(r.width), vis: !!e.offsetParent, over: document.documentElement.scrollWidth > innerWidth + 2 } }); ok(wide && wide.vis && !wide.over, 'badge is visible and the page does not overflow', wide);

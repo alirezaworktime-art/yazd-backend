@@ -12,13 +12,13 @@ const pre = async (nm, io) => { const id = await h.add(nm); await h.plan(id, nm)
 let s;
 try {
   const g = await pre('بیمار فقط پایه', 1), f = await pre('بیمار کامل', 0);
-  const ps = await login('surgery'); await ps.evaluate(() => pollQ(true)); await W(2000);
+  const ps = await login('surgery'); await ps.evaluate(() => pollQueue(true)); await W(2000);
   await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), f); await W(3000);
   s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no healing count on the surgery day', s);
-  await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { SURG = null } catch (e) { } } }); await W(800);
-  await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
+  await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { surgeryDay = null } catch (e) { } } }); await W(800);
+  await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
   /* td3/td4: the count is the bases closed with a healing (the base sheet's choice; no typed count any more) */
-  s = await ps.evaluate(() => { const K = impKeys().map(o => o.k); K.forEach(k => SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
+  s = await ps.evaluate(() => { const K = listSessionFixtures().map(o => o.k); K.forEach(k => surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
     const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { K, vis: !w.hidden && r.width > 0, f: surgeryHealingSessionFields() } });
   ok(s.K.length && s.vis && s.f.hl === 0, '«فقط پایه»: the «هیلینگ امانی» summary is shown; nothing ticked = 0', s);
   await ps.click(`#sgImps [data-impedit="${s.K[0]}"]`); await W(300); await ps.click('#impSheet [data-ht="heal"]'); await ps.click('#impOk'); await W(300); /* td4: the base sheet's «هیلینگ» choice */

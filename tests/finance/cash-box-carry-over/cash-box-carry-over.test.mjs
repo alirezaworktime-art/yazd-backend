@@ -237,8 +237,8 @@ try {
   const ctx = await br.newContext({ viewport: { width: 1400, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await ctx.route(/googleapis|gstatic/, x => x.abort());
   const p = await ctx.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.dismiss());
   await p.goto(h.url); await p.click('[data-lrole="accountant"]'); await p.fill('#lg_pw', A.PW.accountant); await p.click('#lgGo'); await W(3000);
-  await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); await p.evaluate(() => show('acc')); await W(1500);
-  const view = async day => { await p.evaluate(d => { document.getElementById('ac_day').value = jDay(d) }, day); await p.click('#acGo'); await W(1200); return p.evaluate(() => document.querySelector('#acBox .diffbox').innerText) };
+  await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); await p.evaluate(() => showView('acc')); await W(1500);
+  const view = async day => { await p.evaluate(d => { document.getElementById('ac_day').value = formatJalaliDay(d) }, day); await p.click('#acGo'); await W(1200); return p.evaluate(() => document.querySelector('#acBox .diffbox').innerText) };
   // an open day after a close: the opening line, the transfers, the expected
   await h.travel(1); const D8 = h.today(); await pay(1 * M); await mv({ t: 'xfer', day: D8, amount: 1200000, from: '1101', to: bank });
   let t = await view(D8);
@@ -261,7 +261,7 @@ try {
   t = await view(D8); ok(!(await p.$('#ac_open')), 'a day after a close has no opening field (it comes from the last count)');
   // rev4: the re-close of a first close (D1) whose opening was never entered
   { const typ = async v => { await p.fill('#ac_open', v); await p.dispatchEvent('#ac_open', 'input'); await W(150); return p.evaluate(() => [document.getElementById('acOpenV').textContent, document.getElementById('acExpV').textContent, document.getElementById('ac_open').value, document.getElementById('acMsg').textContent]) };
-    const fm = v => p.evaluate(x => money(x), v);
+    const fm = v => p.evaluate(x => formatToman(x), v);
     t = await view(D1); const c1 = await cd(D1); const v0 = await p.evaluate(() => { const i = document.getElementById('ac_open'); return i ? i.value : null });
     ok(c1.closed && c1.first && c1.openSet === false && v0 === '', 'rev4 re-close of D1 (opening never entered): the field is empty, not a «۰» shown as entered', [v0, c1.openSet]);
     let v = await typ('3000000'); ok(v[0] === await fm(3 * M) && v[1].includes((await fm(c1.expected - c1.opening + 3 * M)).replace(/ تومان$/, '')) && v[2] === '۳٬۰۰۰٬۰۰۰', 'rev4 typing the opening on a re-close moves the opening and expected on screen', [v, c1.expected]);

@@ -19,7 +19,7 @@ try {
   // ===== reception =====
   const A1 = await h.add('آرش صفحه', { nid: '8888888888', phone: '09128888888' });
   const p = await login('staff');
-  await p.evaluate(() => { rcReset(); $('rcSheet').hidden = false; const a = $('rc_asst'); if (a && a.options.length > 1) a.selectedIndex = 1 });
+  await p.evaluate(() => { resetReceptionForm(); $('rcSheet').hidden = false; const a = $('rc_asst'); if (a && a.options.length > 1) a.selectedIndex = 1 });
   await p.focus('#rc_name'); await p.keyboard.type('بیمار تازه'); await p.keyboard.press('Enter');
   const nx = await p.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName));
   ok(nx && nx !== 'rc_name', '#7 Enter in a field moves to the next field', nx);
@@ -29,7 +29,7 @@ try {
   const n0 = h.sql("select count(*) n from plans where nid='8888888888'")[0].n;
   await p.click('#rcSend'); const q = await askW(p);
   ok(q && q.t === 'کد ملی تکراری' && !q.btn.includes('ادامه') && q.btn.some(b => /پرونده‌ی قبلی/.test(b)), '#15 «ارسال» offers only the earlier file, no «ادامه»', q);
-  await p.evaluate(() => { try { UXA.done(false) } catch (e) { $('uxAskNo').click() } }); await W(600);
+  await p.evaluate(() => { try { activeDialog.done(false) } catch (e) { $('uxAskNo').click() } }); await W(600);
   ok(h.sql("select count(*) n from plans where nid='8888888888'")[0].n === n0, '#15 no second file was made');
   await p.fill('#rc_nid', '9999999990'); await p.fill('#rc_phone', '09128888888'); await W(1500);
   const dm = await p.evaluate(() => { const e = $('rcDup'); return e && !e.hidden ? e.innerText : '' });
@@ -37,12 +37,12 @@ try {
   // ===== surgery day =====
   const nm = 'جراحی صفحه', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book');
   { const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }) }
-  const s = await login('surgery'); await s.evaluate(() => { try { goTile('surg') } catch (e) { } }); await W(900); await s.evaluate(pid => openSurg(QITEMS.find(x => x.id === pid)), id); await W(1500);
-  const g = await s.evaluate(() => { const grp = $('sgAsst') && $('sgAsst').closest('.grp'); const x = SECTIONS.find(v => !SOLO.includes(v.id) && v.kind === 'teeth'); return { hid: !grp || grp.hidden, sec: x && x.id, html: x ? asstSel(x) : '' } });
+  const s = await login('surgery'); await s.evaluate(() => { try { openRoleTile('surg') } catch (e) { } }); await W(900); await s.evaluate(pid => openSurg(queueItems.find(x => x.id === pid)), id); await W(1500);
+  const g = await s.evaluate(() => { const grp = $('sgAsst') && $('sgAsst').closest('.grp'); const x = PLAN_SECTIONS.find(v => !SURGEON_ONLY_SECTIONS.includes(v.id) && v.kind === 'teeth'); return { hid: !grp || grp.hidden, sec: x && x.id, html: x ? asstSel(x) : '' } });
   ok(g.hid, '#10 no «پزشک دستیار امروز» on the surgery day', g);
   ok(/data-sgasst="/.test(g.html) && /پزشک انجام‌دهنده/.test(g.html) && /\(جراح\)/.test(g.html), '#10 a treatment section has its own doctor menu «پزشک انجام‌دهنده» (td2: empty = the surgeon)', g);
-  const r6 = await s.evaluate(() => { const st = SURG.s.imp; const add = k => { if (Array.isArray(st.sel)) { if (!st.sel.includes(k)) st.sel.push(k) } else { st.sel = st.sel || {}; st.sel[k] = 1 } };
-    add('UR5'); SURG.need = Object.assign({}, SURG.need || {}, { imp: { U: 1, L: 1 } }); const keys = impKeys().map(o => o.k); keys.forEach(k => { SURG.imp[k] = Object.assign({ b: 'ko', sys: 'x', g: 'ko', d: '4', l: '10' }, SURG.imp[k] || {}) }); $('sg_by').value = 'دکتر آزمون'; SECTIONS.forEach(x => { if (!SOLO.includes(x.id)) SURG.sa[x.id] = ASSTS()[0] }); surgSave(); const o={keys,msg:$('sgMsg').textContent,sel:JSON.stringify(SURG.s.imp.sel),wantU:sgWant('imp','U'),gotU:teethSel(SURG.s.imp,'U')};return o });
+  const r6 = await s.evaluate(() => { const st = surgeryDay.s.imp; const add = k => { if (Array.isArray(st.sel)) { if (!st.sel.includes(k)) st.sel.push(k) } else { st.sel = st.sel || {}; st.sel[k] = 1 } };
+    add('UR5'); surgeryDay.need = Object.assign({}, surgeryDay.need || {}, { imp: { U: 1, L: 1 } }); const keys = listSessionFixtures().map(o => o.k); keys.forEach(k => { surgeryDay.imp[k] = Object.assign({ b: 'ko', sys: 'x', g: 'ko', d: '4', l: '10' }, surgeryDay.imp[k] || {}) }); $('sg_by').value = 'دکتر آزمون'; PLAN_SECTIONS.forEach(x => { if (!SURGEON_ONLY_SECTIONS.includes(x.id)) surgeryDay.sa[x.id] = listAssistantDoctors()[0] }); surgSave(); const o={keys,msg:$('sgMsg').textContent,sel:JSON.stringify(surgeryDay.s.imp.sel),wantU:getRequiredToothCount('imp','U'),gotU:teethSel(surgeryDay.s.imp,'U')};return o });
   await W(800); const q6 = await ask(s);
   ok(!q6 && await s.evaluate(() => !$('sgRev').hidden), '#6 more teeth than the plan: no question (td4 #7), straight to the review', q6);
   const before = s.ACTS.length; await s.evaluate(() => $('srOk').click()); await W(2500);

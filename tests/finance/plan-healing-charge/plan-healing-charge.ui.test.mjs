@@ -23,10 +23,10 @@ const mk = async (nm, mark, pc) => { const id = await h.add(nm); await h.plan(id
   const t = await pc.evaluate(async id => { const j = await api('get', { id }); return planTotal(fromDoc(id, j.data)) }, id); h.sql(`update plans set total=${t} where id='${id}'`);
   const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await pay(id, T(id)); await h.must('staff', 'toSurgery', { id }); return id };
 /* the surgery day of a plan, the page's own numbers: the session fields and surgActual */
-const surgDay = async (ps, id) => { await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500);
-  return ps.evaluate(([B, HT]) => { const x = SURG.s.ovd; B.forEach(k => { x.sel[k] = true; SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
-    const f = surgeryHealingSessionFields(), ses = Object.assign({ s: secDoc(SURG.s), imp: JSON.parse(JSON.stringify(SURG.imp)), ucv: 1 }, f), a = surgeryNetAfterCashDiscount(SURG.rec, surgActual(SURG.rec, [ses]));
-    return { f, actual: a, planned: planTotal(SURG.rec), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), ses } }, [BASES, HT]) };
+const surgDay = async (ps, id) => { await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500);
+  return ps.evaluate(([B, HT]) => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
+    const f = surgeryHealingSessionFields(), ses = Object.assign({ s: serializePlanSections(surgeryDay.s), imp: JSON.parse(JSON.stringify(surgeryDay.imp)), ucv: 1 }, f), a = surgeryNetAfterCashDiscount(surgeryDay.rec, surgActual(surgeryDay.rec, [ses]));
+    return { f, actual: a, planned: planTotal(surgeryDay.rec), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), ses } }, [BASES, HT]) };
 const save = async (id, nm, d) => { const OLD = A.REC.queueAdd[0].req.id; const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action;
   q.session = Object.assign({}, q.session, d.ses, { at: new Date(Date.now() + h.off() * 864e5).toISOString(), st: {}, fu: [] }); q.session.s.ext = Object.assign({}, q.session.s.ext || {}, { sel: [] }); q.sendId = A.uuid(); q.finish = true; q.pm = 1; q.planned = d.planned; q.actual = d.actual;
   return h.call('surgery', 'surgSave', q) };
@@ -37,16 +37,16 @@ try {
   const fp = await h.add('بیمار طرح هیلینگ'); await h.plan(fp, 'بیمار طرح هیلینگ'); setData(fp, ovd);
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 800 }]]) {
     const pf = tag === 'desk' ? pc : await login('consultant', vp); await pf.evaluate(async id => { openForm(await fetchRecord(id)) }, fp); await W(1500);
-    s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'); return { has: !!e, on: e && e.querySelector('[data-cl15h="on"]').checked, mark: F.s.imp.ip.hlc, t: planTotal(F), S: totals(F).surg[effBrand(F)], c: cashFor(F, totals(F).surg[effBrand(F)], totals(F).pros), line: implantOnlyHealingLine(F) } });
+    s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'); return { has: !!e, on: e && e.querySelector('[data-cl15h="on"]').checked, mark: planForm.s.imp.ip.hlc, t: planTotal(planForm), S: calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], c: cashFor(planForm, calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], calcPlanTotals(planForm).pros), line: implantOnlyHealingLine(planForm) } });
     ok(s.has && !s.on && s.mark === '0' && s.line === '', tag + ': the plan starts unticked («0»), no healing line', s); const t0 = s;
     await pf.click('#cl15Heal [data-cl15h="on"]'); await W(400);
-    s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), q = e.parentElement.getBoundingClientRect(); return { on: e.querySelector('[data-cl15h="on"]').checked, mark: F.s.imp.ip.hlc, t: planTotal(F), S: totals(F).surg[effBrand(F)], c: cashFor(F, totals(F).surg[effBrand(F)], totals(F).pros), line: implantOnlyHealingLine(F), txt: e.textContent.replace(/\s+/g, ' '), over: r.left < q.left - 1 || r.right > q.right + 1, sw: document.documentElement.scrollWidth, vw: innerWidth } });
+    s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), q = e.parentElement.getBoundingClientRect(); return { on: e.querySelector('[data-cl15h="on"]').checked, mark: planForm.s.imp.ip.hlc, t: planTotal(planForm), S: calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], c: cashFor(planForm, calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], calcPlanTotals(planForm).pros), line: implantOnlyHealingLine(planForm), txt: e.textContent.replace(/\s+/g, ' '), over: r.left < q.left - 1 || r.right > q.right + 1, sw: document.documentElement.scrollWidth, vw: innerWidth } });
     ok(s.on && s.mark === '1' && s.S - t0.S === 4 * HP && s.t - t0.t === 4 * HP, tag + ': ticked → surgery part and plan total + 4,000,000', { before: t0, after: s });
     ok(s.c > t0.c, tag + ': the down payment (cash part) grows with it', { before: t0.c, after: s.c });
     ok(/هزینه هیلینگ: ۴ عدد × ۱٬?۰۰۰٬?۰۰۰ = ۴٬?۰۰۰٬?۰۰۰/.test(s.line) && /جزو هزینه‌ی درمان/.test(s.line), tag + ': the plan PDF line says it is in the treatment cost', s.line);
     ok(!s.over && s.sw <= s.vw + 1 && /۴٬?۰۰۰٬?۰۰۰/.test(s.txt), tag + ': the healing box is laid out inside the form', s);
     if (process.env.OUT) await (await pf.$('#cl15Heal')).screenshot({ path: process.env.OUT + '/td4-plan-healing-' + tag + '.png' });
-    await pf.click('#cl15Heal [data-cl15h="on"]'); await W(300); s = await pf.evaluate(() => ({ mark: F.s.imp.ip.hlc, t: planTotal(F) }));
+    await pf.click('#cl15Heal [data-cl15h="on"]'); await W(300); s = await pf.evaluate(() => ({ mark: planForm.s.imp.ip.hlc, t: planTotal(planForm) }));
     ok(s.mark === '0' && s.t === t0.t, tag + ': unticked again → back to the first total', s);
     if (tag !== 'desk') await pf.context().close();
   }

@@ -31,11 +31,11 @@ await part('A', async () => {
   const inv = id => h.sql(`select id, by, lines from fin_inv where plan='${id}' and st='ok'`).flatMap(v => JSON.parse(v.lines).map(l => Object.assign({ iv: v.id, by: v.by }, l)));
   const P = id => inv(id).filter(l => l.svc === pon), sum = L => [L.reduce((a, l) => a + l.amt, 0), L.reduce((a, l) => a + l.fee, 0), L.reduce((a, l) => a + l.feeNet, 0)].join();
   const X = [await surgery('بیمار فرم یک'), await surgery('بیمار فرم دو'), await surgery('بیمار فرم سه')], p = await login('accountant');
-  const shown = () => p.evaluate(s => FIN.inv.lines.filter(l => l.svc === s).reduce((a, l) => a + (l._fee || 0), 0), pon);
+  const shown = () => p.evaluate(s => financeState.inv.lines.filter(l => l.svc === s).reduce((a, l) => a + (l._fee || 0), 0), pon);
   for (const [i, tag] of [[0, 'invoice list'], [1, 'Excel form'], [2, 'Excel form from the works of the day']]) { const id = X[i], b = P(id), all = sum(inv(id));
     ok(b.length && b.every(l => l.sp === alv && l.ci) && b.reduce((a, l) => a + l.fee, 0) === 800000, tag + ': the automatic invoice has the pontics with the surgeon\'s share 800,000', b);
-    if (i === 0) { await p.evaluate(() => { show('fin'); FIN.sec = 'inv'; return finRender() }); await W(1500); await p.evaluate(iv => document.querySelector(`[data-fied="${iv}"]`).click(), b[0].iv) }
-    else { if (i === 2) h.sql(`update fin_inv set st='void' where plan='${id}'`); await p.evaluate(([id, d]) => xfOpenId(id, d), [id, h.today()]) }
+    if (i === 0) { await p.evaluate(() => { showView('fin'); financeState.sec = 'inv'; return renderFinancePanel() }); await W(1500); await p.evaluate(iv => document.querySelector(`[data-fied="${iv}"]`).click(), b[0].iv) }
+    else { if (i === 2) h.sql(`update fin_inv set st='void' where plan='${id}'`); await p.evaluate(([id, d]) => openExcelEntryForm(id, d), [id, h.today()]) }
     await W(1500); const f = await shown(); ok(f === 800000, tag + ': the form shows the share 800,000', f);
     await p.evaluate(() => document.getElementById('fiSave').click()); await W(2500);
     const a = P(id), msg = await p.evaluate(() => [...document.querySelectorAll('#fiSheet .msg')].map(x => x.textContent).join('|'));
@@ -46,9 +46,9 @@ await part('A', async () => {
 await part('B', async () => {
   const nm = 'بیمار چک اضافه', id = await plan(nm), cq = (i, a) => h.must('staff', 'payAdd', { id, pid: 'cq-' + id + '-s' + i, pay: { kind: 'chq', part: 's', amount: a, due: day(30 * (i + 1)), no: '8100' + i, bank: 'ملی', ctype: 'sayad', payee: PE1, by: 'منشی', note: 'از شرایط پرداخت طرح' } });
   for (let i = 0; i < 3; i++) await cq(i, 7 * M);
-  const p = await login('staff'), open = async () => { await p.evaluate(async id => { try { delete PL10_GET[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(2500) };
+  const p = await login('staff'), open = async () => { await p.evaluate(async id => { try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(2500) };
   const add = async (no, a) => { await p.evaluate(() => { const i = $('pc_cash'); i.value = '0'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#pcList [data-m12add]').click() }); await W(300);
-    await p.evaluate(([no, a, due]) => { const set = (s, v) => { const i = document.querySelector(s); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('[data-m12a="0"]', String(a)); set('[data-m12d="0"]', jDay(due)); set('[data-pcno="0"]', no); document.querySelector('#pcSheet [data-pcct="sayad"]').click(); document.querySelector('#pcSheet [data-pcpe="مریم بیرجندی"]').click() }, [no, a, day(120)]); await W(300) };
+    await p.evaluate(([no, a, due]) => { const set = (s, v) => { const i = document.querySelector(s); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('[data-m12a="0"]', String(a)); set('[data-m12d="0"]', formatJalaliDay(due)); set('[data-pcno="0"]', no); document.querySelector('#pcSheet [data-pcct="sayad"]').click(); document.querySelector('#pcSheet [data-pcpe="مریم بیرجندی"]').click() }, [no, a, day(120)]); await W(300) };
   const save = async () => { await p.evaluate(() => document.getElementById('pcSave').click()); await W(700); const m = await p.evaluate(() => ($('pcMsg') || {}).textContent); await W(1500); return m };
   await open(); await add('81009', 5 * M);
   /* the first answer is lost after the server wrote it; the same press again */
@@ -61,7 +61,7 @@ await part('B', async () => {
 
 await part('C', async () => {
   const nm = 'بیمار چک مشاور', id = await plan(nm), p = await login('consultant'); await p.evaluate(([id, nm]) => openFile(id, nm, 'pay'), [id, nm]); await W(2500);
-  await p.evaluate(() => openChqPlan()); await W(400); const n = await p.evaluate(() => cqRows().length), reg = async () => { await p.evaluate(() => $('cqReg').click()); await W(1500); return p.evaluate(() => $('cqMsg').textContent) };
+  await p.evaluate(() => openChqPlan()); await W(400); const n = await p.evaluate(() => listChequePlanRows().length), reg = async () => { await p.evaluate(() => $('cqReg').click()); await W(1500); return p.evaluate(() => $('cqMsg').textContent) };
   await p.fill('[data-cqf="s"]', '1405/12/01'); let m = await reg(); ok(n > 0 && !chqs(id).length && /شماره/.test(m), 'without numbers: asked for, nothing stored', { n, m });
   const nos = await p.$$('#cqSheet [data-cqno]'); ok(nos.length === n, 'a number box for every new cheque', [nos.length, n]);
   for (let i = 0; i < nos.length; i++) await nos[i].fill('8200' + i);
@@ -70,10 +70,10 @@ await part('C', async () => {
   m = await reg(); ok(!chqs(id).length && /وجه/.test(m), 'without the payee: asked for', m); await p.click(`#cqSheet [data-cqpe="${PE1}"]`).catch(() => { });
    if (process.env.OUT) await p.screenshot({ path: process.env.OUT + '/cheques.png' });
   m = await reg(); const c = chqs(id); ok(c.length === n && c.every((x, i) => /^8200\d$/.test(x.no) && x.bank === 'ملت' && x.ctype === 'sayad' && x.payee === PE1) && new Set(c.map(x => x.no)).size === n, 'the cheques are stored with number, bank, kind and payee', { m, c });
-  await W(1200); const again = await p.evaluate(() => cqRows().filter(x => !x.rec).length); ok(again === 0, 'the sheet then has no new cheque left', again);
+  await W(1200); const again = await p.evaluate(() => listChequePlanRows().filter(x => !x.rec).length); ok(again === 0, 'the sheet then has no new cheque left', again);
   /* the cheques deleted: they can be registered again; another file opened while they are sent gets none */
   for (const x of c) await h.must('consultant', 'paySet', { pid: x.id, st: 'del' }); const n2 = 'بیمار چک دیگر', id2 = await plan(n2);
-  await p.evaluate(([id, nm]) => openFile(id, nm, 'pay'), [id, nm]); await W(2500); await p.evaluate(() => openChqPlan()); await W(400); const left = await p.evaluate(() => cqRows().filter(x => !x.rec).length); ok(left === n, 'deleted cheques are no longer listed as registered', left);
+  await p.evaluate(([id, nm]) => openFile(id, nm, 'pay'), [id, nm]); await W(2500); await p.evaluate(() => openChqPlan()); await W(400); const left = await p.evaluate(() => listChequePlanRows().filter(x => !x.rec).length); ok(left === n, 'deleted cheques are no longer listed as registered', left);
   if (left) { await p.fill('[data-cqf="s"]', '1405/12/01'); const N2 = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < N2.length; i++) await N2[i].fill('8300' + i); await p.selectOption('#cqBank', 'ملت'); await p.click('#cqSheet [data-cqct="sayad"]'); await p.click(`#cqSheet [data-cqpe="${PE1}"]`);
     await slowPay(p); await p.evaluate(() => $('cqReg').click()); await W(300); await p.evaluate(([id, nm]) => openFile(id, nm, 'pay'), [id2, n2]); await W(n * 1000 + 2500); }
   ok(chqs(id).length === n && !chqs(id2).length, 'registered again, all on their own file', { a: chqs(id), b: chqs(id2) });
@@ -83,7 +83,7 @@ await part('D', async () => {
   const AK = 'د. اکبر پور', nm = 'بیمار کاغذی طرح تازه', id = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: nm, phone: '09130000002', nid: '', age: '40', city: 'یزد', doc: AK, pfile: '', disc: {}, settled: false, rem: '', open: false,
     lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day: day(-200), doc: AK, teeth: ['UR5'], n: 1, price: 10 * M, imp: { UR5: { b: 'Root', d: '4', l: '10' } } }], pays: [{ id: 'p' + uuid().slice(0, 12), amount: 10 * M, day: day(-195), meth: 'cash', note: '' }] } })).id;
   await h.confirm(id, nm, 'book'); const p = await login('staff');
-  const open = async () => { await p.evaluate(async id => { try { delete PL10_GET[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(2500); return p.evaluate(() => ({ cash: num($('pc_cash').value), rc: PC.rcash, chq: pcRows().reduce((a, x) => a + x.amount, 0), paidS: PC.paidS, part: PC.part, note: ($('pcPrev') || {}).textContent || '' })) };
+  const open = async () => { await p.evaluate(async id => { try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(2500); return p.evaluate(() => ({ cash: parseNumber($('pc_cash').value), rc: paymentSheet.rcash, chq: listSheetCheques().reduce((a, x) => a + x.amount, 0), paidS: paymentSheet.paidS, part: paymentSheet.part, note: ($('pcPrev') || {}).textContent || '' })) };
   let s = await open(); ok(s.cash === 15 * M && s.rc === 15 * M && s.chq === 36 * M, 'paid only for the paper course: cash 15,000,000 + cheques 36,000,000 = the new plan', s);
   await p.evaluate(() => $('pcClose').click()); await h.must('consultant', 'payAdd', { id, pid: uuid(), pay: { kind: 'cash', part: 's', amount: 4 * M, by: 'م', note: '' }, sendId: uuid() });
   s = await open(); ok(s.cash === 11 * M && s.chq === 36 * M && s.paidS === 4 * M && !/۱۴/.test(s.note), '4,000,000 paid for the new plan: only that is taken off', s);
@@ -91,16 +91,16 @@ await part('D', async () => {
 
 await part('E', async () => {
   const a = await plan('بیمار اقساط یک'), b = await plan('بیمار اقساط دو'); await h.must('consultant', 'payAdd', { id: b, pid: uuid(), pay: { kind: 'cash', part: 's', amount: 40 * M, by: 'م', note: '' }, sendId: uuid() });
-  const p = await login('consultant'), open = async (id, n) => { await p.evaluate(([id, n]) => openFile(id, n, 'pay'), [id, n]); await W(2500); await p.click('[data-ux6pm="multi"]'); await W(300); return p.evaluate(() => ({ t: num(($('ic_total') || {}).value), pre: ($('ic_pre') || {}).value, bank: IC.bank, nos: Object.keys(IC.nos || {}).length, total: num(IC.total) })) };
+  const p = await login('consultant'), open = async (id, n) => { await p.evaluate(([id, n]) => openFile(id, n, 'pay'), [id, n]); await W(2500); await p.click('[data-ux6pm="multi"]'); await W(300); return p.evaluate(() => ({ t: parseNumber(($('ic_total') || {}).value), pre: ($('ic_pre') || {}).value, bank: installmentCalculator.bank, nos: Object.keys(installmentCalculator.nos || {}).length, total: parseNumber(installmentCalculator.total) })) };
   const s1 = await open(a, 'یک'); await p.evaluate(() => { const set = (id, v) => { const i = $(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('ic_pre', '1000000'); set('ic_bank', 'ملی'); const n = document.querySelector('[data-icno="0"]'); n.value = '55'; n.dispatchEvent(new Event('input', { bubbles: true })) });
   const s2 = await open(b, 'دو'); ok(s1.t === 51 * M && s2.t === 11 * M && s2.total === 11 * M && !s2.pre && !s2.bank && !s2.nos, 'the second patient: 11,000,000 and empty fields', { s1, s2 });
   await p.evaluate(() => { const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set($('ic_total'), '3000000'); set($('ic_n'), '3'); set($('ic_bank'), 'ملی'); for (let k = 0; k < 3; k++) set(document.querySelector(`[data-icno="${k}"]`), '45' + k) });
   await slowPay(p); await p.evaluate(() => $('icGo').click()); await W(300); await p.evaluate(id => openFile(id, 'یک', 'pay'), a); await W(5500); const cb = chqs(b);
-  ok(cb.length === 3 && cb.every(x => x.bank === 'ملی') && !chqs(a).length && await p.evaluate(() => num(IC.total)) === 51 * M, 'another file opened while the cheques are sent: all three on their own file, the other calculator untouched', { cb, a: chqs(a) });
+  ok(cb.length === 3 && cb.every(x => x.bank === 'ملی') && !chqs(a).length && await p.evaluate(() => parseNumber(installmentCalculator.total)) === 51 * M, 'another file opened while the cheques are sent: all three on their own file, the other calculator untouched', { cb, a: chqs(a) });
   await p.context().close() });
 
 await part('F', async () => {
-  const nm = 'بیمار درصد اعشاری', id = await plan(nm, false), p = await login('consultant'); await p.evaluate(() => pollQ(true)); await W(2500); await p.evaluate(() => { show('queue'); renderQ() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200);
+  const nm = 'بیمار درصد اعشاری', id = await plan(nm, false), p = await login('consultant'); await p.evaluate(() => pollQueue(true)); await W(2500); await p.evaluate(() => { showView('queue'); renderQueue() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200);
   const press = async () => { await p.click('#confirmBtn'); await W(500); return p.evaluate(() => { const o = !$('outSheet').hidden; if (o) $('outClose').click(); return o }) }, vis = () => p.evaluate(() => [...document.querySelectorAll('#payCard .fx7am')].filter(x => x.offsetParent).length);
   await p.click('[data-pl9pm="cash"]'); await W(300); await p.fill('#p_disc', '2.5'); ok(!(await press()), 'discount 2.5: «نتیجه‌ی مشاوره» does not open', '');
   ok(await p.evaluate(() => document.activeElement === $('p_disc') && $('p_disc').classList.contains('fx7bad')), 'the box is marked and focused');
@@ -126,9 +126,9 @@ await part('G', async () => {
   ok(S(share(a)) === want && S(share(b)) === want, 'two doctors uncovered the same day: two share-only lines', [share(a), share(b)]);
   /* no invoice and no recorded units: the form is filled from the works of the day */
   h.sql(`update fin_inv set st='void' where plan='${a}'`); h.sql(`delete from wk_unit where plan='${a}'`); h.sql(`delete from wk_rec where plan='${a}'`);
-  await p.evaluate(([id, d]) => xfOpenId(id, d), [a, h.today()]); await W(1800); await p.evaluate(() => $('fiSave').click()); await W(2500); ok(S(share(a)) === want, 'Excel form from the works of the day: share-only lines have no amount', share(a));
-  await p.evaluate(([id, d]) => xfOpenId(id, d), [b, h.today()]); await W(1800);
-  await p.evaluate(([s, x, y]) => { const v = FIN.inv, at = d => v.lines.findIndex(l => l.svc === s && l.sp === d), k = v.lines[at(y)].wk; v.lines.splice(at(y), 1); fiDraw(); const e = document.querySelector(`select[data-fil="wk"][data-i="${at(x)}"]`); e.value = k; e.dispatchEvent(new Event('change', { bubbles: true })) }, [U, D1, D2]);
+  await p.evaluate(([id, d]) => openExcelEntryForm(id, d), [a, h.today()]); await W(1800); await p.evaluate(() => $('fiSave').click()); await W(2500); ok(S(share(a)) === want, 'Excel form from the works of the day: share-only lines have no amount', share(a));
+  await p.evaluate(([id, d]) => openExcelEntryForm(id, d), [b, h.today()]); await W(1800);
+  await p.evaluate(([s, x, y]) => { const v = financeState.inv, at = d => v.lines.findIndex(l => l.svc === s && l.sp === d), k = v.lines[at(y)].wk; v.lines.splice(at(y), 1); renderInvoiceForm(); const e = document.querySelector(`select[data-fil="wk"][data-i="${at(x)}"]`); e.value = k; e.dispatchEvent(new Event('change', { bubbles: true })) }, [U, D1, D2]);
   await p.evaluate(() => $('fiSave').click()); await W(2500); ok(S(share(b)) === want, 'a line relinked to the other doctor\'s work pays that doctor; the freed work goes back to the automatic invoice', share(b));
   await p.context().close() });
 

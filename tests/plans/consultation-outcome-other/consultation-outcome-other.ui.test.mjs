@@ -9,7 +9,7 @@ const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' 
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const login = async (role, vw = 1280, vh = 900) => { const c = await br.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', acceptDownloads: true }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss());
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); return p };
-const openPlan = async (p, id) => { await p.evaluate(() => pollQ(true)); await W(2500); await p.evaluate(() => { show('queue'); renderQ() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200) };
+const openPlan = async (p, id) => { await p.evaluate(() => pollQueue(true)); await W(2500); await p.evaluate(() => { showView('queue'); renderQueue() }); await W(400); await p.click(`[data-qopen="${id}"]`); await W(2200) };
 const row = id => h.sql(`select queue, lost from plans where id='${id}'`)[0];
 try {
   // ---- server ----
@@ -51,7 +51,7 @@ try {
     await p.context().close();
   }
   // reception: the follow-up card shows «سایر — <text>»; the file history keeps it
-  { await h.travel(7); const p = await login('staff'); await p.evaluate(() => pollQ(true)); await W(2500);
+  { await h.travel(7); const p = await login('staff'); await p.evaluate(() => pollQueue(true)); await W(2500);
     const v = await p.evaluate(id => { TASK_ALL.fl = true; renderTasks(); const it = [...document.querySelectorAll('#flList .item')].find(e => e.innerHTML.includes('بیمار سایر صفحه')); return it ? it.innerText : '' }, id);
     ok(/یک هفته بعد/.test(v) && /سایر: بیمار منتظر وام است/.test(v), 'reception follow-up card: «سایر» and the text', v);
     await p.evaluate(([id, nm]) => openFile(id, nm), [id, nm]); await W(3000);

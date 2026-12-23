@@ -10,11 +10,11 @@ const pickBrand = async () => { const st = await p.evaluate(() => ({ b: document
   await p.evaluate(() => { const x = document.querySelector('#arbSh [data-arbl]'); if (x) x.click() }); await W(200);
   for (const [k, v] of [['arbbi', 'JD'], ['arbdi', '4.3'], ['arbli', '10']]) { const el = await p.$(`#arbSh [data-${k}]`); if (el && await el.isVisible()) { await el.fill(v); await el.dispatchEvent('input'); await el.dispatchEvent('change'); await W(120) } }
   await p.click('#arbOk'); await W(350); const m = await p.evaluate(() => !document.getElementById('arbSh').hidden ? document.getElementById('arbMsg').textContent : '');
-  if (m) { console.log('arb msg', m, JSON.stringify(st)); await p.evaluate(() => arbClose()) } };
-const vis = () => p.evaluate(() => { const L = [...document.querySelectorAll('[data-a6p="imp"] .a6l')].filter(x => !x.hidden); return L.map(el => { const id = el.dataset.l, l = A6.lines.find(y => y.id === id); return { id, ri: +l.ri || 0, teeth: l.teeth.slice().sort().join(','), head: el.querySelector('.a6lh b').textContent, tabs: [...el.querySelectorAll('[data-m34ri]')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join('|') } }) });
+  if (m) { console.log('arb msg', m, JSON.stringify(st)); await p.evaluate(() => closeImplantPicker()) } };
+const vis = () => p.evaluate(() => { const L = [...document.querySelectorAll('[data-a6p="imp"] .a6l')].filter(x => !x.hidden); return L.map(el => { const id = el.dataset.l, l = paperFile.lines.find(y => y.id === id); return { id, ri: +l.ri || 0, teeth: l.teeth.slice().sort().join(','), head: el.querySelector('.a6lh b').textContent, tabs: [...el.querySelectorAll('[data-m34ri]')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join('|') } }) });
 const tap = async (id, t) => { await p.click(`.a6l[data-l="${id}"] .a6t[data-a6t="${t}"]`); await W(350); if (await p.evaluate(() => !document.getElementById('arbSh').hidden)) await pickBrand() };
 try {
-  await p.evaluate(() => fxArcOpen(null)); await W(2000);
+  await p.evaluate(() => openPaperFile(null)); await W(2000);
   await p.click('[data-a6k="imp"]'); await W(500);
   let V = await vis(); const id0 = V[0].id;
   await p.fill(`[data-a6f="dayJ"][data-l="${id0}"]`, '1405/07/01'); await p.keyboard.press('Tab');
@@ -24,32 +24,32 @@ try {
   await p.click(`.a6l[data-l="${id0}"] [data-m34ri="1"]`); await W(500);
   V = await vis(); const id1 = V[0].id;
   ok(V.length === 1 && id1 !== id0 && V[0].ri === 1 && V[0].teeth === '' && /کاشت مجدد اول\*/.test(V[0].tabs) && /جدید \(۳\)/.test(V[0].tabs), '«کاشت مجدد اول» opens empty, «جدید (۳)» stays', V);
-  const L1 = await p.evaluate(id => { const l = A6.lines.find(x => x.id === id); return { day: l.day, doc: l.doc } }, id1); ok(L1.day && L1.doc, 'the new tab took the date and doctor', L1);
+  const L1 = await p.evaluate(id => { const l = paperFile.lines.find(x => x.id === id); return { day: l.day, doc: l.doc } }, id1); ok(L1.day && L1.doc, 'the new tab took the date and doctor', L1);
   await tap(id1, 'LR7');
   await p.click(`.a6l[data-l="${id1}"] [data-m34ri="2"]`); await W(500); V = await vis(); const id2 = V[0].id;
   await tap(id2, 'UR5'); await tap(id2, 'UL5');
-  const all = await p.evaluate(() => A6.lines.filter(l => l.k === 'imp').map(l => [+l.ri || 0, l.teeth.slice().sort().join(','), l.grp]));
+  const all = await p.evaluate(() => paperFile.lines.filter(l => l.k === 'imp').map(l => [+l.ri || 0, l.teeth.slice().sort().join(','), l.grp]));
   ok(all.length === 3 && all[0][1] === 'LL6,UL6,UR6' && all[1][1] === 'LR7' && all[2][1] === 'UL5,UR5' && new Set(all.map(x => x[2])).size === 1, 'each tab keeps its own teeth (same session group)', all);
   await p.click(`.a6l[data-l="${id2}"] [data-m34ri="0"]`); await W(500); V = await vis();
   ok(V.length === 1 && V[0].id === id0 && V[0].teeth === 'LL6,UL6,UR6' && /جدید \(۳\)\*/.test(V[0].tabs) && /اول \(۱\)/.test(V[0].tabs) && /دوم \(۲\)/.test(V[0].tabs), 'back to «جدید»: its 3 teeth are untouched; tab counts shown', V);
-  await p.click(`.a6l[data-l="${id0}"] .a6t[data-a6t="UL6"]`); await W(350); await p.click('#arbDel'); await W(400); if (await p.evaluate(() => !!UXA)) { await p.click('#uxAskOk'); await W(300) } const t0 = await p.evaluate(id => A6.lines.find(x => x.id === id).teeth.slice().sort().join(','), id0);
-  const t1 = await p.evaluate(id => A6.lines.find(x => x.id === id).teeth.join(','), id1); ok(t0 === 'LL6,UR6' && t1 === 'LR7', 'changing «جدید» does not touch «کاشت مجدد اول»', { t0, t1 });
+  await p.click(`.a6l[data-l="${id0}"] .a6t[data-a6t="UL6"]`); await W(350); await p.click('#arbDel'); await W(400); if (await p.evaluate(() => !!activeDialog)) { await p.click('#uxAskOk'); await W(300) } const t0 = await p.evaluate(id => paperFile.lines.find(x => x.id === id).teeth.slice().sort().join(','), id0);
+  const t1 = await p.evaluate(id => paperFile.lines.find(x => x.id === id).teeth.join(','), id1); ok(t0 === 'LL6,UR6' && t1 === 'LR7', 'changing «جدید» does not touch «کاشت مجدد اول»', { t0, t1 });
   const bill = await p.evaluate(() => [...document.querySelectorAll('#a6Tab tbody tr')].map(t => t.innerText.replace(/\s+/g, ' ')).filter(t => /ایمپلنت|مجدد/.test(t)));
   ok(bill.length >= 3, 'the bill has a row per tab', bill); ok(await p.evaluate(() => /پایه ایمپلنت ✓$/.test(document.querySelector('[data-a6k="imp"]').textContent.trim())), 'the side list shows one session', await p.evaluate(() => document.querySelector('[data-a6k="imp"]').textContent));
   await p.screenshot({ path: '/tmp/tabs.png', fullPage: false });
   // save and reopen
   await p.evaluate(() => { const i = [...document.querySelectorAll('#a6Root input')].find(x => x.closest('label') && /نام و نام خانوادگی/.test(x.closest('label').textContent)); i.value = 'تست تب‌ها'; i.dispatchEvent(new Event('input', { bubbles: true })) });
-  await p.click('#a6Save'); await W(2500); if (await p.evaluate(() => !!UXA)) { await p.click('#uxAskOk'); await W(2500) }
+  await p.click('#a6Save'); await W(2500); if (await p.evaluate(() => !!activeDialog)) { await p.click('#uxAskOk'); await W(2500) }
   const msg = await p.evaluate(() => ($('a6Msg') || {}).textContent || ''); const row = h.sql("select id, data from plans where name='تست تب‌ها'")[0];
   ok(!!row, 'saved', msg);
   if (row) { const L = JSON.parse(row.data).arc.lines.filter(l => l.k === 'imp').map(l => [l.ri || 0, l.teeth.slice().sort().join(','), l.grp]);
     ok(L.length === 3 && L.find(x => x[0] === 0)[1] === 'LL6,UR6' && L.find(x => x[0] === 1)[1] === 'LR7' && L.find(x => x[0] === 2)[1] === 'UL5,UR5' && new Set(L.map(x => x[2])).size === 1 && L[0][2], 'server stored three lines with one group', L);
-    const j = await p.evaluate(async id => { const j = await api('get', { id }); fxArcOpen(j); return 1 }, row.id); await W(2500); await p.evaluate(() => { A6.op.add('imp'); a6Render() }); await W(400);
+    const j = await p.evaluate(async id => { const j = await api('get', { id }); openPaperFile(j); return 1 }, row.id); await W(2500); await p.evaluate(() => { paperFile.op.add('imp'); renderPaperFileEditor() }); await W(400);
     V = await vis(); ok(V.length === 1 && /جدید \(۲\)\*/.test(V[0].tabs) && /اول \(۱\)/.test(V[0].tabs) && /دوم \(۲\)/.test(V[0].tabs), 'reopening shows one session with three tabs', V) }
   // empty single session: just switches kind
-  await p.evaluate(() => fxArcOpen(null)); await W(1500); if (await p.evaluate(() => !!UXA)) { await p.click('#uxAskOk'); await W(1500) }
+  await p.evaluate(() => openPaperFile(null)); await W(1500); if (await p.evaluate(() => !!activeDialog)) { await p.click('#uxAskOk'); await W(1500) }
   await p.click('[data-a6k="imp"]'); await W(400); V = await vis(); await p.click(`.a6l[data-l="${V[0].id}"] [data-m34ri="1"]`); await W(400);
-  const n = await p.evaluate(() => A6.lines.filter(l => l.k === 'imp').map(l => +l.ri || 0)); ok(n.length === 1 && n[0] === 1, 'an empty session just changes to «کاشت مجدد اول» (no extra empty line)', n);
+  const n = await p.evaluate(() => paperFile.lines.filter(l => l.k === 'imp').map(l => +l.ri || 0)); ok(n.length === 1 && n[0] === 1, 'an empty session just changes to «کاشت مجدد اول» (no extra empty line)', n);
   ok(p.PE.length === 0, 'no page errors', p.PE);
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

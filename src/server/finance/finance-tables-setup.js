@@ -1,4 +1,4 @@
-let M43D_READY = false;
+let TEMPORARY_SERVICES_READY = false;
 /* the finance tables and their first content, then the two services of the temporary prosthesis; each once per process */
 async function setUpFinanceTables(db) {
   if (!FIN_INIT) { FIN_INIT = true;
@@ -19,7 +19,7 @@ async function setUpFinanceTables(db) {
       db.prepare(`CREATE TABLE IF NOT EXISTS fin_payroll (id TEXT PRIMARY KEY, month TEXT, emp TEXT, data TEXT, gross INTEGER, net INTEGER, st TEXT, doc TEXT, at TEXT, by TEXT)`),
       db.prepare(`CREATE TABLE IF NOT EXISTS fin_budget (month TEXT, acc TEXT, amount INTEGER, PRIMARY KEY (month, acc))`),
       db.prepare(`CREATE TABLE IF NOT EXISTS fin_cost (k TEXT PRIMARY KEY, cost INTEGER)`)]);
-    await xlSeed(db);
+    await seedExcelServices(db);
     if (!(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first())) {
       const ops = FIN_ACC.map(([c, n, t, p]) => db.prepare('INSERT OR IGNORE INTO fin_acc (code,name,type,parent,sys,active) VALUES (?,?,?,?,1,1)').bind(c, n, t, p));
       const bid = 'bank-main'; ops.push(db.prepare('INSERT OR IGNORE INTO fin_acc (code,name,type,parent,sys,active) VALUES (?,?,?,?,0,1)').bind('110301', 'بانک اصلی', 'A', '1103'), db.prepare('INSERT OR IGNORE INTO fin_bank (id,name,kind,accno,acc,active) VALUES (?,?,?,?,?,1)').bind(bid, 'بانک اصلی', 'bank', '', '110301'));
@@ -34,11 +34,11 @@ async function setUpFinanceTables(db) {
       for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
     }
   }
-  if (!M43D_READY) { M43D_READY = true; try { const s = await settings(db), P = (s && s.prices) || {}, tmp = await db.prepare(`SELECT ord FROM fin_svc WHERE name=?`).bind(M1_ARC_NM.tmp).first(), ord = (tmp && Number(tmp.ord)) || 900;
-    await db.batch([['svm43es', M43D_ES, 'tmp_es'], ['svm43dn', M43D_DN, 'tmp_dn']].map(([id, n, k]) => db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) SELECT ?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM fin_svc WHERE name=?)').bind(id, n, 'p', m14N((P[k] || {}).price) || 0, 'doctor', ord, n))); } catch (e) { M43D_READY = false; console.error('m43d init', e && e.message); } }
+  if (!TEMPORARY_SERVICES_READY) { TEMPORARY_SERVICES_READY = true; try { const s = await readSettings(db), P = (s && s.prices) || {}, tmp = await db.prepare(`SELECT ord FROM fin_svc WHERE name=?`).bind(PAPER_LINE_OTHER_SERVICES.tmp).first(), ord = (tmp && Number(tmp.ord)) || 900;
+    await db.batch([['svm43es', ESSIX_SERVICE_NAME, 'tmp_es'], ['svm43dn', TEMPORARY_DENTURE_SERVICE_NAME, 'tmp_dn']].map(([id, n, k]) => db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) SELECT ?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM fin_svc WHERE name=?)').bind(id, n, 'p', parseSettingsPrice((P[k] || {}).price) || 0, 'doctor', ord, n))); } catch (e) { TEMPORARY_SERVICES_READY = false; console.error('m43d init', e && e.message); } }
 }
-/* finInit: a brand-new database gets the doctor tariffs in the current unit from the start, so the one-time conversions of old tariffs are marked as done */
-async function finInit(db) {
+/* initFinance: a brand-new database gets the doctor tariffs in the current unit from the start, so the one-time conversions of old tariffs are marked as done */
+async function initFinance(db) {
   let fresh = false;
   if (!FIN_INIT) { try { fresh = !(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first()); } catch (e) { fresh = true; } }
   await setUpFinanceTables(db);

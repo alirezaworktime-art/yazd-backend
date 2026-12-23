@@ -23,20 +23,20 @@ try {
   for (const id of [B, C]) await h.must('staff', 'apptRef', { aid: h.appts(id).find(a => a.kind === 'uncover').id, op: 'set', id, by: 'منشی' });
   const { c, p } = await login('surgery');
   await c.setOffline(true);
-  const q1 = await p.evaluate(async ({ s, name }) => { goTile('surg'); openSurg(QITEMS.find(q => q.name === name)); await new Promise(r => setTimeout(r, 600)); SGP = { ses: s, fin: false, all: SURG.prev.concat([s]) }; await surgCommit(document.createElement('button')); return offlineSurgerySessions.length }, { s: ses(D), name: 'جلسه‌ی دوم' }); ok(q1 === 1, 'offline: the second session is kept on the device', q1);
+  const q1 = await p.evaluate(async ({ s, name }) => { openRoleTile('surg'); openSurg(queueItems.find(q => q.name === name)); await new Promise(r => setTimeout(r, 600)); pendingSessionReview = { ses: s, fin: false, all: surgeryDay.prev.concat([s]) }; await surgCommit(document.createElement('button')); return offlineSurgerySessions.length }, { s: ses(D), name: 'جلسه‌ی دوم' }); ok(q1 === 1, 'offline: the second session is kept on the device', q1);
   await c.setOffline(false); await p.evaluate(() => sendOfflineSurgerySessions(true)); await W(2500);
   const e1 = await p.evaluate(() => (offlineSurgerySessions[0] || {}).err || ''); ok(/احتمالاً دوباره/.test(e1) && nses(D) === 1, 'online: the server asks for a yes; nothing recorded yet', e1);
   await p.click('[data-m38="retry"]'); await W(800);
-  ok(await p.evaluate(() => !!UXA && /جلسه‌ی تکراری/.test(document.getElementById('uxAskT').textContent)), 'retry asks the duplicate question');
-  if (await p.evaluate(() => !!UXA)) { await p.click('#uxAskNo'); await W(1500) } ok(nses(D) === 1 && await p.evaluate(() => offlineSurgerySessions.length) === 1 && await p.evaluate(() => /ثبت نشد/.test(document.getElementById('m38Bar').innerText)), '«no»: not recorded, the session stays on the device with its message');
-  await p.click('[data-m38="retry"]'); await W(800); if (await p.evaluate(() => !!UXA)) await p.click('#uxAskOk'); await W(2500);
+  ok(await p.evaluate(() => !!activeDialog && /جلسه‌ی تکراری/.test(document.getElementById('uxAskT').textContent)), 'retry asks the duplicate question');
+  if (await p.evaluate(() => !!activeDialog)) { await p.click('#uxAskNo'); await W(1500) } ok(nses(D) === 1 && await p.evaluate(() => offlineSurgerySessions.length) === 1 && await p.evaluate(() => /ثبت نشد/.test(document.getElementById('m38Bar').innerText)), '«no»: not recorded, the session stays on the device with its message');
+  await p.click('[data-m38="retry"]'); await W(800); if (await p.evaluate(() => !!activeDialog)) await p.click('#uxAskOk'); await W(2500);
   ok(nses(D) === 2 && await p.evaluate(() => offlineSurgerySessions.length) === 0, '«yes»: recorded once and gone from the device', { n: nses(D) });
   // ---- the late answer of the patient opened before
-  await p.evaluate(() => pollQ(true)); await W(2000); await p.evaluate(() => { try { goTile('unc') } catch (e) { } }); await W(500);
+  await p.evaluate(() => pollQueue(true)); await W(2000); await p.evaluate(() => { try { openRoleTile('unc') } catch (e) { } }); await W(500);
   await c.route('**/*', async r => { const d = r.request().postData() || ''; if (r.request().method() === 'POST' && /"action":"get"/.test(d) && d.includes(B)) await W(2500); return r.continue() });
   const press = id => p.evaluate(id => { const t = document.querySelector(`[data-adoc][data-adp="${id}"]`); if (t) t.click(); return !!t }, id);
   ok(await press(B), 'setup: «ثبت انجام» of the first patient'); await W(200); await p.evaluate(() => document.getElementById('dpkClose').click()); ok(await press(C), 'setup: «ثبت انجام» of the second patient'); await W(9000);
-  const s = await p.evaluate(() => ({ boxes: document.querySelectorAll('#dpkSheet .p5fail').length, un: [...document.querySelectorAll('#dpkSheet [data-p5un]')].map(x => x.dataset.p5un), imp: Object.keys(P5.imp), strip: [...document.querySelectorAll('#dpkSheet .q6strip')].map(x => x.dataset.q6plan) }));
+  const s = await p.evaluate(() => ({ boxes: document.querySelectorAll('#dpkSheet .p5fail').length, un: [...document.querySelectorAll('#dpkSheet [data-p5un]')].map(x => x.dataset.p5un), imp: Object.keys(implantFailure.imp), strip: [...document.querySelectorAll('#dpkSheet .q6strip')].map(x => x.dataset.q6plan) }));
   ok(s.boxes === 1 && s.un.includes('LL4') && !s.un.includes(tB[0]) && s.imp.includes('LL4') && !s.imp.includes(tB[0]), 'the sheet lists only the implants of its own patient', { b: s.boxes, un: s.un, imp: s.imp });
   ok(s.strip.length === 1 && s.strip[0] === C, 'the sheet shows only the pictures of its own patient', s.strip);
 } catch (e) { console.log('ERR', e.stack.slice(0, 600)); bad++ }

@@ -15,7 +15,7 @@ try {
     const p = await c.newPage(); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000);
     await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
     await p.evaluate(([i, n]) => openFile(i, n), [id, nm]); await W(3000);
-    const r = await p.evaluate(() => ({ ev: !!(PF && Array.isArray(PF.ev)), last: (document.querySelector('#pfBody .evlast') || {}).textContent || '' }));
+    const r = await p.evaluate(() => ({ ev: !!(currentPatientFile && Array.isArray(currentPatientFile.ev)), last: (document.querySelector('#pfBody .evlast') || {}).textContent || '' }));
     ok(evReq >= 1, role + ': the file history is asked for after the file arrives (slow file request)', evReq);
     ok(r.ev && /آخرین تغییر/.test(r.last), role + ': the «آخرین تغییر» line is shown', r);
     await c.close() }

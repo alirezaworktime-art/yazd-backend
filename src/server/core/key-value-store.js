@@ -1,12 +1,12 @@
 const kvGet = async (db, k) => { const r = await db.prepare('SELECT v FROM kv WHERE k=?').bind(k).first(); return r ? r.v : null; };
 const kvSet = (db, k, v) => db.prepare('INSERT INTO kv (k,v,t) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t').bind(k, v, Date.now());
-const bump = db => kvSet(db, 'qver', String(Date.now()));
+const bumpQueueVersion = db => kvSet(db, 'qver', String(Date.now()));
 
-const lbump = db => kvSet(db, 'lver', String(Date.now()));
+const bumpLabVersion = db => kvSet(db, 'lver', String(Date.now()));
 
 /* a retried send (same sendId) returns the first result instead of running again */
-async function once(db, sendId, fn, act) {
-  sendId = tcut(sendId, 80);
+async function runOncePerSendId(db, sendId, fn, act) {
+  sendId = trimToLength(sendId, 80);
   if (!sendId) return fn();
   const k = 'sid:' + (act ? act + ':' : '') + sendId;
   if (Math.random() < 0.02) await db.prepare(`DELETE FROM kv WHERE k LIKE 'sid:%' AND t < ?`).bind(Date.now() - 30 * 864e5).run();
@@ -16,7 +16,7 @@ async function once(db, sendId, fn, act) {
     for (let i = 0; i < 16; i++) {
       row = await db.prepare('SELECT v,t FROM kv WHERE k=?').bind(k).first();
       if (!row) break;
-      const r0 = parse(row.v, {});
+      const r0 = parseJsonOr(row.v, {});
       if (!r0.pending) return r0;
       if (Date.now() - row.t > 60000) break;               // abandoned attempt: run again
       await new Promise(z => setTimeout(z, 500));

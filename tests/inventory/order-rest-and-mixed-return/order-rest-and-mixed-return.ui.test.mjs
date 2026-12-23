@@ -38,8 +38,8 @@ try {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   try { const c = await b.newContext({ viewport: { width: 1280, height: 800 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
     await p.goto(h.url); await p.click('[data-lrole="inventory"]'); await p.fill('#lg_pw', A.PW.inventory); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-    await p.evaluate(async () => { INV.seg = 'po'; await pollInv(true); renderInv() }); await W(1200); ok(!!(await p.$(`[data-i2po="r:${P4}"]`)), 'the order with a rest has «دریافت کالا»');
-    const sheet = id => p.evaluate(id => { openInvItem(INV.items.find(x => x.id === id)); document.querySelector('[data-ivt="ret"]').click() }, id);
+    await p.evaluate(async () => { inventoryState.seg = 'po'; await pollInv(true); renderInv() }); await W(1200); ok(!!(await p.$(`[data-i2po="r:${P4}"]`)), 'the order with a rest has «دریافت کالا»');
+    const sheet = id => p.evaluate(id => { openInvItem(inventoryState.items.find(x => x.id === id)); document.querySelector('[data-ivt="ret"]').click() }, id);
     let sent = 0; p.on('request', r => { if (/"action":"invMove"/.test(r.postData() || '')) sent++ });
     await sheet(m); const q0 = item(m).qty; await p.evaluate(() => document.getElementById('ivSave').click()); await W(900);
     ok(!sent && item(m).qty === q0 && /تأمین‌کننده را انتخاب/.test(await p.textContent('#ivMsg')), 'the form asks for the supplier before sending', [sent, await p.textContent('#ivMsg')]);

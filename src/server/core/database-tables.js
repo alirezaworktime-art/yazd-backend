@@ -1,6 +1,6 @@
-let READY = false;
-async function init(db) {
-  if (READY) return;
+let DATABASE_READY = false;
+async function initDatabase(db) {
+  if (DATABASE_READY) return;
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, name TEXT, nid TEXT, status TEXT, jalali TEXT, total REAL, emailStatus TEXT, emailError TEXT, emailTo TEXT, emailedAt TEXT,
       fileId TEXT, fileName TEXT, edits INTEGER, createdAt TEXT, updatedAt TEXT, data TEXT, queue TEXT, queuedAt TEXT, doneAt TEXT, consultAt TEXT, doneDay TEXT)`),
@@ -13,19 +13,19 @@ async function init(db) {
   // surgery-day columns (added after launch; ALTER fails harmlessly when the column already exists)
   for (const c of ['surg TEXT', 'surgN INTEGER', 'surgAt TEXT', 'settle TEXT', 'photo TEXT']) { try { await db.prepare('ALTER TABLE plans ADD COLUMN ' + c).run(); } catch (e) { } }
   await db.prepare(`CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, plan TEXT, name TEXT, phone TEXT, kind TEXT, due TEXT, done INTEGER, doneAt TEXT, note TEXT, by TEXT, created TEXT, info TEXT)`).run();
-  await extInit(db);
-  await inv2Init(db);
-  await inv3Init(db);
-  await l2Init(db);
-  await l3Init(db);
-  READY = true;
+  await initTreatmentFlow(db);
+  await initInventoryTables(db);
+  await initConsignmentTables(db);
+  await initLabWorkflowTables(db);
+  await initProsthesisReferralColumn(db);
+  DATABASE_READY = true;
 }
 
 /* ---------- treatment-flow extensions: payments, prosthesis + lab, appointments, recall, undecided plans, consent, patient link, dashboard ---------- */
-async function extInit(db) {
+async function initTreatmentFlow(db) {
   await createTreatmentTables(db);
   await scheduleDoctorShareRebuild(db);
-  try { await td4From(db); } catch (e) { } /* the release time, set at the first start */
+  try { await getClinicIncomeRuleStart(db); } catch (e) { } /* the release time, set at the first start */
   await scheduleSurgeonFeeUpdate(db);
 }
 async function createTreatmentTables(db) {
@@ -49,7 +49,7 @@ async function createTreatmentTables(db) {
   try { await db.prepare('ALTER TABLE pays ADD COLUMN pos TEXT').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE users ADD COLUMN pk TEXT').run(); } catch (e) { }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS users_pk ON users(pk)').run(); } catch (e) { }
-  try { await db.prepare('ALTER TABLE appts ADD COLUMN task TEXT').run(); } catch (e) { } try { await db.prepare('ALTER TABLE appts ADD COLUMN onl TEXT').run(); } catch (e) { } await ap1Init(db);
+  try { await db.prepare('ALTER TABLE appts ADD COLUMN task TEXT').run(); } catch (e) { } try { await db.prepare('ALTER TABLE appts ADD COLUMN onl TEXT').run(); } catch (e) { } await initAppointmentReferralColumns(db);
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS intake (tok TEXT PRIMARY KEY, created TEXT, exp TEXT, st TEXT, name TEXT, phone TEXT, data TEXT, sign TEXT, plan TEXT, by TEXT, filledAt TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS rxlog (id TEXT PRIMARY KEY, plan TEXT, at TEXT, by TEXT, items TEXT)`),
@@ -73,11 +73,11 @@ async function createTreatmentTables(db) {
   /* openIn: 1 = the opening of a first close was entered by the clerk (rev4: a first close with no entered opening stores opening 0 and openIn 0) */
   for (const c of ['opening', 'xOut', 'xIn', 'accIn', 'accOut', 'expected', 'openIn']) { try { await db.prepare('ALTER TABLE cash ADD COLUMN ' + c + ' INTEGER').run(); } catch (e) { } }
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS plans_surg_lastDay ON plans(json_extract(surg,'$.lastDay')) WHERE queue IN ('surgdone','surgpart') AND json_valid(surg)`).run(); } catch (e) { }
-  await perf2Idx(db); /* perf2 */
+  await createQueryIndexes(db); /* perf2 */
   try { await db.prepare('PRAGMA cache_size=-65536').run(); } catch (e) { }
-  try { await rxAutoApprove(db); } catch (e) { }
-  try { await fix5Repair(db); } catch (e) { }
-  try { await sec6Repair(db); } catch (e) { }
-  try { await evBackfill(db); } catch (e) { }
+  try { await autoApprovePrescriptionTemplates(db); } catch (e) { }
+  try { await repairDiscountOnlySettlements(db); } catch (e) { }
+  try { await restoreManualPaymentVouchers(db); } catch (e) { }
+  try { await backfillHistoryFromAudit(db); } catch (e) { }
   try { await healingOffOnce(db); } catch (e) { console.error('healing off once', e && e.message); }
 }

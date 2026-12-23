@@ -18,7 +18,7 @@ try {
   const p = await login('surgery');
   ok(await p.evaluate(() => /---------- m58a \(/.test(document.documentElement.innerHTML)), 'm58a marker in the page');
   // 1) the prosthesis-day card has two buttons
-  const card = await p.evaluate(id => { const d = document.createElement('div'); d.id = 'm58t'; d.innerHTML = pdCard(id, 'بیمار کار امروز', 'x', { stage: 'impr' }); document.body.append(d); return [...d.querySelectorAll('.acts button')].map(b => b.textContent) }, p1);
+  const card = await p.evaluate(id => { const d = document.createElement('div'); d.id = 'm58t'; d.innerHTML = buildProsthesisDayCardHtml(id, 'بیمار کار امروز', 'x', { stage: 'impr' }); document.body.append(d); return [...d.querySelectorAll('.acts button')].map(b => b.textContent) }, p1);
   ok(card[0] === 'کار امروز' && card[1] === 'سفارش لابراتوار' && !card.includes('جلسه‌ی پروتز'), 'prosthesis card: «کار امروز» then «سفارش لابراتوار»', card);
   // 2) «کار امروز»: only work + chart + note, one button
   await p.click('#m58t [data-l5]'); await W(1500); let s = await st(p);
@@ -29,26 +29,26 @@ try {
   let pr = P(p1); ok(labsOf(p1).length === 0 && pr.sess && pr.sess.length === 1 && pr.sess[0].note === long && pr.sess[0].pt.UR6 === 'a', 'stored in the file without a lab order', pr.sess);
   ok((pr.log || []).some(g => String(g.note).includes(long)), 'the work is in the steps log (PDF «مراحل ثبت‌شده»)', pr.log);
   // 3) PDF of the file: the full note is there
-  const pdf = await p.evaluate(async id => { const j = await api('get', { id }); const T = []; const _t = textBlock; textBlock = function (t, L) { T.push([t, (L || []).join(' | ')]); return _t.apply(this, arguments) }; try { ffProsBlocks(j, '2099-01-01') } finally { textBlock = _t } return T }, p1);
+  const pdf = await p.evaluate(async id => { const j = await api('get', { id }); const T = []; const _t = textBlock; textBlock = function (t, L) { T.push([t, (L || []).join(' | ')]); return _t.apply(this, arguments) }; try { buildProsthesisPdfBlocks(j, '2099-01-01') } finally { textBlock = _t } return T }, p1);
   // pdf2: the steps table is titled «مراحل و سفارش‌های لابراتوار» (steps and lab orders in one date-ordered table)
   ok(pdf.some(([t, l]) => t === 'مراحل و سفارش‌های لابراتوار') && pdf.some(([t, l]) => t === 'توضیح کامل مراحل' && l.includes(long)), 'PDF: steps table + the full doctor note', pdf);
   // 4) «سفارش لابراتوار» from the card opens the lab order only
-  await p.evaluate(id => { const d = $('m58t'); d.innerHTML = pdCard(id, 'بیمار سفارش', 'x', { stage: 'impr' }) }, p2); await p.click('#m58t [data-m58lab]'); await W(2000);
+  await p.evaluate(id => { const d = $('m58t'); d.innerHTML = buildProsthesisDayCardHtml(id, 'بیمار سفارش', 'x', { stage: 'impr' }) }, p2); await p.click('#m58t [data-m58lab]'); await W(2000);
   s = await st(p); const pm = await p.evaluate(() => { const v = e => !!e && e.offsetParent !== null; return v(document.querySelector('#pmSheet')) || [...document.querySelectorAll('.sheet')].some(x => !x.hidden && /پایه/.test(x.textContent) && x.id !== 'pfSheet') });
-  ok(s.sheet && (s.loSend || pm) && !s.h3 && !(typeof L5 !== 'undefined' && false), '«سفارش لابراتوار» opens the lab order (or the پایه / پونتیک chart first), not «کار امروز»', { s, pm });
-  ok(await p.evaluate(() => !L5 && !!LO), 'lab order state, no session', await p.evaluate(() => ({ L5: !!L5, LO: !!LO })));
+  ok(s.sheet && (s.loSend || pm) && !s.h3 && !(typeof labOrSessionState !== 'undefined' && false), '«سفارش لابراتوار» opens the lab order (or the پایه / پونتیک chart first), not «کار امروز»', { s, pm });
+  ok(await p.evaluate(() => !labOrSessionState && !!labOrderDraft), 'lab order state, no session', await p.evaluate(() => ({ L5: !!labOrSessionState, LO: !!labOrderDraft })));
   ok(labsOf(p2).length === 0 && !(P(p2).sess || []).length, 'nothing is stored by just opening it');
   // 4b) send a lab order from the card for the patient whose پایه was marked in «کار امروز»
-  await p.evaluate(() => { $('pfSheet').hidden = true; LO = null }); await p.evaluate(id => { $('m58t').innerHTML = pdCard(id, 'بیمار کار امروز', 'x', { stage: 'lab' }) }, p1); await p.click('#m58t [data-m58lab]'); await W(2000);
+  await p.evaluate(() => { $('pfSheet').hidden = true; labOrderDraft = null }); await p.evaluate(id => { $('m58t').innerHTML = buildProsthesisDayCardHtml(id, 'بیمار کار امروز', 'x', { stage: 'lab' }) }, p1); await p.click('#m58t [data-m58lab]'); await W(2000);
   s = await st(p); ok(s.loSend && !s.h3, 'lab order form opens for a patient with پایه', s);
   const fr = await p.evaluate(() => { const c = s => { const b = document.querySelector(s); if (b) b.click(); return !!b }; return [c('[data-lofor]'), c('[data-h9o="imp"]'), c('[data-h9o="itype"]'), c('[data-h9o="imat"]')] }); await W(300);
   await p.click('#loSend'); for (let i = 0; i < 60 && (await st(p)).loSend; i++) await W(250); s = await st(p);
   let L = labsOf(p1); ok(L.length === 1 && (P(p1).sess || []).length === 1, 'the order is stored alone (no new session)', { n: L.length, msg: await p.evaluate(() => ($('loMsg') || {}).textContent || ''), fr, sess: (P(p1).sess || []).length });
   // 5) referral card (surgeon): «کار امروز» + «سفارش لابراتوار»
-  const ref = await p.evaluate(id => { $('pfSheet').hidden = true; show('viewPday'); QPREF = [{ id, name: 'بیمار سفارش', aid: '', at: new Date().toISOString(), by: 'منشی', kind: '', stage: 'impr' }]; renderProsthesisReferralQueue(); return [...document.querySelectorAll('#l3Ref .acts button')].map(b => b.textContent) }, p2);
+  const ref = await p.evaluate(id => { $('pfSheet').hidden = true; showView('viewPday'); prosthesisReferrals = [{ id, name: 'بیمار سفارش', aid: '', at: new Date().toISOString(), by: 'منشی', kind: '', stage: 'impr' }]; renderProsthesisReferralQueue(); return [...document.querySelectorAll('#l3Ref .acts button')].map(b => b.textContent) }, p2);
   ok((ref[0] === 'کار امروز' || ref[0] === 'ادامه درمان') && ref[1] === 'سفارش لابراتوار', 'referral card: «کار امروز» (m61a: «ادامه درمان») then «سفارش لابراتوار»', ref);
   // 6) phone width
-  const ph = await login('surgery', 390, 800); await ph.evaluate(id => { const d = document.createElement('div'); d.id = 'm58t'; d.innerHTML = pdCard(id, 'بیمار کار امروز', 'x', { stage: 'impr' }); document.body.prepend(d) }, p1);
+  const ph = await login('surgery', 390, 800); await ph.evaluate(id => { const d = document.createElement('div'); d.id = 'm58t'; d.innerHTML = buildProsthesisDayCardHtml(id, 'بیمار کار امروز', 'x', { stage: 'impr' }); document.body.prepend(d) }, p1);
   const ov = await ph.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1); ok(ov, 'phone: no side scroll');
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }

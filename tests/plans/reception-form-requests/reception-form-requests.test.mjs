@@ -27,7 +27,7 @@ const ovW = async (p, id) => { for (let i = 0; i < 40; i++) { const o = await p.
 const noSide = p => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const sheetFits = (p, id) => p.evaluate(i => { const s = document.querySelector('#' + i + ' .in'); if (!s) return null; const r = s.getBoundingClientRect(); return { ok: r.left >= -1 && r.right <= window.innerWidth + 1 && s.scrollWidth <= s.clientWidth + 1, l: r.left, r: r.right, w: window.innerWidth } }, id);
 // fill the admission form and press «ارسال»; returns nothing (the caller reads what happened)
-const admit = async (p, name, nid, phone) => { await p.evaluate(() => { rcReset(); $('rcSheet').hidden = false; const a = $('rc_asst'); if (a && a.options.length > 1) a.selectedIndex = 1 });
+const admit = async (p, name, nid, phone) => { await p.evaluate(() => { resetReceptionForm(); $('rcSheet').hidden = false; const a = $('rc_asst'); if (a && a.options.length > 1) a.selectedIndex = 1 });
   await p.fill('#rc_name', name); await p.fill('#rc_nid', nid); await p.fill('#rc_phone', phone); await p.click('#rcSend') };
 try {
   // ================= server =================
@@ -95,7 +95,7 @@ try {
   if (await vis(p, '#uxAskSh')) { await p.click('#uxAskOk'); await W(1500) } // «فرم پذیرش نیمه‌کاره» (ux8) before the old file is loaded
   const rm = await p.evaluate(() => ({ open: !$('rcSheet').hidden, nm: $('rc_name').value, msg: $('rcMsg').textContent }));
   ok(rm.open && rm.nm === OLDNM && /پرونده‌ی قبلی باز شد/.test(rm.msg) && h.sql('select count(*) n from plans')[0].n === n0, 'page: «پرونده‌ی قبلی» opens the earlier file in the form, nothing new is made', rm);
-  await p.evaluate(() => { rcReset(); $('rcSheet').hidden = true });
+  await p.evaluate(() => { resetReceptionForm(); $('rcSheet').hidden = true });
   // «پرونده‌ی قبلی» of a patient still in the doctor's cartable: nothing to send, the form closes
   n0 = h.sql('select count(*) n from plans')[0].n;
   await admit(p, 'ژاله دوباره', '7777777777', '09127777711'); q = await askW(p);
@@ -108,16 +108,16 @@ try {
   await admit(p, 'تینا خطا', '6666666666', '09126666666'); await W(1500);
   const fe = await p.evaluate(() => ({ open: !$('rcSheet').hidden, msg: $('rcMsg').textContent, cls: $('rcMsg').className, ov: !!document.querySelector('#rcSheet>.rcpok') }));
   ok(fe.open && /خطای آزمایشی/.test(fe.msg) && /err/.test(fe.cls) && !fe.ov, 'page: a failed admission stays open with the error and no «ثبت شد»', fe);
-  await p.unroute(/127\.0\.0\.1/); await p.evaluate(() => { rcReset(); $('rcSheet').hidden = true });
+  await p.unroute(/127\.0\.0\.1/); await p.evaluate(() => { resetReceptionForm(); $('rcSheet').hidden = true });
   // the server refuses even when the page did not ask (page check skipped)
   await p.evaluate(() => { window._rcp1Hit = checkReceptionDuplicatePatient; checkReceptionDuplicatePatient = async () => null });
   await admit(p, 'رها بی‌سؤال', '4444444444', '09127777777'); await W(1500);
   const sr = await p.evaluate(() => ({ open: !$('rcSheet').hidden, msg: $('rcMsg').textContent }));
   ok(sr.open && /این کد ملی تکراری است/.test(sr.msg) && h.sql("select count(*) n from plans where name='رها بی‌سؤال'")[0].n === 0, 'page: if the page check is skipped the server still refuses, the form stays open with its reason', sr);
-  await p.evaluate(() => { checkReceptionDuplicatePatient = window._rcp1Hit; rcReset(); $('rcSheet').hidden = true });
+  await p.evaluate(() => { checkReceptionDuplicatePatient = window._rcp1Hit; resetReceptionForm(); $('rcSheet').hidden = true });
 
   // ---------- 1) booking sheet: «ثبت شد» then closed; failure stays open
-  await p.evaluate(id => openAppt({ plan: id, name: 'مریم نوبتی', phone: '09131234567', kind: 'suture', day: dAdd(tDay(), 10), lock: 1 }), BK); await W(900);
+  await p.evaluate(id => openAppt({ plan: id, name: 'مریم نوبتی', phone: '09131234567', kind: 'suture', day: addDays(getTehranDayIso(), 10), lock: 1 }), BK); await W(900);
   await p.evaluate(() => { const s = $('ap_time'); const o = [...s.options].find(x => x.value); if (o) s.value = o.value });
   await p.route(/127\.0\.0\.1/, async r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}') } catch (e) {} if (b.action === 'apptSave') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'این ساعت پر است (آزمایشی)' }) }); return r.continue() });
   await p.click('#apSave'); await W(1300);
@@ -130,7 +130,7 @@ try {
 
   // ---------- 2) discharge: record that the prescription was given, no printing
   await p.evaluate(() => { window.__pr = 0; printHTML = () => { window.__pr++ } });
-  await p.evaluate(() => goTile('sdone')); await W(1500);
+  await p.evaluate(() => openRoleTile('sdone')); await W(1500);
   const card = await p.evaluate(id => { const c = document.querySelector(`#sdList [data-sd="${id}"]`); return c ? { txt: c.innerText.replace(/\s+/g, ' '), btn: [...c.querySelectorAll('button')].map(b => b.textContent.trim()) } : null }, SD);
   ok(card && !card.btn.some(b => /چاپ/.test(b)) && card.btn.includes('ثبت تحویل نسخه') && card.btn.includes('ثبت تحویل نسخه و ترخیص'), 'page: the discharge card has no «چاپ»; «ثبت تحویل نسخه» and «ثبت تحویل نسخه و ترخیص»', card);
   await p.click(`#sdList [data-sd="${SD}"] [data-sdrx]`); await W(1500);
@@ -143,7 +143,7 @@ try {
   const card2 = await p.evaluate(id => { const c = document.querySelector(`#sdList [data-sd="${id}"]`); return c ? { ok: !!c.querySelector('.sdr.ok [data-sdrx]'), btn: [...c.querySelectorAll('button')].map(b => b.textContent.trim()) } : null }, SD);
   ok(card2 && card2.ok && card2.btn.includes('ثبت دوباره') && card2.btn.includes('ترخیص'), 'page: the row turns green («ثبت دوباره») and the main button is «ترخیص»', card2);
   // ---------- «ثبت تحویل نسخه و ترخیص» in one tap: recorded, discharged, closed, nothing printed
-  const SD2 = await operated('ساره یک‌ضرب'); M0 = money(); /* its own fake surgery payment is part of the setup */ await p.evaluate(() => pollQ(true)); await W(2500);
+  const SD2 = await operated('ساره یک‌ضرب'); M0 = money(); /* its own fake surgery payment is part of the setup */ await p.evaluate(() => pollQueue(true)); await W(2500);
   await p.evaluate(id => { const i = document.querySelector(`[data-fxsdin="${id}"]`); if (i) { i.value = '2002'; document.querySelector(`[data-fxsdset="${id}"]`).click() } }, SD2); await W(2000);
   await p.evaluate(id => { const c = document.querySelector(`#sdList [data-sd="${id}"] [data-sdcare]`); if (c && !c.checked) c.click() }, SD2); await W(800);
   await p.evaluate(id => { const b = document.querySelector(`#sdList [data-sd="${id}"] [data-sdall]`); if (b && !b.disabled) b.click() }, SD2); await W(1500);
@@ -153,7 +153,7 @@ try {
   await W(1200); const dis2 = h.state(SD2) + ' ' + J(sdx) + ' ' + J(await p.evaluate(() => ({ rx: !$('rxSheet').hidden, msg: ($('rxMsg') || {}).textContent, toast: ($('toast') || {}).textContent })));
   ok(!(await vis(p, '#rxSheet')) && h.sql(`select count(*) n from rxlog where plan='${SD2}'`)[0].n === 1 && /dis=y/.test(dis2) && await p.evaluate(() => window.__pr) === 0, 'page: «ثبت تحویل نسخه و ترخیص» records, discharges and closes; nothing printed', dis2 + ' rx=' + h.sql(`select count(*) n from rxlog where plan='${SD2}'`)[0].n + ' pr=' + await p.evaluate(() => window.__pr));
   // ---------- 3) the plan, read only
-  await p.evaluate(() => goTile('surg')); await W(1500);
+  await p.evaluate(() => openRoleTile('surg')); await W(1500);
   const pb = await p.evaluate(() => ({ plan: [...document.querySelectorAll('#viewRecep [data-rcpplan]')].map(b => b.dataset.rcpplan), exam: document.querySelectorAll('#rList [data-rcpplan]').length }));
   ok(pb.plan.length > 0 && pb.exam === 0, 'page: reception cards with a plan have «طرح درمان»; «معاینه‌ی امروز» has none', pb);
   const acts0 = p.ACTS.length;
@@ -171,7 +171,7 @@ try {
 
   // the surgery assistant still prints (only reception changed)
   const sg = await login('surgery');
-  const sgl = await sg.evaluate(async id => { await rxOpen(id, 'x'); await new Promise(r => setTimeout(r, 1500)); return $('rxGo').textContent }, SD);
+  const sgl = await sg.evaluate(async id => { await openPrescriptionSheet(id, 'x'); await new Promise(r => setTimeout(r, 1500)); return $('rxGo').textContent }, SD);
   ok(sgl === 'ثبت در پرونده و چاپ', 'surgery role: the prescription sheet still prints', sgl);
   // ---------- phone 375px: the question, a saved form, the plan
   const m = await login('staff', 375, 760);
@@ -182,7 +182,7 @@ try {
   await m.click('#uxAskNo'); await W(400); await m.fill('#rc_nid', '4444444466'); await W(400); await m.click('#rcSend'); await ovW(m, 'rcSheet'); await m.screenshot({ path: path.join(SHOT, 'saved-phone.png') });
   const ovr = await m.evaluate(() => { const o = document.querySelector('#rcSheet>.rcpok'); if (!o) return null; const r = o.getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth } });
   ok(ovr && ovr.l >= 0 && ovr.r <= ovr.w, 'phone: «ثبت شد» sits inside the screen', ovr); await W(1400);
-  await m.evaluate(() => goTile('surg')); await W(1500);
+  await m.evaluate(() => openRoleTile('surg')); await W(1500);
   await m.evaluate(() => { const b = document.querySelector('#viewRecep [data-rcpplan]'); if (b) b.click() }); await W(4500);
   const fp = await sheetFits(m, 'rcpPlSheet'); ok(fp && fp.ok && await noSide(m), 'phone: the plan pages fit the width, no sideways scroll', fp);
   await m.screenshot({ path: path.join(SHOT, 'plan-phone.png') });

@@ -1,12 +1,12 @@
 /* ---- department change of an accepted / waiting step ---- */
-async function l8DeptChange(db, req, me, sup) {
+async function changeLabStepDepartment(db, req, me, sup) {
   if (!sup && !me.recep) return { ok: false, error: 'تغییر دپارتمان با حساب سرپرست یا پذیرش لابراتوار است.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   if (l.st !== 'making') return { ok: false, error: 'فقط برای کار در حال ساخت.' };
-  const steps = await l2Steps(db, l.id), s = steps.find(x => x.id === String(req.sid || '')); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
-  if (!(s.st === 'acc' || l2Avail(steps, s, l.st))) return { ok: false, error: 'فقط مرحله‌ای که پذیرش شده یا در نوبت است.' };
-  const D = await l2Defs(db), dp = D.depts.find(x => x.id === Number(req.dept) && x.active); if (!dp) return { ok: false, error: 'دپارتمان تازه را انتخاب کنید.' };
-  const mode = req.mode === 'insert' ? 'insert' : 'replace', part = s.part || '', now = nowIso(), ops = [], who = me.shared ? L8_SHARED : (me.name || L8_SHARED);
+  const steps = await listLabSteps(db, l.id), s = steps.find(x => x.id === String(req.sid || '')); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
+  if (!(s.st === 'acc' || isLabStepAvailable(steps, s, l.st))) return { ok: false, error: 'فقط مرحله‌ای که پذیرش شده یا در نوبت است.' };
+  const D = await getLabDefinitions(db), dp = D.depts.find(x => x.id === Number(req.dept) && x.active); if (!dp) return { ok: false, error: 'دپارتمان تازه را انتخاب کنید.' };
+  const mode = req.mode === 'insert' ? 'insert' : 'replace', part = s.part || '', now = nowIso(), ops = [], who = me.shared ? SHARED_LAB_LOGIN_NAME : (me.name || SHARED_LAB_LOGIN_NAME);
   const clear = id => db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, asg=NULL, asg_name=NULL, dc=NULL WHERE id=?`).bind(id);
   let detail = '', skipped = [];
   if (mode === 'replace') {
@@ -22,8 +22,8 @@ async function l8DeptChange(db, req, me, sup) {
       db.prepare('INSERT INTO lab_step (id,lab,idx,dept,dname,grp,st,part) VALUES (?,?,?,?,?,?,?,?)').bind(uuid(), l.id, s.idx, dp.id, dp.name, 0, 'pend', part || null));
     detail = `مرحله‌ی اضافه «${dp.name}» پیش از «${s.dname}»` + (s.st === 'acc' && s.acc_name ? ' · پذیرش ' + s.acc_name + ' برداشته شد' : '');
   }
-  const note = tcut(req.note, 300); if (note) detail += ' — ' + note;
-  await db.batch(ops); const d = parse(l.data, {}) || {}, o2 = []; detail += m27Drop(d, skipped.map(x => x.id), who);
-  await l2SaveCur(db, l, d, o2, { st: '', at: now, by: who, note: 'تغییر دپارتمان: ' + detail, lab: 1 }); o2.push(bump(db)); await db.batch(o2);
+  const note = trimToLength(req.note, 300); if (note) detail += ' — ' + note;
+  await db.batch(ops); const d = parseJsonOr(l.data, {}) || {}, o2 = []; detail += closeOutsourcingOfSteps(d, skipped.map(x => x.id), who);
+  await queueCurrentLabStepSave(db, l, d, o2, { st: '', at: now, by: who, note: 'تغییر دپارتمان: ' + detail, lab: 1 }); o2.push(bumpQueueVersion(db)); await db.batch(o2);
   return { ok: true, _l8: { act: 'dept', step: s.dname, dept: String(dp.id), detail } };
 }

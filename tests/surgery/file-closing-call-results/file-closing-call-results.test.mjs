@@ -48,7 +48,7 @@ try {
   const k2 = await h.add('برمی‌گردد'); await h.plan(k2, 'برمی‌گردد'); await h.confirm(k2, 'برمی‌گردد', 'book'); await h.must('staff', 'm54Close', { id: k2, op: 'close', reason: 'else' });
   const k3 = await base('در صف', true, null); r = await h.call('staff', 'm54Close', { id: k3, op: 'close', reason: 'done' }); ok(r.ok === false && /صف|اتاق جراحی/.test(r.error), 'a patient in a queue cannot be closed', r);
   // ---------- page
-  const st = await login('staff'); ok(await st.evaluate(() => /---------- m54a \(/.test(document.documentElement.innerHTML) && /---------- m54c \(/.test(document.documentElement.innerHTML) && !!TLBL.chqdue && !!TLBL.payokl), 'm54a + m54c markers + task names in the page');
+  const st = await login('staff'); ok(await st.evaluate(() => /---------- m54a \(/.test(document.documentElement.innerHTML) && /---------- m54c \(/.test(document.documentElement.innerHTML) && !!TASK_LABELS.chqdue && !!TASK_LABELS.payokl), 'm54a + m54c markers + task names in the page');
   await st.evaluate(id => openFile(id, 'ن'), p1); await W(3000);
   let v = await st.evaluate(() => { const c = document.getElementById('m54Card'); return c ? { t: c.textContent, al: c.querySelectorAll('.m54al').length, ed: !!document.getElementById('m54Edit'), cl: !!document.getElementById('m54CloseB') } : null });
   ok(v && !v.al && !v.ed && v.cl && v.t.trim() === 'بستن پرونده', 'patient file: only the «بستن پرونده» button is left', v);
@@ -57,7 +57,7 @@ try {
   await st.click('#m54Open'); await W(2500); ok(await st.evaluate(() => !!document.getElementById('m54CloseB') && !/بسته شده/.test(document.getElementById('m54Card').textContent)), 'and it opens again');
   await st.evaluate(() => { document.getElementById('pfSheet').hidden = true });
   // follow-up result
-  const f1 = await base('پیگیری'); await st.evaluate(() => pollQ(true)); await W(2500); const nt = open(f1, 'numb')[0];
+  const f1 = await base('پیگیری'); await st.evaluate(() => pollQueue(true)); await W(2500); const nt = open(f1, 'numb')[0];
   v = await st.evaluate(async id => { let err = ''; const pr = api('taskDone', { id, by: 'منشی' }).catch(e => { err = e.message }); await new Promise(r => setTimeout(r, 500)); const sh = document.getElementById('m54AskSh'); const shown = !!sh && !sh.hidden; if (shown) { sh.querySelector('[data-m54r="درد"]').click(); sh.querySelector('[data-m54r="تورم"]').click(); document.getElementById('m54AskN').value = 'مسکن داده شد'; sh.querySelector('#m54AskOk').click() } await pr; return { shown, err } }, nt.id);
   ok(v.shown && !v.err && T(f1, 'numb')[0].done === 1 && T(f1, 'numb')[0].note === 'نتیجه: درد، تورم — مسکن داده شد', 'a follow-up call asks for its result and stores it', { v, t: T(f1, 'numb') });
   // reception: extras with a new patient
@@ -67,8 +67,8 @@ try {
   if (r.ok) { await h.travel(1); await tick(); ok(!(await h.call('staff', 'm54Pat', { id: k2, op: 'get' })).c, 'a closed file opens by itself when the patient is admitted again') }
   // surgery day
   const sp = await login('surgery'); const s1 = await base('روز جراحی', true, null);
-  await sp.evaluate(() => pollQ(true)); await W(2500); await sp.evaluate(id => { const x = QITEMS.find(q => q.id === id); return api('get', { id }).then(j => openSurg(Object.assign({}, x, j))) }, s1); await W(3000);
-  v = await sp.evaluate(() => ({ b: !!document.getElementById('m54SgB'), w: !!document.getElementById('m54SgW'), surg: !!SURG })); ok(v.surg && !v.b && !v.w, 'surgery day has no «ثبت تکمیلی جراحی» and no alert line', v);
+  await sp.evaluate(() => pollQueue(true)); await W(2500); await sp.evaluate(id => { const x = queueItems.find(q => q.id === id); return api('get', { id }).then(j => openSurg(Object.assign({}, x, j))) }, s1); await W(3000);
+  v = await sp.evaluate(() => ({ b: !!document.getElementById('m54SgB'), w: !!document.getElementById('m54SgW'), surg: !!surgeryDay })); ok(v.surg && !v.b && !v.w, 'surgery day has no «ثبت تکمیلی جراحی» and no alert line', v);
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

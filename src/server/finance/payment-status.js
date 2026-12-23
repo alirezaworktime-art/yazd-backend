@@ -3,25 +3,25 @@ async function writePaymentStatus(db, req, role) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind !== 'chq' && (st === 'wait' || st === 'bounce')) return { ok: false, error: 'فقط چک وضعیت «در انتظار» یا «برگشتی» دارد.' };
-  if (!row || row.kind !== 'chq' || st === 'del' || row.st === 'del' || row.st === st) return paySet(db, req, role);
-  const set = await finSet(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
-  await payFixInit(db);
-  const r = await db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=? AND st<>\'del\'').bind(st, nowIso(), tehranDay(), tcut(req.note, 300), tcut(req.note, 300), row.id).run();
+  if (!row || row.kind !== 'chq' || st === 'del' || row.st === 'del' || row.st === st) return setPaymentStatus(db, req, role);
+  const set = await readAccountingSettings(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
+  await initPaymentHistory(db);
+  const r = await db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=? AND st<>\'del\'').bind(st, nowIso(), tehranDay(), trimToLength(req.note, 300), trimToLength(req.note, 300), row.id).run();
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
-  if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } }
-  await bump(db).run();
-  return { ok: true, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
+  if (st === 'bounce') { try { await addCollectionTask(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } }
+  await bumpQueueVersion(db).run();
+  return { ok: true, pay: { patient: trimToLength(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }
 /* the parts of a cheque moved between two files by a joint re-split (their fol names the cheque) change with it: their sum in the file of the cheque */
 const followSum = async (db, row) => row.kind !== 'chq' ? 0 : Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND fol<>'' AND fol IN (?,?)").bind(row.plan, row.grp || row.id, row.id).first()).s) || 0;
 /* a part of this cheque moved to another file by a joint re-split follows the cheque's status (both of its linked rows) */
 async function moveLinkedTransfersWithCheque(db, req, role, row, st) {
   try { const F = (await db.prepare("SELECT * FROM pays WHERE kind='tr' AND fol<>'' AND fol IN (?,?) AND st<>'del' AND st<>?").bind(row.grp || row.id, row.id, st).all()).results || [], now = nowIso();
-    if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => payHistOp(db, t, st, 'همراه چک ' + (row.no || ''), payWho(req), role, paySnap(t), Object.assign(paySnap(t), { st }))), [bump(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); }
+    if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => preparePaymentHistoryInsert(db, t, st, 'همراه چک ' + (row.no || ''), getPaymentRecorderName(req), role, snapshotPayment(t), Object.assign(snapshotPayment(t), { st }))), [bumpQueueVersion(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); }
 }
 /* one payment row: the refund check, the status, its history, the transfers that follow a cheque and the refunds it backed */
 async function setOnePaymentStatus(db, req, role) {
-  await fx7Init(db);
+  await ensurePaymentMigrations(db);
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind === 'tr') return { ok: false, error: 'انتقال بستانکاری با دکمه‌ی «برگرداندن انتقال» برمی‌گردد.' };
@@ -30,14 +30,14 @@ async function setOnePaymentStatus(db, req, role) {
   if (!out || !out.ok) return out;
   /* owner 2026-12-20: every status change (وصول / برگشت / «باطل») keeps the row as it was, who, when and the reason in pay_hist (the note typed with the
      change replaces the row's note; the earlier one stays there) */
-  if (row && row.st !== st) { try { await payFixInit(db); await payHistOp(db, row, st, req.note, payWho(req), role, paySnap(row), Object.assign(paySnap(row), { st })).run(); } catch (e) { console.error('pay hist', e && e.message); } }
+  if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st })).run(); } catch (e) { console.error('pay hist', e && e.message); } }
   if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
   if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }
   return out;
 }
-/* the status of a payment (paySet). One cheque, two shares: a change on one share does the other share too, or nothing changes */
-async function fx4PaySet(db, req, role) {
-  await rcmInit(db);
+/* the status of a payment (setPaymentStatus). One cheque, two shares: a change on one share does the other share too, or nothing changes */
+async function setLinkedPaymentStatus(db, req, role) {
+  await initJointPayments(db);
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
@@ -62,23 +62,23 @@ async function fx4PaySet(db, req, role) {
   }
   return r; }
 
-/* payAdd: the payee check runs first in the single definition (finance/006) */
+/* addPayment: the payee check runs first in the single definition (finance/006) */
 /* layers: payments base (finance/006) + q10 (typed cheque payee check first) */
-async function paySet(db, req, role) {
-  { const e = q10Payee(req); if (e) return { ok: false, error: e }; }
+async function setPaymentStatus(db, req, role) {
+  { const e = checkAndRememberChequePayee(req); if (e) return { ok: false, error: e }; }
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   if (!st) return { ok: false, error: 'وضعیت نامعتبر است.' };
   const row = await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first();
   if (!row) return { ok: false, error: 'این پرداخت پیدا نشد.' };
   if (row.st === 'del') return { ok: false, error: 'این پرداخت قبلاً حذف شده است.' };
-  { const set = await finSet(db); if (set.lockDay && tehranDay(row.at) <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
+  { const set = await readAccountingSettings(db); if (set.lockDay && tehranDay(row.at) <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }
   if (role !== 'accountant') { const d0 = tehranDay(row.at), hd = await cashHold(db, d0, row.kind === 'cash'); if (hd) return { ok: false, error: hd === d0 ? 'صندوق آن روز بسته شده است؛ تغییر یا حذف این پرداخت فقط با حسابدار ممکن است.' : cashHeldMsg(d0, hd, 'تغییر یا حذف پرداخت') }; } /* fa1 K: also a day before a closed day that carries it */
-  await payFixInit(db); const cday = row.kind !== 'chq' ? '' : row.st === st ? chqStDay(row) : tehranDay(); /* the same status again does not move the day of a cashed cheque */
+  await initPaymentHistory(db); const cday = row.kind !== 'chq' ? '' : row.st === st ? getChequeStatusDay(row) : tehranDay(); /* the same status again does not move the day of a cashed cheque */
   const r = (await db.batch([...closedCashOps(db, row.kind === 'cash' && st === 'del' ? { [tehranDay(row.at)]: -(Number(row.amount) || 0) } : {}, "EXISTS (SELECT 1 FROM pays WHERE id=? AND COALESCE(st,'')<>'del')", row.id),
-    db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), cday, tcut(req.note, 300), tcut(req.note, 300), row.id)])).pop();
+    db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), cday, trimToLength(req.note, 300), trimToLength(req.note, 300), row.id)])).pop();
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
-  if (st === 'bounce') { try { await fx3Collect(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
-  await bump(db).run();
+  if (st === 'bounce') { try { await addCollectionTask(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
+  await bumpQueueVersion(db).run();
   const carry = row.kind === 'cash' ? await cashCarry(db, tehranDay(row.at)) : null; /* fa1 K: the next closed day follows */
-  return { ok: true, carry, pay: { patient: tcut(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
+  return { ok: true, carry, pay: { patient: trimToLength(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }

@@ -17,17 +17,17 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const page = async (vw = 1300) => { const c = await b.newContext({ viewport: { width: vw, height: vw < 600 ? 800 : 1000 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', hasTouch: vw < 600 }); await c.route(/googleapis|gstatic/, r => r.abort());
   const p = await c.newPage(); p.PE = []; p.on('pageerror', e => p.PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="surgery"]'); await p.fill('#lg_pw', A.PW.surgery); await p.click('#lgGo'); await W(3200); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
-const qopen = async (p, name) => { await p.evaluate(() => { const d = document.getElementById('sgDone'); if (d) d.hidden = true; goTile('surg') }); await W(800); await p.evaluate(n => { const x = QITEMS.find(q => q.name === n); return qOpen({ disabled: false, dataset: { qopen: x.id }, classList: { add() { }, remove() { } } }) }, name); await W(1500) };
-const gt = p => p.evaluate(() => JSON.stringify(SURG.s.gbr.gt || null));
+const qopen = async (p, name) => { await p.evaluate(() => { const d = document.getElementById('sgDone'); if (d) d.hidden = true; openRoleTile('surg') }); await W(800); await p.evaluate(n => { const x = queueItems.find(q => q.name === n); return openQueuePatient({ disabled: false, dataset: { qopen: x.id }, classList: { add() { }, remove() { } } }) }, name); await W(1500) };
+const gt = p => p.evaluate(() => JSON.stringify(surgeryDay.s.gbr.gt || null));
 const blk = p => p.evaluate(() => { const w = document.querySelector('#surgSecs [data-sec="gbr"] .td2g'); if (!w) return null; const k = s => { const e = w.querySelector(`[data-td2k="${s}"]`); return e ? { tot: e.querySelector('.td2kh .n').textContent, rows: [...e.querySelectorAll('.td2d')].map(r => r.querySelector('span').textContent + '=' + r.querySelector('.n').textContent), sum: (e.querySelector('.td2sum') || {}).textContent || '' } : null };
   return { n: k('n'), s: k('s'), chart: !!document.querySelector('#surgSecs [data-sec="gbr"] .chart'), teeth: document.querySelectorAll('#surgSecs [data-sec="gbr"] .t[data-k]').length } });
-const docI = (p, name) => p.evaluate(n => gbrDoctorList(normalizeGbrTotals(td2Cur(SURG.s.gbr), td2Sur()), td2Sur()).indexOf(n), name);
+const docI = (p, name) => p.evaluate(n => listGbrDoctors(normalizeGbrTotals(getGbrTotalsOrEmpty(surgeryDay.s.gbr), getGbrSurgeon()), getGbrSurgeon()).indexOf(n), name);
 const click = async (p, sel) => { await p.evaluate(s => document.querySelector(s).click(), sel); await W(250) }; /* a disabled button does nothing */
-const ready = p => p.evaluate(() => { Object.keys(SURG.s.imp.sel).forEach(k => { if (SURG.s.imp.sel[k]) SURG.imp[k] = { b: 'JD', sys: '', g: 'ko', d: '4.3', l: '10', ht: 'cover', hs: '', rs: 'new' } }); renderImps();
-  SECTIONS.forEach(x => { if (!SOLO.includes(x.id) && rowUsed({ s: SURG.s, brand: 'ko', pay: {} }, x)) SURG.sa[x.id] = 'دکتر صادقی' }) });
+const ready = p => p.evaluate(() => { Object.keys(surgeryDay.s.imp.sel).forEach(k => { if (surgeryDay.s.imp.sel[k]) surgeryDay.imp[k] = { b: 'JD', sys: '', g: 'ko', d: '4.3', l: '10', ht: 'cover', hs: '', rs: 'new' } }); renderImps();
+  PLAN_SECTIONS.forEach(x => { if (!SURGEON_ONLY_SECTIONS.includes(x.id) && isSectionUsed({ s: surgeryDay.s, brand: 'ko', pay: {} }, x)) surgeryDay.sa[x.id] = 'دکتر صادقی' }) });
 const TAR = 2500000; // GBR tariff of the test settings
 try {
-  const p = await page(); const sur = await p.evaluate(() => SURGEON());
+  const p = await page(); const sur = await p.evaluate(() => getDefaultSurgeon());
   // ---- 1) outside the plan: two totals, no chart
   await qopen(p, NO); await click(p, '[data-sgsec="gbr"]');
   let B = await blk(p); ok(B && !B.chart && !B.teeth && B.n && B.s && B.n.tot === '۰' && B.s.tot === '۰' && !B.n.rows.length, 'GBR table: no tooth chart, «GBR» and «GBR ستاره‌دار» totals at zero', B);
@@ -52,14 +52,14 @@ try {
   if (!(await p.evaluate(() => !!document.querySelector('#surgSecs [data-sec="gbr"]')))) await click(p, '[data-sgsec="gbr"]');
   // ---- money and review
   await ready(p);
-  const mon = await p.evaluate(() => { const ses = s => [{ s: secDoc(s), imp: SURG.imp }], S0 = JSON.parse(JSON.stringify(SURG.s)); delete S0.gbr.gt; S0.gbr.cnt = '';
-    return { line: secDesc(SURG.s, SEC.gbr), q: qty(SURG.s.gbr, SEC.gbr), with: surgActual(SURG.rec, ses(SURG.s)), without: surgActual(SURG.rec, ses(S0)) } });
+  const mon = await p.evaluate(() => { const ses = s => [{ s: serializePlanSections(s), imp: surgeryDay.imp }], S0 = JSON.parse(JSON.stringify(surgeryDay.s)); delete S0.gbr.gt; S0.gbr.cnt = '';
+    return { line: describePlanSection(surgeryDay.s, PLAN_SECTION_BY_ID.gbr), q: getSectionQuantity(surgeryDay.s.gbr, PLAN_SECTION_BY_ID.gbr), with: surgActual(surgeryDay.rec, ses(surgeryDay.s)), without: surgActual(surgeryDay.rec, ses(S0)) } });
   ok(mon.q === 5 && mon.with - mon.without === 5 * TAR, 'money: (3 + 2) × the GBR tariff (' + TAR + ')', mon);
   ok(/GBR: ۳ عدد/.test(mon.line) && /GBR ستاره‌دار: ۲ عدد/.test(mon.line), 'the GBR line (file / PDF / report text) says 3 and 2', mon.line);
   await p.evaluate(() => surgSave(document.createElement('button'))); await W(700);
   const rv = await p.evaluate(() => document.getElementById('sgRev').hidden ? 'hidden ' + document.getElementById('sgMsg').textContent : document.getElementById('sgRev').innerText);
   ok(/جراحی GBR/.test(rv) && /GBR: ۳ عدد/.test(rv) && /دکتر صادقی: ۱ GBR، ۱ GBR ستاره‌دار/.test(rv), 'the review shows the totals and who did how many', rv.slice(0, 600));
-  const exp = await p.evaluate(() => surgeryNetAfterCashDiscount(SURG.rec, surgActual(SURG.rec, SGP.all)));
+  const exp = await p.evaluate(() => surgeryNetAfterCashDiscount(surgeryDay.rec, surgActual(surgeryDay.rec, pendingSessionReview.all)));
   const bal0 = (await h.must('consultant', 'get', { id: idNo })).bal || {};
   await p.click('#srOk'); await W(3500);
   const G = SG(idNo), ss = (G.sessions || [])[0] || {};
@@ -83,9 +83,9 @@ try {
   ok(!ask.q && ask.rev, 'more GBR than the plan: no question (td4 #7), straight to the review', ask);
   await p.evaluate(() => { const y = document.getElementById('srBack') || [...document.querySelectorAll('#sgRev button')].find(x => x.offsetParent && /برگشت|بازگشت/.test(x.textContent)); if (y) y.click(); else document.getElementById('sgRev').hidden = true }); await W(500);
   // ---- 3) an old-shape draft opens as totals (each tooth's doctor kept, its stars the surgeon's)
-  await p.evaluate(([id, n]) => { localStorage.setItem(SGDK(id), JSON.stringify({ d: jalali(new Date()).slash, n: 0, s: { gbr: { sel: ['UR6', 'UL6'], icnt: { 'gn:UR6': '3', 'gs:UR6': '1' }, isel: [], jc: {} } }, imp: {}, asst: '', sa: {}, sa2: {}, st: { gbr: { UL6: 'دکتر صادقی' } }, os: ['gbr'] })) }, [idOl]);
+  await p.evaluate(([id, n]) => { localStorage.setItem(getSurgeryDraftKey(id), JSON.stringify({ d: toJalaliDate(new Date()).slash, n: 0, s: { gbr: { sel: ['UR6', 'UL6'], icnt: { 'gn:UR6': '3', 'gs:UR6': '1' }, isel: [], jc: {} } }, imp: {}, asst: '', sa: {}, sa2: {}, st: { gbr: { UL6: 'دکتر صادقی' } }, os: ['gbr'] })) }, [idOl]);
   await qopen(p, OL); const go = JSON.parse(await gt(p) || 'null');
-  ok(go && go.n === 3 && go.s === 1 && go.by['دکتر صادقی'] === 1 && go.by[sur] === 2 && go.sby[sur] === 1 && await p.evaluate(() => !Object.keys(SURG.s.gbr.sel).some(k => SURG.s.gbr.sel[k])), 'old draft (UR6: 3 units, 1 starred; UL6 by the assistant) → GBR 3 (surgeon 2, assistant 1), GBR* 1 (surgeon)', go);
+  ok(go && go.n === 3 && go.s === 1 && go.by['دکتر صادقی'] === 1 && go.by[sur] === 2 && go.sby[sur] === 1 && await p.evaluate(() => !Object.keys(surgeryDay.s.gbr.sel).some(k => surgeryDay.s.gbr.sel[k])), 'old draft (UR6: 3 units, 1 starred; UL6 by the assistant) → GBR 3 (surgeon 2, assistant 1), GBR* 1 (surgeon)', go);
   ok(p.PE.length === 0, 'no page errors (desktop)', p.PE);
   // ---- 4) phone width
   const q = await page(390); await qopen(q, PH); await q.tap('[data-sgsec="gbr"]'); await W(400); await q.tap('[data-td2="n||1"]'); await W(300); await q.tap('[data-td2="n||1"]'); await W(300);
@@ -93,7 +93,7 @@ try {
   const lay = await q.evaluate(() => { const w = document.querySelector('#surgSecs [data-sec="gbr"] .td2g'), r = w.getBoundingClientRect(), ks = [...w.querySelectorAll('.td2k')].map(k => k.getBoundingClientRect());
     const btn = [...w.querySelectorAll('button')].map(x => x.getBoundingClientRect()).filter(x => x.width && (x.width < 36 || x.height < 36)).length;
     const clip = [...w.querySelectorAll('.td2d span, .td2kh b')].filter(e => e.scrollWidth > e.clientWidth + 1 && !e.closest('.td2d>span')).length;
-    return { fit: document.documentElement.scrollWidth <= innerWidth + 1 && r.right <= innerWidth + 1 && r.left >= -1, stacked: ks.length === 2 && ks[1].top >= ks[0].bottom - 1, small: btn, clip, gt: JSON.stringify(SURG.s.gbr.gt) } });
+    return { fit: document.documentElement.scrollWidth <= innerWidth + 1 && r.right <= innerWidth + 1 && r.left >= -1, stacked: ks.length === 2 && ks[1].top >= ks[0].bottom - 1, small: btn, clip, gt: JSON.stringify(surgeryDay.s.gbr.gt) } });
   ok(lay.fit && lay.stacked && !lay.small && !lay.clip, 'phone: the two totals stack, everything fits, buttons stay big enough to tap', lay);
   ok(/"n":2/.test(lay.gt) && /"s":1/.test(lay.gt), 'phone (touch): totals and split by tapping', lay.gt);
   await q.evaluate(() => document.querySelector('#surgSecs [data-sec="gbr"] .td2g').scrollIntoView({ block: 'start' })); await q.evaluate(() => scrollBy(0, -150)); await W(400); await q.screenshot({ path: SHOT + '/td2a-gbr-phone.png' }).catch(() => { });

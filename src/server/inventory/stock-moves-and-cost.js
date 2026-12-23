@@ -1,11 +1,11 @@
 /* ---- inv2: inventory v2 — receipt details (supplier, invoice, unit price, business day), moving-average valuation, returns, waste,
-   stock-count sessions, purchase orders, purchase budget and the inventory reports (invReport) ---- */
-const INV2_TYPES = ['in', 'out', 'adj', 'use', 'ret', 'waste'];
-const INV2_PRICE = { inventory: 1, manager: 1, accountant: 1 };
-const INV2_REV = { manager: 1, accountant: 1 };
-const INV2_GRP = ['fix', 'hc', 'mem', 'graft', 'sut', 'oth'];
-const I2_TOOTH = /^(UR|UL|LR|LL)[1-8]$/;
-async function inv2Init(db) {
+   stock-count sessions, purchase orders, purchase budget and the inventory reports (getInventoryReport) ---- */
+const STOCK_MOVE_TYPES = ['in', 'out', 'adj', 'use', 'ret', 'waste'];
+const ROLES_SEEING_STOCK_PRICES = { inventory: 1, manager: 1, accountant: 1 };
+const ROLES_SEEING_REVENUE = { manager: 1, accountant: 1 };
+const STOCK_BUDGET_GROUPS = ['fix', 'hc', 'mem', 'graft', 'sut', 'oth'];
+const TOOTH_KEY_PATTERN = /^(UR|UL|LR|LL)[1-8]$/;
+async function initInventoryTables(db) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_sup (id TEXT PRIMARY KEY, name TEXT, phone TEXT, note TEXT, act INTEGER DEFAULT 1, at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_cnt (id TEXT PRIMARY KEY, at TEXT, day TEXT, by TEXT, note TEXT, lines TEXT)`),
@@ -15,44 +15,44 @@ async function inv2Init(db) {
   for (const c of ['sup TEXT', 'inv TEXT', 'price INTEGER', 'cost REAL', 'val INTEGER', 'day TEXT', 'cid TEXT', 'po TEXT']) { try { await db.prepare('ALTER TABLE inv_moves ADD COLUMN ' + c).run(); } catch (e) { } }
   for (const c of ['avg REAL', 'val INTEGER']) { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
   try { await db.batch([db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_day ON inv_moves(day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_item ON inv_moves(item, day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_po_line_po ON inv_po_line(po)')]); } catch (e) { }
-  if (!(await kvGet(db, 'inv2day'))) { await inv2Fill(db); await kvSet(db, 'inv2day', nowIso()).run(); }
+  if (!(await kvGet(db, 'inv2day'))) { await fillMissingMoveDays(db); await kvSet(db, 'inv2day', nowIso()).run(); }
 }
 // business day (Tehran) for rows written before inv2 or restored from an older backup
-async function inv2Fill(db) {
+async function fillMissingMoveDays(db) {
   for (let k = 0; k < 400; k++) {
     const r = (await db.prepare(`SELECT id, at FROM inv_moves WHERE day IS NULL OR day='' LIMIT 500`).all()).results;
     if (!r.length) return;
     await db.batch(r.map(m => db.prepare('UPDATE inv_moves SET day=? WHERE id=?').bind(tehranDay(m.at) || tehranDay(), m.id)));
   }
 }
-const i2Int = (v, max = 1e12) => { if (v === null || v === undefined || v === '') return null; const n = Math.round(Number(toEnD(v).replace(/[,٬،\s]/g, ''))); return Number.isFinite(n) && n >= 0 && n <= max ? n : NaN; };
-function inv2Grp(i) {
+const parseNonNegativeInteger = (v, max = 1e12) => { if (v === null || v === undefined || v === '') return null; const n = Math.round(Number(toEnglishDigits(v).replace(/[,٬،\s]/g, ''))); return Number.isFinite(n) && n >= 0 && n <= max ? n : NaN; };
+function getStockBudgetGroup(i) {
   if (!i) return 'oth'; if (i.kind === 'fix') return 'fix'; if (i.kind === 'heal' || i.kind === 'cover') return 'hc';
-  const n = nrm(i.name);
+  const n = normalizeText(i.name);
   if (/ممبران|membrane|تگ|tag|pin/.test(n)) return 'mem'; if (/استخوان|graft|bone|بون|cgf|prf/.test(n)) return 'graft'; if (/بخیه|suture|نخ/.test(n)) return 'sut'; return 'oth';
 }
-async function inv2FcMap(db) { const M = {}; try { (await db.prepare('SELECT k, cost FROM fin_cost').all()).results.forEach(r => { M[r.k] = Number(r.cost) || 0; }); } catch (e) { } return M; }
-const inv2Fc = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
+async function loadDefaultItemCosts(db) { const M = {}; try { (await db.prepare('SELECT k, cost FROM fin_cost').all()).results.forEach(r => { M[r.k] = Number(r.cost) || 0; }); } catch (e) { } return M; }
+const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
 /* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
 /* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
    took, as a negative cu, so the debt to the supplier and the clinic's own value are as before. Only the clinic's own units (delta + cu) have a value. */
-function invMoveOps(db, item, delta, type, by, note, ref, refName, x) {
+function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
       FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`) /* sec8 X2 */
-    .bind(id, delta, delta, type, at, tcut(by, 60), tcut(note, 300), tcut(ref, 60), tcut(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, tcut(ref, 60), item),
+    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, trimToLength(ref, 60), item),
     db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
-function inv2InOps(db, S, it, n, price, FC, x) {
+function buildReceiptOps(db, S, it, n, price, FC, x) {
   const s = S[it.id] || (S[it.id] = { q: (Number(it.qty) || 0) - (Number(it.cq) || 0), v: Number(it.val) || 0, st: Number(it.val) || 0, a: it.avg === null || it.avg === undefined ? null : Number(it.avg) }); /* sec8 X2: owned units only */
   const ops = [], at = nowIso(), day = x.day || tehranDay(), ins = (id, d, type, cost, val, pr, note) => db.prepare('INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po) VALUES (?,?,?,(SELECT qty FROM inv_items WHERE id=?),?,?,?,?,\'\',\'\',?,?,?,?,?,?,NULL,?)')
-    .bind(id, it.id, d, it.id, type, at, tcut(x.by, 60), tcut(note, 300), x.sup || null, x.inv || null, pr, cost, val, day, x.po || null);
+    .bind(id, it.id, d, it.id, type, at, trimToLength(x.by, 60), trimToLength(note, 300), x.sup || null, x.inv || null, pr, cost, val, day, x.po || null);
   let cost = null, val = null, rv = null;
   if (price !== null) {
-    if (s.a === null) { const fc = inv2Fc(FC, it); if (s.q > 0 && !fc) { s.v = s.q * price; rv = ins(uuid(), 0, 'adj', price, s.v, null, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)'); } else s.v = s.q * fc; }
+    if (s.a === null) { const fc = getDefaultItemCost(FC, it); if (s.q > 0 && !fc) { s.v = s.q * price; rv = ins(uuid(), 0, 'adj', price, s.v, null, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)'); } else s.v = s.q * fc; }
     cost = price; val = n * price; s.a = s.q <= 0 ? price : (s.v + val) / (s.q + n);
   } else if (s.a !== null) { cost = s.a; val = Math.round(n * s.a); }
   const q0 = s.q; if (val !== null) s.v += val; s.q += n;
@@ -64,40 +64,40 @@ function inv2InOps(db, S, it, n, price, FC, x) {
   ops.push(ins(uuid(), n, 'in', cost, val, price, x.note));
   return ops;
 }
-function inv2Day(v) { const td = tehranDay(); if (!v) return td; if (!isDay(v) || v > td || v < addDays(-30)) return ''; return v; }
-async function inv2Sup(db, id) { if (!id) return null; return db.prepare('SELECT * FROM inv_sup WHERE id=?').bind(tcut(id, 60)).first(); }
+function getValidReceiptDay(v) { const td = tehranDay(); if (!v) return td; if (!isDay(v) || v > td || v < addDays(-30)) return ''; return v; }
+async function getSupplier(db, id) { if (!id) return null; return db.prepare('SELECT * FROM inv_sup WHERE id=?').bind(trimToLength(id, 60)).first(); }
 const INV_RET_SUP = 'این قلم هم کالای خودمان دارد و هم امانی؛ تأمین‌کننده را انتخاب کنید.';
-async function invMove(db, req) { /* layers: inv2 (base) + fix7e (count check before the item lookup) */
+async function recordStockMove(db, req) { /* layers: inv2 (base) + fix7e (count check before the item lookup) */
   const type = ['in', 'out', 'adj', 'ret', 'waste'].includes(req.type) ? req.type : '';
   if (!type) return { ok: false, error: 'نوع جابه‌جایی مشخص نیست.' };
   /* fix7e: a stock move with a wrong count is refused before the item is looked up (no empty item is created) */
-  if (!req.item && req.spec) { const n = parseInt(toEnD(req.n), 10); if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' }; }
+  if (!req.item && req.spec) { const n = parseInt(toEnglishDigits(req.n), 10); if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' }; }
   let it = null;
   if (req.item) it = await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(req.item)).first();
-  else if (req.spec) { const o = invSpec(req.spec), e = invValid(o); if (e) return { ok: false, error: e }; it = await invFind(db, req.spec); }
+  else if (req.spec) { const o = buildStockItemSpec(req.spec), e = checkStockItem(o); if (e) return { ok: false, error: e }; it = await findOrCreateStockItem(db, req.spec); }
   if (!it) return { ok: false, error: 'این قلم در انبار پیدا نشد.' };
-  const n = parseInt(toEnD(req.n), 10);
+  const n = parseInt(toEnglishDigits(req.n), 10);
   if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' };
-  const sup = req.sup ? await inv2Sup(db, req.sup) : null; if (req.sup && !sup) return { ok: false, error: 'تأمین‌کننده پیدا نشد.' };
+  const sup = req.sup ? await getSupplier(db, req.sup) : null; if (req.sup && !sup) return { ok: false, error: 'تأمین‌کننده پیدا نشد.' };
   if (type === 'ret' && !sup && Number(it.cq) > 0 && (Number(it.qty) || 0) > Number(it.cq)) return { ok: false, error: INV_RET_SUP }; /* whose units go back decides what is owed */
-  if (type === 'waste' && !tcut(req.note, 300)) return { ok: false, error: 'دلیل ضایعات را بنویسید (مثلاً شکسته، آلوده، تاریخ گذشته).' };
+  if (type === 'waste' && !trimToLength(req.note, 300)) return { ok: false, error: 'دلیل ضایعات را بنویسید (مثلاً شکسته، آلوده، تاریخ گذشته).' };
   if (type === 'in') {
-    const price = i2Int(req.price); if (Number.isNaN(price)) return { ok: false, error: 'قیمت واحد را درست وارد کنید.' };
-    const day = inv2Day(req.day); if (!day) return { ok: false, error: 'تاریخ رسید باید امروز یا حداکثر ۳۰ روز قبل باشد.' };
-    const ops = inv2InOps(db, {}, it, n, price, await inv2FcMap(db), { by: req.by, note: req.note, sup: sup ? sup.id : null, inv: tcut(req.inv, 40) || null, day });
-    await db.batch([...ops, invBump(db)]);
+    const price = parseNonNegativeInteger(req.price); if (Number.isNaN(price)) return { ok: false, error: 'قیمت واحد را درست وارد کنید.' };
+    const day = getValidReceiptDay(req.day); if (!day) return { ok: false, error: 'تاریخ رسید باید امروز یا حداکثر ۳۰ روز قبل باشد.' };
+    const ops = buildReceiptOps(db, {}, it, n, price, await loadDefaultItemCosts(db), { by: req.by, note: req.note, sup: sup ? sup.id : null, inv: trimToLength(req.inv, 40) || null, day });
+    await db.batch([...ops, bumpInventoryVersion(db)]);
   } else {
     const delta = type === 'adj' ? n - (Number(it.qty) || 0) : -n;
     if (type === 'adj' && delta === 0) return { ok: true, id: it.id, qty: it.qty };
-    await db.batch([...invMoveOps(db, it.id, delta, type, req.by, req.note, '', '', { sup: sup ? sup.id : null, inv: tcut(req.inv, 40) || null }), invBump(db)]);
+    await db.batch([...buildStockMoveOps(db, it.id, delta, type, req.by, req.note, '', '', { sup: sup ? sup.id : null, inv: trimToLength(req.inv, 40) || null }), bumpInventoryVersion(db)]);
   }
   const r = await db.prepare('SELECT qty FROM inv_items WHERE id=?').bind(it.id).first();
   return { ok: true, id: it.id, qty: r.qty };
 }
-async function invGet(db, ver, role) {
+async function getInventory(db, ver, role) {
   const v = (await kvGet(db, 'iver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v };
-  const since = new Date(Date.now() - 30 * 864e5).toISOString(), P = !!INV2_PRICE[role];
+  const since = new Date(Date.now() - 30 * 864e5).toISOString(), P = !!ROLES_SEEING_STOCK_PRICES[role];
   const [it, mv, us, sp] = await db.batch([
     db.prepare('SELECT id,kind,b,sys,d,l,name,unit,min,qty,upd,avg,cq FROM inv_items WHERE act=1 OR qty<>0'),
     db.prepare('SELECT m.id,m.item,m.delta,m.qty,m.type,m.at,m.by,m.note,m.ref,m.refName,m.sup,m.inv,m.price,m.cost,m.val,m.day FROM inv_moves m ORDER BY m.at DESC LIMIT 300'),

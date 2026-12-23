@@ -35,28 +35,28 @@ try {
   // ---------- (1) page
   const st = await login('staff'); ok(await st.evaluate(() => /---------- m52a \(/.test(document.documentElement.innerHTML)), 'm52a marker in the page');
   const sheet = async id => { await st.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(3000) };
-  const see = () => st.evaluate(() => ({ both: (b => !!b && !b.hidden)(document.querySelector('#pl11Pt [data-pl11pt="b"]')), part: (document.querySelector('#pl11Pt [aria-pressed="true"]') || { dataset: {} }).dataset.pl11pt, m52: [...document.querySelectorAll('[data-m52pm]')].map(b => b.dataset.m52pm + ':' + b.getAttribute('aria-pressed') + ':' + b.disabled), m50: document.querySelectorAll('[data-m50pm]').length, note: (document.getElementById('m50PmN') || {}).textContent || '', sep: !!document.getElementById('m52Sep'), cashS: PC && PC._o && PC._o.cashS, pn: (document.getElementById('pl11Note') || {}).textContent || '' }));
+  const see = () => st.evaluate(() => ({ both: (b => !!b && !b.hidden)(document.querySelector('#pl11Pt [data-pl11pt="b"]')), part: (document.querySelector('#pl11Pt [aria-pressed="true"]') || { dataset: {} }).dataset.pl11pt, m52: [...document.querySelectorAll('[data-m52pm]')].map(b => b.dataset.m52pm + ':' + b.getAttribute('aria-pressed') + ':' + b.disabled), m50: document.querySelectorAll('[data-m50pm]').length, note: (document.getElementById('m50PmN') || {}).textContent || '', sep: !!document.getElementById('m52Sep'), cashS: paymentSheet && paymentSheet._o && paymentSheet._o.cashS, pn: (document.getElementById('pl11Note') || {}).textContent || '' }));
   await sheet(p0); let v = await see(); ok(v.both && v.m52.length === 0 && v.m50 === 2 && !v.sep, 'before surgery the sheet is as before («هر دو», «نقدی کامل»)', v);
   await st.evaluate(() => { document.getElementById('pcSheet').hidden = true });
   await sheet(b1); v = await see(); ok(!v.both && v.part === 's' && v.sep && v.m52.join() === 'off:true:false,on:false:false' && v.m50 === 0 && v.note.includes(want.toLocaleString('fa-IR')), 'after surgery: no «هر دو», surgery part first, «نقد جراحی با ۵٪ تخفیف»', v);
   const cash0 = v.cashS;
   await st.click('[data-m52pm="on"]'); await W(600); await st.click('#uxAskOk'); await W(4500); v = await see(); s = sg(b1);
   ok(s.waived === want && v.m52.join() === 'off:false:false,on:true:false' && v.part === 's' && /کم شده/.test(v.note), 'the chip records the discount and the sheet comes back', { v, w: s.waived });
-  const snapS = await st.evaluate(() => chqFor(PC.m52r).S); ok(v.cashS === snapS - want && new RegExp(String((snapS - want).toLocaleString('fa-IR'))).test(v.pn), 'cash expected for the surgery part = part − discount, no surgery cheque', { cashS: v.cashS, snapS, want, pn: v.pn, cash0 });
+  const snapS = await st.evaluate(() => calcCashAndCheques(paymentSheet.m52r).S); ok(v.cashS === snapS - want && new RegExp(String((snapS - want).toLocaleString('fa-IR'))).test(v.pn), 'cash expected for the surgery part = part − discount, no surgery cheque', { cashS: v.cashS, snapS, want, pn: v.pn, cash0 });
   await st.click('[data-pl11pt="p"]'); await W(400); v = await see(); ok(v.part === 'p' && /پروتز/.test(v.pn), 'the prosthesis part is settled on its own', v.pn);
   await st.click('[data-m52pm="off"]'); await W(600); await st.click('#uxAskOk'); await W(4500); v = await see(); s = sg(b1); ok(!s.waived && v.m52.join() === 'off:true:false,on:false:false', 'back to the plan terms', { v, w: s.waived });
   await st.evaluate(() => { document.getElementById('pcSheet').hidden = true });
   // ---------- (2)
   const w1 = await h.add('نمونه منتظر'); r = await h.call('doctor', 'queueOpen', { id: w1 }); ok(h.sql(`select queue from plans where id='${w1}'`)[0].queue === 'reviewing', 'the doctor opened the patient (reviewing)', r);
-  await st.evaluate(() => pollQ(true)); await W(2500);
-  v = await st.evaluate(id => { const x = QITEMS.find(q => q.id === id); return x ? { q: x.queue, pill: qPill(x), wait: waitPill(x), txt: document.body.innerText.includes('نزد پزشک\n') } : null }, w1);
+  await st.evaluate(() => pollQueue(true)); await W(2500);
+  v = await st.evaluate(id => { const x = queueItems.find(q => q.id === id); return x ? { q: x.queue, pill: buildQueuePillHtml(x), wait: waitPill(x), txt: document.body.innerText.includes('نزد پزشک\n') } : null }, w1);
   ok(v && v.q === 'reviewing' && /منتظر پزشک/.test(v.pill) && !/نزد پزشک/.test(v.pill) && /class="wt/.test(v.wait), 'reception still sees «منتظر پزشک» with the waiting time', v);
-  const dc = await login('doctor'); v = await dc.evaluate(id => { const x = QITEMS.find(q => q.id === id); return x ? { pill: qPill(x), wait: waitPill(x) } : null }, w1); ok(v && /منتظر پزشک/.test(v.pill) && /class="wt/.test(v.wait), 'the doctor too', v);
+  const dc = await login('doctor'); v = await dc.evaluate(id => { const x = queueItems.find(q => q.id === id); return x ? { pill: buildQueuePillHtml(x), wait: waitPill(x) } : null }, w1); ok(v && /منتظر پزشک/.test(v.pill) && /class="wt/.test(v.wait), 'the doctor too', v);
   // ---------- (3)
-  await dc.evaluate(() => { show('list'); return loadList() }); await W(2500);
+  await dc.evaluate(() => { showView('list'); return loadList() }); await W(2500);
   const n = h.sql("select count(*) c from plans where consultAt is not null and consultAt<>'' and (json_extract(data,'$.h.arc') is null)")[0].c;
   v = await dc.evaluate(() => (document.getElementById('m52Cnt') || {}).textContent || ''); ok(n >= 3 && v.includes('طرح درمان‌های ثبت‌شده') && new RegExp(': ' + n.toLocaleString('fa-IR') + '\\D+این ماه ' + n.toLocaleString('fa-IR') + '\\D+امروز ' + n.toLocaleString('fa-IR') + '$').test(v), 'the doctor archive counts the plans sent to the consultant', { v, n });
-  await st.evaluate(() => { show('list'); return loadList() }); await W(1500); ok(await st.evaluate(() => !document.getElementById('m52Cnt')), 'reception has no such line');
+  await st.evaluate(() => { showView('list'); return loadList() }); await W(1500); ok(await st.evaluate(() => !document.getElementById('m52Cnt')), 'reception has no such line');
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

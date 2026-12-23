@@ -1,19 +1,19 @@
 /* ---------- m36 (owner, 2026-11-16): lab flow by referral — a step is done only by the person it was referred to; reception refers, the person finishes and
    hands it to the next person, or sends it back to reception with a reason. «QC» and «مجوز خروج» leave every process; «ارسال کار نهایی» has no acceptance:
    the order goes straight to «آماده‌ی خروج». New-work form for another clinic: nothing required. Photo kinds for the work order. ---------- */
-const M36_FIN = /ارسال\s*کار\s*نهایی/, M36_DROP = /^\s*qc\s*$|مجوز\s*خروج/i;
-const m36Fin = s => M36_FIN.test(String((s && (s.dname || s.name)) || ''));
-const m36Real = id => !!id && id !== 'shared' && id !== 'system';
-let M36_MIG = false;
+const FINAL_SHIPMENT_STEP_PATTERN = /ارسال\s*کار\s*نهایی/, REMOVED_LAB_STEP_PATTERN = /^\s*qc\s*$|مجوز\s*خروج/i;
+const isFinalShipmentStep = s => FINAL_SHIPMENT_STEP_PATTERN.test(String((s && (s.dname || s.name)) || ''));
+const isPersonalLabUserId = id => !!id && id !== 'shared' && id !== 'system';
+let LAB_STEP_CLEANUP_STARTED = false;
 /* after any change of the steps of one order: «ارسال کار نهایی» closes itself, a waiting step with exactly one person in its department goes to that person */
-async function m36After(db, lid, o) {
+async function advanceLabReferrals(db, lid, o) {
   o = o || {};
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l || l.st !== 'making') return null;
-  const d = parse(l.data, {}) || {}, defs = await l2Defs(db), now = nowIso(), noauto = Array.isArray(d.noauto) ? d.noauto : [];
+  const d = parseJsonOr(l.data, {}) || {}, defs = await getLabDefinitions(db), now = nowIso(), noauto = Array.isArray(d.noauto) ? d.noauto : [];
   let nextUsed = false, finDone = false;
   for (let k = 0; k < 12; k++) {
-    const steps = await l2Steps(db, l.id), av = steps.filter(s => s.st === 'pend' && l2Avail(steps, s, 'making'));
-    const fin = av.filter(m36Fin);
+    const steps = await listLabSteps(db, l.id), av = steps.filter(s => s.st === 'pend' && isLabStepAvailable(steps, s, 'making'));
+    const fin = av.filter(isFinalShipmentStep);
     if (fin.length) { await db.batch(fin.map(s => db.prepare(`UPDATE lab_step SET st='done', done_by='system', done_name='سامانه', done_at=?, note=COALESCE(note,'بدون پذیرش') WHERE id=? AND st='pend'`).bind(now, s.id))); finDone = true; continue; }
     const ops = [], act = defs.staff.filter(x => x.active), inDept = (u, s) => (u.depts || []).map(Number).includes(Number(s.dept)), put = (s, u) => { ops.push(db.prepare(`UPDATE lab_step SET asg=?, asg_name=? WHERE id=? AND (asg IS NULL OR asg='')`).bind(u.id, u.name, s.id)); s.asg = u.id; };
     /* a waiting step whose person is no longer an active employee goes back to «منتظر ارجاع» */
@@ -27,64 +27,64 @@ async function m36After(db, lid, o) {
     if (ops.length) await db.batch(ops);
     break;
   }
-  const o2 = [], cur = await l2SaveCur(db, l, d, o2, finDone ? { st: '', at: now, by: 'سامانه', note: 'ساخت تمام شد؛ سفارش در «آماده‌ی خروج» است', lab: 1 } : null); o2.push(bump(db)); await db.batch(o2);
+  const o2 = [], cur = await queueCurrentLabStepSave(db, l, d, o2, finDone ? { st: '', at: now, by: 'سامانه', note: 'ساخت تمام شد؛ سفارش در «آماده‌ی خروج» است', lab: 1 } : null); o2.push(bumpQueueVersion(db)); await db.batch(o2);
   return cur;
 }
 /* one-time: «QC» and «مجوز خروج» out of every process; their open steps in running orders are passed */
-async function m36Mig(db) {
-  if (M36_MIG) return; M36_MIG = true;
+async function removeObsoleteLabSteps(db) {
+  if (LAB_STEP_CLEANUP_STARTED) return; LAB_STEP_CLEANUP_STARTED = true;
   try {
-    try { await lab4Init(db); } catch (e) { }
+    try { await initScrewResinProcess(db); } catch (e) { }
     if (await kvGet(db, 'm36:mig')) return;
-    const D = (await db.prepare('SELECT id, name FROM lab_dept').all()).results.filter(x => M36_DROP.test(String(x.name || ''))).map(x => Number(x.id)).filter(Number.isFinite), now = nowIso(), ops = [];
+    const D = (await db.prepare('SELECT id, name FROM lab_dept').all()).results.filter(x => REMOVED_LAB_STEP_PATTERN.test(String(x.name || ''))).map(x => Number(x.id)).filter(Number.isFinite), now = nowIso(), ops = [];
     let open = [];
     if (D.length) {
       const IN = D.join(',');
-      for (const p of (await db.prepare('SELECT id, steps FROM lab_proc').all()).results) { const st = parse(p.steps, []) || [], nx = st.filter(s => !D.includes(Number(s.d))); if (nx.length !== st.length) ops.push(db.prepare('UPDATE lab_proc SET steps=? WHERE id=?').bind(JSON.stringify(nx), p.id)); }
+      for (const p of (await db.prepare('SELECT id, steps FROM lab_proc').all()).results) { const st = parseJsonOr(p.steps, []) || [], nx = st.filter(s => !D.includes(Number(s.d))); if (nx.length !== st.length) ops.push(db.prepare('UPDATE lab_proc SET steps=? WHERE id=?').bind(JSON.stringify(nx), p.id)); }
       ops.push(db.prepare(`UPDATE lab_dept SET active=0 WHERE id IN (${IN})`));
       open = (await db.prepare(`SELECT DISTINCT s.lab FROM lab_step s JOIN labs l ON l.id=s.lab WHERE s.dept IN (${IN}) AND s.st IN ('pend','acc') AND l.st IN ('new','recv','making','redo')`).all()).results.map(r => r.lab);
       ops.push(db.prepare(`UPDATE lab_step SET st='skip', done_by='system', done_name='سامانه', done_at=?, note='این مرحله از پروسه‌ها حذف شد' WHERE dept IN (${IN}) AND st IN ('pend','acc') AND lab IN (SELECT id FROM labs WHERE st IN ('new','recv','making','redo'))`).bind(now));
     }
     ops.push(kvSet(db, 'm36:mig', now), kvSet(db, 'l2ver', String(Date.now())));
     for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
-    for (const lid of open) { try { await m36After(db, lid, {}); } catch (e) { console.error('m36 mig after', e && e.message); } }
-  } catch (e) { M36_MIG = false; console.error('m36 mig', e && e.message); }
+    for (const lid of open) { try { await advanceLabReferrals(db, lid, {}); } catch (e) { console.error('m36 mig after', e && e.message); } }
+  } catch (e) { LAB_STEP_CLEANUP_STARTED = false; console.error('m36 mig', e && e.message); }
 }
 /* the person sends the step back to reception with a reason */
-async function m36Back(db, req, s) {
-  const me = await l2Me(db, req); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
+async function returnLabStepToReception(db, req, s) {
+  const me = await getLabActor(db, req); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(s.lab)).first(); if (!l || l.st !== 'making') return { ok: false, error: 'فقط برای کار در حال ساخت.' };
   if (!me.id) return { ok: false, error: 'برای کار روی مراحل با حساب شخصی خودتان وارد شوید.' };
-  const text = tcut(req.text, 500); if (String(text).trim().length < 2) return { ok: false, error: 'دلیل برگشت را بنویسید.' };
+  const text = trimToLength(req.text, 500); if (String(text).trim().length < 2) return { ok: false, error: 'دلیل برگشت را بنویسید.' };
   if (!(me.sup || s.asg === me.id || s.acc_by === me.id)) return { ok: false, error: 'این مرحله به شما ارجاع نشده است.' };
-  const steps = await l2Steps(db, l.id); if (!(s.st === 'acc' || (s.st === 'pend' && l2Avail(steps, s, l.st)))) return { ok: false, error: 'فقط مرحله‌ای که در نوبت یا در حال انجام است برمی‌گردد.' };
-  const d = parse(l.data, {}) || {}, now = nowIso(), from = s.asg_name || s.acc_name || me.name;
+  const steps = await listLabSteps(db, l.id); if (!(s.st === 'acc' || (s.st === 'pend' && isLabStepAvailable(steps, s, l.st)))) return { ok: false, error: 'فقط مرحله‌ای که در نوبت یا در حال انجام است برمی‌گردد.' };
+  const d = parseJsonOr(l.data, {}) || {}, now = nowIso(), from = s.asg_name || s.acc_name || me.name;
   await db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, asg=NULL, asg_name=NULL WHERE id=?`).bind(s.id).run();
   d.noauto = [...new Set((Array.isArray(d.noauto) ? d.noauto : []).concat([s.id]))].slice(-20);
   d.back = { sid: s.id, dname: s.dname, from, by: me.name, at: now, text };
   d.backs = (Array.isArray(d.backs) ? d.backs : []).concat([d.back]).slice(-10);
-  const o2 = []; await l2SaveCur(db, l, d, o2, { st: '', at: now, by: me.name, note: `برگشت «${s.dname}» به پذیرش از ${from}: ${text}`, lab: 1 }); o2.push(bump(db)); await db.batch(o2);
-  await l8Ev(db, req, l.id, 'reopen', { step: s.dname, dept: String(s.dept), detail: 'برگشت به پذیرش از ' + from + ': ' + text });
+  const o2 = []; await queueCurrentLabStepSave(db, l, d, o2, { st: '', at: now, by: me.name, note: `برگشت «${s.dname}» به پذیرش از ${from}: ${text}`, lab: 1 }); o2.push(bumpQueueVersion(db)); await db.batch(o2);
+  await recordLabEvent(db, req, l.id, 'reopen', { step: s.dname, dept: String(s.dept), detail: 'برگشت به پذیرش از ' + from + ': ' + text });
   return { ok: true };
 }
 /* referral of a step to a person: reception or the supervisor */
-async function m36Assign(db, req, s) {
-  const me = await l2Me(db, req); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
+async function assignLabStep(db, req, s) {
+  const me = await getLabActor(db, req); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
   if (!me.sup && !me.recep) return { ok: false, error: 'ارجاع با حساب پذیرش یا سرپرست لابراتوار است.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(s.lab)).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   if (['done', 'cancel'].includes(l.st)) return { ok: false, error: 'این سفارش بسته شده است.' };
   if (s.st === 'done' || s.st === 'skip') return { ok: false, error: 'این مرحله بسته است.' };
-  if (m36Fin(s)) return { ok: false, error: 'مرحله‌ی «' + s.dname + '» ارجاع ندارد؛ سفارش خودکار به «آماده‌ی خروج» می‌رود.' };
-  const defs = await l2Defs(db), id = String(req.uid || ''); let name = '';
+  if (isFinalShipmentStep(s)) return { ok: false, error: 'مرحله‌ی «' + s.dname + '» ارجاع ندارد؛ سفارش خودکار به «آماده‌ی خروج» می‌رود.' };
+  const defs = await getLabDefinitions(db), id = String(req.uid || ''); let name = '';
   if (id) { const u = defs.staff.find(x => x.id === id && x.active); if (!u) return { ok: false, error: 'کارمند پیدا نشد.' }; name = u.name; }
-  const d = parse(l.data, {}) || {}, now = nowIso();
+  const d = parseJsonOr(l.data, {}) || {}, now = nowIso();
   if (s.st === 'acc' && id !== (s.acc_by || '')) await db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, asg=?, asg_name=? WHERE id=?`).bind(id || null, name || null, s.id).run();
   else await db.prepare('UPDATE lab_step SET asg=?, asg_name=? WHERE id=?').bind(id || null, name || null, s.id).run();
   if (/طراح|design|cad/i.test(String(s.dname || ''))) { if (id) d.designer = { id, name }; else delete d.designer; }
   if (Array.isArray(d.noauto)) d.noauto = id ? d.noauto.filter(x => x !== s.id) : [...new Set(d.noauto.concat([s.id]))].slice(-20); else if (!id) d.noauto = [s.id];
   if (id && d.back && d.back.sid === s.id) delete d.back;
-  const o2 = []; await l2SaveCur(db, l, d, o2, { st: '', at: now, by: me.name, note: id ? `ارجاع مرحله‌ی «${s.dname}» به ${name}` : `برداشتن ارجاع مرحله‌ی «${s.dname}»`, lab: 1 }); o2.push(bump(db)); await db.batch(o2);
-  await l8Ev(db, req, l.id, 'assign', { step: s.dname, dept: String(s.dept), detail: id ? 'ارجاع به ' + name : 'برداشتن ارجاع' });
+  const o2 = []; await queueCurrentLabStepSave(db, l, d, o2, { st: '', at: now, by: me.name, note: id ? `ارجاع مرحله‌ی «${s.dname}» به ${name}` : `برداشتن ارجاع مرحله‌ی «${s.dname}»`, lab: 1 }); o2.push(bumpQueueVersion(db)); await db.batch(o2);
+  await recordLabEvent(db, req, l.id, 'assign', { step: s.dname, dept: String(s.dept), detail: id ? 'ارجاع به ' + name : 'برداشتن ارجاع' });
   return { ok: true };
 }
 

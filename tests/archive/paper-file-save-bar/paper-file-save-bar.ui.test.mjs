@@ -9,12 +9,12 @@ const login = async (role, vw, vh) => { const c = await b.newContext({ viewport:
 const dock = p => p.evaluate(() => { const d = document.getElementById('m41Dock'); return d && !d.hidden ? [...d.querySelectorAll('button')].map(x => x.textContent.trim()) : null });
 try {
   for (const [vw, vh] of [[1280, 760], [390, 740], [820, 1180]]) { const tag = vw + 'px';
-    let p = await login('staff', vw, vh); await p.evaluate(() => a6Open()); await W(1800);
+    let p = await login('staff', vw, vh); await p.evaluate(() => openPaperFileEditor()); await W(1800);
     const seen = []; for (let i = 0; i < 8; i++) { seen.push(!!(await dock(p))); await W(150) }
     const D = await dock(p); ok(D && D.some(t => /ثبت پرونده/.test(t)) && seen.every(Boolean), tag + ': paper-file editor — the bar shows «ثبت پرونده در بایگانی» and stays (no flicker)', { D, seen });
     await p.evaluate(() => { const r = [...document.querySelectorAll('#viewArc6 .btns')].find(x => /ثبت پرونده/.test(x.textContent)); r.scrollIntoView({ block: 'center' }) }); await W(600); ok((await dock(p)) === null, tag + ': bar hides when the real button is on screen');
     await p.evaluate(() => scrollTo(0, 0)); await W(600); ok(!!(await dock(p)), tag + ': back at the top the bar returns'); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), tag + ': no sideways scroll'); await p.context().close();
-    p = await login('doctor', vw, vh); await p.evaluate(() => { const q = QITEMS.find(x => x.name === 'بیمار نمونه'); const bt = document.querySelector('[data-open="' + q.id + '"],[data-qopen="' + q.id + '"]'); if (bt) bt.click() }); await W(2500);
+    p = await login('doctor', vw, vh); await p.evaluate(() => { const q = queueItems.find(x => x.name === 'بیمار نمونه'); const bt = document.querySelector('[data-open="' + q.id + '"],[data-qopen="' + q.id + '"]'); if (bt) bt.click() }); await W(2500);
     const f = await p.evaluate(() => { const fb = document.getElementById('formBar'), v = document.getElementById('viewForm'); return { form: v && !v.hidden, pos: fb ? getComputedStyle(fb).position : '', vis: fb && !fb.hidden && fb.getBoundingClientRect().height > 0 && fb.getBoundingClientRect().bottom <= innerHeight + 1, btn: fb ? [...fb.querySelectorAll('button')].filter(x => x.offsetParent !== null).map(x => x.textContent.trim()).slice(0, 4) : [] } });
     ok(f.form && f.pos === 'fixed' && f.vis && f.btn.length > 0, tag + ': plan form — its own fixed bar with the buttons is on screen', f); await p.context().close(); }
 } catch (e) { console.log('ERR', e.message.slice(0, 300)); bad++ }

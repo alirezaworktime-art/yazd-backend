@@ -73,7 +73,7 @@ try {
   const rep = await h.must('accountant', 'accReport', {}); ok(JSON.stringify([rep.debt, rep.debtSum, rep.cred]) === JSON.stringify([rep0.debt, rep0.debtSum, rep0.cred]), 'the debtors, their sum and the creditors are unchanged', [rep0.debtSum, rep.debtSum]);
   ok(Array.isArray(rep.walk) && rep.walk.length === 2 && rep.walk[0].name === 'مراجع بدهکار' && rep.walk[0].rest === 12 * M && rep.walk[1].rest === 1 * M && rep.walkSum === 13 * M, 'the people without a file who owe money, with their own sum', [rep.walk, rep.walkSum]);
   ok(!/0913/.test(JSON.stringify((await h.must('manager', 'accReport', {})).walk || '0913')), 'no phone number in it');
-  { const p = await login('accountant'); await p.evaluate(() => show('acc')); await W(800); await p.evaluate(() => loadAccRep()); await W(1500); const t = await p.evaluate(() => document.getElementById('arBox').innerText);
+  { const p = await login('accountant'); await p.evaluate(() => showView('acc')); await W(800); await p.evaluate(() => loadAccRep()); await W(1500); const t = await p.evaluate(() => document.getElementById('arBox').innerText);
     ok(/سرپایی \(بدون پرونده\)/.test(t) && t.includes('۱۳٬۰۰۰٬۰۰۰') && t.includes('مراجع بدهکار') && !t.includes('مراجع تسویه'), 'the page shows the group «سرپایی (بدون پرونده)»', t.slice(-600)); if (process.env.SHOTS) await p.locator('#arBox').screenshot({ path: process.env.SHOTS + '/walk.png' }); }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { ok(false, 'run', e.stack) }

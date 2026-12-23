@@ -14,7 +14,7 @@ try {
   const a = await pre('نمونه نقدی'), r0 = row(a); console.log('     plan: total ' + r0.total + ' · terms ' + J({ opt: r0.pay.opt, cs: r0.pay.cs, cp: r0.pay.cp, n1: r0.pay.n1, n3: r0.pay.n3, disc: r0.pay.disc, cash: r0.pay.cash }));
   const p = await login('staff'); ok(await p.evaluate(() => /---------- m50b \(/.test(document.documentElement.innerHTML)), 'm50b marker in the page');
   const openSheet = async () => { await p.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, a); await W(2200) };
-  const st = () => p.evaluate(() => { const b = document.getElementById('m50Pm'); return b ? { plan: b.querySelector('[data-m50pm="plan"]').getAttribute('aria-pressed'), cash: b.querySelector('[data-m50pm="cash"]').getAttribute('aria-pressed'), dis: b.querySelector('[data-m50pm="cash"]').disabled, note: document.getElementById('m50PmN').textContent, chq: PC ? ((PC._o || PC).chq || []).length : -1, pcCash: PC ? (PC._o || PC).cash : -1 } : null });
+  const st = () => p.evaluate(() => { const b = document.getElementById('m50Pm'); return b ? { plan: b.querySelector('[data-m50pm="plan"]').getAttribute('aria-pressed'), cash: b.querySelector('[data-m50pm="cash"]').getAttribute('aria-pressed'), dis: b.querySelector('[data-m50pm="cash"]').disabled, note: document.getElementById('m50PmN').textContent, chq: paymentSheet ? ((paymentSheet._o || paymentSheet).chq || []).length : -1, pcCash: paymentSheet ? (paymentSheet._o || paymentSheet).cash : -1 } : null });
   await openSheet(); let s = await st(); ok(s && s.plan === 'true' && s.cash === 'false' && !s.dis && /نقد/.test(s.note), 'the sheet shows «روش پرداخت بیمار» on the consultant terms', s);
   const chq0 = s.chq;
   await p.click('#m50Pm [data-m50pm="cash"]'); await W(500); ok(await p.evaluate(() => !document.getElementById('uxAskSh').hidden && /تخفیف/.test(document.getElementById('uxAskSh').textContent)), 'the change is confirmed first');
@@ -36,7 +36,7 @@ try {
   r = await h.call('staff', 'm50PayMode', { id: a, mode: 'cash', total: r1.total, parts: r1.parts }); ok(r.ok === false && /چک/.test(r.error || '') && row(a).total === r0.total, 'with a cheque on file the change to cash is refused', r);
   r = await h.call('staff', 'm50PayMode', { id: a, mode: 'cash', total: r0.total + 5, parts: r1.parts }); ok(r.ok === false, 'a higher total is refused', r);
   // ---------- «پزشک کلینیک»
-  const d = await login('surgery'); ok(await d.evaluate(() => ASSTS().includes('پزشک کلینیک') && ASSTS().indexOf('پزشک کلینیک') === ASSTS().length - 1), '«پزشک کلینیک» is the last assistant doctor of the surgery day');
+  const d = await login('surgery'); ok(await d.evaluate(() => listAssistantDoctors().includes('پزشک کلینیک') && listAssistantDoctors().indexOf('پزشک کلینیک') === listAssistantDoctors().length - 1), '«پزشک کلینیک» is the last assistant doctor of the surgery day');
   const b = await pre('نمونه کلینیک'); await h.must('consultant', 'payAdd', { id: b, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id: b });
   const q = body(b, true); q.session.asst = 'پزشک کلینیک'; q.session.sa = {}; q.session.sa2 = {}; r = await h.call('surgery', 'surgSave', q); ok(r.ok === true, 'a session with «پزشک کلینیک» as the assistant is stored', r);
   const M = await h.call('manager', 'm1Rep', { from: h.today(), to: h.today() }); const by = ((M.docs || {}).by || []).find(x => /پزشک کلینیک/.test(x.name || ''));
@@ -46,10 +46,10 @@ try {
   await c.evaluate(async id => { const j = await api('get', { id }); openForm(fromDoc(id, j.data || {})) }, g); await W(1200);
   ok(await c.evaluate(() => !!document.getElementById('m50RdC') && document.getElementById('m50RdN').closest('label').hidden && !document.getElementById('m50RdB')), 'plan form has «ارجاع به پزشک دیگر», name box closed');
   await c.check('#m50RdC'); await W(200); await c.fill('#m50RdN', 'دکتر نمونه ارتودنسی'); await W(200);
-  ok(await c.evaluate(() => F.h.rdoc === 1 && F.h.rdocN === 'دکتر نمونه ارتودنسی' && /ارجاع به پزشک دیگر/.test(document.getElementById('m50RdB').textContent) && /ارتودنسی/.test(document.getElementById('m50RdB').textContent)), 'ticking it asks for the doctor and shows the banner');
+  ok(await c.evaluate(() => planForm.h.rdoc === 1 && planForm.h.rdocN === 'دکتر نمونه ارتودنسی' && /ارجاع به پزشک دیگر/.test(document.getElementById('m50RdB').textContent) && /ارتودنسی/.test(document.getElementById('m50RdB').textContent)), 'ticking it asks for the doctor and shows the banner');
   await c.click('#saveBtn'); await W(1800); const dg = JSON.parse(h.sql(`select data from plans where id='${g}'`)[0].data); const tg = h.sql(`select info, done from tasks where plan='${g}' and kind='gen'`);
   ok(dg.h.rdoc === 1 && dg.h.rdocN === 'دکتر نمونه ارتودنسی' && tg.length === 1 && /ارجاع به پزشک دیگر: دکتر نمونه ارتودنسی/.test(tg[0].info), 'stored with the plan; reception gets a task with the name', { h: dg.h.rdocN, tg });
-  await p.evaluate(() => pollQ(true)); await W(2000); ok(await p.evaluate(() => { const b = document.getElementById('m50GenL'); return !!b && /ارجاع به پزشک دیگر: دکتر نمونه ارتودنسی/.test(b.textContent) && /نمونه ارجاع/.test(b.textContent) }), 'reception sees the referral card');
+  await p.evaluate(() => pollQueue(true)); await W(2000); ok(await p.evaluate(() => { const b = document.getElementById('m50GenL'); return !!b && /ارجاع به پزشک دیگر: دکتر نمونه ارتودنسی/.test(b.textContent) && /نمونه ارجاع/.test(b.textContent) }), 'reception sees the referral card');
   await p.evaluate(id => openFile(id, 'نمونه ارجاع'), g); await W(1500); ok(await p.evaluate(() => { const b = document.querySelector('#pfBody .m50rdb'); return !!b && /ارتودنسی/.test(b.textContent) }), 'the patient file shows the referral');
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }

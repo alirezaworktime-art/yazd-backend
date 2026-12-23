@@ -48,7 +48,7 @@ try {
   const DAY0 = 30800000; /* td1 #15 (main): the recorded session on its day at the patient's plan tariff — 2 implants × 14,500,000 + the extraction (td2: «نسج سخت 1», seed 800,000 toman) + td3 #16: uncovery × 2 implants at the plan tariff 500,000 */
   const tab = (id, teeth) => surg.p.evaluate(async ([id, teeth]) => { const j = await api('queue', { ver: '', qh: '' }); const x = (j.items || []).find(i => i.id === id); const rec = fromDoc(id, x.data);
     const st = sessionStart(rec.s, []); const imp = {}; Object.keys(st.R.imp.sel).forEach(k => { if (!st.R.imp.sel[k]) return; if (teeth && !teeth.includes(k)) { st.R.imp.sel[k] = false; return; } imp[k] = { b: 'IZEN', g: rec.brand, d: '4', l: '10', ht: 'heal', rs: 'new' }; });
-    const ses = { s: secDoc(st.R), imp }; const a0 = surgActual(rec, [ses]); const on = typeof discOn === 'function' && discOn(rec);
+    const ses = { s: serializePlanSections(st.R), imp }; const a0 = surgActual(rec, [ses]); const on = typeof discOn === 'function' && discOn(rec);
     return { pay: x.data.pay || null, planned: planTotal(rec), actual: surgeryNetAfterCashDiscount(rec, a0), cq: on ? discPct(rec) : 0, pm: 1, ses }; }, [id, teeth || null]);
   const full = (id, sessions) => cons.p.evaluate(async ([id, sessions]) => { const j = await api('get', { id }); const r = fromDoc(id, j.data || {}); const a0 = surgActual(r, sessions); return { planned: planTotal(r), actual: (typeof discOn === 'function' && discOn(r)) ? a0 - discAmt(r, a0) : a0 }; }, [id, sessions]);
   const save = async (id, t, finish = true) => { const q = surgQ(id, finish); q.session.s = t.ses.s; q.session.imp = t.ses.imp; q.actual = t.actual; q.planned = t.planned; q.cq = t.cq; q.pm = t.pm; return h.call('surgery', 'surgSave', q) };
@@ -437,7 +437,7 @@ try {
   /* ================= page: the reception form (1400 / 375, light / dark) ================= */
   for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) { await blk(async () => {
     const tag = vw + (dark ? '-dark' : '-light'); const { cx, p } = await login('staff', vw, vh, dark);
-    await p.evaluate(([i, d]) => xfOpenId(i, d), [pidTwo, h.today()]); await W(1500);
+    await p.evaluate(([i, d]) => openExcelEntryForm(i, d), [pidTwo, h.today()]); await W(1500);
     const v = await p.evaluate(() => { const s = document.getElementById('fiSheet'); return { open: s && !s.hidden, t: s ? s.textContent : '', amtIn: s ? s.querySelectorAll('[data-fil="amt"]').length : -1 } });
     ok(v.open && /صورتحساب دارد/.test(v.t) && /\(خودکار\) باز شده/.test(v.t) && v.amtIn === 0, 'page ' + tag + ': reception opens the automatic invoice; the form says the day has other invoices; amounts of tariff / recorded lines are not typed', [v.open, v.amtIn, v.t.slice(0, 200)]);
     /* the form's wide tables scroll sideways inside the sheet at 375 px (as before this change); the new note itself must wrap inside the sheet */

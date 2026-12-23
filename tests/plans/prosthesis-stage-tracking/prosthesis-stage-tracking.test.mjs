@@ -215,14 +215,14 @@ try {
     await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x2, N2[1]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');
     for (const k of (await S(p)).im) { await p.click(`#m61Sheet [data-m61t="${k}"]`); await W(150); await p.click(`#m61Sheet [data-m61g="ft"][data-v="${k}"]`); await W(150); }
-    await p.evaluate(() => { M61.fo = 'wo' }); s = await save(p);
+    await p.evaluate(() => { continueTreatmentState.fo = 'wo' }); s = await save(p);
     ok(s.open && /توقف/.test(s.msg) && (P(x2).sess || []).length === 0, '#32 page: first save — failure refused with the reason, before the session', { msg: s.msg, n: (P(x2).sess || []).length });
     await p.click('#m61Sheet [data-m61g="fo"][data-v="stop"]'); await W(150); s = await save(p); pr = P(x2);
     ok(!s.open && (pr.sess || []).length === 1 && pr.stage === 'fail', '#32 page: second save — the session is not repeated, failure «توقف» recorded', { msg: s.msg, n: (pr.sess || []).length, st: pr.stage });
     // R3: a step already saved whose choices were changed since is not sent again with the new ones: a clear message (a later step refused once: the next step)
     const x6 = RV[6]; await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x6, NR[6]]); await W(1500);
     await p.click('#m61Sheet [data-m61g="work"][data-v="other"]'); await W(150); await p.fill('#m61note', 'معاینه');
-    if (!(await p.evaluate(() => !!(M61 && M61.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
+    if (!(await p.evaluate(() => !!(continueTreatmentState && continueTreatmentState.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
     let nx1 = 0; const rtN = (r, rq) => { let b = {}; try { b = JSON.parse(rq.postData() || '{}') } catch (e) { } if (rq.method() === 'POST' && b.action === 'm61' && b.op === 'next' && !nx1++) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای آزمون' }) }); return r.fallback() };
     await p.route('**', rtN); s = await save(p); await p.unroute('**', rtN);
     await p.fill('#m61note', 'معاینه‌ی دوم'); s = await save(p); pr = P(x6);
@@ -232,7 +232,7 @@ try {
     const x5 = RV[7]; await h.must('surgery', 'prosSess', { id: x5, work: 'impr', pt: PT(x5), note: 'قالب', by: 'دکتر', sendId: uuid() }); await h.must('surgery', 'm61', { op: 'ts', id: x5, ts: {}, by: 'دکتر' });
     await p.evaluate(([id, n]) => openProsthesisActionSheet(id, n), [x5, NR[7]]); await W(1500);
     await h.must('staff', 'prosSet', { id: x5, stage: 'tryin', by: 'منشی', note: 'کار آمد' });
-    if (!(await p.evaluate(() => !!(M61 && M61.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
+    if (!(await p.evaluate(() => !!(continueTreatmentState && continueTreatmentState.nx)))) { await p.click('#m61Sheet [data-m61g="nx"]'); await W(150); }
     s = await save(p); pr = P(x5);
     ok(!s.open && pr.stage === 'tryin' && Object.values(pr.ts).every(v => v === 'tryin'), 'R1 page: sheet opened at lab, stage moved to tryin meanwhile, next-step save keeps tryin', { msg: s.msg, st: pr.stage, ts: pr.ts });
     // #19 no «تحویل شده» chip; #31 hold of every implant: only ok / stop

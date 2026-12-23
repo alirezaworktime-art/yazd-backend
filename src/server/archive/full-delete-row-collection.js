@@ -1,20 +1,20 @@
-const M33_SKIP = { m33_trash: 1, m33_log: 1, inv_moves: 1, audit: 1, kv: 1, plans: 1 };
+const TABLES_SKIPPED_ON_DELETE = { m33_trash: 1, m33_log: 1, inv_moves: 1, audit: 1, kv: 1, plans: 1 };
 /* every table with a «plan» column; lab rows by lab id; file chunks by file id; accounting documents of the patient's invoices */
-function m33Cols(sql) { const a = String(sql || ''), i = a.indexOf('('), j = a.lastIndexOf(')'); if (i < 0 || j < i) return []; const body = a.slice(i + 1, j), out = []; let d = 0, cur = '';
+function parseTableColumns(sql) { const a = String(sql || ''), i = a.indexOf('('), j = a.lastIndexOf(')'); if (i < 0 || j < i) return []; const body = a.slice(i + 1, j), out = []; let d = 0, cur = '';
   for (const ch of body) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && d === 0) { out.push(cur); cur = '' } else cur += ch } out.push(cur);
   return out.map(x => x.trim().replace(/^[`"\[]|[`"\]]$/g, '')).map(x => x.split(/[\s`"\]]+/)[0]).filter(n => n && !/^(PRIMARY|UNIQUE|CHECK|FOREIGN|CONSTRAINT)$/i.test(n)); }
 /* audit2 #13: a full delete never frees a number. The highest invoice / voucher / lab work / lab ledger number in use when a file is deleted stays in kv
    (m33no:<table>, only goes up); every new number is above it, and a restored row whose number was taken meanwhile gets a new one. */
-const M33_NO = { labs: 1000, fin_inv: 0, fin_doc: 0, lab_inv: 0 };
-function m33NoNext(t) { return `(SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),${M33_NO[t] || 0}),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k='m33no:${t}'),0))+1)`; }
-async function m33Hw(db, t) { try { return Number(((await db.prepare('SELECT v FROM kv WHERE k=?').bind('m33no:' + t).first()) || {}).v) || 0; } catch (e) { return 0; } }
-async function m33Tables(db, all) { const { results } = await db.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all(); const T = {};
-  for (const r of results || []) { if (!all && M33_SKIP[r.name]) continue; let cols = [];
+const NUMBERED_TABLE_BASES = { labs: 1000, fin_inv: 0, fin_doc: 0, lab_inv: 0 };
+function getNextNumberSql(t) { return `(SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),${NUMBERED_TABLE_BASES[t] || 0}),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k='m33no:${t}'),0))+1)`; }
+async function getHighestDeletedNumber(db, t) { try { return Number(((await db.prepare('SELECT v FROM kv WHERE k=?').bind('m33no:' + t).first()) || {}).v) || 0; } catch (e) { return 0; } }
+async function getTableColumns(db, all) { const { results } = await db.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all(); const T = {};
+  for (const r of results || []) { if (!all && TABLES_SKIPPED_ON_DELETE[r.name]) continue; let cols = [];
     try { const c = await db.prepare('SELECT name FROM pragma_table_info(?)').bind(r.name).all(); cols = (c.results || []).map(x => x.name) } catch (e) { cols = [] }
-    if (!cols.length) cols = m33Cols(r.sql); T[r.name] = cols; }
+    if (!cols.length) cols = parseTableColumns(r.sql); T[r.name] = cols; }
   return T; }
 /* every stored row of a patient, for the full delete and its restore */
-async function m33Collect(db, id) {
+async function collectPatientData(db, id) {
   const out = await collectPatientRows(db, id);
   await addSurgerySnapshots(db, id, out);
   await addPatientMarks(db, id, out);
@@ -23,7 +23,7 @@ async function m33Collect(db, id) {
   return out;
 }
 async function collectPatientRows(db, id) {
-  const T = await m33Tables(db), out = { plans: [] }, q = async (t, w, v) => { if (!T[t] && t !== 'plans') return []; if (!v.length) return []; const R = [];
+  const T = await getTableColumns(db), out = { plans: [] }, q = async (t, w, v) => { if (!T[t] && t !== 'plans') return []; if (!v.length) return []; const R = [];
     for (let i = 0; i < v.length; i += 80) { const s = v.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM ${t} WHERE ${w} IN (${s.map(() => '?').join(',')})`).bind(...s).all(); R.push(...(results || [])); } return R; };
   out.plans = await q('plans', 'id', [id]);
   for (const t of Object.keys(T)) if (T[t].includes('plan')) { const r = await q(t, 'plan', [id]); if (r.length) out[t] = r; }

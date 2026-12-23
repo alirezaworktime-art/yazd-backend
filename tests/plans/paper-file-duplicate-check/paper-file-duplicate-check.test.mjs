@@ -18,7 +18,7 @@ try {
   const c = await br.newContext({ viewport: { width: 1180, height: 860 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, x => x.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', A.PW.staff); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
   ok(await p.evaluate(() => /---------- m51a \(/.test(document.documentElement.innerHTML)), 'm51a marker in the page');
-  await p.evaluate(() => a6Open(null)); await W(2500);
+  await p.evaluate(() => openPaperFileEditor(null)); await W(2500);
   const box = () => p.evaluate(() => { const b = document.getElementById('m51Dup'); return b && !b.hidden ? b.textContent : '' });
   ok(await p.evaluate(() => !!document.querySelector('[data-a6h="pfile"]')) && (await box()) === '', 'a new paper file opens without an alarm');
   await p.fill('[data-a6h="name"]', 'نمونه تازه'); await p.click('[data-a6h="pfile"]'); await p.keyboard.type('4321'); await W(1500);
@@ -26,7 +26,7 @@ try {
   ok(await p.evaluate(() => !!document.querySelector('#m51Dup [data-file]')), 'with a «پرونده» button to open the other file');
   await p.click('[data-a6h="pfile"]'); await p.keyboard.press('End'); await p.keyboard.type('9'); await W(1500); ok((await box()) === '', 'a free number clears it', await box());
   await p.click('[data-a6h="nid"]'); await p.keyboard.type(nid); await W(1500); t = await box(); ok(/کد ملی/.test(t) && /نمونه قدیم/.test(t) && /پرونده ۴۳۲۱/.test(t), 'typing a used national id shows the alarm with the other file number', t);
-  await p.evaluate(() => a6Render()); await W(600); ok(/کد ملی/.test(await box()), 'the alarm stays when the form is drawn again');
+  await p.evaluate(() => renderPaperFileEditor()); await W(600); ok(/کد ملی/.test(await box()), 'the alarm stays when the form is drawn again');
   ok(!PE.length, 'no page errors', PE); await br.close();
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 800)); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

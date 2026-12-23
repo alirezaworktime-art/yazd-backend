@@ -1,36 +1,36 @@
 /* ---- pl10 (owner, 2026-11-05): brand chosen later by the patient (reception sets it, terms of the consultant, amounts of that brand);
    «۷۰٪ نقد، بقیه روز قالب‌گیری» (opt 3, % of the whole plan before surgery); referral to the surgeon locked until the surgery part is
    settled — only the consultant or the manager can allow it with a reason. ---- */
-const PL10_B = ['ir', 'ko', 'it', 'sw', 'rt'];
-const pl10Opt3 = d => d && d.pay && String(d.pay.opt) === '3';
-const pl10Pct = d => { const v = Number(toEnD(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
-/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for (fx4Short uses it when the full calculation fails) */
+const IMPLANT_BRAND_CODES = ['ir', 'ko', 'it', 'sw', 'rt'];
+const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
+const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
+/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for (getStepPaymentShortfall uses it when the full calculation fails) */
 /* referral to the surgeon: reception cannot go on with a short payment; the consultant / manager allow it (fx4ok) */
-/* reception cannot allow a referral to the surgeon without settlement: checked first in fx4Allow */
+/* reception cannot allow a referral to the surgeon without settlement: checked first in allowUnpaidStep */
 /* ---- fa1 J (audit integrity/1, balance/0, balance/5, integrity/4): the three changes reception (or the consultant) makes to a confirmed plan —
-   pl10Brand, q7Plan (plans/119), m50PayMode (finance/164) — no longer store whatever total the page sends. The plan form's price calculation lives
+   recordChosenBrand, recordChosenPlan (plans/119), changePaymentTerms (finance/164) — no longer store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's
    percent or 5, only with 100% cash, rounded like the page), brand tariff x implants, and for another plan the amounts that the consultant's
    confirmation stored (data.q7t). A lower total may not fall under what the patient has paid. Each action writes the total before and after to
    the history, moves the version (data.updatedAt) and keeps «آخرین مبلغ پذیرفته‌شده» (data.ctot, written at data.ctotAt) in step. ---- */
-const J1_BAD = 'مبلغ طرح با حساب سرور نمی‌خواند؛ صفحه را تازه کنید. اگر باز هم ثبت نشد، مشاور طرح را دوباره تأیید کند.';
-const J1_PAID = 'بیمار بیشتر از مبلغ تازه‌ی طرح پرداخته است؛ این تغییر را مشاور در فرم طرح ثبت کند.';
-const J1_NOQ = 'مبلغ این طرح در سرور ثبت نشده است؛ مشاور طرح را یک بار دیگر تأیید کند، بعد طرح را انتخاب کنید.';
-const j1Num = v => Number(toEnD(String(v == null ? '' : v)).replace(/[^\d]/g, '')) || 0; /* the page's num() */
-const j1Rnd = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v); /* the page's rnd(): a discount of a million or more is rounded to the million */
-const j1Blank = v => v === undefined || v === null || String(v).trim() === '';
-const j1Pct = pay => pay.disc === undefined || String(pay.disc).trim() === '' ? 5 : Math.min(100, j1Num(pay.disc)); /* the page's discPct() */
+const PLAN_TOTAL_MISMATCH_ERROR = 'مبلغ طرح با حساب سرور نمی‌خواند؛ صفحه را تازه کنید. اگر باز هم ثبت نشد، مشاور طرح را دوباره تأیید کند.';
+const PAID_ABOVE_TOTAL_ERROR = 'بیمار بیشتر از مبلغ تازه‌ی طرح پرداخته است؛ این تغییر را مشاور در فرم طرح ثبت کند.';
+const PLAN_AMOUNT_MISSING_ERROR = 'مبلغ این طرح در سرور ثبت نشده است؛ مشاور طرح را یک بار دیگر تأیید کند، بعد طرح را انتخاب کنید.';
+const parseWholeNumber = v => Number(toEnglishDigits(String(v == null ? '' : v)).replace(/[^\d]/g, '')) || 0; /* the page's num() */
+const roundDiscountToMillion = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v); /* the page's rnd(): a discount of a million or more is rounded to the million */
+const isBlankValue = v => v === undefined || v === null || String(v).trim() === '';
+const getCashDiscountPercent = pay => pay.disc === undefined || String(pay.disc).trim() === '' ? 5 : Math.min(100, parseWholeNumber(pay.disc)); /* the page's discPct() */
 /* the page's discOn() from the stored plan: a discount percent and 100% cash (a typed cash amount that covers the total, or cs / cp = 100) */
 /* cl15 #9 (owner, 2026-12-12): the cash discount is for the surgery part only, when the surgery part is 100% cash; the prosthesis terms do not matter.
    A typed cash amount gives it when it covers the stored surgery part (data.parts.S, after its discount), else the whole total */
-function j1DiscOn(d, total) {
-  const p = (d && d.pay) || {}; if (!(j1Pct(p) > 0)) return false;
-  if (!j1Blank(p.cash)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return j1Num(p.cash) >= S; }
-  const cs = j1Blank(p.cs) ? (p.opt === '1' ? 30 : 50) : Math.min(100, j1Num(p.cs));
+function isCashDiscountActive(d, total) {
+  const p = (d && d.pay) || {}; if (!(getCashDiscountPercent(p) > 0)) return false;
+  if (!isBlankValue(p.cash)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return parseWholeNumber(p.cash) >= S; }
+  const cs = isBlankValue(p.cs) ? (p.opt === '1' ? 30 : 50) : Math.min(100, parseWholeNumber(p.cs));
   return cs >= 100;
 }
 /* the surgery part of a total g: the page's parts (gross, before the cash discount) when sent, else the stored parts scaled to g, else all of g */
-function j1SOf(d, g, rq) {
+function getSurgeryPartAmount(d, g, rq) {
   const N = v => Math.round(Number(v)), s = rq && N(rq.S), p = rq && N(rq.P);
   if (rq && Number.isFinite(s) && s >= 0 && Number.isFinite(p) && p >= 0 && Math.abs(s + p - g) <= 1) return Math.min(g, s); /* the page split only when it adds up to the plan */
   const ps = d && d.parts && Number(d.parts.S), pp = d && d.parts && Number(d.parts.P);
@@ -39,74 +39,74 @@ function j1SOf(d, g, rq) {
   return g;
 }
 /* the amounts g that give t after the cash discount (the discount is rounded, so two neighbours can fit) */
-function j1Undisc(t, pct) {
+function findAmountsBeforeDiscount(t, pct) {
   if (!(pct > 0)) return [t]; if (pct >= 100) return [];
   const g0 = t / (1 - pct / 100), k0 = Math.round((g0 - t) / 1e6), out = [];
-  for (let k = Math.max(1, k0 - 2); k <= k0 + 2; k++) { const g = t + k * 1e6; if (g - j1Rnd(g * pct / 100) === t) out.push(g); }
-  for (let g = Math.round(g0) - 2; g <= Math.round(g0) + 2; g++) if (g - j1Rnd(g * pct / 100) === t && !out.includes(g)) out.push(g);
+  for (let k = Math.max(1, k0 - 2); k <= k0 + 2; k++) { const g = t + k * 1e6; if (g - roundDiscountToMillion(g * pct / 100) === t) out.push(g); }
+  for (let g = Math.round(g0) - 2; g <= Math.round(g0) + 2; g++) if (g - roundDiscountToMillion(g * pct / 100) === t && !out.includes(g)) out.push(g);
   return out;
 }
 /* implants of one stored plan that are priced with the plan's brand (implant row + overdenture bases, counted like the page); sp = selected
    teeth with a «موارد خاص» row, which the page may price apart; bp = the brand tariffs stored in the plan */
-function j1Imp(S) {
+function summarizeImplantUnits(S) {
   const x = (S && S.imp) || {}, arr = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), tooth = k => /^[UL][RL]\d$/.test(k);
-  let jc = { U: j1Num((x.jc || {}).U), L: j1Num((x.jc || {}).L) }, teeth = arr(x.sel).filter(tooth); const c0 = j1Num(x.cnt);
+  let jc = { U: parseWholeNumber((x.jc || {}).U), L: parseWholeNumber((x.jc || {}).L) }, teeth = arr(x.sel).filter(tooth); const c0 = parseWholeNumber(x.cnt);
   if (c0 && !jc.U && !jc.L) { jc = { U: Math.min(14, c0), L: c0 > 14 ? Math.min(14, c0 - 14) : 0 }; teeth = []; }
   const tj = j => teeth.filter(k => k[0] === j).length; let n = 0;
   ['U', 'L'].forEach(j => { n += jc[j] ? (x.lock ? jc[j] : Math.min(14, jc[j] + tj(j))) : tj(j); });
   const sp = {}; if (x.ip && x.ip.m43) (Array.isArray(x.sp) ? x.sp : []).forEach(r => { if (r && tooth(r.k) && teeth.includes(r.k) && !jc[r.k[0]]) sp[r.k] = 1; });
-  n += arr(((S && S.ovd) || {}).sel).reduce((a, k) => a + j1Num(String(k).split(':')[1]), 0);
+  n += arr(((S && S.ovd) || {}).sel).reduce((a, k) => a + parseWholeNumber(String(k).split(':')[1]), 0);
   return { n, sp: Object.keys(sp).length, bp: x.bp || {} };
 }
 /* the totals the page can reach when brand b replaces «برند بعداً» (priced with the cheapest brand) on a plan of total t0:
    t0 + implants x (tariff of b - cheapest tariff), under the plan's own «تخفیف کلی» percent and cash discount. A brand the stored plan has no
    tariff for (plans older than that brand) is priced like the page does: today's tariff of the settings, Root 21,000,000 when that is empty */
-function j1BrandTotals(d, t0, b, fb, hd) {
-  const I = j1Imp(d.s), bp = k => j1Num(I.bp[k] !== undefined ? I.bp[k] : ((fb && fb[k]) || (k === 'rt' ? 21000000 : 0))), lo = Math.min(...PL10_B.map(bp)), pay = d.pay || {}, pct = j1Pct(pay), on = j1DiscOn(d, t0);
-  const gv = Number(toEnD(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, list = [];
+function listPossibleBrandTotals(d, t0, b, fb, hd) {
+  const I = summarizeImplantUnits(d.s), bp = k => parseWholeNumber(I.bp[k] !== undefined ? I.bp[k] : ((fb && fb[k]) || (k === 'rt' ? 21000000 : 0))), lo = Math.min(...IMPLANT_BRAND_CODES.map(bp)), pay = d.pay || {}, pct = getCashDiscountPercent(pay), on = isCashDiscountActive(d, t0);
+  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, list = [];
   /* cl15 #9: the discount is of the surgery part only — the stored parts give the surgery part after its discount (S) and the prosthesis part (P) */
   const pS = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.P) >= 0 && Number(d.parts.S) + Number(d.parts.P) > 0 ? Number(d.parts.S) : t0, pP = Math.max(0, t0 - pS);
-  const H = Math.min(pS, j1Hl(d, null, hd)); /* td4: the ticked healing is in the surgery part undiscounted */
-  for (const s0 of (on ? j1Undisc(pS - H, pct).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
-    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - j1Rnd(Math.max(0, s1 - H) * pct / 100);
-    list.push(on && (j1Blank(pay.cash) || j1Num(pay.cash) >= s1 - j1Rnd(Math.max(0, s1 - H) * pct / 100)) ? t1 : g1);
+  const H = Math.min(pS, getPlanHealingAmount(d, null, hd)); /* td4: the ticked healing is in the surgery part undiscounted */
+  for (const s0 of (on ? findAmountsBeforeDiscount(pS - H, pct).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
+    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - roundDiscountToMillion(Math.max(0, s1 - H) * pct / 100);
+    list.push(on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - roundDiscountToMillion(Math.max(0, s1 - H) * pct / 100)) ? t1 : g1);
   }
   return { list, slack: gp ? 2 : 0 };
 }
 /* the amount of plan no. i + 1 with brand b that the consultant's confirmation stored (data.q7t); 0 = not stored */
-function j1Sheet(d, i, b) { const q = Array.isArray(d.q7t) ? d.q7t[i] : null; return q && q.t && Number(q.t[b]) > 0 ? Number(q.t[b]) : 0; }
+function getStoredPlanAmount(d, i, b) { const q = Array.isArray(d.q7t) ? d.q7t[i] : null; return q && q.t && Number(q.t[b]) > 0 ? Number(q.t[b]) : 0; }
 /* confirm: the amounts of the plans the patient may still choose («ارجاع به پذیرش»), as the consultant's page sent them — one entry per plan;
-   p = that plan has a prosthesis part (j1CashOf: the consultant's terms may give the cash discount only through it) */
-function j1SheetIn(q, d) {
+   p = that plan has a prosthesis part (getPlanTotalAfterCashDiscount: the consultant's terms may give the cash discount only through it) */
+function cleanPlanAmountSheet(q, d) {
   const n = d ? 1 + ((Array.isArray(d.sx) && d.sx.length) ? d.sx.length : (d.s2 ? 1 : 0)) : 0;
   if (!Array.isArray(q) || q.length < 2 || q.length > 12 || q.length !== n || !(d.pay && d.pay.plater)) return null;
   const N = v => { const m = Math.round(Number(v)); return Number.isFinite(m) && m >= 0 && m < 1e13 ? m : 0; };
-  return q.map(x => { const o = { t: {} }; PL10_B.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); if (x && (x.p === 0 || x.p === 1)) o.p = x.p; return o; });
+  return q.map(x => { const o = { t: {} }; IMPLANT_BRAND_CODES.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); if (x && (x.p === 0 || x.p === 1)) o.p = x.p; return o; });
 }
-/* the page's cash discount of a total g with the terms pay (m50PayMode «نقدی کامل», and q7Plan while the file is in that mode): g less the rounded discount */
+/* the page's cash discount of a total g with the terms pay (changePaymentTerms «نقدی کامل», and recordChosenPlan while the file is in that mode): g less the rounded discount */
 /* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
-/* td4 (owner, 2026-12-21): H = the ticked healing in that surgery part (j1Hl): a deposit, never discounted */
-const j1Cash = (pay, g, S, H) => g - j1Rnd(Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * j1Pct(pay || {}) / 100);
+/* td4 (owner, 2026-12-21): H = the ticked healing in that surgery part (getPlanHealingAmount): a deposit, never discounted */
+const applyCashDiscount = (pay, g, S, H) => g - roundDiscountToMillion(Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
 /* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
-/* hd: the settings healing tariff (td1HlP(db, null)), used when the plan has none, as td1HlP and the page */
-const j1Hl = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = j1Num((((v.s || {}).imp || {}).ip || {}).ioh); return planHealingForType(v, !!(v.h && v.h.iOnly), a > 0 ? a : Number(hd) || 0); } catch (e) { return 0; } };
+/* hd: the settings healing tariff (getHealingTariff(db, null)), used when the plan has none, as getHealingTariff and the page */
+const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = parseWholeNumber((((v.s || {}).imp || {}).ip || {}).ioh); return planHealingForType(v, !!(v.h && v.h.iOnly), a > 0 ? a : Number(hd) || 0); } catch (e) { return 0; } };
 /* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them; finance/164) */
-function j1Terms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; M50_K.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
+function getConsultantPayTerms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; PAYMENT_TERM_FIELDS.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
 /* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already.
    Terms of 100% cash for the surgery part only (cs 100, cp under 100) gave it exactly to a plan without a prosthesis part: this is decided for
    plan no. i + 1 itself — the mark p the consultant's confirmation stored with its amount (data.q7t), else for plan 1 its stored parts, else the
    parts the page sends for that plan (rq) */
-function j1CashOf(d, g, i, rq, hd) {
+function getPlanTotalAfterCashDiscount(d, g, i, rq, hd) {
   const q = Array.isArray(d.q7t) ? d.q7t[i || 0] : null, P = q && (q.p === 0 || q.p === 1) ? q.p : !i ? Number(d.parts && d.parts.P) || 0 : Number(rq && rq.P) || 0;
-  return j1DiscOn({ pay: j1Terms(d.pay), parts: { P } }, g) ? g : j1Cash(d.pay, g, j1SOf(d, g, rq), j1Hl(d, i ? ((Array.isArray(d.sx) && d.sx[i - 1]) || d.s2) : d.s, hd));
+  return isCashDiscountActive({ pay: getConsultantPayTerms(d.pay), parts: { P } }, g) ? g : applyCashDiscount(d.pay, g, getSurgeryPartAmount(d, g, rq), getPlanHealingAmount(d, i ? ((Array.isArray(d.sx) && d.sx[i - 1]) || d.s2) : d.s, hd));
 }
-/* the time of reception's last change of the total (m50PayMode / pl10Brand / q7Plan) */
-const j1Act = d => { const p = (d && d.pay) || {}; return [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop() || ''; };
+/* the time of reception's last change of the total (changePaymentTerms / recordChosenBrand / recordChosenPlan) */
+const getLastTotalChangeTime = d => { const p = (d && d.pay) || {}; return [p.m50At, p.blAt, p.plAt].filter(x => typeof x === 'string' && x).sort().pop() || ''; };
 /* a row written before fa1 J whose accepted amount (ctot) cannot be read from the parts: the edit was opened before reception's last change */
-const j1Need = d => !!(d && d.fx4chg && d.ctot != null && !d.ctotAt && j1Act(d) && !(String(d.fx4chg.at || '') > j1Act(d)));
+const needsTotalChangeHistory = d => !!(d && d.fx4chg && d.ctot != null && !d.ctotAt && getLastTotalChangeTime(d) && !(String(d.fx4chg.at || '') > getLastTotalChangeTime(d)));
 /* for such rows: reception's changes since the last confirmation, from the history the actions wrote (events) — { plan id: [{ at, x, y }] }, x / y = the
-   total before / after when the line says it (m50PayMode always did: «جمع طرح از X به Y»; pl10Brand before fa1 only «جمع طرح Y»; q7Plan before fa1 nothing) */
-async function j1Ev(db, ids) {
+   total before / after when the line says it (changePaymentTerms always did: «جمع طرح از X به Y»; recordChosenBrand before fa1 only «جمع طرح Y»; recordChosenPlan before fa1 nothing) */
+async function loadTotalChangeHistory(db, ids) {
   const out = {}; ids = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
     let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','pl10Brand','q7Plan') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
@@ -117,10 +117,10 @@ async function j1Ev(db, ids) {
 }
 /* «آخرین مبلغ پذیرفته‌شده» of a plan with an open edit: data.ctot — but rows written before fa1 J kept the older amount there when reception
    changed the total after the confirmation. Edit opened after that change: the two parts were rewritten by it and add up to the amount the patient
-   accepted. Edit opened before it: the history ev (j1Ev) is followed from ctot — before the edit every new total was accepted, after it only a change
+   accepted. Edit opened before it: the history ev (loadTotalChangeHistory) is followed from ctot — before the edit every new total was accepted, after it only a change
    of the accepted amount itself (before = accepted); a line without the amounts there leaves ctot as it is */
-function j1Ctot(d, ev) {
-  const c = Number(d.ctot) || 0, a = j1Act(d);
+function resolveAcceptedTotal(d, ev) {
+  const c = Number(d.ctot) || 0, a = getLastTotalChangeTime(d);
   if (!a || d.ctotAt || !d.fx4chg) return c;
   const ch = String(d.fx4chg.at || '');
   if (ch > a) { if (!d.parts) return c; const s = (Number(d.parts.S) || 0) + (Number(d.parts.P) || 0); return s > 0 ? s : c; }
@@ -134,43 +134,43 @@ function j1Ctot(d, ev) {
   return v == null || !(v > 0) ? c : v;
 }
 /* the three actions: version and accepted amount follow the new total (called before the parts / pay marks of d are rewritten).
-   The version is the page's clock at the last save, which may be ahead of the server: it only ever moves forward. ev = j1Ev of this plan for a j1Need row */
-function j1Step(d, old, total, now, ev) {
+   The version is the page's clock at the last save, which may be ahead of the server: it only ever moves forward. ev = loadTotalChangeHistory of this plan for a needsTotalChangeHistory row */
+function recordNewPlanTotal(d, old, total, now, ev) {
   { const v = String(d.updatedAt || ''), t = Date.parse(v); d.updatedAt = now > v || !Number.isFinite(t) ? now : new Date(t + 1).toISOString(); }
   if (d.ctot == null) return;
-  const acc = d.fx4chg ? j1Ctot(d, ev) : old; d.ctot = acc === old ? total : acc; d.ctotAt = now; /* an open edit with its own new total: the accepted amount stays */
+  const acc = d.fx4chg ? resolveAcceptedTotal(d, ev) : old; d.ctot = acc === old ? total : acc; d.ctotAt = now; /* an open edit with its own new total: the accepted amount stays */
 }
-const j1EvOf = async (db, id, d) => j1Need(d) ? ((await j1Ev(db, [id]))[id] || []) : null;
+const loadTotalHistoryIfNeeded = async (db, id, d) => needsTotalChangeHistory(d) ? ((await loadTotalChangeHistory(db, [id]))[id] || []) : null;
 /* a lower total may not make (more of) what the patient paid, less refunds, stand above the plan: the balance after the step (d as the action will
    store it, accepted amount included — with an open edit the debt is the accepted amount, not the total) against the balance now */
-async function j1Under(db, o, total, d, ev) {
+async function wouldIncreaseCredit(db, o, total, d, ev) {
   const old = Number(o.total) || 0; if (!(total < old)) return false;
-  const d1 = JSON.parse(JSON.stringify(d)); j1Step(d1, old, total, nowIso(), ev);
-  const b0 = await fx4Bal(db, o), b1 = await fx4Bal(db, Object.assign({}, o, { total, data: JSON.stringify(d1) })); return b1.credit > b0.credit;
+  const d1 = JSON.parse(JSON.stringify(d)); recordNewPlanTotal(d1, old, total, nowIso(), ev);
+  const b0 = await loadPatientBalance(db, o), b1 = await loadPatientBalance(db, Object.assign({}, o, { total, data: JSON.stringify(d1) })); return b1.credit > b0.credit;
 }
 /* reception (or the consultant) records the brand the patient chose later */
-async function pl10Brand(db, req, role) {
+async function recordChosenBrand(db, req, role) {
   /* All on X takes only the brands its plan allows */
-  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? td2AoxBr(parse(o.data, {}) || {}) : null;
+  try { const o = await getRow(db, String(req && req.id || '')); const B = o ? getAllOnXBrands(parseJsonOr(o.data, {}) || {}) : null;
     if (B && !B.includes(String(req.brand || ''))) return { ok: false, error: B.includes('ko') ? 'برای All on X فقط برند ایتالیایی یا کره‌ای.' : 'برای All on X این بیمار فقط برند ایتالیایی (در طرح «کره‌ای هم مجاز» زده نشده).' }; } catch (e) { console.error('td2 aox brand', e && e.message); }
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (!['confirmed', 'modified'].includes(o.status)) return { ok: false, error: 'طرح این بیمار تأیید نشده است.' };
-  const d = parse(o.data, {}) || {}; if (!(d.pay && d.pay.blater && d.brand === 'ref')) return { ok: false, error: 'برند این بیمار قبلاً تعیین شده است.' };
-  const b = String(req.brand || ''); if (!PL10_B.includes(b)) return { ok: false, error: 'برند را انتخاب کنید.' };
+  const d = parseJsonOr(o.data, {}) || {}; if (!(d.pay && d.pay.blater && d.brand === 'ref')) return { ok: false, error: 'برند این بیمار قبلاً تعیین شده است.' };
+  const b = String(req.brand || ''); if (!IMPLANT_BRAND_CODES.includes(b)) return { ok: false, error: 'برند را انتخاب کنید.' };
   const N = v => Math.round(Number(v)), total = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
   if (![total, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || !total) return { ok: false, error: 'مبلغ طرح درست نیست.' };
   /* fa1 J: only the amount of this brand — the one the confirmation stored, else the old total + implants x the tariff difference */
-  const old = Number(o.total) || 0, sh = j1Sheet(d, 0, b), bt = sh ? null : j1BrandTotals(d, old, b, (((await settings(db)).prices || {}).imp || {}).bp, await td1HlP(db, null));
-  if (sh ? total !== sh : !bt.list.some(v => Math.abs(v - total) <= bt.slack)) return { ok: false, error: J1_BAD };
-  const ev = await j1EvOf(db, o.id, d); if (await j1Under(db, o, total, d, ev)) return { ok: false, error: J1_PAID };
+  const old = Number(o.total) || 0, sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, (((await readSettings(db)).prices || {}).imp || {}).bp, await getHealingTariff(db, null));
+  if (sh ? total !== sh : !bt.list.some(v => Math.abs(v - total) <= bt.slack)) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
+  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR };
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
-  j1Step(d, old, total, now, ev);
-  d.brand = b; d.pay.blater = 0; d.pay.blBy = tcut(who, 60); d.pay.blAt = now;
+  recordNewPlanTotal(d, old, total, now, ev);
+  d.brand = b; d.pay.blater = 0; d.pay.blBy = trimToLength(who, 60); d.pay.blAt = now;
   if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
-  if (pl10Opt3(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }
+  if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
-    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, tcut(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', tcut('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bump(db)]);
+    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, brand: b, total, was: old };
 }
 
