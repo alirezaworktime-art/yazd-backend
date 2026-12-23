@@ -1,5 +1,7 @@
 # Patch removal report — Yazd (branch `refactor-patches`, 2026-12-18)
 
+> History (2.0.0, 2026-12-18). Since 2.2.0 (2026-12-23) no re-definition is left on the server or the page; the lists below are kept only as a record.
+
 Goal: remove patch layers (re-defined / wrapped functions, comment-only and patch-only files, HTML-string patches) with **no behaviour change**. Member patches were only counted (next round). Reference = `main` = production (backend f87aa87, frontend 9d1c134, tablet 0909a36); `origin/main` was not ahead of this branch in any repo at the end.
 
 ## Before → after
