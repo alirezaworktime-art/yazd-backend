@@ -1,9 +1,10 @@
+/* files of a lab order: upload in parts, download, delete, names, and scans of the patient file */
 const LAB_FILE_KINDS = ['scan', 'design', 'photo', 'other', 'ophoto', 'pphoto'];
 const LAB_FILE_EXTENSION_PATTERN = /\.(stl|ply|obj|zip|rar|7z|dcm|3oxz|constructioninfo|jpg|jpeg|jfif|png|webp|heic|heif|gif|bmp|tif|tiff|pdf|mp4|mov|html|htm|txt|webm|ogg|oga|m4a|mp3|wav|aac)$/i;
 const LAB_FILE_CHUNK_LIMIT = 1450000, LAB_FILE_SIZE_LIMIT = 120 * 1024 * 1024;
 
 async function searchLabFiles(db, req) {
-  const W = ['f.del=0', 'f.done=1', "f.lab<>''"], B = [] /* up2: patient-file scans are not lab files */, q = trimToLength(String(req.q || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/^#/, '').trim(), 60);
+  const W = ['f.del=0', 'f.done=1', "f.lab<>''"], B = [] /* patient-file scans are not lab files */, q = trimToLength(String(req.q || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/^#/, '').trim(), 60);
   if (q) { if (/^\d+$/.test(q)) { W.push('(l.no=? OR f.name LIKE ?)'); B.push(Number(q), '%' + q + '%'); } else { W.push('(f.name LIKE ? OR l.name LIKE ?)'); B.push('%' + q + '%', '%' + q + '%'); } }
   if (req.kind) { W.push('f.kind=?'); B.push(trimToLength(req.kind, 20)); }
   const lim = 80, off = Math.max(0, Number(req.page || 0)) * lim, base = `FROM lab_file f LEFT JOIN labs l ON l.id=f.lab WHERE ${W.join(' AND ')}`;
@@ -21,12 +22,10 @@ const cleanLabFileName = n => { n = String(n || '').replace(/[\\/:*?"<>|\u0000-\
 /* ---- up2: intraoral scans kept in the patient file (lab_file rows with lab='' + plan), listed, attached to a lab order without a new upload ---- */
 const INTRAORAL_SCAN_FILE_PATTERN = /\.(stl|ply|obj|zip|rar|7z|dcm|3oxz|constructioninfo)$/i;
 
-/* one order: checked in getLabOrder */
-/* files of an order — runLabFileOp, in run order: m40 (here: a plain lab employee, only his orders) → up2 (scans of the patient file, lab='',
-   ops begin without lid + pid / chunk / del of such a file / plist / attach) → lab8 (file names keep the extension; «نظارت» events fileUp / fileDel) → lab2 (files of a lab order, ops begin / chunk / get / del) */
+/* the file operations of a lab order (begin / chunk / get / del) and of the patient-file scans (lab = ''; begin without lid + pid / chunk / del of such a
+   file / plist / attach). A plain lab employee reaches only the files of his own orders. File names keep the extension; the «نظارت» events are fileUp / fileDel. */
 async function runLabFileOp(db, req, role) {
   const op = String((req && req.op) || '');
-  /* m40 */
   { const me40 = role === 'lab' ? await getPlainLabEmployee(db, req) : null;
     if (me40) { if (op === 'plist' || op === 'attach') return LAB_ORDER_NOT_REFERRED; /* scans of the clinic patient file are not a lab order's files */
       let lid = String(req.lid || '');
@@ -76,7 +75,7 @@ async function runLabFileOp(db, req, role) {
     try { await completeClinicScanSteps(db, l.id); } catch (e) { }
     return { ok: true, id };
   }
-  /* lab8: the name keeps its extension; the file row as it was before the change, for the «نظارت» event */
+  /* the name keeps its extension; the file row as it was before the change, for the «نظارت» event */
   if (op === 'begin') req = Object.assign({}, req, { name: cleanLabFileName(req.name) });
   const f0 = op === 'del' || op === 'chunk' ? await db.prepare('SELECT * FROM lab_file WHERE id=?').bind(String(req.fid || '')).first() : null;
   const upEv = async () => { if (f0 && !f0.done) await recordLabEvent(db, req, f0.lab, 'fileUp', { detail: f0.name + ' (' + Math.round((f0.size || 0) / 1024) + ' KB)' }); };

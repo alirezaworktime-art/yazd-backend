@@ -1,16 +1,15 @@
+/* keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days */
 /* operational records → vouchers (payments, cheques received, expenses, cash close), idempotent by signature */
 let FIN_SYNC_AT = 0, VOUCHER_SYNC_FINGERPRINT = '';
-/* syncVouchers — one definition with the patch layers M3 (finance/077: before the sync, the bank account of each payee and the closed period are loaded for the cheque vouchers) and pros2
-   (the base, after it). */
+/* before the sync the bank account of each payee and the closed period are loaded: the vouchers of cheques need them */
 let CASH_SYNC_FINGERPRINT = ''; /* fa1 K */
 async function syncVouchers(db, force) {
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return;
-  /* M3 */
   await ensurePaymentMigrations(db); await initPaymentHistory(db); /* pays.grp / pays.ed (credit transfers, corrected payments) */
   try { const m = {}, nm = {}, B = (await db.prepare(`SELECT name, acc, active FROM fin_bank WHERE kind='bank'`).all()).results, was = parseJsonOr(await kvGet(db, 'bankWas'), {}) || {}, on = new Set(B.filter(b => b.active && !CHEQUE_PAYEES.includes(b.name)).map(b => b.acc)); /* on: an account now in the name of another payee takes no new cheque in its old name */
     B.forEach(b => { if (b.active && !m[b.name]) m[b.name] = b.acc; (nm[b.name] = nm[b.name] || []).push(b.acc); });
     Object.keys(was).forEach(n => { nm[n] = (nm[n] || []).concat(was[n]); const a = was[n].filter(x => on.has(x)).pop(); if (a && !m[n]) m[n] = a; }); PAYEE_BANK_ACCOUNTS = m; PAYEE_ACCOUNT_HISTORY = nm; CLOSED_PERIOD_DAY = (await readAccountingSettings(db)).lockDay || ''; } catch (e) { }
-  /* the base (the same check again: another request may have synced during the reads above) */
+  /* the sync itself (the same check again: another request may have synced during the reads above) */
   if (!force && Date.now() - FIN_SYNC_AT < 5000) return; FIN_SYNC_AT = Date.now();
   const [f1, f2, f3, f4] = await db.batch([db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s, SUM(CASE st WHEN 'ok' THEN 1 WHEN 'bounce' THEN 2 ELSE 0 END) k FROM pays`), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(del) d, SUM(amount) s FROM exp'), db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash'), db.prepare(`SELECT COUNT(*) n, MAX(upd) u, SUM(amount) s FROM refunds WHERE st='paid'`)]);
   const f5 = await db.prepare(`SELECT COUNT(*) n, MAX(updatedAt) u, SUM(total) t FROM plans WHERE id >= 'arc-' AND id < 'arc.'`).first(); /* perf2: paper files */
@@ -36,10 +35,10 @@ async function syncVouchers(db, force) {
       if (p.kind === 'tr') { const f = p.st === 'bounce' ? null : (TRG[p.grp] || []).find(x => x.id !== p.id && Number(x.amount) < 0 && x.st !== 'del' && String(x.id).replace(/-a$/, '') === String(p.id).replace(/-b$/, '')); if (f) v = { day, desc: (/^js-/.test(String(p.grp)) ? 'تقسیم دوباره‌ی پرداخت مشترک' : 'انتقال بستانکاری') + ' — از ' + (f.name || '') + ' به ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: partyOfPlan(f.plan), pname: f.name }, { acc: '1106', cr: a, party, pname: p.name }] }; }
       else if (p.kind === 'chq') v = { day, desc: 'دریافت چک ' + (p.no || '') + ' ' + (p.bank || '') + ' سررسید ' + formatJalaliDateOrText(p.due) + ' — ' + (p.name || ''), lines: [{ acc: '1105', dr: a, party, pname: p.name }, { acc: '1106', cr: a, party, pname: p.name }] };
       else if (p.kind === 'chq' && p.st === 'ok') v = { day: isDay(p.due) ? p.due : day, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: bankA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
-      else if (p.kind === 'arc' && p.st === 'ok') v = { day, desc: 'پرداخت قبلی (پرونده‌ی کاغذی) — ' + (p.name || ''), lines: [{ acc: '3103', dr: a }, { acc: '1106', cr: a, party, pname: p.name }] }; /* fx2 */
+      else if (p.kind === 'arc' && p.st === 'ok') v = { day, desc: 'پرداخت قبلی (پرونده‌ی کاغذی) — ' + (p.name || ''), lines: [{ acc: '3103', dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
       else if (p.kind !== 'chq' && p.st === 'ok') v = { day, desc: (p.kind === 'card' ? 'دریافت کارتخوان' : 'دریافت نقدی') + ' — ' + (p.name || ''), lines: [{ acc: p.kind === 'card' ? (posM[p.pos] || posA) : cashA, dr: a }, { acc: '1106', cr: a, party, pname: p.name }] };
     }
-    if (p.kind === 'chq' && a > 0 && p.st !== 'del') { const sd = getChequeStatusDay(p) || day, pty = partyOfPlan(p.plan), h = have['pchq|' + p.id] || [], d0 = h.length === 1 ? h[0] : null, sg = d0 && pchqKeep(d0, p, sd) ? d0.sig : p.st + '|' + sd + (p.st === 'ok' ? getChequePayeeSignature(p, sd, d0) : '') /* fix7d M3 */ + getChequeCorrectionSignature(p), pa = p.st === 'ok' ? getChequePayeeAccount(p, sd, d0) || (d0 && d0.sig !== sg && /^ok\|[^|]*(\|v\d+)?$/.test(String(d0.sig)) && (await db.prepare('SELECT acc FROM fin_line WHERE doc=? AND dr>0').bind(d0.id).first() || {}).acc) || bankA : '' /* a cheque on the default bank stays on it when only its amount is corrected, whichever bank is the default now */; want.push(['pchq', p.id, sg, p.st === 'ok' ? { day: sd, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: pa, dr: a }, { acc: '1105', cr: a }] } : p.st === 'bounce' ? { day: sd, desc: 'برگشت چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: pty, pname: p.name }, { acc: '1105', cr: a }] } : null]); } /* fx4: cashing or bouncing a cheque is a new voucher; the receipt stays */
+    if (p.kind === 'chq' && a > 0 && p.st !== 'del') { const sd = getChequeStatusDay(p) || day, pty = partyOfPlan(p.plan), h = have['pchq|' + p.id] || [], d0 = h.length === 1 ? h[0] : null, sg = d0 && pchqKeep(d0, p, sd) ? d0.sig : p.st + '|' + sd + (p.st === 'ok' ? getChequePayeeSignature(p, sd, d0) : '') + getChequeCorrectionSignature(p), pa = p.st === 'ok' ? getChequePayeeAccount(p, sd, d0) || (d0 && d0.sig !== sg && /^ok\|[^|]*(\|v\d+)?$/.test(String(d0.sig)) && (await db.prepare('SELECT acc FROM fin_line WHERE doc=? AND dr>0').bind(d0.id).first() || {}).acc) || bankA : '' /* a cheque on the default bank stays on it when only its amount is corrected, whichever bank is the default now */; want.push(['pchq', p.id, sg, p.st === 'ok' ? { day: sd, desc: 'وصول چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: pa, dr: a }, { acc: '1105', cr: a }] } : p.st === 'bounce' ? { day: sd, desc: 'برگشت چک ' + (p.no || '') + ' — ' + (p.name || ''), lines: [{ acc: '1106', dr: a, party: pty, pname: p.name }, { acc: '1105', cr: a }] } : null]); } /* fx4: cashing or bouncing a cheque is a new voucher; the receipt stays */
     const rc = p.kind === 'chq' && p.st !== 'del' && (have['pay|' + p.id] || []).length === 1 ? have['pay|' + p.id][0] : null;
     /* the moved part of a joint cheque: the same voucher whether the cheque is waiting or cashed */
     const tv = p.kind === 'tr' && p.fol && ['wait', 'ok'].includes(p.st) && (have['pay|' + p.id] || []).length === 1 ? have['pay|' + p.id][0] : null;
@@ -76,7 +75,7 @@ async function syncVouchers(db, force) {
   VOUCHER_SYNC_FINGERPRINT = fp;
 }
 
-/* ---- M3: the collected cheque goes into the bank account of its payee ---- */
+/* ---- the collected cheque goes into the bank account of its payee ---- */
 /* PAYEE_BANK_ACCOUNTS: payee → its active account (also by a name the account had before, unless it now has the name of another payee); PAYEE_ACCOUNT_HISTORY: every account that has or had that name, active or not */
 let PAYEE_BANK_ACCOUNTS = {}, PAYEE_ACCOUNT_HISTORY = {}, CLOSED_PERIOD_DAY = '';
 /* d: the live voucher of the cheque. Its account stays while it is an account of the same payee (a corrected amount after the account was renamed or deactivated) */
@@ -90,4 +89,3 @@ const getChequeCorrectionSignature = p => Number(p.cver) > 0 ? '|v' + p.cver : '
 const pchqKeep = (d, p, sd) => String(d.sig).startsWith(p.st + '|' + sd) && ((/\|v\d+$/.exec(String(d.sig)) || [''])[0] === getChequeCorrectionSignature(p));
 /* the receipt voucher (sig chq|amount|due|no|bank[|e<day>]) of a closed period stays while the amount and the day of the cheque are the same */
 const isLockedChequeReceiptUnchanged = (d, amount, day) => { const g = String(d.sig).split('|'), e = /\|e(\d{4}-\d\d-\d\d)$/.exec(String(d.sig)); return !!CLOSED_PERIOD_DAY && d.day <= CLOSED_PERIOD_DAY && g[0] === 'chq' && Number(g[1]) === amount && (e ? e[1] : d.day) === day; };
-/* syncVouchers: this M3 part (PAYEE_BANK_ACCOUNTS / PAYEE_ACCOUNT_HISTORY / CLOSED_PERIOD_DAY loaded before the sync) is inside the single definition (prosthesis/042) */

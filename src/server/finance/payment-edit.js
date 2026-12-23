@@ -1,3 +1,4 @@
+/* correcting a recorded payment with a reason (reception, the accountant, the manager) */
 /* ---------- payment corrections (owner, 2026-12-20)
    (1) correctPayment: reception, the accountant or the manager corrects a recorded payment of the patient (amount, day, cash / card reader / card-to-card /
        cheque and its fields, part, note) with a reason. The row keeps its id (cheque status, refunds and the accounting voucher follow it); the version

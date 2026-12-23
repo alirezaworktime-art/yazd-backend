@@ -1,4 +1,5 @@
-/* ---------- m42d (owner, 2026-11-17): the surgery assistant may correct a session on the day it was recorded (everything: teeth, fixtures, materials,
+/* the surgery login corrects the last session on the day it was recorded */
+/* ---------- owner, 2026-11-17: the surgery assistant may correct a session on the day it was recorded (everything: teeth, fixtures, materials,
    doctors, follow-ups, last-session mark). How: every recorded session keeps a picture of the patient just before and just after the save (plan state,
    tasks, appointments, open refunds, stock moves; table surg_snap, keyed by «pid» so the patient-delete tool, which sweeps every table with a «plan»
    column, leaves it alone — the pictures expire by themselves after 7 days). An edit puts back exactly what that save changed and nobody touched since, returns the fixtures to
@@ -11,7 +12,7 @@ const SNAPSHOT_TABLES = ['tasks', 'appts', 'refunds'];
 async function snapshotPatientRecords(db, id) {
   const o = await db.prepare('SELECT id, name, surg, surgN, queue, settle, pros, surgAt FROM plans WHERE id=?').bind(id).first(); if (!o) return null;
   const S = { plan: o }; for (const t of SNAPSHOT_TABLES) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
-  S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); S.held = await kvGet(db, 'm53impr:' + id) || ''; /* the held impression (plans/patient-flow-gaps.js) */
+  S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); S.held = await kvGet(db, 'm53impr:' + id) || ''; /* the held impression (prosthesis/impression-hold-until-surgery-ends.js) */
   try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = removeAuthorStamps(S.plan[c]); }
     for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? removeAuthorStamps(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
   return S; }
@@ -100,7 +101,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const B2 = await snapshotPatientRecords(db, id); /* the patient without this session, with what others did since: the new «before» */
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
-  const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs /* td3 #12 */, cq: req.cq /* audit2 #1 */, pm: req.pm, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1 };
+  const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, pm: req.pm, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1 };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
   if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SERVER_AMOUNTS_MARK]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     /* audit2 money W4: the session put back keeps its own save time (surgSave stamps a new one) — its key is part of every work id of the session
@@ -132,28 +133,3 @@ async function keptFollowUps(db, id, kept) {
     else ops.push(db.prepare("UPDATE tasks SET done=1, doneAt=?, note='نوبت دیگری برای همین کار تعیین شده' WHERE id=?").bind(nowIso(), t.id), db.prepare("UPDATE appts SET st='cancel' WHERE task=? AND st='set' AND COALESCE(time,'')=''").bind(t.id)); }
   if (ops.length) await db.batch(ops.concat(bumpQueueVersion(db)));
 }
-
-
-
-/* ---------- td1 (owner, 2026-12-14): a surgery session recorded twice by mistake — the manager removes the last session («حذف جلسه‌ی تکراری»):
-   exactly what that save changed goes back (fixtures and parts to the store, follow-ups, appointments, surgery amount, stage), what others did since
-   (payments, settlement, discharge) stays; it needs the picture of that save (kept 7 days) and at least one session before it. ---------- */
-async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdFit) {
-  await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
-    db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bumpQueueVersion(db)]);
-  let warn = '';
-  try { if (shut) warn = await closedDayWarning(db, id, tehranDay(oldSes.at), shut, n, by, role); else await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
-  if (cdFit) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
-  try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
-  return Object.assign({ ok: true, n, dropped: 1 }, warn ? { warn } : {});
-}
-async function removeDuplicateSession(db, req, role) {
-  if (role !== 'manager') return { ok: false, error: 'حذف جلسه‌ی تکراری فقط با مدیر است.' };
-  const id = String(req.id || ''), n = Math.round(Number(req.n) || 0); if (!id || n < 2) return { ok: false, error: 'فقط جلسه‌ای که پیش از آن جلسه‌ی دیگری ثبت شده حذف می‌شود.' };
-  const why = trimToLength(String(req.why || '').trim(), 300); if (!why) return { ok: false, error: 'دلیل حذف را بنویسید.' };
-  await initSessionSnapshotTable(db);
-  const r = await editSameDaySession(db, { id, n, _drop: 1, by: trimToLength(req.by, 60) || 'مدیر', _role: req._role, _user: req._user }, role);
-  if (r && r.ok) try { await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'دلیل حذف جلسه‌ی ' + n, why, trimToLength(req.by, 60) || 'مدیر', role)]); } catch (e) { }
-  return r;
-}
-

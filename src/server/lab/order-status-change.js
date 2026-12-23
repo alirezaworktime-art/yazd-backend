@@ -1,3 +1,4 @@
+/* changing the status of a lab order, with its checks and its effect on the prosthesis case */
 /* writes the new status / note of the order and moves the prosthesis case with it */
 async function saveLabStatus(db, req, role) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first();
@@ -10,7 +11,7 @@ async function saveLabStatus(db, req, role) {
   const note = trimToLength(req.note, 500);
   if (!st && !note) return { ok: true };
   if (role === 'lab' && (st === 'recv' || st === 'making')) return { ok: false, error: 'برای شروع کار از «دریافت و شروع کار» استفاده کنید.' };
-  if (role === 'lab' && st === 'ready' && l.st !== 'making') return { ok: false, error: 'این کار در حال ساخت نیست؛ برای کار برگشتی اول «دریافت و شروع کار» را بزنید.' }; /* sec8 L3 */
+  if (role === 'lab' && st === 'ready' && l.st !== 'making') return { ok: false, error: 'این کار در حال ساخت نیست؛ برای کار برگشتی اول «دریافت و شروع کار» را بزنید.' };
   if (role === 'lab' && st === 'ready') { const S = await listLabSteps(db, l.id), me = await getLabActor(db, req); if (!S.length) return { ok: false, error: 'اول «دریافت و شروع کار» را بزنید.' }; if (!me.recep && !me.sup) return { ok: false, error: 'ارسال با حساب پذیرش یا سرپرست لابراتوار است.' }; if (!S.every(isLabStepFinished) && !me.sup) return { ok: false, error: 'همه‌ی مراحل ساخت هنوز انجام نشده است.' }; }
   if (st === 'redo' && role !== 'lab' && changed) { await (await prepareLabReturnInsert(db, l, 'client_return', await listLabSteps(db, l.id), null, note, req.by)).run(); }
   const now = nowIso(), log = parseJsonOr(l.log, []);

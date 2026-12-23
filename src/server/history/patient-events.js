@@ -1,3 +1,4 @@
+/* the history of a patient: writing a line, reading it, filling it from the change log, hiding money */
 /* writes the history line of a change; the row also carries who recorded it (wrapDbWithAuthorStamp) */
 async function logPatientEvent(db, req, out) {
   db = wrapDbWithAuthorStamp(db, req);
@@ -49,7 +50,6 @@ async function backfillHistoryFromAudit(db) {
   await kvSet(db, 'hist1', nowIso()).run();
 }
 
-/* ---- sec6: helpers for the 2026-10-27 security sweep fixes ---- */
 /* R1: money in history titles/details is blanked for doctor and surgery (any run of ≥5 digits, separators allowed) */
 function maskMoneyInText(s) {
   return String(s == null ? '' : s).replace(/[0-9۰-۹]{1,3}(?:[,٬][0-9۰-۹]{3})+|[0-9۰-۹]{5,}/g, m => m.replace(/[^0-9۰-۹]/g, '').length >= 5 ? '—' : m);

@@ -1,9 +1,10 @@
-/* ---------- m43b (owner, 2026-11-17): the manager corrects a recorded surgery session on any later day (the assistant only on the same day, m42d).
+/* the correction of a recorded surgery session on a later day, and what it moved of the surgery amount */
+/* ---------- owner, 2026-11-17: the manager corrects a recorded surgery session on any later day (the assistant only on the same day).
    A later-day correction changes what was recorded — implants, fixtures, parts, doctors, materials — and its consequences in numbers: the store gets
    the difference of fixtures/parts, the surgery amount is replaced, and a changed amount of a finished surgery goes to «منتظر تسویه». It does NOT
    redo the follow-ups, appointments, the «last session» mark or the prosthesis stage: those already happened in the days since. ---------- */
 const listSessionStockItems = ses => { const B = []; for (const k of Object.keys((ses && ses.imp) || {}).slice(0, 40)) { const m = ses.imp[k] || {};
-  if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? getReplacementFixtureItem(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); } /* m44a */
+  if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? getReplacementFixtureItem(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); }
   if ((m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; }; /* fa1 F: each entry names its tooth (third element), for the reports that net give-backs (matchReturnsToUses) */
 /* the sheet of a recorded session replaces it and the surgery amount: refused when the surgery record is not the one the sheet was opened from
    (seen: { a: the recorded amount, where the login sees it; s: the mark of every session: its save, its last correction and reception's last change of a
@@ -19,7 +20,7 @@ const surgFixMoved = (sg, n, x, at, p) => { sg.fixd = Object.assign({}, sg.fixd,
 const surgMovedSince = (seen, sg, S) => { const L = seen && Array.isArray(seen.s) ? seen.s : [], r = { x: 0, p: 0 }; (Array.isArray(sg.fixl) ? sg.fixl : []).forEach(f => { const m = String(L[f.n - 1] || '').split(/[|,]/), s = S[f.n - 1];
   if (s && m[0] && m[0] === s.savedAt && !m.some(t => t >= f.at)) { r.x += Number(f.x) || 0; r.p += Number(f.p) || 0; } }); return r; };
 async function correctPastSession(db, req, role) {
-  /* td2 #10 (owner, 2026-12-17): each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
+  /* owner, 2026-12-17: each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
   if (role !== 'manager' && role !== 'surgery') return { ok: false, error: 'اصلاح جلسه‌ی جراحی با ورود پزشک (روز جراحی) یا مدیر است.' };
   const MG = role === 'manager', WHO = MG ? 'مدیر' : 'پزشک';
   const id = String(req.id || ''), n = Math.round(Number(req.n) || 0), o = await getRow(db, id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -40,7 +41,7 @@ async function correctPastSession(db, req, role) {
   const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
   if (old.sid) neu.sid = old.sid; else delete neu.sid;
   if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
-  neu.st = cleanUnitAssistants(neu.st); if (!Object.keys(neu.st).length) delete neu.st; cleanSessionGbr(neu); /* td2 */
+  neu.st = cleanUnitAssistants(neu.st); if (!Object.keys(neu.st).length) delete neu.st; cleanSessionGbr(neu);
   if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = trimToLength(String((x && x.t) || '').trim(), 80), raw = toEnglishDigits(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 }, x.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; } /* td4 #5: u kept */
   if (old.clk) neu.clk = old.clk;
   neu.edited = Object.assign({ at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1 }, MG ? { mgr: 1 } : { role });
@@ -66,5 +67,3 @@ async function correctPastSession(db, req, role) {
   req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;
 }
-
-

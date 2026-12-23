@@ -1,4 +1,4 @@
-/* manager settings ↔ accounting: names in the settings lists become finance payees; patient tariffs of the settings are the accounting tariffs (fin_svc); the manager edits doctor shares (fin_fee), payees and services from the settings */
+/* the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) */
 /* the settings extraction tariff (ext) is not a service price: extractions are «نسج سخت 1» at the patient's tariff; EXT IMPLANT has its own tariff (exi); the healing deposit follows the settings «هیلینگ · هر واحد» */
 const SETTINGS_SERVICE_NAMES = { exi: 'EXT IMPLANT', gbr: 'GBR 1', sin_o: 'سینوس باز 1', sin_c: 'سینوس بسته', alv: 'آلوئولوپلاستی', hard: 'نسج سخت 1', pon: 'پوینتیک', fgg: 'FGG', arc_unc: 'آنکاوری', crw: 'هزینه روکش', ram: 'پیوند استخوان بلاک راموس', cbct: 'CT scan', tmp: 'روکش موقت', arc_sgd: 'سرجیکال گاید', tmp_es: 'روکش موقت Essix', tmp_dn: 'روکش موقت دنچر', io_heal: 'هیلینگ امانی' };
 const BRAND_SURGERY_SERVICES = { ko: 'هزینه جراحی کره ای', it: 'هزینه جراحی ایتالیایی', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' };
@@ -16,7 +16,7 @@ async function syncSettingsToAccounting(db) {
   let np = 0; sv.results.forEach(x => { const v = want[normalizeName(x.name)]; if (v && Number(x.price) !== v) { ops.push(db.prepare('UPDATE fin_svc SET price=? WHERE id=?').bind(v, x.id)); np++; } });
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   const r = { payees: add.length, prices: np };
-  /* layer m43c: a changed patient tariff moves the percent shares with it (error only logged) */
+  /* a changed patient tariff moves the percent shares with it (error only logged) */
   try { await writeDoctorShareAmounts(db); } catch (e) { console.error('m43 sync', e && e.message); }
   return r;
 }
@@ -32,7 +32,3 @@ async function saveManagerCatalogEntry(db, req, role) {
   if (req.t === 'payee') { const n = trimToLength(String((req.x || {}).name || '').trim(), 80); if (!n) return { ok: false, error: 'نام را بنویسید.' }; const e = (await db.prepare('SELECT id, name FROM fin_payee').all()).results.find(p => normalizeName(p.name) === normalizeName(n)); if (e) return { ok: true, id: e.id, dup: 1 }; }
   return saveCatalogEntry(db, { t: req.t, x: req.x || {} });
 }
-
-
-
-

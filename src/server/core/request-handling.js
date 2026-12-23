@@ -1,4 +1,4 @@
-/* handle — every POST request: what has to happen before the answer, the answer itself (answerRequest) and what follows from it */
+/* every POST request: what happens before the answer, the answer (answerRequest) and what follows from it */
 async function handleRequest(req, env) {
   resetRequestUser(req);
   let db = env.DB, recorded = null;

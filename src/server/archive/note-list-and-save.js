@@ -1,4 +1,4 @@
-/* ---- fx1: file number after surgery, notes on every stage, archive of paper files ---- */
+/* notes of a patient per treatment stage: table, who may write, list and save; and the notes of a paper file */
 const NOTE_STAGE_LABELS = { reg: 'پذیرش', plan: 'طرح درمان', cons: 'مشاوره', surg: 'جراحی', sut: 'بخیه و ترخیص', unc: 'آنکاوری', impr: 'قالب‌گیری', lab: 'لابراتوار', try: 'امتحان پروتز', deliv: 'تحویل پروتز', chk: 'چکاپ و پیگیری', arc: 'بایگانی (پرونده‌ی کاغذی)', other: 'سایر' };
 const NOTE_WRITER_ROLES = { staff: 1, doctor: 1, consultant: 1, surgery: 1, accountant: 1, lab: 1, manager: 1, inventory: 1 };
 let NOTES_TABLE_READY = false;
@@ -9,7 +9,7 @@ async function initNotesTable(db) {
       db.prepare('CREATE INDEX IF NOT EXISTS fx_note_plan ON fx_note (plan, at)')]);
     NOTES_TABLE_READY = true;
   }
-  if (NOTE_COLUMNS_READY) return; for (const c of ['author', 'tos']) { try { await db.prepare('ALTER TABLE fx_note ADD COLUMN ' + c + ' TEXT').run(); } catch (e) { } } NOTE_COLUMNS_READY = true; /* nt2 */
+  if (NOTE_COLUMNS_READY) return; for (const c of ['author', 'tos']) { try { await db.prepare('ALTER TABLE fx_note ADD COLUMN ' + c + ' TEXT').run(); } catch (e) { } } NOTE_COLUMNS_READY = true;
 }
 /* the stage a new note belongs to by default (same steps as the path bar of the patient file) */
 function getDefaultNoteStage(o, tasks) {
@@ -23,7 +23,7 @@ function getDefaultNoteStage(o, tasks) {
   if (o.status === 'confirmed' || o.status === 'modified') return 'cons';
   return 'reg';
 }
-const listPlanNotes = async (db, plan) => { await initNotesTable(db); return db.prepare('SELECT id, at, stage, role, by, kind, text, img, upd, updBy, author, tos FROM fx_note WHERE plan=? AND del=0 ORDER BY at').bind(plan).all().then(r => r.results); }; /* nt2 */
+const listPlanNotes = async (db, plan) => { await initNotesTable(db); return db.prepare('SELECT id, at, stage, role, by, kind, text, img, upd, updBy, author, tos FROM fx_note WHERE plan=? AND del=0 ORDER BY at').bind(plan).all().then(r => r.results); };
 /* the notes of a patient, for every role */
 async function runPlanNoteOp(db, req, role) {
   const refused = await checkNoteWriter(db, req, role); if (refused) return refused;
@@ -56,8 +56,8 @@ async function listOrSaveNote(db, req, role) {
   if (role === 'lab') {
     if (op === 'add' || op === 'edit') { req.stage = 'lab'; if (!trimToLength(String(req.author || '').trim(), 60)) req.author = trimToLength(req.by, 60) || 'لابراتوار'; }
     if (op === 'edit' || op === 'del') { const n = await db.prepare('SELECT role FROM fx_note WHERE id=? AND del=0').bind(trimToLength(req.nid, 60)).first(); if (!n) return { ok: false, error: 'این توضیح پیدا نشد.' }; if (n.role !== 'lab') return { ok: false, error: 'لابراتوار فقط توضیح‌های خودش را می‌تواند تغییر دهد.' }; } }
-  if (op === 'add' || op === 'edit') { if (!trimToLength(String(req.author || '').trim(), 60)) return { ok: false, error: 'نویسنده‌ی توضیح را بنویسید.' }; } /* nt2 */
-  const nt2Who = nid => db.prepare('UPDATE fx_note SET author=?, tos=? WHERE id=?').bind(trimToLength(String(req.author || '').trim(), 60), JSON.stringify([...new Set((Array.isArray(req.to) ? req.to : []).map(String).filter(k => NOTE_RECIPIENT_CODES.includes(k)))]), nid).run(); /* nt2 */
+  if (op === 'add' || op === 'edit') { if (!trimToLength(String(req.author || '').trim(), 60)) return { ok: false, error: 'نویسنده‌ی توضیح را بنویسید.' }; }
+  const nt2Who = nid => db.prepare('UPDATE fx_note SET author=?, tos=? WHERE id=?').bind(trimToLength(String(req.author || '').trim(), 60), JSON.stringify([...new Set((Array.isArray(req.to) ? req.to : []).map(String).filter(k => NOTE_RECIPIENT_CODES.includes(k)))]), nid).run();
   await initNotesTable(db);
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (op === 'list') { const t = await db.prepare('SELECT kind, done FROM tasks WHERE plan=?').bind(o.id).all(); return { ok: true, notes: await listPlanNotes(db, o.id), stage: getDefaultNoteStage(o, t.results) }; }
@@ -75,7 +75,7 @@ async function listOrSaveNote(db, req, role) {
   if (op === 'add') {
     const id = uuid();
     await db.prepare('INSERT INTO fx_note (id,plan,at,stage,role,by,kind,text,img,upd,updBy,del) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)').bind(id, o.id, now, stage, role, who, kind, text, img, '', '').run();
-    if (o.queue === 'waiting') await bumpQueueVersion(db).run(); /* audit2 #7: the reception card drops «حذف از صف» at once (a note makes the admission no longer deletable) */
+    if (o.queue === 'waiting') await bumpQueueVersion(db).run(); /* audit2 #7: the reception card drops «حذف از صف» at once (an admission with a note cannot be deleted) */
     if (id) await nt2Who(id);
     return { ok: true, id: o.id, nid: id, stage };
   }
@@ -88,7 +88,7 @@ async function listOrSaveNote(db, req, role) {
   return { ok: false, error: 'درخواست نامعتبر' };
 }
 
-/* ---- arc10: paper files — notes for the uncover doctor / prosthesis doctor / lab (kept in data.arc.msgs, lab notes go out with the lab order); pontic + uncover doctor is always «پزشک کلینیک» ---- */
+/* notes of a paper file for the uncover doctor, the prosthesis doctor and the lab (kept in data.arc.msgs; lab notes go out with the lab order) */
 /* the notes of a paper file, cleaned: text, recipients (NOTE_RECIPIENT_CODES), day and author */
 const cleanPaperFileNotes = v => (Array.isArray(v) ? v : []).slice(0, 20).map(m => m && typeof m === 'object' ? { t: trimToLength(String(m.t || '').trim(), 1000), to: [...new Set((Array.isArray(m.to) ? m.to : []).map(String).filter(k => NOTE_RECIPIENT_CODES.includes(k)))], day: isDay(m.day) ? m.day : '', by: trimToLength(String(m.by || '').trim(), 60) } : null).filter(m => m && m.t && m.to.length);
 const listPaperNotesForLab = p => { try { return cleanPaperFileNotes(((parseJsonOr(p.data, {}) || {}).arc || {}).msgs).filter(m => m.to.includes('lab')).map(m => m.t); } catch (e) { return []; } };
@@ -96,4 +96,3 @@ const listPaperNotesForLab = p => { try { return cleanPaperFileNotes(((parseJson
 /* ---- nt2: notes with date, writer and recipients — paper-file notes (data.arc.msgs: day + by typed by hand, recipients) and stage notes (fx_note: date automatic, writer + recipients by hand) ---- */
 const NOTE_RECIPIENT_CODES = ['surg', 'unc', 'pros', 'lab', 'plan', 'cons', 'staff'];
 let NOTE_COLUMNS_READY = false;
-/* cleanPaperFileNotes: in archive/105-arc10; initNotesTable, runPlanNoteOp: merged into archive/050-fx1 */

@@ -1,7 +1,8 @@
+/* a done appointment moves the prosthesis stage; the list of patients waiting for the doctor's decision */
 // appointment «انجام شد» → prosthesis: impression/delivery/uncover advance; tests and repair visits wait for the doctor's decision
 async function moveStageAfterVisit(db, a, aid, doc) {
   const o = await getRow(db, a.plan); const pr = o ? parseJsonOr(o.pros, null) : null;
-  if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await holdImpressionAfterUncover(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; } /* audit2 #35 */
+  if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await holdImpressionAfterUncover(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; }
   const t = getProsthesisType(pr), st = pr.stage, by = doc || a.doc || 'ثبت نوبت';
   if (a.kind === 'rmv') { if (st === 'fail') await runCheckedProsthesisAction(db, { id: a.plan, op: 'reimp', teeth: await loadRemovalVisitTeeth(db, a.task), by, note: 'نوبت برداشتن ایمپلنت انجام شد' }); return; }
   if ((PROSTHESIS_TEST_STAGES.includes(st) || (st === 'done' && pr.repair && !pr.repair.lab)) && PROSTHESIS_VISIT_KINDS.includes(a.kind)) {
@@ -13,7 +14,7 @@ async function moveStageAfterVisit(db, a, aid, doc) {
   if (a.kind === 'uncover' && (st === 'heal' || st === 'tmpd')) { ns = 'impr'; note = 'آنکاوری انجام شد؛ نوبت قالب‌گیری'; }
   else if (a.kind === 'impr' && ['heal', 'tmpd', 'impr'].includes(st)) { const n = getNextProsthesisStage(t, 'impr'); ns = n.st; note = n.st === 'lab' ? 'قالب گرفته شد؛ منتظر سفارش لابراتوار' : 'قالب گرفته شد؛ مرحله‌ی بعد: ' + getProsthesisStageLabel(n.st); }
   else if (a.kind === 'deliv' && st === 'tmpx') { ns = 'heal'; note = 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت'; }
-  else if (a.kind === 'deliv' && !['tmpd', 'heal'].includes(st)) { if (!(await recordPartialDelivery(db, o, pr, null, by, 'نوبت تحویل انجام شد'))) { ns = 'done'; note = 'پروتز تحویل شد'; } } /* audit2 #18 */
+  else if (a.kind === 'deliv' && !['tmpd', 'heal'].includes(st)) { if (!(await recordPartialDelivery(db, o, pr, null, by, 'نوبت تحویل انجام شد'))) { ns = 'done'; note = 'پروتز تحویل شد'; } }
   if (ns) { try { await prosSet(db, { id: a.plan, stage: ns, by, note, _auto: 1 }); } catch (e) { } }
   /* the uncovered teeth go to an impression: an open one that names them (or names none) is theirs; beside one of other teeth, or once the prosthesis of
      the other teeth went on, they get their own */

@@ -1,4 +1,4 @@
-/* ---- payments (consultant) ---- */
+/* recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit */
 function cleanPay(p) { return addPaymentAccountNote(p, cleanPaymentFields(p)); }
 function cleanPaymentFields(p) {
   p = p || {}; const kind = ['cash', 'card', 'chq'].includes(p.kind) ? p.kind : '';
@@ -8,9 +8,8 @@ function cleanPaymentFields(p) {
 /* a cheque under an id that already holds a cheque with another number, bank or part is a different cheque, not a resend (audit payments/1) */
 const PAY_CHQ_OTHER = 'چکی با همین سررسید و مبلغ قبلاً با شماره، بانک یا پارت دیگری ثبت شده است؛ این چک ثبت نشد. چک‌های پرونده را ببینید.';
 const isDifferentCheque = (e, p) => p.kind === 'chq' && (String(e.no || '') !== p.no || String(e.bank || '') !== p.bank || String(e.part || '') !== p.part);
-/* addPayment — one definition, contains layers, in the order they run: q10 (finance/121: typed cheque payee), M7 / M2 / M3 (finance/068: amount check,
-   closed cash day, card-to-card / cheque fields), payments (the base), m18 (appointments/130: «وصول مانده» closes when nothing is left).
-   A refusal of q10 / M7 / M2 returns at once: the later parts only act on an answer with ok.
+/* records a payment. First the checks (the payee of a typed cheque, the amount, the closed cash day, the card-to-card / cheque fields): a refusal returns
+   at once. Then the payment itself, and after it «وصول مانده» closes when nothing is left to collect.
    audit2 M2 review: the consultation deposit 'dep-<id36>-f' (pl10Dep, kept in the page's send queue and sent again until recorded) is written only while
    the deposit has no row of its own: a chain row of correctDeposit ('-x…' / '-c…', any state) or a '-f' voided by correctDeposit answers dup (never a second deposit);
    a live «بیعانه» row of another kind (reception's) refuses it (the same money twice); every refusal of it is kept in the patient history (depmiss),
@@ -20,7 +19,6 @@ const PAY_RCV_BACK = 30 * 60e3, PAY_RCV_FWD = 5 * 60e3; /* audit2 money R2-B: th
 async function addPayment(db, req) {
   const depF = !!req && req.id != null && String(req.pid || '') === 'dep-' + String(req.id).slice(0, 36) + '-f';
   const miss = async r => { if (depF && r && r.ok === false && !/پیدا نشد/.test(String(r.error || ''))) { try { await prepareFinanceEventInsert(db, String(req.id), 'depmiss', 'بیعانه‌ی مشاوره ثبت نشد', formatToman((req.pay || {}).amount) + ' — ' + String(r.error || ''), (req.pay || {}).by || '', req._r5 || req._role || '').run(); } catch (e) { } } return r; };
-  /* q10 */
   { const e = checkAndRememberChequePayee(req); if (e) return miss({ ok: false, error: e }); }
   /* M7 (amount), M2 (closed cash day: only the accountant, or a resend of a payment that exists) */
   await ensurePaymentMigrations(db);
@@ -28,12 +26,12 @@ async function addPayment(db, req) {
   const role = req._r5 || req._role || '';
   /* audit2 money R3 (#9): the queued consultation deposit carries the time the money was received (rcvAt); it is recorded on that day, and that day's
      cash-day guards apply (closed day, a held gap day, the locked accounting period). A day in the future (wrong device clock) is refused; it is never
-     moved to another day silently. Without rcvAt (an old page): today, as before. */
+     moved to another day silently. Without rcvAt (an older page): today. */
   let at0 = '';
   const ex = req.pid ? await db.prepare('SELECT st FROM pays WHERE id=?').bind(trimToLength(req.pid, 60)).first() : null;
   /* audit2 money R2-B (round 2): rcvAt is accepted only between the plan's first save on the server (createdAt, minus PAY_RCV_BACK) and now (plus
      PAY_RCV_FWD, a small clock difference); anything else is a wrong device clock: refused (depmiss, a lasting red bar), never recorded on a guessed day.
-     A plan with no readable createdAt: only today. A resend of a deposit already recorded skips this (the base answers dup). */
+     A plan with no readable createdAt: only today. A resend of a deposit already recorded skips this (the answer is dup). */
   /* audit2 money R3-B (round 3): rcvAt comes from the device clock; a page that also sends its own clock at send time (sentAt) has rcvAt moved by the
      difference between this server's clock and the device's (Date.now() - sentAt) before the window applies, so a device clock minutes or hours off
      still records a deposit taken now on now (and one taken earlier, then sent, at its true time). Without a readable sentAt: rcvAt as it came. */
@@ -49,7 +47,7 @@ async function addPayment(db, req) {
   if (at0 && pday < tehranDay() && !(ex && ex.st !== 'del')) {
     const set = await readAccountingSettings(db); if (set.lockDay && pday <= set.lockDay) return miss({ ok: false, error: 'روز دریافت بیعانه (' + formatJalaliDateOrText(pday) + ') در دوره‌ی بسته‌شده‌ی حسابداری است؛ بیعانه ثبت نشد. حسابدار بررسی کند.' });
     if (role !== 'accountant') { const hd = await cashHold(db, pday, (q || {}).kind === 'cash'); if (hd && hd !== pday) return miss({ ok: false, error: cashHeldMsg(pday, hd, 'ثبت دریافت') }); } }
-  const r = await (async req => { /* payments (base); it works on a copy of the request whose pay is the mapped one */
+  const r = await (async req => { /* the payment itself; it works on a copy of the request whose pay is the mapped one */
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const p = cleanPay(req.pay);
   if (!p.kind) return { ok: false, error: 'نوع پرداخت را انتخاب کنید.' };
@@ -62,7 +60,7 @@ async function addPayment(db, req) {
       const pre = id.slice(0, -1), oth = (await db.prepare("SELECT id, st, kind, amount, note FROM pays WHERE plan=? AND id<>? AND (substr(id,1,?)=? OR (st<>'del' AND kind<>'chq' AND note LIKE '%بیعانه%'))").bind(o.id, id, pre.length, pre).all()).results || [];
       const ch = oth.filter(r => String(r.id).startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length)));
       if (ex0 && ex0.st === 'del' && (ch.length || /^اصلاح بیعانه/.test(String(ex0.note || '')))) return { ok: true, id, dup: true, skipped: 1 };
-      if (ex0 && ex0.st !== 'del' && ex0.plan === o.id) return { ok: true, id, dup: true }; /* recorded; a later plan amount is depEdit's work, not a second deposit */
+      if (ex0 && ex0.st !== 'del' && ex0.plan === o.id) return { ok: true, id, dup: true }; /* recorded; a later plan amount is the work of correctDeposit, not a second deposit */
       if (!ex0 && ch.length) return { ok: true, id: ch[0].id, dup: true, skipped: 1 };
       const rc = oth.filter(r => r.st !== 'del' && r.kind !== 'chq' && String(r.note || '').includes('بیعانه') && !ch.includes(r)).reduce((t, r) => t + (Number(r.amount) || 0), 0);
       if ((!ex0 || ex0.st === 'del') && rc > 0) return { ok: false, error: 'بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است (' + formatToman(rc) + ')؛ بیعانه‌ی مشاوره خودکار ثبت نشد تا یک پول دو بار شمرده نشود. حسابدار بررسی کند و اگر جداست در «پرداخت‌ها» ثبت کند.' }; }
@@ -95,4 +93,3 @@ async function addPaymentOncePerSend(db, req, fn) {
   if (r) { delete r.sent; delete r.amt; }
   return r;
 }
-/* setPaymentStatus (base + q10 payee check) is defined in finance/121-q10 */

@@ -1,4 +1,4 @@
-/* ---- patients and sales ---- */
+/* management reports: admissions, conversion, lost patients, durations, monthly sales, services */
 MANAGEMENT_REPORTS.funnel = async (db, q) => {
   const P = filterReportPlans(await loadPlansForReports(db), q.f).filter(p => isDayInRange(p.cd, q));
   const S = [['recv', 'پذیرش', () => true], ['plan', 'طرح پزشک', p => p.st !== 'queued'], ['conf', 'تأیید بیمار', p => p.conf], ['surg', 'جراحی (جلسه‌ی اول)', p => p.sn > 0], ['sfin', 'پایان جراحی', p => !!p.sf], ['pros', 'شروع پروتز', p => !!(p.pr && p.pr.stage)], ['pdone', 'تحویل پروتز', p => !!p.pdone]];
@@ -19,7 +19,7 @@ MANAGEMENT_REPORTS.lost = async (db, q) => {
   return { rows: Object.values(A), now: Object.values(N) };
 };
 MANAGEMENT_REPORTS.times = async (db, q) => {
-  /* fa1 O: a paper file (arc-…) has no real times — its file day, sessions, surgery end and delivery are fixed noons (getPaperFileSaleAndDates, reports/013; the
+  /* fa1 O: a paper file (arc-…) has no real times — its file day, sessions, surgery end and delivery are fixed noons (getPaperFileSaleAndDates; the
      paper form's finishedAt) and a new plan confirmed on it later starts from that day — so it is left out of every duration and of the per-doctor
      table here (a wait of 0 days is made up, not measured); the other reports keep counting it on its real day */
   const P = filterReportPlans(await loadPlansForReports(db), q.f).filter(p => !p.arc && isDayInRange(p.cd, q));

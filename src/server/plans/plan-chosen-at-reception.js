@@ -1,4 +1,5 @@
-/* ---- q7 (owner, 2026-11-10): plan chosen by reception on the surgery day («ارجاع به پذیرش جهت نوبت‌دهی»); the other plans are archived in data.alts, never deleted ---- */
+/* reception records which of the consultant's plans the patient chose */
+/* ---- plan chosen by reception on the surgery day (owner, 2026-11-10) («ارجاع به پذیرش جهت نوبت‌دهی»); the other plans are archived in data.alts, never deleted ---- */
 async function recordChosenPlan(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -9,7 +10,7 @@ async function recordChosenPlan(db, req, role) {
   if (n >= 2 && d.alt.mode !== 'full') return { ok: false, error: 'طرح دوم فقط توضیحی است؛ پزشک باید آن را به‌صورت طرح کامل بنویسد.' };
   /* fa1 J: plan 1 keeps the confirmed total; another plan takes the amount the consultant's confirmation stored for it (data.q7t). A file that reception
      put on «نقدی کامل» before the plan was chosen (pay.m50o): the stored amount less the same cash discount unless the consultant's terms gave it to
-     this plan already (getPlanTotalAfterCashDiscount, plans/100, decided for the chosen plan), and pay.m50o.t keeps
+     this plan already (getPlanTotalAfterCashDiscount, decided for the chosen plan), and pay.m50o.t keeps
      the consultant's amount of the chosen plan for «طبق طرح مشاور» */
   const N = v => Math.round(Number(v)), old = Number(o.total) || 0, hasB = !!(d.brand && d.brand !== 'ref'); let total = old, pt = null, cash = null;
   const cashOn = !!(d.pay.m50o && typeof d.pay.m50o === 'object');
@@ -45,6 +46,3 @@ function matchesStoredPlanTotal(d, q, n, old, hasB, cashOn, hd) {
   const x = hasB ? Number(q[0].t[d.brand]) : Math.min(...IMPLANT_BRAND_CODES.map(k => Number(q[0].t[k])));
   return x === old || (cashOn && getPlanTotalAfterCashDiscount(Object.assign({}, d, { q7t: q }), x, 0, null, hd) === old);
 }
-/* reception cannot refer to the surgeon while the plan is not chosen: checkPaymentGate */
-
-

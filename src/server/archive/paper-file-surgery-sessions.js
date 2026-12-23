@@ -1,4 +1,4 @@
-/* ---- arc3: a paper (archive) file is entered like the surgery day — several dated surgery sessions, each with its works, implants, surgeon and assistants ---- */
+/* surgery sessions of a paper file: several dated ones, each with works, implants, surgeon, assistants */
 const SECTION_KEY_PATTERN = /^[a-z0-9_]{1,16}$/i;
 function cleanAssistantNames(o) { const r = {}; if (o && typeof o === 'object' && !Array.isArray(o)) Object.keys(o).slice(0, 40).forEach(k => { if (SECTION_KEY_PATTERN.test(k) && typeof o[k] === 'string' && o[k].trim()) r[k] = trimToLength(o[k], 80); }); return r; }
 function cleanPaperImplant(m) { m = m && typeof m === 'object' ? m : {};
@@ -41,5 +41,3 @@ function buildPaperSessions(lines,now,hdoc) {
       const k = Object.keys(ses.imp || {}).find(x => !used[x] && x.replace(/b+$/, '') === t); if (!k) return; used[k] = 1; ses.imp[k].rs = 'fail'; ses.imp[k].note = 'پرونده‌ی کاغذی — فیل اولیه'; })); }); } catch (e) { console.error('m2 fail', e && e.message); }
   return S;
 }
-
-/* m4: client only */

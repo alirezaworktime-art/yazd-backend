@@ -1,4 +1,4 @@
-/* ---- fix7b: surgery day → discharge → follow-ups → uncovering (journey review 2026-11-04) ---- */
+/* follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates */
 const FOLLOW_UP_APPOINTMENT_KINDS = { uncover: ['uncover', 'آنکاوری ایمپلنت‌ها'], impr: ['impr', 'قالب‌گیری'] };
 const teethOf = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
 /* two follow-ups of one kind are the same work when the second names every tooth of the first (or one names none): only then may one replace the other */
@@ -33,7 +33,7 @@ async function uncoverOps(db, o, ses, months, HOL, now) {
     if (ticked) ops.push(db.prepare("INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,'',30,?,?,?,'set','',?,'خودکار',?)").bind(uuid(), o.id, o.name, ph, due, FOLLOW_UP_APPOINTMENT_KINDS.uncover[0], doc, note(info), now, tid)); }
   return ops;
 }
-/* after a saved session: Friday shift and no months-long delay of merged dates (A6, B1), no duplicate calls (W4). The uncovering task: uncoverOps, in the batch of the session */
+/* after a saved session: Friday shift and no months-long delay of joined dates (A6, B1), no duplicate calls (W4). The uncovering task: uncoverOps, in the batch of the session */
 async function adjustFollowUpsAfterSurgery(db, o, req, before) {
   const id = o.id, ses = req.session || {}, ops = [], now = nowIso(), pd = parseJsonOr(o.data, {}) || {}, ph = trimToLength((pd.h || {}).phone, 30), doc = trimToLength((pd.h || {}).doc, 80);
   const newTask = (kind, due, info, note, appt) => { const tid = uuid(); ops.push(db.prepare("INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,'',?,'',?,?)").bind(tid, id, o.name, ph, kind, due, note || '', now, trimToLength(info, 300)));

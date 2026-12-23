@@ -1,3 +1,4 @@
+/* prices the lines of a person's form from the recorded units they hold */
 /* audit2 money W17 (verifier round 16, D1): what ONE recorded unit u bills on a person's form line l of work w (w: the work's suggested line): its
    recorded amount whenever the unit is of the line's service (or the same work code on the work's own row) — WHOEVER the line pays (a unit's amount is
    the patient's, never re-priced because the line names another doctor / assistant); the share: the unit's recorded share when the line pays the
@@ -43,7 +44,7 @@ async function previewUnitPlacement(db, LG, sg, HN, pd) {
   const LP = JSON.parse(JSON.stringify(LG));
   if (pd) { const PK = await loadKeptUnitRecords(db, pd.plan, pd.day), nx = k => Math.max(0, ...Object.keys(LP[k] || {}).map(Number)) + 1; restoreKeptUnits(LP, PK, SQ, TK, nx, () => {}, HN, null); } /* audit2 money: as rebuildAutoInvoice will */
   const P = placeUnitsByTooth(LP, { TK, SQ, L0M, HF: HN, FEE, DN: {}, isMiss: k => MS.has(k) });
-  /* audit2 money W23: which held units are orphans (w.orf) — exactly xlAuto's cover over every live form (coverSiblingWorks; only the identity cover is left) */
+  /* audit2 money W23: which held units are orphans (w.orf) — exactly rebuildAutoInvoice's cover over every live form (coverSiblingWorks; only the identity cover is left) */
   const HA = {}; Object.keys(HN || {}).forEach(k => { HA[k] = (HN[k] || []).reduce((a, x) => a + (Number(x.d) || 0), 0); });
   const CV = coverSiblingWorks(SQ, HA, j => !hasTypedPrice(SL.find(l => l.wk === j)), k => P.HWJ[k] || [], k => P.HW.filter(w => w.k === k).length), ix = {};
   P.HW.forEach(w => { if (w.j) { const i = ix[w.k] || 0; ix[w.k] = i + 1; if ((CV.tk[w.k] || [])[i]) return; } w.orf = 1; });
@@ -67,7 +68,7 @@ async function priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL) {
        line's amount AND share exactly, whoever it pays; only a changed line is priced again from the ledger / the new-unit rule below */
     if (old && !oA && nil(l.feeFix)) { const j = oL.findIndex((z, i) => !usedP.has(i) && z && z.wk === k && z.svc === l.svc && z.payee === l.payee && String(z.sp || '') === String(l.sp || '') /* td4: a clinic-income line's doctor */ && Number(z.qty) === parseQuantity(l.qty) && !!z.fee0 === !!l.fee0
         && (!l.wkl || !z.wkl || z.wkl === l.wkl) && (nil(l.price) || Number(l.price) === Number(z.price)) && (nil(l.amtFix) || Number(l.amtFix) === Number(z.amt)));
-      /* audit2 money W27: a stored line still billing the record a cover took from it (pf.lx, xlAuto's lasting warning) whose price the accountant cleared
+      /* audit2 money W27: a stored line still billing the record a cover took from it (pf.lx, rebuildAutoInvoice's lasting warning) whose price the accountant cleared
          (no price, no amount sent) is priced again from the units it holds now — exactly what the page shows; sent unchanged it keeps its stored money (P5) */
       const stale = j >= 0 && nil(l.price) && nil(l.amtFix) && (() => { const z = oL[j], on = N || [], U1 = LP[k] || {}, hl = getLineHolderId(me, z, j), X = on.filter(n => U1[n] && (getReplacedUnit(U1[n]) || {}).h === hl);
         return X.length > 0 && on.every(n => U1[n]) && on.reduce((t, n) => t + (X.includes(n) ? Number(getReplacedUnit(U1[n]).a) || 0 : Number(U1[n].amt) || 0), 0) === Number(z.amt); })();

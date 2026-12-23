@@ -1,4 +1,4 @@
-/* ---- prosthesis stages + lab orders ---- */
+/* the prosthesis stage of a patient: setting it by hand and saving it */
 /* writes the new stage; «تحویل» also closes the lab orders and plans the recall and the one-week call */
 async function saveProsStage(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };

@@ -1,4 +1,5 @@
-/* fa1 C: accountant vouchers on the cash account are cash of the box too (not the vouchers syncVouchers writes from the pays / exp / refunds rows or from the close itself, not the opening balance).
+/* the cash box: its count per day, closing a day, and carrying a change to the closed days after it */
+/* accountant vouchers on the cash account are cash of the box too (not the vouchers syncVouchers writes from the pays / exp / refunds rows or from the close itself, not the opening balance).
    fa1 K: x = 1 a transfer out of the box (to the bank…), x = 2 a transfer into the box, 0 any other voucher; days from..to (both included) */
 async function cashAccs(db, cashA, from, to) {
   return (await db.prepare(`SELECT d.no, d.desc, SUM(l.dr) dr, SUM(l.cr) cr, CASE WHEN d.src='xfer' AND SUM(l.cr)>SUM(l.dr) THEN 1 WHEN d.src='xfer' AND SUM(l.dr)>SUM(l.cr) THEN 2 ELSE 0 END x FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND l.day>=? AND l.day<=? AND COALESCE(d.src,'')<>'open' AND NOT (COALESCE(d.by,'')='خودکار' AND COALESCE(d.src,'') IN ('pay','exp','rfd','cash')) GROUP BY d.id ORDER BY d.no`).bind(cashA, from, to).all()).results;
@@ -48,16 +49,16 @@ async function countJointChequesOnce(db, req, r) {
     const x = await db.prepare(`SELECT COUNT(*) n, COUNT(DISTINCT grp) g FROM pays WHERE kind='chq' AND st<>'del' AND grp<>'' AND at>=? AND at<?`).bind(getTehranDayStartIso(day), getTehranDayStartIso(addDays(1, day))).first();
     if (x && x.n > x.g) r.chqN -= (x.n - x.g); } } catch (e) { console.error('rcm1 cashDay', e && e.message); }
 }
-/* cashClose — one definition with the patch layers pros2 (the base) and M7 (finance/078: the counted amount is checked first) */
+/* closes the cash day; the counted amount is checked first */
 async function cashClose(db, req, role) {
-  { const e = getAmountError(req.counted, 'شمارش صندوق'); if (e) return { ok: false, error: e }; } /* M7 */
+  { const e = getAmountError(req.counted, 'شمارش صندوق'); if (e) return { ok: false, error: e }; }
   /* rev4: the entered opening is digits only (no "-500000" read as 500000, no "1e6" read as 16) and at most 1e13 */
   if (req.opening != null && String(req.opening).trim() !== '') { const e = getAmountError(req.opening, 'موجودی اول روز');
     if (e || parseInt(toEnglishDigits(req.opening).replace(/[^\d]/g, ''), 10) > 1e13) return { ok: false, badOpening: true, error: e || 'مبلغ «موجودی اول روز» درست نیست؛ ' + INVALID_AMOUNT_ERROR }; }
   { const day0 = isDay(req.day) ? req.day : tehranDay(), set = await readAccountingSettings(db); if (set.lockDay && day0 <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
     if (role !== 'accountant' && await db.prepare('SELECT day FROM cash WHERE day=?').bind(day0).first()) return { ok: false, error: 'صندوق این روز قبلاً بسته شده است؛ بستن دوباره فقط با حسابدار ممکن است.' }; }
   const c = await cashDay(db, req), counted = Math.max(0, parseInt(toEnglishDigits(req.counted).replace(/[^\d]/g, ''), 10) || 0);
-  /* fa1 K: with the carry-over a transfer to the bank no longer pushes the expected cash below zero. Below zero is an impossible box (a count cannot be negative, so
+  /* with the carry-over a transfer to the bank does not push the expected cash below zero. Below zero is an impossible box (a count cannot be negative, so
      the close would post a surplus that does not exist): with an earlier close the records take out more than the box held; with no earlier close (opening taken as 0)
      the box held older cash (e.g. an earlier day's cash taken to the bank today) — that earlier day is closed first with its own count, then this one. */
   /* the first close ever (no earlier close): the opening is not known from the records. Without an entered opening it is 0, which is right only for a box that held no
@@ -70,7 +71,7 @@ async function cashClose(db, req, role) {
   if (c.expected < 0) return { ok: false, error: c.first ? 'با این موجودی اول روز، طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. موجودی اول روز و ثبت‌های این روز را بررسی کنید.'
     : 'طبق ثبت‌ها از صندوق بیشتر از موجودی آن برداشته شده است (نقد مورد انتظار کمتر از صفر است)؛ صندوق بسته نمی‌شود. دریافت‌ها، هزینه‌ها، انتقال‌ها و سندهای صندوق را با حسابدار بررسی کنید.' };
   /* closing a day changes the opening of the next closed day after it (its counted cash stays: it was counted); only that day, since every later day starts from its own
-     close. Rows closed before fa1 K (no stored expected) are not rewritten (cashClose is the accountant's action only: ONLY in finance/049). */
+     close. Rows closed before fa1 K (no stored expected) are not rewritten (cashClose is the accountant's action only). */
   const cashA = (await readAccountingSettings(db)).cashAcc || '1101';
   const nx = await db.prepare(`SELECT * FROM cash WHERE day>? ORDER BY day LIMIT 1`).bind(c.day).first();
   let nxt = null;

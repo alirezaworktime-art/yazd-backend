@@ -1,4 +1,5 @@
-/* ---------- td1 (owner, 2026-12-14): accounting of the surgery days recorded before — every service to the doctor who did it (finance/044 splitUnitsByDoctor).
+/* recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) */
+/* ---------- owner, 2026-12-14: accounting of the surgery days recorded before — every service to the doctor who did it (splitUnitsByDoctor).
    rebuildAllAutoInvoices {op: 'dry' | 'run'} (manager): goes over every recorded (non-paper) surgery day; where the automatic invoice («خودکار») of that day has
    other doctors / quantities than the rebuilt suggestion, 'run' rebuilds it through rebuildAutoInvoice (prices of unchanged lines kept). A day that has an invoice
    made by hand is never changed: it is only counted, for the accountant. Answers counts only. ---------- */
@@ -6,7 +7,7 @@ async function rebuildAllAutoInvoices(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'این کار با مدیر است.' };
   const run = req.op === 'run', by = trimToLength(req.by, 60) || 'مدیر'; await initFinance(db); await initDayWorkTable(db);
   const { results } = await db.prepare("SELECT id FROM plans WHERE surg IS NOT NULL AND json_valid(surg) AND json_array_length(json_extract(surg,'$.sessions'))>0").all();
-  const key = L => (L || []).filter(l => l && Number(l.qty) > 0).map(l => [l.svc, l.payee || '', l.sp || '' /* td4 #8 */, Number(l.qty), l.price === undefined || l.price === null || l.price === '' ? (SP[l.svc] || 0) : Number(String(l.price).replace(/[^0-9]/g, ''))].join('|')) /* td1 #15: a count or plan-tariff change is a change too */.sort().join(';');
+  const key = L => (L || []).filter(l => l && Number(l.qty) > 0).map(l => [l.svc, l.payee || '', l.sp || '', Number(l.qty), l.price === undefined || l.price === null || l.price === '' ? (SP[l.svc] || 0) : Number(String(l.price).replace(/[^0-9]/g, ''))].join('|')) /* td1 #15: a count or plan-tariff change is a change too */.sort().join(';');
   const SP = Object.fromEntries(((await db.prepare('SELECT id, price FROM fin_svc').all()).results || []).map(x => [x.id, Number(x.price) || 0])); /* a line without a plan tariff = the list price */
   const out = { ok: true, plans: results.length, days: 0, same: 0, change: 0, human: 0, done: 0, failed: 0 };
   for (const { id } of results) { const o = await getRow(db, id); const sg = parseJsonOr(o && o.surg, null) || {};

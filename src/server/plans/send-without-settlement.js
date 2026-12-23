@@ -1,4 +1,5 @@
-/* ---- q9 (owner, 2026-11-10): reception may send a patient to surgery without the financial settlement, «با تأیید مدیریت», with a written note (logged like the consultant's / manager's allowance; the «وصول» task follows) ---- */
+/* surgery without the financial settlement, allowed with the manager's approval and a written note */
+/* ---- reception may send a patient to surgery without the financial settlement, «با تأیید مدیریت», with a written note (logged like the consultant's / manager's allowance; the «وصول» task follows) ---- */
 async function allowSurgeryWithoutSettlement(db, req, role) {
   if (role !== 'staff' && role !== 'manager' && role !== 'consultant') return { ok: false, error: 'این کار با منشی، مشاور یا مدیر است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -11,4 +12,3 @@ async function allowSurgeryWithoutSettlement(db, req, role) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(who, 60), role, 'q9Allow', 'fin', 'ارجاع به جراحی بدون تعیین تکلیف مالی (تأیید مدیریت)', trimToLength((short > 0 ? 'مانده ' + short + ' تومان — ' : '') + why, 300)), bumpQueueVersion(db)]);
   return { ok: true, short };
 }
-

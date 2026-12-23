@@ -1,4 +1,4 @@
-/* ===== p6: full accounting (double entry) — accountant role ===== */
+/* the first content of the accounting tables: accounts, services, payees, doctor fees, settings */
 const FIN_ACC = [
   ['1', 'دارایی‌ها', 'A', ''], ['11', 'دارایی‌های جاری', 'A', '1'],
   ['1101', 'صندوق', 'A', '11'], ['1102', 'تنخواه‌گردان', 'A', '11'], ['1103', 'بانک‌ها', 'A', '11'], ['1104', 'کارتخوان‌ها (در راه بانک)', 'A', '11'],

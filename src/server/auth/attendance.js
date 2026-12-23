@@ -1,4 +1,4 @@
-/* -- attendance (personal accounts only, from the clinic internet) -- */
+/* attendance (personal accounts only, from the clinic internet) */
 async function loadClinicNetworks(db) { return parseJsonOr(await kvGet(db, 'attIps'), []) || []; }
 async function getMyAttendance(db, req) {
   const ips = await loadClinicNetworks(db), mine = normalizeIpAddress(req._ip || ''), inside = !ips.length ? false : ips.some(x => x.k === mine);

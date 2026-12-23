@@ -1,3 +1,4 @@
+/* patients whose lab order is missing, and a delivery while a lab order is still open */
 /* prosthesis path: an approved test waits at «لابراتوار» for the next order and the clinic's earlier lab piece is closed; «سفارش لاب ثبت نشده» list;
    undo only the newest change of a patient; the «کار لابراتوار آماده» task closes on delivery; delivery with lab work still open asks first */
 const UNFINISHED_LAB_ORDER_SQL = "st IN ('new','recv','making','redo')";
@@ -6,7 +7,7 @@ async function listPatientsWithoutLabOrder(db) {
   const r = await db.prepare(`SELECT id, name, data, pros FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.stage')='lab' AND COALESCE(queue,'') NOT IN ('lost') AND id NOT IN (SELECT plan FROM labs WHERE ${UNFINISHED_LAB_ORDER_SQL} AND plan IS NOT NULL)`).all();
   return r.results.map(o => { const pr = parseJsonOr(o.pros, {}) || {}; return { id: o.id, name: o.name, phone: (((parseJsonOr(o.data, {}) || {}).h) || {}).phone || '', days: pr.at ? Math.floor((Date.now() - Date.parse(pr.at)) / 864e5) : 0, after: pr.after || '', redo: pr.after && pr.redo ? (pr.redo[pr.after] || 0) : 0, repair: pr.repair ? 1 : 0, type: getProsthesisType(pr) }; });
 }
-/* delivery while the lab is still making an order: ask first (the reply «F6LAB|n|…» opens a confirmation; «labAck» continues) */
+/* delivery while the lab is still making an order: ask first (the reply «F6LAB|n|…» opens a confirmation; «labAck» continues); asked by checkPaymentGate */
 async function askDeliveryWithOpenLabOrder(db, req) {
   const a = req.action; let plan = '';
   if (a === 'apptSet') { if (req.st !== 'done' || req.sms) return null; const ap = await db.prepare('SELECT plan, kind FROM appts WHERE id=?').bind(String(req.aid || '')).first(); if (!ap || ap.kind !== 'deliv' || !ap.plan) return null; plan = ap.plan; }
@@ -19,4 +20,3 @@ async function askDeliveryWithOpenLabOrder(db, req) {
   const nos = L.map(x => x.no ? '#' + x.no : '').filter(Boolean).join('، ');
   return { ok: false, error: 'F6LAB|' + L.length + '|' + (L.length > 1 ? L.length + ' سفارش لابراتوار' : 'سفارش لابراتوار') + (nos ? ' (' + nos + ')' : '') + ' این بیمار هنوز در دست ساخت است. با ثبت «تحویل شد» این سفارش‌ها بسته می‌شوند.' };
 }
-/* the «lab orders still open» question (askDeliveryWithOpenLabOrder, unless req.labAck) is asked in checkPaymentGate */

@@ -1,3 +1,4 @@
+/* what a plain lab employee sees and may do: only the orders referred to him, without money */
 /* the work list of a plain lab employee: only his own open orders, without money */
 function keepOwnLabOrders(req, r) {
   try { if (req.action === 'labList' && r && r.ok && Array.isArray(r.items) && isPlainLabEmployee(r.me)) { const id = r.me.id;
@@ -20,11 +21,8 @@ async function canAccessLabOrder(db, me, lid) { if (!lid) return false; if (awai
 function hideLabMoneyFields(d) { if (!d || typeof d !== 'object') return d; const o = {}; for (const k of Object.keys(d)) if (!/^(acct|acctName|pay|price|cost|inv|fac|plist|disc)/.test(k)) o[k] = d[k]; return o; }
 const hideMoneyLogEntries = L => (Array.isArray(L) ? L : []).filter(e => !/تومان|مبلغ|قیمت|فاکتور|صورت.?حساب|تعرفه/.test(JSON.stringify(e)));
 async function getPlainLabEmployee(db, req) { if (!req || req._role !== 'lab') return null; const me = await getLabActor(db, req); return isPlainLabEmployee(me) ? me : null; }
-/* steps: only on my orders; referring others stays with reception */
 
-/* the rest of the lab operations */
+/* the lab operations open to a plain employee besides the steps of his own orders. Referring others stays with reception; of the definitions he gets the
+   names only (runLabDefinitionsOp); starting, creating, searching patients, changing the order state and returns from the clinic are not for him when
+   called directly (req._m40in marks a call made from inside an allowed step operation; the dispatcher removes that mark from every incoming request) */
 const LAB_EMPLOYEE_OPS = { perf: 1, seen: 1 };
-
-/* definitions: names only (needed for department names and choosing the next person) — checked in runLabDefinitionsOp */
-/* starting, creating, searching patients, changing the order state, returns from the clinic: not for a plain employee when called directly
-   (req._m40in marks a call made from inside an allowed step operation; the dispatcher removes that mark from every incoming request) */

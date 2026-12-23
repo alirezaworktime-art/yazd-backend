@@ -1,4 +1,4 @@
-/* ---- generic money movements: payment, receipt, transfer, purchase, cheque issue, manual voucher ---- */
+/* money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher */
 async function recordMoneyMovement(db, req) {
   const x = req.m || {}, set = await readAccountingSettings(db), accs = await loadAccountMap(db), day = isDay(x.day) ? x.day : '', amt = parseNonNegativeAmount(x.amount), t = String(x.t || ''), desc = trimToLength(x.desc, 300);
   if (!day) return { ok: false, error: 'تاریخ را درست بنویسید.' };

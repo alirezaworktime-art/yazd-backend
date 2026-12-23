@@ -1,6 +1,7 @@
+/* the payments typed on an invoice form, and a form sent again with another payment */
 /* the payments typed on an invoice form, with their ids; then: the same form sent again with another payment (changed, taken out or voided meanwhile; pre = the start of this form's payment ids): the first one is already recorded, so nothing is saved and the person is told */
 function collectInvoiceFormPayments(x, by, payId) {
-  const L = []; (Array.isArray(x.pays) ? x.pays : []).slice(0, 20).forEach((p, i) => { const q = cleanPay(Object.assign({ part: 's' }, p, { by })); if (!q.part) q.part = 's'; /* fx3 */ if (!q.kind || !q.amount || (q.kind === 'chq' && !q.due)) return; L.push(Object.assign(q, { id: payId(i) })); });
+  const L = []; (Array.isArray(x.pays) ? x.pays : []).slice(0, 20).forEach((p, i) => { const q = cleanPay(Object.assign({ part: 's' }, p, { by })); if (!q.part) q.part = 's'; if (!q.kind || !q.amount || (q.kind === 'chq' && !q.due)) return; L.push(Object.assign(q, { id: payId(i) })); });
   return L;
 }
 async function findResentInvoicePaymentConflict(db, L, pre, all) {

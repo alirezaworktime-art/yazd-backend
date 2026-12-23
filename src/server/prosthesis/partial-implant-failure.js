@@ -1,3 +1,4 @@
+/* the failure of some abutments: recording it, the re-implant booking and the removal visit */
 /* takes the given teeth out of a failure: the copy that holds them, or null when they are all its teeth */
 function splitTeethFromFailure(f, teeth) {
   const out = (f.teeth || []).filter(k => teeth.includes(k)), rest = (f.teeth || []).filter(k => !teeth.includes(k)); if (!rest.length) return null;

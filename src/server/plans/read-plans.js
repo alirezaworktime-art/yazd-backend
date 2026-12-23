@@ -1,3 +1,4 @@
+/* reading plans: the row of a plan, the plan list, one plan for a role or for the PDF */
 const PLAN_COLUMNS = ['id', 'name', 'nid', 'status', 'jalali', 'total', 'emailStatus', 'emailError', 'emailTo', 'emailedAt',
   'fileId', 'fileName', 'edits', 'createdAt', 'updatedAt', 'data', 'queue', 'queuedAt', 'doneAt', 'consultAt', 'doneDay',
   'surg', 'surgN', 'surgAt', 'settle'];
@@ -9,7 +10,7 @@ function putRow(db, o) {
 async function listPlans(db, role) {
   /* perf2 */ const k0 = ((await kvGet(db, 'qver')) || '') + '|' + JSON.stringify(await db.prepare('SELECT COUNT(*) n, MAX(updatedAt) u FROM plans').first());
   if (!(PLAN_LIST_CACHE.r && PLAN_LIST_CACHE.k === k0 && Date.now() - PLAN_LIST_CACHE.t < 30000)) PLAN_LIST_CACHE = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${PLAN_COLUMNS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans WHERE typeof(id)<>'' ORDER BY +updatedAt DESC, rowid DESC`).all()).results };
-  const results = PLAN_LIST_CACHE.r.map(r => Object.assign({}, r)); /* fx1 */
+  const results = PLAN_LIST_CACHE.r.map(r => Object.assign({}, r));
   if (role === 'surgery') results.forEach(r => { r.total = 0; });
   if (role === 'manager') results.forEach(r => { r.nid = ''; });
   return { ok: true, items: results };
@@ -28,7 +29,7 @@ async function getPlanForRole(db, id, role) {
   if (r.ok && role === 'surgery') { r.pays = []; r.refunds = []; r.tok = ''; r.sign = ''; r.fprint = ''; r.fprintF = ''; r.link = false; r.total = 0; }
   if (r.ok && role === 'doctor') { r.pays = []; r.refunds = []; r.tok = ''; r.link = false; }
   if (r.ok && (role === 'surgery' || role === 'doctor') && r.data) r.data = hideMoney(r.data, role);
-  if (r.ok && (role === 'surgery' || role === 'doctor') && r.data && r.data.arc && Array.isArray(r.data.arc.visits)) r.data.arc.visits = r.data.arc.visits.map(v => Object.assign({}, v, { cost: 0, paid: 0 })); /* fx2 */
+  if (r.ok && (role === 'surgery' || role === 'doctor') && r.data && r.data.arc && Array.isArray(r.data.arc.visits)) r.data.arc.visits = r.data.arc.visits.map(v => Object.assign({}, v, { cost: 0, paid: 0 }));
   if (r.ok && role === 'manager') { if (r.data && r.data.h) { r.data.h.phone = ''; r.data.h.nid = ''; } (r.appts || []).forEach(a => { a.phone = ''; }); r.tok = ''; r.link = false; }
   return addFileRecorders(db, r);
 }
@@ -40,7 +41,7 @@ async function readPlanDetails(db, id) {
     db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE plan=? ORDER BY day, time`).bind(o.id)]);
   const fl = await db.prepare('SELECT id, kind, name, mime, size, thumb, note, at, by FROM files WHERE plan=? AND del=0 ORDER BY at').bind(o.id).all();
   const rf = await db.prepare('SELECT * FROM refunds WHERE plan=? ORDER BY at').bind(o.id).all();
-  await initNotesTable(db); const fxn = await listPlanNotes(db, o.id), fxs = getDefaultNoteStage(o, t.results); /* fx1 */
+  await initNotesTable(db); const fxn = await listPlanNotes(db, o.id), fxs = getDefaultNoteStage(o, t.results);
   return { ok: true, id: o.id, notes: fxn, ntStage: fxs, refunds: rf.results, data: parseJsonOr(o.data, {}), status: o.status, jalali: o.jalali, emailStatus: o.emailStatus, emailError: o.emailError, pdfName: o.fileName, edits: Number(o.edits) || 0,
     surg: parseJsonOr(o.surg, null), surgN: Number(o.surgN) || 0, settle: o.settle || '', queue: o.queue || '', photo: o.photo || '',
     createdAt: o.createdAt || '', updatedAt: o.updatedAt || '', queuedAt: o.queuedAt || '', surgAt: o.surgAt || '', doneAt: o.doneAt || '', total: Number(o.total) || 0, files: fl.results, tasks: t.results,

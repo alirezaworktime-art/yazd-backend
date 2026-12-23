@@ -1,3 +1,4 @@
+/* the tables of accounting, made once per server start */
 let TEMPORARY_SERVICES_READY = false;
 /* the finance tables and their first content, then the two services of the temporary prosthesis; each once per process */
 async function setUpFinanceTables(db) {

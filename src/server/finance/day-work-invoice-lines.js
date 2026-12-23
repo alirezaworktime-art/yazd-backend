@@ -1,3 +1,4 @@
+/* invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics */
 /* fa1 N: the prosthesis-log rows a paper file's form writes (entry / edit: «the next stage is X», not work done that day) — never invoice lines */
 const PAPER_FILE_LOG_NOTE = /^(ورود از پرونده‌ی کاغذی|ویرایش پرونده‌ی کاغذی|پرونده‌ی کاغذی؛)/;
 /* audit2: a note-only «سایر» prosthesis session and a partial crown delivery (recordPartialDelivery) are logged at the current stage but are never a billable step */
@@ -50,8 +51,8 @@ async function suggestDayWorkLines(db, req) {
       out.push(Object.assign({ svc: x ? x.id : '', name: x ? x.name : nm, qty: 1, payee: surgeon ? surgeon.id : '', ...(pp === '' ? {} : { price: pp, tp: 1 }), ...(lb ? { lg: 1 } : {}), fee0: rs === 'new' ? 0 : 1, wkb: sk, wkp: wkP(ses.by), why: IMPLANT_RESULT_LABELS[rs] + ' | ' + [m && m.b, m && m.sys].filter(Boolean).join(' ') + ' | ' + formatFixtureSize(m) + ' | دندان ' + k + (lb ? ' | لانگ · ' + lb.kind : '') }, M1D ? { wkc: normalizeName(nm), wkf: x0 ? '' : normalizeName('هزینه جراحی کره ای') } : {})); });
     if (LX.rest > 0) { add(MISC_SERVICE, 1, surgeon, 'مانده‌ی مبلغ جراحی All on X | لانگ · مانده‌ی مبلغ', sk + '.lg', ses.by, LX.rest); const e = out.find(l => l.wkb === sk + '.lg'); if (e) Object.assign(e, { fee0: 1, lg: 1 }); } /* no doctor share: every implant has its own */
     const S = ses.s || {}, cnt = k => { /* ord1 */ const x = S[k]; if (!x) return 0; const n = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length, jc = x.jc || {}; return n + (parseInt(toEnglishDigits(jc.U), 10) || 0) + (parseInt(toEnglishDigits(jc.L), 10) || 0) + (parseInt(toEnglishDigits(x.cnt), 10) || 0); };
-    /* td1 (owner, 2026-12-14) + audit2 money: each doctor's share of a section is its own work — the surgeon's share keeps the session key (as before),
-       another doctor's gets the session key + .x<his name> (as the extraction lines, finance/024); wkp = the name the payee was found by */
+    /* td1 (owner, 2026-12-14) + audit2 money: each doctor's share of a section is its own work — the surgeon's share keeps the session key,
+       another doctor's gets the session key + .x<his name> (as the extraction lines); wkp = the name the payee was found by */
     const kbOf = w => !M1D || !w || !surgeon || w.id === surgeon.id ? sk : sk + '.x' + hashText(normalizeName(w.name)), wpOf = w => !w || !surgeon || w.id === surgeon.id ? ses.by : w.name;
     const G2 = getGbrTotalsByDoctor(ses); /* td2: the session's GBR / GBR* totals split per doctor (no teeth); each doctor's units are his work, the starred ones «GBR ستاره‌دار» */
     if (G2) { G2.by.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr')); }); G2.sby.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add(STARRED_GBR_SERVICE, q, w, 'GBR ستاره‌دار', kbOf(w), wpOf(w), TP('gbr')); }); }
@@ -64,7 +65,7 @@ async function suggestDayWorkLines(db, req) {
     { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
       for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); splitUnitsByDoctor(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w) + (M1D ? '.k' + kd : ''), wpOf(w), TP('surg', kd))); } /* merge review: each kind its own work (a canine never takes a wisdom tooth's recorded unit) */
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); splitUnitsByDoctor(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
-    if (Number(ses.hl) > 0) add(HEALING_DEPOSIT_SERVICE, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh') || parseTariffAmount((((s || {}).prices || {}).io_heal || {}).price) || ''); /* td2: no plan tariff → the settings «هیلینگ · هر واحد» */ /* td1 #16: the healings closed, clinic income, refunded on return (surgery/196); audit2: the session's own work */
+    if (Number(ses.hl) > 0) add(HEALING_DEPOSIT_SERVICE, Math.round(Number(ses.hl)), null, 'هیلینگ امانی (فقط پایه)', sk, ses.by, TP('imp', 'ioh') || parseTariffAmount((((s || {}).prices || {}).io_heal || {}).price) || ''); /* td2: no plan tariff → the settings «هیلینگ · هر واحد» */ /* td1 #16: the healings closed, clinic income, refunded on return; audit2: the session's own work */
     /* td3 (owner, 2026-12-20): uncovery — one for every implant unit placed in the session (implants, All on X and overdenture bases, as the patient's
        cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff: the service
        list price (td1 #15, as every service without a plan tariff). */
@@ -76,7 +77,7 @@ async function suggestDayWorkLines(db, req) {
   }
   /* td4 #8: the doctor who uncovered gets his uncovery share on that day; the patient paid the uncovery with the surgery (clinic income), so this line
      has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). td4 review: read ONLY from the uncovery-share record
-     of this day (one per base and life, finance/surgeon-day-fees.js) */
+     of this day (one per base and life, surgery/uncovery-share-records.js) */
   { const G = new Map(), R = await loadUncoverShareRecords(db, o.id, day), L = listImplantLives(sg);
     for (const r of R.sort((a, b) => a.tooth < b.tooth ? -1 : a.tooth > b.tooth ? 1 : 0)) { const x = L.find(z => z.k === r.tooth && z.life === r.life); if (!x) continue;
       const rh = reimplantTeeth(x.ses).includes(r.tooth) ? 1 : 0, by = String(r.by || ''), g = rh + '|' + by; /* a re-implanted base: the half service's share (td3 #15) */
@@ -85,7 +86,7 @@ async function suggestDayWorkLines(db, req) {
       out.push(Object.assign({ svc: xu ? xu.id : '', name: xu ? xu.name : nm, qty: K.length, payee: w ? w.id : '', price: 0, amtFix: 0, shOnly: 1,
         why: 'سهم آنکاوری دندان ' + K.join('، ') + (rh ? ' · کاشت مجدد' : '') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + hashText(day + '|' + normalizeName(by) + (rh ? '|rh' : '')), wkp: wkP(by) }, M1D ? { wkc: normalizeName(nm) } : {})); }); }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
-     it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines (surgery/024),
+     it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines ,
      an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */
   const prReal = !!(pr && Array.isArray(pr.sess) && pr.sess.some(z => z && z.work && z.work !== 'other' && tehranDay(z.at) === day)) || (pr && day < await getWorkLinkStartDay(db)); /* audit2 M1 review: a day before this release keeps its old lines */
   if (prReal && Array.isArray(pr.log)) { const F4 = await getClinicIncomeRuleStart(db) /* td4: an older step keeps its old payee (prosthesisDoctorOf) */, map = pr.map || {}, na = Object.values(map).filter(v => v === 'a').length || 1, np = Object.values(map).filter(v => v === 'p').length;

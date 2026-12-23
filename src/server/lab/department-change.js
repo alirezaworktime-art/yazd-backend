@@ -1,4 +1,4 @@
-/* ---- department change of an accepted / waiting step ---- */
+/* moving an accepted / waiting step of a lab order to another department */
 async function changeLabStepDepartment(db, req, me, sup) {
   if (!sup && !me.recep) return { ok: false, error: 'تغییر دپارتمان با حساب سرپرست یا پذیرش لابراتوار است.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };

@@ -1,4 +1,4 @@
-/* ---- payroll ---- */
+/* payroll: the list of a month, one payslip, saving it */
 async function getPayroll(db, req) {
   const set = await readAccountingSettings(db), month = String(req.month || '');
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'ماه نامعتبر' };

@@ -1,3 +1,4 @@
+/* the prosthesis actions themselves (repair, failure, pause, resume, stop, test results) with undo */
 // open prosthesis tasks to suspend (pause) or close (failure)
 const listOpenProsthesisTasks = (db, plan) => db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND (kind IN ('impr','uncover','labready','repair') OR (kind='reno' AND info IN ('impr','tryin','rabt','deliv','rscr','rpr','rmv','uncover')))`).bind(plan).all();
 const listFutureProsthesisAppointments = (db, plan) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','uncover','rmv')`).bind(plan, tehranDay()).all();

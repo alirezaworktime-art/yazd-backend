@@ -1,10 +1,11 @@
-/* perf1: FNV-1a hash of a role's queue */
+/* the cartable of each role: its lists, its cache and the hash that says whether it changed */
+/* FNV-1a hash of a role's queue */
 const hashQueueText = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + t.length.toString(36); };
 /* the queue of a cartable. The «same» answer skips every part after the two background updates; the parts that follow the cached list run on every full answer.
    The version carries the Tehran day: the lists are the day's, so the first poll after midnight is never «same». */
 async function getCartableQueue(db, ver, role) {
-  try { await processMissedSameDaySurgeries(db); } catch (e) { console.error('fx7a tick', e && e.message); } /* fix7a */
-  try { await addMissingReconfirmTasks(db); } catch (e) { console.error('a2 reconf', e && e.message); } /* audit2 #33 */
+  try { await processMissedSameDaySurgeries(db); } catch (e) { console.error('fx7a tick', e && e.message); }
+  try { await addMissingReconfirmTasks(db); } catch (e) { console.error('a2 reconf', e && e.message); }
   const td = tehranDay(), v = ((await kvGet(db, 'qver')) || '0') + '.' + td, sv = (await kvGet(db, 'sver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v, sv };
   const ck = role + '|' + v, hit = QUEUE_CACHE.get(ck);
@@ -113,7 +114,7 @@ async function readCartableQueue(db, v, sv, role, td) {
     extra.prosDec = await listUndecidedProsthesisPatients(db, td);
   }
   if (role === 'staff') {
-    try { extra.fnext = await getNextFileNumber(db); } catch (e) { extra.fnext = ''; } /* fx1 */
+    try { extra.fnext = await getNextFileNumber(db); } catch (e) { extra.fnext = ''; }
     extra.past = (await db.prepare(`SELECT ${APPT_COLS} FROM appts WHERE st='set' AND day<? AND day>=? AND time<>'' ORDER BY day, time`).bind(td, addDays(-30)).all()).results;
     extra.pidle = await listIdleProsthesisPatients(db, td);
     extra.labLate = (await db.prepare(`SELECT l.id, l.plan, l.name, l.st, l.due FROM labs l LEFT JOIN plans p ON p.id=l.plan WHERE l.st IN ('new','recv','making','redo') AND l.due<>'' AND l.due<? AND NOT (p.pros IS NOT NULL AND json_valid(p.pros) AND COALESCE(json_extract(p.pros,'$.stage'),'') IN ('pause','fail')) ORDER BY l.due`).bind(td).all()).results;
@@ -145,7 +146,7 @@ async function hideClosedFilesFromQueue(db, r) {
         if (CLOSED_FILE_KEPT_LISTS[k] || (k === 'tasks' && isMoneyTask(x.kind, PS.has(x.plan) ? 'pending' : ''))) { x.m54cl = 1; return true; } return false; }); } } } } catch (e) { console.error('m54a closed', e && e.message); }
 }
 /* owner, 2026-11-18: patients whose surgery cost difference waits for settlement belong to reception's cartable, not the consultant's:
-   the consultant's queue no longer carries them (unless the patient is in the consultant's own queue for a plan). Reception already has the list
+   the consultant's queue does not carry them (unless the patient is in the consultant's own queue for a plan). Reception already has the list
    «تسویه‌ی اختلاف جراحی» and the full settlement form. */
 function leaveSettlementsToReception(r, role) {
   try { if (role === 'consultant' && r && r.ok && Array.isArray(r.items)) r.items = r.items.filter(x => !(x && x.settle === 'pending' && x.queue !== 'consult' && x.queue !== 'consulting')); } catch (e) { console.error('m54b', e && e.message); }

@@ -1,4 +1,4 @@
-/* ===== p5: online intake, post-op/prescription templates, win-back, attendance, performance, simple accounting ===== */
+/* the online intake form: its link, what the patient sends, using it for an admission or deleting it */
 /* ---- fix5: separate counter for the public intake form ---- */
 const getIntakeAttemptKey = ip => 'failik:' + normalizeIpAddress(ip) + ':' + Math.floor(Date.now() / 9e5);
 async function isIntakeLimitReached(db, ip) { return (Number(await kvGet(db, getIntakeAttemptKey(ip))) || 0) >= 20; }

@@ -3,8 +3,8 @@ async function answerRequest(db, req) {
   await initDatabase(db);
   if (req.action === 'backup') {
     const bip = trimToLength(req._ip, 60) || 'x'; if (await isBackupAccessBlocked(db, bip)) return { ok: false, error: 'auth' }; if (typeof BACKUP_HASH === 'undefined' || !BACKUP_HASH || (await hashSha256Hex('ipk-bk|' + String(req.key || ''))) !== BACKUP_HASH) { await recordBackupFailure(db, bip); await new Promise(r => setTimeout(r, 600)); return { ok: false, error: 'auth' }; }
-    if (req.part === 'fchunk') { await initBackupSchema(db); const C = await readBackupFileChunks(db, trimToLength(req.after, 120), Math.min(BACKUP_FILE_BYTES_LIMIT, Math.max(1e6, Number(req.max) || 20e6))); return { ok: true, at: nowIso(), part: 'fchunk', tables: { lab_fchunk: C.rows }, next: C.next }; } /* audit2 #9 */
-    if (req.part === 'trash') { await initBackupSchema(db); const C = await readBackupTrashRows(db, trimToLength(req.after, 120), Math.min(BACKUP_FILE_BYTES_LIMIT, Math.max(1e6, Number(req.max) || 20e6))); return { ok: true, at: nowIso(), part: 'trash', tables: { m33_trash: C.rows }, next: C.next }; } /* audit2 #9 */
+    if (req.part === 'fchunk') { await initBackupSchema(db); const C = await readBackupFileChunks(db, trimToLength(req.after, 120), Math.min(BACKUP_FILE_BYTES_LIMIT, Math.max(1e6, Number(req.max) || 20e6))); return { ok: true, at: nowIso(), part: 'fchunk', tables: { lab_fchunk: C.rows }, next: C.next }; }
+    if (req.part === 'trash') { await initBackupSchema(db); const C = await readBackupTrashRows(db, trimToLength(req.after, 120), Math.min(BACKUP_FILE_BYTES_LIMIT, Math.max(1e6, Number(req.max) || 20e6))); return { ok: true, at: nowIso(), part: 'trash', tables: { m33_trash: C.rows }, next: C.next }; }
     return req.part === 'files' ? backupFilesPart(db, req) : backupAll(db);
   }
   if (req.action === 'patient') return patientView(db, req);
@@ -20,7 +20,7 @@ async function answerRequest(db, req) {
     if ((AUTH_PEND.get(ik) || 0) >= 20 || await failChk(db, ip)) return { ok: false, error: 'تلاش ناموفق زیاد بود؛ ۱۵ دقیقه بعد دوباره امتحان کنید.' };
     AUTH_PEND.set(ik, (AUTH_PEND.get(ik) || 0) + 1);
     try {
-      const g8 = PASSWORD_CACHE_GENERATION; /* sec8 AR3 */
+      const g8 = PASSWORD_CACHE_GENERATION;
       { const L7 = await findLoginByPassword(db, pw0); role = L7.role; user = L7.user; }
       if (!role) { const gl = await failGlob(db, ip); await failAdd(db, ip); await new Promise(r => setTimeout(r, gl ? 2000 : 600)); return { ok: false, error: 'auth' }; }
       if (PASSWORD_CACHE_GENERATION === g8) { if (PASSWORD_CACHE.size > 50) PASSWORD_CACHE.clear(); PASSWORD_CACHE.set(pw0, { role, user }); }
@@ -45,14 +45,14 @@ async function answerRequest(db, req) {
   if ((req.action === 'invGet') && !INV_READ[role]) return { ok: false, error: 'دسترسی به انبار ندارید.' };
   if ((req.action === 'invMove' || req.action === 'invItem') && role !== 'inventory') return { ok: false, error: 'ثبت ورود و خروج انبار فقط با ورود انباردار ممکن است.' };
   { const a6 = await routeEarlyActions(db, req, role); if (a6) return a6; } /* arc6 */
-  req._r5 = role; if (PAYMENT_GATED_ACTIONS[req.action]) { const g = await checkPaymentGate(db, req, role); if (g) return g; } /* fx4 */
+  req._r5 = role; if (PAYMENT_GATED_ACTIONS[req.action]) { const g = await checkPaymentGate(db, req, role); if (g) return g; }
   switch (req.action) {
     case 'ping': { const noQ = role === 'inventory' || role === 'lab' || role === 'accountant';
       const [s, q] = await Promise.all([readSettings(db), noQ ? { ok: true, ver: '0', items: [] } : getCartableQueue(db, '', role).then(r => finishMoneyInAnswer(db, r, 'queue', role)).then(r => queueReply(r))]); /* the same answer as «queue» */
       if (role === 'inventory' || role === 'surgery' || role === 'lab') { s.prices = {}; } if (role === 'lab' || role === 'inventory') { s.recep = []; s.consent = ''; s.recipient = ''; s.docs = []; s.assts = []; s.surgeon = ''; if (role === 'lab') s.catalog = []; } return { ok: true, role, user: req._user ? req._user.name : '', settings: s, sender: (role === 'doctor' || role === 'consultant' || role === 'staff') ? SENDER : '', queue: q }; }
     case 'invGet': return getInventory(db, req.ver, role);
     case 'invFin': return runStorekeeperFinanceOp(db, req, role);
-    case 'invCat': return runInventoryCatalogOp(db, req, role); /* fix6b A7 */
+    case 'invCat': return runInventoryCatalogOp(db, req, role);
     case 'invReport': return getInventoryReport(db, req, role);
     case 'mgrReport': return getManagementReport(db, req);
     case 'invRecv': return runOncePerSendId(db, req.sendId, () => recordStockReceipt(db, req), 'invRecv');
@@ -63,7 +63,7 @@ async function answerRequest(db, req) {
     case 'invMove': return runOncePerSendId(db, req.sendId, () => recordStockMove(db, req), 'invMove');
     case 'inv3': return INVENTORY_READ_OPS[String(req.op || 'list')] ? runConsignmentAndAssetOp(db, req, role) : runOncePerSendId(db, req.sendId, () => runConsignmentAndAssetOp(db, req, role), 'inv3');
     case 'invItem': return updateStockItem(db, req);
-    case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await backfillPaperFileStock(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } await backfillPaperFileShares(db); /* fa1 E: once after the release (reports/143); never throws */ } return listPlans(db, role); }
+    case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await backfillPaperFileStock(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } await backfillPaperFileShares(db); /* fa1 E: once after the release; never throws */ } return listPlans(db, role); }
     case 'get': return finishMoneyInAnswer(db, await getPlanForRole(db, req.id, role), 'get', role);
     case 'pdfFull': return finishMoneyInAnswer(db, await getPlanForFullPdf(db, req.id, role), 'pdfFull', role);
     case 'queue': return queueReply(await finishMoneyInAnswer(db, await getCartableQueue(db, req.ver, role), 'queue', role), typeof req.qhash === 'string' ? req.qhash : '');
@@ -82,7 +82,7 @@ async function answerRequest(db, req) {
     case 'fxArc': { if (req.id) { const c = await checkPaperFileMoneyEdit(db, req, role); if (c && c.error) return { ok: false, error: c.error }; req._arcSame = !!(c && !c.changed); const r = await saveOldFormatPaperFileWithStock(db, req, role); if (r && r.ok && c && c.changed) r.money = c.txt; return r; } return runOncePerSendId(db, req.sendId, () => saveOldFormatPaperFileWithStock(db, req, role), 'fxArc'); }
     case 'settings': return req.settings && typeof req.settings === 'object' && role !== 'doctor' ? setSettings(db, req.settings, role) /* fx3: the manager edits the settings too */ : { ok: true, settings: await readSettings(db) };
     case 'toSurgery': return toSurgery(db, req.id);
-    case 'taskDone': if (role === 'surgery' || role === 'doctor') { /* fix6b A5 */ const tk = await db.prepare('SELECT kind FROM tasks WHERE id=?').bind(String(req.id || '')).first(); if (!tk || !['numb', 'week', 'suture', 'uncover'].includes(tk.kind)) return { ok: false, error: role === 'doctor' ? 'این کار با پذیرش یا مشاور است؛ با ورود پزشک طرح درمان بسته نمی‌شود.' : 'این کار با ورود دستیار جراحی ممکن نیست.' }; } return taskDone(db, req);
+    case 'taskDone': if (role === 'surgery' || role === 'doctor') { const tk = await db.prepare('SELECT kind FROM tasks WHERE id=?').bind(String(req.id || '')).first(); if (!tk || !['numb', 'week', 'suture', 'uncover'].includes(tk.kind)) return { ok: false, error: role === 'doctor' ? 'این کار با پذیرش یا مشاور است؛ با ورود پزشک طرح درمان بسته نمی‌شود.' : 'این کار با ورود دستیار جراحی ممکن نیست.' }; } return taskDone(db, req);
     case 'setPhoto': if (role !== 'consultant' && role !== 'doctor') return { ok: false, error: 'فقط مشاور عکس بیمار را ثبت می‌کند.' }; return setPhoto(db, req);
     case 'surgSave': { const r = await runOncePerSendId(db, req.sendId, () => surgSave(db, req), 'surgSave'); if (r && r.ok) await rebuildAutoInvoice(db, String(req.id || ''), tehranDay(req.session && req.session.at), req.by);
       if (r && r.ok && r[SURGERY_COST_RESULT] && r[SURGERY_COST_RESULT].cd) { const w = await cashDiscountInvoices(db, String(req.id || ''), trimToLength(req.by, 60), req._role || ''); if (w) r.warn = w; } /* the surgery goes on after a stop: the discount given is back */ return r; }

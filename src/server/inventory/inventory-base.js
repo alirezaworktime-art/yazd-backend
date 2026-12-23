@@ -1,4 +1,4 @@
-/* ---- inventory ---- */
+/* stock items: names and sizes, checking, finding or making an item, editing it */
 const normalizeText = v => toEnglishDigits(v).trim().replace(/\s+/g, ' ').toLowerCase();
 const normalizeSize = v => { const t = toEnglishDigits(v).trim().replace(/[\/٫,]/g, '.'); const f = parseFloat(t); return isFinite(f) && /^[\d.]+$/.test(t) ? String(f) : normalizeText(t).replace(/[×*]/g, 'x').replace(/\s/g, ''); };
 const STOCK_ITEM_KINDS = ['fix', 'heal', 'cover', 'other'];

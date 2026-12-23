@@ -1,3 +1,4 @@
+/* lab office: the ledger of an account, all account balances and the lab reports */
 async function getLabAccountLedger(db, req) {
   const acct = String(req.acct || ''), from = isDay(req.from) ? req.from : '', to = isDay(req.to) ? req.to : '';
   const a = await db.prepare('SELECT * FROM lab_acct WHERE id=?').bind(acct).first(); if (!a) return { ok: false, error: 'طرف حساب را انتخاب کنید.' };

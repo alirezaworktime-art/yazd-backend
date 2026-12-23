@@ -1,3 +1,4 @@
+/* the lab receives an order and builds its steps */
 async function prepareLabStepRows(db, l, proc, defs, fromIdx, designer) {
   const ops = []; let steps = await listLabSteps(db, l.id);
   if (fromIdx >= 0 && steps.length) {
@@ -10,7 +11,7 @@ async function prepareLabStepRows(db, l, proc, defs, fromIdx, designer) {
   }
   return ops;
 }
-/* startLabOrder: the lab receives an order and builds its steps. The box must be in the list; an order with parts starts by startMultiPartLabOrder; a full start moves
+/* the lab receives an order and builds its steps. The box must be in the list; an order with parts starts by startMultiPartLabOrder; a full start moves
    data.parts to data.partsOld. After it: the «نظارت» events, then the work type is remembered for the order's stage (errors there are swallowed). */
 async function startLabOrder(db, req) {
   if (req && !req._m40in) { const emp = await getPlainLabEmployee(db, req); if (emp && !(await canAcceptNewLabOrder(db, emp, req.lid))) return LAB_SECTION_DENIED; } /* a plain lab employee starts only a new order he may accept; _m40in: called from inside an allowed step */
@@ -77,7 +78,7 @@ async function initScrewResinProcess(db) {
 /* startLabOrderWithDefaultWork: with no work type chosen, the one remembered for the order's stage is used (an error there is ignored), else the «رزین پیچ‌شونده» process */
 async function startLabOrderWithDefaultWork(db, req) {
   if (req && !req._m40in) { const emp = await getPlainLabEmployee(db, req); if (emp && !(await canAcceptNewLabOrder(db, emp, req.lid))) return LAB_SECTION_DENIED; } /* a plain lab employee starts only a new order he may accept; _m40in: called from inside an allowed step */
-  try { const fromSet = req.from !== undefined && req.from !== '' && req.from !== null; /* m36 */
+  try { const fromSet = req.from !== undefined && req.from !== '' && req.from !== null;
     if (!req.wt && !req.proc && !fromSet && !(Array.isArray(req.parts) && req.parts.length)) { const l = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), f = l ? (parseJsonOr(l.data, {}) || {}).for : '', m = parseJsonOr(await kvGet(db, 'm36:stwt'), {}) || {};
       if (f && m[f]) { await initLabWorkflowTables(db); const w = (await getLabDefinitions(db)).wts.find(x => x.id === Number(m[f]) && x.active); if (w) req = Object.assign({}, req, { wt: w.id }); } } } catch (e) { }
   await initScrewResinProcess(db);

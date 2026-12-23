@@ -1,4 +1,4 @@
-/* ---- patient images and documents (radiographs, photos, PDFs) ---- */
+/* images and documents of a patient (radiographs, photos, PDFs) */
 const FILE_KINDS = ['opg', 'cbct', 'pre', 'post', 'intra', 'doc', 'other'], FILE_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 async function fileAdd(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };

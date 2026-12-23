@@ -1,3 +1,4 @@
+/* the implants of a paper file are taken from the stock, and edits take or return only the difference */
 /* ---- a17 (owner 2026-11-10): paper-file (archive) implants consume stock — every implant line of a paper file takes one fixture out of inventory, like the surgery page. A ledger in kv (a17:<plan>) keeps the consumed keys so edits only add/return the difference. */
 function getPaperImplantStockKeys(sg) {
   const out = {}; const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : [];
@@ -26,6 +27,3 @@ async function backfillPaperFileStock(db, by) {
   const R = (rows && rows.results) || []; for (const r of R) { try { await syncPaperFileStock(db, r.id, by || 'سامانه'); } catch (e) { console.error('a17 back', r.id, e && e.message); } }
   await db.batch([kvSet(db, 'a17back', R.length < 20 ? 'done' : R[R.length - 1].id)]);
 }
-
-/* a18: client only */
-

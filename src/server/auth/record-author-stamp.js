@@ -1,4 +1,5 @@
-/* ---------- who1 (owner, 2026-12-10): every record carries the person who recorded it, taken only from the server session ----------
+/* every written row carries the person who recorded it, taken from the login */
+/* ---------- owner, 2026-12-10: every record carries the person who recorded it, taken only from the server session ----------
    «هرکی در هر مرحله‌ای که کاری انجام می‌ده یا ثبت می‌کنه به اسم خودش ثبت بشه.»
    - buildAuthorStamp(req) = { n, u, r, k, c }: n = the personal account's name (k 'u', u = its id) or, for a shared role password, the role label
      (k 'r', u ''); r = the cartable; c = for a shared password only, the name the page said (e.g. the selected «پذیرنده») — shown as
@@ -138,12 +139,6 @@ function removeAuthorStamps(v) { if (typeof v === 'string') { const t = v.trim()
   if (Array.isArray(v)) return v.map(removeAuthorStamps); if (!v || typeof v !== 'object') return v; const o = {};
   for (const k of Object.keys(v)) if (k !== 'wrec' && k !== 'we' && k !== 'wupd') o[k] = removeAuthorStamps(v[k]); return o; }
 
-/* the change log and the patient history are written after handle, with the same stamp */
-
-/* the patient history shows the recorder (old rows: as before) */
-
-/* the manager's change log: the recorder's text next to the old user column (filters keep using «user») */
-
 /* the patient file: the recorder of its tasks and files (pays, appts and labs already come whole) */
 async function addFileRecorders(db, r) {
   try { const d = r && r.ok !== false ? r : null; for (const [k, t] of [['tasks', 'tasks'], ['files', 'files'], ['notes', 'fx_note']]) { const L = d && Array.isArray(d[k]) ? d[k] : null; if (!L || !L.length) continue;
@@ -151,5 +146,3 @@ async function addFileRecorders(db, r) {
     const M = {}; (await db.prepare(`SELECT id, wrec${t === 'files' ? '' : ', wupd'} FROM ${t} WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results.forEach(x => { M[x.id] = x; });
     L.forEach(x => { const m = x && M[x.id]; if (m) { if (m.wrec) x.wrec = m.wrec; if (m.wupd) x.wupd = m.wupd; } }); } } catch (e) { console.error('who1 get', e && e.message); }
   return r; }
-/* nt3 + who1: the notes list of the file (runPlanNoteOp op list) carries the recorder too; the author (nt3: the personal account's name) stays as it is */
-

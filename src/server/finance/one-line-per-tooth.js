@@ -1,3 +1,4 @@
+/* the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») */
 /* audit2 money (owner decision 2026-12-14, «یک دندان، یک ردیف»): on a day >= m1from a tooth (or sinus side / quadrant / area / impacted tooth) recorded with
    the same work in two sessions of the SAME day is one work: the first session in order bills it, a later session's repeat is left out of the day's works
    (so it is never billed twice) and a lasting warning names it — the manual fix (owner «هشدار + اصلاح دستی»). A new implant of a tooth: the same; a

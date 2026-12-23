@@ -1,4 +1,4 @@
-/* the basic operations of the lab office: orders, files, invoices, payments, accounts, price lists, boxes, staff, settings (lab6: moein and invoices) */
+/* the basic operations of the lab office: files, invoices, payments, accounts, prices, boxes, staff, settings */
 async function runLabOfficeOp(db, req, role) {
   await initLabOfficeTables(db);
   const op = String(req.op || ''), me = await getLabActor(db, req), sup = role === 'manager' || (role === 'lab' && me.sup);
@@ -45,7 +45,7 @@ async function runLabOfficeOp(db, req, role) {
   if (op === 'boxAdd') { const e = need(); if (e) return e; const a = parseRoundedNumber(req.from), b = parseRoundedNumber(req.to); if (!a || !b || b < a || b - a > 500) return { ok: false, error: 'بازه‌ی شماره‌ها درست نیست (حداکثر ۵۰۰ جعبه).' }; const ops = []; for (let n = a; n <= b; n++) ops.push(db.prepare('INSERT OR IGNORE INTO lab_box (no,note,active,sort) VALUES (?,?,1,?)').bind(String(n), '', n)); for (let i = 0; i < ops.length; i += 100) await db.batch(ops.slice(i, i + 100)); return { ok: true, n: ops.length }; }
   if (op === 'boxDel') { const e = need(); if (e) return e; await db.prepare('UPDATE lab_box SET active=0 WHERE no=?').bind(String(req.no || '')).run(); return { ok: true }; }
   if (op === 'staffSave') { const e = need(); if (e) return e; const x = req.x || {};
-    if (x.pw) { /* sec8 L1 */ const k8 = 'pwset:' + normalizeIpAddress(trimToLength(req._ip, 60) || 'x') + ':' + Math.floor(Date.now() / 9e5), now8 = Date.now(); if ((Number(await kvGet(db, k8)) || 0) >= 10) return { ok: false, error: 'تعداد تعیین رمز زیاد بود؛ ۱۵ دقیقه بعد دوباره امتحان کنید.' };
+    if (x.pw) { const k8 = 'pwset:' + normalizeIpAddress(trimToLength(req._ip, 60) || 'x') + ':' + Math.floor(Date.now() / 9e5), now8 = Date.now(); if ((Number(await kvGet(db, k8)) || 0) >= 10) return { ok: false, error: 'تعداد تعیین رمز زیاد بود؛ ۱۵ دقیقه بعد دوباره امتحان کنید.' };
       await db.batch([db.prepare(`INSERT INTO kv (k, v, t) VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1, t = excluded.t`).bind(k8, now8), db.prepare(`DELETE FROM kv WHERE k LIKE 'pwset:%' AND t < ?`).bind(now8 - 36e5)]); }
     const old = x.id ? await db.prepare(`SELECT * FROM users WHERE id=? AND role='lab'`).bind(String(x.id)).first() : null; if (x.id && !old) return { ok: false, error: 'کارمند پیدا نشد.' };
     return userSave(db, { u: { id: old ? old.id : '', name: x.name, role: 'lab', pw: x.pw || '', active: x.active === false || x.active === 0 ? 0 : 1, lab: { depts: x.depts || [], sup: x.sup ? 1 : 0, recep: x.recep ? 1 : 0, designer: x.designer ? 1 : 0, nw: x.nw ? 1 : 0 } }, by: me.name }); }

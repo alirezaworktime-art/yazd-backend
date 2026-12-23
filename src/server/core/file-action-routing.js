@@ -1,4 +1,5 @@
-/* before the role switch of handle: the actions with their own access rules, and the checks that may refuse an action (null = go on to the role switch) */
+/* actions with their own access rules, answered before the role switch, and the end of every answer */
+/* before the role switch of answerRequest: the actions with their own access rules, and the checks that may refuse an action (null = go on to the role switch) */
 async function routeEarlyActions(db, req, role) {
   const a = req.action;
   /* the manager's edit of a queued patient keeps the phone and national id the manager is not shown */
@@ -25,12 +26,13 @@ async function routeFileAction(db, req, role) {
   /* payments */
   if (a === 'rcmJoint') return req.op === 'pay' && req.sendId ? runOncePerSendId(db, req.sendId, () => runJointPaymentOp(db, req, role), 'rcmJoint') : runJointPaymentOp(db, req, role);
   if (a === 'rcmRedo') return req.sendId ? runOncePerSendId(db, req.sendId, () => changeReimplantTariff(db, req, role), 'rcmRedo') : changeReimplantTariff(db, req, role);
-  if (a === 'payEdit') return req.sendId ? runOncePerSendId(db, req.sendId, () => correctPayment(db, req, role), 'payEdit') : correctPayment(db, req, role); /* finance/payment-corrections */
+  if (a === 'payEdit') return req.sendId ? runOncePerSendId(db, req.sendId, () => correctPayment(db, req, role), 'payEdit') : correctPayment(db, req, role); /* corrections of payments (finance/payment-edit.js, finance/credit-transfer.js) */
   if (a === 'creditMove') return req.sendId ? runOncePerSendId(db, req.sendId, () => creditMove(db, req, role), 'creditMove') : creditMove(db, req, role);
   /* the same patient twice */
   if (a === 'queueAdd' || a === 'queueUpdate') { const g = await rejectDuplicateNationalId(db, req, typeof req.id === 'string' ? req.id.slice(0, 60) : ''); if (g) return g; }
   if (a === 'rcp1Dup') { if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' }; return { ok: true, dup: (req.patient && req.patient.prev) ? [] : await findDuplicatePatients(db, req.patient, typeof req.id === 'string' ? req.id.slice(0, 60) : '') }; }
   /* deposit */
+  /* the consultant's page asks, before the confirm form closes, whether today's cash day is closed (a deposit would be refused) */
   if (a === 'depDay') { if (role !== 'consultant') return { ok: false, error: 'این کار با مشاور است.' }; await ensurePaymentMigrations(db); return { ok: true, closed: await isCashDayClosed(db, tehranDay()) ? 1 : 0, msg: getClosedCashDayMessage(tehranDay()) }; }
   if (a === 'depEdit') { if (!['consultant', 'manager', 'staff'].includes(role)) return { ok: false, error: 'اصلاح بیعانه با مشاور، مدیر یا پذیرش است.' }; return runOncePerSendId(db, req.sendId, () => correctDeposit(db, req, role), 'depEdit'); }
   /* treatment and file */

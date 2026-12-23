@@ -1,4 +1,4 @@
-/* ---- arc4: paper-file cost by the tariffs (sent by the form) is the patient's total; uncovering count per session ---- */
+/* the treatment lines of a paper file: cost by the tariffs, discounts, uncovering count per session */
 const parseTariffCost = v => Math.max(0, Math.min(1e12, parseInt(String(v == null ? '' : v).replace(/[^\d]/g, ''), 10) || 0));
 
 /* ---- paper (archive) files: treatment lines (own date, doctor, count/teeth, tariff, suture), levels 1/2/3, discount
@@ -36,7 +36,7 @@ function cleanBasicPaperLines(L, td) {
   const r = { lines: out };
   try { if (r && Array.isArray(r.lines) && Array.isArray(L) && r.lines.length === L.length) r.lines.forEach((o, i) => { const x = L[i] || {};
     if (o.k === 'esx' || o.k === 'dnt') { o.scan = JAW_CHOICES.includes(x.scan) ? x.scan : 'U'; o.n = o.scan === 'B' ? 2 : 1; o.amt = o.n * o.price; o.teeth = []; }
-    else if (o.k === 'pros' && o.ty === 'essix' && JAW_CHOICES.includes(x.scan)) o.scan = x.scan; }); } catch (e) { console.error('m43d lines', e && e.message); } /* m43d */
+    else if (o.k === 'pros' && o.ty === 'essix' && JAW_CHOICES.includes(x.scan)) o.scan = x.scan; }); } catch (e) { console.error('m43d lines', e && e.message); }
   return r;
 }
 function calculatePaperDiscount(dq, cost) {
@@ -69,6 +69,6 @@ function cleanPaperLines(L,td) {
     if (!MULTI_BASE_KINDS[o.k]) return;
     if (x.imp && typeof x.imp === 'object') o.imp = Object.fromEntries(o.teeth.map(t => { const m = x.imp[t]; return m && typeof m === 'object' ? [t, Object.assign({ b: trimToLength(m.b, 60), d: trimToLength(toTrimmedEnglishDigits(m.d), 8), l: trimToLength(toTrimmedEnglishDigits(m.l), 8) }, m.f ? { f: 1 } : {})] : null; }).filter(Boolean));
     if (o.k === 'ovd' && o.teeth.length) { const j = new Set(o.teeth.map(t => t.slice(0, 1))).size || 1; o.n = j; o.amt = o.n * o.price; } });
-  try { if (r && Array.isArray(r.lines) && Array.isArray(L)) r.lines.forEach((o, i) => { if (o.k !== 'ifail') return; const x = L[i] || {}; o.price = 0; o.amt = 0; delete o.ds; delete o.sut; const m = parseInt(toTrimmedEnglishDigits(x.rm == null ? '' : x.rm), 10); if (m >= 1 && m <= 24) o.rm = m; }); } catch (e) { console.error('m29 lines', e && e.message); } /* m29 */
+  try { if (r && Array.isArray(r.lines) && Array.isArray(L)) r.lines.forEach((o, i) => { if (o.k !== 'ifail') return; const x = L[i] || {}; o.price = 0; o.amt = 0; delete o.ds; delete o.sut; const m = parseInt(toTrimmedEnglishDigits(x.rm == null ? '' : x.rm), 10); if (m >= 1 && m <= 24) o.rm = m; }); } catch (e) { console.error('m29 lines', e && e.message); }
   return r;
 }

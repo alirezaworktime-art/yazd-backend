@@ -1,3 +1,4 @@
+/* prosthesis patients who have neither an appointment nor a task */
 // a patient still in the discharge window after surgery (reception shows the «ترخیص» row) — prosthesis rows wait until discharge or day 60
 const isAwaitingDischarge = o => { if (!['surgdone', 'surgpart'].includes(o.queue || '')) return false; const sg = parseJsonOr(o.surg, null) || {}; return !!(sg.lastDay && sg.lastDay >= addDays(-60) && !sg.dis); };
 // win-back must not repeat a patient reception already has in a work list (needs-appointment list or an overdue prosthesis task)

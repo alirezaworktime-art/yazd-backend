@@ -1,3 +1,4 @@
+/* editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts */
 async function editLabOrder(db, req, me) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const d = parseJsonOr(l.data, {}) || {}, x = req.x || {}, ch = [], now = nowIso();

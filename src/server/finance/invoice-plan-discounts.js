@@ -1,3 +1,4 @@
+/* the consultant's general discount, the cash discount and the surgical guide as they enter an invoice */
 /* audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the invoice's own discount); an older invoice
    without it: «خودکار» = its whole discount, otherwise only a note in exactly the format pk1 writes (null = not known) */
 function getInvoiceGlobalDiscount(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
@@ -28,7 +29,3 @@ async function findOrCreateSurgicalGuideService(db) {
   if (!s) { await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svpk1sgd', SURGICAL_GUIDE_SERVICE, 's', 0, 'doctor', 990).run(); s = { id: 'svpk1sgd' }; }
   return s.id;
 }
-/* the guide: one line on the day of the first surgery session (qty = jaws, price per jaw as typed by the consultant) */
-/* this is the pk1 part of the single suggestInvoice definition (surgery/024) */
-/* the discount: on the automatic invoice(s) of the plan, what is still left of the consultant's amount — clinic share, doctor share (capped by the doctors' fees), or split in proportion */
-/* this is the pk1 part of the single saveInvoice definition (finance/044) */

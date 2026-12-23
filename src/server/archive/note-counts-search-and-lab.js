@@ -1,11 +1,11 @@
-/* the lab reads the notes addressed to it on its order cards and can write a note (stage «لابراتوار», only its own notes editable) */
+/* who sees which notes: the lab, the number of notes on a card, the search of the storekeeper */
+/* puts the notes addressed to the lab on its order cards (listFilteredLabOrders and listLabOfficeOrders call it) */
 async function attachNotesForLab(db, items) {
   await initNotesTable(db); const plans = [...new Set(items.map(x => x && x.plan).filter(Boolean))].slice(0, 400); if (!plans.length) return;
   const q = `SELECT id, plan, at, stage, by, kind, text, img, author, tos FROM fx_note WHERE del=0 AND tos LIKE '%"lab"%' AND plan IN (${plans.map(() => '?').join(',')}) ORDER BY at DESC`;
   const N = (await db.prepare(q).bind(...plans).all()).results, by = {}; N.forEach(n => { (by[n.plan] = by[n.plan] || []).push(n); });
   items.forEach(x => { if (x && x.plan) x.notes = (by[x.plan] || []).slice(0, 8).map(n => ({ id: n.id, at: n.at, stage: n.stage, by: n.by, author: n.author, kind: n.kind, text: n.text, img: n.kind === 'pen' ? n.img : '' })); });
 }
-/* listFilteredLabOrders and listLabOfficeOrders attach the notes themselves */
 
 /* ---------- «بخش توضیحات در تمام کارتابل‌ها برای تمام نقش‌ها»
    (1) every role reads and writes the stage notes (fx_note): the manager and the storekeeper too (NOTE_WRITER_ROLES).
@@ -15,7 +15,7 @@ async function attachNotesForLab(db, items) {
        The cartable the note was written from is the note's role column (already stored), shown next to the writer.
    (3) the lab sees only notes addressed to the lab or written by the lab (checked here, not only hidden in the page); a plain lab employee (m40)
        only for patients that have an order referred to him.
-   (4) action nt3: op 'counts' = notes per patient for the «📝 توضیحات (n)» button on cartable cards; op 'find' = the storekeeper's patient search
+   (4) runNoteLookupOp: op 'counts' = notes per patient for the «📝 توضیحات (n)» button on cartable cards; op 'find' = the storekeeper's patient search
        (name or file number; id, name and file number only). ---------- */
 const getNoteRecipients = n => { try { const t = JSON.parse((n && n.tos) || '[]'); return Array.isArray(t) ? t : []; } catch (e) { return []; } };
 const isNoteForLab = n => !!n && (n.role === 'lab' || getNoteRecipients(n).includes('lab'));

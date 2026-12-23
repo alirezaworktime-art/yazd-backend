@@ -1,4 +1,5 @@
-/* ---------- ponly: prosthesis-only plan confirmed → prosthesis starts at impression, reception books the impression ---------- */
+/* only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later */
+/* ---------- prosthesis-only plan confirmed → prosthesis starts at impression, reception books the impression ---------- */
 function getPlannedProsthesisType(d) { const s = (d && d.s) || {}; const on = k => { const v = s[k]; return v && typeof v === 'object' && ((Array.isArray(v.sel) && v.sel.length) || (v.sel && typeof v.sel === 'object' && Object.keys(v.sel).length) || Number(v.cnt) > 0); }; return on('aox') ? 'aox' : on('ovd') ? 'ovd' : 'fix'; }
 
 /* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
@@ -64,7 +65,7 @@ function treatmentTypeChange(o, d, p, amt, hp) {
     } else if (agreed) { /* the prosthesis part comes back, priced by the page from the stored plan */
       const P = N(amt && amt.parts && amt.parts.P); /* the prosthesis part is never discounted: it adds to the stored total as it is */
       if (!Number.isFinite(P) || P < 0 || old + P >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR };
-      const dH = planHealingForType(d, 0, hp) - planHealingForType(d, 1, hp); /* td4 #4: a ticked healing «کامل» no longer charges leaves the surgery part */
+      const dH = planHealingForType(d, 0, hp) - planHealingForType(d, 1, hp); /* td4 #4: a ticked healing «کامل» does not charge leaves the surgery part */
       total = Math.max(0, old + P + dH); parts = { S: Math.max(0, old + dH), P };
     } else if (amt && Number.isFinite(N(amt.total)) && N(amt.total) >= 0 && N(amt.total) < 1e13) total = N(amt.total); /* a plan not agreed yet: the page's amount (not owed) */
   }

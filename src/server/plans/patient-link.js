@@ -1,4 +1,4 @@
-/* ---- patient link ---- */
+/* the private link of a patient: its token, renewing it and what the patient sees there */
 function createPatientLinkToken() { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map(x => x.toString(16).padStart(2, '0')).join(''); }
 async function updatePatientLink(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -27,4 +27,3 @@ async function patientView(db, req) {
   try { if (r.pros === 'lab') { const o = await db.prepare('SELECT pros FROM plans WHERE tok=?').bind(String(req.tok || '')).first(); const pr = o ? parseJsonOr(o.pros, null) : null; if (pr && pr.after) r.prosAfter = pr.after; } } catch (e) { }
   return r;
 }
-

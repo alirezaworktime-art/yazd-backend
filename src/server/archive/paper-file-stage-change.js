@@ -1,3 +1,4 @@
+/* an edited paper file whose treatment is still open, or at another stage */
 /* edit: a changed open / stage → pros + follow-up task, the same rules as a new paper file */
 async function changePaperFileStage(db, o, a0, a, lines, h, who, now, td) {
   const keep = { open: a0.open, type: a0.type, stage: a0.stage };

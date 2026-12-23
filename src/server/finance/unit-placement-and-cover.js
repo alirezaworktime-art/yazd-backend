@@ -1,5 +1,6 @@
-/* audit2 money W20 (owner policy P1 / P2 / P3 — «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»; replaces the W16–W19 amount / order heuristics, which made
-   the money depend on the order of saves): the ONLY cover is the exact tooth. pref(k) — one entry per held unit of k whose recorded tooth k no longer
+/* where a recorded unit stands when teeth move between works, and which work a held unit covers */
+/* audit2 money W20 (owner policy P1 / P2 / P3 — «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»; the money never depends
+   on the order of saves): the ONLY cover is the exact tooth. pref(k) — one entry per held unit of k whose recorded tooth k no longer
    does (and that stands for no other tooth of k, placeUnitsByTooth step 2): the sibling (same session, another assistant) that now does exactly that tooth. That
    held unit covers that sibling's unit of that tooth when the sibling has a free unit (not held by another form); nothing else is ever covered — no
    cover by amount, no «any sibling» loop, no generic first-sibling cover. A held unit nothing covers stays an extra unit (left): the form keeps billing
@@ -42,14 +43,13 @@ function placeUnitsByTooth(LG, c) {
   TW.forEach(k => { const N = unitsOf(k), o = new Set(N.map(n => LG[k][n].tt).filter(Boolean)), S = N.filter(n => !LG[k][n].tt); if (!S.length) return;
     const r = LG[k][S.find(n => LG[k][n].t) || S[0]], F = (r.t ? String(r.t).split(',') : TK[k] || []).filter(t => t && !o.has(t));
     S.forEach(n => { const t = F.shift(); if (t) { LG[k][n].tt = t; row(k, n); } }); });
-  /* the units each live form line / free mark keeps (wkuAssign's own rule: its own units — W20: those on a tooth its work still does first — W23: then by
+  /* the units each live form line / free mark keeps (the rule of assignWorkUnits: its own units — W20: those on a tooth its work still does first — W23: then by
      tooth, up to its quantity; lines first) */
   const CUR = k => TK[k] || [];
   const HS = {}; Object.keys(LG).forEach(k => { const N = sortUnitsForHolding(LG[k], unitsOf(k), CUR(k)), c = {}, X = HF[k] || [], B = groupReplacedUnitsByHolder(LG[k]);
     [x => x.h, x => x.f].forEach(g => X.forEach(x => { const hh = g(x); if (!x.keep || !hh) return; for (const n of N) { if ((c[x.h] || 0) >= x.d) break; if (!HS[uidK(k, n)] && isUnitOwnedByHolder(LG[k], B, n, hh)) { HS[uidK(k, n)] = x.h; c[x.h] = (c[x.h] || 0) + 1; } } })); });
   const HW = []; /* held units whose tooth left their work and that stand for no tooth of it (lasting warning) */
-  /* audit2 money W20 (owner policy P1 / P3, «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»; replaces the W14–W19 swaps, redirects and «corrected tooth» step,
-     which made the money depend on the order of saves): in a per-tooth work a recorded unit IS the record of its tooth — the placement depends only on the
+  /* audit2 money W20 (owner policy P1 / P3, «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»): in a per-tooth work a recorded unit IS the record of its tooth — the placement depends only on the
      teeth each work does now, the units and who holds them, never on earlier saves:
      (1) a unit on a tooth its work still does keeps it (a unit a form holds first; a second unheld unit of one tooth goes);
      (2) an unheld unit whose tooth left its work follows that tooth to the sibling (same session, another assistant) that does it now, with its recorded
@@ -98,8 +98,7 @@ function placeUnitsByTooth(LG, c) {
       return (Number(v.amt) || 0) - (Number(u.amt) || 0) || (Number(u.fee) || 0) - (Number(v.fee) || 0) || (p.k < q.k ? -1 : p.k > q.k ? 1 : p.n - q.n); });
     const done = new Set(); PR.forEach(p => { const id = p.k + '|' + p.n; if (done.has(id) || CL[sk(p.j, p.t)]) return; done.add(id); if (p.j === p.k) CL[sk(p.k, p.t)] = { k: p.k, n: p.n }; else place(p.k, p.n, p.j, p.t); });
     UN.forEach(x => { if (!done.has(x.k + '|' + x.n)) { if (c.park) c.park(x.k, x.n, LG[x.k][x.n]); delU(x.k, x.n); } }); } /* audit2 money: its record is kept (wk_rec) */
-  /* (3) audit2 money W23 (owner policy P1' «فقط دندان خودش», decided 2026-12-11; replaces W14's «a held unit stands for a spare tooth of its work», the
-     W20 exact-tooth cover of a sibling and the W21 / W22 set-aside of another unit — they made the money depend on the order of saves): a unit a person's
+  /* (3) audit2 money W23 (owner policy P1' «فقط دندان خودش», decided 2026-12-11): a unit a person's
      form line or free mark holds stands ONLY for its own recorded tooth (tt) in its own work. It never stands for another tooth of its work or a sibling's
      tooth, and it never sets aside, displaces or deletes any other recorded unit. Only identity is kept: when the SAME person still does that tooth for
      the same service in another work row of the day (idw), the held unit is that tooth — it covers it there (one held unit per tooth, not a tooth another

@@ -1,4 +1,4 @@
-/* ---- catalog: services, payees, fees, banks, employees, costs, settings ---- */
+/* the accounting catalog: services, payees, fees, banks, employees, costs, settings */
 async function getAccountingCatalog(db) {
   const [sv, pe, fe, bk, em, ac, co, it] = await db.batch([db.prepare('SELECT * FROM fin_svc ORDER BY ord, name'), db.prepare('SELECT * FROM fin_payee ORDER BY ord, name'), db.prepare('SELECT * FROM fin_fee'),
     db.prepare('SELECT * FROM fin_bank ORDER BY kind, name'), db.prepare('SELECT * FROM fin_emp ORDER BY name'), db.prepare('SELECT * FROM fin_acc ORDER BY code'), db.prepare('SELECT * FROM fin_cost'),
@@ -42,7 +42,7 @@ async function saveCatalogEntry(db, req) {
     ops.push(kvSet(db, 'finSet', JSON.stringify(n))); }
   else return { ok: false, error: 'نوع نامعتبر' };
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
-  /* layer m43c: a saved service or payee rewrites the doctor shares (error only logged) */
+  /* a saved service or payee rewrites the doctor shares (error only logged) */
   try { if (req && (req.t === 'svc' || req.t === 'payee')) await writeDoctorShareAmounts(db); } catch (e) { console.error('m43 cat', e && e.message); }
   return { ok: true };
 }

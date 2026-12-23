@@ -1,4 +1,4 @@
-/* ---- flow4: partial surgery that the patient does not continue ---- */
+/* a partial surgery that the patient does not continue («ادامه نمی‌دهد») */
 /* stops an unfinished surgery: asks about the open balance, puts a prosthesis record without a stage aside, closes the surgery, then the follow-ups */
 async function surgStop(db, req) {
   /* ex1: what the patient still owes for the work already done — asks first (EX1|…), then goes on with the answer */
@@ -6,7 +6,6 @@ async function surgStop(db, req) {
   if (o1 && o1.queue === 'surgpart') { const s1 = parseJsonOr(o1.surg, null) || {}; { const ac = Number(s1.actual), pl = Number(s1.planned); s1.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0); s1.finished = true; s1.finishedAt = nowIso(); /* as the stop writes it: «سایر خدمات» is inside «actual» then (sumPendingOtherServices) */ await fitSurgeryDiscountToWorkDone(db, o1, s1); }
     const owe = await getOwedForDoneWork(db, o1, r => Object.assign({}, r, { surg: JSON.stringify(s1), queue: 'surgdone' }));
     if (owe > 0) { if (!isValidBalanceDecision(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
-  /* fix7b A3 */
   const id = String(req.id || ''), o7 = await getRow(db, id), stash = o7 && o7.queue === 'surgpart' ? await stashUnstartedProsthesis(db, o7) : null;
   let r, cdFit = null; try {
     /* the surgery is closed */

@@ -1,18 +1,19 @@
-/* ---------- rcm1 (owner, 2026-12-10): reception money requests
+/* one payment for two files (e.g. a couple): balances, the split and its shares */
+/* ---------- owner, 2026-12-10: reception money requests
    (1) runJointPaymentOp: one settlement for two files (e.g. a couple). op 'bal' gives both balances; op 'pay' records every payment row split between the two
        files (each share is a normal addPayment of its own file, pid jt-<jid>-<row><a|b>, so a resend never doubles); the shares of one row carry the same
        pays.grp ('jg-<jid>-<row>'): one cheque, two shares. Every share is checked before anything is written; the sum of the shares must be the row.
        Owner 2026-12-20: the split is the server's, never typed: the money first fills what is still owed of the FIRST file's surgery part, the rest goes
        to the second file (its surgery part, anything beyond is its credit); the prosthesis part is never in the split (it is paid on its own day at that
        day's price). The split is kept in joint_pay (a resend uses it). When the first file's surgery part later changes, both files show a question
-       (listJointPayments); op 'resplit' answers it: «yes» moves the difference between the two files as two linked rows (moveMoney, finance/payment-corrections),
+       (listJointPayments); op 'resplit' answers it: «yes» moves the difference between the two files as two linked rows (moveMoney, finance/credit-transfer.js),
        «no» keeps the split; both are written to the history of both files.
    (2) a share of a grouped cheque changed by setPaymentStatus (cashed / bounced / waiting / deleted) changes the other share the same way; the cheque lists and
        the day's cheque count show a grouped cheque once.
    (3) changeReimplantTariff: reception (or the consultant / manager) changes the typed re-implant tariff of one tooth of a surgery session (imp[k].rp, default 0 =
        free, owner's rule) on the surgery day only; the recorded actual cost and, after the last session, the difference move by exactly the change.
    (4) staff queue: rcmBal = { id: { d: owed now } | { c: credit } } (>= 100,000 toman) for the «بدهکار» / «بستانکار» badge on reception cards.
-   (5) discharge is no longer stopped by an open surgery-cost difference (surgery/014); the difference stays in the balance and is settled from
+   (5) discharge is not stopped by an open surgery-cost difference; the difference stays in the balance and is settled from
        «تعیین تکلیف مالی»; a short payment is still asked with its reason (checkPaymentGate 'dis') and makes the «وصول مانده» task. ---------- */
 const RCM_ROLES = { staff: 1, consultant: 1, manager: 1 };
 let RCM_COL = false;

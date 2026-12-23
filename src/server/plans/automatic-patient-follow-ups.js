@@ -1,4 +1,5 @@
-/* ---------- m53a (owner, 2026-11-18): gaps of the patient flow (audit 2026-11-18-flow-gaps-m52a):
+/* the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups */
+/* ---------- owner, 2026-11-18: gaps of the patient flow that make a task by themselves:
    (1) a patient still «منتظر پزشک / نزد پزشک / منتظر مشاور» from an earlier day → reception task «stuckq» (once a week while it lasts);
    (2) a patient sent to the surgery room on an earlier day with no session recorded → reception task «stucks»;
    (3) a surgery session that is not the last one: the impression task / appointment is held (kv m53impr:<id>) and comes back, with all the
@@ -61,8 +62,8 @@ async function runAutomaticFollowUps(db) {
     for (const id of due) if (await reopenClosedFile(db, id, '', 'system', 'زمان چکاپ رسید', 'mark')) ch++;
     if (due.length) CL = await loadClosedFileIds(db); }
   /* audit2 #10 review: a close made before #10 closed the file's money tasks too; once (kv m54mt10) each such task the close left as it was is put back open,
-     with m54Reopen's guards (no payokl; no payok already allowed; no chqdue without an overdue cheque; no collect with nothing owed; no paylost unless
-     fx3LostPay's condition holds; none of which an open one of the same kind exists). The file stays closed; its list loses the tasks put back (a close from before the list is found by its time and note, so it needs no change);
+     with reopenClosedFile's guards (no payokl; no payok already allowed; no chqdue without an overdue cheque; no collect with nothing owed; no paylost unless
+     addLostPatientPaymentTask's condition holds; none of which an open one of the same kind exists). The file stays closed; its list loses the tasks put back (a close from before the list is found by its time and note, so it needs no change);
      one history line per file. Before W1 / W3, so they see the open tasks. */
   if (CL.length && !(await kvGet(db, 'm54mt10'))) {
     for (const id of CL) {
@@ -78,12 +79,10 @@ async function runAutomaticFollowUps(db) {
       await db.batch([...(legacy ? [] : [kvSet(db, 'm54c:' + id, JSON.stringify(Object.assign({}, cur, { t: cur.t.filter(x => !(Array.isArray(x) && got.has(String(x[0])))) })))]),
         prepareFileEventInsert(db, id, '', 'system', 'm54Close', 'کارهای مالی پرونده‌ی بسته دوباره باز شد', got.size + ' کار مالی باز شد؛ پرونده بسته می‌ماند')]); ch++; }
     await db.batch([kvSet(db, 'm54mt10', JSON.stringify({ at: now }))]); }
-  /* W1 */
   const cq = (await db.prepare(`SELECT plan, COUNT(*) n, MIN(due) d FROM pays WHERE kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? GROUP BY plan LIMIT 300`).bind(addDays(-3)).all()).results; /* audit2 #10: closed files too */
   if (cq.length) { const H = new Set((await db.prepare(`SELECT plan FROM tasks WHERE kind='chqdue' AND (done=0 OR created>=?)`).bind(wk).all()).results.map(t => t.plan));
     for (const c of cq) { if (H.has(c.plan)) continue; const o = await db.prepare('SELECT id, name, data FROM plans WHERE id=?').bind(c.plan).first(); if (o) await run(taskIns(db, o, 'chqdue', td, c.n + ' چک · قدیمی‌ترین سررسید ' + c.d)); } }
   await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='chqdue' AND plan NOT IN (SELECT plan FROM pays WHERE kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<?)`).bind(now, AUTO_CLOSE_MOVED_ON_NOTE, td));
-  /* W3 */
   const pk = (await db.prepare(`SELECT t.plan, t.created FROM tasks t WHERE t.kind='payok' AND t.done=0 AND t.created<? AND NOT EXISTS (SELECT 1 FROM tasks x WHERE x.plan=t.plan AND x.kind='payokl' AND x.created>=t.created) LIMIT 100`).bind(d3).all()).results; /* audit2 #10: closed files too */
   for (const t of pk) { const o = await db.prepare('SELECT id, name, data FROM plans WHERE id=?').bind(t.plan).first(); if (o) await run(taskIns(db, o, 'payokl', td, 'از ' + tehranDay(Date.parse(t.created)) + ' مانده است')); }
   await run(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE done=0 AND kind='payokl' AND plan NOT IN (SELECT plan FROM tasks WHERE kind='payok' AND done=0)`).bind(now, AUTO_CLOSE_MOVED_ON_NOTE));

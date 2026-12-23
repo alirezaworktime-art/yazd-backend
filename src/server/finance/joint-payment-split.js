@@ -1,3 +1,4 @@
+/* the split of a joint payment asked again when the first file's surgery part changed */
 /* the joint payments of a file (or one, jid) with the re-split question: when the first file's surgery part is no longer the one the split was last
    answered for, the first file's share would be min(whole, max(0, what it owed then + the change)); the difference to its share now is the move
    (> 0: from the second file to the first). Asked only while every share is still live (received or a cheque in hand). A move to the first file is at most

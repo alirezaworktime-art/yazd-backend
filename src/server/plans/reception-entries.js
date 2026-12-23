@@ -1,6 +1,6 @@
-/* c) new course: the new file remembers the old one and the old one lists the new */
-/* queueAdd: pros2 (the main part) and ex1 c) (a new treatment course — the new file remembers the old one and the old one
-   lists the new; this part also runs when the file was already there, i.e. on a repeated send). */
+/* reception's entries: admission, editing it, reopening a file, deleting an untouched admission */
+/* new course: the new file remembers the old one and the old one lists the new */
+/* a new admission. The link between the old and the new course is also written when the file was already there, i.e. on a repeated send. */
 async function queueAdd(db, p, id) {
   const prev = trimToLength(p && p.prev, 60); /* ex1 c): read before the patient is cleaned */
   p = cleanPatient(p);
@@ -32,7 +32,7 @@ async function queueUpdate(db, id, p, req, role) {
     const bad = keepNewer(p, p0, cur, Object.keys(p).filter(k => !TYPE_KEYS.includes(k))); if (bad.length) return { ok: false, error: keepNewerMsg(bad) };
     TYPE_KEYS.forEach((k, i) => { p[k] = Number(p.type[i]); }); delete p.type; if (p.phone !== ph) p.nophone = cur.nophone; /* «موبایل ندارد» follows the mobile that was kept */ }
   { const e = getPatientPhoneError(p); if (e) return { ok: false, error: e }; }
-  /* td2 #10 (owner, 2026-12-17): reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
+  /* owner, 2026-12-17: reception's own section (who the patient is: name, national id, phone, age, city, referrer, medical history, note) is
      editable at any stage. The treatment type (فقط پروتز / فقط پایه / فقط اوردنچر) too (owner, 2026-12-20): after the waiting stage the change is
      priced and written to the history (plans/treatment-type-change.js); a confirmed file waiting again (sent back to the doctor) too: its total is owed */
   const W = o.queue === 'waiting' && !['confirmed', 'modified'].includes(o.status || ''), d = parseJsonOr(o.data, {}), now = nowIso(), h0 = d.h || {};
@@ -46,17 +46,16 @@ async function queueUpdate(db, id, p, req, role) {
   if (!r.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   if (tc) { await typeChangeDone(db, o.id, d, tc, now, role); }
   await bumpQueueVersion(db).run();
-  try { const ph0 = String(((parseJsonOr(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); } /* audit2 #30 */
+  try { const ph0 = String(((parseJsonOr(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); }
   return tc ? { ok: true, total, was: tc.old, type: tc.nx } : { ok: true };
 }
 /* queueReopen: in the order they run: fix7e («ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
    without surgery here), pros2 (the main part), fix7a A11 (after a reopen the still-open surgery appointments, past ones too, are closed). */
 async function queueReopen(db, id, p, req, role) {
-  /* fix7e */
   try { const o = await getRow(db, trimToLength(id, 60));
     if (o && isProsthesisOnly(o) && !(p && (p.pOnly || p.iOnly || p.oOnly))) { const sg = parseJsonOr(o.surg, null) || {}; const pr = parseJsonOr(o.pros, null);
       if (pr && pr.stage && !(sg.sessions || []).some(s => Object.keys(s.imp || {}).length)) p = Object.assign({}, p || {}, { pOnly: 1 }); } } catch (e) { console.error('fix7e reopen', e && e.message); }
-  /* the base */
+  /* the reopening itself */
   p = cleanPatient(p);
   { const e = getPatientPhoneError(p); if (e) return { ok: false, error: e }; }
   const o = await getRow(db, trimToLength(id, 60));
@@ -77,15 +76,14 @@ async function queueReopen(db, id, p, req, role) {
   await db.batch([closeTasks(db, o.id, ['book', 'fol1', 'fol4', 'fol3', 'reno'], 'طرح بازنگری شد'), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay())]);
   await bumpQueueVersion(db).run();
   const out = { ok: true, id: o.id };
-  try { if (ph0 !== String(p.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync queueReopen', e && e.message); } /* audit2 #30 */
-  /* fix7a A11 */
+  try { if (ph0 !== String(p.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync queueReopen', e && e.message); }
   if (out && out.ok !== false && out.id) { try { const ca = await cancelOpenSurgeryAppointments(db, out.id, tehranDay()); if (ca.length) await bumpQueueVersion(db).run(); } catch (e) { console.error('fx7a reopen', e && e.message); } }
   return out;
 }
 async function queueDelete(db, id) {
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  if (o.status === 'confirmed' || o.status === 'modified' || o.jalali) return { ok: false, error: 'طرح این بیمار قبلاً تأیید شده؛ پرونده حذف نمی‌شود. اگر بیمار منصرف شده، «انصراف» ثبت کنید.' }; /* fx3 */
+  if (o.status === 'confirmed' || o.status === 'modified' || o.jalali) return { ok: false, error: 'طرح این بیمار قبلاً تأیید شده؛ پرونده حذف نمی‌شود. اگر بیمار منصرف شده، «انصراف» ثبت کنید.' };
   { const [a1, a2, a3] = await db.batch([db.prepare("SELECT COUNT(*) n FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare("SELECT COUNT(*) n FROM appts WHERE plan=? AND st<>'cancel'").bind(o.id), db.prepare('SELECT COUNT(*) n FROM labs WHERE plan=?').bind(o.id)]);
     if ((a1.results[0] || {}).n || (a2.results[0] || {}).n || (a3.results[0] || {}).n) return { ok: false, error: 'این بیمار پرداخت، نوبت یا کار لابراتوار دارد؛ پرونده حذف نمی‌شود.' }; }
   /* audit2 #7: only an untouched admission is deleted — never a plan the doctor wrote, a file sent back by the consultant or reopened after «بیمار رفت», or one with files / notes */
@@ -97,7 +95,7 @@ async function queueDelete(db, id) {
   return { ok: true };
 }
 /* audit2 #7: files, notes, the patient's online form, any invoice / recorded work / refund / prescription, or a history of a written plan / return / «بیمار رفت»
-   (events) make a reception entry no longer deletable. One grouped look-up for many ids (the reception queue shows «حذف از صف» only where it would work);
+   (events) mean that a reception entry cannot be deleted. One grouped look-up for many ids (the reception queue shows «حذف از صف» only where it would work);
    a table that does not exist yet has no rows, any other read error counts as touched (never delete on a doubt). */
 const PLAN_ACTIVITY_TABLES = ['files', 'fx_note', 'intake', 'fin_inv', 'xl_work', 'refunds', 'rxlog'], PLAN_ACTIVITY_EVENTS = ['save', 'toConsult', 'confirm', 'queueReopen', 'undecided', 'undecidedSet', 'bookLost', 'bookUndo', 'fx7aBack', 'fx7aLeft'];
 async function findPlansWithActivity(db, ids) {

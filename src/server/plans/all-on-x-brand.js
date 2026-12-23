@@ -1,4 +1,5 @@
-/* ---------- td2 #3 (owner, 2026-12-17): All on X brand of a plan. The doctor ticks «کره‌ای هم مجاز» in the plan's All on X card (s.aox.isel 'ko:ok');
+/* the brand of All on X and the price of each of its bases */
+/* ---------- owner, 2026-12-17: All on X brand of a plan. The doctor ticks «کره‌ای هم مجاز» in the plan's All on X card (s.aox.isel 'ko:ok');
    without it the patient's All on X is Italian only (never Iranian or another brand). A plan that already chose Korean keeps Korean.
    getAllOnXBrands(d) → the brands offered for the plan's All on X, or null when the plan has no All on X. ---------- */
 function listSelectedKeys(v) { return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v || {}).filter(k => v[k]); }
@@ -10,8 +11,7 @@ function getAllOnXBrands(d) { const x = d && d.s && d.s.aox; if (!x || typeof x 
 function getAllOnXFixtureBrand(d, sg) { const B = getAllOnXBrands(d) || ['it']; return B.includes('ko') && ((sg && sg.brand === 'ko') || (d && d.brand === 'ko')) ? 'ko' : 'it'; }
 /* the brand chosen later (recordChosenBrand): only a brand the plan offers */
 
-/* td2 #3 (owner): the invoice of an All on X session of a plan with «کره‌ای هم مجاز» bills each Plus base as surgActual charges it (page:
-   surgery/surgery-day.js td2AoxKo): a Korean fixture at the plan's Korean implant tariff, an Italian one at the plan's All on X Plus price (ip.cb),
+/* td2 #3 (owner): the invoice of an All on X session of a plan with «کره‌ای هم مجاز» bills each Plus base as surgActual charges it (on the page): a Korean fixture at the plan's Korean implant tariff, an Italian one at the plan's All on X Plus price (ip.cb),
    the Upper-jaw zygoma / pterygoid / nasal bases at their own prices, so the invoice net equals the patient's charge. A plan without the option and
    the long-term All on X keep the old pricing; a recorded invoice keeps its numbers (fa1).
    getAllOnXFixturePrices(d, S, imp, TP) → { tooth: price } for the session's new All on X fixtures, or null */
@@ -59,4 +59,3 @@ function longAoxPrices(d, sg, TP, R, day) {
   if (sg.finished && left > 0 && all && !L.some(x => x.old)) { const to = S.filter(x => tehranDay(x.at) === day).pop() || last; keep.set(to, (keep.get(to) || 0) + left); }
   keep.forEach((a, ses) => { if (!out.has(ses)) out.set(ses, { k: {}, rest: 0 }); out.get(ses).rest = a; });
   return out; }
-

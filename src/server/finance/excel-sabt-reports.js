@@ -1,5 +1,4 @@
-/* ---------- xl3: «دفتر اکسل» — file numbers, day works, auto form after a session, the Excel sheets ---------- */
-/* ---------- xl: the clinic's Excel (sabt) reports inside accounting ---------- */
+/* the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results */
 // the 9 services of the Excel that the default catalogue did not have (ids follow the 50 defaults)
 const EXCEL_EXTRA_SERVICES = [['آلوئولوپلاستی2', 's', 4000000], ['فيل اوليه', 's', 0], ['خدمات 3', 'o', 0], ['خدمات 4', 'o', 0], ['خدمات 5', 'o', 0], ['خدمات 6', 'o', 0], ['خدمات 7', 'o', 0], ['خدمات 8', 'o', 0], ['خدمات 9', 'o', 0]];
 let EXCEL_SERVICES_SEEDED = false;
@@ -19,7 +18,7 @@ async function getExcelReports(db, req) {
   const M = {}, D = {}, SV = {}, docs = new Set();
   iv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8: a clinic-income line is its doctor's, as in «گزارش پزشکان» */, fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0; docs.add(dn); SV[l.name] = 1;
     const m = M[l.name] = M[l.name] || { svc: l.name, c: {}, tot: 0, n: 0 }; m.c[dn] = (m.c[dn] || 0) + fee; m.tot += fee; m.n += Number(l.qty) || 0;
-    const d = D[dn] = D[dn] || { doc: dn, rows: 0, n: 0, fee: 0, amt: 0, pats: new Set() }; d.rows++; d.n += Number(l.qty) || 0; d.fee += (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee); /* sec8 X3 */ d.amt += Number(l.amt) || 0; d.pats.add(v.party); }));
+    const d = D[dn] = D[dn] || { doc: dn, rows: 0, n: 0, fee: 0, amt: 0, pats: new Set() }; d.rows++; d.n += Number(l.qty) || 0; d.fee += (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee); d.amt += Number(l.amt) || 0; d.pats.add(v.party); }));
   const docList = [...docs].sort((a, b) => a.localeCompare(b, 'fa'));
   const matrix = Object.values(M).sort((a, b) => a.svc.localeCompare(b.svc, 'fa'));
   const perDoc = Object.values(D).map(d => ({ doc: d.doc, rows: d.rows, n: d.n, fee: d.fee, amt: d.amt, pats: d.pats.size })).sort((a, b) => b.fee - a.fee);
@@ -45,10 +44,10 @@ async function getExcelDayForm(db, req, role) {
   await initDayWorkTable(db);
   const plan = trimToLength(req.id, 60), day = isDay(req.day) ? req.day : tehranDay();
   const o = await getRow(db, plan); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const file = role === 'manager' ? (((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : await ensureFileNumber(db, o), d = parseJsonOr(o.data, {}) || {}, h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {}; /* sec8 XL1 */
+  const file = role === 'manager' ? (((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : await ensureFileNumber(db, o), d = parseJsonOr(o.data, {}) || {}, h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {};
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', partyOfPlan(o.id), day).first();
-  const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parseJsonOr(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; }); /* sec8 X5 */
-  const pays = (await db.prepare(`SELECT kind, amount, st, due, no, bank FROM pays WHERE plan=? AND st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(plan, getTehranDayStartIso(day), getTehranDayStartIso(addDays(1, day))).all()).results; /* sec8 X6 */
+  const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parseJsonOr(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; });
+  const pays = (await db.prepare(`SELECT kind, amount, st, due, no, bank FROM pays WHERE plan=? AND st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(plan, getTehranDayStartIso(day), getTehranDayStartIso(addDays(1, day))).all()).results;
   /* what moved the patient's account that day besides the invoices and payments shown: refund, bounced cheque, credit moved, healing returned */
   const adj = await patientDayLedger(db, partyOfPlan(o.id), day) - bal.b - inv.reduce((a, v) => a + invoiceNet(v), 0) + pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   const imps = []; (sg.sessions || []).forEach(ses => { if (tehranDay(ses.at || ses.savedAt) !== day) return; const S = ses.s || {}, aox = S.aox && S.aox.sel ? S.aox.sel : {};
@@ -73,16 +72,16 @@ async function getExcelSheet(db, req) {
   const hdr = v => { const p = plans[v.plan] || { h: {} }; return { file: v.pfile || p.h.file || '', nid: v.nid || p.nid || p.h.nid || '', name: v.pname || p.h.name || '', phone: v.phone || p.h.phone || '' }; };
   if (kind === 'docs' || kind === 'pats') {
     const rows = []; inv.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const H = hdr(v), fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0;
-      rows.push({ day: v.day, no: v.no, inv: v.id, name: H.name, file: H.file, nid: H.nid, doc: (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8 */, svc: l.name, qty: l.qty, tariff: l.qty ? Math.round(fee / l.qty) : 0, fee, init: l.initName || '', discD: fee - (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), final: (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), bill: l.amt, note: l.why || '', phone: H.phone, by: v.by }); }));
+      rows.push({ day: v.day, no: v.no, inv: v.id, name: H.name, file: H.file, nid: H.nid, doc: (l.sp && l.spn) || l.pname || 'کلینیک', svc: l.name, qty: l.qty, tariff: l.qty ? Math.round(fee / l.qty) : 0, fee, init: l.initName || '', discD: fee - (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), final: (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), bill: l.amt, note: l.why || '', phone: H.phone, by: v.by }); }));
     return { ok: true, from, to, rows };
   }
   if (kind === 's2') {
     const svcs = (await db.prepare('SELECT id, name FROM fin_svc ORDER BY ord, name').all()).results.map(s => s.name);
-    const pays = (await db.prepare(`SELECT plan, kind, amount, at FROM pays WHERE st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(getTehranDayStartIso(from), getTehranDayStartIso(addDays(1, to))).all()).results; /* sec8 X6 */
+    const pays = (await db.prepare(`SELECT plan, kind, amount, at FROM pays WHERE st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(getTehranDayStartIso(from), getTehranDayStartIso(addDays(1, to))).all()).results;
     const rows = [];
-    const PD8 = new Set(); /* sec8 X7 */
+    const PD8 = new Set();
     for (const v of inv) { const H = hdr(v), L = parseJsonOr(v.lines, []), byDoc = {};
-      L.forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8 */; const m = byDoc[dn] = byDoc[dn] || {}; m[l.name] = (m[l.name] || 0) + (Number(l.qty) || 0); });
+      L.forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک'; const m = byDoc[dn] = byDoc[dn] || {}; m[l.name] = (m[l.name] || 0) + (Number(l.qty) || 0); });
       const pd8 = v.plan + '|' + v.day, once = !PD8.has(pd8) && Object.keys(byDoc).length > 0, P = once ? pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day) : []; if (once) PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
       const bal = v.plan && once ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };
       const prevD = bal.b > 0 ? bal.b : 0, prevC = bal.b < 0 ? -bal.b : 0; /* audit2-money R2 #8: the balance before the day and the day's payments once per patient per day (on its first invoice with rows); later invoices of that day carry 0, so «مانده نسیه» sums right */

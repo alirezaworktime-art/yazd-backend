@@ -1,5 +1,6 @@
-/* lab6: orders, moein rows and invoices inside lab5 (null = not an operation of this part). Checked before anything else: test needs reception / the
-   supervisor; a moein row with material or discount is not edited from the invoice; a manual row needs a live order and a known account. */
+/* operations of the lab office on orders, ledger rows and invoices */
+/* null = not an operation of this file. Checked before anything else: test needs
+   reception / the supervisor; a ledger row with material or discount is not edited from the invoice; a manual row needs a live order and a known account. */
 async function runLabOrderAndLedgerOp(db, req, role, me, sup) {
   const op = String(req.op || '');
   if (op === 'undel' && sup) { const e = await checkLabOrderRestore(db, req); if (e) return e; }
@@ -96,7 +97,7 @@ async function runLabOrderAndLedgerOp(db, req, role, me, sup) {
   if (op === 'madd') { const l = await getL(); if (!l) return { ok: false, error: 'سفارش را انتخاب کنید.' }; const acct = String(req.acct || l.d.acct || ''); if (!acct) return { ok: false, error: 'طرف حساب سفارش مشخص نیست.' };
     const p = parseRoundedNumber(req.p), q = Math.max(1, Number(parseRoundedNumber(req.q)) || 1), t = trimToLength(req.note, 120) || 'ردیف دستی'; if (!p) return { ok: false, error: 'قیمت را بنویسید.' };
     await db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0)`).bind(uuid(), l.id, acct, now, tehranDay(), JSON.stringify([{ t, q, u: 'item', p, b: 0, amt: p * q }]), p * q, p * q, t, trimToLength(me.name, 60), now).run();
-    try { const S = await getLabSettings(db), v = Number(S.vat) || 0; if (v) await db.prepare(`UPDATE lab_inv SET vat=ROUND(sum*?/100.0), total=sum+ROUND(sum*?/100.0) WHERE id=(SELECT id FROM lab_inv WHERE lab=? AND kind='manual' ORDER BY no DESC LIMIT 1)`).bind(v, v, String(req.lid || '')).run(); } catch (e) { } /* lab7 */
+    try { const S = await getLabSettings(db), v = Number(S.vat) || 0; if (v) await db.prepare(`UPDATE lab_inv SET vat=ROUND(sum*?/100.0), total=sum+ROUND(sum*?/100.0) WHERE id=(SELECT id FROM lab_inv WHERE lab=? AND kind='manual' ORDER BY no DESC LIMIT 1)`).bind(v, v, String(req.lid || '')).run(); } catch (e) { }
     return { ok: true }; }
   if (op === 'mdel') { const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i || i.kind !== 'manual' || i.fac) return { ok: false, error: 'فقط ردیف دستیِ صادرنشده حذف می‌شود.' }; await db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, i.id).run(); return { ok: true }; }
   if (op === 'facMake') { const acct = String(req.acct || ''), ids = toTextList(req.ids, 300); if (!ids.length) return { ok: false, error: 'دست‌کم یک ردیف را تیک بزنید.' };
@@ -105,7 +106,7 @@ async function runLabOrderAndLedgerOp(db, req, role, me, sup) {
     const ops = [db.prepare(`INSERT INTO lab_fac (id,no,acct,title,day,at,sum,disc,total,st,note,by,del) VALUES (?,(SELECT COALESCE(MAX(no),0)+1 FROM lab_fac),?,?,?,?,?,?,?,'open',?,?,0)`).bind(id, acct, title, tehranDay(), now, sum, disc, sum - disc, trimToLength(req.note, 300), trimToLength(me.name, 60))].concat(R.map(r => db.prepare('UPDATE lab_inv SET fac=?, upd=? WHERE id=?').bind(id, now, r.id)));
     ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,fac) VALUES (?,${getNextNumberSql('lab_inv')},NULL,?,?,?,'[]',?,0,0,?,'open','تخفیف کلی فاکتور',?,?,'fdisc',?)`).bind(uuid(), acct, now, tehranDay(), -disc, -disc, trimToLength(me.name, 60), now, id));
     await db.batch(ops);
-    try { await recalculateLabInvoice(db, id); } catch (e) { } /* lab7 */
+    try { await recalculateLabInvoice(db, id); } catch (e) { }
     return { ok: true, id }; }
   if (op === 'facDel') { const f = await db.prepare('SELECT * FROM lab_fac WHERE id=? AND del=0').bind(String(req.id || '')).first(); if (!f) return { ok: false, error: 'فاکتور پیدا نشد.' };
     await db.batch([db.prepare(`UPDATE lab_inv SET fac=NULL, upd=? WHERE fac=? AND COALESCE(kind,'')<>'fdisc'`).bind(now, f.id), db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE fac=? AND kind='fdisc'`).bind(now, f.id), db.prepare('UPDATE lab_fac SET del=1 WHERE id=?').bind(f.id)]); return { ok: true }; }

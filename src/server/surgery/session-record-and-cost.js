@@ -1,4 +1,4 @@
-/* ---------- surgery day ---------- */
+/* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
 /* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
@@ -52,7 +52,7 @@ async function storeSurgerySession(db, req) {
   let used = 0;
   for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {
     const m = ses.imp[k] || {}, by = trimToLength(ses.by, 60), nt = 'دندان ' + trimToLength(k, 4);
-    if (m.b && m.d && m.l) { const it = await findOrCreateStockItem(db, { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }); if (m.src === 'loan') ops.push(...buildStockMoveOps(db, it.id, 0, 'loan', by, nt + ' — فیکسچر امانی/شخصی، از انبار کم نشد', o.id, o.name)); else { ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); if (m.rs === 'fail' && Number(m.rep)) { const s2 = getReplacementFixtureItem(m), it2 = s2 ? await findOrCreateStockItem(db, s2) : it; ops.push(...buildStockMoveOps(db, it2.id, -1, 'use', by, nt + ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)', o.id, o.name)); } /* m44a */ } used++; } /* ex1 */
+    if (m.b && m.d && m.l) { const it = await findOrCreateStockItem(db, { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }); if (m.src === 'loan') ops.push(...buildStockMoveOps(db, it.id, 0, 'loan', by, nt + ' — فیکسچر امانی/شخصی، از انبار کم نشد', o.id, o.name)); else { ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); if (m.rs === 'fail' && Number(m.rep)) { const s2 = getReplacementFixtureItem(m), it2 = s2 ? await findOrCreateStockItem(db, s2) : it; ops.push(...buildStockMoveOps(db, it2.id, -1, 'use', by, nt + ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)', o.id, o.name)); } } used++; } /* ex1 */
     if ((m.ht === 'heal' || m.ht === 'cover') && m.b) { const it = await findOrCreateStockItem(db, { kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }); ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); used++; }
   }
   if (used) ops.push(bumpInventoryVersion(db));
@@ -73,7 +73,7 @@ async function storeSurgerySession(db, req) {
       pr0.fails = (pr0.fails || []).concat(back ? [f0] : [], [Object.assign(back || f0, { end: at0, res: 'reimp' })]).slice(-10); delete pr0.fail; delete pr0.prev; delete pr0.after; delete pr0.wait; pr0.redo = {};
       pr0.stage = s0; pr0.at = at0; pr0.ready = t0 === 'aox' && !Number(ses.unc) ? addMonths(4) : cov_ready(ses, req.brand); pr0.log = (pr0.log || []).concat([{ k: s0, at: at0, by: trimToLength(ses.by, 60), note: 'کاشت دوباره؛ مراحل پروتز از اول شروع شد' }]).slice(-80);
       prW = pr0; ops.push(...await buildRemovalTaskUpdateOps(db, o.id, pr0, back ? back.teeth : f0.teeth || [], 'کاشت دوباره انجام شد')); } }
-  const gone = splitRemovedAndKeptImplants(sg, fin0); /* audit2 #20 */
+  const gone = splitRemovedAndKeptImplants(sg, fin0);
   if (req.finish && !o.pros && gone.kept.length) prW = createProsthesisCase(o, ses, cov_ready(ses, req.brand), ses.by, 'پایان جراحی؛ دوره‌ی جوش خوردن ایمپلنت');
   if (req.finish) { const e = await buildRemovedImplantOps(db, o, prW || (o.pros ? parseJsonOr(o.pros, null) : null), gone.gone, ses.by, ses, false); ops.push(...e.ops); if (e.pr) prW = e.pr; }
   if (prW) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(prW), o.id));
@@ -85,7 +85,7 @@ async function storeSurgerySession(db, req) {
   const mo = ses.unc !== undefined ? (Number(ses.unc) >= 2 && Number(ses.unc) <= 7 ? Math.round(Number(ses.unc)) : 0) : 0;
   const merge = (kind, due, teeth) => { const ex = openOf(kind); if (ex) { const set = new Set(String(ex.info || '').split(',').filter(Boolean)); teeth.forEach(t => set.add(t)); const d2 = ex.due && ex.due > due ? ex.due : due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(d2, [...set].join(','), ex.id), db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set' AND COALESCE(time,'')=''`).bind(d2, ex.id) /* a visit booked for an hour stays */); } else addTask(kind, due, teeth.join(',')); };
   const aoxM = detectProsthesisType(o, ses) === 'aox' ? 4 : 0;
-  ops.push(...await uncoverOps(db, o, ses, /* fix6b B1 */ mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
+  ops.push(...await uncoverOps(db, o, ses, mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
   if (heal.length && !cov.length) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
   await db.batch(ops);
   return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: cdBack ? 1 : 0 } };

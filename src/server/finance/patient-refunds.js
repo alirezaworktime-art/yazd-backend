@@ -1,12 +1,12 @@
+/* refunds of a patient: list, making, paying, cancelling, and whether the money still covers them */
 async function refundList(db) {
   const r = await db.prepare(`SELECT * FROM refunds WHERE st='open' OR paidAt>=? ORDER BY st DESC, at`).bind(new Date(Date.now() - 60 * 864e5).toISOString()).all();
   return { ok: true, items: r.results };
 }
-/* refundPay: pros2 (the main part: the open refund is marked paid) and W2 (for an open refund — not on a closed cash day unless
-   the accountant does it, and only from money the patient still has with the clinic). */
+/* marks an open refund as paid: not on a closed cash day unless the accountant does it, and only from money the patient still has with the clinic */
 async function refundPay(db, req) {
   { const x = await db.prepare('SELECT * FROM refunds WHERE id=?').bind(String(req.rid || '')).first();
-    if (x && x.st === 'open') { /* W2 */
+    if (x && x.st === 'open') {
       const role = req._r5 || req._role || '';
       if (role !== 'accountant' && await isCashDayClosed(db, tehranDay())) return { ok: false, error: getClosedCashDayMessage(tehranDay()) };
       const o = await getRow(db, x.plan);
@@ -15,7 +15,7 @@ async function refundPay(db, req) {
         const real = ok - oth, cred = b.hold ? real : b.paid - b.total - (b.rfOpen - a), can = Math.max(0, Math.min(real, cred));
         if (a > can) return { ok: false, error: 'بستانکاری فعلی بیمار ' + can + ' تومان است (پرداخت‌ها یا هزینه بعد از ثبت این استرداد تغییر کرده)؛ استرداد ' + a + ' تومانی را لغو کنید و در صورت نیاز با مبلغ درست دوباره ثبت کنید.' }; }
     } }
-  /* the base (it reads the row again, as before) */
+  /* the payment itself */
   const x = await db.prepare('SELECT * FROM refunds WHERE id=?').bind(String(req.rid || '')).first();
   if (!x) return { ok: false, error: 'مورد استرداد پیدا نشد.' };
   if (x.st !== 'open') return { ok: true };
@@ -24,8 +24,7 @@ async function refundPay(db, req) {
   return { ok: true };
 }
 
-/* a refund outside the surgery settlement: a lost patient, a plan confirmed again for less, an over-payment
-   layers: fx4 + W2 (finance/073: the amount is digits only, checked first) */
+/* a refund outside the surgery settlement: a lost patient, a plan confirmed again for less, an over-payment; the amount is digits only */
 async function addRefund(db, req, role) {
   { const e = getAmountError(req.amount, 'استرداد'); if (e) return { ok: false, error: e }; }
   if (!['consultant', 'accountant'].includes(role)) return { ok: false, error: 'استرداد را مشاور یا حسابدار ثبت می‌کند.' };

@@ -1,7 +1,4 @@
-/* ---- fix7d: money across the patient journey (rv4 M1–M7, B1–B5; rv2 A2 = owner R2; rv5 W2; owner R11, R12) ----
-   wrapped (binding reassigned below): cleanPaymentFields (no), addPayment, savePastPayment, savePaperFile, syncPaperFileBalance, settleDone, refundPay, addRefund, setLinkedPaymentStatus,
-   calculateInvoice, saveInvoice, voidInvoice, voidInvoiceWithPayments, calculatePatientBalance, loadPatientBalance, listDebtorsAndCreditors, getStepPaymentShortfall, syncVouchers, surgSave, surgStop, cashClose, addExpense.
-   edited by anchor: syncVouchers (pays SELECT gets payee; cheque collect voucher goes to the payee's bank account). */
+/* checks of typed money: digits only, closed cash day, card reader, cheque details */
 const INVALID_AMOUNT_ERROR = 'فقط رقم بنویسید — بدون اعشار، منفی یا حرف (جداکننده‌ی هزارگان مجاز است).';
 /* fix7d M7: an amount is digits only (Persian/Arabic digits and thousand separators accepted); '' / missing is left to the caller */
 function getAmountError(v, label) {

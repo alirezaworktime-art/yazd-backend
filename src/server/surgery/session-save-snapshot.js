@@ -1,4 +1,5 @@
-/* surgery login: the patient before a session is saved or corrected, for the same-day correction (surg_snap, kept 7 days) */
+/* a picture of the patient before a surgery session is saved or corrected (table surg_snap) */
+/* for the same-day correction (kept 7 days) */
 async function snapshotBeforeSurgerySave(db, req) {
   try { if ((req.action === 'surgSave' || req.action === 'surgEdit') && db && typeof req.id === 'string' && req.id && req.id.length < 80) { const id = req.id; await initSessionSnapshotTable(db); const pre = await snapshotPatientRecords(db, id); return pre ? { id, pre } : null; } } catch (e) { console.error('m42d pre', e && e.message); }
   return null;

@@ -1,3 +1,4 @@
+/* money shown on the cartable cards: debts, credits, cheque differences and cheque alarms */
 /* reception sees who still owes the surgery part (deposit only) on the booking list and the surgery appointment */
 async function addSurgeryDebtToBookings(db, r, role, td) {
   if (role === 'staff' && r && r.ok) { try {

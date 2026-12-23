@@ -1,3 +1,4 @@
+/* works whose income is the clinic's and whose doctor gets a share apart (pontic, crown, uncovery, healing) */
 /* #5 pontic is clinic income: its doctor share comes only from the manager's share table */
 const isPonticService = s => !!s && normalizeName(s.name) === normalizeName(PONTIC_SERVICE);
 /* td4 #8 (owner, 2026-12-21): pontic, crowns (the impression / try-in / delivery steps of the crown), uncovery and healing are clinic income — the

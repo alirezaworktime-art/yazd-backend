@@ -1,4 +1,5 @@
-/* ---------- m54a (owner, 2026-11-18) — second audit (implant/audits/2026-11-18-full-flow-and-fields.md):
+/* closing a file with a reason, its open money work, and opening it again */
+/* ---------- owner, 2026-11-18:
    tick: (W1) a cheque 3 days past its due date and still «در انتظار» → reception task «chqdue»; (W3) a «payok» task open for 3 days → task «payokl»;
    win-back: (W2) an impression / uncovering task 30 days overdue puts the patient in «بازگشت بیماران»;
    (W4) runFileClosingOp {id, op: close|open, reason, note}: a file is closed with a reason — its open tasks are closed, future appointments cancelled and
@@ -8,12 +9,10 @@
         a new appointment, referral, lab order, prosthesis session, problem (prosAct repair / fail) or task is recorded for it (autoReopenClosedFile, called once
         per request next to the history log), and when its yearly / 6-month checkup («recall», kept open by «درمان تمام شد») falls due (tick);
    audit2 #10 (M4): closing never stops money work — money tasks (MONEY_TASK_KINDS: collect, chqdue, payok, payokl, paylost) stay open, the tick still makes chqdue /
-        payokl for a closed file (an automatic money reminder does not reopen it, autoReopenClosedFile), and queue0 keeps the money lists (consultant chq / rfd, reception
+        payokl for a closed file (an automatic money reminder does not reopen it, autoReopenClosedFile), and buildCartableQueue keeps the money lists (consultant chq / rfd, reception
         settle, money tasks) of a closed file, each row marked m54cl; runFileClosingOp {op: 'check'} (read only) gives the page what is still open — waiting / bounced
         cheques, open refunds, debt (the fx4 debtors rule) — so the close sheet warns first (it does not refuse); review: «nodis» counts as a money task while
-        the surgery-cost difference is open (plan settle 'pending', isMoneyTask); files closed before #10 get their money tasks back once (tick, kv m54mt10);
-   extra fields, kept in kv and never in the plan: m54Pat {id, op: get|set, x} (patient, medical, cheque owner, warranty, satisfaction, complaint),
-   m54Surg {id, n, x} (per surgery session: anaesthesia, complication, graft / membrane lot, per implant lot / expiry / torque / ISQ / bone). ---------- */
+        the surgery-cost difference is open (plan settle 'pending', isMoneyTask); files closed before #10 get their money tasks back once (tick, kv m54mt10). ---------- */
 const FILE_CLOSE_REASONS = { done: 'درمان تمام شد', dead: 'فوت بیمار', moved: 'مهاجرت / جابه‌جایی', else: 'ادامه‌ی درمان در جای دیگر', other: 'سایر' };
 const ACTIVE_PATIENT_QUEUES = ['waiting', 'reviewing', 'consult', 'consulting', 'surgery'];
 const getFileActorName = (req, role) => trimToLength((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور', surgery: 'اتاق جراحی', doctor: 'پزشک' })[role] || '', 60);
@@ -65,7 +64,7 @@ async function runFileClosingOp(db, req, role) {
 const REOPEN_SURGERY_KINDS = ['surg', 'tooth', 'soft'], getFollowUpGroup = k => REOPEN_SURGERY_KINDS.includes(k) ? 'book' : 'reno:' + k, QUEUES_WITHOUT_REBOOKING = ['waiting', 'reviewing', 'consult', 'consulting', 'surgery'];
 /* audit2-money R4 (#5, #6): a money task a close shut comes back (reopenClosedFile, the #10 backfill) only while it is still work to do:
    no payokl (W3 makes it again); no payok already allowed; no chqdue without an overdue cheque; no collect with nothing owed (rest > 0 — the balance addPayment
-   closes it by); paylost only while fx3LostPay's own condition holds (queue 'lost' and cleared money not paid back — credit or a refund recorded but not
+   closes it by); paylost only while addLostPatientPaymentTask's own condition holds (queue 'lost' and cleared money not paid back — credit or a refund recorded but not
    paid out — or a payment still waiting, st='wait'; round 2: credit alone dropped a lost patient's waiting cheque); none when an open task of the same
    kind exists (kind only, as the creators addCollectionTask / addLostPatientPaymentTask / fx4 payok / W1 check: their info holds amounts and changes) — except collect: an old
    one comes back unless an open collect due on or before its due exists, so the earliest follow-up date is kept. An error puts it back as before (kept in sight rather than dropped). */
@@ -114,7 +113,7 @@ async function reopenClosedFile(db, id, who, role, why, mode) {
     prepareFileEventInsert(db, id, who, role || 'system', 'm54Close', why ? 'پرونده خودکار دوباره باز شد: ' + why : 'پرونده دوباره باز شد', det), bumpQueueVersion(db)]);
   return back;
 }
-/* audit2 #26: once per request (finance/183, before the history line): new work recorded for a closed file opens it again. out.m54re = the plan, for the page.
+/* audit2 #26: once per request (before the history line): new work recorded for a closed file opens it again. out.m54re = the plan, for the page.
    review: an edit of a past appointment (apptSave with aid) and automatic money reminders (payok, payokl, chqdue, collect, paylost, nodis) do not reopen it */
 const REOPEN_REASON_BY_ACTION = { apptSave: 'نوبت ثبت شد', sendDoc: 'ارسال به پزشک', apptRef: 'ارجاع نوبت به پزشک', prosRef: 'ارجاع به پزشک پروتز', labNew: 'سفارش لابراتوار ثبت شد', lab4New: 'سفارش لابراتوار ثبت شد', prosSess: 'جلسه‌ی پروتز ثبت شد', m61: 'ادامه‌ی درمان پروتز ثبت شد' };
 const NON_REOPENING_TASK_KINDS = ['payok', 'payokl', 'chqdue', 'collect', 'paylost', 'nodis'];
@@ -133,4 +132,3 @@ async function autoReopenClosedFile(db, req, out, t0) {
 /* closed files leave the lists (cards of patients who are in a queue again stay); audit2 #10: money lists stay — the consultant's cheques (chq) and refunds
    (rfd), reception's surgery-cost settlement (settle) and money tasks (MONEY_TASK_KINDS) — with m54cl: 1, so the page can say the file is closed */
 const CLOSED_FILE_KEPT_LISTS = { chq: 1, rfd: 1, settle: 1 }; /* review: a «nodis» task stays only while its plan's surgery-cost difference is open (isMoneyTask) */
-/* win-back */

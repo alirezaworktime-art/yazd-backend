@@ -1,3 +1,4 @@
+/* the identity (wk) of a recorded work and the link of an invoice line to it */
 /* audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded work of that plan and day (wk), never
    guessed from its text. A work's identity: a day work by its own id (w:…), an implant by its tooth AND its session (t:16@key), any other work by its
    service and the recorded session / log row it comes from (s:svc@key — wkb, the session's own save time; never its doctor or its place in the list).
@@ -35,14 +36,14 @@ function forEachHeldWork(v, f) { (parseJsonOr(v && v.lines, []) || []).forEach((
 const getSiblingWorkGroup = k => { const m = /^(s:[^@#]+@[^#]+?)(?:\.x[^#]*)?(?:#\d+)?$/.exec(String(k || '')); return m ? m[1] : ''; };
 /* the form id of a ledger holder (a form line «id#key» or a free mark «f:id») */
 const getFormIdOfHolder = h => String(h || '').replace(/^f:/, '').split('#')[0];
-/* audit2 money W17 (verifier round 16, D1 / D2): the placement of the per-tooth units (W14–W16, until W16 inside rebuildAutoInvoice) is ONE function. rebuildAutoInvoice runs
+/* audit2 money W17 (verifier round 16, D1 / D2): the placement of the per-tooth units (placeUnitsByTooth) is ONE function. rebuildAutoInvoice runs
    it on the ledger before it bills; saveInvoice runs the SAME placement on a copy of the ledger with the person's form as it will be saved — so a form
    line is priced from the units it will really bill (D1: a held unit the form releases, its line relinked to the assistant who now does the tooth,
    follows its tooth to that assistant at its recorded amount and the line takes it — never today's tariff for a unit already recorded), and the
    cover of a held unit is read from the units each form really holds (D2). c: {TK: {wk: teeth now}, SQ: {wk: units done}, L0M: {wk: the work's line
    — payee, wkp, init, wkn, why}, isMiss(k), HF: collectFormUnitHolders of the live forms, FEE, DN: {} (numbers deleted in this rebuild), row(k, n) / del(k, n) /
    mark(k, u): the ledger writes (rebuildAutoInvoice: after the save; saveInvoice: none)}. LG is changed in place. Returns {HW: held units whose tooth left their
-   work [{k, t, h, wkn}], HS: {k|n: holder}, CT, HWJ} — see rebuildAutoInvoice (finance/049) for the rules of each step. */
+   work [{k, t, h, wkn}], HS: {k|n: holder}, CT, HWJ} — see rebuildAutoInvoice for the rules of each step. */
 const stripWorkPerson = k => String(k).replace(/\.x[0-9a-z]+(?=(#\d+)?$)/, '');
 /* audit2 money W23: the person + service of an assistant's per-tooth work, without its session («s:<code>@<session>.x<person>» → «s:<code>.x<person>») */
 const getWorkServicePersonKey = k => { const m = /^(s:[^@#]+)@[^#]*?(\.x[0-9a-z]+)(?:#\d+)?$/.exec(String(k || '')); return m ? m[1] + m[2] : ''; };
@@ -61,8 +62,8 @@ const getWorkServiceKey = k => { const m = /^(s:[^@#]+)@/.exec(String(k || ''));
    it at today's tariff and share, on its own line (rebuildAutoInvoice), while the recorded units keep their own row, amount and share; only a work no active row
    resolves keeps its new units off the invoice (wkna, wkMiss). wkcur: the active row of the name (or none). A line whose row is not the active row of its name gets
    wkv (1: the recorded service kept, 2: another row used) — rebuildAutoInvoice writes a lasting Persian warning for it. A work nothing resolves is never dropped
-   silently: it leaves the lines (nothing can bill it) and is listed in r.wkMiss (xlAuto's warning; the page shows it). */
-/* audit2 money W15: the session part of an assistant's extraction work id («…@<session>.x<person>» → «…@<session>»; xlAuto's wkB) */
+   silently: it leaves the lines (nothing can bill it) and is listed in r.wkMiss (rebuildAutoInvoice's warning; the page shows it). */
+/* audit2 money W15: the session part of an assistant's extraction work id («…@<session>.x<person>» → «…@<session>») */
 const stripAssistantFromWorkId = k => String(k).replace(/\.x[0-9a-z]+(?=(#\d+)?$)/, '');
 /* which recorded line is which: a day work by its own id, an implant by its tooth (rebuildAutoInvoice and the cover of a person's form) */
 function getInvoiceLineIdentity(l) { if (!l) return ''; if (l.ref) return String(l.ref); const m = /\| دندان (\S+)/.exec(String(l.why || '')); return m ? 't:' + m[1] : ''; }

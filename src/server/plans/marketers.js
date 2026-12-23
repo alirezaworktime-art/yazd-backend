@@ -1,4 +1,5 @@
-/* ---------- td1 (owner, 2026-12-14): marketers who refer patients. The manager keeps the list (kv td1mkt, one name per entry); reception picks
+/* the list of marketers who refer patients */
+/* ---------- owner, 2026-12-14: marketers who refer patients. The manager keeps the list (kv td1mkt, one name per entry); reception picks
    «ارجاع توسط بازاریاب» + a name, kept in the patient's «معرف» as «بازاریاب: <name>» (their share comes in a later step).
    mktList {op: get|set, v: [names]}: every login reads it, only the manager sets it. ---------- */
 const MARKETER_LABEL_PREFIX = 'بازاریاب: ';
@@ -12,4 +13,3 @@ async function runMarketerListOp(db, req, role) {
   for (const x of req.v) { const n = trimToLength(String(x == null ? '' : x).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim(), 60); if (!n || seen.has(n)) continue; seen.add(n); v.push(n); if (v.length >= 200) break; }
   await db.batch([kvSet(db, 'td1mkt', JSON.stringify(v))]); return { ok: true, v };
 }
-

@@ -1,3 +1,4 @@
+/* days in Tehran time, Jalali dates, Fridays and official holidays */
 const TEH_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' });
 function tehranDay(d) { try { return TEH_FMT.format(d ? new Date(d) : new Date()); } catch (e) { return ''; } }
 
@@ -19,5 +20,3 @@ const moveFridayToSaturday = d => (isDay(d) && new Date(d + 'T12:00:00Z').getUTC
 /* h) official holidays (settings.holidays, ISO days): automatic follow-ups move to the next working day, like Fridays */
 async function loadHolidays(db) { try { const s = parseJsonOr(await kvGet(db, 'settings'), {}) || {}; return Array.isArray(s.holidays) ? s.holidays.filter(isDay) : []; } catch (e) { return []; } }
 function shiftToWorkingDay(due, HOL) { if (!isDay(due)) return due; let n = 0; while (n++ < 12 && (new Date(due + 'T12:00:00Z').getUTCDay() === 5 || (HOL || []).includes(due))) due = tehranDay(Date.parse(due + 'T12:00:00Z') + 864e5); return due; }
-/* d) backup copy check: the nightly job asks the Cloudflare copy for its row counts (same import key, nothing written) */
-/* d2) the nightly copy sends oc_plan (other clinics' treatment plans) but the import never stored it — found by the new count check */

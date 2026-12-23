@@ -1,4 +1,5 @@
-/* ---------- cl15 #1 (owner, 2026-12-12): cheques «ثبت‌نشده» and «برگشتی» and an alarm when the patient comes ----------
+/* cheques the patient has not registered or that bounced, and the alarm when the patient comes */
+/* ---------- owner, 2026-12-12: cheques «ثبت‌نشده» and «برگشتی» and an alarm when the patient comes ----------
    «برگشتی» is the cheque's existing state (pays.st = 'bounce'). «ثبت‌نشده» (a Sayad cheque the patient has not registered) is a mark on a
    waiting cheque, kept apart in cl15_chq (id = the payment id); the cheque itself stays «در انتظار», so no balance, report or voucher changes.
    Until a mark is cleared (registered / cashed / deleted) or a bounced cheque is settled, reception sees a red badge on every card of that patient,
@@ -31,5 +32,3 @@ async function findArrivedPlanId(db, req) { const a = req.action;
   if (a === 'sendDoc' || a === 'queueReopen' || a === 'apptRef') return typeof req.id === 'string' ? req.id.slice(0, 80) : '';
   if ((a === 'queueAdd' || a === 'queueUpdate') && req.patient && req.patient.prev) return String(req.patient.prev).slice(0, 80);
   return ''; }
-
-/* queue0: this cl15 layer is folded into queue0 (core/000), layer 12 */

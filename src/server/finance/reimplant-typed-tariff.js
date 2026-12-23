@@ -1,11 +1,9 @@
-/* ---- pk2 (owner request, 2026-11-09): accounting line of a re-implant = service «کاشت مجدد» at the tariff typed on the surgery day (first / second), doctor fee 0 ---- */
+/* the typed tariff of a re-implant: its accounting service, and its change by reception */
+/* ---- owner, 2026-11-09: accounting line of a re-implant = service «کاشت مجدد» at the tariff typed on the surgery day (first / second), doctor fee 0 ---- */
 const REIMPLANT_SERVICE = 'کاشت مجدد', REIMPLANT_ROUND_LABELS = { 1: 'کاشت مجدد اول', 2: 'کاشت مجدد دوم' };
 const parseReimplantTariff = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
 async function findOrCreateReimplantService(db) { let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(REIMPLANT_SERVICE).first(); if (!s) { await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svpk2redo', REIMPLANT_SERVICE, 's', 0, 'doctor', 991).run(); s = { id: 'svpk2redo' }; } return s.id; }
 const listReimplantsOfDay = (sg, day) => { const out = {}; (sg.sessions || []).forEach(ses => { if (!ses || ses.arc || tehranDay(ses.at) !== day) return; /* fa1 N: not a paper-course session */ Object.entries(ses.imp || {}).forEach(([k, m]) => { if (m && m.rs === 'redo') out[k] = { ri: Number(m.ri) === 2 ? 2 : 1, rp: parseReimplantTariff(m.rp), m, sk: getSurgerySessionKey(ses) /* audit2 money W3: its session (work id) */ }; }); }); return out; };
-/* the lines are the pk2 part of the single suggestInvoice definition (surgery/024) */
-/* the automatic invoice drops the price; put the typed tariff back by tooth */
-/* this is the pk2 part of the single saveInvoice definition (finance/044) */
 
 /* (3) re-implant tariff by reception */
 const isImplantToothSelected = (S, k) => { const sel = S && S.imp && S.imp.sel; return Array.isArray(sel) ? sel.includes(k) : !!(sel && sel[k]); };

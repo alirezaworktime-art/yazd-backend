@@ -1,3 +1,4 @@
+/* the kv table: read, write, the version counters of the queue and the lab, one result per sendId */
 const kvGet = async (db, k) => { const r = await db.prepare('SELECT v FROM kv WHERE k=?').bind(k).first(); return r ? r.v : null; };
 const kvSet = (db, k, v) => db.prepare('INSERT INTO kv (k,v,t) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t').bind(k, v, Date.now());
 const bumpQueueVersion = db => kvSet(db, 'qver', String(Date.now()));

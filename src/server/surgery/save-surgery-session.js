@@ -1,3 +1,4 @@
+/* saving a surgery session */
 /* saves a surgery session: tidies the session that was sent, checks the fixtures and remembers the state before, stores the session (storeSurgerySession), then the
    follow-ups (uncovering / impression tasks, refund netting, surgery-only patients, history, the held impression task) */
 async function surgSave(db, req) {
@@ -32,7 +33,7 @@ async function surgSave(db, req) {
      uncovering / impression tasks as they are now */
   const ses = req.session && typeof req.session === 'object' ? req.session : {}, imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {};
   const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
-  if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => trimToLength(k, 4)).join('، ') }; /* A9 */
+  if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => trimToLength(k, 4)).join('، ') };
   const id = String(req.id || ''), o = await getRow(db, id);
   const stash = o && o.queue === 'surgery' && req.finish ? await stashUnstartedProsthesis(db, o) : null;
   const before = o ? (await db.prepare("SELECT id, kind, due, info, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(id).all()).results : [];

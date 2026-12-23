@@ -1,3 +1,4 @@
+/* the base / pontic map of a prosthesis and the list of prosthesis patients */
 /* prosMap: abutment / pontic teeth of the prosthesis; no prosthesis case for a patient without surgery */
 async function prosMap(db, req) {
   const o = await getRow(db, req.id);
@@ -20,8 +21,8 @@ async function prosList(db) {
       type: getProsthesisType(pr), redo: pr.redo || null, after: pr.after || '', wait: pr.wait ? 1 : 0, fail: pr.fail ? 1 : 0, repair: pr.repair ? pr.repair.kind : '', pause: pr.pause ? { until: pr.pause.until || '', stop: pr.pause.stop || '' } : null }; })
     .filter(x => x.stage !== 'done' || x.repair || (x.at && x.at >= new Date(Date.now() - 14 * 864e5).toISOString()));
   const r = { ok: true, items };
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const D = new Set((await db.prepare(`SELECT id FROM plans WHERE ${LOST_PROSTHESIS_PLAN_SQL}`).all()).results.map(x => x.id)); if (D.size) r.items = r.items.filter(x => !D.has(x.id)); } } catch (e) { } /* fix7c */
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pdoc.name') pd FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.pdoc.name') IS NOT NULL)=1 AND typeof(id)<>''").all(); const M = {}; results.forEach(x => { M[x.id] = x.pd; }); r.items.forEach(x => { if (M[x.id]) { x.pdoc = M[x.id]; x.doc0 = x.doc; x.doc = M[x.id]; } }); } } catch (e) { console.error('m22 prosList', e && e.message); } /* m22 */
-  try { const { results } = await db.prepare(`SELECT id, json_extract(pros,'$.hold') AS h FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.hold') IS NOT NULL)=1 AND typeof(id)<>''`).all(); const M = {}; results.forEach(x => { M[x.id] = parseJsonOr(x.h, null); }); ((r && r.items) || []).forEach(x => { if (M[x.id]) x.hold = M[x.id]; }); } catch (e) { console.error('m61 prosList', e && e.message); } /* m61a */
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const D = new Set((await db.prepare(`SELECT id FROM plans WHERE ${LOST_PROSTHESIS_PLAN_SQL}`).all()).results.map(x => x.id)); if (D.size) r.items = r.items.filter(x => !D.has(x.id)); } } catch (e) { }
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const { results } = await db.prepare("SELECT id, json_extract(pros,'$.pdoc.name') pd FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.pdoc.name') IS NOT NULL)=1 AND typeof(id)<>''").all(); const M = {}; results.forEach(x => { M[x.id] = x.pd; }); r.items.forEach(x => { if (M[x.id]) { x.pdoc = M[x.id]; x.doc0 = x.doc; x.doc = M[x.id]; } }); } } catch (e) { console.error('m22 prosList', e && e.message); }
+  try { const { results } = await db.prepare(`SELECT id, json_extract(pros,'$.hold') AS h FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.hold') IS NOT NULL)=1 AND typeof(id)<>''`).all(); const M = {}; results.forEach(x => { M[x.id] = parseJsonOr(x.h, null); }); ((r && r.items) || []).forEach(x => { if (M[x.id]) x.hold = M[x.id]; }); } catch (e) { console.error('m61 prosList', e && e.message); }
   return r;
 }

@@ -1,4 +1,4 @@
-/* ---- the lab's own new order: mandatory fields, box, requester from the center ---- */
+/* the lab makes an order itself: required fields, box, requester; and its search for patients and orders */
 /* ---------- lab4 (owner, 2026-10-28): lab cartable by stage tabs (رزین پیچ‌شونده، رزین اباتمنت، کار نهایی، اباتمنت); the lab creates work itself; search ---------- */
 const LAB_STAGE_TABS = ['tryin', 'rabt', 'deliv', 'abut'];
 const toLabSearchItem = r => { const h = (parseJsonOr(r.pdata, {}) || {}).h || {}; return { id: r.id, plan: r.plan, name: r.name, st: r.st, due: r.due, created: r.created, upd: r.upd, data: parseJsonOr(r.data, {}) || {}, log: parseJsonOr(r.log, []) || [], no: r.no || null, ptype: r.ppros ? getProsthesisType(parseJsonOr(r.ppros, {})) : '', age: h.age || '', doc: h.doc || '', phone: '' }; };
@@ -12,7 +12,7 @@ async function createOrderByLab(db, req) {
     if (!(Array.isArray(o.teeth) && o.teeth.length) && !String(o.note || '').trim()) o.note = 'بدون توضیح';
     req = Object.assign({}, req, { order: o, name: trimToLength(req.name, 80) || 'بدون نام', clinic: trimToLength(req.clinic, 80) || 'نامشخص' });
   }
-  await initLabSupervisionTables(db); /* lab8 */
+  await initLabSupervisionTables(db);
   const e = checkWorkOrderFields(req && req.order); if (e) return { ok: false, error: e };
   let box = ''; try { box = await getValidLabBoxNumber(db, req.box !== undefined ? req.box : (req.order || {}).box); } catch (x) { return { ok: false, error: x.message }; }
   if (req.acct) { const a = await db.prepare('SELECT id, parent, active FROM lab_acct WHERE id=?').bind(String(req.acct)).first(); if (!a) return { ok: false, error: 'طرف حساب پیدا نشد.' }; if (a.parent) return { ok: false, error: 'این نام پزشکِ زیر یک مرکز است؛ مرکز را به‌عنوان طرف حساب انتخاب کنید و پزشک را در «نام پزشک» بنویسید.' }; }

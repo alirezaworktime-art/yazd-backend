@@ -1,4 +1,4 @@
-/* ---- reports ---- */
+/* accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax */
 const FIN_JRN_MAX = 3000, FIN_LED_MAX = 5000; /* the newest rows of a long period are sent; what is left out is told (more / skip), never dropped silently */
 async function getJournal(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), src = String(req.src || '');

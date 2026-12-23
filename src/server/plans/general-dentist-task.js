@@ -1,4 +1,5 @@
-/* ---------- m50a (owner, 2026-11-18):
+/* the reception task «gen»: the patient also needs a general dentist */
+/* ---------- owner, 2026-11-18:
    (A) a plan saved with h.gen («بیمار نیاز به مشاوره‌ی دندانپزشک عمومی دارد») makes one reception task of kind «gen» (once per file); unticking closes an open one;
    (B) reception queue: a patient waiting for discharge (surgery done, not discharged) carries «owe» = what the discharge gate still asks for (getStepPaymentShortfall step dis). ---------- */
 /* reception's task for the visit to the general dentist; «ارجاع به پزشک دیگر» (h.rdoc / h.rdocN) makes the same task and its text says what it is.
@@ -11,4 +12,3 @@ async function syncGeneralDentistTask(db, id, h, name) {
   if (on && (!ex || (Number(ex.done) && ex.note === OFF))) await db.batch([taskIns(db, { id, name: trimToLength(name || (h && h.name) || '', 120) }, 'gen', tehranDay(), trimToLength((h && h.genN) || '', 200), trimToLength((h && h.phone) || '', 30)), bumpQueueVersion(db)]);
   else if (!on && ex && !Number(ex.done)) await db.batch([db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=? AND done=0').bind(nowIso(), OFF, ex.id), bumpQueueVersion(db)]);
 }
-

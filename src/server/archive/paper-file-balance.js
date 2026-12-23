@@ -1,4 +1,4 @@
-/* ---- fx2: forgotten (paper) files carry dated visits with cost and payments ---- */
+/* payments of a paper file: dated earlier payments, their vouchers and the balance the file states */
 const PAPER_VISIT_PAYMENT_METHODS = { cash: 'نقد', card: 'کارت', bank: 'واریز بانکی', chq: 'چک' };
 function preparePaperVisitPayments(db, o, visits, who, now) {
   const ops = [db.prepare("UPDATE pays SET st='del', upd=? WHERE plan=? AND kind='arc' AND st<>'del'").bind(now, o.id)];
@@ -62,7 +62,7 @@ const describePaperMoneyChange = (o, n) => {
 /* a payment with an earlier date: amount digits only; a closed day is the accountant's; for a normal patient it is cash / POS money of that day, for a paper file
    (or when no patient is found) it is posted against 3103 */
 async function savePastPayment(db, req, role) {
-  await ensurePaymentMigrations(db); /* R12 + B3 */
+  await ensurePaymentMigrations(db);
   const e = checkAndRememberChequePayee(req) || getAmountError(req.pay && req.pay.amount); if (e) return { ok: false, error: e }; /* q10: a typed cheque payee, as in addPayment */
   { const o = await getRow(db, String(req.id || ''));
     if (o) {
@@ -103,8 +103,8 @@ async function savePastPayment(db, req, role) {
   return { ok: true, id, past: day };
 }
 
-/* ---------- m41b (owner, 2026-11-17): a paper file whose earlier payments are more than its cost after discount leaves the patient in credit
-   (the owner's new rule; it replaces the 22 Aban rule that raised the file total to the payments). Only when the file neither says «حساب تسویه است»
+/* ---------- owner, 2026-11-17: a paper file whose earlier payments are more than its cost after discount leaves the patient in credit.
+   Only when the file neither says «حساب تسویه است»
    nor gives a remaining debt: those two still fix the balance the file states. Files stored under the old rule are recomputed once. ---------- */
 /* once: the files stored with a raised total */
 let PAPER_CREDIT_MIGRATION_DONE = false;

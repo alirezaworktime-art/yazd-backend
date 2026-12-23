@@ -1,3 +1,4 @@
+/* the clinic settings: read, clean and save (prices, catalog, medicines) and the SMS number of the plan PDF */
 async function readSettings(db) {
   const s = parseJsonOr(await kvGet(db, 'settings'), {});
   const out = Object.assign({}, DEFAULT_SETTINGS, s);
@@ -24,7 +25,7 @@ function cleanPrices(p) {
 async function setSettings(db, s, role) {
   if (s && s.mgrPw && role !== 'manager' && (role !== 'consultant' || await kvGet(db, 'pw:manager') || await db.prepare(`SELECT 1 FROM users WHERE role='manager' AND active=1`).first())) return { ok: false, error: 'رمز مدیر را فقط خود مدیر می‌تواند عوض کند (از ورود مدیر، بخش «کاربران»).' };
   if (s && (s.staffPw || s.docPw || s.consPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک منشی، پزشک و مشاور را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
-  /* sec8 AR5 */ if (s && (s.surgPw || s.invPw || s.labPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک دستیار جراحی، انباردار و لابراتوار را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
+ if (s && (s.surgPw || s.invPw || s.labPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک دستیار جراحی، انباردار و لابراتوار را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
   s = s || {}; PASSWORD_CACHE.clear();
   if (s.recipient && (String(s.recipient).length > 254 || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(String(s.recipient)))) return { ok: false, error: 'ایمیل گیرنده درست نیست.' };
   const cur = Object.assign({}, DEFAULT_SETTINGS, parseJsonOr(await kvGet(db, 'settings'), {}));
@@ -55,7 +56,7 @@ async function setSettings(db, s, role) {
   await kvSet(db, 'settings', JSON.stringify(clean)).run();
   await kvSet(db, 'sver', String(Date.now())).run();
   for (const [r, pw] of NEWPW) await kvSet(db, 'pw:' + r, await hashPassword(pw)).run();
-  PASSWORD_CACHE.clear(); /* sec8 AR3 */
+  PASSWORD_CACHE.clear();
   const r = { ok: true, settings: await readSettings(db) };
   try { r.m14 = await syncSettingsToAccounting(db); } catch (e) { console.error('m14 sync', e && e.message); } /* the doctors and payees of the accounting follow the settings */
   return r;
@@ -79,4 +80,16 @@ async function cleanCatalogId(db, tb, raw) {
   if (/^[a-z0-9-]{1,40}$/.test(v)) return v;
   const o = await db.prepare(`SELECT id FROM ${tb} WHERE id=?`).bind(v).first();
   return o ? v : '';
+}
+
+/* ---------- m57a (owner, 2026-11-20): the number the patient texts when they decide to be treated (printed in the PDF of a patient who wants
+   to think). Kept in kv m57sms; runClinicSmsNumberOp {op: get|set, v}: everyone who prints the plan may read it, only the manager sets it. ---------- */
+async function runClinicSmsNumberOp(db, req, role) {
+  const op = String(req.op || 'get');
+  if (op === 'get') return { ok: true, v: String((await kvGet(db, 'm57sms')) || '') };
+  if (op !== 'set') return { ok: false, error: 'درخواست درست نیست.' };
+  if (role !== 'manager') return { ok: false, error: 'این تنظیم با مدیر است.' };
+  const v = toEnglishDigits(String(req.v || '')).replace(/[^\d]/g, '').slice(0, 13);
+  if (v && !(v.length >= 8 && v.length <= 13)) return { ok: false, error: 'شماره‌ی پیامک درست نیست.' };
+  await db.batch([kvSet(db, 'm57sms', v)]); return { ok: true, v };
 }

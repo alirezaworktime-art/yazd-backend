@@ -1,3 +1,4 @@
+/* tasks and visits that close because the prosthesis work itself was recorded, delivered or stopped */
 /* the automatic visits (no hour yet) of these tasks whose day has passed: they close with their tasks; a past visit booked for an hour stays for reception to answer */
 const preparePastAutomaticAppointmentsCancel = (db, plan, tids) => db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day<? AND COALESCE(time,'')='' AND task IN (SELECT value FROM json_each(?))`).bind(plan, tehranDay(), JSON.stringify(tids));
 /* visits whose work is recorded: today's are done, the others are cancelled; mine: which of them; txt names the cancelled ones for the history */

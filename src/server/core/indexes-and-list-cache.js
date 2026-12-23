@@ -1,4 +1,4 @@
-/* ---- perf2: indexes for the JSON filters, archive-list cache ---- */
+/* indexes for the JSON filters, and the cache of the archive list */
 const QUERY_INDEXES = [
   "CREATE INDEX IF NOT EXISTS plans_hfile ON plans(CAST(json_extract(data,'$.h.file') AS TEXT)) WHERE json_valid(data)",
   "CREATE INDEX IF NOT EXISTS plans_pstage ON plans(json_extract(pros,'$.stage')) WHERE pros IS NOT NULL AND json_valid(pros)",
@@ -25,4 +25,3 @@ async function createQueryIndexes(db) {
 let PLAN_LIST_CACHE = { k: '', t: 0, r: null };
 const READ_ONLY_ACTIONS = { ping: 1, queue: 1, list: 1, get: 1, apptList: 1, prosList: 1, labList: 1, stats: 1, mgrReport: 1, accReport: 1, events: 1, invGet: 1, pdfFull: 1, winback: 1, refundList: 1, auditList: 1, cashDay: 1, fileGet: 1, rxGet: 1, depDay: 1 };
 function expirePlanListOnWrite(req) { if (!READ_ONLY_ACTIONS[req && req.action]) PLAN_LIST_CACHE.t = 0; }
-

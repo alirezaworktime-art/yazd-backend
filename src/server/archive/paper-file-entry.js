@@ -1,3 +1,4 @@
+/* saving a paper file in its first form (one course, no dated visits) */
 async function saveOldFormatPaperFile(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'پرونده‌ی کاغذی را پذیرش (منشی) یا مشاور وارد می‌کند.' };
   const a = req.arc && typeof req.arc === 'object' ? req.arc : {}, who = trimToLength(req.by, 60) || '', now = nowIso(), td = tehranDay();
@@ -10,9 +11,9 @@ async function saveOldFormatPaperFile(db, req, role) {
   const day0 = okDay(a.day);
   const A3 = cleanPaperSurgerySessions(a, td, now, h.doc); if (A3 && A3.error) return { ok: false, error: A3.error }; const A3d = Array.isArray(A3) ? A3.map(x => x.at.slice(0, 10)) : null; /* arc3 */
   const arc = { imps, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: day0 };
-  const fx2amt = v => Math.max(0, Math.min(1e12, parseInt(toTrimmedEnglishDigits(v).replace(/[^\d]/g, ''), 10) || 0)); /* fx2 */
+  const fx2amt = v => Math.max(0, Math.min(1e12, parseInt(toTrimmedEnglishDigits(v).replace(/[^\d]/g, ''), 10) || 0));
   const visits = (Array.isArray(a.visits) ? a.visits : []).slice(0, 100).filter(x => x && typeof x === 'object' && okDay(x.day)).map(x => ({ day: okDay(x.day), svc: trimToLength(x.svc, 120), teeth: trimToLength(x.teeth, 80), doc: trimToLength(x.doc, 80), cost: fx2amt(x.cost), paid: fx2amt(x.paid), method: PAPER_VISIT_PAYMENT_METHODS[x.method] ? x.method : 'cash', no: trimToLength(x.no, 40), note: trimToLength(x.note, 300) })).sort((p, q) => p.day < q.day ? -1 : 1);
-  arc.visits = visits; const vTotal = visits.reduce((s, x) => s + x.cost, 0); arc.vt = vTotal; /* fx4 */ const aCost = parseTariffCost(a.cost); if (aCost) arc.cost = aCost; const aTotal = aCost || vTotal; /* arc4 */
+  arc.visits = visits; const vTotal = visits.reduce((s, x) => s + x.cost, 0); arc.vt = vTotal; const aCost = parseTariffCost(a.cost); if (aCost) arc.cost = aCost; const aTotal = aCost || vTotal; /* arc4 */
   // one surgery session per surgery day (the implant card, the surgery report and the prosthesis use these)
   const byDay = {}; imps.forEach(x => { const k = x.day || day0 || td; (byDay[k] = byDay[k] || []).push(x); });
   const days = Object.keys(byDay).sort();
@@ -31,8 +32,8 @@ async function saveOldFormatPaperFile(db, req, role) {
     let sg = surg ? Object.assign({}, sg0 || {}, keep.length ? { sessions: surg.sessions } : surg, { dis: (sg0 && sg0.dis) || surg.dis }) : (keep.length ? Object.assign({}, sg0) : null);
     if (sg) { sg.sessions = (surg ? surg.sessions : []).concat(keep).map((x, i) => Object.assign(x, { n: i + 1 })); if (keep.length) sg.lastDay = [sg.lastDay || '', ...keep.map(x => tehranDay(x.at))].sort().pop(); }
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', sg ? (sg.sessions || []).length : 0, now, o.id), bumpQueueVersion(db), ...(await fileOps())]);
-    if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(aTotal, o.id).run(); if (!req._arcSame) { await db.batch(preparePaperVisitPayments(db, Object.assign({}, o, { name: h.name }), visits, who, now)); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; /* perf2: the next accounting read posts it */ } /* fx2 + fx4 */
-    try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync fxArc', e && e.message); } /* audit2 #30 */
+    if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(aTotal, o.id).run(); if (!req._arcSame) { await db.batch(preparePaperVisitPayments(db, Object.assign({}, o, { name: h.name }), visits, who, now)); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; /* perf2: the next accounting read posts it */ }
+    try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync fxArc', e && e.message); }
     return { ok: true, id: o.id, edit: 1 };
   }
   const open = !!a.open, type = PROSTHESIS_TYPES.includes(a.type) ? a.type : 'fix', P = getProsthesisPath(type);
@@ -48,6 +49,6 @@ async function saveOldFormatPaperFile(db, req, role) {
   const ops = [putRow(db, o), db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pros), id), bumpQueueVersion(db), ...(await fileOps())];
   if (task) ops.push(taskIns(db, o, task, okDay(a.due) || (isDay(a.due) ? a.due : td), imps.map(x => x.t).join(','), h.phone));
   await db.batch(ops);
-  if (visits.length) { await db.batch(preparePaperVisitPayments(db, o, visits, who, now)); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; /* perf2: the next accounting read posts it */ } /* fx2 */
+  if (visits.length) { await db.batch(preparePaperVisitPayments(db, o, visits, who, now)); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; /* perf2: the next accounting read posts it */ }
   return { ok: true, id };
 }

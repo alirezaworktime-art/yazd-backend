@@ -1,3 +1,4 @@
+/* the steps of a lab order: their order, which one is open now and who may work on it */
 /* who is acting in the lab view */
 async function getLabActor(db, req) {
   const u = req._user;

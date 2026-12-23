@@ -1,20 +1,19 @@
+/* appointments: saving one appointment and listing them */
 const APPT_KINDS = ['visit', 'postop', 'surg', 'uncover', 'impr', 'tryin', 'deliv', 'suture', 'check', 'other', 'tooth', 'soft', 'rscr', 'rabt', 'chks', 'chkp', 'rpr', 'rmv', 'pother'];
 const SURGERY_APPOINTMENT_KINDS = ['surg', 'uncover', 'tooth', 'soft'];
 
-/* ---- appointments ---- */
 function cleanAppt(a) {
   a = a || {};
   return { plan: trimToLength(a.plan, 60), name: trimToLength(a.name, 200), phone: trimToLength(a.phone, 30), day: isDay(a.day) ? a.day : '', time: /^\d{2}:\d{2}$/.test(String(a.time || '')) ? a.time : '',
     dur: Math.max(10, Math.min(480, parseInt(a.dur, 10) || 60)), kind: APPT_KINDS.includes(a.kind) ? a.kind : 'other', doc: trimToLength(a.doc, 80), note: trimToLength(a.note, 500), by: trimToLength(a.by, 60), onl: ['1', '0'].includes(String(a.onl)) ? String(a.onl) : '' };
 }
-/* apptSave — layers in run order: fix7c (prosthesis/066: A7 the next checkup is planned when this one is done, not when it is booked; A8 a test / delivery visit
-   booked from the calendar closes «ready») → fix7a (plans/064: nameless (name required, way to add it), A3 two receptionists on one booking task, R5 warning
-   before a surgery booking that makes no sense) → appointments (the booking itself). fix7c's «after» part runs after every return of the two inner parts. */
+/* books or edits an appointment. Before the booking: the patient needs a name; two receptionists on one booking task are told; a surgery booking
+   that makes no sense is refused or warned about. After it: the next checkup is planned when this one is done, not when it is booked, and a test /
+   delivery visit booked from the calendar closes the «lab work is ready» task. */
 async function apptSave(db, req) {
   /* fix7c: before */
   const t0 = nowIso(), tid = req.task ? trimToLength(req.task, 60) : '', tk = tid ? await db.prepare('SELECT kind, plan FROM tasks WHERE id=?').bind(tid).first() : null;
   const r = await (async () => {
-  /* fix7a */
   { const a = (req && req.appt && typeof req.appt === 'object') ? req.appt : {};
   const plan = trimToLength(a.plan, 60), o = plan ? await getRow(db, plan) : null;
   if (!trimToLength(a.name, 200)) {
@@ -45,7 +44,7 @@ async function apptSave(db, req) {
   if (!a.time) return { ok: false, error: 'ساعت نوبت را انتخاب کنید.' };
   let id = trimToLength(req.aid, 60) || req._own; const ops = [];
   if (!id && req.task) { const ex = await db.prepare(`SELECT id FROM appts WHERE task=? AND st='set'`).bind(trimToLength(req.task, 60)).first(); if (ex) id = ex.id; }
-  const old8 = id ? await db.prepare('SELECT id, day FROM appts WHERE id=?').bind(id).first() : null; /* sec8 P2 */
+  const old8 = id ? await db.prepare('SELECT id, day FROM appts WHERE id=?').bind(id).first() : null;
   if (old8)
     ops.push(db.prepare(`UPDATE appts SET day=?, time=?, dur=?, kind=?, doc=?, note=?, phone=?, onl=?, st=CASE WHEN st IN ('cancel','noshow') THEN 'set' ELSE st END, sms=CASE WHEN day=? AND time=? THEN sms ELSE '' END, ref=CASE WHEN day=? THEN ref ELSE NULL END, refBy=CASE WHEN day=? THEN refBy ELSE NULL END WHERE id=?`).bind(a.day, a.time, a.dur, a.kind, a.doc, a.note, a.phone, a.onl, a.day, a.time, a.day, a.day, id));
   else ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,onl,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -53,7 +52,7 @@ async function apptSave(db, req) {
   if (req.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=?, note=?, by=? WHERE id=? AND done=0').bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.by, trimToLength(req.task, 60)));
   ops.push(bumpQueueVersion(db));
   await db.batch(ops);
-  if (old8 && old8.day !== a.day) await clearProsthesisReferral(db, id); /* sec8 P2 */
+  if (old8 && old8.day !== a.day) await clearProsthesisReferral(db, id);
   if (req.task) { const tk = await db.prepare('SELECT * FROM tasks WHERE id=?').bind(trimToLength(req.task, 60)).first();
     if (tk && tk.kind === 'recall' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(tk.plan).first()))
       await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(a.day) ? a.day : undefined), 'چکاپ سالانه', tk.phone).run(); } /* audit2 #30: taskIns takes the plan's current mobile */

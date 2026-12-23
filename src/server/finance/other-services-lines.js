@@ -17,8 +17,8 @@ async function addOtherServiceLines(db, req, r) {
 /* #6 «سایر خدمات»: a line is one of them by its work id (…@<session>.o<row>) */
 const isOtherServiceLine = l => !!l && /@S[0-9a-z]+\.o\d+(#\d+)?$/.test(String(l.wk || ''));
 
-/* td4 #5 (owner, 2026-12-21): the amount typed in a row is the price of ONE unit (row.u = 1), the row costs count × amount (count = the row's «تعداد»
-   in othx, else its teeth, else 1). A row saved before td4 has no u: its amount stays the whole cost (old sessions bill as before). The patient cost, the
+/* owner, 2026-12-21: the amount typed in a row is the price of ONE unit (row.u = 1), the row costs count × amount (count = the row's «تعداد»
+   in othx, else its teeth, else 1). A row saved before td4 has no u: its amount stays the whole cost (old sessions keep their bill). The patient cost, the
    balance and the invoice line all use this rule. */
 const otherServiceCount = x => Math.max(1, Math.min(99, Number(x && x.n) || (x && Array.isArray(x.teeth) ? x.teeth.length : 0) || 1));
 const otherServiceRowTotal = (row, x) => { const a = Math.max(0, Math.round(Number(row && row.amt) || 0)); return row && row.u ? a * otherServiceCount(x) : a; };

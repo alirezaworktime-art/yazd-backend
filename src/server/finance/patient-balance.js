@@ -1,22 +1,21 @@
-/* ---- fx4: one balance for every place (file, debtors / creditors, gate, refund cap), approvals, refunds, cheques ---- */
+/* the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) */
 const TREATED_QUEUES = ['surgdone', 'surgpart'];
 const isTreatmentStarted = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '' && !isNewProsthesisOnly(o.pros)) || TREATED_QUEUES.includes(o.queue || '');
-/* the patient's balance from the plan row, its payments and its refunds: calculatePatientBalance is in outside-plan-invoices.js */
-/* layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
+/* the patient's balance from the plan row, its payments and its refunds (calculatePatientBalance); the invoices outside the plan are loaded first */
 /* o._money = [payments, refunds] of a row whose money was read already with many others (loadBalanceBadges) */
 async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
   const [p, r] = o._money || await db.batch([db.prepare("SELECT kind, amount, st FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
-  { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J (plans/100): an older accepted amount read from the history */
+  { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
   return calculatePatientBalance(o, p.results, r.results);
 }
-/* debtors and creditors from the same balance — layers: fx4 + M4 (finance/075: the cache of invoices outside the plan is loaded first) */
+/* debtors and creditors from the same balance */
 async function listDebtorsAndCreditors(db, role) {
   await loadOutsidePlanTotals(db);
   const [pl, pa, rf] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status FROM plans`), db.prepare(`SELECT plan, kind, amount, st FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st FROM refunds')]);
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
   const debt = [], cred = [];
-  { const need = pl.results.filter(o => String(o.data || '').includes('"fx4chg"') && needsTotalChangeHistory(parseJsonOr(o.data, {}) || {})); if (need.length) { const E = await loadTotalChangeHistory(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J (plans/100) */
+  { const need = pl.results.filter(o => String(o.data || '').includes('"fx4chg"') && needsTotalChangeHistory(parseJsonOr(o.data, {}) || {})); if (need.length) { const E = await loadTotalChangeHistory(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J */
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
     const d = parseJsonOr(o.data, {}) || {}, b = calculatePatientBalance(Object.assign({}, o, { data: d, surg: parseJsonOr(o.surg, {}) || {} }), ps, rs), ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
@@ -52,7 +51,7 @@ const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen)
 /* the plan, the surgery cost difference, the payments and the refunds */
 function planBalance(o, pays, rfs) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), tr = isTreatmentStarted(o);
-  let T = d.fx4chg && d.ctot != null ? resolveAcceptedTotal(d, o._j1ev) : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed (fa1 J, plans/100: an accepted amount older than reception's change of the total is read from the parts or, o._j1ev, the history) */
+  let T = d.fx4chg && d.ctot != null ? resolveAcceptedTotal(d, o._j1ev) : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed (fa1 J: an accepted amount older than reception's change of the total is read from the parts or, o._j1ev, the history) */
   if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
   const diff = Number(sg.diff) || 0, waived = Number(sg.waived) || 0;
   let total = T + diff - waived;
@@ -81,4 +80,3 @@ function addOpenOtherServices(r, sg) {
   if (!(open > 0) || r.lost) return;
   r.total += open; r.rest += open; r.credit = balanceCredit(r); r.othOpen = open;
 }
-/* loadPatientBalance and listDebtorsAndCreditors load the cache OUTSIDE_PLAN_TOTALS first; getStepPaymentShortfall asks for the balance with the step (_fx7gate) */

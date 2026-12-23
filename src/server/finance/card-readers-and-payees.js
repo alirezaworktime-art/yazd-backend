@@ -1,4 +1,4 @@
-/* ---- pos: card readers (fin_bank kind='pos') ---- */
+/* card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques */
 let POS_INIT = false;
 async function initCardReaders(db) {
   if (POS_INIT) return; await initFinance(db);
@@ -23,7 +23,7 @@ const CLINIC_CARD_ACCOUNTS = ['K10', 'K700', 'K797', 'نگارین', 'ربی ط�
 const RETIRED_CARD_READERS = ['مریم بیرجندی', 'سادات الحسینی'];
 const CHEQUE_PAYEES = ['مجتبی سادات‌الحسینی', 'مریم بیرجندی', 'ربابه کاظمی', 'سید مجتبی علویکیا', 'مائده سادات', 'مبینا سادات', 'نگارین'];
 const CHEQUE_TYPE_LABELS = { sayad: 'چک صیادی', digi: 'چک دیجیتال' };
-/* layers: fin1 (seed once) + q10 (account rename migration renameCardAccounts — runs also when the seed was already done; its error is only logged) */
+/* seeds the card accounts once, then renames the accounts (renameCardAccounts, also when the seed was done before; its error is only logged) */
 async function seedCardAccounts(db) {
   if (!(await kvGet(db, 'fin1Seed'))) {
     for (const n of CLINIC_CARD_ACCOUNTS) { const ex = await db.prepare(`SELECT id FROM fin_bank WHERE kind='pos' AND name=?`).bind(n).first(); if (!ex) await saveCatalogEntry(db, { t: 'bank', x: { name: n, kind: 'pos' } }); }

@@ -1,4 +1,5 @@
-/* cleanOrder: the fields a lab order may hold, with the work-order sheet fields implant / ctype / cmat */
+/* a lab order made by the clinic: its fields, repeats, numbers and the open orders of a patient */
+/* the fields a lab order may hold, with the work-order sheet fields implant / ctype / cmat */
 function cleanOrder(x) {
   x = x || {}; const t = (v, n) => trimToLength(v, n);
   const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
@@ -6,7 +7,7 @@ function cleanOrder(x) {
     shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: cleanLabSearchText(x.file).slice(0, 30), tbrand: cleanToothBrands(x.tbrand) };
   /* lab15 #9 (owner, 2026-12-13): «جدا کردن دندان‌ها» — 2 to 8 groups of the order's teeth, each started with its own work type and stages */
   if (Array.isArray(x.split)) { const seen = new Set(), g = x.split.slice(0, 8).map((p, i) => ({ label: t((p && p.label) || ('گروه ' + (i + 1)), 40), teeth: (Array.isArray(p && p.teeth) ? p.teeth : []).map(v => t(v, 4)).filter(v => teeth.includes(v) && !seen.has(v) && seen.add(v)) })).filter(p => p.teeth.length); if (g.length >= 2) d.split = g; }
-  const f = cleanWorkOrderFields(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat; /* lab8 */
+  const f = cleanWorkOrderFields(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat;
   return d;
 }
 /* writes the order and moves the case to «لابراتوار» */

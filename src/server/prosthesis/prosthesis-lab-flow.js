@@ -1,4 +1,4 @@
-/* prosthesis and lab flow: which lab work an order may be for, at each stage */
+/* which lab work an order may be for at each stage, delivery without a lab order, lost prosthesis patients */
 const TEMPORARY_PROSTHESIS_STAGES = ['tmpx', 'tmpd'];
 const LAB_PURPOSES_BY_TYPE = { fix: ['tryin', 'rabt', 'frame', 'deliv', 'abut'], tmp1: ['tryin', 'rabt', 'frame', 'deliv', 'abut'], aox: ['jig', 'frame', 'tryin', 'deliv'], ovd: ['bite', 'tryin', 'deliv'] };
 const LAB_PURPOSE_LABELS = { tryin: 'رزین پیچ‌شونده', rabt: 'رزین اباتمنت', deliv: 'کار نهایی', abut: 'اباتمنت', frame: 'فریم', jig: 'جیگ', bite: 'موم و بایت', tmp: 'پروتز موقت' };
@@ -21,7 +21,7 @@ function checkLabOrderPurpose(pr, f) {
   if (['heal', 'tmpd'].includes(st) && !pr.imp) return 'اول قالب‌گیری را ثبت کنید (جلسه‌ی پروتز «قالب‌گیری»)؛ سفارش لابراتوار بعد از قالب است.';
   return '';
 }
-/* B4: the order of a prosthesis session is checked before anything is written.
+/* the order of a prosthesis session is checked before anything is written.
    An order opened from the prosthesis card / session skips the teeth / base-pontic checks; the route rules stay. */
 function checkProsthesisLabOrder(pr, ord, asImpr) {
   const m47 = ord && ord.m47, d = cleanOrder(ord);
@@ -42,16 +42,7 @@ async function closeTemporaryLabOrders(db, plan, by) {
   if (L.length) ops.push(bumpLabVersion(db)); ops.push(bumpQueueVersion(db)); await db.batch(ops);
 }
 
-/* A1 / A6: suture, uncover and impression reminders are not closed by the prosthesis stage before an impression really happened
-   (tmpx / tmpd are «after surgery», not «after impression»); the suture reminder closes only by a done visit */
-
-/* R6 clinical decision by reception / consultant needs the doctor's name; W9 an in-flight case off its path; B2 the piece made meanwhile */
-
-/* W8: no prosthesis case for a patient without surgery (prosthesis-only and paper files excepted) */
-
-/* A3: re-implant after a partial failure — the tooth is back on the chart; a delivered case reopens at «ترمیم و جوش خوردن» */
-
-/* R7: delivery when no lab order was ever placed asks first («F7NOLAB|…»; «noLabAck» continues) */
+/* delivery when no lab order was ever placed asks first («F7NOLAB|…»; «noLabAck» continues); asked by checkPaymentGate */
 async function askDeliveryWithoutLabOrder(db, req) {
   const a = req.action; let plan = '';
   if (a === 'apptSet') { if (req.st !== 'done' || req.sms) return null; const ap = await db.prepare('SELECT plan, kind FROM appts WHERE id=?').bind(String(req.aid || '')).first(); if (!ap || ap.kind !== 'deliv' || !ap.plan) return null; plan = ap.plan; }
@@ -64,7 +55,6 @@ async function askDeliveryWithoutLabOrder(db, req) {
   if (n && n.n > 0) return null;
   return { ok: false, error: 'F7NOLAB|برای این بیمار هیچ سفارش لابراتواری ثبت نشده است. پروتز واقعاً تحویل بیمار شد؟ با «بله» مرحله‌ی پروتز «تحویل شد» می‌شود و چکاپ دوره‌ای شروع می‌شود.' };
 }
-/* the «no lab order» question (askDeliveryWithoutLabOrder, unless req.noLabAck) is asked in checkPaymentGate */
 
 /* W7: a prosthesis-only patient who left before any prosthesis work — tasks close, the case leaves the prosthesis lists; back again → reopened */
 /* a lost prosthesis-only patient (not delivered) — also when fix7a has paused the case on «انصراف» */
@@ -89,4 +79,3 @@ async function syncLostProsthesisPatient(db, id) {
   }
   if (ops.length) { ops.push(bumpQueueVersion(db)); await db.batch(ops); }
 }
-

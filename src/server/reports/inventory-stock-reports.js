@@ -1,3 +1,4 @@
+/* inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age */
 INVENTORY_REPORTS.stock = async (db, C, q) => {
   const O = await loadOpeningStock(db, C, '9999-12-31'), last = {};
   (await db.prepare('SELECT item, MAX(day) d FROM inv_moves GROUP BY item').all()).results.forEach(x => { last[x.item] = x.d; });

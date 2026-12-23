@@ -1,3 +1,4 @@
+/* inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs */
 INVENTORY_REPORTS.bypat = async (db, C, q) => {
   const M = await loadConsumptionMoves(db, C, q.from, q.to, q.F), P = {};
   const nidOk = q.role === 'inventory' || q.role === 'accountant', pl = nidOk ? await loadPlansByIds(db, M.map(m => m.ref), 'id, nid, data') : {};
@@ -35,7 +36,7 @@ INVENTORY_REPORTS.recon = async (db, C, q) => {
   /* what each session took from the store, as its stock rows are written (listSessionStockItems; a paper file: getPaperImplantStockKeys); a tooth can have several units (re-implant, second fixture) */
   SS.forEach(({ plan, s, day }) => (s.arc ? Object.values(getPaperImplantStockKeys({ sessions: [s] })).map(w => [{ kind: w.kind, b: w.b, sys: w.sys, d: w.d, l: w.l }, 1, w.k]) : listSessionStockItems(s)).forEach(([sp, n, t]) => { const c = sp.kind === 'fix' ? 'f' : 'h', k = key(plan.id, tOf(t), c);
     for (let i = 0; i < n; i++) { (E[k] = E[k] || []).push({ plan: plan.id, name: plan.name, t, c, day, by: s.by || '', k: buildStockItemSpec(sp).k, spec: Object.assign({}, sp, { sys: sp.sys || '' }) }); checked++; } }));
-  /* fa1 F: give-backs are netted before the check (matchReturnsToUses, inventory/016) — a positive 'use' row (session edit m42d / manager correction m43b) or a
+  /* fa1 F: give-backs are netted before the check (matchReturnsToUses) — a positive 'use' row (session edit m42d / manager correction m43b) or a
      patient's 'ret' row takes off the use it cancels, also when it comes after the period or the use is before it. The fixture a manager correction took from the store has
      no tooth in its note: it belongs to the session it names and answers a «miss» of that patient and item, one per unit. */
   const Z = {}, PM = {}, SG = {}; let moves = 0;

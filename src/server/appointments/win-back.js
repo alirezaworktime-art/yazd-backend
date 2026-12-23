@@ -1,6 +1,6 @@
-/* -- win-back: patients who drifted away -- */
-/* winback — one definition with the patch layers pros2 (the base list), m18 (3) (appointments/130: patients whose booking task was closed with «بیمار نمی‌آید» and who got no task or
-   appointment since) and m54a (surgery/172: healing follow-ups more than 30 days late are added; closed files leave the list), in that order. */
+/* patients who drifted away («بازگشت بیماران»): the list and putting one off */
+/* the list also has the patients whose booking task was closed with «بیمار نمی‌آید» and who got no task or appointment since, and follow-ups after
+   healing that are more than 30 days late; closed files leave it. */
 async function listWinBackPatients(db) {
   const td = tehranDay(), now = nowIso(), y1 = new Date(Date.now() - 365 * 864e5).toISOString(), d30 = new Date(Date.now() - 30 * 864e5).toISOString();
   const [pl, rc, sn] = await db.batch([
@@ -30,7 +30,6 @@ async function listWinBackPatients(db) {
     for (const t of rows) { const kind = (t.kind === 'book' || t.kind === 'reno') && t.info !== 'reimp' && t.info !== 'cont' ? 'nosurg' : 'pros'; /* re-implant / unfinished surgery: the patient was operated, not «جراحی نکرده» */ if (have.has(t.plan) || skip.has(t.plan + '|' + kind) || (kind === 'nosurg' && SURG_SET.has(t.plan))) continue; have.add(t.plan);
       r.items.push({ kind, id: t.plan, name: t.name || '', phone: t.phone || '', since: t.doneAt || '', info: String(t.note || '').slice(PATIENT_NOT_COMING_PREFIX.length) }); }
     r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = Math.max(Number(r.total) || 0, r.items.length); } } catch (e) { }
-  /* m54a */
   try { if (r && r.ok && Array.isArray(r.items)) { const S = new Set(await loadClosedFileIds(db)), have = new Set(r.items.map(x => x.id));
     const sn = new Set((await db.prepare('SELECT plan, kind FROM wb WHERE until > ?').bind(nowIso()).all()).results.map(x => x.plan + '|' + x.kind));
     const late = (await db.prepare(`SELECT t.plan, t.name, t.phone, MIN(t.due) due, t.kind FROM tasks t JOIN plans p ON p.id=t.plan WHERE t.done=0 AND t.kind IN ('impr','uncover') AND t.due<? AND COALESCE(p.queue,'') NOT IN ('lost','surgery','surgpart') GROUP BY t.plan`).bind(addDays(-30)).all()).results;

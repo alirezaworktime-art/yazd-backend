@@ -1,4 +1,4 @@
-/* ---- appointments and staff ---- */
+/* management reports: appointments, busy hours, tasks, staff performance, attendance, assistants */
 MANAGEMENT_REPORTS.appt = async (db, q) => {
   const r = (await db.prepare(`SELECT day, kind, doc, st, COUNT(*) n FROM appts WHERE day>=? AND day<=? GROUP BY day, kind, doc, st`).bind(q.from, q.to).all()).results;
   const doc = String((q.f && q.f.doc) || '').trim();
@@ -34,17 +34,6 @@ MANAGEMENT_REPORTS.att = async (db, q) => {
     const H = L.map(y => (y.inAt && y.outAt ? getElapsedDaysBetween(y.inAt, y.outAt) : null)).filter(d => d !== null); if (H.length) { a.hd++; a.hrs += H.reduce((s, d) => s + d * 24, 0); } });
   return { rows: Object.values(A).map(a => ({ name: a.name, role: a.role, days: a.days, hrs: Math.round(a.hrs * 10) / 10, avg: a.hd ? Math.round(a.hrs / a.hd * 10) / 10 : null, noout: a.noout, inm: a.inn ? Math.round(a.ins / a.inn) : null, outm: a.outn ? Math.round(a.outs / a.outn) : null })) };
 };
-async function getManagementReport(db, req) {
-  const kind = MANAGEMENT_REPORT_KINDS.includes(req.kind) ? req.kind : ''; if (!kind) return { ok: false, error: 'نوع گزارش نامعتبر است.' };
-  const td = tehranDay(), to = isDay(req.to) ? req.to : td, from = REPORT_KINDS_WITHOUT_RANGE.includes(kind) ? to : (isDay(req.from) ? req.from : addDays(-29, td));
-  if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
-  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 1830) return { ok: false, error: 'بازه‌ی گزارش حداکثر پنج سال است.' };
-  const f = req.f && typeof req.f === 'object' ? { doc: trimToLength(req.f.doc, 80), brand: ['ir', 'ko', 'it', 'sw', 'rt'].includes(req.f.brand) ? req.f.brand : '' } : {};
-  const p = req.p && typeof req.p === 'object' ? { g: trimToLength(req.p.g, 10) } : {};
-  const r = await MANAGEMENT_REPORTS[kind](db, { from, to, f, p }); if (r && r.ok === false) return r;
-  const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued' AND json_valid(data) AND typeof(id)<>''`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();
-  return Object.assign({ ok: true, kind, from, to, today: td, docs }, r);
-}
 
 /* manager report: work per assistant per section (units), and the failures with their re-implant dates */
 MANAGEMENT_REPORTS.asst = async (db, q) => {

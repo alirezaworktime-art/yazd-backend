@@ -1,3 +1,4 @@
+/* what each person did in a period: plans, payments, appointments, tasks */
 /* the live payments each person recorded (st other than del; a credit transfer is not a payment), on their receipt day: { person: { role, n, sum } }.
    The recorder is wrec (auth/record-author-stamp), before it the name on the row; the two shares of a joint payment are one payment. */
 async function perfPays(db, a, b) {

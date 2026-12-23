@@ -1,3 +1,4 @@
+/* saving a paper file: identity checks, data, payments, stage and the follow-ups */
 let PAYMENT_METHOD_COLUMN_READY = false;
 async function initPaymentMethodColumn(db) { if (PAYMENT_METHOD_COLUMN_READY) return; try { await db.prepare('ALTER TABLE pays ADD COLUMN meth TEXT').run(); } catch (e) { } PAYMENT_METHOD_COLUMN_READY = true; }
 const parseNewPaperFileId = v => /^arc-[\w-]{8,60}$/.test(String(v || '')) ? String(v) : '';
@@ -22,13 +23,12 @@ async function savePaperFileData(db, req, role) {
   if (o && !(d.h && d.h.arc)) return { ok: false, error: 'این پرونده از بایگانی کاغذی نیست.' };
   const a0 = (d && d.arc) || {}, old = o ? (a0.v6 ? { cost: Number(a0.cost) || 0, dc: Number(a0.dc) || 0, dd: Number(a0.dd) || 0, settled: !!a0.settled, rem: a0.rem == null ? null : Number(a0.rem) } : { cost: d.fx4c ? (Number(a0.vt) || 0) : (Number(o.total) || 0), dc: 0, dd: 0, settled: false, rem: null }) : null;
   const oldNet = old ? old.cost - old.dc - old.dd : 0;
-  /* fa1 E: the doctor share is recorded on every line now; a line that is the same as before keeps the share recorded earlier (buildShareRecord, reports/143) */
+  /* fa1 E: the doctor share is recorded on every line; a line that is the same as before keeps the share recorded earlier (buildShareRecord) */
   { let X = null; try { await backfillPaperFileShares(db); await initFinance(db); X = await loadDoctorShareContext(db); } catch (e) { console.error('fa1e ctx', e && e.message); }
     const O = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.id) O[l.id] = l; });
     lines.forEach(l => { try { if (!isDoctorReportLine(l, a.only)) return; /* not listed by the report: no record */ const sh = buildShareRecord(l, X, O[l.id], now); if (sh) l.sh = sh; } catch (e) { console.error('fa1e sh', e && e.message); } }); }
   if (o && oldNet !== net && Number(req.ackTotal) !== net) return { ok: false, ack: 'total', error: 'A6TOT|' + oldNet + '|' + net };
-  { /* cl15 #15 (owner, 2026-12-12): a national id already on another file is refused, no override; the same name or mobile is allowed
-       (the old «بیمار مشابه» question is gone). The file's own earlier / later treatment period is the same patient. */
+  { /* cl15 #15 (owner, 2026-12-12): a national id already on another file is refused, no override; the same name or mobile is allowed. The file's own earlier / later treatment period is the same patient. */
     const ni = String(h.nid || '').replace(/[^\d]/g, ''), me = o ? o.id : '';
     if (ni.length >= 8) {
       const { results } = await db.prepare(`SELECT id, name, nid, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END f, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.prev') END pv FROM plans`).all();
@@ -84,7 +84,7 @@ async function savePaperFileData(db, req, role) {
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', all.length, now, o.id), ...pops, bumpQueueVersion(db)]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(net, o.id).run();
     await syncPaperFileBalance(db, o.id); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
-    try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); } /* audit2 #30 */
+    try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); }
     return { ok: true, id: o.id, edit: 1, money, kept };
   }
   const open = !!a.open, type = PROSTHESIS_TYPES.includes(a.type) ? a.type : 'fix', P = getProsthesisPath(type);

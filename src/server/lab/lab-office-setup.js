@@ -1,6 +1,7 @@
+/* the lab office: its tables, first content, settings and shared constants */
 const LAB_ORDER_STATUSES = ['new', 'recv', 'making', 'ready', 'redo', 'done', 'cancel'];
 
-/* ---------- lab5 (owner, 2026-10-30): Hani sections in the lab cartable — definitions (accounts, boxes, staff, price lists), order lists + edit,
+/* ---------- owner, 2026-10-30: the office sections of the lab cartable — definitions (accounts, boxes, staff, price lists), order lists + edit,
    «دفتر معین فاکتورها», comprehensive reports, general settings, file management (+ count-change notices) ---------- */
 const LAB_OFFICE_SEED = {"acc":[],"pl":[],"box":["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32","33","34","35","36","37","38","39","40","41","42","43","44","45","46","47","48","49","50"]};
 const DEFAULT_LAB_SETTINGS = { lab_name: 'لابراتوار تخصصی حانی', phone1: '', phone2: '', address: '', national_id: '', economic_code: '', work_start: '08:00', work_end: '17:00', currency: 'ریال', vat: 0, auto_invoice: 1, color_required: 0, box_required: 0, def_acct: '', invoice_for: 'acct', bank: '' };
@@ -38,7 +39,7 @@ async function initLabLedgerTables(db) {
   LAB_LEDGER_READY = true;
 }
 
-/* ---- m26 (owner, 2026-11-13): lab definitions like the lab's own site (Hani): (1) department: «الزام ارسال برای تست» (the step cannot be completed before a «ارسال جهت تست» in its own turn) and a description; (2) account: more numbers, e-mail, region and address (lab_acct.ext, JSON); (3) boxes: delete several empty boxes at once ---- */
+/* owner, 2026-11-13: an account also has more numbers, an e-mail, a region and an address (lab_acct.ext, JSON) */
 
 const LAB_ACCOUNT_EXTRA_FIELDS = [['tel', 20, 1], ['m2', 20, 1], ['m3', 20, 1], ['m4', 20, 1], ['t2', 20, 1], ['t3', 20, 1], ['t4', 20, 1], ['email', 80, 0], ['region', 40, 0], ['prov', 40, 0], ['city', 40, 0], ['addr', 300, 0]];
 const toEnglishDigitsForLab = v => String(v ?? '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));

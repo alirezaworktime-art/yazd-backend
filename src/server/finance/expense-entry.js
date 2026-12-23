@@ -1,8 +1,8 @@
-/* -- simple accounting -- */
+/* expenses of the clinic: recording and deleting one */
 const EXP_CAT = ['salary', 'rent', 'supply', 'lab', 'implant', 'ads', 'bills', 'equip', 'other'];
-/* addExpense — one definition with the patch layers pros2 (the base) and M7 (finance/078: the amount is checked first) */
+/* records an expense; the amount is checked first */
 async function addExpense(db, req, role) {
-  { const e = getAmountError(req.e && req.e.amount, 'هزینه'); if (e) return { ok: false, error: e }; } /* M7 */
+  { const e = getAmountError(req.e && req.e.amount, 'هزینه'); if (e) return { ok: false, error: e }; }
   const e = req.e || {}, amount = Math.max(0, Math.min(1e13, parseInt(toEnglishDigits(e.amount).replace(/[^\d]/g, ''), 10) || 0));
   if (!isDay(e.day)) return { ok: false, error: 'تاریخ را درست وارد کنید.' }; if (!amount) return { ok: false, error: 'مبلغ را وارد کنید.' };
   { const set = await readAccountingSettings(db); if (set.lockDay && e.day <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' }; }

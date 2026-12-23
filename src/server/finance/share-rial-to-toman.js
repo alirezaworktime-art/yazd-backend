@@ -1,4 +1,5 @@
-/* #13 the doctor shares and the service prices of the clinic's Excel were seeded in rial; the seeds are in toman now (prosthesis/042, finance/048).
+/* one-time change of the doctor shares and service prices from rial to toman */
+/* #13 the doctor shares and the service prices of the clinic's Excel were seeded in rial; the seeds are in toman now.
    convertSharesAndPricesToToman, once per database (kv td2fee, written in the same batch as the change): every fin_fee amount ÷10, except a row the manager typed in the
    share table (fin_share: that doctor or «همه»); the pontic fees go (#5: only the share table gives one); a service price still at its rial seed value
    and not taken from the settings ÷10. A database seeded after this release is already in toman: it is only marked. */

@@ -1,3 +1,4 @@
+/* where each request of the lab cartable goes, and what a plain lab employee may call */
 /* boxes, events, processes and accounts under a center; every other operation goes to runLabOfficeOp and leaves its «نظارت» events */
 async function runLabOpWithEvents(db, req, role) {
   await initLabSupervisionTables(db);
@@ -76,7 +77,7 @@ async function listMyDoneSteps(db, req) {
   const { results } = await db.prepare(`SELECT s.id AS sid, s.lab, s.dname, s.done_at, s.part, l.no, l.name, l.st, l.due, l.data FROM lab_step s JOIN labs l ON l.id=s.lab WHERE s.done_by=? AND s.st='done' AND COALESCE(s.done_at,'')>=? ORDER BY s.done_at DESC LIMIT 400`).bind(me.id, since).all();
   return { ok: true, days, items: results.map(x => { const d = parseJsonOr(x.data, {}) || {}, p = x.part && (d.parts || []).find(v => v.p === x.part); return { sid: x.sid, lid: x.lab, no: x.no || null, name: x.name, st: x.st, due: x.due, dname: x.dname, at: x.done_at, part: p ? p.label : '', teeth: Array.isArray(d.teeth) ? d.teeth : [], wt: d.wtName || d.type || '', del: d.del ? 1 : 0 }; }) };
 }
-/* lab5: the lab cartable. A plain lab employee gets the names only, and works only on the orders referred to him. */
+/* the lab cartable. A plain lab employee gets the names only, and works only on the orders referred to him. */
 async function runLabCartableOp(db, req, role) {
   const op = String((req && req.op) || '');
   if (role === 'lab' && op === 'm40mine') return listMyDoneSteps(db, req);
@@ -89,5 +90,5 @@ async function runLabCartableOp(db, req, role) {
   return runLabOp(db, req, role);
 }
 
-/* lab5 ops that add a record each time: a repeated send (same sendId) returns the first result */
+/* operations that add a record each time: a repeated send (same sendId) returns the first result */
 const LAB_SEND_ONCE_OPS = { pay: 1, pay6: 1, madd: 1, facMake: 1, ret: 1, renew: 1, perf: 1, onote: 1 };

@@ -1,4 +1,5 @@
-/* (3) credit transfer between two files: two linked rows, today. m.parts (re-split of a joint payment): one pair of rows per part; a part taken from a
+/* «انتقال بستانکاری»: moving credit from one file to another, and undoing it */
+/* credit transfer between two files: two linked rows, today. m.parts (re-split of a joint payment): one pair of rows per part; a part taken from a
    cheque share keeps that cheque's status (wait / ok / bounce) and follows it from then on (fol = the cheque's grp or id, see moveLinkedTransfersWithCheque) */
 async function moveMoney(db, m) {
   const now = nowIso(), g = m.id, ff = getFileNumber(m.from), ft = getFileNumber(m.to), a = Math.round(m.amt);

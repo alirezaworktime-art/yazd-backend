@@ -1,21 +1,9 @@
+/* «کار امروز»: works typed by hand for a day (exam, suture, gel …) */
 let DAY_WORK_TABLE_READY = false;
 async function initDayWorkTable(db) {
   if (DAY_WORK_TABLE_READY) return; DAY_WORK_TABLE_READY = true;
   await db.batch([db.prepare(`CREATE TABLE IF NOT EXISTS xl_work (id TEXT PRIMARY KEY, plan TEXT, day TEXT, svc TEXT, qty REAL, doc TEXT, init TEXT, note TEXT, by TEXT, at TEXT, del INTEGER DEFAULT 0)`),
     db.prepare('CREATE INDEX IF NOT EXISTS xl_work_pd ON xl_work (plan, day)')]);
-}
-const parseDigits = v => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return Number.isFinite(n) ? n : 0; };
-/* the Excel's «شماره پرونده»: kept in data.h.file; new files get the next number after the biggest one in use */
-async function ensureFileNumber(db, o) {
-  if (!o) return '';
-  const d = parseJsonOr(o.data, {}) || {}; d.h = d.h || {};
-  if (d.h.file) return String(d.h.file);
-  if (!o.fxMake) return ''; /* fx1 */
-  let n = parseDigits(await kvGet(db, 'xl:fileno'));
-  if (!n) { const { results } = await db.prepare('SELECT data FROM plans').all(); results.forEach(r => { const x = parseJsonOr(r.data, {}) || {}; const f = parseDigits(x.h && x.h.file); if (f > n && f < 10000000) n = f; }); if (n < 1000) n = 1000; }
-  n++; d.h.file = String(n);
-  await db.batch([kvSet(db, 'xl:fileno', String(n)), db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id)]);
-  return d.h.file;
 }
 /* «کار امروز»: a service done today that no session records (exam, suture, gel, GBR 2 …) — it flows into the day's form like the Excel's E2:E60 rows */
 async function runDayWorkOp(db, req, role) {
@@ -23,8 +11,8 @@ async function runDayWorkOp(db, req, role) {
   const op = String(req.op || 'list'), plan = trimToLength(req.plan, 60);
   if (!plan) return { ok: false, error: 'پرونده مشخص نیست.' };
   const o = await getRow(db, plan); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const day = role === 'accountant' && isDay(req.day) ? req.day : tehranDay(); /* sec8 X8 */
-  const lk8 = (await readAccountingSettings(db)).lockDay || ''; /* sec8 AR2 */
+  const day = role === 'accountant' && isDay(req.day) ? req.day : tehranDay();
+  const lk8 = (await readAccountingSettings(db)).lockDay || '';
   if (op === 'add') {
     if (lk8 && day <= lk8) return { ok: false, error: 'دوره‌ی حسابداری این روز بسته شده است.' };
     if (role === 'manager') return { ok: false, error: 'ورود مدیر فقط برای دیدن است.' };
@@ -36,7 +24,7 @@ async function runDayWorkOp(db, req, role) {
   } else if (op === 'del') {
     if (role === 'manager') return { ok: false, error: 'ورود مدیر فقط برای دیدن است.' };
     const w = await db.prepare('SELECT * FROM xl_work WHERE id=? AND plan=?').bind(String(req.id || ''), plan).first(); if (!w) return { ok: false, error: 'پیدا نشد.' };
-    if (lk8 && w.day <= lk8) return { ok: false, error: 'دوره‌ی حسابداری این روز بسته شده است.' }; /* sec8 AR2 */
+    if (lk8 && w.day <= lk8) return { ok: false, error: 'دوره‌ی حسابداری این روز بسته شده است.' };
     /* audit2 money R1 (#10): like saveInvoice — reception, the consultant and the surgery login change only today's works; another day only the accountant */
     if (role !== 'accountant' && w.day !== tehranDay()) return { ok: false, error: 'کار روزهای دیگر را فقط حسابدار حذف می‌کند.' };
     await db.prepare('UPDATE xl_work SET del=1 WHERE id=?').bind(w.id).run();

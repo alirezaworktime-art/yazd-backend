@@ -1,7 +1,7 @@
-/* ---- invoices (visit bills) ---- */
-/* saveInvoice — one definition, contains layers, in the order they run: pk4 (prosthesis/118), pk2 (finance/116) and pk1 (finance/115) prepare the
-   lines of an automatic invoice (each one: an error is only logged); M5 / M7 (finance/076) checks the amounts and the closed cash day, maps the
-   payments, and after the base drops the cache OUTSIDE_PLAN_TOTALS and fixes transfers; invoices (the base) writes the invoice, its document and the payments. */
+/* saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments */
+/* in this order: the lines of an automatic invoice are prepared (typed prosthesis amounts, typed re-implant tariffs, the plan's discounts; an error in one
+   of them is only logged); the amounts and the closed cash day are checked and the payments mapped; the invoice, its document and the payments are written;
+   then the cache OUTSIDE_PLAN_TOTALS is dropped and card transfers are fixed. */
 async function saveInvoice(db, req, role) {
   if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
   try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
@@ -49,7 +49,7 @@ async function saveInvoice(db, req, role) {
   for (const p of P) if (p.kind === 'card' && !p.pos && !CLINIC_CARD_ACCOUNTS.includes(p.acct)) return { ok: false, error: 'کارتخوان (یا حساب کارت‌به‌کارت) را انتخاب کنید.' };
   const pays = []; for (const p of (Array.isArray(x.pays) ? x.pays : [])) pays.push(await mapCardTransferAccount(db, dropCardTransferMark(p)));
   let MOVED = null; /* audit2 money W1 R2: the old day / patient of a person's form that was moved (its automatic invoice is rebuilt after the save) */
-  const out = await (async req => { /* invoices (base); it works on a copy of the request whose pays are the mapped ones */
+  const out = await (async req => { /* the invoice itself; it works on a copy of the request whose pays are the mapped ones */
   const x = req.inv || {}, set = await readAccountingSettings(db), day = isDay(x.day) ? x.day : ''; let SUG = null; await initInvoiceLinkColumns(db);
   if (!day) return { ok: false, error: 'تاریخ صورتحساب را درست بنویسید.' };
   let plan = trimToLength(x.plan, 60), pname = trimToLength(x.pname, 120);
@@ -62,7 +62,7 @@ async function saveInvoice(db, req, role) {
     return { ok: true, id: trimToLength(x.sendId, 60), dup: true }; }
   /* audit2 money W1 R2: a person's form moved to another day or patient. Its links belong to the works of its old day, so a move with any link or free
      mark is refused (never re-linked silently to a same-named work of the new day); a move without links is allowed and the old day's automatic
-     invoice is rebuilt after the save (finInvSave's end), so nothing of the old day is left unbilled */
+     invoice is rebuilt after the save (at the end of this function), so nothing of the old day is left unbilled */
   if (x.id && req.by !== 'خودکار') { const o1 = await db.prepare('SELECT day, plan, m1a FROM fin_inv WHERE id=?').bind(String(x.id)).first();
     if (o1 && (o1.day !== day || o1.plan !== plan)) { const m = o1.m1a ? parseJsonOr(o1.m1a, null) : null; MOVED = { day: o1.day, plan: o1.plan, rec: m && Array.isArray(m.lines) ? m.lines : [] };
       if ((Array.isArray(x.lines) ? x.lines : []).some(l => l && l.wk) || (Array.isArray(x.fr) ? x.fr : []).some(z => z && z.wk && parseQuantity(z.qty) > 0))
@@ -94,7 +94,7 @@ async function saveInvoice(db, req, role) {
     { const cap = (o0 ? (await db.prepare('SELECT discC, discD FROM fin_inv WHERE id=?').bind(String(x.id)).first()) : null) || { discC: 0, discD: 0 }, c0 = await calculateInvoice(db, x); /* the discounts as the invoice will store them */
       const lim = (Number(cap.discC) || 0) + (Number(cap.discD) || 0) + (c0.err ? 0 : Math.round((c0.total || 0) * 0.05)), dd = c0.err ? 0 : (Number(c0.discC) || 0) + (Number(c0.discD) || 0);
       if (dd > lim) return { ok: false, error: 'تخفیف بیش از ۵٪ نقدی را فقط حسابدار ثبت می‌کند.' }; } }
-  if (role === 'staff' || role === 'consultant') { /* sec8 X1 */ let z = new Set(); try { const sg = plan.startsWith('x:') ? null : (SUG || await suggestInvoice(db, { id: plan, day })); z = new Set(((sg && sg.lines) || []).filter(l => l && l.fee0).map(l => l.svc)); } catch (e) { }
+  if (role === 'staff' || role === 'consultant') { let z = new Set(); try { const sg = plan.startsWith('x:') ? null : (SUG || await suggestInvoice(db, { id: plan, day })); z = new Set(((sg && sg.lines) || []).filter(l => l && l.fee0).map(l => l.svc)); } catch (e) { }
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => Object.assign({}, l, { feeFix: undefined, fee0: l && z.has(l.svc) ? 1 : 0 })); }
   /* audit2 money W1 (owner decision): a person's form on a day >= m1from links each line to one recorded work of that plan and day (wk) or to none
      (an extra service). The server checks every link against the works of the day (an unknown / gone work is refused), the quantity against what the
@@ -196,7 +196,7 @@ async function saveInvoice(db, req, role) {
   ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw,cd,sid) VALUES (?,${old ? '?' : getNextNumberSql('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?,?,?)`)
     .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, trimToLength(x.nid, 20), trimToLength(x.phone, 30), trimToLength(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, trimToLength(x.note, 500), trimToLength(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null, cdV, trimToLength(x.sendId, 60) || null));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
-  { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await initCardReaders(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } } /* fx4 */
+  { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await initCardReaders(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } }
   const sk = String(x.sendId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
   /* a payment added while editing: its id comes from the form's sendId, so the same form sent again adds nothing */
   const payPre = 'iv-' + id.slice(0, 36) + '-' + (old ? 'e' + (sk.length >= 8 ? sk + '-' : Date.now().toString(36)) : ''), newPays = collectInvoiceFormPayments(x, req.by, i => payPre + i);

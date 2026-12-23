@@ -1,4 +1,4 @@
-/* ---- treatment and quality ---- */
+/* management reports: implants, failures, prosthesis times and cases, lab, repairs */
 MANAGEMENT_REPORTS.imp = async (db, q) => {
   const P = filterReportPlans(await loadPlansForReports(db), q.f), rows = [];
   P.forEach(p => p.ses.forEach(s => { const d = toTehranDayOrBlank(s.at); if (isDayInRange(d, q)) rows.push({ day: d, pid: p.i, doc: s.by || p.doc || '', imp: s.imp.map(m => [m.b, m.sys, m.d, m.l]) }); }));

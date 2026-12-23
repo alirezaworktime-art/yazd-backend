@@ -1,4 +1,4 @@
-/* ---- sec7a: password hashing (PBKDF2-SHA256, salted), shared role passwords in kv ---- */
+/* password hashing (PBKDF2-SHA256, salted) and the shared role passwords kept in kv */
 /* stored format: p2$<iter>$<saltHex>$<hashHex>; legacy values are sha256('ipk|'+pw) and are rewritten to p2 on the next successful login */
 const PASSWORD_HASH_ITERATIONS = 100000;
 const PASSWORD_ROLES = ['surgery', 'inventory', 'lab', 'manager', 'staff', 'doctor', 'consultant'];
@@ -30,8 +30,8 @@ async function loadRolePasswords(db) {
    findLoginByPassword: the login, the observer «ناظر» login, switched-off shared passwords and the
    roles of a personal account */
 async function findLoginByPassword(db, pw) {
-  await initUserRolesColumn(db); /* m42 */
-  let r = await (async () => { /* base (sec7a) */
+  await initUserRolesColumn(db);
+  let r = await (async () => { /* the shared role passwords */
     const h = await hashSha256Hex('ipk|' + pw), K = await loadRolePasswords(db);
     let role = PW_HASH[h] || '';
     if (role && K[role]) role = '';
@@ -42,7 +42,7 @@ async function findLoginByPassword(db, pw) {
     for (const u of results) { const c = await checkPassword(pw, u.ph, h); if (c) { if (c === 'sha') await db.prepare('UPDATE users SET ph=?, pk=? WHERE id=?').bind(await hashPassword(pw), tag, u.id).run(); return { role: u.role, user: { id: u.id, name: u.name } }; } }
     return { role: '', user: null };
   })();
-  /* m42: a shared password that is switched off no longer opens its cartable; a personal account carries all its roles */
+  /* a shared password that is switched off does not open its cartable; a personal account carries all its roles */
   if (r && r.role && !r.user) { if (SHARED_PASSWORD_ROLES.includes(r.role) && (await loadDisabledSharedPasswords(db))[r.role]) return { role: '', user: null }; return r; }
   if (r && r.user) { const u = await db.prepare('SELECT role, roles FROM users WHERE id=?').bind(r.user.id).first(); const R = u ? getUserRoles(u) : [r.role]; r.user.roles = R.length ? R : [r.role]; if (!r.user.roles.includes(r.role)) r.role = r.user.roles[0]; }
   return r;

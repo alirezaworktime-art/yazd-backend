@@ -1,6 +1,6 @@
-/* confirm: in the order they run: fix7e (a patient who is already in the surgery room gets no surgery booking), fix7a A13
-   (confirming the same plan twice is not an «edit»), fix6b A4 / A2 / A3 (the version the form was opened with, the one-split discount mark, «sgDiff zero»),
-   pros2 (the main part). The rows are read again by each part, as before. */
+/* the consultant confirms a plan: signature, payment terms, tasks and first appointments */
+/* rules of a confirm: a patient who is already in the surgery room gets no surgery booking; confirming the same plan twice is not an «edit»; the
+   version the form was opened with is checked; the discount is split once (fx6b); «sgDiff zero» clears the earlier surgery difference (clearSurgeryDifference). */
 /* audit2 G1 review: an open impression task, or one syncLostProsthesisPatient opens again after this confirm: closed LOST_PROSTHESIS_NOTE (its own انصراف), or
    closed «انصراف؛ نوبت نگرفت» since fix7a's pause of the case (pause note LOST_PROSTHESIS_PAUSE_NOTE) */
 async function hasImpressionTask(db, o) { const pr = parseJsonOr(o && o.pros, null), pz = pr && pr.stage === 'pause' && pr.pause && pr.pause.note === LOST_PROSTHESIS_PAUSE_NOTE ? String(pr.pause.at || '') : null;
@@ -23,13 +23,12 @@ async function confirmPlan(db, req) {
   /* fix7e: the consultant confirms (again) a plan of a patient who is already in the surgery room — no surgery booking task / «surgery today» appointment */
   { const o = rec && rec.id ? await getRow(db, String(rec.id)) : null;
     if (o && o.queue === 'surgery' && req.next) req = Object.assign({}, req, { next: '' }); }
-  /* fix7a A13: the plan as it was before this confirm */
+  /* the plan as it was before this confirm */
   const o0 = rec && rec.id ? await getRow(db, String(rec.id)) : null;
   const d0 = o0 ? (parseJsonOr(o0.data, {}) || {}) : null, was0 = isPlanConfirmed(o0);
-  /* fix6b A4 */
   const pre = await checkPlanVersion(db, rec); if (pre.err) return pre.err;
   if (rec && rec.data && typeof rec.data === 'object') rec.data.fx6b = 1; /* A2: confirmed with the one-split discount */
-  /* the base */
+  /* the confirm itself */
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
   const now = nowIso();
@@ -43,11 +42,11 @@ async function confirmPlan(db, req) {
   o.edits = was ? (Number(o.edits) || 0) + 1 : (Number(o.edits) || 0);
   o.updatedAt = now; o.emailStatus = ''; o.emailError = '';
   rec.data.status = 'confirmed'; rec.data.edits = o.edits;
-  { const od = parseJsonOr(o.data, {}) || {}; if (od.arc && od.h && od.h.arc && !od.fx4c) { rec.data.arc = Object.assign({}, od.arc, rec.data.arc || {}); if (rec.data.arc.vt == null) rec.data.arc.vt = (req._prev && Number(req._prev.total)) || 0; } /* fx4 */
+  { const od = parseJsonOr(o.data, {}) || {}; if (od.arc && od.h && od.h.arc && !od.fx4c) { rec.data.arc = Object.assign({}, od.arc, rec.data.arc || {}); if (rec.data.arc.vt == null) rec.data.arc.vt = (req._prev && Number(req._prev.total)) || 0; }
     if (rec.data.arc && typeof rec.data.arc === 'object') keepRecordedShares(od.arc, rec.data.arc); /* fa1 E: the page sends the lines of a paper file back without the recorded doctor share (first confirm and every later one) */
     const pt = rec.data.parts; if (pt && typeof pt === 'object') { const S0 = Math.max(0, Number(pt.S) || 0), P0 = Math.max(0, Number(pt.P) || 0), T0 = Number(o.total) || 0; if (S0 + P0 > 0 && T0) { const s2 = Math.round(S0 * T0 / (S0 + P0)); rec.data.parts = { S: s2, P: T0 - s2 }; } else delete rec.data.parts; }
     rec.data.fx4c = 1; delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; { const q = cleanPlanAmountSheet(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J */ { const od5 = parseJsonOr(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
-  keepFileNumberAndArchive(parseJsonOr(o.data, {}) || {}, rec.data); /* fx1 */
+  keepFileNumberAndArchive(parseJsonOr(o.data, {}) || {}, rec.data);
   o.data = JSON.stringify(rec.data);
   const ops = [putRow(db, o), bumpQueueVersion(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf'], 'طرح تأیید شد')];
   const nx0 = String(req.next || ''), hh = (rec.data && rec.data.h) || {}, PO = !!hh.pOnly, nx = PO ? '' : nx0;
@@ -77,9 +76,8 @@ async function confirmPlan(db, req) {
   try { if (rec.data.h) await syncGeneralDentistTask(db, String(o.id), rec.data.h, rec.name); } catch (e) { console.error('m50a confirm', e && e.message); }
   /* audit2 #30: a corrected mobile reaches the open tasks and the coming appointments */
   try { if (String(((d0 && d0.h) || {}).phone || '') !== String(hh.phone || '')) await syncPatientPhone(db, o.id, ((d0 && d0.h) || {}).phone); } catch (e) { console.error('phSync confirm', e && e.message); }
-  if (rec && rec.data) r.ver = String(rec.data.updatedAt || ''); /* fix6b A4 */
-  if (pre.sgd === 'zero') await clearSurgeryDifference(db, r.id, req); /* fix6b A3 */
-  /* fix7a A13 */
+  if (rec && rec.data) r.ver = String(rec.data.updatedAt || '');
+  if (pre.sgd === 'zero') await clearSurgeryDifference(db, r.id, req);
   if (was0 && rec && rec.data) { try {
       const J = v => JSON.stringify(v === undefined ? null : v), same = ['s', 'sx', 's2', 'brand', 'pay'].every(k => J(d0[k]) === J(rec.data[k])) && (Number(o0.total) || 0) === (Number(rec.total) || 0);
       if (same) await db.prepare(`UPDATE plans SET edits=?, data=json_set(data,'$.edits',?) WHERE id=? AND json_valid(data)`).bind(Number(o0.edits) || 0, Number(o0.edits) || 0, o0.id).run();

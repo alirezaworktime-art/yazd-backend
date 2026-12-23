@@ -1,3 +1,4 @@
+/* undo of the newest change of a patient: snapshot before and after, and putting it back */
 /* snapshot around a mutation, so it can be undone as a whole */
 async function snapshotPatientState(db, plan) {
   const [o, t, a, l, h] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan), db.prepare('SELECT v FROM kv WHERE k=?').bind('m53impr:' + plan)]);
@@ -8,7 +9,7 @@ async function snapshotPatientState(db, plan) {
 }
 function diffPatientSnapshots(b, a) {
   const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {}, q: b.q !== undefined && a.q !== undefined && b.q !== a.q ? b.q : undefined };
-  if (b.held !== undefined && b.held !== a.held) { u.held = b.held; u.held1 = a.held; } /* the held impression (plans/patient-flow-gaps.js) */
+  if (b.held !== undefined && b.held !== a.held) { u.held = b.held; u.held1 = a.held; } /* the held impression (prosthesis/impression-hold-until-surgery-ends.js) */
   if (u.q !== undefined) u.q1 = a.q; /* audit2 review: the place right after the change — an undo restores it only while it is still so */
   for (const k in b.labd || {}) if (a.labd && k in a.labd && b.labd[k] !== a.labd[k]) u.labd[k] = b.labd[k];
   for (const k in b.tasks) if (k in a.tasks && (b.tasks[k][0] !== a.tasks[k][0])) u.tasks[k] = b.tasks[k];
@@ -18,7 +19,7 @@ function diffPatientSnapshots(b, a) {
 }
 /* undoes a change; only the newest change of a patient can be undone */
 async function undoPatientEvent(db, req) {
-  { /* fix6a */
+  {
     const e = await db.prepare('SELECT id, plan, undone FROM events WHERE id=?').bind(String(req.eid || '')).first();
     if (e && e.plan && !e.undone) { const nw = await getNewestPatientEvent(db, e.plan); if (nw && nw.id !== e.id) return { ok: false, error: 'بعد از این مورد تغییر دیگری برای همین بیمار ثبت شده است؛ فقط آخرین تغییر را می‌شود برگرداند.' }; } }
   const e = await db.prepare('SELECT * FROM events WHERE id=?').bind(String(req.eid || '')).first();

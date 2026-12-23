@@ -1,4 +1,4 @@
-/* ---- m5 (owner 2026-11-10): «مالی» — implants used in the period: date, patient, file number, tooth, brand, system, diameter, length (fixtures that went back to the store are taken off) */
+/* the finance report action of the manager and the accountant, with the implants used in the period */
 /* the manager's report action. Ops answered by another feature: «drRxc» → saveDrugTrackingCode; «drRep» / «drMap» / «drMapSave» → runDoctorServicesReportOp;
    «ptInfo» / «ptDel» / «ptTrash» / «ptRest» → runPatientDeleteOp. Every other request is the report itself (buildFinancePeriodReport) with the implants used in the period and,
    on those rows, the file id and the kind of each fixture (every answer that has «imp»). */
@@ -12,7 +12,7 @@ async function runFinanceReportOp(db,req,role) {
   if (rep && r && r.ok) {
   try {
     const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND (m.day>=? OR m.ref IN (${INV_BACK})) ORDER BY m.at, m.rowid`).bind(r.from, r.from).all();
-    /* fa1 F: give-backs are netted (matchReturnsToUses, inventory/016) — a 'ret' row, or the positive 'use' row that a session edit (m42d) / a manager correction (m43b)
+    /* fa1 F: give-backs are netted (matchReturnsToUses) — a 'ret' row, or the positive 'use' row that a session edit / a manager correction
        writes, takes off the use it cancels, also a use before the period (the query brings the earlier rows of such a patient); a give-back after the
        period counts too (the fixture was not used) */
     const TR = /دندان\s*([A-Z]{2}\d+b*)/, P = {}, ids = [...new Set(q.results.filter(x => Number(x.delta) > 0 || /اصلاح جلسه/.test(x.note || '')).map(x => x.ref))];
@@ -35,11 +35,3 @@ async function runFinanceReportOp(db,req,role) {
   } } catch (e) { console.error('m49a imp', e && e.message); }
   return r;
 }
-
-/* m6: client only */
-
-/* m7: client only */
-
-/* m8: client only */
-
-/* m9: client only */

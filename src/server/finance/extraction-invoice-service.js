@@ -1,4 +1,5 @@
-/* ---------- td2b (owner, 2026-12-17) ----------
+/* the accounting service of an extraction, and the names of shared services */
+/* ---------- owner, 2026-12-17 ----------
    #2 every extraction (surgery day, paper file) is the accounting service «نسج سخت 1» (not «EXT IMPLANT»); the price stays what the patient pays
       (the plan's extraction tariff, else the settings extraction tariff); the doctor share comes from the «نسج سخت 1» fees. A day whose extractions
       were already recorded as «EXT IMPLANT» keeps that work, its recorded units, amounts and shares (getExtractionServiceForDay).

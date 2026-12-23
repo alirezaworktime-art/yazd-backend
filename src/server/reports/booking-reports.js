@@ -1,4 +1,5 @@
-/* ---------- cl15 #2–#5 (owner, 2026-12-12): four manager reports for booking (group «نوبت‌دهی» on the page) ----------
+/* the booking reports of the manager: who waits for surgery, uncovering, impression and the crown */
+/* ---------- owner, 2026-12-12: four manager reports for booking (group «نوبت‌دهی» on the page) ----------
    These lists name the patient and the file number (the manager books them); phones and national ids are not carried.
    cl15wait  (#2, today): accepted plans with implant units not placed yet — waiting for a surgery appointment, and apart those already booked.
    cl15unc   (#3, a Jalali month = from..to): uncovery due dates the surgeon set (open «uncover» tasks), split into days 1–15 and 16–end, with units.

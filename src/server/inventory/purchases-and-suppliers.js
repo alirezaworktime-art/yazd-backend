@@ -1,3 +1,4 @@
+/* purchase receipts, suppliers, the purchase budget and purchase orders */
 // multi-line receipt (one invoice): validated first, then one atomic batch
 async function recordStockReceipt(db, req) {
   const r = req.r && typeof req.r === 'object' ? req.r : {}, L = Array.isArray(r.lines) ? r.lines : [];

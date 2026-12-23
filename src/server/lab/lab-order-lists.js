@@ -1,7 +1,8 @@
-/* listLabOrders: the lab orders of the page (with the notes for the lab and the paused-prosthesis flag); the lab also gets the remembered work types, even
+/* the lists of lab orders: the page's orders, one order, the office list and its filters */
+/* the lab orders of the page (with the notes for the lab and the paused-prosthesis flag); the lab also gets the remembered work types, even
    when nothing changed since its version */
 async function listLabOrders(db, ver, role) {
-  if (role === 'lab') await removeObsoleteLabSteps(db); /* m36 */
+  if (role === 'lab') await removeObsoleteLabSteps(db);
   const v = (await kvGet(db, 'lver')) || '0';
   let r;
   if (ver && String(ver) === v) r = { ok: true, same: true, ver: v };
@@ -13,9 +14,9 @@ async function listLabOrders(db, ver, role) {
     if (role === 'lab') await attachOpenOrderSteps(db, items);
     r = { ok: true, ver: v, items };
   }
-  try { if (role === 'lab' && r && r.ok && !r.same && Array.isArray(r.items) && r.items.length) await attachNotesForLab(db, r.items); } catch (e) { console.error('pk3 labList', e && e.message); } /* pk3 */
-  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const S = await getPausedProsthesisPlans(db); r.items.forEach(x => markPausedProsthesisOrder(S, x)); } } catch (e) { console.error('m23 labList', e && e.message); } /* m23 */
-  if (r && r.ok && role === 'lab') { try { r.m36 = { stwt: parseJsonOr(await kvGet(db, 'm36:stwt'), {}) || {} }; } catch (e) { } } /* m36 */
+  try { if (role === 'lab' && r && r.ok && !r.same && Array.isArray(r.items) && r.items.length) await attachNotesForLab(db, r.items); } catch (e) { console.error('pk3 labList', e && e.message); }
+  try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const S = await getPausedProsthesisPlans(db); r.items.forEach(x => markPausedProsthesisOrder(S, x)); } } catch (e) { console.error('m23 labList', e && e.message); }
+  if (r && r.ok && role === 'lab') { try { r.m36 = { stwt: parseJsonOr(await kvGet(db, 'm36:stwt'), {}) || {} }; } catch (e) { } }
   return r;
 }
 
@@ -67,8 +68,7 @@ async function listLabOfficeOrders(db, req) {
   return res;
 }
 
-/* ---------- lab6 (owner, 2026-11-03): Hani parity — orders list (filters, columns, row menu), workbench, دفتر معین with grouped invoices,
-   delete / restore orders, multi-part orders (per jaw / tooth group) and changing a process midway ---------- */
+/* the orders list of the office (owner, 2026-11-03): filters, search and columns */
 const cleanLabSearchText = s => trimToLength(String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/^#/, '').trim(), 60);
 /* orders list with Hani filters */
 const LAB_STATUS_FILTERS = { wait: "l.st IN ('new','recv')", doing: "l.st='making' AND COALESCE(json_extract(l.data,'$.cur.all'),0)=0", staffdone: "l.st='making' AND json_extract(l.data,'$.cur.all')=1", done: "l.st='ready'", deliv: "l.st='done'", redo: "l.st='redo'",

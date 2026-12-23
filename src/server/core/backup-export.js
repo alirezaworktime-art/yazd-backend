@@ -1,11 +1,12 @@
-/* backupAll — pros2 (the main part) + the tables of the two retired sections (oc_plan, lf_case, lf_img; the other oc_ tables are in the list below): their old rows stay in every backup. */
+/* the full JSON backup of the database */
+/* every table, those of the two retired sections too (oc_plan, lf_case, lf_img and the oc_ tables in the list below): their rows stay in every backup */
 async function backupAll(db) {
   const q = sql => db.prepare(sql).all().then(r => r.results);
   const [plans, kv, items, moves, tasks, pays, labs, appts] = await Promise.all([q('SELECT * FROM plans'), q("SELECT k, v, t FROM kv WHERE k NOT LIKE 'sid:%'"), q('SELECT * FROM inv_items'), q('SELECT * FROM inv_moves'), q('SELECT * FROM tasks'), q('SELECT * FROM pays'), q('SELECT * FROM labs'), q('SELECT * FROM appts')]);
   const [exp, cash, att, rxlog, wb, refunds, users, intake, events] = await Promise.all(['exp', 'cash', 'att', 'rxlog', 'wb', 'refunds', 'users', 'intake', 'events'].map(t => q('SELECT * FROM ' + t))); const FX5F = await readFilesPart(db, '', BACKUP_FILE_BYTES_LIMIT), files = FX5F.rows; const audit = await q('SELECT * FROM audit').catch(() => []);
   const L2T = {}; for (const t of ['lab_dept', 'lab_proc', 'lab_wt', 'lab_step', 'lab_ret', 'lab_file']) { try { L2T[t] = await q('SELECT * FROM ' + t); } catch (e) { L2T[t] = []; } }
   await initFinance(db); const FINT = {}; for (const t of Object.keys(FINANCE_TABLE_COLUMNS)) FINT[t] = await q('SELECT * FROM ' + t);
-  const INV2T = {}; for (const t of ['inv_sup', 'inv_cnt', 'inv_budget', 'inv_po', 'inv_po_line', 'lab_acct', 'lab_plist', 'lab_box', 'lab_inv', 'lab_pay', 'inv_asset', 'inv_asset_log', 'inv_kit', 'inv_kitlog', 'inv_loan', 'inv_cset', 'xl_work', 'fx_note', 'oc_clinic', 'oc_work', 'oc_pay', 'oc_pat', 'oc_ses', 'oc_pros', 'lab_ev']) { try { if (t.startsWith('oc_')) await initOtherClinicPatients(db); if (t === 'fx_note') await initNotesTable(db); if (t.startsWith('oc_')) await initOtherClinicTables(db); if (t === 'lab_ev' || t === 'lab_acct') await initLabSupervisionTables(db); INV2T[t] = await q('SELECT * FROM ' + t); } catch (e) { INV2T[t] = []; } } /* sec8 AR1 */
+  const INV2T = {}; for (const t of ['inv_sup', 'inv_cnt', 'inv_budget', 'inv_po', 'inv_po_line', 'lab_acct', 'lab_plist', 'lab_box', 'lab_inv', 'lab_pay', 'inv_asset', 'inv_asset_log', 'inv_kit', 'inv_kitlog', 'inv_loan', 'inv_cset', 'xl_work', 'fx_note', 'oc_clinic', 'oc_work', 'oc_pay', 'oc_pat', 'oc_ses', 'oc_pros', 'lab_ev']) { try { if (t.startsWith('oc_')) await initOtherClinicPatients(db); if (t === 'fx_note') await initNotesTable(db); if (t.startsWith('oc_')) await initOtherClinicTables(db); if (t === 'lab_ev' || t === 'lab_acct') await initLabSupervisionTables(db); INV2T[t] = await q('SELECT * FROM ' + t); } catch (e) { INV2T[t] = []; } }
   let code = null;
   if (typeof CODE !== 'undefined') {
     const f = Object.assign({}, CODE.files), bin = {};
@@ -18,7 +19,7 @@ async function backupAll(db) {
     code = { files: f, bin };
   }
   const r = { ok: true, at: nowIso(), app: 'implant-plan', tables: Object.assign({ plans, kv, inv_items: items, inv_moves: moves, tasks, pays, labs, appts, exp, cash, att, rxlog, wb, refunds, users, files, intake, events, audit }, FINT, INV2T, L2T), filesNext: FX5F.next, code };
-  try { await initOtherClinicPlans(db); r.tables.oc_plan = (await db.prepare('SELECT * FROM oc_plan').all()).results; } catch (e) { r.tables.oc_plan = []; } /* oc3 */
+  try { await initOtherClinicPlans(db); r.tables.oc_plan = (await db.prepare('SELECT * FROM oc_plan').all()).results; } catch (e) { r.tables.oc_plan = []; }
   try { await initDeletedFilesTables(db); r.tables.m33_log = (await db.prepare('SELECT * FROM m33_log').all()).results; } catch (e) { r.tables.m33_log = []; } /* fa1 I: the permanent record of full deletes */
   try { await initLabCaseTables(db); if (r && r.tables) { r.tables.lf_case = (await db.prepare('SELECT * FROM lf_case').all()).results; r.tables.lf_img = (await db.prepare('SELECT * FROM lf_img').all()).results; } } catch (e) { } /* lf1 */
   /* audit2 #9: every other table of the real schema too (fin_share, lab_fac, surg_snap, ... and any later one), all columns (SELECT *). The big ones share ONE file budget

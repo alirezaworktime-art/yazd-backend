@@ -1,3 +1,4 @@
+/* money repairs that run once per server start or once per database */
 /* once per start: the recorded automatic invoices get the doctors' shares by the current rules (nothing to do without such an invoice) */
 async function scheduleDoctorShareRebuild(db) { if (SHARE_REBUILD_SCHEDULED) return; SHARE_REBUILD_SCHEDULED = true;
   try { if (!(await isShareRebuildDone(db))) { let n = 0; try { const x = await db.prepare("SELECT count(*) AS n FROM fin_inv WHERE by='خودکار' AND st='ok'").first(); n = Number(x && x.n) || 0; } catch (e) { n = 0; }

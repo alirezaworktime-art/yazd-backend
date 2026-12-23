@@ -1,8 +1,9 @@
-/* save: in the order they run: fix6b A4 (refused when the file changed since the form was opened; the answer carries the new
-   version), pros2 (the main part), m18 (2) (a confirmed plan whose treatments or total changed before surgery goes back to the consultant), m50a (A) (the
-   reception task «gen», syncGeneralDentistTask). The three added parts run only after a real save (not on an error, not on «stale»), as before. */
+/* saving a treatment plan and sending it to the consultant */
+/* saves a plan: refused when the file changed since the form was opened (the answer carries the new version). After a real save (not an error, not
+   «stale») a confirmed plan whose treatments or total changed before surgery goes back to the consultant, and the reception task «gen» is kept in step
+   (syncGeneralDentistTask). */
 async function savePlan(db, rec, extra) {
-  const pre = await checkPlanVersion(db, rec); if (pre.err) return pre.err; /* fix6b A4 */
+  const pre = await checkPlanVersion(db, rec); if (pre.err) return pre.err;
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
   const now = nowIso();
@@ -19,7 +20,7 @@ async function savePlan(db, rec, extra) {
   if (o.queue === 'waiting') o.queue = 'reviewing';
   rec.data.status = o.status;
   const old = parseJsonOr(o.data, {});
-  keepFileNumberAndArchive(old, rec.data); /* fx1 */
+  keepFileNumberAndArchive(old, rec.data);
   { if (old.arc) rec.data.arc = old.arc; else delete rec.data.arc; if (old.parts) rec.data.parts = old.parts; else delete rec.data.parts; if (old.ctot != null) rec.data.ctot = old.ctot; else delete rec.data.ctot; if (old.ctotAt) rec.data.ctotAt = old.ctotAt; else delete rec.data.ctotAt;
     if (old.q7t && ['s', 'sx', 's2', 'alt', 'brand', 'pay'].every(k => JSON.stringify(old[k] === undefined ? null : old[k]) === JSON.stringify(rec.data[k] === undefined ? null : rec.data[k]))) rec.data.q7t = old.q7t; else delete rec.data.q7t; /* fa1 J: the stored amounts of the plans to choose from live only as long as those plans */
     rec.data.h = rec.data.h || {}; if (old.h && old.h.file) rec.data.h.file = old.h.file; else if (old.h) delete rec.data.h.file; } /* fx5: money split, paper debt and file number are written only by confirm / saveOldFormatPaperFileWithStock / saveFileNumber */
@@ -30,7 +31,7 @@ async function savePlan(db, rec, extra) {
   if (o.queue) ops.push(bumpQueueVersion(db));
   await db.batch(ops);
   const r = { ok: true, id: o.id, status: o.status };
-  if (rec && rec.data) r.ver = String(rec.data.updatedAt || ''); /* fix6b A4 */
+  if (rec && rec.data) r.ver = String(rec.data.updatedAt || '');
   /* m18 (2) */
   try { if (r && r.ok && !r.stale && !extra && r.status === 'modified') { const o = await getRow(db, r.id), d = o ? (parseJsonOr(o.data, {}) || {}) : {};
     if (o && d.fx4chg && (!o.queue || o.queue === 'done') && !Number(o.surgN)) { await db.batch([db.prepare("UPDATE plans SET queue='consult', consultAt=? WHERE id=?").bind(nowIso(), o.id), bumpQueueVersion(db)]); r.toConsult = 1; }

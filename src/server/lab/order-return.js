@@ -1,3 +1,4 @@
+/* a lab order that comes back (redo, reopen, renew): recording the return and listing the returns */
 /* a return (redo, reopen, renew) with the designer and the person of the step */
 async function prepareLabReturnInsert(db, l, kind, steps, step, reason, by) {
   const isD = s => /طراح|design|cad/i.test(String(s && s.dname || ''));

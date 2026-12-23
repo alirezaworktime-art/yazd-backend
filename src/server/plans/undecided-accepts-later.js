@@ -1,4 +1,4 @@
-/* ---------- pa6: an undecided patient who accepts later goes back to the consultant (sign + pay) when the plan was never confirmed ---------- */
+/* an undecided patient who accepts later: back to the consultant when the plan was never confirmed */
 /* an undecided patient: «back» is checked first, then the change (applyUndecidedDecision), then the tidy-up after «lost» */
 async function undecidedSet(db, req) {
   if (req.to === 'back') {

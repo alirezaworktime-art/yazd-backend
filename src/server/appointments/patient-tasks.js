@@ -1,3 +1,4 @@
+/* tasks of a patient: making one, closing several, keeping the mobile number in step */
 /* audit2 #30: a task of a plan takes the plan's current mobile (a corrected number is not copied forward from an older task or appointment); the number passed
    (or the one of o.data) stays when the plan has none */
 const taskIns = (db, o, kind, due, info, ph) => db.prepare(`INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) SELECT ?,?,?,COALESCE((SELECT substr(NULLIF(json_extract(data,'$.h.phone'),''),1,30) FROM plans WHERE id=? AND json_valid(data)),?),?,?,0,'','','',?,?`)

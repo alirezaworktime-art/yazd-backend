@@ -1,10 +1,9 @@
-/* tasks and appointments tidy themselves; surgery not done; backup in parts */
+/* open suture / uncover / impression tasks close by themselves when that step (or a later one) is done */
 const FOLLOW_UP_STEP_LEVELS = { suture: 1, uncover: 2, impr: 3 };
-/* automatic suture / uncover / impression tasks close when that step (or a later one) is done by any path */
-/* closeFinishedTasks — one definition, contains layers: fx5 (the base) + fix7b B2 (surgery/065) + fix7c A1 / A6 (prosthesis/066). The three parts stay apart
-   (each reads the tasks by itself and they run nested: fix7c around fix7b around the base), exactly as the old chain did. */
+/* three rules, one around the other, each reads the tasks by itself: the closing itself; the suture visit of a later session stays (withB2); a prosthesis
+   stage without a real impression closes nothing (the outermost part) */
 async function closeFinishedTasks(db, planId) {
-  const base = async () => { /* fx5 (base): close the open suture / uncover / impression tasks whose step (or a later one) is done */
+  const base = async () => { /* closes the open suture / uncover / impression tasks whose step (or a later one) is done */
   const o = await getRow(db, String(planId || '')); if (!o) return;
   const T = (await db.prepare(`SELECT id, kind, created, due, info FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results; if (!T.length) return;
   const A0 = (await db.prepare(`SELECT a.id, a.kind, a.day, COALESCE(k.info,'') info, k.created tc FROM appts a LEFT JOIN tasks k ON k.id=a.task WHERE a.plan=? AND a.st='done' AND a.kind IN ('suture','uncover','impr')`).bind(o.id).all()).results, A = A0.filter(a => a.day <= tehranDay()); /* audit2 #16: not a future day */
@@ -54,7 +53,7 @@ async function closeFinishedTasks(db, planId) {
   const r = await base();
   for (const t of keep) {
     const cur = await db.prepare('SELECT done, note FROM tasks WHERE id=?').bind(t.id).first(); if (!cur || !Number(cur.done) || cur.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;
-    if (await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='suture' AND st='done' AND day>=? AND day<=?").bind(pid, tehranDay(t.created) || '0000-00-00', td).first()) continue; /* audit2 #16 */
+    if (await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='suture' AND st='done' AND day>=? AND day<=?").bind(pid, tehranDay(t.created) || '0000-00-00', td).first()) continue;
     await db.batch([db.prepare("UPDATE tasks SET done=0, doneAt='', note='' WHERE id=?").bind(t.id), db.prepare("UPDATE appts SET st='set' WHERE task=? AND st='cancel'").bind(t.id)]);
   }
   return r;
@@ -67,7 +66,7 @@ async function closeFinishedTasks(db, planId) {
   const AP = (await db.prepare(`SELECT id, task FROM appts WHERE plan=? AND st='set' AND task IS NOT NULL`).bind(o.id).all()).results;
   const r = await withB2();
   const after = new Map((await db.prepare(`SELECT id, done, note FROM tasks WHERE plan=? AND kind IN ('suture','uncover','impr')`).bind(o.id).all()).results.map(x => [x.id, x]));
-  const A = (await db.prepare(`SELECT kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr') AND day<=?`).bind(o.id, tehranDay()).all()).results; /* audit2 #16 */
+  const A = (await db.prepare(`SELECT kind, day FROM appts WHERE plan=? AND st='done' AND kind IN ('suture','uncover','impr') AND day<=?`).bind(o.id, tehranDay()).all()).results;
   const pr = parseJsonOr(o.pros, null) || {}, st = pr.stage || '', lv = st === 'impr' ? 2 : (st && !['heal', 'impr', 'fail', 'pause', 'tmpx', 'tmpd'].includes(st)) ? 3 : 0, ops = [];
   for (const t of T) {
     const x = after.get(t.id); if (!x || !Number(x.done) || x.note !== 'انجام شد (مرحله‌ی بعد ثبت شد)') continue;

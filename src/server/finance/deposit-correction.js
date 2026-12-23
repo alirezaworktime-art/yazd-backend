@@ -1,11 +1,11 @@
-/* ---------- dep1 (owner, 2026-11-26): editing a confirmed plan corrects the recorded deposit (بیعانه) ---------- */
+/* editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) */
 /* The deposit typed at the consultation becomes a pays row only once (pl10Dep, pid 'dep-<id36>-f'); editing the plan later
    never touched it, so the patient PDF and the debt kept the first amount. correctDeposit(id, amount = the new total deposit):
    - higher: one more row «بیعانه (تکمیلی)» for the difference, today (the first day's cash report stays as it was);
    - lower / 0: the newest deposit rows are voided with the usual guards (closed cash day, locked period, refunds) and a
      corrected row with the remainder keeps the original date; if anything fails, every voided row is put back.
    The debt follows by itself (loadPatientBalance counts pays). Roles: consultant, manager, reception. Written to the patient history.
-   fa1 (audit payments/0): only the consultation-deposit chain is counted and changed ('dep-<id36>-f' and depEdit's own
+   only the consultation-deposit chain is counted and changed ('dep-<id36>-f' and correctDeposit's own
    '-x…' / '-c…' rows); reception's «فقط بیعانه» rows ('dep-<id36>-<8 chars>') are other money and are never touched.
    req.prev = the plan's deposit before the edit: if the chain is neither the new amount nor prev, nothing is changed.
    A page that sends no prev (a tab from before fa1) and a patient who never had a chain row: prev is the deposit stored in the plan.
@@ -39,8 +39,8 @@ async function correctDeposit(db, req, role) {
   if (other > 0) return { ok: false, error: 'بیعانه‌ی این بیمار قبلاً جدا از مشاوره ثبت شده است (' + formatToman(other) + ') و دوباره ثبت نمی‌شود. مبلغ بیعانه را ' + (prev != null ? 'به ' + formatToman(prev) + ' ' : '') + 'برگردانید و دریافتی تازه را در «پرداخت‌ها» ثبت کنید.' };
   const done = async (txt, extra) => { FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run(); try { await prepareFinanceEventInsert(db, o.id, 'dep1', 'بیعانه اصلاح شد', formatToman(old) + ' → ' + formatToman(amt) + (txt ? ' — ' + txt : ''), by, role).run(); } catch (e) { } return Object.assign({ ok: true, from: old, to: amt }, extra); };
   /* audit2 money R2-B (round 2): the fill carries the day the consultant says the money was received (rcvDay, the dialog's date, today by default):
-     only from the plan's first save on the server (createdAt, minus PAY_RCV_BACK) to today; a past day goes to addPayment as rcvAt (12:00 Tehran, or just inside payAdd's lower bound on the plan's first day)
-     with that day's guards (closed cash day, held gap day, locked period); today (or no rcvDay: an older page) = now, as before. */
+     only from the plan's first save on the server (createdAt, minus PAY_RCV_BACK) to today; a past day goes to addPayment as rcvAt (12:00 Tehran, or just inside addPayment's lower bound on the plan's first day)
+     with that day's guards (closed cash day, held gap day, locked period); today (or no rcvDay: an older page) = now. */
   let rcvAt;
   if (fill && req.rcvDay != null && String(req.rcvDay) !== '') { const rd = String(req.rcvDay), td = tehranDay(), c0 = Date.parse(String(o.createdAt || ''));
     if (!isDay(rd)) return { ok: false, error: 'تاریخ دریافت بیعانه درست نیست.' };
@@ -70,5 +70,3 @@ async function correctDeposit(db, req, role) {
   }
   return done(amt ? '' : 'بیعانه حذف شد', { voided: voided.length, id: nid });
 }
-/* audit2 #5 (M2): depDay — the consultant's page asks, before the confirm form closes, whether today's cash day is closed (a deposit would be refused) */
-

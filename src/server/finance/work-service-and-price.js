@@ -1,3 +1,4 @@
+/* the service row and the price of a work line, also when the catalog changed since it was recorded */
 /* a work line whose price is typed (not the service tariff) — never covered by another work's units (coverSiblingWorks okJ) */
 /* audit2 money W20 (owner policy P6): the service / brand of a work changed in the session (an implant's brand, …) while a person's form line still bills
    its recorded unit with the old service — the line is not changed (its recorded amount and share stay), but the form, the automatic invoice and

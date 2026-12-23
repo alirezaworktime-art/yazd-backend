@@ -1,4 +1,4 @@
-/* moein rows are made by writeLabLedgerRows */
+/* the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals */
 async function createLabLedgerRowsForOrder(db, lid, by, force, old) {
   await initLabLedgerTables(db);
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };

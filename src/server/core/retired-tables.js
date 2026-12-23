@@ -1,6 +1,6 @@
-/* ---- Retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» (oc1–oc3, m19) and «تعامل لابراتوار و پزشک» (lf1, lf2, m20) were taken off the site.
-   Their actions, roles and passwords are gone. Their tables stay, with every row that was recorded, and backupAll / importAll (prosthesis/042)
-   still carry them, so the backups and the nightly copy keep the old records. Nothing writes to these tables any more. ---- */
+/* ---- tables of two retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» and «تعامل لابراتوار و پزشک».
+   The site has no action, role or password for them. The tables stay with every row that was recorded, and backupAll / importAll carry them, so the
+   backups and the nightly copy keep the old records. Nothing writes to these tables. ---- */
 let OTHER_CLINIC_TABLES_READY = false;
 async function initOtherClinicTables(db) {
   if (OTHER_CLINIC_TABLES_READY) return;

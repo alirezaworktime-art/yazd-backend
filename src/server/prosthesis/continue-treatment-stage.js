@@ -1,4 +1,5 @@
-/* ---------- m61a (owner, 2026-11-23): prosthesis «ادامه درمان» — a stage for every implant tooth, the next step (→ a booking task for reception),
+/* «ادامه درمان»: the stage of every implant tooth, the next step, and the decision after a failure */
+/* ---------- owner, 2026-11-23: prosthesis «ادامه درمان» — a stage for every implant tooth, the next step (→ a booking task for reception),
    failure with four choices (referral to the surgeon / stop / pontic / without the tooth). The session itself, the failure (op fail, cont) and
    the removal stay with prosSess and prosAct; this action keeps what they don't:
    op ts   {id, ts:{tooth:stage}, by}        stages per tooth (pros.ts); the patient's stage = the earliest live tooth
@@ -137,5 +138,3 @@ async function runContinueTreatmentOp(db, req, role) {
   }
   return { ok: false, error: 'درخواست درست نیست.' };
 }
-
-

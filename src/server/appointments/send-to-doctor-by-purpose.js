@@ -1,4 +1,4 @@
-/* ---------- pref: reception refers a patient to the prosthesis doctor (today) ---------- */
+/* reception sends a patient to a doctor for a purpose (plan, surgery, prosthesis visit) today */
 let PROSTHESIS_REFERRAL_READY = false;
 async function initProsthesisReferralColumn(db) { if (PROSTHESIS_REFERRAL_READY) return; try { await db.prepare('ALTER TABLE plans ADD COLUMN pref TEXT').run(); } catch (e) { } PROSTHESIS_REFERRAL_READY = true; }
 async function listProsthesisReferrals(db, td) {
@@ -7,7 +7,7 @@ async function listProsthesisReferrals(db, td) {
   return results.map(r => { const p = parseJsonOr(r.pref, {}) || {}, pr = parseJsonOr(r.pros, null); return { id: r.id, name: r.name || '', at: p.at || '', by: p.by || '', aid: p.aid || '', kind: p.kind || '', stage: pr ? pr.stage || '' : '' }; }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
-/* ---------- appt2 (owner, 2026-10-30): «ارسال به پزشک» with a purpose — plan → treatment-plan doctor (client), surgery → toSurgery,
+/* ---------- owner, 2026-10-30: «ارسال به پزشک» with a purpose — plan → treatment-plan doctor (client), surgery → toSurgery,
    other kinds → today's appointment of that kind (made if missing) + referral (appts.ref), so it lands in the doctor's matching section ---------- */
 const DOCTOR_VISIT_PURPOSES = { surg: 1, uncover: 1, suture: 1, chks: 1, impr: 1, rscr: 1, rabt: 1, deliv: 1, chkp: 1, pother: 1 };
 async function sendDoc(db, req, role) {

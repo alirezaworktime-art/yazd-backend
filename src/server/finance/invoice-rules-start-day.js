@@ -1,3 +1,4 @@
+/* the first day of the linked-work invoice rules, and the invoice columns they need */
 /* audit2 M1 review: the first day of the new rules (kv «m1from», set once). Days before it keep the old rules (a person's form stops the automatic
    invoice; prosthesis log rows bill as before), so a rebuild never changes a day recorded under the old code.
    audit2 money W3: it is the day AFTER this release first ran — on the release day itself forms and automatic invoices were already saved under the old
@@ -22,7 +23,7 @@ async function initInvoiceLinkColumns(db) { if (INVOICE_LINK_COLUMNS_READY) retu
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN fr TEXT').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN wkw TEXT').run(); } catch (e) { }
   /* td2 #8: cd — the 5% cash discount an automatic invoice holds inside its clinic discount ({a: amount, b: the surgery amount it was taken of, p: %});
-     written by finInvSave's td2 part, carried by a person's save; additive, idempotent */
+     written by saveInvoice, carried by a person's save; additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cd TEXT').run(); } catch (e) { }
   /* sid — the sendId of the form that saved the invoice last (the same form sent again is no other person's change); additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN sid TEXT').run(); } catch (e) { }

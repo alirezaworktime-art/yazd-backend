@@ -1,4 +1,4 @@
-/* ---- centers and their doctors ---- */
+/* centers (clinics) of the lab and the doctors under each */
 async function getLabAccountUsage(db, id) {
   const n = async (s, ...b) => Number(((await db.prepare(s).bind(...b).first()) || {}).n) || 0;
   const a = await db.prepare('SELECT * FROM lab_acct WHERE id=?').bind(id).first(); if (!a) return null;

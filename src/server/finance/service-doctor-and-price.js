@@ -1,3 +1,4 @@
+/* which doctor gets the units of a surgery service, and the price from the patient's plan */
 /* td1 (owner, 2026-12-14): a surgery service goes to the doctor who did its units («قلم پزشک» / section assistant, groupUnitsByPerformer), not always to the
    surgeon; implants and uncovering stay with the surgeon. splitUnitsByDoctor(ses, id, total, surgeon, payee, w8) → [[payee, qty]]: units (w8 = weight of
    a doctor's keys, e.g. GBR units) go to their doctor, what is left to the surgeon; a one-per-session service (total 1) goes to the doctor with most units. */

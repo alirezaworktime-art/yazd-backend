@@ -1,12 +1,13 @@
-const getHealingDepositName = () => typeof HEALING_DEPOSIT_SERVICE !== 'undefined' ? HEALING_DEPOSIT_SERVICE : 'هیلینگ امانی'; /* the healing deposit (surgery/196) is refunded on return: never discounted */
+/* the healing abutments given as a refundable deposit: count, price, charge and return */
+const getHealingDepositName = () => typeof HEALING_DEPOSIT_SERVICE !== 'undefined' ? HEALING_DEPOSIT_SERVICE : 'هیلینگ امانی'; /* the healing deposit is refunded on return: never discounted */
 /* td4: every healing deposit line, the re-implant one («هیلینگ امانی · کاشت مجدد», finance/reimplant-half-tariff.js) too — that one only for a new
    record (K: clinicIncomeKeys of the plan; its work key's record), an older one was discounted and stays so */
 const isHealingDepositLine = (l, K) => !!l && (l.name === getHealingDepositName() || (l.name === getReimplantServiceName(getHealingDepositName()) && (!K || K.has(String(String(l.wk || '').split('@')[1] || '').split('.')[0]))));
 
-/* ---------- td1 #16 (owner, 2026-12-14): healing abutments of «فقط پایه ایمپلنت» patients (h.iOnly) are charged as a refundable deposit
+/* ---------- owner, 2026-12-14: healing abutments of «فقط پایه ایمپلنت» patients (h.iOnly) are charged as a refundable deposit
    - the surgery day records how many healings were closed (ses.hl, 0..99); the surgery amount takes hl × the plan's healing tariff (imp.ip.ioh,
-     else settings prices.io_heal) instead of the plan (plan/cl15-healing.js: the plan shows it only as an estimate, outside the treatment cost);
-   - accounting: the service «هیلینگ امانی» (clinic, a normal service, finance/044) × hl at that tariff;
+     else settings prices.io_heal) instead of the plan (which shows it only as an estimate, outside the treatment cost);
+   - accounting: the service «هیلینگ امانی» (clinic, a normal service) × hl at that tariff;
    - «عودت هیلینگ» (returnHealingDeposit, reception / consultant / accountant / manager): n returned healings ≤ closed − returned; the file's cost falls by
      n × the tariff (sg.hlBack, calculatePatientBalance) and whatever of it the patient had paid becomes an open refund (paid out by the accountant as any refund). ---------- */
 const HEALING_DEPOSIT_SERVICE = 'هیلینگ امانی';
@@ -70,7 +71,7 @@ async function healingMarkGuard(db, req) { const rec = req && req.record; if (!r
    before that the healings are not owed yet, so taking them off would leave the file in credit */
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
 
-/* the balance: returned healings are no longer owed */
+/* the balance: returned healings are not owed */
 /* an open surgery cost difference falls by the healings returned since it was last settled, each return once (hlLog.off); also asked before a settlement
    or a netting, for returns recorded before this rule. When the cost changed after such an earlier return (last), the difference open now may be other
    work: a return whose money went back, or one after a settlement, is not taken off it. Returns the difference still open */

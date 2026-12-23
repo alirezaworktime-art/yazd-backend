@@ -1,10 +1,11 @@
-/* ---------- m50b (owner, 2026-11-18): reception (or the consultant) changes the way of payment of a confirmed plan at «تعیین تکلیف مالی»:
+/* reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms */
+/* ---------- owner, 2026-11-18: reception (or the consultant) changes the way of payment of a confirmed plan at «تعیین تکلیف مالی»:
    mode «cash» = everything in cash with the cash discount (5% unless the plan has its own), mode «plan» = back to the consultant's terms.
-   The consultant's terms are kept in pay.m50o. The page sends the new total and the two parts (same formulas as the plan form); since fa1 J the
-   server accepts only the total that the cash discount explains (helpers in plans/100): «cash» = total - the discount, «plan» = the total that gives
+   The consultant's terms are kept in pay.m50o. The page sends the new total and the two parts (same formulas as the plan form); the
+   server accepts only the total that the cash discount explains (helpers in plans/brand-chosen-later.js): «cash» = total - the discount, «plan» = the total that gives
    today's total after the discount — exactly the consultant's amount when it is known (pay.m50o.t: the total before «cash», or the
    amount of the plan reception chose meanwhile, recordChosenPlan; else the one plan left in data.q7t). One cash rule for both
-   actions: applyCashDiscount (plans/100). «cash» is refused when the plan is 100% cash with discount already, and after the surgery day (then runSurgeryCashDiscountOp;
+   actions: applyCashDiscount. «cash» is refused when the plan is 100% cash with discount already, and after the surgery day (then runSurgeryCashDiscountOp;
    on a paper file with a new confirmed plan, data.fx4c, only sessions done on the site count, not the paper course's, x.arc). ---------- */
 const PAYMENT_TERM_FIELDS = ['cs', 'cp', 'cash', 'n1', 'n3', 'disc', 'opt', 'mode'];
 async function changePaymentTerms(db, req, role) {
@@ -48,5 +49,3 @@ async function changePaymentTerms(db, req, role) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm50PayMode', 'fin', mode === 'cash' ? 'روش پرداخت: نقدی کامل با تخفیف' : 'روش پرداخت: برگشت به شرایط طرح', trimToLength('جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, mode, total, was: old };
 }
-
-

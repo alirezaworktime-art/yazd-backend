@@ -1,4 +1,4 @@
-/* ---------- lab3: departments without active staff are open to every lab login; clinic scan step closes itself ---------- */
+/* ---------- departments without active staff are open to every lab login; clinic scan step closes itself ---------- */
 async function listUnstaffedDepartments(db) { const D = await getLabDefinitions(db), cov = new Set(); D.staff.filter(s => s.active).forEach(s => (s.depts || []).forEach(x => cov.add(Number(x)))); return D.depts.filter(d => !cov.has(d.id)).map(d => d.id); }
 const CLINIC_SCAN_STEP_PATTERN = /اسکن\s*(کلینیک|کیلینیک|دهانی)/;
 async function completeClinicScanSteps(db, lid) {
@@ -13,4 +13,3 @@ async function completeClinicScanSteps(db, lid) {
   } catch (e) { console.error('l2AutoScan', e && e.message); }
 }
 const getLabStepWaitingSince = (steps, s, l) => steps.filter(x => x.idx < s.idx && (x.part || '') === (s.part || '') && x.done_at && !(x.grp && x.grp === s.grp)).map(x => x.done_at).sort().pop() || l.created;
-

@@ -1,6 +1,5 @@
-/* ---- fix7a (owner, 2026-11-04): patient journey, admission → consultant outcome → surgery booking (review rv1 A1–A13, walker W3/W10; decisions R3 R4 R5 R8).
-   Wrappers only (no edits of older lines): queue, bookLost, bookUndo, undecided, undecidedSet, checkUndecidedAllowed, queueReopen, toSurgery, findPaymentGateStep,
-   confirm, describePatientEvent, routeEarlyActions (new actions markPatientLeft / returnPlanToDoctor / saveMissingPatientName + online-form claim). ---- */
+/* from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings */
+/* the patient journey between admission, the consultant's outcome and the surgery booking (owner, 2026-11-04) */
 const SURGERY_BOOKING_KINDS = ['surg', 'tooth', 'soft'];
 const DOCTOR_CONSULTANT_QUEUES = ['waiting', 'reviewing', 'consult', 'consulting'];
 const isPlanConfirmed = o => !!o && (o.status === 'confirmed' || o.status === 'modified');
@@ -42,17 +41,12 @@ async function processMissedSameDaySurgeries(db) {
     if (ok) await logAutomaticEvent(db, o.id, '', 'جراحی امروز انجام نشد', 'روز ' + a.day + ' «جراحی امروز» داشت ولی به جراح ارجاع نشد؛ کار نوبت‌دهی جراحی برای پذیرش ساخته شد.');
   }
 }
-/* A9: «فکر می‌کند» only for a plan the patient has not signed (or a changed plan waiting for a new signature) */
 /* undecided (consultant) and «بیمار رفت»: no surgery booking stays open (W10) */
 async function cancelUndecidedSurgeryBookings(db, id, lost) {
   const ca = await cancelOpenSurgeryAppointments(db, id, '');
   await db.batch([closeTasks(db, id, lost ? ['book', 'reno', 'impr', 'labready', 'uncover'] : ['book'], lost ? 'انصراف قطعی' : 'بیمار مردد شد'), bumpQueueVersion(db)]);
   return ca;
 }
-/* A11: reopening for the plan doctor also closes past still-open surgery appointments */
-/* A7a: a prosthesis-only patient is never referred to surgery */
-/* A12: the payment question is not asked when the referral itself is impossible (lost, prosthesis-only, not confirmed, still in a cartable) */
-/* A13: confirming the same plan twice (two tabs, double tap) is not an «edit» */
 /* R4: reception «بیمار رفت» — a patient in the plan doctor's or the consultant's cartable becomes undecided with a phone follow-up tomorrow */
 async function markPatientLeft(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'این کار با ورود منشی است.' };
@@ -104,5 +98,3 @@ async function claimOnlineIntake(db, req) {
   if (r.plan && (await getRow(db, r.plan))) return { ok: false, error: 'این فرم را همکارتان همین حالا پذیرش کرد؛ بیمار در صف هست.', id: r.plan };
   return { ok: false, error: 'این فرم حذف یا بسته شده است؛ صفحه را تازه کنید.' };
 }
-
-

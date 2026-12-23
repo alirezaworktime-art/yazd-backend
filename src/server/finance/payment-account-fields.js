@@ -1,4 +1,4 @@
-/* one-time columns + migrations (kv flags) */
+/* the account behind a payment (card reader, card-to-card, cheque), its columns and their one-time migrations */
 let PAYMENT_MIGRATION_RUN = null;
 function ensurePaymentMigrations(db) { if (!PAYMENT_MIGRATION_RUN) PAYMENT_MIGRATION_RUN = runPaymentMigrations(db).catch(e => { PAYMENT_MIGRATION_RUN = null; console.error('fix7d init', e && e.message); }); return PAYMENT_MIGRATION_RUN; }
 async function runPaymentMigrations(db) {

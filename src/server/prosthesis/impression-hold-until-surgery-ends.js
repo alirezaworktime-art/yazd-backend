@@ -1,6 +1,5 @@
+/* the impression waits until the surgery is finished, and post-op follow-ups close when prosthesis work starts */
 const AUTO_CLOSE_MOVED_ON_NOTE = 'خودکار: بیمار از این مرحله گذشت', AUTO_CLOSE_PROSTHESIS_NOTE = 'خودکار: بیمار به مرحله‌ی پروتز رسید', AUTO_CLOSE_OVERDUE_NOTE = 'خودکار: سررسید خیلی گذشته بود';
-/* runAutomaticFollowUps (the tick itself) is defined once in surgery/flow-audit-fixes.js, with the m53b and m54a parts */
-/* (3) */
 const mergeToothLists = (a, b) => [...new Set(String(a || '').split(',').concat(String(b || '').split(',')).filter(Boolean))].join(',');
 const listOpenImpressionTasks = async (db, id) => (await db.prepare("SELECT id, due, info, created FROM tasks WHERE plan=? AND kind='impr' AND done=0 ORDER BY due, created, id").bind(id).all()).results;
 /* a held tooth that an open impression names (implanted again since) belongs to that impression: it leaves the hold; none left → the hold is over */
@@ -10,7 +9,7 @@ async function holdImpressionTask(db, id) {
   const k1 = parseJsonOr(await kvGet(db, 'm53impr:' + id), null) || {}, k = dropTeethWithOpenImpression(k1, L), { ask, unc, ...k0 } = k, t = L.find(x => !k.due || !areImpressionsFarApart(k, x));
   if (!t) { if (ask || k !== k1) await kvSet(db, 'm53impr:' + id, JSON.stringify(Object.assign({}, k0, unc ? { unc } : {}))).run(); return; } /* the later impressions stay open with their own dates; the hold is asked about again */
   const due = k.due && k.due > t.due ? k.due : t.due;
-  /* audit2 review: a renewed hold is asked about again (runAutomaticFollowUps «ask» is dropped), and it is no longer only an uncovering's hold («unc» dropped) */
+  /* audit2 review: a renewed hold is asked about again (runAutomaticFollowUps «ask» is dropped), and it is not only an uncovering's hold («unc» dropped) */
   await db.batch([kvSet(db, 'm53impr:' + id, JSON.stringify(Object.assign({}, k0, { due, info: mergeToothLists(k.info, t.info) }))), db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(t.id), db.prepare('DELETE FROM tasks WHERE id=?').bind(t.id), bumpQueueVersion(db)]);
 }
 /* impressions of different teeth more than a month apart stay two works (as for the uncovering) */
@@ -53,7 +52,6 @@ async function hasRecordedUncover(db, o) {
   if (p && p.unc && Object.keys(p.unc).length) return true;
   return !!(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='uncover' AND st='done' LIMIT 1").bind(o.id).first());
 }
-/* (4) + (5) */
 /* audit2 #25: st0 = the prosthesis stage before the session, work = its work. The delivery of an immediate temporary (stage tmpx / tmpd), or a session in
    the first ~3 weeks after the surgery that is not an impression or later (a check, a repair …), is not «prosthesis work started»: the post-op calls and
    the suture visit stay */

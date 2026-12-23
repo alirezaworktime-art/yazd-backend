@@ -1,10 +1,8 @@
-/* B6: discharge says why it is refused */
-/* discharge: these reasons are the fix6b B6 part of the single definition (surgery/014) */
-/* 13. discharge after surgery (reception): prescription printed, care explained, (rcm1: an open cost difference no longer stops it) */
+/* discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code */
 /* the discharge. «rxcOnly» only corrects the drug tracking code. Each part reads the row again by itself;
    a refusal leaves by «break», so that the tracking-code part at the end still sees the answer. */
 async function dischargePatient(db, req) {
-  if (req && req.rxcOnly) return saveDrugTrackingCode(db, req, 'staff'); /* m35 */
+  if (req && req.rxcOnly) return saveDrugTrackingCode(db, req, 'staff');
   let r;
   chk: {
     /* fix7b A8: the prescription must be printed after the last surgery session */
@@ -17,13 +15,13 @@ async function dischargePatient(db, req) {
         if (!(o.queue === 'surgdone' || o.queue === 'surgpart')) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست (جراحی او بسته شده یا طرح دوباره باز شده است).' }; break chk; }
         if (!sg.lastDay) { r = { ok: false, error: 'تاریخ آخرین جلسه‌ی جراحی این بیمار ثبت نشده است.' }; break chk; } }
     }
-    /* the base */
+    /* the discharge itself */
     const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break chk; }
     const sg = parseJsonOr(o.surg, null);
-    if (!sg || !(o.queue === 'surgdone' || o.queue === 'surgpart') || !sg.lastDay) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست.' }; break chk; } /* m45b */
+    if (!sg || !(o.queue === 'surgdone' || o.queue === 'surgpart') || !sg.lastDay) { r = { ok: false, error: 'این بیمار در مرحله‌ی ترخیص نیست.' }; break chk; }
     if (sg.dis) { r = { ok: true }; break chk; }
-    if (!((parseJsonOr(o.data, {}) || {}).h || {}).file) { r = { ok: false, error: 'اول شماره پرونده‌ی بیمار را ثبت کنید.' }; break chk; } /* fx1 */
-    /* rcm1 (owner 2026-12-10): an open surgery-cost difference no longer stops discharge — it stays in the balance and is settled from «تعیین تکلیف مالی» */
+    if (!((parseJsonOr(o.data, {}) || {}).h || {}).file) { r = { ok: false, error: 'اول شماره پرونده‌ی بیمار را ثبت کنید.' }; break chk; }
+    /* owner, 2026-12-10: an open surgery-cost difference does not stop discharge — it stays in the balance and is settled from «تعیین تکلیف مالی» */
     const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
     if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) { r = { ok: false, error: 'اول نسخه و دستورات بعد از جراحی را چاپ کنید.' }; break chk; }
     const dis = { at: nowIso(), by: trimToLength(req.by, 60), care: !!req.care, note: trimToLength(req.note, 500) };
@@ -37,27 +35,23 @@ async function dischargePatient(db, req) {
 
 /* A8: the prescription must be printed after the last surgery session (not earlier the same day) */
 async function getOutdatedPrescriptionError(db, o) {
-  const sg = parseJsonOr(o.surg, null) || {}; if (sg.dis || !['surgdone', 'surgpart'].includes(o.queue || '') || !sg.lastDay) return ''; /* m45b */
-  if (!((parseJsonOr(o.data, {}) || {}).h || {}).file) return ''; /* rcm1: checked with an open cost difference too (discharge no longer waits for it) */
+  const sg = parseJsonOr(o.surg, null) || {}; if (sg.dis || !['surgdone', 'surgpart'].includes(o.queue || '') || !sg.lastDay) return '';
+  if (!((parseJsonOr(o.data, {}) || {}).h || {}).file) return ''; /* checked with an open cost difference too (discharge does not wait for it) */
   const last = (sg.sessions || []).reduce((m, s) => String(s && s.savedAt || '') > m ? String(s.savedAt) : m, '');
   const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
   if (rx && last && String(rx.at) < last) return 'نسخه‌ی چاپ‌شده مال قبل از آخرین جلسه‌ی جراحی است؛ نسخه و دستورات بعد از جراحی را دوباره چاپ کنید.';
   return '';
 }
-/* checkPaymentGate sets req._fx7defer while it runs, and logUnpaidApproval then only collects into req._fx7acks */
 /* A5 / W1: the payment gate asks only for a step that can happen, and its note / «collect» task are written only after the step succeeded */
 function isSurgeryReferralBlocked(o) { const q = o.queue || ''; return q === 'lost' || q === 'surgery' || (o.status !== 'confirmed' && o.status !== 'modified') || !o.sign || !['', 'done', 'surgdone', 'surgpart'].includes(q); }
 async function isDischargeBlocked(db, o) {
   const sg = parseJsonOr(o.surg, null), q = o.queue || '';
-  if (!sg || !(sg.sessions || []).length || !(q === 'surgdone' || q === 'surgpart') || !sg.lastDay || sg.dis) return true; /* m45b */
-  if (!((parseJsonOr(o.data, {}) || {}).h || {}).file) return true; /* rcm1: an open cost difference no longer stops discharge, so the payment question is asked then too */
+  if (!sg || !(sg.sessions || []).length || !(q === 'surgdone' || q === 'surgpart') || !sg.lastDay || sg.dis) return true;
+  if (!((parseJsonOr(o.data, {}) || {}).h || {}).file) return true; /* an open cost difference does not stop discharge, so the payment question is asked then too */
   const rx = await db.prepare('SELECT at FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
   if (!rx || tehranDay(Date.parse(rx.at)) < sg.lastDay) return true;
   return !!(await getOutdatedPrescriptionError(db, o));
 }
-/* W4 (follow-up): «undo» of a closed follow-up does not create a second open one of the same kind (taskDone) */
-/* an appointment set back to «تعیین‌شده» reopens its follow-up task; another open task of the same kind is merged, not doubled */
-/* B2: an uncovering of earlier implants does not close the suture visit of a later session that is not due yet */
 
 /* ---- m35: drug tracking code at discharge (one code for the whole prescription; optional), kept in surg.dis.rxc; can be corrected later ---- */
 const cleanDrugTrackingCode = v => trimToLength(toTrimmedEnglishDigits(String(v == null ? '' : v)).replace(/\s+/g, ' ').trim(), 60);

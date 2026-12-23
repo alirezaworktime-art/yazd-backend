@@ -1,4 +1,5 @@
-/* ---------- m43c (owner, 2026-11-17): the manager enters the doctors' tariffs in his own cartable — patient tariff and doctor share apart; the share of
+/* the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices */
+/* ---------- owner, 2026-11-17: the manager enters the doctors' tariffs in his own cartable — patient tariff and doctor share apart; the share of
    a service is «مبلغ» or «درصد» (of the service's patient tariff); one table for all doctors, with exceptions for one doctor; implant surgery has its
    own row per brand group (ایرانی، کره‌ای، ایتالیایی، سوئیسی، Root). The rules are kept in fin_share and written into fin_fee — the table the invoices,
    the reports and the paper files already read — so nothing else in accounting changes. First week after rollout: a change is applied to the earlier
@@ -29,6 +30,7 @@ async function initDoctorShares(db) {
 /* implants of a live surgery session are invoiced on their own brand row (before: Iranian and Root went to the Korean row) */
 const calculateShareAmount = (r, price) => { const v = Number(r.val) || 0; return r.mode === 'p' ? Math.round((Number(price) || 0) * Math.min(100, Math.max(0, v)) / 100) : Math.max(0, Math.round(v)); };
 /* write the rules into fin_fee: an exception for the doctor, else the rule for all doctors; a service without any rule keeps its old per-doctor amounts */
+/* also called after a changed patient tariff (syncSettingsToAccounting, saveCatalogEntry): the percent shares move with it */
 async function writeDoctorShareAmounts(db) { await initDoctorShares(db); if (!(await backfillPaperFileShares(db))) return 0; /* fa1 E: paper-file shares are recorded before the table changes; until then fin_fee is not written */
   const [sv, pe, sh] = await db.batch([db.prepare('SELECT id, name, price, rule FROM fin_svc'), db.prepare(`SELECT id FROM fin_payee WHERE kind='doctor'`), db.prepare('SELECT * FROM fin_share')]);
   const R = {}; sh.results.forEach(r => { R[r.svc + '|' + r.payee] = r; }); const ops = []; let n = 0;
@@ -66,6 +68,3 @@ async function reapplySharesToAutoInvoices(db, req) { await initDoctorShares(db)
   const m = n => Math.round(n).toLocaleString('en-US'), out = { ok: true, done, skip, changed: c.n, next: results.length === lim ? results[results.length - 1].id : '' };
   if (c.n) out.note = c.n + ' صورتحساب خودکار با سهم امروز (و تعرفه‌ی طرح هر بیمار) دوباره ساخته شد: جمع از ' + m(c.t0) + ' به ' + m(c.t1) + ' · سهم پزشک از ' + m(c.f0) + ' به ' + m(c.f1); else out.same = true; /* nothing changed: no row in the change log */
   return out; }
-/* a changed patient tariff moves the percent shares with it: writeDoctorShareAmounts is called at the end of syncSettingsToAccounting (finance/129) and of saveCatalogEntry (finance/043) */
-
-

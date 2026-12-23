@@ -1,4 +1,5 @@
-/* ---------- m52a (owner, 2026-11-18): after the surgery day the cash discount is only on the surgery part.
+/* the cash discount given after the surgery day: only on the surgery part */
+/* ---------- owner, 2026-11-18: after the surgery day the cash discount is only on the surgery part.
    runSurgeryCashDiscountOp {id, op: info|on|off} (reception, consultant): «on» takes pct% (the plan's own discount percent, else 5) of the surgery part (surgeryDiscountBase) off the
    patient's account (surg.waived, like «رایگان»), remembered in surg.m52d so that «off» gives it back. The plan, its total and the prosthesis part
    are not changed. Refused before surgery, when the plan has its own cash discount, or when a cheque of the surgery part is registered. ---------- */

@@ -1,3 +1,4 @@
+/* inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders */
 INVENTORY_REPORTS.buy = async (db, C, q) => {
   const M = await loadStockMoves(db, C, q.from, q.to, q.F, ['in']), BS = {}, BI = {};
   const rows = M.filter(m => Number(m.delta) > 0 && !isLoanMove(m)).map(m => { const v = Math.round(getStockMoveValue(C, m)), n = Number(m.delta), sup = m.sup || '';

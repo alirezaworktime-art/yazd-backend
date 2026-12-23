@@ -1,7 +1,4 @@
-/* queue0: this m12 layer is folded into queue0 (core/000), layer 5 */
-
-
-
+/* what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards */
 /* td1 (owner, 2026-12-14): the prosthesis part is settled on the impression day — until the prosthesis visits start, «مغایرت» is measured on the
    surgery part only (its share of the plan total, as getStepPaymentShortfall, plus an open surgery cost difference); after that on the whole balance */
 function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
@@ -77,6 +74,5 @@ async function loadBalanceBadges(db, ids) {
   }
   return M;
 }
-/* queue0: this rcm1 layer is folded into queue0 (core/000), layer 10 */
 /* td2 #9: the same badge on the cartables of the consultant, the accountant and the manager (cache of its own per role) */
 const ROLE_BADGE_CACHE = {};

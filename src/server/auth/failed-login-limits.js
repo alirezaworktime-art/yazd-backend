@@ -1,8 +1,9 @@
-/* A1: backup/import have their own failed-key counter, separate from web logins */
+/* counters of failed logins and of failed backup keys */
+/* backup/import have their own failed-key counter, separate from web logins */
 const getBackupFailureKey = ip => 'failbk:' + normalizeIpAddress(ip) + ':' + Math.floor(Date.now() / 9e5);
 async function isBackupAccessBlocked(db, ip) { return (Number(await kvGet(db, getBackupFailureKey(ip))) || 0) >= 20; }
 async function recordBackupFailure(db, ip) { const now = Date.now(); await db.batch([db.prepare(`INSERT INTO kv (k, v, t) VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1, t = excluded.t`).bind(getBackupFailureKey(ip), now), db.prepare(`DELETE FROM kv WHERE k LIKE 'failbk:%' AND t < ?`).bind(now - 36e5)]); }
-/* A1: the global counter no longer refuses — it only slows failures down */
+/* A1: the global counter never refuses — it only slows failures down */
 async function failGlob(db, ip) {
   if ((Number(await kvGet(db, failKeyAll())) || 0) < 200) return false;
   const ips = parseJsonOr(await kvGet(db, 'attIps'), []) || [], me = normalizeIpAddress(ip); return !ips.some(x => x.k === me);

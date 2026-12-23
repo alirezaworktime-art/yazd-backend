@@ -1,3 +1,4 @@
+/* uncovering of implants: its units and fee, the due date, and recording the uncovered teeth */
 /* audit2 #1: the uncover fee (pay.unc per implant unit, m11 on the page: sections imp / aox / ovd) of the units in the sessions minus the units of
    the plan, after the cash discount the tablet applied (cq %). Units are counted as the page's qty(): implants = teeth (or the typed count per jaw),
    All on X / overdenture = the number in each chosen chip («U:4»). */
@@ -15,7 +16,7 @@ function uncoveryUnits(S, onlyTeeth) { let q = 0; if (!S || typeof S !== 'object
   const im = S.imp; if (im && typeof im === 'object') { const k = on(im.sel).filter(t => !onlyTeeth || onlyTeeth.includes(t)), jc = im.jc || {}; ['U', 'L'].forEach(j => { q += parseDecimalOrZero(jc[j]) || k.filter(t => new RegExp('^' + j + '[RL]\\d$').test(t)).length; }); }
   ['aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).forEach(k => { q += parseDecimalOrZero(String(k).split(':')[1]); }); });
   return q; }
-/* td4 (owner, 2026-12-21): a session saved with ucv: 1 has uncovery only on its cover bases — a base recorded with a healing, a custom healing or
+/* owner (, 2026-12-21): a session saved with ucv: 1 has uncovery only on its cover bases — a base recorded with a healing, a custom healing or
    neither (ses.imp[k].ht heal / chl / none) takes none. A session saved before (no ucv) keeps uncovery on every unit, as it was billed. */
 function sessionUncoveryUnits(ses, S, onlyTeeth) { const q = uncoveryUnits(S, onlyTeeth); if (!ses || !Number(ses.ucv) || !S || typeof S !== 'object') return q;
   const im = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
@@ -34,7 +35,7 @@ async function uncoverRest(db, aid, done) {
 async function recordUncoveredTeeth(db, id, teeth, by) {
   const o = await getRow(db, id); if (!o) return; const pr = parseJsonOr(o.pros, null) || { log: [] }; const sg = parseJsonOr(o.surg, null) || {}, L = listImplantLives(sg), all = new Set(); (sg.sessions || []).forEach(s => Object.keys((s && s.imp) || {}).forEach(k => all.add(k)));
   /* td4 review: one uncovery per base and life — a base already uncovered in its current life (on any day) keeps its first record; a re-implant is a
-     new life. Its share: the uncovery-share record (finance/surgeon-day-fees.js), only for a life whose placing session is new (usesClinicIncomeRules; an older one
+     new life. Its share: the uncovery-share record (surgery/uncovery-share-records.js), only for a life whose placing session is new (usesClinicIncomeRules; an older one
      was paid with its surgery) */
   const td = tehranDay(), now = nowIso(), lf = k => findImplantLifeAt(L, k, now) || {}, life = k => lf(k).life;
   const T = teeth.slice(0, 32).map(v => trimToLength(v, 4)).filter((v, i, a) => a.indexOf(v) === i && all.has(v) && !(pr.unc && pr.unc[v] && pr.unc[v].at && (life(v) ? String(pr.unc[v].at) >= life(v) : tehranDay(pr.unc[v].at) === td))); if (!T.length) return;

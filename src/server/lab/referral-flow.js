@@ -1,3 +1,4 @@
+/* the lab works by referral: who gets the next step, and sending a step back to reception */
 /* ---------- m36 (owner, 2026-11-16): lab flow by referral — a step is done only by the person it was referred to; reception refers, the person finishes and
    hands it to the next person, or sends it back to reception with a reason. «QC» and «مجوز خروج» leave every process; «ارسال کار نهایی» has no acceptance:
    the order goes straight to «آماده‌ی خروج». New-work form for another clinic: nothing required. Photo kinds for the work order. ---------- */
@@ -87,4 +88,3 @@ async function assignLabStep(db, req, s) {
   await recordLabEvent(db, req, l.id, 'assign', { step: s.dname, dept: String(s.dept), detail: id ? 'ارجاع به ' + name : 'برداشتن ارجاع' });
   return { ok: true };
 }
-

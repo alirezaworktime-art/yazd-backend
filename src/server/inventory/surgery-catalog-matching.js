@@ -1,4 +1,4 @@
-/* A7: stocked fixtures that the surgery catalog never reaches; map them (rename / merge) or mark them «خارج از فهرست» */
+/* stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» */
 const EXCLUDED_CATALOG_KEY = 'fx6b:invx';
 async function runInventoryCatalogOp(db, req, role) {
   if (role !== 'inventory') return { ok: false, error: 'این بخش با ورود انباردار است.' };

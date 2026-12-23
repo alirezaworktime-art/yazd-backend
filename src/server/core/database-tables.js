@@ -1,3 +1,4 @@
+/* the base tables of the database, made on the first request */
 let DATABASE_READY = false;
 async function initDatabase(db) {
   if (DATABASE_READY) return;

@@ -1,3 +1,4 @@
+/* work on one step of a lab order: accept, finish, note, assign, reopen, skip */
 /* the step itself: accept, finish, note; for the supervisor also assign, reopen, skip */
 async function saveStepWork(db, req) {
   const me = await getLabActor(db, req);

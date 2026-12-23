@@ -1,3 +1,4 @@
+/* the ledger wk_unit: the recorded amount and share of every billed unit of a work */
 /* audit2 money W8 (fa1-d; owner: a recorded amount never changes by itself). wk_unit — the per-unit frozen price ledger of the works of a day >= m1from:
    one row per unit of a work (plan, day, wk = the work link, n = 1, 2, … in the order the units were added), written by the server only (rebuildAutoInvoice), the
    first time that unit is billed (on the automatic invoice, or a person's form line holding a unit nothing recorded yet): its service (svc, wkc), payee
@@ -23,8 +24,8 @@ async function initWorkUnitTables(db) { if (WKU_INIT) return;
      recorded unit with it); pf — a unit whose person was corrected: {o: the payee it was first recorded for, f: {payee: that person's share of this unit}} */
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN t TEXT').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN pf TEXT').run(); } catch (e) { }
-  /* audit2 money W14: tt — the ONE tooth whose work created this unit (an assistant's extraction); the unit follows its tooth (rebuildAutoInvoice). W13's t (the
-     work's whole tooth list) is no longer written; it is read once to seed tt on a row written before W14 */
+  /* audit2 money W14: tt — the ONE tooth whose work created this unit (an assistant's extraction); the unit follows its tooth (rebuildAutoInvoice). t (the
+     work's whole tooth list) is only read, once, to seed tt on a row written without it */
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN tt TEXT').run(); } catch (e) { }
   /* td4 review: sp — on a clinic-income line (td4 #8), the doctor whose share the unit's recorded fee is; a unit is never paid to another doctor at it */
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN sp TEXT').run(); } catch (e) { }

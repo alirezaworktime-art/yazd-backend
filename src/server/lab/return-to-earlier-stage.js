@@ -1,4 +1,5 @@
-/* ---------- lb1 (owner, 2026-12-08): «برگشت به مراحل قبلی» — reception or the lab supervisor sends an order in the making to any stage of its path (back, or
+/* sending a lab order in the making to an earlier or later stage of its path */
+/* ---------- owner, 2026-12-08: «برگشت به مراحل قبلی» — reception or the lab supervisor sends an order in the making to any stage of its path (back, or
    forward over the stages between) and names the employee who gets that stage. Reason optional. Back: that stage and every later one of the same part wait
    again (like «باز کردن دوباره»: a row in the returns report, rets + 1, reop mark); forward: the stages between are closed «رد شد». Who did what before is kept on
    the order (labs.data.gos, last 20) and in the history; files, money, performance rows and the order sheet are not touched. op 'goto' of runLabStepOp. ---------- */
@@ -42,4 +43,3 @@ async function moveLabOrderToStep(db, req) {
   try { await advanceLabReferrals(db, l.id, {}); } catch (e) { console.error('lb1 after', e && e.message); }
   return { ok: true, dir: back ? 'back' : 'fwd' };
 }
-

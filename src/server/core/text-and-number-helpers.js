@@ -1,3 +1,4 @@
+/* small helpers: JSON answers, ids, trimming, parsing, digits and hashes */
 const CORS_HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const createJsonResponse = o => new Response(JSON.stringify(o), { headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, CORS_HEADERS) });
 const nowIso = () => new Date().toISOString();
@@ -12,5 +13,5 @@ const toPersianDigits = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹
 
 const createRandomHex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-/* ---- ux5: amounts and dates written for people (Persian digits, separators, Jalali) */
+/* ---- amounts and dates written for people (Persian digits, separators, Jalali) */
 const formatPersianNumber = n => { const v = Math.round(Number(n) || 0); try { return v.toLocaleString('fa-IR'); } catch (e) { return String(v); } };

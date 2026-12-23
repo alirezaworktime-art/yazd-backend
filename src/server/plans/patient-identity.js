@@ -1,3 +1,4 @@
+/* name, national id and phone of a patient: checks, cleaning and the search for duplicates */
 const isValidNationalId = v => String(v || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\D/g, '').length === 10;
 const phoneValid = v => /^09\d{9}$/.test(String(v || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\D/g, ''));
 const getPatientPhoneError = p => { if (!p || p.nophone) return ''; const ph = toEnglishDigits(String(p.phone || '')).replace(/\D/g, ''); return /^09\d{9}$/.test(ph) ? '' : 'شماره موبایل بیمار را وارد کنید (۰۹ و ۹ رقم)؛ اگر موبایل ندارد، «موبایل ندارد» را بزنید.'; }; /* id1 */
@@ -28,7 +29,7 @@ async function findDuplicatePatients(db, p, self) {
   }
   return out;
 }
-/* the refusal; null when the admission may go on */
+/* the refusal; null when the admission may go on. queueAdd / queueUpdate ask it before every other step, so a refusal changes nothing */
 /* cl15 #15 (owner, 2026-12-12): only a national id already on another file is refused, and with no override (dupOk is ignored): the page offers to
    open that file instead. The same mobile (or name) is allowed. */
 async function rejectDuplicateNationalId(db, req, self) {
@@ -38,4 +39,3 @@ async function rejectDuplicateNationalId(db, req, self) {
   const x = d[0];
   return { ok: false, error: `این کد ملی تکراری است: برای «${x.name || 'بیمار بدون نام'}» ثبت شده است. پرونده‌ی همان بیمار را باز کنید.`, dup: d };
 }
-/* the gate runs here, before every other step of queueAdd / queueUpdate (e.g. fx7a's claim of an online form), so a refusal changes nothing */

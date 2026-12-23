@@ -1,4 +1,5 @@
-/* ---- inv2: inventory v2 — receipt details (supplier, invoice, unit price, business day), moving-average valuation, returns, waste,
+/* every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost */
+/* ---- receipt details (supplier, invoice, unit price, business day), moving-average valuation, returns, waste,
    stock-count sessions, purchase orders, purchase budget and the inventory reports (getInventoryReport) ---- */
 const STOCK_MOVE_TYPES = ['in', 'out', 'adj', 'use', 'ret', 'waste'];
 const ROLES_SEEING_STOCK_PRICES = { inventory: 1, manager: 1, accountant: 1 };
@@ -37,11 +38,11 @@ const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind]
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
 /* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
-   took, as a negative cu, so the debt to the supplier and the clinic's own value are as before. Only the clinic's own units (delta + cu) have a value. */
+   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value. */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`) /* sec8 X2 */
+      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`)
     .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, trimToLength(ref, 60), item),
     db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
 }
@@ -67,7 +68,7 @@ function buildReceiptOps(db, S, it, n, price, FC, x) {
 function getValidReceiptDay(v) { const td = tehranDay(); if (!v) return td; if (!isDay(v) || v > td || v < addDays(-30)) return ''; return v; }
 async function getSupplier(db, id) { if (!id) return null; return db.prepare('SELECT * FROM inv_sup WHERE id=?').bind(trimToLength(id, 60)).first(); }
 const INV_RET_SUP = 'این قلم هم کالای خودمان دارد و هم امانی؛ تأمین‌کننده را انتخاب کنید.';
-async function recordStockMove(db, req) { /* layers: inv2 (base) + fix7e (count check before the item lookup) */
+async function recordStockMove(db, req) { /* the count is checked before the item is looked up */
   const type = ['in', 'out', 'adj', 'ret', 'waste'].includes(req.type) ? req.type : '';
   if (!type) return { ok: false, error: 'نوع جابه‌جایی مشخص نیست.' };
   /* fix7e: a stock move with a wrong count is refused before the item is looked up (no empty item is created) */

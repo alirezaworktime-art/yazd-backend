@@ -1,8 +1,7 @@
+/* the supervision log «نظارت» of the lab: recording an event with its actor, and the list */
 const ROLE_LABELS_FOR_LAB = { staff: 'منشی', doctor: 'پزشک طرح درمان', consultant: 'مشاور', surgery: 'پزشک', lab: 'لابراتوار', manager: 'مدیر' };
 
-/* ---- lab8 (owner, 2026-11-04): lab cartable — centers with their doctors (طرف حساب = center), boxes shared by works, supervision log «نظارت»,
-   upload fixes, mandatory «ایمپلنت» / «روکش ایمپلنت» on the work-order sheet, one workbench row per order, 70×40 label, searchable pickers,
-   process delete, department change after acceptance. Docs: implant/lab8 (report of the lab8 build). ---- */
+/* owner, 2026-11-04: every change in the lab leaves an event the supervisor can read */
 let LAB_SUPERVISION_READY = false;
 const SHARED_LAB_LOGIN_NAME = 'رمز مشترک لاب';
 async function initLabSupervisionTables(db) {

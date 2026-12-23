@@ -1,4 +1,4 @@
-/* ---------- mgr2: management reports (manager only; counts and sums, no patient names) ---------- */
+/* ---------- management reports (manager only; counts and sums): the kinds, shared helpers and the entry point ---------- */
 const MANAGEMENT_REPORT_KINDS = ['funnel', 'conv', 'lost', 'times', 'monthly', 'svc', 'rev', 'paym', 'ar', 'chq', 'refund', 'settle', 'pl', 'svcrev', 'disc', 'imp', 'fail', 'prost', 'prosnow', 'lab', 'rpr', 'appt', 'heat', 'task', 'perf', 'att', 'asst', 'cl15wait', 'cl15unc', 'cl15impr', 'cl15crown'];
 const REPORT_KINDS_WITHOUT_RANGE = ['ar', 'prosnow', 'cl15wait', 'cl15crown'];
 const TEHRAN_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -18,7 +18,7 @@ async function loadPlansForReports(db) {
   const EV = {}; for (const e of ev.results) { const x = EV[e.plan] || (EV[e.plan] = {}); x[e.kind] = e.at; if (e.kind === 'confirm') x.cby = e.user || ''; }
   return pl.results.map((o, i) => {
     const d = parseJsonOr(o.data, {}) || {}, h = d.h || {}, sg = parseJsonOr(o.surg, null) || {}, pr = parseJsonOr(o.pros, null), lost = parseJsonOr(o.lost, null), e = EV[o.id] || {};
-    /* fa1 G: a paper file is a confirmed plan like any other, on its real day (getPaperFileSaleAndDates, reports/013) */
+    /* fa1 G: a paper file is a confirmed plan like any other, on its real day (getPaperFileSaleAndDates) */
     /* «arc» = any paper file (its «c» is the file's day, not a reception); «pv» = the paper treatment of a file with a later confirmed plan: a sale of its own on «cd» (getPaperFileSaleAndDates.sale) */
     const R = getPaperFileSaleAndDates(o, d, sg, pr), paper = !!(R && R.own), cAt = R ? R.at : (o.createdAt || '');
     const conf = o.status === 'confirmed' || o.status === 'modified';
@@ -34,3 +34,16 @@ async function loadPlansForReports(db) {
 function filterReportPlans(P, f) { const doc = String((f && f.doc) || '').trim(), br = String((f && f.brand) || ''); return P.filter(p => (!doc || p.doc === doc) && (!br || p.brand === br)); }
 const addToGroupTotals = (A, k, o) => { const x = A[k] || (A[k] = { k }); Object.keys(o).forEach(f => { x[f] = (x[f] || 0) + (Number(o[f]) || 0); }); return x; };
 const MANAGEMENT_REPORTS = {};
+
+/* the entry point of every management report: checks the kind and the period (at most five years) and runs the report from MANAGEMENT_REPORTS */
+async function getManagementReport(db, req) {
+  const kind = MANAGEMENT_REPORT_KINDS.includes(req.kind) ? req.kind : ''; if (!kind) return { ok: false, error: 'نوع گزارش نامعتبر است.' };
+  const td = tehranDay(), to = isDay(req.to) ? req.to : td, from = REPORT_KINDS_WITHOUT_RANGE.includes(kind) ? to : (isDay(req.from) ? req.from : addDays(-29, td));
+  if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
+  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 1830) return { ok: false, error: 'بازه‌ی گزارش حداکثر پنج سال است.' };
+  const f = req.f && typeof req.f === 'object' ? { doc: trimToLength(req.f.doc, 80), brand: ['ir', 'ko', 'it', 'sw', 'rt'].includes(req.f.brand) ? req.f.brand : '' } : {};
+  const p = req.p && typeof req.p === 'object' ? { g: trimToLength(req.p.g, 10) } : {};
+  const r = await MANAGEMENT_REPORTS[kind](db, { from, to, f, p }); if (r && r.ok === false) return r;
+  const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued' AND json_valid(data) AND typeof(id)<>''`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();
+  return Object.assign({ ok: true, kind, from, to, today: td, docs }, r);
+}

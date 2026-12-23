@@ -1,3 +1,4 @@
+/* the automatic invoice of a day: built again after every change of the works of that day */
 /* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's reapplySharesToAutoInvoices only) prices every line with today's tables. */
@@ -21,7 +22,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     /* audit2 M1 review: a day before this release keeps the old rule — a person's form stops the automatic invoice (a recorded day never changes by itself) */
     const M1D = day >= await getWorkLinkStartDay(db);
     if (human.length && !M1D) { if (lines.length) console.error('xlAuto: a person\'s form holds', plan, day, '- automatic lines not written (day before m1from):', lines.length); return; }
-    /* audit2 money W1 (owner decision, replaces the R1–R6 reading of line text / cover rows / rt): on a day >= m1from every automatic line carries its
+    /* audit2 money W1 (owner decision): on a day >= m1from every automatic line carries its
        work link (wk), and a person's form holds exactly the works its lines are linked to plus its free marks (fr). For each current work: units held =
        the linked quantity of all live persons' forms + their free marks; only the rest goes on the automatic invoice. A line without a link holds nothing.
        A link (or free mark) to a work that is no longer there holds nothing either: that form gets a lasting warning (wkw) naming the work — nothing is
@@ -42,7 +43,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     if (restore && restore.dry && !M1D) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2 (a day before m1from; W16: on a day >= m1from below, after the units were placed) */
     const pe0 = new Set(pe.filter(p => p.kind === 'clinic').map(p => p.id)), NP = ' · پزشک مشخص نشد';
     const ADO = []; /* audit2 money W6: the lines whose recorded payee was kept */
-    /* audit2 money W8 (fa1-d): the per-unit price ledger (wk_unit, see initWorkUnitTables in finance/044) prices every line of a day >= m1from — one source of truth
+    /* audit2 money W8 (fa1-d): the per-unit price ledger (wk_unit, see initWorkUnitTables) prices every line of a day >= m1from — one source of truth
        for a rebuild, a unit added or removed, a unit back from a person's form and a void restore (m1a / restore records are no longer read for prices).
        Which units a person's form and the automatic invoice bill: assignWorkUnits (W10, below; each unit records who bills it). A unit with its own record (same service
        and payee) keeps its recorded amount and share exactly; a unit without one is priced with today's tariff and share and recorded after the save; a
@@ -65,7 +66,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
          (n = 0, no service), so no older record (m1a, a voided automatic invoice) is ever read for it again — a unit done again later is a new unit
          (today's tariff and share, the active row only). A work still done but without a service row (MISS) keeps its units. The deletes run only
          after the automatic invoice was saved (or voided) — a failed save leaves the ledger as the invoice still bills it. */
-      /* audit2 money W14 (verifier round 13; replaces W12's parking and W13's LIFO move — owner: a unit follows its TOOTH). The EXT IMPLANT of an
+      /* audit2 money W14 (owner: a unit follows its TOOTH). The EXT IMPLANT of an
          assistant is a work whose id names the person («…@<session>.x<person>»), so giving a tooth to another assistant of the same session (a correction,
          or one tooth moved) makes one work lose a unit and another gain one. Every unit of such a work records the ONE tooth that created it (wk_unit.tt):
          (1) a row written before W14 is seeded once — its work's units in number order take the work's teeth in order (W13's tooth list t, else the
@@ -83,7 +84,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
       const DN = {}, nxt = k => Math.max(Object.keys(LG[k] || {}).map(Number).reduce((m, n) => Math.max(m, n), 0), DN[k] || 0) + 1; /* a deleted number is never reused in this rebuild */
       const delU = (k, n) => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(uid(k, n))); delete LG[k][n]; DN[k] = Math.max(DN[k] || 0, n); };
       const HF = collectFormUnitHolders(human.map(v => ({ h: v.id, lines: parseJsonOr(v.lines, []) || [], fr: parseJsonOr(v.fr, []) || [] }))), AS = {};
-      /* audit2 money W17: the placement (W14–W16 steps (1)–(4), held units, the cover's teeth) — placeUnitsByTooth (finance/044), the same function saveInvoice prices a form by */
+      /* audit2 money W17: the placement (W14–W16 steps (1)–(4), held units, the cover's teeth) — placeUnitsByTooth, the same function saveInvoice prices a form by */
       /* audit2 money (owner decision 2026-12-14): the kept records (wk_rec) — a work done again takes its own back before any new unit at today's tariff;
          a unit nobody bills any more in this rebuild is kept (PKP; written after the save unless its tooth is recorded again by then) */
       const PK = await loadKeptUnitRecords(db, plan, day), PKP = [], PKU = [];
@@ -95,13 +96,12 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         return S; });
       const { HW, HS, CT, HWJ } = placeUnitsByTooth(LG, { park: (k, n, u) => PKP.push({ k, n, u: Object.assign({}, u) }), TK, SQ, L0M, HF, FEE, DN, isMiss: k => MISS.some(m => m.wk === k), row: (k, n) => LZ.push(rowSt(k, n)), del: (k, n) => DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(uid(k, n))),
         mark: (k, u) => DEL.push(prepareWorkUnitSave(db, plan, day, k, 0, u, 'gone')) });
-      /* audit2 money W16 (verifier round 15, CV): a held unit that stands for no tooth of its work covers the sibling that does ITS tooth (HWJ, wkCover's
-         first choice), never whichever sibling comes first in key order — so the sibling's cover («c») takes exactly that tooth's unit (CT) and no other
+      /* audit2 money W16 (verifier round 15, CV): a held unit that stands for no tooth of its work covers the sibling that does ITS tooth (HWJ, the first choice of coverSiblingWorks), never whichever sibling comes first in key order — so the sibling's cover («c») takes exactly that tooth's unit (CT) and no other
          tooth's recorded unit drops off the automatic invoice. The forms' hold and cover are read here, after the units were placed (W5 below, unchanged). */
       if (human.length) {
         const W = {}; lines.forEach(l => { if (l.wk) W[l.wk] = (W[l.wk] || 0) + (Number(l.qty) || 0); });
         /* audit2 money W5 (defect 2): every unit a live form holds, gone works too (HA); extra units first cover the free units of a sibling work of the
-           same session and service (coverSiblingWorks, finance/044) — billed = done — and every form concerned gets a lasting warning; a gone / over-held link that
+           same session and service (coverSiblingWorks) — billed = done — and every form concerned gets a lasting warning; a gone / over-held link that
            covers nothing keeps the W1 warning */
         const HA = {}, by = {}, NM = {}, GF = {}; human.forEach(v => { WKW[v.id] = [];
           forEachHeldWork(v, (k, n, nm, fr) => { HA[k] = (HA[k] || 0) + n; (by[k] = by[k] || new Set()).add(v.id); if (!NM[k]) NM[k] = nm || k; if (W[k] === undefined && fr) GF[k] = 1; }); });
@@ -142,9 +142,9 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         for (let i = lines.length - 1; i >= 0; i--) { const q = Number(lines[i].qty) || 0; if (need[i] > 0) { if (need[i] !== q) { lines[i].qty = need[i];
             lines[i].why = String(lines[i].why || '').replace(/#pk4:amt=(\d+)/, (m, a) => '#pk4:amt=' + Math.round(Number(a) * need[i] / q));
             if (sl[i].price !== undefined && sl[i].price !== '' && !/#pk4:/.test(String(sl[i].why || ''))) lines[i].price = sl[i].price; } } else { lines.splice(i, 1); sl.splice(i, 1); } } }
-      if (restore && restore.dry) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2: only count the work a person's form of the day does not hold (finInvVoid's warning) */
+      if (restore && restore.dry) return lines.reduce((a, l) => a + (Number(l.qty) || 0), 0); /* audit2 money R2: only count the work a person's form of the day does not hold (voidInvoice's warning) */
       const NT = {}, ttOf = (k, n) => (LG[k] && LG[k][n] && LG[k][n].tt) || (NT[k] || {})[n] || null; TTF = ttOf;
-      /* audit2 money W10 (verifier: positions shifted when an earlier form gave a unit back): assignWorkUnits (finance/044) hands each work's units out — the
+      /* audit2 money W10 (verifier: positions shifted when an earlier form gave a unit back): assignWorkUnits hands each work's units out — the
          live persons' forms keep the units they hold (form no order; their free marks after), then the cover and the automatic invoice («a») take the
          units nobody keeps, lowest number first; only then new units (today's tariff); units nobody takes any more go — the highest numbers first (a
          shrink is LIFO, nothing averaged). Who bills each unit is written on its row (h) — the same hand-out saveInvoice (priceFormLinesFromWorkUnits) priced the forms by */
@@ -345,17 +345,17 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
       lines.forEach((l, i) => { const z = M[i];
         if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
         if (!z || reprice) return;
-        if (sl[i].price === undefined || sl[i].price === '' || (sl[i].tp && !useTp)) { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by saveInvoice as before */
+        if (sl[i].price === undefined || sl[i].price === '' || (sl[i].tp && !useTp)) { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by saveInvoice */
         if (!z.fee0 && !l.fee0 && (!cl.has(l.payee) || (l.sp && String(l.sp) === String(z.sp || '')))) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one (td4: a clinic-income line, of the same doctor) */ });
     }
     const d = parseJsonOr(o.data, {}) || {}, h = d.h || {};
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
-    /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — finInvSave's td2 part puts it back, never twice;
+    /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — saveInvoice puts it back, never twice;
        only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe; a discount given or changed just now: cashDiscountInvoices); a re-pricing (m43, td2feeApply) keeps it as recorded */
     const r = await saveInvoice(db, { by: 'خودکار', _cdRe: !!useTp, inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - getInvoiceCashDiscount(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? trimToLength(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
-    else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and finance/076); W8: never tied to the unit ledger below */
+    else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and); W8: never tied to the unit ledger below */
     /* audit2 money W8: the units this save priced (new, a changed service / payee, or reprice) are recorded from the saved line — each new unit's part of
        what the save added to the recorded units (split without losing a rial); a line the save did not keep as sent is not recorded (logged) */
     if (r.ok && LW.length) { try { const v = await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(r.id).first(), SL = v ? parseJsonOr(v.lines, []) || [] : [], ops = [];

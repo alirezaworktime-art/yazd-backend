@@ -1,3 +1,4 @@
+/* «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share */
 /* ---- m35 (owner, 2026-11-16): manager «گزارش پزشکان» — one list of every service done in the period, from
    (a) paper files (arc v6 lines, the doctor of each line) and (b) the visit bills (fin_inv: surgery sheet, prosthesis stages and «کار امروز» go there
    automatically; the accountant's own bills too). Each row: amount, discounts, doctor share from «تعرفه‌ی پزشکان», deduction and payable.
@@ -11,16 +12,16 @@ const parseDecimalAmount = v => { const n = Number(String(v == null ? '' : v).re
 const calculateDiscountAmount = (p, base) => { if (!p || p.v === '' || p.v == null) return 0; const v = parseDecimalAmount(toTrimmedEnglishDigits(String(p.v))); return p.m === 'p' ? Math.round(base * Math.min(100, v) / 100) : Math.round(v); };
 /* spread an amount over parts by weight, exact to the toman */
 function splitAmountByWeight(total, w) { const s = w.reduce((a, x) => a + x, 0); if (!total || !s) return w.map(() => 0); let left = total; return w.map((x, i) => { if (i === w.length - 1) return left; const v = Math.round(total * x / s); left -= v; return v; }); }
-/* ---- fa1 E (owner, 2026-12-01; audit doctors/1 and doctors/3): the doctor share of a paper-file line is recorded on the line (l.sh) when the line is
+/* ---- owner, 2026-12-01: the doctor share of a paper-file line is recorded on the line (l.sh) when the line is
    entered or edited — per service row: share, deduction, payable and the rule used — and «گزارش پزشکان» and «مالی» read that record, so a later change of
    the fee table or of the mapping table does not move the past. A line without a record (not yet saved, or its doctor is still missing) is
-   computed from today's tables as before; so is one service row of a recorded line whose fee is still missing (an «open» row, r = ''). ---- */
+   computed from today's tables; so is one service row of a recorded line whose fee is still missing (an «open» row, r = ''). ---- */
 const HEALING_CLOSURE_SERVICE = 'بستن هیلینگ', CLINIC_DOCTOR_NOTE = 'پزشک کلینیک (بدون سهم)', DOCTOR_NOT_FOUND_NOTE = 'پزشک در جدول پزشکان پیدا نشد', DOCTOR_SHARE_MISSING_NOTE = 'تعرفه‌ی سهم این پزشک ثبت نشده';
 const PAPER_SHARES_PENDING_ERROR = 'سهم پزشک پرونده‌های کاغذی هنوز ثبت نشده است؛ چند لحظه بعد دوباره بزنید.';
 /* the lines «گزارش پزشکان» lists: not «فیلد شدن ایمپلنت», and not All on X / اوردنچر of a «فقط ایمپلنت» file — only these get a record */
 const isDoctorReportLine = (l, only) => !!l && l.k !== 'ifail' && !(MULTI_BASE_KINDS[l.k] && only === 'i');
 async function loadDoctorShareContext(db) {
-  await ensureStarredGbrService(db); /* td2: the paper file's «جراحی GBR*» is booked as «GBR ستاره‌دار» (finance/195) */
+  await ensureStarredGbrService(db); /* td2: the paper file's «جراحی GBR*» is booked as «GBR ستاره‌دار» */
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT id, name, rule, cat, price FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
   const S = {}, SN = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => { S[s.id] = s; SN[normalizeName(s.name)] = s; }); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
   const payeeLoose = n => { const k = normalizeName(n); if (!k) return null; return PN[k] || Object.values(PN).find(p => k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name)))) || null; };
@@ -74,7 +75,7 @@ async function listPaperFileShareRows(db, from, to, X, st) {
     all.forEach((l, li) => { if (!isDay(l.day) || l.day < from || l.day > to) return; const rec = isValidShareRecord(l.sh), SH = rec ? l.sh : calculatePaperLineShares(l, X); if (!SH.rows.length) { const kk = l.k + (l.ty ? ':' + l.ty : ''); skip[kk] = (skip[kk] || 0) + 1; return; }
       const qs = SH.rows.map(x => Number(x.q) || 0), LD = lineD[li], amts = splitAmountByWeight(LD.b, qs), cs = splitAmountByWeight(LD.c, qs), ts = splitAmountByWeight(LD.t, qs), ns = splitAmountByWeight(LD.net, qs);
       const bf = !!(st && rec && l.sh.bf); if (bf) { st.f[o.id] = 1; st.lines++; }
-      SH.rows.forEach((x0, j) => { const open = rec && !x0.r, x = open ? calculateServiceShareRow(x0.s, x0.q, X.payeeLoose(l.doc), SH.doc || '', X) : x0; /* an open row of a record: from today's table, as before */
+      SH.rows.forEach((x0, j) => { const open = rec && !x0.r, x = open ? calculateServiceShareRow(x0.s, x0.q, X.payeeLoose(l.doc), SH.doc || '', X) : x0; /* an open row of a record: from today's table */
         if (x.miss) { skip[x.s] = (skip[x.s] || 0) + 1; return; }
         const r = { src: 'arc', day: l.day, plan: o.id, pat: o.name || h.name || '', file: h.pfile || h.file || '', svc: x.s, qty: x.q, doc: SH.doc || '', clinic: x.c ? 1 : 0, amt: amts[j], dC: cs[j], dD: 0, dT: ts[j], net: ns[j], fee: Number(x.f) || 0, note: x.n || '', _dd: j === 0 ? LD.d : 0 };
         if (rec && !open) r._sd = Number(x.d) || 0; /* the recorded deduction of this row */
@@ -158,5 +159,3 @@ async function runDoctorServicesReportOp(db, req, role) {
   const td = tehranDay(), to = isDay(req.to) ? req.to : td, from = isDay(req.from) ? req.from : to; if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
   await backfillPaperFileShares(db); const r = await listDoctorServiceRows(db, from, to); return Object.assign({ ok: true, from, to }, r, { rows: r.rows.slice(0, 30000), cut: r.rows.length > 30000 });
 }
-/* runFinanceReportOp: ops «drRxc» (saveDrugTrackingCode) and «drRep» / «drMap» / «drMapSave» (runDoctorServicesReportOp) — the m35 part of the single definition (surgery/125) */
-

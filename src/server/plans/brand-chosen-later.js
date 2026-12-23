@@ -1,14 +1,12 @@
-/* ---- pl10 (owner, 2026-11-05): brand chosen later by the patient (reception sets it, terms of the consultant, amounts of that brand);
-   «۷۰٪ نقد، بقیه روز قالب‌گیری» (opt 3, % of the whole plan before surgery); referral to the surgeon locked until the surgery part is
+/* a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to */
+/* ---- owner, 2026-11-05: brand chosen later by the patient (reception sets it, terms of the consultant, amounts of that brand);
+   «۷۰٪ نقد، بقیه روز قالب‌گیری» (opt 3, getStepPaymentShortfall); referral to the surgeon locked until the surgery part is
    settled — only the consultant or the manager can allow it with a reason. ---- */
 const IMPLANT_BRAND_CODES = ['ir', 'ko', 'it', 'sw', 'rt'];
 const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
 const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
-/* opt 3: before surgery / discharge only the agreed % of the whole plan is asked for (getStepPaymentShortfall uses it when the full calculation fails) */
-/* referral to the surgeon: reception cannot go on with a short payment; the consultant / manager allow it (fx4ok) */
-/* reception cannot allow a referral to the surgeon without settlement: checked first in allowUnpaidStep */
-/* ---- fa1 J (audit integrity/1, balance/0, balance/5, integrity/4): the three changes reception (or the consultant) makes to a confirmed plan —
-   recordChosenBrand, recordChosenPlan (plans/119), changePaymentTerms (finance/164) — no longer store whatever total the page sends. The plan form's price calculation lives
+/* ---- the three changes reception (or the consultant) makes to a confirmed plan —
+   recordChosenBrand, recordChosenPlan, changePaymentTerms — never store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's
    percent or 5, only with 100% cash, rounded like the page), brand tariff x implants, and for another plan the amounts that the consultant's
    confirmation stored (data.q7t). A lower total may not fall under what the patient has paid. Each action writes the total before and after to
@@ -90,7 +88,7 @@ const applyCashDiscount = (pay, g, S, H) => g - roundDiscountToMillion(Math.max(
 /* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
 /* hd: the settings healing tariff (getHealingTariff(db, null)), used when the plan has none, as getHealingTariff and the page */
 const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = parseWholeNumber((((v.s || {}).imp || {}).ip || {}).ioh); return planHealingForType(v, !!(v.h && v.h.iOnly), a > 0 ? a : Number(hd) || 0); } catch (e) { return 0; } };
-/* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them; finance/164) */
+/* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them) */
 function getConsultantPayTerms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; PAYMENT_TERM_FIELDS.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
 /* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already.
    Terms of 100% cash for the surgery part only (cs 100, cp under 100) gave it exactly to a plan without a prosthesis part: this is decided for
@@ -173,4 +171,3 @@ async function recordChosenBrand(db, req, role) {
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, brand: b, total, was: old };
 }
-

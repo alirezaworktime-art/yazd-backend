@@ -1,3 +1,4 @@
+/* before and after every request: the state it starts from, and the follow-ups of an action that succeeded */
 async function captureStateBeforeRequest(req, env) {
   const db = env.DB, a = req && req.action;
   if (a === 'fxFile' && req.op !== 'next') { const o = await getRow(db, String(req.id || '')); return { kv: parseDigits(await kvGet(db, 'xl:fileno')), old: o ? String(((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : '' }; }
@@ -17,7 +18,7 @@ async function runRequestFollowUps(out, req, env, b) {
       if (ap.plan) await closeFinishedTasks(db, ap.plan);
     }
     if (['sendDoc', 'prosSess', 'prosSet', 'prosAct', 'labNew', 'apptSave'].includes(a)) { const pid = String(req.id || req.plan || (req.appt && req.appt.plan) || ''); if (pid) await closeFinishedTasks(db, pid); }
-    if (a === 'surgSave' && req.finish) { const id = String(req.id || ''); /* a surgery booked for another day is not needed any more — but the re-implant visit of a removed implant that still waits is,
+    if (a === 'surgSave' && req.finish) { const id = String(req.id || ''); /* a surgery booked for another day is not needed — but the re-implant visit of a removed implant that still waits is,
         and so is one booked after the surgery ended (the same save sent again later) */
       const o = await getRow(db, id), wait = listFailuresAwaitingReimplant((o && parseJsonOr(o.pros, null)) || {}).length ? " AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=appts.task AND t.kind='book' AND t.info='reimp')" : '', end = String((parseJsonOr(o && o.surg, null) || {}).finishedAt || '9');
       await db.batch([db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft') AND COALESCE(created,'')<=?${wait}`).bind(id, tehranDay(), end), db.prepare(`UPDATE tasks SET done=1, doneAt=? WHERE plan=? AND kind='book' AND done=0 AND COALESCE(info,'') NOT IN ('cont','reimp') AND COALESCE(created,'')<=?`).bind(nowIso(), id, end), bumpQueueVersion(db)]);

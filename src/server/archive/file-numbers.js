@@ -1,6 +1,7 @@
+/* the file number of a patient: who has it, the next free one, giving and saving it */
 const toTrimmedEnglishDigits = v => String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim();
 const FILE_NUMBER_PATTERN = /^[0-9A-Za-z\u0600-\u06FF\/\-_. ]{1,20}$/;
-const findFileNumberOwner = async (db, f, id) => { try { return await db.prepare("SELECT id, name FROM plans INDEXED BY plans_hfile WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? AND id<>? LIMIT 1").bind(f, id || '').first(); } catch (e) { return db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? AND id<>? LIMIT 1").bind(f, id || '').first(); } }; /* pf1: use the index */
+const findFileNumberOwner = async (db, f, id) => { try { return await db.prepare("SELECT id, name FROM plans INDEXED BY plans_hfile WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? AND id<>? LIMIT 1").bind(f, id || '').first(); } catch (e) { return db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? AND id<>? LIMIT 1").bind(f, id || '').first(); } }; /* use the index */
 async function getHighestFileNumber(db) {
   let n = parseDigits(await kvGet(db, 'xl:fileno'));
   if (!n) { const { results } = await db.prepare("SELECT json_extract(data,'$.h.file') f FROM plans WHERE json_valid(data)").all(); results.forEach(r => { const f = parseDigits(r.f); if (f > n && f < 10000000) n = f; }); if (n < 1000) n = 1000; await kvSet(db, 'xl:fileno', String(n)).run(); }
@@ -25,4 +26,18 @@ async function saveFileNumber(db, req, role) {
   if (/^\d{1,7}$/.test(f) && Number(f) > await getHighestFileNumber(db)) ops.push(kvSet(db, 'xl:fileno', f));
   await db.batch(ops);
   return { ok: true, file: f, old };
+}
+
+const parseDigits = v => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return Number.isFinite(n) ? n : 0; };
+/* the Excel's «شماره پرونده»: kept in data.h.file; new files get the next number after the biggest one in use */
+async function ensureFileNumber(db, o) {
+  if (!o) return '';
+  const d = parseJsonOr(o.data, {}) || {}; d.h = d.h || {};
+  if (d.h.file) return String(d.h.file);
+  if (!o.fxMake) return '';
+  let n = parseDigits(await kvGet(db, 'xl:fileno'));
+  if (!n) { const { results } = await db.prepare('SELECT data FROM plans').all(); results.forEach(r => { const x = parseJsonOr(r.data, {}) || {}; const f = parseDigits(x.h && x.h.file); if (f > n && f < 10000000) n = f; }); if (n < 1000) n = 1000; }
+  n++; d.h.file = String(n);
+  await db.batch([kvSet(db, 'xl:fileno', String(n)), db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(d), o.id)]);
+  return d.h.file;
 }

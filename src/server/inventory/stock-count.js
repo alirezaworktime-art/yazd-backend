@@ -1,3 +1,4 @@
+/* the stock count «انبارگردانی»: many items counted at once */
 // stock count session (انبارگردانی): counted qty for many items → adj moves with the count id; lines kept for the discrepancy report
 async function recordStockCount(db, req) {
   const c = req.c && typeof req.c === 'object' ? req.c : {}, L = (Array.isArray(c.lines) ? c.lines : []).slice(0, 3000);

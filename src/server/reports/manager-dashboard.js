@@ -1,5 +1,4 @@
-/* ---- manager dashboard ---- */
-/* one definition = base (manager dashboard) + pf1 (core/102: compact dashboard data, v 2); the pf1 version fully replaced the base before any request */
+/* the numbers of the manager dashboard, and the real sale day and dates of a paper file */
 /* fa1 G: a paper file (id arc-…) counts in every report by the real day of the treatment, not the day it was typed in — one definition for the
    dashboard (stats) and the management reports (loadPlansForReports): «at» = the file's day (data.arc.day, the first treatment / payment; noon in Tehran, as its
    payments), «ses» = the day of a paper session, «pdone» = the last treatment day when the file was entered as already finished.
@@ -41,4 +40,3 @@ async function getManagerDashboard(db) {
   const okd = new Map(); for (const r of ok.results) { const d = r.c ? r.d : (r.d && r.d.length === 16 ? tehranDay(r.d + ':00Z') || String(r.d).slice(0, 10) : r.d), k = (r.c ? 1 : 0) + '|' + d, x = okd.get(k); if (x) x[2] += Number(r.s) || 0; else okd.set(k, [r.c ? 1 : 0, d, Number(r.s) || 0]); }
   return { ok: true, v: 2, at: nowIso(), today: td, S, plans: plans.concat(sold), debt: debt.reduce((s, x) => s + x.rest, 0), debtN: debt.length, okd: [...okd.values()], late, wait, labs: lb.results.map(l => [l.st, l.due, l.name, l.plan]) };
 }
-

@@ -1,3 +1,4 @@
+/* the history of a payment: every version before a change, who, when and why */
 const prepareFinanceEventInsert = (db, plan, kind, title, detail, by, role) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), plan, nowIso(), trimToLength(by, 60), role || '', kind, 'fin', title, trimToLength(detail, 500));
 
 const prepareReceptionMoneyEventInsert = (db, plan, who, role, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), plan, nowIso(), trimToLength(who, 60), role, 'rcm1', 'fin', trimToLength(title, 200), trimToLength(detail, 500));

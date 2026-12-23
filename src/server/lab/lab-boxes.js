@@ -1,3 +1,4 @@
+/* the boxes of the lab: valid numbers, which ones hold work, switching several off at once */
 /* several boxes off at once; a box with work in it stays */
 async function switchOffLabBoxes(db, req, role) {
   await initLabOfficeTables(db); const me = await getLabActor(db, req), sup = role === 'manager' || (role === 'lab' && me.sup); if (!sup) return { ok: false, error: 'این کار با حساب سرپرست لابراتوار است.' };

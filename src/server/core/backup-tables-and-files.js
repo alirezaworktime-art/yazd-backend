@@ -1,3 +1,4 @@
+/* the accounting tables in the backup, and the patient files sent in parts */
 const FINANCE_TABLE_COLUMNS = { fin_acc: ['code', 'name', 'type', 'parent', 'sys', 'active'], fin_doc: ['id', 'no', 'day', 'desc', 'src', 'ref', 'sig', 'by', 'at', 'st', 'vby', 'vat', 'vnote'], fin_line: ['id', 'doc', 'day', 'acc', 'party', 'pname', 'dr', 'cr', 'note', 'live', 'rec'],
   fin_svc: ['id', 'name', 'cat', 'price', 'rule', 'ord', 'active'], fin_payee: ['id', 'name', 'kind', 'ord', 'active'], fin_fee: ['svc', 'payee', 'amount'], fin_inv: ['id', 'no', 'day', 'plan', 'party', 'pname', 'nid', 'phone', 'pfile', 'lines', 'total', 'discC', 'discD', 'parts', 'net', 'fees', 'note', 'by', 'at', 'st', 'doc'],
   fin_bank: ['id', 'name', 'kind', 'accno', 'acc', 'active'], fin_chqo: ['id', 'no', 'bank', 'payee', 'party', 'acc', 'amount', 'day', 'due', 'st', 'note', 'by', 'at', 'doc', 'pdoc'], fin_emp: ['id', 'name', 'uid', 'base', 'hourly', 'allow', 'insured', 'active', 'note'],

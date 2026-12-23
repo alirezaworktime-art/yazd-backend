@@ -1,4 +1,4 @@
-/* ---- money ---- */
+/* management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts */
 /* fa1 G: the payments of paper files (kind 'arc', dated on their real day) are receipts like the others — the same rows as «مالی» (runFinanceReportOp) and the dashboard */
 async function loadPaymentsInRange(db, q) {
   await initJointPayments(db); return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos, grp FROM pays WHERE st<>'del' AND ((kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(getTehranDayStartIso(q.from), getTehranDayStartIso(addDays(1, q.to)), q.from, q.to).all()).results;
@@ -53,7 +53,7 @@ MANAGEMENT_REPORTS.pl = async (db, q) => {
   (await db.prepare(`SELECT amount, paidAt FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(getTehranDayStartIso(q.from), getTehranDayStartIso(addDays(1, q.to))).all()).results.forEach(x => addToGroupTotals(A, toTehranDayOrBlank(x.paidAt), { ref: Number(x.amount) || 0 }));
   (await db.prepare(`SELECT day, cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(q.from, q.to).all()).results.forEach(x => { const v = Number(x.amount) || 0; addToGroupTotals(A, x.day, { exp: v, ['e_' + x.cat]: v }); addToGroupTotals(C, x.cat, { sum: v, n: 1 }); });
   /* fa1 F: signed, not ABS — a fixture given back (the positive 'use' row of a session edit / correction, or a patient's 'ret') lowers the material cost;
-     the same rows and the same rule as «مالی» (netMaterialReturns, inventory/016), so the two pages give one number */
+     the same rows and the same rule as «مالی» (netMaterialReturns), so the two pages give one number */
   try { netMaterialReturns((await prepareMaterialMovesQuery(db, q.from, q.to).all()).results, q.from).rows.forEach(x => addToGroupTotals(A, x.day, { mat: x.cost || 0 })); } catch (e) { }
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), cats: Object.values(C) };
 };

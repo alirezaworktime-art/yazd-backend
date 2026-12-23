@@ -1,3 +1,4 @@
+/* the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period */
 /* ---- m1 (owner 2026-11-10): one «مالی» page for the manager and the accountant — four reports for a period: receipts, patient debts, doctors' shares, expenses & profit (profit = receipts − doctors' shares − expenses − cost of consumed implants/material). */
 function getValidDayOr(v, d) { return isDay(v) ? v : d; }
 /* paper-file (archive) treatment lines → service names of the fee table; the doctor of each line is the performer. A failed implant (ifail) is free: not a service */
@@ -5,7 +6,7 @@ const PAPER_LINE_SERVICES = { gbr1: 'GBR 1', gbr2: 'GBR 2', gbr3: 'GBR 2', gbr4:
 /* extractions 1 / 2 / 3 are «نسج سخت 1» (a line whose share was recorded keeps its record) */
 const PAPER_LINE_OTHER_SERVICES = { ext: 'نسج سخت 1', aox: 'All on X', ovd: 'اوردنچر', ram: 'پیوند استخوان بلاک راموس', cbct: 'CT scan', anes: 'زمان بیهوشی', tmp: 'روکش موقت', sgd: 'سرجیکال گاید', esx: 'روکش موقت Essix', dnt: 'روکش موقت دنچر', ext2: 'نسج سخت 1', ext3: 'نسج سخت 1' };
 const PAPER_SURGERY_SERVICE_BY_BRAND = { ko: 'هزینه جراحی کره ای', ir: 'هزینه جراحی ایرانی', it: 'هزینه جراحی ایتالیایی', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت' };
-/* one definition = base (m1) + m22 (plans/133: «تحویل مجدد روکش نهایی» deliv2 counts as a redo of deliv) */
+/* the reports of one period; «تحویل مجدد روکش نهایی» (deliv2) counts as a redo of the delivery */
 function mapPaperLineToServices(l) { // → [[service name, qty], …]
   if (l && l.k === 'pros' && l.ty === 'deliv2') l = Object.assign({}, l, { ty: 'deliv', redo: 1 });
   const n = Math.max(1, Number(l.n) || (Array.isArray(l.teeth) ? l.teeth.length : 0) || 1);
@@ -51,7 +52,7 @@ async function buildFinancePeriodReport(db, req, role) {
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
       if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: v.pfile || '', svc: l.name || s.name || l.svc, qty: q, amt: Number(l.amt) || 0, doc: who, fee, note }); } }
-  // 3b) paper files: the same rows as «گزارش پزشکان» (listPaperFileShareRows, reports/143) — the share here is its «قابل پرداخت», so the two pages give one number
+  // 3b) paper files: the same rows as «گزارش پزشکان» (listPaperFileShareRows) — the share here is its «قابل پرداخت», so the two pages give one number
   { const A = await listPaperFileShareRows(db, from, to, await loadDoctorShareContext(db));
     for (const r of A.rows) { let note = 'پرونده‌ی کاغذی';
       if (r.clinic) note += ' — خدمت کلینیک';
@@ -66,7 +67,7 @@ async function buildFinancePeriodReport(db, req, role) {
   for (const e of ex.results) { const v = Number(e.amount) || 0; exp.total += v; exp.by[e.cat] = (exp.by[e.cat] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: e.day, cat: e.cat, amount: v, pay: e.pay || '', note: e.note || '', by: e.by || '' }); }
   for (const r of rf.results) { const v = Number(r.amount) || 0; exp.total += v; exp.by['استرداد به بیمار'] = (exp.by['استرداد به بیمار'] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: tehranDay(r.paidAt), cat: 'استرداد به بیمار', amount: v, pay: r.method || '', note: r.name || '', by: '' }); }
   const mat = { total: 0, n: 0, noCost: 0, rows: [] };
-  /* fa1 F: give-backs are netted (netMaterialReturns, inventory/016) — the positive 'use' row of a session edit / manager correction and a patient's 'ret' row
+  /* fa1 F: give-backs are netted (netMaterialReturns) — the positive 'use' row of a session edit / manager correction and a patient's 'ret' row
      lower the count and the cost; in the list they lower the line of the use they cancel, and one whose use is before the period is a minus line */
   { const N = netMaterialReturns(mv.results, from);
     for (const x of N.rows) { mat.n += x.n; mat.noCost += x.nc; mat.total += x.cost || 0; }
@@ -76,4 +77,3 @@ async function buildFinancePeriodReport(db, req, role) {
   const profit = rcv.total - docs.total - exp.total - mat.total;
   return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, rows: debt.slice(0, 500) }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
 }
-

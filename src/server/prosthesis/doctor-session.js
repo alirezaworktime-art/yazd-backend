@@ -1,10 +1,11 @@
+/* a prosthesis session by the prosthesis doctor: recording it, repeats, the lab order and the next stage */
 /* prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order). The works are the step types (PROSTHESIS_STEP_LABELS) plus «سایر»: a note-only session, no accounting line */
 const PROSTHESIS_SESSION_WORKS = { impr: 'قالب‌گیری ایمپلنت', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', other: 'سایر', crimpr: 'قالب‌گیری روکش دندانی', cem: 'چسب مجدد', fix: 'اصلاح روکش', ng: 'قالب‌گیری نایت‌گارد', essix: 'قالب‌گیری Essix', pmma: 'قالب‌گیری PMMA', sgd: 'قالب‌گیری سرجیکال گاید', pmmail: 'قالب‌گیری PMMA ایمدیت لود', deliv2: 'تحویل مجدد روکش نهایی' };
 /* audit2 money R3 (#4) + R2-B (round 2): «ادامه درمان» marks its session request with dk (an opt-in: a page that can ask the doctor). The server keys
    the session itself: patient + Tehran day + work + type + teeth (pt) + result — not the free-text note, not the assistant, not who saved it. A session
    whose key this patient already holds today is not recorded again (another device or login, a form filled in again): prosDup answers dup1 at the
    route, before anything is saved; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. A request
-   without dk works as before. */
+   without dk is not checked. */
 const getProsthesisSessionMarker = req => { const k = req && typeof req.dk === 'string' ? req.dk.trim() : ''; return /^m61\|\d{4}-\d{2}-\d{2}\|[0-9a-z]{4,40}$/.test(k) ? k : ''; };
 /* audit2 money R3-B (round 3): the teeth of the key are only the worked teeth the doctor picked: dkt (the page's list; empty = none picked), else the
    'a' teeth of pt (an older page). Never the pontic teeth of the plan nor the live-teeth fallback of pt: a failure → pontic recorded the same visit
@@ -26,7 +27,7 @@ async function recordSession(db, req) {
   if ((work === 'other' || res === 'redo') && !note) return { ok: false, error: work === 'other' ? 'بنویسید در این جلسه چه کاری انجام شد.' : 'بنویسید چه اصلاحی لازم است.' };
   if (['pause', 'fail'].includes(pr.stage)) return { ok: false, error: pr.stage === 'pause' ? 'درمان پروتز متوقف است؛ اول «ادامه‌ی درمان» را بزنید.' : 'شکست ایمپلنت ثبت شده است.' };
   let a = null;
-  if (req.aid) { a = await db.prepare(`SELECT id, task, kind FROM appts WHERE id=? AND plan=? AND day=? AND st='set' AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','pother','chkp','check')`).bind(String(req.aid), o.id, td).first(); } /* sec8 P3 */
+  if (req.aid) { a = await db.prepare(`SELECT id, task, kind FROM appts WHERE id=? AND plan=? AND day=? AND st='set' AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','pother','chkp','check')`).bind(String(req.aid), o.id, td).first(); }
   if (!a) a = await db.prepare(`SELECT id, task, kind FROM appts WHERE plan=? AND day=? AND st='set' AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','pother','chkp','check') ORDER BY time LIMIT 1`).bind(o.id, td).first();
   let lid = '', msg = '';
   if (work === 'impr') {
@@ -38,7 +39,7 @@ async function recordSession(db, req) {
     if (PROSTHESIS_TEST_STAGES.includes(pr.stage)) { const r = await runCheckedProsthesisAction(db, { id: o.id, op: res, note, by }); if (r && r.ok === false) return r; }
     else msg = 'مرحله‌ی فعلی پروتز «تست» نیست؛ جلسه فقط در پرونده ثبت شد.';
   } else if (work === 'deliv') {
-    if (pr.stage === 'tmpx') await prosSet(db, { id: o.id, stage: 'heal', by, note: 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت' + (note ? ' — ' + note : '') }); /* sec8 P1 */
+    if (pr.stage === 'tmpx') await prosSet(db, { id: o.id, stage: 'heal', by, note: 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت' + (note ? ' — ' + note : '') });
     else if (!['done', 'tmpd', 'heal'].includes(pr.stage) && !(await recordPartialDelivery(db, o, pr, req.pt, by, note))) await prosSet(db, { id: o.id, stage: 'done', pt: req.pt, by, note: 'تحویل روکش' + (note ? ' — ' + note : '') }); /* audit2 #18: other live teeth still behind → only these teeth */
     else if (pr.stage === 'done') { /* a tooth implanted later is delivered in a case already «تحویل شد»: its visits and next-visit tasks are over too */
       const E = await buildProsthesisDeliveryClosingOps(db, o, pr, false, req.pt), T = Object.keys(pr.ts || {}).filter(k => pr.ts[k] !== 'done' && req.pt && req.pt[k] === 'a'); T.forEach(k => { pr.ts[k] = 'done'; });
@@ -155,7 +156,7 @@ async function fillSessionLabOrder(db, req) {
 async function waitsForSurgeon(db, req) {
   try { const o = await getRow(db, String(req && req.id || '')), pr = o ? parseJsonOr(o.pros, null) : null; return !!(pr && pr.hold); } catch (e) { return false; }
 }
-/* prosSess: a prosthesis session by the prosthesis doctor; after it the surgery follow-ups that are no longer needed are tidied */
+/* a prosthesis session by the prosthesis doctor; after it the surgery follow-ups that are no longer needed are tidied */
 async function prosSess(db, req) {
   if (await waitsForSurgeon(db, req)) return { ok: false, error: 'این بیمار منتظر معاینه‌ی جراح است؛ بعد از نظر جراح ادامه دهید.' };
   let st0 = ''; try { const o0 = req && req.id ? await getRow(db, String(req.id)) : null, p0 = o0 ? parseJsonOr(o0.pros, null) : null; st0 = (p0 && p0.stage) || ''; } catch (e) { }
@@ -174,4 +175,3 @@ async function listTodayProsthesisSessions(db, td) {
   const NX = new Set(ap.results.map(x => x.plan)), LB = {}; lb.results.forEach(l => { LB[l.plan] = l; });
   return results.map(r => { const pr = parseJsonOr(r.pros, {}) || {}, s = pr.lastSess || {}, l = LB[r.id]; return { id: r.id, name: r.name || '', work: s.work, res: s.res || '', note: s.note || '', by: s.by || '', at: s.at || '', lid: s.lid || '', lno: l ? l.no : null, lst: l ? l.st : '', stage: pr.stage || '', next: NX.has(r.id) ? 1 : 0 }; }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
-

@@ -1,3 +1,4 @@
+/* the amounts of an invoice: lines, discounts, doctor shares, payments and what is left */
 async function calculateInvoice(db, x) {
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
   const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
@@ -21,7 +22,7 @@ async function calculateInvoice(db, x) {
   const total = lines.reduce((a, l) => a + l.amt, 0), discC = parseNonNegativeAmount(x.discC), parts = parseNonNegativeAmount(x.parts), feeSum = lines.reduce((a, l) => a + l.fee, 0);
   let discD = parseNonNegativeAmount(x.discD); if (discD > feeSum) return { err: 'تخفیف سهم پزشک بیشتر از جمع سهم پزشکان در این صورتحساب است.' };
   if (discC + discD > total) return { err: 'جمع تخفیف‌ها بیشتر از هزینه‌ی خدمات است.' };
-  /* layer M5 (finance/076; replaces the first even split): the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those */
+  /* the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those */
   const L = lines.filter(l => (Number(l.fee) || 0) > 0), feeSumD = L.reduce((s, l) => s + l.fee, 0), dd = Number(discD) || 0;
   lines.forEach(l => { l.feeNet = Number(l.fee) || 0; });
   if (dd > 0 && feeSumD > 0) { let left = Math.min(dd, feeSumD);

@@ -1,4 +1,4 @@
-/* failure of some abutments while the rest of the prosthesis goes on (cont), and the re-implant date months ahead */
+/* checks and follow-ups around the prosthesis actions (repair, failure, pause, resume, stop) */
 /* one prosthesis action: the checks, partial failures (cont), then every other op in runProsthesisAction */
 async function runCheckedProsthesisAction(db, req) {
   /* fix7c: R6 a clinical decision by reception / consultant needs the doctor's name; W9 an in-flight case off its path goes to the resin test */

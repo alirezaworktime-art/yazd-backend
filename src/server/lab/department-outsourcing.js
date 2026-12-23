@@ -1,3 +1,4 @@
+/* a lab step sent to an outside company and coming back */
 /* the finished or skipped step comes back from an outside company by itself */
 async function endStepOutsourcing(db, req) {
   try { if (req.lid && req.sid) { const s = await db.prepare('SELECT st FROM lab_step WHERE id=?').bind(String(req.sid)).first(); if (s && isLabStepFinished(s)) { let by = ''; try { by = (await getLabActor(db, req)).name || ''; } catch (e) { } await returnOutsourcedLabStep(db, req.lid, String(req.sid), by || 'لابراتوار', 1); } } } catch (e) { console.error('m27 labStep', e && e.message); }

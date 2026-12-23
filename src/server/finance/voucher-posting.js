@@ -1,3 +1,4 @@
+/* accounting vouchers: building one, voiding one, the account map and the accounting settings */
 const parseSignedAmount = v => Math.max(-1e14, Math.min(1e14, Math.round(Number(String(v ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d.-]/g, '')) || 0)));
 const parseNonNegativeAmount = v => Math.max(0, parseSignedAmount(v));
 const normalizeName = s => String(s || '').replace(/دکتر|^د\.|د\./g, '').replace(/[\s‌.]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک');

@@ -1,3 +1,4 @@
+/* the title and detail of a history line, made from the request and what changed */
 function describePlanChanges(prev, d) {
   if (!prev || !d) return '';
   const L = [], pt = Number(prev.total) || 0, nt = Number(d._total) || 0;
@@ -27,7 +28,6 @@ async function resolveEventPlanId(db, req, out) {
 }
 /* title and detail of a history line, one case per action (four actions of the queue are answered first) */
 async function describePatientEvent(db, req, out) {
-  /* fix7a */
   const a7 = req && req.action;
   if (a7 === 'queueOpen' && (req._role === 'consultant')) return ['مشاور پرونده را باز کرد', ''];
   if (a7 === 'fx7aLeft') return ['بیمار رفت؛ به پیگیری مردد رفت', [out && out.from ? 'از ' + (out.from === 'waiting' || out.from === 'reviewing' ? 'کارتابل پزشک طرح درمان' : 'کارتابل مشاور') : '', trimToLength(req.note, 300)].filter(Boolean).join(' · ')];

@@ -1,4 +1,5 @@
-/* td4 review: the uncovery-share record — ONE per base and life (plan, tooth, life = the time of the visit session that placed it; a re-implant is a
+/* the record of who gets the share of each uncovery (table unc_rec) */
+/* the uncovery-share record — ONE per base and life (plan, tooth, life = the time of the visit session that placed it; a re-implant is a
    new life): the day its share is paid on and to whom. Written once by recordUncoveredTeeth (only for a life whose placing session is new, usesClinicIncomeRules) and never changed; the invoice
    reads only it (suggestInvoiceLines), so each life is paid once and a later rebuild of an uncovery day never loses an earlier life's share. */
 let UNC_REC_INIT = false;

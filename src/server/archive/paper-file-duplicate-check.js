@@ -1,3 +1,4 @@
+/* a new paper file whose patient may already be on the site */
 /* which of name / mobile / national id is the same, for each likely duplicate (numbers shortened) */
 async function describeDuplicateFiles(db, req, r) {
   try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {

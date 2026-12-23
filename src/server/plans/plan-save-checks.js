@@ -1,3 +1,4 @@
+/* saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant */
 /* a form saved from an older copy: p0 = the values the page loaded into the form, cur = the recorded ones now. A field the user left alone keeps the newer
    recorded value (written into p); a field changed both here and meanwhile by a colleague comes back in the list, and the save is refused. No p0 = no check. */
 function keepNewer(p, p0, cur, keys) {
@@ -12,9 +13,7 @@ const keepNewerMsg = bad => 'پرونده هم‌زمان تغییر کرد (' +
 /* ---- fix6b: business-logic fixes (review-logic2 A1–A9, B1, B6) ---- */
 const STALE_PLAN_ERROR = 'این پرونده در این فاصله تغییر کرده است؛ دوباره باز کنید.';
 
-/* A4: every plan the client opens carries its version (queue also reaches the client through ping) */
-/* queue: the fix6b A4 part (tag _v) is merged into the single definition (core/000) */
-/* the version tag _v of fx4Post's answer is set at the end of finishMoneyInAnswer (finance/053) */
+/* every plan a page opens carries its version _v (data.updatedAt), and a save or a confirm brings it back */
 /* A4: version the form was opened with (data.updatedAt) */
 async function checkPlanVersion(db, rec) {
   if (!rec || !rec.data || typeof rec.data !== 'object') return {};
@@ -24,8 +23,6 @@ async function checkPlanVersion(db, rec) {
   if (od.fx6b && rec.data.fx6b === undefined) rec.data.fx6b = od.fx6b;
   return { row, sgd: sgd === 'zero' ? 'zero' : '', fresh: !!(row && typeof v === 'string') }; /* fresh: the form was opened on the version now stored (fa1 J: save) */
 }
-/* save: the fix6b A4 part (checkPlanVersion before, the version tag «ver» after) is inside the single definition (prosthesis/042) */
-/* confirm: the fix6b parts (A4 version, A2 mark fx6b, A3 clearSurgeryDifference) are inside the single definition (prosthesis/042) */
 /* A3: the consultant said the new plan already contains the earlier surgery difference */
 async function clearSurgeryDifference(db, id, req) {
   const o = await getRow(db, String(id || '')); if (!o) return; const sg = parseJsonOr(o.surg, null); if (!sg || !Number(sg.diff)) return;

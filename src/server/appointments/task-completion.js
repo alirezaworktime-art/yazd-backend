@@ -1,19 +1,8 @@
-/* ---- fix7e (2026-11-04): walker rv5 on the fix7d chain — task undo, prosthesis-only flag on re-referral, reviving a lost patient's surgery booking, stock move count.
-   No wrapper is left here: every part is inside the single definition of its function (queueReopen and confirm in prosthesis/042, apptSet in surgery/024, taskDone in
-   appointments/130, recordStockMove in 016). ---- */
-const NO_REVIVAL_SURGERY_KINDS = ['surg', 'tooth', 'soft'];
-/* fix7e: undo of a done task (duplicate / surgery booking) — merged into taskDone (appointments/130) */
-/* fix7e: «ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started without surgery here (the reception form does not re-tick it) */
-/* queueReopen: this fix7e part is inside the single definition (prosthesis/042) */
-/* fix7e: a cancelled / missed surgery appointment of a patient who left (lost / undecided) is not set back by hand */
-/* apptSet: both fix7e parts (the refusal, and never two open tasks of the same kind) are inside the single definition (surgery/024) */
-/* fix7e: the stock-move count check (recordStockMove) is now inside recordStockMove in inv2 (016) */
-/* fix7e: the consultant confirms (again) a plan of a patient who is already in the surgery room — no surgery booking task / «surgery today» appointment */
-/* confirm: this fix7e part is inside the single definition (prosthesis/042) */
-
-/* ---- m18 (owner, 2026-11-12, from the flow audit of m17): (1) booking-type tasks are no longer closed by a bare «انجام شد»: the task closes with an appointment, or with «بیمار نمی‌آید» + reason (then the patient is listed in «بازگشت بیماران» at once), or is moved to a later day (suture / uncover can also be closed as «بیمار آمد؛ انجام شد»); (2) a confirmed plan the doctor changes before surgery goes to the consultant's inbox by itself; (3) «بازگشت بیماران» is not limited to one year and 600 rows; (4) the «وصول مانده» task closes by itself when the balance is paid ---- */
+/* a task is done, moved to a later day, closed as «بیمار نمی‌آید», or opened again (undo) */
+/* booking tasks (owner, 2026-11-12) are not closed by a bare «انجام شد»: they close with an appointment, or with «بیمار نمی‌آید» + reason (the patient is then
+   listed in «بازگشت بیماران» at once), or move to a later day (suture / uncover can also be closed as «بیمار آمد؛ انجام شد») */
 const BOOKING_TASK_KINDS = ['book', 'reno', 'impr', 'uncover', 'suture', 'labready', 'pfail', 'repair'], PATIENT_NOT_COMING_PREFIX = 'بیمار نمی‌آید: ';
-/* taskDone — layers in run order: m18 (here: booking-type tasks) → fix7e (inventory/079: undo of a duplicate / a surgery booking) → fix7b W4 (surgery/065: undo of a follow-up) → lab7 (lab/037: the task itself) */
+/* closes or reopens a task of any kind: the rules of booking tasks first, then the checks of an undo, then the task with what follows from it */
 async function taskDone(db, req) {
   /* m18: a booking-type task closes with an appointment, «بیمار نمی‌آید» + reason, a later day, or (suture / uncover) «بیمار آمد؛ انجام شد» */
   { const t = await db.prepare('SELECT id, plan, kind, done, due FROM tasks WHERE id=?').bind(String((req && req.id) || '')).first();
@@ -89,9 +78,3 @@ async function taskDone(db, req) {
   await bumpQueueVersion(db).run();
   return { ok: true };
 }
-/* (2) the doctor (or anyone) changes the treatments or the total of a confirmed plan before surgery → the consultant confirms it again */
-/* save: this m18 (2) part is inside the single definition (prosthesis/042) */
-/* (3) patients whose booking task was closed with «بیمار نمی‌آید» and who got no task or appointment since */
-/* winback: this m18 (3) part is inside the single definition (prosthesis/042) */
-/* (4) «وصول مانده» closes when nothing is left to collect (cheques in hand count as paid, as everywhere) */
-/* this is the m18 part of the single addPayment definition (finance/006) */

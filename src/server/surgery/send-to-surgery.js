@@ -1,4 +1,4 @@
-/* sends a patient to the surgery cartable and remembers where he came from (surg.fx7back). Each part reads the row again by itself. */
+/* sends a patient to the surgery cartable and remembers where he came from */
 async function toSurgery(db, id) {
   /* fix7b: where the patient is now, and today's surgery appointments */
   const o0 = await getRow(db, id), pq = o0 ? (o0.queue || '') : null, sg0 = o0 ? (parseJsonOr(o0.surg, null) || {}) : {};
@@ -6,7 +6,7 @@ async function toSurgery(db, id) {
   /* fix7a A7a: a prosthesis-only patient is never referred to surgery */
   const o7 = await getRow(db, id);
   if (o7 && isProsthesisOnly(o7) && o7.queue !== 'surgery') return { ok: false, error: 'این بیمار «فقط پروتز» است (ایمپلنت جای دیگر کاشته شده)؛ ارجاع به جراحی ندارد. برای کار پروتز از «ارجاع به پزشک…» قالب‌گیری یا مرحله‌ی پروتز را بزنید.' };
-  /* the base */
+  /* the referral itself */
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o.queue === 'lost') return { ok: false, error: 'بیمار انصراف داده است' };
@@ -27,9 +27,6 @@ async function toSurgery(db, id) {
   return { ok: true };
 }
 
-/* R1 / A1 / A4: remember where the patient came from when sent to the surgeon */
-/* cancelSurgeryToday (the fix7b version, the only one that ever ran) is defined once in finance/054 */
-/* A7: the approximate uncovering date follows the surgeon's 3 / 4 months — now inside cov_ready (014-surgery-day.js) */
 /* A3: a prosthesis record without a stage (uncovering recorded before the last session) does not stop the prosthesis start */
 async function stashUnstartedProsthesis(db, o) { const p = o && o.pros ? parseJsonOr(o.pros, null) : null; if (!o || !o.pros || (p && p.stage)) return null; await db.prepare('UPDATE plans SET pros=NULL WHERE id=?').bind(o.id).run(); return p || {}; }
 async function restoreStashedProsthesis(db, id, stash, ok) {

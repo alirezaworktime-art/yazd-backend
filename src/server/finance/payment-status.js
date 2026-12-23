@@ -1,3 +1,4 @@
+/* the status of a payment (waiting, cashed, bounced, void) and everything that changes with it */
 /* the status written on the row itself. The period lock and the receipt-day cash close do not stop a cheque from being cashed or bounced later */
 async function writePaymentStatus(db, req, role) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
@@ -62,8 +63,7 @@ async function setLinkedPaymentStatus(db, req, role) {
   }
   return r; }
 
-/* addPayment: the payee check runs first in the single definition (finance/006) */
-/* layers: payments base (finance/006) + q10 (typed cheque payee check first) */
+/* the change of one payment with its checks; the payee of a typed cheque is checked first */
 async function setPaymentStatus(db, req, role) {
   { const e = checkAndRememberChequePayee(req); if (e) return { ok: false, error: e }; }
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
@@ -77,7 +77,7 @@ async function setPaymentStatus(db, req, role) {
   const r = (await db.batch([...closedCashOps(db, row.kind === 'cash' && st === 'del' ? { [tehranDay(row.at)]: -(Number(row.amount) || 0) } : {}, "EXISTS (SELECT 1 FROM pays WHERE id=? AND COALESCE(st,'')<>'del')", row.id),
     db.prepare('UPDATE pays SET st=?, upd=?, cday=?, note=CASE WHEN ?<>\'\' THEN ? ELSE note END WHERE id=?').bind(st, nowIso(), cday, trimToLength(req.note, 300), trimToLength(req.note, 300), row.id)])).pop();
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
-  if (st === 'bounce') { try { await addCollectionTask(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } } /* fx3 */
+  if (st === 'bounce') { try { await addCollectionTask(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } }
   await bumpQueueVersion(db).run();
   const carry = row.kind === 'cash' ? await cashCarry(db, tehranDay(row.at)) : null; /* fa1 K: the next closed day follows */
   return { ok: true, carry, pay: { patient: trimToLength(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };

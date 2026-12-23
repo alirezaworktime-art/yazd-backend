@@ -1,4 +1,4 @@
-/* ---------- inv3: consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart ---------- */
+/* ---------- consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart ---------- */
 let CONSIGNMENT_TABLES_READY = false;
 async function initConsignmentTables(db) {
   if (CONSIGNMENT_TABLES_READY) return; CONSIGNMENT_TABLES_READY = true;

@@ -1,4 +1,4 @@
-/* voidInvoice (with the M5 layer) is defined in finance/076-m5 */
+/* the list of invoices, and voiding an invoice with or without its payments */
 async function listInvoices(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), q = trimToLength(req.q, 60);
   let sql = 'SELECT * FROM fin_inv WHERE day>=? AND day<=?', a = [from, to];
@@ -11,11 +11,7 @@ async function listInvoices(db, req, role) {
   return { ok: true, from, to, bal, items: results.map(r => { const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; } return Object.assign(r, { lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
 }
 
-/* a voided invoice takes its counter payments with it: voidInvoiceWithPayments (with the M5 layer) is defined in finance/076-m5 */
-/* ---- M5: the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those ---- */
-/* (the shared doctors' discount itself is computed in calculateInvoice, finance/044) */
-/* the amount checks, the closed cash day, the mapped payments and the OUTSIDE_PLAN_TOTALS reset around the invoice are the M5 / M7 part of the single saveInvoice definition (finance/044) */
-/* layers: invoices (finance/044) + M4/M5 (the cache of invoices outside the plan, OUTSIDE_PLAN_TOTALS, is dropped after every answer) */
+/* voids an invoice with a reason; every answer drops the cache OUTSIDE_PLAN_TOTALS */
 async function voidInvoice(db, req) {
   const o = await db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first(); if (!o || o.st === 'void') { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'صورتحساب پیدا نشد.' }; }
   const set = await readAccountingSettings(db); if (set.lockDay && o.day <= set.lockDay) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' }; }
@@ -53,7 +49,7 @@ async function voidInvoice(db, req) {
     OUTSIDE_PLAN_TOTALS = null; }
   const ans = { ok: true }; if (auto) Object.assign(ans, { auto, autoWas: was, autoTotal: now }); if (left) ans.left = left; return ans;
 }
-/* a voided invoice takes its counter payments with it — layers: fx4 (finance/053) + M4/M5 (OUTSIDE_PLAN_TOTALS dropped after every answer) */
+/* a voided invoice takes its counter payments with it */
 async function voidInvoiceWithPayments(db, req) {
   const o = await db.prepare('SELECT id, st FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first(), pre = o ? 'iv-' + o.id.slice(0, 36) + '-' : '';
   /* a receipt that backs a refund of the file is not deleted (the same rule as correctPayment) */

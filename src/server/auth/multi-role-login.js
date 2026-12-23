@@ -1,3 +1,4 @@
+/* one person with several roles, and switching the shared passwords on and off */
 /* ping tells the page which roles this person holds */
 function addLoginRoles(req, r) {
   if (req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; }
@@ -10,7 +11,7 @@ let USER_ROLES_COLUMN_READY = false;
 async function initUserRolesColumn(db) { if (USER_ROLES_COLUMN_READY) return; try { await db.prepare('ALTER TABLE users ADD COLUMN roles TEXT').run(); } catch (e) { } USER_ROLES_COLUMN_READY = true; }
 const getUserRoles = u => { let r = []; try { r = JSON.parse((u && u.roles) || '[]'); } catch (e) { } r = (Array.isArray(r) ? r : []).filter(x => USER_ROLES.includes(x)); if (u && USER_ROLES.includes(u.role) && !r.includes(u.role)) r.unshift(u.role); return [...new Set(r)]; };
 async function loadDisabledSharedPasswords(db) { try { const o = JSON.parse((await kvGet(db, 'pwoff')) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
-/* userList: base personal-accounts list with the roles of each user */
+/* the list of personal accounts with the roles of each */
 async function userList(db) { await initUserRolesColumn(db);
   const { results } = await db.prepare('SELECT id, name, role, active, created, upd, by, lab, CASE WHEN ph IS NOT NULL AND ph<>\'\' THEN 1 ELSE 0 END hp FROM users ORDER BY active DESC, role, name').all();
   const r = { ok: true, items: results };

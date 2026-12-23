@@ -1,3 +1,4 @@
+/* collects every row of the database that belongs to one patient, for the full delete */
 const TABLES_SKIPPED_ON_DELETE = { m33_trash: 1, m33_log: 1, inv_moves: 1, audit: 1, kv: 1, plans: 1 };
 /* every table with a «plan» column; lab rows by lab id; file chunks by file id; accounting documents of the patient's invoices */
 function parseTableColumns(sql) { const a = String(sql || ''), i = a.indexOf('('), j = a.lastIndexOf(')'); if (i < 0 || j < i) return []; const body = a.slice(i + 1, j), out = []; let d = 0, cur = '';

@@ -1,4 +1,5 @@
-/* ---- patch-walk: hide money fields from roles that must not see them ----
+/* money fields taken out of an answer for the roles that must not see them, and added for the others */
+/* ---- which money fields each role gets ----
    doctor: no payment terms (pay). surgery: no payment schedule (only the keys the surgery sheet needs to price the actual cost like the plan: the discount, and (rcp1) the uncovery tariff unc,
    the surgical guide sgdj/sgda and the global discount gdm/gdv/gdw — without them the day's cost came out short and the patient falsely a creditor).
    full (PDF for surgery/doctor): also blank every tariff (price / brand prices) — the finance-free PDF does not use them. */
@@ -11,7 +12,7 @@ function blankSectionPrices(S) {
 function hideMoney(d, role, full) {
   if (!d || typeof d !== 'object') return d;
   const o = Object.assign({}, d);
-  if (role === 'surgery' && !full && o.pay && typeof o.pay === 'object') { const p = {}; for (const k of ['disc', 'cs', 'cp', 'unc', 'sgdj', 'sgda', 'gdm', 'gdv', 'gdw']) if (o.pay[k] !== undefined && String(o.pay[k]).trim() !== '') p[k] = o.pay[k]; setSurgeryPaidPercents(o, p); /* fix6b A1 */ if (Object.keys(p).length) o.pay = p; else delete o.pay; }
+  if (role === 'surgery' && !full && o.pay && typeof o.pay === 'object') { const p = {}; for (const k of ['disc', 'cs', 'cp', 'unc', 'sgdj', 'sgda', 'gdm', 'gdv', 'gdw']) if (o.pay[k] !== undefined && String(o.pay[k]).trim() !== '') p[k] = o.pay[k]; setSurgeryPaidPercents(o, p); if (Object.keys(p).length) o.pay = p; else delete o.pay; }
   else delete o.pay;
   if (full) { o.s = blankSectionPrices(o.s); if (o.s2) o.s2 = blankSectionPrices(o.s2); if (Array.isArray(o.sx)) o.sx = o.sx.map(blankSectionPrices); }
   return o;
@@ -28,15 +29,15 @@ function stripMoneyFields(r) {
   delete r.bal; delete r.owe;
   return r;
 }
-/* layers: fx4 (money stripped for doctor / surgery, balance added for the money roles) + fix6b (finance/057: every answer's data gets its version tag _v; an error there is ignored) */
+/* the last step of every answer: money stripped for doctor / surgery, the balance added for the money roles, and the data's version tag _v (an error there is ignored) */
 async function finishMoneyInAnswer(db, r, action, role) {
   if (!r || r.ok === false) return r;
   if (role === 'surgery' || role === 'doctor') {
     if (action === 'queue') { (r.items || []).forEach(stripMoneyFields); if (Array.isArray(r.tasks)) stripMoneyFields(r); }
     else stripMoneyFields(r);
   }
-  else if ((action === 'get' || action === 'pdfFull') && BALANCE_VIEW_ROLES[role] && r.id) { const o = await getRow(db, r.id); if (o) { r.bal = await loadPatientBalance(db, o); try { r.owe = await calculateDebtOrCredit(db, o, r.bal); } catch (e) { console.error('td2 owe', e && e.message); } } } /* td2 #9: owed now / credit for the file header (finance/186) */
-  if (action === 'get' && BALANCE_VIEW_ROLES[role] && r.id) { try { r.payHist = await loadPaymentHistory(db, r.id); r.joint = await listJointPayments(db, r.id); } catch (e) { console.error('pay hist get', e && e.message); } } /* corrections of payments, joint payments (finance/payment-corrections, reception-money-requests) */
+  else if ((action === 'get' || action === 'pdfFull') && BALANCE_VIEW_ROLES[role] && r.id) { const o = await getRow(db, r.id); if (o) { r.bal = await loadPatientBalance(db, o); try { r.owe = await calculateDebtOrCredit(db, o, r.bal); } catch (e) { console.error('td2 owe', e && e.message); } } } /* td2 #9: owed now / credit for the file header */
+  if (action === 'get' && BALANCE_VIEW_ROLES[role] && r.id) { try { r.payHist = await loadPaymentHistory(db, r.id); r.joint = await listJointPayments(db, r.id); } catch (e) { console.error('pay hist get', e && e.message); } } /* corrections of payments, joint payments (finance/payment-edit, reception-money-requests) */
   try { if (r && r.ok !== false) { const tag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
     if (action === 'queue') (r.items || []).forEach(it => tag(it.data)); else tag(r.data); } } catch (e) { }
   return r;
@@ -45,6 +46,6 @@ async function finishMoneyInAnswer(db, r, action, role) {
 /* A1: the surgery login gets cs / cp = 100 when a cash-amount plan was paid in full (the discounted total), so its cost is on the same basis */
 function setSurgeryPaidPercents(d, p) {
   const c = String(d && d.pay && d.pay.cash != null ? d.pay.cash : '').trim(); if (!c) return;
-  const C = Number(toEnglishDigits(c).replace(/[^\d]/g, '')) || 0, T = resolveAcceptedTotal(d); /* fa1 J (plans/100): the accepted amount, read like calculatePatientBalance */
+  const C = Number(toEnglishDigits(c).replace(/[^\d]/g, '')) || 0, T = resolveAcceptedTotal(d); /* fa1 J: the accepted amount, read like calculatePatientBalance */
   if (T > 0 && C >= T) { p.cs = '100'; p.cp = '100'; } else { p.cs = '0'; p.cp = '0'; }
 }

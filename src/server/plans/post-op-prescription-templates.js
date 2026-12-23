@@ -1,5 +1,6 @@
-/* ---- one-time: approve prescription templates so discharge works (doctor reviews later) ---- */
+/* prescription and post-op instruction templates, and the prescription given to a patient */
 const BLANK_PRESCRIPTION_TEXT = 'داروها را پزشک معالج در این بخش می‌نویسد:\n۱. ..................................................\n۲. ..................................................\n۳. ..................................................\n۴. ..................................................\nمهر و امضای پزشک: ............................';
+/* one-time: the templates are approved so that discharge works (the doctor reviews them later) */
 async function autoApprovePrescriptionTemplates(db) {
   if (await kvGet(db, 'rxAuto1')) return;
   const t = parseJsonOr(await kvGet(db, 'rxtpl'), null) || JSON.parse(JSON.stringify(DEFAULT_PRESCRIPTION_TEMPLATES));

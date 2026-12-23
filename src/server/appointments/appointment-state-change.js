@@ -1,6 +1,6 @@
-/* changeAppointmentStatus — layers in run order: m38 (appointments/147: a surgery appointment marked «نیامد» / «لغو» while its patient still waits in the surgery cartable
-   takes the patient back to booking) → fix7a (plans/064: R5 / A4 / A5 / W3b / W3c — noshow, cancel or «set again» never creates or reopens a booking task for a
-   patient who does not need one) → appointments (the status change itself). The «after» parts of fix7a and m38 run after every return of the inner part. */
+/* an appointment becomes set, done, cancelled or missed, with everything that follows from it */
+/* the change itself and what follows at once: a missed, cancelled or re-set appointment never creates or reopens a booking task for a patient who does
+   not need one; a surgery appointment marked «نیامد» / «لغو» while its patient still waits in the surgery cartable takes the patient back to booking. */
 async function changeAppointmentStatus(db, req) {
   /* fix7a: before */
   const id = String((req && req.aid) || '');
@@ -108,3 +108,6 @@ async function changeAppointmentStatusWithUndo(db, req, also) {
   if (out && out.ok && before) { const after = await snapshotPatientState(db, a0.plan); out._undo = Object.assign(diffPatientSnapshots(before, after), { plan: a0.plan }); }
   return out;
 }
+
+/* surgery appointments of a patient who left (lost / undecided) are not set back by hand (apptSet) */
+const NO_REVIVAL_SURGERY_KINDS = ['surg', 'tooth', 'soft'];

@@ -1,11 +1,11 @@
+/* full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record */
 /* ---- m33 (owner, 2026-11-16): (1) paper files: the «بیمار مشابه» answer names who was found (file no., last digits of mobile, entry date, what matched)
    so a namesake can be told apart; (2) manager: «حذف کامل پرونده» from the archive — the patient and every row tied to it go to a 30-day trash
    (m33_trash) and can be put back; implants taken from stock for that patient go back to stock (and out again on restore). Reached through runFinanceReportOp ops
    ptInfo / ptDel / ptTrash / ptRest (manager only). ---- */
 
-
 let DELETED_FILES_TABLES_READY = false;
-/* fa1 I: m33_log is the permanent record of every full delete (who, when, file number, initials, the money rows taken out); nothing ever deletes its rows, and backupAll / importAll (prosthesis/042) carry it */
+/* fa1 I: m33_log is the permanent record of every full delete (who, when, file number, initials, the money rows taken out); nothing ever deletes its rows, and backupAll / importAll carry it */
 async function initDeletedFilesTables(db) { if (DELETED_FILES_TABLES_READY) return; await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS m33_trash (id TEXT PRIMARY KEY, plan TEXT, name TEXT, file TEXT, at TEXT, by TEXT, info TEXT, data TEXT)'),
   db.prepare('CREATE TABLE IF NOT EXISTS m33_log (id TEXT PRIMARY KEY, at TEXT, by TEXT, user TEXT, role TEXT, plan TEXT, file TEXT, ini TEXT, info TEXT, restAt TEXT, restBy TEXT)')]); DELETED_FILES_TABLES_READY = true; }
 const DELETED_FILE_KEEP_DAYS = 30;
@@ -78,7 +78,7 @@ async function runFullDeleteOp(db, req, role) {
     if (X.stop) return { ok: false, error: X.stop };
     const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [...closedCashOps(db, sumFileCashByDay(S, -1), 'EXISTS (SELECT 1 FROM plans WHERE id=?)', id), db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
     ops.push(db.prepare('INSERT INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(tid, now, by, req._user ? trimToLength(req._user.name, 60) : '', trimToLength(req._role || role, 20), id, file, getNameInitials(o.name), JSON.stringify(await summarizePatientMoney(db, S)), '', ''));
-    for (const t of Object.keys(NUMBERED_TABLE_BASES)) if (Array.isArray(S[t]) && S[t].length) ops.push(db.prepare(`INSERT INTO kv (k,v,t) VALUES (?, CAST((SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),0),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k=?),0))) AS TEXT), ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t`).bind('m33no:' + t, 'm33no:' + t, Date.now())); /* audit2 #13 */
+    for (const t of Object.keys(NUMBERED_TABLE_BASES)) if (Array.isArray(S[t]) && S[t].length) ops.push(db.prepare(`INSERT INTO kv (k,v,t) VALUES (?, CAST((SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),0),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k=?),0))) AS TEXT), ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t`).bind('m33no:' + t, 'm33no:' + t, Date.now()));
     const del = (t, col, v) => { for (let i = 0; i < v.length; i += 80) { const s = v.slice(i, i + 80); ops.push(db.prepare(`DELETE FROM ${t} WHERE ${col} IN (${s.map(() => '?').join(',')})`).bind(...s)); } };
     for (const t of Object.keys(S)) { if (t.startsWith('_') || !Array.isArray(S[t]) || !S[t].length) continue;
       if (t === 'lab_fchunk') { del(t, 'fid', [...new Set(S[t].map(r => r.fid))]); continue }
@@ -118,10 +118,9 @@ async function runFullDeleteOp(db, req, role) {
    (1) collectPatientData also takes the surgery-day snapshots (surg_snap, by pid), the patient's own kv rows (m54c:, m53impr:, fx4ok:<id>:…) and the
        vouchers made from the patient's payments (fin_doc src pay / mpay with ref = a payment id, and their lines); all go to the 30-day trash with
        the rest and come back with «برگرداندن».
-   (2) a device that still holds the deleted file (an old page, the offline outbox) can no longer write it back: any request for a file id that the
-       permanent delete record (m33_log, not restored) names and that is no longer in plans is refused with gone: 1; the page then drops it.
-   The trash and the permanent money record (m33_log) stay as they were. ---------- */
-
+   (2) a device that still holds the deleted file (an old page, the offline outbox) cannot write it back: any request for a file id that the
+       permanent delete record (m33_log, not restored) names and that is not in plans is refused with gone: 1; the page then drops it.
+   ---------- */
 
 /* (2) the guard */
 function collectRequestPlanIds(req) { const L = [], add = v => { if (typeof v === 'string' && v && v.length <= 80) L.push(v); };

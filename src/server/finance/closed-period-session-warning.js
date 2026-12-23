@@ -1,3 +1,4 @@
+/* a session corrected on a day of a closed accounting period: the invoice stays, a warning is written */
 /* a day inside the closed accounting period (readAccountingSettings.lockDay) */
 const isDayInClosedPeriod = async (db, day) => { const l = (await readAccountingSettings(db)).lockDay || ''; return !!l && day <= l; };
 /* the works of a patient's day as the automatic invoice would bill them: t = their amount (a recorded unit at its recorded amount), f = {doctor: share} */

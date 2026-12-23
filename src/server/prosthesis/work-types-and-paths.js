@@ -1,6 +1,6 @@
+/* prosthesis: work types, the path of stages of each type, stage names and visit kinds */
 const PROSTHESIS_STAGES = ['tmpd', 'tmpx', 'heal', 'impr', 'jig', 'lab', 'rabt', 'frame', 'bite', 'tryin', 'deliv', 'done', 'fail', 'pause'];
 
-/* ---- pros2: prosthesis workflow v2 — work types, test outcomes (تأیید/اصلاح), lab remakes, implant failure, patient pause, repair after delivery ---- */
 const PROSTHESIS_TYPES = ['fix', 'aox', 'ovd', 'tmp1'];
 /* the owner's order: impression → lab → resin → resin abutment → frame → final */
 const PROSTHESIS_PATHS = { fix: ['heal', 'impr', 'lab', 'tryin', 'rabt', 'frame', 'deliv', 'done'], tmp1: ['tmpd', 'heal', 'impr', 'lab', 'tryin', 'rabt', 'frame', 'deliv', 'done'], aox: ['tmpx', 'heal', 'impr', 'jig', 'lab', 'frame', 'tryin', 'deliv', 'done'], ovd: ['heal', 'impr', 'lab', 'bite', 'lab', 'tryin', 'deliv', 'done'] };
