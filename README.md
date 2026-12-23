@@ -14,7 +14,7 @@ and the tests. Version 2.1.0: patch layers removed (2.0.0), folders and file nam
 | Path | |
 |---|---|
 | `src/header.js` | Constants, default tariffs and settings; placeholders for secrets |
-| `src/server/<feature>/` | The API in 11 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md`. File names are kebab-case and say what the file does (no ticket ids or numbers; the run order lives only in `order.json`) |
+| `src/server/<feature>/` | The API in 12 feature folders (core, auth, plans, finance, surgery, prosthesis, lab, inventory, appointments, archive = paper files, history = patient history and change log, reports), joined in `src/server/order.json` order by `tools/build-server.mjs` — see `docs/SERVER-STRUCTURE.md`. File names are kebab-case and say what the file does (no ticket ids or numbers; the run order lives only in `order.json`) |
 | `scripts/build-bundle.mjs` | Builds the deployable bundle: header + site files (**yazd-frontend**) + APK (**yazd-tablet**) + API |
 | `secrets/` | `local.example.mjs`; the real `local.mjs` is git-ignored |
 | `ops/iran-server/` | Server setup, deploy, nightly copy, snapshots, monitor, backup scripts (addresses, ports and keys removed) |

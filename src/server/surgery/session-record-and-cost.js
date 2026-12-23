@@ -1,0 +1,101 @@
+/* ---------- surgery day ---------- */
+/* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
+const SG_SRV = Symbol('sgSrv');
+/* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
+const SG_OUT = Symbol('sgOut');
+const TD1_DUP = 'برای این بیمار امروز یک جلسه‌ی جراحی با همین دندان‌ها و همین کارها ثبت شده است؛ احتمالاً دوباره ثبت می‌شود.';
+async function surgSave0(db, req) {
+  const HOL = await ex1Hol(db); /* ex1 */
+  const o = await getRow(db, req.id);
+  if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  if (o.queue !== 'surgery') return { ok: false, error: o.queue === 'surgdone' ? 'جراحی این بیمار پایان یافته؛ برای جلسه‌ی تازه پرسنل باید دوباره او را به جراحی بفرستند.' : 'این بیمار در کارتابل جراحی نیست.' };
+  const ses = req.session || {};
+  if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
+  const sg = parse(o.surg, null) || { sessions: [] };
+  sg.sessions = sg.sessions || [];
+  if (sg.sessions.length >= 40) return { ok: false, error: 'تعداد جلسه‌های این بیمار بیش از حد است.' };
+  /* td1 (owner, 2026-12-14): a session identical to the last one of the same day (same implant teeth and the same work in every section) is probably
+     recorded twice: it needs a yes (dupOk). A later session with other work is never asked. */
+  { const L = sg.sessions[sg.sessions.length - 1], on = v => Array.isArray(v) ? v.slice() : Object.keys(v || {}).filter(k => v[k]);
+    const fp = x => { const S = (x && x.s && typeof x.s === 'object') ? x.s : {}, w = Object.keys(S).sort().map(id => { const y = S[id] || {}; const u = on(y.sel).concat(on(y.isel)).sort(); const jc = y.jc && typeof y.jc === 'object' ? Object.values(y.jc).filter(Boolean).join('') : ''; return u.length || jc ? id + ':' + u.join(',') + (jc ? '/' + jc : '') : ''; }).filter(Boolean);
+      return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
+    if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: TD1_DUP }; }
+  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ci: 1 }, req.sendId ? { sid: tcut(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (sesNew) */
+  const cdBack = unfitSurgeryDiscount(sg);
+  const amt = v => { const n = Math.round(Number(toEnD(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
+  sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = tcut(req.brand, 4);
+  if (!Number.isFinite(sg.actual) || !Number.isFinite(sg.planned)) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' };
+  /* audit2 #1 (raw 11): the surgery login gets the plan without the money keys (hideMoney: no uncover fee, general discount, guide), so its own
+     «actual» / «planned» are both short of them. The money is worked out here from the full stored plan: the stored total, moved by the tablet's
+     difference in work only, and the uncover fee of every implant unit placed more / fewer than planned (sgUncAdj). Such an amount is marked
+     (est) — the person who settles counts it again from the full record. */
+  if (req[SG_SRV] && req[SG_SRV].est) sg.est = 1; else delete sg.est; /* audit2 M1 review: an amount the server puts back keeps its estimate mark */
+  /* merge with rcp1 (owner, 2026-12-11): the surgery login now gets the uncovery fee, guide and global discount (hideMoney), so a page that says so
+     (pm: priced with the plan's money keys) sends the full cost — taken as main does (planned = the stored total); only a request without pm (an older
+     page / offline queue saved before) is worked out here */
+  if (req._role === 'surgery' && !req.pm && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
+    sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + sgUncAdj(parse(o.data, {}) || {}, sg.sessions, cq))); sg.est = 1; }
+  /* a paper file: its own work (the stored total) is not in the page's plan, so the page's amounts are both short of it; it stays in the cost of the file */
+  else if (sg.arc && !req[SG_SRV] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned)));
+  /* td3 #12: the prosthesis part inside «actual» (the sessions carry the plan's crowns too, priced by the page); the settlement of a surgery not
+     finished yet asks only for the rest (finance/patient-balance surgeryDoneCost). A request without it (an older page) leaves it out: the old rule. */
+  { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
+  /* a session corrected while this sheet was open (or waited in the offline queue): its new contents are in the file, so its amount is kept too; an older page sends no «seen» */
+  { const mv = surgMovedSince(req.seen, sg, sg.sessions.slice(0, -1)); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
+  sg.lastDay = tehranDay(); delete sg.dis;
+  let settle = o.settle || '', queue = 'surgpart';
+  const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — sgRemoved looks only at the sessions after it */
+  if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
+  if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
+  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg), bump(db)];
+  // stock: every implant placed takes one fixture (and its cover / healing) out of the store
+  let used = 0;
+  for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {
+    const m = ses.imp[k] || {}, by = tcut(ses.by, 60), nt = 'دندان ' + tcut(k, 4);
+    if (m.b && m.d && m.l) { const it = await invFind(db, { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }); if (m.src === 'loan') ops.push(...invMoveOps(db, it.id, 0, 'loan', by, nt + ' — فیکسچر امانی/شخصی، از انبار کم نشد', o.id, o.name)); else { ops.push(...invMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); if (m.rs === 'fail' && Number(m.rep)) { const s2 = m44It(m), it2 = s2 ? await invFind(db, s2) : it; ops.push(...invMoveOps(db, it2.id, -1, 'use', by, nt + ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)', o.id, o.name)); } /* m44a */ } used++; } /* ex1 */
+    if ((m.ht === 'heal' || m.ht === 'cover') && m.b) { const it = await invFind(db, { kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }); ops.push(...invMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); used++; }
+  }
+  if (used) ops.push(invBump(db));
+  // follow-ups for reception: post-op calls/visits and the uncovering appointment
+  const pd = parse(o.data, {}), ph = tcut((pd.h || {}).phone, 30), day = n => tehranDay(Date.now() + n * 864e5), now = nowIso();
+  const AUTO_APPT = { suture: ['suture', 'کشیدن بخیه'], uncover: ['uncover', 'آنکاوری ایمپلنت‌ها'], impr: ['impr', 'قالب‌گیری'] };
+  const openT = await db.prepare(`SELECT id, kind, due, info FROM tasks WHERE plan=? AND done=0 AND kind IN ('suture','uncover','impr')`).bind(o.id).all();
+  const openOf = k => openT.results.find(t => t.kind === k);
+  const addTask = (kind, due, info) => { if (kind !== 'numb') due = ex1Shift(due, HOL); const tid = uuid(); ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(tid, o.id, o.name, ph, kind, due, now, tcut(info, 300)));
+    const A = Object.prototype.hasOwnProperty.call(AUTO_APPT, kind) ? AUTO_APPT[kind] : null; if (A) ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), o.id, o.name, ph, due, '', kind === 'numb' || kind === 'week' ? 10 : 30, A[0], tcut((pd.h || {}).doc, 80), A[1] + (kind === 'uncover' && info ? ' — دندان ' + info : ''), 'set', '', now, 'خودکار', tid)); };
+  const impK = Object.keys(ses.imp || {}).filter(k => !((ses.imp[k] || {}).rs === 'fail' && !Number((ses.imp[k] || {}).rep))) /* ex1: removed, not re-placed */;
+  let prW = null; /* the prosthesis record this session writes */
+  { const pr0 = o.pros ? parse(o.pros, null) : null;
+    if (pr0 && pr0.stage === 'fail' && impK.length /* audit2 #20: only an implant that stayed in */) { const t0 = pr2Type(pr0), s0 = pr2Path(t0)[0], at0 = nowIso();
+      /* some of the failed teeth placed: the others go on as an open failure of their own (not abutments; booking: p5AfterSurg) */
+      const f0 = Object.assign({}, pr0.fail || {}), back = (f0.teeth || []).some(k => impK.includes(k)) ? p5SplitFail(f0, impK) : null;
+      if (back) { Object.assign(f0, { cont: 1, stage: s0 }); (f0.teeth || []).forEach(k => { if (pr0.map && pr0.map[k]) { f0.map = Object.assign({}, f0.map, { [k]: pr0.map[k] }); delete pr0.map[k]; } }); }
+      pr0.fails = (pr0.fails || []).concat(back ? [f0] : [], [Object.assign(back || f0, { end: at0, res: 'reimp' })]).slice(-10); delete pr0.fail; delete pr0.prev; delete pr0.after; delete pr0.wait; pr0.redo = {};
+      pr0.stage = s0; pr0.at = at0; pr0.ready = t0 === 'aox' && !Number(ses.unc) ? addMonths(4) : cov_ready(ses, req.brand); pr0.log = (pr0.log || []).concat([{ k: s0, at: at0, by: tcut(ses.by, 60), note: 'کاشت دوباره؛ مراحل پروتز از اول شروع شد' }]).slice(-80);
+      prW = pr0; ops.push(...await p5PfailOps(db, o.id, pr0, back ? back.teeth : f0.teeth || [], 'کاشت دوباره انجام شد')); } }
+  const gone = sgRemoved(sg, fin0); /* audit2 #20 */
+  if (req.finish && !o.pros && gone.kept.length) prW = pr2Init(o, ses, cov_ready(ses, req.brand), ses.by, 'پایان جراحی؛ دوره‌ی جوش خوردن ایمپلنت');
+  if (req.finish) { const e = await sgGoneOps(db, o, prW || (o.pros ? parse(o.pros, null) : null), gone.gone, ses.by, ses, false); ops.push(...e.ops); if (e.pr) prW = e.pr; }
+  if (prW) ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(prW), o.id));
+  if (!req.finish && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(o.id).first())) addTask('book', day(0), 'cont');
+  const FU = { numb: 1, week: 7, suture: 14 };
+  [...new Set([...(Array.isArray(ses.fu) ? ses.fu : [])])].forEach(k => { if (typeof k === 'string' && Object.prototype.hasOwnProperty.call(FU, k)) { const ex = k === 'suture' ? openOf('suture') : null; if (ex && Math.abs((Date.parse(ex.due + 'T12:00:00Z') - Date.parse(day(FU[k]) + 'T12:00:00Z')) / 864e5) <= 7) return; addTask(k, day(FU[k]), ''); } });
+  const cov = impK.filter(k => (ses.imp[k] || {}).ht === 'cover'), heal = impK.filter(k => (ses.imp[k] || {}).ht !== 'cover');
+  const koOf = ks => ks.some(k => ses.imp[k].g === 'ko' || (!ses.imp[k].g && req.brand === 'ko'));
+  const mo = ses.unc !== undefined ? (Number(ses.unc) >= 2 && Number(ses.unc) <= 7 ? Math.round(Number(ses.unc)) : 0) : 0;
+  const merge = (kind, due, teeth) => { const ex = openOf(kind); if (ex) { const set = new Set(String(ex.info || '').split(',').filter(Boolean)); teeth.forEach(t => set.add(t)); const d2 = ex.due && ex.due > due ? ex.due : due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(d2, [...set].join(','), ex.id), db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set' AND COALESCE(time,'')=''`).bind(d2, ex.id) /* a visit booked for an hour stays */); } else addTask(kind, due, teeth.join(',')); };
+  const aoxM = pr2TypeOf(o, ses) === 'aox' ? 4 : 0;
+  ops.push(...await uncoverOps(db, o, ses, /* fix6b B1 */ mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
+  if (heal.length && !cov.length) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
+  await db.batch(ops);
+  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SG_OUT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: cdBack ? 1 : 0 } };
+}
+
+/* ---------- m45a (owner, 2026-11-17): surgery day — (1) the session keeps the suture kind (ses.sut: no / abs / non); (2) a «سرجیکال گاید» row of
+   «سایر درمان‌ها» without an amount (the surgery tablet does not know the tariffs) gets the manager's tariff × jaws, added to the session cost;
+   (3) a finished surgery whose cost is far from the plan (more than 30% and more than 5,000,000) leaves a line in the patient's history. ---------- */
+const M45_GD = 'سرجیکال گاید';
+/* a guide the plan already charges (pay.sgdj / sgda) is not charged again on the surgery day: the jaws of a guide row, and those of the plan */
+const GUIDE_JAW = { U: 'فک بالا', L: 'فک پایین' };
+const guideRowJaws = t => /هر دو/.test(t) ? ['U', 'L'] : /پایین/.test(t) ? ['L'] : ['U'];
+const planGuideJaws = d => { const g = pk1Sgd(d); return !g ? [] : g.j === 'B' ? ['U', 'L'] : [g.j]; };

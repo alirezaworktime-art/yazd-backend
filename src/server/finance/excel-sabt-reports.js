@@ -1,3 +1,4 @@
+/* ---------- xl3: «دفتر اکسل» — file numbers, day works, auto form after a session, the Excel sheets ---------- */
 /* ---------- xl: the clinic's Excel (sabt) reports inside accounting ---------- */
 // the 9 services of the Excel that the default catalogue did not have (ids follow the 50 defaults)
 const XL_SVC = [['آلوئولوپلاستی2', 's', 4000000], ['فيل اوليه', 's', 0], ['خدمات 3', 'o', 0], ['خدمات 4', 'o', 0], ['خدمات 5', 'o', 0], ['خدمات 6', 'o', 0], ['خدمات 7', 'o', 0], ['خدمات 8', 'o', 0], ['خدمات 9', 'o', 0]];
@@ -34,4 +35,65 @@ async function finXl(db, req) {
   const fixtures = Object.values(FX).sort((a, b) => a.brand.localeCompare(b.brand, 'fa') || a.size.localeCompare(b.size, 'en', { numeric: true }));
   const sizes = {}; fixtures.forEach(f => sizes[f.size] = (sizes[f.size] || 0) + f.n);
   return { ok: true, from, to, docs: docList, matrix, perDoc, fixtures, sizes: Object.entries(sizes).map(([size, n]) => ({ size, n })).sort((a, b) => a.size.localeCompare(b.size, 'en', { numeric: true })), arch };
+}
+
+/* what a patient owes in the ledger at the end of a day; what one invoice adds to it */
+const patientDayLedger = async (db, party, day) => Number((await db.prepare("SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc='1106' AND party=? AND day<=?").bind(party, day).first()).b) || 0;
+const invoiceNet = v => (Number(v.total) || 0) - (Number(v.discC) || 0) - (Number(v.discD) || 0) + (Number(v.parts) || 0);
+/* the Excel form «1» for one file and one day */
+async function finXlForm(db, req, role) {
+  await xl3Init(db);
+  const plan = tcut(req.id, 60), day = isDay(req.day) ? req.day : tehranDay();
+  const o = await getRow(db, plan); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const file = role === 'manager' ? (((parse(o.data, {}) || {}).h || {}).file || '') : await xlFileNo(db, o), d = parse(o.data, {}) || {}, h = d.h || {}, sg = parse(o.surg, {}) || {}; /* sec8 XL1 */
+  const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', partyOfPlan(o.id), day).first();
+  const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parse(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; }); /* sec8 X5 */
+  const pays = (await db.prepare(`SELECT kind, amount, st, due, no, bank FROM pays WHERE plan=? AND st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(plan, tehStart(day), tehStart(addDays(1, day))).all()).results; /* sec8 X6 */
+  /* what moved the patient's account that day besides the invoices and payments shown: refund, bounced cheque, credit moved, healing returned */
+  const adj = await patientDayLedger(db, partyOfPlan(o.id), day) - bal.b - inv.reduce((a, v) => a + invoiceNet(v), 0) + pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  const imps = []; (sg.sessions || []).forEach(ses => { if (tehranDay(ses.at || ses.savedAt) !== day) return; const S = ses.s || {}, aox = S.aox && S.aox.sel ? S.aox.sel : {};
+    Object.entries(ses.imp || {}).forEach(([k, m]) => { if (!m) return; imps.push({ tooth: k, kind: aox[k] ? 'All on X' : 'ایمپلنت', rs: XL_RS[m.rs] || XL_RS.new, brand: [m.b, m.sys].filter(Boolean).join(' '), size: xlSize(m), note: m.ht ? baseCoverLabel(m.ht) : '' }); }); });
+  const works = (await db.prepare(`SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at`).bind(plan, day).all()).results;
+  const sug = await finSuggest(db, { id: plan, day }); if (role !== 'accountant' && role !== 'manager' && sug && Array.isArray(sug.lines)) sug.lines.forEach(l => { if (l) [l.wku, l.wkf].forEach(A => { if (Array.isArray(A)) A.forEach(u => { delete u.f; delete u.g; (Array.isArray(u.hu) ? u.hu : []).forEach(x => { delete x.f; delete x.g; }); }); /* W18: hu too */ }); }); /* audit2 money W9: shares only for the accountant / manager (W17: wkf and g too) */
+  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, adj, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [], wkOn: !!(sug && sug.wkOn), wkHeld: (sug && sug.wkHeld) || [], wkMiss: (sug && sug.wkMiss) || [], wkSvcW: (sug && sug.wkSvcW) || [] }; /* audit2 money W1; W7: works without a service row */
+}
+/* the other sheets: «2», «محاسبات پزشکان», «محاسبات بیماران», BANK, «اطلاعات ايمپلنت» */
+async function finXlSheet(db, req) {
+  await xl3Init(db);
+  const kind = String(req.kind || ''), from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay();
+  if (kind === 'bank') {
+    const { results } = await db.prepare('SELECT id, name, nid, data, createdAt FROM plans ORDER BY createdAt').all();
+    const rows = results.map(r => { const d = parse(r.data, {}) || {}, h = d.h || {}; return { plan: r.id, name: r.name || h.name || '', file: h.file || '', nid: r.nid || h.nid || '', graphy: h.graphy || '', phone: h.phone || '', since: r.createdAt }; });
+    rows.sort((a, b) => (xlNum(a.file) || 1e12) - (xlNum(b.file) || 1e12));
+    return { ok: true, rows };
+  }
+  if (kind === 'info') { const s = await settings(db); return { ok: true, catalog: s.catalog || [] }; }
+  const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all()).results;
+  const plans = {}; for (const v of inv) { if (v.plan && !plans[v.plan] && !v.plan.startsWith('x:')) { const o = await getRow(db, v.plan); if (o) { const d = parse(o.data, {}) || {}; plans[v.plan] = { h: d.h || {}, nid: o.nid || '' }; } } }
+  const hdr = v => { const p = plans[v.plan] || { h: {} }; return { file: v.pfile || p.h.file || '', nid: v.nid || p.nid || p.h.nid || '', name: v.pname || p.h.name || '', phone: v.phone || p.h.phone || '' }; };
+  if (kind === 'docs' || kind === 'pats') {
+    const rows = []; inv.forEach(v => parse(v.lines, []).forEach(l => { const H = hdr(v), fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0;
+      rows.push({ day: v.day, no: v.no, inv: v.id, name: H.name, file: H.file, nid: H.nid, doc: (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8 */, svc: l.name, qty: l.qty, tariff: l.qty ? Math.round(fee / l.qty) : 0, fee, init: l.initName || '', discD: fee - (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), final: (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), bill: l.amt, note: l.why || '', phone: H.phone, by: v.by }); }));
+    return { ok: true, from, to, rows };
+  }
+  if (kind === 's2') {
+    const svcs = (await db.prepare('SELECT id, name FROM fin_svc ORDER BY ord, name').all()).results.map(s => s.name);
+    const pays = (await db.prepare(`SELECT plan, kind, amount, at FROM pays WHERE st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(tehStart(from), tehStart(addDays(1, to))).all()).results; /* sec8 X6 */
+    const rows = [];
+    const PD8 = new Set(); /* sec8 X7 */
+    for (const v of inv) { const H = hdr(v), L = parse(v.lines, []), byDoc = {};
+      L.forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8 */; const m = byDoc[dn] = byDoc[dn] || {}; m[l.name] = (m[l.name] || 0) + (Number(l.qty) || 0); });
+      const pd8 = v.plan + '|' + v.day, once = !PD8.has(pd8) && Object.keys(byDoc).length > 0, P = once ? pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day) : []; if (once) PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
+      const bal = v.plan && once ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };
+      const prevD = bal.b > 0 ? bal.b : 0, prevC = bal.b < 0 ? -bal.b : 0; /* audit2-money R2 #8: the balance before the day and the day's payments once per patient per day (on its first invoice with rows); later invoices of that day carry 0, so «مانده نسیه» sums right */
+      /* «مانده نسیه» is the patient's ledger balance at the end of the day; adj = what moved it besides the columns shown (refund, bounced cheque, credit
+         moved, healing returned). An invoice without rows is not on the sheet: its amount is in adj too */
+      const shown = inv.filter(z => z.plan === v.plan && z.day === v.day && parse(z.lines, []).length).reduce((a, z) => a + invoiceNet(z), 0);
+      const adj = v.plan && once ? await patientDayLedger(db, v.party, v.day) - bal.b - shown + cash + chq : 0;
+      let first = true;
+      Object.entries(byDoc).forEach(([dn, m]) => { const r = { day: v.day, no: v.no, inv: v.id, plan: v.plan, file: H.file, nid: H.nid, name: H.name, phone: H.phone, doc: dn, c: m, by: v.by };
+        if (first) Object.assign(r, { total: v.total, discC: v.discC, discD: v.discD, remC: 0, parts: v.parts, prevD, prevC, cash, chq, adj, rem: v.total - v.discC - 0 - v.discD + v.parts + prevD - prevC - cash - chq + adj }); first = false; rows.push(r); }); }
+    return { ok: true, from, to, svcs, rows };
+  }
+  return { ok: false, error: 'نوع شیت ناشناخته' };
 }

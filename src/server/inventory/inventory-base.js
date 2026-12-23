@@ -1,5 +1,4 @@
 /* ---- inventory ---- */
-const toEnD = v => String(v == null ? '' : v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const nrm = v => toEnD(v).trim().replace(/\s+/g, ' ').toLowerCase();
 const nnum = v => { const t = toEnD(v).trim().replace(/[\/٫,]/g, '.'); const f = parseFloat(t); return isFinite(f) && /^[\d.]+$/.test(t) ? String(f) : nrm(t).replace(/[×*]/g, 'x').replace(/\s/g, ''); };
 const KINDS = ['fix', 'heal', 'cover', 'other'];

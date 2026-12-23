@@ -36,3 +36,28 @@ async function td1ReshareAuto(db) { if (TD1_RS_AUTO) return; TD1_RS_AUTO = true;
     await db.batch([kvSet(db, 'td1rsAuto', JSON.stringify({ at: nowIso(), st: 'done', days: r.days, same: r.same, change: r.change, done: r.done, human: r.human, failed: r.failed }))]);
     console.log('td1 reshare auto: days', r.days, 'changed', r.done, 'manual kept', r.human, 'failed', r.failed); } catch (e) { TD1_RS_AUTO = false; TD1_RS_SCHED = false; console.error('td1 reshare auto (tried again on the next request)', e && e.message); } }
 let TD1_RS_SCHED = false; /* a database with no automatic invoice yet (a new or test database) has nothing to rebuild: it is marked at once */
+
+/* a database whose finance tables are seeded now gets toman seeds: marked, never divided */
+
+/* every share read goes through m43Init: the change is made before any invoice is priced (one run at a time) */
+
+/* then, once: the automatic invoices of every open day are built again with today's shares (as «اعمال تعرفه و سهم امروز»); a person's form and a
+   closed cash day are left; the counts and totals are kept in kv td2feeApply */
+let TD2_AP = false;
+async function td2FeeApply(db) { if (TD2_AP) return; TD2_AP = true;
+  try { if (await kvGet(db, 'td2feeApply')) return; await m43Init(db); const T = { done: 0, skip: 0, changed: 0, notes: [] }; let after = '';
+    for (let i = 0; i < 2000; i++) { const r = await m43Apply(db, { from: '2000-01-01', after }); T.done += r.done || 0; T.skip += r.skip || 0; T.changed += r.changed || 0; if (r.note) T.notes.push(r.note); if (!r.next) break; after = r.next; }
+    await db.batch([kvSet(db, 'td2feeApply', JSON.stringify(Object.assign({ at: nowIso(), st: 'done' }, T, { notes: T.notes.slice(0, 40) })))]);
+    console.log('td2 fee apply: automatic invoices', T.done, 'changed', T.changed, 'skipped', T.skip); } catch (e) { TD2_AP = false; console.error('td2 fee apply (tried again on the next request)', e && e.message); return; }
+  await td2Rebuild(db); }
+/* td2 (owner: every change follows everywhere, nothing fixed by hand): once after the fee change, every automatic invoice is rebuilt as the manager's
+   «بازسازی سهم هر پزشک» does (services, plan tariffs, GBR split, hard tissue, cash discount); a person's form and a closed day are left (td1Reshare);
+   the counts are kept in kv td2rs; 'start' without 'done' runs again */
+let TD2_RS = false;
+async function td2Rebuild(db) { if (TD2_RS) return; TD2_RS = true;
+  try { const v = parse(await kvGet(db, 'td2rs'), null); if (v && v.st === 'done') return;
+    await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'start' }))]);
+    const r = await td1Reshare(db, { op: 'run', by: 'خودکار (td2)' }, 'manager');
+    await db.batch([kvSet(db, 'td2rs', JSON.stringify({ at: nowIso(), st: 'done', days: r.days, same: r.same, change: r.change, done: r.done, human: r.human, failed: r.failed }))]);
+    console.log('td2 rebuild: days', r.days, 'changed', r.done, 'manual kept', r.human, 'failed', r.failed); } catch (e) { TD2_RS = false; console.error('td2 rebuild (tried again on the next request)', e && e.message); } }
+let TD2_AP_SCHED = false;

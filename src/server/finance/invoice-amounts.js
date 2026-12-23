@@ -1,0 +1,31 @@
+async function finInvCalc(db, x) {
+  const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
+  const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
+  const lines = []; let err = '';
+  for (const l of (Array.isArray(x.lines) ? x.lines : []).slice(0, 80)) {
+    const s = S[l.svc], q = Math.max(0, Math.min(999, Number(String(l.qty).replace(/[^\d.]/g, '')) || 0)); if (!s || !q) continue;
+    const p = P[l.payee] || null; if (s.rule !== 'clinic' && !p) { err = 'برای «' + s.name + '» پزشک یا همکار را انتخاب کنید.'; break; }
+    if (s.rule === 'clinic' && !l.init) { err = 'برای «' + s.name + '» پزشک اولیه را انتخاب کنید.'; break; }
+    const price = l.price !== undefined && l.price !== '' ? pAmt(l.price) : s.price, amt = l.amtFix !== undefined && l.amtFix !== '' && l.amtFix !== null ? pAmt(l.amtFix) : Math.round(price * q);
+    const fee0 = l.fee0 ? 1 : 0, fx = l.feeFix !== undefined && l.feeFix !== '' && l.feeFix !== null ? pAmt(l.feeFix) : null, clin = !p || p.kind === 'clinic';
+    const sp = clin && l.sp && P[l.sp] && P[l.sp].kind !== 'clinic' ? P[l.sp] : null; /* td4 #8: a clinic-income line still pays the doctor who did the work his share */
+    const fee = fee0 || (clin && !sp) ? 0 : fx !== null ? fx : Math.round((F[s.id + '|' + (sp || p).id] || 0) * q);
+    const ln = { svc: s.id, name: s.name, cat: /\.lg$/.test(String(l.wk || '')) ? 's' : s.cat /* the rest of an All on X «لانگ» is surgery income (and surgery part of the cash discount) */, qty: q, price, amt, payee: p ? p.id : '', pname: p ? p.name : 'کلینیک', fee, fee0, why: tcut(l.why, 160), init: tcut(l.init, 40), initName: P[l.init] ? P[l.init].name : '' };
+    if (sp) { ln.sp = sp.id; ln.spn = sp.name; } if (l.ci && clin) ln.ci = 1; if (l.shOnly) ln.shOnly = 1;
+    if (l.ref) ln.ref = tcut(l.ref, 60); /* the id of the day work behind this line (only when given) */
+    if (l.wk) { ln.wk = tcut(l.wk, 120); if (l.wkn) ln.wkn = tcut(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = tcut(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = tcut(l.wkc, 120); if (typeof l.wkl === 'string' && l.wkl) ln.wkl = tcut(l.wkl, 40); } /* audit2 money W1: the work this line stands for (finInvSave checks it) */
+    if (fx !== null && clin && !sp) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
+    lines.push(ln);
+  }
+  if (err) return { err };
+  const total = lines.reduce((a, l) => a + l.amt, 0), discC = pAmt(x.discC), parts = pAmt(x.parts), feeSum = lines.reduce((a, l) => a + l.fee, 0);
+  let discD = pAmt(x.discD); if (discD > feeSum) return { err: 'تخفیف سهم پزشک بیشتر از جمع سهم پزشکان در این صورتحساب است.' };
+  if (discC + discD > total) return { err: 'جمع تخفیف‌ها بیشتر از هزینه‌ی خدمات است.' };
+  /* layer M5 (finance/076; replaces the first even split): the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those */
+  const L = lines.filter(l => (Number(l.fee) || 0) > 0), feeSumD = L.reduce((s, l) => s + l.fee, 0), dd = Number(discD) || 0;
+  lines.forEach(l => { l.feeNet = Number(l.fee) || 0; });
+  if (dd > 0 && feeSumD > 0) { let left = Math.min(dd, feeSumD);
+    L.forEach((l, i) => { let s = i === L.length - 1 ? left : Math.round(dd * l.fee / feeSumD); s = Math.max(0, Math.min(s, l.fee, left)); l.feeNet = l.fee - s; left -= s; });
+    for (const l of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(l.feeNet, left); l.feeNet -= s; left -= s; } }
+  return { lines, total, discC, discD, parts, net: total - discC - discD + parts, fees: lines.reduce((s, l) => s + l.feeNet, 0) };
+}

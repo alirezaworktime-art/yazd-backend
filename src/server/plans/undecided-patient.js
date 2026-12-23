@@ -69,3 +69,25 @@ async function undecidedSet0(db, req) {
   return { ok: false, error: 'عملیات نامعتبر' };
 }
 
+/* a treated patient is not «undecided»: that would take the debt out of every list */
+/* layers: fx4 (a treated patient) + fix7a A9 (plans/064: a confirmed and signed plan). Each part reads the row by itself, as before. */
+async function fx4UndCheck(db, req) {
+  const id = req.record && req.record.id; if (!id) return null;
+  { const o = await getRow(db, String(id)); if (o && fx4Treated(o)) return { ok: false, error: 'این بیمار درمان را شروع کرده است؛ «بیمار مردد است» برای او ممکن نیست. برای درمان تازه طرح جدید بسازید.' }; } /* fx4 */
+  /* fix7a A9 */
+  const o = await getRow(db, String(id)); if (!o) return null;
+  if (o.status === 'confirmed' || (o.status === 'modified' && !(parse(o.data, {}) || {}).fx4chg)) return { ok: false, error: 'طرح این بیمار تأیید و امضا شده است؛ «بیمار مردد است» برای او ممکن نیست. اگر منصرف شده، از صف نوبت‌دهی «انصراف داد» را بزنید.' };
+  return null;
+}
+
+/* ---------- m57a (owner, 2026-11-20): the number the patient texts when they decide to be treated (printed in the PDF of a patient who wants
+   to think). Kept in kv m57sms; m57Sms {op: get|set, v}: everyone who prints the plan may read it, only the manager sets it. ---------- */
+async function m57Sms(db, req, role) {
+  const op = String(req.op || 'get');
+  if (op === 'get') return { ok: true, v: String((await kvGet(db, 'm57sms')) || '') };
+  if (op !== 'set') return { ok: false, error: 'درخواست درست نیست.' };
+  if (role !== 'manager') return { ok: false, error: 'این تنظیم با مدیر است.' };
+  const v = toEnD(String(req.v || '')).replace(/[^\d]/g, '').slice(0, 13);
+  if (v && !(v.length >= 8 && v.length <= 13)) return { ok: false, error: 'شماره‌ی پیامک درست نیست.' };
+  await db.batch([kvSet(db, 'm57sms', v)]); return { ok: true, v };
+}

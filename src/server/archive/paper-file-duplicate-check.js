@@ -1,3 +1,16 @@
+/* which of name / mobile / national id is the same, for each likely duplicate (numbers shortened) */
+async function describeDuplicateFiles(db, req, r) {
+  try { if (r && r.ok === false && r.ack === 'dup' && Array.isArray(r.dup) && r.dup.length) {
+    const a = (req && req.arc) || {}, nn = normN(a.name), ph = a6Ph(a.phone), ni = String(a.nid || '').replace(/[^\d]/g, '');
+    const parts = [];
+    for (const d of r.dup.slice(0, 5)) { const o = await getRow(db, d.id); if (!o) continue; const x = parse(o.data, {}) || {}, h = x.h || {};
+      const p = a6Ph(h.phone), n2 = String(o.nid || h.nid || '').replace(/[^\d]/g, ''), why = [];
+      if (nn && normN(o.name) === nn) why.push('نام'); if (ph.length === 10 && p === ph) why.push('موبایل'); if (ni.length >= 8 && n2 === ni) why.push('کد ملی');
+      const f = d.f || h.file || h.pfile || '', day = String(o.createdAt || '').slice(0, 10);
+      parts.push([o.name || d.name || '', f ? 'پرونده ' + f : 'بدون شماره پرونده', p ? 'موبایل …' + p.slice(-4) : 'بدون موبایل', n2 ? 'کد ملی …' + n2.slice(-3) : '', day ? 'ثبت ' + day : '', why.length ? 'یکسان: ' + why.join(' و ') : ''].filter(Boolean).join('، ')); }
+    if (parts.length) r.error = 'A6DUP|' + parts.join(' ؛ '); } } catch (e) { console.error('m33 dup', e && e.message); }
+}
+
 /* ---------- m51a (owner, 2026-11-18): paper files («پرونده‌ی جا مانده») — the page asks while the file number / national id is typed whether another file already has it.
    Action m51Dup {id, file, nid} → { file: {id, name} | null, nid: [{id, name, f}] }. Read only; reception and the consultant. ---------- */
 async function m51Dup(db, req, role) {
@@ -11,5 +24,3 @@ async function m51Dup(db, req, role) {
     out.nid = (q.results || []).map(r => ({ id: r.id, name: r.name || '', f: r.f == null ? '' : String(r.f) })); }
   return out;
 }
-
-

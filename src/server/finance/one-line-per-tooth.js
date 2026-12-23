@@ -1,0 +1,56 @@
+/* audit2 money (owner decision 2026-12-14, «یک دندان، یک ردیف»): on a day >= m1from a tooth (or sinus side / quadrant / area / impacted tooth) recorded with
+   the same work in two sessions of the SAME day is one work: the first session in order bills it, a later session's repeat is left out of the day's works
+   (so it is never billed twice) and a lasting warning names it — the manual fix (owner «هشدار + اصلاح دستی»). A new implant of a tooth: the same; a
+   re-implant after a failure (rs ≠ new) is a deliberate second fixture and stays. The same work of the tooth on an EARLIER day: billed as recorded, only a
+   warning (owner, 2026-12-14: «فقط هشدار»). a2Dedup(sg, day) → { M: session → its copy without the repeats, W: warnings }; a pure function of the record. */
+const A2_SEC = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'نسج سخت (کشیدن دندان)', pon: 'پوینتیک', exi: 'EXT IMPLANT' };
+/* verifier round 1 (F1): the repeat a person's form holds is the one that stays (so the form never holds a work the day left out while the other
+   session's copy is billed again); held: the work ids the live forms of the day link (a2Held). Each section's work code as finSuggest names it. */
+const A2_SVC = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز 1' : 'سینوس بسته', alv: () => 'آلوئولوپلاستی', fgg: () => 'FGG', surg: () => 'دندان نهفته', ext: () => 'EXT IMPLANT', pon: () => 'پوینتیک', exi: () => 'EXT IMPLANT' };
+/* EXT IMPLANT (extraction with immediate implant, owner 2026-12-20) shares the service name of the older extraction code: its work is told apart by the
+   key part «.ei» right after the session key (exiKb), never stripped by a2Base */
+const EXI_K = '.ei', exiKb = (sk, kb) => sk + EXI_K + String(kb || sk).slice(String(sk).length);
+const a2Base = w => String(w || '').replace(/#\d+$/, '').replace(/(\.(x|k)[0-9a-z]*)+$/, ''); /* verifier round 2 (F5): every per-doctor / per-kind part */
+/* verifier round 3 (F6): how many units the live forms hold of each work (lines + free marks), by its base id */
+async function a2Held(db, plan, day) { const H = new Map(); try { (await db.prepare("SELECT lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), String(day)).all()).results
+  .forEach(v => [].concat(parse(v.lines, []) || [], parse(v.fr, []) || []).forEach(z => { if (z && z.wk) { const b = a2Base(z.wk); H.set(b, (H.get(b) || 0) + (Number(z.qty) || 0)); } })); } catch (e) { }
+  /* what is held under the extraction's service name counts for its older name too */
+  try { const nw = 's:c' + wkH(normN(TD2_EXT)) + '@', od = 's:c' + wkH(normN(TD2_EXT_OLD)) + '@';
+    [...H.keys()].forEach(k => { if (k.startsWith(nw)) { const o = od + k.slice(nw.length); H.set(o, (H.get(o) || 0) + (H.get(k) || 0)); } }); } catch (e) { }
+  return H; }
+
+/* one tooth, one record (a2Dedup): a person's form holding the extraction work under its new code counts for the same work */
+function a2Dedup(sg, day, held) {
+  const M = new Map(), W = [], prev = {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], H = held instanceof Map ? held : new Map();
+  const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]), lbl = k => fa(String(k).replace(/^[ocw]:?/, '')), jd = ses => { try { return ux2J(tehranDay(ses.at)); } catch (e) { return tehranDay(ses.at); } };
+  const S = (sg && sg.sessions) || [], keysOf = ses => { const R = []; Object.entries((ses && ses.imp) || {}).forEach(([k, m]) => { if (!m || !XL_RS[m.rs] || m.rs === 'new') R.push(['imp', 'sel', k]); });
+    const X = (ses && ses.s) || {}; Object.keys(A2_SEC).forEach(id => { const x = X[id]; if (!x) return; ['sel', 'isel'].forEach(f => on(x[f]).forEach(k => R.push([id, f, k]))); }); return R; };
+  const wkOf = (id, k, ses) => id === 'imp' ? ['t:' + k + '@' + wkSK(ses)] : [A2_SVC[id](k)].concat(id === 'gbr' ? [TD1_STAR] : []).map(n => 's:c' + wkH(normN(n)) + '@' + wkSK(ses) + (id === 'exi' ? EXI_K : '')); /* verifier round 2 (F4): a starred GBR is the same tooth */
+  /* owner decision 2026-12-14 («تعداد فک»): a jaw count (jc U / L, no tooth) of the same section in two sessions of the same day may be a repeat — both are
+     billed (nothing is lost) and a lasting warning asks the accountant to check */
+  const JC = {}; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const X = ses.s || {};
+    Object.keys(A2_SEC).forEach(id => { const jc = (X[id] || {}).jc || {}; ['U', 'L'].forEach(j => { if (!(parseInt(toEnD(String(jc[j] == null ? '' : jc[j])), 10) > 0)) return; const q = id + '|' + j;
+      if (JC[q]) W.push('«' + A2_SEC[id] + '» با تعداد فک ' + (j === 'U' ? 'بالا' : 'پایین') + ' در جلسه‌ی ' + fa(ses.n || i + 1) + ' و جلسه‌ی ' + fa(JC[q]) + ' همان روز ثبت شده؛ هر دو حساب شد — اگر تکراری است، دستی اصلاح کنید'); else JC[q] = ses.n || i + 1; }); }); });
+  /* td2: GBR / GBR* recorded as totals (no teeth) in two sessions of the same day — both billed, a lasting warning asks the accountant to check */
+  { const GT = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const g = td2Gt(ses); if (g && g.n + g.s > 0) GT.push(ses.n || i + 1); });
+    if (GT.length > 1) W.push('«GBR» با تعداد کل در جلسه‌های ' + GT.map(fa).join(' و ') + ' همان روز ثبت شده؛ همه حساب شد — اگر تکراری است، دستی اصلاح کنید'); }
+  const OC = {}, ord = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at) return; const d = tehranDay(ses.at); if (d > day) return; const R = keysOf(ses);
+    if (d < day) { R.forEach(([id, , k]) => { const q = id + '|' + k; if (!prev[q]) prev[q] = jd(ses); }); return; }
+    R.forEach(([id, f, k]) => { const q = id + '|' + k; if (!OC[q]) { OC[q] = []; ord.push(q); } OC[q].push({ ses, i, id, f, k }); }); });
+  /* verifier round 3 (F6): units of a work now (its session's section: teeth / sides / areas + jaw counts + extra GBR units); a held count above what stays
+     done means the form bills that occurrence — it is the one kept (then a held one, then the first) */
+  const nOf = (id, ses) => { if (id === 'imp') return 1; const x = ((ses && ses.s) || {})[id] || {}, jc = x.jc || {}, n = v => parseInt(toEnD(String(v == null ? '' : v)), 10) || 0;
+    return on(x.sel).length + on(x.isel).length + n(jc.U) + n(jc.L) + n(x.cnt) + (id === 'gbr' ? gbrExtra(x) : 0); };
+  const NC = new Map(), nKey = o => (o.id === 'imp' ? o.k : o.id) + '@' + wkSK(o.ses), nCur = o => NC.has(nKey(o)) ? NC.get(nKey(o)) : (NC.set(nKey(o), nOf(o.id, o.ses)), NC.get(nKey(o)));
+  const hq = o => wkOf(o.id, o.k, o.ses).reduce((a, w) => a + (H.get(w) || 0), 0);
+  const drop = new Map(); ord.forEach(q => { const L = OC[q], x0 = L[0], nm = x0.id === 'imp' ? 'ایمپلنت' : A2_SEC[x0.id];
+    if (prev[q]) W.push('«' + nm + '» دندان/ناحیه‌ی ' + lbl(x0.k) + ' در روز ' + prev[q] + ' هم ثبت شده؛ احتمالاً تکراری است — حساب شد، بررسی کنید');
+    if (L.length < 2) return; const keep = L.find(o => hq(o) > nCur(o) - 1) || L.find(o => hq(o) > 0) || L[0], nk = keep.ses.n || keep.i + 1;
+    L.forEach(o => { if (o === keep) return; NC.set(nKey(o), nCur(o) - 1); (drop.get(o.ses) || drop.set(o.ses, []).get(o.ses)).push(o);
+      W.push('«' + nm + '» دندان/ناحیه‌ی ' + lbl(o.k) + ' در جلسه‌ی ' + fa(o.ses.n || o.i + 1) + ' دوباره ثبت شده (همان روز در جلسه‌ی ' + fa(nk) + ' هم هست)؛ یک بار حساب شد — اگر واقعاً دو بار انجام شده، دستی اضافه کنید'); }); });
+  drop.forEach((L, ses) => { const c = Object.assign({}, ses, { imp: Object.assign({}, ses.imp || {}), s: Object.assign({}, ses.s || {}) });
+    L.forEach(({ id, f, k }) => { if (id === 'imp') { delete c.imp[k]; return; } const x = c.s[id] = Object.assign({}, c.s[id]);
+      x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== k) : Object.assign({}, x[f], { [k]: false });
+      if (x.st && typeof x.st === 'object' && x.st[k] !== undefined) { x.st = Object.assign({}, x.st); delete x.st[k]; } });
+    M.set(ses, c); });
+  return { M, W: [...new Set(W)] }; }

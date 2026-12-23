@@ -1,3 +1,8 @@
+const TD2_HL = () => typeof TD1_HL !== 'undefined' ? TD1_HL : 'هیلینگ امانی'; /* the healing deposit (surgery/196) is refunded on return: never discounted */
+/* td4: every healing deposit line, the re-implant one («هیلینگ امانی · کاشت مجدد», finance/reimplant-half-tariff.js) too — that one only for a new
+   record (K: clinicIncomeKeys of the plan; its work key's record), an older one was discounted and stays so */
+const td2HlLine = (l, K) => !!l && (l.name === TD2_HL() || (l.name === rhName(TD2_HL()) && (!K || K.has(String(String(l.wk || '').split('@')[1] || '').split('.')[0]))));
+
 /* ---------- td1 #16 (owner, 2026-12-14): healing abutments of «فقط پایه ایمپلنت» patients (h.iOnly) are charged as a refundable deposit
    - the surgery day records how many healings were closed (ses.hl, 0..99); the surgery amount takes hl × the plan's healing tariff (imp.ip.ioh,
      else settings prices.io_heal) instead of the plan (plan/cl15-healing.js: the plan shows it only as an estimate, outside the treatment cost);
@@ -117,4 +122,3 @@ async function td1HlInit(db) { if (TD1_HL_READY) return; try {
   if (!sv.some(x => normN(x.name) === normN(TD1_HL))) { const p = await td1HlP(db, {}), ord = Math.max(0, ...sv.map(x => Number(x.ord) || 0)) + 1;
     await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svtd1hl', TD1_HL, 's', p, 'clinic', ord).run(); }
   TD1_HL_READY = true; } catch (e) { console.error('td1 hl', e && e.message); } }
-

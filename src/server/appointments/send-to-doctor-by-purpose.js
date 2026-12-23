@@ -1,3 +1,12 @@
+/* ---------- pref: reception refers a patient to the prosthesis doctor (today) ---------- */
+let L3_READY = false;
+async function l3Init(db) { if (L3_READY) return; try { await db.prepare('ALTER TABLE plans ADD COLUMN pref TEXT').run(); } catch (e) { } L3_READY = true; }
+async function l3Prefs(db, td) {
+  await l3Init(db);
+  const { results } = await db.prepare(`SELECT id, name, pref, pros FROM plans WHERE pref IS NOT NULL AND pref<>'' AND json_valid(pref) AND json_extract(pref,'$.day')=?`).bind(td || tehranDay()).all();
+  return results.map(r => { const p = parse(r.pref, {}) || {}, pr = parse(r.pros, null); return { id: r.id, name: r.name || '', at: p.at || '', by: p.by || '', aid: p.aid || '', kind: p.kind || '', stage: pr ? pr.stage || '' : '' }; }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
 /* ---------- appt2 (owner, 2026-10-30): «ارسال به پزشک» with a purpose — plan → treatment-plan doctor (client), surgery → toSurgery,
    other kinds → today's appointment of that kind (made if missing) + referral (appts.ref), so it lands in the doctor's matching section ---------- */
 const AP2_K = { surg: 1, uncover: 1, suture: 1, chks: 1, impr: 1, rscr: 1, rabt: 1, deliv: 1, chkp: 1, pother: 1 };
@@ -47,4 +56,3 @@ async function l3ClearAppt(db, aid) {
   try { await l3Init(db); const a = await db.prepare('SELECT plan FROM appts WHERE id=?').bind(String(aid || '')).first(); if (!a || !a.plan) return;
     const r = await db.prepare(`UPDATE plans SET pref=NULL WHERE id=? AND pref IS NOT NULL AND json_valid(pref) AND json_extract(pref,'$.aid')=?`).bind(a.plan, String(aid)).run(); if (r.meta && r.meta.changes) await bump(db).run(); } catch (e) { }
 }
-

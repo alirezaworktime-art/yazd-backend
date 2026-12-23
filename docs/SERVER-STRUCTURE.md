@@ -5,231 +5,296 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | feature | files | size |
 |---|---|---|
-| `appointments/` | 6 | 40.7 KB |
-| `archive/` | 19 | 112.5 KB |
-| `auth/` | 6 | 68.6 KB |
-| `core/` | 5 | 54.7 KB |
-| `finance/` | 39 | 487.8 KB |
-| `inventory/` | 4 | 51.9 KB |
-| `lab/` | 24 | 205.7 KB |
-| `plans/` | 21 | 83.1 KB |
-| `prosthesis/` | 11 | 149.4 KB |
-| `reports/` | 11 | 113.7 KB |
-| `surgery/` | 15 | 195.4 KB |
+| `appointments/` | 9 | 66.9 KB |
+| `archive/` | 15 | 109.5 KB |
+| `auth/` | 6 | 32.4 KB |
+| `core/` | 17 | 108.0 KB |
+| `finance/` | 65 | 584.3 KB |
+| `history/` | 5 | 41.0 KB |
+| `inventory/` | 7 | 61.7 KB |
+| `lab/` | 29 | 220.0 KB |
+| `plans/` | 22 | 153.7 KB |
+| `prosthesis/` | 14 | 116.1 KB |
+| `reports/` | 15 | 128.2 KB |
+| `surgery/` | 16 | 125.4 KB |
 
 ## appointments
 
 | # | file | size | first line |
 |---|---|---|---|
-| 11 | `appointment-save-and-cleanup.js` | 13.0 KB | appointments |
-| 30 | `reception-booking-modes.js` | 2.7 KB | appt1 (owner, 2026-10-30): reception «نوبت‌دهی» (surgery / prosthesis modes), booked-appointments list, per-ki |
-| 31 | `send-to-doctor-by-purpose.js` | 5.0 KB | appt2 (owner, 2026-10-30): «ارسال به پزشک» with a purpose — plan → treatment-plan doctor (client), surgery → t |
-| 46 | `win-back.js` | 5.6 KB | win-back: patients who drifted away |
-| 80 | `task-undo-and-lost-patient-revival.js` | 1.3 KB | fix7e (2026-11-04): walker rv5 on the fix7d chain — task undo, prosthesis-only flag on re-referral, reviving a |
-| 117 | `booking-task-completion.js` | 13.1 KB | m18 (owner, 2026-11-12, from the flow audit of m17): (1) booking-type tasks are no longer closed by a bare «ان |
+| 13 | `appointment-save-and-list.js` | 8.5 KB | const APPT_KINDS = ['visit', 'postop', 'surg', 'uncover', 'impr', 'tryin', 'deliv', 'suture', 'check', 'other' |
+| 19 | `patient-tasks.js` | 1.8 KB | audit2 #30: a task of a plan takes the plan's current mobile (a corrected number is not copied forward from an |
+| 27 | `appointment-state-change.js` | 13.3 KB | apptSet0 — layers in run order: m38 (appointments/147: a surgery appointment marked «نیامد» / «لغو» while its  |
+| 63 | `send-to-doctor-by-purpose.js` | 5.8 KB | pref: reception refers a patient to the prosthesis doctor (today) |
+| 64 | `reception-booking-modes.js` | 2.7 KB | appt1 (owner, 2026-10-30): reception «نوبت‌دهی» (surgery / prosthesis modes), booked-appointments list, per-ki |
+| 88 | `prosthesis-patients-without-appointment.js` | 5.1 KB | // a patient still in the discharge window after surgery (reception shows the «ترخیص» row) — prosthesis rows w |
+| 97 | `win-back.js` | 5.9 KB | win-back: patients who drifted away |
+| 146 | `treatment-task-tidy.js` | 9.2 KB | tasks and appointments tidy themselves; surgery not done; backup in parts |
+| 163 | `booking-task-completion.js` | 14.7 KB | fix7e (2026-11-04): walker rv5 on the fix7d chain — task undo, prosthesis-only flag on re-referral, reviving a |
 
 ## archive
 
 | # | file | size | first line |
 |---|---|---|---|
-| 58 | `file-numbers-and-stage-notes.js` | 18.5 KB | fx1: file number after surgery, notes on every stage, archive of paper files |
-| 59 | `paper-file-dated-visits.js` | 0.9 KB | fx2: forgotten (paper) files carry dated visits with cost and payments |
-| 68 | `paper-file-surgery-sessions.js` | 2.9 KB | arc3: a paper (archive) file is entered like the surgery day — several dated surgery sessions, each with its w |
-| 70 | `paper-file-cost-by-tariff.js` | 0.2 KB | arc4: paper-file cost by the tariffs (sent by the form) is the patient's total; uncovering count per session |
-| 71 | `paper-file-treatment-lines.js` | 43.0 KB | arc6: paper (archive) files v6 — treatment lines (own date, doctor, count/teeth, tariff, suture), levels 1/2/3 |
-| 91 | `paper-file-line-discount.js` | 2.9 KB | arc8 (owner, 2026-11-05): paper files — per-treatment discount stored on each line (ds), extraction 1/2/3, and |
-| 96 | `paper-file-surgical-guide.js` | 0.4 KB | arc9: paper files — surgical guide line (per jaw), «waiting for the implant surgery» stage → reception booking |
-| 97 | `paper-file-notes.js` | 0.8 KB | arc10: paper files — notes for the uncover doctor / prosthesis doctor / lab (kept in data.arc.msgs, lab notes  |
-| 100 | `paper-file-gbr-and-reimplant.js` | 0.4 KB | arc11 (owner, 2026-11-09): paper files — «جراحی GBR*» (gbr4, GBR tariff, count) and «ایمپلنت مجدد» (reimp: tee |
-| 101 | `paper-file-prosthesis-steps.js` | 2.2 KB | arc13 (owner, 2026-11-09): paper files — one field «مراحل پروتز» (kind 'pros': ty = step type, teeth with role |
-| 102 | `crown-impression-step.js` | 0.2 KB | arc14 (owner, 2026-11-09): «مراحل پروتز» — new step crimpr «قالب‌گیری روکش دندانی» (teeth + redo like impr) |
-| 110 | `paper-file-stock-usage.js` | 3.0 KB | a17 (owner 2026-11-10): paper-file (archive) implants consume stock — every implant line of a paper file takes |
-| 112 | `paper-file-implant-lines.js` | 9.6 KB | m2 (owner 2026-11-10): paper files — All on X / overdenture lines keep their bases (teeth + brand/size per bas |
-| 123 | `paper-file-failed-implant-kind.js` | 0.8 KB | m29 (owner, 2026-11-14): paper files («پرونده‌ی جا مانده») — (1) treatment «فیلد شدن ایمپلنت» (kind 'ifail': d |
-| 125 | `paper-file-core.js` | 18.4 KB | m33 (owner, 2026-11-16): (1) paper files: the «بیمار مشابه» answer names who was found (file no., last digits  |
-| 130 | `paper-file-credit-balance.js` | 1.3 KB | m41b (owner, 2026-11-17): a paper file whose earlier payments are more than its cost after discount leaves the |
-| 140 | `paper-file-duplicate-check.js` | 1.4 KB | m51a (owner, 2026-11-18): paper files («پرونده‌ی جا مانده») — the page asks while the file number / national i |
-| 151 | `notes-for-all-roles.js` | 3.9 KB | nt3 (owner, 2026-12-10): «بخش توضیحات در تمام کارتابل‌ها برای تمام نقش‌ها» |
-| 153 | `patient-full-delete.js` | 1.7 KB | cl15 #8 (owner, 2026-12-12): the manager's «حذف کامل پرونده» removes the patient from everywhere ---------- |
+| 137 | `stage-and-paper-notes.js` | 9.2 KB | fx1: file number after surgery, notes on every stage, archive of paper files |
+| 138 | `file-numbers.js` | 3.0 KB | const fxNum = v => String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g |
+| 139 | `paper-file-entry.js` | 7.5 KB | async function fxArc0(db, req, role) { |
+| 140 | `paper-file-balance.js` | 13.0 KB | fx2: forgotten (paper) files carry dated visits with cost and payments |
+| 145 | `paper-file-money-check.js` | 1.8 KB | paper-file money edits: never inside a closed period, and the change is written into the history |
+| 153 | `paper-file-surgery-sessions.js` | 4.9 KB | arc3: a paper (archive) file is entered like the surgery day — several dated surgery sessions, each with its w |
+| 154 | `paper-file-treatment-lines.js` | 8.6 KB | arc4: paper-file cost by the tariffs (sent by the form) is the patient's total; uncovering count per session |
+| 155 | `paper-file-save.js` | 21.9 KB | let A6_READY = false; |
+| 169 | `paper-file-prosthesis-steps.js` | 2.1 KB | paper files: «مراحل پروتز» (kind 'pros': ty = step type, teeth with role a=پایه / p=پونتیک, redo = free, cem = |
+| 174 | `paper-file-stock-usage.js` | 3.0 KB | a17 (owner 2026-11-10): paper-file (archive) implants consume stock — every implant line of a paper file takes |
+| 176 | `paper-file-duplicate-check.js` | 2.7 KB | which of name / mobile / national id is the same, for each likely duplicate (numbers shortened) |
+| 182 | `paper-file-stage-change.js` | 3.0 KB | edit: a changed open / stage → pros + follow-up task, the same rules as a new paper file |
+| 183 | `patient-full-delete.js` | 17.4 KB | m33 (owner, 2026-11-16): (1) paper files: the «بیمار مشابه» answer names who was found (file no., last digits  |
+| 184 | `full-delete-row-collection.js` | 6.8 KB | const M33_SKIP = { m33_trash: 1, m33_log: 1, inv_moves: 1, audit: 1, kv: 1, plans: 1 }; |
+| 209 | `notes-for-all-roles.js` | 4.5 KB | the lab reads the notes addressed to it on its order cards and can write a note (stage «لابراتوار», only its o |
 
 ## auth
 
 | # | file | size | first line |
 |---|---|---|---|
-| 10 | `personal-accounts-and-change-log.js` | 39.5 KB | personal accounts (manager) and the change log |
-| 41 | `security-helpers.js` | 2.8 KB | sec6: helpers for the 2026-10-27 security sweep fixes |
-| 42 | `password-hashing.js` | 4.9 KB | sec7a: password hashing (PBKDF2-SHA256, salted), shared role passwords in kv |
-| 47 | `attendance.js` | 2.8 KB | attendance (personal accounts only, from the clinic internet) |
-| 131 | `multi-role-login.js` | 3.4 KB | m42 (owner, 2026-11-17): clinic staff accounts — one person may hold several roles with one password and picks |
-| 152 | `record-author-stamp.js` | 15.2 KB | who1 (owner, 2026-12-10): every record carries the person who recorded it, taken only from the server session  |
+| 23 | `personal-accounts.js` | 4.1 KB | personal accounts (manager) and the change log |
+| 83 | `failed-login-limits.js` | 2.4 KB | A1: backup/import have their own failed-key counter, separate from web logins |
+| 84 | `password-hashing.js` | 4.8 KB | sec7a: password hashing (PBKDF2-SHA256, salted), shared role passwords in kv |
+| 98 | `attendance.js` | 2.8 KB | attendance (personal accounts only, from the clinic internet) |
+| 189 | `multi-role-login.js` | 3.2 KB | ping tells the page which roles this person holds |
+| 210 | `record-author-stamp.js` | 15.1 KB | who1 (owner, 2026-12-10): every record carries the person who recorded it, taken only from the server session  |
 
 ## core
 
 | # | file | size | first line |
 |---|---|---|---|
-| 1 | `api-entry-and-schema.js` | 40.7 KB | implant-plan API on Cloudflare Workers + D1 (same protocol as the Apps Script doPost) |
-| 2 | `treatment-flow-extensions.js` | 8.7 KB | treatment-flow extensions: payments, prosthesis + lab, appointments, recall, undecided plans, consent, patient |
-| 63 | `indexes-and-list-cache.js` | 1.8 KB | perf2: indexes for the JSON filters, archive-list cache |
-| 66 | `number-and-date-formatting.js` | 0.3 KB | ux5: amounts and dates written for people (Persian digits, separators, Jalali) |
-| 67 | `retired-tables.js` | 3.3 KB | Retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» (oc1–oc3, m19) and «تعامل لابراتوار و پزشک» (lf1, lf2,  |
+| 1 | `roles-and-allowed-actions.js` | 4.3 KB | const ROLE_Q = { doctor: ['waiting', 'reviewing'], consultant: ['consult', 'consulting'], staff: ['waiting', ' |
+| 3 | `text-and-number-helpers.js` | 1.3 KB | const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Acce |
+| 4 | `calendar-dates.js` | 2.3 KB | const TEH_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', |
+| 5 | `database-tables.js` | 7.5 KB | let READY = false; |
+| 6 | `key-value-store.js` | 1.7 KB | const kvGet = async (db, k) => { const r = await db.prepare('SELECT v FROM kv WHERE k=?').bind(k).first(); ret |
+| 7 | `clinic-settings.js` | 7.2 KB | async function settings(db) { |
+| 9 | `cartable-queue.js` | 15.5 KB | perf1: FNV-1a hash of a role's queue |
+| 95 | `backup-export.js` | 7.5 KB | backupAll — pros2 (the main part) + the tables of the two retired sections (oc_plan, lf_case, lf_img; the othe |
+| 96 | `backup-import.js` | 13.1 KB | importAll: in the order they run: lf1 (the retired lab-feedback tables lf_case / lf_img are stored here and ta |
+| 133 | `backup-tables-and-files.js` | 2.0 KB | const FIN_TB = { fin_acc: ['code', 'name', 'type', 'parent', 'sys', 'active'], fin_doc: ['id', 'no', 'day', 'd |
+| 134 | `request-handling.js` | 2.3 KB | handle — every POST request: what has to happen before the answer, the answer itself (answerRequest) and what  |
+| 136 | `request-dispatch.js` | 19.5 KB | the login, the access of each role, the payment gate and then the action itself |
+| 147 | `request-follow-ups.js` | 4.0 KB | async function fx5Before(req, env) { |
+| 149 | `indexes-and-list-cache.js` | 3.6 KB | perf2: indexes for the JSON filters, archive-list cache |
+| 152 | `retired-tables.js` | 3.3 KB | Retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» (oc1–oc3, m19) and «تعامل لابراتوار و پزشک» (lf1, lf2,  |
+| 156 | `file-action-routing.js` | 9.0 KB | before the role switch of handle: the actions with their own access rules, and the checks that may refuse an a |
+| 202 | `http-entry-point.js` | 4.0 KB | implant-plan API on Cloudflare Workers + D1 (same protocol as the Apps Script doPost) |
 
 ## finance
 
 | # | file | size | first line |
 |---|---|---|---|
-| 3 | `settlement-repair.js` | 1.4 KB | fix5: one-time repair — settlements that only reflect the cash discount |
-| 4 | `public-intake-counter.js` | 0.4 KB | fix5: separate counter for the public intake form |
-| 5 | `pos-card-readers.js` | 1.6 KB | pos: card readers (fin_bank kind='pos') |
-| 7 | `consultant-payments.js` | 12.8 KB | payments (consultant) |
-| 40 | `hide-money-fields.js` | 1.6 KB | patch-walk: hide money fields from roles that must not see them ---- |
-| 49 | `simple-accounting.js` | 21.8 KB | simple accounting |
-| 50 | `double-entry-accounting.js` | 17.4 KB | ===== p6: full accounting (double entry) — accountant role ===== |
-| 51 | `catalog-and-settings.js` | 6.6 KB | catalog: services, payees, fees, banks, employees, costs, settings |
-| 52 | `visit-invoices.js` | 139.5 KB | invoices (visit bills) |
-| 53 | `money-movements.js` | 6.3 KB | generic money movements: payment, receipt, transfer, purchase, cheque issue, manual voucher |
-| 54 | `finance-reports.js` | 10.9 KB | reports |
-| 55 | `payroll.js` | 4.7 KB | payroll |
-| 56 | `excel-sabt-reports.js` | 4.6 KB | xl: the clinic's Excel (sabt) reports inside accounting |
-| 57 | `excel-ledger-and-auto-invoice.js` | 102.8 KB | xl3: «دفتر اکسل» — file numbers, day works, auto form after a session, the Excel sheets |
-| 60 | `payment-gate.js` | 4.1 KB | fx3: payment gate (warning + logged reason + collection task), payment fixes |
-| 61 | `patient-balance.js` | 28.2 KB | fx4: one balance for every place (file, debtors / creditors, gate, refund cap), approvals, refunds, cheques |
-| 62 | `send-gate-and-task-tidy.js` | 15.0 KB | fx5: full-sweep fixes (2026-11-03): sendDoc gate, approvals after success, task/appointment tidy, surgery not  |
-| 65 | `business-logic-fixes.js` | 7.3 KB | fix6b: business-logic fixes (review-logic2 A1–A9, B1, B6) |
-| 69 | `card-reader-accounts.js` | 1.8 KB | fin1: the clinic's card readers / accounts, card-to-card destination, cheque kind and payee |
-| 75 | `journey-money-checks.js` | 7.1 KB | fix7d: money across the patient journey (rv4 M1–M7, B1–B5; rv2 A2 = owner R2; rv5 W2; owner R11, R12) ---- |
-| 76 | `open-refund-netting.js` | 2.4 KB | R2 (rv2 A2): an open refund is netted against a new extra surgery cost; only the remainder is collected |
-| 77 | `outside-plan-invoices.js` | 4.1 KB | M4: invoices for services outside the plan (category «سایر» and parts sold) are owed in the patient's file too |
-| 78 | `doctor-discount-sharing.js` | 5.9 KB | M5: the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of tho |
-| 79 | `collected-cheque-bank.js` | 0.4 KB | M3: the collected cheque goes into the bank account of its payee |
-| 103 | `global-discount-invoice-lines.js` | 1.7 KB | pk1 (owner request, 2026-11-09): the consultant's global discount goes into the day's automatic invoice (clini |
-| 104 | `reimplant-invoice-line.js` | 1.4 KB | pk2 (owner request, 2026-11-09): accounting line of a re-implant = service «کاشت مجدد» at the tariff typed on  |
-| 109 | `account-names.js` | 4.2 KB | q10 (owner, 2026-11-10): account names K70 → K700 and پاد → K10 (lists + old records); cheque payees + مائده س |
-| 115 | `cheque-totals.js` | 1.2 KB | queue0: this m12 layer is folded into queue0 (core/000), layer 5 |
-| 116 | `settings-payee-sync.js` | 3.7 KB | m14 (owner, 2026-11-11): manager settings ↔ accounting — names in the settings lists become finance payees; pa |
-| 124 | `failed-implant-line-exclusion.js` | 0.5 KB | m30 (owner, 2026-11-14, test of the published version): (1) a «فیلد شدن ایمپلنت» line is not a service of the  |
-| 134 | `doctor-tariffs-and-shares.js` | 9.3 KB | m43c (owner, 2026-11-17): the manager enters the doctors' tariffs in his own cartable — patient tariff and doc |
-| 139 | `payment-method-change.js` | 6.2 KB | m50b (owner, 2026-11-18): reception (or the consultant) changes the way of payment of a confirmed plan at «تعی |
-| 146 | `deposit-correction.js` | 9.4 KB | dep1 (owner, 2026-11-26): editing a confirmed plan corrects the recorded deposit (بیعانه) |
-| 147 | `cash-percent-option.js` | 4.0 KB | o3s (owner, 2026-11-27): option 3 «۷۰٪ نقد» = the agreed % (default 70) of the SURGERY part, not of the whole  |
-| 150 | `reception-money-requests.js` | 16.4 KB | rcm1 (owner, 2026-12-10): reception money requests |
-| 154 | `cheque-alarm.js` | 3.9 KB | cl15 #1 (owner, 2026-12-12): cheques «ثبت‌نشده» and «برگشتی» and an alarm when the patient comes ---------- |
-| 157 | `doctor-share-rebuild.js` | 4.7 KB | td1 (owner, 2026-12-14): accounting of the surgery days recorded before — every service to the doctor who did  |
-| 158 | `gbr-star-service.js` | 1.2 KB | td1 (owner, 2026-12-14): the service «GBR ستاره‌دار» (finance/044) exists in every database — made once from « |
-| 160 | `surgeon-day-fees.js` | 11.2 KB | td2b (owner, 2026-12-17) ---------- |
+| 10 | `queue-patient-balances.js` | 7.1 KB | reception sees who still owes the surgery part (deposit only) on the booking list and the surgery appointment |
+| 14 | `repairs-at-start.js` | 3.3 KB | once per start: the recorded automatic invoices get the doctors' shares by the current rules (nothing to do wi |
+| 15 | `surgery-cost-difference.js` | 15.1 KB | fix5: one-time repair — settlements that only reflect the cash discount |
+| 17 | `card-readers-and-payees.js` | 5.0 KB | pos: card readers (fin_bank kind='pos') |
+| 20 | `payment-entry.js` | 14.0 KB | payments (consultant) |
+| 54 | `share-recipient-doctor.js` | 2.4 KB | td4 (owner, 2026-12-21): the prosthesis doctor of a file — a prosthesis step recorded by the shared doctor acc |
+| 55 | `suggested-invoice-lines.js` | 22.7 KB | reception: the re-implant appointment one week ahead shows in «صف من» (book task with a future due is listed f |
+| 89 | `patient-refunds.js` | 8.6 KB | async function refundList(db) { |
+| 100 | `expense-entry.js` | 2.9 KB | simple accounting |
+| 101 | `cash-box.js` | 17.9 KB | fa1 C: accountant vouchers on the cash account are cash of the box too (not the vouchers finSync writes from t |
+| 102 | `accountant-summary-report.js` | 2.6 KB | async function accReport(db, req, role) { |
+| 103 | `accounting-seed-tables.js` | 6.6 KB | ===== p6: full accounting (double entry) — accountant role ===== |
+| 104 | `voucher-posting.js` | 2.6 KB | const nAmt = v => Math.max(-1e14, Math.min(1e14, Math.round(Number(String(v ?? '').replace(/[۰-۹]/g, d => '۰۱۲ |
+| 105 | `ledger-sync.js` | 14.6 KB | operational records → vouchers (payments, cheques received, expenses, cash close), idempotent by signature |
+| 106 | `catalog-and-settings.js` | 7.1 KB | catalog: services, payees, fees, banks, employees, costs, settings |
+| 107 | `day-work-invoice-lines.js` | 21.1 KB | fa1 N: the prosthesis-log rows a paper file's form writes (entry / edit: «the next stage is X», not work done  |
+| 108 | `invoice-rules-start-day.js` | 3.4 KB | audit2 M1 review: the first day of the new rules (kv «m1from», set once). Days before it keep the old rules (a |
+| 109 | `recorded-unit-ledger.js` | 11.6 KB | audit2 money W8 (fa1-d; owner: a recorded amount never changes by itself). wk_unit — the per-unit frozen price |
+| 110 | `unit-holder-assignment.js` | 9.4 KB | audit2 money W10: hand out the units of ONE work. U: {n: ledger row} (n >= 1 are units; h = who bills it now), |
+| 111 | `invoice-form-units.js` | 12.5 KB | audit2 money W17 (verifier round 16, D1): what ONE recorded unit u bills on a person's form line l of work w ( |
+| 112 | `work-line-keys.js` | 9.6 KB | audit2 money W1 (owner decision): every line of a person's form on a day >= m1from is LINKED to one recorded w |
+| 113 | `unit-placement-and-cover.js` | 16.4 KB | audit2 money W20 (owner policy P1 / P2 / P3 — «پیش‌فرض پیشنهادی، با دستور ادامه‌ی مالک»; replaces the W16–W19  |
+| 114 | `work-service-and-price.js` | 7.1 KB | a work line whose price is typed (not the service tariff) — never covered by another work's units (wkCover okJ |
+| 115 | `invoice-plan-discounts.js` | 3.7 KB | audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the inv |
+| 117 | `gbr-units-and-star.js` | 5.3 KB | gbr1: GBR units beyond one on a tooth (surgery day, s.icnt['gn:UR6'] = '2' → 1 extra; at most 20 per tooth; on |
+| 118 | `service-doctor-and-price.js` | 2.2 KB | td1 (owner, 2026-12-14): a surgery service goes to the doctor who did its units («قلم پزشک» / section assistan |
+| 119 | `one-line-per-tooth.js` | 8.4 KB | audit2 money (owner decision 2026-12-14, «یک دندان، یک ردیف»): on a day >= m1from a tooth (or sinus side / qua |
+| 120 | `closed-period-session-warning.js` | 3.4 KB | a day inside the closed accounting period (finSet.lockDay) |
+| 121 | `invoice-amounts.js` | 3.9 KB | async function finInvCalc(db, x) { |
+| 122 | `invoice-save.js` | 33.8 KB | invoices (visit bills) |
+| 123 | `invoice-form-payments.js` | 1.8 KB | the payments typed on an invoice form, with their ids; then: the same form sent again with another payment (ch |
+| 124 | `invoice-list-and-void.js` | 8.9 KB | finInvVoid (with the M5 layer) is defined in finance/076-m5 |
+| 125 | `reimplant-half-tariff.js` | 7.9 KB | Re-implant at half tariff (owner, 2026-12-20): after a failure the new fixture is free and every surgery of th |
+| 126 | `money-movements.js` | 7.7 KB | generic money movements: payment, receipt, transfer, purchase, cheque issue, manual voucher |
+| 127 | `finance-reports.js` | 13.8 KB | reports |
+| 128 | `payroll.js` | 4.7 KB | payroll |
+| 129 | `excel-sabt-reports.js` | 13.3 KB | xl3: «دفتر اکسل» — file numbers, day works, auto form after a session, the Excel sheets |
+| 130 | `accounting-panel-actions.js` | 5.0 KB | const XL3_LITE = { finInvSave: 1, finSuggest: 1, finInvList: 1, finCatalog: 1, finXlForm: 1, finXlWork: 1 }; |
+| 131 | `typed-works-and-file-number.js` | 3.9 KB | let XL3_INIT = false; |
+| 132 | `automatic-invoice.js` | 62.4 KB | the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's o |
+| 141 | `payment-gate.js` | 16.7 KB | the notes and «collect» tasks the payment gate (fx4Gate) put in req._fx7acks are written only when the step su |
+| 142 | `hide-money-fields.js` | 4.5 KB | patch-walk: hide money fields from roles that must not see them ---- |
+| 143 | `patient-balance.js` | 7.3 KB | fx4: one balance for every place (file, debtors / creditors, gate, refund cap), approvals, refunds, cheques |
+| 144 | `payment-status.js` | 9.2 KB | the status written on the row itself. The period lock and the receipt-day cash close do not stop a cheque from |
+| 160 | `payment-input-checks.js` | 2.2 KB | fix7d: money across the patient journey (rv4 M1–M7, B1–B5; rv2 A2 = owner R2; rv5 W2; owner R11, R12) ---- |
+| 161 | `payment-history.js` | 2.4 KB | const fx7Ev = (db, plan, kind, title, detail, by, role) => db.prepare("INSERT INTO events (id,plan,at,user,rol |
+| 162 | `payment-account-fields.js` | 4.8 KB | one-time columns + migrations (kv flags) |
+| 170 | `reimplant-typed-tariff.js` | 5.4 KB | pk2 (owner request, 2026-11-09): accounting line of a re-implant = service «کاشت مجدد» at the tariff typed on  |
+| 178 | `settings-payee-sync.js` | 4.0 KB | manager settings ↔ accounting: names in the settings lists become finance payees; patient tariffs of the setti |
+| 192 | `doctor-tariffs-and-shares.js` | 9.2 KB | m43c (owner, 2026-11-17): the manager enters the doctors' tariffs in his own cartable — patient tariff and doc |
+| 193 | `finance-tables-setup.js` | 7.1 KB | let M43D_READY = false; |
+| 195 | `payment-method-change.js` | 6.3 KB | m50b (owner, 2026-11-18): reception (or the consultant) changes the way of payment of a confirmed plan at «تعی |
+| 196 | `cash-discount-after-surgery.js` | 10.0 KB | m52a (owner, 2026-11-18): after the surgery day the cash discount is only on the surgery part. |
+| 201 | `deposit-correction.js` | 9.8 KB | dep1 (owner, 2026-11-26): editing a confirmed plan corrects the recorded deposit (بیعانه) |
+| 204 | `joint-payment.js` | 14.9 KB | rcm1 (owner, 2026-12-10): reception money requests |
+| 205 | `debt-now-and-later.js` | 8.4 KB | queue0: this m12 layer is folded into queue0 (core/000), layer 5 |
+| 206 | `joint-payment-split.js` | 6.6 KB | the joint payments of a file (or one, jid) with the re-split question: when the first file's surgery part is n |
+| 207 | `payment-edit.js` | 9.2 KB | payment corrections (owner, 2026-12-20) |
+| 208 | `credit-transfer.js` | 6.3 KB | (3) credit transfer between two files: two linked rows, today. m.parts (re-split of a joint payment): one pair |
+| 211 | `cheque-alarm.js` | 3.7 KB | cl15 #1 (owner, 2026-12-12): cheques «ثبت‌نشده» and «برگشتی» and an alarm when the patient comes ---------- |
+| 214 | `doctor-share-rebuild.js` | 7.3 KB | td1 (owner, 2026-12-14): accounting of the surgery days recorded before — every service to the doctor who did  |
+| 215 | `extraction-invoice-service.js` | 2.9 KB | td2b (owner, 2026-12-17) ---------- |
+| 216 | `clinic-income-shares.js` | 4.5 KB | #5 pontic is clinic income: its doctor share comes only from the manager's share table |
+| 218 | `other-services-lines.js` | 3.6 KB | «سایر خدمات» typed in the day's surgery sessions: one line per priced row, for the doctor who did it |
+| 219 | `share-rial-to-toman.js` | 4.5 KB | #13 the doctor shares and the service prices of the clinic's Excel were seeded in rial; the seeds are in toman |
+
+## history
+
+| # | file | size | first line |
+|---|---|---|---|
+| 24 | `change-log.js` | 9.6 KB | const AUDIT_SKIP = { events: 1, pdfFull: 1, posList: 1, refundList: 1, finXl: 1, finXlForm: 1, arc6Meta: 1, m1 |
+| 79 | `event-labels.js` | 4.0 KB | ===== hist: recorded patient history (events) + full undo ===== |
+| 80 | `event-titles.js` | 12.3 KB | function evPlanDiff(prev, d) { |
+| 81 | `patient-events.js` | 6.8 KB | writes the history line of a change; the row also carries who recorded it (whoDb) |
+| 82 | `undo-last-change.js` | 8.3 KB | snapshot around a mutation, so it can be undone as a whole |
 
 ## inventory
 
 | # | file | size | first line |
 |---|---|---|---|
-| 16 | `inventory-base.js` | 2.7 KB | inventory |
-| 17 | `receipts-and-valuation.js` | 27.4 KB | inv2: inventory v2 — receipt details (supplier, invoice, unit price, business day), moving-average valuation,  |
-| 18 | `consignment-loans-assets.js` | 19.7 KB | inv3: consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
-| 27 | `storekeeper-purchases.js` | 2.1 KB | pa9: «خرید و بهای انبار» for the storekeeper — purchases + supplier balances (read only), inventory cost per p |
+| 35 | `inventory-base.js` | 2.5 KB | inventory |
+| 36 | `stock-moves-and-cost.js` | 11.7 KB | inv2: inventory v2 — receipt details (supplier, invoice, unit price, business day), moving-average valuation,  |
+| 37 | `material-use-and-cost.js` | 6.8 KB | fa1 F: what each patient really took, from the stock rows in write order (M: 'use' rows and a patient's 'ret'  |
+| 38 | `stock-count.js` | 1.8 KB | // stock count session (انبارگردانی): counted qty for many items → adj moves with the count id; lines kept for |
+| 39 | `purchases-and-suppliers.js` | 12.3 KB | // multi-line receipt (one invoice): validated first, then one atomic batch |
+| 40 | `consignment-loans-assets.js` | 20.3 KB | inv3: consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
+| 151 | `surgery-catalog-matching.js` | 6.3 KB | A7: stocked fixtures that the surgery catalog never reaches; map them (rename / merge) or mark them «خارج از ف |
 
 ## lab
 
 | # | file | size | first line |
 |---|---|---|---|
-| 28 | `lab-workflow.js` | 37.9 KB | lab2: lab workflow inside the lab cartable (departments → processes → steps, workbench, returns, files) |
-| 33 | `departments-without-staff.js` | 1.9 KB | lab3: departments without active staff are open to every lab login; clinic scan step closes itself |
-| 35 | `stage-tabs.js` | 9.4 KB | lab4 (owner, 2026-10-28): lab cartable by stage tabs (رزین پیچ‌شونده، رزین اباتمنت، کار نهایی، اباتمنت); the l |
-| 36 | `lab-definitions-and-orders.js` | 53.5 KB | lab5 (owner, 2026-10-30): Hani sections in the lab cartable — definitions (accounts, boxes, staff, price lists |
-| 37 | `orders-list-and-ledger.js` | 43.0 KB | lab6 (owner, 2026-11-03): Hani parity — orders list (filters, columns, row menu), workbench, دفتر معین with gr |
-| 38 | `lab-sweep-fixes.js` | 9.7 KB | lab7 (owner, 2026-11-03): fixes from the lab sweep (docs: implant/audits/2026-11-03-lab6.md) |
-| 81 | `supervision-and-accounts.js` | 2.4 KB | lab8 (owner, 2026-11-04): lab cartable — centers with their doctors (طرف حساب = center), boxes shared by works |
-| 82 | `work-order-sheet.js` | 1.8 KB | work-order sheet: «ایمپلنت» (one option) and «روکش ایمپلنت» Type + material are required and stored as fields |
-| 83 | `file-name-handling.js` | 0.5 KB | names: keep the extension when a long file name is cut; more image types |
-| 84 | `new-order-checks.js` | 1.5 KB | the lab's own new order: mandatory fields, box, requester from the center |
-| 85 | `department-change.js` | 3.5 KB | department change of an accepted / waiting step |
-| 86 | `process-delete.js` | 1.4 KB | process delete |
-| 87 | `lab-centers-and-doctors.js` | 3.0 KB | centers and their doctors |
-| 88 | `lab-boxes.js` | 1.1 KB | boxes: works inside, free when none of them is still open (exit = «ارسال به کلینیک») |
-| 89 | `supervision-events.js` | 1.3 KB | «نظارت» |
-| 90 | `lab-audit-log.js` | 0.5 KB | the audit table: lab rows carry the person and the step (shared password = «رمز مشترک لاب»); reads are not log |
-| 105 | `lab-notes.js` | 1.2 KB | pk3 (owner request, 2026-11-09): the lab reads the notes addressed to it on its order cards and can write a no |
-| 119 | `prosthesis-pause-flag.js` | 2.3 KB | m23 (owner, 2026-11-13): lab ↔ prosthesis, four open items of the m22 review: (1) while the prosthesis of a pa |
-| 120 | `order-return.js` | 0.5 KB | m25 (owner, 2026-11-13): lab cartable like the lab's own site (Hani), order lists: (1) «مرجوع سفارش» — a sent  |
-| 121 | `department-settings.js` | 0.7 KB | m26 (owner, 2026-11-13): lab definitions like the lab's own site (Hani): (1) department: «الزام ارسال برای تست |
-| 122 | `department-outsourcing.js` | 1.1 KB | m27 (owner, 2026-11-13): «برون‌سپاری دپارتمان» like the lab's own site (Hani): a waiting / accepted step of an |
-| 128 | `referral-flow.js` | 10.0 KB | m36 (owner, 2026-11-16): lab flow by referral — a step is done only by the person it was referred to; receptio |
-| 129 | `employee-order-access.js` | 12.3 KB | m40 (owner, 2026-11-17): a plain lab employee (not supervisor, not reception, not the shared password) reaches |
-| 148 | `return-to-earlier-stage.js` | 5.2 KB | lb1 (owner, 2026-12-08): «برگشت به مراحل قبلی» — reception or the lab supervisor sends an order in the making  |
+| 11 | `lab-office-setup.js` | 5.6 KB | const LAB_ST = ['new', 'recv', 'making', 'ready', 'redo', 'done', 'cancel']; |
+| 26 | `order-status-change.js` | 12.7 KB | writes the new status / note of the order and moves the prosthesis case with it |
+| 57 | `departments-and-processes.js` | 10.9 KB | lab workflow inside the lab cartable (departments → processes → steps, workbench, returns, files) |
+| 58 | `order-files.js` | 12.1 KB | const L2_FK = ['scan', 'design', 'photo', 'other', 'ophoto', 'pphoto']; |
+| 59 | `step-order-and-access.js` | 4.3 KB | who is acting in the lab view |
+| 60 | `order-return.js` | 6.2 KB | a return (redo, reopen, renew) with the designer and the person of the step |
+| 61 | `step-work.js` | 12.9 KB | the step itself: accept, finish, note; for the supervisor also assign, reopen, skip |
+| 62 | `supervision-log.js` | 3.8 KB | const ROLE_LBL_S = { staff: 'منشی', doctor: 'پزشک طرح درمان', consultant: 'مشاور', surgery: 'پزشک', lab: 'لابر |
+| 65 | `departments-without-staff.js` | 1.9 KB | lab3: departments without active staff are open to every lab login; clinic scan step closes itself |
+| 67 | `new-order-by-lab.js` | 7.1 KB | the lab's own new order: mandatory fields, box, requester from the center |
+| 68 | `start-order-work.js` | 9.5 KB | async function l2Build(db, l, proc, defs, fromIdx, designer) { |
+| 69 | `lab-prices-and-accounts.js` | 4.4 KB | const l5Units = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (u |
+| 70 | `lab-office-reports.js` | 6.0 KB | async function l5Ledger(db, req) { |
+| 71 | `lab-office-operations.js` | 10.3 KB | the basic operations of the lab office: orders, files, invoices, payments, accounts, price lists, boxes, staff |
+| 72 | `lab-boxes.js` | 2.4 KB | several boxes off at once; a box with work in it stays |
+| 73 | `lab-request-routing.js` | 9.9 KB | boxes, events, processes and accounts under a center; every other operation goes to runLabOfficeOp and leaves  |
+| 74 | `order-edit-and-parts.js` | 8.6 KB | async function l5Edit(db, req, me) { |
+| 75 | `lab-order-lists.js` | 13.6 KB | labList: the lab orders of the page (with the notes for the lab and the paused-prosthesis flag); the lab also  |
+| 76 | `lab-ledger-and-invoices.js` | 12.8 KB | moein rows are made by l6Make |
+| 77 | `orders-and-invoices-operations.js` | 23.0 KB | lab6: orders, moein rows and invoices inside lab5 (null = not an operation of this part). Checked before anyth |
+| 164 | `work-order-sheet.js` | 1.7 KB | work-order sheet: «ایمپلنت» (one option) and «روکش ایمپلنت» Type + material are required and stored as fields |
+| 165 | `department-change.js` | 3.6 KB | department change of an accepted / waiting step |
+| 166 | `lab-centers-and-doctors.js` | 3.0 KB | centers and their doctors |
+| 179 | `clinic-lab-order.js` | 8.9 KB | cleanOrder: the fields a lab order may hold, with the work-order sheet fields implant / ctype / cmat |
+| 180 | `prosthesis-pause-flag.js` | 1.7 KB | m23 (owner, 2026-11-13): lab ↔ prosthesis, four open items of the m22 review: (1) while the prosthesis of a pa |
+| 181 | `department-outsourcing.js` | 5.6 KB | the finished or skipped step comes back from an outside company by itself |
+| 187 | `referral-flow.js` | 9.1 KB | m36 (owner, 2026-11-16): lab flow by referral — a step is done only by the person it was referred to; receptio |
+| 188 | `employee-order-access.js` | 3.2 KB | the work list of a plain lab employee: only his own open orders, without money |
+| 203 | `return-to-earlier-stage.js` | 5.2 KB | lb1 (owner, 2026-12-08): «برگشت به مراحل قبلی» — reception or the lab supervisor sends an order in the making  |
 
 ## plans
 
 | # | file | size | first line |
 |---|---|---|---|
-| 6 | `prescription-template-approval.js` | 2.9 KB | one-time: approve prescription templates so discharge works (doctor reviews later) |
-| 9 | `patient-images-and-documents.js` | 2.1 KB | patient images and documents (radiographs, photos, PDFs) |
-| 12 | `undecided-patient.js` | 6.9 KB | consultant: patient did not decide yet |
-| 13 | `patient-link.js` | 3.1 KB | patient link |
-| 26 | `undecided-accepts-later.js` | 1.8 KB | pa6: an undecided patient who accepts later goes back to the consultant (sign + pay) when the plan was never c |
-| 44 | `online-intake-form.js` | 4.2 KB | ===== p5: online intake, post-op/prescription templates, win-back, attendance, performance, simple accounting  |
-| 45 | `post-op-prescription-templates.js` | 3.3 KB | post-op instructions and prescription templates |
-| 72 | `admission-to-surgery-booking.js` | 10.7 KB | fix7a (owner, 2026-11-04): patient journey, admission → consultant outcome → surgery booking (review rv1 A1–A1 |
-| 92 | `patient-identity.js` | 0.4 KB | id1 (owner, 2026-11-05): patient identity — mobile required at reception («موبایل ندارد» tick allowed), same-n |
-| 93 | `brand-chosen-later.js` | 18.1 KB | pl10 (owner, 2026-11-05): brand chosen later by the patient (reception sets it, terms of the consultant, amoun |
-| 94 | `surgery-only-patients.js` | 1.0 KB | pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) |
-| 99 | `dated-notes.js` | 0.4 KB | nt2: notes with date, writer and recipients — paper-file notes (data.arc.msgs: day + by typed by hand, recipie |
-| 107 | `plan-chosen-at-reception.js` | 5.8 KB | q7 (owner, 2026-11-10): plan chosen by reception on the surgery day («ارجاع به پذیرش جهت نوبت‌دهی»); the other |
-| 108 | `send-without-settlement.js` | 1.9 KB | q9 (owner, 2026-11-10): reception may send a patient to surgery without the financial settlement, «با تأیید مد |
-| 118 | `root-price-group.js` | 1.8 KB | m22 (owner, 2026-11-13): (1) implant «Root» = a fifth price group (rt), default 21,000,000; (2) «تحویل مجدد رو |
-| 138 | `general-dentist-task.js` | 1.9 KB | m50a (owner, 2026-11-18): |
-| 142 | `patient-flow-gaps.js` | 7.8 KB | m53a (owner, 2026-11-18): gaps of the patient flow (audit 2026-11-18-flow-gaps-m52a): |
-| 144 | `patient-sms-number.js` | 1.0 KB | m57a (owner, 2026-11-20): the number the patient texts when they decide to be treated (printed in the PDF of a |
-| 149 | `duplicate-identity-check.js` | 2.9 KB | rcp1 (owner, 2026-12-10): reception admission — a national id or mobile number that is already on another file |
-| 156 | `marketers.js` | 1.3 KB | td1 (owner, 2026-12-14): marketers who refer patients. The manager keeps the list (kv td1mkt, one name per ent |
-| 161 | `all-on-x-brand.js` | 3.7 KB | td2 #3 (owner, 2026-12-17): All on X brand of a plan. The doctor ticks «کره‌ای هم مجاز» in the plan's All on X |
+| 2 | `read-plans.js` | 5.0 KB | const COLS = ['id', 'name', 'nid', 'status', 'jalali', 'total', 'emailStatus', 'emailError', 'emailTo', 'email |
+| 8 | `patient-identity.js` | 4.1 KB | const nidValid = v => String(v \|\| '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\D/g, '').lengt |
+| 16 | `online-intake-form.js` | 4.4 KB | ===== p5: online intake, post-op/prescription templates, win-back, attendance, performance, simple accounting  |
+| 18 | `post-op-prescription-templates.js` | 4.4 KB | one-time: approve prescription templates so discharge works (doctor reviews later) |
+| 22 | `patient-images-and-documents.js` | 2.6 KB | patient images and documents (radiographs, photos, PDFs) |
+| 28 | `undecided-patient.js` | 9.2 KB | consultant: patient did not decide yet |
+| 29 | `patient-link.js` | 2.9 KB | patient link |
+| 56 | `undecided-accepts-later.js` | 1.8 KB | pa6: an undecided patient who accepts later goes back to the consultant (sign + pay) when the plan was never c |
+| 90 | `plan-save-checks.js` | 3.7 KB | a form saved from an older copy: p0 = the values the page loaded into the form, cur = the recorded ones now. A |
+| 91 | `treatment-type-change.js` | 8.0 KB | ponly: prosthesis-only plan confirmed → prosthesis starts at impression, reception books the impression |
+| 92 | `reception-entries.js` | 12.3 KB | c) new course: the new file remembers the old one and the old one lists the new |
+| 93 | `save-plan.js` | 6.8 KB | save: in the order they run: fix6b A4 (refused when the file changed since the form was opened; the answer car |
+| 94 | `confirm-plan.js` | 11.5 KB | confirm: in the order they run: fix7e (a patient who is already in the surgery room gets no surgery booking),  |
+| 157 | `admission-to-surgery-booking.js` | 9.6 KB | fix7a (owner, 2026-11-04): patient journey, admission → consultant outcome → surgery booking (review rv1 A1–A1 |
+| 167 | `brand-chosen-later.js` | 18.7 KB | pl10 (owner, 2026-11-05): brand chosen later by the patient (reception sets it, terms of the consultant, amoun |
+| 172 | `plan-chosen-at-reception.js` | 5.7 KB | q7 (owner, 2026-11-10): plan chosen by reception on the surgery day («ارجاع به پذیرش جهت نوبت‌دهی»); the other |
+| 173 | `send-without-settlement.js` | 1.9 KB | q9 (owner, 2026-11-10): reception may send a patient to surgery without the financial settlement, «با تأیید مد |
+| 194 | `general-dentist-task.js` | 1.6 KB | m50a (owner, 2026-11-18): |
+| 198 | `automatic-patient-follow-ups.js` | 11.9 KB | m53a (owner, 2026-11-18): gaps of the patient flow (audit 2026-11-18-flow-gaps-m52a): |
+| 199 | `close-and-reopen-file.js` | 18.4 KB | m54a (owner, 2026-11-18) — second audit (implant/audits/2026-11-18-full-flow-and-fields.md): |
+| 213 | `marketers.js` | 1.2 KB | td1 (owner, 2026-12-14): marketers who refer patients. The manager keeps the list (kv td1mkt, one name per ent |
+| 220 | `all-on-x-brand.js` | 8.0 KB | td2 #3 (owner, 2026-12-17): All on X brand of a plan. The doctor ticks «کره‌ای هم مجاز» in the plan's All on X |
 
 ## prosthesis
 
 | # | file | size | first line |
 |---|---|---|---|
-| 8 | `stages-and-lab-orders.js` | 3.3 KB | prosthesis stages + lab orders |
-| 29 | `reception-referral.js` | 0.8 KB | pref: reception refers a patient to the prosthesis doctor (today) |
-| 32 | `prosthesis-only-plan.js` | 0.4 KB | ponly: prosthesis-only plan confirmed → prosthesis starts at impression, reception books the impression |
-| 34 | `doctor-session.js` | 20.0 KB | psess: prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order) |
-| 43 | `workflow-and-work-types.js` | 82.1 KB | pros2: prosthesis workflow v2 — work types, test outcomes (تأیید/اصلاح), lab remakes, implant failure, patient |
-| 64 | `prosthesis-path.js` | 3.9 KB | fix6a (owner, 2026-11-04): prosthesis path in the owner's order (impression → lab → resin → lab → resin abutme |
-| 74 | `prosthesis-lab-flow.js` | 11.0 KB | fix7c: prosthesis and lab flow (journey review 2026-11-04: rv3 A1–A9, B1–B4; walker W7–W9; owner R6, R7) ---- |
-| 98 | `intraoral-scans.js` | 0.4 KB | up2: intraoral scans kept in the patient file (lab_file rows with lab='' + plan), listed, attached to a lab or |
-| 106 | `session-step-types.js` | 3.2 KB | pk4 (owner request, 2026-11-09): prosthesis session = the 12 step types of the paper file; teeth (abutment / p |
-| 135 | `temporary-prosthesis.js` | 8.1 KB | m43d (owner, 2026-11-17): temporary prosthesis — PMMA tooth by tooth, Essix and denture by jaw, each with its  |
-| 145 | `continue-treatment-stage.js` | 16.1 KB | m61a (owner, 2026-11-23): prosthesis «ادامه درمان» — a stage for every implant tooth, the next step (→ a booki |
+| 12 | `work-types-and-paths.js` | 3.9 KB | const PROS_ST = ['tmpd', 'tmpx', 'heal', 'impr', 'jig', 'lab', 'rabt', 'frame', 'bite', 'tryin', 'deliv', 'don |
+| 21 | `stages-and-lab-orders.js` | 3.4 KB | prosthesis stages + lab orders |
+| 25 | `prosthesis-patient-list.js` | 3.5 KB | prosMap: abutment / pontic teeth of the prosthesis; no prosthesis case for a patient without surgery |
+| 52 | `partial-implant-failure.js` | 8.8 KB | takes the given teeth out of a failure: the copy that holds them, or null when they are all its teeth |
+| 53 | `stage-action-checks.js` | 9.2 KB | failure of some abutments while the rest of the prosthesis goes on (cont), and the re-implant date months ahea |
+| 66 | `doctor-session.js` | 20.7 KB | prosthesis session by the prosthesis doctor (read-only file + work of this session + lab order). The works are |
+| 85 | `stage-actions.js` | 15.7 KB | // open prosthesis tasks to suspend (pause) or close (failure) |
+| 86 | `visits-closed-by-work.js` | 4.6 KB | the automatic visits (no hour yet) of these tasks whose day has passed: they close with their tasks; a past vi |
+| 87 | `visit-moves-stage.js` | 5.5 KB | // appointment «انجام شد» → prosthesis: impression/delivery/uncover advance; tests and repair visits wait for  |
+| 150 | `missing-and-open-lab-orders.js` | 2.7 KB | prosthesis path: an approved test waits at «لابراتوار» for the next order and the clinic's earlier lab piece i |
+| 159 | `prosthesis-lab-flow.js` | 9.2 KB | prosthesis and lab flow: which lab work an order may be for, at each stage |
+| 171 | `session-step-types.js` | 3.0 KB | prosthesis session: the step types of the paper file; teeth (abutment / pontic), «مجدد» free, cement brand, am |
+| 197 | `impression-hold-until-surgery-ends.js` | 8.5 KB | const M53_MOVED = 'خودکار: بیمار از این مرحله گذشت', M53_PROS = 'خودکار: بیمار به مرحله‌ی پروتز رسید', M53_OLD |
+| 200 | `continue-treatment-stage.js` | 17.4 KB | m61a (owner, 2026-11-23): prosthesis «ادامه درمان» — a stage for every implant tooth, the next step (→ a booki |
 
 ## reports
 
 | # | file | size | first line |
 |---|---|---|---|
-| 14 | `manager-dashboard.js` | 5.6 KB | manager dashboard |
-| 19 | `inventory-reports.js` | 43.6 KB | reports |
-| 20 | `management-reports.js` | 4.6 KB | mgr2: management reports (manager only; counts and sums, no patient names) |
-| 21 | `patients-and-sales.js` | 5.0 KB | patients and sales |
-| 22 | `money-reports.js` | 7.2 KB | money |
-| 23 | `treatment-and-quality.js` | 4.6 KB | treatment and quality |
-| 24 | `appointments-and-staff.js` | 5.1 KB | appointments and staff |
-| 48 | `staff-performance.js` | 1.6 KB | performance per person (from the change log) and per doctor (from plans) |
-| 111 | `finance-period-reports.js` | 10.1 KB | m1 (owner 2026-11-10): one «مالی» page for the manager and the accountant — four reports for a period: receipt |
-| 126 | `doctor-services-report.js` | 20.0 KB | m35 (owner, 2026-11-16): manager «گزارش پزشکان» — one list of every service done in the period, from |
-| 155 | `booking-reports.js` | 6.3 KB | cl15 #2–#5 (owner, 2026-12-12): four manager reports for booking (group «نوبت‌دهی» on the page) ---------- |
+| 30 | `manager-dashboard.js` | 5.6 KB | manager dashboard |
+| 41 | `inventory-report-base.js` | 10.0 KB | reports |
+| 42 | `inventory-stock-reports.js` | 10.4 KB | R2.stock = async (db, C, q) => { |
+| 43 | `inventory-purchase-reports.js` | 12.3 KB | R2.buy = async (db, C, q) => { |
+| 44 | `inventory-use-reports.js` | 16.1 KB | R2.bypat = async (db, C, q) => { |
+| 45 | `management-reports.js` | 4.7 KB | mgr2: management reports (manager only; counts and sums, no patient names) |
+| 46 | `patients-and-sales.js` | 5.1 KB | patients and sales |
+| 47 | `money-reports.js` | 7.6 KB | money |
+| 48 | `treatment-and-quality.js` | 4.9 KB | treatment and quality |
+| 49 | `appointments-and-staff.js` | 7.3 KB | appointments and staff |
+| 99 | `staff-performance.js` | 2.7 KB | the live payments each person recorded (st other than del; a credit transfer is not a payment), on their recei |
+| 175 | `finance-period-reports.js` | 10.6 KB | m1 (owner 2026-11-10): one «مالی» page for the manager and the accountant — four reports for a period: receipt |
+| 177 | `implants-used-report.js` | 4.6 KB | m5 (owner 2026-11-10): «مالی» — implants used in the period: date, patient, file number, tooth, brand, system, |
+| 185 | `doctor-services-report.js` | 20.1 KB | m35 (owner, 2026-11-16): manager «گزارش پزشکان» — one list of every service done in the period, from |
+| 212 | `booking-reports.js` | 6.4 KB | cl15 #2–#5 (owner, 2026-12-12): four manager reports for booking (group «نوبت‌دهی» on the page) ---------- |
 
 ## surgery
 
 | # | file | size | first line |
 |---|---|---|---|
-| 15 | `surgery-day.js` | 23.7 KB | surgery day |
-| 25 | `assistant-per-tooth.js` | 56.6 KB | pa5: assistant per tooth in surgery sessions; implant failure per abutment at uncovering or any prosthesis sta |
-| 39 | `surgery-stop.js` | 36.2 KB | flow4: partial surgery that the patient does not continue |
-| 73 | `discharge-and-follow-ups.js` | 8.0 KB | fix7b: surgery day → discharge → follow-ups → uncovering (journey review 2026-11-04) |
-| 95 | `outstanding-balance.js` | 3.5 KB | ex1: روند — مانده‌ی حساب هنگام «ادامه نمی‌دهد»، دوره‌ی درمان تازه، تعطیلات رسمی، فیکسچر امانی / فیل اولیه (تصم |
-| 113 | `implants-used-report.js` | 4.9 KB | m5 (owner 2026-11-10): «مالی» — implants used in the period: date, patient, file number, tooth, brand, system, |
-| 114 | `pontics.js` | 0.3 KB | m11 (owner, 2026-11-11): pontics on the surgery day are the surgeon's (never split to assistants) and get a «پ |
-| 127 | `discharge-drug-code.js` | 1.0 KB | m35: drug tracking code at discharge (one code for the whole prescription; optional), kept in surg.dis.rxc; ca |
-| 132 | `assistant-correction.js` | 15.4 KB | m42d (owner, 2026-11-17): the surgery assistant may correct a session on the day it was recorded (everything:  |
-| 133 | `manager-session-correction.js` | 6.3 KB | m43b (owner, 2026-11-17): the manager corrects a recorded surgery session on any later day (the assistant only |
-| 136 | `failed-implant-sheet.js` | 0.9 KB | m44a (owner, 2026-11-17): surgery sheet — an implant that failed in the session («فیل اولیه») and the implant  |
-| 137 | `session-suture-and-guide.js` | 0.6 KB | m45a (owner, 2026-11-17): surgery day — (1) the session keeps the suture kind (ses.sut: no / abs / non); (2) a |
-| 141 | `cash-discount-after-surgery.js` | 4.2 KB | m52a (owner, 2026-11-18): after the surgery day the cash discount is only on the surgery part. |
-| 143 | `flow-audit-fixes.js` | 29.6 KB | m54a (owner, 2026-11-18) — second audit (implant/audits/2026-11-18-full-flow-and-fields.md): |
-| 159 | `healing-deposit.js` | 4.4 KB | td1 #16 (owner, 2026-12-14): healing abutments of «فقط پایه ایمپلنت» patients (h.iOnly) are charged as a refun |
+| 31 | `send-to-surgery.js` | 3.9 KB | sends a patient to the surgery cartable and remembers where he came from (surg.fx7back). Each part reads the r |
+| 32 | `session-record-and-cost.js` | 13.8 KB | surgery day |
+| 33 | `implant-uncovery.js` | 5.9 KB | audit2 #1: the uncover fee (pay.unc per implant unit, m11 on the page: sections imp / aox / ovd) of the units  |
+| 34 | `implants-failed-in-session.js` | 4.9 KB | audit2 #20: the implants removed on a surgery day («فیل اولیه — برداشته شد») and not placed again in a later s |
+| 50 | `assistant-per-tooth.js` | 1.8 KB | pa5: assistant per tooth in surgery sessions; implant failure per abutment at uncovering or any prosthesis sta |
+| 51 | `save-surgery-session.js` | 11.1 KB | saves a surgery session: tidies the session that was sent, checks the fixtures and remembers the state before, |
+| 78 | `surgery-stop.js` | 7.0 KB | flow4: partial surgery that the patient does not continue |
+| 116 | `healing-deposit.js` | 16.4 KB | const TD2_HL = () => typeof TD1_HL !== 'undefined' ? TD1_HL : 'هیلینگ امانی'; /* the healing deposit (surgery/ |
+| 135 | `session-save-snapshot.js` | 1.6 KB | surgery login: the patient before a session is saved or corrected, for the same-day correction (surg_snap, kep |
+| 148 | `surgery-day-cancel.js` | 3.7 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from; today's surgery appointme |
+| 158 | `follow-ups-after-session.js` | 10.7 KB | fix7b: surgery day → discharge → follow-ups → uncovering (journey review 2026-11-04) |
+| 168 | `surgery-stop-balance.js` | 2.1 KB | ex1: روند — مانده‌ی حساب هنگام «ادامه نمی‌دهد»، دوره‌ی درمان تازه، تعطیلات رسمی، فیکسچر امانی / فیل اولیه (تصم |
+| 186 | `discharge-after-surgery.js` | 6.6 KB | B6: discharge says why it is refused |
+| 190 | `assistant-correction.js` | 23.1 KB | m42d (owner, 2026-11-17): the surgery assistant may correct a session on the day it was recorded (everything:  |
+| 191 | `manager-session-correction.js` | 10.4 KB | m43b (owner, 2026-11-17): the manager corrects a recorded surgery session on any later day (the assistant only |
+| 217 | `uncovery-share-records.js` | 2.2 KB | td4 review: the uncovery-share record — ONE per base and life (plan, tooth, life = the time of the visit sessi |
 

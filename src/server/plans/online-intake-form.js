@@ -1,6 +1,9 @@
 /* ===== p5: online intake, post-op/prescription templates, win-back, attendance, performance, simple accounting ===== */
-const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
-const tehStart = day => new Date(day + 'T00:00:00+03:30').toISOString();
+/* ---- fix5: separate counter for the public intake form ---- */
+const ikKey = ip => 'failik:' + ipKey(ip) + ':' + Math.floor(Date.now() / 9e5);
+async function ikChk(db, ip) { return (Number(await kvGet(db, ikKey(ip))) || 0) >= 20; }
+async function ikAdd(db, ip) { await db.prepare(`INSERT INTO kv (k, v, t) VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1, t = excluded.t`).bind(ikKey(ip), Date.now()).run(); }
+
 /* -- online intake form (public page /f#token) -- */
 async function intakeNew(db, req) {
   const tok = hex(18), now = nowIso();

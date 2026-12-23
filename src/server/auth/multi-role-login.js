@@ -1,3 +1,8 @@
+/* ping tells the page which roles this person holds */
+function addLoginRoles(req, r) {
+  if (req.action === 'ping' && r && r.ok && req._user && Array.isArray(req._user.roles)) { r.roles = req._user.roles; r.uid = req._user.id; }
+}
+
 /* ---------- m42 (owner, 2026-11-17): clinic staff accounts — one person may hold several roles with one password and picks the cartable after login
    (request field «as»); the manager may switch off the shared password of a cartable (never the manager's own). Roles: the eight existing ones. ---------- */
 const M42_SHARED = ['staff', 'doctor', 'consultant', 'surgery', 'lab', 'inventory'];
@@ -21,5 +26,3 @@ async function m42Shared(db, req) { await m42Init(db); const off = await m42Off(
     if (turnOff) off[role] = { at: nowIso(), by: tcut(req.by, 60) }; else delete off[role];
     await kvSet(db, 'pwoff', JSON.stringify(off)).run(); PW_CACHE.clear(); req.st = role; req.note = turnOff ? 'رمز مشترک خاموش شد' : 'رمز مشترک روشن شد'; }
   return { ok: true, roles: M42_SHARED, off: Object.fromEntries(M42_SHARED.map(r => [r, off[r] ? 1 : 0])), count: cnt }; }
-
-

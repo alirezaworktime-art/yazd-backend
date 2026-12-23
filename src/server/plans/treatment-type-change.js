@@ -1,3 +1,23 @@
+/* ---------- ponly: prosthesis-only plan confirmed → prosthesis starts at impression, reception books the impression ---------- */
+function l4PrType(d) { const s = (d && d.s) || {}; const on = k => { const v = s[k]; return v && typeof v === 'object' && ((Array.isArray(v.sel) && v.sel.length) || (v.sel && typeof v.sel === 'object' && Object.keys(v.sel).length) || Number(v.cnt) > 0); }; return on('aox') ? 'aox' : on('ovd') ? 'ovd' : 'fix'; }
+
+/* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
+/* the new amounts of a type change go into the plan data; returns the new total */
+async function typeChangeInto(db, o, d, tc, now, req, role) {
+  const ev = await j1EvOf(db, o.id, d); j1Step(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
+  d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; return tc.total; }
+const typeChangeBy = (req, role) => tcut((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
+async function typeChangeDone(db, id, d, tc, now, role) {
+  await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', tcut(tc.detail, 300)).run();
+  if (tc.toIOnly) await pl11Clean(db, id); }
+
+/* ---- pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) and «فقط اوردنچر» ---- */
+const pl11IO = o => { try { return !!(((parse(o && o.data, {}) || {}).h || {}).iOnly); } catch (e) { return false; } };
+async function pl11Clean(db, id) {
+  if (!id) return; const o = await getRow(db, String(id)); if (!o || !pl11IO(o)) return;
+  await db.batch([db.prepare('UPDATE plans SET pros=NULL WHERE id=? AND pros IS NOT NULL').bind(o.id), closeTasks(db, o.id, ['impr', 'labready', 'pcall', 'pweek', 'pfail'], 'فقط ایمپلنت — پروتز جای دیگر'), bump(db)]);
+}
+
 /* ---- treatment type after the waiting stage (owner, 2026-12-20): reception, the consultant or the manager may change «فقط پروتز / فقط پایه
    ایمپلنت / فقط اوردنچر» at any stage. Only «فقط پایه» changes money: the prosthesis part leaves the plan (total less the stored prosthesis part)
    or comes back (the page prices the prosthesis part; it is added to the stored total);
