@@ -138,23 +138,22 @@ function cleanPatient(p) { p = p || {}; return { name: tcut(p.name, 200), nid: t
 /* perf1: FNV-1a hash of a role's queue */
 const qHash = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + t.length.toString(36); };
 /* queue: one definition = base + the old layers fix7a (plans/064: tick first, R8 note last), fix6a (prosthesis/056: «سفارش لاب ثبت نشده»)
-   and fix6b (finance/057 A4: version tag _v), applied in their old order. The «same» answers skip every added part after the tick, as before. */
-async function queue(db, ver, role, qh) {
+   and fix6b (finance/057 A4: version tag _v), applied in their old order. The «same» answer skips every added part after the tick, as before.
+   The version carries the Tehran day: the lists are the day's, so the first poll after midnight is never «same». */
+async function queue(db, ver, role) {
   try { await fx7aTick(db); } catch (e) { console.error('fx7a tick', e && e.message); } /* fix7a */
   try { await a2ReconfFill(db); } catch (e) { console.error('a2 reconf', e && e.message); } /* audit2 #33 */
-  const v = (await kvGet(db, 'qver')) || '0', sv = (await kvGet(db, 'sver')) || '0';
+  const td = tehranDay(), v = ((await kvGet(db, 'qver')) || '0') + '.' + td, sv = (await kvGet(db, 'sver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v, sv };
-  const td = tehranDay(), ck = role + '|' + v + '|' + td, hit = Q_CACHE.get(ck);
+  const ck = role + '|' + v, hit = Q_CACHE.get(ck);
   let r;
-  if (hit && Date.now() - hit.t < 20000) { if (qh && hit.r.qh === qh) return { ok: true, same: true, ver: v, sv, qh }; r = hit.r; }
+  if (hit && Date.now() - hit.t < 20000) r = hit.r;
   else {
     const r0 = await queue0(db, v, sv, role, td);
     if (role === 'staff' || role === 'surgery') { try { r0.pref = await l3Prefs(db, td); } catch (e) { r0.pref = []; } }
     if (role === 'staff') { try { r0.psess = await l5Today(db, td); } catch (e) { r0.psess = []; } }
-    r0.qh = qHash(JSON.stringify(r0)); /* perf1 */
     if (Q_CACHE.size > 30) Q_CACHE.clear();
     Q_CACHE.set(ck, { t: Date.now(), r: r0 });
-    if (qh && r0.qh === qh) return { ok: true, same: true, ver: v, sv, qh };
     r = r0;
   }
   /* fix6a: prosthesis at «لابراتوار» with no lab order (surgery: without phone) */
@@ -167,6 +166,14 @@ async function queue(db, ver, role, qh) {
         const m = {}; b.results.forEach(x => m[x.id] = (x.n || '') + (x.w ? ' (' + x.w + ')' : '')); r.items.forEach(x => { if (m[x.id]) x.back = m[x.id]; else delete x.back; }); } }
   } catch (e) { console.error('fx7a back', e && e.message); }
   return r;
+}
+/* perf1: the version moves with every write in the clinic. When nothing this role is shown changed, the page gets the short «same» answer with the new
+   version instead of all its rows. Called on the finished answer (after fx4Post), so the hash covers everything the page shows, and the day.
+   req.qhash = the hash of what the page shows; a page from before this sends qh (it does not take the new version over) and gets the full answer. */
+function queueReply(r, qhash) {
+  if (!r || r.ok === false || r.same) return r;
+  const qh = qHash(JSON.stringify(Object.assign({}, r, { ver: String(r.ver).split('.')[1], sv: '' })));
+  return qhash && qhash === qh ? { ok: true, same: true, ver: r.ver, sv: r.sv, qh } : Object.assign({}, r, { qh });
 }
 const Q_CACHE = new Map(), S_CACHE = { t: 0, r: null };
 async function queue0__0(db, v, sv, role, td) {
