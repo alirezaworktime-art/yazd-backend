@@ -18,8 +18,8 @@ async function td1Reshare(db, req, role) {
       const auto = ex.find(v => v.by === 'خودکار'), pe = (await db.prepare("SELECT id FROM fin_payee WHERE active=1 AND kind='clinic'").all()).results, cl = pe.length ? pe[0].id : '';
       const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl })));
       /* td2 #8: an automatic invoice of surgery services of a plan with the cash discount, recorded without it, is a change too */
-      const CK = await clinicIncomeKeys(db, id), cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && !td2HlLine(l, CK) && Number(l.amt) > 0) && await td2CdPlan(db, id));
-      if (auto && key(parse(auto.lines, [])) === want && !cdMiss) { out.same++; continue; }
+      const CK = await clinicIncomeKeys(db, id), cdOff = !!(auto && td2CdA(auto) > 0 && !(await td2CdPlan(db, id))) /* the discount was taken off since */, cdMiss = !!(auto && !auto.cd && (parse(auto.lines, []) || []).some(l => l && l.cat === 's' && !td2HlLine(l, CK) && Number(l.amt) > 0) && await td2CdPlan(db, id));
+      if (auto && key(parse(auto.lines, [])) === want && !cdMiss && !cdOff) { out.same++; continue; }
       out.change++; if (!run) continue;
       try { await xlAuto(db, id, day, by, false, null, true); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
   if (run && out.done) try { await db.batch([kvSet(db, 'td1reshare', JSON.stringify({ at: nowIso(), by, done: out.done, human: out.human }))]); FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }

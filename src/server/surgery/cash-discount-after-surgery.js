@@ -21,11 +21,33 @@ async function fitSurgeryDiscount(db, o, sg) {
   const amt = m52Rnd((await surgeryDiscountBase(db, o, parse(o.data, {}) || {}, sg)).base * (Number(c.pct) > 0 ? Number(c.pct) : 5) / 100); if (amt >= was) return null;
   sg.waived = Math.max(0, (Number(sg.waived) || 0) - (was - amt)); sg.m52d = Object.assign({}, c, { amt, was: Math.max(was, Number(c.was) || 0) }); return { was, amt };
 }
-/* surgSave: the patient goes on with the surgery after a stop — the amount given (given after the stop: the plan's) is back */
+/* surgSave: the patient goes on with the surgery after a stop — the amount given (given after the stop: the plan's) is back → true */
 function unfitSurgeryDiscount(sg) {
-  const c = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null, was = c ? Number(c.was) || 0 : 0; if (!(was > 0)) return;
-  sg.waived = Math.max(0, (Number(sg.waived) || 0) + was - (Number(c.amt) || 0)); sg.m52d = Object.assign({}, c, { amt: was }); delete sg.m52d.was;
+  const c = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null, was = c ? Number(c.was) || 0 : 0; if (!(was > 0)) return false;
+  sg.waived = Math.max(0, (Number(sg.waived) || 0) + was - (Number(c.amt) || 0)); sg.m52d = Object.assign({}, c, { amt: was }); delete sg.m52d.was; return true;
 }
+/* the discount was given, taken off or changed: the automatic invoices of the surgery days get their part of it (a negative row; every line, price, share
+   and other discount stays as recorded), in the order of the days. An invoice of the closed period or one made by hand is not changed: → the warning, with an event */
+async function cashDiscountInvoice(db, id) {
+  const cl = new Set((await db.prepare("SELECT id FROM fin_payee WHERE kind='clinic'").all()).results.map(p => p.id)), bare = l => l.xfee === undefined && !l.sp && (!l.payee || cl.has(l.payee)); /* a clinic row without a share */
+  for (let i = 0; i < 3; i++) { const v = await db.prepare("SELECT * FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'").bind(id).first(); if (!v) return;
+    const lines = (parse(v.lines, []) || []).map(l => Object.assign({}, l, { amtFix: l.amt, feeFix: bare(l) ? undefined : l.xfee !== undefined ? l.xfee : l.fee }));
+    const r = await finInvSave(db, { by: 'خودکار', _cdOnly: 1, inv: { id: v.id, at: v.at, day: v.day, plan: v.plan, lines, discC: Math.max(0, (Number(v.discC) || 0) - td2CdA(v)), discD: v.discD, parts: v.parts, pays: [], note: v.note, pfile: v.pfile, nid: v.nid, phone: v.phone } }, 'accountant');
+    if (r.again) continue; if (!r.ok) console.error('cash discount invoice', v.plan, v.day, r.error); else if (v.wkw) await db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(v.wkw, v.id).run(); /* its lasting warnings stay */ return; } }
+async function cashDiscountInvoices(db, id, by, role) { let warn = '';
+  try { await finInit(db); await xl3Init(db); await m1Init(db); const CK = await clinicIncomeKeys(db, id);
+    const base = v => (parse(v.lines, []) || []).filter(l => l && l.cat === 's' && !td2HlLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0);
+    const rows = async () => (await db.prepare("SELECT id, day, by, lines, cd FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(id).all()).results.filter(v => td2CdA(v) > 0 || base(v) > 0);
+    const lock = (await finSet(db)).lockDay || '', shut = v => !!lock && v.day <= lock;
+    for (const v of await rows()) if (v.by === 'خودکار' && !shut(v)) await cashDiscountInvoice(db, v.id);
+    FIN_FP = ''; FIN_SYNC_AT = 0;
+    const V = await rows(), P = await td2CdPlan(db, id), K = V.filter(v => shut(v) || v.by !== 'خودکار'), held = V.reduce((a, v) => a + td2CdA(v), 0);
+    const gap = P && P.cap !== null ? Math.max(0, Math.min(P.cap - held, m52Rnd(K.filter(v => !v.cd).reduce((a, v) => a + base(v), 0) * P.pct / 100))) : 0, over = Math.max(0, held - (P ? P.cap === null ? held : P.cap : 0));
+    if (K.length && (gap || over)) { const why = [K.some(shut) ? 'دوره‌ی بسته‌ی حسابداری' : '', K.some(v => !shut(v)) ? 'صورتحساب دستی' : ''].filter(Boolean).join(' و ');
+      warn = ux2N(gap || over) + ' تومان تخفیف نقدی ' + (gap ? 'در صورتحساب و دفتر نیامد' : 'در صورتحساب و دفتر ماند') + ' (' + why + ')؛ به حسابدار خبر بدهید.';
+      await db.batch([fx7Ev(db, id, 'm52SurgDisc', 'تخفیف نقدی پارت جراحی با صورتحساب یکی نیست', warn, by, role), bump(db)]); }
+  } catch (e) { console.error('cash discount invoices', e && e.message); }
+  return warn; }
 async function m52SurgDisc(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -51,7 +73,8 @@ async function m52SurgDisc(db, req, role) {
   } else { a = Number(cur.amt) || 0; sg.waived = Math.max(0, (Number(sg.waived) || 0) - a); delete sg.m52d; sg.waiveNote = String(sg.waiveNote || '').replace(M52_NOTE, '').replace(/^ · /, ''); }
   await db.batch([db.prepare('UPDATE plans SET surg=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm52SurgDisc', 'fin', op === 'on' ? 'تخفیف نقدی پارت جراحی' : 'برداشتن تخفیف نقدی پارت جراحی', tcut((op === 'on' ? pct + '٪ از پارت جراحی ' + S + ' = ' : 'برگشت ') + a + ' تومان', 300)), bump(db)]);
-  return { ok: true, on: op === 'on' ? 1 : 0, amt: a };
+  const warn = await cashDiscountInvoices(db, o.id, who, role);
+  return Object.assign({ ok: true, on: op === 'on' ? 1 : 0, amt: a }, warn ? { warn } : {});
 }
 STAFF_ACTIONS.m52SurgDisc = 1; AUDIT_SKIP.m52SurgDisc = 1; FX4_SGM.push('m52d');
 

@@ -56,10 +56,11 @@ async function m43bFix(db, req, role) {
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
   ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg),
     fx7Ev(db, o.id, 'surgFix', 'جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' (' + by + ') اصلاح شد', [moved ? 'انبار: ' + moved + ' قلم جابه‌جا شد' : 'انبار بدون تغییر', was !== actual ? 'هزینه‌ی جراحی از ' + was + ' به ' + actual + ' تومان' : ''].filter(Boolean).join(' · '), by, role), bump(db));
+  const day = tehranDay(old.at), shut = await dayClosed(db, day) ? await dayWorkValue(db, o.id, day).catch(e => console.error('closed day value', e && e.message)) : null; /* the works of a closed day before the correction */
   await db.batch(ops);
   let out = { ok: true, n, settle, moved };
   try { if (settle === 'pending') { const x = await fx7NetPlan(db, o.id, by, MG ? 'manager' : role); if (x && x.used) { out.settle = x.settle; out.fx7net = x.used; } } } catch (e) { console.error('m43b net', e && e.message); }
-  try { await xlAuto(db, o.id, tehranDay(old.at), by); } catch (e) { console.error('m43b xl', e && e.message); }
+  try { if (shut) { const w = await closedDayWarning(db, o.id, day, shut, n, by, role); if (w) out.warn = w; } else await xlAuto(db, o.id, day, by, false, null, false, { oth: wkSK(old) }); } catch (e) { console.error('m43b xl', e && e.message); }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;

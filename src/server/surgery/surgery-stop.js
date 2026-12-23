@@ -9,7 +9,7 @@ async function surgStop(db, req) {
     if (owe > 0) { if (!ex1Valid(req.ex1)) return { ok: false, error: 'EX1|' + owe + '|' + (o1.name || '') }; req._ex1owe = owe; } }
   /* fix7b A3 */
   const id = String(req.id || ''), o7 = await getRow(db, id), stash = o7 && o7.queue === 'surgpart' ? await fx7bStash(db, o7) : null;
-  let r; try {
+  let r, cdFit = null; try {
     /* flow4 (the base) */
     base: {
       const o = await getRow(db, req.id); if (!o) { r = { ok: false, error: 'این بیمار پیدا نشد.' }; break base; }
@@ -18,7 +18,7 @@ async function surgStop(db, req) {
       const fin0 = String(sg.finishedAt || ''); /* audit2 review: only this run's sessions count for sgRemoved */
       sg.finished = true; sg.finishedAt = now; sg.stopped = { at: now, by, note: tcut(req.note, 300) || 'بیمار جلسه‌های بعد را ادامه نداد' };
       const ac = Number(sg.actual), pl = Number(sg.planned); sg.diff = (Number.isFinite(ac) ? ac : 0) - (Number.isFinite(pl) ? pl : 0);
-      const cd = await fitSurgeryDiscount(db, o, sg); /* «نقد جراحی با تخفیف» given before the stop: of the work done */
+      const cd = cdFit = await fitSurgeryDiscount(db, o, sg); /* «نقد جراحی با تخفیف» given before the stop: of the work done */
       const nd = sg.diff - (Number(sg.settledDiff) || 0), settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : '');
       const ops = [db.prepare(`UPDATE plans SET surg=?, queue='surgdone', settle=?, updatedAt=? WHERE id=? AND queue='surgpart'`).bind(JSON.stringify(sg), settle, now, o.id), closeTasks(db, o.id, ['book'], 'بیمار ادامه نداد'),
         db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay()), bump(db)];
@@ -51,6 +51,7 @@ async function surgStop(db, req) {
   try { if (r && r.ok && req && req.id) await m53Release(db, String(req.id)); } catch (e) { console.error('m53a stop', e && e.message); }
   /* an All on X «لانگ» is charged whole: what its placed bases did not bill goes on today's automatic invoice */
   if (r && r.ok) try { const S = ((parse((await getRow(db, id)).surg, {}) || {}).sessions || []); if (S.some(x => td2On((((x && x.s) || {}).aox || {}).isel).includes('t:long'))) await xlAuto(db, id, tehranDay(), req.by); } catch (e) { console.error('long stop', e && e.message); }
+  if (r && r.ok && cdFit) { const w = await cashDiscountInvoices(db, id, tcut(req.by, 60), req._role || ''); if (w) r.warn = w; }
   return r;
 }
 /* ===== hist: recorded patient history (events) + full undo ===== */

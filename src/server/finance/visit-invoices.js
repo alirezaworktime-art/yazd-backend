@@ -747,6 +747,27 @@ async function finSuggest0(db, req) { const r = await finSuggest0__0.apply(this,
         r.lines.push({ svc: x0 ? x0.id : '', name: x0 ? x0.name : nm, qty: q, price: x.u ? amt : amt / q, tp: 1 /* the amount typed on the surgery day, priced like a plan tariff */, payee: who ? who.id : '',
           why: 'سایر خدمات: ' + tcut(t, 60) + (q !== n ? ' (' + n + ' عدد)' : '') + (Array.isArray(xx.teeth) && xx.teeth.length ? ' (' + xx.teeth.slice(0, 16).join('، ') + ')' : ''), wkb: sk + '.o' + i, wkp: normN(xx.doc || ses.by || ''), wkc: normN(nm) }); }); }
   } catch (e) { console.error('td2 oth', e && e.message); } return r; }
+/* a day inside the closed accounting period (finSet.lockDay) */
+const dayClosed = async (db, day) => { const l = (await finSet(db)).lockDay || ''; return !!l && day <= l; };
+/* the works of a patient's day as the automatic invoice would bill them: t = their amount (a recorded unit at its recorded amount), f = {doctor: share} */
+async function dayWorkValue(db, plan, day) { await finInit(db); await xl3Init(db); await m1Init(db);
+  const sug = await finSuggest(db, { id: plan, day }), LG = await wkuGet(db, plan, day), o = await getRow(db, plan), RD = pk2Redo(parse(o && o.surg, {}) || {}, day), r = { t: 0, f: {} };
+  const [sv, fe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]), P = {}, F = {}; sv.results.forEach(x => { P[x.id] = Number(x.price) || 0; }); fe.results.forEach(x => { F[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
+  for (const l of (sug && sug.lines) || []) { const q = Number(l.qty) || 0, who = String(l.sp || l.payee || ''), rd = (/#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')) || [])[1]; if (!(q > 0)) continue;
+    const pr = rd && RD[rd] ? Number(RD[rd].rp) || 0 : l.price !== undefined && l.price !== null && l.price !== '' ? Number(l.price) || 0 : P[l.svc] || 0, typed = /\.o\d+$/.test(String(l.wk || '')) || !!rd;
+    const R = Object.values(LG[l.wk] || {}).filter(u => Number(u.n) >= 1 && u.svc === l.svc);
+    for (let i = 0; i < q; i++) { const u = R[i], n = Math.min(1, q - i); if (!l.shOnly) r.t += (u && !typed ? Number(u.amt) || 0 : pr) * n;
+      if (!l.fee0 && !rd && who) r.f[who] = (r.f[who] || 0) + (u && String(u.sp || u.payee || '') === who ? Number(u.fee) || 0 : F[l.svc + '|' + who] || 0) * n; } }
+  r.t = Math.round(r.t); return r; }
+/* a surgery session corrected inside the closed period: its invoice and books stay as they are — the person is told and an event is written.
+   was: dayWorkValue before the correction. Returns the warning, '' when nothing billed changed */
+async function closedDayWarning(db, plan, day, was, n, by, role) {
+  const now = await dayWorkValue(db, plan, day), d = now.t - was.t, N = {}; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; });
+  const W = [...new Set(Object.keys(was.f).concat(Object.keys(now.f)))].filter(k => N[k] && Math.round(now.f[k] || 0) !== Math.round(was.f[k] || 0)); if (!d && !W.length) return '';
+  const say = fig => 'این جلسه (' + ux2J(day) + ') در دوره‌ی بسته‌ی حسابداری است: صورتحساب و دفتر آن روز عوض نشد.' + (d ? ' این اصلاح ' + ux2N(Math.abs(d)) + ' تومان ' + (d > 0 ? 'به مبلغ کارهای جلسه اضافه' : 'از مبلغ کارهای جلسه کم') + ' کرد که در حسابداری نیامد.' : '')
+    + (W.length ? ' سهم پزشک هم عوض نشد: ' + W.map(k => { const x = Math.round((now.f[k] || 0) - (was.f[k] || 0)); return N[k] + (fig ? ' ' + ux2N(Math.abs(x)) + ' تومان ' + (x > 0 ? 'کمتر' : 'بیشتر') + ' از کار ثبت‌شده' : ''); }).join('، ') + '.' : '') + ' به حسابدار خبر بدهید.';
+  await db.batch([fx7Ev(db, plan, 'surgFix', 'اصلاح جلسه‌ی ' + n + ' در دوره‌ی بسته: صورتحساب و دفتر عوض نشد', say(false), by, role), bump(db)]);
+  return say(role === 'manager'); /* the shares themselves only for the manager */ }
 async function finInvCalc(db, x) {
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
   const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
@@ -792,7 +813,7 @@ async function finInvSave(db, req, role) {
     x.lines.forEach(l => { const m = /#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')); if (m && R[m[1]] && (l.price === '' || l.price === undefined)) { l.price = R[m[1]].rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
-    const o = await getRow(db, x.plan), d = o ? (parse(o.data, {}) || {}) : {}; const g = o ? pk1Gd(d) : null, sg = o ? pk1Sgd(d) : null;
+    const o = await getRow(db, x.plan), d = o ? (parse(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? pk1Gd(d) : null, sg = o ? pk1Sgd(d) : null;
     if (sg && Array.isArray(x.lines)) { const sid = await pk1SgdSvc(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
     if (g) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
       await m1Init(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT>0)`).bind(x.plan, '%' + PK1_TAG + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
@@ -807,10 +828,11 @@ async function finInvSave(db, req, role) {
      invoice — part of its clinic discount (doctor shares untouched), so the invoices add up to what the patient paid. Taken of the surgery services of the
      invoice (less the consultant's global discount on it), cumulative over the plan's live invoices: all invoices together hold the page's rounded
      discount of all their surgery amounts (one plan, one rounding); xlAuto passes the clinic discount without the invoice's old cash discount. A recorded
-     automatic invoice without it gets it only from the manager's rebuild (_cdRe); a new one, or one that holds it, always. */
+     automatic invoice without it gets it only from the manager's rebuild or when the discount is given or changed (_cdOnly, cashDiscountInvoices); a new one, or one that holds it, always. */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) { await m1Init(db);
-    const o0 = x.id ? await db.prepare('SELECT cd FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
-    if (!o0 || o0.cd || req._cdRe) { const P = await td2CdPlan(db, x.plan);
+    const o0 = x.id ? await db.prepare('SELECT cd, gdT FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
+    if (req._cdOnly && o0) x.gdT = o0.gdT; /* only the cash discount changes: the consultant's global discount stays as recorded */
+    if (!o0 || o0.cd || req._cdRe || req._cdOnly) { const P = await td2CdPlan(db, x.plan);
       x.note = String(x.note || '').replace(TD2_CDRE, '').trim();
       if (P) { const c = await finInvCalc(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
         const sb = c.lines.filter(l => l.cat === 's' && !td2HlLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
@@ -933,6 +955,7 @@ async function finInvSave(db, req, role) {
   if (old && old.st === 'void') return { ok: false, error: 'این صورتحساب باطل شده است.' };
   if (old && set.lockDay && old.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
   if (old && (role === 'staff' || role === 'consultant') && old.by !== 'خودکار') return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
+  if (old && req._cdOnly && String(x.at) !== String(old.at || '')) return { ok: false, again: 1, error: 'saved meanwhile' }; /* cashDiscountInvoices reads it again */
   /* x.at: when the invoice the form was opened from was saved; saved again since then by another form → refused, so that change is not erased */
   if (old && req.by !== 'خودکار' && x.at && String(x.at) !== String(old.at || '') && !(x.sendId && old.sid === tcut(x.sendId, 60))) return { ok: false, error: 'این صورتحساب بعد از باز شدن فرم عوض شده است؛ فرم را ببندید و دوباره باز کنید. چیزی ثبت نشد.' };
   const party = partyOfPlan(plan), id = old ? old.id : (tcut(x.sendId, 60) || uuid());
