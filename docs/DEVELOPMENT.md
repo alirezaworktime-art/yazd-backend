@@ -14,8 +14,8 @@ The three repos must sit side by side (the scripts look for `../yazd-frontend` a
 
 ## Change something
 - Page: edit the file under `yazd-frontend/src/` (see its `docs/STRUCTURE.md`), run `node tools/build.mjs` there, restart `npm run dev`, reload. Never edit the generated root pages.
-- API: edit the file under `src/server/<feature>/` (see `docs/SERVER-STRUCTURE.md`); a new file goes into `src/server/order.json` at the place it must run. A new action: write the function, add it to the role maps where they are defined (`STAFF_ACTIONS` … in `core/roles-and-allowed-actions.js`) and hook it into `arc6Route`
-  (see the newest files in `src/server/` for many examples).
+- API: edit the file under `src/server/<feature>/` (see `docs/SERVER-STRUCTURE.md`); a new file goes into `src/server/order.json` at the place it must run. A new action: write the function, add its name to the table of every role that may call it (`STAFF_ACTIONS` … in `core/roles-and-allowed-actions.js`, one literal per role)
+  and a `case` in `core/request-dispatch.js` — or, when it has its own access rule, an `if` in `routeFileAction` (`core/file-action-routing.js`).
 - Tables: `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE … ADD COLUMN` inside the server (no migration tool); keep it idempotent.
 - Text is Persian; numbers to the user in Persian digits (`fa`, `faD`); dates Jalali (`jalali`, `jt`, `jd`).
 

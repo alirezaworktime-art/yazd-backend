@@ -21,9 +21,10 @@ and on the Iran server, where `ops/iran-server/server.mjs` provides a D1-compati
 
 ## API
 - One endpoint, JSON body `{ action, password | (user, pw), …fields }`, answer `{ ok, … }` or `{ ok: false, error }` (Persian message).
-- Role from the password (`kv pw:<role>`, `PW_HASH`) or a personal user (`users`). Allowed actions per role: `*_ACTIONS` maps → `docs/API-ACTIONS.md`.
-- Request routing grew by wrapping: each feature keeps the previous function and replaces it (`const _x = f; f = async function () { … return _x.apply(this, arguments) }`).
-  `arc6Route` is the router new actions hook into. Read a function from the **last** wrapper up.
+- Role from the password (`kv pw:<role>`, `PW_HASH`) or a personal user (`users`). Allowed actions per role: the `*_ACTIONS` tables of `core/roles-and-allowed-actions.js` → `docs/API-ACTIONS.md`.
+- Path of a request: `handleRequest` (`core/request-handling.js`: before and after every action) → `answerRequest` (`core/request-dispatch.js`: login, role tables,
+  payment gate, the `switch` of the actions). Actions with their own access rules are answered first in `routeEarlyActions` / `routeFileAction` (`core/file-action-routing.js`).
+  Every function is defined once; there are no wrappers (`node tools/redef.mjs . --max 0`).
 - Idempotency: write actions take a `sendId`; the first reply is kept in `kv` and returned again for a repeated `sendId`.
 - Audit: `audit` table (user, role, action, ip), `events` (per patient timeline, undo).
 

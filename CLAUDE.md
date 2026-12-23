@@ -20,9 +20,12 @@
 - اگر افزونه‌ی cc-plugin-privacy خواندن کد را رد کرد، دورش نزن و همان موقع به مالک بگو.
 
 ## ساختار و نام‌گذاری
-- پوشه‌ها: اول نوع فایل (سرور `src/server/`؛ صفحه `src/app/scripts|styles|markup/`)، بعد بخش کاری (appointments، archive = پرونده‌های کاغذی، auth، consultant، core، finance، inventory، lab، manager، pdf، plan(s)، prosthesis، reception، reports، surgery، ui).
+- پوشه‌ها: اول نوع فایل (سرور `src/server/`؛ صفحه `src/app/scripts|styles|markup/`)، بعد بخش کاری. سرور ۱۲ پوشه دارد: appointments، archive (پرونده‌های کاغذی، شماره‌ی پرونده، یادداشت‌های بیمار، حذف کامل با سطل ۳۰ روزه)، auth، core، finance، history (سابقه‌ی بیمار، گزارش تغییرها، برگرداندن)، inventory، lab، plans، prosthesis، reports، surgery.
 - نام فایل: انگلیسی، kebab-case، ۲ تا ۵ کلمه که بگوید فایل چه می‌کند؛ بدون شماره‌ی تیکت (m50a، td2…) و بدون عدد ترتیب. ترتیب اجرا فقط در `src/server/order.json` و `src/app/page.json` است.
 - نام تابع: camelCase انگلیسی که کار تابع را بگوید (فعل اول برای کارها: renderLabOrders، saveChequeRow)؛ بدون شماره‌ی تیکت. تست: `tests/<بخش>/<چه-چیزی-را-می‌آزماید>/<نام>.test.mjs` (تست مرورگر `.ui.test.mjs`).
+- خط اول هر فایل سرور یک جمله‌ی انگلیسی است که می‌گوید فایل چه می‌کند (`docs/SERVER-STRUCTURE.md` همان را چاپ می‌کند). بعد از فایل تازه، جابه‌جایی یا تغییر نام: `node tools/structure-server.mjs`.
+- کار (action) تازه در سرور: ۱) تابع در فایل بخش خودش؛ ۲) نام کار در جدول هر نقشی که اجازه دارد، در `src/server/core/roles-and-allowed-actions.js` (جدول‌ها ثابت و کامل همان‌جا نوشته شده‌اند؛ جای دیگر چیزی به آن‌ها اضافه نکن)؛ ۳) یک `case` در `core/request-dispatch.js`، یا اگر قاعده‌ی دسترسی خودش را دارد یک `if` در `routeFileAction` (`core/file-action-routing.js`).
+- هر نام در کل سرور یک بار تعریف می‌شود: `node tools/redef.mjs . --max 0`.
 - فایل تازه: کنار هم‌بخش‌هایش بساز و در فهرست ترتیب، جای درستش اضافه کن. فایل بزرگ را در مرز بالاترین سطح (بیرون از هر تابع) به فایل‌های هم‌بخش تقسیم کن.
 - کامیت: یک کار در هر کامیت، پیام روشن انگلیسی «بخش: چه چیزی و چرا».
 - `trash/` بایگانی قدیمی است و هیچ کدی از آن استفاده نمی‌کند؛ پس از یک انتشار production بی‌مشکل کل آن حذف می‌شود.
