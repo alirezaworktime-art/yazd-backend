@@ -23,10 +23,10 @@ try {
     o.lines = clinicContactLines().map(l => l.map(plain)); o.iso = clinicContactLines()[0][1].includes('\u2066۰۳۵-۱۲۳۴۵\u2069');
     const sms = no => { const L = []; const f = textBlock; textBlock = (t, l) => { L.push(...l); return f(t, l) }; buildKoreanSmsBlock(mk(), no); textBlock = f; return L };
     o.sms = sms(''); o.smsSet = sms('09137778899');
-    M57.think = true; const D = await drawn(); M57.think = false; o.pages = [n0, D.pv.length]; o.pv = [D.pv[0], D.pv[D.pv.length - 1], D.pv[D.pv.length - 2]];
+    patientTabsState.think = true; const D = await drawn(); patientTabsState.think = false; o.pages = [n0, D.pv.length]; o.pv = [D.pv[0], D.pv[D.pv.length - 1], D.pv[D.pv.length - 2]];
     const at = s => D.L.findIndex(x => x[0] === s); o.order = [at('طرح درمان ایمپلنت'), at('شماره پشتیبانی:'), at('وضعیت عمومی بیمار')]; o.times = D.L.filter(x => x[0] === 'شماره پشتیبانی:').length;
-    const cx = document.createElement('canvas').getContext('2d'), w = (s, z) => measurePdfTextWidth(cx, s, { s: z, w: 800 }); const half = (C.R - C.L) * 0.56, [a, b] = clinicContactLines();
-    o.fit = [half - 14 - 10 - measurePdfTextWidth(cx, a[0], { s: 17 }) - w(a[1], 20), (C.R - C.L) - half - 28 - 10 - measurePdfTextWidth(cx, b[0], { s: 17 }) - w(b[1], 20)];
+    const cx = document.createElement('canvas').getContext('2d'), w = (s, z) => measurePdfTextWidth(cx, s, { s: z, w: 800 }); const half = (PDF_COLUMNS.R - PDF_COLUMNS.L) * 0.56, [a, b] = clinicContactLines();
+    o.fit = [half - 14 - 10 - measurePdfTextWidth(cx, a[0], { s: 17 }) - w(a[1], 20), (PDF_COLUMNS.R - PDF_COLUMNS.L) - half - 28 - 10 - measurePdfTextWidth(cx, b[0], { s: 17 }) - w(b[1], 20)];
     Object.assign(CLINIC_TEL, { support: '', landline: '' }); o.only = clinicContactLines().map(l => l.map(plain)); Object.assign(CLINIC_TEL, real); return o }, data);
   ok(R.none === null, 'numbers that are not set print nothing (no placeholder)', R.none);
   ok(R.noneSms[0] === 'در صورت تمایل به درمان متن زیر را برای کلینیک پیامک بفرمایید:', 'without a number the text asks to text the clinic', R.noneSms);
