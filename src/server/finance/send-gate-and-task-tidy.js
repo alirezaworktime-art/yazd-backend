@@ -101,9 +101,10 @@ async function fx5After__0(out, req, env, b) {
       if (ap.plan) await fx5Tidy(db, ap.plan);
     }
     if (['sendDoc', 'prosSess', 'prosSet', 'prosAct', 'labNew', 'apptSave'].includes(a)) { const pid = String(req.id || req.plan || (req.appt && req.appt.plan) || ''); if (pid) await fx5Tidy(db, pid); }
-    if (a === 'surgSave' && req.finish) { const id = String(req.id || ''); /* a surgery booked for another day is not needed any more — but the re-implant visit of a removed implant that still waits is */
-      const o = await getRow(db, id), wait = p5Waiting((o && parse(o.pros, null)) || {}).length ? " AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=appts.task AND t.kind='book' AND t.info='reimp')" : '';
-      await db.batch([db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')${wait}`).bind(id, tehranDay()), db.prepare(`UPDATE tasks SET done=1, doneAt=? WHERE plan=? AND kind='book' AND done=0 AND COALESCE(info,'') NOT IN ('cont','reimp')`).bind(nowIso(), id), bump(db)]);
+    if (a === 'surgSave' && req.finish) { const id = String(req.id || ''); /* a surgery booked for another day is not needed any more — but the re-implant visit of a removed implant that still waits is,
+        and so is one booked after the surgery ended (the same save sent again later) */
+      const o = await getRow(db, id), wait = p5Waiting((o && parse(o.pros, null)) || {}).length ? " AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=appts.task AND t.kind='book' AND t.info='reimp')" : '', end = String((parse(o && o.surg, null) || {}).finishedAt || '9');
+      await db.batch([db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft') AND COALESCE(created,'')<=?${wait}`).bind(id, tehranDay(), end), db.prepare(`UPDATE tasks SET done=1, doneAt=? WHERE plan=? AND kind='book' AND done=0 AND COALESCE(info,'') NOT IN ('cont','reimp') AND COALESCE(created,'')<=?`).bind(nowIso(), id, end), bump(db)]);
       if (wait) await p5KeepBooking(db, id, (req.session || {}).by); }
     if (a === 'queueDelete' && req.id && !(await getRow(db, String(req.id)))) { await fxInit(db); await db.batch([db.prepare('DELETE FROM files WHERE plan=?').bind(String(req.id)), db.prepare('DELETE FROM fx_note WHERE plan=?').bind(String(req.id))]); }
     if (a === 'fxFile' && b && out.file) { /* a mistyped big number does not keep the counter up after it is corrected */

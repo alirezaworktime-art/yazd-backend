@@ -68,8 +68,18 @@ async function surgSave__0(db, req) {
   try { if (r && r.ok && req && req.id) { if (r.finished === false) await m53Hold(db, String(req.id)); else if (r.finished === true) await m53Release(db, String(req.id)); } } catch (e) { console.error('m53a impr', e && e.message); }
   return r;
 }
+/* the same save sent again after the first answer was lost in a server stop: the session (its sendId is kept with it) is answered as recorded, and the
+   follow-ups after the main write that can run twice without harm are done; no money is counted again */
+async function surgSaveAgain(db, req) {
+  const sid = tcut(req && req.sendId, 80), o = sid ? await getRow(db, String(req.id || '')) : null, sg = o ? parse(o.surg, null) : null, L = (sg && sg.sessions) || [], i = L.findIndex(x => x && x.sid === sid); if (i < 0) return null;
+  if (i === L.length - 1 && o.queue === (req.finish ? 'surgdone' : 'surgpart')) try {
+    const pr = parse(o.pros, null); if (pr && !(pr.fails || []).some(f => f && String(f.at || '') > String(L[i].savedAt || ''))) await p5AfterSurg(db, req);
+    await pl11Clean(db, o.id); if (req.finish) await m53Release(db, o.id); else await m53Hold(db, o.id);
+  } catch (e) { console.error('surgSave again', e && e.message); }
+  return { ok: true, n: i + 1, finished: !!req.finish, settle: o.settle || '', [SG_OUT]: { actual: sg.actual, est: sg.est ? 1 : 0 } };
+}
 /* surgSave layer 1 (was surgery/healing-deposit.js) */
-async function surgSave(db, req) { try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const o = await getRow(db, String(req.id || '')), e = await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); } return surgSave__0.apply(this, arguments); }
+async function surgSave(db, req) { const again = await surgSaveAgain(db, req); if (again) return again; try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const o = await getRow(db, String(req.id || '')), e = await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); } return surgSave__0.apply(this, arguments); }
 /* a new surgery session and the failed abutments: a failed tooth placed again ends its failure and is back on the chart (fix7c A3: a delivered case
    reopens at the healing stage); the teeth of the same failure not placed yet stay an open failure with their own removal task / re-implant booking */
 async function p5AfterSurg(db, req) {
@@ -177,26 +187,28 @@ async function p5FailCont(db, req) {
   if (teeth.some(k => pend.includes(k))) return { ok: false, error: 'برای این پایه قبلاً شکست ثبت شده است.' };
   if (teeth.length >= all.size - pend.length) return { ok: false, error: 'همه‌ی پایه‌ها انتخاب شده؛ برای شکست همه‌ی ایمپلنت‌ها گزینه‌ی «توقف تا کاشت دوباره» را بزنید.' };
   const now = nowIso(), by = tcut(req.by, 60), note = tcut(req.note, 300), months = p5Months(req.months), ops = [];
-  const f = { at: now, by, teeth, note, months, cont: 1, stage: pr.stage };
-  if (req.removed) { f.removed = now; const r = p5ReimpOps(db, o, pr, months, by, teeth); ops.push(...r.ops); f.due = r.due; }
+  const f = { at: now, by, teeth, note, months, cont: 1, stage: pr.stage }; if (req.wo) f.wo = 1; /* «بدون این دندان»: no re-implant follows */
+  if (req.removed && f.wo) f.removed = now;
+  else if (req.removed) { f.removed = now; const r = p5ReimpOps(db, o, pr, months, by, teeth); ops.push(...r.ops); f.due = r.due; }
   else ops.push(taskIns(db, o, 'pfail', tehranDay(), teeth.join(',')));
   if (pr.map) teeth.forEach(k => { if (pr.map[k]) { f.map = f.map || {}; f.map[k] = pr.map[k]; delete pr.map[k]; } });
   pr.fails = (pr.fails || []).concat([f]).slice(-10);
-  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'شکست ایمپلنت — دندان ' + teeth.join('، ') + (f.removed ? '؛ برداشته شد؛ کاشت دوباره ' + pr2N(months) + ' ماه بعد' : '؛ منتظر برداشتن') + (note ? ' — ' + note : '') }]).slice(-80);
+  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'شکست ایمپلنت — دندان ' + teeth.join('، ') + (f.removed ? (f.wo ? '؛ برداشته شد؛ بدون این دندان ادامه' : '؛ برداشته شد؛ کاشت دوباره ' + pr2N(months) + ' ماه بعد') : '؛ منتظر برداشتن') + (note ? ' — ' + note : '') }]).slice(-80);
   ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db));
   await db.batch(ops);
-  return { ok: true, pros: pr, evt: ['شکست ایمپلنت ثبت شد (بقیه‌ی پایه‌ها ادامه می‌دهند)', ['دندان ' + teeth.join('، '), f.removed ? 'ایمپلنت برداشته شد؛ نوبت کاشت دوباره ' + pr2N(months) + ' ماه بعد (' + f.due + ')' : 'منتظر برداشتن ایمپلنت', note, 'ایمپلنت شکست‌خورده به انبار برنمی‌گردد', 'تسویه‌ی مالی خودکار نیست؛ تصمیم با مدیر'].filter(Boolean).join(' · ')] };
+  return { ok: true, pros: pr, evt: ['شکست ایمپلنت ثبت شد (بقیه‌ی پایه‌ها ادامه می‌دهند)', ['دندان ' + teeth.join('، '), f.removed ? (f.wo ? 'ایمپلنت برداشته شد؛ بدون این دندان ادامه' : 'ایمپلنت برداشته شد؛ نوبت کاشت دوباره ' + pr2N(months) + ' ماه بعد (' + f.due + ')') : 'منتظر برداشتن ایمپلنت', note, 'ایمپلنت شکست‌خورده به انبار برنمی‌گردد', 'تسویه‌ی مالی خودکار نیست؛ تصمیم با مدیر'].filter(Boolean).join(' · ')] };
 }
 async function p5ReimpCont(db, o, pr, req) {
   const now = nowIso(), by = tcut(req.by, 60), ops = [];
   const f = p5Unremoved(pr, p5NamedTeeth(req));
   if (!f) return { ok: false, error: 'برداشتن این ایمپلنت قبلاً ثبت شده است.' }; f.removed = now;
-  const r = p5ReimpOps(db, o, pr, f.months || 3, by, f.teeth); ops.push(...r.ops); f.due = r.due;
+  const txt = 'ایمپلنت برداشته شد؛ ' + (f.wo ? 'بدون این دندان ادامه' : 'نوبت کاشت دوباره ' + pr2N(f.months || 3) + ' ماه بعد');
+  if (!f.wo) { const r = p5ReimpOps(db, o, pr, f.months || 3, by, f.teeth); ops.push(...r.ops); f.due = r.due; }
   ops.push(...await p5PfailOps(db, o.id, pr, f.teeth || [], tcut(req.note, 300) || 'ایمپلنت برداشته شد'));
-  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'ایمپلنت برداشته شد؛ نوبت کاشت دوباره ' + pr2N(f.months || 3) + ' ماه بعد' }]).slice(-80);
+  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: txt }]).slice(-80);
   ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bump(db));
   await db.batch(ops);
-  return { ok: true, pros: pr, evt: ['ایمپلنت برداشته شد؛ نوبت کاشت دوباره ' + pr2N(f.months || 3) + ' ماه بعد', 'دندان ' + (f.teeth || []).join('، ') + ' · ' + f.due] };
+  return { ok: true, pros: pr, evt: [txt, 'دندان ' + (f.teeth || []).join('، ') + (f.due ? ' · ' + f.due : '')] };
 }
 /* the legacy full failure: re-implant task lands months ahead instead of today */
 async function p5FixReimpDue(db, id) {
@@ -478,7 +490,7 @@ MR.asst = async (db, q) => {
         let E; if (g) { const m = {}; g.by.concat(g.sby).forEach(([nm, q]) => { if (nm && q > 0) m[nm] = (m[nm] || 0) + q; }); E = Object.entries(m); }
         else { const w = p5Who(ses, id); if (!w) return; E = Object.entries(w).filter(([, keys]) => keys.length).map(([name, keys]) => [name, keys.length + (id === 'gbr' ? gbrExtra({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */]); }
         E.forEach(([name, q]) => { const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += q; x.ses++; x.pl.add(o.id); }); }); });
-    ((pr && pr.fails) || []).forEach(f => { if (!f.cont) return; if (f.end) F.re++; else if (f.removed) F.due++; else F.wait++; });
+    ((pr && pr.fails) || []).forEach(f => { if (!f.cont) return; if (f.end) F.re++; else if (f.removed) { if (!f.wo) F.due++; } else F.wait++; });
     if (pr && pr.stage === 'fail') F.open++; });
   return { rows: Object.values(A).map(x => ({ by: x.by, sec: x.sec, n: x.n, ses: x.ses, pl: x.pl.size })), fails: F };
 };

@@ -46,6 +46,35 @@ function pr2Init(o, ses, ready, by, note) {
 const pr2OpenTasks = (db, plan) => db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND (kind IN ('impr','uncover','labready','repair') OR (kind='reno' AND info IN ('impr','tryin','rabt','deliv','rscr','rpr','rmv','uncover')))`).bind(plan).all();
 const pr2FutAppts = (db, plan) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr','uncover','rmv')`).bind(plan, tehranDay()).all();
 const pr2TodayDone = (db, plan) => db.prepare(`UPDATE appts SET st='done' WHERE plan=? AND st='set' AND day=? AND kind IN ('impr','tryin','rabt','deliv','rscr','rpr')`).bind(plan, tehranDay());
+/* the automatic visits (no hour yet) of these tasks whose day has passed: they close with their tasks; a past visit booked for an hour stays for reception to answer */
+const pr2PastAuto = (db, plan, tids) => db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day<? AND COALESCE(time,'')='' AND task IN (SELECT value FROM json_each(?))`).bind(plan, tehranDay(), JSON.stringify(tids));
+/* visits whose work is recorded: today's are done, the others are cancelled; mine: which of them; txt names the cancelled ones for the history */
+async function pr2EndVisits(db, plan, kinds, mine) {
+  const td = tehranDay(), { results } = await db.prepare(`SELECT id, kind, day, task, created FROM appts WHERE plan=? AND st='set' AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY day`).bind(plan, ...kinds).all(), L = results.filter(mine || (() => true)), off = L.filter(a => a.day !== td);
+  return { ops: L.map(a => db.prepare(`UPDATE appts SET st=? WHERE id=? AND st='set'`).bind(a.day === td ? 'done' : 'cancel', a.id)), txt: off.length ? 'نوبت ' + off.map(a => EV_AK[a.kind] + ' ' + pr2J(a.day)).join('، ') + ' دیگر لازم نبود و لغو شد' : '' };
+}
+/* the prosthesis is delivered: the visits and next-visit tasks of its tests and delivery are over. An impression is over only when all its teeth were
+   delivered (abutments of the map, the teeth pt of this delivery; a tooth implanted later may still wait for its own); uncovering, check-up and recall stay.
+   While another tooth is past its impression and not delivered, the test and delivery visits may be its own: they stay too */
+async function pr2DoneOps(db, o, pr, rep, pt) {
+  const map = pr.map || {}, live = m61Live(o, pr), ts0 = (parse(o.pros, null) || {}).ts || {}, D = pt && typeof pt === 'object' && Object.keys(pt).length ? pt : null;
+  const got = Object.keys(map).length ? live.filter(k => map[k] === 'a' || (D && D[k] === 'a') || ts0[k] === 'done' || (!D && ts0[k] === 'deliv')) : live;
+  const over = info => { const T = teethOf(info).filter(k => /^[UL][RL][1-8]$/.test(k)); return (T.length ? T : live).every(k => got.includes(k)); };
+  const TI = Object.fromEntries((await db.prepare(`SELECT id, info FROM tasks WHERE plan=? AND kind='impr'`).bind(o.id).all()).results.map(t => [t.id, t.info]));
+  const wait = new Set((await db.prepare(`SELECT info FROM tasks WHERE plan=? AND kind IN ('uncover','impr') AND (done=0 OR id IN (SELECT task FROM appts WHERE plan=? AND st='set'))`).bind(o.id, o.id).all()).results.flatMap(t => teethOf(t.info)));
+  const P = pr2Path(pr2Type(pr)), going = live.some(k => !got.includes(k) && !wait.has(k) && !(P.indexOf(ts0[k]) >= 0 && P.indexOf(ts0[k]) <= P.indexOf('impr'))), K = going ? [] : ['tryin', 'rabt', 'rscr', 'deliv'];
+  const V = await pr2EndVisits(db, o.id, K.concat(['impr'], rep ? ['rpr'] : []), a => a.kind !== 'impr' || over(TI[a.task]));
+  const T = (await db.prepare(`SELECT id, kind, info FROM tasks WHERE plan=? AND done=0 AND kind IN ('impr','reno')`).bind(o.id).all()).results.filter(t => t.kind === 'impr' ? over(t.info) : K.includes(t.info) || (rep && t.info === 'rpr') || (t.info === 'impr' && over('')));
+  return { ops: V.ops.concat(T.map(t => db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=CASE WHEN COALESCE(note,'')='' THEN 'پروتز تحویل شد' ELSE note END WHERE id=?`).bind(nowIso(), t.id))), txt: V.txt };
+}
+/* reception answers «نیامد» / «لغو» on a visit of a prosthesis that is stopped (failure / pause): its work stays closed; after a pause «ادامه» opens it again */
+async function pr2StoppedVisit(db, a) {
+  const o = await getRow(db, a.plan), pr = o ? parse(o.pros, null) : null; if (!pr || !['fail', 'pause'].includes(pr.stage)) return;
+  const T = (await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND (id=? OR (kind='reno' AND info=?))`).bind(o.id, a.task || '', a.kind).all()).results.map(x => x.id); if (!T.length) return;
+  const ops = T.map(id => db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=?').bind(nowIso(), pr.stage === 'pause' ? 'توقف درمان پروتز' : 'شکست ایمپلنت', id));
+  if (pr.stage === 'pause' && pr.pause) { pr.pause.tids = [...new Set(T.concat(pr.pause.tids || []))]; ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); }
+  await db.batch([...ops, bump(db)]);
+}
 async function prosAct00__0(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const pr = parse(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };
@@ -102,7 +131,7 @@ async function prosAct00__0(db, req) {
     if (!teeth.length && all.size) return { ok: false, error: 'ایمپلنت(های) شکست‌خورده را انتخاب کنید.' };
     const prev = st === 'pause' ? (pr.prev || 'heal') : st;
     if (st === 'pause') { ops.push(closeTasks(db, o.id, ['pcall'], 'شکست ایمپلنت')); delete pr.pause; }
-    const tk = await pr2OpenTasks(db, o.id); tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='شکست ایمپلنت' WHERE id=?`).bind(now, x.id)));
+    const tk = await pr2OpenTasks(db, o.id); tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='شکست ایمپلنت' WHERE id=?`).bind(now, x.id))); ops.push(pr2PastAuto(db, o.id, tk.results.map(x => x.id)));
     const fa = await pr2FutAppts(db, o.id); fa.results.forEach(x => ops.push(db.prepare(`UPDATE appts SET st='cancel' WHERE id=?`).bind(x.id)));
     const ol = await db.prepare(`SELECT * FROM labs WHERE plan=? AND st NOT IN ('done','cancel')`).bind(o.id).all(); ol.results.forEach(l => labUpd(l, 'cancel', parse(l.data, {}) || {}, 'شکست ایمپلنت؛ سفارش لغو شد'));
     pr.fail = { at: now, by, teeth, note, prev }; pr.prev = prev; delete pr.after;
@@ -121,7 +150,7 @@ async function prosAct00__0(db, req) {
     const until = isDay(req.until) ? req.until : addDays(30);
     if (until <= td) return { ok: false, error: 'تاریخ تماس دوباره باید بعد از امروز باشد.' };
     const tk = await pr2OpenTasks(db, o.id), fa = await pr2FutAppts(db, o.id);
-    tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='توقف درمان پروتز' WHERE id=?`).bind(now, x.id)));
+    tk.results.forEach(x => ops.push(db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='توقف درمان پروتز' WHERE id=?`).bind(now, x.id))); ops.push(pr2PastAuto(db, o.id, tk.results.map(x => x.id)));
     fa.results.forEach(x => ops.push(db.prepare(`UPDATE appts SET st='cancel' WHERE id=?`).bind(x.id)));
     pr.prev = st; pr.pause = { at: now, by, until, note, tids: tk.results.map(x => x.id), ca: fa.results.map(x => x.id) };
     ops.push(taskIns(db, o, 'pcall', until, st));
@@ -155,13 +184,14 @@ async function prosAct00__0(db, req) {
     evt = ['مشکل بعد از تحویل: ' + PR2_REP[k], note];
   } else if (op === 'rfix' || op === 'rlab') {
     if (!pr.repair || st !== 'done') return { ok: false, error: 'مشکل باز بعد از تحویل برای این بیمار نیست.' };
-    ops.push(closeTasks(db, o.id, ['repair'], op === 'rfix' ? 'حل شد' : 'سفارش دوباره‌ی لابراتوار'), pr2TodayDone(db, o.id));
+    ops.push(closeTasks(db, o.id, ['repair'], op === 'rfix' ? 'حل شد' : 'سفارش دوباره‌ی لابراتوار'), db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='مشکل بعد از تحویل بررسی شد' WHERE plan=? AND kind='reno' AND info='rpr' AND done=0`).bind(now, o.id), pr2TodayDone(db, o.id));
+    const V = await pr2EndVisits(db, o.id, ['rpr']), vt = V.txt ? ' · ' + V.txt : ''; ops.push(...V.ops);
     if (op === 'rfix') {
       pr.repairs = (pr.repairs || []).concat([Object.assign({}, pr.repair, { end: now, res: 'fixed' })]).slice(-10); delete pr.repair; delete pr.wait;
-      L('done', 'مشکل بعد از تحویل حل شد' + (note ? ' — ' + note : '')); evt = ['مشکل بعد از تحویل حل شد', note];
+      L('done', 'مشکل بعد از تحویل حل شد' + (note ? ' — ' + note : '') + vt); evt = ['مشکل بعد از تحویل حل شد', [note, V.txt].filter(Boolean).join(' · ')];
     } else {
       pr.repair.lab = now; pr.after = 'deliv';
-      go('lab', 'سفارش دوباره‌ی لابراتوار (ترمیم بعد از تحویل)' + (note ? ' — ' + note : '')); evt = ['سفارش دوباره‌ی لابراتوار برای ترمیم بعد از تحویل', note];
+      go('lab', 'سفارش دوباره‌ی لابراتوار (ترمیم بعد از تحویل)' + (note ? ' — ' + note : '') + vt); evt = ['سفارش دوباره‌ی لابراتوار برای ترمیم بعد از تحویل', [note, V.txt].filter(Boolean).join(' · ')];
     }
   } else return { ok: false, error: 'عملیات نامعتبر' };
   ops.unshift(db.prepare('UPDATE plans SET pros=?, updatedAt=? WHERE id=?').bind(JSON.stringify(pr), now, o.id)); ops.push(bump(db));
@@ -492,7 +522,11 @@ async function save(db, rec, extra) {
   try { if (r && r.ok && !r.stale && rec.data.h && String((old.h || {}).phone || '') !== String(rec.data.h.phone || '')) await phSync(db, r.id, (old.h || {}).phone); } catch (e) { console.error('phSync save', e && e.message); }
   return r;
 }
-const toConsult = async (db, rec) => { const ex = rec && rec.id ? await getRow(db, String(rec.id)) : null; if (ex && ['surgery', 'surgdone', 'surgpart'].includes(ex.queue || '')) return { ok: false, error: 'این بیمار در مرحله‌ی جراحی است؛ ارسال دوباره به مشاور ممکن نیست. برای درمان تازه، طرح جدید بسازید.' }; return toConsult0(db, rec); };
+const toConsult = async (db, rec) => { const ex = rec && rec.id ? await getRow(db, String(rec.id)) : null; if (ex && ['surgery', 'surgdone', 'surgpart'].includes(ex.queue || '')) return { ok: false, error: 'این بیمار در مرحله‌ی جراحی است؛ ارسال دوباره به مشاور ممکن نیست. برای درمان تازه، طرح جدید بسازید.' };
+  const r = await toConsult0(db, rec);
+  /* an undecided patient sent back to the consultant: reception's follow-up calls are over, as with «بیمار برگشت» */
+  if (ex && ex.queue === 'undecided' && r && r.ok && !r.stale) await db.batch([closeTasks(db, ex.id, ['fol1', 'fol4', 'fol3'], 'طرح دوباره به مشاور رفت'), bump(db)]);
+  return r; };
 const toConsult0 = (db, rec) => save(db, rec, (o, now) => { o.queue = 'consult'; o.consultAt = now; if (!o.queuedAt) o.queuedAt = now; });
 /* confirm — one definition with the patch layers, in the order they run: fix7e (inventory/079: a patient who is already in the surgery room gets no surgery booking), fix7a A13
    (plans/064: confirming the same plan twice is not an «edit»), fix6b A4 / A2 / A3 (finance/057: the version the form was opened with, the one-split discount mark, «sgDiff zero»),
