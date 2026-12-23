@@ -103,12 +103,15 @@ const a6Money = (o, n) => {
   if (o.rem !== n.rem) t.push('مانده‌ی بدهی طبق پرونده ' + (o.rem == null ? '—' : o.rem) + ' ← ' + (n.rem == null ? '—' : n.rem));
   return t.join(' · ');
 };
+const a6NewId = v => /^arc-[\w-]{8,60}$/.test(String(v || '')) ? String(v) : '';
 async function arc6Save0(db, req, role) {
   if (!['staff', 'consultant', 'accountant'].includes(role)) return { ok: false, error: 'پرونده‌ی کاغذی را منشی، مشاور یا حسابدار ویرایش می‌کند.' };
   if (role === 'accountant' && !req.id) return { ok: false, error: 'ورود پرونده‌ی تازه با منشی یا مشاور است؛ حسابدار اطلاعات مالی پرونده را ویرایش می‌کند.' };
   await arc6Init(db);
   const a = req.arc && typeof req.arc === 'object' ? req.arc : {}, who = tcut(req.by, 60) || '', now = nowIso(), td = tehranDay();
+  const id0 = tcut(req.id, 80), o = id0 ? await getRow(db, id0) : null, d = o ? (parse(o.data, {}) || {}) : null;
   const h = { name: tcut(a.name, 200), phone: tcut(fxNum(a.phone), 30), nid: tcut(fxNum(a.nid), 30), age: tcut(fxNum(a.age), 10), city: tcut(a.city, 60), doc: tcut(a.doc, 80), pfile: fxNum(a.pfile) };
+  if (o && d.h) { const bad = keepNewer(h, a.h0, Object.assign({}, d.h, { name: d.h.name || o.name, nid: d.h.nid || o.nid, pfile: d.h.file || d.h.pfile }), Object.keys(h)); if (bad.length) return { ok: false, error: keepNewerMsg(bad) }; }
   if (!h.name) return { ok: false, error: 'نام بیمار را بنویسید.' };
   if (h.pfile && !FX_FILE_RE.test(h.pfile)) return { ok: false, error: 'شماره پرونده‌ی کاغذی را درست بنویسید (حداکثر ۲۰ حرف؛ عدد، حرف، / یا -).' };
   const LL = a6Lines(a.lines, td); if (LL.err) return { ok: false, error: LL.err, line: LL.line };
@@ -118,9 +121,8 @@ async function arc6Save0(db, req, role) {
   if (settled && rem) return { ok: false, error: '«حساب تسویه است» و «مانده‌ی بدهی طبق پرونده» با هم نمی‌شوند؛ یکی را بزنید.' };
   if (rem != null && rem > net) return { ok: false, error: 'مانده‌ی بدهی طبق پرونده از هزینه‌ی خالص (' + net + ') بیشتر است.' };
   const PP = a6Pays(a.pays, td); if (PP.err) return { ok: false, error: PP.err };
-  const id0 = tcut(req.id, 80), o = id0 ? await getRow(db, id0) : null;
   if (id0 && !o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const d = o ? (parse(o.data, {}) || {}) : null; if (o && !(d.h && d.h.arc)) return { ok: false, error: 'این پرونده از بایگانی کاغذی نیست.' };
+  if (o && !(d.h && d.h.arc)) return { ok: false, error: 'این پرونده از بایگانی کاغذی نیست.' };
   const a0 = (d && d.arc) || {}, old = o ? (a0.v6 ? { cost: Number(a0.cost) || 0, dc: Number(a0.dc) || 0, dd: Number(a0.dd) || 0, settled: !!a0.settled, rem: a0.rem == null ? null : Number(a0.rem) } : { cost: d.fx4c ? (Number(a0.vt) || 0) : (Number(o.total) || 0), dc: 0, dd: 0, settled: false, rem: null }) : null;
   const oldNet = old ? old.cost - old.dc - old.dd : 0;
   /* fa1 E: the doctor share is recorded on every line now; a line that is the same as before keeps the share recorded earlier (m35ShNew, reports/143) */
@@ -138,17 +140,24 @@ async function arc6Save0(db, req, role) {
     }
   }
   if (h.pfile) { const ex10 = await fxFileUsed(db, h.pfile, o ? o.id : ''); if (ex10) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' قبلاً به «' + (ex10.name || 'بیمار دیگر') + '» داده شده است.' }; h.file = h.pfile; if (/^\d{1,7}$/.test(h.pfile) && Number(h.pfile) > await fxMaxNo(db)) await kvSet(db, 'xl:fileno', h.pfile).run(); } /* arc10: the paper number is the site file number */
-  if (h.pfile) { const ex = await db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.pfile') AS TEXT)=? AND id<>? LIMIT 1").bind(h.pfile, o ? o.id : '').first();
-    if (ex) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' تکراری است: قبلاً به «' + (ex.name || 'بیمار دیگر') + '» داده شده است.' }; } /* cl15 #15: no override */
+  if (h.pfile) { const ex = await db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.pfile') AS TEXT)=? AND COALESCE(json_extract(data,'$.h.file'),'')='' AND id<>? LIMIT 1").bind(h.pfile, o ? o.id : '').first();
+    if (ex) return { ok: false, error: 'شماره پرونده‌ی ' + h.pfile + ' تکراری است: قبلاً به «' + (ex.name || 'بیمار دیگر') + '» داده شده است.' }; } /* cl15 #15: no override; a file with a site number is checked by it above (its old paper number may be out of date) */
   const set = await finSet(db), lock = set.lockDay || '';
   const first = lines.map(l => l.day).concat(PP.pays.map(p => p.day)).sort()[0] || (o ? (a0.day || td) : td);
   /* payments: kept by id; new ones added, changed ones updated, removed ones soft-deleted */
-  const cur = o ? (await db.prepare(`SELECT id, amount, at, meth, pos, bank, no, due, note, st FROM pays WHERE plan=? AND kind='arc' AND st<>'del'`).bind(o.id).all()).results : [];
-  const C = {}; cur.forEach(p => C[p.id] = p); const pops = [], pc = { add: 0, upd: 0, del: 0 }, nm = h.name, pid = o ? o.id : 'arc-' + uuid();
+  const cur = o ? (await db.prepare(`SELECT id, amount, at, meth, pos, bank, no, due, note, st, upd FROM pays WHERE plan=? AND kind='arc' AND st<>'del'`).bind(o.id).all()).results : [];
+  const C = {}; cur.forEach(p => C[p.id] = p); const pops = [], pc = { add: 0, upd: 0, del: 0 }, nm = h.name, pid = o ? o.id : a6NewId(req.newId) || 'arc-' + uuid();
+  /* pays0: the payments as the form loaded them (+ upd). One recorded or changed elsewhere since then is never undone by this form: untouched here = the newer one stays,
+     touched here too = refused; a payment is removed only when the form had loaded it */
+  const P0 = {}, RAW = {}, js = p => JSON.stringify(Object.assign({}, p, { upd: undefined })), PMSG = 'پرداخت‌های این پرونده هم‌زمان تغییر کرد؛ فرم را ببندید، پرونده را دوباره باز کنید و ثبت کنید.'; let kept = 0;
+  (Array.isArray(a.pays0) ? a.pays0 : []).forEach(p => { if (p && p.id) P0[p.id] = p; }); (Array.isArray(a.pays) ? a.pays : []).forEach(p => { if (p && p.id) RAW[p.id] = p; });
+  if (req._again) cur.forEach(c => { if (c.upd === o.createdAt) P0[c.id] = { id: c.id, upd: c.upd }; }); /* a new file sent again: the payments its first press stored are this form's own, so one taken out since then is removed */
+  const newer = c => P0[c.id] && String(P0[c.id].upd || '') !== String(c.upd || '');
   for (const p of PP.pays) {
     const c = C[p.id], at = p.day + 'T08:30:00.000Z', note = a6PayNote(p);
     if (c) { delete C[p.id];
       if (Number(c.amount) === p.amount && tehranDay(c.at) === p.day && (c.meth || '') === p.meth && (c.pos || '') === p.pos && (c.bank || '') === p.bank && (c.no || '') === p.no && (c.due || '') === p.due && (c.note || '') === note) continue;
+      if (newer(c)) { if (js(P0[p.id]) !== js(RAW[p.id])) return { ok: false, error: PMSG }; kept++; continue; }
       if (lock && (tehranDay(c.at) <= lock || p.day <= lock)) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
       pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id)); pc.upd++;
     } else {
@@ -159,7 +168,8 @@ async function arc6Save0(db, req, role) {
       pops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(p.id, pid, nm, 'arc', 's', p.amount, p.due, p.no, p.bank, 'ok', at, who, note, now, p.pos, p.meth)); pc.add++;
     }
   }
-  for (const c of Object.values(C)) { if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; }
+  for (const c of Object.values(C)) { if (Array.isArray(a.pays0) && !P0[c.id]) { kept++; continue; } if (!P0[c.id] || newer(c)) return { ok: false, error: PMSG };
+    if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; }
   if (lock && o && (old.cost !== cost || old.dc !== DQ.dc || old.dd !== DQ.dd) && (a0.day || first) <= lock) return { ok: false, error: 'هزینه و تخفیف پرونده‌ای که در دوره‌ی بسته‌شده (' + lock + ') ثبت شده تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
   const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, other: tcut(a.other, 2000), note: tcut(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: a9Gd(a.gd), msgs: a10Msgs(a.msgs) }; /* arc10 */
   delete arc.vt0;
@@ -170,12 +180,15 @@ async function arc6Save0(db, req, role) {
     const a8 = await arc8Stage(db, o, a0, a, lines, h, who, now, td); if (a8.err) return { ok: false, error: a8.err }; d.arc = Object.assign(arc, { at: a0.at || now, by: a0.by || '', upd: now, updBy: who, open: a8.open, type: a8.type, stage: a8.stage });
     const sg0 = parse(o.surg, null), keep = ((sg0 && sg0.sessions) || []).filter(x => x && !x.arc);
     const all = sessions.concat(keep).sort((p, q) => String(p.at) < String(q.at) ? -1 : 1).map((x, i) => Object.assign(x, { n: i + 1 }));
-    let sg = null; if (all.length) { sg = Object.assign({ planned: 0, actual: 0, diff: 0 }, sg0 || {}, { sessions: all, arc: 1 }); sg.finished = (a8.open && a8.stage === 'impw') ? false : (a0.stage === 'impw' ? true : (sg0 ? sg0.finished !== false : true)); /* arc9 */ sg.lastDay = all.map(x => tehranDay(x.at) || String(x.at).slice(0, 10)).sort().pop(); if (!sg.finishedAt) sg.finishedAt = sg.lastDay + 'T12:00:00Z'; if (!sg.dis) sg.dis = { at: now, by: who, care: false, note: 'بایگانی (پرونده‌ی کاغذی)' }; }
+    let sg = null; if (all.length) { sg = Object.assign({ planned: 0, actual: 0, diff: 0 }, sg0 || {}, { sessions: all, arc: 1 });
+      if (!keep.length || String(a8.stage || '') !== String(a0.stage || '')) { /* a surgery recorded on the site keeps its own end (unless the stage itself is changed here, as the queue then is) and discharge */ sg.finished = (a8.open && a8.stage === 'impw') ? false : (a0.stage === 'impw' ? true : (sg0 ? sg0.finished !== false : true)); /* arc9 */ }
+      sg.lastDay = all.map(x => tehranDay(x.at) || String(x.at).slice(0, 10)).sort().pop();
+      if (!keep.length) { if (!sg.finishedAt) sg.finishedAt = sg.lastDay + 'T12:00:00Z'; if (!sg.dis) sg.dis = { at: now, by: who, care: false, note: 'بایگانی (پرونده‌ی کاغذی)' }; } }
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', all.length, now, o.id), ...pops, bump(db)]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(net, o.id).run();
     await arc6Sync(db, o.id); FIN_FP = ''; FIN_SYNC_AT = 0;
     try { if (ph0 !== String(h.phone || '')) await phSync(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); } /* audit2 #30 */
-    return { ok: true, id: o.id, edit: 1, money };
+    return { ok: true, id: o.id, edit: 1, money, kept };
   }
   const open = !!a.open, type = PR2_TYPES.includes(a.type) ? a.type : 'fix', P = pr2Path(type);
   let st = String(a.stage || ''), task = '', mo = 0;
@@ -201,7 +214,7 @@ async function arc6Save0(db, req, role) {
    (or when no patient is found) it is posted against 3103 */
 async function arc6PastPay(db, req, role) {
   await fx7Init(db); /* R12 + B3 */
-  const e = fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e };
+  const e = q10Payee(req) || fx7AmtErr(req.pay && req.pay.amount); if (e) return { ok: false, error: e }; /* q10: a typed cheque payee, as in payAdd */
   { const o = await getRow(db, String(req.id || ''));
     if (o) {
       const d = parse(o.data, {}) || {}, paper = String(o.id).startsWith('arc-') || !!(d.h && d.h.arc), q0 = fx7NoXfer(req.pay || {}), day = q0.day, td = tehranDay();
@@ -217,7 +230,7 @@ async function arc6PastPay(db, req, role) {
         const id = tcut(req.pid, 60) || ('pp-' + (tcut(req.sendId, 50) || uuid())), at = day + 'T08:30:00.000Z', now = nowIso();
         const ex = await db.prepare('SELECT plan FROM pays WHERE id=?').bind(id).first(); if (ex) return ex.plan === o.id ? { ok: true, id, dup: true } : { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' };
         const meth = p.kind === 'chq' ? 'chq' : p.kind === 'cash' ? 'cash' : q._xfer ? 'xfer' : 'pos';
-        await db.batch([db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,acct,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        await db.batch([...closedCashOps(db, p.kind === 'cash' ? { [day]: p.amount } : {}, 'NOT EXISTS (SELECT 1 FROM pays WHERE id=?)', id), db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,acct,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
           .bind(id, o.id, o.name || '', p.kind, p.part || 's', p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', at, p.by, tcut('دریافت در ' + pr2J(day) + (p.note ? ' — ' + p.note : ''), 300), now, p.pos || '', meth,
             q._xfer || '', p.kind === 'chq' && FIN1_PAYEE.includes(q.payee) ? q.payee : '', p.kind === 'chq' && FIN1_CT[q.ctype] ? q.ctype : ''), bump(db)]);
         FIN_FP = ''; FIN_SYNC_AT = 0;
@@ -235,7 +248,7 @@ async function arc6PastPay(db, req, role) {
   const id = tcut(req.pid, 60) || ('pp-' + (tcut(req.sendId, 50) || uuid())), at = day + 'T08:30:00.000Z', now = nowIso();
   const ex = await db.prepare('SELECT plan FROM pays WHERE id=?').bind(id).first(); if (ex) return ex.plan === o.id ? { ok: true, id, dup: true } : { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' };
   const meth = p.kind === 'chq' ? 'chq' : p.kind === 'cash' ? 'cash' : p.pos ? 'pos' : 'xfer';
-  if (p.kind === 'chq') await db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', 'chq', p.part, p.amount, p.due, p.no, p.bank, 'wait', at, p.by, tcut('دریافت در ' + pr2J(day) + (p.note ? ' — ' + p.note : ''), 300), now, '', meth).run();
+  if (p.kind === 'chq') await db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', 'chq', p.part, p.amount, p.due, p.no, p.bank, 'wait', at, p.by, tcut('دریافت در ' + pr2J(day) + (p.note ? ' — ' + p.note : ''), 300), now, '', meth, FIN1_PAYEE.includes(q.payee) ? q.payee : '', FIN1_CT[q.ctype] ? q.ctype : '').run();
   else await db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', 'arc', p.part || 's', p.amount, '', '', p.bank || '', 'ok', at, p.by, a6PayNote({ meth, bank: p.bank, note: p.note }), now, p.pos || '', meth).run();
   await bump(db).run(); FIN_FP = ''; FIN_SYNC_AT = 0;
   return { ok: true, id, past: day };
@@ -307,7 +320,7 @@ async function routeFileAction(db, req, role) {
   if (a === 'queueAdd' && req.intake && (role === 'staff' || role === 'consultant')) { const g = await fx7aIntakeClaim(db, req); if (g) return g; }
   /* paper files: the save, a payment with an earlier date, the list of doctors */
   if (a === 'fxArc' && req.arc && typeof req.arc === 'object' && req.arc.v6) return req.sendId ? once(db, req.sendId, () => arc6Save(db, req, role), 'fxArc6') : arc6Save(db, req, role);
-  if (a === 'payAdd' && req.pay && typeof req.pay === 'object' && req.pay.day && req.pay.day !== tehranDay()) return req.sendId ? once(db, req.sendId, () => arc6PastPay(db, req, role), 'payAdd') : arc6PastPay(db, req, role);
+  if (a === 'payAdd' && req.pay && typeof req.pay === 'object' && req.pay.day && req.pay.day !== tehranDay()) return payAddOnce(db, req, () => arc6PastPay(db, req, role));
   if (a === 'arc6Meta') return arc6Meta(db);
   return null;
 }

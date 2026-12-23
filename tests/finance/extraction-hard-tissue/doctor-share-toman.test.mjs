@@ -1,4 +1,5 @@
 // doctor-share-toman.test.mjs (server): td2 #13/#5 — a database with the rial seeds: after a restart every doctor share ÷10 once (manager share-table rows untouched), pontic fees removed (share table only), rial seed prices ÷10, the automatic invoices rebuilt with the new shares (amounts kept); a second restart changes nothing. Run: WORKER=<bundle> node doctor-share-toman.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { start, uuid, REC, PW } from '../../harness/audit/A.mjs';
 import { spawn } from 'node:child_process'; import path from 'node:path';
 const W = ms => new Promise(r => setTimeout(r, ms));
@@ -10,7 +11,7 @@ const one = q => h.sql(q)[0] || {};
 const fee = (svc, who) => { const r = h.sql(`select f.amount a from fin_fee f join fin_payee p on p.id=f.payee where f.svc='${svc}' and p.name like '%${who}%'`)[0]; return r ? Number(r.a) : null };
 const SV = n => one(`select * from fin_svc where name='${n}'`);
 let p = null, log = '';
-const boot = async () => { if (p) { p.kill(); await W(1500); } const port = 22900 + Math.floor(Math.random() * 400); log = '';
+const boot = async () => { if (p) { p.kill(); await W(1500); } const port = await freePort(); log = '';
   p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '' } });
   p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);
   const url = `http://127.0.0.1:${port}/`; return async (role, action, body = {}) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: role ? PW[role] : undefined, ...body }) })).json(); };

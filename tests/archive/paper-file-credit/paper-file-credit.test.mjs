@@ -1,5 +1,6 @@
 // paper-file-credit.test.mjs (server): paper file — earlier payments above the cost leave a credit; «تسویه» / remaining debt unchanged; files stored under the old rule recomputed once.
 // Run: OLD=<m41 bundle> WORKER=<m41b bundle> node paper-file-credit.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { DatabaseSync } from 'node:sqlite';
 import { start, uuid, PW } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 300) => JSON.stringify(x).slice(0, n);
@@ -37,7 +38,7 @@ try {
     const a = await mk1('قدیمی یک', {}, L(), pay(13000000)), b = await mk1('قدیمی دو', { settled: true }, L(), pay(15000000)), c = await mk1('قدیمی سه', { rem: '2000000' }, L(), pay(12000000)), d = await mk1('قدیمی چهار', {}, L(), pay(4000000));
     ok(a.ok && b.ok && c.ok && d.ok, 'old bundle: four files saved'); const o1 = bal1(a.id); ok(o1.total === 13000000 && o1.over === 3000000 && o1.credit === 0, 'old bundle raised the total (old rule)', o1);
     h1.stop(); await new Promise(r => setTimeout(r, 600));
-    const app = path.join(dir, 'app2'); fs.mkdirSync(app); fs.copyFileSync(NEW, path.join(app, 'worker.js')); const port = 23000 + Math.floor(Math.random() * 1500);
+    const app = path.join(dir, 'app2'); fs.mkdirSync(app); fs.copyFileSync(NEW, path.join(app, 'worker.js')); const port = await freePort();
     const p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: app, DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '', CLOCK: path.join(dir, 'clock') }, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = ''; p.stdout.on('data', x => log += x); p.stderr.on('data', x => log += x); for (let i = 0; i < 150 && !/listening/.test(log); i++) await new Promise(r => setTimeout(r, 100));
     const call = async (role, action, body = {}) => (await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: PW[role], ...body }) })).json();

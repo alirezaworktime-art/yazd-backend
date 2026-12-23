@@ -9,7 +9,7 @@ async function rcp1Dup(db, p, self) {
   if (nid.length < 5 && !ph) return [];
   /* the file being edited and its own earlier / later treatment periods are the same patient */
   const skip = new Set([self]); if (self) { try { const o = await getRow(db, self); const d = o ? (parse(o.data, {}) || {}) : {}; if (d.h && d.h.prev) skip.add(String(d.h.prev)); (Array.isArray(d.next) ? d.next : []).forEach(x => skip.add(String(x))); } catch (e) { } }
-  const { results } = await db.prepare("SELECT id, name, nid, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.phone') END ph, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.name') END hn FROM plans").all();
+  const { results } = await db.prepare("SELECT id, name, nid, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.phone') END ph, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.name') END hn FROM plans WHERE typeof(id)<>'' ORDER BY +rowid").all();
   const out = [];
   for (const r of results || []) {
     if (!r || skip.has(r.id)) continue;

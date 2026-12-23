@@ -1,6 +1,8 @@
 /* ---------- lab6 (owner, 2026-11-03): Hani parity — orders list (filters, columns, row menu), workbench, دفتر معین with grouped invoices,
    delete / restore orders, multi-part orders (per jaw / tooth group) and changing a process midway ---------- */
 let L6_OK = false;
+/* lab5 ops that add a record each time: a repeated send (same sendId) returns the first result */
+const LAB5_ONCE = { pay: 1, pay6: 1, madd: 1, facMake: 1, ret: 1, renew: 1, perf: 1, onote: 1 };
 async function l6Init(db) {
   if (L6_OK) return; await l2Init(db); await l5Init(db);
   for (const [t, c] of [['lab_step', 'part TEXT'], ['lab_step', 'dc INTEGER'], ['lab_inv', 'part TEXT'], ['lab_inv', 'fac TEXT'], ['lab_inv', 'mat INTEGER'], ['lab_inv', 'matinfo TEXT'], ['lab_inv', 'dpct REAL'], ['lab_inv', 'kind TEXT'], ['lab_pay', 'type TEXT'], ['lab_pay', 'chq TEXT'], ['lab_pay', 'chqday TEXT'], ['lab_pay', 'fac TEXT']]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c}`).run(); } catch (e) { } }
@@ -14,26 +16,44 @@ const l6TB = x => { const o = {}; if (x && typeof x === 'object') for (const k o
 const l6TK = v => /^([UL][RL][1-8])$/.test(v);
 const l6Log = (l, e) => { const g = parse(l.log, []) || []; g.push(Object.assign({ st: '', at: nowIso(), lab: 1 }, e)); return JSON.stringify(g.slice(-80)); };
 /* moein rows (lab_inv): one per order, or one per part. They follow the order's shape; a shape change never
-   bills the same teeth twice; 'keep' re-price keeps the agreed unit price */
-async function l6Make(db, l, d, by, force) {
+   bills the same teeth twice; 'keep' re-price keeps the agreed unit price.
+   After an edit of the order ('keep', or 'list' = priced again from the price list; old = the order's data before the edit) only the order's own line
+   (the first) is priced: the extra lines, the typed discount and, with 'keep', a total typed over the lines stay. The same number of units of the same
+   work keeps the whole row. true = everything from the price list */
+async function l6Make(db, l, d, by, force, old) {
   const S = await l5Set(db), A = await l5Accts(db), acct = await l5AcctOf(db, l, d, S, A);
   if (!acct) return { ok: false, error: 'اول «طرف حساب» این سفارش را در «ویرایش سفارش» تعیین کنید.' };
   const isP = Array.isArray(d.parts) && d.parts.length > 0, parts = isP ? d.parts : [{ p: '', teeth: d.teeth || [], wtid: d.wtid, label: '' }];
-  const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null;
+  const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null; const warn = [];
   const other = rows.filter(r => isP ? !r.part : !!r.part), allP = (d.partsOld || []).concat(d.parts || []), billed = new Set();
-  for (const r of other) { if (!r.fac) { ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
+  for (const r of other) { if (!r.fac) { const ln = parse(r.lines, []) || [], amts = ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + (Number(r.mat) || 0);
+      if (ln.length > 1 || Number(r.disc) || Number(r.mat) || (Number(r.sum) || 0) !== amts) warn.push('ردیف قبلی این سفارش (' + ux2N(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
+      ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
     (r.part ? ((allP.filter(p => p.p === r.part).pop() || {}).teeth || []) : (d.teeth || [])).forEach(k => billed.add(k)); }
   for (const p of parts) {
     const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
     const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
     const pr = await l5Price(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
-    if (ex && force === 'keep') { const ln = parse(ex.lines, []) || []; if (ln[0] && pr.lines[0]) { pr.lines[0].p = Number(ln[0].p) || 0; pr.lines[0].amt = Math.round(pr.lines[0].p * pr.lines[0].q + Number(pr.lines[0].b || 0)); } else if (ln.length && !pr.lines.length) pr.lines = ln; }
-    const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, sum = pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = Math.round(sum * dpct / 100), vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
+    const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
+    if (ex && force !== true) {
+      const ln = parse(ex.lines, []) || [], a = ln[0] || {}, rest = ln.slice(1), pq = (Number(a.p) || 0) * (Number(a.q) || 0), own = (Number(ex.sum) || 0) - mat - rest.reduce((s, x) => s + (Number(x.amt) || 0), 0);
+      if (own !== (Number(a.amt) || 0) && own !== pq + (Number(a.b) || 0)) typed = Number(ex.sum) || 0; /* mset sum: not the total of the lines */
+      const po = old ? (old.parts || []).find(x => x.p === p.p) || old : null, sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), u = a.u || (pr.lines[0] || {}).u, n = t => l5Units({ teeth: (t || []).filter(k => !billed.has(k)) }, u);
+      if (keep && sameWt && (ln.length || typed !== null) && n(po.teeth) === n(p.teeth)) { if (ex.acct !== acct) ops.push(db.prepare('UPDATE lab_inv SET acct=?, upd=? WHERE id=?').bind(acct, now, ex.id)); first = first || ex.id; continue; }
+      const x = pr.lines[0];
+      if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + n(p.teeth) - n(po.teeth)); x.amt = Math.round(x.p * x.q + x.b); } /* the units may be split over several lines: the own line takes only the difference */
+      if (keep && a.t !== undefined && x) { x.p = Number(a.p) || 0; if (sameWt) x.b = Math.round((Number(a.amt) || 0) - pq); x.amt = Math.round(x.p * x.q + Number(x.b || 0)); }
+      else if (keep && !x) pr.lines = ln.slice(0, 1);
+      else if (!x && rest.length) pr.lines = [{ t: tcut(p.wt || d.wt, 120) || 'ردیف', q: 1, u: 'item', p: 0, b: 0, amt: 0 }]; /* no price in the list: the first line stays the order's own */
+      pr.lines = pr.lines.concat(rest);
+      if (typed !== null) warn.push(keep ? 'مبلغ این کار دستی نوشته شده بود و عوض نشد؛ اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.' : 'مبلغ دستی قبلی این کار (' + ux2N(typed) + ') کنار رفت و از لیست قیمت حساب شد.');
+    }
+    const sum = keep && typed !== null ? typed : pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = dpct ? Math.round(sum * dpct / 100) : ex && force !== true ? Math.min(sum, Number(ex.disc) || 0) : 0, vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
     if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || ex.note || '', now, ex.id)); first = first || ex.id; }
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${m33NoNext('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', tcut(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
   if (ops.length) await db.batch(ops);
-  return { ok: true, id: first };
+  return Object.assign({ ok: true, id: first }, warn.length ? { warn: [...new Set(warn)].join(' ') } : {});
 }
 /* start with parts */
 async function l6StartParts(db, req) {
@@ -56,7 +76,7 @@ async function l6StartParts(db, req) {
   if (Array.isArray(d.parts)) d.partsOld = (d.partsOld || []).concat(d.parts).slice(-16); d.parts = parts; d.wt = parts.map(p => p.wt).join(' + '); d.wtid = parts[0].wtid; d.proc = parts[0].proc; d.procName = parts.map(p => p.procName).join(' + ');
   d.renew = (Number(d.renew) || 0) + (steps0.length ? 1 : 0);
   if (req.box !== undefined) d.box = tcut(req.box, 20); if (req.prio !== undefined) d.prio = req.prio === 'urgent' ? 'urgent' : '';
-  const note = tcut(req.note, 500), msg = 'دریافت و شروع کار چندبخشی: ' + parts.map(p => p.label + ' ← ' + p.wt).join(' · ');
+  const note = tcut(req.note, 500), msg = 'دریافت و شروع کار چندبخشی: ' + parts.map(p => p.label + ' ← ' + p.wt).join(' · ') + m27Drop(d, steps0.map(s => s.id), me.name);
   ops.push(db.prepare(`UPDATE labs SET st='making' WHERE id=?`).bind(l.id), bump(db)); await db.batch(ops);
   const o2 = []; await l2SaveCur(db, Object.assign({}, l, { st: 'making' }), d, o2, { st: 'making', at: nowIso(), by: me.name, note: msg + (note ? ' — ' + note : ''), lab: 1 }); await db.batch(o2);
   try { await l2AutoScan(db, l.id); } catch (e) { }
@@ -85,9 +105,9 @@ async function l6List(db, req) {
   if (l6Q(req.file)) { W.push("json_extract(l.data,'$.file') LIKE ?"); B.push('%' + l6Q(req.file) + '%'); }
   if (L6_STAT[req.stat]) W.push(L6_STAT[req.stat]); else if (req.st && LAB_ST.includes(req.st)) { W.push('l.st=?'); B.push(req.st); }
   const dcol = req.dm === 'end' ? "COALESCE(json_extract(l.data,'$.readyAt'), CASE WHEN l.st IN ('ready','done') THEN l.upd END)" : 'l.created';
-  if (isDay(req.from)) { W.push(dcol + '>=?'); B.push(req.from + 'T00:00:00'); } if (isDay(req.to)) { W.push(dcol + '<?'); B.push(addDaysTo(req.to, 1) + 'T00:00:00'); }
+  if (isDay(req.from)) { W.push(dcol + '>=?'); B.push(tehStart(req.from)); } if (isDay(req.to)) { W.push(dcol + '<?'); B.push(tehStart(addDaysTo(req.to, 1))); }
   const lcol = '(SELECT MAX(done_at) FROM lab_step s WHERE s.lab=l.id)';
-  if (isDay(req.lfrom)) { W.push(lcol + '>=?'); B.push(req.lfrom + 'T00:00:00'); } if (isDay(req.lto)) { W.push(lcol + '<?'); B.push(addDaysTo(req.lto, 1) + 'T00:00:00'); }
+  if (isDay(req.lfrom)) { W.push(lcol + '>=?'); B.push(tehStart(req.lfrom)); } if (isDay(req.lto)) { W.push(lcol + '<?'); B.push(tehStart(addDaysTo(req.lto, 1))); }
   const lim = Math.min(200, Number(req.limit) || 100), off = Math.max(0, Number(req.page || 0)) * lim;
   const base = `FROM labs l LEFT JOIN plans p ON p.id=l.plan LEFT JOIN lab_acct a ON a.id=json_extract(l.data,'$.acct') WHERE ${W.join(' AND ')}`;
   const rows = (await db.prepare(`SELECT l.*, p.data AS pdata, a.id AS acct_id, a.name AS acct_name, a.code AS acct_code, ${lcol} AS last_at,
@@ -156,7 +176,7 @@ async function l6Accts(db, req) {
 }
 async function l6Agg(db, req) {
   const acct = String(req.acct || ''), rows = (await db.prepare(`${L6_MROW} WHERE i.acct=? AND i.st<>'void' AND COALESCE(i.kind,'')<>'fdisc' ORDER BY i.day`).bind(acct).all()).results.map(l6MRow), M = {};
-  for (const r of rows) { const k = req.by === 'month' ? String(r.day || '').slice(0, 7) : (r.doc || '—'); M[k] = M[k] || { k, n: 0, teeth: 0, sum: 0 }; M[k].n++; M[k].teeth += (r.teeth || []).length; M[k].sum += r.total; }
+  for (const r of rows) { const k = req.by === 'month' ? toEnD(pr2J(r.day || '')).slice(0, 7) /* the Jalali month, 1405/08 */ : (r.doc || '—'); M[k] = M[k] || { k, n: 0, teeth: 0, sum: 0 }; M[k].n++; M[k].teeth += (r.teeth || []).length; M[k].sum += r.total; }
   return { ok: true, items: Object.values(M).sort((a, b) => req.by === 'month' ? (a.k < b.k ? 1 : -1) : b.n - a.n) };
 }
 /* lab6: orders, moein rows and invoices inside lab5 (null = not an operation of this part). Checked before anything else: test needs reception / the
@@ -197,7 +217,7 @@ async function lab6(db, req, role, me, sup) {
     await db.batch([db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(l.d), l6Log(l, { by: me.name, note: op === 'test' ? 'ارسال جهت تست: ' + l.d.test.items.join('، ') + (l.d.test.note ? ' — ' + l.d.test.note : '') : 'پایان تست' }), now, l.id), lbump(db), bump(db)]); return { ok: true }; }
   if (op === 'bstats') { const day = tehranDay(), mf = isDay(req.mfrom) ? req.mfrom : day.slice(0, 8) + '01';
     const c = async (w, b) => (await db.prepare(`SELECT COUNT(*) n FROM labs WHERE json_extract(data,'$.del') IS NULL AND ${w}`).bind(...b).first()).n;
-    return { ok: true, today: await c('created>=?', [day + 'T00:00:00']), month: await c('created>=?', [mf + 'T00:00:00']), all: await c('1=1', []), docs: await c("COALESCE(plan,'')<>''", []), accts: (await db.prepare(`SELECT COUNT(DISTINCT json_extract(data,'$.acct')) n FROM labs WHERE COALESCE(json_extract(data,'$.acct'),'')<>''`).first()).n }; }
+    return { ok: true, today: await c('created>=?', [tehStart(day)]), month: await c('created>=?', [tehStart(mf)]), all: await c('1=1', []), docs: await c("COALESCE(plan,'')<>''", []), accts: (await db.prepare(`SELECT COUNT(DISTINCT json_extract(data,'$.acct')) n FROM labs WHERE COALESCE(json_extract(data,'$.acct'),'')<>''`).first()).n }; }
   if (['acceptFor', 'perf', 'finishAll', 'renew', 'reproc'].includes(op)) {
     const l = await getL(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' }; const steps = await l2Steps(db, l.id), defs = await l2Defs(db);
     if (op === 'acceptFor') { const e = need(); if (e) return e; const s = steps.find(x => x.id === String(req.sid || '')); if (!s) return { ok: false, error: 'این مرحله پیدا نشد.' };
@@ -212,12 +232,12 @@ async function lab6(db, req, role, me, sup) {
       if (dc < tot) { await db.prepare('UPDATE lab_step SET dc=?, note=COALESCE(NULLIF(?,\'\'),note) WHERE id=?').bind(dc, tcut(req.note, 500), s.id).run(); const o2 = []; await l2SaveCur(db, l, l.d, o2, { st: '', at: now, by: me.name, note: `ثبت عملکرد «${s.dname}»: ${dc} از ${tot}`, lab: 1 }); await db.batch(o2); return { ok: true, dc, tot }; }
       await db.prepare('UPDATE lab_step SET dc=? WHERE id=?').bind(dc, s.id).run();
       const r = await labStep(db, Object.assign({}, req, { op: 'done', text: req.note || '' })); if (!r.ok) return r;
-      if (isDay(req.day) && req.day < tehranDay() && req.day >= l5Day(s.acc_at || now)) await db.prepare('UPDATE lab_step SET done_at=? WHERE id=?').bind(req.day + 'T' + now.slice(11), s.id).run();
+      if (isDay(req.day) && req.day < tehranDay() && req.day >= l5Day(s.acc_at || now)) await db.prepare('UPDATE lab_step SET done_at=? WHERE id=?').bind(new Date(Date.parse(tehStart(req.day)) + Date.parse(now) - Date.parse(tehStart(tehranDay()))).toISOString() /* the same Tehran hour on that day */, s.id).run();
       return Object.assign(r, { dc, tot }); }
     if (op === 'finishAll') { const e = need(); if (e) return e; if (l.st !== 'making') return { ok: false, error: 'فقط سفارش در حال ساخت.' };
       const open = steps.filter(s => !l2Done(s)); if (!open.length) return { ok: true, all: 1 };
       await db.batch(open.map(s => db.prepare(`UPDATE lab_step SET st='done', acc_by=COALESCE(acc_by,?), acc_name=COALESCE(acc_name,?), acc_at=COALESCE(acc_at,?), done_by=?, done_name=?, done_at=? WHERE id=?`).bind(me.id || 'shared', me.name, now, me.id || 'shared', me.name, now, s.id)));
-      const o2 = []; await l2SaveCur(db, l, l.d, o2, { st: '', at: now, by: me.name, note: 'تکمیل همه‌ی مراحل (' + open.length + ' مرحله)؛ آماده‌ی ارسال', lab: 1 }); o2.push(bump(db)); await db.batch(o2); return { ok: true, all: 1 }; }
+      const o2 = []; await l2SaveCur(db, l, l.d, o2, { st: '', at: now, by: me.name, note: 'تکمیل همه‌ی مراحل (' + open.length + ' مرحله)؛ آماده‌ی ارسال' + m27Drop(l.d, open.map(s => s.id), me.name), lab: 1 }); o2.push(bump(db)); await db.batch(o2); return { ok: true, all: 1 }; }
     if (op === 'renew') { if (!sup && !me.recep) return { ok: false, error: 'تجدید کار با حساب سرپرست یا پذیرش لابراتوار است.' };
       if (!['making', 'ready', 'done'].includes(l.st) || !steps.length) return { ok: false, error: 'این سفارش هنوز شروع نشده؛ از «دریافت و شروع» استفاده کنید.' };
       const reason = tcut(req.reason, 500); if (reason.length < 2) return { ok: false, error: 'دلیل تجدید را بنویسید.' };
@@ -235,7 +255,7 @@ async function lab6(db, req, role, me, sup) {
       const ops = drop.map(s => db.prepare('DELETE FROM lab_step WHERE id=?').bind(s.id));
       proc.steps.slice(start).forEach(s => { const dp = defs.depts.find(z => z.id === Number(s.d)); ops.push(db.prepare('INSERT INTO lab_step (id,lab,idx,dept,dname,grp,st,part) VALUES (?,?,?,?,?,?,?,?)').bind(uuid(), l.id, idx++, Number(s.d), dp ? dp.name : '؟', Number(s.g) ? gb + Number(s.g) : 0, 'pend', part || null)); });
       const pt = (l.d.parts || []).find(p => p.p === part); if (pt) { pt.proc = proc.id; pt.procName = proc.name; l.d.procName = l.d.parts.map(p => p.procName).join(' + '); } else { l.d.proc = proc.id; l.d.procName = proc.name; }
-      await db.batch(ops); const o2 = []; await l2SaveCur(db, l, l.d, o2, { st: '', at: now, by: me.name, note: `تغییر پروسه${pt ? ' («' + pt.label + '»)' : ''} به «${proc.name}» از مرحله‌ی «${(defs.depts.find(z => z.id === Number(proc.steps[start].d)) || {}).name || ''}»؛ ${drop.length} مرحله‌ی انجام‌نشده برداشته شد` + (req.note ? ' — ' + tcut(req.note, 300) : ''), lab: 1 });
+      await db.batch(ops); const o2 = []; await l2SaveCur(db, l, l.d, o2, { st: '', at: now, by: me.name, note: `تغییر پروسه${pt ? ' («' + pt.label + '»)' : ''} به «${proc.name}» از مرحله‌ی «${(defs.depts.find(z => z.id === Number(proc.steps[start].d)) || {}).name || ''}»؛ ${drop.length} مرحله‌ی انجام‌نشده برداشته شد` + m27Drop(l.d, drop.map(s => s.id), me.name) + (req.note ? ' — ' + tcut(req.note, 300) : ''), lab: 1 });
       o2.push(bump(db)); await db.batch(o2); return { ok: true }; }
   }
   /* دفتر معین */
@@ -246,9 +266,12 @@ async function lab6(db, req, role, me, sup) {
   if (op === 'facs') return l6Facs(db, String(req.acct || ''));
   if (op === 'facGet') return l6FacGet(db, req.id);
   if (op === 'mset') { const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i || i.st === 'void') return { ok: false, error: 'ردیف پیدا نشد.' }; if (i.fac) return { ok: false, error: 'این ردیف در فاکتور صادرشده است.' };
-    const ln = parse(i.lines, []) || [], l0 = Object.assign({ t: 'ردیف', u: 'item', b: 0 }, ln[0] || {}); if (req.p !== undefined) l0.p = l5Num(req.p); if (req.q !== undefined) l0.q = Math.max(0, Number(l5Num(req.q)) || 0); l0.amt = Math.round((Number(l0.p) || 0) * (Number(l0.q) || 0)); ln[0] = l0;
-    const mat = req.mat !== undefined ? l5Num(req.mat) : (Number(i.mat) || 0), sum = req.sum !== undefined && req.sum !== '' && req.sum !== null ? l5Num(req.sum) : ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + mat;
-    const dpct = req.dpct !== undefined ? Math.min(100, Math.max(0, Number(String(req.dpct).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c))) || 0)) : (Number(i.dpct) || 0), disc = Math.round(sum * dpct / 100), S = await l5Set(db), vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
+    const ln = parse(i.lines, []) || [], l0 = Object.assign({ t: 'ردیف', u: 'item', b: 0 }, ln[0] || {}), p1 = req.p !== undefined ? l5Num(req.p) : Number(l0.p) || 0, q1 = req.q !== undefined ? l5Num(req.q) : Number(l0.q) || 0;
+    if (p1 !== (Number(l0.p) || 0) || q1 !== (Number(l0.q) || 0)) { l0.p = p1; l0.q = q1; l0.amt = Math.round(p1 * q1); ln[0] = l0; }
+    /* a save with no amount in it (note, material info) changes no money */
+    const calc = ['p', 'q', 'mat'].some(k => req[k] !== undefined), typed = req.sum !== undefined && req.sum !== '' && req.sum !== null, money = calc || typed || req.dpct !== undefined;
+    const mat = req.mat !== undefined ? l5Num(req.mat) : (Number(i.mat) || 0), sum = typed ? l5Num(req.sum) : calc ? ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + mat : Number(i.sum) || 0;
+    const dpct = req.dpct !== undefined ? Math.min(100, Math.max(0, Number(String(req.dpct).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c))) || 0)) : (Number(i.dpct) || 0), disc = !money ? Number(i.disc) || 0 : dpct ? Math.round(sum * dpct / 100) : Number(i.dpct) ? 0 : Math.min(sum, Number(i.disc) || 0) /* the discount typed in the invoice */, S = await l5Set(db), vat = money ? Math.round((sum - disc) * (Number(S.vat) || 0) / 100) : Number(i.vat) || 0;
     await db.prepare('UPDATE lab_inv SET lines=?, mat=?, matinfo=?, sum=?, dpct=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(JSON.stringify(ln), mat, req.matinfo !== undefined ? tcut(req.matinfo, 200) : (i.matinfo || ''), sum, dpct, disc, vat, sum - disc + vat, req.note !== undefined ? tcut(req.note, 300) : (i.note || ''), now, i.id).run();
     return { ok: true, total: sum - disc + vat }; }
   if (op === 'madd') { const l = await getL(); if (!l) return { ok: false, error: 'سفارش را انتخاب کنید.' }; const acct = String(req.acct || l.d.acct || ''); if (!acct) return { ok: false, error: 'طرف حساب سفارش مشخص نیست.' };

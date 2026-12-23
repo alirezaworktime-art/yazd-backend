@@ -48,7 +48,7 @@ try {
   const goneSetup = async name => { const id = await mk(name); await h.must('surgery', 'surgSave', surgQ(id)); const a = live(id)[0], ks = Object.keys(sesOf(id).sessions.slice(-1)[0].imp), [k1] = ks;
     const e = await accSave({ id: a.id, day: a.day, plan: id, lines: lnQ(a.lines), note: 'اصلاح حسابدار' }), n0 = autoOf(id).length, o0 = await once(id);
     const F0 = live(id).find(v => v.id === a.id); const sg = sesOf(id), ses = sg.sessions[sg.sessions.length - 1], k3 = ['LL6', 'LR6', 'UL7', 'LL7'].find(t => !ks.includes(t));
-    ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; putSurg(id, sg); const w = await trig(id);
+    ses.imp[k3] = Object.assign({}, ses.imp[k1]); delete ses.imp[k1]; ses.s.imp.sel = ses.s.imp.sel.map(t => t === k1 ? k3 : t); /* the page moves the tooth on the chart too: its uncovery (td4) is counted from there */ putSurg(id, sg); const w = await trig(id);
     return { id, a, k1, k3, e, n0, o0, F0, w }; };
   let pidPage = '', pidW9 = '', W9E = null, pidW10 = '', W10E = null, pidW11 = '', W11E = null, pidW17 = '', W17E = null, pidW18 = [], pidW24 = '', W24E = null, pidW25 = '', W25E = null, pidW26 = '', W26E = null;
   const W27P = []; /* audit2 money W27: the page states of W27-4 */

@@ -99,7 +99,7 @@ async function l2Ret(db, l, kind, steps, step, reason, by) {
 async function l2Build(db, l, proc, defs, fromIdx, designer) {
   const ops = []; let steps = await l2Steps(db, l.id);
   if (fromIdx >= 0 && steps.length) {
-    steps.filter(s => s.idx >= fromIdx && (s.part || '') === ((steps.find(z => z.idx === fromIdx) || {}).part || '')).forEach(s => ops.push(db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, done_by=NULL, done_name=NULL, done_at=NULL WHERE id=?`).bind(s.id)));
+    steps.filter(s => s.idx >= fromIdx && (s.part || '') === ((steps.find(z => z.idx === fromIdx) || {}).part || '')).forEach(s => ops.push(db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, done_by=NULL, done_name=NULL, done_at=NULL, dc=NULL WHERE id=?`).bind(s.id)));
   } else {
     ops.push(db.prepare('DELETE FROM lab_step WHERE lab=?').bind(l.id));
     proc.steps.forEach((s, i) => { const dp = defs.depts.find(x => x.id === Number(s.d));
@@ -147,7 +147,7 @@ async function labStart(db, req) {
   if (req.prio !== undefined) d.prio = req.prio === 'urgent' ? 'urgent' : '';
   const now = nowIso(), note = tcut(req.note, 500);
   const fromS = from >= 0 ? steps0.find(s => s.idx === from) : null;
-  const msg = from >= 0 ? 'شروع اصلاح از مرحله‌ی «' + fromS.dname + '»' : (steps0.length ? 'شروع دوباره (همه‌ی مراحل): ' : 'دریافت و شروع کار: ') + wt.name + (designer ? ' · طراح: ' + designer.name : '');
+  const msg = from >= 0 ? 'شروع اصلاح از مرحله‌ی «' + fromS.dname + '»' : (steps0.length ? 'شروع دوباره (همه‌ی مراحل): ' : 'دریافت و شروع کار: ') + wt.name + (designer ? ' · طراح: ' + designer.name : '') + m27Drop(d, steps0.map(s => s.id), me.name);
   ops.push(db.prepare(`UPDATE labs SET st='making' WHERE id=?`).bind(l.id), bump(db));
   await db.batch(ops);
   const ops2 = []; await l2SaveCur(db, Object.assign({}, l, { st: 'making' }), d, ops2, { st: 'making', at: now, by: me.name, note: msg + (note ? ' — ' + note : ''), lab: 1 });
@@ -199,7 +199,7 @@ async function saveStepWork(db, req) {
     if (s.st === 'pend') return { ok: false, error: 'این مرحله هنوز انجام نشده.' };
     if (!text) return { ok: false, error: 'دلیل برگشت را بنویسید.' };
     ops.push(await l2Ret(db, l, 'refresh', steps, s, text, me.name));
-    steps.filter(x => x.idx >= s.idx && (x.part || '') === (s.part || '')).forEach(x => ops.push(db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, done_by=NULL, done_name=NULL, done_at=NULL WHERE id=?`).bind(x.id)));
+    steps.filter(x => x.idx >= s.idx && (x.part || '') === (s.part || '')).forEach(x => ops.push(db.prepare(`UPDATE lab_step SET st='pend', acc_by=NULL, acc_name=NULL, acc_at=NULL, done_by=NULL, done_name=NULL, done_at=NULL, dc=NULL WHERE id=?`).bind(x.id)));
     d.rets = (Number(d.rets) || 0) + 1;
     logE = { st: '', at: now, by: me.name, note: `برگشت به مرحله‌ی «${s.dname}»: ${text}`, lab: 1 };
   } else if (op === 'skip') {
@@ -229,9 +229,9 @@ async function checkTestSentInTurn(db, req) {
         if (!lg.some(g => g && /^ارسال جهت تست/.test(String(g.note || '')) && String(g.at || '') >= since)) return { ok: false, error: 'دپارتمان «' + (s.dname || dp.name) + '» باید پیش از تکمیل «ارسال جهت تست» شود؛ اول از منوی سفارش «ارسال جهت تست» را ثبت کنید.' }; } } } } catch (e) { console.error('m26 labStep', e && e.message); }
   return null;
 }
-/* the finished step comes back from an outside company by itself */
+/* the finished or skipped step comes back from an outside company by itself */
 async function endStepOutsourcing(db, req) {
-  try { if (req.lid && req.sid) { const s = await db.prepare('SELECT st FROM lab_step WHERE id=?').bind(String(req.sid)).first(); if (s && s.st === 'done') { let by = ''; try { by = (await l2Me(db, req)).name || ''; } catch (e) { } await m27Back(db, req.lid, String(req.sid), by || 'لابراتوار', 1); } } } catch (e) { console.error('m27 labStep', e && e.message); }
+  try { if (req.lid && req.sid) { const s = await db.prepare('SELECT st FROM lab_step WHERE id=?').bind(String(req.sid)).first(); if (s && l2Done(s)) { let by = ''; try { by = (await l2Me(db, req)).name || ''; } catch (e) { } await m27Back(db, req.lid, String(req.sid), by || 'لابراتوار', 1); } } } catch (e) { console.error('m27 labStep', e && e.message); }
 }
 /* a reopened step of such a department needs a new «ارسال جهت تست» after it was reopened */
 async function checkTestSentAfterReopen(db, lid, sid) {
@@ -274,7 +274,7 @@ async function labStep(db, req) {
   const r = await saveStepWork(db, req);
   if (!r || !r.ok) return r;
   if (s0) await logStepWork(db, req, r, s0);
-  if (finish) await endStepOutsourcing(db, req);
+  if (finish || op === 'skip') await endStepOutsourcing(db, req);
   if (op === 'reopen') await markStepReopened(db, lid, sid);
   if (req.lid) {
     try { const cur = await m36After(db, req.lid, { next: work ? req.next : '' });

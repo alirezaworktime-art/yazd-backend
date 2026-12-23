@@ -19,7 +19,7 @@ function fx4BalCalc(o, pays, rfs) {
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the plan, the surgery cost difference, the payments and the refunds */
 function planBalance(o, pays, rfs) {
-  const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}), sg = parse(o.surg, {}) || {}, tr = fx4Treated(o);
+  const d = typeof o.data === 'string' ? (parse(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parse(o.surg, {}) || {}) : (o.surg || {}), tr = fx4Treated(o);
   let T = d.fx4chg && d.ctot != null ? j1Ctot(d, o._j1ev) : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed (fa1 J, plans/100: an accepted amount older than reception's change of the total is read from the parts or, o._j1ev, the history) */
   if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
   const diff = Number(sg.diff) || 0, waived = Number(sg.waived) || 0;

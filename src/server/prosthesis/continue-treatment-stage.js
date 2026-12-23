@@ -46,8 +46,9 @@ async function m61DelivPart(db, o, pr, pt, by, note) {
   return true;
 }
 function m61Low(pr, ts, live) { const P = pr2Path(pr2Type(pr)), S = live.map(k => ts[k] || pr.stage).filter(s => P.includes(s)); if (!S.length) return pr.stage; return S.sort((a, b) => P.indexOf(a) - P.indexOf(b))[0]; }
-async function m61Task(db, o, due, ak, note, by) {
+async function m61Task(db, o, due, ak, note, by) { /* without a kind: only the open one closes */
   await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=CASE WHEN note='' THEN 'جایگزین شد' ELSE note END WHERE plan=? AND kind='reno' AND done=0 AND info IN ('impr','rabt','tryin','rscr','deliv','chkp','check')`).bind(nowIso(), o.id).run();
+  if (!ak) return;
   await db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)')
     .bind(uuid(), o.id, o.name || '', tcut((parse(o.data, {}).h || {}).phone, 30), 'reno', due, tcut(note, 300), tcut(by, 60), nowIso(), ak).run();
 }
@@ -75,11 +76,16 @@ async function m61(db, req, role) {
   }
   if (op === 'next') {
     const st = String(req.st || ''); if (!M61_AK[st]) return { ok: false, error: 'مرحله‌ی بعد را انتخاب کنید.' };
+    if (req.day && !isDay(req.day)) return { ok: false, error: 'تاریخ مرحله‌ی بعد درست نیست.' };
     const days = Math.max(0, Math.min(400, parseInt(toEnD(req.days), 10) || 0)), day = isDay(req.day) ? req.day : addDays(days || 14);
     pr.nxt = { st, day, at: now, by, note: tcut(req.note, 200) };
-    await m61Task(db, o, day, M61_AK[st], 'مرحله‌ی بعد پروتز: ' + M61_NL[st] + (req.note ? ' — ' + tcut(req.note, 200) : ''), by);
+    /* the same visit is already booked for an hour: on or after the doctor's date it is this step; earlier, the task asks reception to move it.
+       An impression visit booked for some teeth only (a later implant) is not the impression of the others */
+    const ts = m61Ts(pr, m61Live(o, pr)), W = Object.keys(ts).filter(k => P.indexOf(ts[k]) <= P.indexOf('impr')), mine = x => { const T = teethOf(x.info).filter(k => /^[UL][RL][1-8]$/.test(k)); return st !== 'impr' || !T.length || W.every(k => T.includes(k)); };
+    const B = (await db.prepare(`SELECT a.day, t.info FROM appts a LEFT JOIN tasks t ON t.id=a.task AND t.kind='impr' WHERE a.plan=? AND a.st='set' AND a.kind=? AND a.day>? AND COALESCE(a.time,'')<>'' ORDER BY a.day`).bind(o.id, M61_AK[st], tehranDay()).all()).results.filter(mine).map(x => x.day), cov = B.find(d => d >= day), has = cov || B[B.length - 1] || '';
+    await m61Task(db, o, day, cov ? '' : M61_AK[st], 'مرحله‌ی بعد پروتز: ' + M61_NL[st] + (has ? ' — نوبت ' + pr2J(has) + ' از قبل دارد؛ جابه‌جا شود' : '') + (req.note ? ' — ' + tcut(req.note, 200) : ''), by);
     await save('مرحله‌ی بعد: ' + M61_NL[st] + ' — ' + pr2J(day));
-    return { ok: true, nxt: pr.nxt };
+    return Object.assign({ ok: true, nxt: pr.nxt }, has ? { has } : {});
   }
   if (op === 'hold') {
     const all = m61Teeth(o), teeth = (Array.isArray(req.teeth) ? req.teeth : []).map(v => tcut(v, 4)).filter(k => all.includes(k));
@@ -104,7 +110,7 @@ async function m61(db, req, role) {
       const reload = async () => { const p2 = parse((await getRow(db, o.id)).pros, null) || {}; Object.keys(pr).forEach(k => { delete pr[k]; }); Object.assign(pr, p2); };
       if (!rec()) {
         const live = m61Live(o, pr); if ((dec === 'pon' || dec === 'wo') && live.length && live.every(k => h.teeth.includes(k))) return { ok: false, error: 'همه‌ی ایمپلنت‌های این بیمار در این ارجاع هستند؛ «توقف پروتز تا کاشت دوباره» را بزنید.' };
-        const r = await prosAct0(db, { id: o.id, op: 'fail', teeth: h.teeth, cont: dec === 'stop' ? 0 : 1, removed: !!req.removed, months: req.months, note: tcut(req.note, 300) || L[dec], by });
+        const r = await prosAct0(db, { id: o.id, op: 'fail', teeth: h.teeth, cont: dec === 'stop' ? 0 : 1, wo: dec === 'wo' ? 1 : 0, removed: !!req.removed, months: req.months, note: tcut(req.note, 300) || L[dec], by });
         await reload(); if (!rec()) return r && r.ok === false ? r : { ok: false, error: 'شکست ایمپلنت ثبت نشد.' };
         if (r && r.ok === false) warn = r.error || '';
       } else if (dec === 'stop' && req.removed && !(pr.fail && pr.fail.removed)) {
@@ -115,9 +121,11 @@ async function m61(db, req, role) {
       if (dec !== 'stop' && pr.ts && typeof pr.ts === 'object') h.teeth.forEach(k => { delete pr.ts[k]; }); /* the failed teeth leave the stages */
       if (dec === 'pon') { pr.map = pr.map && typeof pr.map === 'object' ? pr.map : {}; h.teeth.forEach(k => { pr.map[k] = 'p'; }); (pr.fails || []).forEach(f => { if (f && f.cont && !f.end && (f.teeth || []).some(k => h.teeth.includes(k))) f.pon = 1; }); }
     }
+    /* the visit booked for this examination is over; other check-ups stay */
+    const CT = new Set((await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='reno' AND info='check' AND created>=?`).bind(o.id, String(h.at || '')).all()).results.map(x => x.id)), V = await pr2EndVisits(db, o.id, ['check'], a => CT.has(a.task) || String(a.created || '') >= String(h.at || ''));
     pr.hold = null; delete pr.hold; pr.holds = (pr.holds || []).concat([Object.assign({}, h, { end: now, dec, decBy: by })]).slice(-10);
-    pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'نظر جراح (' + by + '): ' + L[dec] + ' — دندان ' + h.teeth.join('، ') + (req.note ? ' — ' + tcut(req.note, 200) : '') }].concat(dec === 'pon' ? [{ k: pr.stage, at: now, by, note: 'دندان ' + h.teeth.join('، ') + ' در طرح پونتیک شد' }] : [])).slice(-80);
-    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='جراح معاینه کرد' WHERE plan=? AND kind='reno' AND info='check' AND done=0`).bind(now, o.id), bump(db)]);
+    pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'نظر جراح (' + by + '): ' + L[dec] + ' — دندان ' + h.teeth.join('، ') + (req.note ? ' — ' + tcut(req.note, 200) : '') + (V.txt ? ' · ' + V.txt : '') }].concat(dec === 'pon' ? [{ k: pr.stage, at: now, by, note: 'دندان ' + h.teeth.join('، ') + ' در طرح پونتیک شد' }] : [])).slice(-80);
+    await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), db.prepare(`UPDATE tasks SET done=1, doneAt=?, note='جراح معاینه کرد' WHERE plan=? AND kind='reno' AND info='check' AND done=0`).bind(now, o.id), ...V.ops, bump(db)]);
     return warn ? { ok: true, dec, warn } : { ok: true, dec };
   }
   if (op === 'pon') {

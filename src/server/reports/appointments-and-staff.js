@@ -17,20 +17,22 @@ MR.task = async (db, q) => {
 };
 MR.perf = async (db, q) => {
   const a = tehStart(q.from), b = tehStart(addDays(1, q.to));
-  const [au, ap] = await db.batch([db.prepare(`SELECT user, role, action, info FROM audit WHERE at>=? AND at<?`).bind(a, b), db.prepare(`SELECT by, st, COUNT(*) n FROM appts WHERE day>=? AND day<=? GROUP BY by, st`).bind(q.from, q.to)]);
-  const A = {}, K = { queueAdd: 'recv', confirm: 'conf', payAdd: 'pay', apptSave: 'appt', taskDone: 'task', surgSave: 'surg', labNew: 'lab', toConsult: 'plan', save: 'save' };
-  au.results.forEach(r => { const k = r.user || ('رمز مشترک ' + (ROLE_FA[r.role] || r.role)), x = A[k] || (A[k] = { k, role: ROLE_FA[r.role] || r.role, n: 0 }); x.n++; const c = K[r.action]; if (c) x[c] = (x[c] || 0) + 1;
-    if (r.action === 'payAdd') { const s = parse(r.info, {}) || {}; x.paysum = (x.paysum || 0) + (Number(s.pay && s.pay.amount) || 0); } });
+  const [au, ap] = await db.batch([db.prepare(`SELECT user, role, action, COUNT(*) n FROM audit WHERE at>=? AND at<? GROUP BY user, role, action ORDER BY MIN(at), MIN(rowid)`).bind(a, b), db.prepare(`SELECT by, st, COUNT(*) n FROM appts WHERE day>=? AND day<=? GROUP BY by, st`).bind(q.from, q.to)]);
+  const A = {}, K = { queueAdd: 'recv', confirm: 'conf', apptSave: 'appt', taskDone: 'task', surgSave: 'surg', labNew: 'lab', toConsult: 'plan', save: 'save' };
+  au.results.forEach(r => { const k = r.user || ('رمز مشترک ' + (ROLE_FA[r.role] || r.role)), x = A[k] || (A[k] = { k, role: ROLE_FA[r.role] || r.role, n: 0 }); x.n += Number(r.n); const c = K[r.action]; if (c) x[c] = (x[c] || 0) + Number(r.n); });
+  Object.entries(await perfPays(db, a, b)).forEach(([k, p]) => { const x = A[k] || (A[k] = { k, role: ROLE_FA[p.role] || p.role, n: 0 }); x.pay = p.n; x.paysum = p.sum; });
   ap.results.forEach(r => { const k = r.by || ''; if (!k || !A[k]) return; const x = A[k]; if (r.st === 'done') x.apd = (x.apd || 0) + Number(r.n); if (r.st === 'noshow') x.apn = (x.apn || 0) + Number(r.n); });
   return { rows: Object.values(A) };
 };
 MR.att = async (db, q) => {
   const r = (await db.prepare('SELECT uid, name, role, day, inAt, outAt FROM att WHERE day>=? AND day<=?').bind(q.from, q.to).all()).results, A = {};
   const mins = iso => { if (!iso) return null; const [h, m] = MR_HM.format(new Date(iso)).split(':').map(Number); return h * 60 + m; };
-  r.forEach(x => { const k = x.uid || x.name, a = A[k] || (A[k] = { k, name: x.name || '', role: ROLE_FA[x.role] || x.role || '', days: 0, hrs: 0, noout: 0, ins: 0, inn: 0, outs: 0, outn: 0 }); a.days++;
-    const i = mins(x.inAt), o = mins(x.outAt); if (i !== null) { a.ins += i; a.inn++; } if (o !== null) { a.outs += o; a.outn++; } else a.noout++;
-    const d = x.inAt && x.outAt ? mrDays(x.inAt, x.outAt) : null; if (d !== null) a.hrs += d * 24; });
-  return { rows: Object.values(A).map(a => ({ name: a.name, role: a.role, days: a.days, hrs: Math.round(a.hrs * 10) / 10, avg: a.days - a.noout ? Math.round(a.hrs / (a.days - a.noout) * 10) / 10 : null, noout: a.noout, inm: a.inn ? Math.round(a.ins / a.inn) : null, outm: a.outn ? Math.round(a.outs / a.outn) : null })) };
+  /* one day of a person can have several in / out pairs: first arrival, last departure (unknown while the last pair is open), hours of all pairs */
+  const G = {}; r.forEach(x => { const k = (x.uid || x.name) + '|' + x.day; (G[k] || (G[k] = [])).push(x); });
+  Object.values(G).forEach(L => { L.sort((x, y) => String(x.inAt || '') < String(y.inAt || '') ? -1 : 1); const x = L[0], z = L[L.length - 1], k = x.uid || x.name, a = A[k] || (A[k] = { k, name: x.name || '', role: ROLE_FA[x.role] || x.role || '', days: 0, hd: 0, hrs: 0, noout: 0, ins: 0, inn: 0, outs: 0, outn: 0 }); a.days++;
+    const i = mins(x.inAt), o = mins(z.outAt); if (i !== null) { a.ins += i; a.inn++; } if (o !== null) { a.outs += o; a.outn++; } if (L.some(y => !y.outAt)) a.noout++;
+    const H = L.map(y => (y.inAt && y.outAt ? mrDays(y.inAt, y.outAt) : null)).filter(d => d !== null); if (H.length) { a.hd++; a.hrs += H.reduce((s, d) => s + d * 24, 0); } });
+  return { rows: Object.values(A).map(a => ({ name: a.name, role: a.role, days: a.days, hrs: Math.round(a.hrs * 10) / 10, avg: a.hd ? Math.round(a.hrs / a.hd * 10) / 10 : null, noout: a.noout, inm: a.inn ? Math.round(a.ins / a.inn) : null, outm: a.outn ? Math.round(a.outs / a.outn) : null })) };
 };
 async function mgrReport(db, req) {
   const kind = MR_KINDS.includes(req.kind) ? req.kind : ''; if (!kind) return { ok: false, error: 'نوع گزارش نامعتبر است.' };
@@ -40,6 +42,6 @@ async function mgrReport(db, req) {
   const f = req.f && typeof req.f === 'object' ? { doc: tcut(req.f.doc, 80), brand: ['ir', 'ko', 'it', 'sw', 'rt'].includes(req.f.brand) ? req.f.brand : '' } : {};
   const p = req.p && typeof req.p === 'object' ? { g: tcut(req.p.g, 10) } : {};
   const r = await MR[kind](db, { from, to, f, p }); if (r && r.ok === false) return r;
-  const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued'`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();
+  const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued' AND json_valid(data) AND typeof(id)<>''`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();
   return Object.assign({ ok: true, kind, from, to, today: td, docs }, r);
 }

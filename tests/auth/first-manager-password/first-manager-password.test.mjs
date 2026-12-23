@@ -3,6 +3,7 @@
 // then the manager sets the surgery / inventory / lab passwords and every role logs in. Once set, the consultant no longer sees the box,
 // and the server still refuses a consultant who tries. A manager personal account also hides it. The doctor still sees no password box.
 // Run: WORKER=<bundle> node first-manager-password.test.mjs   (node scripts/run-test.mjs tests/auth/first-manager-password/first-manager-password.test.mjs)
+import { freePort } from '../../harness/free-port.mjs';
 import { createRequire } from 'node:module'; import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const BE = path.resolve(here, '../../..');
@@ -15,7 +16,7 @@ const H = pw => crypto.createHash('sha256').update('ipk|' + pw).digest('hex');
 let srv, br;
 const start = async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stgpw-')), app = path.join(dir, 'app'); fs.mkdirSync(app); fs.copyFileSync(process.env.WORKER, path.join(app, 'worker.js'));
-  const port = 26000 + Math.floor(Math.random() * 2000), db = path.join(dir, 'd.db'), url = `http://127.0.0.1:${port}/`;
+  const port = await freePort(), db = path.join(dir, 'd.db'), url = `http://127.0.0.1:${port}/`;
   const s = spawn(process.execPath, ['--no-warnings', path.join(BE, 'ops/iran-server/server.mjs')], { env: { ...process.env, APP_DIR: app, DB_FILE: db, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; s.stdout.on('data', d => log += d); s.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);
   await fetch(url, { method: 'POST', body: '{"action":"ping"}', headers: { 'Content-Type': 'application/json' } });

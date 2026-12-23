@@ -71,8 +71,8 @@ async function payAdd(db, req) {
     else if (ex0 && payChqOther(ex0, p)) return { ok: false, error: PAY_CHQ_OTHER };
     /* the installment-cheque id changed shape (plan-due-amount, now a key with number and part): the same cheque already in the file under the other shape is a resend, not a second cheque */
     else if (!ex0 && p.kind === 'chq' && /^ic-/.test(id)) { const tw = await db.prepare("SELECT id FROM pays WHERE plan=? AND kind='chq' AND st<>'del' AND id LIKE 'ic-%' AND amount=? AND due=? AND no=? AND COALESCE(bank,'')=? AND COALESCE(part,'')=? ORDER BY at LIMIT 1").bind(o.id, p.amount, p.due, p.no, p.bank, p.part).first(); if (tw) return { ok: true, id: tw.id, dup: true }; } }
-  const [ins] = await db.batch([db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, o.id, o.name || '', p.kind, p.part, p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', at0 || now, p.by, p.note, now, p.pos), bump(db)]);
+  const ins = (await db.batch([bump(db), ...closedCashOps(db, p.kind === 'cash' ? { [tehranDay(at0 || now)]: p.amount } : {}, 'NOT EXISTS (SELECT 1 FROM pays WHERE id=?)', id), db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, o.id, o.name || '', p.kind, p.part, p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', at0 || now, p.by, p.note, now, p.pos)])).pop();
   if (!ins.meta.changes) { const ex = await db.prepare('SELECT plan, kind, no, bank, part FROM pays WHERE id=?').bind(id).first(); if (!ex || ex.plan !== o.id || ex.kind !== p.kind) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ دوباره ثبت کنید.' }; if (payChqOther(ex, p)) return { ok: false, error: PAY_CHQ_OTHER }; return { ok: true, id, dup: true }; }
   return { ok: true, id };
   })(Object.assign({}, req, { pay: q }));
@@ -83,6 +83,16 @@ async function payAdd(db, req) {
   try { if (r && r.ok && req && req.id) { const tk = await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(String(req.id)).all();
     if (tk.results.length) { const o = await getRow(db, req.id), b = o ? await fx4Bal(db, o) : null;
       if (b && b.rest <= 0) { const now = nowIso(); await db.batch([...tk.results.map(t => db.prepare("UPDATE tasks SET done=1, doneAt=?, note=?, by=? WHERE id=? AND done=0").bind(now, 'مانده پرداخت شد', tcut((req.pay || {}).by, 60), t.id)), bump(db)]); r.collectClosed = tk.results.length; } } } } catch (e) { }
+  return r;
+}
+/* a payment form sent again (same sendId) is answered with the first result; when the kind, amount or cheque / card fields were changed in between, the
+   person is told that the first one is recorded and the new one is not */
+const paySentMsg = a => 'این دریافت قبلاً با مبلغ ' + ux2N(Number(a) || 0) + ' تومان ثبت شده و تغییر شما ثبت نشد. پرونده را دوباره باز کنید و اگر لازم است همان دریافت را «اصلاح» کنید.';
+async function payAddOnce(db, req, fn) {
+  const q = Object.assign({}, req.pay), p = cleanPay(q), key = [p.kind, p.part, p.amount, p.due, p.no, p.bank, p.pos, tcut(q.acct, 60), tcut(q.payee, 60), tcut(q.ctype, 20), tcut(q.day, 10)].join('|');
+  const r = await once(db, req.sendId, async () => { const a = await fn(); return a && a.ok ? Object.assign(a, { sent: key, amt: p.amount }) : a; }, 'payAdd');
+  if (r && r.ok && r.sent && r.sent !== key) return { ok: false, error: paySentMsg(r.amt) };
+  if (r) { delete r.sent; delete r.amt; }
   return r;
 }
 /* paySet (base + q10 payee check) is defined in finance/121-q10 */

@@ -5,6 +5,19 @@
 const m43bBag = ses => { const B = []; for (const k of Object.keys((ses && ses.imp) || {}).slice(0, 40)) { const m = ses.imp[k] || {};
   if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? m44It(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); } /* m44a */
   if ((m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; }; /* fa1 F: each entry names its tooth (third element), for the reports that net give-backs (invNet) */
+/* the sheet of a recorded session replaces it and the surgery amount: refused when the surgery record is not the one the sheet was opened from
+   (seen: { a: the recorded amount, where the login sees it; s: the mark of every session: its save, its last correction and reception's last change of a
+   re-implant amount (rcmRedo) }; an older page sends none) */
+const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => { const r = Object.values((x && x.imp) || {}).map(m => (((m && m.rpLog) || []).slice(-1)[0] || {}).at || '').filter(Boolean).join(); return ((x && x.savedAt) || '') + '|' + ((x && x.edited && x.edited.at) || '') + (r ? '|' + r : ''); });
+const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.stringify(seen.s) === JSON.stringify(sessionMarks(sg.sessions)) && (seen.a == null || Number(seen.a) === (Number(sg.actual) || 0))) ? null
+  : { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
+/* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (m42dEdit)
+   surg.fixl: the same and the same-day edits (m42dEdit), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
+const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
+const surgFixMoved = (sg, n, x, at, p) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p); };
+/* a new session priced from a sheet opened earlier (seen, S = the sessions already recorded): what the corrections made since moved */
+const surgMovedSince = (seen, sg, S) => { const L = seen && Array.isArray(seen.s) ? seen.s : [], r = { x: 0, p: 0 }; (Array.isArray(sg.fixl) ? sg.fixl : []).forEach(f => { const m = String(L[f.n - 1] || '').split(/[|,]/), s = S[f.n - 1];
+  if (s && m[0] && m[0] === s.savedAt && !m.some(t => t >= f.at)) { r.x += Number(f.x) || 0; r.p += Number(f.p) || 0; } }); return r; };
 async function m43bFix(db, req, role) {
   /* td2 #10 (owner, 2026-12-17): each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
   if (role !== 'manager' && role !== 'surgery') return { ok: false, error: 'اصلاح جلسه‌ی جراحی با ورود پزشک (روز جراحی) یا مدیر است.' };
@@ -12,15 +25,20 @@ async function m43bFix(db, req, role) {
   const id = String(req.id || ''), n = Math.round(Number(req.n) || 0), o = await getRow(db, id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const sg = parse(o.surg, null) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
-  if (sg.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
+  if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
+  { const e = surgSeenErr(req.seen, sg); if (e) return e; }
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => tcut(k, 4)).join('، ') }; }
-  { let e = null; try { e = await dropUnchargedHealing(db, o, req); } catch (x) { console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
-  const actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
+  { let e = null; try { e = healingBelowReturned(sg, old, ses) || await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); } catch (x) { console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
+  let actual = Math.round(Number(toEnD(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
+  /* the surgery login is not given the recorded amount: its page sends the sessions priced before (was) and after (actual), and the recorded amount moves by the
+     difference only (what is in it besides the sessions — the work of a paper file, a reception price change — stays) */
+  { const was = req.was == null || req.was === '' ? NaN : Math.round(Number(toEnD(String(req.was)))); if (role === 'surgery' && Number.isFinite(was) && was >= 0 && sg.actual != null && Number.isFinite(Number(sg.actual))) actual = Math.max(0, Number(sg.actual) + actual - was); }
   const by = tcut(req.by, 60) || WHO, now = nowIso(), ops = [];
   const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
+  if (old.sid) neu.sid = old.sid; else delete neu.sid;
   if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   neu.st = p5CleanSt(neu.st); if (!Object.keys(neu.st).length) delete neu.st; td2GbrClean(neu); /* td2 */
   if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = tcut(String((x && x.t) || '').trim(), 80), raw = toEnD(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 }, x.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; } /* td4 #5: u kept */
@@ -30,17 +48,20 @@ async function m43bFix(db, req, role) {
   const net = {}; for (const [bag, sign] of [[m43bBag(old), 1], [m43bBag(neu), -1]]) for (const [spec, q] of bag) { const it = await invFind(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...invMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(invBump(db));
-  S[n - 1] = neu; const was = Number(sg.actual) || 0; sg.actual = actual; let settle = o.settle || '';
+  S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
+  let settle = o.settle || '';
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnD(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
+  { const p = prs0 === undefined ? 0 : sg.prs - prs0; if (actual !== was || p) surgFixMoved(sg, n, actual - was, now, p); }
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id),
+  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg),
     fx7Ev(db, o.id, 'surgFix', 'جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' (' + by + ') اصلاح شد', [moved ? 'انبار: ' + moved + ' قلم جابه‌جا شد' : 'انبار بدون تغییر', was !== actual ? 'هزینه‌ی جراحی از ' + was + ' به ' + actual + ' تومان' : ''].filter(Boolean).join(' · '), by, role), bump(db));
+  const day = tehranDay(old.at), shut = await dayClosed(db, day) ? await dayWorkValue(db, o.id, day).catch(e => console.error('closed day value', e && e.message)) : null; /* the works of a closed day before the correction */
   await db.batch(ops);
   let out = { ok: true, n, settle, moved };
   try { if (settle === 'pending') { const x = await fx7NetPlan(db, o.id, by, MG ? 'manager' : role); if (x && x.used) { out.settle = x.settle; out.fx7net = x.used; } } } catch (e) { console.error('m43b net', e && e.message); }
-  try { await xlAuto(db, o.id, tehranDay(old.at), by); } catch (e) { console.error('m43b xl', e && e.message); }
+  try { if (shut) { const w = await closedDayWarning(db, o.id, day, shut, n, by, role); if (w) out.warn = w; } else await xlAuto(db, o.id, day, by, false, null, false, { oth: wkSK(old) }); } catch (e) { console.error('m43b xl', e && e.message); }
   try { FIN_FP = ''; FIN_SYNC_AT = 0; } catch (e) { }
   req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;

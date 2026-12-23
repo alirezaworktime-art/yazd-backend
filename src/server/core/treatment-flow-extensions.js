@@ -64,6 +64,7 @@ async function createTreatmentTables(db) {
   try { await fix5Repair(db); } catch (e) { }
   try { await sec6Repair(db); } catch (e) { }
   try { await evBackfill(db); } catch (e) { }
+  try { await healingOffOnce(db); } catch (e) { console.error('healing off once', e && e.message); }
 }
 /* once per start: the recorded automatic invoices get the doctors' shares by the current rules (nothing to do without such an invoice) */
 async function scheduleDoctorShareRebuild(db) { if (TD1_RS_SCHED) return; TD1_RS_SCHED = true;

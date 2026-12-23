@@ -39,7 +39,11 @@ async function recordSession(db, req) {
     else msg = 'مرحله‌ی فعلی پروتز «تست» نیست؛ جلسه فقط در پرونده ثبت شد.';
   } else if (work === 'deliv') {
     if (pr.stage === 'tmpx') await prosSet(db, { id: o.id, stage: 'heal', by, note: 'موقت فوری تحویل شد؛ دوره‌ی جوش خوردن ایمپلنت' + (note ? ' — ' + note : '') }); /* sec8 P1 */
-    else if (!['done', 'tmpd', 'heal'].includes(pr.stage) && !(await m61DelivPart(db, o, pr, req.pt, by, note))) await prosSet(db, { id: o.id, stage: 'done', by, note: 'تحویل روکش' + (note ? ' — ' + note : '') }); /* audit2 #18: other live teeth still behind → only these teeth */
+    else if (!['done', 'tmpd', 'heal'].includes(pr.stage) && !(await m61DelivPart(db, o, pr, req.pt, by, note))) await prosSet(db, { id: o.id, stage: 'done', pt: req.pt, by, note: 'تحویل روکش' + (note ? ' — ' + note : '') }); /* audit2 #18: other live teeth still behind → only these teeth */
+    else if (pr.stage === 'done') { /* a tooth implanted later is delivered in a case already «تحویل شد»: its visits and next-visit tasks are over too */
+      const E = await pr2DoneOps(db, o, pr, false, req.pt), T = Object.keys(pr.ts || {}).filter(k => pr.ts[k] !== 'done' && req.pt && req.pt[k] === 'a'); T.forEach(k => { pr.ts[k] = 'done'; });
+      if (E.txt) pr.log = (pr.log || []).concat([{ k: 'done', at: nowIso(), by, note: E.txt }]).slice(-80);
+      if (E.ops.length || T.length) await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), ...E.ops, bump(db)]); }
   }
   /* h9b: a lab order (the work-order sheet) can go with every work of the session; with «اصلاح» it joins the reopened order */
   if (work !== 'impr' && req.order && typeof req.order === 'object') {
@@ -49,7 +53,7 @@ async function recordSession(db, req) {
     else { const r = await labNew(db, { id: o.id, lid: tcut(req.lid, 60) || uuid(), order: Object.assign({}, req.order, { by }), due: req.due }); if (!r.ok) return r; lid = r.id; }
   }
   const now = nowIso(), ops = [];
-  if (a) { ops.push(db.prepare(`UPDATE appts SET st='done', doc=? WHERE id=? AND st='set'`).bind(by, a.id)); if (a.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(now, a.task)); }
+  if (a) { ops.push(db.prepare(`UPDATE appts SET st='done', doc=? WHERE id=? AND st IN ('set','done') /* the delivery may have closed it already */`).bind(by, a.id)); if (a.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(now, a.task)); }
   o = await getRow(db, o.id); pr = parse(o.pros, {}) || {};
   const ses = { at: now, day: td, by, work, res, note, lid, aid: a ? a.id : '' }; if (prosDk(req) && typeof req._pk === 'string' && req._pk) ses.dk = req._pk; /* audit2 money R3 (#4), R2-B: the server's own session key */
   pr.sess = (Array.isArray(pr.sess) ? pr.sess : []).concat([ses]).slice(-60); pr.lastSess = ses;

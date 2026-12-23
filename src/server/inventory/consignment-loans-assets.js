@@ -44,8 +44,8 @@ async function inv3(db, req, role) {
     case 'consign': {
       const from = isDay(req.from) ? req.from : addDays(-365), to = isDay(req.to) ? req.to : tehranDay();
       const [it, used, setl, usedAll, setAll, sups] = await db.batch([db.prepare('SELECT * FROM inv_items WHERE COALESCE(cq,0)>0 OR csup IS NOT NULL'),
-        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE cu>0 AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
-        db.prepare('SELECT item, SUM(cu) n FROM inv_moves WHERE cu>0 GROUP BY item'), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
+        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${CONSIGN_TAKEN} AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
+        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${CONSIGN_TAKEN} GROUP BY item`), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
       const M = o => { const r = {}; o.results.forEach(x => r[x.item] = x); return r; }; const U = M(used), S = M(setl), UA = M(usedAll), SA = M(setAll), SN = {}; sups.results.forEach(s => SN[s.id] = s.name);
       const lastP = {}; (await db.prepare(`SELECT item, price FROM inv_moves WHERE consign=1 AND price IS NOT NULL ORDER BY at`).all()).results.forEach(m => lastP[m.item] = m.price);
       const rows = it.results.map(x => { const owed = ((UA[x.id] || {}).n || 0) - ((SA[x.id] || {}).n || 0), price = lastP[x.id] || (SA[x.id] || {}).price || 0;
@@ -66,9 +66,8 @@ async function inv3(db, req, role) {
     case 'loanret': {
       const l = await db.prepare('SELECT * FROM inv_loan WHERE id=?').bind(String(req.id || '')).first(); if (!l) return { ok: false, error: 'امانت پیدا نشد.' };
       const n = i3Int(req.n) || (l.n - l.ret); if (n <= 0 || n > l.n - l.ret) return { ok: false, error: 'تعداد برگشتی درست نیست.' };
-      const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open', id = uuid();
-      await db.batch([db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,price,cost,val,day) SELECT ?, id, ?, COALESCE(qty,0)+?, 'in', ?, ?, ?, ?, ?, NULL, avg, CAST(ROUND(?*COALESCE(avg,0)) AS INTEGER), ? FROM inv_items WHERE id=?`).bind(id, n, n, now, by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, n, i3Day(req.day), l.item),
-        db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=? WHERE id=?').bind(n, id, now, l.item),
+      const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open';
+      await db.batch([...invMoveOps(db, l.item, n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: i3Day(req.day) }),
         db.prepare('UPDATE inv_loan SET ret=?, st=? WHERE id=?').bind(ret, st, l.id), invBump(db)]);
       return { ok: true, st };
     }
@@ -82,7 +81,8 @@ async function inv3(db, req, role) {
       const x = req.a || {}, cls = x.cls === 'g' ? 'g' : 's', name = tcut(x.name, 120); if (!name) return { ok: false, error: 'نام دارایی را بنویسید.' };
       let a = x.id ? await db.prepare('SELECT * FROM inv_asset WHERE id=?').bind(String(x.id)).first() : null;
       let no = tcut(x.no, 30);
-      if (!no) { const k = 'inv3:asset:' + cls; let c = i3Int(await kvGet(db, k)); if (!c) { const m = await db.prepare(`SELECT MAX(CAST(substr(no, 3) AS INTEGER)) m FROM inv_asset WHERE cls=? AND no LIKE ?`).bind(cls, (cls === 'g' ? 'ع-' : 'ت-') + '%').first(); c = (m && m.m) || 0; } c++; await kvSet(db, k, String(c)).run(); no = (cls === 'g' ? 'ع-' : 'ت-') + String(c).padStart(4, '0'); }
+      if (!no) { const k = 'inv3:asset:' + cls; let c = i3Int(await kvGet(db, k)); if (!c) { const m = await db.prepare(`SELECT MAX(CAST(substr(no, 3) AS INTEGER)) m FROM inv_asset WHERE cls=? AND no LIKE ?`).bind(cls, (cls === 'g' ? 'ع-' : 'ت-') + '%').first(); c = (m && m.m) || 0; }
+        do { c++; no = (cls === 'g' ? 'ع-' : 'ت-') + String(c).padStart(4, '0'); } while (await db.prepare('SELECT id FROM inv_asset WHERE no=?').bind(no).first()); /* a number typed by hand is skipped */ await kvSet(db, k, String(c)).run(); }
       const dup = await db.prepare('SELECT id FROM inv_asset WHERE no=? AND id<>?').bind(no, a ? a.id : '').first(); if (dup) return { ok: false, error: 'این شماره اموال قبلاً ثبت شده.' };
       const st = I3_ASSET_ST[x.st] ? x.st : (a ? a.st : 'ok'), vals = [no, cls, name, tcut(x.model, 120), tcut(x.serial, 80), tcut(x.loc, 120), isDay(x.buyDay) ? x.buyDay : (a ? a.buyDay : ''), i3Int(x.price), tcut(x.sup, 120), st, tcut(x.note, 1000), now];
       if (a) { await db.prepare('UPDATE inv_asset SET no=?, cls=?, name=?, model=?, serial=?, loc=?, buyDay=?, price=?, sup=?, st=?, note=?, upd=?, act=? WHERE id=?').bind(...vals, x.act === false ? 0 : 1, a.id).run(); if (st !== a.st) await db.prepare('INSERT INTO inv_asset_log (id,asset,kind,day,note,cost,who,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), a.id, 'status', tehranDay(), 'وضعیت: ' + I3_ASSET_ST[st], 0, '', by, now).run(); return { ok: true, id: a.id, no }; }
@@ -124,12 +124,12 @@ async function inv3(db, req, role) {
       const id = uuid(); await db.prepare('INSERT INTO inv_kitlog (id,kit,kind,plan,pname,asst,day,chk,missing,note,by,at,ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, k.id, 'out', plan, pname, asst, i3Day(req.day), JSON.stringify(chk), JSON.stringify(missing), tcut(req.note, 300), by, now, '').run();
       return { ok: true, id, missing };
     }
-    case 'kitIn': { // back from the assistant: checklist; short parts are recorded as missing with the responsible assistant
+    case 'kitIn': { // back from the assistant: checklist of the parts handed out (the kit may have been edited since); short parts, or parts not on the checklist sent, are recorded as missing with the responsible assistant
       const o = await db.prepare(`SELECT * FROM inv_kitlog WHERE id=? AND kind='out' AND ref=''`).bind(String(req.id || '')).first(); if (!o) return { ok: false, error: 'تحویل باز پیدا نشد.' };
-      const k = await db.prepare('SELECT * FROM inv_kit WHERE id=?').bind(o.kit).first(); const parts = parse(k.parts, []), out = parse(o.chk, {}), chk = {}, missing = {};
-      parts.forEach(p => { const had = out[p.name] === undefined ? p.n : out[p.name]; const got = req.chk && req.chk[p.name] !== undefined ? Math.max(0, Math.min(999, i3Int(req.chk[p.name]))) : had; chk[p.name] = got; if (got < had) missing[p.name] = had - got; });
+      const out = parse(o.chk, {}), chk = {}, missing = {};
+      Object.keys(out).forEach(p => { const had = out[p], got = req.chk ? Math.max(0, Math.min(999, i3Int(req.chk[p]))) : had; chk[p] = got; if (got < had) missing[p] = had - got; });
       const id = uuid();
-      await db.batch([db.prepare('INSERT INTO inv_kitlog (id,kit,kind,plan,pname,asst,day,chk,missing,note,by,at,ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, k.id, 'in', o.plan, o.pname, o.asst, i3Day(req.day), JSON.stringify(chk), JSON.stringify(missing), tcut(req.note, 300), by, now, o.id),
+      await db.batch([db.prepare('INSERT INTO inv_kitlog (id,kit,kind,plan,pname,asst,day,chk,missing,note,by,at,ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.kit, 'in', o.plan, o.pname, o.asst, i3Day(req.day), JSON.stringify(chk), JSON.stringify(missing), tcut(req.note, 300), by, now, o.id),
         db.prepare('UPDATE inv_kitlog SET ref=? WHERE id=?').bind(id, o.id)]);
       return { ok: true, id, missing, lost: Object.keys(missing).length };
     }
@@ -145,12 +145,19 @@ async function inv3(db, req, role) {
     /* ---- brand × size chart: stock, used in the period, need ---- */
     case 'chart': {
       const days = Math.max(7, Math.min(365, i3Int(req.days) || 90)), cover = Math.max(7, Math.min(365, i3Int(req.cover) || 60)), since = addDays(-days);
-      const [it, us] = await db.batch([db.prepare(`SELECT id, kind, b, sys, d, l, name, qty, min, cq FROM inv_items WHERE kind='fix' AND (act=1 OR qty<>0)`), db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE type IN ('use','out') AND day>=? GROUP BY item`).bind(since)]);
+      const [it, us] = await db.batch([db.prepare(`SELECT id, kind, b, sys, d, l, name, qty, min, cq FROM inv_items WHERE kind='fix' AND (act=1 OR qty<>0)`), db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE ${INV_USED} AND day>=? GROUP BY item`).bind(since)]);
       const U = {}; us.results.forEach(x => U[x.item] = x.n);
-      const rows = it.results.map(x => { const used = U[x.id] || 0, qty = Math.max(0, Number(x.qty) || 0), target = Math.max(Number(x.min) || 0, Math.ceil(used / days * cover)); return { item: x.id, b: [x.b, x.sys].filter(Boolean).join(' '), size: [x.d, x.l].filter(Boolean).join('×'), d: x.d, l: x.l, qty, cq: Number(x.cq) || 0, used, need: Math.max(0, target - qty), min: Number(x.min) || 0 }; });
+      const rows = it.results.map(x => { const used = Math.max(0, U[x.id] || 0), qty = Math.max(0, Number(x.qty) || 0), target = Math.max(Number(x.min) || 0, Math.ceil(used / days * cover)); return { item: x.id, b: [x.b, x.sys].filter(Boolean).join(' '), size: [x.d, x.l].filter(Boolean).join('×'), d: x.d, l: x.l, qty, cq: Number(x.cq) || 0, used, need: Math.max(0, target - qty), min: Number(x.min) || 0 }; });
       return { ok: true, days, cover, rows };
     }
     default: return { ok: false, error: 'عملیات ناشناخته' };
   }
+}
+/* the consigned units an item owes its supplier for: units given back to their own supplier are not owed */
+const CONSIGN_TAKEN = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='' AND (COALESCE(sup,'')='' OR EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_moves.item AND c.consign=1 AND c.sup=inv_moves.sup)))`;
+/* the consigned state of an item: price = the last consignment price, owed = used units not settled yet */
+async function i3ConsignOf(db, id) {
+  const r = await db.prepare(`SELECT (SELECT price FROM inv_moves WHERE item=? AND consign=1 AND price IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1) p, (SELECT MAX(price) FROM inv_cset WHERE item=?) sp, COALESCE((SELECT SUM(cu) FROM inv_moves WHERE item=? AND ${CONSIGN_TAKEN}),0)-COALESCE((SELECT SUM(n) FROM inv_cset WHERE item=?),0) owed`).bind(id, id, id, id).first();
+  return { price: r.p || r.sp || 0, owed: r.owed };
 }
 function invLabel(i) { if (!i) return ''; if (i.kind === 'other' || i.kind === 'gen') return i.name || ''; const bs = [i.b, i.sys].filter(Boolean).join(' '); return bs + (i.kind === 'fix' ? ' ' + [i.d, i.l].filter(Boolean).join('×') : ' ' + (i.kind === 'heal' ? 'هیلینگ ' : i.kind === 'cover' ? 'کاور ' : i.kind === 'abut' ? 'اباتمنت ' : '') + (i.d || '')); }

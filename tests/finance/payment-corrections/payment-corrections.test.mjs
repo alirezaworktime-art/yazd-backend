@@ -122,6 +122,15 @@ try {
   r = await h.call('accountant', 'paySet', { pid: p2.id, st: 'del', note: 'دو بار ثبت شده' });
   g = await h.call('accountant', 'get', { id: d }); const hv = g.payHist.find(x => x.pid === p2.id && x.act === 'del');
   ok(r.ok && row(p2.id).st === 'del' && hv && hv.old.note === 'نقد پذیرش' && hv.old.amount === 1500000 && hv.reason === 'دو بار ثبت شده' && g.bal.paid === 4000000, '(7) «باطل»: the row stays (st del), the history keeps the old note and the reason; balance back to 4,000,000', { r, hv, bal: g.bal });
+  // a joint cheque in two parts, cashed, the period closed, then bounced: no refund question (nothing was refunded), the closed period stays as it was
+  { const T = h.sql("select id, fol, plan from pays where kind='tr' and fol<>'' and st='ok' order by id desc"), x = T.find(t => /-b$/.test(t.id)), q = h.sql("select id from pays where kind='chq' and st='ok' and (id='" + x.fol + "' or grp='" + x.fol + "')")[0]; await sync();
+    const D0 = h.today(), book = () => J(h.sql("select d.id, d.st, l.acc, l.party, l.dr, l.cr, l.live from fin_doc d join fin_line l on l.doc=d.id where d.day<='" + D0 + "' order by d.id, l.id"), 1e7), of = src => h.sql("select id, day from fin_doc where src='" + src + "' and ref='" + x.id + "' and st='ok'"), net = () => Number(h.sql("select coalesce(sum(l.dr-l.cr),0) s from fin_line l join fin_doc d on d.id=l.doc where l.live=1 and d.ref='" + x.id + "' and l.party like '%" + x.plan + "%'")[0].s);
+    await h.travel(3); await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: D0 } }); await sync(); const B = book(); ok(of('pay').length === 1 && net() !== 0, 'the moved part of the cheque is booked in the closed period', [of('pay'), net()]);
+    r = await h.call('accountant', 'paySet', { pid: q.id, st: 'bounce', note: 'برگشت' }); ok(r.ok, 'the joint cheque bounces without a refund question', r); await sync();
+    ok(book() === B && of('pchr').length === 1 && of('pchr')[0].day === h.today() && net() === 0, 'its moved part is reversed today, the closed period is exactly as it was', [of('pay'), of('pchr'), net()]);
+    r = await h.call('accountant', 'paySet', { pid: q.id, st: 'ok', note: 'وصول' }); await sync(); ok(r.ok && book() === B && net() !== 0, 'cashed again: booked once more, after the closing', [r, net()]);
+    r = await h.call('accountant', 'paySet', { pid: q.id, st: 'del', note: 'اشتباه' }); ok(!r.ok && /بسته شده/.test(r.error), 'a payment of a closed period cannot be voided', r);
+    await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: '' } }); r = await h.call('accountant', 'paySet', { pid: q.id, st: 'del', note: 'اشتباه' }); await sync(); ok(r.ok && net() === 0, 'with the period open it is voided, again without a refund question', [r, net()]); }
   ok(!(await h.call('surgery', 'get', { id: d })).payHist, '(7) the surgery role gets no payment history');
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 h.stop();

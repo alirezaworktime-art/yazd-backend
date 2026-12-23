@@ -30,6 +30,7 @@ async function m33Collect(db, id) {
   await addSurgerySnapshots(db, id, out);
   await addPatientMarks(db, id, out);
   await addPaymentVouchers(db, out);
+  await addHealingReturnVouchers(db, id, out);
   return out;
 }
 async function collectPatientRows(db, id) {
@@ -61,11 +62,17 @@ async function addPatientMarks(db, id, out) {
 /* the accounting vouchers of the payments, with their lines */
 async function addPaymentVouchers(db, out) {
   try { const pids = (out.pays || []).map(p => p.id); if (pids.length) { const docs = [];
-      for (let i = 0; i < pids.length; i += 80) { const s = pids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_doc WHERE src IN ('pay','mpay') AND ref IN (${s.map(() => '?').join(',')})`).bind(...s).all(); docs.push(...(results || [])); }
+      for (let i = 0; i < pids.length; i += 80) { const s = pids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_doc WHERE src IN ('pay','mpay','pchq','pchr') AND ref IN (${s.map(() => '?').join(',')})`).bind(...s).all(); docs.push(...(results || [])); }
       const have = new Set((out.fin_doc || []).map(d => d.id)), add = docs.filter(d => !have.has(d.id));
       if (add.length) { out.fin_doc = (out.fin_doc || []).concat(add); const ids = add.map(d => d.id), L = [];
         for (let i = 0; i < ids.length; i += 80) { const s = ids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_line WHERE doc IN (${s.map(() => '?').join(',')})`).bind(...s).all(); L.push(...(results || [])); }
         if (L.length) out.fin_line = (out.fin_line || []).concat(L); } } } catch (e) { console.error('cl15 docs', e && e.message); }
+}
+/* the vouchers of returned healings (src 'hlr', ref «plan:n») */
+async function addHealingReturnVouchers(db, id, out) {
+  try { const { results: hd } = await db.prepare("SELECT * FROM fin_doc WHERE src='hlr' AND substr(ref,1,?)=?").bind(id.length + 1, id + ':').all();
+    if ((hd || []).length) { const { results: hl } = await db.prepare("SELECT * FROM fin_line WHERE doc IN (SELECT id FROM fin_doc WHERE src='hlr' AND substr(ref,1,?)=?)").bind(id.length + 1, id + ':').all();
+      out.fin_doc = (out.fin_doc || []).concat(hd); if ((hl || []).length) out.fin_line = (out.fin_line || []).concat(hl); } } catch (e) { console.error('hlr docs', e && e.message); }
 }
 const M33_LB = { appts: 'نوبت', pays: 'پرداخت', refunds: 'بازپرداخت', tasks: 'کار منشی', labs: 'کار لابراتوار', files: 'فایل/تصویر', lab_file: 'فایل لابراتوار', fx_note: 'یادداشت', fin_inv: 'صورتحساب', rxlog: 'نسخه', xl_work: 'کار ثبت‌شده' };
 function m33Info(S) { const n = {}; for (const t of Object.keys(S)) if (!t.startsWith('_') && t !== 'plans' && Array.isArray(S[t]) && S[t].length) n[t] = S[t].length;
@@ -83,6 +90,20 @@ async function m33Money(db, S) {
   let lockDay = ''; try { lockDay = (await finSet(db)).lockDay || ''; } catch (e) { }
   return { pays: { n: pOk.length, sum: sum(pOk, 'amount'), wait: pW.length, waitSum: sum(pW, 'amount'), bounce: pB.length, bounceSum: sum(pB, 'amount'), other: pX.length, otherSum: sum(pX, 'amount') }, refunds: { n: rf.length, sum: sum(rf, 'amount'), open: rfo.length, openSum: sum(rfo, 'amount') }, inv: { n: inv.length, sum: sum(inv, 'net') },
     docs: { n: docs.length, sum: sum((S.fin_line || []).filter(l => live.has(l.doc) && num(l.live) === 1), 'dr') }, closed: days.filter(d => cl.has(d)).length, locked: lockDay ? days.filter(d => d <= lockDay).length : 0, lockDay }; }
+/* the cash of the file's rows by day (received payments +, refunds paid in cash −), as the closing of a cash day counts it: a delete takes it out of the closed days, a restore puts it back */
+function m33CashDays(S, k) { const sh = {}, add = (at, v) => { let d = ''; try { d = tehranDay(at); } catch (e) { } if (at && isDay(d) && v) sh[d] = (sh[d] || 0) + k * v; };
+  (S.pays || []).forEach(p => { if (p.kind === 'cash' && p.st !== 'del') add(p.at, Number(p.amount) || 0); }); (S.refunds || []).forEach(r => { if (r.st === 'paid' && r.method === 'cash') add(r.paidAt, -(Number(r.amount) || 0)); }); return sh; }
+/* money of another, still existing file that hangs on this one: stop = this file received a credit transfer («انتقال بستانکاری») that is still live, so a delete
+   would take the amount from the giver too and the transfer could no longer be undone; warn = the same for a re-split joint payment, which has no undo */
+async function m33Linked(db, id, S) {
+  const own = (S.pays || []).filter(p => p.kind === 'tr' && p.st !== 'del' && p.grp), stop = [], warn = {}, N = v => ux2N(v) + ' تومان';
+  for (const g of [...new Set(own.map(p => p.grp))]) { const v = own.filter(p => p.grp === g).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const o = await db.prepare("SELECT o.id, o.name, o.data FROM pays p JOIN plans o ON o.id=p.plan WHERE p.grp=? AND p.kind='tr' AND p.st<>'del' AND p.plan<>? LIMIT 1").bind(g, id).first(); if (!o) continue;
+    const nm = '«' + (o.name || 'بیمار') + '»' + (rcmFile(o) ? ' (پرونده ' + rcmFile(o) + ')' : '');
+    if (/^cm-/.test(g)) { if (v > 0) stop.push(N(v) + ' از بستانکاری ' + nm); } else (warn[o.id] = warn[o.id] || { nm, v: 0 }).v += v; }
+  const w = Object.values(warn).filter(x => x.v > 0).map(x => N(x.v) + ' از سهم ' + x.nm);
+  return { stop: stop.length ? stop.join(' و ') + ' به این پرونده منتقل شده است. اول «برگرداندن انتقال» را در بخش پرداخت‌ها بزنید، بعد پرونده را حذف کنید. چیزی حذف نشد.' : '',
+    warn: w.length ? w.join(' و ') + ' در پرداخت مشترک به این پرونده منتقل شده است؛ با حذف این پرونده، این مبلغ به آن پرونده برنمی‌گردد.' : '' }; }
 const m33Ini = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
 /* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
    closed day / locked period were looked up now and the kind of login is not known */
@@ -117,13 +138,16 @@ async function runFullDeleteOp(db, req, role) {
   if (op === 'ptInfo' || op === 'ptDel') {
     const id = tcut(req.id, 80), o = id ? await getRow(db, id) : null; if (!o) return { ok: false, error: 'این پرونده پیدا نشد (شاید همین حالا حذف شده).' };
     const S = await m33Collect(db, id), I = m33Info(S), x = parse(o.data, {}) || {}, h = x.h || {}, file = tcut(h.file || h.pfile || '', 20);
-    if (op === 'ptInfo') return { ok: true, name: o.name || '', file, info: I };
-    const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
+    const X = await m33Linked(db, id, S);
+    if (op === 'ptInfo') return Object.assign({ ok: true, name: o.name || '', file, info: I }, X.stop ? { stop: X.stop } : {}, X.warn ? { warn: X.warn } : {});
+    if (X.stop) return { ok: false, error: X.stop };
+    const tid = 't' + uuid().slice(0, 12), now = nowIso(), ops = [...closedCashOps(db, m33CashDays(S, -1), 'EXISTS (SELECT 1 FROM plans WHERE id=?)', id), db.prepare('INSERT INTO m33_trash (id, plan, name, file, at, by, info, data) VALUES (?,?,?,?,?,?,?,?)').bind(tid, id, o.name || '', file, now, by, JSON.stringify(I), JSON.stringify(S))];
     ops.push(db.prepare('INSERT INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(tid, now, by, req._user ? tcut(req._user.name, 60) : '', tcut(req._role || role, 20), id, file, m33Ini(o.name), JSON.stringify(await m33Money(db, S)), '', ''));
     for (const t of Object.keys(M33_NO)) if (Array.isArray(S[t]) && S[t].length) ops.push(db.prepare(`INSERT INTO kv (k,v,t) VALUES (?, CAST((SELECT MAX(COALESCE((SELECT MAX(no) FROM ${t}),0),COALESCE((SELECT CAST(v AS INTEGER) FROM kv WHERE k=?),0))) AS TEXT), ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, t=excluded.t`).bind('m33no:' + t, 'm33no:' + t, Date.now())); /* audit2 #13 */
     const del = (t, col, v) => { for (let i = 0; i < v.length; i += 80) { const s = v.slice(i, i + 80); ops.push(db.prepare(`DELETE FROM ${t} WHERE ${col} IN (${s.map(() => '?').join(',')})`).bind(...s)); } };
     for (const t of Object.keys(S)) { if (t.startsWith('_') || !Array.isArray(S[t]) || !S[t].length) continue;
       if (t === 'lab_fchunk') { del(t, 'fid', [...new Set(S[t].map(r => r.fid))]); continue }
+      if (S[t][0].id === undefined && S[t][0].plan !== undefined) { del(t, 'plan', [id]); continue } /* a table without its own id (unc_rec) */
       del(t, 'id', S[t].map(r => r.id)); }
     for (const k of (S._kv || [])) ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(k.k));
     for (const m of (S._stock || [])) ops.push(...invMoveOps(db, m.item, m.n, 'ret', by, 'حذف کامل پرونده — برگشت به انبار', id, o.name || '', {}));
@@ -134,7 +158,7 @@ async function runFullDeleteOp(db, req, role) {
     const tid = tcut(req.tid, 40), t = await db.prepare('SELECT * FROM m33_trash WHERE id=?').bind(tid).first(); if (!t) return { ok: false, error: 'این مورد در پرونده‌های حذف‌شده نیست (شاید بیش از ' + M33_DAYS + ' روز گذشته).' };
     if (await getRow(db, t.plan)) return { ok: false, error: 'پرونده‌ای با همین شناسه هم‌اکنون در بایگانی هست.' };
     const S = parse(t.data, {}) || {}, T0 = await m33Tables(db, true), T = {}; for (const k of Object.keys(T0)) if (!M33_SKIP[k] || k === 'plans') T[k] = T0[k];
-    const ops = [], skipped = [], nos = [];
+    const ops = closedCashOps(db, m33CashDays(S, 1), 'NOT EXISTS (SELECT 1 FROM plans WHERE id=?)', t.plan), skipped = [], nos = [];
     for (const tb of Object.keys(S)) { if (tb.startsWith('_') || !Array.isArray(S[tb])) continue; const cols0 = T[tb]; if (!cols0) { if (S[tb].length) skipped.push(tb); continue }
       for (const r of S[tb]) { const cols = Object.keys(r).filter(c => cols0.includes(c)); if (!cols.length) continue;
         if (M33_NO[tb] !== undefined && cols.includes('no') && cols.includes('id') && r.no != null && r.no !== '') { /* audit2 #13: a number taken meanwhile by another row gets the next free one */

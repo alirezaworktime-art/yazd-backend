@@ -2,6 +2,7 @@
 // doctor's who did the work (share table, none → 0), on the day he did it: surgery day → patient cost → balance → invoice line → share → journal (2103) →
 // «گزارش پزشکان»; uncovery: billed with the surgery (no share), the uncovering doctor's share on the uncovery day; prosthesis impression; and the one-time
 // rebuild of an automatic invoice recorded the old way (line to the surgeon), a manual one kept. Run: WORKER=<bundle> node clinic-income-shares.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { start, uuid, REC, PW } from '../../harness/audit/A.mjs';
 import { spawn } from 'node:child_process'; import path from 'node:path';
 const W = ms => new Promise(r => setTimeout(r, ms));
@@ -9,7 +10,7 @@ let bad = 0; const J = (x, n = 500) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const h = await start(); const OLD = REC.queueAdd[0].req.id;
 const dbf = h.sql('pragma database_list')[0].file, dir = path.dirname(dbf); let p = null, log = '';
-const boot = async () => { if (p) { p.kill(); await W(1500); } const port = 22900 + Math.floor(Math.random() * 400); log = '';
+const boot = async () => { if (p) { p.kill(); await W(1500); } const port = await freePort(); log = '';
   p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '' } });
   p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);
   const url = `http://127.0.0.1:${port}/`; return async (role, action, body = {}) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: role ? PW[role] : undefined, ...body }) })).json(); };

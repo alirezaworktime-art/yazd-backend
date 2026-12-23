@@ -2,6 +2,7 @@
 // «گزارش پزشکان» (drRep) and «مالی» (m1Rep) read that record: both give one number, and a later change of the fee table, of a patient tariff or of the
 // mapping table does not move the past. Rows from before the release are backfilled once with exactly what the report showed, with one audit row.
 // Run: node scripts/run-test.mjs tests/reports/paper-file-doctor-shares/paper-file-doctor-shares.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { DatabaseSync } from 'node:sqlite';
 import { PW } from '../../harness/local-server/start.mjs'; import { REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 600) => JSON.stringify(x).slice(0, n);
@@ -12,7 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fa1e-')), app = path.join(dir
 const exec = q => { const d = new DatabaseSync(dbf); try { d.exec('PRAGMA busy_timeout=5000'); d.exec(q) } finally { d.close() } };
 const sql = q => { const d = new DatabaseSync(dbf); try { d.exec('PRAGMA busy_timeout=5000'); return d.prepare(q).all() } finally { d.close() } };
 async function boot() {
-  const port = 18000 + Math.floor(Math.random() * 2000);
+  const port = await freePort();
   const p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/local-server/server.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: app, DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', BACKUP_HASH: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d);
   for (let i = 0; i < 150 && !/listening/.test(log); i++) await new Promise(r => setTimeout(r, 100));

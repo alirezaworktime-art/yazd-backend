@@ -50,10 +50,12 @@ async function finXlWork(db, req, role) {
 /* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's m43Apply only) prices every line with today's tables. */
-async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: useTp (the manager's rebuild button, td1Reshare) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
+/* only: what the caller changed just now — { oth: a session's key } its typed «سایر خدمات» amounts */
+async function xlAuto(db, plan, day, by, reprice, restore, useTp, only) { /* td1 #15: useTp (the manager's rebuild button, td1Reshare) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
   try {
     await finInit(db); await xl3Init(db); await m1Init(db);
     if (!isDay(day)) day = tehranDay();
+    if (!(restore && restore.dry) && await dayClosed(db, day)) { console.error('xlAuto: closed period, nothing written', plan, day); return; } /* a closed period stays as it is, a day without works left too */
     const o = await getRow(db, plan); if (!o) return; await xlFileNo(db, o);
     const sug = await finSuggest(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
@@ -134,7 +136,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
       /* audit2 money (owner decision 2026-12-14): the kept records (wk_rec) — a work done again takes its own back before any new unit at today's tariff;
          a unit nobody bills any more in this rebuild is kept (PKP; written after the save unless its tooth is recorded again by then) */
       const PK = await wkrGet(db, plan, day), PKP = [], PKU = [];
-      wkRestore(LG, PK, SQ, TK, nxt, (k, n, e) => { LZ.push(rowSt(k, n)); PKU.push(e.id); }, HF, (j, n, k, n2) => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(uid(j, n))); DN[j] = Math.max(DN[j] || 0, n); LZ.push(rowSt(k, n2)); });
+      wkRestore(LG, PK, SQ, TK, nxt, (k, n, e) => { const g = (sug.lines || []).find(l => l && l.wk === k && l.lg); if (g) LG[k][n].amt = Number(g.price) || 0; /* a base of All on X «لانگ» done again: its part of the plan's price as it is now */ LZ.push(rowSt(k, n)); PKU.push(e.id); }, HF, (j, n, k, n2) => { DEL.push(db.prepare('DELETE FROM wk_unit WHERE id=?').bind(uid(j, n))); DN[j] = Math.max(DN[j] || 0, n); LZ.push(rowSt(k, n2)); });
       LZ.push(() => { const S = PKU.map(id => db.prepare('DELETE FROM wk_rec WHERE id=?').bind(id)); /* a kept record used: one tooth, one record */
         const live = (cd, t) => Object.keys(LG).some(j => wkCd(j) === cd && Object.values(LG[j] || {}).some(u => Number(u.n) >= 1 && u.svc && String(u.tt || '') === String(t)));
         PKP.forEach(({ k, n, u }) => { if (!u || !u.svc) return; const key = wkrKey(k, u); if (key.startsWith('T:')) { const i = key.lastIndexOf('|'); if (live(key.slice(2, i), key.slice(i + 1))) return; }
@@ -329,9 +331,9 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
         const cor = u => !!u && Number(u.n) >= 1 && !!u.svc && u.payee !== l.payee && (u.svc === l.svc || (!!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         /* td1 #15: a new unit of the line's own service is priced at the patient's plan tariff (tp), else today's list price; useTp (the manager's rebuild)
            prices a recorded unit of it at the plan tariff too (recorded again, with today's share) */
-        const tpP = sl[i].tp && Number(sl[i].price) > 0 ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
+        const tpP = sl[i].tp && (Number(sl[i].price) > 0 || sl[i].lg) ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
         /* td1 #15 useTp (the manager's rebuild): a recorded unit of the line's own service takes the plan tariff in place — its recorded share is kept (as td1) */
-        if (useTp && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && Number(u.n) >= 1 && u.svc === l.svc && u.payee === l.payee && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
+        if ((useTp || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */ || (only && only.oth && String(k).includes('@' + only.oth + '.o')) /* the amount typed in the session just corrected */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && Number(u.n) >= 1 && u.svc === l.svc && (u.payee === l.payee || (only && only.oth)) && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
         let blk = 0; gOf(l.svc);
         for (const n of AA) { const u = U[n];
           if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = wkPfK(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (wkPfK) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
@@ -398,7 +400,7 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
     const d = parse(o.data, {}) || {}, h = d.h || {};
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
     /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — finInvSave's td2 part puts it back, never twice;
-       only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe); a re-pricing (m43, td2feeApply) keeps it as recorded */
+       only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe; a discount given or changed just now: cashDiscountInvoices); a re-pricing (m43, td2feeApply) keeps it as recorded */
     const r = await finInvSave(db, { by: 'خودکار', _cdRe: !!useTp, inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - td2CdA(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? tcut(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
@@ -422,6 +424,9 @@ async function xlAuto(db, plan, day, by, reprice, restore, useTp) { /* td1 #15: 
       const cur = await db.prepare(`SELECT wkw FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'`).bind(r.id).first(); if (cur && (cur.wkw || null) !== t) await db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, r.id).run(); }
   } catch (e) { console.error('xlAuto', e && e.message); }
 }
+/* what a patient owes in the ledger at the end of a day; what one invoice adds to it */
+const patientDayLedger = async (db, party, day) => Number((await db.prepare("SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc='1106' AND party=? AND day<=?").bind(party, day).first()).b) || 0;
+const invoiceNet = v => (Number(v.total) || 0) - (Number(v.discC) || 0) - (Number(v.discD) || 0) + (Number(v.parts) || 0);
 /* the Excel form «1» for one file and one day */
 async function finXlForm(db, req, role) {
   await xl3Init(db);
@@ -431,11 +436,13 @@ async function finXlForm(db, req, role) {
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', partyOfPlan(o.id), day).first();
   const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parse(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; }); /* sec8 X5 */
   const pays = (await db.prepare(`SELECT kind, amount, st, due, no, bank FROM pays WHERE plan=? AND st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(plan, tehStart(day), tehStart(addDays(1, day))).all()).results; /* sec8 X6 */
+  /* what moved the patient's account that day besides the invoices and payments shown: refund, bounced cheque, credit moved, healing returned */
+  const adj = await patientDayLedger(db, partyOfPlan(o.id), day) - bal.b - inv.reduce((a, v) => a + invoiceNet(v), 0) + pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   const imps = []; (sg.sessions || []).forEach(ses => { if (tehranDay(ses.at || ses.savedAt) !== day) return; const S = ses.s || {}, aox = S.aox && S.aox.sel ? S.aox.sel : {};
     Object.entries(ses.imp || {}).forEach(([k, m]) => { if (!m) return; imps.push({ tooth: k, kind: aox[k] ? 'All on X' : 'ایمپلنت', rs: XL_RS[m.rs] || XL_RS.new, brand: [m.b, m.sys].filter(Boolean).join(' '), size: xlSize(m), note: m.ht ? baseCoverLabel(m.ht) : '' }); }); });
   const works = (await db.prepare(`SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at`).bind(plan, day).all()).results;
   const sug = await finSuggest(db, { id: plan, day }); if (role !== 'accountant' && role !== 'manager' && sug && Array.isArray(sug.lines)) sug.lines.forEach(l => { if (l) [l.wku, l.wkf].forEach(A => { if (Array.isArray(A)) A.forEach(u => { delete u.f; delete u.g; (Array.isArray(u.hu) ? u.hu : []).forEach(x => { delete x.f; delete x.g; }); }); /* W18: hu too */ }); }); /* audit2 money W9: shares only for the accountant / manager (W17: wkf and g too) */
-  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [], wkOn: !!(sug && sug.wkOn), wkHeld: (sug && sug.wkHeld) || [], wkMiss: (sug && sug.wkMiss) || [], wkSvcW: (sug && sug.wkSvcW) || [] }; /* audit2 money W1; W7: works without a service row */
+  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, adj, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [], wkOn: !!(sug && sug.wkOn), wkHeld: (sug && sug.wkHeld) || [], wkMiss: (sug && sug.wkMiss) || [], wkSvcW: (sug && sug.wkSvcW) || [] }; /* audit2 money W1; W7: works without a service row */
 }
 /* the other sheets: «2», «محاسبات پزشکان», «محاسبات بیماران», BANK, «اطلاعات ايمپلنت» */
 async function finXlSheet(db, req) {
@@ -466,9 +473,13 @@ async function finXlSheet(db, req) {
       const pd8 = v.plan + '|' + v.day, once = !PD8.has(pd8) && Object.keys(byDoc).length > 0, P = once ? pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day) : []; if (once) PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
       const bal = v.plan && once ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };
       const prevD = bal.b > 0 ? bal.b : 0, prevC = bal.b < 0 ? -bal.b : 0; /* audit2-money R2 #8: the balance before the day and the day's payments once per patient per day (on its first invoice with rows); later invoices of that day carry 0, so «مانده نسیه» sums right */
+      /* «مانده نسیه» is the patient's ledger balance at the end of the day; adj = what moved it besides the columns shown (refund, bounced cheque, credit
+         moved, healing returned). An invoice without rows is not on the sheet: its amount is in adj too */
+      const shown = inv.filter(z => z.plan === v.plan && z.day === v.day && parse(z.lines, []).length).reduce((a, z) => a + invoiceNet(z), 0);
+      const adj = v.plan && once ? await patientDayLedger(db, v.party, v.day) - bal.b - shown + cash + chq : 0;
       let first = true;
       Object.entries(byDoc).forEach(([dn, m]) => { const r = { day: v.day, no: v.no, inv: v.id, plan: v.plan, file: H.file, nid: H.nid, name: H.name, phone: H.phone, doc: dn, c: m, by: v.by };
-        if (first) Object.assign(r, { total: v.total, discC: v.discC, discD: v.discD, remC: 0, parts: v.parts, prevD, prevC, cash, chq, rem: v.total - v.discC - 0 - v.discD + v.parts + prevD - prevC - cash - chq }); first = false; rows.push(r); }); }
+        if (first) Object.assign(r, { total: v.total, discC: v.discC, discD: v.discD, remC: 0, parts: v.parts, prevD, prevC, cash, chq, adj, rem: v.total - v.discC - 0 - v.discD + v.parts + prevD - prevC - cash - chq + adj }); first = false; rows.push(r); }); }
     return { ok: true, from, to, svcs, rows };
   }
   return { ok: false, error: 'نوع شیت ناشناخته' };
@@ -485,6 +496,7 @@ async function finHandle(db, req, role) {
   if (role === 'surgery' && a !== 'finXlWork' && a !== 'finCatalog') return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };
   if (!['staff', 'consultant', 'surgery', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };
   if (role === 'manager' && FIN_WRITE[a]) return { ok: false, error: 'ورود مدیر فقط برای دیدن گزارش‌هاست.' };
+  if (a === 'finXlForm' || a === 'finXlSheet') FIN_SYNC_AT = 0; /* they compare the payments of the day with the ledger: a payment recorded a moment ago must be posted first */
   if (FIN_READ[a] && a !== 'finCatalog' && a !== 'finSuggest') await finSync(db, false);
   switch (a) {
     case 'finSync': await finSync(db, true); return { ok: true };
@@ -495,7 +507,7 @@ async function finHandle(db, req, role) {
     case 'finInvVoid': return fx4InvVoid(db, req);
     case 'finInvList': return finInvList(db, req, role);
     case 'finMove': return once(db, req.sendId, () => finMove(db, req), 'finMove');
-    case 'finChqo': return finChqo(db, req);
+    case 'finChqo': return req.op === 'new' ? once(db, req.sendId, () => finChqo(db, req), 'finChqo') : finChqo(db, req);
     case 'finChqoList': { const r = await db.prepare(`SELECT c.*, b.name bname FROM fin_chqo c LEFT JOIN fin_bank b ON b.id=c.bank ORDER BY c.due DESC LIMIT 3000`).all(); const p = await db.prepare(`SELECT * FROM pays WHERE kind='chq' AND st<>'del' ORDER BY due DESC LIMIT 5000`).all(); return { ok: true, out: r.results, in: p.results }; }
     case 'finDocVoid': return finDocVoid(db, req);
     case 'finRec': return finRec(db, req);
@@ -509,7 +521,7 @@ async function finHandle(db, req, role) {
     case 'finProfit': return finProfit(db, req);
     case 'finXl': return finXl(db, req);
     case 'finXlForm': return finXlForm(db, req, role);
-    case 'finXlWork': return finXlWork(db, req, role);
+    case 'finXlWork': return req.op === 'add' ? once(db, req.sendId, () => finXlWork(db, req, role), 'finXlWork') : finXlWork(db, req, role);
     case 'finXlSheet': if (role !== 'accountant' && role !== 'manager') return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' }; return finXlSheet(db, req);
     case 'finBudget': if (role === 'manager' && req.op === 'save') return { ok: false, error: 'ورود مدیر فقط برای دیدن گزارش‌هاست.' }; return finBudget(db, req);
     case 'finTax': return finTax(db, req);
@@ -635,7 +647,7 @@ async function answerRequest(db, req) {
   req._r5 = role; if (FX3_G[req.action]) { const g = await fx4Gate(db, req, role); if (g) return g; } /* fx4 */
   switch (req.action) {
     case 'ping': { const noQ = role === 'inventory' || role === 'lab' || role === 'accountant';
-      const [s, q] = await Promise.all([settings(db), noQ ? { ok: true, ver: '0', items: [] } : queue(db, '', role)]);
+      const [s, q] = await Promise.all([settings(db), noQ ? { ok: true, ver: '0', items: [] } : queue(db, '', role).then(r => fx4Post(db, r, 'queue', role)).then(r => queueReply(r))]); /* the same answer as «queue» */
       if (role === 'inventory' || role === 'surgery' || role === 'lab') { s.prices = {}; } if (role === 'lab' || role === 'inventory') { s.recep = []; s.consent = ''; s.recipient = ''; s.docs = []; s.assts = []; s.surgeon = ''; if (role === 'lab') s.catalog = []; } return { ok: true, role, user: req._user ? req._user.name : '', settings: s, sender: (role === 'doctor' || role === 'consultant' || role === 'staff') ? SENDER : '', queue: q }; }
     case 'invGet': return invGet(db, req.ver, role);
     case 'invFin': return invFin(db, req, role);
@@ -648,15 +660,15 @@ async function answerRequest(db, req) {
     case 'invBudget': return invBudget(db, req);
     case 'invPo': return req.op === 'new' ? once(db, req.sendId, () => invPo(db, req, role), 'invPo') : invPo(db, req, role);
     case 'invMove': return once(db, req.sendId, () => invMove(db, req), 'invMove');
-    case 'inv3': return inv3(db, req, role);
+    case 'inv3': return INV3_READ[String(req.op || 'list')] ? inv3(db, req, role) : once(db, req.sendId, () => inv3(db, req, role), 'inv3');
     case 'invItem': return invItem(db, req);
     case 'list': { if (['staff', 'consultant', 'manager', 'accountant'].includes(role)) { try { await a17Tick(db, req.by); } catch (e) { console.error('a17 tick', e && e.message); } await m35Back(db); /* fa1 E: once after the release (reports/143); never throws */ } return list(db, role); }
     case 'get': return fx4Post(db, await get(db, req.id, role), 'get', role);
     case 'pdfFull': return fx4Post(db, await pdfFull(db, req.id, role), 'pdfFull', role);
-    case 'queue': return fx4Post(db, await queue(db, req.ver, role, typeof req.qh === 'string' ? req.qh.slice(0, 40) : ''), 'queue', role);
+    case 'queue': return queueReply(await fx4Post(db, await queue(db, req.ver, role), 'queue', role), typeof req.qhash === 'string' ? req.qhash : '');
     case 'queueAdd': { const r = await queueAdd(db, req.patient, req.id); if (r.ok && req.intake) await intakeUse(db, req.intake, r.id, req.by); if (r.ok) { try { await xlFileNo(db, await getRow(db, r.id)); } catch (e) { } } return r; }
     case 'queueUpdate': return queueUpdate(db, req.id, req.patient, req, role);
-    case 'queueReopen': return queueReopen(db, req.id, req.patient);
+    case 'queueReopen': return queueReopen(db, req.id, req.patient, req, role);
     case 'queueDelete': return queueDelete(db, req.id);
     case 'queueOpen': return fx4Post(db, await queueOpen(db, req.id, role), 'get', role);
     case 'toConsult': return once(db, req.sendId, () => toConsult(db, req.record), 'toConsult');
@@ -671,7 +683,8 @@ async function answerRequest(db, req) {
     case 'toSurgery': return toSurgery(db, req.id);
     case 'taskDone': if (role === 'surgery' || role === 'doctor') { /* fix6b A5 */ const tk = await db.prepare('SELECT kind FROM tasks WHERE id=?').bind(String(req.id || '')).first(); if (!tk || !['numb', 'week', 'suture', 'uncover'].includes(tk.kind)) return { ok: false, error: role === 'doctor' ? 'این کار با پذیرش یا مشاور است؛ با ورود پزشک طرح درمان بسته نمی‌شود.' : 'این کار با ورود دستیار جراحی ممکن نیست.' }; } return taskDone(db, req);
     case 'setPhoto': if (role !== 'consultant' && role !== 'doctor') return { ok: false, error: 'فقط مشاور عکس بیمار را ثبت می‌کند.' }; return setPhoto(db, req);
-    case 'surgSave': { const r = await once(db, req.sendId, () => surgSave(db, req), 'surgSave'); if (r && r.ok) await xlAuto(db, String(req.id || ''), tehranDay(req.session && req.session.at), req.by); return r; }
+    case 'surgSave': { const r = await once(db, req.sendId, () => surgSave(db, req), 'surgSave'); if (r && r.ok) await xlAuto(db, String(req.id || ''), tehranDay(req.session && req.session.at), req.by);
+      if (r && r.ok && r[SG_OUT] && r[SG_OUT].cd) { const w = await cashDiscountInvoices(db, String(req.id || ''), tcut(req.by, 60), req._role || ''); if (w) r.warn = w; } /* the surgery goes on after a stop: the discount given is back */ return r; }
     case 'refundList': return refundList(db);
     case 'refundPay': return refundPay(db, req);
     case 'q9Allow': return once(db, req.sendId, () => q9Allow(db, req, role), 'q9Allow'); case 'm14Cat': return m14Cat(db, req, role); case 'm14Save': return m14Save(db, req, role); case 'q7Plan': return q7Plan(db, req, role); case 'pl10Brand': return pl10Brand(db, req, role); case 'fx4Allow': return once(db, req.sendId, () => fx4Allow(db, req, role), 'fx4Allow');
@@ -684,7 +697,7 @@ async function answerRequest(db, req) {
     case 'evUndo': return evUndo(db, req);
     case 'surgStop': return surgStop(db, req);
     case 'settleDone': req._role = role; return once(db, req.sendId, () => settleDone(db, req), 'settleDone');
-    case 'payAdd': return once(db, req.sendId, () => payAdd(db, req), 'payAdd');
+    case 'payAdd': return payAddOnce(db, req, () => payAdd(db, req));
     case 'paySet': return fx4PaySet(db, req, role);
     case 'prosSet': return prosSet(db, req);
     case 'prosMap': return prosMap(db, req);
@@ -701,7 +714,7 @@ async function answerRequest(db, req) {
     case 'lab4New': return once(db, req.sendId || req.lid, () => lab4New(db, req), 'lab4New');
     case 'lab4Pats': return lab4Pats(db, req);
     case 'lab4Find': return lab4Find(db, req);
-    case 'lab5': return lab5(db, req, role);
+    case 'lab5': return LAB5_ONCE[String(req.op || '')] ? once(db, req.sendId, () => lab5(db, req, role), 'lab5:' + req.op) : lab5(db, req, role);
     case 'labList': { try { await lab4Init(db); } catch (e) { } if (role === 'lab') { try { await l6Init(db); } catch (e) { } } const r = await labList(db, req.ver, role); if (role === 'lab' && r.ok) { r.me = await l2Me(db, req); r.dv = (await kvGet(db, 'l2ver')) || '0'; } return r; }
     case 'prosRef': return prosRef(db, req, role);
     case 'apptRef': return apptRef(db, req, role);

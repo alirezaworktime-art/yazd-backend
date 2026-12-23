@@ -63,9 +63,10 @@ async function depEdit(db, req, role) {
   }
   const rest = -need, last = voided[voided.length - 1]; let nid = '';
   if (rest > 0 && last) {
-    const r = await payAdd(db, { id: o.id, pid: pre + 'c' + Date.now().toString(36), pay: { kind: last.kind, pos: last.pos || '', acct: last.bank || '', bank: last.bank || '', part: last.part || 's', amount: rest, by: last.by || by, note: 'بیعانه' } });
+    const xf = last.kind === 'card' && last.pos && last.meth === 'xfer' && last.acct; /* a card-to-card deposit keeps its method and destination account */
+    const r = await payAdd(db, { id: o.id, pid: pre + 'c' + Date.now().toString(36), pay: { kind: last.kind, pos: last.pos || '', acct: last.acct || last.bank || '', bank: last.bank || '', part: last.part || 's', amount: rest, by: last.by || by, note: xf ? tcut('کارت‌به‌کارت به حساب ' + last.acct + ' · بیعانه', 300) : 'بیعانه' } });
     if (!r || !r.ok) { await undo(); return r || { ok: false, error: 'ثبت بیعانه‌ی اصلاح‌شده ناموفق بود.' }; }
-    nid = r.id; await db.prepare('UPDATE pays SET at=? WHERE id=?').bind(last.at, nid).run(); /* the corrected deposit keeps its original day */
+    nid = r.id; await db.prepare(`UPDATE pays SET at=?${xf ? ", meth='xfer', acct=?" : ''} WHERE id=?`).bind(...[last.at].concat(xf ? [last.acct] : [], [nid])).run(); /* the corrected deposit keeps its original day */
   }
   return done(amt ? '' : 'بیعانه حذف شد', { voided: voided.length, id: nid });
 }

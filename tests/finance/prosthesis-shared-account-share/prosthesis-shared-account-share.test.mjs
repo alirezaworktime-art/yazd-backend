@@ -1,6 +1,7 @@
 // prosthesis-shared-account-share.test.mjs (server): td4 owner rule — a prosthesis step (impression, try-in, delivery) recorded with the shared doctor
 // account goes to the file's prosthesis doctor (the doctor the file was handed to, else settings prosDoc, else «د. مرتضی پور»), never the plan's
 // surgeon: invoice line (clinic income, share sp), «گزارش پزشکان», payee statement; a personal doctor keeps his own share. Run: WORKER=<bundle> node prosthesis-shared-account-share.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { start, uuid, REC, PW } from '../../harness/audit/A.mjs';
 import { spawn } from 'node:child_process'; import path from 'node:path';
 const W = ms => new Promise(r => setTimeout(r, ms));
@@ -8,7 +9,7 @@ let bad = 0; const J = (x, n = 600) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const h = await start(); const OLD = REC.queueAdd[0].req.id;
 const dbf = h.sql('pragma database_list')[0].file, dir = path.dirname(dbf); let p = null, log = '';
-const boot = async () => { if (p) { p.kill(); await W(1500); } const port = 22900 + Math.floor(Math.random() * 400); log = '';
+const boot = async () => { if (p) { p.kill(); await W(1500); } const port = await freePort(); log = '';
   p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '' } });
   p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);
   const url = `http://127.0.0.1:${port}/`; return async (role, action, body = {}) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: role ? PW[role] : undefined, ...body }) })).json(); };

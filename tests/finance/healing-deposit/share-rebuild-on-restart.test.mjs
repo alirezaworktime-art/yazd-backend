@@ -1,4 +1,5 @@
 // share-rebuild-on-restart.test.mjs (server): td1 — the one-time doctor-share rebuild runs by itself after a restart on a database that has automatic invoices (kv td1rsAuto done). Run: WORKER=<bundle> node share-rebuild-on-restart.test.mjs
+import { freePort } from '../../harness/free-port.mjs';
 import { start } from '../../harness/audit/A.mjs';
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 const W = ms => new Promise(r => setTimeout(r, ms));
@@ -6,7 +7,7 @@ const h = await start();
 const dbf = h.sql('pragma database_list')[0].file; const dir = path.dirname(dbf);
 h.sql(`insert into fin_inv (id, day, plan, by, st, lines) values ('fx1','2026-12-01','p1','خودکار','ok','[]')`); h.sql(`delete from kv where k='td1rsAuto'`);
 h.stop(); await W(1500);
-const port = 22500 + Math.floor(Math.random() * 400);
+const port = await freePort();
 const p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '' } });
 let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d);
 for (let i = 0; i < 150 && !/listening/.test(log); i++) await W(100);

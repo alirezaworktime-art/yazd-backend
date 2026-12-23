@@ -7,7 +7,17 @@ const PERF2_IDX = [
   "CREATE INDEX IF NOT EXISTS plans_lsday ON plans(json_extract(pros,'$.lastSess.day')) WHERE pros IS NOT NULL AND json_valid(pros)",
   "CREATE INDEX IF NOT EXISTS plans_prefday ON plans(json_extract(pref,'$.day')) WHERE pref IS NOT NULL AND pref<>'' AND json_valid(pref)",
   "CREATE INDEX IF NOT EXISTS plans_sopen ON plans((json_extract(surg,'$.dis') IS NULL), json_extract(surg,'$.lastDay')) WHERE queue IN ('surgdone','surgpart') AND json_valid(surg)",
-  "CREATE INDEX IF NOT EXISTS plans_upd ON plans(updatedAt)"];
+  "CREATE INDEX IF NOT EXISTS plans_upd ON plans(updatedAt)",
+  /* typeof(id)<>'' (always true) in the indexes below: only a query that says it too uses them, so the row order of every other query stays as it is */
+  "CREATE INDEX IF NOT EXISTS plans_pfails ON plans(json_type(pros,'$.fails')) WHERE pros IS NOT NULL AND json_valid(pros) AND typeof(id)<>''",
+  "CREATE INDEX IF NOT EXISTS plans_phold ON plans((json_extract(pros,'$.hold') IS NOT NULL)) WHERE pros IS NOT NULL AND json_valid(pros) AND typeof(id)<>''",
+  "CREATE INDEX IF NOT EXISTS plans_ppdoc ON plans((json_extract(pros,'$.pdoc.name') IS NOT NULL)) WHERE pros IS NOT NULL AND json_valid(pros) AND typeof(id)<>''",
+  "CREATE INDEX IF NOT EXISTS plans_hdoc ON plans(json_extract(data,'$.h.doc'), status) WHERE json_valid(data) AND typeof(id)<>''",
+  "CREATE INDEX IF NOT EXISTS events_ctc ON events(plan, kind, at) WHERE kind IN ('confirm','toConsult') AND undone=0",
+  /* the next two hold every column of one query (the files list: list(); the duplicate check: rcp1Dup), so the photo and the JSON of a row are not read;
+     a column added to that query is added here under a new index name */
+  "CREATE INDEX IF NOT EXISTS plans_dup ON plans(id, name, nid, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.phone') END, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.name') END) WHERE typeof(id)<>''",
+  "CREATE INDEX IF NOT EXISTS plans_list ON plans(updatedAt, id, name, nid, status, jalali, total, emailStatus, emailError, emailTo, emailedAt, fileId, fileName, edits, createdAt, queue, queuedAt, doneAt, consultAt, doneDay, surgN, surgAt, settle, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END) WHERE typeof(id)<>''"];
 async function perf2Idx(db) {
   for (const q of PERF2_IDX) { try { await db.prepare(q).run(); } catch (e) { console.error('perf2 index failed:', q.split(' ')[5], e && e.message); } }
 }

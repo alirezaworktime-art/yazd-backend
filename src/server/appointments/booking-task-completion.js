@@ -14,17 +14,17 @@ async function taskDone(db, req) {
     } }
   /* fix7e: undo of a done task — not when the same kind is already open for the patient (duplicate), and a surgery booking is not reopened for a patient who is in / past surgery */
   if (req && req.undo) {
-    const t = await db.prepare('SELECT id, plan, kind, done FROM tasks WHERE id=?').bind(String(req.id || '')).first();
+    const t = await db.prepare('SELECT id, plan, kind, done, info FROM tasks WHERE id=?').bind(String(req.id || '')).first();
     if (t && t.plan && Number(t.done)) {
-      if (await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).first()) return { ok: false, error: 'همین کار برای این بیمار باز است؛ برگرداندن لازم نیست.' };
+      if ((await db.prepare('SELECT id, info FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(t.plan, t.kind, t.id).all()).results.some(x => sameFollowUp(t, x) || sharesTeeth(t, x))) return { ok: false, error: 'همین کار برای این بیمار باز است؛ برگرداندن لازم نیست.' };
       if (['fol1', 'fol4', 'fol3'].includes(t.kind)) { const o = await getRow(db, t.plan); if (o && o.queue !== 'undecided') return { ok: false, error: 'بیمار دیگر در فهرست «مردد» نیست؛ پیگیری مردد دوباره باز نمی‌شود.' }; }
       if (t.kind === 'book') { const o = await getRow(db, t.plan); if (o && ['surgery', 'surgpart', 'surgdone'].includes(o.queue || '')) return { ok: false, error: 'بیمار به جراحی ارجاع شده یا جراحی شده است؛ نوبت‌دهی جراحی دوباره باز نمی‌شود.' }; }
     }
   }
   /* fix7b W4: «undo» of a closed follow-up does not create a second open one of the same kind */
-  if (req && req.undo) { const t = await db.prepare('SELECT plan, kind, due FROM tasks WHERE id=?').bind(String(req.id || '')).first();
+  if (req && req.undo) { const t = await db.prepare('SELECT plan, kind, due, info FROM tasks WHERE id=?').bind(String(req.id || '')).first();
     if (t && t.plan && ['numb', 'week', 'suture', 'uncover', 'impr'].includes(t.kind)) { const sameDay = t.kind === 'numb' || t.kind === 'week';
-      const ex = await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?' + (sameDay ? ' AND due=?' : '')).bind(...[t.plan, t.kind, String(req.id || '')].concat(sameDay ? [t.due] : [])).first();
+      const ex = (await db.prepare('SELECT id, info FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?' + (sameDay ? ' AND due=?' : '')).bind(...[t.plan, t.kind, String(req.id || '')].concat(sameDay ? [t.due] : [])).all()).results.some(x => sameFollowUp(t, x) || sharesTeeth(t, x));
       if (ex) return { ok: false, error: 'برای این بیمار همین کار یک مورد باز دیگر دارد؛ برگرداندن لازم نیست.' }; } }
   /* audit2 #16 / #21: an undo puts back exactly what the close changed (recorded below); later changes are not overwritten */
   const tid = String(req.id || ''), UK = 'm18u:' + tid, t1 = await db.prepare('SELECT plan, kind, done, doneAt, info, name, phone FROM tasks WHERE id=?').bind(tid).first();
@@ -53,20 +53,20 @@ async function taskDone(db, req) {
       for (const k of Object.keys(u.labd || {})) if (!rec.ldt || cs.labd[k] !== rec.ldt[k]) delete u.labd[k];
       const ops = await evUndoOps(db, u, req.by, rec.at);
       for (const k in rec.days || {}) { const c = cur.get(k); if (c && c.day === (rec.dnew || {})[k]) ops.push(db.prepare('UPDATE appts SET day=? WHERE id=?').bind(rec.days[k], k)); }
-      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); }
+      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); await uncUndoBill(db, t1.plan, ops, req.by); }
     else await db.prepare(`UPDATE appts SET st='set' WHERE task=? AND st='done'`).bind(tid).run(); /* closed before this record existed */
   } else if (req.how === 'no') await db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(tid).run(); /* audit2 #16: the patient is not coming: the visit did not happen */
   else if (req.how === 'did') { /* audit2 #16: the visit happened today — an automatic visit of a later day is not left «done» in the future */
     const td = tehranDay(); await db.prepare(`UPDATE appts SET st='done', day=CASE WHEN day>? THEN ? ELSE day END WHERE task=? AND st='set'`).bind(td, td, tid).run();
     if (tk && tk.kind === 'uncover' && tk.plan) { /* audit2 #21: the same follow-up as a done uncovering appointment (apptSet): prosthesis heal → impression with its task and visit, the uncovered teeth, the tidy */
       const ap = await db.prepare(`SELECT id, doc FROM appts WHERE task=? AND st='done' ORDER BY day DESC LIMIT 1`).bind(tid).first(), by = tcut(req.by, 60);
-      try { await pr2ApptDone(db, { plan: tk.plan, name: tk.name, phone: tk.phone, kind: 'uncover', doc: (ap && ap.doc) || '' }, ap ? ap.id : '', by);
+      try { await pr2ApptDone(db, { plan: tk.plan, name: tk.name, phone: tk.phone, kind: 'uncover', doc: (ap && ap.doc) || '', task: tid }, ap ? ap.id : '', by);
         await p5Unc(db, tk.plan, String(tk.info || '').split(',').map(x => x.trim()).filter(Boolean), (ap && ap.doc) || by); await fx5Tidy(db, tk.plan); } catch (e) { console.error('taskDone uncover', e && e.message); } } }
   else await db.prepare(`UPDATE appts SET st='done' WHERE task=? AND st='set'`).bind(tid).run();
   if (snap0) { const snap1 = await evSnap(db, t1.plan), u = Object.assign(evDiffSnap(snap0, snap1), { plan: t1.plan }); delete u.tasks[tid];
     const tst = {}, lst = {}, ldt = {}; for (const k in u.tasks) tst[k] = snap1.tasks[k][0]; for (const k in u.labs) lst[k] = snap1.labs[k]; for (const k in u.labd) ldt[k] = snap1.labd[k];
     const days = {}, dnew = {}; if (req.how === 'did') for (const x of (await db.prepare('SELECT id, day FROM appts WHERE task=?').bind(tid).all()).results) { const p = day0[x.id]; if (p && p !== x.day) { days[x.id] = p; dnew[x.id] = x.day; } }
-    if (u.newTasks.length || u.newAppts.length || Object.keys(u.tasks).length || Object.keys(u.appts).length || Object.keys(u.labs).length || Object.keys(u.labd).length || u.pros !== undefined || u.q !== undefined || Object.keys(days).length) {
+    if (u.newTasks.length || u.newAppts.length || Object.keys(u.tasks).length || Object.keys(u.appts).length || Object.keys(u.labs).length || Object.keys(u.labd).length || u.pros !== undefined || u.q !== undefined || u.held !== undefined || Object.keys(days).length) {
       const pr = await getRow(db, t1.plan), ps = pr ? parse(pr.pros, null) : null, ast = {}; for (const k in u.appts) ast[k] = snap1.appts[k];
       await db.batch([kvSet(db, UK, JSON.stringify({ at: nowIso(), doneAt: String((tk && tk.doneAt) || ''), u, ast, tst, lst, ldt, p1: snap1.pros, days, dnew, stage: ps ? ps.stage : null })), db.prepare("DELETE FROM kv WHERE k LIKE 'm18u:%' AND t<?").bind(Date.now() - 60 * 864e5)]); }
     else await db.prepare('DELETE FROM kv WHERE k=?').bind(UK).run(); /* audit2 review: nothing to put back for this close — an older record does not survive it */ }

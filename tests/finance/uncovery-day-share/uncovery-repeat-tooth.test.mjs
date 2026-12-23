@@ -28,7 +28,7 @@ try {
   await h.travel(2); const d = h.today();
   for (const tk of h.tasks(id).filter(t => t.kind === 'uncover' && !t.done)) { r = await h.call('staff', 'taskDone', { id: tk.id, how: 'did', note: '', by: 'منشی' }); ok(r.ok, 'uncovered ' + tk.info, r); }
   const R = h.sql(`select tooth from unc_rec where plan='${id}'`).map(x => x.tooth); console.log('unc_rec', J(R));
-  ok(!R.includes('LR6') && !R.includes('UR6'), 'no uncovery record for the teeth of the old session (LR6 recorded again is still that life)', R);
-  const sh = lines(id).filter(l => l.d === d && l.sh && /^آنکاوری/.test(l.n)); ok(sh.reduce((a, l) => a + l.fee, 0) === 0, 'no second uncovery share on the uncovery day (actual ' + sh.reduce((a, l) => a + l.fee, 0) + ')', sh);
+  ok(JSON.stringify(R) === '["UL6"]', 'uncovery record only for UL6, the new tooth of session 2 (it is in the task since 2026-12-22); none for the teeth of the old session (LR6 recorded again is still that life)', R);
+  const sh = lines(id).filter(l => l.d === d && l.sh && /^آنکاوری/.test(l.n)); ok(sh.reduce((a, l) => a + l.fee, 0) === 200000 && sh.reduce((a, l) => a + l.q, 0) === 1, 'one uncovery share on the uncovery day, for UL6; no second one for the old teeth (actual ' + sh.reduce((a, l) => a + l.fee, 0) + ')', sh);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
