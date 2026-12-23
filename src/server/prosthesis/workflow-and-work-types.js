@@ -13,7 +13,8 @@ const pr2Type = pr => PR2_TYPES.includes(pr && pr.type) ? pr.type : 'fix';
 const pr2Path = t => PR2_PATH[PR2_TYPES.includes(t) ? t : 'fix'];
 const pr2L = s => EV_PR[s] || s;
 const pr2N = n => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
-const pr2J = d => { try { return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
+const PR2J_FMT = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }); /* made once: building it is slow */
+const pr2J = d => { try { return PR2J_FMT.format(new Date(d + 'T12:00:00Z')); } catch (e) { return d; } };
 // the step after a stage on the path; a following «lab» carries what the lab builds next (optional steps skipped by default)
 function pr2Next__0(t, st) {
   const P = pr2Path(t), i = P.indexOf(st); if (i < 0) return null;
@@ -244,7 +245,7 @@ async function pr2Busy(db, td) {
 async function pr2Idle(db, td) {
   const pl = (await db.prepare(`SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_extract(pros,'$.stage') IN ('tmpx','impr','jig','lab','rabt','frame','bite','tryin','deliv','fail') AND COALESCE(queue,'') NOT IN ('lost') UNION ALL SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND (json_extract(pros,'$.repair') IS NOT NULL)=1 AND COALESCE(json_extract(pros,'$.stage'),'')='done' AND COALESCE(queue,'') NOT IN ('lost')`).all()).results; /* perf2 */
   /* audit2 #23: a removed failure (some abutments; «ادامه» or a surgery-day removal) waiting for its re-implant, at any stage */
-  const seen = new Set(pl.map(o => o.id)); (await db.prepare(`SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_type(pros,'$.fails')='array' AND COALESCE(queue,'') NOT IN ('lost')`).all()).results.forEach(o => { if (!seen.has(o.id)) { seen.add(o.id); o._rf = 1; pl.push(o); } });
+  const seen = new Set(pl.map(o => o.id)); (await db.prepare(`SELECT id, name, data, pros, queue, surg FROM plans WHERE pros IS NOT NULL AND json_valid(pros) AND json_type(pros,'$.fails')='array' AND typeof(id)<>'' AND COALESCE(queue,'') NOT IN ('lost') ORDER BY json_extract(pros,'$.lastSess.day'), rowid`).all()).results.forEach(o => { if (!seen.has(o.id)) { seen.add(o.id); o._rf = 1; pl.push(o); } });
   if (!pl.length) return [];
   const ids = pl.map(o => o.id), q = ids.map(() => '?').join(',');
   const [ol, ap, tk] = await db.batch([db.prepare(`SELECT DISTINCT plan FROM labs WHERE st NOT IN ('done','cancel') AND plan IN (${q})`).bind(...ids),

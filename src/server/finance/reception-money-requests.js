@@ -280,9 +280,13 @@ async function owedNowAndLater(db, o, b) {
 }
 let RCM_BC = { v: '', m: null };
 async function rcmBalMap(db, ids) {
-  const M = {};
-  for (const id of ids.slice(0, 400)) {
-    try { const o = await getRow(db, id); if (!o) continue; const w = await td2Owe(db, o);
+  const M = {}, R = {};
+  for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
+    const [pl, pa, rf] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status FROM plans WHERE id IN (${q})`).bind(...part),
+      db.prepare(`SELECT plan, kind, amount, st FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st FROM refunds WHERE plan IN (${q})`).bind(...part)]);
+    pl.results.forEach(o => { o._money = [{ results: [] }, { results: [] }]; R[o.id] = o; }); [pa, rf].forEach((x, k) => x.results.forEach(p => { if (R[p.plan]) R[p.plan]._money[k].results.push(p); })); }
+  for (const id of ids) {
+    try { const o = R[id]; if (!o) continue; const w = await td2Owe(db, o);
       /* td3 #14: the badge says what the debt is for (w); an amount waiting for the next surgery session or the uncovering day is its own badge (l), never «بدهکار» */
       const n = (w.later || []).filter(x => x.k === 'next' || x.k === 'o3'), l = n.reduce((s, x) => s + x.a, 0);
       if (w.c >= RCM_MIN) M[id] = { c: w.c }; else if (w.d >= RCM_MIN) M[id] = { d: w.d, w: (w.why || []).map(x => x.t).join(' + ') };

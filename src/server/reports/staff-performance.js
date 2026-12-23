@@ -11,11 +11,11 @@ async function perfPays(db, a, b) {
 async function perf(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = tehStart(from), b = tehStart(addDays(1, to));
   const [au, pl, ap] = await db.batch([
-    db.prepare(`SELECT user, role, action FROM audit WHERE at>=? AND at<?`).bind(a, b),
+    db.prepare(`SELECT user, role, action, COUNT(*) n FROM audit WHERE at>=? AND at<? GROUP BY user, role, action ORDER BY MIN(at), MIN(rowid)`).bind(a, b),
     db.prepare(`SELECT status, total, data, createdAt FROM plans WHERE createdAt>=? AND createdAt<?`).bind(a, b),
     db.prepare(`SELECT by, st FROM appts WHERE day>=? AND day<=? AND st IN ('done','noshow','set')`).bind(from, to)]);
   const P = {};
-  for (const r of au.results) { const k = r.user || ('رمز مشترک ' + (ROLE_FA[r.role] || r.role)), x = P[k] = P[k] || { name: k, role: r.role, n: 0, acts: {}, pay: 0 }; x.n++; if (r.action !== 'payAdd') x.acts[r.action] = (x.acts[r.action] || 0) + 1; }
+  for (const r of au.results) { const k = r.user || ('رمز مشترک ' + (ROLE_FA[r.role] || r.role)), x = P[k] = P[k] || { name: k, role: r.role, n: 0, acts: {}, pay: 0 }; x.n += Number(r.n); if (r.action !== 'payAdd') x.acts[r.action] = (x.acts[r.action] || 0) + Number(r.n); }
   Object.entries(await perfPays(db, a, b)).forEach(([k, p]) => { const x = P[k] = P[k] || { name: k, role: p.role, n: 0, acts: {}, pay: 0 }; x.acts.payAdd = p.n; x.pay = p.sum; });
   for (const r of ap.results) { const k = r.by || ''; if (!k || !P[k]) continue; const x = P[k]; x.ap = x.ap || { done: 0, noshow: 0 }; if (r.st === 'done') x.ap.done++; if (r.st === 'noshow') x.ap.noshow++; }
   const D = {};

@@ -349,7 +349,7 @@ async function queue0__11(db, v, sv, role, td) {
   const r = await queue0__10.apply(this, arguments);
   if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
     const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
-    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].slice(0, 600).forEach(add);
+    r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
     const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = TD2_BC[role] || {};
     if (C.v !== key) TD2_BC[role] = { v: key, m: await rcmBalMap(db, ids) };
     r.rcmBal = TD2_BC[role].m;
@@ -363,7 +363,7 @@ async function queue0(db, v, sv, role, td) {
   return r; }
 async function list(db, role) {
   /* perf2 */ const k0 = ((await kvGet(db, 'qver')) || '') + '|' + JSON.stringify(await db.prepare('SELECT COUNT(*) n, MAX(updatedAt) u FROM plans').first());
-  if (!(PERF2_LIST.r && PERF2_LIST.k === k0 && Date.now() - PERF2_LIST.t < 30000)) PERF2_LIST = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${COLS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans ORDER BY updatedAt DESC`).all()).results };
+  if (!(PERF2_LIST.r && PERF2_LIST.k === k0 && Date.now() - PERF2_LIST.t < 30000)) PERF2_LIST = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${COLS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans WHERE typeof(id)<>'' ORDER BY +updatedAt DESC, rowid DESC`).all()).results };
   const results = PERF2_LIST.r.map(r => Object.assign({}, r)); /* fx1 */
   if (role === 'surgery') results.forEach(r => { r.total = 0; });
   if (role === 'manager') results.forEach(r => { r.nid = ''; });
