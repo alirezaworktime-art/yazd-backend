@@ -1,5 +1,6 @@
 // removal-after-plan-change.ui.test.mjs (browser + server): the last surgery session removed after session 1 was corrected, with the 5% cash discount.
 // The plan agreed again with other prices or cash terms: the session left keeps the amount of its recorded prices, the page's amount is not taken.
+// Session 2 edited the same day before it is removed: the page's amount of the session left; nothing corrected: the amount of before session 2 exactly.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -35,6 +36,11 @@ try {
     const id = await mk('بیمار طرح تازه ' + t, f, pc); await session(ps, id, 1, { UR5: 'cover' }, false); if (between) await agree(id, between); await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, { UL1: 'chl' }, true);
     const a2 = sg(id).actual, b = JSON.parse(JSON.parse(h.sql(`select before from surg_snap where pid='${id}' and n=2`)[0].before).plan.surg).actual; await correctFirst(id, { UR5: 'heal' }); const want = b + sg(id).actual - a2; if (after) await agree(id, after);
     const now = sg(id).actual; g = await remove(id); ok(g.sessions.length === 1 && g.actual === want, 'agreed again with ' + t + ': the amount at the recorded prices', { g: g.actual, want, now, page: await formula(pc, id) }) }
+  /* session 2 edited the same day, after session 1 was corrected or with nothing corrected */
+  for (const [t, f, fix] of [['cash discount', CASH, { UR5: 'heal' }], ['healing by count, cash discount', d => { NEW(d); FULL(d) }, { UR5: 'heal' }], ['nothing corrected', CASH, null]]) {
+    const id = await mk('بیمار ویرایش دوم ' + t, f, pc); await session(ps, id, 1, { UR5: 'cover' }, false); const one = sg(id); await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, { UL1: 'chl', UR6: 'chl' }, true); if (fix) await correctFirst(id, fix);
+    await editSecond(id, { UL1: 'chl', UR6: 'cover' }); s = await formula(pc, id); ok(sg(id).actual === s.a, 'session 2 edited, ' + t + ': page formula = recorded', { s, a: sg(id).actual });
+    if (fix) await editSecond(id, { UL1: 'chl' }); g = await remove(id); s = await formula(pc, id); ok(g.sessions.length === 1 && g.actual === s.a && g.prs === s.prs, 'session 2 edited and removed, ' + t + ': the amount of the session left', { a: g.actual, prs: g.prs, s }); if (!fix) ok(g.actual === one.actual && g.prs === one.prs, 'session 2 edited and removed, ' + t + ': exactly as before it', { a: g.actual, one: one.actual }) }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

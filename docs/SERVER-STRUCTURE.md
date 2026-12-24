@@ -16,7 +16,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `plans/` | 22 | 158.6 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 137.8 KB |
-| `surgery/` | 18 | 151.9 KB |
+| `surgery/` | 18 | 152.1 KB |
 
 ## appointments
 
@@ -294,7 +294,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 158 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 168 | `surgery-stop-balance.js` | 2.2 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 186 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 190 | `same-day-session-correction.js` | 23.4 KB | the surgery login corrects the last session on the day it was recorded |
+| 190 | `same-day-session-correction.js` | 23.5 KB | the surgery login corrects the last session on the day it was recorded |
 | 191 | `duplicate-session-removal.js` | 2.5 KB | the manager removes the last surgery session when it was recorded twice |
 | 192 | `manager-session-correction.js` | 11.1 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 193 | `session-counts.js` | 7.3 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
