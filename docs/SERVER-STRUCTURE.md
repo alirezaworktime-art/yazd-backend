@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 67 | 625.6 KB |
+| `finance/` | 67 | 628.2 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
@@ -98,7 +98,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 55 | `suggested-invoice-lines.js` | 24.0 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
 | 89 | `patient-refunds.js` | 8.7 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 100 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
-| 101 | `cash-box.js` | 18.2 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
+| 101 | `cash-box.js` | 20.1 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
 | 102 | `accountant-summary-report.js` | 2.7 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 103 | `accounting-seed-tables.js` | 6.6 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 104 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
@@ -124,7 +124,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 125 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 126 | `invoice-list-and-void.js` | 8.6 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 127 | `reimplant-half-tariff.js` | 9.8 KB | after a failed implant every surgery of that tooth is at half tariff |
-| 128 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
+| 128 | `money-movements.js` | 8.8 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 129 | `finance-reports.js` | 14.1 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 130 | `payroll.js` | 5.0 KB | payroll: the list of a month, one payslip, saving it |
 | 131 | `excel-sabt-reports.js` | 13.5 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |

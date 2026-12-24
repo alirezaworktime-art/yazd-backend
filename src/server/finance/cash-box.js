@@ -112,6 +112,19 @@ async function cashOlder(db, cashA, day) {
    The statements go before the write of the record in the same batch; when (SQL + its values) = this batch really writes it, so a repeated request moves
    nothing. A row closed before fa1 K (no stored expected) is left alone. */
 const closedCashOps = (db, sh, when = '', ...v) => Object.keys(sh).filter(d => isDay(d) && sh[d]).map(d => db.prepare('UPDATE cash SET expected=expected+?, diff=counted-(expected+?) WHERE day=? AND expected IS NOT NULL' + (when ? ' AND ' + when : '')).bind(sh[d], sh[d], d, ...v));
+/* an accountant's voucher on the cash account (payment, receipt, transfer, manual voucher, issued cheque) is cash of the box too (cashAccs): dated on a
+   day that is already closed, it moves that day's stored expected cash and difference like every other cash record, so ledger 1101 keeps = counted cash.
+   lines: the voucher's lines (sign −1: the voucher is voided); the statements go before the voucher's own in the same batch (when: as closedCashOps).
+   One day is left as it is: a first close whose opening was never entered (openIn = 0), for a transfer out of the box — that transfer shows older cash
+   was in the box, the stored opening 0 is not a counted one, and moving the day would book a surplus that does not exist; cashClose asks for the
+   opening when that day is closed again (needOpening) and then counts the transfer. */
+const isBoxVoucher = d => !!d && (d.src || '') !== 'open' && !((d.by || '') === 'خودکار' && ['pay', 'exp', 'rfd', 'cash'].includes(d.src || '')); /* the vouchers cashAccs counts */
+function closedCashVoucherOps(db, set, day, src, lines, sign = 1, when = '', ...v) { const cashA = (set && set.cashAcc) || '1101';
+  const net = (lines || []).filter(l => l && String(l.acc || '') === cashA).reduce((a, l) => a + parseNonNegativeAmount(l.dr) - parseNonNegativeAmount(l.cr), 0);
+  return net ? closedCashOps(db, { [day]: sign * net }, [src === 'xfer' && net < 0 ? 'COALESCE(openIn,1)<>0' : '', when].filter(Boolean).join(' AND '), ...v) : []; }
+/* the same for a voucher that is voided: its live lines come off the closed day (only while the voucher is still in force, so a repeated request moves nothing) */
+async function closedCashVoidOps(db, set, d) { if (!isBoxVoucher(d) || d.st !== 'ok') return [];
+  return closedCashVoucherOps(db, set, d.day, d.src, (await db.prepare('SELECT acc, dr, cr FROM fin_line WHERE doc=? AND live=1').bind(d.id).all()).results, -1, "EXISTS (SELECT 1 FROM fin_doc WHERE id=? AND st='ok')", d.id); }
 /* the carry-over of closed row nx when the close before it is (prevDay, prevCounted): null for a row closed before fa1 K */
 async function cashCarryCalc(db, cashA, nx, prevDay, prevCounted) {
   if (!nx || nx.expected == null || nx.opening == null) return null;

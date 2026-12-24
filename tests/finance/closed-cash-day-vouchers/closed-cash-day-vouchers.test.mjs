@@ -1,0 +1,51 @@
+// closed-cash-day-vouchers.test.mjs (server): an accountant's own voucher on the cash account (transfer to the bank, payment from the box, receipt into
+// the box, manual voucher, a cheque issued for the box) dated on a day whose cash box is already closed — and the voiding of such a voucher, also
+// of one the close had counted — moves that day's stored expected cash and difference by the same amount, like a payment or an expense of a closed
+// day; the counted cash never changes and ledger 1101 of that day keeps = the counted cash. A voucher that does not touch the cash account, an
+// opening-balance voucher and a repeated request move nothing. Fails on the code that left the closed day as it was (ledger ≠ counted by the amount).
+import * as A from '../../harness/audit/A.mjs';
+const { uuid } = A; const h = await A.start(); const M = 1e6; let bad = 0;
+const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
+const file = async nm => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); return id };
+const pay = (id, amount) => h.call('staff', 'payAdd', { id, pid: 'p-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'آزمون', note: '' }, sendId: uuid() });
+const row = d => h.sql(`select * from cash where day='${d}'`)[0];
+const led = async d => { await h.must('accountant', 'finSync', {}); return Number(h.sql(`select coalesce(sum(l.dr)-sum(l.cr),0) b from fin_line l where l.live=1 and l.acc='1101' and l.day<='${d}'`)[0].b) };
+const move = (m, sendId = uuid()) => h.call('accountant', 'finMove', { sendId, m, by: 'ح' }), voidDoc = did => h.call('accountant', 'finDocVoid', { did, note: 'آزمون' });
+try {
+  const a = await file('صندوق سند'), D0 = h.today(), C = 8 * M; await pay(a, 10 * M);
+  const cat = await h.must('accountant', 'finCatalog', {}), bank = cat.banks.find(b => b.kind === 'bank').acc, bankId = cat.banks.find(b => b.kind === 'bank').id;
+  /* a transfer recorded before the close: the close counts it */
+  const pre = await move({ t: 'xfer', day: D0, amount: 2 * M, from: '1101', to: bank, desc: 'پیش از بستن' }); ok(pre.ok, 'a transfer of 2M to the bank before the close', pre);
+  let r = await h.must('accountant', 'cashClose', { day: D0, counted: String(C), opening: '0', by: 'ح' }); ok(r.diff === 0, 'the day is closed: 8M expected, 8M counted', r);
+  let exp = C;
+  const same = async (mv, t, x) => { exp += mv; const c = row(D0), l = await led(D0); ok(c.counted === C && c.expected === exp && c.diff === C - exp && l === C, t, { want: exp, row: [c.expected, c.counted, c.diff], ledger: l, x });
+    if (c.expected !== exp) exp = c.expected };
+  /* each kind of voucher on the closed day, then voided */
+  const sid = uuid(); r = await move({ t: 'xfer', day: D0, amount: 3 * M, from: '1101', to: bank, desc: 'واریز به بانک' }, sid); await same(-3 * M, 'a transfer of 3M out of the box on the closed day', r); const x1 = r.id;
+  r = await move({ t: 'xfer', day: D0, amount: 3 * M, from: '1101', to: bank, desc: 'واریز به بانک' }, sid); await same(0, 'the same transfer sent again moves nothing', r);
+  r = await voidDoc(x1); await same(3 * M, 'the transfer is voided', r); r = await voidDoc(x1); await same(0, 'voiding it again moves nothing', r);
+  r = await move({ t: 'xfer', day: D0, amount: 1 * M, from: bank, to: '1101', fee: 0, desc: 'برداشت از بانک' }); await same(1 * M, 'a transfer of 1M into the box', r);
+  r = await move({ t: 'pay', day: D0, amount: 1500000, acc: '6109', from: '1101', desc: 'پرداخت از صندوق' }); await same(-1500000, 'a payment of 1.5M from the box', r); const p1 = r.id;
+  r = await move({ t: 'rcv', day: D0, amount: 700000, acc: '4104', from: '1101', desc: 'دریافت در صندوق' }); await same(700000, 'a receipt of 0.7M into the box', r);
+  r = await move({ t: 'voucher', day: D0, desc: 'سند دستی', lines: [{ acc: bank, dr: 900000 }, { acc: '1101', cr: 900000 }] }); await same(-900000, 'a manual voucher: 0.9M credit of the cash account', r);
+  r = await move({ t: 'voucher', day: D0, desc: 'سند دستی دو سطر', lines: [{ acc: '1101', dr: 400000 }, { acc: '1101', cr: 100000 }, { acc: bank, cr: 300000 }] }); await same(300000, 'a manual voucher with two cash lines: their net (0.3M in)', r);
+  r = await voidDoc(p1); await same(1500000, 'the payment from the box is voided', r);
+  /* vouchers that are not cash of the box */
+  r = await move({ t: 'xfer', day: D0, amount: 2 * M, from: bank, to: '6109', desc: 'بدون صندوق' }); await same(0, 'a voucher that does not touch the cash account moves nothing', r);
+  r = await move({ t: 'voucher', day: D0, open: 1, desc: 'افتتاحیه', lines: [{ acc: '1101', dr: 5 * M }, { acc: '3101', cr: 5 * M }] });
+  { const c = row(D0); ok(c.expected === exp && c.diff === C - exp, 'an opening-balance voucher moves nothing (it is not cash of a day)', { r, row: [c.expected, c.diff] }); if (r.ok) await voidDoc(r.id); const c2 = row(D0); ok(c2.expected === exp, 'voiding it moves nothing', [c2.expected, exp]); }
+  /* a cheque issued to fill the box (debit of the cash account), then voided */
+  r = await h.call('accountant', 'finChqo', { sendId: uuid(), op: 'new', c: { no: '700123', bank: bankId, amount: 2 * M, day: D0, due: D0, acc: '1101', party: '', pname: 'صندوق', note: '' }, by: 'ح' }); await same(2 * M, 'a cheque issued for the box (2M debit of the cash account)', r);
+  if (r.ok) { r = await h.call('accountant', 'finChqo', { op: 'void', id: r.id, by: 'ح' }); await same(-2 * M, 'the cheque is voided', r); }
+  /* voiding the transfer the close had counted */
+  r = await voidDoc(pre.id); await same(2 * M, 'the transfer the close had counted is voided: the day expects 2M more, the count stays', r);
+  /* the next day opens with the counted cash */
+  await h.travel(1); const D1 = h.today(); await pay(a, 3 * M); r = await h.must('accountant', 'cashDay', { day: D1 }); ok(r.opening === C && r.expected === C + 3 * M, 'the next day opens with the counted 8M', { opening: r.opening, expected: r.expected });
+  /* the cash taken to the bank before the count and typed in afterwards with its true date: the shortage of that close goes away */
+  r = await h.must('accountant', 'cashClose', { day: D1, counted: String(5 * M), by: 'ح' }); ok(r.diff === -6 * M, 'day two: 11M expected, 5M counted (6M went to the bank, not typed in yet): closed with a shortage of 6M', r);
+  const short = async () => { await h.must('accountant', 'finSync', {}); return Number(h.sql("select coalesce(sum(l.dr)-sum(l.cr),0) b from fin_line l where l.live=1 and l.acc='6110' and l.day='" + D1 + "'")[0].b) };
+  ok(await short() === 6 * M, 'the shortage of 6M of that day is in the books', await short());
+  r = await move({ t: 'xfer', day: D1, amount: 6 * M, from: '1101', to: bank, desc: 'واریز به بانک' });
+  { const c = row(D1), l = await led(D1), s = await short(); ok(r.ok && c.counted === 5 * M && c.expected === 5 * M && c.diff === 0 && l === 5 * M && s === 0, 'the transfer of 6M dated on that closed day: expected 5M, no difference, no shortage in the books, ledger cash = counted 5M', { r, row: [c.expected, c.counted, c.diff], ledger: l, shortage: s }); }
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
