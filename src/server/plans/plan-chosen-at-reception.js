@@ -25,7 +25,7 @@ async function recordChosenPlan(db, req, role) {
   if (hasB) { const want = sh ? (cashOn ? getPlanTotalAfterCashDiscount(d, sh, n - 1, req.parts, await getHealingTariff(db, null)) : sh) : old;
     if (req.total != null) { const t = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
       if (![t, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || t !== want) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
-      total = t; if (S0 + P0 > 0) { const s2 = Math.round(S0 * t / (S0 + P0)); pt = { S: s2, P: t - s2 }; }
+      total = t; pt = splitTotalByPart(d, S0, P0, t, all[n - 1], await getHealingTariff(db, null));
       if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= t) cash = String(c); } }
     else if (want !== old) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
     if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR }; }

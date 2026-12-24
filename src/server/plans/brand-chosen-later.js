@@ -95,6 +95,13 @@ function cleanPlanAmountSheet(q, d) {
 /* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
 /* td4 (owner, 2026-12-21): H = the ticked healing in that surgery part (getPlanHealingAmount): a deposit, never discounted */
 const applyCashDiscount = (pay, g, S, H) => g - roundPlanAmount(pay, Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
+/* the parts stored with a total t, from the parts the page sends (S0, P0: after the general discount, before the cash discount), as a confirmation stores them
+   (the page's splitSurgeryProsthesisPaid): when t is their sum less the plan's cash discount, all of it is off the surgery part. s, hd: as getPlanHealingAmount */
+function splitTotalByPart(d, S0, P0, t, s, hd) {
+  if (!(S0 + P0 > 0)) return null;
+  if (S0 + P0 > t && P0 <= t && applyCashDiscount(d.pay, S0 + P0, S0, getPlanHealingAmount(d, s, hd)) === t) return { S: t - P0, P: P0 };
+  const S = Math.round(S0 * t / (S0 + P0)); return { S, P: t - S };
+}
 /* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
 /* hd: the settings healing tariff (getHealingTariff(db, null)), used when the plan has none, as getHealingTariff and the page */
 const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = ownHealingPrice(v); return planHealingForType(v, !!(v.h && v.h.iOnly), a !== null ? a : Number(hd) || 0); } catch (e) { return 0; } };
@@ -169,13 +176,13 @@ async function recordChosenBrand(db, req, role) {
   const N = v => Math.round(Number(v)), total = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
   if (![total, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || !total) return { ok: false, error: 'مبلغ طرح درست نیست.' };
   /* fa1 J: only the amount of this brand — the one the confirmation stored, else the old total + implants x the tariff difference */
-  const old = Number(o.total) || 0, sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, (((await readSettings(db)).prices || {}).imp || {}).bp, await getHealingTariff(db, null));
+  const old = Number(o.total) || 0, hd = await getHealingTariff(db, null), sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, (((await readSettings(db)).prices || {}).imp || {}).bp, hd);
   if (sh ? total !== sh : !bt.list.some(v => Math.abs(v - total) <= bt.slack)) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
   const ev = await loadTotalHistoryIfNeeded(db, o.id, d); if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR };
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
   recordNewPlanTotal(d, old, total, now, ev);
   d.brand = b; d.pay.blater = 0; d.pay.blBy = trimToLength(who, 60); d.pay.blAt = now;
-  if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
+  d.parts = splitTotalByPart(d, S0, P0, total, null, hd) || d.parts;
   if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
