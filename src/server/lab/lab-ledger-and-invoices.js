@@ -40,7 +40,7 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
       ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
     (r.part ? ((allP.filter(p => p.p === r.part).pop() || {}).teeth || []) : (d.teeth || [])).forEach(k => billed.add(k)); }
   for (const p of parts) {
-    const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
+    const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { if (ex.fac && force && old) { const gap = await describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed); if (gap) warn.push(gap); } first = first || ex.id; continue; }
     const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
     const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
@@ -70,6 +70,19 @@ async function recalculateLabInvoice(db, fid) {
   const r = await db.prepare(`SELECT COALESCE(SUM(total),0) s FROM lab_inv WHERE fac=? AND st<>'void' AND COALESCE(kind,'')<>'fdisc'`).bind(fid).first(), S = await getLabSettings(db);
   const disc = Math.min(Number(f.disc) || 0, r.s), dv = Math.round(disc * (Number(S.vat) || 0) / 100), cut = Math.min(r.s, disc + dv);
   await db.batch([db.prepare('UPDATE lab_fac SET sum=?, disc=?, total=? WHERE id=?').bind(r.s, disc, r.s - cut, fid), db.prepare(`UPDATE lab_inv SET sum=?, vat=?, total=?, upd=? WHERE fac=? AND kind='fdisc'`).bind(-disc, -(cut - disc), -cut, nowIso(), fid)]);
+}
+/* a row in an issued invoice is never changed. When an edit of the order changes what that row would cost (its units, the work type or the account), the
+   answer says how far the order now is from the invoice, so the difference is not lost in silence (owner, 2026-12-13: the amount follows the teeth) */
+async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed) {
+  const a = (parseJsonOr(ex.lines, []) || [])[0] || {}, po = (old.parts || []).find(x => x.p === p.p) || old, teeth = t => (t || []).filter(k => !billed.has(k)), n = t => countLabBillingUnits({ teeth: teeth(t) }, a.u || 'tooth');
+  const q0 = Number(a.q) || 0, q1 = n(p.teeth), wtCh = Number(po.wtid || old.wtid || 0) !== Number(p.wtid || d.wtid || 0), acCh = String(old.acct || '') !== String(d.acct || '') && ex.acct !== acct;
+  if (!wtCh && !acCh && (n(po.teeth) === q1 || q0 === q1)) return '';
+  const fac = await db.prepare('SELECT no FROM lab_fac WHERE id=?').bind(ex.fac).first(), own = Number(a.amt) || 0; let now = null;
+  if (wtCh || acCh) { const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: teeth(p.teeth), wtid: p.wtid || d.wtid }), acct, A); if (pr.lines[0]) now = pr.lines[0].amt; }
+  else if (a.t !== undefined) now = own + Math.round((Number(a.p) || 0) * (q1 - q0)); /* the unit price of the invoice */
+  const diff = now === null ? 0 : now - own, why = [acCh ? 'طرف حساب سفارش عوض شد و این ردیف در فاکتور طرف حساب قبلی ماند' : '', wtCh ? 'نوع کار عوض شد' : '', q0 !== q1 ? 'فاکتور ' + formatPersianNumber(q0) + ' واحد دارد و کار الان ' + formatPersianNumber(q1) + ' واحد است' : ''].filter(Boolean).join('؛ ');
+  return 'ردیف ' + (p.label ? '«' + p.label + '» ' : '') + 'این سفارش در فاکتور صادرشده‌ی شماره‌ی ' + formatPersianNumber(fac ? fac.no : 0) + ' است و عوض نشد (' + formatPersianNumber(ex.total) + ').' + (why ? ' ' + why : '')
+    + (diff ? '؛ ' + formatPersianNumber(Math.abs(diff)) + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
 const LAB_LEDGER_ROW_SQL = `SELECT i.*, l.no AS lno, l.name AS lname, l.data AS ldata, l.created AS lcreated, l.due AS ldue, l.st AS lst, (SELECT MAX(done_at) FROM lab_step s WHERE s.lab=i.lab) AS last_at FROM lab_inv i LEFT JOIN labs l ON l.id=i.lab`;
 const toLabLedgerRow = r => { const d = parseJsonOr(r.ldata, {}) || {}, ln = parseJsonOr(r.lines, []) || [], pt = (d.parts || []).find(p => p.p === r.part);
