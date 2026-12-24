@@ -8,6 +8,11 @@
    actions: applyCashDiscount. «cash» is refused when the plan is 100% cash with discount already, and after the surgery day (then runSurgeryCashDiscountOp;
    on a paper file with a new confirmed plan, data.fx4c, only sessions done on the site count, not the paper course's, x.arc). ---------- */
 const PAYMENT_TERM_FIELDS = ['cs', 'cp', 'cash', 'n1', 'n3', 'disc', 'opt', 'mode'];
+/* the consultant's terms kept under reception's «نقدی کامل» (pay.m50o) belong to that state only. The plan form sends them back with the plan; when the
+   consultant agrees the plan again with other terms (not all in cash), the plan is on those terms and nothing is kept to go back to: a kept copy would
+   make every later step read the plan as «نقدی کامل» (the chips of «تعیین تکلیف مالی», the plan or brand chosen later, the 5% after surgery) */
+function dropFullCashTermsNotInUse(d) { const p = d && d.pay; if (!p || typeof p !== 'object' || !p.m50o) return;
+  if (!(String(p.mode) === 'cash' || (parseWholeNumber(p.cs) >= 100 && parseWholeNumber(p.cp) >= 100))) delete p.m50o; }
 async function changePaymentTerms(db, req, role) {
   const hlD = await getHealingTariff(db, null); /* td4: the settings healing tariff when the plan has none */
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
