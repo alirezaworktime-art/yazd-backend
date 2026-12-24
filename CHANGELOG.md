@@ -5,6 +5,7 @@
 - Monthly working hours of the accounting settings accept a decimal (176.5, ۱۷۶٫۵) and overtime is counted from exactly that number; a text is refused.
 - A missed appointment («نیامد») opens the task of giving the appointment again, once and due today, also for a patient operated before; it closes with the new appointment or when «نیامد» is taken back. Nothing opens when the patient has another appointment for the same work.
 - Reports: a cleared cheque counts in the receipts and profit reports (finance page, management reports, accountant's summary, dashboard) on the day it was cleared; waiting and bounced cheques stay on their due day.
+- Cartables: the mark «مغایرت» is sent for every patient with such a cheque, not the first 80 (read together, kept per queue version).
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
