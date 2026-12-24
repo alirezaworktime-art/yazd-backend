@@ -59,14 +59,16 @@ async function resplitJointPayment(db, req, role) {
   return { ok: true, moved: 0 };
 }
 
-/* a re-split took a part out of a file's received joint money (not out of a cheque: those parts follow their cheque, moveLinkedTransfersWithCheque). When
-   that file's received money would drop `short` toman below zero, the money of those parts is no longer there: the newest parts go back, whole, until the
-   file is not below zero. A part goes back only while the file that got it still holds it (its refunds and its own transfers stay covered); held = the
-   name of a file that does not. → { rows: the giving file's rows, amt: their sum, held } */
-async function listResplitPartsToReturn(db, plan, short) {
-  const T = (await db.prepare("SELECT * FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND amount<0 AND COALESCE(fol,'')='' AND grp LIKE 'js-%' ORDER BY at DESC, id DESC").bind(plan).all()).results || [];
-  const rows = [], took = {}, lock = (await readAccountingSettings(db)).lockDay || ''; let amt = 0, held = '';
-  for (const t of T) { if (amt >= short) break; if (lock && tehranDay(t.at) <= lock) continue; /* a part moved in a closed accounting period stays */
+/* a re-split took a part out of a file's share of a joint payment that was not a cheque (the parts of a cheque follow their cheque,
+   moveLinkedTransfersWithCheque). When that share (row) goes and the file's received money would drop `short` toman below zero, the money of those parts is
+   no longer there: the newest parts of the same joint payment go back, whole, until the file is not below zero. A part goes back only while the file that
+   got it still holds it (its refunds and its own transfers stay covered); held = the name of a file that does not.
+   → { rows: the giving file's rows, amt: their sum, held } */
+async function listResplitPartsToReturn(db, row, short) {
+  const jid = (/^jt-(.+)-\d+[ab]$/.exec(String(row.id || '')) || [])[1] || '';
+  const T = jid ? (await db.prepare("SELECT * FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND amount<0 AND COALESCE(fol,'')='' AND grp LIKE ? ORDER BY at DESC, id DESC").bind(row.plan, 'js-' + jid + '-%').all()).results || [] : [];
+  const rows = [], took = {}; let amt = 0, held = '';
+  for (const t of T) { if (amt >= short) break; if ((/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] !== jid) continue;
     const q = -Number(t.amount) || 0, b = /-a$/.test(String(t.id)) ? await db.prepare("SELECT plan, name, amount, st FROM pays WHERE id=? AND kind='tr'").bind(String(t.id).replace(/-a$/, '-b')).first() : null;
     if (!b || b.st !== 'ok' || Number(b.amount) !== q) continue;
     if ((await refundCover(db, b.plan, (took[b.plan] || 0) + q)).short) { held = held || b.name || 'پرونده‌ی دیگر'; continue; }

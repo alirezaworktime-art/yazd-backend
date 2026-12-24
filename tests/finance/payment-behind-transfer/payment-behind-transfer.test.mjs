@@ -62,6 +62,11 @@ try {
       d.prepare("insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values (?,?,?,?,?,?,?,?,?,?,?,?)").run('rf-test-3b', a, 'اول چهار', held, 'آزمون', 'paid', 'م', now, now, 'ح', 'cash', now); d.close(); }
     const r = await set('jt-' + jid + '-1b', 'del'), b1 = await bal(b), T = h.sql(`select st from pays where kind='tr' and grp like 'js-${jid}-%'`);
     ok(mv > 0 && r.ok === false && /اول چهار/.test(r.error) && b1.paid === 20 * M - mv && T.every(t => t.st === 'ok'), 'refused while the first file no longer holds the moved part; nothing changes', { mv, r, b1, T }); }
+  // ---- 3c: only the share of the joint payment takes its re-split parts back; another payment of the file behind a credit transfer is refused
+  { const a = await file('اول هشت'), b = await file('دوم هشت'), c = await file('سوم هشت'), jid = 'behindjoint3c', need = (await files(a, b))[0].sNeed; await pay(a, need - 20 * M); await joint(a, b, [{ kind: 'cash', amount: 40 * M }], jid);
+    await surg(a, 6 * M); const mv = ((await J(a, jid)).ask || {}).move; await split(jid, mv); const own = (await pay(b, total(b) + mv - 4 * M)).id, cr = (await bal(b)).credit; await move(b, c, cr, 'behindmove3c'); const b0 = await bal(b);
+    const r = await set(own, 'del'), b1 = await bal(b), T = h.sql(`select st from pays where kind='tr' and grp like 'js-${jid}-%'`);
+    ok(mv > 4 * M && cr === 16 * M && r.ok === false && moved.test(r.error) && b1.paid === b0.paid && T.length === 2 && T.every(t => t.st === 'ok'), 'the void of the file’s own payment behind a credit transfer is refused; the re-split of the joint payment stays', { mv, cr, r, b0, b1, T }); }
   // ---- 4: a joint cheque, the second share's money went on to a third file
   { const a = await file('اول پنج'), b = await file('دوم پنج'), c = await file('سوم پنج'), jid = 'behindjoint04', need = (await files(a, b))[0].sNeed, Tb = total(b); await pay(a, need - 20 * M);
     await joint(a, b, [{ kind: 'chq', amount: 20 * M + Tb + 9 * M, due: h.today(), no: '1234567890123477', bank: 'ملی', ctype: 'sayad', payee: 'نگارین' }], jid);

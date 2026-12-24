@@ -50,7 +50,7 @@ async function cancelRefund(db, req, role) {
 /* money of a file that went to another file («انتقال بستانکاری», or a joint payment split again) relies on the file's received payments, as a refund does */
 const getMovedMoneyMessage = (amt, what) => 'از پول ' + what + ' ' + formatPersianNumber(amt) + ' تومان به پرونده‌ی دیگری منتقل شده است (انتقال بستانکاری یا تقسیم دوباره‌ی پرداخت مشترک)؛ اول انتقال را برگردانید. چیزی تغییر نکرد.';
 /* deleting / bouncing a received payment that a refund or money moved to another file relies on.
-   Moved money: what stays received may not drop below zero. The parts a joint re-split took out of this file's received money go back with the payment
+   Moved money: what stays received may not drop below zero. The parts a joint re-split took out of this share of a joint payment go back with it
    (back, see listResplitPartsToReturn); beyond that a payment is not voided before the transfer is undone, and a cheque that bounces or waits again (an
    event at the bank) is asked first: the file owes the moved amount until the transfer is undone.
    A refund: the page asks first (rfAck), then the open refund is cancelled by the missing amount; a payment whose money was already paid back cannot be
@@ -58,7 +58,7 @@ const getMovedMoneyMessage = (amt, what) => 'از پول ' + what + ' ' + format
 async function checkRefundsBackedByPayment(db, req, row, st) {
   if (!(row && row.st === 'ok' && st && st !== 'ok')) return { cut: 0 };
   const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, R0 = ok - (Number(row.amount) || 0) - await followSum(db, row);
-  const P = R0 < 0 ? await listResplitPartsToReturn(db, row.plan, -R0) : { rows: [], amt: 0, held: '' }, back = P.rows, after = R0 + P.amt, moved = Math.max(0, -after);
+  const P = R0 < 0 ? await listResplitPartsToReturn(db, row, -R0) : { rows: [], amt: 0, held: '' }, back = P.rows, after = R0 + P.amt, moved = Math.max(0, -after);
   if (moved && st === 'del') return { moved, stop: { ok: false, error: P.held ? formatPersianNumber(moved) + ' تومان از پول این پرداخت با تقسیم دوباره‌ی پرداخت مشترک به پرونده‌ی «' + P.held + '» رفته است و آن پرونده دیگر این پول را ندارد (استرداد یا انتقال آن پرونده به آن تکیه دارد)؛ اول آن را بررسی کنید. چیزی تغییر نکرد.' : getMovedMoneyMessage(moved, 'این پرداخت') } };
   const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0;
   if (!(rp + ro > after)) return { cut: 0, back };

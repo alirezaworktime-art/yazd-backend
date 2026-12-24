@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 116.7 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 66 | 619.1 KB |
+| `finance/` | 66 | 619.2 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
@@ -146,7 +146,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 204 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 207 | `joint-payment.js` | 15.9 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 208 | `debt-now-and-later.js` | 8.8 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
-| 209 | `joint-payment-split.js` | 10.2 KB | the split of a joint payment asked again when the first file's surgery part changed |
+| 209 | `joint-payment-split.js` | 10.3 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 210 | `payment-edit.js` | 9.8 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 211 | `credit-transfer.js` | 7.2 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 214 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
