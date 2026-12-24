@@ -40,6 +40,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
   if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; }
+  else { const o = await getRow(db, id); if (sentRounded(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
@@ -63,12 +64,13 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (moved) ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved);
     /* the cash discount is rounded over the whole amount, so with earlier sessions corrected since (corrected; an edit of this session after it keeps the
        mark in the picture), what they moved is not exact without this session: the page's amount of the sessions left is taken when it is within that
-       rounding (the figure here holds four discounts, each rounded by up to 500,000; in a file counted to the toman, by up to half a toman) and the page counts with the prices and cash terms the sessions were recorded with: its amount of all of them (all) is the recorded one (a
+       rounding (the figure here holds four discounts, each rounded by up to 500,000; in a file counted to the toman the same limit, for a general discount
+       whose share of the prosthesis is capped at the planned crowns) and the page counts with the prices and cash terms the sessions were recorded with: its amount of all of them (all) is the recorded one (a
        toman for the rounding of the general discount) and the plan's total has not changed since before this session. Else the figure here stays */
     corrected = corrected || J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions));
     if (D && corrected && req.seen && req.actual != null && !surgSeenErr(req.seen, cs)) { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, x = Number(req.actual), T = Number(o && o.total) || 0;
       const sameTerms = req.all != null && Math.abs(Number(req.all) - Number(cs.actual)) <= 1 && [cs, bs || {}].every(s => Number(s.planned) === T);
-      if (sameTerms && Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= (isExactPlan(d.pay) ? 4 : 2e6) && isCashDiscountActive(d, T)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
+      if (sameTerms && Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 2e6 && isCashDiscountActive(d, T)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
     if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
