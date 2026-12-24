@@ -62,14 +62,18 @@ try {
   P4 = lines(id3).filter(l => l.n === 'پوینتیک'); ok(P4.reduce((a, l) => a + l.fee, 0) === 800000, '#5 after «اعمال تعرفه و سهم امروز» the invoice gives 2 × 400,000', P4);
   const dr3 = await h.must('manager', 'm1Rep', { op: 'drRep', from, to: from }); const D3 = (dr3.rows || []).filter(x => x.plan === id3 && x.svc === 'پوینتیک');
   ok(D3.reduce((a, x) => a + x.fee, 0) === 800000, '#5 «گزارش پزشکان» shows the same pontic share', D3);
-  /* #6 healing: no plan tariff, settings empty → nothing priced; settings set → the line takes it and the service follows */
+  /* #6 healing: no plan tariff, settings empty → the price of the file is fixed at 0 with its first session: no line, then or later; settings set → the next
+     file takes it and the service follows */
   const n4 = 'بیمار هیلینگ تنظیمات', id4 = await mk(n4, d => { d.h.iOnly = 1; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '' }); });
   const q5 = body(id4, n4, true); q5.session.s.ext.sel = []; q5.session.st = {}; q5.session.hl = 2;
   r = await h.call('surgery', 'surgSave', q5); ok(r.ok, '#6 healing session saved', r);
-  let HL = (await h.must('accountant', 'finSuggest', { id: id4, day: h.today() })).lines.filter(l => l.name === 'هیلینگ امانی'); ok(HL.length === 1 && !HL[0].tp, '#6 healing without any tariff: no price taken from nowhere', HL);
+  let HL = (await h.must('accountant', 'finSuggest', { id: id4, day: h.today() })).lines.filter(l => l.name === 'هیلینگ امانی'); ok(!HL.length, '#6 healing without any tariff: not charged, no line', HL);
   const st = JSON.parse((h.sql(`select v from kv where k='settings'`)[0] || {}).v || '{}'); st.prices = st.prices || {}; st.prices.io_heal = { price: '450,000' };
   const sv = await h.call('manager', 'settings', { settings: st }); console.log('save settings', J(sv, 200));
-  HL = (await h.must('accountant', 'finSuggest', { id: id4, day: h.today() })).lines.filter(l => l.name === 'هیلینگ امانی');
+  HL = (await h.must('accountant', 'finSuggest', { id: id4, day: h.today() })).lines.filter(l => l.name === 'هیلینگ امانی'); ok(!HL.length, '#6 a tariff set later does not charge that file', HL);
+  const n5 = 'بیمار هیلینگ تعرفه‌دار', id5 = await mk(n5, d => { d.h.iOnly = 1; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '' }); }), q6 = body(id5, n5, true); q6.session.s.ext.sel = []; q6.session.st = {}; q6.session.hl = 2; q6.hp = 450000; /* the page says the price it counted with */
+  r = await h.call('surgery', 'surgSave', q6); ok(r.ok, '#6 healing session after the tariff saved', r);
+  HL = (await h.must('accountant', 'finSuggest', { id: id5, day: h.today() })).lines.filter(l => l.name === 'هیلینگ امانی');
   ok(HL.length === 1 && Number(HL[0].price) === 450000 && HL[0].qty === 2, '#6 healing: the line takes the settings «هیلینگ · هر واحد»', HL);
   ok(Number(SV('هیلینگ امانی').price) === 450000, '#6 the service «هیلینگ امانی» follows the settings price', SV('هیلینگ امانی'));
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }

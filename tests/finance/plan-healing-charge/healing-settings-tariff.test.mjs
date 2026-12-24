@@ -1,5 +1,5 @@
 // healing-settings-tariff.test.mjs (server): td4 — a plan with «هزینه هیلینگ» ticked and no healing tariff of its own takes the settings tariff
-// (io_heal) for the healing it leaves out of the cash discount, as td1HlP and the page do: «نقد جراحی با تخفیف» after the surgery (m52, 1%
+// (io_heal) for the healing it leaves out of the cash discount, as getSurgeryHealingTariff and the page do: «نقد جراحی با تخفیف» after the surgery (m52, 1%
 // so no rounding step) of an overdenture plan (4 bases) with the settings tariff 1,000,000 equals the one of the same plan with ioh 1,000,000.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 600) => JSON.stringify(x).slice(0, n);
@@ -18,7 +18,7 @@ const body = (id, nm) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].r
   q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; q.session.st = {}; q.session.s.ext.sel = []; q.session.fu = [];
   q.session.s.imp = Object.assign({}, q.session.s.imp, { sel: [], jc: {} }); q.session.s.ovd = Object.assign({}, q.session.s.ovd, { sel: ['U:4', ...BASES] }); q.session.imp = {};
   BASES.forEach(k => { q.session.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' }; }); q.session.ucv = 1; q.session.hlk = ['UR3', 'UR1', 'UL1']; q.session.hl = 3;
-  q.pm = 1; q.planned = T(id); q.actual = BASEAMT + 3 * HP; return q };
+  q.pm = 1; q.planned = T(id); q.actual = BASEAMT + 3 * HP; q.hp = HP; return q };
 try {
   const st = JSON.parse((h.sql(`select v from kv where k='settings'`)[0] || {}).v || '{}'); st.prices = st.prices || {}; st.prices.io_heal = { price: '1,000,000' };
   ok((await h.call('manager', 'settings', { settings: st })).ok !== false, 'settings: healing tariff 1,000,000');

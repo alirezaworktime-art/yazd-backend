@@ -13,7 +13,7 @@ const pay = (id, amount) => h.must('consultant', 'payAdd', { id, pid: 'x-' + uui
 /* a patient operated with hl healings: extra = the surgery cost above the plan, paid = what he paid before the surgery (from the plan's surgery part S) */
 const operated = async (name, ip, hl, extra, paid) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id); setIp(id, ip);
   const d = JSON.parse(row(id).data), T = Number(row(id).total), S = Math.round(d.parts.S * T / (d.parts.S + d.parts.P)); const p = paid(S, T); if (p) await pay(id, p); await h.must('staff', 'toSurgery', { id });
-  const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; q.session.hl = hl; q.planned = T; q.actual = T + extra;
+  const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; q.session.hl = hl; q.planned = T; q.actual = T + extra; if (!ip.ioh) q.hp = extra / hl; /* no tariff in the plan: the page says the price it counted with */
   await h.must('surgery', 'surgSave', q); return { id, S, T } };
 const owe = async id => (await h.must('staff', 'get', { id })).owe || {};
 const paidSum = id => Number(h.sql(`select coalesce(sum(amount),0) s from pays where plan='${id}' and st='ok'`)[0].s);
