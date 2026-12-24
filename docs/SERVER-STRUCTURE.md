@@ -16,7 +16,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `plans/` | 22 | 160.0 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 137.8 KB |
-| `surgery/` | 18 | 155.9 KB |
+| `surgery/` | 18 | 156.6 KB |
 
 ## appointments
 
@@ -290,7 +290,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 50 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 51 | `save-surgery-session.js` | 11.7 KB | saving a surgery session |
 | 78 | `surgery-stop.js` | 7.4 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
-| 118 | `healing-deposit.js` | 31.2 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
+| 118 | `healing-deposit.js` | 31.9 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
 | 137 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 150 | `surgery-day-cancel.js` | 3.7 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |
 | 160 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
@@ -299,6 +299,6 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 192 | `same-day-session-correction.js` | 24.3 KB | the surgery login corrects the last session on the day it was recorded |
 | 193 | `duplicate-session-removal.js` | 2.5 KB | the manager removes the last surgery session when it was recorded twice |
 | 194 | `manager-session-correction.js` | 11.1 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
-| 195 | `session-counts.js` | 7.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
+| 195 | `session-counts.js` | 7.5 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 221 | `uncovery-share-records.js` | 2.4 KB | the record of who gets the share of each uncovery (table unc_rec) |
 

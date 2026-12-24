@@ -24,7 +24,7 @@ async function setSessionCounts(db, req, role) {
     neu.hl = req.hl === null ? uncoveryUnits(old.s) : parseSessionCount(req.hl); }
   const uc0 = sessionUncoveryUnits(old, old.s), uc1 = sessionUncoveryUnits(neu, neu.s), hl0 = parseHealingCount(old.hl), hl1 = parseHealingCount(neu.hl);
   if (uc0 === uc1 && hl0 === hl1) return { ok: true, same: 1, uc: uc1, hl: hl1 };
-  const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(sg, old, neu, p); if (e) return e; }
+  const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
   const sum = x => healingUnitPrices({ sessions: [x] }, p).reduce((a, b) => a + b, 0), u = parseDecimalOrZero((d.pay || {}).unc);
   const dH = Number(old.hlr) ? sum(neu) - sum(old) : 0, U = sessionUncoveryAmount(neu, u) - sessionUncoveryAmount(old, u); let dU = U;
   /* healing is never discounted nor held; the uncovery's part is the one the page worked out as on the surgery day (surgActual, surgeryNetAfterCashDiscount: the
