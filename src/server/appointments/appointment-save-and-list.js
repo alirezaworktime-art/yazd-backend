@@ -45,10 +45,11 @@ async function apptSave(db, req) {
   let id = trimToLength(req.aid, 60) || req._own; const ops = [];
   if (!id && req.task) { const ex = await db.prepare(`SELECT id FROM appts WHERE task=? AND st='set'`).bind(trimToLength(req.task, 60)).first(); if (ex) id = ex.id; }
   const old8 = id ? await db.prepare('SELECT id, day FROM appts WHERE id=?').bind(id).first() : null;
+  const newId = id || trimToLength(req.newId, 60) || uuid();
   if (old8)
     ops.push(db.prepare(`UPDATE appts SET day=?, time=?, dur=?, kind=?, doc=?, note=?, phone=?, onl=?, st=CASE WHEN st IN ('cancel','noshow') THEN 'set' ELSE st END, sms=CASE WHEN day=? AND time=? THEN sms ELSE '' END, ref=CASE WHEN day=? THEN ref ELSE NULL END, refBy=CASE WHEN day=? THEN refBy ELSE NULL END WHERE id=?`).bind(a.day, a.time, a.dur, a.kind, a.doc, a.note, a.phone, a.onl, a.day, a.time, a.day, a.day, id));
   else ops.push(db.prepare('INSERT INTO appts (id,plan,name,phone,day,time,dur,kind,doc,note,st,sms,created,by,onl,task) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id || trimToLength(req.newId, 60) || uuid(), a.plan, a.name, a.phone, a.day, a.time, a.dur, a.kind, a.doc, a.note, 'set', '', nowIso(), a.by, a.onl, req.task ? trimToLength(req.task, 60) : null));
+    .bind(newId, a.plan, a.name, a.phone, a.day, a.time, a.dur, a.kind, a.doc, a.note, 'set', '', nowIso(), a.by, a.onl, req.task ? trimToLength(req.task, 60) : null));
   if (req.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=?, note=?, by=? WHERE id=? AND done=0').bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.by, trimToLength(req.task, 60)));
   ops.push(bumpQueueVersion(db));
   await db.batch(ops);
@@ -58,8 +59,7 @@ async function apptSave(db, req) {
       await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(a.day) ? a.day : undefined), 'چکاپ سالانه', tk.phone).run(); } /* audit2 #30: taskIns takes the plan's current mobile */
   if (a.plan) { if (['surg', 'tooth', 'soft'].includes(a.kind)) await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book'`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan).run();
     else await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='reno' AND info=?`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan, a.kind).run();
-    /* the task a missed appointment of this kind opened again closes with the new one, wherever it was given */
-    await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND note=? AND EXISTS (SELECT 1 FROM appts m WHERE m.task=tasks.id AND m.kind=? AND (m.st='noshow' OR m.id=?))`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan, MISSED_VISIT_NOTE, a.kind, id || '').run(); }
+    await closeMissedVisitTask(db, a, id || newId); }
   const day = await db.prepare(`SELECT COUNT(*) AS n FROM appts WHERE day=? AND kind='surg' AND st<>'cancel'`).bind(a.day).first();
   return { ok: true, surgCount: day ? day.n : 0 };
   })();

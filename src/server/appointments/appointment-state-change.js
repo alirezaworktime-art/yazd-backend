@@ -13,6 +13,15 @@ async function changeMissedBookingTask(db, a, aid, st) {
   if (twin) return true;
   await db.prepare("UPDATE tasks SET done=0, doneAt='', due=CASE WHEN due>? THEN ? ELSE due END, note=CASE WHEN done=1 THEN ? ELSE note END WHERE id=?").bind(tehranDay(), tehranDay(), MISSED_VISIT_NOTE, t.id).run(); return true;
 }
+/* a new appointment closes the task that a missed one of its kind opened again, wherever it was given: its own task, or — given without one, from the calendar — the first such task,
+   whose appointment it becomes: cancelled or missed too, that task is open again. The task of other teeth stays for its own visit. aid: the appointment just saved */
+async function closeMissedVisitTask(db, a, aid) {
+  const own = await db.prepare("SELECT COALESCE(p.task,'') id, t.kind FROM appts p LEFT JOIN tasks t ON t.id=p.task WHERE p.id=?").bind(aid).first() || { id: '' };
+  const T = (await db.prepare(`SELECT id, kind, note FROM tasks WHERE plan=? AND done=0 AND EXISTS (SELECT 1 FROM appts m WHERE m.task=tasks.id AND m.kind=? AND (m.st='noshow' OR m.id=?)) ORDER BY due, created`).bind(a.plan, a.kind, aid).all()).results;
+  const t = own.id ? T.find(x => x.note === MISSED_VISIT_NOTE && (x.id === own.id || x.kind !== own.kind)) : T.find(x => x.note === MISSED_VISIT_NOTE) || T.find(x => String(x.note || '').startsWith('نوبت داده شد')) /* its next appointment was cancelled */;
+  if (!t) return;
+  await db.batch([db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=?').bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, t.id), ...(own.id ? [] : [db.prepare('UPDATE appts SET task=? WHERE id=?').bind(t.id, aid)])]);
+}
 /* the change itself and what follows at once: a missed, cancelled or re-set appointment never creates or reopens a booking task for a patient who does
    not need one; a surgery appointment marked «نیامد» / «لغو» while its patient still waits in the surgery cartable takes the patient back to booking. */
 async function changeAppointmentStatus(db, req) {
