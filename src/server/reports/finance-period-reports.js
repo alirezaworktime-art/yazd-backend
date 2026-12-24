@@ -35,6 +35,9 @@ async function buildFinancePeriodReport(db, req, role) {
     db.prepare('SELECT id, name, rule FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
   // 1) receipts
   const rcv = { total: 0, by: { cash: 0, card: 0, chq: 0, arc: 0 }, wait: 0, bounce: 0, rows: [] };
+  /* the lists below are sent in part when they are very long: each carries the count (and the sums) of the whole list, so the page can say that rows are
+     left out and its «جمع» row stays the figure of the card. rcv.n = the rows the loop below would list */
+  rcv.n = py.results.filter(p => (Number(p.amount) || 0) && (p.kind === 'chq' || p.st === 'ok')).length;
   for (const p of py.results) { const v = Number(p.amount) || 0; if (!v) continue;
     if (p.kind === 'chq') { if (p.st === 'ok') { rcv.by.chq += v; rcv.total += v; } else if (p.st === 'bounce') { rcv.bounce += v; } else { rcv.wait += v; } }
     else if (p.st === 'ok') { const k = p.kind === 'card' ? 'card' : p.kind === 'arc' ? 'arc' : 'cash'; rcv.by[k] += v; rcv.total += v; }
@@ -44,13 +47,14 @@ async function buildFinancePeriodReport(db, req, role) {
   const { debt } = await listDebtorsAndCreditors(db, role); const dsum = debt.reduce((s, d) => s + d.rest, 0);
   // 3) doctors' shares — invoice lines; a line without a doctor falls back to the file's doctor × the tariff
   const S = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
-  const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0 };
+  const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0, n: 0, amt: 0 };
   for (const v of iv.results) { const L = parseJsonOr(v.lines, []) || [];
     for (const l of L) { const s = S[l.svc] || {}, q = Number(l.qty) || 0; let fee = Number(l.feeNet) || 0, who = (l.sp ? l.spn : l.pname) || '', note = ''; /* td4 #8: the share of a clinic-income line is its doctor's */
       const clin = !l.payee || !P[l.payee] || P[l.payee].kind === 'clinic';
       if (!fee && !l.fee0 && !l.ci && s.rule !== 'clinic' && clin) { /* td4 #8: a clinic-income line without a share has none (no fallback) */ const p = PN[normalizeName(v.doc || l.initName || '')]; if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
+      docs.n++; docs.amt += Number(l.amt) || 0; docs.by[k].amt = (docs.by[k].amt || 0) + (Number(l.amt) || 0);
       if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: v.pfile || '', svc: l.name || s.name || l.svc, qty: q, amt: Number(l.amt) || 0, doc: who, fee, note }); } }
   // 3b) paper files: the same rows as «گزارش پزشکان» (listPaperFileShareRows) — the share here is its «قابل پرداخت», so the two pages give one number
   { const A = await listPaperFileShareRows(db, from, to, await loadDoctorShareContext(db));
@@ -60,12 +64,14 @@ async function buildFinancePeriodReport(db, req, role) {
       else if (r.note === DOCTOR_NOT_FOUND_NOTE) { docs.unmatched++; note += ' — پزشک مشخص نشد'; }
       else if (r.note === DOCTOR_SHARE_MISSING_NOTE) { docs.zero++; note += ' — تعرفه‌ای برای این پزشک ثبت نشده'; }
       const fee = r.pay; docs.total += fee; const k = r.doc || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
+      docs.n++; docs.amt += Number(r.amt) || 0; docs.by[k].amt = (docs.by[k].amt || 0) + (Number(r.amt) || 0);
       if (docs.rows.length < 4000) docs.rows.push({ day: r.day, no: '', pat: r.pat, file: r.file, svc: r.svc, qty: r.qty, amt: r.amt, doc: r.doc, fee, note }); }
     docs.arcSkip = A.skip ? Object.entries(A.skip).map(([k, n]) => ({ k, n })) : []; }
   // 4) expenses, material, profit
   const exp = { total: 0, by: {}, rows: [] };
   for (const e of ex.results) { const v = Number(e.amount) || 0; exp.total += v; exp.by[e.cat] = (exp.by[e.cat] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: e.day, cat: e.cat, amount: v, pay: e.pay || '', note: e.note || '', by: e.by || '' }); }
   for (const r of rf.results) { const v = Number(r.amount) || 0; exp.total += v; exp.by['استرداد به بیمار'] = (exp.by['استرداد به بیمار'] || 0) + v; if (exp.rows.length < 3000) exp.rows.push({ day: tehranDay(r.paidAt), cat: 'استرداد به بیمار', amount: v, pay: r.method || '', note: r.name || '', by: '' }); }
+  exp.n = ex.results.length + rf.results.length;
   const mat = { total: 0, n: 0, noCost: 0, rows: [] };
   /* fa1 F: give-backs are netted (netMaterialReturns) — the positive 'use' row of a session edit / manager correction and a patient's 'ret' row
      lower the count and the cost; in the list they lower the line of the use they cancel, and one whose use is before the period is a minus line */
@@ -73,7 +79,8 @@ async function buildFinancePeriodReport(db, req, role) {
     for (const x of N.rows) { mat.n += x.n; mat.noCost += x.nc; mat.total += x.cost || 0; }
     mat.noCost = Math.max(0, mat.noCost);
     mat.rows = N.list.filter(r => r.n || r.cost).map(({ m, n, cost, back }) => ({ day: m.day, item: (m.kind === 'other' ? (m.name || '') : [m.b, m.sys, m.d && (m.d + (m.l ? '×' + m.l : ''))].filter(Boolean).join(' ')) + (back ? ' (برگشت به انبار)' : ''), kind: m.kind, n, cost, pat: m.refName || '' }))
-      .sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0)).slice(0, 3000); }
+      .sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
+    mat.lines = mat.rows.length; mat.sum = { n: mat.rows.reduce((a, r) => a + (Number(r.n) || 0), 0), cost: mat.rows.reduce((a, r) => a + (Number(r.cost) || 0), 0) }; mat.rows = mat.rows.slice(0, 3000); }
   const profit = rcv.total - docs.total - exp.total - mat.total;
-  return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, rows: debt.slice(0, 500) }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
+  return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, sum: { total: debt.reduce((s, d) => s + (Number(d.total) || 0), 0), paid: debt.reduce((s, d) => s + (Number(d.paid) || 0), 0), wait: debt.reduce((s, d) => s + (Number(d.wait) || 0), 0), rest: dsum }, rows: debt.slice(0, 500) }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
 }
