@@ -72,8 +72,9 @@ async function savePaperFileData(db, req, role) {
   for (const c of Object.values(C)) { if (Array.isArray(a.pays0) && !P0[c.id]) { kept++; continue; } if (!P0[c.id] || newer(c)) return { ok: false, error: PMSG };
     if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; }
   if (lock && o && (old.cost !== cost || old.dc !== DQ.dc || old.dd !== DQ.dd) && (a0.day || first) <= lock) return { ok: false, error: 'هزینه و تخفیف پرونده‌ای که در دوره‌ی بسته‌شده (' + lock + ') ثبت شده تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
-  const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
-  delete arc.vt0;
+  const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, sd: a0.v6 ? a0.sd : undefined, sb: a0.v6 ? a0.sb : undefined, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
+  delete arc.vt0; if (arc.sd === undefined) { delete arc.sd; delete arc.sb; }
+  const restate = !o || !a0.v6 || old.settled !== settled || old.rem !== rem; /* the statement of the file is new or changed: it speaks of the balance of this moment */
   const sessions = buildPaperSessions(lines, now, h.doc);
   let money = describePaperMoneyChange(old, { cost, dc: DQ.dc, dd: DQ.dd, settled, rem }); if (pc.add + pc.upd + pc.del) money = [money, 'پرداخت‌های قبلی: ' + [pc.add ? pc.add + ' افزوده' : '', pc.upd ? pc.upd + ' ویرایش' : '', pc.del ? pc.del + ' حذف' : ''].filter(Boolean).join('، ')].filter(Boolean).join(' · ');
   if (o) { /* edit: patient data, treatment lines, money; sessions done later on the site stay */
@@ -87,7 +88,7 @@ async function savePaperFileData(db, req, role) {
       if (!keep.length) { if (!sg.finishedAt) sg.finishedAt = sg.lastDay + 'T12:00:00Z'; if (!sg.dis) sg.dis = { at: now, by: who, care: false, note: 'بایگانی (پرونده‌ی کاغذی)' }; } }
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', all.length, now, o.id), ...pops, bumpQueueVersion(db)]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(net, o.id).run();
-    await syncPaperFileBalance(db, o.id); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
+    await syncPaperFileBalance(db, o.id, restate); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
     try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); }
     return { ok: true, id: o.id, edit: 1, money, kept };
   }
@@ -107,7 +108,7 @@ async function savePaperFileData(db, req, role) {
   if (task) ops.push(taskIns(db, row, task, due, task === 'book' ? 'cont' : lines.filter(l => l.k === 'imp').flatMap(l => l.teeth).join(','), h.phone));
   if (task === 'book') { ops.push(db.prepare("UPDATE plans SET queue='surgpart' WHERE id=?").bind(pid)); if (surg) ops.push(db.prepare("UPDATE plans SET surg=json_set(surg,'$.finished',json('false')) WHERE id=?").bind(pid)); } /* arc9: the rest of the surgery is still to come */
   await db.batch(ops);
-  await syncPaperFileBalance(db, pid); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
+  await syncPaperFileBalance(db, pid, restate); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
   return { ok: true, id: pid, money };
 }
 async function getPaperFileOptions(db) {

@@ -40,16 +40,36 @@ async function getStatedChequeRuleStartDay(db) {
 /* the earlier payments the statement of a paper file counts: kind 'arc', or dated before the day the file was entered. A cheque among them counts while it is
    in hand and also after it bounced (bounced on or after the day `from`; '' = whenever): the statement counted it, so the patient owes it again */
 const sumStatedEarlierPayments = (rows, entry, from) => rows.reduce((s, x) => s + ((x.kind === 'arc' || tehranDay(x.at) < entry) && (x.st === 'ok' || (x.kind === 'chq' && (x.st === 'wait' || (x.st === 'bounce' && (x.cday || '') >= from)))) ? Number(x.amount) || 0 : 0), 0);
+/* what a statement made now counts besides the earlier payments (paid): the money the file holds beyond them — payments on the site, less refunds, money moved
+   to another file and an earlier cheque that bounced. Work done on the site is paid from the money received on the site first and is never settled by the
+   statement of the paper file. A file that is lost or not agreed yet: nothing */
+async function countStatementExtra(db, o, d, net, paid) {
+  const b = await loadPatientBalance(db, Object.assign({}, o, { total: d.fx4c ? o.total : net, data: Object.assign({}, d, { arc: Object.assign({}, d.arc, { vt: net }) }) }));
+  if (b.hold || b.lost) return 0; const more = b.paid + b.wait - paid, site = b.total - net;
+  return more - (site > 0 ? Math.min(site, Math.max(0, more)) : site);
+}
 const readPaperPaymentRows = async (db, id) => { await initPaymentHistory(db); /* pays.cday */ return (await db.prepare(`SELECT kind, amount, st, at, cday FROM pays WHERE plan=? AND st<>'del'`).bind(id).all()).results; };
-/* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt. The statement counts the earlier
-   payments (sumStatedEarlierPayments); an earlier cheque that bounced before the rule's first day stays out, as it was counted then */
-async function syncPaperFileBalance(db, id) {
+/* for the paper form: what «settled» / a remaining debt ticked or changed now would count as paid besides the form's own earlier payments (see syncPaperFileBalance) */
+async function readStatementMadeNow(db, id) {
+  const o = await getRow(db, String(id || '')); if (!o) return 0; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return 0;
+  const rows = await readPaperPaymentRows(db, o.id), paid = sumStatedEarlierPayments(rows, getPaperEntryDay(o, d), '');
+  return paid - rows.reduce((s, x) => s + (x.kind === 'arc' && x.st === 'ok' ? Number(x.amount) || 0 : 0), 0) + await countStatementExtra(db, o, d, Number(a.net) || 0, paid);
+}
+/* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt.
+   The statement counts the earlier payments (sumStatedEarlierPayments). A statement saved or changed from this rule on (restate) speaks of the balance of that
+   moment, as the form shows it while it is ticked: it carries its day (sd) and what it counted besides the earlier payments (sb, countStatementExtra), so
+   «settled» ticked after a refund or after a payment on the site leaves no debt and no credit; what is paid, refunded or bounces afterwards changes the
+   balance as for any patient. A statement stored before this rule (no sd) is read as it always was; an earlier cheque of such a file that bounced before
+   the rule's first day stays out, as it was counted then */
+async function syncPaperFileBalance(db, id, restate) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
-  const paid = sumStatedEarlierPayments(await readPaperPaymentRows(db, o.id), getPaperEntryDay(o, d), await getStatedChequeRuleStartDay(db));
-  const net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
-  const stated = !!a.settled || rem != null;
+  const rows = await readPaperPaymentRows(db, o.id), net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
+  const stated = !!a.settled || rem != null, own = restate ? stated : !!a.sd, sd0 = a.sd, sb0 = a.sb;
+  let paid = sumStatedEarlierPayments(rows, getPaperEntryDay(o, d), own ? '' : await getStatedChequeRuleStartDay(db));
+  if (restate) { delete a.sd; delete a.sb; if (stated) { a.sd = tehranDay(); a.sb = await countStatementExtra(db, o, d, net, paid); } }
+  if (a.sd) paid += Number(a.sb) || 0;
   const imp = a.settled ? Math.max(0, net - paid) : rem != null ? Math.max(0, net - paid - rem) : 0, want = paid + (!a.settled && rem != null ? rem : 0), vt = Math.max(net - imp, stated && want > net ? want : 0), over = vt - (net - imp);
-  if (a.imp === imp && a.vt === vt && (Number(a.over) || 0) === over && (d.fx4c || Number(o.total) === vt)) return;
+  if (a.imp === imp && a.vt === vt && (Number(a.over) || 0) === over && (d.fx4c || Number(o.total) === vt) && sd0 === a.sd && sb0 === a.sb) return;
   a.imp = imp; a.vt = vt; a.over = over;
   const ops = [db.prepare('UPDATE plans SET data=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), nowIso(), o.id), bumpQueueVersion(db)];
   if (!d.fx4c) ops.push(db.prepare('UPDATE plans SET total=? WHERE id=?').bind(vt, o.id));

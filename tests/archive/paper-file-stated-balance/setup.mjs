@@ -21,6 +21,20 @@ export async function open() {
     return { rest: g.bal.rest, credit: g.bal.credit, total: g.bal.total, paid: g.bal.paid, wait: g.bal.wait, listDebt: d ? d.rest : 0, listCredit: c ? c.credit : 0, imp: a.imp, over: a.over || 0 } };
   const payAdd = (id, amount, o = {}, role = 'staff') => h.call(role, 'payAdd', { id, pid: 'pp' + uuid().slice(0, 10), pay: Object.assign({ kind: 'cash', part: 's', amount, by: 'منشی', note: '' }, o), sendId: uuid() });
   const cheque = (amount, d, n) => ({ kind: 'chq', due: day(30), no: '12345678901234' + n, bank: 'ملی', ctype: 'sayad', payee: 'نگارین', day: day(d), amount });
+  /* the paper form's own figures: the page's calcPaperTotals, taken from the page this bundle serves, on the file as the page loads it; change = what is
+     ticked or typed in the form before it is saved ({settled}, {rem}) */
+  let formula = ''; const en = s => String(s == null ? '' : s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)), parseNumber = s => Number(en(s).replace(/[^\d]/g, '')) || 0;
+  const form = async (id, change = {}, role = 'staff') => {
+    if (!formula) { const html = await (await fetch(h.url)).text(), a = html.indexOf('function calcPaperTotals(){'), b = html.indexOf('function buildPaperMoneyHtml(){'); if (a < 0 || b < a) throw new Error('the page formula was not found'); formula = html.slice(a, b); }
+    const j = await h.call(role, 'get', { id }), a = j.data.arc;
+    const paperFile = Object.assign({ j, lines: a.lines.map(l => Object.assign({}, l)), disc: a.disc && a.disc.c ? JSON.parse(JSON.stringify(a.disc)) : { c: { m: 'a', v: '' }, d: { m: 'a', v: '' } }, settled: !!a.settled, rem: a.rem == null ? '' : String(a.rem),
+      pays: (j.pays || []).filter(p => p.kind === 'arc' && p.st !== 'del').map(p => ({ id: p.id, amount: String(p.amount || '') })) }, change);
+    const C = new Function('paperFile', 'parseNumber', 'toEnglishDigits', 'syncPaperDiscountTotals', 'calcImplantLineAmount', formula + '; return calcPaperTotals();')(paperFile, parseNumber, en, () => { }, l => parseNumber(l.n) * parseNumber(l.price));
+    return { bal: C.bal, imp: C.imp, paid: C.paid, other: C.other } };
+  /* the form and the file say the same: the form's «مانده‌ی بیمار» (minus = creditor) against the file's balance */
+  const same = async (id, t) => { const F = await form(id), b = await bal(id); ok(F.bal === b.rest && F.imp === b.imp, t + ': the form shows the balance of the file', [F, b]) };
+  /* a refund recorded and paid in cash; credit moved to another file */
+  const refund = async (id, amount) => { await h.must('consultant', 'fx4Refund', { id, amount, note: 'استرداد', by: 'مشاور' }); const x = h.sql(`select id from refunds where plan='${id}' and st='open'`)[0]; return h.must('accountant', 'refundPay', { rid: x.id, method: 'cash', by: 'حسابدار' }) };
   const end = () => { h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0) };
-  return { h, ok, J, day, line, pay, paper, resave, bal, payAdd, cheque, end, fail: e => { console.log('ERR', String(e && e.stack || e).slice(0, 600)); bad++ } };
+  return { h, ok, J, day, line, pay, paper, resave, bal, payAdd, cheque, form, same, refund, end, fail: e => { console.log('ERR', String(e && e.stack || e).slice(0, 600)); bad++ } };
 }
