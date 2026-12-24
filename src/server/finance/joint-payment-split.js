@@ -58,3 +58,31 @@ async function resplitJointPayment(db, req, role) {
   await db.batch([prepareReceptionMoneyEventInsert(db, P.a, by, role, 'تقسیم دوباره‌ی پرداخت مشترک انجام نشد', ch + '؛ سهم‌ها همان ماند'), prepareReceptionMoneyEventInsert(db, P.b, by, role, 'تقسیم دوباره‌ی پرداخت مشترک انجام نشد', ch + '؛ سهم‌ها همان ماند'), bumpQueueVersion(db)]);
   return { ok: true, moved: 0 };
 }
+
+/* a re-split took a part out of a file's received joint money (not out of a cheque: those parts follow their cheque, moveLinkedTransfersWithCheque). When
+   that file's received money would drop `short` toman below zero, the money of those parts is no longer there: the newest parts go back, whole, until the
+   file is not below zero. A part goes back only while the file that got it still holds it (its refunds and its own transfers stay covered); held = the
+   name of a file that does not. → { rows: the giving file's rows, amt: their sum, held } */
+async function listResplitPartsToReturn(db, plan, short) {
+  const T = (await db.prepare("SELECT * FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND amount<0 AND COALESCE(fol,'')='' AND grp LIKE 'js-%' ORDER BY at DESC, id DESC").bind(plan).all()).results || [];
+  const rows = [], took = {}, lock = (await readAccountingSettings(db)).lockDay || ''; let amt = 0, held = '';
+  for (const t of T) { if (amt >= short) break; if (lock && tehranDay(t.at) <= lock) continue; /* a part moved in a closed accounting period stays */
+    const q = -Number(t.amount) || 0, b = /-a$/.test(String(t.id)) ? await db.prepare("SELECT plan, name, amount, st FROM pays WHERE id=? AND kind='tr'").bind(String(t.id).replace(/-a$/, '-b')).first() : null;
+    if (!b || b.st !== 'ok' || Number(b.amount) !== q) continue;
+    if ((await refundCover(db, b.plan, (took[b.plan] || 0) + q)).short) { held = held || b.name || 'پرونده‌ی دیگر'; continue; }
+    took[b.plan] = (took[b.plan] || 0) + q; rows.push(t); amt += q; }
+  return { rows, amt, held: amt >= short ? '' : held };
+}
+/* the parts picked by listResplitPartsToReturn go back with the payment they relied on: both rows of each part are voided, the first file's share of the
+   joint payment follows, and the history of both files says why */
+async function returnResplitParts(db, req, role, row, st, rows) {
+  const why = 'پرداختی که پشتوانه‌ی این تقسیم بود ' + (st === 'del' ? 'باطل شد' : st === 'bounce' ? 'برگشت خورد' : 'دوباره در انتظار شد'), by = getPaymentRecorderName(req), now = nowIso(); let n = 0;
+  for (const t of rows) { const id2 = String(t.id).replace(/-a$/, '-b'), b = await db.prepare('SELECT * FROM pays WHERE id=?').bind(id2).first(); if (!b) continue;
+    const u = await db.prepare("UPDATE pays SET st='del', upd=? WHERE id IN (?,?) AND kind='tr' AND st='ok'").bind(now, t.id, id2).run(); if (!u.meta.changes) continue;
+    const q = -Number(t.amount) || 0, jid = (/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] || ''; n += q;
+    await db.batch([preparePaymentHistoryInsert(db, t, 'del', why, by, role, snapshotPayment(t), null), preparePaymentHistoryInsert(db, b, 'del', why, by, role, snapshotPayment(b), null),
+      db.prepare('UPDATE joint_pay SET sa = sa + CASE WHEN a=? THEN ? ELSE ? END WHERE jid=?').bind(t.plan, q, -q, jid),
+      prepareReceptionMoneyEventInsert(db, t.plan, by, role, 'تقسیم دوباره‌ی پرداخت مشترک برگشت: ' + formatPersianNumber(q) + ' تومان', why), prepareReceptionMoneyEventInsert(db, b.plan, by, role, 'تقسیم دوباره‌ی پرداخت مشترک برگشت: ' + formatPersianNumber(q) + ' تومان', why + ' (در پرونده‌ی ' + (t.name || 'دیگر') + ')'), bumpQueueVersion(db)]); }
+  if (n) FIN_SYNC_AT = 0;
+  return n;
+}

@@ -20,19 +20,21 @@ async function moveLinkedTransfersWithCheque(db, req, role, row, st) {
   try { const F = (await db.prepare("SELECT * FROM pays WHERE kind='tr' AND fol<>'' AND fol IN (?,?) AND st<>'del' AND st<>?").bind(row.grp || row.id, row.id, st).all()).results || [], now = nowIso();
     if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => preparePaymentHistoryInsert(db, t, st, 'همراه چک ' + (row.no || ''), getPaymentRecorderName(req), role, snapshotPayment(t), Object.assign(snapshotPayment(t), { st }))), [bumpQueueVersion(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); }
 }
-/* one payment row: the refund check, the status, its history, the transfers that follow a cheque and the refunds it backed */
+/* one payment row: the check of the refunds and the moved money it backs, the status, its history, the transfers that follow a cheque, the re-split parts
+   that go back with it and the refunds it backed */
 async function setOnePaymentStatus(db, req, role) {
   await ensurePaymentMigrations(db);
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind === 'tr') return { ok: false, error: 'انتقال بستانکاری با دکمه‌ی «برگرداندن انتقال» برمی‌گردد.' };
-  const { stop, cut } = await checkRefundsBackedByPayment(db, req, row, st); if (stop) return stop;
+  const { stop, cut, back } = await checkRefundsBackedByPayment(db, req, row, st); if (stop) return stop;
   const out = await writePaymentStatus(db, req, role);
   if (!out || !out.ok) return out;
   /* owner 2026-12-20: every status change (وصول / برگشت / «باطل») keeps the row as it was, who, when and the reason in pay_hist (the note typed with the
      change replaces the row's note; the earlier one stays there) */
   if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st })).run(); } catch (e) { console.error('pay hist', e && e.message); } }
   if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
+  if (back && back.length) { const n = await returnResplitParts(db, req, role, row, st, back); if (n) out.splitBack = n; }
   if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }
   return out;
 }
@@ -43,11 +45,10 @@ async function setLinkedPaymentStatus(db, req, role) {
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
   if (!sib.length) return setOnePaymentStatus(db, req, role);
-  /* the other share must be able to follow without a question of its own (a refund it backs); otherwise nothing changes */
+  /* the other share must be able to follow without a question of its own (a refund it backs, money of it moved to another file); otherwise nothing changes */
   for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;
-    const okS = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(x.plan).first()).s) || 0, after = okS - (Number(x.amount) || 0) - await followSum(db, x);
-    const rf = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')").bind(x.plan).first()).s) || 0;
-    if (rf > 0 && rf > after) { const o = await getRow(db, x.plan); return { ok: false, error: 'این چک مشترک است و سهم پرونده‌ی دیگرش (' + ((o && o.name) || 'بیمار') + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; } }
+    const c = await checkRefundsBackedByPayment(db, {}, x, st);
+    if (c.stop) { const o = await getRow(db, x.plan), nm = (o && o.name) || 'بیمار'; return { ok: false, error: 'این چک مشترک است و ' + (c.moved ? 'از سهم پرونده‌ی دیگرش (' + nm + ') ' + formatPersianNumber(c.moved) + ' تومان به پرونده‌ی دیگری منتقل شده است؛ اول آن انتقال را برگردانید.' : 'سهم پرونده‌ی دیگرش (' + nm + ') پشتوانه‌ی استرداد آن پرونده است؛ اول استرداد آن پرونده را بررسی کنید.') + ' چیزی تغییر نکرد.' }; } }
   const r = await setOnePaymentStatus(db, req, role);
   if (!r || r.ok === false) return r;
   const back = [];

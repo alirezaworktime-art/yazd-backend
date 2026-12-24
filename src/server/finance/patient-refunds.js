@@ -47,17 +47,27 @@ async function cancelRefund(db, req, role) {
   await db.batch([db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||' — لغو: '||?, upd=? WHERE id=? AND st='open'`).bind(note, nowIso(), x.id), bumpQueueVersion(db)]);
   return { ok: true, plan: x.plan, amount: Number(x.amount) || 0 };
 }
-/* deleting / bouncing a received payment that a refund relies on: the page asks first (rfAck), then the open refund is cancelled by the missing amount;
-   a payment whose money was already paid back cannot be deleted → { stop: the answer } or { cut: the amount to cancel } */
+/* money of a file that went to another file («انتقال بستانکاری», or a joint payment split again) relies on the file's received payments, as a refund does */
+const getMovedMoneyMessage = (amt, what) => 'از پول ' + what + ' ' + formatPersianNumber(amt) + ' تومان به پرونده‌ی دیگری منتقل شده است (انتقال بستانکاری یا تقسیم دوباره‌ی پرداخت مشترک)؛ اول انتقال را برگردانید. چیزی تغییر نکرد.';
+/* deleting / bouncing a received payment that a refund or money moved to another file relies on.
+   Moved money: what stays received may not drop below zero. The parts a joint re-split took out of this file's received money go back with the payment
+   (back, see listResplitPartsToReturn); beyond that a payment is not voided before the transfer is undone, and a cheque that bounces or waits again (an
+   event at the bank) is asked first: the file owes the moved amount until the transfer is undone.
+   A refund: the page asks first (rfAck), then the open refund is cancelled by the missing amount; a payment whose money was already paid back cannot be
+   deleted → { stop: the answer, moved: money in another file is the reason } or { cut: the amount to cancel, back: the re-split parts to take back } */
 async function checkRefundsBackedByPayment(db, req, row, st) {
   if (!(row && row.st === 'ok' && st && st !== 'ok')) return { cut: 0 };
-  const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, after = ok - (Number(row.amount) || 0) - await followSum(db, row);
+  const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0, R0 = ok - (Number(row.amount) || 0) - await followSum(db, row);
+  const P = R0 < 0 ? await listResplitPartsToReturn(db, row.plan, -R0) : { rows: [], amt: 0, held: '' }, back = P.rows, after = R0 + P.amt, moved = Math.max(0, -after);
+  if (moved && st === 'del') return { moved, stop: { ok: false, error: P.held ? formatPersianNumber(moved) + ' تومان از پول این پرداخت با تقسیم دوباره‌ی پرداخت مشترک به پرونده‌ی «' + P.held + '» رفته است و آن پرونده دیگر این پول را ندارد (استرداد یا انتقال آن پرونده به آن تکیه دارد)؛ اول آن را بررسی کنید. چیزی تغییر نکرد.' : getMovedMoneyMessage(moved, 'این پرداخت') } };
   const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0;
-  if (!(rp + ro > 0 && rp + ro > after)) return { cut: 0 };
+  if (!(rp + ro > after)) return { cut: 0, back };
+  const got = Math.max(0, after);
   if (st === 'del' && rp > after) return { stop: { ok: false, error: 'از پول این پرداخت ' + Math.min(rp, Number(row.amount) || 0) + ' تومان به بیمار پس داده شده است؛ حذف آن ممکن نیست. اگر اشتباه ثبت شده، با حسابدار هماهنگ کنید.' } };
   const cut = Math.min(ro, rp + ro - after);
-  if (!req.rfAck) return { stop: { ok: false, rfAck: 1, error: 'FX7RF|' + (rp + ro - after) + '|این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > after ? ' چون ' + (rp - Math.max(0, after)) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') } };
-  return { cut };
+  if (!req.rfAck) return { moved, stop: { ok: false, rfAck: 1, error: 'FX7RF|' + (rp + ro - after) + '|' + (rp + ro > 0 ? 'این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > got ? ' چون ' + (rp - got) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') : '')
+    + (moved ? (rp + ro > 0 ? ' ' : '') + 'از پول این پرداخت ' + formatPersianNumber(moved) + ' تومان به پرونده‌ی دیگری منتقل شده است (انتقال بستانکاری یا تقسیم دوباره‌ی پرداخت مشترک). با ادامه، این پرونده به همین اندازه بدهکار می‌شود تا آن انتقال برگردانده شود.' : '') } };
+  return { cut, back };
 }
 /* the newest open refunds first, until the amount is cancelled */
 async function cancelOpenRefunds(db, req, role, row, st, cut) {
@@ -69,9 +79,10 @@ async function cancelOpenRefunds(db, req, role, row, st, cut) {
   await db.batch(ops);
 }
 
-/* would the refunds of this file (open and paid, rf) no longer be covered by its received money without `cut` toman of it? */
+/* would the refunds of this file (open and paid, rf) no longer be covered by its received money without `cut` toman of it? moved = how far the received
+   money would be below zero: that much of it is in another file (a credit transfer or a joint payment split again) */
 async function refundCover(db, plan, cut) {
   const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(plan).first()).s) || 0;
   const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(plan).first()).s) || 0;
-  return { rf, short: rf > okS - cut };
+  return { rf, short: rf > okS - cut, moved: Math.max(0, cut - okS) };
 }

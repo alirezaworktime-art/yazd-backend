@@ -19,8 +19,8 @@ async function listDebtorsAndCreditors(db, role) {
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
     const d = parseJsonOr(o.data, {}) || {}, b = calculatePatientBalance(Object.assign({}, o, { data: d, surg: parseJsonOr(o.surg, {}) || {} }), ps, rs), ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
-    const started = b.paid > 0 || b.wait > 0 || b.treated;
-    if (b.rest > 0 && started && b.total > 0 && !b.hold) debt.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, q: o.queue || '' });
+    const started = b.paid > 0 || b.wait > 0 || b.treated, below = b.paid < 0; /* received money below zero: paid back or moved to another file, then the payment bounced */
+    if (b.rest > 0 && (started && b.total > 0 || below) && !b.hold) debt.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, q: o.queue || '' });
     if (b.credit > 0) cred.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, credit: b.credit, rfOpen: b.rfOpen, q: o.queue || '' });
   }
   debt.sort((x, y) => y.rest - x.rest); cred.sort((x, y) => y.credit - x.credit);

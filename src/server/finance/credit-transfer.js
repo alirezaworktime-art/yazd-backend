@@ -41,7 +41,7 @@ async function creditMoveUndo(db, req, role) {
   const why = trimToLength(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل برگرداندن را بنویسید.' };
   const set = await readAccountingSettings(db); if (set.lockDay && tehranDay(b.at) <= set.lockDay && role !== 'manager') return { ok: false, error: 'این انتقال در دوره‌ی بسته‌شده‌ی حسابداری است؛ برگرداندن آن فقط با مدیر است.' };
   const x = Number(b.amount) || 0;
-  if ((await refundCover(db, b.plan, x)).short) return { ok: false, error: 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
+  { const c = await refundCover(db, b.plan, x); if (c.short) return { ok: false, error: c.moved ? 'پرونده‌ی «' + (b.name || '') + '» ' + formatPersianNumber(c.moved) + ' تومان از این پول را به پرونده‌ی دیگری منتقل کرده است؛ اول آن انتقال را برگردانید. چیزی تغییر نکرد.' : 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' }; }
   const now = nowIso(), by = getPaymentRecorderName(req);
   const u = await db.prepare(`UPDATE pays SET st='del', upd=? WHERE grp=? AND kind='tr' AND st<>'del'`).bind(now, g).run();
   if (!u.meta.changes) return { ok: true, same: 1 };

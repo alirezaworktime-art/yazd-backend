@@ -49,11 +49,11 @@ async function correctPayment(db, req, role) {
     if (set.lockDay && (d0 <= set.lockDay || day <= set.lockDay)) return { ok: false, error: 'این پرداخت در دوره‌ی بسته‌شده‌ی حسابداری است؛ اصلاح آن فقط با مدیر است.' };
     for (const [d, c] of [[d0, row.kind === 'cash'], [day, p.kind === 'cash']]) { const hd = await cashHold(db, d, c); if (hd) return { ok: false, error: getClosedCashCorrectionMessage(hd) }; }
   }
-  /* a payment that backs a refund of this file cannot drop below it */
+  /* a payment that backs a refund of this file, or money of it moved to another file, cannot drop below it */
   const okOld = row.st === 'ok' ? Number(row.amount) || 0 : 0, okNew = st === 'ok' ? p.amount : 0;
   if (okNew < okOld) {
-    const { rf, short } = await refundCover(db, row.plan, okOld - okNew);
-    if (short) return { ok: false, error: 'استرداد ثبت‌شده‌ی این بیمار (' + formatPersianNumber(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
+    const { rf, short, moved } = await refundCover(db, row.plan, okOld - okNew);
+    if (short) return { ok: false, error: moved ? getMovedMoneyMessage(moved, 'این پرداخت') : 'استرداد ثبت‌شده‌ی این بیمار (' + formatPersianNumber(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' };
   }
   const at = day === d0 ? row.at : new Date(Date.parse(row.at) + (Date.parse(day + 'T12:00:00Z') - Date.parse(d0 + 'T12:00:00Z'))).toISOString(), now = nowIso(), by = getPaymentRecorderName(req);
   /* a cashed / bounced cheque keeps the day it was cashed / bounced; only a corrected amount or payee writes that voucher again, on the same day */
