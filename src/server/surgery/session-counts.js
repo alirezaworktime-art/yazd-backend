@@ -37,13 +37,13 @@ async function setSessionCounts(db, req, role) {
   neu.edited = { at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1, role };
   S[n - 1] = neu; sg.actual = actual; if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual);
   { const x = prs0 === undefined ? 0 : sg.prs - prs0; surgFixMoved(sg, n, actual - was, now, x); }
-  let settle = o.settle || '';
-  if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
+  let settle = o.settle || '', fgCut = 0;
+  if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(raw, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   const day = tehranDay(old.at), shut = await isDayInClosedPeriod(db, day) ? await calculateDayWorkValue(db, o.id, day).catch(e => console.error('closed day value', e && e.message)) : null; /* the works of a closed day before the change */
   const w = await db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=? AND surg=?').bind(JSON.stringify(sg), settle, now, o.id, raw).run();
   if (!w.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   const what = [uc0 !== uc1 ? 'آنکاوری از ' + formatPersianNumber(uc0) + ' به ' + formatPersianNumber(uc1) : '', hl0 !== hl1 ? 'هیلینگ از ' + formatPersianNumber(hl0) + ' به ' + formatPersianNumber(hl1) : ''].filter(Boolean).join(' · '), a = actual - was;
-  await db.batch([...await keepHealingPrice(db, o, sg), prepareFinanceEventInsert(db, o.id, 'surgCounts', 'تعداد آنکاوری و هیلینگ جلسه‌ی ' + n + ' جراحی عوض شد', what + ' · ' + (a ? 'هزینه‌ی جراحی ' + formatPersianNumber(Math.abs(a)) + ' تومان ' + (a > 0 ? 'بیشتر' : 'کمتر') + ' شد' : 'هزینه‌ی جراحی عوض نشد'), by, role), bumpQueueVersion(db)]);
+  await db.batch([...await keepHealingPrice(db, o, sg), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, role)] : []), prepareFinanceEventInsert(db, o.id, 'surgCounts', 'تعداد آنکاوری و هیلینگ جلسه‌ی ' + n + ' جراحی عوض شد', what + ' · ' + (a ? 'هزینه‌ی جراحی ' + formatPersianNumber(Math.abs(a)) + ' تومان ' + (a > 0 ? 'بیشتر' : 'کمتر') + ' شد' : 'هزینه‌ی جراحی عوض نشد'), by, role), bumpQueueVersion(db)]);
   const out = { ok: true, uc: uc1, hl: hl1, d: a, settle };
   try { if (settle === 'pending') { const x = await netOpenRefunds(db, o.id, by, role); if (x && x.used) out.settle = x.settle; } } catch (e) { console.error('counts net', e && e.message); }
   try { if (shut) { const m = await closedDayWarning(db, o.id, day, shut, n, by, role); if (m) out.warn = m; } else await rebuildAutoInvoice(db, o.id, day, by); } catch (e) { console.error('counts invoice', e && e.message); }

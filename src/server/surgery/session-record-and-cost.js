@@ -2,7 +2,7 @@
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
 /* the recorded session a request corrects (editSameDaySession) */
-const CORRECTED_SESSION_MARK = Symbol('sgEdit');
+const CORRECTED_SESSION_MARK = Symbol('sgEdit'), SURGERY_BEFORE_EDIT = Symbol('sgBefore'); /* the second: the surgery record before a same-day edit */
 /* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
 const SURGERY_COST_RESULT = Symbol('sgOut');
 /* the page looks for this exact text (surgery/surgery-offline-session-queue.js) */
@@ -53,8 +53,9 @@ async function storeSurgerySession(db, req) {
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — splitRemovedAndKeptImplants looks only at the sessions after it */
   if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
+  const fgCut = req[SURGERY_BEFORE_EDIT] ? await fitForgivenToCost(db, o, req[SURGERY_BEFORE_EDIT], sg) : 0; if (fgCut) settle = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0) ? 'pending' : (Number(sg.diff) ? 'done' : '');
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), bumpQueueVersion(db)];
+  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, trimToLength(req.by || ses.by, 60), req._role || '')] : []), bumpQueueVersion(db)];
   // stock: every implant placed takes one fixture (and its cover / healing) out of the store
   let used = 0;
   for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {

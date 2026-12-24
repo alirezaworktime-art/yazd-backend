@@ -27,7 +27,7 @@ async function recordSettlement(db, req) {
   const o = await getRow(db, req.id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o.settle !== 'pending') return { ok: false, error: 'تسویه‌ی این بیمار قبلاً ثبت شده است.' };
-  const sg = parseJsonOr(o.surg, null) || {};
+  const sg = parseJsonOr(o.surg, null) || {}; let fgCut = 0;
   /* audit2 #1 + review: reception's recount is taken only for an amount the server estimated for the surgery login (est), and only within what that
      login could not see (getSurgeryRecountTolerance: uncover fee, general discount, guide, rounding); otherwise the stored amount stays */
   const stOk = ac => sg.est === 1 && Math.abs(ac - (Number(sg.actual) || 0)) <= getSurgeryRecountTolerance(parseJsonOr(o.data, {}) || {});
@@ -35,7 +35,7 @@ async function recordSettlement(db, req) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
     if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
-    await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac).run(); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); } } /* fx4: counted again by the person who settles */
+    await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac).run(); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, null) || {}, sg); } } /* fx4: counted again by the person who settles */
   const P = (Array.isArray(req.pays) ? req.pays : []).slice(0, 24).map(cleanPay), open = await healingOffDiff(db, o.id, sg);
   for (const p of P) {
     if (!p.kind || !p.amount) return { ok: false, error: 'نوع و مبلغ پرداخت را درست وارد کنید.' };
@@ -49,7 +49,7 @@ async function recordSettlement(db, req) {
   { const wq = req.waive && typeof req.waive === 'object' ? req.waive : null, wv = wq ? Math.max(0, Math.min(1e13, parseInt(String(wq.amount || '').replace(/[^\d]/g, ''), 10) || 0)) : 0; /* fx4: free (waived) part of a higher surgery cost */
     if (wq) { if (!(open > 0)) return { ok: false, error: 'برای این بیمار مبلغی برای بخشودن نمانده است.' }; if (!wv) return { ok: false, error: 'مبلغ رایگان را وارد کنید.' }; if (trimToLength(wq.note, 300).length < 3) return { ok: false, error: 'دلیل رایگان بودن را بنویسید.' }; if (wv + P.reduce((a, p) => a + p.amount, 0) > open) return { ok: false, error: 'مبلغ رایگان و دریافتی از اختلاف بیشتر است.' };
       const hl = await healingPartOfForgiven(db, o, sg, open, wv, wq.hl); if (hl.error) return { ok: false, error: hl.error };
-      addForgivenAmount(sg, { a: wv, hl: hl.hl, k: 's', note: wq.note, by: req.by }); sg.waiveNote = trimToLength(wq.note, 300); req._wv = wv; } }
+      const F = await measureSurgeryDifference(db, o, sg); addForgivenAmount(sg, { a: wv, hl: hl.hl, k: 's', note: wq.note, by: req.by, hb: Math.max(0, F.h - healingReturnedBefore(sg, '~')), ob: F.o }); sg.waiveNote = trimToLength(wq.note, 300); req._wv = wv; } }
   /* an open refund is his money: with it given back, no more is taken or waived than his payments do not cover (the page sends «actual», so the netting check of settleDone does not see it) */
   { const got = P.reduce((a, p) => a + p.amount, 0) + (req._wv || 0), b = got ? await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })) : null, owe = b && b.rfOpen > 0 ? Math.max(0, b.rfOpen + b.rest + (req._wv || 0)) : got;
     if (got > owe) return { ok: false, error: owe > 0 ? 'بیمار بخشی از این هزینه را قبلاً پرداخت کرده است؛ فقط ' + owe + ' تومان دریافت کنید.' : 'این هزینه قبلاً پرداخت شده است؛ دریافتی لازم نیست.' }; }
@@ -59,14 +59,14 @@ async function recordSettlement(db, req) {
   const now = nowIso(), by = trimToLength(req.by, 60), sn = (Number(sg.settleN) || 0) + 1;
   sg.settledAt = now; sg.settleNote = trimToLength(req.note, 500); sg.settleBy = by; sg.settledDiff = Number(sg.diff) || 0; sg.settleN = sn;
   if (rfa) sg.refund = { amount: rfa, at: now, by };
-  const ops = [db.prepare(`UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), o.id), bumpQueueVersion(db)];
+  const ops = [...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, req._role || '')] : []), db.prepare(`UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), o.id), bumpQueueVersion(db)];
   P.forEach((p, i) => ops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind('st-' + o.id + '-' + sn + '-' + i, o.id, o.name || '', p.kind, 's', p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', now, by, p.note || 'تسویه‌ی اختلاف جراحی', now, p.pos,
       p.kind === 'chq' && CHEQUE_PAYEES.includes(req.pays[i].payee) ? req.pays[i].payee : '', p.kind === 'chq' && CHEQUE_TYPE_LABELS[req.pays[i].ctype] ? req.pays[i].ctype : ''))); /* a collected cheque is booked on its payee's bank account */
   { const got = P.reduce((a, p) => a + p.amount, 0) + (req._wv || 0); let left = open > 0 ? open - got : 0; if (left > 0) { const b = await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })); if (b.rfOpen > 0) left = Math.min(left, b.rest - P.reduce((a, p) => a + p.amount, 0)); } /* money is still to be given back to him: only what his payments do not cover */
     if (left > 0) ops.push(taskIns(db, o, 'collect', tehranDay(), trimToLength('تسویه‌ی اختلاف جراحی: ' + left + ' تومان مانده' + (req.note ? ' — ' + req.note : ''), 300))); }
   if (rfa) ops.push(db.prepare('INSERT OR IGNORE INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind('rf-' + o.id + '-' + sn, o.id, o.name || '', rfa, trimToLength(rfq.note, 300), 'open', by, now, '', '', '', now));
-  await db.batch(ops); if (req._wv) { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
+  await db.batch(ops); if (req._wv || fgCut) { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   return { ok: true };
 }
 /* settleDone: amounts, closed cash day, card terminal or card-to-card account and cheque dates are checked, an earlier open refund is netted, then the
