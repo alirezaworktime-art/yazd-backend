@@ -32,11 +32,13 @@ async function auditLog(db, req, out) {
   if (req.patient && typeof req.patient === 'object') put('patient', trimToLength(req.patient.name, 60));
   if (req.record && req.record.data && req.record.data.h) put('patient', trimToLength(req.record.data.h.name, 60));
   if (req.order && typeof req.order === 'object') put('teeth', (req.order.teeth || []).length);
-  if (/^inv[A-Z]/.test(String(req.action))) { put('price', req.price); put('invNo', trimToLength(req.inv, 40)); put('day', req.day); put('sup', trimToLength(req.sup, 60));
+  /* store actions, also inv3 (consigned receipts and settlements, loans, assets, kits): with their operation, price and supplier; an asset with its number, price and status */
+  if (/^inv([A-Z]|3$)/.test(String(req.action))) { put('price', req.price); put('invNo', trimToLength(req.inv, 40)); put('day', req.day); put('sup', trimToLength(req.sup, 60));
     if (req.r && typeof req.r === 'object') put('recv', { sup: trimToLength(req.r.sup, 60), inv: trimToLength(req.r.inv, 40), day: req.r.day, po: trimToLength(req.r.po, 60), lines: Array.isArray(req.r.lines) ? req.r.lines.length : 0, total: out && out.total });
     if (req.c && typeof req.c === 'object') put('count', { lines: Array.isArray(req.c.lines) ? req.c.lines.length : 0, diff: out && out.diff });
     if (req.po && typeof req.po === 'object') put('po', { sup: trimToLength(req.po.sup, 60), lines: Array.isArray(req.po.lines) ? req.po.lines.length : 0, no: out && out.no }); if (req.op) put('op', trimToLength(req.op, 20));
-    if (req.s && typeof req.s === 'object') put('supName', trimToLength(req.s.name, 60)); if (Array.isArray(req.rows)) put('rows', req.rows.length); }
+    if (req.s && typeof req.s === 'object') put('supName', trimToLength(req.s.name, 60)); if (Array.isArray(req.rows)) put('rows', req.rows.length);
+    if (req.a && typeof req.a === 'object') put('asset', { no: trimToLength((out && out.no) || req.a.no, 30), price: parseIntegerOrZero(req.a.price), st: trimToLength(req.a.st, 10) }); }
   if (req.action === 'm1Rep') put('op', trimToLength(req.op, 20)); /* deleting / restoring a file, the drug code, the mapping table */
   if (req.action === 'lab5') { put('op', trimToLength(req.op, 20)); if (req.lid) put('lid', trimToLength(req.lid, 60)); if (req.reason) put('reason', trimToLength(req.reason, 80)); if (req.amount) put('amount', trimToLength(req.amount, 20)); if (req.x && req.x.name) put('name', trimToLength(req.x.name, 60)); }
   if (req.file && typeof req.file === 'object') put('file', { kind: req.file.kind, name: trimToLength(req.file.name, 60) });
