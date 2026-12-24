@@ -18,6 +18,7 @@ async function runCheckedProsthesisAction(db, req) {
   /* failure of some abutments while the rest goes on (cont), removal of those (reimp), months until the re-implant */
   let r;
   pa5: {
+    if (op === 'fdec') { r = await recordFailureDecision(db, req); break pa5; }
     if (op === 'fail' && req.cont) { r = await recordPartialImplantFailure(db, req); break pa5; }
     if (op === 'reimp') { const o = await getRow(db, req.id); const pr = o ? parseJsonOr(o.pros, null) : null; const T = getRequestedTeeth(req), W = (pr && pr.fail && pr.fail.teeth) || [];
       if (pr && (pr.stage !== 'fail' ? findFailureAwaitingRemoval(pr, []) : T.length && (findFailureAwaitingRemoval(pr, T) || (W.length && !W.some(k => T.includes(k)))) /* named, and not the failure that stopped the prosthesis */)) { r = await bookReimplantAfterRemoval(db, o, pr, req); break pa5; } }

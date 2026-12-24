@@ -33,6 +33,33 @@ function buildReimplantBookingOps(db, o, pr, months, by, teeth, due0) { /* due0:
   ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)').bind(id, o.id, o.name || '', trimToLength((parseJsonOr(o.data, {}).h || {}).phone, 30), 'book', due, 'کاشت دوباره' + (teeth && teeth.length ? ' — دندان ' + teeth.join('، ') : '') + ' · ' + toPersianDigits(months) + ' ماه بعد از برداشتن', trimToLength(by, 60), nowIso(), 'reimp'));
   return { ops, due };
 }
+/* owner, 2026-12-24: a prosthesis stopped by a failed implant stays stopped when only other teeth are implanted, and the prosthesis doctor decides:
+   «go» = on with the other bases (the failure stays open and waits for its own re-implant), «stay» = stopped until that tooth is implanted again.
+   pr.fail: newt = the teeth implanted since, ready = when they are ready, ask = waiting for the decision since, dec = { k, at, by, note } */
+const FAILURE_DECISION_LABELS = { go: 'پروتز با بقیه‌ی پایه‌ها ادامه پیدا کند', stay: 'پروتز تا کاشت دوباره‌ی همان دندان متوقف بماند' };
+function keepStoppedForDoctorDecision(pr, placed, ready, by) {
+  const f = pr.fail, now = nowIso(); f.newt = [...new Set((f.newt || []).concat(placed))]; if (!(f.ready > ready)) f.ready = ready; if (!f.dec && !f.ask) f.ask = now;
+  pr.log = (pr.log || []).concat([{ k: 'fail', at: now, by: trimToLength(by, 60), note: 'دندان ' + placed.join('، ') + ' کاشته شد؛ پروتز به‌خاطر شکست دندان ' + (f.teeth || []).join('، ') + ' متوقف ماند' + (f.ask ? '؛ منتظر تصمیم پزشک پروتز' : ' (تصمیم پزشک)') }]).slice(-80);
+}
+async function recordFailureDecision(db, req) {
+  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const pr = parseJsonOr(o.pros, null), f = pr && pr.stage === 'fail' && pr.fail; if (!f || !(f.ask || f.dec)) return { ok: false, error: 'پروتز این بیمار منتظر تصمیم پزشک نیست.' };
+  const dec = Object.prototype.hasOwnProperty.call(FAILURE_DECISION_LABELS, req.dec) ? req.dec : ''; if (!dec) return { ok: false, error: 'تصمیم را انتخاب کنید.' };
+  if (dec === 'stay' && !f.ask) return { ok: false, error: 'همین تصمیم قبلاً ثبت شده است.' };
+  const note = trimToLength(String(req.note || '').trim(), 300); if (note.length < 3) return { ok: false, error: 'دلیل تصمیم را بنویسید.' };
+  const now = nowIso(), by = trimToLength(req.by, 60), teeth = f.teeth || [], ops = [], txt = 'تصمیم پزشک: ' + FAILURE_DECISION_LABELS[dec] + ' — دندان ' + teeth.join('، ') + ' — ' + note;
+  delete f.ask; f.dec = { k: dec, at: now, by, note };
+  if (dec === 'go') {
+    const s0 = getProsthesisPath(getProsthesisType(pr))[0], open = Object.assign({}, f, { cont: 1, stage: s0 });
+    teeth.forEach(k => { if (pr.map && pr.map[k]) { open.map = Object.assign({}, open.map, { [k]: pr.map[k] }); delete pr.map[k]; } if (pr.ts) delete pr.ts[k]; });
+    pr.fails = (pr.fails || []).concat([open]).slice(-10); delete pr.fail; delete pr.prev; delete pr.after; delete pr.wait; pr.redo = {}; pr.stage = s0; pr.at = now; pr.ready = f.ready || tehranDay();
+    /* the uncovering of the new teeth leads to the impression; without one (closed with a healing, or uncovered meanwhile) the impression is booked here */
+    if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(o.id).first())) ops.push(taskIns(db, o, 'impr', pr.ready > tehranDay() ? pr.ready : tehranDay(), (f.newt || []).join(',')));
+  }
+  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: txt }]).slice(-80);
+  await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), ...ops, bumpQueueVersion(db)]);
+  return { ok: true, pros: pr, evt: [dec === 'go' ? 'تصمیم پزشک: پروتز ادامه پیدا کند' : 'تصمیم پزشک: پروتز متوقف بماند', 'شکست دندان ' + teeth.join('، ') + ' · ' + note] };
+}
 async function recordPartialImplantFailure(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const pr = parseJsonOr(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };

@@ -3,7 +3,7 @@ const TEMPORARY_PROSTHESIS_STAGES = ['tmpx', 'tmpd'];
 const LAB_PURPOSES_BY_TYPE = { fix: ['tryin', 'rabt', 'frame', 'deliv', 'abut'], tmp1: ['tryin', 'rabt', 'frame', 'deliv', 'abut'], aox: ['jig', 'frame', 'tryin', 'deliv'], ovd: ['bite', 'tryin', 'deliv'] };
 const LAB_PURPOSE_LABELS = { tryin: 'رزین پیچ‌شونده', rabt: 'رزین اباتمنت', deliv: 'کار نهایی', abut: 'اباتمنت', frame: 'فریم', jig: 'جیگ', bite: 'موم و بایت', tmp: 'پروتز موقت' };
 const NO_SURGERY_YET_ERROR = 'این بیمار هنوز جراحی ایمپلنت نشده است؛ «پایه و پونتیک» و سفارش لابراتوار بعد از جراحی (یا برای بیمار «فقط پروتز» یا پرونده‌ی کاغذی) ثبت می‌شود.';
-const CLINICAL_RESULT_OPS = ['ok', 'redo', 'fail'];
+const CLINICAL_RESULT_OPS = ['ok', 'redo', 'fail', 'fdec'];
 const LOST_PROSTHESIS_NOTE = 'انصراف بیمار (فقط پروتز)';
 const UNSENT_LAB_ORDER_SQL = "st IN ('new','recv','making','redo')";
 /* W8: a prosthesis case only after surgery, for a prosthesis-only patient, or for a paper file */

@@ -6,6 +6,7 @@
 - Amounts forgiven in a settlement or when a treatment stops are kept one by one in the file (`sg.wvLog`) and posted to the ledger account «اختلاف حساب بیماران» against the patient's receivable; the undo of the settlement, the removal of its session and the delete of the file reverse them. Amounts forgiven earlier get no entry; doctor shares are unchanged.
 - Healing whose cost was forgiven and is later returned: no money goes back; forgiven in part, only the part really charged can go back. Invoice, balance and debt lists follow.
 - Settlement with both parts and more cash than the cost: test that the cost stays and the surplus is the patient's credit in the file, the balance, the debt report and the cash box (the rule of the server is unchanged).
+- A prosthesis stopped by one failed implant stays stopped when only another tooth is implanted; the prosthesis doctor decides with a reason (`prosAct` op `fdec`: go / stay), kept in the history with name and time. The failed tooth implanted again: as before.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 

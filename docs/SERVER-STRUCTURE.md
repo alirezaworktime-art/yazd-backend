@@ -5,7 +5,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | feature | files | size |
 |---|---|---|
-| `appointments/` | 9 | 66.8 KB |
+| `appointments/` | 9 | 67.3 KB |
 | `archive/` | 15 | 116.5 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
@@ -14,9 +14,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
 | `plans/` | 22 | 160.0 KB |
-| `prosthesis/` | 14 | 122.3 KB |
+| `prosthesis/` | 14 | 126.1 KB |
 | `reports/` | 15 | 137.8 KB |
-| `surgery/` | 18 | 156.6 KB |
+| `surgery/` | 18 | 157.2 KB |
 
 ## appointments
 
@@ -27,7 +27,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 27 | `appointment-state-change.js` | 13.8 KB | an appointment becomes set, done, cancelled or missed, with everything that follows from it |
 | 63 | `send-to-doctor-by-purpose.js` | 6.2 KB | reception sends a patient to a doctor for a purpose (plan, surgery, prosthesis visit) today |
 | 64 | `reception-booking-modes.js` | 3.0 KB | the referral of a booked appointment to the doctor, and which appointments the surgeon sees |
-| 88 | `prosthesis-patients-without-appointment.js` | 5.3 KB | prosthesis patients who have neither an appointment nor a task |
+| 88 | `prosthesis-patients-without-appointment.js` | 5.8 KB | prosthesis patients who have neither an appointment nor a task |
 | 97 | `win-back.js` | 5.9 KB | patients who drifted away («بازگشت بیماران»): the list and putting one off |
 | 148 | `treatment-task-tidy.js` | 9.2 KB | open suture / uncover / impression tasks close by themselves when that step (or a later one) is done |
 | 165 | `task-completion.js` | 12.7 KB | a task is done, moved to a later day, closed as «بیمار نمی‌آید», or opened again (undo) |
@@ -246,9 +246,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 12 | `work-types-and-paths.js` | 4.2 KB | prosthesis: work types, the path of stages of each type, stage names and visit kinds |
 | 21 | `stage-set-by-hand.js` | 3.6 KB | the prosthesis stage of a patient: setting it by hand and saving it |
-| 25 | `prosthesis-patient-list.js` | 3.6 KB | the base / pontic map of a prosthesis and the list of prosthesis patients |
-| 52 | `partial-implant-failure.js` | 9.5 KB | the failure of some abutments: recording it, the re-implant booking and the removal visit |
-| 53 | `stage-action-checks.js` | 9.8 KB | checks and follow-ups around the prosthesis actions (repair, failure, pause, resume, stop) |
+| 25 | `prosthesis-patient-list.js` | 3.8 KB | the base / pontic map of a prosthesis and the list of prosthesis patients |
+| 52 | `partial-implant-failure.js` | 13.0 KB | the failure of some abutments: recording it, the re-implant booking and the removal visit |
+| 53 | `stage-action-checks.js` | 9.9 KB | checks and follow-ups around the prosthesis actions (repair, failure, pause, resume, stop) |
 | 66 | `doctor-session.js` | 21.7 KB | a prosthesis session by the prosthesis doctor: recording it, repeats, the lab order and the next stage |
 | 85 | `stage-actions.js` | 16.9 KB | the prosthesis actions themselves (repair, failure, pause, resume, stop, test results) with undo |
 | 86 | `visits-closed-by-work.js` | 4.9 KB | tasks and visits that close because the prosthesis work itself was recorded, delivered or stopped |
@@ -284,7 +284,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 31 | `send-to-surgery.js` | 3.7 KB | sends a patient to the surgery cartable and remembers where he came from |
-| 32 | `session-record-and-cost.js` | 15.2 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
+| 32 | `session-record-and-cost.js` | 15.8 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
 | 33 | `implant-uncovery.js` | 7.0 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 34 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 50 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
