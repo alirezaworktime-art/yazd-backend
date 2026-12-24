@@ -125,6 +125,7 @@ async function runFullDeleteOp(db, req, role) {
 /* (2) the guard */
 function collectRequestPlanIds(req) { const L = [], add = v => { if (typeof v === 'string' && v && v.length <= 80) L.push(v); };
   if (!req || typeof req !== 'object') return L; add(req.id); add(req.plan); add(req.pid);
+  if (req.action === 'fxArc') add(req.newId); /* a new paper file sent again: the id its page gave it is the id of the file */
   ['record', 'pay', 'appt', 'task', 'lab', 'refund', 'note', 'file'].forEach(k => { const o = req[k]; if (o && typeof o === 'object') { add(o.plan); if (k === 'record') add(o.id); } });
   return [...new Set(L)]; }
 async function findDeletedPlanInRequest(db, req) { const ids = collectRequestPlanIds(req); if (!ids.length) return '';
