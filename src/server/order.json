@@ -193,6 +193,7 @@
     "surgery/same-day-session-correction.js",
     "surgery/duplicate-session-removal.js",
     "surgery/manager-session-correction.js",
+    "surgery/session-counts.js",
     "finance/doctor-tariffs-and-shares.js",
     "finance/finance-tables-setup.js",
     "plans/general-dentist-task.js",

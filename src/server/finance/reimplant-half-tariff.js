@@ -2,13 +2,13 @@
 /* Re-implant at half tariff (owner, 2026-12-20): after a failure the new fixture is free and every surgery of that tooth is at half tariff — for the
    patient (surgActual − calcReimplantReduction on the page), on the invoice and in the doctors' shares. The half units are booked as their own service
    «<service> · کاشت مجدد»: its list price and every doctor's share are half of the service's (kept in step here each time an invoice is built), so the
-   shares, reports and Excel need no other rule. A session saved by this release carries rh: 1 (the page sets it when it has a re-implant); sessions
+   shares, reports and Excel need no other rule. A session saved by this release carries rh (the page sets it when it has a re-implant; 1 and 2 are billed alike, the page's formula differs); sessions
    recorded before keep billing as they did.
    Units of a re-implanted tooth: its extraction («نسج سخت 1») and EXT IMPLANT, the alveoloplasty of its quadrant, the sinus of its side (upper teeth),
    GBR of the tooth (old shape) or, in the totals shape (td2, no teeth), the units typed as re-implant (gbr.gt.r of the GBR, gbr.gt.rs of the GBR*), its
-   uncovery unit and its healing when ticked (ses.hlk; the return of a healing gives back what was charged: healingUnitPrices). */
+   uncovery unit (not more than the number typed, ses.ucn) and its healing when ticked (ses.hlk) or counted (ses.hlr: as many of the healings charged; the return of a healing gives back what was charged: healingUnitPrices). */
 const REIMPLANT_NAME_SUFFIX = ' · کاشت مجدد', REIMPLANT_KEY_PART = '.rh';
-const REIMPLANT_HALF_SERVICES = ['GBR 1', 'GBR ستاره‌دار', 'سینوس باز 1', 'سینوس بسته', 'آلوئولوپلاستی', 'نسج سخت 1', 'EXT IMPLANT', 'آنکاوری', 'هیلینگ امانی'];
+const REIMPLANT_HALF_SERVICES = ['GBR 1', 'GBR ستاره‌دار', 'سینوس باز 1', 'سینوس بسته', 'آلوئولوپلاستی', 'نسج سخت 1', 'EXT IMPLANT', 'آنکاوری', 'هیلینگ امانی', 'هیلینگ'];
 const getReimplantServiceName = n => n + REIMPLANT_NAME_SUFFIX;
 const buildReimplantWorkKey = (sk, kb) => sk + REIMPLANT_KEY_PART + String(kb || sk).slice(String(sk).length);
 const QUADRANT_SECTION_KEYS = { UR: 'q1', UL: 'q2', LR: 'q4', LL: 'q3' }, QUADRANT_SINUS_SIDES = { UR: 'راست', UL: 'چپ' };
@@ -28,6 +28,9 @@ async function reimplantHalfServices(db) {
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   if (ops.length) { try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { } }
   return ops.length; }
+/* its uncovery units: the cover bases (all, in a session saved before ucv) among them that the session's uncovery count holds */
+function reimplantUncoveryUnits(ses, onlyTeeth) { const S = ses.s || {}, v = (S.imp || {}).sel, I = Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), cv = k => !Number(ses.ucv) || !((ses.imp || {})[k] && ses.imp[k].ht && ses.imp[k].ht !== 'cover') /* td4: cover bases only */;
+  const n = reimplantTeeth(ses).filter(k => I.includes(k) && (!onlyTeeth || onlyTeeth.includes(k)) && cv(k)).length; return ses.ucn == null || ses.ucn === '' ? n : Math.min(n, sessionUncoveryUnits(ses, S, onlyTeeth)); }
 /* how many units of each section of the session are the re-implanted teeth's, per doctor: [[service, doctor name, units, section, item]] */
 function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(ses); if (!R.length) return []; const S = ses.s || {}, out = [], on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]);
   const whoOf = (id, k) => { let w = null; try { w = groupUnitsByPerformer(ses, id); } catch (e) { w = null; } const e = Object.entries(w || {}).find(([, keys]) => keys.includes(k)); return e ? e[0] : (ses.by || ''); };
@@ -40,8 +43,8 @@ function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(
     take(G2.by, 'GBR 1', Math.min(Number(G2.r) || 0, G2.n)); take(G2.sby, STARRED_GBR_SERVICE, Math.min(Number(G2.rs) || 0, G2.s)); }
   else { const gs = on((S.gbr || {}).sel); R.filter(k => gs.includes(k)).forEach(k => { const st = countStarredGbrUnits(S.gbr, [k]), u = getGbrUnitsOfTooth(S.gbr, k); if (u - st > 0) out.push(['GBR 1', whoOf('gbr', k), u - st, 'gbr']); if (st) out.push([STARRED_GBR_SERVICE, ses.by || '', st, 'gbr']); }); }
   /* its uncovery unit (a tooth with a fixture recorded, as uncoveryUnits counts it) and its healing when ticked: the session's own lines (surgeon / clinic) */
-  const I = on((S.imp || {}).sel), cv = k => !Number(ses.ucv) || !((ses.imp || {})[k] && ses.imp[k].ht && ses.imp[k].ht !== 'cover') /* td4: cover bases only */, nu = R.filter(k => I.includes(k) && (!X.uncTeeth || X.uncTeeth.includes(k)) && cv(k)).length; if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
-  if (Array.isArray(ses.hlk) && X.hlP !== undefined) { const nh = R.filter(k => ses.hlk.includes(k)).length; if (nh) out.push([HEALING_DEPOSIT_SERVICE, '', nh, 'hl', '', X.hlP, 1]); }
+  const nu = reimplantUncoveryUnits(ses, X.uncTeeth); if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
+  if ((Number(ses.hlr) || Array.isArray(ses.hlk)) && X.hlP !== undefined) { const nh = Number(ses.hlr) ? Math.min(parseHealingCount(ses.hl), R.length) : R.filter(k => ses.hlk.includes(k)).length; if (nh) out.push([X.hlNm || HEALING_DEPOSIT_SERVICE, '', nh, 'hl', '', X.hlP, 1]); }
   return out; }
 /* move those units from the session's full-price lines to the half service (suggestInvoiceLines): same doctor, the work key of the line + .rh */
 function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf, sk, TP } = o;
@@ -52,7 +55,8 @@ function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf,
   for (let i = out.length - 1; i >= 0; i--) if (out[i] && out[i].qty <= 0) out.splice(i, 1); }
 /* the name the line was recorded by (wkp), for the lines a session books in its own name (uncovery, healing) */
 function findLineRecorder(out, kb, c) { const l = out.find(z => z && z.wkb === kb && z.wkc === c); return l ? l.wkp : ''; }
-/* the price of each healing charged (re-implant ones at half), highest first: a return gives back the next ones, never more than was charged */
+/* the price of each healing charged (p: the price of the file; re-implant ones at half), highest first (a return gives back by their worth: healingReturnAmount) */
 function healingUnitPrices(sg, p) { const L = []; for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || x.hl == null) continue; const R = reimplantTeeth(x);
-    if (Array.isArray(x.hlk)) x.hlk.forEach(k => L.push(R.includes(k) ? Math.round(p / 2) : p)); else for (let i = 0; i < parseHealingCount(x.hl); i++) L.push(p); }
+    if (Number(x.hlr)) for (let i = 0, n = parseHealingCount(x.hl), h = Math.min(n, R.length); i < n; i++) L.push(i < h ? Math.round(p / 2) : p);
+    else if (Array.isArray(x.hlk)) x.hlk.forEach(k => L.push(R.includes(k) ? Math.round(p / 2) : p)); else for (let i = 0; i < parseHealingCount(x.hl); i++) L.push(p); }
   return L.sort((a, b) => b - a); }

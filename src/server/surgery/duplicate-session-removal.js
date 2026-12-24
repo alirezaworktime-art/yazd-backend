@@ -16,7 +16,7 @@ async function removeDuplicateSession(db, req, role) {
   const id = String(req.id || ''), n = Math.round(Number(req.n) || 0); if (!id || n < 2) return { ok: false, error: 'فقط جلسه‌ای که پیش از آن جلسه‌ی دیگری ثبت شده حذف می‌شود.' };
   const why = trimToLength(String(req.why || '').trim(), 300); if (!why) return { ok: false, error: 'دلیل حذف را بنویسید.' };
   await initSessionSnapshotTable(db);
-  const r = await editSameDaySession(db, { id, n, _drop: 1, by: trimToLength(req.by, 60) || 'مدیر', _role: req._role, _user: req._user }, role);
+  const r = await editSameDaySession(db, { id, n, _drop: 1, actual: req.actual, all: req.all, seen: req.seen, by: trimToLength(req.by, 60) || 'مدیر', _role: req._role, _user: req._user }, role);
   if (r && r.ok) try { await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'دلیل حذف جلسه‌ی ' + n, why, trimToLength(req.by, 60) || 'مدیر', role)]); } catch (e) { }
   return r;
 }

@@ -87,7 +87,7 @@ function cleanPlanAmountSheet(q, d) {
 const applyCashDiscount = (pay, g, S, H) => g - roundDiscountToMillion(Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
 /* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
 /* hd: the settings healing tariff (getHealingTariff(db, null)), used when the plan has none, as getHealingTariff and the page */
-const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = parseWholeNumber((((v.s || {}).imp || {}).ip || {}).ioh); return planHealingForType(v, !!(v.h && v.h.iOnly), a > 0 ? a : Number(hd) || 0); } catch (e) { return 0; } };
+const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = ownHealingPrice(v); return planHealingForType(v, !!(v.h && v.h.iOnly), a !== null ? a : Number(hd) || 0); } catch (e) { return 0; } };
 /* the consultant's terms of a file that reception put on «نقدی کامل» (pay.m50o keeps them) */
 function getConsultantPayTerms(pay) { const q = Object.assign({}, pay || {}), k = (pay && pay.m50o) || {}; PAYMENT_TERM_FIELDS.forEach(x => { if (k[x] !== undefined) q[x] = k[x]; else delete q[x]; }); delete q.m50o; return q; }
 /* the amount g of a plan under the consultant's terms becomes this in «نقدی کامل»: the cash discount, unless those terms gave the discount already.

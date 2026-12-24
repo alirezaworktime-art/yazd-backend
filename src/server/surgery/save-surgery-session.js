@@ -4,7 +4,7 @@
 async function surgSave(db, req) {
   const again = await surgSaveAgain(db, req); if (again) return again;
   /* healing: the marks are cleaned; healing the plan does not charge is dropped or refused */
-  try { if (req && req.session && typeof req.session === 'object') { cleanSessionHealing(req.session); const o = await getRow(db, String(req.id || '')), e = await chargedHealingPriceGuard(db, o) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { console.error('td4 hl', e && e.message); }
+  try { if (req && req.session && typeof req.session === 'object') { const o = await getRow(db, String(req.id || '')), c = o && sessionCountsGuard(parseJsonOr(o.data, {}) || {}, parseJsonOr(o.surg, null), req, req[CORRECTED_SESSION_MARK]); if (c) return c; cleanSessionHealing(req.session); const e = await healingPriceGuard(db, o, req) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { delete req.hp; console.error('td4 hl', e && e.message); }
   /* m46c: «othx» — teeth, count and doctor of every «oth» row (counted before m31 tidies «oth») */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.othx !== undefined) {
     const n = Array.isArray(ses.oth) ? ses.oth.filter(o => o && String(o.t || '').trim()).length : 0;

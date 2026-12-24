@@ -18,8 +18,14 @@ function uncoveryUnits(S, onlyTeeth) { let q = 0; if (!S || typeof S !== 'object
   return q; }
 /* owner (2026-12-21): a session saved with ucv: 1 has uncovery only on its cover bases — a base recorded with a healing, a custom healing or
    neither (ses.imp[k].ht heal / chl / none) takes none. A session saved before (no ucv) keeps uncovery on every unit, as it was billed. */
-function sessionUncoveryUnits(ses, S, onlyTeeth) { const q = uncoveryUnits(S, onlyTeeth); if (!ses || !Number(ses.ucv) || !S || typeof S !== 'object') return q;
-  const im = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
+/* ses.ucn (owner, 2026-12-23): the number typed by the assistant or reception replaces that count, for the patient's cost and the invoice only (never the
+   uncovery works, visits or the doctor's share); a tooth taken off as a repeat (onlyTeeth) comes off it too */
+function sessionUncoveryUnits(ses, S, onlyTeeth) { const a = coverBaseUnits(ses, S, onlyTeeth); if (!ses || ses.ucn == null || ses.ucn === '') return a;
+  return Math.max(0, parseHealingCount(ses.ucn) - (onlyTeeth ? coverBaseUnits(ses, S) - a : 0)); }
+/* ses.drp: the bases of the teeth dropRepeatedWorks took off (a session with the counts of 2026-12-23 only; an earlier one keeps its recorded invoice): one without a
+   cover had no uncovery, so nothing comes off for it */
+function coverBaseUnits(ses, S, onlyTeeth) { const q = uncoveryUnits(S, onlyTeeth); if (!ses || !Number(ses.ucv) || !S || typeof S !== 'object') return q;
+  const im = Object.assign({}, ses.drp, ses.imp && typeof ses.imp === 'object' ? ses.imp : {}), on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
   let free = 0; ['imp', 'aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).filter(k => /^[UL][RL]\d$/.test(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))).forEach(k => { const m = im[k]; if (m && m.ht && m.ht !== 'cover') free++; }); });
   return Math.max(0, q - free); }
 /* when the uncovering is due: the surgeon's own choice (ses.unc, 2..7 months) wins */

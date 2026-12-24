@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 — 2026-12-24 — healing for every implant patient, counts of uncovery and healing
+
+- Healing by the number of implant units (plan field `imp.ip.hlm`: cost or deposit) with its own service «هیلینگ» beside «هیلینگ امانی»; plans without the field keep their rules and amounts.
+- New request `surgCounts`: reception, the surgery assistant and the manager change the uncovery and healing numbers of a recorded session; cost, invoice and balance follow.
+- One healing price per file, fixed with its first surgery session and used by sessions, corrections, invoices and returns.
+- Re-implanted teeth: healing and uncovery at half, never more units than were charged.
+- A page opened before this version is asked to refresh when its amounts are without the new counts.
+- Removing the last session after an earlier one was corrected: the prosthesis share and the rounding of the cash discount follow the sessions left; a plan agreed again with other prices or cash terms keeps the recorded prices.
+- The settlement of a page opened before this version does not replace the recorded surgery cost of sessions with the new counts; it is asked to refresh.
+- Tests: 282 files.
+
 ## 2.2.0 — 2026-12-23 — one definition each, readable names, one subject per file (no behaviour change)
 
 - No patch layers left: every function and table of the server and of the page is defined once, in the file of its subject (page: the last 338 re-definitions and the late edits of shared tables merged; nothing left "on purpose"). `tools/redef.mjs <repo> --max 0` checks it.

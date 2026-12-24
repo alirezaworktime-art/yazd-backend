@@ -37,13 +37,14 @@ function storedProsthesisPart(d, old, was) {
 /* td4 #4 (owner, 2026-12-21): the healing a ticked plan (imp.ip.hlc '1') has in its total, for a type: «فقط پایه» charges it on every implant unit,
    any other type only on overdenture bases (the page's calcPlanHealing); a typed count (imp.ip.iohn) wins. hp = the plan's healing tariff. */
 function planHealingForType(d, iOnly, hp) { const S = (d && d.s) || {}, ip = (S.imp && S.imp.ip) || {}; if (String(ip.hlc) !== '1' || !(hp > 0)) return 0;
-  const ovd = uncoveryUnits({ ovd: S.ovd }); if (!iOnly && !ovd) return 0;
-  const n = String(ip.iohn == null ? '' : ip.iohn).trim() !== '' ? parseDecimalOrZero(String(ip.iohn)) : iOnly ? uncoveryUnits(S) : ovd; return Math.round(n * hp); }
+  const byUnits = !!healingModeOf(d), ovd = uncoveryUnits({ ovd: S.ovd }); if (byUnits ? !uncoveryUnits(S) : !iOnly && !ovd) return 0; /* a plan with the healing of every implant unit (imp.ip.hlm): the same for every type */
+  const n = String(ip.iohn == null ? '' : ip.iohn).trim() !== '' ? parseDecimalOrZero(String(ip.iohn)) : iOnly || byUnits ? uncoveryUnits(S) : ovd; return Math.round(n * hp); }
 /* the stored amounts of the plans when «فقط پایه» changes. Plan not chosen yet, or no brand to choose: they go, and plan / brand are chosen as on a plan
    without them (recordChosenPlan checks the page's amounts against the total). Plan chosen, brand still open: the total is not of this plan yet, so the page's new
    amounts of it (amt.q7t) replace the stored ones, no higher without the prosthesis part and no lower with it, but for the ticked healing. null = refused */
 function typeChangeAmounts(d, iOnly, amt, hp) {
   const q = d.q7t; if (!(Array.isArray(q) && q.length === 1 && d.brand === 'ref' && d.pay && d.pay.blater)) return [];
+  if (healingByCount(d) && !(amt && amt.healUnits)) return null; /* an older page: its amounts are without the healing by units */
   const x = (amt && amt.q7t) || {}, old = (q[0] && q[0].t) || {}, H = Math.max(planHealingForType(d, 0, hp), planHealingForType(d, 1, hp)), t = {};
   for (const k of IMPLANT_BRAND_CODES) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
   return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];

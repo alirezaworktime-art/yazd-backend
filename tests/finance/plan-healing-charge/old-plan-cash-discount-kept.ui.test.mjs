@@ -30,7 +30,9 @@ try {
   const r = await h.call('surgery', 'surgSave', q); ok(r && r.ok && sg(id).actual === a.td3, 'surgery day recorded with the td3 amount', { r, actual: sg(id).actual, td3: a.td3 });
   const w = await pc.evaluate(async id => { const j = await api('get', { id }); return buildSurgeryDifferenceHtml(j) }, id);
   ok(w.includes('rcmdiff') && !w.includes('rcmwarn'), 'reception: the difference is shown without the «فرق دارد» warning', w.slice(0, 600));
+  let sent; pc.on('request', q => { try { const b = JSON.parse(q.postData() || ''); if (b.action === 'settleDone') sent = b } catch (e) { } });
   const s = await pc.evaluate(async id => { try { return await api('settleDone', { id, pays: [], by: 'مشاور', sendId: uuid() }) } catch (e) { return { err: e.message } } }, id);
+ok(sent && sent.actual === a.td3 && sent.cnt === 1, 'settlement: this page says its amount knows the counts', sent);
   const g = sg(id); ok(s && s.ok && g.actual === a.td3 && !g.fx4ac, 'settlement: the recorded amount stays (no recount)', { s, actual: g.actual, fx4ac: g.fx4ac, td3: a.td3 });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', e.stack); bad++ }

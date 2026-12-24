@@ -77,8 +77,10 @@ try {
       await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return { c, p } };
     /* 4: the new-session sheet says what it was opened from */
     { const x = await two('اصلاح برگه'), { c, p } = await login('surgery'); const imp = body(x, ['UL6'], 0).session;
-      const open = await p.evaluate(name => { openRoleTile('surg'); const q = queueItems.find(q => q.name === name); if (q) openSurg(q); return !!q }, x.name); ok(open, 'setup: the sheet of the second session'); const a0 = sg(x.id).actual; await fix(x.id, a0 + 2000000);
-      let sent = null; p.on('request', r => { try { const j = JSON.parse(r.postData() || '{}'); if (j.action === 'surgSave') sent = j } catch (e) { } });
+      const open = await p.evaluate(name => { openRoleTile('surg'); const q = queueItems.find(q => q.name === name); if (q) openSurg(q); return !!q }, x.name); ok(open, 'setup: the sheet of the second session'); const a0 = sg(x.id).actual;
+      /* a correction moves the recorded amount by exactly what it changes in the page's formula (surgery-session-edit.js), so it is one with real work: «سایر خدمات» 2,000,000 */
+      await fix(x.id, a0 + 2000000, { session: Object.assign(copy(sg(x.id).sessions[0]), { note: 'اصلاح‌شده', oth: [{ t: 'خدمت دیگر', amt: 2000000 }] }) });
+      let sent = null; p.on('request', r => { try { const j = JSON.parse(r.postData() || '{}'); if (j.action === 'surgSave') sent = sent || j } catch (e) { } });
       await p.evaluate(async s => { pendingSessionReview = { ses: s, fin: false, all: surgeryDay.prev.concat([s]) }; await surgCommit(document.createElement('button')) }, imp); await W(1500);
       ok(sent && sg(x.id).sessions.length === 2 && sg(x.id).actual === Number(sent.actual) + 2000000, '4 the page: saved, with the correction made while the sheet was open', [sent && sent.actual, sg(x.id).actual, sent && sent.seen]); await c.close(); }
     /* 3: the cheques of the plan */

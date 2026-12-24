@@ -1,5 +1,5 @@
 // plan-healing-charge.ui.test.mjs (UI + server chain): td4 #4 — «هزینه هیلینگ» tick in the plan of an overdenture / «فقط پایه» patient (4 bases, tariff 1,000,000):
-// a plan not agreed yet starts unticked; ticked → +4,000,000 in the surgery part, plan total, down payment and the plan PDF line; the surgery day with 3 healings + 1 cover
+// a plan not agreed yet starts ticked (owner, 2026-12-23; before: unticked); unticked and ticked again → +4,000,000 in the surgery part, plan total, down payment and the plan PDF line; the surgery day with 3 healings + 1 cover
 // charges 3,000,000 (surgActual, ses.hl 3) → difference −1,000,000, invoice «هیلینگ امانی» × 3, return of 3 → refund, not in debt after; unticked → no healing in the
 // plan nor on the surgery day (hl 0, no invoice line) even with healing bases; a confirmed plan saved before td4 (no mark) keeps td3 (estimate outside, deposit charged).
 // Consultant form 1280 and 390, with screenshots.
@@ -33,12 +33,14 @@ const save = async (id, nm, d) => { const OLD = A.REC.queueAdd[0].req.id; const 
 let s;
 try {
   const pc = await login('consultant');
-  /* 1. the form: a plan not agreed yet starts unticked; ticking moves the surgery part, the total, the down payment and the PDF line by 4 × 1,000,000 */
+  /* 1. the form: a plan not agreed yet starts ticked, as a deposit (overdenture bases); unticking and ticking moves the surgery part, the total, the down payment and the PDF line by 4 × 1,000,000 */
   const fp = await h.add('بیمار طرح هیلینگ'); await h.plan(fp, 'بیمار طرح هیلینگ'); setData(fp, ovd);
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 800 }]]) {
     const pf = tag === 'desk' ? pc : await login('consultant', vp); await pf.evaluate(async id => { openForm(await fetchRecord(id)) }, fp); await W(1500);
+    s = await pf.evaluate(() => ({ on: document.querySelector('#cl15Heal [data-cl15h="on"]').checked, mark: planForm.s.imp.ip.hlc, mode: planForm.s.imp.ip.hlm })); ok(s.on && s.mark === '1' && s.mode === 'd', tag + ': the plan starts ticked («1»), a deposit', s);
+    await pf.click('#cl15Heal [data-cl15h="on"]'); await W(400);
     s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'); return { has: !!e, on: e && e.querySelector('[data-cl15h="on"]').checked, mark: planForm.s.imp.ip.hlc, t: planTotal(planForm), S: calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], c: cashFor(planForm, calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], calcPlanTotals(planForm).pros), line: implantOnlyHealingLine(planForm) } });
-    ok(s.has && !s.on && s.mark === '0' && s.line === '', tag + ': the plan starts unticked («0»), no healing line', s); const t0 = s;
+    ok(s.has && !s.on && s.mark === '0' && s.line === '', tag + ': unticked («0»): no healing line', s); const t0 = s;
     await pf.click('#cl15Heal [data-cl15h="on"]'); await W(400);
     s = await pf.evaluate(() => { const e = document.getElementById('cl15Heal'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), q = e.parentElement.getBoundingClientRect(); return { on: e.querySelector('[data-cl15h="on"]').checked, mark: planForm.s.imp.ip.hlc, t: planTotal(planForm), S: calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], c: cashFor(planForm, calcPlanTotals(planForm).surg[getEffectiveBrand(planForm)], calcPlanTotals(planForm).pros), line: implantOnlyHealingLine(planForm), txt: e.textContent.replace(/\s+/g, ' '), over: r.left < q.left - 1 || r.right > q.right + 1, sw: document.documentElement.scrollWidth, vw: innerWidth } });
     ok(s.on && s.mark === '1' && s.S - t0.S === 4 * HP && s.t - t0.t === 4 * HP, tag + ': ticked → surgery part and plan total + 4,000,000', { before: t0, after: s });
