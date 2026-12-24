@@ -1,0 +1,71 @@
+// give-back-value.test.mjs (server): units that come back to the store come back at the value they left with, not at today's average.
+// A deleted file, a fixture a correction takes off a session and a loan that returns bring back exactly what they took out; the average then follows
+// the value. A file that is restored and a session saved again take the same value out again, so both are without effect on stock and cost.
+// A use recorded before the shortage rule (no value) gives back no value while the item is still short.
+// Run: node scripts/run-test.mjs tests/inventory/give-back-value/give-back-value.test.mjs
+import { start, uuid, REC } from '../../harness/audit/A.mjs';
+let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
+const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
+const h = await start(), OLD = REC.queueAdd[0].req.id, inv = (a, b) => h.must('inventory', a, { by: 'انبار', ...b }), i3 = (op, b = {}) => inv('inv3', { op, sendId: uuid(), ...b });
+const item = id => { const i = h.sql(`select qty, coalesce(cq,0) cq, avg, coalesce(val,0) val from inv_items where id='${id}'`)[0]; i.avg = Math.round(i.avg); return i };
+const moves = id => h.sql(`select type, delta, val, note from inv_moves where item='${id}' order by at, rowid`).map(m => [m.type, m.delta, m.val]);
+const rep = (kind, o = {}) => h.must('manager', 'invReport', { kind, from: h.today(), to: h.today(), ...o });
+const newItem = async d => { const id = (await inv('invMove', { type: 'in', spec: { kind: 'fix', b: 'IZEN', sys: '', d, l: '8' }, n: 1, sendId: uuid() })).id; await inv('invMove', { type: 'adj', item: id, n: 0, sendId: uuid() }); return id };
+const recv = (id, n, price) => inv('invRecv', { r: { sup, inv: uuid().slice(0, 6), day: h.today(), lines: [{ item: id, n, price }] }, sendId: uuid() });
+const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
+  await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
+// one fixture of that size placed on one tooth
+const surg = async (name, d, teeth = ['UR6']) => { const id = await mk(name), q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = false; q.session.last = 0; q.last = 0;
+  q.session.imp = {}; teeth.forEach(t => { q.session.imp[t] = { b: 'IZEN', sys: '', g: 'ko', d, l: '8', ht: '', hs: '', rs: 'new' } }); for (const x of Object.values(q.session.s || {})) if (x && Array.isArray(x.sel)) x.sel = x.sel.filter(k => teeth.includes(k)); await h.must('surgery', 'surgSave', q); return id };
+const mat = async () => (await h.must('manager', 'm1Rep', { from: h.today(), to: h.today() })).mat.total;
+const all = async id => { const f = { f: { item: id } }, s = (await rep('stock', f)).rows[0], a = (await rep('asof', f)).rows[0], v = await rep('value', f), k = await rep('kardex', f), w = (await rep('flow', f)).rows[0]; return [s.val, a ? a.val : 0, v.total.close, k.close.v, w.cv, v.ok] };
+const saved = p => JSON.parse(h.sql(`select surg from plans where id='${p}'`)[0].surg);
+let sup;
+try {
+  sup = (await inv('invSup', { s: { name: 'تأمین‌کننده الف' } })).id;
+  // ---- a file deleted after a dearer receipt, then restored
+  { const id = await newItem('6.1'); await recv(id, 2, 10000000); const m0 = await mat(), p = await surg('بیمار یک', '6.1'); await recv(id, 2, 14000000);
+    ok(J(item(id)) === J({ qty: 3, cq: 0, avg: 12666667, val: 38000000 }) && (await mat()) - m0 === 10000000, '1.0 one used at 10,000,000, two more bought at 14,000,000', item(id));
+    const d = await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: 4, cq: 0, avg: 12000000, val: 48000000 }) && J(moves(id).pop()) === J(['ret', 1, 10000000]), '1.1 the deleted file gives its fixture back at 10,000,000: four units, 48,000,000 as bought', [item(id), moves(id)]);
+    ok((await mat()) - m0 === 0, '1.2 material cost of that patient is back to zero', (await mat()) - m0);
+    ok(J(await all(id)) === J([48000000, 48000000, 48000000, 48000000, 48000000, true]), '1.3 all reports close at 48,000,000', await all(id));
+    const T = h.sql(`select id from m33_trash where plan='${p}' order by at desc`)[0]; await h.must('manager', 'm1Rep', { op: 'ptRest', tid: T.id, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: 3, cq: 0, avg: 12666667, val: 38000000 }) && J(moves(id).pop()) === J(['use', -1, -10000000]) && (await mat()) - m0 === 10000000, '1.4 the restored file takes it again at 10,000,000: stock and cost as before the deletion', [item(id), moves(id), (await mat()) - m0, d]); }
+  // ---- the manager changes the size of a fixture after a dearer receipt
+  { const a = await newItem('6.2'), b = await newItem('6.3'); await recv(a, 2, 10000000); await recv(b, 2, 10000000); const m0 = await mat(), p = await surg('بیمار دو', '6.2'); await recv(a, 2, 14000000);
+    const g = saved(p), s2 = JSON.parse(JSON.stringify(g.sessions[0])); s2.imp.UR6.d = '6.3';
+    await h.must('manager', 'surgFix', { id: p, n: 1, session: s2, actual: g.actual, prs: g.prs, cnt: g.cnt, at0: 1, by: 'مدیر', sendId: uuid() });
+    ok(J(item(a)) === J({ qty: 4, cq: 0, avg: 12000000, val: 48000000 }) && J(moves(a).pop()) === J(['use', 1, 10000000]), '2.1 the fixture taken off the session comes back at 10,000,000', [item(a), moves(a)]);
+    ok(J(item(b)) === J({ qty: 1, cq: 0, avg: 10000000, val: 10000000 }) && (await mat()) - m0 === 10000000, '2.2 the other size costs 10,000,000: material cost of the patient unchanged', [item(b), (await mat()) - m0]);
+    const q = await surg('بیمار سه', '6.2'); ok(J(item(a)) === J({ qty: 3, cq: 0, avg: 12000000, val: 36000000 }), '2.3 the next use of that size costs the average of what is in stock, 12,000,000', [item(a), q]); }
+  // ---- a session saved again the same day after a dearer receipt
+  { const id = await newItem('6.4'); await recv(id, 2, 10000000); const m0 = await mat(), p = await surg('بیمار چهار', '6.4'); await recv(id, 2, 14000000); const i0 = J(item(id)), g = saved(p);
+    await h.must('surgery', 'surgEdit', { id: p, n: 1, session: JSON.parse(JSON.stringify(g.sessions[0])), actual: g.actual, planned: g.planned, prs: g.prs, cnt: g.cnt, by: 'دستیار', sendId: uuid() });
+    ok(J(item(id)) === i0 && (await mat()) - m0 === 10000000 && J(moves(id).slice(-2)) === J([['use', 1, 10000000], ['use', -1, -10000000]]), '3.1 an edit that changes nothing: back and out again at 10,000,000, stock and cost unchanged', [i0, item(id), moves(id)]); }
+  // ---- the same with two fixtures of one size in the session, then the file deleted and restored
+  { const id = await newItem('6.8'); await recv(id, 3, 10000000); const m0 = await mat(), p = await surg('بیمار ده', '6.8', ['UR6', 'UR5']); await recv(id, 3, 14000000); const i0 = J(item(id)), g = saved(p);
+    await h.must('surgery', 'surgEdit', { id: p, n: 1, session: JSON.parse(JSON.stringify(g.sessions[0])), actual: g.actual, planned: g.planned, prs: g.prs, cnt: g.cnt, by: 'دستیار', sendId: uuid() });
+    ok(i0 === J({ qty: 4, cq: 0, avg: 13000000, val: 52000000 }) && J(item(id)) === i0 && (await mat()) - m0 === 20000000 && J(moves(id).slice(-4)) === J([['use', 1, 10000000], ['use', 1, 10000000], ['use', -1, -10000000], ['use', -1, -10000000]]), '3.2 two fixtures of one size: both back and out again at 10,000,000', [i0, item(id), moves(id)]);
+    await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); ok(J(item(id)) === J({ qty: 6, cq: 0, avg: 12000000, val: 72000000 }) && (await mat()) - m0 === 0, '3.3 the file deleted: six units, 72,000,000 as bought', [item(id), moves(id)]);
+    const T = h.sql(`select id from m33_trash where plan='${p}' order by at desc`)[0]; await h.must('manager', 'm1Rep', { op: 'ptRest', tid: T.id, by: 'مدیر' });
+    ok(J(item(id)) === i0 && (await mat()) - m0 === 20000000, '3.4 the file restored: stock and cost as before', [item(id), moves(id), (await mat()) - m0]); }
+  // ---- a loan that returns after a dearer receipt, in two parts
+  { const id = await newItem('6.5'); await recv(id, 2, 10000000); const l = await i3('loan', { item: id, n: 2, who: 'کلینیک دیگر' }); await recv(id, 2, 14000000); await i3('loanret', { id: l.id, n: 1 });
+    ok(J(item(id)) === J({ qty: 3, cq: 0, avg: 12666667, val: 38000000 }), '4.1 one lent unit back: 10,000,000', [item(id), moves(id)]);
+    await i3('loanret', { id: l.id }); const v = (await rep('value', { f: { item: id } })).total;
+    ok(J(item(id)) === J({ qty: 4, cq: 0, avg: 12000000, val: 48000000 }) && v.adj === 0 && v.close === 48000000 && v.diff === 0, '4.2 both back: four units, 48,000,000 as bought, the loan left nothing behind', [item(id), v]);
+    ok(J(await all(id)) === J([48000000, 48000000, 48000000, 48000000, 48000000, true]), '4.3 all reports close at 48,000,000', await all(id)); }
+  // ---- a use beyond the stock is given back while the item is still short
+  { const id = await newItem('6.6'); await recv(id, 1, 10000000); const m0 = await mat(); await surg('بیمار پنج', '6.6'); const p = await surg('بیمار شش', '6.6'); await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: 0, cq: 0, avg: 10000000, val: 0 }) && (await mat()) - m0 === 10000000 && J(moves(id).slice(-2)) === J([['use', -1, -10000000], ['ret', 1, 10000000]]), '5.1 the second fixture cost 10,000,000 and comes back at 10,000,000: nothing short, nothing left', [item(id), moves(id), (await mat()) - m0]); }
+  // ---- uses recorded before the shortage rule (no value): given back while still short, and after a receipt settled the shortage
+  { const id = await newItem('6.7'); await recv(id, 1, 10000000); await surg('بیمار هفت', '6.7'); const p = await surg('بیمار هشت', '6.7'), q = await surg('بیمار نه', '6.7');
+    h.sql(`update inv_moves set val=0 where item='${id}' and type='use' and ref in ('${p}','${q}')`); h.sql(`update inv_items set val=0 where id='${id}'`);
+    await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: -1, cq: 0, avg: 10000000, val: 0 }) && J(moves(id).pop()) === J(['ret', 1, 0]), '6.1 still short: the unit comes back without a value, as it left', [item(id), moves(id)]);
+    await recv(id, 2, 10000000); ok(J(item(id)) === J({ qty: 1, cq: 0, avg: 10000000, val: 10000000 }), '6.2 a receipt of two settles the shortage: one unit at 10,000,000', [item(id), moves(id)]);
+    await h.must('manager', 'm1Rep', { op: 'ptDel', id: q, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: 2, cq: 0, avg: 10000000, val: 20000000 }), '6.3 after that the other unit comes back at the average: two units, 20,000,000', [item(id), moves(id)]); }
+} catch (e) { console.log('FAIL exception', e.stack); bad++ }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

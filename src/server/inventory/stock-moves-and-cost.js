@@ -43,19 +43,29 @@ const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan
    - an issue that leaves stock: units × average;
    - an issue that empties the item or goes below zero: the value still on the item, and the average for every unit the stock did not have. A shortage is
      so carried below zero at its cost, the use has its cost at once, and the receipt that covers the shortage brings the value back;
+   - units a ref gives back: the value they left with (the share of what that ref still holds of the item), not today's average; units the same ref
+     takes again after that (a session saved again, a restored file): the value they came back with;
    - a count that finds stock where the books had a shortage: the units on the shelf × average, as a receipt does;
-   - anything else that comes in: units × average. */
+   - anything else that comes in: units × average.
+   A use recorded below zero before this rule has no value (hz): given back while the item is still short it returns that, after a receipt settled the
+   shortage the average. When the value of a move is not its units × average and stock is left, the average follows the value, as with a receipt. */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60);
-  const HAD = 'COALESCE(inv_items.qty,0)-COALESCE(inv_items.cq,0)';
+  const ORD = a => `${a}.at||printf('%012d',${a}.rowid)`, OWN = a => `${a}.delta+COALESCE(${a}.cu,0)`, HAD = 'COALESCE(inv_items.qty,0)-COALESCE(inv_items.cq,0)';
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL
         WHEN mq<0 AND own+mq<=0 THEN -MAX(0, COALESCE(val,0))-CAST(ROUND((-mq-MAX(0, own))*avg) AS INTEGER)
+        WHEN mq<0 AND bn>0 AND hx=0 THEN -(CASE WHEN -mq<=bn THEN CAST(ROUND(bv*1.0*(-mq)/bn) AS INTEGER) ELSE bv+CAST(ROUND((-mq-bn)*avg) AS INTEGER) END)
+        WHEN mq>0 AND hn>0 AND hx=0 AND (own<0 OR hz=0) THEN CASE WHEN mq<=hn THEN CAST(ROUND(hv*1.0*mq/hn) AS INTEGER) ELSE hv+CAST(ROUND((mq-hn)*avg) AS INTEGER) END
         WHEN mq>0 AND ?='' AND own<0 AND own+mq>=0 THEN CAST(ROUND((own+mq)*avg) AS INTEGER)-COALESCE(val,0)
         ELSE CAST(ROUND(mq*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT t.*, ?+u mq FROM (SELECT inv_items.*, ${HAD} own, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, ${HAD}) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u
-        FROM inv_items WHERE id=?) t)`)
-    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, r, day, x.cid || null, delta, delta, delta, back, back, delta, r, item),
-    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
+      FROM (SELECT t.*, ?+u mq FROM (SELECT inv_items.*, ${HAD} own, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, ${HAD}) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u, h.*
+        FROM inv_items, (SELECT COALESCE(-SUM(g),0) hn, COALESCE(-SUM(COALESCE(val,0)),0) hv, COALESCE(SUM(val IS NULL AND g<>0),0) hx, COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(CASE WHEN o>e THEN g ELSE 0 END),0) bn, COALESCE(SUM(CASE WHEN o>e THEN COALESCE(val,0) ELSE 0 END),0) bv
+          FROM (SELECT ${OWN('m')} g, m.val, m.cost, ${ORD('m')} o, COALESCE((SELECT MAX(${ORD('n')}) FROM inv_moves n WHERE n.item=m.item AND n.ref=m.ref AND ${OWN('n')}<0 AND ${ORD('n')}<(SELECT MAX(${ORD('p')}) FROM inv_moves p WHERE p.item=m.item AND p.ref=m.ref AND ${OWN('p')}>0)),'') e
+            FROM inv_moves m WHERE m.item=? AND m.ref=? AND m.ref<>'')) h WHERE id=?) t)`)
+    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, r, day, x.cid || null, delta, delta, delta, back, back, delta, r, item, r, item),
+    db.prepare(`UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0),
+      avg=COALESCE((SELECT (COALESCE(inv_items.val,0)+m.val)*1.0/(${HAD}+${OWN('m')}) FROM inv_moves m WHERE m.id=? AND m.val IS NOT NULL AND inv_items.avg IS NOT NULL AND m.val<>CAST(ROUND((${OWN('m')})*inv_items.avg) AS INTEGER)
+        AND ${HAD}>=0 AND ${HAD}+${OWN('m')}>0 AND COALESCE(inv_items.val,0)+m.val>0), avg), upd=?, act=1 WHERE id=?`).bind(delta, id, id, id, at, item)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
 function buildReceiptOps(db, S, it, n, price, FC, x) {
