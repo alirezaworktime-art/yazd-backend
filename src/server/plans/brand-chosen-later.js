@@ -177,6 +177,8 @@ async function recordChosenBrand(db, req, role) {
   d.brand = b; d.pay.blater = 0; d.pay.blBy = trimToLength(who, 60); d.pay.blAt = now;
   if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
   if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }
+  /* the general discount of the plan with this brand (a percent of a dearer brand is more; a toman amount splits by this brand's parts): the invoices read it */
+  storeGeneralDiscountAmounts(d.pay, readSentGeneralDiscount(d.pay, req.gd, S0, P0, getPlanHealingAmount(d, null, await getHealingTariff(db, null))));
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, brand: b, total, was: old };

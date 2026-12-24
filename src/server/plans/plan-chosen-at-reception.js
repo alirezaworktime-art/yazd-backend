@@ -34,6 +34,8 @@ async function recordChosenPlan(db, req, role) {
   d.alts = { at: now, pick: n, by: trimToLength(who, 60), mode: d.alt.mode, text: d.alt.text || '', plans: all.map((s, i) => ({ no: i + 1, s })) };
   d.s = all[n - 1]; d.sx = []; d.s2 = null; d.alt = { mode: 'none', text: '' }; d.pay.plater = 0; d.pay.plBy = trimToLength(who, 60); d.pay.plAt = now;
   if (pt) d.parts = pt; if (cash != null) d.pay.cash = cash;
+  /* the general discount of the chosen plan (its percent of another amount, its toman amount split by other parts): the invoices read it */
+  if (hasB && req.total != null) storeGeneralDiscountAmounts(d.pay, readSentGeneralDiscount(d.pay, req.gd, req.parts && req.parts.S, req.parts && req.parts.P, getPlanHealingAmount(d, null, await getHealingTariff(db, null))));
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'q7Plan', 'plan', 'طرح درمان بیمار انتخاب شد', trimToLength('طرح ' + n + ' از ' + all.length + ' (توسط ' + who + ') · ' + (total === old ? 'جمع طرح ' + total + ' (بدون تغییر)' : 'جمع طرح از ' + old + ' به ' + total) + (q7o ? ' · مبلغ طرح‌ها از صفحه‌ی پذیرش (طرح تأییدشده پیش از fa1)' : ''), 300)), bumpQueueVersion(db)]);
   return { ok: true, pick: n, total, was: old, q7old: q7o || undefined };

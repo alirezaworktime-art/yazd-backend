@@ -37,6 +37,19 @@ function generalDiscountLeftByPart(sh, d, sg, others) {
   const P = Number.isFinite(prs) && pP > 0 && prs < pP ? Math.round(sh.P * Math.max(0, prs) / pP) : sh.P;
   return { S: Math.max(0, sh.S - uS), P: Math.max(0, P - uP) }; }
 const sumInvoiceLinesOfKind = (L, cat) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat ? Number(l.amt) || 0 : 0), 0);
+/* a confirmed plan gets a new total without the plan form (brand or plan chosen at reception, treatment type changed): the amounts of its general discount
+   that the form stored (pay.gdAmt / gdS / gdP) follow the new plan. gd = { d, dS, dP } as the page counted them for it, taken only when they fit the plan's
+   own terms: a percent of the amount before the discount (S + P: the page's parts after it; H: the ticked healing in S, never discounted), a toman amount
+   as typed. A request without them (a page opened before this) → null: the stored amounts stay */
+function readSentGeneralDiscount(pay, gd, S, P, H) {
+  if (!pay || !gd || typeof gd !== 'object') return null;
+  const v = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0; if (!(v > 0)) return null;
+  const N = x => Math.round(Number(x)), d = N(gd.d), dS = N(gd.dS), dP = N(gd.dP); S = N(S); P = N(P); H = Math.max(0, N(H) || 0);
+  if (![d, dS, dP, S, P].every(x => Number.isFinite(x) && x >= 0 && x < 1e13) || dS + dP > d) return null;
+  if (pay.gdm === 'p') { const pc = Math.min(100, v); if (![0, H].some(h => Math.abs(d - (S + P - h + d) * pc / 100) <= 2)) return null; }
+  else if (d > Math.round(v) || (d < Math.round(v) && S + P > H + 1)) return null;
+  return { d, dS, dP }; }
+function storeGeneralDiscountAmounts(pay, g) { if (pay && g) { pay.gdAmt = String(g.d); pay.gdS = String(g.dS); pay.gdP = String(g.dP); } }
 const readSurgicalGuide = d => { const p = (d && d.pay) || {}; const j = ['U', 'L', 'B'].includes(p.sgdj) ? p.sgdj : ''; const a = parseDiscountOrGuideAmount(p.sgda); if (!j || !a) return null; const n = j === 'B' ? 2 : 1; return { n, a, amt: n * a, j }; };
 async function findOrCreateSurgicalGuideService(db) {
   let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(SURGICAL_GUIDE_SERVICE).first();

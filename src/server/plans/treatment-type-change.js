@@ -5,7 +5,7 @@ function getPlannedProsthesisType(d) { const s = (d && d.s) || {}; const on = k 
 /* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
 /* the new amounts of a type change go into the plan data; returns the new total */
 async function typeChangeInto(db, o, d, tc, now, req, role) {
-  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
+  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
   d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; return tc.total; }
 const typeChangeBy = (req, role) => trimToLength((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
 async function typeChangeDone(db, id, d, tc, now, role) {
@@ -50,7 +50,8 @@ function typeChangeAmounts(d, iOnly, amt, hp) {
   for (const k of IMPLANT_BRAND_CODES) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
   return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];
 }
-/* null = same type; { error } = refused; else the new flags, total, parts and the history line. hp: the plan's healing tariff (td4 #4) */
+/* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits) and the
+   history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
   const h0 = d.h || {}, nx = {}; TYPE_KEYS.forEach(k => { nx[k] = p[k] ? 1 : 0; });
   if (nx.pOnly + nx.iOnly + nx.oOnly > 1) return { error: 'فقط یکی از «فقط پروتز»، «فقط پایه ایمپلنت» و «فقط اوردنچر» را بزنید.' };
@@ -74,5 +75,6 @@ function treatmentTypeChange(o, d, p, amt, hp) {
   let q7t; /* undefined = as stored */
   if (d.q7t && (h0.iOnly ? 1 : 0) !== nx.iOnly) { q7t = typeChangeAmounts(d, nx.iOnly, amt, hp); if (!q7t) return { error: PLAN_TOTAL_MISMATCH_ERROR }; }
   const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '');
-  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t };
+  const gd = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly && amt && amt.parts ? readSentGeneralDiscount(d.pay, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, nx.iOnly, hp)) : null;
+  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t, gd };
 }
