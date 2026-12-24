@@ -47,7 +47,7 @@ async function saveInvoice(db, req, role) {
     if (!o0 || o0.cd || req._cdRe || req._cdOnly) { const P = await getPlanCashDiscountTerms(db, x.plan);
       x.note = String(x.note || '').replace(CASH_DISCOUNT_NOTE_PATTERN, '').trim();
       if (P) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
-        const sb = c.lines.filter(l => l.cat === 's' && !isHealingDepositLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, gdOfSurgery !== null ? gdOfSurgery : Number(x.gdT) || 0)));
+        const sb = c.lines.filter(l => l.cat === 's' && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, gdOfSurgery !== null ? gdOfSurgery : Number(x.gdT) || 0)));
         if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>?").bind(x.plan, String(x.id || '')).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
           let cum = roundPlanAmount(P.pay, (ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);
