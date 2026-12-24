@@ -154,7 +154,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const id = uuid(); await db.batch([db.prepare('INSERT INTO inv_items (id,k,kind,b,sys,d,l,name,unit,min,qty,upd,act) VALUES (?,?,?,?,?,?,?,?,?,?,0,?,1)').bind(id, k, 'gen', '', '', '', '', name, trimToLength(req.unit, 20) || 'عدد', Math.max(0, Math.min(9999, parseIntegerOrZero(req.min))), now), bumpInventoryVersion(db)]);
       return { ok: true, id };
     }
-    case 'gen': { const { results } = await db.prepare(`SELECT * FROM inv_items WHERE kind='gen' AND (act=1 OR qty<>0) ORDER BY name`).all(); return { ok: true, rows: results.map(x => ({ id: x.id, name: x.name, unit: x.unit, min: x.min, qty: x.qty, avg: x.avg, cq: x.cq })) }; }
+    case 'gen': { const { results } = await db.prepare(`SELECT * FROM inv_items WHERE kind='gen' AND (act=1 OR qty<>0) ORDER BY name`).all(); return { ok: true, rows: results.map(x => Object.assign({ id: x.id, name: x.name, unit: x.unit, min: x.min, qty: x.qty, avg: x.avg, cq: x.cq }, ROLES_SEEING_STOCK_PRICES[role] ? { val: Number(x.val) || 0 } : {})) }; }
     /* ---- brand × size chart: stock, used in the period, need ---- */
     case 'chart': {
       const days = Math.max(7, Math.min(365, parseIntegerOrZero(req.days) || 90)), cover = Math.max(7, Math.min(365, parseIntegerOrZero(req.cover) || 60)), since = addDays(-days);

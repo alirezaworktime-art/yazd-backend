@@ -14,6 +14,9 @@ try {
   const st = (await rep('stock', f)).rows[0], ag = (await rep('age', f)).rows[0];
   ok(st.qty === 7 && st.val === 20000000, '1.0 two own units at 10,000,000 and five consigned: the stock report says 7 units, 20,000,000', st);
   ok(ag.qty === 7 && ag.b1 === 7 && ag.nd === 0 && ag.val === 20000000, '1.1 the age report: 7 units of this month, value 20,000,000 (our own two)', ag);
+  // the store list carries the same value for the page (only for the roles that see prices)
+  const mine = (await inv('invGet', {})).items.find(i => i.id === id), theirs = (await h.must('surgery', 'invGet', {})).items.find(i => i.id === id);
+  ok(mine.val === st.val && theirs && !('val' in theirs) && !('avg' in theirs), '1.2 the store list: value 20,000,000 for the storekeeper, no cost or value for the surgery room', [mine, theirs]);
   const buy = await rep('buy', f), bi = buy.byItem[0];
   ok(buy.rows.length === 1 && buy.rows[0].n === 2 && buy.rows[0].val === 20000000 && J(buy.bySup.map(s => [s.name, s.n, s.val])) === J([['شرکت الف', 2, 20000000]]), '2.1 purchases: one row, 2 units, 20,000,000, supplier A only', [buy.rows, buy.bySup]);
   ok(bi.n === 2 && bi.val === 20000000 && bi.avgp === 10000000 && bi.last === 10000000 && bi.min === 10000000, '2.2 purchases of the item: 2 units, average price 10,000,000', bi);
