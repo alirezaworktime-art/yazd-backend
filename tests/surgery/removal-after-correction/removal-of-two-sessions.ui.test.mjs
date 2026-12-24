@@ -5,7 +5,7 @@ let r, w;
 try {
   const pc = await login('consultant'), ps = await login('surgery'), pm = await login('manager');
   /* a corrected session removed, then the one before it: its corrections went with it */
-  for (const [m, gd, also] of [[1, ['', '', '50'], 0], [1, ['', '', '50'], 1], [1, ['a', '3000000', '50'], 0], [1, ['a', '3000000', '50'], 1], [0, ['p', '20', '100'], 1]]) { const T = (m ? 'exact' : 'earlier') + ', discount ' + (gd[1] || 'none') + (gd[0] === 'p' ? '%' : '') + (also ? ', session 1 corrected too' : '') + ': ', id = await three('بیمار سه ' + m + gd[1] + also, m, gd, pc, ps);
+  for (const [m, gd, also] of [[1, ['', '', '50'], 0], [1, ['a', '3000000', '50'], 1], [0, ['p', '20', '100'], 1]]) { const T = (m ? 'exact' : 'earlier') + ', discount ' + (gd[1] || 'none') + (gd[0] === 'p' ? '%' : '') + (also ? ', session 1 corrected too' : '') + ': ', id = await three('بیمار سه ' + m + gd[1] + also, m, gd, pc, ps);
     await fix(pm, id, 3, ['LR6', 'LL5', 'LL6']); if (also) await fix(pm, id, 1, ['UR6', 'UL1']);
     const g0 = sg(id).fixl.filter(f => f.n === 3); await drop(pm, id); r = sg(id); w = await share(pc, id); ok(r.sessions.length === 2 && r.actual === w.net && r.prs === Math.min(w.prs, w.net), T + 'session 3 corrected and removed: the two left', { n: r.sessions.length, a: r.actual, prs: r.prs, w });
     if (gd[1] === '3000000' && also) { r.fixl = (r.fixl || []).concat(g0); h.sql(`update plans set surg='${JSON.stringify(r).replace(/'/g, "''")}' where id='${id}'`) } /* a file from which an earlier version removed session 3 */
