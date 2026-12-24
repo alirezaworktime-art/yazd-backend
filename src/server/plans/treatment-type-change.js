@@ -50,6 +50,16 @@ function typeChangeAmounts(d, iOnly, amt, hp) {
   for (const k of IMPLANT_BRAND_CODES) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
   return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];
 }
+/* the prosthesis part comes back to a plan agreed as «فقط پایه ایمپلنت» with a general discount in toman: that discount was all on the surgery part and is
+   now split by the two parts, so adding the page's prosthesis part (already less its share) to the stored total would take that share off twice. The page
+   counts the stored plan with both types (amt.wasGd, amt.gd: the discount before and after, each fitting the plan's terms); when its total is the server's
+   total t plus exactly the share that left the surgery part, it is the plan's total. A percent discount needs none of this (each part keeps its own
+   percent). null = the server's total stays */
+function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
+  const p = (d && d.pay) || {}; if (p.gdm === 'p' || !amt || !amt.parts || !amt.was) return null;
+  const g1 = readSentGeneralDiscount(p, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, 0, hp)), g0 = readSentGeneralDiscount(p, amt.wasGd, amt.was.S, amt.was.P, planHealingForType(d, 1, hp));
+  const x = Math.round(Number(amt.total)); if (!g0 || !g1 || !(g0.dS > g1.dS) || !Number.isFinite(x) || x < 0 || x >= 1e13) return null;
+  return Math.abs(x - (t + g0.dS - g1.dS)) <= 1 ? x : null; }
 /* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits) and the
    history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
@@ -69,7 +79,7 @@ function treatmentTypeChange(o, d, p, amt, hp) {
       const P = N(amt && amt.parts && amt.parts.P); /* the prosthesis part is never discounted: it adds to the stored total as it is */
       if (!Number.isFinite(P) || P < 0 || old + P >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR };
       const dH = planHealingForType(d, 0, hp) - planHealingForType(d, 1, hp); /* td4 #4: a ticked healing «کامل» does not charge leaves the surgery part */
-      total = Math.max(0, old + P + dH); parts = { S: Math.max(0, old + dH), P };
+      total = Math.max(0, old + P + dH); const x = completeTypeTotalWithDiscountShare(d, amt, total, hp); if (x != null) total = x; parts = { S: Math.max(0, total - P), P };
     } else if (amt && Number.isFinite(N(amt.total)) && N(amt.total) >= 0 && N(amt.total) < 1e13) total = N(amt.total); /* a plan not agreed yet: the page's amount (not owed) */
   }
   let q7t; /* undefined = as stored */
