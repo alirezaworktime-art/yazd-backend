@@ -2,7 +2,7 @@
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
 /* the recorded session a request corrects (editSameDaySession) */
-const CORRECTED_SESSION_MARK = Symbol('sgEdit');
+const CORRECTED_SESSION_MARK = Symbol('sgEdit'), SURGERY_BEFORE_EDIT = Symbol('sgBefore'); /* the second: the surgery record before a same-day edit */
 /* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
 const SURGERY_COST_RESULT = Symbol('sgOut');
 /* the page looks for this exact text (surgery/surgery-offline-session-queue.js) */
@@ -53,8 +53,9 @@ async function storeSurgerySession(db, req) {
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — splitRemovedAndKeptImplants looks only at the sessions after it */
   if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
+  const fgCut = req[SURGERY_BEFORE_EDIT] ? await fitForgivenToCost(db, o, req[SURGERY_BEFORE_EDIT], sg) : 0; if (fgCut) settle = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0) ? 'pending' : (Number(sg.diff) ? 'done' : '');
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), bumpQueueVersion(db)];
+  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, trimToLength(req.by || ses.by, 60), req._role || '')] : []), bumpQueueVersion(db)];
   // stock: every implant placed takes one fixture (and its cover / healing) out of the store
   let used = 0;
   for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {
@@ -73,9 +74,13 @@ async function storeSurgerySession(db, req) {
   const impK = Object.keys(ses.imp || {}).filter(k => !((ses.imp[k] || {}).rs === 'fail' && !Number((ses.imp[k] || {}).rep))) /* ex1: removed, not re-placed */;
   let prW = null; /* the prosthesis record this session writes */
   { const pr0 = o.pros ? parseJsonOr(o.pros, null) : null;
-    if (pr0 && pr0.stage === 'fail' && impK.length /* audit2 #20: only an implant that stayed in */) { const t0 = getProsthesisType(pr0), s0 = getProsthesisPath(t0)[0], at0 = nowIso();
+    const F0 = (pr0 && pr0.stage === 'fail' && pr0.fail && pr0.fail.teeth) || [];
+    if (F0.length && impK.length && !F0.some(k => impK.includes(k))) { /* only other teeth were placed: the prosthesis stays stopped, its doctor decides */
+      keepStoppedForDoctorDecision(pr0, impK, getProsthesisType(pr0) === 'aox' && !Number(ses.unc) ? addMonths(4) : cov_ready(ses, req.brand), ses.by);
+      prW = pr0; ops.push(bumpQueueVersion(db)); }
+    else if (pr0 && pr0.stage === 'fail' && impK.length /* audit2 #20: only an implant that stayed in */) { const t0 = getProsthesisType(pr0), s0 = getProsthesisPath(t0)[0], at0 = nowIso();
       /* some of the failed teeth placed: the others go on as an open failure of their own (not abutments; booking: closeReimplantedFailures) */
-      const f0 = Object.assign({}, pr0.fail || {}), back = (f0.teeth || []).some(k => impK.includes(k)) ? splitTeethFromFailure(f0, impK) : null;
+      const f0 = Object.assign({}, pr0.fail || {}); delete f0.ask; const back = (f0.teeth || []).some(k => impK.includes(k)) ? splitTeethFromFailure(f0, impK) : null;
       if (back) { Object.assign(f0, { cont: 1, stage: s0 }); (f0.teeth || []).forEach(k => { if (pr0.map && pr0.map[k]) { f0.map = Object.assign({}, f0.map, { [k]: pr0.map[k] }); delete pr0.map[k]; } }); }
       pr0.fails = (pr0.fails || []).concat(back ? [f0] : [], [Object.assign(back || f0, { end: at0, res: 'reimp' })]).slice(-10); delete pr0.fail; delete pr0.prev; delete pr0.after; delete pr0.wait; pr0.redo = {};
       pr0.stage = s0; pr0.at = at0; pr0.ready = t0 === 'aox' && !Number(ses.unc) ? addMonths(4) : cov_ready(ses, req.brand); pr0.log = (pr0.log || []).concat([{ k: s0, at: at0, by: trimToLength(ses.by, 60), note: 'کاشت دوباره؛ مراحل پروتز از اول شروع شد' }]).slice(-80);
@@ -93,7 +98,7 @@ async function storeSurgerySession(db, req) {
   const merge = (kind, due, teeth) => { const ex = openOf(kind); if (ex) { const set = new Set(String(ex.info || '').split(',').filter(Boolean)); teeth.forEach(t => set.add(t)); const d2 = ex.due && ex.due > due ? ex.due : due; ops.push(db.prepare('UPDATE tasks SET due=?, info=? WHERE id=?').bind(d2, [...set].join(','), ex.id), db.prepare(`UPDATE appts SET day=? WHERE task=? AND st='set' AND COALESCE(time,'')=''`).bind(d2, ex.id) /* a visit booked for an hour stays */); } else addTask(kind, due, teeth.join(',')); };
   const aoxM = detectProsthesisType(o, ses) === 'aox' ? 4 : 0;
   ops.push(...await uncoverOps(db, o, ses, mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
-  if (heal.length && !cov.length) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
+  if (heal.length && !cov.length && !(prW && prW.stage === 'fail') /* a stopped prosthesis has no impression yet */) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
   await db.batch(ops);
   return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: cdBack ? 1 : 0 } };
 }

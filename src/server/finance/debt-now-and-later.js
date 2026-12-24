@@ -18,8 +18,8 @@ const RCM_MIN = 100000;
    waits «برای جلسه‌ی بعد»; option 3 («۷۰٪ نقد») owes its % of the surgery part, the remaining % waits until the uncovering / impression day; the
    prosthesis part waits until the prosthesis is delivered; after the delivery everything is owed now. */
 async function calculateDebtOrCredit(db, o, b) {
-  b = b || await loadPatientBalance(db, o); const c = Math.max(0, Number(b.credit) || 0);
-  if (c > 0) return { d: 0, c, why: [], later: [] };
+  b = b || await loadPatientBalance(db, o); const c = Math.max(0, Number(b.credit) || 0) + (Number(b.creditW) || 0);
+  if (c > 0) return { d: 0, c, cw: Number(b.creditW) || 0, why: [], later: [] }; /* cw: the part waiting for cheques */
   if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0, why: [], later: [] };
   return owedNowAndLater(db, o, b);
 }

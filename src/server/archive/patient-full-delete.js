@@ -46,7 +46,10 @@ async function purgeExpiredDeletedFiles(db) { const cut = new Date(Date.now() - 
   const { results: old } = await db.prepare('SELECT t.id, t.plan, t.name, t.file, t.at, t.by, t.data FROM m33_trash t LEFT JOIN m33_log l ON l.id=t.id WHERE l.id IS NULL').all();
   for (const t of old || []) { const I = await summarizePatientMoney(db, parseJsonOr(t.data, {}) || {}); I.late = 1;
     await db.prepare('INSERT OR IGNORE INTO m33_log (id, at, by, user, role, plan, file, ini, info, restAt, restBy) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(t.id, t.at || '', t.by || '', '', '', t.plan || '', t.file || '', getNameInitials(t.name), JSON.stringify(I), '', '').run(); }
-  await db.prepare('DELETE FROM m33_trash WHERE at < ?').bind(cut).run(); }
+  /* owner, 2026-12-24: the credit transfers of a file outlive its 30 days in the permanent record, so the money is never counted a second time in the other file */
+  const ops = [], { results: gone } = await db.prepare(`SELECT id, data FROM m33_trash WHERE at < ? AND instr(data, '"cm-')>0`).bind(cut).all();
+  for (const t of gone || []) { const cm = buildPurgedTransferRecord(parseJsonOr(t.data, {}) || {}), l = cm && await db.prepare('SELECT info FROM m33_log WHERE id=?').bind(t.id).first(); if (l) ops.push(db.prepare('UPDATE m33_log SET info=? WHERE id=?').bind(JSON.stringify(Object.assign(parseJsonOr(l.info, {}) || {}, { cm })), t.id)); }
+  await db.batch([...ops, db.prepare('DELETE FROM m33_trash WHERE at < ?').bind(cut)]); }
 /* full delete of a file (manager): info, delete, the deleted files, restore. The surgery pictures live in a table without a «plan» column, so they go and come back here */
 async function runPatientDeleteOp(db, req, role) {
   const snap = await readDeletedSurgerySnapshots(db, req, role);
@@ -69,7 +72,7 @@ async function runFullDeleteOp(db, req, role) {
     /* fa1 I: the permanent record of the deletes that were not put back (a restored file has everything again; its row stays in m33_log with restAt) */
     const { results: lg } = await db.prepare("SELECT id, at, by, user, file, ini, info FROM m33_log WHERE COALESCE(restAt,'')='' ORDER BY at DESC LIMIT 300").all();
     return { ok: true, days: DELETED_FILE_KEEP_DAYS, items: (results || []).map(r => Object.assign({ id: r.id, plan: r.plan, name: r.name, file: r.file, at: r.at, by: r.by }, { info: parseJsonOr(r.info, {}) || {} })),
-      log: (lg || []).map(r => ({ id: r.id, at: r.at, by: r.by, user: r.user || '', file: r.file || '', ini: r.ini || '', info: parseJsonOr(r.info, {}) || {} })) }; }
+      log: (lg || []).map(r => ({ id: r.id, at: r.at, by: r.by, user: r.user || '', file: r.file || '', ini: r.ini || '', info: Object.assign(parseJsonOr(r.info, {}) || {}, { cm: undefined }) })) }; }
   if (op === 'ptInfo' || op === 'ptDel') {
     const id = trimToLength(req.id, 80), o = id ? await getRow(db, id) : null; if (!o) return { ok: false, error: 'این پرونده پیدا نشد (شاید همین حالا حذف شده).' };
     const S = await collectPatientData(db, id), I = summarizePatientData(S), x = parseJsonOr(o.data, {}) || {}, h = x.h || {}, file = trimToLength(h.file || h.pfile || '', 20);
@@ -110,7 +113,9 @@ async function runFullDeleteOp(db, req, role) {
     const rl = renum.filter(x => x.t === 'labs').map(x => x.id), up = [];
     for (const lid of rl) for (const tb of ['lab_ret', 'lab_ev']) if (T[tb] && T[tb].includes('no') && T[tb].includes('lab')) up.push(db.prepare(`UPDATE ${tb} SET no=(SELECT no FROM labs WHERE id=?) WHERE lab=?`).bind(lid, lid));
     if (up.length) await db.batch(up);
-    return { ok: true, id: t.plan, name: t.name || '', skipped, renum }; }
+    /* owner, 2026-12-24: a credit transfer between two deleted files counts in exactly one of them */
+    let trf = []; try { trf = await settleTransfersOfRestoredFile(db, t.plan, by, role); } catch (e) { console.error('restored transfers', e && e.message); trf = ['انتقال‌های بستانکاری این پرونده بررسی نشد؛ بخش پرداخت‌های آن را بررسی کنید.']; }
+    return Object.assign({ ok: true, id: t.plan, name: t.name || '', skipped, renum }, trf.length ? { trf } : {}); }
   return { ok: false, error: 'عملیات نامعتبر.' };
 }
 

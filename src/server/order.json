@@ -105,6 +105,7 @@
     "finance/accountant-summary-report.js",
     "finance/accounting-seed-tables.js",
     "finance/voucher-posting.js",
+    "finance/forgiven-amounts.js",
     "finance/ledger-sync.js",
     "finance/receipt-day.js",
     "finance/catalog-and-settings.js",

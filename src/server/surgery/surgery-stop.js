@@ -44,7 +44,7 @@ async function surgStop(db, req) {
   /* R2: an open refund is netted against the extra surgery cost */
   if (r && r.ok) { try { const n = await netOpenRefunds(db, req.id, req.by || 'سیستم', 'staff'); if (n.used) { r.settle = n.settle; r.fx7net = n.used; } } catch (e) { console.error('fix7d net', e && e.message); } }
   /* ex1: the balance is waived or a «collect» task is left */
-  if (r && r.ok && req._ex1owe) await applyBalanceDecision(db, o1, req, 'ادامه ندادن جراحی').catch(e => console.error('ex1 apply', e && e.message));
+  if (r && r.ok && req._ex1owe) { const st = await applyBalanceDecision(db, o1, req, 'ادامه ندادن جراحی').catch(e => console.error('ex1 apply', e && e.message)); if (st) r.settle = st; }
   /* m53a (3): the held impression task comes back */
   try { if (r && r.ok && req && req.id) await releaseImpressionHold(db, String(req.id)); } catch (e) { console.error('m53a stop', e && e.message); }
   /* an All on X «لانگ» is charged whole: what its placed bases did not bill goes on today's automatic invoice */

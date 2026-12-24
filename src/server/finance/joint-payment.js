@@ -29,7 +29,7 @@ const getFileNumber = o => { const d = parseJsonOr(o && o.data, {}) || {}; retur
 /* (1) joint settlement */
 async function getJointFileBalance(db, o) {
   const b = await loadPatientBalance(db, o), s = await getSurgeryPartOwed(db, o);
-  return { id: o.id, name: o.name || '', file: getFileNumber(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, hold: b.hold, surg: Math.max(0, await getStepPaymentShortfall(db, o, 'surg')), sNeed: s.need, sOwe: s.owed };
+  return { id: o.id, name: o.name || '', file: getFileNumber(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, creditW: b.creditW, hold: b.hold, surg: Math.max(0, await getStepPaymentShortfall(db, o, 'surg')), sNeed: s.need, sOwe: s.owed };
 }
 /* the surgery part of a file (as the discharge gate counts it: the consultation's surgery part scaled to the plan total, plus an open surgery-day
    difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
