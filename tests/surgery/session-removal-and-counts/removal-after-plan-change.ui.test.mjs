@@ -41,6 +41,11 @@ try {
     const id = await mk('بیمار ویرایش دوم ' + t, f, pc); await session(ps, id, 1, { UR5: 'cover' }, false); const one = sg(id); await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, { UL1: 'chl', UR6: 'chl' }, true); if (fix) await correctFirst(id, fix);
     await editSecond(id, { UL1: 'chl', UR6: 'cover' }); s = await formula(pc, id); ok(sg(id).actual === s.a, 'session 2 edited, ' + t + ': page formula = recorded', { s, a: sg(id).actual });
     if (fix) await editSecond(id, { UL1: 'chl' }); g = await remove(id); s = await formula(pc, id); ok(g.sessions.length === 1 && g.actual === s.a && g.prs === s.prs, 'session 2 edited and removed, ' + t + ': the amount of the session left', { a: g.actual, prs: g.prs, s }); if (!fix) ok(g.actual === one.actual && g.prs === one.prs, 'session 2 edited and removed, ' + t + ': exactly as before it', { a: g.actual, one: one.actual }) }
+  /* a small first session has its discount exact, the larger amounts to the million: the two figures are then more than 1,000,000 apart */
+  { const id = await mk('بیمار اصلاح بزرگ', d => { CASH(d); d.pay.unc = '1000000'; const b = d.s.imp.bp; Object.keys(b).forEach(k => { if (Number(String(b[k]).replace(/[^\d]/g, ''))) b[k] = '9700000' }) }, pc);
+    await session(ps, id, 1, { UR5: 'cover' }, false); const b = sg(id).actual; await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, { UL1: 'chl', UR6: 'chl' }, true); const a2 = sg(id).actual;
+    await correctFirst(id, { UR5: 'cover', LR6: 'chl', LR5: 'chl' }); const own = b + sg(id).actual - a2; g = await remove(id); s = await formula(pc, id);
+    ok(Math.abs(own - s.a) > 1e6, 'large correction: the figures are more than 1,000,000 apart', { own, s }); ok(g.sessions.length === 1 && g.actual === s.a && g.prs === s.prs, 'large correction, session 2 removed: the amount of the session left', { a: g.actual, prs: g.prs, own, s }) }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
