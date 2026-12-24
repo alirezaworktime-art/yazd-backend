@@ -32,9 +32,11 @@ function amountOfSessionsLeft(d, T, cs, planned, own, n, recount, req) {
 async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdFit) {
   await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
     db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bumpQueueVersion(db)]);
-  let warn = '';
-  try { if (shut) warn = await closedDayWarning(db, id, tehranDay(oldSes.at), shut, n, by, role); else await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  let warn = '', oth = '';
+  try { oth = await warnOtherServicesInManualInvoices(db, id, oldSes, null, by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
+  try { if (shut) warn = await postBooksAfterCorrection(db, id, shut, n, by, role); else await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
   if (cdFit) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
+  warn = [oth, warn].filter(Boolean).join(' ');
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return Object.assign({ ok: true, n, dropped: 1 }, warn ? { warn } : {});
 }

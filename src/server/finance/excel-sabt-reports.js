@@ -41,12 +41,13 @@ const patientDayLedger = async (db, party, day) => Number((await db.prepare("SEL
 const invoiceNet = v => (Number(v.total) || 0) - (Number(v.discC) || 0) - (Number(v.discD) || 0) + (Number(v.parts) || 0);
 /* the Excel form «1» for one file and one day */
 async function getExcelDayForm(db, req, role) {
-  await initDayWorkTable(db);
+  await initDayWorkTable(db); await initInvoiceLinkColumns(db);
   const plan = trimToLength(req.id, 60), day = isDay(req.day) ? req.day : tehranDay();
   const o = await getRow(db, plan); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  if (role === 'accountant') await bringDifferencesIntoDay(db, plan, day); /* the invoice his form is made from */
   const file = role === 'manager' ? (((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : await ensureFileNumber(db, o), d = parseJsonOr(o.data, {}) || {}, h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {};
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', partyOfPlan(o.id), day).first();
-  const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parseJsonOr(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; });
+  const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND cr IS NULL ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parseJsonOr(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; });
   const pays = (await db.prepare(`SELECT kind, amount, st, due, no, bank FROM pays WHERE plan=? AND st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(plan, getTehranDayStartIso(day), getTehranDayStartIso(addDays(1, day))).all()).results;
   /* what moved the patient's account that day besides the invoices and payments shown: refund, bounced cheque, credit moved, healing returned */
   const adj = await patientDayLedger(db, partyOfPlan(o.id), day) - bal.b - inv.reduce((a, v) => a + invoiceNet(v), 0) + pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);

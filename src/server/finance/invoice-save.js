@@ -2,6 +2,18 @@
 /* in this order: the lines of an automatic invoice are prepared (typed prosthesis amounts, typed re-implant tariffs, the plan's discounts; an error in one
    of them is only logged); the amounts and the closed cash day are checked and the payments mapped; the invoice, its document and the payments are written;
    then the cache OUTSIDE_PLAN_TOTALS is dropped and card transfers are fixed. */
+const CLOSED_DAY_INVOICE_MARK = Symbol('closedDayInvoice'); /* the row beside a closed day: no voucher, no closed-period refusal (countClosedDayInvoice) */
+/* the voucher of an invoice: patient, discounts, income by kind, parts, doctor shares */
+function listInvoiceVoucherLines(c, party, pname) {
+  const inc = {}; c.lines.forEach(l => { const a = l.cat === 's' ? '4101' : l.cat === 'p' ? '4102' : '4105'; inc[a] = (inc[a] || 0) + l.amt; });
+  const L = [];
+  if (c.net > 0) L.push({ acc: '1106', dr: c.net, party, pname }); else if (c.net < 0) L.push({ acc: '1106', cr: -c.net, party, pname });
+  if (c.discC + c.discD) L.push({ acc: '4201', dr: c.discC + c.discD, note: 'تخفیف کلینیک ' + c.discC + ' / پزشک ' + c.discD });
+  Object.keys(inc).forEach(a => L.push({ acc: a, cr: inc[a] }));
+  if (c.parts) L.push({ acc: '4103', cr: c.parts, note: 'فروش قطعات' });
+  const fee = {}, fp = l => l.sp || l.payee; /* td4 #8: a clinic-income line's share is the doctor's (sp) */ c.lines.forEach(l => { if (l.feeNet > 0) fee[fp(l)] = (fee[fp(l)] || 0) + l.feeNet; });
+  Object.keys(fee).forEach(pid => { const z = c.lines.find(l => fp(l) === pid) || {}, nm = (z.sp ? z.spn : z.pname) || ''; L.push({ acc: '5101', dr: fee[pid], party: 'd:' + pid, pname: nm }, { acc: '2103', cr: fee[pid], party: 'd:' + pid, pname: nm }); });
+  return L; }
 async function saveInvoice(db, req, role) {
   if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
   try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
@@ -11,12 +23,14 @@ async function saveInvoice(db, req, role) {
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:') && Array.isArray(x.lines) && x.lines.some(l => l && /#pk2:/.test(String(l.why || '')))) {
     const o = await getRow(db, x.plan); const sg = o ? (parseJsonOr(o.surg, {}) || {}) : {}, R = listReimplantsOfDay(sg, isDay(x.day) ? x.day : tehranDay());
     x.lines.forEach(l => { const m = /#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')); if (m && R[m[1]] && (l.price === '' || l.price === undefined)) { l.price = R[m[1]].rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
+  /* what this day's automatic invoice replaces does not count beside it: the differences posted for the day and, for the row beside a closed day, the invoice recorded there */
+  const otherDays = req && req._cdOnly ? '?<>1' : `NOT (by='خودکار' AND CASE WHEN cr IS NULL THEN ${req && req[CLOSED_DAY_INVOICE_MARK] ? 'day' : "''"} ELSE json_extract(cr,'$.day') END=?)`;
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
     const o = await getRow(db, x.plan), d = o ? (parseJsonOr(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? readGlobalDiscount(d) : null, sg = o ? readSurgicalGuide(d) : null;
     if (sg && Array.isArray(x.lines)) { const sid = await findOrCreateSurgicalGuideService(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
     if (g) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
-      await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT>0)`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
+      await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT, cr FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT<>0) AND ${otherDays}`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%', x.day).all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
       /* audit2 money R2 (#11): only the global discount itself counts (gdT) — a person's own extra clinic / doctor discount on that invoice never uses up
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
       const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
@@ -36,7 +50,7 @@ async function saveInvoice(db, req, role) {
       x.note = String(x.note || '').replace(CASH_DISCOUNT_NOTE_PATTERN, '').trim();
       if (P) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
         const sb = c.lines.filter(l => l.cat === 's' && !isHealingDepositLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
-        if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>?").bind(x.plan, String(x.id || '')).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
+        if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
           let cum = roundPlanAmount(P.pay, (ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);
           const room = Math.max(0, c.total - parseNonNegativeAmount(x.discC) - parseNonNegativeAmount(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
@@ -63,7 +77,8 @@ async function saveInvoice(db, req, role) {
   /* audit2 money W1 R2: a person's form moved to another day or patient. Its links belong to the works of its old day, so a move with any link or free
      mark is refused (never re-linked silently to a same-named work of the new day); a move without links is allowed and the old day's automatic
      invoice is rebuilt after the save (at the end of this function), so nothing of the old day is left unbilled */
-  if (x.id && req.by !== 'خودکار') { const o1 = await db.prepare('SELECT day, plan, m1a FROM fin_inv WHERE id=?').bind(String(x.id)).first();
+  if (x.id && req.by !== 'خودکار') { const o1 = await db.prepare('SELECT day, plan, m1a, st, cr FROM fin_inv WHERE id=?').bind(String(x.id)).first();
+    if (o1 && (o1.st === 'now' || isCorrectionInvoice(o1))) return { ok: false, error: 'این صورتحساب تفاوت اصلاح یک جلسه در دوره‌ی بسته است و دستی ویرایش نمی‌شود؛ خود جلسه را اصلاح کنید.' };
     if (o1 && (o1.day !== day || o1.plan !== plan)) { const m = o1.m1a ? parseJsonOr(o1.m1a, null) : null; MOVED = { day: o1.day, plan: o1.plan, rec: m && Array.isArray(m.lines) ? m.lines : [] };
       if ((Array.isArray(x.lines) ? x.lines : []).some(l => l && l.wk) || (Array.isArray(x.fr) ? x.fr : []).some(z => z && z.wk && parseQuantity(z.qty) > 0))
         return { ok: false, error: (o1.day !== day ? 'تاریخ' : 'بیمارِ') + ' این صورتحساب عوض شده ولی ردیف‌هایش به کارهای ثبت‌شده‌ی همان روز قبلی وصل‌اند (یا علامت «رایگان» دارد). برای روز دیگر صورتحساب تازه ثبت کنید؛ اگر واقعاً باید جابه‌جا شود، اول همه‌ی ردیف‌ها را «بدون کار (خدمت اضافه)» کنید و علامت‌های رایگان را بردارید.' }; } }
@@ -153,7 +168,7 @@ async function saveInvoice(db, req, role) {
   const old = x.id ? await db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
   if (x.id && !old) return { ok: false, error: 'صورتحساب پیدا نشد.' };
   if (old && old.st === 'void') return { ok: false, error: 'این صورتحساب باطل شده است.' };
-  if (old && set.lockDay && old.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
+  if (old && !req[CLOSED_DAY_INVOICE_MARK] && set.lockDay && old.day <= set.lockDay) return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' };
   if (old && (role === 'staff' || role === 'consultant') && old.by !== 'خودکار') return { ok: false, error: 'ویرایش صورتحساب ثبت‌شده فقط با حسابدار است.' };
   if (old && req._cdOnly && String(x.at) !== String(old.at || '')) return { ok: false, again: 1, error: 'saved meanwhile' }; /* cashDiscountInvoices reads it again */
   /* x.at: when the invoice the form was opened from was saved; saved again since then by another form → refused, so that change is not erased */
@@ -164,15 +179,8 @@ async function saveInvoice(db, req, role) {
     && ['total', 'discC', 'discD', 'parts', 'net', 'fees'].every(k => (Number(old[k]) || 0) === c[k]) && (old.note || '') === trimToLength(x.note, 500) && (old.nid || '') === trimToLength(x.nid, 20) && (old.phone || '') === trimToLength(x.phone, 30) && (old.pfile || '') === trimToLength(x.pfile, 30)
     && (old.doc ? !!(await db.prepare(`SELECT id FROM fin_doc WHERE id=? AND st<>'void'`).bind(old.doc).first()) : !c.net && !c.fees)) return { ok: true, id, same: true };
   if (!old && x.sendId && await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(id).first()) return { ok: true, id, dup: true };
-  const inc = {}; c.lines.forEach(l => { const a = l.cat === 's' ? '4101' : l.cat === 'p' ? '4102' : '4105'; inc[a] = (inc[a] || 0) + l.amt; });
-  const L = [];
-  if (c.net > 0) L.push({ acc: '1106', dr: c.net, party, pname }); else if (c.net < 0) L.push({ acc: '1106', cr: -c.net, party, pname });
-  if (c.discC + c.discD) L.push({ acc: '4201', dr: c.discC + c.discD, note: 'تخفیف کلینیک ' + c.discC + ' / پزشک ' + c.discD });
-  Object.keys(inc).forEach(a => L.push({ acc: a, cr: inc[a] }));
-  if (c.parts) L.push({ acc: '4103', cr: c.parts, note: 'فروش قطعات' });
-  const fee = {}, fp = l => l.sp || l.payee; /* td4 #8: a clinic-income line's share is the doctor's (sp) */ c.lines.forEach(l => { if (l.feeNet > 0) fee[fp(l)] = (fee[fp(l)] || 0) + l.feeNet; });
-  Object.keys(fee).forEach(pid => { const z = c.lines.find(l => fp(l) === pid) || {}, nm = (z.sp ? z.spn : z.pname) || ''; L.push({ acc: '5101', dr: fee[pid], party: 'd:' + pid, pname: nm }, { acc: '2103', cr: fee[pid], party: 'd:' + pid, pname: nm }); });
-  /* xl2 */ const r = L.some(l => parseNonNegativeAmount(l.dr) || parseNonNegativeAmount(l.cr)) ? buildVoucherStatements(db, { day, desc: 'صورتحساب ' + pname + (x.note ? ' — ' + x.note : ''), src: 'inv', ref: id, by: req.by, lines: L }, set) : { ops: [], id: '' };
+  const L = listInvoiceVoucherLines(c, party, pname);
+  /* xl2 */ const late = !!req[CLOSED_DAY_INVOICE_MARK], r = !late && L.some(l => parseNonNegativeAmount(l.dr) || parseNonNegativeAmount(l.cr)) ? buildVoucherStatements(db, { day, desc: 'صورتحساب ' + pname + (x.note ? ' — ' + x.note : ''), src: 'inv', ref: id, by: req.by, lines: L }, set) : { ops: [], id: '' };
   if (r.error) return { ok: false, error: r.error };
   const ops = old && old.doc ? buildVoucherVoidStatements(db, old.doc, req.by, 'ویرایش صورتحساب') : [];
   ops.push(...r.ops);
@@ -193,7 +201,7 @@ async function saveInvoice(db, req, role) {
   const gdT = req.by === 'خودکار' ? (x.gdT !== undefined && x.gdT !== null && x.gdT !== '' ? Number(x.gdT) || 0 : null) : old ? (old.gdT !== undefined && old.gdT !== null && old.gdT !== '' ? Number(old.gdT) : old.by === 'خودکار' && String(old.note || '').includes(GLOBAL_DISCOUNT_LABEL) ? getInvoiceGlobalDiscount(old) : null) : null;
   /* td2 #8: cd — an automatic save takes the td2 part's amount; a person's save keeps the recorded one */
   const cdV = req.by === 'خودکار' ? (x.cd && typeof x.cd === 'object' ? JSON.stringify(x.cd) : null) : old ? old.cd || null : null;
-  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw,cd,sid) VALUES (?,${old ? '?' : getNextNumberSql('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ok',?,?,?,?,?,?,?,?,?)`)
+  ops.push(db.prepare(`INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cov,m1a,gdT,rt,fr,wkw,cd,sid) VALUES (?,${old ? '?' : getNextNumberSql('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'${late ? 'now' : 'ok'}',?,?,?,?,?,?,?,?,?)`)
     .bind(...[id].concat(old ? [old.no] : []), day, plan, party, pname, trimToLength(x.nid, 20), trimToLength(x.phone, 30), trimToLength(x.pfile, 30), JSON.stringify(c.lines), c.total, c.discC, c.discD, c.parts, c.net, c.fees, trimToLength(x.note, 500), trimToLength(req.by, 60), nowIso(), r.id, cov, m1a, gdT, rt, FR, null, cdV, trimToLength(x.sendId, 60) || null));
   // money taken at the counter goes through the normal payments (same as the consultant's), so cash/cheques are never counted twice
   { const ps = (Array.isArray(x.pays) ? x.pays : []).map(p => p && p.kind === 'card' && p.pos ? String(p.pos) : '').filter(Boolean); if (ps.length) { await initCardReaders(db); for (const q0 of ps) if (!(await db.prepare("SELECT id FROM fin_bank WHERE id=? AND kind='pos'").bind(q0).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; } }

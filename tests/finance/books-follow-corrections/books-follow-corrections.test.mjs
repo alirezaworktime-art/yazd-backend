@@ -1,6 +1,6 @@
 // books-follow-corrections.test.mjs (server): what is changed after the surgery day reaches the automatic invoice and the patient's ledger —
 // D the 5% cash discount given / taken off / brought back after a stop; O the typed amount of «سایر خدمات» in a corrected session; C a session corrected inside
-// the closed period (books stay, the person is warned, an event is written); R «مانده نسیه» = the ledger balance of the day; P the 30-day doctor pay without
+// the closed period (its books stay, the difference is posted today, the person is told, an event is written; more: closed-period-corrections); R «مانده نسیه» = the ledger balance of the day; P the 30-day doctor pay without
 // the invoices of a later day. Recorded amounts never move. Run: WORKER=<bundle> node books-follow-corrections.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const M = 1e6, J = (x, n = 700) => String(JSON.stringify(x)).slice(0, n);
@@ -72,7 +72,7 @@ await part('C', async () => { const id = await file('دوره بسته'), o = [{
   let r = await fix(id, { oth: o, actual: 53 * M, st: { imp: { UR6: alv.name, LR6: alv.name } }, n: 1 }); ok(r.ok && !r.warn, 'C nothing billed changed: no warning', r);
   r = await fix(id, { oth: [{ t: 'خدمت آزمون', amt: 5 * M }], actual: 56 * M, st: { imp: { UR6: alv.name, LR6: alv.name } }, n: 1 });
   ok(r.ok && /بسته/.test(r.warn || '') && /[3۳][,٬][0۰]{3}[,٬][0۰]{3}/.test(r.warn), 'C an amount changed: a plain warning with 3,000,000', r);
-  ok(J(invs(id), 1e6) === I0 && await ledger(id) === L0, 'C the invoice and the ledger of the closed day are the same');
+  { const V = invs(id); ok(J(V.filter(v => v.day === day), 1e6) === I0 && V.length === 2 && V[1].day === h.today() && V[1].total === 3 * M && await ledger(id) === L0 + 3 * M, 'C the invoice of the closed day is the same; the difference is an invoice of today', V.map(v => [v.day, v.total])); }
   ok(events(id).slice(E0).some(e => /دوره‌ی بسته/.test(e.title) && /3,000,000|۳٬۰۰۰٬۰۰۰/.test(e.detail)), 'C an event is written', events(id).slice(E0));
   h.sql(`insert or replace into fin_fee (svc, payee, amount) select id, '${sad.id}', 3000000 from fin_svc where name='متفرقه'`);
   r = await fix(id, { oth: [{ t: 'خدمت آزمون', amt: 5 * M }], othx: [{ teeth: [], n: 1, doc: sad.name }], actual: 56 * M, st: { imp: { UR6: alv.name, LR6: alv.name } }, n: 1 }, 'surgery');

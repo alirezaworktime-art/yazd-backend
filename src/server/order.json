@@ -106,6 +106,7 @@
     "finance/accounting-seed-tables.js",
     "finance/voucher-posting.js",
     "finance/ledger-sync.js",
+    "finance/receipt-day.js",
     "finance/catalog-and-settings.js",
     "finance/day-work-invoice-lines.js",
     "finance/invoice-rules-start-day.js",
@@ -122,6 +123,7 @@
     "finance/service-doctor-and-price.js",
     "finance/one-line-per-tooth.js",
     "finance/closed-period-session-warning.js",
+    "finance/session-correction-books.js",
     "finance/invoice-amounts.js",
     "finance/invoice-save.js",
     "finance/invoice-form-payments.js",
@@ -222,6 +224,7 @@
     "finance/clinic-income-shares.js",
     "surgery/uncovery-share-records.js",
     "finance/other-services-lines.js",
+    "finance/other-services-in-manual-invoice.js",
     "finance/share-rial-to-toman.js",
     "plans/all-on-x-brand.js"
   ]

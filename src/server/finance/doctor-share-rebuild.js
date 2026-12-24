@@ -5,7 +5,7 @@
    made by hand is never changed: it is only counted, for the accountant. Answers counts only. ---------- */
 async function rebuildAllAutoInvoices(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'این کار با مدیر است.' };
-  const run = req.op === 'run', by = trimToLength(req.by, 60) || 'مدیر'; await initFinance(db); await initDayWorkTable(db);
+  const run = req.op === 'run', by = trimToLength(req.by, 60) || 'مدیر'; await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db);
   const { results } = await db.prepare("SELECT id FROM plans WHERE surg IS NOT NULL AND json_valid(surg) AND json_array_length(json_extract(surg,'$.sessions'))>0").all();
   const key = L => (L || []).filter(l => l && Number(l.qty) > 0).map(l => [l.svc, l.payee || '', l.sp || '', Number(l.qty), l.price === undefined || l.price === null || l.price === '' ? (SP[l.svc] || 0) : Number(String(l.price).replace(/[^0-9]/g, ''))].join('|')) /* td1 #15: a count or plan-tariff change is a change too */.sort().join(';');
   const SP = Object.fromEntries(((await db.prepare('SELECT id, price FROM fin_svc').all()).results || []).map(x => [x.id, Number(x.price) || 0])); /* a line without a plan tariff = the list price */
@@ -13,7 +13,7 @@ async function rebuildAllAutoInvoices(db, req, role) {
   for (const { id } of results) { const o = await getRow(db, id); const sg = parseJsonOr(o && o.surg, null) || {};
     const days = [...new Set((sg.sessions || []).filter(s => s && !s.arc && s.at).map(s => tehranDay(s.at)))];
     for (const day of days) { out.days++;
-      const ex = (await db.prepare("SELECT id, by, lines, cd FROM fin_inv WHERE plan=? AND day=? AND st='ok'").bind(id, day).all()).results;
+      const ex = (await db.prepare("SELECT id, by, lines, cd FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND cr IS NULL").bind(id, day).all()).results;
       if (ex.some(v => v.by !== 'خودکار')) { out.human++; continue; }
       const sug = await suggestInvoice(db, { id, day }); if (!sug || !sug.ok) { out.failed++; continue; }
       const auto = ex.find(v => v.by === 'خودکار'), pe = (await db.prepare("SELECT id FROM fin_payee WHERE active=1 AND kind='clinic'").all()).results, cl = pe.length ? pe[0].id : '';

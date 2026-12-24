@@ -107,7 +107,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
       for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...buildStockMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
     if (back) ops.push(bumpInventoryVersion(db)); }
   ops.push(bumpQueueVersion(db));
-  const day0 = tehranDay(oldSes.at), shut = await isDayInClosedPeriod(db, day0) ? await calculateDayWorkValue(db, id, day0).catch(e => console.error('closed day value', e && e.message)) : null, cdA = x => Number(((x || {}).m52d || {}).amt) || 0; /* the works of a closed day before this change; the cash discount of the surgery part */
+  const day0 = tehranDay(oldSes.at), shut = await readBooksBeforeCorrection(db, id, day0, getSurgerySessionKey(oldSes)), cdA = x => Number(((x || {}).m52d || {}).amt) || 0; /* a closed day before this change; the cash discount of the surgery part */
   await db.batch(ops);
   if (D) await restoreReimplantBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
   if (D) return finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdA(cs) !== cdA(ns));
@@ -130,12 +130,13 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), prepareFinanceEventInsert(db, id, 'surgEdit', 'جلسه‌ی ' + n + ' جراحی ویرایش شد', 'ثبت قبلی برگشت و جلسه‌ی اصلاح‌شده جایگزین شد؛ انبار و مبلغ دوباره حساب شد.', by, role), bumpQueueVersion(db)]); } } catch (e) { console.error('m42d mark', e && e.message); }
   if (dis0) try { await db.batch([db.prepare(`UPDATE plans SET surg=json_set(surg,'$.dis',json(?)) WHERE id=? AND json_valid(surg)`).bind(JSON.stringify(Object.assign({}, dis0, { edAt: nowIso(), edBy: by })), id),
     prepareFinanceEventInsert(db, id, 'surgEdit', 'اصلاح جلسه‌ی ' + n + ' بعد از ترخیص', 'جلسه بعد از ترخیص همان روز اصلاح شد؛ ترخیص و نسخه سر جایشان ماندند.', by, role), bumpQueueVersion(db)]); } catch (e) { console.error('td1 dis', e && e.message); }
-  let warn = '';
-  try { if (shut) warn = await closedDayWarning(db, id, day0, shut, n, by, role); else await rebuildAutoInvoice(db, id, day0, by, false, null, false, { oth: getSurgerySessionKey(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
+  let warn = '', oth = '';
+  try { const sg = parseJsonOr((await getRow(db, id)).surg, {}) || {}; oth = await warnOtherServicesInManualInvoices(db, id, oldSes, (sg.sessions || [])[n - 1], by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
+  try { if (shut) warn = await postBooksAfterCorrection(db, id, shut, n, by, role); else await rebuildAutoInvoice(db, id, day0, by, false, null, false, { oth: getSurgerySessionKey(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */
   req.action = 'surgSave'; req.session = req2.session; req.finish = req2.finish; req.note = 'ویرایش جلسه‌ی ' + n; req._m42dEdit = { n, before: B2 };
-  return Object.assign({}, r, { edit: 1 }, warn ? { warn } : {});
+  warn = [oth, warn].filter(Boolean).join(' '); return Object.assign({}, r, { edit: 1 }, warn ? { warn } : {});
 }
 /* a visit of the first save that was booked or done meanwhile keeps its teeth: the corrected session's own work of the same kind does not name them again */
 async function keptFollowUps(db, id, kept) {

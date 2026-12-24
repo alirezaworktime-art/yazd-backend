@@ -2,12 +2,13 @@
 /* the day's form is written automatically after a surgery / prosthesis session or a day work; the accountant's own form for that day is never overwritten.
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's reapplySharesToAutoInvoices only) prices every line with today's tables. */
-/* only: what the caller changed just now — { oth: a session's key } its typed «سایر خدمات» amounts */
+/* only: what the caller changed just now — { oth: a session's key } its typed «سایر خدمات» amounts; { late: 1 } counts the row beside a closed day (countClosedDayInvoice),
+   never the invoice recorded there. Returns true when the invoice was built */
 async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, only) { /* td1 #15: useTp (the manager's rebuild button, rebuildAllAutoInvoices) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
   try {
-    await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db);
+    await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db); const late = !!(only && only.late);
     if (!isDay(day)) day = tehranDay();
-    if (!(restore && restore.dry) && await isDayInClosedPeriod(db, day)) { console.error('xlAuto: closed period, nothing written', plan, day); return; } /* a closed period stays as it is, a day without works left too */
+    if (!late && !(restore && restore.dry) && await isDayInClosedPeriod(db, day)) { console.error('xlAuto: closed period, nothing written', plan, day); return; } /* a closed period stays as it is, a day without works left too */
     const o = await getRow(db, plan); if (!o) return; await ensureFileNumber(db, o);
     const sug = await suggestInvoice(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
@@ -15,7 +16,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     const MISS = (sug.wkMiss || []).slice(); (sug.lines || []).forEach(l => { if (l && l.qty > 0 && !l.svc) MISS.push({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }); });
     const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), sl0 = sl.slice(), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.tp && l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff (tp) of a new line */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref,
       ...(l.sp ? { sp: l.sp } : {}), ...(l.ci ? { ci: 1 } : {}), ...(l.shOnly ? { shOnly: 1, price: 0, amtFix: 0 } : {}) })); /* td4 #8: a clinic-income line and its doctor's share (sp); a share-only line has no amount */
-    const ex = (await db.prepare(`SELECT id, no, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw, cd FROM fin_inv WHERE plan=? AND day=? AND st='ok' ORDER BY no`).bind(plan, day).all()).results;
+    const ex = (await db.prepare(`SELECT id, no, by, discC, discD, parts, note, pfile, lines, cov, m1a, rt, fr, wkw, cd FROM fin_inv WHERE plan=? AND day=? AND cr IS NULL AND (CASE WHEN by='خودکار' THEN ? ELSE 'ok' END)=st ORDER BY no`).bind(plan, day, late ? 'now' : 'ok').all()).results;
     const auto = ex.find(v => v.by === 'خودکار'), human = ex.filter(v => v.by !== 'خودکار');
     /* which recorded line is which: the work link (wk) first, else a day work by its own id, an implant by its tooth — so twin lines never take each other's numbers */
     const idOf = z => (z && z.wk ? String(z.wk) : getInvoiceLineIdentity(z));
@@ -315,6 +316,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         if (!HWT.includes(t)) HWT.push(t); }); }
     MW = MWf(); if (MW.length) human.forEach(v => (WKW[v.id] = WKW[v.id] || []).push(...MW)); /* audit2 money W7: a work without a service row, on every form of the day too */
     /* audit2 money W1: the lasting warnings of the persons' forms of the day (only written when they change) */
+    human.forEach(v => { const T = listOtherServiceWarnings(v); if (T.length) (WKW[v.id] = WKW[v.id] || []).push(...T); }); /* «سایر خدمات» corrected in the session since the form was saved */
     { const ops = human.map(v => { const t = WKW[v.id] && WKW[v.id].length ? JSON.stringify(WKW[v.id]) : null; return (v.wkw || null) === t ? null : db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, v.id); }).filter(Boolean); if (ops.length) await db.batch(ops); }
     /* audit2 money R2: the automatic invoice as recorded before a person's form first reduced it, and which forms did (by); xv: rebuildAutoInvoice voided it */
     const m1a = (xv) => { if (!auto) return null; const m = (auto.m1a ? parseJsonOr(auto.m1a, null) : null) || { by: [], lines: parseJsonOr(auto.lines, []) || [], discC: Number(auto.discC) || 0, discD: Number(auto.discD) || 0, parts: Number(auto.parts) || 0, note: auto.note || '', pfile: auto.pfile || '', cd: auto.cd || null };
@@ -322,7 +324,8 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
       if (cut) { human.forEach(v => { if (!m.by.includes(v.id)) m.by.push(v.id); }); /* a line written after the first record is kept too, as recorded */
         const sig = z => [idOf(z), z.svc, z.payee, z.qty, z.amt, z.fee].join('|'), S = new Set(m.lines.filter(Boolean).map(sig)); (parseJsonOr(auto.lines, []) || []).forEach(z => { if (z && !S.has(sig(z))) m.lines.push(z); }); }
       if (xv) m.xv = 1; return JSON.stringify(m); };
-    if (!lines.length) { if (!auto) { await runDel(); return; } await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? buildVoucherVoidStatements(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); OUTSIDE_PLAN_TOTALS = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ await runDel(); return; }
+    if (!lines.length && late) { await db.prepare("UPDATE fin_inv SET lines='[]', total=0, discC=0, discD=0, parts=0, net=0, fees=0, gdT=NULL, cd=NULL WHERE id=?").bind(auto.id).run(); await runDel(); return true; }
+    if (!lines.length) { if (!auto) { await runDel(); await dropPostedDifferences(db, plan, day); return true; } await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? buildVoucherVoidStatements(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); OUTSIDE_PLAN_TOTALS = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ await runDel(); await dropPostedDifferences(db, plan, day); return true; }
     const rs = restore && Array.isArray(restore.lines) ? restore.lines.filter(Boolean) : [];
     /* audit2 money W1 R2 (fa1-d): on a day >= m1from a work that comes back on the automatic invoice (removed «back to the automatic invoice», a free mark
        taken off, a linked quantity lowered, a form moved away, a void restore) keeps the amounts it was recorded with — audit2 money W8: unit by unit,
@@ -352,7 +355,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
     /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — saveInvoice puts it back, never twice;
        only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe; a discount given or changed just now: cashDiscountInvoices); a re-pricing (m43, td2feeApply) keeps it as recorded */
-    const r = await saveInvoice(db, { by: 'خودکار', _cdRe: !!useTp, inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - getInvoiceCashDiscount(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
+    const r = await saveInvoice(db, { by: 'خودکار', [CLOSED_DAY_INVOICE_MARK]: late, _cdRe: !!useTp || (late && auto.lines === '[]'), inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - getInvoiceCashDiscount(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? trimToLength(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
     else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and); W8: never tied to the unit ledger below */
@@ -373,5 +376,6 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         .concat(CORW.map(a => '«' + a.wkn + '»' + (a.n > 1 ? ' × ' + fa(a.n) : '') + ': دستیار یا پزشکِ این کار در جلسه عوض شده (ثبت اول: ' + (P[a.o] && P[a.o].kind !== 'clinic' ? '«' + P[a.o].name + '»' : 'کلینیک') + '، حالا: ' + (P[a.p] && P[a.p].kind !== 'clinic' ? '«' + P[a.p].name + '»' : 'کلینیک') + ')؛ مبلغ ثبت‌شده‌ی بیمار بدون تغییر ماند و سهم با سهم پرداخت‌گیرنده‌ی تازه حساب شد — بررسی شود'))
         .concat(HWT).concat(MW).concat(sug.a2dup || []) /* audit2 money: one tooth, one record */, t = T.length ? JSON.stringify(T) : null;
       const cur = await db.prepare(`SELECT wkw FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'`).bind(r.id).first(); if (cur && (cur.wkw || null) !== t) await db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, r.id).run(); }
+    if (r.ok && !late) await dropPostedDifferences(db, plan, day); return !!r.ok;
   } catch (e) { console.error('xlAuto', e && e.message); }
 }
