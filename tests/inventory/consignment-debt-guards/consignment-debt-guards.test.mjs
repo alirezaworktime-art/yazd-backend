@@ -15,7 +15,7 @@ try {
   // ---- a second consigned receipt while one unit is used and not settled
   { const id = await fresh('3.5'); await i3('cin', { item: id, sup: A, n: 5, price: 9000000 }); await inv('invMove', { type: 'out', item: id, n: 1, sendId: uuid() });
     ok(J(await con(id)) === J(['شرکت الف', 4, 1, 9000000, 9000000]), '1.0 five consigned at 9,000,000, one used: 9,000,000 owed to supplier A', await con(id));
-    let r = await no('cin', { item: id, sup: A, n: 2, price: 12000000 }); ok(r.ok === false && /قیمت/.test(r.error || '') && J(await con(id)) === J(['شرکت الف', 4, 1, 9000000, 9000000]), '1.1 the same supplier at 12,000,000: refused, the debt stays 9,000,000', [r, await con(id)]);
+    let r = await no('cin', { item: id, sup: A, n: 2, price: 12000000 }); ok(r.ok === false && /قیمت 9,000,000 تومان/.test(r.error || '') && J(await con(id)) === J(['شرکت الف', 4, 1, 9000000, 9000000]), '1.1 the same supplier at 12,000,000: refused with the price that is owed, the debt stays 9,000,000', [r, await con(id)]);
     r = await no('cin', { item: id, sup: B, n: 2, price: 7000000 }); const r2 = await no('cin', { item: id, sup: B, n: 2, price: 9000000 });
     ok(r.ok === false && r2.ok === false && /شرکت الف/.test(r.error || '') && J(await con(id)) === J(['شرکت الف', 4, 1, 9000000, 9000000]), '1.2 another supplier, at any price: refused, the debt stays with supplier A', [r, r2, await con(id)]);
     await i3('cin', { item: id, sup: A, n: 2, price: 9000000 }); await i3('cin', { item: id, sup: A, n: 1, price: '' });

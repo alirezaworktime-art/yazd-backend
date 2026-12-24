@@ -32,9 +32,9 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const price = parseIntegerOrZero(req.price), day = getDayOrToday(req.day), id = uuid(); if (price < 0) return { ok: false, error: 'قیمت را درست وارد کنید.' };
       /* an item has one consignment supplier and one consigned price: while it still holds consigned units or an unsettled debt, units of another supplier or at another price would
          re-price and re-assign what is already owed (the brand merge refuses the same) */
-      if ((Number(it.cq) || 0) > 0 || (await getConsignmentState(db, it.id)).owed > 0) { const st = await getConsignmentState(db, it.id), old = it.csup ? await getSupplier(db, it.csup) : null;
+      const st = await getConsignmentState(db, it.id); if ((Number(it.cq) || 0) > 0 || st.owed > 0) { const old = it.csup ? await getSupplier(db, it.csup) : null;
         if (old && old.id !== sup.id) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده از «' + old.name + '» دارد. اول آن را تمام و تسویه کنید؛ امانی تأمین‌کننده‌ی دیگر بدهی قبلی را به نام او می‌برد.' };
-        if (price && st.price && price !== st.price) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده با قیمت ' + st.price + ' دارد. اول آن را تمام و تسویه کنید؛ قیمت دیگر بدهی قبلی را عوض می‌کند.' }; }
+        if (price && st.price && price !== st.price) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده با قیمت ' + formatToman(st.price) + ' دارد. اول آن را تمام و تسویه کنید؛ قیمت دیگر بدهی قبلی را عوض می‌کند.' }; }
       await db.batch([db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,consign) SELECT ?, id, ?, COALESCE(qty,0)+?, 'in', ?, ?, ?, '', '', ?, ?, ?, 0, 0, ?, 1 FROM inv_items WHERE id=?`).bind(id, n, n, now, by, 'امانی · ' + (trimToLength(req.note, 200) || ''), sup.id, trimToLength(req.inv, 40) || null, price || null, day, it.id),
         db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)+?, csup=?, upd=?, act=1 WHERE id=?').bind(n, n, sup.id, now, it.id), bumpInventoryVersion(db)]);
       return { ok: true, id };
