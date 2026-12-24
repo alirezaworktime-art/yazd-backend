@@ -1,7 +1,7 @@
 /* the uncovery and healing counts of a recorded session, changed in the patient file */
 /* ---------- the uncovery and healing counts of a recorded surgery session (owner, 2026-12-23) ----------
    «دست دستیار و منشی باز باشد که بتواند تعداد آن را تغییر دهد»: the assistant, reception and the manager change either number in the patient file, at any time.
-   surgCounts {id, n, uc, hl, seen, delta, by, sendId}: uc = the uncovery number (null = the cover bases again), hl = the healing number (null = the
+   surgCounts {id, n, uc, hl, seen, delta, prs, by, sendId}: uc = the uncovery number (null = the cover bases again), hl = the healing number (null = the
    implant units of the session); a number not sent stays. Only the counts change: bases, fixtures, follow-ups, uncovery visits and the doctor's uncovery share
    stay. The surgery amount moves by the difference at the plan's own prices (re-implanted teeth at half), and the settlement, the automatic invoice and
    the history follow, as after every correction of a session (correctPastSession). ---------- */
@@ -35,7 +35,7 @@ async function setSessionCounts(db, req, role) {
   const by = trimToLength(req.by, 60) || trimToLength((req._user && req._user.name) || '', 60) || SESSION_COUNT_ROLES[role], now = nowIso(), was = Number(sg.actual), actual = Math.max(0, was + dH + dU), prs0 = sg.prs;
   keepCountTime(old, neu, now);
   neu.edited = { at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1, role };
-  S[n - 1] = neu; sg.actual = actual; if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual);
+  S[n - 1] = neu; sg.actual = actual; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs);
   { const x = prs0 === undefined ? 0 : sg.prs - prs0; surgFixMoved(sg, n, actual - was, now, x); }
   let settle = o.settle || '';
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
