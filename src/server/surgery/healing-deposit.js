@@ -163,6 +163,23 @@ const returnedWorth = (sg, p) => ((sg && Array.isArray(sg.hlLog) && sg.hlLog) ||
    list: healings added after a return move the places */
 function healingReturnAmount(L, I, back, n) { const sum = X => X.reduce((t, x) => t + x, 0), left = Math.max(0, sum(L) - back);
   return n >= I.out ? left : Math.max(0, Math.min(sum(L.slice(0, I.ret + n)) - back, sum(L.slice(0, n)), left)); }
+/* owner, 2026-12-24: a healing whose cost was forgiven gives no money back when it is returned; forgiven in part: only what was really charged.
+   sum: the healings charged; f: the part of it forgiven (the parts named in sg.wvLog); left: still charged and neither forgiven nor returned; due: the part of
+   left that is in the surgery cost difference (the rest is in the plan's total). What was forgiven before the log carries no part: the whole of a balance
+   forgiven at a stop counts for the healing first, a settlement only as far as the other work of the difference does not explain it */
+async function healingForgiven(db, o, sg, p0) { const d = parseJsonOr(o.data, {}) || {}, S = sg || {};
+  if (healingModeOf(d) === 'c' || !summarizeHealingDeposit(S).n) return { sum: 0, f: 0, left: 0, due: 0 };
+  const p = p0 != null ? p0 : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, p).reduce((t, x) => t + x, 0), back = returnedWorth(S, p), L = listForgiven(S);
+  const inDiff = Math.max(0, sum - planHealingForType(d, (d.h || {}).iOnly, p)), old = Math.max(0, (Number(S.waived) || 0) - (Number((S.m52d || {}).amt) || 0) - L.reduce((t, x) => t + Number(x.a), 0));
+  const other = Math.max(0, (Number(S.diff) || Number((S.fx6z || {}).settled) || 0) - inDiff), was = !old ? 0 : /بخشش مانده هنگام/.test(String(S.waiveNote || '')) ? old : Math.min(inDiff, Math.max(0, old - other));
+  const f = Math.min(Math.max(0, sum - back), was + L.reduce((t, x) => t + (Number(x.hl) || 0), 0)), left = Math.max(0, sum - back - f);
+  return { sum, f, left, due: Math.min(left, Math.max(0, inDiff - back - f)) }; }
+/* how much of an amount being forgiven in a settlement (wv, of the open difference) is the healing deposit: sent by the page (hl) when the difference holds other
+   work too, else the part that can only be healing */
+async function healingPartOfForgiven(db, o, sg, open, wv, sent) { const h = Math.min(open, (await healingForgiven(db, o, sg)).due), lo = Math.max(0, wv - (open - h)), hi = Math.min(h, wv);
+  if (sent === undefined || sent === null || sent === '') return { hl: lo };
+  const n = Math.round(Number(toEnglishDigits(String(sent)).replace(/[^\d.-]/g, ''))); if (Number.isFinite(n) && n >= lo && n <= hi) return { hl: n };
+  return { error: 'سهم هیلینگ از مبلغ رایگان باید بین ' + formatPersianNumber(lo) + ' و ' + formatPersianNumber(hi) + ' تومان باشد.' }; }
 async function returnHealingDeposit(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };

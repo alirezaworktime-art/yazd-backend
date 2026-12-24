@@ -48,12 +48,12 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   { const amt = v => { const x = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(x) && x >= 0 && x <= 1e13; }, t = await db.prepare('SELECT total FROM plans WHERE id=?').bind(id).first();
     if (!D && (!amt(req.actual) || !(Number(t && t.total) > 0 || amt(req.planned)))) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' }; }
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
-  { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, e = (D ? null : sessionCountsGuard(d, cs, req, oldSes) || await healingPriceGuard(db, o, req, oldSes)) || healingBelowReturned(cs, oldSes, D ? null : ses, await chargedHealingPrice(db, o, d)); if (e) return e; }
+  { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, e = (D ? null : sessionCountsGuard(d, cs, req, oldSes) || await healingPriceGuard(db, o, req, oldSes)) || healingBelowReturned(cs, oldSes, D ? null : ses, await chargedHealingPrice(db, o, d), (await healingForgiven(db, o, cs)).f); if (e) return e; }
   const by = trimToLength(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
   /* the plan as it was before the session; what others changed since (settlement, prosthesis) is kept */
   const SKIP = ['sessions', 'actual', 'prs', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false;
-  for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (J(cs[k]) !== J(as[k]) || (k === 'm52d' && J(cs.waived) !== J(as.waived)) /* the discount is part of waived: the two stay together */)) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
+  for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (J(cs[k]) !== J(as[k]) || (['m52d', 'wvLog'].includes(k) && J(cs.waived) !== J(as.waived)) /* the discount and the amounts forgiven are part of waived: they stay together */)) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
   let moved = 0, corrected = !!B.corrected; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
     for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
@@ -74,7 +74,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
     if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
-  const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  const unforgiven = D && ns ? undoForgivenSince(ns, as) : 0;
+  const settle = D && (moved || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));
   /* follow-ups this session made that somebody booked or did since stay: their teeth are not put back in another work or in the hold */
@@ -106,6 +107,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
       for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...buildStockMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
     if (back) ops.push(bumpInventoryVersion(db)); }
+  if (unforgiven) ops.push(prepareFinanceEventInsert(db, id, 'surgFix', 'بخشش تسویه با حذف جلسه‌ی ' + n + ' جراحی برگشت', unforgiven + ' تومان رایگانِ همین جلسه دیگر در حساب بیمار نیست.', by, role));
   ops.push(bumpQueueVersion(db));
   const day0 = tehranDay(oldSes.at), shut = await isDayInClosedPeriod(db, day0) ? await calculateDayWorkValue(db, id, day0).catch(e => console.error('closed day value', e && e.message)) : null, cdA = x => Number(((x || {}).m52d || {}).amt) || 0; /* the works of a closed day before this change; the cash discount of the surgery part */
   await db.batch(ops);

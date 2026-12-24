@@ -64,10 +64,11 @@ async function getFinanceDashboard(db, req) {
 }
 async function getProfitReport(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), set = await readAccountingSettings(db);
-  const [iv, co, mv, lb, hr] = await db.batch([db.prepare(`SELECT * FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(from, to), db.prepare('SELECT * FROM fin_cost'),
+  const [iv, co, mv, lb, hr, fg] = await db.batch([db.prepare(`SELECT * FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(from, to), db.prepare('SELECT * FROM fin_cost'),
     db.prepare(`SELECT m.ref, m.delta, i.kind, i.b FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.at>=? AND m.at<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
     db.prepare(`SELECT plan, data FROM labs WHERE st<>'cancel' AND created>=? AND created<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
-    db.prepare(`SELECT l.party, l.pname, l.cr FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE d.src='hlr' AND l.live=1 AND l.acc='1106' AND l.day>=? AND l.day<=?`).bind(from, to)]);
+    db.prepare(`SELECT l.party, l.pname, l.cr FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE d.src='hlr' AND l.live=1 AND l.acc='1106' AND l.day>=? AND l.day<=?`).bind(from, to),
+    db.prepare(`SELECT party, MAX(pname) pname, SUM(cr-dr) a FROM fin_line WHERE live=1 AND acc='1106' AND day>=? AND day<=? AND doc IN (SELECT doc FROM fin_line WHERE live=1 AND acc=?) GROUP BY party`).bind(from, to, await getPatientDifferenceAccount(db))]);
   const C = {}; co.results.forEach(c => C[c.k] = c.cost);
   const P = {}, D = {}, pat = (party, name) => P[party] = P[party] || { party, name, rev: 0, disc: 0, parts: 0, fees: 0, imp: 0, lab: 0, docs: {} };
   const one = n => D[n] = D[n] || { name: n, rev: 0, fees: 0, n: 0, pats: new Set() };
@@ -76,6 +77,8 @@ async function getProfitReport(db, req) {
       if (l.sp && l.spn) { const e = one(l.spn); e.fees += l.feeNet || 0; e.pats.add(v.party); } else d.fees += l.feeNet || 0; }); }); /* td4 #8: the revenue of a clinic-income line is the clinic's, its share the doctor's */
   /* healings given back (returnHealingDeposit): the income of the clinic's healing line goes back on the day of the return, as in the ledger (4101) */
   hr.results.forEach(l => { const a = Number(l.cr) || 0; pat(l.party, l.pname).rev -= a; one('کلینیک').rev -= a; });
+  /* forgiven in a settlement (forgiven-amounts.js): less income of that patient, as in the ledger; the doctors' shares are not touched */
+  fg.results.forEach(l => { if (Number(l.a)) pat(l.party, l.pname).disc += Number(l.a); });
   mv.results.forEach(m => { const x = pat('p:' + m.ref, ''); x.imp += -m.delta * (C[m.kind + ':' + m.b] || C[m.kind] || 0); });
   lb.results.forEach(l => { const x = pat('p:' + l.plan, ''); const d = parseJsonOr(l.data, {}); x.lab += ((d.teeth || []).length || 1) * (set.labUnit || 0); });
   const names = Object.keys(P).filter(k => k.startsWith('p:') && !P[k].name).map(k => k.slice(2));

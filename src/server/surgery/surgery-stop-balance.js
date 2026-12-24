@@ -7,7 +7,7 @@ const isValidBalanceDecision = x => x && typeof x === 'object' && (x.mode === 'w
 async function applyBalanceDecision(db, o, req, ctx) {
   const x = req.ex1 || {}, owe = Number(req._ex1owe) || 0; if (!owe) return;
   const o2 = await getRow(db, o.id); if (!o2) return; const note = trimToLength(x.note, 300);
-  if (x.mode === 'waive') { const sg = parseJsonOr(o2.surg, null) || { sessions: [] }; sg.waived = (Number(sg.waived) || 0) + owe; sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'بخشش مانده هنگام ' + ctx + ': ' + note, 300);
+  if (x.mode === 'waive') { const sg = parseJsonOr(o2.surg, null) || { sessions: [] }; { const h = await healingForgiven(db, o2, sg); addForgivenAmount(sg, { a: owe, hl: Math.min(owe, h.left), k: 'stop', note, by: (req._user && req._user.name) || req.by }); } /* the whole debt is forgiven: the healing deposit in it first */ sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'بخشش مانده هنگام ' + ctx + ': ' + note, 300);
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), o.id), prepareRequestFinanceEventInsert(db, o, req, null, 'ex1Waive', 'مانده‌ی حساب بخشیده شد', owe + ' تومان · ' + ctx + ' — ' + note), bumpQueueVersion(db)]); }
   else { const due = isDay(x.due) ? x.due : tehranDay(); await db.batch([taskIns(db, o2, 'collect', due, trimToLength('وصول مانده‌ی ' + owe + ' تومان بعد از ' + ctx + (note ? ' — ' + note : ''), 300)), prepareRequestFinanceEventInsert(db, o, req, null, 'ex1Collect', 'مانده‌ی حساب باید وصول شود', owe + ' تومان · پیگیری ' + due + ' · ' + ctx + (note ? ' — ' + note : '')), bumpQueueVersion(db)]); }
 }

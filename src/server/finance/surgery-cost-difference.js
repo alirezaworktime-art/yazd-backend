@@ -48,7 +48,8 @@ async function recordSettlement(db, req) {
   if (P.length && P.reduce((a, p) => a + p.amount, 0) > open) return { ok: false, error: 'جمع مبلغ‌ها از اختلاف بیشتر است؛ فقط ' + open + ' تومان مانده است.' };
   { const wq = req.waive && typeof req.waive === 'object' ? req.waive : null, wv = wq ? Math.max(0, Math.min(1e13, parseInt(String(wq.amount || '').replace(/[^\d]/g, ''), 10) || 0)) : 0; /* fx4: free (waived) part of a higher surgery cost */
     if (wq) { if (!(open > 0)) return { ok: false, error: 'برای این بیمار مبلغی برای بخشودن نمانده است.' }; if (!wv) return { ok: false, error: 'مبلغ رایگان را وارد کنید.' }; if (trimToLength(wq.note, 300).length < 3) return { ok: false, error: 'دلیل رایگان بودن را بنویسید.' }; if (wv + P.reduce((a, p) => a + p.amount, 0) > open) return { ok: false, error: 'مبلغ رایگان و دریافتی از اختلاف بیشتر است.' };
-      sg.waived = (Number(sg.waived) || 0) + wv; sg.waiveNote = trimToLength(wq.note, 300); req._wv = wv; } }
+      const hl = await healingPartOfForgiven(db, o, sg, open, wv, wq.hl); if (hl.error) return { ok: false, error: hl.error };
+      addForgivenAmount(sg, { a: wv, hl: hl.hl, k: 's', note: wq.note, by: req.by }); sg.waiveNote = trimToLength(wq.note, 300); req._wv = wv; } }
   /* an open refund is his money: with it given back, no more is taken or waived than his payments do not cover (the page sends «actual», so the netting check of settleDone does not see it) */
   { const got = P.reduce((a, p) => a + p.amount, 0) + (req._wv || 0), b = got ? await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })) : null, owe = b && b.rfOpen > 0 ? Math.max(0, b.rfOpen + b.rest + (req._wv || 0)) : got;
     if (got > owe) return { ok: false, error: owe > 0 ? 'بیمار بخشی از این هزینه را قبلاً پرداخت کرده است؛ فقط ' + owe + ' تومان دریافت کنید.' : 'این هزینه قبلاً پرداخت شده است؛ دریافتی لازم نیست.' }; }
@@ -65,7 +66,7 @@ async function recordSettlement(db, req) {
   { const got = P.reduce((a, p) => a + p.amount, 0) + (req._wv || 0); let left = open > 0 ? open - got : 0; if (left > 0) { const b = await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })); if (b.rfOpen > 0) left = Math.min(left, b.rest - P.reduce((a, p) => a + p.amount, 0)); } /* money is still to be given back to him: only what his payments do not cover */
     if (left > 0) ops.push(taskIns(db, o, 'collect', tehranDay(), trimToLength('تسویه‌ی اختلاف جراحی: ' + left + ' تومان مانده' + (req.note ? ' — ' + req.note : ''), 300))); }
   if (rfa) ops.push(db.prepare('INSERT OR IGNORE INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind('rf-' + o.id + '-' + sn, o.id, o.name || '', rfa, trimToLength(rfq.note, 300), 'open', by, now, '', '', '', now));
-  await db.batch(ops);
+  await db.batch(ops); if (req._wv) { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   return { ok: true };
 }
 /* settleDone: amounts, closed cash day, card terminal or card-to-card account and cheque dates are checked, an earlier open refund is netted, then the
