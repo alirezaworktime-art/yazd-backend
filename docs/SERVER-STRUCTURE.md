@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.1 KB |
-| `finance/` | 65 | 608.6 KB |
+| `finance/` | 65 | 608.9 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
@@ -91,7 +91,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 10 | `queue-patient-balances.js` | 7.5 KB | money shown on the cartable cards: debts, credits, cheque differences and cheque alarms |
 | 14 | `repairs-at-start.js` | 3.5 KB | money repairs that run once per server start or once per database |
-| 15 | `surgery-cost-difference.js` | 15.4 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
+| 15 | `surgery-cost-difference.js` | 15.6 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
 | 17 | `card-readers-and-payees.js` | 5.3 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
 | 20 | `payment-entry.js` | 14.4 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 54 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |

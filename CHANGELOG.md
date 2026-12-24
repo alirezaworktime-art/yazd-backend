@@ -8,6 +8,7 @@
 - Re-implanted teeth: healing and uncovery at half, never more units than were charged.
 - A page opened before this version is asked to refresh when its amounts are without the new counts.
 - Removing the last session after an earlier one was corrected: the prosthesis share and the rounding of the cash discount follow the sessions left; a plan agreed again with other prices or cash terms keeps the recorded prices.
+- The settlement of a page opened before this version does not replace the recorded surgery cost of sessions with the new counts; it is asked to refresh.
 - Tests: 281 files.
 
 ## 2.2.0 — 2026-12-23 — one definition each, readable names, one subject per file (no behaviour change)
