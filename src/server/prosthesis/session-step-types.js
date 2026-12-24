@@ -3,6 +3,13 @@
 const PROSTHESIS_STEP_LABELS = { impr: 'قالب‌گیری ایمپلنت', crimpr: 'قالب‌گیری روکش دندانی', rscr: 'امتحان رزین پیچ‌شونده', rabt: 'امتحان رزین اباتمنت', deliv: 'تحویل روکش', cem: 'چسب مجدد', fix: 'اصلاح روکش', ng: 'قالب‌گیری نایت‌گارد', essix: 'قالب‌گیری Essix', pmma: 'قالب‌گیری PMMA', sgd: 'قالب‌گیری سرجیکال گاید', pmmail: 'قالب‌گیری PMMA ایمدیت لود', deliv2: 'تحویل مجدد روکش نهایی' };
 const PROSTHESIS_STEPS_WITH_TEETH = { impr: 1, crimpr: 1, rscr: 1, rabt: 1, deliv: 1 }, CEMENT_BRANDS = { kerr: 'Kerr', gc: 'GC', pc: 'PC' };
 const parsePositiveAmount = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
+/* a typed session recorded by this version carries s.ar = 1 — stored once with the session, never set afterwards: what was billed and owed for an older
+   session is not counted again. A session with the mark follows today's rules for its typed amount: the typed amount of a second delivery of the final
+   crown is owed in the patient's file (owner, 22 Aban 1405: «تحویل مجدد روکش نهایی» = record + optional amount; the sheet says an empty amount adds
+   nothing to the patient's account) — calculatePatientBalance, owedNowAndLater */
+const followsTypedAmountRules = s => !!s && Number(s.ar) === 1;
+const sessionAmountOwedInFile = s => followsTypedAmountRules(s) && s.ty === 'deliv2' ? parsePositiveAmount(s.amt) : 0;
+const sumSessionAmountsOwedInFile = pros => { const pr = typeof pros === 'string' ? parseJsonOr(pros, null) : pros; return (pr && Array.isArray(pr.sess) ? pr.sess : []).reduce((a, s) => a + sessionAmountOwedInFile(s), 0); };
 const cleanToothRoles = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const describeToothRoles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };
 /* accounting: one line per typed session of the day (suggestInvoice makes the lines; saveInvoice puts the typed amount, or 0 for «مجدد», back) */

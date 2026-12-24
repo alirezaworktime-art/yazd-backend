@@ -14,6 +14,8 @@ const prosKey = (req, td) => { const pt = req && req.pt && typeof req.pt === 'ob
   const kt = Array.isArray(req.dkt) ? req.dkt.map(k => trimToLength(String(k), 8)) : Object.keys(pt).filter(k => pt[k] === 'a').map(k => trimToLength(k, 8));
   const t = Array.from(new Set(kt)).filter(Boolean).sort().join(',');
   return 'm61|' + td + '|' + (req.work || '') + '|' + (req.ty === 'impr' ? 'impr' : '') + '|' + (req.result === 'redo' ? 'redo' : req.result === 'ok' ? 'ok' : '') + '|' + t.slice(0, 600); };
+/* the file keeps its last 60 sessions; a session whose amount is owed in the file (sessionAmountOwedInFile) is never dropped, so the debt stays */
+const keepRecentSessions = S => S.length <= 60 ? S : S.filter((s, i) => i >= S.length - 60 || sessionAmountOwedInFile(s) > 0);
 async function prosDup(db, req) { req._pk = ''; if (!getProsthesisSessionMarker(req)) return null; const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the steps after may change req) */
   if (req.force === true) return null; const o = await getRow(db, String(req.id || '')); if (!o) return null; const pr = parseJsonOr(o.pros, null) || {};
   const s = (Array.isArray(pr.sess) ? pr.sess : []).find(x => x && x.dk === k && x.day === td); return s ? { ok: true, dup: true, dup1: 1, lid: s.lid || '', msg: '', stage: pr.stage, ts: pr.ts || null } : null; }
@@ -57,7 +59,7 @@ async function recordSession(db, req) {
   if (a) { ops.push(db.prepare(`UPDATE appts SET st='done', doc=? WHERE id=? AND st IN ('set','done') /* the delivery may have closed it already */`).bind(by, a.id)); if (a.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(now, a.task)); }
   o = await getRow(db, o.id); pr = parseJsonOr(o.pros, {}) || {};
   const ses = { at: now, day: td, by, work, res, note, lid, aid: a ? a.id : '' }; if (getProsthesisSessionMarker(req) && typeof req._pk === 'string' && req._pk) ses.dk = req._pk; /* audit2 money R3 (#4), R2-B: the server's own session key */
-  pr.sess = (Array.isArray(pr.sess) ? pr.sess : []).concat([ses]).slice(-60); pr.lastSess = ses;
+  pr.sess = keepRecentSessions((Array.isArray(pr.sess) ? pr.sess : []).concat([ses])); pr.lastSess = ses;
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: ' + PROSTHESIS_SESSION_WORKS[work] + (res ? (res === 'ok' ? ' — تأیید' : ' — اصلاح') : '') + (note ? ' — ' + note : '') + (lid ? ' · سفارش لابراتوار ثبت شد' : '') }]).slice(-80);
   ops.push(db.prepare('UPDATE plans SET pros=?, pref=NULL WHERE id=?').bind(JSON.stringify(pr), o.id), bumpQueueVersion(db));
   await db.batch(ops);
@@ -98,7 +100,7 @@ async function saveTypedSession(db, req) {
   const r = await saveSessionWithSheet(db, Object.assign({}, req, { work: ty === 'crimpr' ? 'impr' : ty }));
   if (!(r && r.ok)) return r;
   try { const o = await getRow(db, req.id); const pr = parseJsonOr(o && o.pros, null); if (!pr || !Array.isArray(pr.sess) || !pr.sess.length) return r;
-    const last = pr.sess[pr.sess.length - 1]; Object.assign(last, { work: ty, ty, pt: x.pt, redo: x.redo ? 1 : 0, cem: x.cem, amt: x.amt }); pr.lastSess = last;
+    const last = pr.sess[pr.sess.length - 1]; Object.assign(last, { work: ty, ty, pt: x.pt, redo: x.redo ? 1 : 0, cem: x.cem, amt: x.amt, ar: 1 /* followsTypedAmountRules */ }); pr.lastSess = last;
     if (Object.keys(x.pt).length && !(pr.map && Object.keys(pr.map).length)) pr.map = Object.assign({}, x.pt);
     const ex = [Object.keys(x.pt).length ? describeToothRoles(x.pt) : '', x.redo ? 'مجدد (رایگان)' : '', x.cem ? 'چسب ' + CEMENT_BRANDS[x.cem] : '', x.amt ? 'مبلغ ' + x.amt : ''].filter(Boolean).join(' · ');
     const lg = pr.log && pr.log[pr.log.length - 1]; if (lg && /^جلسه‌ی پروتز: /.test(String(lg.note || ''))) lg.note = 'جلسه‌ی پروتز: ' + PROSTHESIS_STEP_LABELS[ty] + String(lg.note).slice(('جلسه‌ی پروتز: ' + PROSTHESIS_SESSION_WORKS[ty === 'crimpr' ? 'impr' : ty]).length) + (ex ? ' · ' + ex : '');
@@ -118,8 +120,8 @@ async function saveSecondDelivery(db, req) {
   if (!Object.keys(pt).length) return { ok: false, error: 'دندان‌های پایه / پونتیک این جلسه را بزنید.' };
   const now = nowIso(), by = trimToLength(req.by, 60) || 'پزشک', amt = parsePositiveAmount(req.amt), note = trimToLength(req.note, 500);
   const n = (Array.isArray(pr.sess) ? pr.sess : []).filter(s => s.ty === 'deliv2').length + 1;
-  const s = { at: now, by, work: 'deliv2', ty: 'deliv2', result: '', note, pt, redo: 1, re2: 1, cem: '', amt, aid: trimToLength(req.aid, 60) };
-  pr.sess = (Array.isArray(pr.sess) ? pr.sess : []).concat([s]).slice(-60); pr.lastSess = s;
+  const s = { at: now, by, work: 'deliv2', ty: 'deliv2', result: '', note, pt, redo: 1, re2: 1, cem: '', amt, aid: trimToLength(req.aid, 60), ar: 1 /* followsTypedAmountRules: a typed amount is owed in the file */ };
+  pr.sess = keepRecentSessions((Array.isArray(pr.sess) ? pr.sess : []).concat([s])); pr.lastSess = s;
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: تحویل مجدد روکش نهایی (بار ' + toPersianDigits(n + 1) + ') · ' + describeToothRoles(pt) + (amt ? ' · مبلغ ' + amt : '') + (note ? ' · ' + note : '') }]).slice(-80);
   const ops = [db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bumpQueueVersion(db)];
   if (s.aid) ops.push(db.prepare("UPDATE appts SET st='done' WHERE id=? AND plan=? AND st='set'").bind(s.aid, o.id));

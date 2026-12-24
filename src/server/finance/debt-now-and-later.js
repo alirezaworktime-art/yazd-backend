@@ -24,7 +24,7 @@ async function calculateDebtOrCredit(db, o, b) {
   return owedNowAndLater(db, o, b);
 }
 const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
-  pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
+  redel: 'تحویل مجدد روکش نهایی', pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
 const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی — تا روز آنکاوری/قالب‌گیری';
 /* option 3: the remaining % of the surgery part is due once the patient comes for the uncovering or the impression (an appointment today or
    done, an uncovering recorded, or the prosthesis started) */
@@ -35,7 +35,9 @@ async function surgeryRestDueNow(db, o) {
 }
 async function owedNowAndLater(db, o, b) {
   const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
-  if (pr.stage === 'done') return { d: rest, c: 0, why: [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] };
+  /* a typed second delivery (b.sesOwed) is owed the day it is recorded and named for what it is; payments fill the plan first */
+  const x2 = Math.min(rest, Math.max(0, Number(b.sesOwed) || 0));
+  if (pr.stage === 'done') return { d: rest, c: 0, why: (rest - x2 > 0 ? [{ a: rest - x2, t: DEBT_REASON_LABELS.all, k: 'all' }] : []).concat(x2 > 0 ? [{ a: x2, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : []), later: [] };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
@@ -55,8 +57,8 @@ async function owedNowAndLater(db, o, b) {
   let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
   let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
   if (dn > 0 && dn <= 1e6 && b.treated && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
-  const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
-  return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
+  const pr2 = Math.max(0, rest - Math.min(rest, sr)), xn = Math.min(pr2, x2); if (pr2 - xn > 0) later.push({ a: pr2 - xn, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
+  return { d: dn + xn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })).concat(xn > 0 ? [{ a: xn, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : []), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 let RECEPTION_BADGE_CACHE = { v: '', m: null };
 async function loadBalanceBadges(db, ids) {

@@ -42,6 +42,7 @@ async function loadOutsidePlanTotals(db) {
 function calculatePatientBalance(o, pays, rfs) {
   const r = planBalance(o, pays, rfs);
   addOutsidePlanInvoices(r, o);
+  addOwedSessionAmounts(r, o);
   const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {});
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
@@ -68,6 +69,13 @@ function addOutsidePlanInvoices(r, o) {
   const x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS[o.id]) || 0; if (!x) return;
   if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
+}
+/* the typed amount of a second delivery of the final crown (sumSessionAmountsOwedInFile: only a session recorded with the mark) is owed like an invoice
+   outside the plan: the plan's payment gate does not count money paid for it, every other place adds it to the file's total */
+function addOwedSessionAmounts(r, o) {
+  const x = sumSessionAmountsOwedInFile(o.pros); if (!x) return;
+  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; }
+  r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.sesOwed = x;
 }
 /* healing abutments the patient gave back (sg.hlBack) are not owed */
 function subtractReturnedHealing(r, sg) {
