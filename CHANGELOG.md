@@ -9,6 +9,7 @@
 - Laboratory: an order moved to an account that has no price for its work keeps its amount, with a warning (before, the amount became zero).
 - - Reports: paper files count in the performance report (for their doctor, on the day of the treatment) and as planned implants in planned / used and the approval report; a new plan confirmed on the file later counts once, on its own day.
 - - Accounting: «سایر خدمات» of a session corrected while they are on the accountant's own invoice: the invoice stays, it carries a lasting warning with the old and the new amount, and the answer of the correction names it. The new amount typed on that invoice is saved as typed.
+- - Accounting: a surgery session corrected on a day of a closed period: the invoice and the entries of that day stay, the difference (doctor shares and discounts too) is posted as an invoice and voucher of today, each time only what changed since; it comes together again when the period is opened and the day is built again. What the accountant's own invoice holds, and books closed up to today, are still only told.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 

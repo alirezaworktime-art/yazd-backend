@@ -1,7 +1,7 @@
 /* the consultant's general discount, the cash discount and the surgical guide as they enter an invoice */
 /* audit2 money R2 (#11): the consultant's global discount an invoice holds — the recorded gdT (capped by the invoice's own discount); an older invoice
    without it: «خودکار» = its whole discount, otherwise only a note in exactly the format pk1 writes (null = not known) */
-function getInvoiceGlobalDiscount(v) { if (!v) return null; const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
+function getInvoiceGlobalDiscount(v) { if (!v) return null; if (v.cr) return Number(v.gdT) || 0; /* of a correction in the closed period: + or - */ const D = (Number(v.discC) || 0) + (Number(v.discD) || 0);
   if (v.gdT !== null && v.gdT !== undefined && v.gdT !== '') return Math.max(0, Math.min(D, Number(v.gdT) || 0));
   if (v.by === 'خودکار') return D;
   const n = String(v.note || ''), i = n.lastIndexOf(GLOBAL_DISCOUNT_LABEL); if (i < 0) return null; const m = /^(?: \((.*)\))?: (\d+)(?= · |$)/.exec(n.slice(i + GLOBAL_DISCOUNT_LABEL.length));
@@ -16,7 +16,7 @@ async function getPlanCashDiscountTerms(db, plan) { const o = await getRow(db, p
   return null; }
 const CASH_DISCOUNT_NOTE_PATTERN = / ?· ?تخفیف نقدی [\d.]+٪: \d+|^تخفیف نقدی [\d.]+٪: \d+ ?·? ?/g;
 /* the cash discount amount an invoice row holds (its cd), 0 = none */
-const getInvoiceCashDiscount = v => { if (!v || !v.cd) return 0; const c = typeof v.cd === 'string' ? parseJsonOr(v.cd, null) : v.cd; return c && typeof c === 'object' ? Math.max(0, Number(c.a) || 0) : 0; };
+const getInvoiceCashDiscount = v => { if (!v || !v.cd) return 0; const c = typeof v.cd === 'string' ? parseJsonOr(v.cd, null) : v.cd; return c && typeof c === 'object' ? (v.cr ? Number(c.a) || 0 : Math.max(0, Number(c.a) || 0)) : 0; };
 
 /* ---- pk1 (owner request, 2026-11-09): the consultant's global discount goes into the day's automatic invoice (clinic / doctor / proportional share);
    the surgical guide (amount per jaw) becomes a service line on the first surgery day ---- */

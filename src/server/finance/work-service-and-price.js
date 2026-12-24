@@ -18,11 +18,11 @@ const getNewUnitPrice = (s, sv, SVP) => s && s.tp && s.svc === sv && (Number(s.p
 const hasTypedPrice = l => !!l && (!!l.shOnly /* td4 #8: a share-only line has no amount */ || (!l.tp && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')))));
 async function resolveWorkServices(db, r, plan, day) {
   const L = Array.isArray(r.lines) ? r.lines : []; r.wkMiss = [];
-  try { if (L.some(l => l && l.wkc)) {
+  try { if (L.some(l => l && l.wkc)) { await initInvoiceLinkColumns(db);
     const SV = (await db.prepare('SELECT id, name, active FROM fin_svc').all()).results, byId = {}; SV.forEach(s => { byId[s.id] = s; });
     const act = c => SV.find(s => Number(s.active) === 1 && normalizeName(s.name) === c) || null, on = s => !!s && Number(s.active) === 1;
     let map = {}; try { map = JSON.parse((await kvGet(db, 'wkcsvc')) || '{}') || {}; } catch (e) { map = {}; } let mch = false;
-    const V = (await db.prepare(`SELECT by, st, lines, m1a FROM fin_inv WHERE plan=? AND day=? ORDER BY CASE WHEN st='ok' AND by='خودکار' THEN 0 ELSE 1 END, no DESC`).bind(String(plan), day).all()).results;
+    const V = (await db.prepare(`SELECT by, st, lines, m1a FROM fin_inv WHERE plan=? AND day=? AND cr IS NULL ORDER BY CASE WHEN st='now' THEN -1 WHEN st='ok' AND by='خودکار' THEN 0 ELSE 1 END, no DESC`).bind(String(plan), day).all()).results;
     const RA = [], RP = []; V.forEach(v => { const m = v.m1a ? parseJsonOr(v.m1a, null) : null; if (v.by === 'خودکار') RA.push(...(parseJsonOr(v.lines, []) || [])); if (m && Array.isArray(m.lines)) RA.push(...m.lines); if (v.by !== 'خودکار' && v.st === 'ok') RP.push(...(parseJsonOr(v.lines, []) || [])); });
     const LG = await loadWorkUnits(db, plan, day); /* audit2 money W8: the unit ledger is the record of a work's service */
     L.forEach(l => { if (!l || !l.wkc) return; const cur = act(l.wkc), U = Object.values(LG[l.wk] || {}).filter(u => u.wkc === l.wkc && u.svc && byId[u.svc]).sort((a, b) => a.n - b.n);

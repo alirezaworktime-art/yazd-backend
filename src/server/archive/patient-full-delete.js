@@ -19,7 +19,7 @@ function summarizePatientData(S) { const n = {}; for (const t of Object.keys(S))
 async function summarizePatientMoney(db, S) {
   const num = v => Number(v) || 0, sum = (a, k) => a.reduce((s, r) => s + num(r[k]), 0), day = v => { try { return tehranDay(v) } catch (e) { return '' } };
   const pays = (S.pays || []).filter(p => p.st !== 'del'), pk = st => pays.filter(p => (st ? p.st === st : !['ok', 'wait', 'bounce'].includes(p.st))), pOk = pk('ok'), pW = pk('wait'), pB = pk('bounce'), pX = pk(''), rf = (S.refunds || []).filter(r => r.st === 'paid'), rfo = (S.refunds || []).filter(r => r.st !== 'paid' && r.st !== 'cancel'),
-    inv = (S.fin_inv || []).filter(v => v.st !== 'void'), docs = (S.fin_doc || []).filter(d => d.st !== 'void'), live = new Set(docs.map(d => d.id));
+    inv = (S.fin_inv || []).filter(v => v.st === 'ok'), docs = (S.fin_doc || []).filter(d => d.st !== 'void'), live = new Set(docs.map(d => d.id));
   const days = pays.map(p => day(p.at)).concat(rf.map(r => day(r.paidAt || r.at)), inv.map(v => v.day), docs.map(d => d.day)).filter(isDay), uniq = [...new Set(days)], cl = new Set();
   for (let i = 0; i < uniq.length; i += 80) { const s = uniq.slice(i, i + 80); (await db.prepare(`SELECT day FROM cash WHERE day IN (${s.map(() => '?').join(',')})`).bind(...s).all()).results.forEach(r => cl.add(r.day)); }
   let lockDay = ''; try { lockDay = (await readAccountingSettings(db)).lockDay || ''; } catch (e) { }

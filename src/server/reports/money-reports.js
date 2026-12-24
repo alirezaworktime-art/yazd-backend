@@ -57,7 +57,7 @@ MANAGEMENT_REPORTS.pl = async (db, q) => {
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), cats: Object.values(C) };
 };
 async function loadInvoicesInRange(db, q) {
-  await initFinance(db); return (await db.prepare(`SELECT day, lines, total, discC, discD, parts, net, fees FROM fin_inv WHERE st<>'void' AND day>=? AND day<=?`).bind(q.from, q.to).all()).results;
+  await initInvoiceLinkColumns(db); return (await db.prepare(`SELECT day, lines, total, discC, discD, parts, net, fees FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(q.from, q.to).all()).results;
 }
 MANAGEMENT_REPORTS.svcrev = async (db, q) => {
   const S = {}, D = {};

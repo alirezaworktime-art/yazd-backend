@@ -1,4 +1,4 @@
-/* a session corrected on a day of a closed accounting period: the invoice stays, a warning is written */
+/* a session corrected on a day of a closed accounting period: what could not be posted is told to the person who corrected it */
 /* a day inside the closed accounting period (readAccountingSettings.lockDay) */
 const isDayInClosedPeriod = async (db, day) => { const l = (await readAccountingSettings(db)).lockDay || ''; return !!l && day <= l; };
 /* the works of a patient's day as the automatic invoice would bill them: t = their amount (a recorded unit at its recorded amount), f = {doctor: share} */
@@ -11,12 +11,12 @@ async function calculateDayWorkValue(db, plan, day) { await initFinance(db); awa
     for (let i = 0; i < q; i++) { const u = R[i], n = Math.min(1, q - i); if (!l.shOnly) r.t += (u && !typed ? Number(u.amt) || 0 : pr) * n;
       if (!l.fee0 && !rd && who) r.f[who] = (r.f[who] || 0) + (u && String(u.sp || u.payee || '') === who ? Number(u.fee) || 0 : F[l.svc + '|' + who] || 0) * n; } }
   r.t = Math.round(r.t); return r; }
-/* a surgery session corrected inside the closed period: its invoice and books stay as they are — the person is told and an event is written.
-   was: calculateDayWorkValue before the correction. Returns the warning, '' when nothing billed changed */
-async function closedDayWarning(db, plan, day, was, n, by, role) {
-  const now = await calculateDayWorkValue(db, plan, day), d = now.t - was.t, N = {}; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; });
+/* what a correction inside the closed period changed that is in no invoice (a person's invoice holds the work, or the books are closed up to today): the person is told and an
+   event is written. was: calculateDayWorkValue before the correction; P: what postCorrectionDifference posted (null: nothing). Returns the warning, '' when nothing billed changed */
+async function closedDayWarning(db, plan, day, was, n, by, role, P) {
+  const now = await calculateDayWorkValue(db, plan, day), N = {}; if (P) { now.t -= P.t; Object.keys(P.f).forEach(k => { now.f[k] = (now.f[k] || 0) - P.f[k]; }); } const d = now.t - was.t; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; });
   const W = [...new Set(Object.keys(was.f).concat(Object.keys(now.f)))].filter(k => N[k] && Math.round(now.f[k] || 0) !== Math.round(was.f[k] || 0)); if (!d && !W.length) return '';
-  const say = fig => 'این جلسه (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است: صورتحساب و دفتر آن روز عوض نشد.' + (d ? ' این اصلاح ' + formatPersianNumber(Math.abs(d)) + ' تومان ' + (d > 0 ? 'به مبلغ کارهای جلسه اضافه' : 'از مبلغ کارهای جلسه کم') + ' کرد که در حسابداری نیامد.' : '')
+  const say = fig => (P && P.warn ? 'بخشی از این اصلاح در کارهایی است که صورتحساب دستی آن روز دارد و در حسابداری نیامد.' : 'این جلسه (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است: صورتحساب و دفتر آن روز عوض نشد.') + (d ? ' این اصلاح ' + formatPersianNumber(Math.abs(d)) + ' تومان ' + (d > 0 ? 'به مبلغ کارهای جلسه اضافه' : 'از مبلغ کارهای جلسه کم') + ' کرد که در حسابداری نیامد.' : '')
     + (W.length ? ' سهم پزشک هم عوض نشد: ' + W.map(k => { const x = Math.round((now.f[k] || 0) - (was.f[k] || 0)); return N[k] + (fig ? ' ' + formatPersianNumber(Math.abs(x)) + ' تومان ' + (x > 0 ? 'کمتر' : 'بیشتر') + ' از کار ثبت‌شده' : ''); }).join('، ') + '.' : '') + ' به حسابدار خبر بدهید.';
   await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', 'اصلاح جلسه‌ی ' + n + ' در دوره‌ی بسته: صورتحساب و دفتر عوض نشد', say(false), by, role), bumpQueueVersion(db)]);
   return say(role === 'manager'); /* the shares themselves only for the manager */ }

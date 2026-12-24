@@ -123,6 +123,7 @@
     "finance/service-doctor-and-price.js",
     "finance/one-line-per-tooth.js",
     "finance/closed-period-session-warning.js",
+    "finance/session-correction-books.js",
     "finance/invoice-amounts.js",
     "finance/invoice-save.js",
     "finance/invoice-form-payments.js",
