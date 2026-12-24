@@ -30,12 +30,22 @@ const formatPastPaymentNote = p => trimToLength('پرداخت قبلی (' + (PAP
 const isPaperFileRow = (o, d) => String(o.id).startsWith('arc-') || !!(d.h && d.h.arc);
 /* the day a paper file was entered on the site */
 const getPaperEntryDay = (o, d) => tehranDay((d.arc && d.arc.at) || o.createdAt) || tehranDay();
-/* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt */
+/* the first day of the rule «a cheque that the statement of a paper file counted is still owed after it bounces», for the files stated before that rule
+   (kv, set once: the day after the first run). A cheque that bounced before that day keeps the balance the file was given then */
+let STATED_CHEQUE_RULE_DAY = '';
+async function getStatedChequeRuleStartDay(db) {
+  if (STATED_CHEQUE_RULE_DAY) return STATED_CHEQUE_RULE_DAY; const nx = addDays(1, tehranDay());
+  try { let v = await kvGet(db, 'arcBounceFrom'); if (!isDay(v)) { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('arcBounceFrom', nx, Date.now()).run(); v = await kvGet(db, 'arcBounceFrom'); } if (isDay(v)) STATED_CHEQUE_RULE_DAY = v; return isDay(v) ? v : nx; } catch (e) { return nx; }
+}
+/* the earlier payments the statement of a paper file counts: kind 'arc', or dated before the day the file was entered. A cheque among them counts while it is
+   in hand and also after it bounced (bounced on or after the day `from`; '' = whenever): the statement counted it, so the patient owes it again */
+const sumStatedEarlierPayments = (rows, entry, from) => rows.reduce((s, x) => s + ((x.kind === 'arc' || tehranDay(x.at) < entry) && (x.st === 'ok' || (x.kind === 'chq' && (x.st === 'wait' || (x.st === 'bounce' && (x.cday || '') >= from)))) ? Number(x.amount) || 0 : 0), 0);
+const readPaperPaymentRows = async (db, id) => { await initPaymentHistory(db); /* pays.cday */ return (await db.prepare(`SELECT kind, amount, st, at, cday FROM pays WHERE plan=? AND st<>'del'`).bind(id).all()).results; };
+/* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt. The statement counts the earlier
+   payments (sumStatedEarlierPayments); an earlier cheque that bounced before the rule's first day stays out, as it was counted then */
 async function syncPaperFileBalance(db, id) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
-  const entry = getPaperEntryDay(o, d);
-  const p = await db.prepare(`SELECT kind, amount, st, at FROM pays WHERE plan=? AND st<>'del'`).bind(o.id).all();
-  let paid = 0; for (const x of p.results) { if (!(x.kind === 'arc' || tehranDay(x.at) < entry)) continue; const v = Number(x.amount) || 0; if (x.st === 'ok') paid += v; else if (x.st === 'wait' && x.kind === 'chq') paid += v; }
+  const paid = sumStatedEarlierPayments(await readPaperPaymentRows(db, o.id), getPaperEntryDay(o, d), await getStatedChequeRuleStartDay(db));
   const net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
   const stated = !!a.settled || rem != null;
   const imp = a.settled ? Math.max(0, net - paid) : rem != null ? Math.max(0, net - paid - rem) : 0, want = paid + (!a.settled && rem != null ? rem : 0), vt = Math.max(net - imp, stated && want > net ? want : 0), over = vt - (net - imp);
@@ -114,7 +124,7 @@ async function savePastPayment(db, req, role) {
 let PAPER_CREDIT_MIGRATION_DONE = false;
 async function resyncOverpaidPaperFiles(db) {
   if (PAPER_CREDIT_MIGRATION_DONE) return; PAPER_CREDIT_MIGRATION_DONE = true;
-  try { if (await kvGet(db, 'm41bArc')) return;
+  try { await getStatedChequeRuleStartDay(db); if (await kvGet(db, 'm41bArc')) return;
     const ids = (await db.prepare(`SELECT id FROM plans WHERE id LIKE 'arc-%' AND data LIKE '%"over":%'`).all()).results.map(r => r.id); let n = 0;
     for (const id of ids) { try { const o = await getRow(db, id), a = ((parseJsonOr(o && o.data, {}) || {}).arc) || {}; if ((Number(a.over) || 0) > 0) { await syncPaperFileBalance(db, id); n++; } } catch (e) { console.error('m41b mig', id, e && e.message); } }
     await kvSet(db, 'm41bArc', nowIso() + ' ' + n).run();
