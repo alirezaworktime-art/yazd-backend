@@ -30,7 +30,12 @@ async function saveInvoice(db, req, role) {
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD); const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
-      x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + GLOBAL_DISCOUNT_LABEL + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
+      x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + GLOBAL_DISCOUNT_LABEL + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } }
+    /* the plan has no general discount (any more: taken off by a later confirmation): what this automatic invoice recorded of one (gdT) is not passed on
+       with its discounts; first off the doctor's part, which only that discount gives, the rest off the clinic's */
+    else if (o && !req._cdOnly && x.id) { await initInvoiceLinkColumns(db); const v = await db.prepare("SELECT gdT FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'").bind(String(x.id)).first(), t = v ? Math.max(0, Number(v.gdT) || 0) : 0;
+      if (t > 0) { const dD = Math.min(parseNonNegativeAmount(x.discD), t); x.discD = parseNonNegativeAmount(x.discD) - dD; x.discC = Math.max(0, parseNonNegativeAmount(x.discC) - (t - dD));
+        x.note = String(x.note || '').replace(new RegExp('(^| · )' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').replace(/^ · /, '').trim(); } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
   /* td2 #8 (owner, 2026-12-17): the 5% cash discount of a patient who paid the surgery part 100% cash is a negative «تخفیف نقدی» row of the automatic
      invoice — part of its clinic discount (doctor shares untouched), so the invoices add up to what the patient paid. Taken of the surgery services of the
      invoice (less the consultant's global discount on it), cumulative over the plan's live invoices: all invoices together hold the page's rounded
