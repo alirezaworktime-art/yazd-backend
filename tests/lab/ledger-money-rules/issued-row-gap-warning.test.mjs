@@ -1,19 +1,19 @@
 // lab ledger: an order's row that is already in an issued invoice is never changed. When the supervisor then adds or removes a tooth, changes the work type
-// or the account, the answer must say so with the amount that is now missing or too much; before, the answer was a plain success and the page said the
-// amount was counted again. An order whose row is still open follows the teeth as before. Invented names only.
-import { h, uuid, ok, finish, as, M5, account, order, rows, workType } from '../../harness/lab-ledger-setup.mjs';
+// or the account, or asks for the row to be priced again from the list, the answer must say so with the amount that is now missing or too much; before, the
+// answer was a plain success and the page said the amount was counted again. An order whose row is still open follows the teeth as before. Invented names only.
+import { h, uuid, ok, finish, as, M5, account, order, rows, owed, workType } from '../../harness/lab-ledger-setup.mjs';
 try {
   const w1 = await workType('کار یک'), w2 = await workType('کار دو');
-  const A = await account('مرکز الف', [{ w: w1, p: 1000000, b: 200000 }, { w: w2, p: 1500000 }]), B = await account('مرکز ب', [{ w: w1, p: 2000000 }]);
+  const A = await account('مرکز الف', [{ w: w1, p: 1000000, b: 200000 }, { w: w2, p: 1500000 }]), B = await account('مرکز ب', [{ w: w1, p: 2000000 }]), C = await account('مرکز ج');
   const T3 = ['UR5', 'UR4', 'UR3'], T4 = T3.concat(['UR2']), T5 = T4.concat(['UR1']);
-  const issued = async () => { const lid = await order(A, 'مرکز الف', T3, w1); await M5('inv', { lid }); const i = rows(lid)[0]; const f = await M5('facMake', { acct: A, ids: [i.id], disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); return { lid, row: i.id, no: h.sql(`select no from lab_fac where id='${f.id}'`)[0].no }; };
+  const issued = async () => { const lid = await order(A, 'مرکز الف', T3, w1); await M5('inv', { lid }); const i = rows(lid)[0]; const f = await M5('facMake', { acct: A, ids: [i.id], disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); return { lid, row: i.id, fac: f.id, no: h.sql(`select no from lab_fac where id='${f.id}'`)[0].no }; };
   const same = (o, t) => { const R = rows(o.lid); ok(R.length === 1 && R[0].id === o.row && R[0].total === 3200000 && R[0].acct === A && !!R[0].fac && R[0].L[0].q === 3, t + ': the issued row is untouched (3,200,000, 3 units, account A)', R.map(x => [x.total, x.acct === A, !!x.fac, x.L[0].q])); };
 
   // a tooth added, then another: the gap is counted from the invoice, with the invoice's unit price
   let o = await issued(); ok(rows(o.lid)[0].total === 3200000, 'setup: 3 teeth = 3 x 1,000,000 + 200,000');
   let r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { teeth: T4, pon: [] } });
   ok(r.ok === true && !r.priced && /فاکتور صادرشده/.test(r.warn || '') && (r.warn || '').includes('۱٬۰۰۰٬۰۰۰ هنوز حساب نشده') && (r.warn || '').includes('شماره‌ی ' + Number(o.no).toLocaleString('fa-IR')), 'a 4th tooth on an invoiced order: warning with 1,000,000 not billed and the invoice number', r);
-  ok(/ردیف دستی/.test(r.warn || ''), 'the warning says how to bill the difference', r.warn); same(o, '4th tooth'); console.log('     ' + r.warn);
+  ok(/ردیف دستی/.test(r.warn || ''), 'the warning says how to bill the difference', r.warn); same(o, '4th tooth');
   r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { teeth: T5, pon: [] } });
   ok((r.warn || '').includes('۲٬۰۰۰٬۰۰۰ هنوز حساب نشده') && (r.warn || '').includes('۳ واحد') && (r.warn || '').includes('۵ واحد'), 'a 5th tooth: the gap to the invoice is 2 units = 2,000,000', r.warn); same(o, '5th tooth');
   r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { pon: ['UR1'] } });
@@ -26,7 +26,25 @@ try {
   ok(/نوع کار عوض شد/.test(r.warn || '') && (r.warn || '').includes('۱٬۳۰۰٬۰۰۰ هنوز حساب نشده'), 'work type changed on an invoiced order: 3 x 1,500,000 against 3,200,000 = 1,300,000 not billed', r.warn); same(o, 'work type');
   // the account changed: the row stays on the invoice of the first account
   o = await issued(); r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { acct: B } });
-  ok(/طرف حساب قبلی ماند/.test(r.warn || '') && (r.warn || '').includes('۲٬۸۰۰٬۰۰۰ هنوز حساب نشده'), 'account changed on an invoiced order: the row stays, 6,000,000 against 3,200,000', r.warn); same(o, 'account');
+  ok(/طرف حساب قبلی ماند/.test(r.warn || '') && (r.warn || '').includes('با لیست قیمت طرف حساب تازه ۶٬۰۰۰٬۰۰۰ می‌شود'), 'account changed on an invoiced order: the row stays, and the price of the new account (6,000,000) is named', r.warn);
+  ok(!/ردیف دستی|هنوز حساب نشده/.test(r.warn || '') && /محاسبه‌ی دوباره از لیست قیمت/.test(r.warn || ''), 'no manual row is proposed for a row billed to the first account; the way to correct it is named', r.warn); same(o, 'account');
+  // the way the warning names: the row is returned from the invoice and priced again from the list, and it is on the new account with its price
+  const owedA = owed(A); await M5('facUnrow', { id: o.fac, row: o.row }); r = await as('sup', 'lab5', { op: 'inv', lid: o.lid, force: 1 }); let R = rows(o.lid);
+  ok(r.ok === true && !r.warn && R.length === 1 && R[0].acct === B && R[0].total === 6000000 && !R[0].fac && owed(A) === owedA - 3200000, 'returned from the invoice and priced again: 6,000,000 on the new account, nothing left on the first', [r, R.map(x => [x.acct === B, x.total, !!x.fac]), owed(A)]);
+  // moved to an account that has no price for the work: the row stays and no amount is named
+  o = await issued(); r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { acct: C } });
+  ok(/طرف حساب قبلی ماند/.test(r.warn || '') && /طرف حساب تازه برای این کار قیمت ندارد/.test(r.warn || '') && !/می‌شود|هنوز حساب نشده|بیشتر حساب شده|محاسبه‌ی دوباره/.test(r.warn || ''), 'moved to an account without a price: the warning says so and names no amount', r.warn); same(o, 'account without a price');
+  // «محاسبه‌ی دوباره از لیست قیمت» on a row that is in an issued invoice: the answer says that it was not priced again
+  o = await issued(); r = await as('sup', 'lab5', { op: 'inv', lid: o.lid, force: 1 });
+  ok(r.ok === true && /فاکتور صادرشده/.test(r.warn || '') && /اول ردیف را از فاکتور برگردانید/.test(r.warn || ''), 'priced again from the list on an invoiced row: the answer says the row did not change', r); same(o, 'priced again');
+  // a row with two lines that share the units (2 + 1): the difference is counted from the order before the edit, not from the first line
+  let l2 = await order(A, 'مرکز الف', T3, w1); await M5('inv', { lid: l2 }); let i2 = rows(l2)[0];
+  await M5('invSet', { id: i2.id, lines: [Object.assign({}, i2.L[0], { q: 2 }), { t: 'واحد سوم', q: 1, u: 'tooth', p: 1000000 }], disc: 0, note: '' }); i2 = rows(l2)[0];
+  await M5('facMake', { acct: A, ids: [i2.id], disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); r = await as('sup', 'lab5', { op: 'edit', lid: l2, x: { teeth: T4, pon: [] } });
+  ok(i2.total === 3200000 && (r.warn || '').includes('۱٬۰۰۰٬۰۰۰ هنوز حساب نشده') && (r.warn || '').includes('پیش از این ویرایش ۳ واحد بود و الان ۴ واحد است'), 'units split over two lines: one more tooth is 1,000,000 not billed', [i2.total, r.warn]);
+  // with the value-added tax on, the amount named is the line's, and the warning says it is before the tax
+  await M5('setSave', { x: { vat: 9 } }); o = await issued(); r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { teeth: T4, pon: [] } }); await M5('setSave', { x: { vat: 0 } });
+  ok(rows(o.lid)[0].total === 3488000 && (r.warn || '').includes('۱٬۰۰۰٬۰۰۰ (پیش از تخفیف و ارزش افزوده‌ی ردیف) هنوز حساب نشده'), 'tax 9%: 1,000,000 before the tax is not billed, and the warning says so', [rows(o.lid)[0].total, r.warn]);
   // lab reception may not change an invoiced order's teeth (unchanged rule)
   o = await issued(); r = await as('recep', 'lab5', { op: 'edit', lid: o.lid, x: { teeth: T4, pon: ['UR2'] } }); ok(r.ok === false && /فقط سرپرست/.test(r.error || ''), 'reception is still refused on an invoiced order', r);
   // an open row follows the teeth, and the answer says the amount was counted again
