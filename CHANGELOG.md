@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.2 — 2026-12-24 — three corrections of amounts
+
+- Cash discount after the surgery day (`m52SurgDisc`): refused, with the reason, when the plan's own cash discount is already on the surgery part (100% cash with a discount percent), whatever the prosthesis terms are. A file that has it on still shows it and can take it off.
+- Brand or plan chosen later, payment terms changed: the stored surgery and prosthesis parts are the ones a confirmation stores; the cash discount is only off the surgery part. The total is the same.
+- Removing the last session after an earlier one was corrected or the cost was counted again: amount, prosthesis share and difference are those of the sessions left for every general discount and cash percent. The page's figures are taken only for the sessions and prices as recorded and within what the discounts can explain; a stale, older or impossible figure is refused and nothing is recorded.
+- Amounts recorded before are not changed; the corrected calculation is for what is done from now on.
+- Tests: 289 files.
+
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
 - The cash discount (plan, brand chosen later, plan chosen in reception, payment method, discount after surgery, stopped surgery, invoices) and the agreed cash of option 3 are exact, to the toman, for plans agreed from now on. The rule is the mark `pay.exact` stored in the plan's own terms; `finance/plan-amount-rounding.js` holds the one rounding of the server.
