@@ -22,9 +22,9 @@ async function listEditableSessions(db) { await initSessionSnapshotTable(db);
 /* audit2 money W4: put the session's own save time back on session n (a restore through surgSave stamps a new one); none before → none after */
 async function restoreSessionSaveTime(db, id, n, oldSes) {
   try { const o = await getRow(db, id), sg = parseJsonOr(o && o.surg, null), x = sg && Array.isArray(sg.sessions) ? sg.sessions[n - 1] : null; if (!x) return;
-    if ((oldSes.savedAt ? x.savedAt === oldSes.savedAt : x.savedAt === undefined) && x.ci === oldSes.ci) return;
+    if ((oldSes.savedAt ? x.savedAt === oldSes.savedAt : x.savedAt === undefined) && x.ci === oldSes.ci && x.pl === oldSes.pl) return;
     if (oldSes.savedAt) x.savedAt = oldSes.savedAt; else delete x.savedAt;
-    if (oldSes.ci !== undefined) x.ci = oldSes.ci; else delete x.ci; /* td4: the corrected session keeps its recorded shape (ses.ci) */
+    if (oldSes.ci !== undefined) x.ci = oldSes.ci; else delete x.ci; if (oldSes.pl !== undefined) x.pl = oldSes.pl; else delete x.pl; /* td4: the corrected session keeps its recorded shape (ses.ci, ses.pl) */
     await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), id), bumpQueueVersion(db)]); } catch (e) { console.error('m42d keep savedAt', e && e.message); } }
 async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1: «حذف جلسه‌ی تکراری» (manager) = the same rollback without a new save */
   await initSessionSnapshotTable(db); const id = String(req.id || ''), n = Math.round(Number(req.n) || 0);
