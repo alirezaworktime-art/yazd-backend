@@ -55,18 +55,29 @@ function summarizeImplantUnits(S) {
   n += arr(((S && S.ovd) || {}).sel).reduce((a, k) => a + parseWholeNumber(String(k).split(':')[1]), 0);
   return { n, sp: Object.keys(sp).length, bp: x.bp || {} };
 }
+/* a general discount v in toman, split by the surgery part S and the prosthesis part P before it (the page's calcPlanTotals) */
+const splitFixedDiscount = (S, P, v) => { const d = Math.min(S + P, v), dS = S + P > 0 ? Math.round(d * S / (S + P)) : 0; return { dS, dP: Math.min(P, d - dS) }; };
+/* the parts before that discount which leave s and p after it (rounded, so neighbours can fit) */
+function findPartsBeforeFixedDiscount(s, p, v) {
+  if (!(s + p > 0)) return []; const G = s + p + v, S0 = Math.round(s * G / (s + p)), w = Math.min(20, Math.ceil(G / (s + p)) + 1), out = [];
+  for (let S = Math.max(0, S0 - w); S <= Math.min(G, S0 + w); S++) { const x = splitFixedDiscount(S, G - S, v); if (S - x.dS === s && G - S - x.dP === p) out.push({ S, P: G - S }); }
+  return out;
+}
 /* the totals the page can reach when brand b replaces «برند بعداً» (priced with the cheapest brand) on a plan of total t0:
    t0 + implants x (tariff of b - cheapest tariff), under the plan's own «تخفیف کلی» percent and cash discount. A brand the stored plan has no
-   tariff for (plans older than that brand) is priced like the page does: today's tariff of the settings, Root 21,000,000 when that is empty */
+   tariff for (plans older than that brand) is priced like the page does: today's tariff of the settings, Root 21,000,000 when that is empty.
+   A general discount in toman is split by the parts, so the tariff of b moves the split and with it the cash discount: followed for a plan counted to the
+   toman; in the others the rounding of the cash discount to the million covers it */
 function listPossibleBrandTotals(d, t0, b, fb, hd) {
   const I = summarizeImplantUnits(d.s), bp = k => parseWholeNumber(I.bp[k] !== undefined ? I.bp[k] : ((fb && fb[k]) || (k === 'rt' ? 21000000 : 0))), lo = Math.min(...IMPLANT_BRAND_CODES.map(bp)), pay = d.pay || {}, pct = getCashDiscountPercent(pay), on = isCashDiscountActive(d, t0);
-  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, list = [];
+  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, ga = gv && !gp && on && isExactPlan(pay) ? Math.round(gv) : 0, list = [];
   /* cl15 #9: the discount is of the surgery part only — the stored parts give the surgery part after its discount (S) and the prosthesis part (P) */
   const pS = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.P) >= 0 && Number(d.parts.S) + Number(d.parts.P) > 0 ? Number(d.parts.S) : t0, pP = Math.max(0, t0 - pS);
   const H = Math.min(pS, getPlanHealingAmount(d, null, hd)); /* td4: the ticked healing is in the surgery part undiscounted */
   for (const s0 of (on ? findAmountsBeforeDiscount(pS - H, pct, pay).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
-    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - roundPlanAmount(pay, Math.max(0, s1 - H) * pct / 100);
-    list.push(on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - roundPlanAmount(pay, Math.max(0, s1 - H) * pct / 100)) ? t1 : g1);
+    const dl = Math.max(0, I.n - k) * (bp(b) - lo), before = ga ? findPartsBeforeFixedDiscount(s0 - H, pP, ga) : [];
+    const parts = before.length ? before.map(x => { const S = x.S + dl, c = splitFixedDiscount(S, x.P, ga); return [S - c.dS + H, x.P - c.dP]; }) : [[s0 + dl - Math.round(dl * gp / 100), pP]];
+    for (const [s1, p1] of parts) { const cut = roundPlanAmount(pay, Math.max(0, s1 - H) * pct / 100); list.push(s1 + p1 - (on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - cut) ? cut : 0)); }
   }
   return { list, slack: gp ? 2 : on && isExactPlan(pay) ? 1 : 0 }; /* exact amounts: two neighbours before the discount can end a toman apart */
 }
