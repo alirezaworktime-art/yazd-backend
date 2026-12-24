@@ -30,7 +30,7 @@ async function setSessionCounts(db, req, role) {
   /* healing is never discounted nor held; the uncovery's part is the one the page worked out as on the surgery day (surgActual, surgeryNetAfterCashDiscount: the
      cash discount rounded by the plan's rule, roundPlanAmount, the rest never below 0) — accepted only between nothing and the whole difference, a toman for its rounding */
   const cash = isCashDiscountActive(d, Number(o.total) || 0); if (U && sentRounded(d, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
-  if (U && (cash || readGlobalDiscount(d) || req.delta != null)) { const x = Number(req.delta) - dH, slack = cash && !isExactPlan(d.pay) ? 1e6 : 0;
+  if (U && (cash || readGlobalDiscount(d) || req.delta != null)) { const x = Number(req.delta) - dH, slack = cash ? 1e6 : 0;
     if (!Number.isInteger(x) || x < Math.min(0, U) - (U > 0 ? slack : 0) - 1 || x > Math.max(0, U) + (U < 0 ? slack : 0) + 1) return { ok: false, error: 'تغییر هزینه‌ی جراحی درست حساب نشد؛ صفحه را تازه کنید. چیزی ثبت نشد.' }; dU = x; }
   const by = trimToLength(req.by, 60) || trimToLength((req._user && req._user.name) || '', 60) || SESSION_COUNT_ROLES[role], now = nowIso(), was = Number(sg.actual), actual = Math.max(0, was + dH + dU), prs0 = sg.prs;
   keepCountTime(old, neu, now);

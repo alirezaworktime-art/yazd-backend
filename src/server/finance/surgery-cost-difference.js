@@ -18,8 +18,8 @@ async function repairDiscountOnlySettlements(db) {
 
 /* audit2 M1 review: how far reception's recount at settlement may move an estimated surgery cost — only what the surgery login could not see: the uncover
    fee of the plan's units (= minus getUncoverCostAdjustment with no session), the general discount and the guide, plus 1,000,000 for the page's rounding of the cash
-   discount to the million (a file counted to the toman: only the tomans of the roundings) */
-function getSurgeryRecountTolerance(d) { const g = readGlobalDiscount(d), s = readSurgicalGuide(d); return Math.abs(getUncoverCostAdjustment(d, [], 0)) + (g ? g.amt : 0) + (s ? s.amt : 0) + (isExactPlan(d && d.pay) ? 2 : 1e6); }
+   discount to the million (a file counted to the toman: the same limit; the recount of a page that rounds is refused, sentRounded) */
+function getSurgeryRecountTolerance(d) { const g = readGlobalDiscount(d), s = readSurgicalGuide(d); return Math.abs(getUncoverCostAdjustment(d, [], 0)) + (g ? g.amt : 0) + (s ? s.amt : 0) + 1e6; }
 
 /* records the settlement of the surgery difference: payments, waived part, refund, «collect» task for the rest */
 async function recordSettlement(db, req) {
