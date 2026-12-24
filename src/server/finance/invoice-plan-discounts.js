@@ -23,6 +23,20 @@ const getInvoiceCashDiscount = v => { if (!v || !v.cd) return 0; const c = typeo
 const SURGICAL_GUIDE_SERVICE = 'سرجیکال گاید', GLOBAL_DISCOUNT_LABEL = 'تخفیف کلی مشاور';
 const parseDiscountOrGuideAmount = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
 const readGlobalDiscount = d => { const p = (d && d.pay) || {}; const amt = parseDiscountOrGuideAmount(p.gdAmt); if (!amt) return null; return { amt, w: ['c', 'd', 't'].includes(p.gdw) ? p.gdw : 'c', why: trimToLength(String(p.gdwhy || '').trim(), 200) }; };
+/* the two shares of that discount as the plan stores them (pay.gdS of the surgery part, pay.gdP of the prosthesis part); null = not stored: one pool */
+const readGlobalDiscountShares = (d, amt) => { const p = (d && d.pay) || {}, has = v => v !== undefined && v !== null && String(v).trim() !== ''; if (!has(p.gdS) || !has(p.gdP)) return null;
+  const S = Math.min(amt, parseDiscountOrGuideAmount(p.gdS)); return { S, P: Math.min(amt - S, parseDiscountOrGuideAmount(p.gdP)) }; };
+/* what is left of each share for one more automatic invoice, so that the books hold what the patient's file holds (the page's surgActual): the surgery
+   share on surgery services, whole; the prosthesis share on prosthesis services, up to the share of the prosthesis the surgery sessions charged (surg.prs of
+   the stored prosthesis part; no session, or amounts saved without prs: all of it). others: the plan's other live invoices that hold the discount, in the
+   order of the days, each { gd, s } = the amount it holds and its surgery services: it counts for the surgery share up to its surgery services and the rest
+   for the prosthesis share (an invoice written while the whole discount went on the first invoice holds both) */
+function generalDiscountLeftByPart(sh, d, sg, others) {
+  let uS = 0, uP = 0; others.forEach(v => { const s = Math.max(0, Math.min(v.gd, v.s, sh.S - uS)); uS += s; uP += v.gd - s; });
+  const pP = Number(d && d.parts && d.parts.P) || 0, prs = sg && Array.isArray(sg.sessions) && sg.sessions.length && sg.prs != null ? Number(sg.prs) : NaN;
+  const P = Number.isFinite(prs) && pP > 0 && prs < pP ? Math.round(sh.P * Math.max(0, prs) / pP) : sh.P;
+  return { S: Math.max(0, sh.S - uS), P: Math.max(0, P - uP) }; }
+const sumInvoiceLinesOfKind = (L, cat) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat ? Number(l.amt) || 0 : 0), 0);
 const readSurgicalGuide = d => { const p = (d && d.pay) || {}; const j = ['U', 'L', 'B'].includes(p.sgdj) ? p.sgdj : ''; const a = parseDiscountOrGuideAmount(p.sgda); if (!j || !a) return null; const n = j === 'B' ? 2 : 1; return { n, a, amt: n * a, j }; };
 async function findOrCreateSurgicalGuideService(db) {
   let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(SURGICAL_GUIDE_SERVICE).first();

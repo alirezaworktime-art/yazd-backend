@@ -11,7 +11,8 @@ async function saveInvoice(db, req, role) {
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:') && Array.isArray(x.lines) && x.lines.some(l => l && /#pk2:/.test(String(l.why || '')))) {
     const o = await getRow(db, x.plan); const sg = o ? (parseJsonOr(o.surg, {}) || {}) : {}, R = listReimplantsOfDay(sg, isDay(x.day) ? x.day : tehranDay());
     x.lines.forEach(l => { const m = /#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')); if (m && R[m[1]] && (l.price === '' || l.price === undefined)) { l.price = R[m[1]].rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
-  /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice */
+  /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice:
+     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
     const o = await getRow(db, x.plan), d = o ? (parseJsonOr(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? readGlobalDiscount(d) : null, sg = o ? readSurgicalGuide(d) : null;
     if (sg && Array.isArray(x.lines)) { const sid = await findOrCreateSurgicalGuideService(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
@@ -19,7 +20,12 @@ async function saveInvoice(db, req, role) {
       await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT>0)`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
       /* audit2 money R2 (#11): only the global discount itself counts (gdT) — a person's own extra clinic / doctor discount on that invoice never uses up
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
-      const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
+      const held = v => v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0);
+      const used = others.reduce((a, v) => a + held(v), 0), left = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
+      const sh = readGlobalDiscountShares(d, g.amt); let rem = left, onS = null;
+      if (sh) { const OL = others.length ? (await db.prepare("SELECT id, lines FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(x.plan).all()).results : [];
+        const room = generalDiscountLeftByPart(sh, d, parseJsonOr(o.surg, null), OL.map(v => [v, others.find(z => z.id === v.id)]).filter(z => z[1]).map(z => ({ gd: held(z[1]) || 0, s: sumInvoiceLinesOfKind(parseJsonOr(z[0].lines, []), 's') })));
+        onS = Math.min(left, room.S, sumInvoiceLinesOfKind(c.lines, 's')); rem = onS + Math.min(left - onS, room.P, sumInvoiceLinesOfKind(c.lines, 'p')); }
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
