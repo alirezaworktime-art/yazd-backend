@@ -87,7 +87,7 @@ async function runLabOrderAndLedgerOp(db, req, role, me, sup) {
   if (op === 'facGet') return getLabInvoice(db, req.id);
   if (op === 'mset') { const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i || i.st === 'void') return { ok: false, error: 'ردیف پیدا نشد.' }; if (i.fac) return { ok: false, error: 'این ردیف در فاکتور صادرشده است.' };
     const ln = parseJsonOr(i.lines, []) || [], l0 = Object.assign({ t: 'ردیف', u: 'item', b: 0 }, ln[0] || {}), p1 = req.p !== undefined ? parseRoundedNumber(req.p) : Number(l0.p) || 0, q1 = req.q !== undefined ? parseRoundedNumber(req.q) : Number(l0.q) || 0;
-    if (p1 !== (Number(l0.p) || 0) || q1 !== (Number(l0.q) || 0)) { l0.p = p1; l0.q = q1; l0.amt = Math.round(p1 * q1); ln[0] = l0; }
+    if (p1 !== (Number(l0.p) || 0) || q1 !== (Number(l0.q) || 0)) { l0.p = p1; l0.q = q1; l0.amt = Math.round(p1 * q1 + (Number(l0.b) || 0)); /* the base fee «پایه» of the price list stays */ ln[0] = l0; }
     /* a save with no amount in it (note, material info) changes no money */
     const calc = ['p', 'q', 'mat'].some(k => req[k] !== undefined), typed = req.sum !== undefined && req.sum !== '' && req.sum !== null, money = calc || typed || req.dpct !== undefined;
     const mat = req.mat !== undefined ? parseRoundedNumber(req.mat) : (Number(i.mat) || 0), sum = typed ? parseRoundedNumber(req.sum) : calc ? ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + mat : Number(i.sum) || 0;
