@@ -76,7 +76,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
   const unforgiven = D && ns ? undoForgivenSince(ns, as) + await fitForgivenToCost(db, await getRow(db, id), cs, ns, true) : 0;
   const settle = D && (moved || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
-  const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
+  const pd = await withdrawFailureDecision(db, id, cur.plan.pros, A.plan.pros, B.plan.pros, oldSes, ses, by); /* the decision about a stopped prosthesis that rested on this session */
+  const pros = pd ? pd.pros : cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros; if (pd) ops.push(...pd.ops);
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));
   /* follow-ups this session made that somebody booked or did since stay: their teeth are not put back in another work or in the hold */
   const FU = r => ['uncover', 'impr'].includes(r.kind), inS = (S, id) => (S.tasks || []).find(x => x.id === id), kept = (A.tasks || []).filter(r => FU(r) && !inS(B, r.id)).map(r => inS(cur, r.id)).filter(c => c && J(c) !== J(inS(A, c.id)));

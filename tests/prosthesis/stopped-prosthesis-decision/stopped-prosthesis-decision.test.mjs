@@ -43,5 +43,9 @@ try {
   /* asked, then the failed tooth is implanted before he answers */
   const N3 = 'بیمار توقف سه', c = await stopped(N3, 0); await again(c, N3, ['LL5']); ok(P(c).fail?.ask && open(c, ['pfail']).length === 1, 'not removed yet: waits, the removal task stays', [P(c), open(c, ['pfail'])]);
   await h.must('surgery', 'prosAct', { id: c, op: 'reimp', by: 'دکتر آزمون' }); await again(c, N3, ['UR4']); p = P(c); ok(p.stage === 'heal' && p.fails.every(f => f.end && !f.ask) && !(await listed('staff', c)).fdec, 'the tooth itself implanted: goes on, nobody waits', p);
+  /* the session the decision rested on is removed */
+  const N4 = 'بیمار توقف چهار', e = await stopped(N4); await again(e, N4, ['LL5'], 'heal'); await h.must('surgery', 'prosAct', { id: e, op: 'fdec', dec: 'go', note: 'با بقیه کافی است', by: 'دکتر آزمون' }); ok(P(e).stage === 'heal' && open(e, ['impr']).length === 1, 'go after LL5: the impression is booked', P(e).stage);
+  r = await h.call('manager', 'surgDrop', { id: e, n: 2, why: 'تکراری', by: 'مدیر', sendId: A.uuid() }); p = P(e); ok(r.ok && p.stage === 'fail' && p.fail.teeth.join() === 'UR4' && !p.fail.ask && !(p.fail.newt || []).length, 'LL5 removed: the prosthesis is stopped again', [r, p]); ok(open(e, ['impr']).length === 0 && open(e, ['book']).some(t => t.info === 'reimp'), '  no impression for a tooth that is not implanted, the re-implant booking stays', open(e, ['impr', 'book']));
+  ok(p.log.some(x => /^تصمیم پزشک: /.test(x.note) && x.by === 'دکتر آزمون') && /تصمیم پزشک دیگر برقرار نیست/.test(p.log.at(-1).note), '  the decision and its end are in the history', p.log.slice(-3)); ok(!(await listed('staff', e)).fdec, '  nobody waits');
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
