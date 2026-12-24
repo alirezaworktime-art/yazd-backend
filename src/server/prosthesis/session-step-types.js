@@ -10,6 +10,11 @@ const parsePositiveAmount = v => { const n = Math.round(Number(String(v == null 
 const followsTypedAmountRules = s => !!s && Number(s.ar) === 1;
 const sessionAmountOwedInFile = s => followsTypedAmountRules(s) && s.ty === 'deliv2' ? parsePositiveAmount(s.amt) : 0;
 const sumSessionAmountsOwedInFile = pros => { const pr = typeof pros === 'string' ? parseJsonOr(pros, null) : pros; return (pr && Array.isArray(pr.sess) ? pr.sess : []).reduce((a, s) => a + sessionAmountOwedInFile(s), 0); };
+/* one typed amount for the abutments and the pontics of a session is the sum of two invoice lines (the pontic line carries the doctor's pontic share):
+   divided in the ratio of the two lines at the list tariff (a line without a tariff: by units), each part at least 1 toman, the parts exactly the amount */
+const splitTypedAmount = (amt, baseQty, basePrice, ponticQty, ponticPrice) => { const a = Math.round(Number(amt) || 0); if (!(ponticQty > 0) || a < 2) return [a, 0];
+  let wb = baseQty * (Number(basePrice) || 0), wp = ponticQty * (Number(ponticPrice) || 0); if (!(wb > 0 && wp > 0)) { wb = baseQty; wp = ponticQty; }
+  const p = Math.min(a - 1, Math.max(1, Math.round(a * wp / (wb + wp)))); return [a - p, p]; };
 const cleanToothRoles = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const describeToothRoles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };
 /* accounting: one line per typed session of the day (suggestInvoice makes the lines; saveInvoice puts the typed amount, or 0 for «مجدد», back) */
