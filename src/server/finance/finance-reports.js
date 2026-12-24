@@ -62,6 +62,16 @@ async function getFinanceDashboard(db, req) {
   const accs = await loadAccountMap(db);
   return { ok: true, today: td, balances: bal.results.map(r => ({ acc: r.acc, name: (accs[r.acc] || {}).name || r.acc, b: r.b })), pl: pl.results, chqIn: cin.results[0], chqOut: cout.results[0], ar: ar.results[0].b, docPay: dp.results[0].b, months };
 }
+/* the discounts of one invoice by line: a doctor's discount on the lines it was taken from (fee − feeNet), the rest (the clinic's) by line amount with the
+   remainder on the last line that has an amount — the lines add up to discC + discD */
+function spreadInvoiceDiscounts(v, L) {
+  const D = L.map(l => l.feeNet == null ? 0 : Math.max(0, (Number(l.fee) || 0) - (Number(l.feeNet) || 0)));
+  const rest = (Number(v.discC) || 0) + (Number(v.discD) || 0) - D.reduce((a, b) => a + b, 0), A = L.map(l => Math.max(0, Number(l.amt) || 0)), sum = A.reduce((a, b) => a + b, 0);
+  if (!rest || !sum) return D;
+  let left = rest; const last = A.reduce((k, a, i) => a ? i : k, -1);
+  A.forEach((a, i) => { if (!a) return; const s = i === last ? left : Math.round(rest * a / sum); D[i] += s; left -= s; });
+  return D;
+}
 async function getProfitReport(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), set = await readAccountingSettings(db);
   const [iv, co, mv, lb, hr] = await db.batch([db.prepare(`SELECT * FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(from, to), db.prepare('SELECT * FROM fin_cost'),
@@ -70,9 +80,10 @@ async function getProfitReport(db, req) {
     db.prepare(`SELECT l.party, l.pname, l.cr FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE d.src='hlr' AND l.live=1 AND l.acc='1106' AND l.day>=? AND l.day<=?`).bind(from, to)]);
   const C = {}; co.results.forEach(c => C[c.k] = c.cost);
   const P = {}, D = {}, pat = (party, name) => P[party] = P[party] || { party, name, rev: 0, disc: 0, parts: 0, fees: 0, imp: 0, lab: 0, docs: {} };
-  const one = n => D[n] = D[n] || { name: n, rev: 0, fees: 0, n: 0, pats: new Set() };
+  const one = n => D[n] = D[n] || { name: n, rev: 0, disc: 0, fees: 0, n: 0, pats: new Set() };
   iv.results.forEach(v => { const x = pat(v.party, v.pname); x.rev += v.total; x.disc += v.discC + v.discD; x.parts += v.parts; x.fees += v.fees;
-    parseJsonOr(v.lines, []).forEach(l => { const d = one(l.pname); d.rev += l.amt; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
+    const L = parseJsonOr(v.lines, []), DL = spreadInvoiceDiscounts(v, L); /* what the patient did not pay is nobody's share: «سهم کلینیک» of a row is its income less its discounts and its doctor shares */
+    L.forEach((l, i) => { const d = one(l.pname); d.rev += l.amt; d.disc += DL[i]; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
       if (l.sp && l.spn) { const e = one(l.spn); e.fees += l.feeNet || 0; e.pats.add(v.party); } else d.fees += l.feeNet || 0; }); }); /* td4 #8: the revenue of a clinic-income line is the clinic's, its share the doctor's */
   /* healings given back (returnHealingDeposit): the income of the clinic's healing line goes back on the day of the return, as in the ledger (4101) */
   hr.results.forEach(l => { const a = Number(l.cr) || 0; pat(l.party, l.pname).rev -= a; one('کلینیک').rev -= a; });
@@ -81,7 +92,7 @@ async function getProfitReport(db, req) {
   const names = Object.keys(P).filter(k => k.startsWith('p:') && !P[k].name).map(k => k.slice(2));
   for (let i = 0; i < names.length; i += 300) { const part = names.slice(i, i + 300); const r = await db.prepare(`SELECT id, name FROM plans WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all(); r.results.forEach(o => { if (P['p:' + o.id]) P['p:' + o.id].name = o.name; }); }
   const rows = Object.values(P).filter(x => x.name || x.rev || x.disc || x.parts || x.fees || x.imp || x.lab /* not a deleted file whose stock is back */).map(x => Object.assign(x, { docs: Object.keys(x.docs).join('، '), profit: x.rev - x.disc + x.parts - x.fees - x.imp - x.lab }));
-  return { ok: true, from, to, rows: rows.sort((a, b) => b.profit - a.profit), docs: Object.values(D).map(d => Object.assign(d, { pats: d.pats.size, share: d.rev - d.fees })).sort((a, b) => b.rev - a.rev) };
+  return { ok: true, from, to, rows: rows.sort((a, b) => b.profit - a.profit), docs: Object.values(D).map(d => Object.assign(d, { pats: d.pats.size, share: d.rev - d.disc - d.fees })).sort((a, b) => b.rev - a.rev) };
 }
 async function runBudgetOp(db, req) {
   if (req.op === 'save') { const ops = (Array.isArray(req.rows) ? req.rows : []).slice(0, 2000).map(r => parseNonNegativeAmount(r.amount) ? db.prepare('INSERT OR REPLACE INTO fin_budget (month,acc,amount) VALUES (?,?,?)').bind(trimToLength(r.month, 10), trimToLength(r.acc, 10), parseNonNegativeAmount(r.amount)) : db.prepare('DELETE FROM fin_budget WHERE month=? AND acc=?').bind(trimToLength(r.month, 10), trimToLength(r.acc, 10)));

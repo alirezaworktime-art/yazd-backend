@@ -62,8 +62,10 @@ async function loadInvoicesInRange(db, q) {
 }
 MANAGEMENT_REPORTS.svcrev = async (db, q) => {
   const S = {}, D = {};
-  (await loadInvoicesInRange(db, q)).forEach(x => (parseJsonOr(x.lines, []) || []).forEach(l => { const amt = Number(l.amt) || 0, fee = Number(l.feeNet != null ? l.feeNet : l.fee) || 0;
-    addToGroupTotals(S, l.name || l.svc || 'نامشخص', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); addToGroupTotals(D, (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8: a clinic-income line is its doctor's */, { qty: Number(l.qty) || 0, amt, fee, n: 1 }); }));
+  /* «dd» = the part of the doctor's share that went to the patient as a discount (fee − feeNet): nobody's income, so the clinic's share «cl» is the
+     amount less the share the doctor gets and less that discount (before the clinic's own discount, which is on the whole invoice) */
+  (await loadInvoicesInRange(db, q)).forEach(x => (parseJsonOr(x.lines, []) || []).forEach(l => { const amt = Number(l.amt) || 0, fee = Number(l.feeNet != null ? l.feeNet : l.fee) || 0, dd = Math.max(0, (Number(l.fee) || 0) - fee), g = { qty: Number(l.qty) || 0, amt, fee, dd, cl: amt - fee - dd, n: 1 };
+    addToGroupTotals(S, l.name || l.svc || 'نامشخص', g); addToGroupTotals(D, (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8: a clinic-income line is its doctor's */, g); }));
   return { rows: Object.values(S), byDoc: Object.values(D) };
 };
 MANAGEMENT_REPORTS.disc = async (db, q) => {
