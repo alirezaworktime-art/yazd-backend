@@ -92,9 +92,10 @@ async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed) {
   return head + (why ? ' ' + why : '') + (diff ? '؛ ' + num(Math.abs(diff)) + net + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
 /* the money of an order is on the order's account: when the account of an order changes, its open manual rows (extra work, return cost) that were on the
-   previous account go with it, amounts unchanged. A manual row in an issued invoice stays there, and a manual row written to a third account is not
-   touched. The text says what moved and what stayed */
-async function moveOpenManualLabRows(db, lid, from, to) {
+   previous account go with it, to the account the order's own row is billed to, amounts unchanged. A manual row in an issued invoice stays there, and a
+   manual row written to a third account is not touched. The text says what moved and what stayed */
+async function moveOpenManualLabRows(db, l, d, from) {
+  const lid = l.id, to = await findLabOrderAccount(db, l, d, await getLabSettings(db), await listLabAccounts(db));
   if (!from || !to || from === to) return '';
   const R = (await db.prepare(`SELECT total, fac FROM lab_inv WHERE lab=? AND acct=? AND st<>'void' AND kind='manual'`).bind(lid, from).all()).results, open = R.filter(r => !r.fac), kept = R.filter(r => r.fac);
   const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '';

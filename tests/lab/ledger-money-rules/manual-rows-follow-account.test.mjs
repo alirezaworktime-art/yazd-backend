@@ -29,6 +29,11 @@ try {
   ok(W.some(x => x[0] === 'manual' && x[1] === 'B' && x[2] === 500000) && W.some(x => x[0] === 'order' && x[1] === 'B'), 'the open return cost and the order row are on account B', W);
   ok(W.some(x => x[0] === 'manual' && x[1] === 'C' && x[2] === 150000), 'the manual row written to a third account is not touched', W);
   ok(/فاکتور صادرشده‌ی طرف حساب قبلی/.test(r.warn || '') && (r.warn || '').includes('۴۰۰٬۰۰۰') && (r.warn || '').includes('۵۰۰٬۰۰۰'), 'the answer names what stayed (400,000) and what moved (500,000)', r.warn);
+  // the account of the order is taken away: the order is then billed to the account found by its doctor's name, and the manual rows go there with the order's row
+  const D = (await M5('acctSave', { x: { name: 'مرکز د', kind: 'clinic', plist: h.sql(`select plist from lab_acct where id='${B}'`)[0].plist } })).id;
+  lid = await order(A, 'مرکز الف', T3, w1); await M5('inv', { lid }); await M5('madd', { lid, p: 400000, q: 1, note: 'اضافه کار', sendId: uuid() }); await as('sup', 'lab5', { op: 'edit', lid, x: { doc: 'مرکز د' } });
+  r = await as('sup', 'lab5', { op: 'edit', lid, x: { acct: '' } }); W = rows(lid).map(x => [x.kind || 'order', x.acct === D ? 'D' : x.acct === A ? 'A' : '?', x.total]);
+  ok(r.ok === true && W.length === 2 && W.every(x => x[1] === 'D') && /۱ ردیف دستی/.test(r.warn || ''), 'account taken away: the order row and its manual row are both on the account found for the order', [r.warn, W]);
   // an edit that does not change the account moves nothing
   lid = await withExtras(); r = await as('sup', 'lab5', { op: 'edit', lid, x: { note: 'یادداشت آزمون' } }); ok(r.ok === true && !r.warn && where(lid).every(x => x[1] === 'A'), 'an edit without an account change moves nothing', [r, where(lid)]);
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
