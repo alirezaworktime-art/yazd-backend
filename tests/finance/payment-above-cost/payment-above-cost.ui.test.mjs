@@ -13,7 +13,7 @@ const inside = (p, sel) => p.evaluate(sel => { const b = document.querySelector(
 const shot = (p, s, n) => process.env.OUT ? p.locator(s).first().screenshot({ path: process.env.OUT + '/' + n + '.png' }) : null;
 const bal = async id => (await h.must('staff', 'get', { id })).bal, fa = n => Number(n).toLocaleString('fa-IR');
 try {
-  for (const w of [1366, 390]) { const name = 'بیمار اضافه ' + w, id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const b0 = await bal(id), T = b0.total;
+  for (const w of [1366, 390]) { const name = 'بیمار اضافه ' + w, id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const b0 = await bal(id), T = b0.total, box = async () => Number((await h.must('accountant', 'cashDay', { day: h.today() })).expected) || 0, box0 = await box();
     const p = await login('staff', w); await p.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(1800);
     await p.click('[data-pl11pt="b"]'); await W(400); while (await p.locator('#pcSheet [data-m12x]').count()) { await p.locator('#pcSheet [data-m12x]').first().click(); await W(100) }
     const over = () => p.evaluate(() => (document.getElementById('pcOver') || {}).textContent || '');
@@ -22,6 +22,7 @@ try {
     await p.locator('#pcOver').scrollIntoViewIfNeeded().catch(() => { }); await shot(p, '#pcSheet', 'over-' + w); ok(await inside(p, '#pcSheet'), w + ' the sheet fits');
     await p.click('[data-pcpos="cash"]'); await p.click('#pcSave'); await W(500); s = await p.evaluate(() => (document.getElementById('pcMsg') || {}).textContent || ''); ok(s.includes(fa(10 * M)) && /بستانکاری بیمار است/.test(s), w + ' and after the save', s); await W(2000);
     const b = await bal(id), pays = h.sql(`select sum(amount) a from pays where plan='${id}' and st<>'del'`)[0].a; ok(pays === T + 10 * M && b.total === T && b.credit === 10 * M && Math.max(0, b.rest) === 0, w + ' the cost is the same, the surplus is credit', [T, pays, b]);
+    const box1 = await box(); ok(box1 - box0 === T + 10 * M, w + ' the cash box holds the whole amount received', [box0, box1]);
     const R = await h.must('manager', 'accReport', { from: h.today(), to: h.today() }), c = (R.cred || []).find(x => x.id === id || x.name === name); ok(c && c.credit === 10 * M && !(R.debt || []).some(x => x.name === name), w + ' the debt report lists the credit', [c]);
     await p.context().close();
     const q = await login('accountant', w); await q.evaluate(id => openFile(id, '', 'pay'), id); await W(2500); if (await q.locator('[data-ux6pay="open"]').count()) await q.click('[data-ux6pay="open"]'); await W(500);
