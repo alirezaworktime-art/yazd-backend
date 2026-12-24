@@ -63,7 +63,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (Object.keys(fd).length) ns.fixd = fd;
     if (moved) ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved);
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
-    const had = new Set(((bs && bs.fixl) || []).map(J)), since = (cs.fixl || []).filter(f => f.n !== n && !had.has(J(f)));
+    const had = new Set(((bs && bs.fixl) || []).map(J)), since = (cs.fixl || []).filter(f => f.n < n /* not of this session, nor of a later one removed since */ && !had.has(J(f)));
     if (ns.prs !== undefined) ns.prs = Math.max(0, since.reduce((t, f) => t + (Number(f.p) || 0), Number(ns.prs) || 0));
     /* an earlier session corrected, or the cost counted again at a settlement, since this save (corrected: how many times; an edit of this session after it keeps the
        number in the picture): what that moved is not exact without this session (amountOfSessionsLeft) */
@@ -72,6 +72,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (D && corrected) { const o = await getRow(db, id), r = amountOfSessionsLeft(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, cs, [cs.planned, (bs || {}).planned], { actual: Number(ns.actual) || 0, prs: ns.prs }, corrected, recount, req);
       if (r.error) return { ok: false, error: r.error }; ns.actual = r.actual; if (r.prs !== undefined) ns.prs = r.prs; moved = r.actual - (Number(bs && bs.actual) || 0); }
     if (ns.prs !== undefined) ns.prs = Math.min(ns.actual, ns.prs);
+    if (D && ns.fixl) { ns.fixl = ns.fixl.filter(f => f.n < n); if (!ns.fixl.length) delete ns.fixl; } /* the corrections of a removed session go with it */
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
   const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;

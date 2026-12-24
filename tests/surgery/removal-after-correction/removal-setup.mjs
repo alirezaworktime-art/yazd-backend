@@ -1,4 +1,4 @@
-// removal-setup.mjs: the browser, a plan of 3 implants and crowns, its surgery sessions, corrections and removals, for the two removal tests of this folder
+// removal-setup.mjs: the browser, a plan of 3 implants and crowns, its surgery sessions, corrections and removals, for the tests of this folder
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); const PE = [], st = { bad: 0 };
@@ -32,4 +32,6 @@ const amt = async (p, id) => { const a = await p.evaluate(async id => { const j 
 const same = (g, w) => g.sessions.length === 1 && g.actual === w.net && (g.prs || 0) === Math.min(w.prs, w.net) && (!g.finished || g.diff === g.actual - g.planned);
 const two = async (nm, m, gd, pc, ps) => { const x = await mk(nm, m, GD(...gd), pc), id = x.id; await amt(pc, id); await book(id, nm, x.t); await session(ps, id, 1, ['UR6'], false); await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, ['UR5', 'LR6'], true); return id };
 const end = async () => { await br.close(); h.stop(); console.log(st.bad ? 'FAILED ' + st.bad : 'ALL OK'); process.exit(st.bad ? 1 : 0) };
-export { A, h, W, PE, st, ok, login, row, sg, page, share, place, save, session, fix, drop, same, two, end };
+/* the same with a session for each tooth */
+const three = async (nm, m, gd, pc, ps) => { const x = await mk(nm, m, GD(...gd), pc), id = x.id; await amt(pc, id); await book(id, nm, x.t); for (const [i, k] of ['UR6', 'UR5', 'LR6'].entries()) { if (i) await h.must('staff', 'toSurgery', { id }); await session(ps, id, i + 1, [k], false) } return id };
+export { A, h, W, PE, st, ok, login, row, sg, setData, mk, GD, amt, book, page, share, place, save, session, fix, drop, same, two, three, end };
