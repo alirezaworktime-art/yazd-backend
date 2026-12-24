@@ -9,9 +9,9 @@ async function getPayroll(db, req) {
   const hrs = {}, days = {}; at.results.forEach(a => { if (!a.outAt) return; hrs[a.uid] = (hrs[a.uid] || 0) + Math.max(0, (Date.parse(a.outAt) - Date.parse(a.inAt)) / 36e5); (days[a.uid] = days[a.uid] || new Set()).add(a.day); });
   const adv = await db.prepare(`SELECT party, SUM(dr-cr) b FROM fin_line WHERE live=1 AND acc='1107' GROUP BY party`).all(), A = {}; adv.results.forEach(r => A[r.party] = r.b);
   const saved = {}; pr.results.forEach(p => saved[p.emp] = p);
-  const rows = em.results.map(e => { const s = saved[e.id], d = s ? parseJsonOr(s.data, {}) : {}, h = Math.round((hrs[e.uid] || 0) * 10) / 10;
+  const rows = em.results.map(e => { const s = saved[e.id], d = s ? parseJsonOr(s.data, {}) : {}, w = hrs[e.uid] || 0, h = Math.round(w * 100) / 100; /* overtime is counted from the minutes, not from a rounded number of hours */
     const r = { emp: e.id, name: e.name, uid: e.uid, st: s ? s.st : 'new', doc: s ? s.doc : '', hours: h, days: days[e.uid] ? days[e.uid].size : 0, base: d.base ?? e.base, allow: d.allow ?? e.allow, hourly: e.hourly,
-      otH: d.otH ?? Math.max(0, Math.round((h - (set.stdHours || 176)) * 100) / 100 /* 190.3 − 176.25 = 14.05 hours */), bonus: d.bonus ?? 0, advance: d.advance ?? Math.max(0, A['s:' + e.id] || 0), other: d.other ?? 0, insured: e.insured, note: d.note || '' };
+      otH: d.otH ?? Math.max(0, Math.round((w - (set.stdHours || 176)) * 100) / 100 /* 190:15 − 176.5 = 13.75 hours */), bonus: d.bonus ?? 0, advance: d.advance ?? Math.max(0, A['s:' + e.id] || 0), other: d.other ?? 0, insured: e.insured, note: d.note || '' };
     return calculatePayslip(r, set); });
   return { ok: true, month, rows, set };
 }
