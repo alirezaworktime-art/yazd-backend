@@ -67,6 +67,12 @@ function getPlannedImplants(d) {
   let n = teeth.length; ['aox', 'ovd'].forEach(id => { listChosenTeeth((s[id] || {}).sel).filter(k => !TOOTH_KEY_PATTERN.test(k) && k.includes(':')).forEach(k => { n += parseInt(k.split(':')[1], 10) || 0; }); });
   return { n, teeth, sp, g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(d && d.brand) ? d.brand : '' };
 }
+/* the teeth with an implant in the paper sessions of a file up to a day: the plan of a paper file is the treatment written in it (owner, 2026-12-24). A tooth
+   counts once, also when it was implanted again; sessions of a later plan on the file are not paper sessions, so nothing is counted twice */
+function listPaperImplantTeeth(sg, to) {
+  const T = new Set(); ((sg && sg.sessions) || []).forEach(s => { if (s && s.arc && (!to || tehranDay(getSurgerySessionTime(s)) <= to)) Object.keys(s.imp || {}).forEach(k => T.add(k.replace(/b+$/, ''))); });
+  return [...T];
+}
 async function loadPlansByIds(db, ids, cols) {
   const out = {}; ids = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT ${cols} FROM plans WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all()).results.forEach(o => { out[o.id] = o; }); }

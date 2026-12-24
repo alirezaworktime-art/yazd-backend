@@ -7,6 +7,7 @@
 - Reports: a cleared cheque counts in the receipts and profit reports (finance page, management reports, accountant's summary, dashboard) on the day it was cleared; waiting and bounced cheques stay on their due day.
 - Cartables: the mark «مغایرت» is sent for every patient with such a cheque, not the first 80 (read together, kept per queue version).
 - Laboratory: an order moved to an account that has no price for its work keeps its amount, with a warning (before, the amount became zero).
+- - Reports: paper files count in the performance report (for their doctor, on the day of the treatment) and as planned implants in planned / used and the approval report; a new plan confirmed on the file later counts once, on its own day.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 

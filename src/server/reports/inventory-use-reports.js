@@ -91,13 +91,13 @@ INVENTORY_REPORTS.pva = async (db, C, q) => {
   SS.forEach(r => { SG[r.plan.id] = r.sg.sessions || []; const x = BY[r.plan.id] || (BY[r.plan.id] = { plan: r.plan, sg: r.sg, day: r.day, doc: r.s.by || '' }); if (r.day >= x.day) { x.day = r.day; x.doc = r.s.by || x.doc; } });
   const ids = Object.keys(BY), U = {};
   for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type IN ('use','ret') AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
-  const rows = ids.map(id => { const x = BY[id], d = parseJsonOr(x.plan.data, {}) || {}, pl = getPlannedImplants(d), /* give-backs netted (matchReturnsToUses), also one after the period: a fixture that was corrected away is not «used»; the one a correction took is on the day of the session it names */
+  const rows = ids.map(id => { const x = BY[id], d = parseJsonOr(x.plan.data, {}) || {}, pl = getPlannedImplants(d), paper = listPaperImplantTeeth(x.sg, q.to).length, isPaper = u => !u.fx && String(u.m.note || '').startsWith('پرونده‌ی کاغذی') /* a fixture of the paper treatment: neither the brand nor the size of a later plan is its plan */, /* give-backs netted (matchReturnsToUses), also one after the period: a fixture that was corrected away is not «used»; the one a correction took is on the day of the session it names */
       fx = matchReturnsToUses((U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ref => SG[ref] || null)
         .filter(u => { const s = u.fx ? SG[id][u.fx - 1] : null; return (s ? tehranDay(getSurgerySessionTime(s)) : u.m.day) <= q.to; }), un = fx.reduce((a, u) => a + u.n, 0);
-    const ug = [...new Set(fx.map(u => C.G[normalizeText(C.I[u.m.item].b)] || ''))].filter(Boolean), mis = [];
-    if (pl.n !== un) mis.push('count'); if (pl.g && ug.some(g => g !== pl.g)) mis.push('brand');
-    fx.forEach(u => { const t = u.tooth, sp = pl.sp[t], i = C.I[u.m.item]; if (sp && sp.d && sp.l && i && (normalizeSize(sp.d) !== normalizeSize(i.d) || normalizeSize(sp.l) !== normalizeSize(i.l))) mis.push('size:' + t); });
-    return { ref: id, name: x.plan.name || '', day: x.day, doc: x.doc, pn: pl.n, pg: pl.g, un, ug, items: fx.flatMap(u => Array(u.n).fill(u.m.item)), mis: [...new Set(mis)] }; }).filter(r => !q.F.doc || r.doc === q.F.doc);
+    const groups = L => [...new Set(L.map(u => C.G[normalizeText(C.I[u.m.item].b)] || ''))].filter(Boolean), ug = groups(fx), mis = [], pn = pl.n + paper;
+    if (pn !== un) mis.push('count'); if (pl.g && groups(fx.filter(u => !isPaper(u))).some(g => g !== pl.g)) mis.push('brand');
+    fx.forEach(u => { if (isPaper(u)) return; const t = u.tooth, sp = pl.sp[t], i = C.I[u.m.item]; if (sp && sp.d && sp.l && i && (normalizeSize(sp.d) !== normalizeSize(i.d) || normalizeSize(sp.l) !== normalizeSize(i.l))) mis.push('size:' + t); });
+    return { ref: id, name: x.plan.name || '', day: x.day, doc: x.doc, pn, pg: pl.g || (paper && ug.length === 1 ? ug[0] : ''), paper: paper ? 1 : 0, un, ug, items: fx.flatMap(u => Array(u.n).fill(u.m.item)), mis: [...new Set(mis)] }; }).filter(r => !q.F.doc || r.doc === q.F.doc);
   return { rows };
 };
 async function calculateInventoryKpis(db, C, from, to, F) {

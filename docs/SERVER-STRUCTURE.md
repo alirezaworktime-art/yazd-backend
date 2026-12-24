@@ -15,7 +15,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `lab/` | 29 | 232.3 KB |
 | `plans/` | 22 | 160.0 KB |
 | `prosthesis/` | 14 | 122.3 KB |
-| `reports/` | 15 | 137.5 KB |
+| `reports/` | 15 | 138.9 KB |
 | `surgery/` | 18 | 152.9 KB |
 
 ## appointments
@@ -264,16 +264,16 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 30 | `manager-dashboard.js` | 6.0 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
-| 41 | `inventory-report-base.js` | 10.7 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
+| 41 | `inventory-report-base.js` | 11.2 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
 | 42 | `inventory-stock-reports.js` | 11.2 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
 | 43 | `inventory-purchase-reports.js` | 13.0 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
-| 44 | `inventory-use-reports.js` | 17.2 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
-| 45 | `management-reports.js` | 6.3 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
+| 44 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
+| 45 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 46 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
 | 47 | `money-reports.js` | 8.5 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
 | 48 | `treatment-and-quality.js` | 5.6 KB | management reports: implants, failures, prosthesis times and cases, lab, repairs |
 | 49 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
-| 99 | `staff-performance.js` | 2.8 KB | what each person did in a period: plans, payments, appointments, tasks |
+| 99 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
 | 177 | `finance-period-reports.js` | 10.9 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 179 | `finance-report-operations.js` | 4.6 KB | the finance report action of the manager and the accountant, with the implants used in the period |
 | 187 | `doctor-services-report.js` | 21.9 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
