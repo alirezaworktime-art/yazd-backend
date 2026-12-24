@@ -5,14 +5,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | feature | files | size |
 |---|---|---|
-| `appointments/` | 9 | 69.2 KB |
+| `appointments/` | 9 | 70.2 KB |
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.6 KB |
-| `finance/` | 69 | 633.0 KB |
+| `finance/` | 69 | 637.7 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
-| `lab/` | 29 | 232.3 KB |
+| `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 160.0 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 139.8 KB |
@@ -22,9 +22,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 13 | `appointment-save-and-list.js` | 9.1 KB | appointments: saving one appointment and listing them |
+| 13 | `appointment-save-and-list.js` | 8.7 KB | appointments: saving one appointment and listing them |
 | 19 | `patient-tasks.js` | 2.0 KB | tasks of a patient: making one, closing several, keeping the mobile number in step |
-| 27 | `appointment-state-change.js` | 15.7 KB | an appointment becomes set, done, cancelled or missed, with everything that follows from it |
+| 27 | `appointment-state-change.js` | 17.1 KB | an appointment becomes set, done, cancelled or missed, with everything that follows from it |
 | 63 | `send-to-doctor-by-purpose.js` | 6.2 KB | reception sends a patient to a doctor for a purpose (plan, surgery, prosthesis visit) today |
 | 64 | `reception-booking-modes.js` | 3.0 KB | the referral of a booked appointment to the doctor, and which appointments the surgeon sees |
 | 88 | `prosthesis-patients-without-appointment.js` | 5.3 KB | prosthesis patients who have neither an appointment nor a task |
@@ -118,8 +118,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 119 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 120 | `service-doctor-and-price.js` | 2.4 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 121 | `one-line-per-tooth.js` | 9.1 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
-| 122 | `closed-period-session-warning.js` | 4.1 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
-| 123 | `session-correction-books.js` | 9.6 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
+| 122 | `closed-period-session-warning.js` | 4.2 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
+| 123 | `session-correction-books.js` | 13.9 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 124 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
 | 125 | `invoice-save.js` | 36.2 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 126 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
@@ -127,8 +127,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 128 | `reimplant-half-tariff.js` | 9.3 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 129 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 130 | `finance-reports.js` | 14.1 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
-| 131 | `payroll.js` | 5.4 KB | payroll: the list of a month, one payslip, saving it |
-| 132 | `excel-sabt-reports.js` | 13.6 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
+| 131 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
+| 132 | `excel-sabt-reports.js` | 13.7 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 133 | `accounting-panel-actions.js` | 5.3 KB | the actions of the accounting panel and which role may call each |
 | 134 | `typed-day-works.js` | 3.2 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 135 | `automatic-invoice.js` | 64.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
@@ -203,7 +203,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 73 | `lab-request-routing.js` | 10.5 KB | where each request of the lab cartable goes, and what a plain lab employee may call |
 | 74 | `order-edit-and-parts.js` | 9.0 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
 | 75 | `lab-order-lists.js` | 14.3 KB | the lists of lab orders: the page's orders, one order, the office list and its filters |
-| 76 | `lab-ledger-and-invoices.js` | 14.4 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
+| 76 | `lab-ledger-and-invoices.js` | 14.7 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
 | 77 | `orders-and-invoices-operations.js` | 23.9 KB | operations of the lab office on orders, ledger rows and invoices |
 | 167 | `work-order-sheet.js` | 1.9 KB | the work-order sheet of the lab: «ایمپلنت» (one option) and «روکش ایمپلنت» type + material are required fields |
 | 168 | `department-change.js` | 3.7 KB | moving an accepted / waiting step of a lab order to another department |

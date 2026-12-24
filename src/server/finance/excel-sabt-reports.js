@@ -44,6 +44,7 @@ async function getExcelDayForm(db, req, role) {
   await initDayWorkTable(db); await initInvoiceLinkColumns(db);
   const plan = trimToLength(req.id, 60), day = isDay(req.day) ? req.day : tehranDay();
   const o = await getRow(db, plan); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  if (role === 'accountant') await bringDifferencesIntoDay(db, plan, day); /* the invoice his form is made from */
   const file = role === 'manager' ? (((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : await ensureFileNumber(db, o), d = parseJsonOr(o.data, {}) || {}, h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {};
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', partyOfPlan(o.id), day).first();
   const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND cr IS NULL ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parseJsonOr(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; });

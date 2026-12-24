@@ -7,10 +7,10 @@
 - Reports: a cleared cheque counts in the receipts and profit reports (finance page, management reports, accountant's summary, dashboard) on the day it was cleared; waiting and bounced cheques stay on their due day.
 - Cartables: the mark «مغایرت» is sent for every patient with such a cheque, not the first 80 (read together, kept per queue version).
 - Laboratory: an order moved to an account that has no price for its work keeps its amount, with a warning (before, the amount became zero), also when its work is changed there; the note goes when the order has a price again.
-- - Reports: paper files count in the performance report (for their doctor, on the day of the treatment) and as planned implants in planned / used and the approval report; a new plan confirmed on the file later counts once, on its own day.
-- - Accounting: «سایر خدمات» of a session corrected while they are on the accountant's own invoice: the invoice stays, it carries a lasting warning with the old and the new amount, and the answer of the correction names it. The new amount typed on that invoice is saved as typed.
-- - Accounting: a surgery session corrected on a day of a closed period: the invoice and the entries of that day stay, the difference (doctor shares and discounts too) is posted as an invoice and voucher of today, each time only what changed since; it comes together again when the period is opened and the day is built again. What the accountant's own invoice holds, and books closed up to today, are still only told.
-- - Test: raising the stock of a consigned item by hand does not change the consignment debt.
+- Reports: paper files count in the performance report (for their doctor, on the day of the treatment) and as planned implants in planned / used and the approval report; a new plan confirmed on the file later counts once, on its own day.
+- Accounting: «سایر خدمات» of a session corrected while they are on the accountant's own invoice: the invoice stays, it carries a lasting warning with the old and the new amount, and the answer of the correction names it. The new amount typed on that invoice is saved as typed.
+- Accounting: a surgery session corrected on a day of a closed period: the invoice and the entries of that day stay, the difference (doctor shares and discounts too) is posted as an invoice and voucher of today, each time only what changed since; it comes together again when the period is opened and the day is built again. What the accountant's own invoice holds is still only told. A difference that could not be posted (books closed up to today, or a correction made with an earlier version) comes with the next correction. A form of the accountant for a day opened again is made after the differences came into its invoice; an older form is refused.
+- Test: raising the stock of a consigned item by hand does not change the consignment debt.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
