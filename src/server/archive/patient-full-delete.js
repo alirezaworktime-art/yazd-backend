@@ -110,7 +110,9 @@ async function runFullDeleteOp(db, req, role) {
     const rl = renum.filter(x => x.t === 'labs').map(x => x.id), up = [];
     for (const lid of rl) for (const tb of ['lab_ret', 'lab_ev']) if (T[tb] && T[tb].includes('no') && T[tb].includes('lab')) up.push(db.prepare(`UPDATE ${tb} SET no=(SELECT no FROM labs WHERE id=?) WHERE lab=?`).bind(lid, lid));
     if (up.length) await db.batch(up);
-    return { ok: true, id: t.plan, name: t.name || '', skipped, renum }; }
+    /* owner, 2026-12-24: a credit transfer between two deleted files counts in exactly one of them */
+    let trf = []; try { trf = await settleTransfersOfRestoredFile(db, t.plan, by, role); } catch (e) { console.error('restored transfers', e && e.message); trf = ['انتقال‌های بستانکاری این پرونده بررسی نشد؛ بخش پرداخت‌های آن را بررسی کنید.']; }
+    return Object.assign({ ok: true, id: t.plan, name: t.name || '', skipped, renum }, trf.length ? { trf } : {}); }
   return { ok: false, error: 'عملیات نامعتبر.' };
 }
 
