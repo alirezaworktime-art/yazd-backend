@@ -84,6 +84,16 @@ async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed) {
   return 'ردیف ' + (p.label ? '«' + p.label + '» ' : '') + 'این سفارش در فاکتور صادرشده‌ی شماره‌ی ' + formatPersianNumber(fac ? fac.no : 0) + ' است و عوض نشد (' + formatPersianNumber(ex.total) + ').' + (why ? ' ' + why : '')
     + (diff ? '؛ ' + formatPersianNumber(Math.abs(diff)) + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
+/* the money of an order is on the order's account: when the account of an order changes, its open manual rows (extra work, return cost) that were on the
+   previous account go with it, amounts unchanged. A manual row in an issued invoice stays there, and a manual row written to a third account is not
+   touched. The text says what moved and what stayed */
+async function moveOpenManualLabRows(db, lid, from, to) {
+  if (!from || !to || from === to) return '';
+  const R = (await db.prepare(`SELECT total, fac FROM lab_inv WHERE lab=? AND acct=? AND st<>'void' AND kind='manual'`).bind(lid, from).all()).results, open = R.filter(r => !r.fac), kept = R.filter(r => r.fac);
+  const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '';
+  if (open.length) await db.prepare(`UPDATE lab_inv SET acct=?, upd=? WHERE lab=? AND acct=? AND st<>'void' AND kind='manual' AND fac IS NULL`).bind(to, nowIso(), lid, from).run();
+  return [say(open, 'هم به طرف حساب تازه رفت.'), say(kept, 'در فاکتور صادرشده‌ی طرف حساب قبلی است و همان‌جا ماند.')].filter(Boolean).join(' ');
+}
 const LAB_LEDGER_ROW_SQL = `SELECT i.*, l.no AS lno, l.name AS lname, l.data AS ldata, l.created AS lcreated, l.due AS ldue, l.st AS lst, (SELECT MAX(done_at) FROM lab_step s WHERE s.lab=i.lab) AS last_at FROM lab_inv i LEFT JOIN labs l ON l.id=i.lab`;
 const toLabLedgerRow = r => { const d = parseJsonOr(r.ldata, {}) || {}, ln = parseJsonOr(r.lines, []) || [], pt = (d.parts || []).find(p => p.p === r.part);
   return { id: r.id, no: r.no, day: r.day, lab: r.lab, lno: r.lno, lname: r.lname || '', doc: d.doc || '', file: d.file || '', box: d.box || '', shade: d.shade || '', wt: pt ? pt.wt + ' — ' + pt.label : (d.wt || ''), teeth: pt ? pt.teeth : (d.teeth || []), pon: d.pon || [], part: r.part || '', kind: r.kind || '',
