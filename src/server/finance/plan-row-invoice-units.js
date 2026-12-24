@@ -67,3 +67,14 @@ function addPlanRowLines(d, ses, o) { const { add, payee, surgeon, kbOf, wpOf, s
     if (u.sedation) { const named = typeof ses.sa === 'string' && ses.sa ? payee(ses.sa) : null, w = named || splitUnitsByDoctor(ses2, u.sec, 1, surgeon, payee)[0][0]; add(u.svc, 1, w, u.why, sk, named ? ses.sa : wpOf(w), u.price); sedation = true; continue; }
     splitUnitsByDoctor(ses2, u.sec, u.qty, surgeon, payee, u.w8).forEach(([w, q]) => add(u.svc, q, w, u.why, u.tmp ? buildTemporaryWorkKey(sk, kbOf(w)) : kbOf(w), wpOf(w), u.price)); }
   return sedation; }
+
+/* ---------- impacted teeth, as the page counts and prices them (itemCost of «جراحی دندان نهفته») ----------
+   A canine quadrant is charged for each tooth marked in it (cn:<quadrant><tooth>; none marked: one), a wisdom quadrant for one; a quadrant with its
+   own tariff in the plan (ip['c@UR']) is charged at it, the others at the tariff of the kind. → the works of a session, [{ part, keys, price, marks }]:
+   part = the kind's part of the work key («.kc» / «.kw», as before); a quadrant with its own tariff is a work of its own («.kcur»); keys = one per
+   unit; marks = who did each (a tooth without a mark follows its quadrant's); price '' = the kind's tariff (the caller's plan tariff lookup). */
+function listImpactedWorks(d, ses) { const ip = (((d && d.s) || {}).surg || {}).ip || {}, x = ((ses && ses.s) || {}).surg || {}, I = listSelectedKeys(x.isel), st = ((ses && ses.st) || {}).surg || {}, W = new Map();
+  for (const kd of ['c', 'w']) for (const k of I.filter(z => z.startsWith(kd + ':'))) { const q = k.slice(kd.length + 1), T = kd === 'c' ? I.filter(z => z.startsWith('cn:' + q)) : [], keys = T.length ? T : [k], v = ip[kd + '@' + q], own = v !== undefined && v !== null && String(v).trim() !== '';
+    const part = '.k' + kd + (own ? q.toLowerCase() : ''), w = W.get(part) || { kd, part, keys: [], price: own ? parseTariffAmount(v) : '', marks: {} }; W.set(part, w);
+    keys.forEach(z => { w.keys.push(z); const m = st[z] || st[k]; if (m) w.marks[z] = m; }); }
+  return [...W.values()]; }
