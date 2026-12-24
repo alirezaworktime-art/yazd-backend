@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Cash discount on the surgery part (`m52SurgDisc`) follows the work done. Given before the end of the surgery: the percent of the work done, never more than was given. Given afterwards: counted again when a session is edited, corrected, removed or recorded again, its counts or a re-implant tariff change, the surgery is stopped or continued, or the cost is counted again at the settlement. File, invoices, ledger, balance and debtors agree; doctor shares and forgiven money stay.
+- An invoice of a closed accounting period stays; the difference of the discount is posted today (voucher `cdd`), once. Closed through today, or an invoice made by hand: the person is told.
+- «امروز جراحی نشد» after a session was corrected while the patient waited for the surgeon: the cost difference and the settlement follow that correction.
+- A discount recorded before keeps its amount until a session of its file changes. Tests: 290 files.
+
 ## 2.3.2 — 2026-12-24 — three corrections of amounts
 
 - Cash discount after the surgery day (`m52SurgDisc`): refused, with the reason, when the plan's own cash discount is already on the surgery part (100% cash with a discount percent), whatever the prosthesis terms are. A file that has it on still shows it and can take it off.

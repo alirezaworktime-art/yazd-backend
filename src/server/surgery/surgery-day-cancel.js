@@ -8,8 +8,11 @@ async function cancelSurgeryToday(db, req, role) {
   const sg = parseJsonOr(o.surg, null) || {}, back = sg.fx7back && typeof sg.fx7back === 'object' ? sg.fx7back : null, n = (sg.sessions || []).length || Number(o.surgN) || 0;
   const to = !n ? 'done' : back ? (back.q === 'surgdone' || back.q === 'surgpart' ? back.q : (back.fin ? 'surgdone' : 'surgpart')) : (sg.finishedAt ? 'surgdone' : 'surgpart');
   delete sg.fx7back; if (to === 'surgdone') sg.finished = true; else if (to === 'surgpart') sg.finished = false;
-  const now = nowIso(), td = tehranDay(), who = trimToLength((req._user && req._user.name) || req.by, 60), ops = [];
-  ops.push(db.prepare("UPDATE plans SET queue=?, surg=?, surgAt=CASE WHEN ?='done' THEN '' ELSE surgAt END WHERE id=? AND queue='surgery'").bind(to, JSON.stringify(sg), to, o.id));
+  /* a session corrected while the patient waited for the surgeon: the difference and the cash discount of the finished surgery follow it now */
+  const by = trimToLength((req._user && req._user.name) || req.by, 60), fixed = to === 'surgdone' && back && (Array.isArray(sg.fixl) ? sg.fixl : []).some(f => f && String(f.at) > String(back.at || '')); let settle = o.settle || '', cd = null;
+  if (fixed) { sg.diff = (Number(sg.actual) || 0) - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt); }
+  const now = nowIso(), td = tehranDay(), who = by, ops = cd ? [prepareDiscountRefitEvent(db, o.id, cd, by, role, 'اصلاح جلسه')] : [];
+  ops.push(db.prepare("UPDATE plans SET queue=?, surg=?, settle=?, surgAt=CASE WHEN ?='done' THEN '' ELSE surgAt END WHERE id=? AND queue='surgery'").bind(to, JSON.stringify(sg), settle, to, o.id));
   const apIds = back && Array.isArray(back.ap) ? back.ap.map(String).slice(0, 20) : null, apNote = 'انجام نشد — ' + why;
   const apSet = "UPDATE appts SET st='cancel', note=substr(CASE WHEN COALESCE(note,'')='' THEN ? ELSE note || ' · ' || ? END,1,300) WHERE plan=? AND st='done' AND ";
   if (apIds) { if (apIds.length) ops.push(db.prepare(apSet + 'id IN (' + apIds.map(() => '?').join(',') + ')').bind(apNote, apNote, o.id, ...apIds)); }
@@ -23,5 +26,6 @@ async function cancelSurgeryToday(db, req, role) {
     if (rf && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0").bind(o.id).first())) { ops.push(taskIns(db, o, 'book', td, 'reimp')); title += '؛ نوبت‌دهی کاشت دوباره برگشت'; } }
   ops.push(db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'fx5sc', 'plan', title, trimToLength(why, 500)), bumpQueueVersion(db));
   await db.batch(ops);
+  if (fixed && sg.m52d) await cashDiscountInvoices(db, o.id, by, role);
   return { ok: true, back: to };
 }
