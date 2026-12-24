@@ -43,6 +43,25 @@ async function findLinkedFileMoney(db, id, S) {
     gave.length ? gave.join(' و ') + ' منتقل شده است؛ با حذف این پرونده، این مبلغ در پرداخت‌های آن پرونده می‌ماند ولی دریافتیِ آن از گزارش‌های مالی کم می‌شود و تا این پرونده برگردانده نشود انتقال برنمی‌گردد. اگر انتقال اشتباه بوده، اول آن را برگردانید.' : ''].filter(Boolean);
   return { stop: stop.length ? stop.join(' و ') + ' به این پرونده منتقل شده است. اول «برگرداندن انتقال» را در بخش پرداخت‌ها بزنید، بعد پرونده را حذف کنید. چیزی حذف نشد.' : '',
     warn: told.join(' ') }; }
+/* one cheque shared by two files (a joint payment) has one state. While one of the files was in the trash only the share that was still there followed the cheque
+   (cashed, bounced, waiting again); the restored share, and a restored part of a cheque that a re-split moved (fol), take the state the cheque has now, with a
+   line in the payment history and in the file. The amounts stay as they were */
+async function alignRestoredChequeShares(db, plan, by, role) {
+  const rows = (await db.prepare("SELECT * FROM pays WHERE plan=? AND st<>'del' AND ((kind='chq' AND COALESCE(grp,'')<>'') OR (kind='tr' AND COALESCE(fol,'')<>''))").bind(plan).all()).results || []; if (!rows.length) return;
+  await initPaymentHistory(db); const now = nowIso(), td = tehranDay(), ops = [], SAID = { ok: 'وصول شد', bounce: 'برگشت خورد', wait: 'به انتظار وصول برگشت' };
+  let lock = ''; try { lock = (await readAccountingSettings(db)).lockDay || ''; } catch (e) { }
+  for (const r of rows) {
+    const c = r.kind === 'chq' ? await db.prepare("SELECT st, cday, no FROM pays WHERE grp=? AND kind='chq' AND plan<>? AND st<>'del' LIMIT 1").bind(r.grp, plan).first()
+      : await db.prepare("SELECT st, cday, no FROM pays WHERE kind='chq' AND (grp=? OR id=?) AND plan<>? AND st<>'del' LIMIT 1").bind(r.fol, r.fol, plan).first();
+    if (!c || c.st === r.st || !SAID[c.st]) continue;
+    const why = 'این چک وقتی این پرونده حذف بود ' + SAID[c.st] + '؛ سهم این پرونده با برگرداندن پرونده همان وضعیت را گرفت', a = formatPersianNumber(Math.abs(Number(r.amount) || 0)) + ' تومان';
+    ops.push(r.kind === 'chq' ? db.prepare('UPDATE pays SET st=?, cday=?, upd=? WHERE id=?').bind(c.st, isDay(c.cday) && !(lock && c.cday <= lock) ? c.cday : td, now, r.id) : db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(c.st, now, r.id),
+      preparePaymentHistoryInsert(db, r, c.st, why, by, role, snapshotPayment(r), Object.assign(snapshotPayment(r), { st: c.st })),
+      prepareReceptionMoneyEventInsert(db, plan, by, role, 'سهم ' + a + ' از چک مشترک' + (c.no ? ' شماره ' + c.no : '') + ' ' + SAID[c.st], why));
+    if (c.st === 'bounce' && r.kind === 'chq') { try { await addCollectionTask(db, plan, 'چک برگشتی ' + (Number(r.amount) || 0) + ' تومان' + (r.no ? ' (شماره ' + r.no + ')' : '')); } catch (e) { } }
+  }
+  if (ops.length) { await db.batch(ops.concat(bumpQueueVersion(db))); FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; }
+}
 const getNameInitials = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
 /* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
    closed day / locked period were looked up now and the kind of login is not known */
@@ -110,6 +129,7 @@ async function runFullDeleteOp(db, req, role) {
     if ((S._stock || []).length) ops.push(bumpInventoryVersion(db));
     ops.push(db.prepare('DELETE FROM m33_trash WHERE id=?').bind(tid), db.prepare('UPDATE m33_log SET restAt=?, restBy=? WHERE id=?').bind(nowIso(), by, tid), bumpQueueVersion(db));
     for (let i = 0; i < ops.length; i += 400) await db.batch(ops.slice(i, i + 400));
+    try { await alignRestoredChequeShares(db, t.plan, by, role); } catch (e) { console.error('restored cheque shares', e && e.message); }
     const renum = []; for (const x of nos) { const now = await db.prepare(`SELECT no FROM ${x.t} WHERE id=?`).bind(x.id).first(); if (now && String(now.no) !== String(x.no)) renum.push({ t: x.t, id: x.id, old: x.no, no: now.no }); }
     const rl = renum.filter(x => x.t === 'labs').map(x => x.id), up = [];
     for (const lid of rl) for (const tb of ['lab_ret', 'lab_ev']) if (T[tb] && T[tb].includes('no') && T[tb].includes('lab')) up.push(db.prepare(`UPDATE ${tb} SET no=(SELECT no FROM labs WHERE id=?) WHERE lab=?`).bind(lid, lid));
