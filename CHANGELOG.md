@@ -7,7 +7,8 @@
 - One healing price per file, fixed with its first surgery session and used by sessions, corrections, invoices and returns.
 - Re-implanted teeth: healing and uncovery at half, never more units than were charged.
 - A page opened before this version is asked to refresh when its amounts are without the new counts.
-- Tests: 279 files.
+- Removing the last session after an earlier one was corrected: the prosthesis share and the rounding of the cash discount follow the sessions left.
+- Tests: 280 files.
 
 ## 2.2.0 — 2026-12-23 — one definition each, readable names, one subject per file (no behaviour change)
 
