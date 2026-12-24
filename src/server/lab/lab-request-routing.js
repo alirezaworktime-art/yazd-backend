@@ -25,9 +25,11 @@ async function runLabOpWithEvents(db, req, role) {
     return r; }
   const L0 = req.lid ? await db.prepare('SELECT st, data FROM labs WHERE id=?').bind(String(req.lid)).first() : null, d0 = L0 ? parseJsonOr(L0.data, {}) || {} : {};
   const s0 = req.sid ? await db.prepare('SELECT * FROM lab_step WHERE id=?').bind(String(req.sid)).first() : null;
+  const money0 = LAB_MONEY_OPS[op] ? await readLabMoneyBefore(db, req, op) : null;
   const r = await runLabOfficeOp(db, req, role);
   if (r && r.ok && !r.same) {
-    if (op === 'boot') { const x = await listLabBoxesWithWorks(db); r.boxes = x.boxes; }
+    if (money0) await recordLabMoneyEvent(db, req, op, money0, r);
+    else if (op === 'boot') { const x = await listLabBoxesWithWorks(db); r.boxes = x.boxes; }
     else if (op === 'edit') { if (req.x && req.x.acct !== undefined) await fillRequestingDoctor(db, req.lid);
       const ch = r.ch || [], bx = ch.find(c => c.k === 'box'), rest = ch.filter(c => c.k !== 'box');
       if (bx) await recordLabEvent(db, req, req.lid, 'box', { detail: 'جعبه: ' + (bx.o || '—') + ' ← ' + (bx.n || '—') });

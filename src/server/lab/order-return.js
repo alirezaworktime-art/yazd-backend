@@ -45,14 +45,18 @@ async function runLabReturnOp(db, req, role) {
     d.mrj = { at: now, by: trimToLength(me.name, 60), free: free ? 1 : 0, cost, payer: free ? '' : payer, note, inv };
     log.push({ st: '', at: now, by: trimToLength(me.name, 60), note: 'مرجوع سفارش: ' + (free ? 'بازگشت رایگان' : 'هزینه ' + cost + ' — پرداخت‌کننده: ' + (payer === 'lab' ? 'لابراتوار' : (d.acctName || 'طرف حساب'))) + (note ? ' — ' + note : ''), lab: 1 });
     ops.push(db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), bumpLabVersion(db), bumpQueueVersion(db));
-    await db.batch(ops); return { ok: true, mrj: d.mrj };
+    await db.batch(ops);
+    const billed = inv ? await db.prepare('SELECT total FROM lab_inv WHERE id=?').bind(inv).first() : null;
+    await recordLabEvent(db, req, l.id, 'ret', { detail: (free ? 'بازگشت رایگان' : 'هزینه ' + formatPersianNumber(cost) + (billed && billed.total !== cost ? ' (با ارزش افزوده ' + formatPersianNumber(billed.total) + ')' : '') + ' — پرداخت‌کننده: ' + (payer === 'lab' ? 'لابراتوار' : (d.acctName || 'طرف حساب'))) + (note ? ' — ' + note : '') });
+    return { ok: true, mrj: d.mrj };
   }
   /* retUndo */
   if (!sup) return { ok: false, error: 'لغو مرجوعی با حساب سرپرست لابراتوار است.' };
   if (!d.mrj) return { ok: false, error: 'این سفارش مرجوع ثبت نشده است.' };
-  const ops = [];
-  if (d.mrj.inv) { const i = await db.prepare('SELECT id, fac, st FROM lab_inv WHERE id=?').bind(String(d.mrj.inv)).first(); if (i && i.st !== 'void') { if (i.fac) return { ok: false, error: 'هزینه‌ی این مرجوعی در فاکتور صادرشده آمده است؛ اول آن فاکتور را باطل کنید.' }; ops.push(db.prepare("UPDATE lab_inv SET st='void', upd=? WHERE id=?").bind(now, i.id)); } }
-  delete d.mrj; log.push({ st: '', at: now, by: trimToLength(me.name, 60), note: 'لغو مرجوعی سفارش', lab: 1 });
+  const ops = []; let undone = '';
+  if (d.mrj.inv) { const i = await db.prepare('SELECT id, fac, st, total FROM lab_inv WHERE id=?').bind(String(d.mrj.inv)).first(); if (i && i.st !== 'void') { if (i.fac) return { ok: false, error: 'هزینه‌ی این مرجوعی در فاکتور صادرشده آمده است؛ اول آن فاکتور را باطل کنید.' }; ops.push(db.prepare("UPDATE lab_inv SET st='void', upd=? WHERE id=?").bind(now, i.id)); undone = 'ردیف هزینه‌ی مرجوعی باطل شد: ' + formatPersianNumber(i.total); } }
+  const wasFree = !!d.mrj.free; delete d.mrj; log.push({ st: '', at: now, by: trimToLength(me.name, 60), note: 'لغو مرجوعی سفارش', lab: 1 });
   ops.push(db.prepare('UPDATE labs SET data=?, log=?, upd=? WHERE id=?').bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), bumpLabVersion(db), bumpQueueVersion(db));
-  await db.batch(ops); return { ok: true };
+  await db.batch(ops); await recordLabEvent(db, req, l.id, 'retUndo', { detail: undone || (wasFree ? 'بازگشت رایگان بود' : 'هزینه به حساب طرف حساب نرفته بود') });
+  return { ok: true };
 }
