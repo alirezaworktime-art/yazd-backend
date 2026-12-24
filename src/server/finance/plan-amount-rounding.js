@@ -5,8 +5,9 @@
    (roundPlanAmount). Monthly cheques stay multiples of 100,000: that is the page's split, not a rounding of the plan. */
 const isExactPlan = pay => !!pay && Number(pay.exact) === 1;
 const roundPlanAmount = (pay, v, unit = 1e6) => isExactPlan(pay) || (unit === 1e6 && v < 1e6) ? Math.round(v) : Math.round(v / unit) * unit;
-/* a plan the patient agreed to here. A paper file is stored as confirmed too, but until a plan is made for it here (fx4c, or terms of its own) it has none */
-const isPlanAgreed = (status, d) => ['confirmed', 'modified'].includes(status || '') && !(d && d.arc && d.h && d.h.arc && !d.fx4c && !Object.keys(d.pay || {}).length);
+/* a plan the patient agreed to here. A paper file is stored as confirmed too, but until a plan is confirmed for it here (fx4c, with the accepted amount ctot) it has
+   none, or only a draft */
+const isPlanAgreed = (status, d) => ['confirmed', 'modified'].includes(status || '') && !(d && d.arc && d.h && d.h.arc && !d.fx4c && d.ctot == null);
 /* the page looks for this exact text (plan/stale-plan-draft.js) */
 const ROUNDED_AMOUNTS_ERROR = 'این صفحه قدیمی است و مبلغ‌های این طرح را گرد می‌کند؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
 /* save / confirm / toConsult / undecided: the mark is set only while the plan was never agreed, by a page that counts to the toman (record.exact); an older
