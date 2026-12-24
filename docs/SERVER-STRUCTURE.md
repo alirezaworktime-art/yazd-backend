@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.1 KB |
-| `finance/` | 65 | 608.5 KB |
+| `finance/` | 65 | 608.6 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
 | `plans/` | 22 | 158.6 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 137.8 KB |
-| `surgery/` | 18 | 150.1 KB |
+| `surgery/` | 18 | 151.9 KB |
 
 ## appointments
 
@@ -115,7 +115,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 115 | `invoice-plan-discounts.js` | 3.6 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 117 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 118 | `service-doctor-and-price.js` | 2.4 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
-| 119 | `one-line-per-tooth.js` | 9.0 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
+| 119 | `one-line-per-tooth.js` | 9.1 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 120 | `closed-period-session-warning.js` | 3.7 KB | a session corrected on a day of a closed accounting period: the invoice stays, a warning is written |
 | 121 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
 | 122 | `invoice-save.js` | 35.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
@@ -283,7 +283,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 31 | `send-to-surgery.js` | 3.7 KB | sends a patient to the surgery cartable and remembers where he came from |
 | 32 | `session-record-and-cost.js` | 15.2 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
-| 33 | `implant-uncovery.js` | 6.7 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
+| 33 | `implant-uncovery.js` | 7.0 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 34 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 50 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 51 | `save-surgery-session.js` | 11.7 KB | saving a surgery session |
@@ -294,8 +294,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 158 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 168 | `surgery-stop-balance.js` | 2.2 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 186 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 190 | `same-day-session-correction.js` | 21.8 KB | the surgery login corrects the last session on the day it was recorded |
-| 191 | `duplicate-session-removal.js` | 2.4 KB | the manager removes the last surgery session when it was recorded twice |
+| 190 | `same-day-session-correction.js` | 23.4 KB | the surgery login corrects the last session on the day it was recorded |
+| 191 | `duplicate-session-removal.js` | 2.5 KB | the manager removes the last surgery session when it was recorded twice |
 | 192 | `manager-session-correction.js` | 11.1 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 193 | `session-counts.js` | 7.3 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 219 | `uncovery-share-records.js` | 2.4 KB | the record of who gets the share of each uncovery (table unc_rec) |

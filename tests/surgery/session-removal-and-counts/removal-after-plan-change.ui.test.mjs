@@ -1,0 +1,40 @@
+// removal-after-plan-change.ui.test.mjs (browser + server): the last surgery session removed after session 1 was corrected, with the 5% cash discount.
+// The plan agreed again with other prices or cash terms: the session left keeps the amount of its recorded prices, the page's amount is not taken.
+import { createRequire } from 'node:module';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
+const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) bad++ };
+const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const login = async (role, w = 1366) => { const c = await br.newContext({ viewport: { width: w, height: 850 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(role + ': ' + e.message.slice(0, 200))); p.on('dialog', x => x.accept().catch(() => { }));
+  await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
+const sg = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'), UP = 654321;
+const mk = async (nm, f, pc) => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data);
+  Object.assign(d.pay, { unc: String(UP), cash: '', disc: '' }); d.s.ext.sel = []; d.s.imp.sel = ['UR6', 'UR5', 'LR6', 'UL1']; d.s.imp.jc = {}; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1000000' }); f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`);
+  const t = await pc.evaluate(async id => { const j = await api('get', { id }); return planTotal(fromDoc(id, j.data)) }, id); h.sql(`update plans set total=${t} where id='${id}'`);
+  const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: t, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
+const openDay = async (p, id) => { await p.evaluate(() => pollQueue(true)); await W(1500); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500) };
+/* H: tooth → what its base was closed with */
+const place = (p, H, redo = [], sec = 'imp', chip = '') => p.evaluate(([H, redo, sec, chip]) => { PLAN_SECTIONS.forEach(x => { const s = surgeryDay.s[x.id]; if (s && s.sel) Object.keys(s.sel).forEach(k => { s.sel[k] = false }) }); surgeryDay.imp = {}; if (chip) surgeryDay.s[sec].sel[chip] = true;
+  Object.keys(H).forEach(k => { surgeryDay.s[sec].sel[k] = true; surgeryDay.imp[k] = Object.assign({ b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: H[k], hs: '', rs: 'new' }, redo.includes(k) ? { rs: 'redo', ri: 1, rp: 0 } : {}) }); renderSurg() }, [H, redo, sec, chip]);
+/* the questions about a tooth or a session recorded before */
+const yes = async p => { if (await p.evaluate(() => { const q = document.getElementById('uxAskSh'); return !!q && !q.hidden })) { await p.click('#uxAskOk'); await W(500) } };
+const save = async (p, id, n, fin) => { await p.evaluate(fin => { const f = document.getElementById('sg_fin'); if (!f.disabled) f.checked = !!fin; surgSave(document.getElementById('sgSave')) }, fin); await W(500); await yes(p); const m = await p.evaluate(() => document.getElementById('sgRev').hidden ? document.getElementById('sgMsg').textContent : ''); if (!m) { await p.click('#srOk'); await W(1500); await yes(p); await W(2500) } await p.evaluate(() => { document.getElementById('sgDone').hidden = true }); ok(!m && (sg(id).sessions || []).length === n, 'session recorded (' + n + ')', { m, n: (sg(id).sessions || []).length }) };
+const session = async (p, id, n, H, fin, ...x) => { await openDay(p, id); await place(p, H, ...x); await W(300); await save(p, id, n, fin) };
+const formula = (p, id) => p.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data), S = j.surg.sessions, a = surgActual(r, S); return { a: Math.round(surgeryNetAfterCashDiscount(r, a)), prs: surgeryProsthesisShare(r, surgActual.pr), u: S.reduce((t, s) => { const Q = restorePlanSections(s.s || {}); return t + planImplantCount(Q) - uncoveryFreeBases(s, Q) }, 0) } }, id);
+const NEW = d => { Object.assign(d.s.imp.ip, { hlc: '1', hlm: 'c' }) }, CASH = d => { d.s.imp.ip.hlc = '1'; Object.assign(d.pay, { cs: '100', disc: '5' }) };
+let s, g;
+try {
+  const pc = await login('consultant'), ps = await login('surgery'), pm = await login('manager');
+  /* the plan agreed again with other prices: what is recorded was counted with the earlier ones, so the server's own figure is kept (the picture before session 2 + what the correction moved) */
+  const agree = async (id, f) => { const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data); f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`); const t = await pc.evaluate(async id => { const j = await api('get', { id }); return planTotal(fromDoc(id, j.data)) }, id); h.sql(`update plans set total=${t} where id='${id}'`) };
+  const correctFirst = async (id, H) => { await pm.evaluate(() => openHomePage()); await W(500); await pm.evaluate(id => { openSessionCorrection(id) }, id); await W(1500); await pm.selectOption('#uxAskSh select', '1'); await pm.click('#uxAskOk'); await W(3000); await place(pm, H); await W(300); await save(pm, id, 2, false) };
+  const editSecond = async (id, H) => { await ps.evaluate(() => openHomePage()); await W(500); await ps.evaluate(id => { editSameDaySession(id, 2) }, id); await W(3000); await place(ps, H); await W(300); await save(ps, id, 2, true) };
+  const remove = async id => { await pm.evaluate(id => openFile(id), id); await W(2500); await pm.click('[data-td1drop]'); await W(400); await pm.fill('#uxAskSh input', 'تکراری'); await pm.click('#uxAskOk'); await W(400); await pm.click('#uxAskOk'); await W(3500); return sg(id) };
+  const LOWER = d => { const b = d.s.imp.bp; Object.keys(b).forEach(k => { const v = Number(String(b[k]).replace(/[^\d]/g, '')); if (v) b[k] = String(v - 600000) }) }, FULL = d => { Object.assign(d.pay, { cs: '100', disc: '5' }) }, OFF = d => { d.s.imp.ip.hlc = '1' };
+  for (const [t, f, between, after] of [['a lower implant tariff', CASH, null, LOWER], ['100% cash', OFF, null, FULL], ['a lower implant tariff before session 2', CASH, LOWER, null]]) {
+    const id = await mk('بیمار طرح تازه ' + t, f, pc); await session(ps, id, 1, { UR5: 'cover' }, false); if (between) await agree(id, between); await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, { UL1: 'chl' }, true);
+    const a2 = sg(id).actual, b = JSON.parse(JSON.parse(h.sql(`select before from surg_snap where pid='${id}' and n=2`)[0].before).plan.surg).actual; await correctFirst(id, { UR5: 'heal' }); const want = b + sg(id).actual - a2; if (after) await agree(id, after);
+    const now = sg(id).actual; g = await remove(id); ok(g.sessions.length === 1 && g.actual === want, 'agreed again with ' + t + ': the amount at the recorded prices', { g: g.actual, want, now, page: await formula(pc, id) }) }
+  ok(!PE.length, 'no page errors', PE);
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+await br.close(); await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

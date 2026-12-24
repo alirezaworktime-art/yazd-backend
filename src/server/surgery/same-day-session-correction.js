@@ -54,7 +54,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false;
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (J(cs[k]) !== J(as[k]) || (k === 'm52d' && J(cs.waived) !== J(as.waived)) /* the discount is part of waived: the two stay together */)) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
-  let moved = 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
+  let moved = 0, corrected = false; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
     for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
     /* corrections made before fixd was kept: the rest of what the amount moved since this save is theirs, unless this session was corrected so too or the settlement counted it again */
     { const c = sessionMarks(cs.sessions), a = sessionMarks(as.sessions), un = i => c[i] !== a[i] && !(cs.fixd || {})[i + 1], sum = x => Object.values(x || {}).reduce((t, v) => t + (Number(v) || 0), 0);
@@ -62,9 +62,12 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (Object.keys(fd).length) ns.fixd = fd;
     if (moved) ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved);
     /* the cash discount is rounded over the whole amount, so with earlier sessions corrected since, what they moved is not exact without this session: the page's
-       amount of the sessions left is taken when it is within that rounding */
-    if (D && req.seen && req.actual != null && !surgSeenErr(req.seen, cs) && J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions))) { const o = await getRow(db, id), x = Number(req.actual);
-      if (Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 1e6 && isCashDiscountActive(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
+       amount of the sessions left is taken when it is within that rounding and the page counts with the prices and cash terms the sessions were recorded with: its amount of all of them (all) is the recorded one (a
+       toman for the rounding of the general discount) and the plan's total has not changed since before this session. Else the figure here stays */
+    corrected = J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions));
+    if (D && corrected && req.seen && req.actual != null && !surgSeenErr(req.seen, cs)) { const o = await getRow(db, id), x = Number(req.actual), T = Number(o && o.total) || 0;
+      const sameTerms = req.all != null && Math.abs(Number(req.all) - Number(cs.actual)) <= 1 && [cs, bs || {}].every(s => Number(s.planned) === T);
+      if (sameTerms && Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 1e6 && isCashDiscountActive(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
     if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
