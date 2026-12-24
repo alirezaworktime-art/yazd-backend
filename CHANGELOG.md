@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Monthly working hours of the accounting settings accept a decimal (176.5, ۱۷۶٫۵) and overtime is counted from exactly that number; a text is refused.
+- A missed appointment («نیامد») opens the task of giving the appointment again, once and due today, also for a patient operated before; it closes with the new appointment or when «نیامد» is taken back. Nothing opens when the patient has another appointment for the same work.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 

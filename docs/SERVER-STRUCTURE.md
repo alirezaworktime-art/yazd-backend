@@ -5,10 +5,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | feature | files | size |
 |---|---|---|
-| `appointments/` | 9 | 66.8 KB |
+| `appointments/` | 9 | 69.2 KB |
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
-| `core/` | 17 | 114.3 KB |
+| `core/` | 17 | 114.6 KB |
 | `finance/` | 66 | 612.9 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
@@ -22,9 +22,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 13 | `appointment-save-and-list.js` | 8.7 KB | appointments: saving one appointment and listing them |
+| 13 | `appointment-save-and-list.js` | 9.1 KB | appointments: saving one appointment and listing them |
 | 19 | `patient-tasks.js` | 2.0 KB | tasks of a patient: making one, closing several, keeping the mobile number in step |
-| 27 | `appointment-state-change.js` | 13.8 KB | an appointment becomes set, done, cancelled or missed, with everything that follows from it |
+| 27 | `appointment-state-change.js` | 15.7 KB | an appointment becomes set, done, cancelled or missed, with everything that follows from it |
 | 63 | `send-to-doctor-by-purpose.js` | 6.2 KB | reception sends a patient to a doctor for a purpose (plan, surgery, prosthesis visit) today |
 | 64 | `reception-booking-modes.js` | 3.0 KB | the referral of a booked appointment to the doctor, and which appointments the surgeon sees |
 | 88 | `prosthesis-patients-without-appointment.js` | 5.3 KB | prosthesis patients who have neither an appointment nor a task |
@@ -79,7 +79,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 134 | `backup-tables-and-files.js` | 2.1 KB | the accounting tables in the backup, and the patient files sent in parts |
 | 135 | `request-handling.js` | 2.4 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
 | 137 | `request-dispatch.js` | 21.4 KB | the login, the access of each role, the payment gate and then the action itself |
-| 148 | `request-follow-ups.js` | 4.2 KB | before and after every request: the state it starts from, and the follow-ups of an action that succeeded |
+| 148 | `request-follow-ups.js` | 4.5 KB | before and after every request: the state it starts from, and the follow-ups of an action that succeeded |
 | 150 | `indexes-and-list-cache.js` | 3.6 KB | indexes for the JSON filters, and the cache of the archive list |
 | 153 | `retired-tables.js` | 3.5 KB | tables of two retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» and «تعامل لابراتوار و پزشک». |
 | 157 | `file-action-routing.js` | 10.1 KB | actions with their own access rules, answered before the role switch, and the end of every answer |

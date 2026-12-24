@@ -57,7 +57,9 @@ async function apptSave(db, req) {
     if (tk && tk.kind === 'recall' && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(tk.plan).first()))
       await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(a.day) ? a.day : undefined), 'چکاپ سالانه', tk.phone).run(); } /* audit2 #30: taskIns takes the plan's current mobile */
   if (a.plan) { if (['surg', 'tooth', 'soft'].includes(a.kind)) await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='book'`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan).run();
-    else await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='reno' AND info=?`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan, a.kind).run(); }
+    else await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND kind='reno' AND info=?`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan, a.kind).run();
+    /* the task a missed appointment of this kind opened again closes with the new one, wherever it was given */
+    await db.prepare(`UPDATE tasks SET done=1, doneAt=?, note=? WHERE plan=? AND done=0 AND note=? AND EXISTS (SELECT 1 FROM appts m WHERE m.task=tasks.id AND m.kind=? AND (m.st='noshow' OR m.id=?))`).bind(nowIso(), 'نوبت داده شد: ' + a.day + ' ' + a.time, a.plan, MISSED_VISIT_NOTE, a.kind, id || '').run(); }
   const day = await db.prepare(`SELECT COUNT(*) AS n FROM appts WHERE day=? AND kind='surg' AND st<>'cancel'`).bind(a.day).first();
   return { ok: true, surgCount: day ? day.n : 0 };
   })();
