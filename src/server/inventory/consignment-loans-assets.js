@@ -29,7 +29,12 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const it = await item(req.item); if (!it) return { ok: false, error: 'قلم پیدا نشد.' };
       const n = parseIntegerOrZero(req.n); if (n <= 0 || n > 100000) return { ok: false, error: 'تعداد را درست وارد کنید.' };
       const sup = req.sup ? await getSupplier(db, req.sup) : null; if (!sup) return { ok: false, error: 'تأمین‌کننده‌ی امانی را انتخاب کنید.' };
-      const price = parseIntegerOrZero(req.price), day = getDayOrToday(req.day), id = uuid();
+      const price = parseIntegerOrZero(req.price), day = getDayOrToday(req.day), id = uuid(); if (price < 0) return { ok: false, error: 'قیمت را درست وارد کنید.' };
+      /* an item has one consignment supplier and one consigned price: while it still holds consigned units or an unsettled debt, units of another supplier or at another price would
+         re-price and re-assign what is already owed (the brand merge refuses the same) */
+      if ((Number(it.cq) || 0) > 0 || (await getConsignmentState(db, it.id)).owed > 0) { const st = await getConsignmentState(db, it.id), old = it.csup ? await getSupplier(db, it.csup) : null;
+        if (old && old.id !== sup.id) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده از «' + old.name + '» دارد. اول آن را تمام و تسویه کنید؛ امانی تأمین‌کننده‌ی دیگر بدهی قبلی را به نام او می‌برد.' };
+        if (price && st.price && price !== st.price) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده با قیمت ' + st.price + ' دارد. اول آن را تمام و تسویه کنید؛ قیمت دیگر بدهی قبلی را عوض می‌کند.' }; }
       await db.batch([db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,consign) SELECT ?, id, ?, COALESCE(qty,0)+?, 'in', ?, ?, ?, '', '', ?, ?, ?, 0, 0, ?, 1 FROM inv_items WHERE id=?`).bind(id, n, n, now, by, 'امانی · ' + (trimToLength(req.note, 200) || ''), sup.id, trimToLength(req.inv, 40) || null, price || null, day, it.id),
         db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)+?, csup=?, upd=?, act=1 WHERE id=?').bind(n, n, sup.id, now, it.id), bumpInventoryVersion(db)]);
       return { ok: true, id };
@@ -37,8 +42,13 @@ async function runConsignmentAndAssetOp(db, req, role) {
     case 'cset': { // settle used consigned units with the supplier (the purchase invoice itself is recorded by accounting)
       const it = await item(req.item); if (!it) return { ok: false, error: 'قلم پیدا نشد.' };
       const n = parseIntegerOrZero(req.n); if (n <= 0) return { ok: false, error: 'تعداد را درست وارد کنید.' };
-      const sup = req.sup ? await getSupplier(db, req.sup) : (it.csup ? await getSupplier(db, it.csup) : null); if (!sup) return { ok: false, error: 'تأمین‌کننده را انتخاب کنید.' };
-      await db.prepare('INSERT INTO inv_cset (id,item,sup,n,price,day,note,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), it.id, sup.id, n, parseIntegerOrZero(req.price) || null, getDayOrToday(req.day), trimToLength(req.note, 200), by, now).run();
+      /* only what is owed can be settled, and only with the supplier whose consigned units the item holds: more than that would show a negative debt and hide the debt of other items */
+      if (!it.csup) return { ok: false, error: 'این قلم کالای امانی نداشته است.' };
+      const sup = await getSupplier(db, it.csup); if (!sup) return { ok: false, error: 'تأمین‌کننده را انتخاب کنید.' };
+      if (req.sup && String(req.sup) !== sup.id) return { ok: false, error: 'امانی این قلم از «' + sup.name + '» است؛ تسویه فقط با همان تأمین‌کننده ثبت می‌شود.' };
+      const price = parseIntegerOrZero(req.price); if (price < 0) return { ok: false, error: 'قیمت را درست وارد کنید.' };
+      const owed = Math.max(0, (await getConsignmentState(db, it.id)).owed); if (n > owed) return { ok: false, error: owed ? 'بیش از مانده‌ی تسویه‌نشده است (مانده: ' + owed + ').' : 'این قلم مانده‌ی تسویه‌نشده ندارد.' };
+      await db.prepare('INSERT INTO inv_cset (id,item,sup,n,price,day,note,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), it.id, sup.id, n, price || null, getDayOrToday(req.day), trimToLength(req.note, 200), by, now).run();
       return { ok: true };
     }
     case 'consign': {
