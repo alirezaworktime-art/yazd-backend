@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 67 | 615.8 KB |
+| `finance/` | 67 | 623.5 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
@@ -104,8 +104,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 104 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
 | 105 | `ledger-sync.js` | 15.0 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 106 | `catalog-and-settings.js` | 7.6 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
-| 107 | `day-work-invoice-lines.js` | 22.9 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
-| 108 | `plan-row-invoice-units.js` | 3.0 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
+| 107 | `day-work-invoice-lines.js` | 23.3 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
+| 108 | `plan-row-invoice-units.js` | 9.7 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
 | 109 | `invoice-rules-start-day.js` | 3.7 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
 | 110 | `recorded-unit-ledger.js` | 12.2 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 111 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
@@ -123,7 +123,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 124 | `invoice-save.js` | 35.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 125 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 126 | `invoice-list-and-void.js` | 8.6 KB | the list of invoices, and voiding an invoice with or without its payments |
-| 127 | `reimplant-half-tariff.js` | 9.3 KB | after a failed implant every surgery of that tooth is at half tariff |
+| 127 | `reimplant-half-tariff.js` | 9.8 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 128 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 129 | `finance-reports.js` | 14.1 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 130 | `payroll.js` | 5.0 KB | payroll: the list of a month, one payslip, saving it |

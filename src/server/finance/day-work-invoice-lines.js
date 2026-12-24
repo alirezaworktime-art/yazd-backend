@@ -15,6 +15,7 @@ async function suggestInvoiceLines(db, req) {
 async function suggestDayWorkLines(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const day = isDay(req.day) ? req.day : tehranDay(), s = await readSettings(db), d = parseJsonOr(o.data, {}), h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {}, pr = parseJsonOr(o.pros, null);
+  await ensurePlanRowServices(db, d, sg, day); /* the service rows of the plan rows billed by addPlanRowLines, before the half-tariff services and the catalog are read */
   if (hasReimplantOnDay(sg, day)) await reimplantHalfServices(db); /* re-implant: the half-tariff services and shares, before the catalog is read */
   const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
   const byName = n => sv.results.find(x => normalizeName(x.name) === normalizeName(n)), payee = n => { const k = normalizeName(n); return k ? pe.results.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
@@ -67,6 +68,7 @@ async function suggestDayWorkLines(db, req) {
     { const x = S.surg || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), I = on(x.isel), rest = td1U('surg') - I.length; /* impacted canine (c:) / wisdom (w:) each at its own plan tariff */
       for (const kd of ['c', 'w']) { const K = I.filter(k => k.startsWith(kd + ':')); if (!K.length) continue; const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { sel: [], isel: K }) }) }); splitUnitsByDoctor(ses2, 'surg', K.length, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w) + (M1D ? '.k' + kd : ''), wpOf(w), TP('surg', kd))); } /* merge review: each kind its own work (a canine never takes a wisdom tooth's recorded unit) */
       if (rest > 0) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { surg: Object.assign({}, x, { isel: [] }) }) }); splitUnitsByDoctor(ses2, 'surg', rest, surgeon, payee).forEach(([w, q]) => add('دندان نهفته', q, w, 'جراحی نهفته', kbOf(w), wpOf(w))); } } /* td1 #15: × the units (each quadrant / area / tooth), each doctor his own */
+    const planSedation = PL && addPlanRowLines(d, ses, { add, payee, surgeon, kbOf, wpOf, sk }); /* ramus, subperiosteal, temporary crown, anesthesia / sedation and VIP at the plan's tariff (before the re-implant half takes its units) */
     const own = ownHealingPrice(d), healP = own !== null ? own : parseTariffAmount((((s || {}).prices || {}).io_heal || {}).price) || ''; /* the price of the file; 0 = the healings are charged nothing: no line */
     if (Number(ses.hl) > 0 && healP !== 0) add(healingServiceOf(d, ses), Math.round(Number(ses.hl)), null, Number(ses.hlr) ? 'هیلینگ به تعداد فیکسچر' : 'هیلینگ امانی (فقط پایه)', sk, ses.by, healP); /* td2: no plan tariff → the settings «هیلینگ · هر واحد» */ /* td1 #16: the healings closed, clinic income, refunded on return; audit2: the session's own work */
     /* td3 (owner, 2026-12-20): uncovery — one for every implant unit placed in the session (implants, All on X and overdenture bases, as the patient's
@@ -76,7 +78,7 @@ async function suggestDayWorkLines(db, req) {
       if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, parseDecimalOrZero((d.pay || {}).unc) || '');
       /* re-implant: the surgery of that tooth at half tariff, its uncovery and healing too (finance/reimplant-half-tariff.js) */
       if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2, { uncTeeth: im, uncP: parseDecimalOrZero((d.pay || {}).unc) || '', hlP: healP, hlNm: healingServiceOf(d, ses) }), { add, payee, surgeon, kbOf, wpOf, sk, TP }); }
-    if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
+    if (ses.sa && !planSedation) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
   /* td4 #8: the doctor who uncovered gets his uncovery share on that day; the patient paid the uncovery with the surgery (clinic income), so this line
      has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). td4 review: read ONLY from the uncovery-share record
