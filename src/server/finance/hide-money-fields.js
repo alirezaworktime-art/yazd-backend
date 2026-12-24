@@ -45,7 +45,7 @@ async function finishMoneyInAnswer(db, r, action, role) {
 
 /* A1: the surgery login gets cs / cp = 100 when a cash-amount plan was paid in full (the discounted total), so its cost is on the same basis */
 function setSurgeryPaidPercents(d, p) {
-  const c = String(d && d.pay && d.pay.cash != null ? d.pay.cash : '').trim(); if (!c) return;
+  const c = String(d && d.pay && d.pay.cash != null ? d.pay.cash : '').trim(); if (!c || isPartialCashOption(d)) return; /* option 3 has no typed cash (isCashDiscountActive) */
   const C = Number(toEnglishDigits(c).replace(/[^\d]/g, '')) || 0, T = resolveAcceptedTotal(d); /* fa1 J: the accepted amount, read like calculatePatientBalance */
   if (T > 0 && C >= T) { p.cs = '100'; p.cp = '100'; } else { p.cs = '0'; p.cp = '0'; }
 }

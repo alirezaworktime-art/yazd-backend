@@ -22,7 +22,8 @@ const getCashDiscountPercent = pay => pay.disc === undefined || String(pay.disc)
    A typed cash amount gives it when it covers the stored surgery part (data.parts.S, after its discount), else the whole total */
 function isCashDiscountActive(d, total) {
   const p = (d && d.pay) || {}; if (!(getCashDiscountPercent(p) > 0)) return false;
-  if (!isBlankValue(p.cash)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return parseWholeNumber(p.cash) >= S; }
+  /* option 3 has no typed cash (a confirmation stores none): an amount kept there by an earlier choice of the brand or plan is its % of the whole plan, not 100% cash */
+  if (!isBlankValue(p.cash) && !isPartialCashOption(d)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return parseWholeNumber(p.cash) >= S; }
   const cs = isBlankValue(p.cs) ? (p.opt === '1' ? 30 : 50) : Math.min(100, parseWholeNumber(p.cs));
   return cs >= 100;
 }
@@ -183,7 +184,6 @@ async function recordChosenBrand(db, req, role) {
   recordNewPlanTotal(d, old, total, now, ev);
   d.brand = b; d.pay.blater = 0; d.pay.blBy = trimToLength(who, 60); d.pay.blAt = now;
   d.parts = splitTotalByPart(d, S0, P0, total, null, hd) || d.parts;
-  if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, brand: b, total, was: old };

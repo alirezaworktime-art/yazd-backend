@@ -12,7 +12,7 @@ async function recordChosenPlan(db, req, role) {
      put on «نقدی کامل» before the plan was chosen (pay.m50o): the stored amount less the same cash discount unless the consultant's terms gave it to
      this plan already (getPlanTotalAfterCashDiscount, decided for the chosen plan), and pay.m50o.t keeps
      the consultant's amount of the chosen plan for «طبق طرح مشاور» */
-  const N = v => Math.round(Number(v)), old = Number(o.total) || 0, hasB = !!(d.brand && d.brand !== 'ref'); let total = old, pt = null, cash = null;
+  const N = v => Math.round(Number(v)), old = Number(o.total) || 0, hasB = !!(d.brand && d.brand !== 'ref'); let total = old, pt = null;
   const cashOn = !!(d.pay.m50o && typeof d.pay.m50o === 'object');
   /* L-old-plan-choice (owner, 2026-12-01: «the amount must follow the final treatment plan»): a plan confirmed before fa1 J has no data.q7t. For
      plan 2+ reception's page sends the amounts of every plan (req.q7t), computed from the stored plans by the consultant's calculation (calcProposedPlanTotals) under
@@ -25,15 +25,14 @@ async function recordChosenPlan(db, req, role) {
   if (hasB) { const want = sh ? (cashOn ? getPlanTotalAfterCashDiscount(d, sh, n - 1, req.parts, await getHealingTariff(db, null)) : sh) : old;
     if (req.total != null) { const t = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
       if (![t, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || t !== want) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
-      total = t; pt = splitTotalByPart(d, S0, P0, t, all[n - 1], await getHealingTariff(db, null));
-      if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= t) cash = String(c); } }
+      total = t; pt = splitTotalByPart(d, S0, P0, t, all[n - 1], await getHealingTariff(db, null)); }
     else if (want !== old) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
     if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR }; }
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
   recordNewPlanTotal(d, old, total, now, ev); if (cashOn && sh) d.pay.m50o.t = sh; if (Array.isArray(d.q7t)) { if (d.q7t[n - 1]) d.q7t = [d.q7t[n - 1]]; else delete d.q7t; } /* the stored amounts follow the chosen plan */
   d.alts = { at: now, pick: n, by: trimToLength(who, 60), mode: d.alt.mode, text: d.alt.text || '', plans: all.map((s, i) => ({ no: i + 1, s })) };
   d.s = all[n - 1]; d.sx = []; d.s2 = null; d.alt = { mode: 'none', text: '' }; d.pay.plater = 0; d.pay.plBy = trimToLength(who, 60); d.pay.plAt = now;
-  if (pt) d.parts = pt; if (cash != null) d.pay.cash = cash;
+  if (pt) d.parts = pt;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'q7Plan', 'plan', 'طرح درمان بیمار انتخاب شد', trimToLength('طرح ' + n + ' از ' + all.length + ' (توسط ' + who + ') · ' + (total === old ? 'جمع طرح ' + total + ' (بدون تغییر)' : 'جمع طرح از ' + old + ' به ' + total) + (q7o ? ' · مبلغ طرح‌ها از صفحه‌ی پذیرش (طرح تأییدشده پیش از fa1)' : ''), 300)), bumpQueueVersion(db)]);
   return { ok: true, pick: n, total, was: old, q7old: q7o || undefined };
