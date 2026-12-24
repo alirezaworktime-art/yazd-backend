@@ -50,7 +50,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, e = (D ? null : sessionCountsGuard(d, cs, req, oldSes) || await healingPriceGuard(db, o, req, oldSes)) || healingBelowReturned(cs, oldSes, D ? null : ses, await chargedHealingPrice(db, o, d)); if (e) return e; }
   const by = trimToLength(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
   /* the plan as it was before the session; what others changed since (settlement, prosthesis) is kept */
-  const SKIP = ['sessions', 'actual', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
+  const SKIP = ['sessions', 'actual', 'prs', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false;
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (J(cs[k]) !== J(as[k]) || (k === 'm52d' && J(cs.waived) !== J(as.waived)) /* the discount is part of waived: the two stay together */)) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
@@ -60,7 +60,14 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     { const c = sessionMarks(cs.sessions), a = sessionMarks(as.sessions), un = i => c[i] !== a[i] && !(cs.fixd || {})[i + 1], sum = x => Object.values(x || {}).reduce((t, v) => t + (Number(v) || 0), 0);
       if (!un(n - 1) && ns.sessions.some((x, i) => un(i)) && J(cs.fx4ac) === J(as.fx4ac)) moved += (Number(cs.actual) || 0) - (Number(as.actual) || 0) - sum(cs.fixd) + sum(as.fixd); }
     if (Object.keys(fd).length) ns.fixd = fd;
-    if (moved) { ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved); if (ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); } }
+    if (moved) ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved);
+    /* the cash discount is rounded over the whole amount, so with earlier sessions corrected since, what they moved is not exact without this session: the page's
+       amount of the sessions left is taken when it is within that rounding */
+    if (D && req.seen && req.actual != null && !surgSeenErr(req.seen, cs) && J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions))) { const o = await getRow(db, id), x = Number(req.actual);
+      if (Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 1e6 && isCashDiscountActive(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
+    /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
+    if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
+    if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
   const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));
