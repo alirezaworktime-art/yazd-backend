@@ -5,8 +5,11 @@
 - Cash discount after the surgery day (`m52SurgDisc`): refused, with the reason, when the plan's own cash discount is already on the surgery part (100% cash with a discount percent), whatever the prosthesis terms are. A file that has it on still shows it and can take it off.
 - Brand or plan chosen later, payment terms changed: the stored surgery and prosthesis parts are the ones a confirmation stores; the cash discount is only off the surgery part. The total is the same.
 - Removing the last session after an earlier one was corrected or the cost was counted again: amount, prosthesis share and difference are those of the sessions left for every general discount and cash percent. The page's figures are taken only for the sessions and prices as recorded and within what the discounts can explain; a stale, older or impossible figure is refused and nothing is recorded.
+- A corrected session that is removed takes its corrections with it: the session before it can be removed too, with the amount and prosthesis share of the sessions left.
+- After a changed count or re-implant tariff the prosthesis share, recorded cut to the surgery amount when a general discount exceeds the work done, is the page's again.
+- Payment option 3 (70% cash) never counts as 100% cash of the surgery part: the brand or plan chosen later stores no typed cash, and an amount kept there before is not read as one.
 - Amounts recorded before are not changed; the corrected calculation is for what is done from now on.
-- Tests: 289 files.
+- Tests: 291 files.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
