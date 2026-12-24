@@ -29,7 +29,7 @@ async function creditMove(db, req, role) {
   { const e = getAmountError(req.amount, 'انتقال'); if (e) return { ok: false, error: e }; }
   const amt = parseReceptionAmount(req.amount); if (!(amt > 0)) return { ok: false, error: 'مبلغ انتقال را وارد کنید.' };
   const b = await loadPatientBalance(db, from);
-  if (amt > b.credit) return { ok: false, error: b.credit > 0 ? 'بستانکاری قابل انتقال این پرونده ' + formatPersianNumber(b.credit) + ' تومان است.' : 'این پرونده بستانکار نیست' + (b.rfOpen ? ' (استرداد باز ' + formatPersianNumber(b.rfOpen) + ' تومان ثبت شده)' : '') + '.' };
+  if (amt > b.credit) return { ok: false, error: b.creditW > 0 ? waitingCreditNote(b) : b.credit > 0 ? 'بستانکاری قابل انتقال این پرونده ' + formatPersianNumber(b.credit) + ' تومان است.' : 'این پرونده بستانکار نیست' + (b.rfOpen ? ' (استرداد باز ' + formatPersianNumber(b.rfOpen) + ' تومان ثبت شده)' : '') + '.' };
   const set = await readAccountingSettings(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
   return moveMoney(db, { id, from, to, amt, by: getPaymentRecorderName(req), role, label: 'انتقال بستانکاری', why: trimToLength(req.note, 200) });
 }
@@ -55,17 +55,27 @@ async function creditMoveUndo(db, req, role) {
    (st 'del') while the receiver is not there; the receiver restored later: the transfer applies again when the giver still holds the money, otherwise the
    receiver's row is set aside. Money the deleted receiver gave back in cash, or passed on to a file that is still there, does not come back to the giver.
    So the amount is in exactly one of the files after every order of deletes and restores. ---- */
-/* the money rows of the files in the 30-day trash that hold a credit transfer: {plan: {row, pays, refunds}} */
+/* the money rows of the deleted files that hold a credit transfer: {plan: {row, pays, refunds}} from the 30-day trash; a file whose 30 days are over keeps only its
+   transfers and what it held beyond its own treatment (own), in the permanent delete record (m33_log info.cm, see buildPurgedTransferRecord) */
 async function readTrashedTransferFiles(db) {
-  const F = {}, { results } = await db.prepare(`SELECT plan, data FROM m33_trash WHERE instr(data, '"cm-')>0 ORDER BY at`).all();
+  const F = {}, { results: old } = await db.prepare(`SELECT plan, info FROM m33_log WHERE instr(info, '"cm":')>0 AND COALESCE(restAt,'')='' ORDER BY at`).all();
+  for (const t of old || []) { const c = (parseJsonOr(t.info, {}) || {}).cm; if (c && Array.isArray(c.rows)) F[t.plan] = { row: null, own: Number(c.own) || 0, pays: c.rows.map(p => Object.assign({ kind: 'tr', plan: t.plan }, p)), refunds: [] }; }
+  const { results } = await db.prepare(`SELECT plan, data FROM m33_trash WHERE instr(data, '"cm-')>0 ORDER BY at`).all();
   for (const t of results || []) { const S = parseJsonOr(t.data, {}) || {}; F[t.plan] = { row: (S.plans || [])[0] || null, pays: S.pays || [], refunds: S.refunds || [] }; }
   return F;
 }
 const listTransferRows = (rows, sign) => (rows || []).filter(p => p.kind === 'tr' && /^cm-/.test(String(p.grp || '')) && sign * (Number(p.amount) || 0) > 0);
-/* what a deleted file holds beyond its own treatment, without its transfers: a refund is taken from this first, then from the money transferred to it */
+/* what a deleted file holds beyond its own treatment, without its transfers: money already given back in cash is taken from this first, then from the money transferred
+   to it. A refund only recorded (open) has not left the clinic, and refundPay pays it only while the file still holds the money */
 function sumTrashedOwnExcess(f) {
+  if (f.own !== undefined) return f.own;
   const own = f.pays.filter(p => p.st !== 'del' && !listTransferRows([p], 1).length && !listTransferRows([p], -1).length); if (!f.row) return 0;
-  const b = calculatePatientBalance(f.row, own, []); return (b.hold ? b.paid : Math.max(0, b.paid - b.total)) - f.refunds.filter(r => r.st === 'open' || r.st === 'paid').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const b = calculatePatientBalance(f.row, own, []); return (b.hold ? b.paid : Math.max(0, b.paid - b.total)) - f.refunds.filter(r => r.st === 'paid').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+}
+/* before the stored rows of a deleted file are dropped (30 days): what the transfers of the other files still need, without a name; null = no credit transfer */
+function buildPurgedTransferRecord(S) {
+  const f = { row: (S.plans || [])[0] || null, pays: S.pays || [], refunds: S.refunds || [] }, L = listTransferRows(f.pays, 1).concat(listTransferRows(f.pays, -1)); if (!L.length) return null;
+  return { own: sumTrashedOwnExcess(f), rows: L.map(p => ({ id: p.id, grp: p.grp, amount: Number(p.amount) || 0, st: p.st })) };
 }
 /* can the deleted file still give the money of the transfer `grp` back? Not what it gave back in cash or passed on, unless that receiver is deleted too and can give it back */
 function canTrashedFileReturn(F, plan, grp, seen) {
@@ -105,7 +115,8 @@ async function settleTransfersOfRestoredFile(db, plan, by, role) {
       await switchTransferRow(db, r, 'del', 'این مبلغ پیش از برگرداندن این پرونده به پرونده‌ی دهنده برگشته و دیگر آن‌جا نمانده است', by, role); notes.push('انتقال بستانکاری ' + N(r) + ' به این پرونده دیگر حساب نمی‌شود؛ این پول به پرونده‌ی دهنده برگشته و خرج یا پس داده شده است.'); continue; }
     const b = await db.prepare(`SELECT st FROM pays WHERE grp=? AND kind='tr' AND amount>0`).bind(r.grp).first();
     const to = b ? '' : Object.keys(F).find(k => listTransferRows(F[k].pays, 1).some(p => p.grp === r.grp)) || '', tb = to ? listTransferRows(F[to].pays, 1).find(p => p.grp === r.grp) : null;
-    const back = b ? b.st === 'del' : tb ? tb.st === 'del' || canTrashedFileReturn(F, to, r.grp, new Set([plan])) : true; /* the receiver was deleted and its 30 days are over: the money is the giver's */
+    const back = b ? b.st === 'del' : tb ? tb.st === 'del' || canTrashedFileReturn(F, to, r.grp, new Set([plan])) : r.st === 'del';
+    if (!b && !to && r.st === 'ok') { notes.push('گیرنده‌ی انتقال بستانکاری ' + N(r) + ' دیگر در سایت نیست و معلوم نیست این پول پیش از حذف آن پرونده خرج یا پس داده شده باشد؛ انتقال همان‌طور که بود ماند.'); continue; } /* deleted for good before the delete record kept the transfers */
     if (back && r.st === 'ok') { await switchTransferRow(db, r, 'del', 'پرونده‌ی گیرنده حذف شده است؛ پول دوباره بستانکاری این پرونده شد', by, role); notes.push(N(r) + ' که به پرونده‌ی حذف‌شده‌ی دیگری منتقل شده بود، دوباره بستانکاری این پرونده شد.'); }
     else if (!back && r.st === 'del') { await switchTransferRow(db, r, 'ok', 'پول این انتقال نزد پرونده‌ی گیرنده است', by, role); notes.push('انتقال بستانکاری ' + N(r) + ' از این پرونده دوباره حساب شد؛ پول نزد پرونده‌ی گیرنده است.'); } }
   FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = '';

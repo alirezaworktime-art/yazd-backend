@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Credit transfer between two files that were both deleted: with only the giver restored the money is his credit again; with the receiver restored later the transfer applies again when the giver still holds the money, otherwise it stays with the giver. The amount is in exactly one file after every order of deletes and restores.
+- Credit transfer between two files that were both deleted: with only the giver restored the money is his credit again; with the receiver restored later the transfer applies again when the giver still holds the money, otherwise it stays with the giver. The amount is in exactly one file after every order of deletes and restores, also when a receiver has left the trash after its 30 days (a short record of its transfers stays in the permanent log) and when the deleted receiver had only an open, unpaid refund.
 - Amounts forgiven in a settlement or when a treatment stops are kept one by one in the file (`sg.wvLog`) and posted to the ledger account «اختلاف حساب بیماران» against the patient's receivable; the undo of the settlement, the removal of its session and the delete of the file reverse them. Amounts forgiven earlier get no entry; doctor shares are unchanged.
 - Healing whose cost was forgiven and is later returned: no money goes back; forgiven in part, only the part really charged can go back. Invoice, balance and debt lists follow.
 - Settlement with both parts and more cash than the cost: test that the cost stays and the surplus is the patient's credit in the file, the balance, the debt report and the cash box (the rule of the server is unchanged).
