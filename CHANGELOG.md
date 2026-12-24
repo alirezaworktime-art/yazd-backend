@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Monthly working hours of the accounting settings accept a decimal (176.5, ۱۷۶٫۵) and overtime is counted from exactly that number; a text is refused.
+
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
 - The cash discount (plan, brand chosen later, plan chosen in reception, payment method, discount after surgery, stopped surgery, invoices) and the agreed cash of option 3 are exact, to the toman, for plans agreed from now on. The rule is the mark `pay.exact` stored in the plan's own terms; `finance/plan-amount-rounding.js` holds the one rounding of the server.

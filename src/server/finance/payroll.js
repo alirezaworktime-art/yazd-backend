@@ -1,4 +1,6 @@
 /* payroll: the list of a month, one payslip, saving it */
+/* the monthly working hours of the settings: a decimal is kept (two digits); Persian digits and «٫» are read too; not a number = null */
+const parseMonthlyHours = v => { const s = toEnglishDigits(v).trim().replace(/[٫\/،,]/g, '.'); if (!s) return 0; return /^(\d+\.?\d*|\.\d+)$/.test(s) ? Math.min(744, Math.round(Number(s) * 100) / 100) : null; };
 async function getPayroll(db, req) {
   const set = await readAccountingSettings(db), month = String(req.month || '');
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'ماه نامعتبر' };
@@ -9,7 +11,7 @@ async function getPayroll(db, req) {
   const saved = {}; pr.results.forEach(p => saved[p.emp] = p);
   const rows = em.results.map(e => { const s = saved[e.id], d = s ? parseJsonOr(s.data, {}) : {}, h = Math.round((hrs[e.uid] || 0) * 10) / 10;
     const r = { emp: e.id, name: e.name, uid: e.uid, st: s ? s.st : 'new', doc: s ? s.doc : '', hours: h, days: days[e.uid] ? days[e.uid].size : 0, base: d.base ?? e.base, allow: d.allow ?? e.allow, hourly: e.hourly,
-      otH: d.otH ?? Math.max(0, Math.round((h - (set.stdHours || 176)) * 10) / 10), bonus: d.bonus ?? 0, advance: d.advance ?? Math.max(0, A['s:' + e.id] || 0), other: d.other ?? 0, insured: e.insured, note: d.note || '' };
+      otH: d.otH ?? Math.max(0, Math.round((h - (set.stdHours || 176)) * 100) / 100 /* 190.3 − 176.25 = 14.05 hours */), bonus: d.bonus ?? 0, advance: d.advance ?? Math.max(0, A['s:' + e.id] || 0), other: d.other ?? 0, insured: e.insured, note: d.note || '' };
     return calculatePayslip(r, set); });
   return { ok: true, month, rows, set };
 }
