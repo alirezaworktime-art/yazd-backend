@@ -50,17 +50,21 @@ async function savePaperFileData(db, req, role) {
   (Array.isArray(a.pays0) ? a.pays0 : []).forEach(p => { if (p && p.id) P0[p.id] = p; }); (Array.isArray(a.pays) ? a.pays : []).forEach(p => { if (p && p.id) RAW[p.id] = p; });
   if (req._again) cur.forEach(c => { if (c.upd === o.createdAt) P0[c.id] = { id: c.id, upd: c.upd }; }); /* a new file sent again: the payments its first press stored are this form's own, so one taken out since then is removed */
   const newer = c => P0[c.id] && String(P0[c.id].upd || '') !== String(c.upd || '');
+  /* the earlier payments are the ones made before the file was entered on the site; money received after that day is recorded in the payments tab with its date */
+  const entered = o ? getPaperEntryDay(o, d) : '', LATE = p => 'پرداخت ' + formatJalaliDate(p.day) + ' بعد از ورود این پرونده به سایت (' + formatJalaliDate(entered) + ') گرفته شده و «پرداخت قبلی» نیست؛ آن را در بخش پرداخت‌های پرونده («مالی بیماران») با همان تاریخ ثبت کنید.';
   for (const p of PP.pays) {
     const c = C[p.id], at = p.day + 'T08:30:00.000Z', note = formatPastPaymentNote(p);
     if (c) { delete C[p.id];
       if (Number(c.amount) === p.amount && tehranDay(c.at) === p.day && (c.meth || '') === p.meth && (c.pos || '') === p.pos && (c.bank || '') === p.bank && (c.no || '') === p.no && (c.due || '') === p.due && (c.note || '') === note) continue;
       if (newer(c)) { if (js(P0[p.id]) !== js(RAW[p.id])) return { ok: false, error: PMSG }; kept++; continue; }
+      if (entered && p.day >= entered && tehranDay(c.at) < entered) return { ok: false, error: LATE(p) };
       if (lock && (tehranDay(c.at) <= lock || p.day <= lock)) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
       pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id)); pc.upd++;
     } else {
       const ex = await db.prepare('SELECT plan, st FROM pays WHERE id=?').bind(p.id).first();
       if (ex && ex.plan !== pid) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ صفحه را تازه کنید.' };
       if (ex) continue; /* already saved by an earlier attempt of this same save */
+      if (entered && p.day >= entered) return { ok: false, error: LATE(p) };
       if (lock && p.day <= lock) return { ok: false, error: 'پرداخت با تاریخ قبل از ' + lock + ' (دوره‌ی بسته‌شده) ثبت نمی‌شود.' };
       pops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(p.id, pid, nm, 'arc', 's', p.amount, p.due, p.no, p.bank, 'ok', at, who, note, now, p.pos, p.meth)); pc.add++;
     }

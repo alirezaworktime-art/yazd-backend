@@ -27,10 +27,13 @@ function cleanPaperPayments(P, td) {
   return { pays: out };
 }
 const formatPastPaymentNote = p => trimToLength('پرداخت قبلی (' + (PAPER_PAYMENT_METHODS[p.meth] || '') + (p.meth === 'xfer' && p.bank ? ' به حساب ' + p.bank : '') + ')' + (p.note ? ' — ' + p.note : ''), 300);
+const isPaperFileRow = (o, d) => String(o.id).startsWith('arc-') || !!(d.h && d.h.arc);
+/* the day a paper file was entered on the site */
+const getPaperEntryDay = (o, d) => tehranDay((d.arc && d.arc.at) || o.createdAt) || tehranDay();
 /* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt */
 async function syncPaperFileBalance(db, id) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
-  const entry = tehranDay(a.at || o.createdAt) || tehranDay();
+  const entry = getPaperEntryDay(o, d);
   const p = await db.prepare(`SELECT kind, amount, st, at FROM pays WHERE plan=? AND st<>'del'`).bind(o.id).all();
   let paid = 0; for (const x of p.results) { if (!(x.kind === 'arc' || tehranDay(x.at) < entry)) continue; const v = Number(x.amount) || 0; if (x.st === 'ok') paid += v; else if (x.st === 'wait' && x.kind === 'chq') paid += v; }
   const net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
@@ -60,13 +63,14 @@ const describePaperMoneyChange = (o, n) => {
 };
 /* «مالی بیماران»: a payment dated before today is an earlier payment — not in today's cash box; posted against 3103 like paper payments */
 /* a payment with an earlier date: amount digits only; a closed day is the accountant's; for a normal patient it is cash / POS money of that day, for a paper file
-   (or when no patient is found) it is posted against 3103 */
+   (or when no patient is found) it is posted against 3103. A paper file was on the site from the day it was entered: money dated on or after that day was
+   received here, so it is a payment of that day like any patient's and lowers the debt the file states; only money dated before that day is an earlier payment */
 async function savePastPayment(db, req, role) {
   await ensurePaymentMigrations(db);
   const e = checkAndRememberChequePayee(req) || getAmountError(req.pay && req.pay.amount); if (e) return { ok: false, error: e }; /* q10: a typed cheque payee, as in addPayment */
   { const o = await getRow(db, String(req.id || ''));
     if (o) {
-      const d = parseJsonOr(o.data, {}) || {}, paper = String(o.id).startsWith('arc-') || !!(d.h && d.h.arc), q0 = dropCardTransferMark(req.pay || {}), day = q0.day, td = tehranDay();
+      const d = parseJsonOr(o.data, {}) || {}, q0 = dropCardTransferMark(req.pay || {}), day = q0.day, td = tehranDay(), paper = isPaperFileRow(o, d) && !(isDay(day) && day >= getPaperEntryDay(o, d));
       if (isDay(day) && day < td && role !== 'accountant' && (!paper || q0.kind === 'chq') && await isCashDayClosed(db, day)) return { ok: false, error: getClosedCashDayMessage(day) };
       if (isDay(day) && day < td && role !== 'accountant' && !paper) { const hd = await cashHold(db, day, q0.kind === 'cash'); if (hd && hd !== day) return { ok: false, error: cashHeldMsg(day, hd, 'ثبت دریافت') }; } /* fa1 K */
       if (!paper) {
