@@ -106,6 +106,7 @@
     "finance/accounting-seed-tables.js",
     "finance/voucher-posting.js",
     "finance/ledger-sync.js",
+    "finance/receipt-day.js",
     "finance/catalog-and-settings.js",
     "finance/day-work-invoice-lines.js",
     "finance/invoice-rules-start-day.js",

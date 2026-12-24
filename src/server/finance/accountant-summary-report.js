@@ -1,8 +1,8 @@
 /* the summary of receipts, expenses and cash days for the accountant and the manager */
 async function getAccountingReport(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = getTehranDayStartIso(from), b = getTehranDayStartIso(addDays(1, to));
-  const [py, ex, pl, pa] = await db.batch([
-    db.prepare(`SELECT kind, amount, st, due, at FROM pays WHERE (kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?)`).bind(a, b, from, to),
+  const py = { results: await loadPaymentsByReceiptDay(db, from, to) };
+  const [ex, pl, pa] = await db.batch([
     db.prepare(`SELECT cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(from, to),
     db.prepare('SELECT 1 WHERE 0'), db.prepare('SELECT 1 WHERE 0')]);
   const inc = { cash: 0, card: 0, chq: 0, chqWait: 0, chqBounce: 0 };
