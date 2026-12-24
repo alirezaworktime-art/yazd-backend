@@ -6,7 +6,7 @@ const isPonticService = s => !!s && normalizeName(s.name) === normalizeName(PONT
    (fin_fee of the service for him; none → 0), on the day he did it. Uncovery: the patient pays it with the surgery (a clinic line with no share); the
    doctor who uncovered gets his share on the uncovery day (a share-only line without an amount, shOnly). Re-implant half services follow their base. */
 /* the redo steps («… مجدد …») stay as they were: already the clinic's, no share */
-const CLINIC_INCOME_SVC = [PONTIC_SERVICE, 'آنکاوری', 'هیلینگ امانی', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
+const CLINIC_INCOME_SVC = [PONTIC_SERVICE, 'آنکاوری', 'هیلینگ امانی', 'هیلینگ', 'قالبگیری پایه', 'قالبگیری پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت', 'قالبگیری روکش دندانی', 'هزینه روکش', 'مابه التفاوت پوینتیک'];
 const clinicIncomeBase = n => normalizeName(String(n || '').split(' · کاشت مجدد')[0]);
 const clinicIncomeService = n => { const k = clinicIncomeBase(n); return !!k && CLINIC_INCOME_SVC.some(x => normalizeName(x) === k); };
 /* td4 (owner: no rebuild of the past) — old or new shape, one stored fact per record: a surgery session recorded by this server carries ses.ci = 1

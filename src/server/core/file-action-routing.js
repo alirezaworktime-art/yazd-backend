@@ -49,6 +49,7 @@ async function routeFileAction(db, req, role) {
     return a === 'm43Get' ? getTariffsAndShares(db) : a === 'm43Save' ? saveShareRules(db, req) : reapplySharesToAutoInvoices(db, req); }
   /* corrections of a surgery session */
   if (a === 'surgFix') return runOncePerSendId(db, req.sendId, () => correctPastSession(db, req, role), 'surgFix');
+  if (a === 'surgCounts') return runOncePerSendId(db, req.sendId, () => setSessionCounts(db, req, role), 'surgCounts');
   if (a === 'surgDrop') return runOncePerSendId(db, req.sendId, () => removeDuplicateSession(db, req, role), 'surgDrop');
   if (a === 'surgEditList') return role === 'surgery' ? listEditableSessions(db) : { ok: false, error: 'این فهرست برای ورود پزشک است.' };
   if (a === 'surgEdit') { if (role !== 'surgery') return { ok: false, error: 'ویرایش جلسه‌ی جراحی فقط با ورود پزشک (کارتابل روز جراحی) ممکن است.' };

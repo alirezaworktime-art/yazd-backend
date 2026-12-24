@@ -20,7 +20,7 @@ async function convertSharesAndPricesToToman(db) {
     const a = Number(f.amount) || 0; if (!a) continue; ops.push(db.prepare('UPDATE fin_fee SET amount=? WHERE svc=? AND payee=? AND amount=?').bind(Math.round(a / 10), f.svc, f.payee, a)); L.fee++; }
   /* the prices the settings give (syncSettingsToAccounting) are toman already */
   const s = await readSettings(db), P = (s && s.prices) || {}, want = new Set();
-  Object.entries(SETTINGS_SERVICE_NAMES).forEach(([k, n]) => { if (parseSettingsPrice((P[k] || {}).price)) want.add(normalizeName(n)); }); Object.entries(BRAND_SURGERY_SERVICES).forEach(([b, n]) => { if (parseSettingsPrice(((P.imp || {}).bp || {})[b])) want.add(normalizeName(n)); });
+  Object.entries(SETTINGS_SERVICE_NAMES).forEach(([k, n]) => { if (parseSettingsPrice((P[k] || {}).price)) [].concat(n).forEach(x => want.add(normalizeName(x))); }); Object.entries(BRAND_SURGERY_SERVICES).forEach(([b, n]) => { if (parseSettingsPrice(((P.imp || {}).bp || {})[b])) want.add(normalizeName(n)); });
   for (const x of sv.results) { const r = SEEDED_RIAL_PRICES[x.name], p = Number(x.price) || 0; if (!r || p !== r || want.has(normalizeName(x.name))) continue;
     ops.push(db.prepare('UPDATE fin_svc SET price=? WHERE id=? AND price=?').bind(Math.round(p / 10), x.id, p)); L.svc.push([x.name, p, Math.round(p / 10)]); }
   /* the pontic line is billed to the doctor who did it, so the share table, the invoice and «گزارش پزشکان» all give him the share the manager sets (0 until

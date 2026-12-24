@@ -1,8 +1,12 @@
 /* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
+/* the recorded session a request corrects (editSameDaySession) */
+const CORRECTED_SESSION_MARK = Symbol('sgEdit');
 /* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
 const SURGERY_COST_RESULT = Symbol('sgOut');
+/* the page looks for this exact text (surgery/surgery-offline-session-queue.js) */
+const EARLIER_SESSION_CHANGED_ERROR = 'جلسه‌های قبلی این بیمار در این فاصله اصلاح شده است؛ مبلغ جراحی دوباره حساب می‌شود.';
 const DUPLICATE_SESSION_ERROR = 'برای این بیمار امروز یک جلسه‌ی جراحی با همین دندان‌ها و همین کارها ثبت شده است؛ احتمالاً دوباره ثبت می‌شود.';
 async function storeSurgerySession(db, req) {
   const HOL = await loadHolidays(db); /* ex1 */
@@ -41,13 +45,16 @@ async function storeSurgerySession(db, req) {
      finished yet asks only for the rest (finance/patient-balance surgeryDoneCost). A request without it (an older page) leaves it out: the old rule. */
   { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
   /* a session corrected while this sheet was open (or waited in the offline queue): its new contents are in the file, so its amount is kept too; an older page sends no «seen» */
-  { const mv = surgMovedSince(req.seen, sg, sg.sessions.slice(0, -1)); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
+  /* the cash discount is rounded over the whole surgery amount, so what a correction moved cannot be added to it exactly here: a page that can count again (rc) is
+     told that an earlier session is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
+  { const prev = sg.sessions.slice(0, -1); if (req.rc && surgSeenErr(req.seen, { sessions: prev })) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
+    const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — splitRemovedAndKeptImplants looks only at the sessions after it */
   if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg), bumpQueueVersion(db)];
+  const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), bumpQueueVersion(db)];
   // stock: every implant placed takes one fixture (and its cover / healing) out of the store
   let used = 0;
   for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {
