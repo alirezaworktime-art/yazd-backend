@@ -36,14 +36,25 @@ async function loadDefaultItemCosts(db) { const M = {}; try { (await db.prepare(
 const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
 /* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
-/* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
+/* a move of the stock other than a receipt. Unit cost = moving average at that moment; only the clinic's own units (delta + cu) have a value.
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
-   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value. */
+   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again.
+   Value of the move (mq = its own units):
+   - an issue that leaves stock: units × average;
+   - an issue that empties the item or goes below zero: the value still on the item, and the average for every unit the stock did not have. A shortage is
+     so carried below zero at its cost, the use has its cost at once, and the receipt that covers the shortage brings the value back;
+   - a count that finds stock where the books had a shortage: the units on the shelf × average, as a receipt does;
+   - anything else that comes in: units × average. */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
-  x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
-  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`)
-    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, trimToLength(ref, 60), item),
+  x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60);
+  const HAD = 'COALESCE(inv_items.qty,0)-COALESCE(inv_items.cq,0)';
+  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL
+        WHEN mq<0 AND own+mq<=0 THEN -MAX(0, COALESCE(val,0))-CAST(ROUND((-mq-MAX(0, own))*avg) AS INTEGER)
+        WHEN mq>0 AND ?='' AND own<0 AND own+mq>=0 THEN CAST(ROUND((own+mq)*avg) AS INTEGER)-COALESCE(val,0)
+        ELSE CAST(ROUND(mq*avg) AS INTEGER) END, ?, ?, NULL, u
+      FROM (SELECT t.*, ?+u mq FROM (SELECT inv_items.*, ${HAD} own, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, ${HAD}) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u
+        FROM inv_items WHERE id=?) t)`)
+    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, r, day, x.cid || null, delta, delta, delta, back, back, delta, r, item),
     db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
@@ -57,8 +68,9 @@ function buildReceiptOps(db, S, it, n, price, FC, x) {
     cost = price; val = n * price; s.a = s.q <= 0 ? price : (s.v + val) / (s.q + n);
   } else if (s.a !== null) { cost = s.a; val = Math.round(n * s.a); }
   const q0 = s.q; if (val !== null) s.v += val; s.q += n;
-  // a receipt that covers an earlier deficit: the missing units were consumed at this price, so the item value is reset to qty × price
-  if (price !== null && q0 < 0) { const corr = Math.round(s.q * s.a) - s.v; if (corr) { s.v += corr; ops.push(ins(uuid(), 0, 'adj', price, corr, null, 'تسویه‌ی کسری قبلی با قیمت این رسید')); } }
+  // a receipt on a shortage: the units that were short were consumed at this cost (the average, when no price is typed), so the item value is reset to
+  // qty × that cost; the books already carry the shortage at its cost, so this row holds only the difference
+  if (cost !== null && q0 < 0) { const corr = Math.round(s.q * s.a) - s.v; if (corr) { s.v += corr; ops.push(ins(uuid(), 0, 'adj', cost, corr, null, 'تسویه‌ی کسری قبلی با قیمت این رسید')); } }
   const dv = val === null && s.a === null ? 0 : s.v - s.st; s.st = s.v;
   if (rv) ops.push(rv);
   ops.push(db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, val=COALESCE(val,0)+?, avg=?, upd=?, act=1 WHERE id=?').bind(n, dv, s.a, at, it.id));
