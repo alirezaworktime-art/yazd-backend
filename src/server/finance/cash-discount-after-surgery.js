@@ -2,7 +2,8 @@
 /* ---------- owner, 2026-11-18: after the surgery day the cash discount is only on the surgery part.
    runSurgeryCashDiscountOp {id, op: info|on|off} (reception, consultant): «on» takes pct% (the plan's own discount percent, else 5) of the surgery part (surgeryDiscountBase) off the
    patient's account (surg.waived, like «رایگان»), remembered in surg.m52d so that «off» gives it back. The plan, its total and the prosthesis part
-   are not changed. Refused before surgery, when the plan has its own cash discount, or when a cheque of the surgery part is registered. ---------- */
+   are not changed. Refused before surgery, when the plan has its own cash discount (isCashDiscountActive: the surgery part 100% cash with a discount percent,
+   whatever the prosthesis terms are; one already given is still shown and can be taken off), or when a cheque of the surgery part is registered. ---------- */
 const SURGERY_CASH_DISCOUNT_PATTERN = /( · )?تخفیف [\d.]+٪ پرداخت نقدی پارت جراحی/;
 /* the surgery part S and what of it the discount is taken of (base: S without the healing deposit, never discounted): while the surgery goes on, the plan's surgery part; once it is
    finished or stopped, the surgery work done and charged (surg.actual less its prosthesis share prs; amounts saved without prs: at most the plan's). plan = the base of the plan */
@@ -56,7 +57,7 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   let why = '';
   if (!['confirmed', 'modified'].includes(o.status)) why = 'طرح این بیمار تأیید نشده است.';
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
-  else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی دارد.';
+  else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100) || isCashDiscountActive(d, Number(o.total) || 0)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی پارت جراحی را دارد؛ این تخفیف دو بار داده نمی‌شود.';
   const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, amt = roundPlanAmount(pay, base * pct / 100);
   if (!why && !(amt > 0)) why = 'پارت جراحی این طرح مبلغی ندارد.';
   if (op === 'info') return { ok: true, on: cur ? 1 : 0, amt: cur ? Number(cur.amt) || 0 : amt, pct: cur ? Number(cur.pct) || pct : pct, S, can: why ? 0 : 1, why };
