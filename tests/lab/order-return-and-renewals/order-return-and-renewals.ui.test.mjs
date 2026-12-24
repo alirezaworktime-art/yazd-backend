@@ -11,7 +11,7 @@ const login = async (vw) => { const c = await b.newContext({ viewport: { width: 
 const menu = async (p, lid) => { await p.evaluate(id => openLabOrderMenu(id), lid); await W(500); return p.evaluate(() => { const s = document.getElementById('l6MenuSh'); return s && !s.hidden ? [...s.querySelectorAll('.l6mbtn button')].map(x => x.textContent.trim()) : null }) };
 try {
   let p = await login(1500);
-  ok(await p.evaluate(() => /---------- m25 \(/.test(document.documentElement.innerHTML)), 'm25 marker in the page');
+  ok(await p.evaluate(() => typeof returnLabOrder === 'function'), 'returnLabOrder in the page');
   await p.evaluate(() => goToLabSection('o/all')); await W(2500);
   ok(await p.evaluate(() => [...document.querySelectorAll('#l6fst option')].some(o => o.value === 'mrj' && o.textContent === 'مرجوعی')), 'status filter has «مرجوعی»');
   let m = await menu(p, c0); ok(m && !m.includes('مرجوع سفارش') && !m.includes('لغو مرجوعی'), 'an order in production has no «مرجوع سفارش»', m); await p.evaluate(() => { document.getElementById('l6MenuSh').hidden = true });

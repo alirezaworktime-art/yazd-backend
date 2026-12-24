@@ -21,8 +21,8 @@ try {
     const mk = (pay, ses, crown = '5,000,000') => { const S = blankSections(); ['UR6', 'LR6'].forEach(k => S.imp.sel[k] = true);
       S.imp.bp = { ir: '10,000,000', ko: '20,000,000', it: '25,000,000', sw: '30,000,000', rt: '21,000,000' }; S.crw.price = crown;
       const rec = { s: S, brand: 'ko', pay, h: {} };
-      const L = (ses || [{ UR6: 'ko', LR6: 'ko' }]).map(o => { const X = JSON.parse(JSON.stringify(S)); X.imp.sel = {}; const imp = {}; Object.keys(o).forEach(k => { X.imp.sel[k] = true; imp[k] = { g: o[k] } }); return { s: secDoc(X), imp } });
-      const T = totals(rec), a0 = surgActual(rec, L), actual = surgeryNetAfterCashDiscount(rec, a0), planned = planTotal(rec); /* cl15 #9: surgery part only */
+      const L = (ses || [{ UR6: 'ko', LR6: 'ko' }]).map(o => { const X = JSON.parse(JSON.stringify(S)); X.imp.sel = {}; const imp = {}; Object.keys(o).forEach(k => { X.imp.sel[k] = true; imp[k] = { g: o[k] } }); return { s: serializePlanSections(X), imp } });
+      const T = calcPlanTotals(rec), a0 = surgActual(rec, L), actual = surgeryNetAfterCashDiscount(rec, a0), planned = planTotal(rec); /* cl15 #9: surgery part only */
       return { gd: T.gd ? { d: T.gd.d, dS: T.gd.dS, dP: T.gd.dP } : null, cash: discOn(rec), planned, actual, diff: actual - planned } };
     const NO = {}, AMT = { gdv: '3000000', gdm: 'a', gdw: 'c', gdwhy: 'x' }, PCT = { gdv: '10', gdm: 'p', gdw: 'c', gdwhy: 'x' }, CASH = { cs: '100', cp: '100' };
     const FEW = [{ UR6: 'ko' }], BR = [{ UR6: 'it', LR6: 'it' }], MORE = [{ UR6: 'ko', LR6: 'ko', UL6: 'ko' }], TWO = [{ UR6: 'ko' }, { LR6: 'ko' }];
@@ -33,8 +33,8 @@ try {
     const mk2 = (pay, ses) => { const S = blankSections(); ['UR6', 'LR6'].forEach(k => S.imp.sel[k] = true); S.gbr.sel.UR6 = true;
       S.imp.bp = { ir: '10,000,000', ko: '20,000,000', it: '25,000,000', sw: '30,000,000', rt: '21,000,000' }; S.crw.price = '5,000,000'; S.gbr.price = '6,000,000';
       const rec = { s: S, brand: 'ko', pay, h: {} };
-      const L = ses.map(o => { const X = blankSections(), imp = {}; (o.imp || []).forEach(k => { X.imp.sel[k] = true; imp[k] = { g: 'ko' } }); (o.gbr || []).forEach(k => X.gbr.sel[k] = true); return { s: secDoc(X), imp } });
-      const T = totals(rec); return { gd: T.gd ? { d: T.gd.d, dS: T.gd.dS, dP: T.gd.dP } : null, planned: planTotal(rec), actual: surgActual(rec, L) } };
+      const L = ses.map(o => { const X = blankSections(), imp = {}; (o.imp || []).forEach(k => { X.imp.sel[k] = true; imp[k] = { g: 'ko' } }); (o.gbr || []).forEach(k => X.gbr.sel[k] = true); return { s: serializePlanSections(X), imp } });
+      const T = calcPlanTotals(rec); return { gd: T.gd ? { d: T.gd.d, dS: T.gd.dS, dP: T.gd.dP } : null, planned: planTotal(rec), actual: surgActual(rec, L) } };
     const P50 = { gdv: '50', gdm: 'p', gdw: 'c', gdwhy: 'x' }, ALL = [{ imp: ['UR6', 'LR6'], gbr: ['UR6'] }], ONE = [{ imp: ['UR6'], gbr: ['UR6'] }];
     o.G_all = mk2(PCT, ALL); o.G_one = mk2(PCT, ONE); o.G_one_no = mk2(NO, ONE); o.G_gbr = mk2(PCT, [{ gbr: ['UR6'] }]); o.G_two = mk2(PCT, [ONE[0], { imp: ['LR6'] }]);
     o.G50_all = mk2(P50, ALL); o.G50_one = mk2(P50, [{ imp: ['UR6'] }]);

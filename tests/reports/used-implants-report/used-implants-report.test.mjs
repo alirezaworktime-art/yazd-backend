@@ -23,8 +23,8 @@ try {
   const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const cx = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await cx.route(/googleapis|gstatic/, x => x.abort()); const p = await cx.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="manager"]'); await p.fill('#lg_pw', A.PW.manager); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-  ok(await p.evaluate(() => /---------- m49a \(/.test(document.documentElement.innerHTML)), 'm49a marker in the page');
-  await p.evaluate(() => goTile('m1')); await W(2500); await p.evaluate(() => { M1.sec = 'imp'; renderFinanceOverview() }); await W(400);
+  ok(await p.evaluate(() => typeof showImplantUsageReport === 'function'), 'showImplantUsageReport in the page');
+  await p.evaluate(() => openRoleTile('m1')); await W(2500); await p.evaluate(() => { financeOverview.sec = 'imp'; renderFinanceOverview() }); await W(400);
   const tbl = id => p.evaluate(id => { const t = document.querySelector(`[data-ft="${id}"]`); if (!t) return null; return { head: [...t.querySelectorAll('thead th')].map(x => x.textContent.trim()), rows: [...t.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim())), foot: [...t.querySelectorAll('tfoot td')].map(x => x.textContent.trim()), sub: (t.querySelector('.fth small') || {}).textContent || '' } }, id);
   let B = await tbl('m49br'), S = await tbl('m5isz'), F = await tbl('m5imp');
   ok(B && B.head.join('|') === 'برند|تعداد|کاشت موفق|کاشت مجدد|فیل اولیه|تعداد بیمار', 'brand table with the three columns', B && B.head);
@@ -33,15 +33,15 @@ try {
   ok(F && F.rows.length === 6 && F.head.includes('نوع') && F.rows.every(x => /پرونده/.test(x[x.length - 1])), 'file list: six rows, kind column, a «پرونده» button on each', F && F.head);
   const szRow = S.rows.find(x => x[4] === '۱') || S.rows[0]; await p.click(`[data-ft="m5isz"] tbody tr[data-m5s="${szRow[0]}"]`); await W(400); F = await tbl('m5imp');
   ok(F.rows.length === Number(szRow[1].replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))) && await p.evaluate(() => !!document.getElementById('m49Clr')), 'a tap on a size lists only the files with that size', { sz: szRow, n: F.rows.length });
-  await p.click('#m49Clr'); await W(300); await p.click('[data-ft="m49br"] tbody tr.m5pick'); await W(400); F = await tbl('m5imp'); ok(F.rows.length === 6 && await p.evaluate(() => M1.ibr !== '' && document.querySelector('[data-ft="m49br"] tr.m49on') !== null), 'a tap on a brand lists the files of that brand', F.rows.length);
+  await p.click('#m49Clr'); await W(300); await p.click('[data-ft="m49br"] tbody tr.m5pick'); await W(400); F = await tbl('m5imp'); ok(F.rows.length === 6 && await p.evaluate(() => financeOverview.ibr !== '' && document.querySelector('[data-ft="m49br"] tr.m49on') !== null), 'a tap on a brand lists the files of that brand', F.rows.length);
   await p.click('[data-ft="m5imp"] tbody tr [data-file]'); await W(1500); ok(await p.evaluate(() => !document.getElementById('pfSheet').hidden && /نمونه/.test(document.getElementById('pfTitle').textContent)), '«پرونده» opens the patient file'); await p.evaluate(() => { document.getElementById('pfSheet').hidden = true });
   // period: the last choice wins even while a load is running
   const d0 = h.today(), dA = new Date(Date.parse(d0 + 'T12:00:00Z') - 40 * 864e5).toISOString().slice(0, 10), dB = new Date(Date.parse(d0 + 'T12:00:00Z') - 35 * 864e5).toISOString().slice(0, 10);
-  await p.evaluate(([dA, dB, d0]) => { M1.per = { from: dA, to: d0 }; M1.pk = 'c'; loadFinanceOverview(); M1.per = { from: dA, to: dB }; loadFinanceOverview() }, [dA, dB, d0]); await W(2500);
-  let s = await p.evaluate(() => ({ f: M1.d.from, t: M1.d.to, per: M1.per, busy: M1.busy, n: M1.d.imp.n })); ok(s.f === dA && s.t === dB && s.n === 0 && !s.busy, 'two quick choices: the tables show the last period', s);
-  F = await tbl('m5imp'); ok(F && /تا/.test(F.sub) && await p.evaluate(dB => document.querySelector('[data-ft="m5imp"] .fth small').textContent.includes(jDay(dB)), dB), 'the dates above the table are the chosen period', F && F.sub);
-  await p.evaluate(d0 => { M1.pk = 'c'; renderFinanceOverview(); const i = document.getElementById('m1To'); i.value = jDay(d0); i.dispatchEvent(new Event('change', { bubbles: true })) }, d0); await W(2500);
-  s = await p.evaluate(() => ({ t: M1.d.to, n: M1.d.imp.n })); ok(s.t === d0 && s.n === 6, 'choosing a date loads the report without «نمایش»', s);
+  await p.evaluate(([dA, dB, d0]) => { financeOverview.per = { from: dA, to: d0 }; financeOverview.pk = 'c'; loadFinanceOverview(); financeOverview.per = { from: dA, to: dB }; loadFinanceOverview() }, [dA, dB, d0]); await W(2500);
+  let s = await p.evaluate(() => ({ f: financeOverview.d.from, t: financeOverview.d.to, per: financeOverview.per, busy: financeOverview.busy, n: financeOverview.d.imp.n })); ok(s.f === dA && s.t === dB && s.n === 0 && !s.busy, 'two quick choices: the tables show the last period', s);
+  F = await tbl('m5imp'); ok(F && /تا/.test(F.sub) && await p.evaluate(dB => document.querySelector('[data-ft="m5imp"] .fth small').textContent.includes(formatJalaliDay(dB)), dB), 'the dates above the table are the chosen period', F && F.sub);
+  await p.evaluate(d0 => { financeOverview.pk = 'c'; renderFinanceOverview(); const i = document.getElementById('m1To'); i.value = formatJalaliDay(d0); i.dispatchEvent(new Event('change', { bubbles: true })) }, d0); await W(2500);
+  s = await p.evaluate(() => ({ t: financeOverview.d.to, n: financeOverview.d.imp.n })); ok(s.t === d0 && s.n === 6, 'choosing a date loads the report without «نمایش»', s);
   ok(!PE.length, 'no page errors', PE); await br.close();
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

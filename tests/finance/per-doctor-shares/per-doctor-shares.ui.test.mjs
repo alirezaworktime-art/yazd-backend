@@ -9,7 +9,7 @@ const login = async (role, vw = 1280, vh = 800) => { const c = await b.newContex
 try {
   for (const [vw, vh] of [[1280, 800], [390, 740]]) { const tag = vw > 500 ? 'desktop' : 'phone';
     const p = await login('manager', vw, vh); await W(500); await p.evaluate(() => document.getElementById('m43Open').click()); await W(1800);
-    const g = await p.evaluate(() => window.m43c.state().d), D = g.payees.filter(x => x.kind === 'doctor' && x.active !== 0), gbr = g.svc.find(x => /GBR/.test(x.name) && x.rule !== 'clinic');
+    const g = await p.evaluate(() => doctorShareTariff.d), D = g.payees.filter(x => x.kind === 'doctor' && x.active !== 0), gbr = g.svc.find(x => /GBR/.test(x.name) && x.rule !== 'clinic');
     let s = await p.evaluate(() => ({ tabs: [...document.querySelectorAll('#m43Body [data-m43t]')].map(x => x.textContent), on: document.querySelector('#m43Body [data-m43t][aria-pressed="true"]').dataset.m43t, who: (document.querySelector('#m43Body [data-m43who][aria-pressed="true"]') || {}).dataset, rows: document.querySelectorAll('#m43Body [data-m43row]').length, over: document.documentElement.scrollWidth > innerWidth + 2 }));
     ok(s.tabs[0] === 'سهم هر پزشک' && s.on === 'exc' && s.who && s.who.m43who === D[0].id && s.rows > 5 && !s.over, tag + ': opens on «سهم هر پزشک» with the first doctor chosen and his table ready', s);
     if (tag === 'desktop') { const f0 = [fee(gbr.id, D[0].id), fee(gbr.id, D[1].id)];

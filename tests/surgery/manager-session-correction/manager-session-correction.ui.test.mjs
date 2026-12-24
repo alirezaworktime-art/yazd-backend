@@ -15,7 +15,7 @@ try {
     const p = await login('manager', vw, vh); await p.evaluate(({ id }) => openFile(id, 'x'), { id }); await W(1800);
     ok(await p.evaluate(() => !!document.querySelector('#pfActs [data-m43bfix]')), tag + ': the manager sees «اصلاح جلسه‌ی جراحی» in the patient file');
     await p.click('#pfActs [data-m43bfix]'); await W(2800);
-    const s = await p.evaluate(() => ({ view: !document.getElementById('viewSurg').hidden, ban: (document.getElementById('m43bBan') || {}).textContent || '', title: document.getElementById('sgName').textContent, imp: Object.keys((SURG && SURG.imp) || {}).sort(), finDis: document.getElementById('sg_fin').disabled, fuDis: [...document.querySelectorAll('[data-fu]')].every(c => c.disabled), file: !document.getElementById('pfSheet').hidden, wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
+    const s = await p.evaluate(() => ({ view: !document.getElementById('viewSurg').hidden, ban: (document.getElementById('m43bBan') || {}).textContent || '', title: document.getElementById('sgName').textContent, imp: Object.keys((surgeryDay && surgeryDay.imp) || {}).sort(), finDis: document.getElementById('sg_fin').disabled, fuDis: [...document.querySelectorAll('[data-fu]')].every(c => c.disabled), file: !document.getElementById('pfSheet').hidden, wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
     ok(s.view && /توسط مدیر/.test(s.ban) && /اصلاح مدیر/.test(s.title) && !s.file && s.wide, tag + ': the surgery sheet opens with the manager notice', s);
     ok(s.imp.join() === Object.keys(P1.sg.sessions[0].imp).sort().join() && s.finDis && s.fuDis, tag + ': filled with the recorded implants; «آخرین جلسه» and follow-ups are locked', s); if (tag === 'desktop') await p.screenshot({ path: 'mgr-desktop.png' });
     await p.evaluate(() => { const bt = document.getElementById('sgSave'); bt.scrollIntoView(); bt.click() }); await W(1200);
@@ -23,7 +23,7 @@ try {
     const P = plan(id), e = P.sg.sessions[0].edited; ok(e && e.mgr === 1 && P.n === 1 && P.queue === P1.queue && P.sg.finished === P1.sg.finished, tag + ': saved as a manager correction; flow and «finished» unchanged', { e, q: P.queue });
     ok(P.sg.actual === P1.sg.actual && P.settle === P1.settle, tag + ': the amount computed in the manager\'s browser equals what was recorded → nothing to settle', { a: P.sg.actual, a1: P1.sg.actual, s: P.settle });
     ok(stock() === S1 && tsig(id) === T1, tag + ': stock and follow-ups unchanged');
-    const af = await p.evaluate(() => ({ surg: !document.getElementById('viewSurg').hidden, file: !document.getElementById('pfSheet').hidden, edit: !!window.m43b.state().edit, finDis: document.getElementById('sg_fin').disabled })); ok(!af.surg && af.file && !af.edit && !af.finDis, tag + ': back to the patient file; the sheet locks are released', af);
+    const af = await p.evaluate(() => ({ surg: !document.getElementById('viewSurg').hidden, file: !document.getElementById('pfSheet').hidden, edit: !!surgerySessionCorrection.edit, finDis: document.getElementById('sg_fin').disabled })); ok(!af.surg && af.file && !af.edit && !af.finDis, tag + ': back to the patient file; the sheet locks are released', af);
     await p.context().close(); }
   let p = await login('consultant'); await p.evaluate(({ id }) => openFile(id, 'x'), { id }); await W(1500); ok(await p.evaluate(() => !document.querySelector('#pfActs [data-m43bfix]')), 'other roles do not get the button'); await p.context().close();
 } catch (e) { console.log('ERR', e.message.slice(0, 400)); bad++ }

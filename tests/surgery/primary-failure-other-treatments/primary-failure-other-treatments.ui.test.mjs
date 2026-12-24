@@ -8,10 +8,10 @@ const SG = i => JSON.parse(h.sql(`select surg from plans where id='${i}'`)[0].su
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const login = async (role, vw = 1400) => { const c = await b.newContext({ viewport: { width: vw, height: 1000 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.PE = []; p.on('pageerror', e => p.PE.push(e.message));
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3200); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
-const openS = async (p, name) => { await p.evaluate(() => goTile('surg')); await W(900); await p.evaluate(n => { const x = QITEMS.find(q => q.name === n); openSurg(x) }, name); await W(1500) };
+const openS = async (p, name) => { await p.evaluate(() => openRoleTile('surg')); await W(900); await p.evaluate(n => { const x = queueItems.find(q => q.name === n); openSurg(x) }, name); await W(1500) };
 try {
   const p = await login('surgery');
-  ok(await p.evaluate(() => /---------- m31 \(/.test(document.documentElement.innerHTML)), 'm31 marker in the page');
+  ok(await p.evaluate(() => typeof listInitialFailureTeeth === 'function'), 'listInitialFailureTeeth in the page');
   await openS(p, 'بیمار جراحی');
   let C = await p.evaluate(() => ({ a: [...document.querySelectorAll('#sgPick button')].map(x => x.textContent.trim()), b: [...document.querySelectorAll('#sgPick2 button')].map(x => x.textContent.trim()) }));
   ok((C.a.indexOf('فیل اولیه') === C.a.findIndex(x => /^پایه ایمپلنت/.test(x)) + 1 || (C.b[0] === 'فیل اولیه' && !C.a.includes('فیل اولیه'))) && ['سایر درمان‌ها', 'سایر خدمات'].includes(C.b[C.b.length - 1]) && C.a.concat(C.b).filter(x => /فیل اولیه/.test(x)).length === 1, '«فیل اولیه» sits right after «پایه ایمپلنت»; «سایر درمان‌ها» ends the second list', C);
@@ -24,21 +24,21 @@ try {
   await p.click('#impOk'); await W(300); ok(await p.evaluate(() => !document.getElementById('impSheet').hidden && /قطر و طول|برند/.test(document.getElementById('impMsg').textContent)), 'brand and size are required, like «پایه ایمپلنت»', await p.evaluate(() => document.getElementById('impMsg').textContent));
   await p.evaluate(() => { const c = document.getElementById('imp_cat'); if (c.value === '' || c.value === 'm') { c.value = 'm'; c.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('imp_b').value = 'JD' } const set = (s, i, v) => { const S = document.getElementById(s), I = document.getElementById(i); if (S && !S.hidden && S.options.length > 1) { S.selectedIndex = 1; S.dispatchEvent(new Event('change', { bubbles: true })) } else { I.value = v; I.dispatchEvent(new Event('input', { bubbles: true })) } }; set('imp_dS', 'imp_d', '4.3'); set('imp_lS', 'imp_l', '10') });
   await p.click('#ex1RepW [data-ex1rep="0"]'); await p.click('#impOk'); await W(600);
-  S = await p.evaluate(() => ({ m: SURG.imp.LL5, sel: SURG.s.imp.sel.LL5, chip: document.querySelector('[data-m31pf]').textContent, card: document.getElementById('m31Pf').innerText.replace(/\s+/g, ' ').slice(-160), pressed: document.querySelector('#m31Pf button.t[data-m31t="LL5"]').getAttribute('aria-pressed'), list: document.getElementById('sgImps').innerText.replace(/\s+/g, ' '), msg: document.getElementById('impMsg').textContent }));
+  S = await p.evaluate(() => ({ m: surgeryDay.imp.LL5, sel: surgeryDay.s.imp.sel.LL5, chip: document.querySelector('[data-m31pf]').textContent, card: document.getElementById('m31Pf').innerText.replace(/\s+/g, ' ').slice(-160), pressed: document.querySelector('#m31Pf button.t[data-m31t="LL5"]').getAttribute('aria-pressed'), list: document.getElementById('sgImps').innerText.replace(/\s+/g, ' '), msg: document.getElementById('impMsg').textContent }));
   ok(S.m && S.m.rs === 'fail' && S.m.rep === 0 && S.m.b && S.m.d && S.m.l && S.sel === true && /✓/.test(S.chip) && S.pressed === 'true' && /پایین چپ: ۵/.test(S.card) && /پایین چپ: ۵/.test(S.list), 'saved as an implant of the session with reason fail; chip ✓, tooth pressed, listed in both places', S);
   await p.screenshot({ path: '/tmp/pf.png', fullPage: true });
   // ---- (2) سایر درمان‌ها
   await p.click('[data-m31oth]'); await W(500); await p.fill('[data-m31on="0"]', 'فرنکتومی'); await p.fill('[data-m31oa="0"]', '1500000'); await p.click('[data-m31oadd]'); await W(300); await p.fill('[data-m31oa="1"]', '200000'); await W(200);
   ok(await p.evaluate(() => document.querySelector('[data-m31oa="0"]').value) === '1,500,000' || /۱٬۵۰۰٬۰۰۰|1٬500٬000/.test(await p.evaluate(() => document.querySelector('[data-m31oa="0"]').value)), 'the amount is formatted while typing', await p.evaluate(() => document.querySelector('[data-m31oa="0"]').value));
   // fill what the sheet needs, then save
-  await p.evaluate(() => { for (const k of ['UR6', 'LR6']) SURG.imp[k] = { b: 'JD', sys: '', g: 'ko', d: '4.3', l: '10', ht: 'cover', hs: '', rs: 'new' }; SURG.asst = ASSTS()[0] || 'دستیار'; renderSurg(); if (!document.getElementById('sg_by').value) document.getElementById('sg_by').value = 'دکتر علویکیا' });
+  await p.evaluate(() => { for (const k of ['UR6', 'LR6']) surgeryDay.imp[k] = { b: 'JD', sys: '', g: 'ko', d: '4.3', l: '10', ht: 'cover', hs: '', rs: 'new' }; surgeryDay.asst = listAssistantDoctors()[0] || 'دستیار'; renderSurg(); if (!document.getElementById('sg_by').value) document.getElementById('sg_by').value = 'دکتر علویکیا' });
   const saveBtn = await p.evaluate(() => { const b = [...document.querySelectorAll('#viewSurg button')].find(x => /ثبت/.test(x.textContent) && x.offsetParent !== null && !x.closest('.m31c')); return b ? (b.id || b.textContent.trim()) : '' });
   await p.evaluate(() => { document.getElementById('sg_fin').checked = false; return surgSave(document.createElement('button')) }); await W(500);
   ok(/برای مبلغ .* نام درمان نوشته نشده/.test(await p.evaluate(() => document.getElementById('sgMsg').textContent)) && await p.evaluate(() => document.getElementById('sgRev').hidden), 'an amount without a name is refused', [saveBtn, await p.evaluate(() => document.getElementById('sgMsg').textContent)]);
   await p.fill('[data-m31on="1"]', 'برداشتن کیست'); await p.evaluate(() => { document.getElementById('sg_fin').checked = false; return surgSave(document.createElement('button')) }); await W(600);
   const rev = await p.evaluate(() => document.getElementById('sgRev').hidden ? 'hidden: ' + document.getElementById('sgMsg').textContent : document.getElementById('srBody').innerText.replace(/\s+/g, ' '));
   ok(/سایر درمان‌ها/.test(rev) && /فرنکتومی — ۱٬۵۰۰٬۰۰۰ تومان/.test(rev) && /برداشتن کیست — ۲۰۰٬۰۰۰ تومان/.test(rev) && /فيل اوليه|فیل اولیه/.test(rev), 'the review lists the other treatments and the failed implant', rev);
-  const base = await p.evaluate(() => { const all = SGP.all, a = surgActual(SURG.rec, all), a0 = surgActual(SURG.rec, all.map(s => Object.assign({}, s, { oth: undefined }))); return [a, a0, planTotal(SURG.rec)] });
+  const base = await p.evaluate(() => { const all = pendingSessionReview.all, a = surgActual(surgeryDay.rec, all), a0 = surgActual(surgeryDay.rec, all.map(s => Object.assign({}, s, { oth: undefined }))); return [a, a0, planTotal(surgeryDay.rec)] });
   ok(base[0] - base[1] === 1700000, 'the actual cost grows by exactly the two amounts', base);
   await p.click('#srOk'); await W(3500);
   const ss = (SG(id).sessions || [])[0] || {};
@@ -48,7 +48,7 @@ try {
   const mv = h.sql(`select delta, note from inv_moves where refName='بیمار جراحی'`); ok(mv.filter(x => /LL5/.test(x.note)).length === mv.filter(x => /UR6/.test(x.note)).length && !mv.some(x => /فیکسچر دوم/.test(x.note)), 'stock: the failed, removed implant uses the same items as a normal one, no second fixture (existing rule)', mv);
   ok(!h.tasks(id).some(t => t.kind === 'uncover' && /LL5/.test(t.info || '')), 'no uncovering is planned for the removed implant (existing rule)', h.tasks(id).filter(t => t.kind === 'uncover'));
   // ---- a session with only «سایر درمان‌ها»
-  await openS(p, 'فقط سایر'); await p.evaluate(() => { Object.keys(SURG.s).forEach(k => { SURG.s[k].sel = {}; }); SURG.imp = {}; renderSurg(); document.getElementById('sg_by').value = 'دکتر علویکیا' });
+  await openS(p, 'فقط سایر'); await p.evaluate(() => { Object.keys(surgeryDay.s).forEach(k => { surgeryDay.s[k].sel = {}; }); surgeryDay.imp = {}; renderSurg(); document.getElementById('sg_by').value = 'دکتر علویکیا' });
   await p.evaluate(() => { document.getElementById('sg_fin').checked = false; return surgSave(document.createElement('button')) }); await W(400); ok(/هیچ کاری برای این جلسه/.test(await p.evaluate(() => document.getElementById('sgMsg').textContent)), 'an empty session is still refused');
   await p.click('[data-m31oth]'); await W(400); await p.fill('[data-m31on="0"]', 'پانسمان'); await W(200);
   ok(await p.evaluate(i => /پانسمان/.test(localStorage.getItem('implantSurgOth:' + i) || ''), id2), 'typed rows are kept as a draft in this browser');

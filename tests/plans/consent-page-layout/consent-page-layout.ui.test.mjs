@@ -14,17 +14,17 @@ try {
   await p.goto(h.url); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', A.PW.consultant); await p.click('#lgGo'); await W(3200);
   const R = await p.evaluate(async d => {
     const mk = isel => { const r = fromDoc('a1', JSON.parse(JSON.stringify(d))); const b = r.s.anes || {}; r.s.anes = Object.assign({}, b, { sel: b.sel || {}, isel: Object.assign({}, isel), text: '', cnt: '' }); r.status = 'confirmed'; return r };
-    const foot = PH - M - 36, num = PH - M;
+    const foot = PDF_PAGE_HEIGHT - PDF_PAGE_MARGIN - 36, num = PDF_PAGE_HEIGHT - PDF_PAGE_MARGIN;
     const measure = async (r, label) => { const P = new Map(), pg = cx => { if (!P.has(cx)) P.set(cx, { texts: [], titles: [] }); return P.get(cx) };
-      const T0 = T, B0 = box; T = function (cx, s, x, y) { if (y < num) pg(cx).texts.push({ y, s: String(s).slice(0, 30) }); return T0.apply(this, arguments) };
-      box = function (cx, x, y, w, hh, fill) { if (fill === '#e9e9e9' && hh === 50) pg(cx).titles.push(y); return B0.apply(this, arguments) };
-      let out; try { out = await buildPDF(r, {}) } finally { T = T0; box = B0 }
+      const T0 = drawPdfText, B0 = drawPdfBox; drawPdfText = function (cx, s, x, y) { if (y < num) pg(cx).texts.push({ y, s: String(s).slice(0, 30) }); return T0.apply(this, arguments) };
+      drawPdfBox = function (cx, x, y, w, hh, fill) { if (fill === '#e9e9e9' && hh === 50) pg(cx).titles.push(y); return B0.apply(this, arguments) };
+      let out; try { out = await buildPDF(r, {}) } finally { drawPdfText = T0; drawPdfBox = B0 }
       const L = [...P.values()], over = [], alone = [];
       L.forEach((q, i) => { q.texts.filter(t => t.y > foot).forEach(t => over.push({ page: i + 1, y: Math.round(t.y), s: t.s }));
         q.titles.forEach(ty => { if (!q.texts.some(t => t.y > ty + 50)) alone.push({ page: i + 1, y: Math.round(ty) }) }) });
       return { label, pages: out.previews.length, over: over.slice(0, 5), nOver: over.length, alone, consentPages: L.map((q, i) => q.texts.some(t => /رضایت‌نامه‌ی آگاهانه/.test(t.s)) ? i + 1 : 0).filter(Boolean), shots: out.previews } };
     const res = [await measure(mk({}), 'without anesthesia'), await measure(mk({ 'ga:on': true }), 'with general anesthesia'), await measure(mk({ 'sd:on': true }), 'with sedation')];
-    const s0 = SET.consent; SET.consent = [1, 2, 3].map(() => DEFAULT_CONSENT).join('\n'); try { res.push(await measure(mk({ 'ga:on': true, 'sd:on': true }), 'longest consent text')) } finally { SET.consent = s0 }
+    const s0 = settings.consent; settings.consent = [1, 2, 3].map(() => DEFAULT_CONSENT).join('\n'); try { res.push(await measure(mk({ 'ga:on': true, 'sd:on': true }), 'longest consent text')) } finally { settings.consent = s0 }
     return res }, data);
   for (const x of R) {
     ok(x.nOver === 0, x.label + ': no text line is drawn below the page foot (' + x.pages + ' pages)', x.over);

@@ -12,7 +12,7 @@ const p = await c.newPage(); const PE = []; p.on('pageerror', e => PE.push(e.mes
 try {
   await p.goto(h.url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', A.PW.staff); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
   const tid = id => h.tasks(id).find(t => t.kind === 'book').id;
-  ok(await p.evaluate(id => TASKS.some(t => t.id === id), tid(a)), 'reception has the booking task');
+  ok(await p.evaluate(id => receptionTasks.some(t => t.id === id), tid(a)), 'reception has the booking task');
   await p.evaluate(() => { try { renderTasks() } catch (e) { } });
   const click = id => p.evaluate(id => { const x = [...document.querySelectorAll('button[data-tdone]')].find(v => v.dataset.tdone === id); if (!x) return 'no button'; x.click(); return 'clicked' }, id);
   ok((await click(tid(a))) === 'clicked', '«انجام شد» button found'); await W(600);
@@ -24,9 +24,9 @@ try {
   ok(await p.evaluate(() => !$('m18Sheet').hidden && /دلیل/.test($('m18Msg').textContent)), '«بیمار نمی‌آید» without a reason: message, nothing saved');
   await p.fill('#m18Why', 'مسافرت است'); await p.evaluate(() => $('m18No').click()); await W(1500);
   ok(h.tasks(d).find(t => t.kind === 'book').done === 1 && /مسافرت است/.test(h.tasks(d).find(t => t.kind === 'book').note || h.sql(`select note from tasks where plan='${d}'`)[0].note), '«بیمار نمی‌آید» + reason saved', h.sql(`select kind, done, note from tasks where plan='${d}'`));
-  await p.evaluate(() => pollQ(true)); await W(1500); await p.evaluate(() => { try { renderTasks() } catch (e) { } });
-  ok(await p.evaluate(() => [...document.querySelectorAll('.m18pill')].some(x => /تغییر ب/.test(x.closest('.item').textContent))), 'label «طرح تغییر کرده؛ منتظر تأیید مشاور» on the changed plan', await p.evaluate(() => [QITEMS.filter(x => x.status === 'modified').map(x => x.queue), document.querySelectorAll('.m18pill').length]));
-  await p.evaluate(() => show('wb')); await W(1500);
+  await p.evaluate(() => pollQueue(true)); await W(1500); await p.evaluate(() => { try { renderTasks() } catch (e) { } });
+  ok(await p.evaluate(() => [...document.querySelectorAll('.m18pill')].some(x => /تغییر ب/.test(x.closest('.item').textContent))), 'label «طرح تغییر کرده؛ منتظر تأیید مشاور» on the changed plan', await p.evaluate(() => [queueItems.filter(x => x.status === 'modified').map(x => x.queue), document.querySelectorAll('.m18pill').length]));
+  await p.evaluate(() => showView('wb')); await W(1500);
   ok(await p.evaluate(() => !!$('wbQ') && /نمی‌آید ج/.test($('wbList').textContent)), 'win-back: search box there, the «نمی‌آید» patient listed', await p.evaluate(() => $('wbList').textContent.slice(0, 200)));
   await p.fill('#wbQ', 'هیچ‌کس'); await W(400); const none = await p.evaluate(() => $('wbList').textContent); await p.fill('#wbQ', 'نمی‌آید'); await W(400);
   ok(!/نمی‌آید ج/.test(none) && await p.evaluate(() => /نمی‌آید ج/.test($('wbList').textContent)), 'win-back search filters by name');

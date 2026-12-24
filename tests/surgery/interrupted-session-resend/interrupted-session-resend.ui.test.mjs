@@ -16,19 +16,19 @@ const login = async role => { const c = await b.newContext({ viewport: { width: 
 try {
   const p = await login('surgery'), q = body(id1, n1);
   h.sql(`insert or replace into kv (k,v,t) values ('sid:surgSave:${q.sendId}','{"pending":1}',${Date.now()})`); // the attempt a server stop cut off
-  await p.evaluate(({ q, id, name }) => { m38.q().push({ id, name, n: 1, at: Date.now(), role: 'surgery', p: q }); return m38.run(false) }, { q, id: id1, name: n1 });
-  const s = await p.evaluate(() => ({ q: m38.q().length, err: (m38.q()[0] || {}).err || '', bar: document.getElementById('m38Bar').innerText })); ok(s.q === 1 && !s.err && !/ثبت نشد/.test(s.bar) && nses(id1) === 0, 'still running on the server: the session waits, it is not called «ثبت نشد»', s);
-  h.sql(`update kv set t=0 where k='sid:surgSave:${q.sendId}'`); await p.evaluate(() => m38.run(false)); await W(500); ok(nses(id1) === 1 && (await p.evaluate(() => m38.q().length)) === 0, 'the automatic retry records it');
+  await p.evaluate(({ q, id, name }) => { offlineSurgerySessions.push({ id, name, n: 1, at: Date.now(), role: 'surgery', p: q }); return sendOfflineSurgerySessions(false) }, { q, id: id1, name: n1 });
+  const s = await p.evaluate(() => ({ q: offlineSurgerySessions.length, err: (offlineSurgerySessions[0] || {}).err || '', bar: document.getElementById('m38Bar').innerText })); ok(s.q === 1 && !s.err && !/ثبت نشد/.test(s.bar) && nses(id1) === 0, 'still running on the server: the session waits, it is not called «ثبت نشد»', s);
+  h.sql(`update kv set t=0 where k='sid:surgSave:${q.sendId}'`); await p.evaluate(() => sendOfflineSurgerySessions(false)); await W(500); ok(nses(id1) === 1 && (await p.evaluate(() => offlineSurgerySessions.length)) === 0, 'the automatic retry records it');
   // recorded, but the answer was lost in the stop; kept on the device by an older page with that message
   h.sql(`update kv set v='{"pending":1}', t=0 where k='sid:surgSave:${q.sendId}'`);
   await p.evaluate(({ q, id, name }) => localStorage.setItem('implantSgQ', JSON.stringify([{ id, name, n: 1, at: Date.now(), role: 'surgery', p: q, err: 'هنوز در حال انجام است؛ کمی بعد دوباره تلاش می‌شود.' }])), { q, id: id1, name: n1 });
-  await p.reload(); await W(7000); const t = await p.evaluate(() => ({ q: m38.q().length, err: (m38.q()[0] || {}).err || '' })); ok(t.q === 0 && nses(id1) === 1, 'an older kept session is sent by itself and answered as recorded, once', t);
+  await p.reload(); await W(7000); const t = await p.evaluate(() => ({ q: offlineSurgerySessions.length, err: (offlineSurgerySessions[0] || {}).err || '' })); ok(t.q === 0 && nses(id1) === 1, 'an older kept session is sent by itself and answered as recorded, once', t);
   await p.context().close();
 } catch (e) { console.log('ERR', e.message.slice(0, 300)); bad++; }
 try {
   await h.must('surgery', 'surgSave', body(id2, n2)); await h.must('doctor', 'prosSet', { id: id2, stage: 'impr', by: 'پ', note: '' }); await h.appt(id2, n2, 'impr', day(5)); const p = await login('doctor');
   const T = Object.keys(JSON.parse(h.sql(`select surg from plans where id='${id2}'`)[0].surg).sessions[0].imp); if (T.length < 2) throw new Error('one implant only');
-  const m = await p.evaluate(async ({ id, name, t }) => { await openProsthesisActionSheet(id, name); const seen = []; const _t = toast; toast = x => { seen.push(x); return _t.apply(null, arguments) }; M61.ft = [t]; M61.fo = 'wo'; M61.rem = 'y'; M61.wt = []; M61.nx = 'impr'; M61.days = 3; M61.day = ''; await m61Save(document.getElementById('m61Save')); toast = _t; return { seen, msg: document.getElementById('m61Msg').textContent } }, { id: id2, name: n2, t: T[0] });
+  const m = await p.evaluate(async ({ id, name, t }) => { await openProsthesisActionSheet(id, name); const seen = []; const _t = toast; toast = x => { seen.push(x); return _t.apply(null, arguments) }; continueTreatmentState.ft = [t]; continueTreatmentState.fo = 'wo'; continueTreatmentState.rem = 'y'; continueTreatmentState.wt = []; continueTreatmentState.nx = 'impr'; continueTreatmentState.days = 3; continueTreatmentState.day = ''; await saveContinueTreatment(document.getElementById('m61Save')); toast = _t; return { seen, msg: document.getElementById('m61Msg').textContent } }, { id: id2, name: n2, t: T[0] });
   const f = JSON.parse(h.sql(`select pros from plans where id='${id2}'`)[0].pros).fails; ok(f && f[0].wo === 1 && f[0].removed && !h.tasks(id2).some(x => x.kind === 'book' && !x.done), '«بدون این دندان» from the sheet: no re-implant booking', [m, f, h.tasks(id2)]);
   ok(m.seen.some(x => /از قبل ثبت است/.test(x)) && !h.tasks(id2).some(x => x.kind === 'reno' && !x.done), 'the visit already booked is named and no task is added', m);
   const bn = await p.evaluate(pr => implantFailureBannerHtml(pr, true), JSON.parse(h.sql(`select pros from plans where id='${id2}'`)[0].pros)); ok(/بدون این دندان/.test(bn) && !/کاشت دوباره/.test(bn), 'the card does not promise a re-implant', bn);

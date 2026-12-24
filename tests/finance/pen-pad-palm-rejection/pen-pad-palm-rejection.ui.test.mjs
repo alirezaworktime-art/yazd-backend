@@ -18,7 +18,7 @@ try {
   ok(await p.evaluate(() => !tm(document.body) && !ss(document.body) && !document.documentElement.classList.contains('m21pen')), 'no pad open: scrolling and selection are untouched');
   const run = async (name, open, cvId, sheetSel) => {
     await p.evaluate(open); await W(900); const has = await p.evaluate(i => { const c = document.getElementById(i); return !!c && c.getClientRects().length > 0 }, cvId); ok(has, name + ': pad is open'); if (!has) return;
-    const r = await p.evaluate(([cvId, sheetSel]) => { const cv = document.getElementById(cvId), R = {}; if (typeof M21 !== 'undefined') { M21.pen = 0; M21.act = null }
+    const r = await p.evaluate(([cvId, sheetSel]) => { const cv = document.getElementById(cvId), R = {}; if (typeof penInput !== 'undefined') { penInput.pen = 0; penInput.act = null }
       /* 1: palm rests first, pen writes, palm lifts in the middle of the stroke */
       ev(cv, 'pointerdown', 11, 'touch', .1, .85); ev(cv, 'pointerdown', 22, 'pen', .2, .3); line(cv, 22, 'pen', .3, .2, .5); ev(cv, 'pointerup', 11, 'touch', .1, .85); line(cv, 22, 'pen', .3, .5, .8); ev(cv, 'pointerup', 22, 'pen', .8, .3);
       R.before = ink(cv, .35, .3); R.after = ink(cv, .7, .3);
@@ -31,14 +31,14 @@ try {
       const sh = document.querySelector(sheetSel) || document.body; R.tm = tm(sh); R.ss = ss(sh.querySelector('h3,b,span,label') || sh); const ta = document.querySelector('textarea,input[type=text],input:not([type])'); R.ssInput = ta ? ss(ta) : false; R.cls = document.documentElement.classList.contains('m21pen');
       R.ctx = (() => { const e = new Event('contextmenu', { bubbles: true, cancelable: true }); cv.dispatchEvent(e); return e.defaultPrevented })();
       /* 4: finger alone, no pen around → still draws */
-      if (typeof M21 !== 'undefined') { M21.pen = 0; M21.act = null } ev(cv, 'pointerdown', 13, 'touch', .2, .15); line(cv, 13, 'touch', .15, .2, .6); ev(cv, 'pointerup', 13, 'touch', .6, .15); R.finger = ink(cv, .4, .15);
+      if (typeof penInput !== 'undefined') { penInput.pen = 0; penInput.act = null } ev(cv, 'pointerdown', 13, 'touch', .2, .15); line(cv, 13, 'touch', .15, .2, .6); ev(cv, 'pointerup', 13, 'touch', .6, .15); R.finger = ink(cv, .4, .15);
       return R }, [cvId, sheetSel]);
     ok(r.before && r.after, name + ': palm lifted mid-stroke → the pen stroke goes on', r); ok(r.s2 && !r.palm && !r.jump, name + ': palm landing and sliding leaves no ink and no jump', r); ok(r.leave, name + ': crossing the edge does not end the stroke', r);
     ok(r.tm && r.ss && !r.ssInput && r.cls && r.ctx, name + ': no page scroll, no text selection (inputs still selectable), no long-press menu', r); if (cvId !== 'h9C') ok(r.finger, name + ': a finger alone still writes', r) }; /* the lab-order page keeps its own rule: after a pen was used on it, fingers are ignored until it is reopened */
-  await run('pen note', `(async()=>{await ntOpen(${JSON.stringify(id)},{kind:'pen',name:'بیمار قلم'})})()`, 'fxNtCv', '#fxNtSheet');
-  ok(await p.evaluate(() => typeof FXPAD !== 'undefined' && FXPAD.dirty() && FXPAD.data().length > 2000), 'pen note: the drawing is ready to save'); await p.evaluate(() => { const s = $('fxNtSheet'); if (s) s.hidden = true }); await W(200);
-  await run('lab-order handwriting', `(()=>{LO=LO||{};LO.h9=LO.h9||{draw:'',drawN:0};h9Pad()})()`, 'h9C', '#h9Pad'); await p.evaluate(() => { const o = $('h9Pad'); if (o) o.remove() }); await W(200);
-  await p.evaluate(() => { LO.h9 = { draw: '', drawN: 0 }; h9Pad() }); await W(700); ok(await p.evaluate(() => { const cv = $('h9C'); M21.pen = 0; M21.act = null; ev(cv, 'pointerdown', 14, 'touch', .2, .2); line(cv, 14, 'touch', .2, .2, .6); ev(cv, 'pointerup', 14, 'touch', .6, .2); return ink(cv, .4, .2) }), 'lab-order handwriting: on a freshly opened page a finger alone writes'); await p.evaluate(() => { const o = $('h9Pad'); if (o) o.remove() }); await W(200);
+  await run('pen note', `(async()=>{await openNoteEditor(${JSON.stringify(id)},{kind:'pen',name:'بیمار قلم'})})()`, 'fxNtCv', '#fxNtSheet');
+  ok(await p.evaluate(() => typeof notePad !== 'undefined' && notePad.dirty() && notePad.data().length > 2000), 'pen note: the drawing is ready to save'); await p.evaluate(() => { const s = $('fxNtSheet'); if (s) s.hidden = true }); await W(200);
+  await run('lab-order handwriting', `(()=>{labOrderDraft=labOrderDraft||{};labOrderDraft.h9=labOrderDraft.h9||{draw:'',drawN:0};openWorkOrderDrawingPad()})()`, 'h9C', '#h9Pad'); await p.evaluate(() => { const o = $('h9Pad'); if (o) o.remove() }); await W(200);
+  await p.evaluate(() => { labOrderDraft.h9 = { draw: '', drawN: 0 }; openWorkOrderDrawingPad() }); await W(700); ok(await p.evaluate(() => { const cv = $('h9C'); penInput.pen = 0; penInput.act = null; ev(cv, 'pointerdown', 14, 'touch', .2, .2); line(cv, 14, 'touch', .2, .2, .6); ev(cv, 'pointerup', 14, 'touch', .6, .2); return ink(cv, .4, .2) }), 'lab-order handwriting: on a freshly opened page a finger alone writes'); await p.evaluate(() => { const o = $('h9Pad'); if (o) o.remove() }); await W(200);
   await run('signature', `(()=>{$('sgnSheet').hidden=false})()`, 'sgnPad', '#sgnSheet'); await p.evaluate(() => { $('sgnSheet').hidden = true }); await W(200);
   await p.evaluate(() => ev(document.body, 'pointerdown', 99, 'mouse', .5, .5)); ok(await p.evaluate(() => !tm(document.body) && !ss(document.body) && !document.documentElement.classList.contains('m21pen')), 'pads closed again: scrolling and selection back to normal');
   ok(PE.length === 0, 'no page errors', PE);

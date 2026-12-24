@@ -53,7 +53,7 @@ try {
   const k2 = await h.add('برمی‌گردد'); await h.plan(k2, 'برمی‌گردد'); await h.confirm(k2, 'برمی‌گردد', 'book'); await h.must('staff', 'm54Close', { id: k2, op: 'close', reason: 'else' });
   const k3 = await base('در صف', true, null); r = await h.call('staff', 'm54Close', { id: k3, op: 'close', reason: 'done' }); ok(r.ok === false && /صف|اتاق جراحی/.test(r.error), 'a patient in a queue cannot be closed', r);
   // ---------- page
-  const st = await login('staff'); ok(await st.evaluate(() => /---------- m54a \(/.test(document.documentElement.innerHTML) && !!TLBL.chqdue && !!TLBL.payokl), 'm54a marker + task names in the page');
+  const st = await login('staff'); ok(await st.evaluate(() => typeof canCloseFile === 'function' && !!TASK_LABELS.chqdue && !!TASK_LABELS.payokl), 'canCloseFile + task names in the page');
   await st.evaluate(id => openFile(id, 'ن'), p1); await W(3000);
   let v = await st.evaluate(() => { const c = document.getElementById('m54Card'); return c ? { t: c.textContent, al: [...c.querySelectorAll('.m54al')].map(x => x.textContent), ed: !!document.getElementById('m54Edit'), cl: !!document.getElementById('m54CloseB') } : null });
   ok(v && v.al.length === 1 && /ضد انعقاد/.test(v.al[0]) && /جنسیت: زن/.test(v.t) && /LOT AB123/.test(v.t) && /پارگی سینوس/.test(v.t) && v.ed && v.cl, 'patient file: card with alert, fields, surgery extras, buttons', v);
@@ -64,22 +64,22 @@ try {
   await st.click('#m54Open'); await W(2500); ok(await st.evaluate(() => !!document.getElementById('m54CloseB') && !/بسته شده/.test(document.getElementById('m54Card').textContent)), 'and it opens again');
   await st.evaluate(() => { document.getElementById('pfSheet').hidden = true });
   // follow-up result
-  const f1 = await base('پیگیری'); await st.evaluate(() => pollQ(true)); await W(2500); const nt = open(f1, 'numb')[0];
+  const f1 = await base('پیگیری'); await st.evaluate(() => pollQueue(true)); await W(2500); const nt = open(f1, 'numb')[0];
   v = await st.evaluate(async id => { let err = ''; const pr = api('taskDone', { id, by: 'منشی' }).catch(e => { err = e.message }); await new Promise(r => setTimeout(r, 500)); const sh = document.getElementById('m54AskSh'); const shown = !!sh && !sh.hidden; if (shown) { sh.querySelector('[data-m54r="درد"]').click(); sh.querySelector('[data-m54r="تورم"]').click(); document.getElementById('m54AskN').value = 'مسکن داده شد'; sh.querySelector('#m54AskOk').click() } await pr; return { shown, err } }, nt.id);
   ok(v.shown && !v.err && T(f1, 'numb')[0].done === 1 && T(f1, 'numb')[0].note === 'نتیجه: درد، تورم — مسکن داده شد', 'a follow-up call asks for its result and stores it', { v, t: T(f1, 'numb') });
   // reception: extras with a new patient
   ok(await st.evaluate(() => !!document.getElementById('m54Rc')), 'reception form has «مشخصات تکمیلی…»');
-  const nid2 = uuid(); v = await st.evaluate(async ([R, nid]) => { M54.pend = { g: 'مرد', job: 'راننده' }; const q = JSON.parse(JSON.stringify(R)); delete q.action; q.id = nid; q.patient.name = 'بیمار تازه'; q.patient.nid = '1234567891'; q.patient.phone = '09139990000'; const r = await api('queueAdd', q); await new Promise(x => setTimeout(x, 1200)); return { r: r && r.ok !== false, pend: M54.pend } }, [REC.queueAdd[0].req, nid2]);
+  const nid2 = uuid(); v = await st.evaluate(async ([R, nid]) => { patientExtraDetails.pend = { g: 'مرد', job: 'راننده' }; const q = JSON.parse(JSON.stringify(R)); delete q.action; q.id = nid; q.patient.name = 'بیمار تازه'; q.patient.nid = '1234567891'; q.patient.phone = '09139990000'; const r = await api('queueAdd', q); await new Promise(x => setTimeout(x, 1200)); return { r: r && r.ok !== false, pend: patientExtraDetails.pend } }, [REC.queueAdd[0].req, nid2]);
   r = await h.call('staff', 'm54Pat', { id: nid2, op: 'get' }); ok(v.r && v.pend === null && r.p.g === 'مرد' && r.p.job === 'راننده', 'the extras typed at reception are stored with the new patient', { v, p: r.p });
   // closed patient comes back
   r = await h.call('staff', 'queueReopen', { id: k2, patient: rec('queueAdd', 0, k2).patient, by: 'منشی' }); if (!r.ok) console.log('note: queueReopen in the test:', J(r, 200));
   if (r.ok) { await h.travel(1); await tick(); ok(!(await h.call('staff', 'm54Pat', { id: k2, op: 'get' })).c, 'a closed file opens by itself when the patient is admitted again') }
   // surgery day
   const sp = await login('surgery'); const s1 = await base('روز جراحی', true, null); await h.must('staff', 'm54Pat', { id: s1, op: 'set', x: { bis: 1 } });
-  await sp.evaluate(() => pollQ(true)); await W(2500); await sp.evaluate(id => { const x = QITEMS.find(q => q.id === id); return api('get', { id }).then(j => openSurg(Object.assign({}, x, j))) }, s1); await W(3000);
-  v = await sp.evaluate(() => ({ w: (document.getElementById('m54SgW') || {}).textContent || '', hid: (document.getElementById('m54SgW') || {}).hidden, b: !!document.getElementById('m54SgB'), surg: !!SURG })); ok(v.b && v.surg && /بیس‌فسفونات/.test(v.w) && !v.hid, 'surgery day shows the medical alert and «ثبت تکمیلی جراحی»', v);
+  await sp.evaluate(() => pollQueue(true)); await W(2500); await sp.evaluate(id => { const x = queueItems.find(q => q.id === id); return api('get', { id }).then(j => openSurg(Object.assign({}, x, j))) }, s1); await W(3000);
+  v = await sp.evaluate(() => ({ w: (document.getElementById('m54SgW') || {}).textContent || '', hid: (document.getElementById('m54SgW') || {}).hidden, b: !!document.getElementById('m54SgB'), surg: !!surgeryDay })); ok(v.b && v.surg && /بیس‌فسفونات/.test(v.w) && !v.hid, 'surgery day shows the medical alert and «ثبت تکمیلی جراحی»', v);
   await sp.click('#m54SgB'); await W(500); await sp.fill('#m54s_an', 'موضعی'); await sp.fill('#m54s_comp', 'خونریزی'); await sp.click('#m54SgSave'); await W(300);
-  v = await sp.evaluate(async ([R, OLD, id]) => { const q = JSON.parse(JSON.stringify(R).split(OLD).join(id)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = true; const r = await api('surgSave', q); await new Promise(x => setTimeout(x, 1500)); return { ok: r && r.ok !== false, n: r && r.n, sx: M54.sx } }, [REC.surgSave[0].req, OLD, s1]);
+  v = await sp.evaluate(async ([R, OLD, id]) => { const q = JSON.parse(JSON.stringify(R).split(OLD).join(id)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = true; const r = await api('surgSave', q); await new Promise(x => setTimeout(x, 1500)); return { ok: r && r.ok !== false, n: r && r.n, sx: patientExtraDetails.sx } }, [REC.surgSave[0].req, OLD, s1]);
   r = await h.call('staff', 'm54Pat', { id: s1, op: 'get' }); ok(v.ok && v.sx === null && r.s && r.s[String(v.n)] && r.s[String(v.n)].an === 'موضعی' && r.s[String(v.n)].comp === 'خونریزی', 'the surgery extras are stored with the session', { v, s: r.s });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }

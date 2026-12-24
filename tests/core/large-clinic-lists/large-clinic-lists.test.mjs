@@ -19,7 +19,7 @@ const copies = (id, n, set) => db(d => { const row = (t, r) => { const k = Objec
   d.exec('COMMIT'); return out });
 /* the statement of the built server that holds this text, and how SQLite runs it */
 const how = part => { const q = [...src.matchAll(/`(SELECT[^`]*)`|"(SELECT[^"\n]*)"|'(SELECT[^'\n]*)'/g)].map(m => m[1] || m[2] || m[3]).filter(s => s.includes(part)); if (!q.length) return ['no statement: ' + part];
-  return q.map(s => db(d => d.prepare('EXPLAIN QUERY PLAN ' + s.replace(/\$\{COLS[^}]*\}/, 'id, name')).all().map(x => x.detail).join(' | '))) };
+  return q.map(s => db(d => d.prepare('EXPLAIN QUERY PLAN ' + s.replace(/\$\{PLAN_COLUMNS[^}]*\}/, 'id, name')).all().map(x => x.detail).join(' | '))) };
 try {
   /* ---- 1) badges ---- */
   const A = await h.add('بیمار الف'); await h.plan(A, 'بیمار الف'); await h.confirm(A, 'بیمار الف', 'book');
@@ -59,7 +59,7 @@ try {
   { const a = (await h.must('manager', 'mgrReport', { kind: 'perf', from: day, to: day })).rows.find(x => x.k === 'کارمند نمونه') || {}, b = (await h.must('manager', 'perf', { from: day, to: day })).people.find(x => x.name === 'کارمند نمونه') || {};
     ok(a.n === 90 && a.appt === 60 && a.recv === 30, 'management report: 90 activities, 60 appointments, 30 admissions', a); ok(b.n === 90 && b.role === 'consultant' && J(b.acts) === '{"queueAdd":30,"apptSave":60}', 'performance: the same counts, the first role', b) }
   /* ---- 6) the date of a voucher ---- */
-  { const def = src.split('\n').filter(l => /^const (PR2J_FMT|pr2J) = /.test(l)).join('\n'); let n = 0; const I = { DateTimeFormat: function (...a) { n++; return new Intl.DateTimeFormat(...a) } }, f = new Function('Intl', def + '; return pr2J')(I);
+  { const def = src.split('\n').filter(l => /^const (JALALI_DATE_FORMAT|formatJalaliDate) = /.test(l)).join('\n'); let n = 0; const I = { DateTimeFormat: function (...a) { n++; return new Intl.DateTimeFormat(...a) } }, f = new Function('Intl', def + '; return formatJalaliDate')(I);
     const L = ['2026-03-20', '2026-03-21', '2026-12-22'].map(f); ok(J(L) === J(['۱۴۰۴/۱۲/۲۹', '۱۴۰۵/۰۱/۰۱', '۱۴۰۵/۱۰/۰۱']) && f('x') === 'x', 'the Persian dates', L); ok(n === 1, 'one formatter for all of them', n) }
 } catch (e) { bad++; console.log('FAIL', e && e.stack) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

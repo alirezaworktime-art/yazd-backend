@@ -21,26 +21,26 @@ const mk = async (nm, mark, pc) => { const id = await h.add(nm); await h.plan(id
   const t = await pc.evaluate(async id => { const j = await api('get', { id }); return planTotal(fromDoc(id, j.data)) }, id); h.sql(`update plans set total=${t} where id='${id}'`);
   const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await pay(id, T(id)); await h.must('staff', 'toSurgery', { id }); return id };
 const surgState = id => ({ sg: h.sql(`select surg from plans where id='${id}'`)[0].surg || '', inv: Number(h.sql(`select count(*) n from fin_inv where plan='${id}'`)[0].n), mv: Number(h.sql(`select count(*) n from inv_moves where ref='${id}'`)[0].n) });
-const openDay = async (ps, id) => { await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500); };
+const openDay = async (ps, id) => { await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500); };
 let s;
 try {
   const pc = await login('consultant'); const nm = 'بیمار صفحه‌ی قدیمی', id = await mk(nm, '0', pc); await pc.context().close();
   await h.must('accountant', 'finSync', {}); const st0 = surgState(id);
   const ps = await login('surgery'); await openDay(ps, id);
-  s = await ps.evaluate(([B, HT]) => { const x = SURG.s.ovd; B.forEach(k => { x.sel[k] = true; SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['0:4'] = true; renderImps(); SURG.dirty = true; sgDraftSave();
-    return { disc: discOn(SURG.rec), draft: !!localStorage.getItem(SGDK(SURG.id)) } }, [BASES, HT]);
+  s = await ps.evaluate(([B, HT]) => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['0:4'] = true; renderImps(); surgeryDay.dirty = true; saveSurgeryDraft();
+    return { disc: discOn(surgeryDay.rec), draft: !!localStorage.getItem(getSurgeryDraftKey(surgeryDay.id)) } }, [BASES, HT]);
   ok(s.disc && s.draft, 'the plan has the cash discount; the device keeps the draft', s);
   /* an older page: the request carries the 3 healings (and their amount) */
   await ps.evaluate(() => { window.__api0 = api; api = function (a, p, o) { if (a === 'surgSave' && p && p.session) { p = Object.assign({}, p, { session: Object.assign({}, p.session, { hl: 3, hlk: ['UR3', 'UR1', 'UL1'] }), actual: Number(p.actual) + 2850000 }); } return window.__api0.call(this, a, p, o) }; });
   await ps.click('#sgSave'); await W(900); await ps.click('#srOk'); await W(1200); /* the «cost far from the plan» question (the session has no other work): yes */ await ps.evaluate(() => { const b = document.getElementById('uxAskOk'); if (b && b.offsetParent) b.click() }); await ps.waitForFunction(() => !/در حال ثبت/.test(($('srMsg') || {}).textContent || ''), null, { timeout: 60000 }).catch(() => { }); await W(500);
-  s = await ps.evaluate(() => ({ msg: (($('sgMsg') || {}).textContent || '') + ' ' + (($('srMsg') || {}).textContent || ''), draft: !!localStorage.getItem(SGDK(SURG.id)), view: !$('viewSurg').hidden }));
+  s = await ps.evaluate(() => ({ msg: (($('sgMsg') || {}).textContent || '') + ' ' + (($('srMsg') || {}).textContent || ''), draft: !!localStorage.getItem(getSurgeryDraftKey(surgeryDay.id)), view: !$('viewSurg').hidden }));
   ok(/صفحه را تازه کنید و دوباره ثبت کنید/.test(s.msg) && s.view, 'refused with «صفحه را تازه کنید و دوباره ثبت کنید»', s);
   ok(s.draft, 'the session is not lost: the device draft is still there', s);
   await h.must('accountant', 'finSync', {}); const st1 = surgState(id);
   ok(st1.sg === st0.sg && st1.inv === st0.inv && st1.mv === st0.mv, 'nothing recorded: surgery, invoices and stock unchanged', { st0: { inv: st0.inv, mv: st0.mv, sg: st0.sg.slice(0, 80) }, st1: { inv: st1.inv, mv: st1.mv, sg: st1.sg.slice(0, 80) } });
   /* refresh: the new page takes the draft back and sends no healing */
   await ps.reload(); await W(2500); await openDay(ps, id);
-  s = await ps.evaluate(() => ({ imp: Object.keys(SURG.imp).length, hl: surgeryHealingSessionFields() }));
+  s = await ps.evaluate(() => ({ imp: Object.keys(surgeryDay.imp).length, hl: surgeryHealingSessionFields() }));
   ok(s.imp === 4 && s.hl.hl === 0, 'after the refresh the draft is back (4 bases) and the page sends hl 0', s);
   await ps.click('#sgSave'); await W(900); await ps.click('#srOk'); await W(1200); /* the «cost far from the plan» question (the session has no other work): yes */ await ps.evaluate(() => { const b = document.getElementById('uxAskOk'); if (b && b.offsetParent) b.click() }); await ps.waitForFunction(() => !/در حال ثبت/.test(($('srMsg') || {}).textContent || ''), null, { timeout: 60000 }).catch(() => { }); await W(1500);
   const g = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'), ses = (g.sessions || [])[0] || {};

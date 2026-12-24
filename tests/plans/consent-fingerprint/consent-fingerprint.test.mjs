@@ -10,7 +10,7 @@
 // Review fixes (sig1): (1) a device that never used the scanner sends no request to 127.0.0.1 when the sheet opens (Chrome / Edge would show the
 // «Local Network Access» prompt on every tablet and PC without a scanner): the box shows «گرفتن اثر انگشت» and a note about the one-time «اجازه»;
 // the helper is asked only on a press, and on open only on a device that reached it before (localStorage fpUsed). (2) A plan opened from the
-// queue (qOpen, no sign / fprint in the record) and finalized again: the patient PDF still carries the saved signature and fingerprint (fetched
+// queue (openQueuePatient, no sign / fprint in the record) and finalized again: the patient PDF still carries the saved signature and fingerprint (fetched
 // before buildPDF), which are not sent back with the confirm. (7a) A capture still running when the sheet is closed, hidden or opened again is
 // cancelled at the helper (POST /cancel).
 // Review rev-sigp2-1: the first press on a device is the first contact with the helper, and Chrome holds that request on its one-time «اجازه»
@@ -44,13 +44,13 @@ const login = async (vw, vh, o = {}) => { const c = await br.newContext({ viewpo
   await p.goto(h.url); await p.click('[data-lrole="consultant"]'); await p.fill('#lg_pw', A.PW.consultant); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
   if (o.dark) await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); return { c, p } };
 const sheet = async (p, id) => { await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id); await W(1200); await p.click('#confirmBtn'); await W(500); await p.evaluate(() => document.querySelector('[data-out="book"]').click()); await W(1200) };
-const st = p => p.evaluate(() => ({ t: $('fpStat').textContent, k: $('fpStat').className, spin: !!document.querySelector('#fpStat .sg1spin'), img: !$('fpImg').hidden, src: $('fpImg').getAttribute('src') || '', nw: $('fpImg').naturalWidth, nh: $('fpImg').naturalHeight, btn: $('fpGo').textContent, dis: $('fpGo').disabled, cur: FP.cur ? FP.cur.length : 0 }));
+const st = p => p.evaluate(() => ({ t: $('fpStat').textContent, k: $('fpStat').className, spin: !!document.querySelector('#fpStat .sg1spin'), img: !$('fpImg').hidden, src: $('fpImg').getAttribute('src') || '', nw: $('fpImg').naturalWidth, nh: $('fpImg').naturalHeight, btn: $('fpGo').textContent, dis: $('fpGo').disabled, cur: fingerprintState.cur ? fingerprintState.cur.length : 0 }));
 const fsSign = async p => { await p.click('#sgnFullBtn'); await W(500); const r = await p.evaluate(() => { const b = $('sgnFull').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height } });
   await p.mouse.move(r.x + r.w * .2, r.y + r.h * .5); await p.mouse.down(); for (let i = 1; i <= 24; i++) await p.mouse.move(r.x + r.w * (.2 + .6 * i / 24), r.y + r.h * (.5 + .12 * Math.sin(i)), { steps: 3 }); await p.mouse.up(); await p.click('#sgfOk'); await W(300) };
 const decode = (p, u) => p.evaluate(async u => { if (!u) return null; const im = new Image(); im.src = u; await im.decode(); return { w: im.width, h: im.height, len: u.length, type: u.slice(5, u.indexOf(';')) } }, u);
 // the drawing code before sig1 (no fingerprint) — for the pixel-identical check
-const OLD_SB = `(function signBlock(sig){return {h:150,draw(cx,top){const w=(C.R-C.L-30)/2;[['امضای بیمار',C.R],['مهر و امضای کلینیک',C.R-w-30]].forEach(([t,xr],i)=>{box(cx,xr-w,top+20,w,110,null,'#999',1.2);T(cx,t,xr-14,top+42,{s:18,c:'#555'});if(!i&&sig){const ih=74,iw=Math.min(w-30,ih*sig.width/sig.height);cx.drawImage(sig,xr-w+14,top+50,iw,iw*sig.height/sig.width)}})}}})`;
-const OLD_CS = `(function consentSign(r,sig,meta){return {h:200,draw(cx,top){T(cx,'نام و نام خانوادگی بیمار: '+(r.h.name||''),C.R,top+30,{s:20,w:700});T(cx,'تاریخ: '+(meta.jalali||''),C.L+200,top+30,{s:20,w:700,a:'left'});const w=420;box(cx,C.R-w,top+56,w,130,null,'#999',1.2);T(cx,'امضای بیمار',C.R-14,top+78,{s:18,c:'#555'});if(sig){const ih=96,iw=Math.min(w-30,ih*sig.width/sig.height);cx.drawImage(sig,C.R-w+14,top+86,iw,iw*sig.height/sig.width)}}}})`;
+const OLD_SB = `(function signBlock(sig){return {h:150,draw(cx,top){const w=(PDF_COLUMNS.R-PDF_COLUMNS.L-30)/2;[['امضای بیمار',PDF_COLUMNS.R],['مهر و امضای کلینیک',PDF_COLUMNS.R-w-30]].forEach(([t,xr],i)=>{drawPdfBox(cx,xr-w,top+20,w,110,null,'#999',1.2);drawPdfText(cx,t,xr-14,top+42,{s:18,c:'#555'});if(!i&&sig){const ih=74,iw=Math.min(w-30,ih*sig.width/sig.height);cx.drawImage(sig,xr-w+14,top+50,iw,iw*sig.height/sig.width)}})}}})`;
+const OLD_CS = `(function consentSign(r,sig,meta){return {h:200,draw(cx,top){drawPdfText(cx,'نام و نام خانوادگی بیمار: '+(r.h.name||''),PDF_COLUMNS.R,top+30,{s:20,w:700});drawPdfText(cx,'تاریخ: '+(meta.jalali||''),PDF_COLUMNS.L+200,top+30,{s:20,w:700,a:'left'});const w=420;drawPdfBox(cx,PDF_COLUMNS.R-w,top+56,w,130,null,'#999',1.2);drawPdfText(cx,'امضای بیمار',PDF_COLUMNS.R-14,top+78,{s:18,c:'#555'});if(sig){const ih=96,iw=Math.min(w-30,ih*sig.width/sig.height);cx.drawImage(sig,PDF_COLUMNS.R-w+14,top+86,iw,iw*sig.height/sig.width)}}}})`;
 try {
   const N1 = 'بیمار آزمایشی اثرانگشت', N2 = 'بیمار آزمایشی بی‌اثر', N3 = 'بیمار آزمایشی نما';
   const id1 = await h.add(N1); await h.plan(id1, N1); const id2 = await h.add(N2); await h.plan(id2, N2); const id3 = await h.add(N3); await h.plan(id3, N3);
@@ -72,15 +72,15 @@ try {
     fp.set({ device: true, delay: 1500 }); await p.click('#fpGo'); await W(500); s = await st(p);
     ok(/انگشت را روی دستگاه بگذارید/.test(s.t) && s.spin && s.dis, 'capturing: spinner and «انگشت را روی دستگاه بگذارید», button disabled', s);
     await p.screenshot({ path: path.join(SHOT, 'fp-waiting-1400.png') });
-    await W(2200); s = await st(p); const first = await p.evaluate(() => FP.cur);
+    await W(2200); s = await st(p); const first = await p.evaluate(() => fingerprintState.cur);
     ok(s.img && s.nw === 320 && s.nh === 480 && s.t === 'اثر انگشت گرفته شد.' && s.btn === 'دوباره' && !s.dis && fp.captures === 1, 'capture ok: thumbnail (320x480 kept), «دوباره» to retake', s);
     ok(s.cur > 1000 && s.cur < 300000, 'the stored image stays small: ' + Math.round(s.cur / 1024) + ' KB', s.cur);
     fp.set({ fail: 'timeout', delay: 100 }); await p.click('#fpGo'); await W(1500); s = await st(p);
-    ok(s.t === MSG.Timeout && /err/.test(s.k) && s.img && (await p.evaluate(() => FP.cur)) === first, 'timeout: the helper\'s message; the fingerprint taken before stays', s);
+    ok(s.t === MSG.Timeout && /err/.test(s.k) && s.img && (await p.evaluate(() => fingerprintState.cur)) === first, 'timeout: the helper\'s message; the fingerprint taken before stays', s);
     fp.set({ fail: null, png: G2.png, w: G2.w, h: G2.h }); await p.click('#fpGo'); await W(1500); s = await st(p);
-    ok(s.img && s.nw === 256 && s.nh === 360 && (await p.evaluate(() => FP.cur)) !== first, '«دوباره»: the new fingerprint replaces the old one', s);
+    ok(s.img && s.nw === 256 && s.nh === 360 && (await p.evaluate(() => fingerprintState.cur)) !== first, '«دوباره»: the new fingerprint replaces the old one', s);
     await p.selectOption('#fpFinger', 'اشاره راست');
-    await fsSign(p); const SENT = await p.evaluate(() => FP.cur); await p.click('#sgnOk'); await W(5000);
+    await fsSign(p); const SENT = await p.evaluate(() => fingerprintState.cur); await p.click('#sgnOk'); await W(5000);
     let row = h.sql(`select status, sign, fprint, fprintF from plans where id='${id1}'`)[0];
     ok(row && row.status === 'confirmed' && row.fprint === SENT && row.fprintF === 'اشاره راست' && !!row.sign, 'saved with the plan: plans.fprint (the captured image) and plans.fprintF (finger)', row && { st: row.status, fp: (row.fprint || '').length, f: row.fprintF });
     const di = await decode(p, row && row.fprint); ok(di && di.w === 256 && di.h === 360 && /image\/(png|jpeg)/.test(di.type), 'stored fingerprint is readable at its size', di);
@@ -95,22 +95,22 @@ try {
     for (const how of ['close', 'hide', 'reopen']) {
       await sheet(p, id2); await W(600); const k0 = fp.cancels, x0 = fp.cancelled, c0 = fp.captures; await p.click('#fpGo'); await W(700);
       ok(fp.captures === c0 + 1, '(7a) ' + how + ': a capture is running', fp.captures - c0); const t0 = Date.now();
-      if (how === 'close') await p.click('#sgnClose'); else if (how === 'hide') await p.evaluate(() => { $('sgnSheet').hidden = true }); else await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) });
+      if (how === 'close') await p.click('#sgnClose'); else if (how === 'hide') await p.evaluate(() => { $('sgnSheet').hidden = true }); else await p.evaluate(() => { planForm._next = 'book'; openSign($('confirmBtn')) });
       for (let i = 0; i < 30 && fp.cancelled === x0; i++) await W(100);
       ok(fp.cancels === k0 + 1 && fp.cancelled === x0 + 1 && Date.now() - t0 < 2500, '(7a) ' + how + ' during a capture: POST /cancel ends it at the helper at once', { cancels: fp.cancels - k0, cancelled: fp.cancelled - x0, ms: Date.now() - t0 });
       s = await st(p); if (how === 'reopen') ok(!s.dis && !s.spin && !s.img, '(7a) reopened: the box is ready again (no spinner, button enabled)', s);
       await p.evaluate(() => { if (!$('sgnSheet').hidden) $('sgnClose').click() }); await W(300) }
     fp.set({ delay: 300 }); { const k0 = fp.cancels; await sheet(p, id2); await W(600); await p.click('#sgnClose'); await W(500); ok(fp.cancels === k0, '(7a) closing the sheet with no capture running sends no /cancel', fp.cancels - k0) }
-    // (2) the plan opened from the queue (qOpen + meta(): neither sign nor fprint in the record) and finalized again: the patient PDF carries the
+    // (2) the plan opened from the queue (openQueuePatient + meta(): neither sign nor fprint in the record) and finalized again: the patient PDF carries the
     // saved signature and fingerprint; they are not sent back with the confirm; the server keeps them
-    { const Q = await p.evaluate(async id => { const j = await api('get', { id }); QITEMS.push({ id, queue: 'consulting', status: 'confirmed', jalali: j.jalali || '', name: (j.data && j.data.h && j.data.h.name) || 'بیمار آزمایشی', data: j.data });
-        await qOpen({ disabled: false, dataset: { qopen: id }, classList: { add() { }, remove() { } } }); await new Promise(r => setTimeout(r, 1500));
-        return { id: F.id, sign: !!F.sign, fp: !!F.fprint, status: F.status } }, id1);
+    { const Q = await p.evaluate(async id => { const j = await api('get', { id }); queueItems.push({ id, queue: 'consulting', status: 'confirmed', jalali: j.jalali || '', name: (j.data && j.data.h && j.data.h.name) || 'بیمار آزمایشی', data: j.data });
+        await openQueuePatient({ disabled: false, dataset: { qopen: id }, classList: { add() { }, remove() { } } }); await new Promise(r => setTimeout(r, 1500));
+        return { id: planForm.id, sign: !!planForm.sign, fp: !!planForm.fprint, status: planForm.status } }, id1);
       ok(Q.id === id1 && !Q.sign && !Q.fp && Q.status === 'confirmed', '(2) opened from the queue: the record carries no signature and no fingerprint (the reviewed path)', Q);
-      await p.evaluate(() => { window.__pdf = []; window.__enq = null; const b = buildPDF; window.__b = b; buildPDF = async (r, m) => { window.__pdf.push({ sign: r.sign || '', fp: r.fprint || '', f: r.fprintF || '' }); return b(r, m) }; const e = enqueue; window.__e = e; enqueue = x => { if (x && x.kind === 'confirm') window.__enq = JSON.parse(JSON.stringify(x.payload)); return e(x) } });
-      await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(800); await p.click('#sgnSkip'); await W(5000);
-      const P2 = await p.evaluate(() => ({ pdf: window.__pdf, enq: window.__enq && { sign: window.__enq.sign, fprint: window.__enq.fprint, fprintF: window.__enq.fprintF }, after: { sign: F && 'sign' in F, fp: F && 'fprint' in F } }));
-      await p.evaluate(() => { buildPDF = window.__b; enqueue = window.__e });
+      await p.evaluate(() => { window.__pdf = []; window.__enq = null; const b = buildPDF; window.__b = b; buildPDF = async (r, m) => { window.__pdf.push({ sign: r.sign || '', fp: r.fprint || '', f: r.fprintF || '' }); return b(r, m) }; const e = enqueueSendJob; window.__e = e; enqueueSendJob = x => { if (x && x.kind === 'confirm') window.__enq = JSON.parse(JSON.stringify(x.payload)); return e(x) } });
+      await p.evaluate(() => { planForm._next = 'book'; openSign($('confirmBtn')) }); await W(800); await p.click('#sgnSkip'); await W(5000);
+      const P2 = await p.evaluate(() => ({ pdf: window.__pdf, enq: window.__enq && { sign: window.__enq.sign, fprint: window.__enq.fprint, fprintF: window.__enq.fprintF }, after: { sign: planForm && 'sign' in planForm, fp: planForm && 'fprint' in planForm } }));
+      await p.evaluate(() => { buildPDF = window.__b; enqueueSendJob = window.__e });
       ok(P2.pdf.length === 1 && P2.pdf[0].sign === row.sign && P2.pdf[0].fp === row.fprint && P2.pdf[0].f === 'اشاره راست', '(2) queue path: the patient PDF is built with the saved signature and fingerprint (and its finger)', P2.pdf.map(x => ({ s: x.sign.length, fp: x.fp.length, f: x.f })));
       ok(P2.enq && P2.enq.sign === '' && P2.enq.fprint === '' && P2.enq.fprintF === '', '(2) queue path: they are not sent back with the confirm (unchanged)', P2.enq);
       const row3 = h.sql(`select status, sign, fprint, fprintF from plans where id='${id1}'`)[0];
@@ -138,26 +138,26 @@ try {
       try { const r1 = await fetchRecord(id1), r0 = Object.assign({}, r1); delete r0.fprint; delete r0.fprintF; const meta = { jalali: '۱۴۰۵/۰۹/۱۱' };
         calls.length = 0; const b1 = await buildPDF(r1, meta); const C1 = calls.slice();
         const fpD = C1.filter(x => x.src === r1.fprint && x.a.length === 4), sgD = C1.filter(x => x.src === r1.sign && x.a.length === 4);
-        const cvs = [...new Set(C1.filter(x => x.cv && x.cv.width === PW).map(x => x.cv))];
+        const cvs = [...new Set(C1.filter(x => x.cv && x.cv.width === PDF_PAGE_WIDTH).map(x => x.cv))];
         out.fp = fpD.map(x => ({ pg: cvs.indexOf(x.cv), r: x.a, iw: x.iw, ih: x.ih })); out.sg = sgD.map(x => ({ pg: cvs.indexOf(x.cv), r: x.a }));
         out.lbl = C1.filter(x => x.text && /^اثر انگشت/.test(x.text)).map(x => ({ pg: cvs.indexOf(x.cv), t: x.text, x: x.x, y: x.y }));
         out.finger = C1.filter(x => x.text === 'اشاره راست').map(x => cvs.indexOf(x.cv));
-        out.C = { R: C.R, L: C.L, PW, PH };
+        out.C = { R: PDF_COLUMNS.R, L: PDF_COLUMNS.L, PW: PDF_PAGE_WIDTH, PH: PDF_PAGE_HEIGHT };
         calls.length = 0; const b0 = await buildPDF(r0, meta);
         // the region of the first fingerprint: dark in the PDF with it, white in the PDF without it
-        const reg = async (u, R) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = PW; c.height = PH; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const d = x.getImageData(Math.round(R[0]) + 2, Math.round(R[1]) + 2, Math.round(R[2]) - 4, Math.round(R[3]) - 4).data; let s = 0, n = 0; for (let i = 0; i < d.length; i += 4) { s += d[i]; n++ } return s / n };
-        const crop = async (u, y, hh) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = PW - 2 * M + 20; c.height = hh; c.getContext('2d').drawImage(im, M - 10, y, c.width, hh, 0, 0, c.width, hh); return c.toDataURL('image/png') };
+        const reg = async (u, R) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = PDF_PAGE_WIDTH; c.height = PDF_PAGE_HEIGHT; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const d = x.getImageData(Math.round(R[0]) + 2, Math.round(R[1]) + 2, Math.round(R[2]) - 4, Math.round(R[3]) - 4).data; let s = 0, n = 0; for (let i = 0; i < d.length; i += 4) { s += d[i]; n++ } return s / n };
+        const crop = async (u, y, hh) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = PDF_PAGE_WIDTH - 2 * PDF_PAGE_MARGIN + 20; c.height = hh; c.getContext('2d').drawImage(im, PDF_PAGE_MARGIN - 10, y, c.width, hh, 0, 0, c.width, hh); return c.toDataURL('image/png') };
         if (fpD[0]) { const g = out.fp[0]; out.dark = await reg(b1.previews[g.pg], g.r); out.white = b0.previews[g.pg] ? await reg(b0.previews[g.pg], g.r) : null;
           out.crops = { with: await crop(b1.previews[g.pg], g.r[1] - 70, 260), without: b0.previews[g.pg] ? await crop(b0.previews[g.pg], g.r[1] - 70, 260) : '' };
           const g2 = out.fp[1]; if (g2) out.crops.consent = await crop(b1.previews[g2.pg], g2.r[1] - 110, 240) }
         // pixel-identical without a fingerprint: the same PDF with the drawing code before sig1 (signBlock, consentSign body)
-        const sb = signBlock, cs0 = consentSign0; let same = null, same2 = null;
-        try { signBlock = (0, eval)(OLD_SB); consentSign0 = (0, eval)(OLD_CS); const o0 = await buildPDF(r0, meta); const r2 = await fetchRecord(id2); await buildPDF(r2, meta); /* warm-up: images and fonts of this record loaded once */ const o2 = await buildPDF(r2, meta); signBlock = sb; consentSign0 = cs0; const n2 = await buildPDF(r2, meta);
-          same = o0.previews.length === b0.previews.length && o0.previews.every((u, i) => u === b0.previews[i]); same2 = o2.previews.length === n2.previews.length && o2.previews.every((u, i) => u === n2.previews[i]); out.pages = [b0.previews.length, b1.previews.length, n2.previews.length] } finally { signBlock = sb; consentSign0 = cs0 }
+        const sb = signBlock, cs0 = buildConsentSignatureBlock; let same = null, same2 = null;
+        try { signBlock = (0, eval)(OLD_SB); buildConsentSignatureBlock = (0, eval)(OLD_CS); const o0 = await buildPDF(r0, meta); const r2 = await fetchRecord(id2); await buildPDF(r2, meta); /* warm-up: images and fonts of this record loaded once */ const o2 = await buildPDF(r2, meta); signBlock = sb; buildConsentSignatureBlock = cs0; const n2 = await buildPDF(r2, meta);
+          same = o0.previews.length === b0.previews.length && o0.previews.every((u, i) => u === b0.previews[i]); same2 = o2.previews.length === n2.previews.length && o2.previews.every((u, i) => u === n2.previews[i]); out.pages = [b0.previews.length, b1.previews.length, n2.previews.length] } finally { signBlock = sb; buildConsentSignatureBlock = cs0 }
         out.same = same; out.same2 = same2;
         // block level: the new blocks without a fingerprint draw the very same pixels as the old ones
-        const img = await loadImg(r1.sign); const px = async f => { const c = document.createElement('canvas'); c.width = PW; c.height = 260; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, PW, 260); f(x); return c.toDataURL('image/png') };
-        out.blk = [await px(x => signBlock(img).draw(x, 0)) === await px(x => (0, eval)(OLD_SB)(img).draw(x, 0)), await px(x => consentSign(r0, img, meta).draw(x, 0)) === await px(x => (0, eval)(OLD_CS)(r0, img, meta).draw(x, 0)), signBlock(img).h === 150, consentSign(r0, img, meta).h === 200];
+        const img = await loadImg(r1.sign); const px = async f => { const c = document.createElement('canvas'); c.width = PDF_PAGE_WIDTH; c.height = 260; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, PDF_PAGE_WIDTH, 260); f(x); return c.toDataURL('image/png') };
+        out.blk = [await px(x => signBlock(img).draw(x, 0)) === await px(x => (0, eval)(OLD_SB)(img).draw(x, 0)), await px(x => buildConsentSignatureBlock(r0, img, meta).draw(x, 0)) === await px(x => (0, eval)(OLD_CS)(r0, img, meta).draw(x, 0)), signBlock(img).h === 150, buildConsentSignatureBlock(r0, img, meta).h === 200];
       } finally { CanvasRenderingContext2D.prototype.drawImage = di; CanvasRenderingContext2D.prototype.fillText = ft }
       return out }, [id1, id2, OLD_SB, OLD_CS]);
     const inter = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
@@ -222,7 +222,7 @@ try {
   fp.set({ fail: null, png: null, w: null, h: null, delay: 100, device: true });
   for (const dark of [false, true]) for (const [vw, vh] of [[1400, 900], [375, 812], [1920, 1080]]) {
     const tag = (dark ? 'dark-' : 'light-') + vw + 'x' + vh; const { c, p } = await login(vw, vh, { dark });
-    await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id3); await W(1000); await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(900);
+    await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id3); await W(1000); await p.evaluate(() => { planForm._next = 'book'; openSign($('confirmBtn')) }); await W(900);
     await p.click('#fpGo'); await W(1200); await p.evaluate(() => $('fpBox').scrollIntoView({ block: 'center' })); await W(200);
     const s = await p.evaluate(() => { const b = $('fpBox').getBoundingClientRect(), i = $('fpImg').getBoundingClientRect(), w = $('fpPrev').getBoundingClientRect(), st = $('fpStat'), g = $('fpGo').getBoundingClientRect(), f = $('fpFinger').getBoundingClientRect(), I = document.querySelector('#sgnSheet .in');
       const inB = r => r.left >= b.left - .5 && r.right <= b.right + .5 && r.top >= b.top - .5 && r.bottom <= b.bottom + .5;
@@ -240,13 +240,13 @@ try {
     const lum = (p, u) => p.evaluate(async u => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data, w = c.width, hh = c.height;
       let bs = 0, bn = 0, dk = 0; for (let y = 0; y < hh; y++) for (let k = 0; k < w; k++) { const i = (y * w + k) * 4, v = d[i]; if (y < 8 || y >= hh - 8 || k < 8 || k >= w - 8) { bs += v; bn++ } if (v < 100) dk++ } return { border: Math.round(bs / bn), darkPx: dk, w, h: hh } }, u);
     const { c, p } = await login(1400, 900); fp.set({ fail: null, png: DARK, w: S.w, h: S.h, delay: 100, device: true });
-    await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id3); await W(1000); await p.evaluate(() => { F._next = 'book'; openSign($('confirmBtn')) }); await W(900);
-    await p.click('#fpGo'); await W(1500); let s = await st(p); const cur = await p.evaluate(() => FP.cur); let L = await lum(p, cur), L0 = await lum(p, DARK);
+    await p.evaluate(async id => { openForm(await fetchRecord(id)) }, id3); await W(1000); await p.evaluate(() => { planForm._next = 'book'; openSign($('confirmBtn')) }); await W(900);
+    await p.click('#fpGo'); await W(1500); let s = await st(p); const cur = await p.evaluate(() => fingerprintState.cur); let L = await lum(p, cur), L0 = await lum(p, DARK);
     ok(L0.border < 30, '(5) the test image is white ridges on a black box like the scanner', L0);
     ok(s.img && s.t === 'اثر انگشت گرفته شد.' && L.border > 225 && L.darkPx > 5000 && L.w === 320 && L.h === 480, '(5a) new capture from a black box: saved black ridges on white (same size)', { s: s.t, L });
     ok(s.src === cur, '(5a) the thumbnail shows exactly what is saved', s.src.length);
     await p.evaluate(() => { $('fpBox').scrollIntoView({ block: 'center' }) }); await W(200); await p.screenshot({ path: path.join(SHOT, 'fp-black-1400.png') });
-    fp.set({ png: G2.png, w: G2.w, h: G2.h }); await p.click('#fpGo'); await W(1500); const cur2 = await p.evaluate(() => FP.cur), L2 = await lum(p, cur2);
+    fp.set({ png: G2.png, w: G2.w, h: G2.h }); await p.click('#fpGo'); await W(1500); const cur2 = await p.evaluate(() => fingerprintState.cur), L2 = await lum(p, cur2);
     ok(L2.border > 225 && L2.w === 256, '(5b) a light image stays light (not inverted)', L2);
     await p.click('#sgnClose'); await W(300);
     // an old print saved white on black (before this fix): data untouched, shown and printed black on white
@@ -255,15 +255,15 @@ try {
     ok(s.img && s.src !== DARK && L.border > 225 && L.darkPx > 5000, '(5c) old print saved on black: the sheet shows it black on white', L);
     await p.evaluate(() => { $('fpBox').scrollIntoView({ block: 'center' }) }); await W(200); await p.screenshot({ path: path.join(SHOT, 'fp-old-black-shown-1400.png') });
     await p.click('#sgnClose'); await W(300);
-    const Q = await p.evaluate(async id => { const calls = []; const di = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (im, ...a) { if (this.canvas && this.canvas.width === PW) calls.push(im && im.src || ''); return di.call(this, im, ...a) }; /* page canvases only (fpNorm draws the raw image on its own small canvas) */
-      try { const r = await fetchRecord(id), u = await fpNorm(r.fprint); calls.length = 0; await buildPDF(r, { jalali: '۱۴۰۵/۰۹/۱۷' }); const a = calls.filter(x => x === u).length, raw = calls.filter(x => x === r.fprint).length;
-        calls.length = 0; const B = await ffConsentBlocks({ jalali: '۱۴۰۵/۰۹/۱۷', sign: r.sign, fprint: r.fprint, fprintF: '' }, r); const cv = document.createElement('canvas'); cv.width = PW; cv.height = 2400; const x = cv.getContext('2d'); let t = 0; for (const b of B) { try { b.draw(x, t) } catch (e) {} t += b.h || 0 }
+    const Q = await p.evaluate(async id => { const calls = []; const di = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (im, ...a) { if (this.canvas && this.canvas.width === PDF_PAGE_WIDTH) calls.push(im && im.src || ''); return di.call(this, im, ...a) }; /* page canvases only (normalizeFingerprintImage draws the raw image on its own small canvas) */
+      try { const r = await fetchRecord(id), u = await normalizeFingerprintImage(r.fprint); calls.length = 0; await buildPDF(r, { jalali: '۱۴۰۵/۰۹/۱۷' }); const a = calls.filter(x => x === u).length, raw = calls.filter(x => x === r.fprint).length;
+        calls.length = 0; const B = await buildConsentPdfBlocks({ jalali: '۱۴۰۵/۰۹/۱۷', sign: r.sign, fprint: r.fprint, fprintF: '' }, r); const cv = document.createElement('canvas'); cv.width = PDF_PAGE_WIDTH; cv.height = 2400; const x = cv.getContext('2d'); let t = 0; for (const b of B) { try { b.draw(x, t) } catch (e) {} t += b.h || 0 }
         return { a, raw, b: calls.filter(x => x === u).length, braw: calls.filter(x => x === r.fprint).length, u } } finally { CanvasRenderingContext2D.prototype.drawImage = di } }, id1);
     L = await lum(p, Q.u); ok(Q.a === 2 && Q.raw === 0 && L.border > 225, '(5d) plan PDF: the old print is drawn black on white (both places), the black box never', { a: Q.a, raw: Q.raw, L });
     ok(Q.b === 1 && Q.braw === 0, '(5d) full patient-file PDF (consent page): black on white too', { b: Q.b, braw: Q.braw });
     const after = h.sql(`select fprint from plans where id='${id1}'`)[0].fprint; ok(after === DARK, '(5e) the stored print itself is not rewritten by showing or printing it', after === DARK);
     // (5f) reopening the sheet with another saved print: the previous thumbnail is cleared at once (never another patient's print on screen)
-    const F5 = await p.evaluate(u => { $('fpImg').src = u; $('fpImg').hidden = false; fpShow('data:image/png;base64,' + u.split(',')[1]); return { src: $('fpImg').getAttribute('src'), hid: $('fpImg').hidden } }, cur);
+    const F5 = await p.evaluate(u => { $('fpImg').src = u; $('fpImg').hidden = false; showFingerprintPreview('data:image/png;base64,' + u.split(',')[1]); return { src: $('fpImg').getAttribute('src'), hid: $('fpImg').hidden } }, cur);
     ok(F5.src === null && F5.hid === true, '(5f) a saved print being prepared: the old thumbnail is removed synchronously', F5); await W(500);
     ok(await p.evaluate(() => !$('fpImg').hidden && !!$('fpImg').getAttribute('src')), '(5f) then the saved print appears');
     // (5g) a finger covering the whole frame (border neither clearly dark nor light): a capture follows this device's last clear capture;
@@ -271,7 +271,7 @@ try {
     const FG = new Uint8Array(S.w * S.h); for (let y = 0; y < S.h; y++) for (let x = 0; x < S.w; x++) FG[y * S.w + x] = Math.round(128 + 120 * Math.sin(Math.hypot(x - 160, y - 240) / 2.5));
     const FULL = 'data:image/png;base64,' + pngGray(FG, S.w, S.h).toString('base64'); const LF = await lum(p, FULL);
     ok(LF.border >= 100 && LF.border <= 156, '(5g) test image: border is ambiguous', LF);
-    const G = await p.evaluate(async u => { const r = {}; localStorage.setItem('fpPol', 'dark'); r.capDark = (await fpImage(u)).url; localStorage.setItem('fpPol', 'light'); r.capLight = (await fpImage(u)).url; r.saved = await fpNorm(u); localStorage.setItem('fpPol', 'dark'); return r }, FULL);
+    const G = await p.evaluate(async u => { const r = {}; localStorage.setItem('fpPol', 'dark'); r.capDark = (await prepareFingerprintImage(u)).url; localStorage.setItem('fpPol', 'light'); r.capLight = (await prepareFingerprintImage(u)).url; r.saved = await normalizeFingerprintImage(u); localStorage.setItem('fpPol', 'dark'); return r }, FULL);
     const px = (p, u) => p.evaluate(async u => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return Array.from(x.getImageData(160, 240, 1, 1).data.slice(0, 1))[0] }, u);
     const v0 = await px(p, FULL), vD = await px(p, G.capDark), vL = await px(p, G.capLight);
     ok(Math.abs(vD - (255 - v0)) < 12 && Math.abs(vL - v0) < 12 && G.saved === FULL, '(5g) unsure frame: inverted when this device gives black boxes, untouched when it gives light ones; a saved one shown as it is', { v0, vD, vL, savedSame: G.saved === FULL });

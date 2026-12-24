@@ -21,23 +21,23 @@ const mk = async (nm, ucv) => { const id = await h.add(nm); await h.plan(id, nm)
   TEETH.forEach(k => { q.session.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' }; }); if (ucv) q.session.ucv = 1; else delete q.session.ucv; q.planned = T(id); q.actual = T(id);
   const r = await h.call('surgery', 'surgSave', q); ok(r.ok, nm + ': session saved', r); return id };
 /* an older page: its edit draft has no ucv */
-const oldPage = p => p.evaluate(() => { const s0 = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { try { if (k === SGDK(SURG && SURG.id || '') || /surg|sg/i.test(k)) { const o = JSON.parse(v); if (o && typeof o === 'object' && 'ucv' in o) { delete o.ucv; v = JSON.stringify(o); } } } catch (e) { } return s0.call(this, k, v) }; });
+const oldPage = p => p.evaluate(() => { const s0 = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { try { if (k === getSurgeryDraftKey(surgeryDay && surgeryDay.id || '') || /surg|sg/i.test(k)) { const o = JSON.parse(v); if (o && typeof o === 'object' && 'ucv' in o) { delete o.ucv; v = JSON.stringify(o); } } } catch (e) { } return s0.call(this, k, v) }; });
 try {
   const A0 = await mk('بیمار پیش‌نویس قدیمی', false), A1 = await mk('بیمار پیش‌نویس تازه', true), B0 = await mk('بیمار ویرایش قدیمی', false), B1 = await mk('بیمار ویرایش تازه', true);
   const pm = await login('manager'); await oldPage(pm);
   for (const [id, want] of [[A0, 0], [A1, 1]]) { await pm.evaluate(i => openFile(i, 'x'), id); await W(1800); await pm.click('#pfActs [data-m43bfix]'); await W(2800);
-    const s = await pm.evaluate(() => ({ edit: !!window.m43b.state().edit, ucv: SURG.ucv })); ok(s.edit && s.ucv === want, 'manager correction, draft without ucv: the session\'s own rule (' + want + ')', s);
-    await pm.evaluate(() => show('queue')); await W(600); }
+    const s = await pm.evaluate(() => ({ edit: !!surgerySessionCorrection.edit, ucv: surgeryDay.ucv })); ok(s.edit && s.ucv === want, 'manager correction, draft without ucv: the session\'s own rule (' + want + ')', s);
+    await pm.evaluate(() => showView('queue')); await W(600); }
   await pm.context().close();
   const ps = await login('surgery'); await oldPage(ps);
-  for (const [id, want] of [[B0, 0], [B1, 1]]) { await ps.evaluate(i => window.m42d.startEdit(i, 1), id); await W(2800);
-    const s = await ps.evaluate(() => ({ edit: !!window.m42d.state().edit, ucv: SURG.ucv })); ok(s.edit && s.ucv === want, 'same-day edit, draft without ucv: the session\'s own rule (' + want + ')', s);
-    await ps.evaluate(() => show('queue')); await W(600); }
+  for (const [id, want] of [[B0, 0], [B1, 1]]) { await ps.evaluate(i => editSameDaySession(i, 1), id); await W(2800);
+    const s = await ps.evaluate(() => ({ edit: !!sameDaySessions.edit, ucv: surgeryDay.ucv })); ok(s.edit && s.ucv === want, 'same-day edit, draft without ucv: the session\'s own rule (' + want + ')', s);
+    await ps.evaluate(() => showView('queue')); await W(600); }
   /* a new session's draft without ucv takes 1 */
   const n2 = 'بیمار جلسه‌ی تازه‌ی پیش‌نویس', id2 = await h.add(n2); await h.plan(id2, n2); await h.confirm(id2, n2, 'book'); const tk2 = h.tasks(id2).find(t => t.kind === 'book'); await h.appt(id2, n2, 'surg', h.today(), tk2.id); await h.must('consultant', 'payAdd', { id: id2, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: T(id2), by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: id2 });
-  await ps.evaluate(id => { localStorage.setItem(SGDK(id), JSON.stringify({ d: jalali(new Date()).slash, n: 0, s: {}, imp: {}, unc: 3 })); }, id2);
-  await ps.evaluate(() => pollQ(true)); await W(1500); await ps.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id2); await W(2500);
-  const s = await ps.evaluate(() => ({ ucv: SURG.ucv, edit: !!window.m42d.state().edit })); ok(s.ucv === 1 && !s.edit, 'a new session\'s draft without ucv takes 1', s);
+  await ps.evaluate(id => { localStorage.setItem(getSurgeryDraftKey(id), JSON.stringify({ d: toJalaliDate(new Date()).slash, n: 0, s: {}, imp: {}, unc: 3 })); }, id2);
+  await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id2); await W(2500);
+  const s = await ps.evaluate(() => ({ ucv: surgeryDay.ucv, edit: !!sameDaySessions.edit })); ok(s.ucv === 1 && !s.edit, 'a new session\'s draft without ucv takes 1', s);
   await ps.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

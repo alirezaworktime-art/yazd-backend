@@ -15,17 +15,17 @@ const login = async (role, vw = 1400) => { const c = await b.newContext({ viewpo
 const jd = d => new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z'));
 try {
   const p = await login('staff');
-  ok(await p.evaluate(() => /---------- m29 \(/.test(document.documentElement.innerHTML)), 'm29 marker in the page');
+  ok(await p.evaluate(() => typeof addPaperFileFailedImplants === 'function'), 'addPaperFileFailedImplants in the page');
   // ---- (3) quick search by file number and national id
   for (const [q, what] of [['7788', 'file number'], ['4420011223', 'national id'], ['رضا جاما', 'name']]) { await p.fill('#rS', q); await W(500);
     const R = await p.evaluate(() => [...document.querySelectorAll('#rSRes .qrow')].map(x => ({ t: x.innerText.replace(/\s+/g, ' '), go: !!x.querySelector('[data-m29arc]') })));
     ok(R.length === 1 && /رضا جامانده/.test(R[0].t) && /پرونده ۷۷۸۸/.test(R[0].t) && /کاغذی/.test(R[0].t) && R[0].go, 'quick search by ' + what + ' finds the paper file with «ادامه‌ی درمان»', R) }
   await p.click('#rSRes [data-m29arc]'); await W(2500);
-  ok(await p.evaluate(() => !document.getElementById('viewArc6').hidden && A6 && A6.name === 'رضا جامانده' && A6.lines.length === 1 && A6.lines[0].k === 'imp'), '«ادامه‌ی درمان» opens the paper-file form with the earlier treatment', await p.evaluate(() => A6 && { n: A6.name, l: A6.lines.length }));
+  ok(await p.evaluate(() => !document.getElementById('viewArc6').hidden && paperFile && paperFile.name === 'رضا جامانده' && paperFile.lines.length === 1 && paperFile.lines[0].k === 'imp'), '«ادامه‌ی درمان» opens the paper-file form with the earlier treatment', await p.evaluate(() => paperFile && { n: paperFile.name, l: paperFile.lines.length }));
   // ---- (1) the new treatment beside «پایه ایمپلنت»
   const order = await p.evaluate(() => [...document.querySelectorAll('[data-a6k]')].map(x => x.dataset.a6k)); ok(order.indexOf('ifail') === order.indexOf('imp') + 1, '«فیلد شدن ایمپلنت» is right after «پایه ایمپلنت»', order.slice(0, 5));
   await p.click('[data-a6k="ifail"]'); await W(500);
-  const lid = await p.evaluate(() => A6.lines.find(l => l.k === 'ifail').id), q = `[data-l="${lid}"]`;
+  const lid = await p.evaluate(() => paperFile.lines.find(l => l.k === 'ifail').id), q = `[data-l="${lid}"]`;
   let H = await p.evaluate(id => { const el = document.querySelector(`.a6l[data-l="${id}"]`); return { price: !!el.querySelector('[data-a6f="price"]'), sut: !!el.querySelector('.a6sut'), ds: !!el.querySelector('.a8ds'), rm: [...el.querySelectorAll('[data-m29rm] option')].map(o => o.textContent), note: el.querySelector('.a6tn').textContent } }, lid);
   ok(!H.price && !H.sut && !H.ds && H.rm[0] === 'بدون نوبت خودکار' && H.rm.includes('۴ ماه بعد') && /شکست خورده را بزنید/.test(H.note), 'the session has date, doctor, teeth and «کاشت مجدد» — no tariff, suture or discount', H);
   await p.fill(`[data-a6f="dayJ"]${q}`, jd(day(-30))); await p.keyboard.press('Tab'); await p.selectOption(`[data-a6f="doc"]${q}`, { index: 1 }); await p.click(`.a6t[data-a6t="LL6"]${q}`); await W(400);
@@ -47,16 +47,16 @@ try {
   await W(800); ok(await p.evaluate(() => { const s = document.getElementById('pfSheet'); return !!s && !s.hidden && /فیلد شدن ایمپلنت/.test(s.textContent) }), 'the patient file lists «فیلد شدن ایمپلنت»');
   await p.evaluate(() => document.querySelectorAll('.sheet').forEach(s => { s.hidden = true }));
   // ---- archive: the button and reopening shows the sub-stage
-  await p.evaluate(() => goTile('arch')); await W(1500); await p.fill('#q', '7788'); await W(600);
+  await p.evaluate(() => openRoleTile('arch')); await W(1500); await p.fill('#q', '7788'); await W(600);
   ok(await p.evaluate(() => { const r = [...document.querySelectorAll('#list .item')]; return r.length === 1 && !!r[0].querySelector('[data-m29arc]') }), 'archive search by file number shows «ادامه‌ی درمان»');
   await p.click('#list [data-m29arc]'); await W(2500);
-  ok(await p.evaluate(() => A6 && A6.open === true && A6.stage === 'exam' && document.getElementById('a6Stage').value === 'exam' && !!document.getElementById('a6Due').value && A6.lines.some(l => l.k === 'ifail' && Number(l.rm) === 1)), 'reopened: «معاینه» with its date and the failure line with ۱ ماه', await p.evaluate(() => A6 && { o: A6.open, s: A6.stage, d: A6.dueJ }));
+  ok(await p.evaluate(() => paperFile && paperFile.open === true && paperFile.stage === 'exam' && document.getElementById('a6Stage').value === 'exam' && !!document.getElementById('a6Due').value && paperFile.lines.some(l => l.k === 'ifail' && Number(l.rm) === 1)), 'reopened: «معاینه» with its date and the failure line with ۱ ماه', await p.evaluate(() => paperFile && { o: paperFile.open, s: paperFile.stage, d: paperFile.dueJ }));
   await p.click('#a6Save'); await W(3500); ok(T(pid).filter(t => !t.done).length === 2 && T(pid).length === 2, 'saving again without a change makes no extra task', T(pid));
   await p.evaluate(() => document.querySelectorAll('.sheet').forEach(s => { s.hidden = true }));
   // ---- reception task lists (both tasks are due within the 60 days the reception list loads)
   await p.reload(); await W(3500); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
   const L = await p.evaluate(() => { const o = {}; for (const id of ['ucList', 'fuList', 'bkList', 'sgList']) { const e = document.getElementById(id); if (e) o[id] = e.innerText.replace(/\s+/g, ' ').slice(0, 400) } o.all = [...document.querySelectorAll('.item.task')].filter(x => /رضا جامانده/.test(x.textContent)).map(x => x.innerText.replace(/\s+/g, ' ').slice(0, 300) + ' @' + (x.closest('[id]') || {}).id); return o });
-  if (process.env.DBG) console.log(JSON.stringify(L), JSON.stringify(await p.evaluate(() => ({ n: TASKS.length, mine: TASKS.filter(t => /جامانده/.test(t.name)).map(t => t.kind + ':' + t.due + ':' + t.done), tiles: tileList().map(t => t.k + '=' + t.n) }))));
+  if (process.env.DBG) console.log(JSON.stringify(L), JSON.stringify(await p.evaluate(() => ({ n: receptionTasks.length, mine: receptionTasks.filter(t => /جامانده/.test(t.name)).map(t => t.kind + ':' + t.due + ':' + t.done), tiles: tileList().map(t => t.k + '=' + t.n) }))));
   ok(L.all.some(x => /معاینه \(پرونده‌ی جا مانده\)/.test(x) && /تعیین نوبت/.test(x) && /@ucList/.test(x)) && L.all.some(x => /کاشت دوباره‌ی ایمپلنت — دندان 36/.test(x) && /تعیین نوبت/.test(x)), 'reception sees «معاینه» (with «تعیین نوبت») and «کاشت دوباره‌ی ایمپلنت» with the tooth', L.all);
   ok(await p.evaluate(() => tileList().find(t => t.k === 'unc').n >= 1), 'the tile badge counts the exam');
   // follow-up

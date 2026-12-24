@@ -15,7 +15,7 @@ try {
     let s = await p.evaluate(() => ({ open: !document.getElementById('m43Sh').hidden, rows: document.querySelectorAll('#m43Body [data-m43row]').length, cats: [...document.querySelectorAll('#m43Body .m43cat')].map(x => x.textContent), wk: document.getElementById('m43Wk').textContent, over: document.documentElement.scrollWidth > innerWidth + 2 }));
     ok(s.open && s.rows > 5 && /برند/.test(s.cats[0]) && !s.over, tag + ': sheet opens on the first doctor\'s own shares, implant brands first, no sideways page scroll', s);
     await p.click('#m43Body [data-m43t="share"]'); await W(300); /* m43e: the common shares are the second tab */
-    const g = await p.evaluate(() => window.m43c.state().d); const ko = g.svc.find(x => x.name === 'هزینه جراحی کره ای'), ir = g.svc.find(x => x.name === 'هزینه جراحی ایرانی'), D = g.payees.filter(x => x.kind === 'doctor' && x.active !== 0);
+    const g = await p.evaluate(() => doctorShareTariff.d); const ko = g.svc.find(x => x.name === 'هزینه جراحی کره ای'), ir = g.svc.find(x => x.name === 'هزینه جراحی ایرانی'), D = g.payees.filter(x => x.kind === 'doctor' && x.active !== 0);
     if (tag === 'desktop') { ok(/هفته‌ی اول/.test(s.wk), 'desktop: first-week notice shown', s.wk); const f0 = feeSum();
       await p.selectOption(`#m43Body [data-m43row="${ko.id}"] [data-m43m]`, 'a'); await p.fill(`#m43Body [data-m43row="${ko.id}"] [data-m43v]`, '۲٬۲۰۰٬۰۰۰'); await W(200);
       ok(await p.evaluate(i => document.querySelector(`#m43Body [data-m43row="${i}"] [data-m43o]`).textContent.replace(/[^۰-۹]/g, '') === '۲۲۰۰۰۰۰', ko.id), 'desktop: the computed share updates while typing');

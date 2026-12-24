@@ -11,8 +11,8 @@ const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/b
 try {
   const c = await br.newContext({ viewport: { width: 1180, height: 820 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="surgery"]'); await p.fill('#lg_pw', A.PW.surgery); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-  ok(await p.evaluate(() => /---------- m50c \(/.test(document.documentElement.innerHTML)), 'm50c marker in the page');
-  await p.evaluate(id => openSurg(QITEMS.find(x => x.id === id)), id); await W(1500);
+  ok(await p.evaluate(() => typeof styleInitialFailureChip === 'function'), 'styleInitialFailureChip in the page');
+  await p.evaluate(id => openSurg(queueItems.find(x => x.id === id)), id); await W(1500);
   const s = await p.evaluate(() => { const B = document.getElementById('sgPick2'), A2 = document.getElementById('sgPick'), L = [...B.querySelectorAll('button.chip')], pf = B.querySelector('[data-m31pf]'), imp = A2.querySelector('[data-sgsec="imp"]') || A2.querySelector('button.chip'), r = e => e.getBoundingClientRect();
     return { one: document.querySelectorAll('[data-m31pf]').length, inPlan: !!A2.querySelector('[data-m31pf]'), first: L.length ? L[0].textContent.trim() : '', left: pf && imp ? r(pf).left < r(imp).left : false, vis: pf ? r(pf).top >= 0 && r(pf).bottom <= innerHeight - 80 : false } });
   ok(s.one === 1 && !s.inPlan && /^فیل اولیه/.test(s.first), '«فیل اولیه» left the plan treatments and is the first out-of-plan choice', s); ok(s.left && s.vis, 'it is in the left panel and visible', s);

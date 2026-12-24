@@ -21,7 +21,7 @@ const und = async (how, failNet) => { if (how === 'btn') await cons.evaluate(() 
   await W(400); await cons.evaluate(() => document.querySelector('[data-unw]').click());
   if (failNet) await cons.route(/127\.0\.0\.1/, r => { const pd = r.request().postData() || ''; if (/"action":"undecided"/.test(pd)) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'خطای آزمایشی' }) }); return r.continue() });
   return dl(() => cons.evaluate(() => $('unGo').click()), failNet ? 4000 : 8000) };
-const today = await cons.evaluate(() => jalali(new Date()).dash);
+const today = await cons.evaluate(() => toJalaliDate(new Date()).dash);
 await open(P.think); let f = await und('think'); ok(f === `بیمار مردد - ${today}.pdf`, '«مردد» → PDF downloaded, same name pattern', f);
 ok(h.sql(`select queue from plans where id='${P.think}'`)[0].queue === 'undecided', '«مردد» still saved as undecided', JSON.stringify(h.sql(`select queue,status from plans where id='${P.think}'`)));
 await open(P.lost); f = await und('lost'); ok(f === `بیمار انصراف - ${today}.pdf`, '«انصراف» → PDF downloaded', f);

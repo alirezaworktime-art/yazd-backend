@@ -11,16 +11,16 @@ const mk = async nm => { const id = await h.add(nm); await h.plan(id, nm); await
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 const S = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}').sessions || [];
 const due = id => h.sql(`select due from tasks where plan='${id}' and kind='uncover' and done=0`).map(x => x.due).join();
-const openS = async (p, id) => { await p.evaluate(() => { show('queue'); pollQ(true) }); await W(1500); await p.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id); await W(2000) };
+const openS = async (p, id) => { await p.evaluate(() => { showView('queue'); pollQueue(true) }); await W(1500); await p.evaluate(i => document.querySelector(`[data-qopen="${i}"]`).click(), id); await W(2000) };
 /* only these implants on the sheet */
-const put = (p, teeth, ht = 'cover') => p.evaluate(([teeth, ht]) => { SECTIONS.forEach(x => { const s = SURG.s[x.id]; if (s.sel) s.sel = {}; if (s.jc) s.jc = {}; if (s.isel) s.isel = {} }); SURG.imp = {}; SURG.need = {};
-  teeth.forEach(k => { SURG.s.imp.sel[k] = true; SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht, hs: '', rs: 'new' } }); $('sg_by').value = 'دکتر نمونه'; $('sg_fin').checked = false; SURG.dirty = true; renderSurg() }, [teeth, ht]);
+const put = (p, teeth, ht = 'cover') => p.evaluate(([teeth, ht]) => { PLAN_SECTIONS.forEach(x => { const s = surgeryDay.s[x.id]; if (s.sel) s.sel = {}; if (s.jc) s.jc = {}; if (s.isel) s.isel = {} }); surgeryDay.imp = {}; surgeryDay.need = {};
+  teeth.forEach(k => { surgeryDay.s.imp.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht, hs: '', rs: 'new' } }); $('sg_by').value = 'دکتر نمونه'; $('sg_fin').checked = false; surgeryDay.dirty = true; renderSurg() }, [teeth, ht]);
 const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
 /* the bar's «کارتابل»: leaves the sheet without a question, the draft stays */
-const leave = p => p.evaluate(() => { const b = document.querySelector('[data-m57q]'); if (b && b.offsetParent) b.click(); else show('queue') });
+const leave = p => p.evaluate(() => { const b = document.querySelector('[data-m57q]'); if (b && b.offsetParent) b.click(); else showView('queue') });
 const review = async p => { await click(p, '#sgSave'); await W(700); return p.evaluate(() => ({ open: !$('sgRev').hidden, msg: $('sgMsg').textContent, txt: $('srBody').innerText })) };
 const save = async p => { const v = await review(p); if (!v.open) ok(false, 'the review opens', v); await click(p, '#srOk'); await W(2800); return v };
-const st = p => p.evaluate(() => ({ id: SURG && SURG.id, vis: !$('viewSurg').hidden, teeth: SURG ? Object.keys(SURG.imp).sort().join() : '', sut: SURG && SURG.sut, unc: SURG && SURG.unc, press: (document.querySelector('[data-unc][aria-pressed="true"]') || { dataset: {} }).dataset.unc, oth: SURG ? (SURG.oth || []).map(o => o.t + ':' + o.amt + ':' + ((o.x || {}).n || '')).join() : '', dirty: SURG && SURG.dirty, edit: !!(m43b.state().edit || m42d.state().edit) }));
+const st = p => p.evaluate(() => ({ id: surgeryDay && surgeryDay.id, vis: !$('viewSurg').hidden, teeth: surgeryDay ? Object.keys(surgeryDay.imp).sort().join() : '', sut: surgeryDay && surgeryDay.sut, unc: surgeryDay && surgeryDay.unc, press: (document.querySelector('[data-unc][aria-pressed="true"]') || { dataset: {} }).dataset.unc, oth: surgeryDay ? (surgeryDay.oth || []).map(o => o.t + ':' + o.amt + ':' + ((o.x || {}).n || '')).join() : '', dirty: surgeryDay && surgeryDay.dirty, edit: !!(surgerySessionCorrection.edit || sameDaySessions.edit) }));
 const keys = (p, id) => p.evaluate(i => Object.keys(localStorage).filter(k => /^implantSurg/.test(k) && k.includes(i)), id);
 const pick = async (p, id, n) => { await p.evaluate(i => openFile(i, 'x'), id); await W(1800); await p.click('#pfActs [data-m43bfix]'); await W(1500);
   if (n) { await p.evaluate(n => { const s = [...document.querySelectorAll('.sheet:not([hidden]) select')].pop(); s.value = String(n); s.dispatchEvent(new Event('change', { bubbles: true })) }, n); await p.evaluate(() => [...document.querySelectorAll('.sheet:not([hidden]) button')].find(b => /باز کردن برگه/.test(b.textContent)).click()); await W(1800) } };
@@ -31,7 +31,7 @@ try {
   const p = await login('surgery');
   // ---- 8.3: a slow save of A while B is being filled
   const a1 = await mk('بیمار کند یک'), a2 = await mk('بیمار کند دو'), a3 = await mk('بیمار کند سه'), b = await mk('بیمار بعدی');
-  const slow = async (id, ms, end) => { await openS(p, id); await put(p, ['LL4']); await review(p); const off = await hold(p, id, 'surgSave', ms, end); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); await leave(p); await W(500); await openS(p, b); await put(p, ['UL4', 'UL5']); await p.evaluate(() => sgDraftSave()); return off };
+  const slow = async (id, ms, end) => { await openS(p, id); await put(p, ['LL4']); await review(p); const off = await hold(p, id, 'surgSave', ms, end); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); await leave(p); await W(500); await openS(p, b); await put(p, ['UL4', 'UL5']); await p.evaluate(() => saveSurgeryDraft()); return off };
   let off = await slow(a1, 7000), v; await W(6500); await off(); v = await st(p);
   ok(S(a1).length === 1, 'the slow session of A is recorded', S(a1).length);
   ok(v.id === b && v.vis && v.teeth === 'UL4,UL5' && v.dirty, 'late answer: the sheet of B stays open with its work', v);
@@ -44,15 +44,15 @@ try {
   for (const go of ['sheet', 'cartable']) { await openS(p, a2); await review(p); off = await hold(p, a2, 'surgSave', 2000, 'این جلسه پذیرفته نشد'); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); if (go === 'cartable') await leave(p); await p.evaluate(() => { $('toast').textContent = '' }); await W(2600); await off();
     const x = await p.evaluate(() => ({ t: $('toast').textContent, hid: $('toast').hidden, vis: !$('viewSurg').hidden })); ok(/بیمار کند دو/.test(x.t) && /پذیرفته نشد/.test(x.t) && !x.hid && x.vis === (go === 'sheet') && (await keys(p, a2)).length > 0, 'late refusal is said on the ' + go + ' too, the draft stays', x) }
   off = await slow(a3, 1800, 'lost'); await W(12000); await off(); v = await st(p);
-  ok(await p.evaluate(i => m38.q().some(o => o.id === i && o.name), a3) && !(await keys(p, a3)).length, 'no connection: the session of A waits on the device, its draft is gone', await keys(p, a3));
+  ok(await p.evaluate(i => offlineSurgerySessions.some(o => o.id === i && o.name), a3) && !(await keys(p, a3)).length, 'no connection: the session of A waits on the device, its draft is gone', await keys(p, a3));
   ok(v.id === b && v.vis && v.teeth === 'UL4,UL5' && v.dirty && (await keys(p, b)).includes('implantSurgDraft:' + b), 'no connection: B stays with its work', v);
-  await W(1000); await p.evaluate(() => m38.run(true)); await W(2500); ok(S(a3).length === 1, 'the waiting session is sent afterwards', S(a3).length);
+  await W(1000); await p.evaluate(() => sendOfflineSurgerySessions(true)); await W(2500); ok(S(a3).length === 1, 'the waiting session is sent afterwards', S(a3).length);
   // ---- 8.6 + 8.5: month and suture kind — draft, then the same-day edit
   const c = await mk('بیمار ماه آنکاوری'); await openS(p, c); await put(p, ['LL4', 'LL5']); v = await st(p); ok(v.unc === 4, 'Korean with cover starts at 4', v);
   await click(p, '[data-unc="7"]'); await leave(p); await W(600); await openS(p, c); v = await st(p); ok(v.unc === 7 && v.press === '7' && v.teeth === 'LL4,LL5', 'the restored draft keeps the chosen month 7', v);
   await click(p, '[data-unc="6"]'); await click(p, '[data-m45sut="non"]'); v = await save(p); ok(/شش ماه بعد: آنکاوری/.test(v.txt), 'the review names the chosen month', v.txt);
   let s0 = S(c)[0], d0 = due(c); ok(s0.unc === 6 && s0.sut === 'non' && !!d0, 'recorded: month 6, suture «غیرجذبی»', [s0.unc, s0.sut, d0]);
-  const edit = async (id, n) => { await p.evaluate(() => show('queue')); await W(300); await p.evaluate(([i, n]) => m42d.startEdit(i, n), [id, n]); await W(2000) };
+  const edit = async (id, n) => { await p.evaluate(() => showView('queue')); await W(300); await p.evaluate(([i, n]) => editSameDaySession(i, n), [id, n]); await W(2000) };
   await edit(c, 1); v = await st(p); ok(v.edit && v.unc === 6 && v.press === '6' && v.sut === 'non', 'same-day edit opens with month 6 and its suture kind', v); await save(p);
   ok(S(c)[0].unc === 6 && due(c) === d0 && S(c)[0].sut === 'non', 'saved unchanged: month, uncovery date and suture kind stay', [S(c)[0].unc, due(c), d0, S(c)[0].sut]);
   await pick(p, c); v = await st(p); ok(v.edit && v.unc === 6 && v.sut === 'non', 'correction from the file opens with both', v); await save(p); ok(S(c)[0].sut === 'non' && S(c)[0].unc === 6 && S(c)[0].edited.role === 'surgery', 'corrected without a change: both stay', S(c)[0].sut);
@@ -73,7 +73,7 @@ try {
   ok(v.id === b && v.vis && v.teeth === 'UL4,UL5' && await p.evaluate(() => $('pfSheet').hidden), 'late answer of a correction: the sheet of B stays', v); await back('and the draft of the second session too');
   await openS(p, c); await save(p); ok(S(c).length === 2 && S(c)[1].sut === 'non' && Object.keys(S(c)[1].imp).sort().join() === 'UL4,UL5' && S(c)[1].oth[0].t === 'پانسمان', 'the second session is recorded with all of it', S(c)[1]); ok(!(await keys(p, c)).length, 'no draft left', await keys(p, c));
   /* the late answer of a correction does not take the user off another page */
-  const d = await mk('بیمار اصلاح کند'); await openS(p, d); await put(p, ['LL4']); await save(p); await pick(p, d); await review(p); off = await hold(p, d, 'surgFix', 4000); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); await leave(p); await p.evaluate(i => openFile(i, 'x'), c); await W(5500); await off(); ok(await p.evaluate(i => !$('pfSheet').hidden && PF.id === i, c), 'late answer of a correction: the open file of another patient stays'); await p.evaluate(() => { $('pfSheet').hidden = true });
+  const d = await mk('بیمار اصلاح کند'); await openS(p, d); await put(p, ['LL4']); await save(p); await pick(p, d); await review(p); off = await hold(p, d, 'surgFix', 4000); await click(p, '#srOk'); await W(300); await click(p, '#srBack'); await leave(p); await p.evaluate(i => openFile(i, 'x'), c); await W(5500); await off(); ok(await p.evaluate(i => !$('pfSheet').hidden && currentPatientFile.id === i, c), 'late answer of a correction: the open file of another patient stays'); await p.evaluate(() => { $('pfSheet').hidden = true });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

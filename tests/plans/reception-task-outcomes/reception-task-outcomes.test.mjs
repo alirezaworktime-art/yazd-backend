@@ -34,7 +34,7 @@ try {
     await h.must('staff', 'taskDone', { id: s1.id, how: 'no', why: 'فعلا نمی‌آید', by: 'منشی' });
     await h.travel(3); await h.must('staff', 'toSurgery', { id }); await h.surg(id, name);
     const s2 = open(id, 'suture')[0]; ok(!!s2 && s2.id !== s1.id, '#16 session 2 makes its own suture task', h.tasks(id));
-    await h.appt(id, name, 'chks', h.today(), '', '11:00'); // any action that runs fx5Tidy
+    await h.appt(id, name, 'chks', h.today(), '', '11:00'); // any action that runs closeFinishedTasks
     ok(s2 && open(id, 'suture').some(t => t.id === s2.id) && h.appts(id).some(a => a.task === s2.id && a.st === 'set'), '#16 session 2 suture task and visit stay after a tidy', [h.tasks(id).filter(t => t.kind === 'suture'), h.appts(id).filter(a => a.kind === 'suture')]);
   }
   { // «روز دیگر» moves the automatic visit; «بیمار آمد» marks it done today (not on its future day); undo puts state and day back

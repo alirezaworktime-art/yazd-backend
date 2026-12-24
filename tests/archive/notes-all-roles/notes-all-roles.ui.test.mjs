@@ -48,11 +48,11 @@ try {
     ['accountant', PA, nmA, 'file'], ['manager', PO, nmO, 'file'], ['inventory', PA, nmA, 'tile'], ['lab', PO, nmO, 'lab']];
   for (const vw of [1400, 375]) for (const [role, id, nm, how] of CASES) {
     const tag = role + '@' + vw, p = await login(role, vw); const n0 = count(id);
-    ok(await p.evaluate(() => /---------- nt3 \(/.test(document.documentElement.innerHTML)), tag + ': nt3 in the page');
+    ok(await p.evaluate(() => typeof openPatientNotesSheet === 'function'), tag + ': openPatientNotesSheet in the page');
     let opened = false;
     if (how === 'card') { // a card with «📝 توضیحات (n)» somewhere in this role's cartable tiles
       const tiles = await p.evaluate(() => tileList().map(t => t.k)); let found = null;
-      for (const t of tiles) { await p.evaluate(k => goTile(k), t); await W(900); found = await p.evaluate(id => { const b = [...document.querySelectorAll(`[data-nt3="${id}"]`)].find(x => x.getClientRects().length && !x.closest('.sheet')); return b ? { txt: b.innerText.trim(), card: !!b.closest('.acts,.mqi,.item') } : null }, id); if (found) { found.tile = t; break } }
+      for (const t of tiles) { await p.evaluate(k => openRoleTile(k), t); await W(900); found = await p.evaluate(id => { const b = [...document.querySelectorAll(`[data-nt3="${id}"]`)].find(x => x.getClientRects().length && !x.closest('.sheet')); return b ? { txt: b.innerText.trim(), card: !!b.closest('.acts,.mqi,.item') } : null }, id); if (found) { found.tile = t; break } }
       ok(!!found && /📝 توضیحات/.test(found.txt), tag + ': a card in its cartable has «📝 توضیحات»', found || tiles);
       if (found) { await W(1200); const t2 = await p.evaluate(id => [...document.querySelectorAll(`[data-nt3="${id}"]`)].find(x => x.getClientRects().length).innerText.trim(), id);
         ok(n0 ? new RegExp('\\(' + String(n0).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + '\\)').test(t2) : !/\(/.test(t2), tag + ': the button shows the count (' + n0 + '; none when 0)', t2);

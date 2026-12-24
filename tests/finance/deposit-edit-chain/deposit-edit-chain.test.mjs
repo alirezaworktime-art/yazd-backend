@@ -104,5 +104,5 @@ ok(h.sql(`select count(*) n from events where plan='${c}' and kind='dep1'`)[0].n
 
 // page: finalize sends the previous value with depEdit
 const html = await (await fetch(h.url)).text();
-ok(/api\('depEdit',\{id:F\.id,amount:now,prev,pay:/.test(html), 'page: finalize sends prev with depEdit');
+ok(/api\('depEdit',\{id:planForm\.id,amount:now,prev,pay:/.test(html), 'page: finalize sends prev with depEdit');
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -55,7 +55,7 @@ if (cmd === 'shoot') {
     await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
     return { c, p };
   };
-  const settle = async p => { await p.clock.runFor(2500); await W(1500); await p.clock.runFor(300); await W(300);   // second tick: work queued by late responses (requestAnimationFrame passes like uxFlush) runs before the shot
+  const settle = async p => { await p.clock.runFor(2500); await W(1500); await p.clock.runFor(300); await W(300);   // second tick: work queued by late responses (requestAnimationFrame passes like fixChangedTextNodes) runs before the shot
   await p.evaluate(() => { document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()); document.activeElement && document.activeElement.blur && document.activeElement.blur(); }); };
   const shot = async (p, name) => { const f = `${name}.png`; await p.screenshot({ path: path.join(outDir, 'png', f), fullPage: true, animations: 'disabled', caret: 'hide' }); shots.push(f);
     const txt = await p.evaluate(() => document.body.innerText); fs.writeFileSync(path.join(outDir, 'png', `${name}.txt`), txt); };

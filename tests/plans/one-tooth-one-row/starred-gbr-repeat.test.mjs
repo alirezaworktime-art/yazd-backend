@@ -28,7 +28,7 @@ const dup2 = (sg, f) => { const s1 = sg.sessions[sg.sessions.length - 1], s2 = J
 const gl = V => V.flatMap(v => v.lines).filter(l => /^(GBR 1|GBR ستاره‌دار)$/.test(String(l.name || ''))); /* the GBR of the teeth (not the «GBR 2» day work the trigger adds) */
 const dump = (V) => V.map(v => [v.by, v.total, v.lines.map(l => [l.name, l.qty, amtOf(l), l.wk]), v.wkw]);
 try {
-  /* T1: star GBR (TD1_STAR) variant of F1: s2 has GBR UR6 starred, a form holds it; s1 is then corrected to GBR UR6 too */
+  /* T1: star GBR (STARRED_GBR_SERVICE) variant of F1: s2 has GBR UR6 starred, a form holds it; s1 is then corrected to GBR UR6 too */
   await blk(async () => {
     const id = await mk('آزمایشی وC یک'); await h.must('surgery', 'surgSave', surgQ(id));
     const sg = sesOf(id); dup2(sg, (s1, s2) => { s2.s.gbr = Object.assign({}, s1.s.gbr || {}, { sel: ['UR6'], icnt: { 'gn:UR6': '1', 'gs:UR6': '1' } }); }); putSurg(id, sg); await trig(id);

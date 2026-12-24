@@ -61,7 +61,8 @@ if (BH && !/const BACKUP_HASH\s*=/.test(src)) src = `const BACKUP_HASH='${BH}';\
     const before = lines[i];
     lines[i] = lines[i].split('GAS_URL=API_URL_DEFAULT').join("GAS_URL=''")
       .split("&&o.kind==='confirm'&&o.payload.pdf)").join("&&o.kind==='confirm'&&o.payload.pdf&&GAS_URL)")
-      .split("if(FS_ON||CF_ON)api('gasSettings'").join("if(GAS_URL&&(FS_ON||CF_ON))api('gasSettings'");
+      .split("if(FIRESTORE_ENABLED||HAS_SERVER)api('gasSettings'").join("if(GAS_URL&&(FIRESTORE_ENABLED||HAS_SERVER))api('gasSettings'")
+      .split("if(FS_ON||CF_ON)api('gasSettings'").join("if(GAS_URL&&(FS_ON||CF_ON))api('gasSettings'"); // pages built before the rename
     console.log('site patch:', before === lines[i] ? 'NOT APPLIED' : 'applied');
     src = lines.join('\n');
   }

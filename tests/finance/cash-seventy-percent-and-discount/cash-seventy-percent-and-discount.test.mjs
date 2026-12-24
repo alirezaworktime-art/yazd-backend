@@ -54,7 +54,7 @@ try {
   const ledger = id => Number(h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party in (select party from fin_inv where plan='${id}')`)[0].b);
   const na = 'بیمار نقدی کامل', A = await pre(na), nb = 'بیمار اقساطی', B = await pre(nb);
   /* the control patient B (no discount) is operated first: its invoice gives the surgery services of this session at the plan tariffs. A's plan surgery
-     part is stored after its cash discount (plans/100 j1DiscOn): S = that work − 5% (rounded as the plan rounds it), and A pays S — so the invoice net
+     part is stored after its cash discount (plans/100 isCashDiscountActive): S = that work − 5% (rounded as the plan rounds it), and A pays S — so the invoice net
      (work − «تخفیف نقدی») must equal what A paid. */
   const rnd = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v);
   await pay(B, 30000000); await h.must('staff', 'toSurgery', { id: B }); ok((await surg(B, nb)).ok, '#8 control surgery saved');

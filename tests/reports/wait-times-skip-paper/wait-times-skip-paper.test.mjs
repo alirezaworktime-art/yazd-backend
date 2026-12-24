@@ -1,5 +1,5 @@
 // wait-times-skip-paper.test.mjs (fa1 O, cross-review of item G): the report «زمان‌ها» (mgrReport kind times) measures waits between real times only. A paper file (id arc-…)
-// has no real timestamps — arcReal gives its file day, sessions and delivery a fixed noon — so it is left out of every duration row and of the
+// has no real timestamps — getPaperFileSaleAndDates gives its file day, sessions and delivery a fixed noon — so it is left out of every duration row and of the
 // per-doctor table (before: 0 days «پذیرش تا تحویل پروتز», 0.x days «جراحی اول تا پایان جراحی»); the other reports keep counting it on its real day.
 // Run: node scripts/run-test.mjs tests/reports/wait-times-skip-paper/wait-times-skip-paper.test.mjs
 import { start, uuid } from '../../harness/audit/A.mjs';

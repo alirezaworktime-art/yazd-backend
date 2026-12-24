@@ -37,7 +37,7 @@ await h.must('staff', 'payAdd', { id: P1, pid: cq, pay: { kind: 'chq', part: 's'
 
 const mr = (kind, per, extra) => h.must('manager', 'mgrReport', Object.assign({ kind, from: per.from, to: per.to }, extra || {}));
 const st = await h.must('manager', 'stats', {}); /* cached for a minute on the server: asked once, after everything is entered */
-/* a stored time (UTC ISO) is on its Tehran day, as the server's reports and the dashboard page (dDay) read it: between 00:00 and 03:30 Tehran the UTC date is the day before */
+/* a stored time (UTC ISO) is on its Tehran day, as the server's reports and the dashboard page (toLocalDay) read it: between 00:00 and 03:30 Tehran the UTC date is the day before */
 const TEH = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }), tday = v => { const s = String(v || ''); return s.length <= 10 ? s : TEH.format(new Date(s)) };
 const S = st.S, sp = st.plans.map(r => ({ st: S[r[0]], c: tday(S[r[1]]), d: tday(S[r[2]]), t: r[3], s1: tday(S[r[10]]) }));
 const inP = (d, per) => !!d && d >= per.from && d <= per.to;
@@ -88,13 +88,13 @@ const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/b
 const cx = await br.newContext(); await cx.route(/googleapis|gstatic/, r => r.abort()); const p = await cx.newPage(); const PE = []; p.on('pageerror', e => PE.push(String(e)));
 await p.goto(h.url); await W(1500);
 const en = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٬,]/g, '');
-{ const k = await p.evaluate(j => { DASH.per = 'm1'; DASH.data = pf1Dash(j); renderDash(); return [...document.querySelectorAll('#dBody .kpi')].map(x => [x.querySelector('span').textContent, x.querySelector('b').textContent, (x.querySelector('.sub') || {}).textContent || '']) }, st);
+{ const k = await p.evaluate(j => { dashboardState.per = 'm1'; dashboardState.data = unpackDashboardStats(j); renderDash(); return [...document.querySelectorAll('#dBody .kpi')].map(x => [x.querySelector('span').textContent, x.querySelector('b').textContent, (x.querySelector('.sub') || {}).textContent || '']) }, st);
   const K = l => k.find(x => x[0].startsWith(l)) || [];
   ok(en(K('طلب از بیماران')[1]) === String(st.debt) && /^۴ بیمار بدهکار/.test(K('طلب از بیماران')[2]), 'dashboard tile «طلب از بیماران» shows the debtors list', K('طلب از بیماران'));
   ok(en(K('بیمار پذیرش‌شده')[1]) === '2' && en(K('طرح تأییدشده')[1]) === '1' && en(K('ارزش طرح‌های تأییدشده')[1]) === String(TA), 'dashboard of this month: the paper files typed in today are not patients / sales of this month', k);
   ok(en(K('دریافتی')[1]) === '12000000', 'dashboard receipts of this month: the normal cash + the paper cheque due today', K('دریافتی')); }
 { const rv = await mr('rev', PALL);
-  const t = await p.evaluate(j => { let o = null; MRV.rev(j, (id, title, cols, rows, opt) => { o = { cols: cols.map(c => c.l), got: rows.reduce((a, r) => a + r.got, 0), arc: rows.reduce((a, r) => a + r.arc, 0), sum: opt.sum }; return '' }); return o }, rv);
+  const t = await p.evaluate(j => { let o = null; REPORT_RENDERERS.rev(j, (id, title, cols, rows, opt) => { o = { cols: cols.map(c => c.l), got: rows.reduce((a, r) => a + r.got, 0), arc: rows.reduce((a, r) => a + r.arc, 0), sum: opt.sum }; return '' }); return o }, rv);
   ok(t.cols.includes('پرونده‌ی کاغذی') && t.arc === 9000000 && t.got === 21000000 && t.sum.includes('arc'), '«درآمد و دریافتی ماهانه»: a «پرونده‌ی کاغذی» column, inside «جمع دریافتی»', t); }
 { const acA = await h.must('accountant', 'accReport', PA);
   const t = await p.evaluate(async j => { api = async () => j; ensurePos = async () => { }; await loadAccRep(); const B = document.getElementById('arBox'); return { kpi: B.querySelector('.kpi b').textContent, rows: [...B.querySelectorAll('table.tbl tr')].map(r => [...r.children].map(c => c.textContent.trim())) } }, acA);

@@ -19,7 +19,7 @@ const menu = async p => { await p.evaluate(id => { const bt = document.querySele
 try {
   const p = await login(1500);
   if (globalThis.__nightClock) { const bd = await p.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date())); ok(bd === h.today(), 'night clock: server, test and browser on the same Tehran day ' + h.today(), [bd, h.today()]); }
-  ok(await p.evaluate(() => /---------- m27 \(/.test(document.documentElement.innerHTML)), 'm27 marker in the page');
+  ok(await p.evaluate(() => typeof outsourceLabStep === 'function'), 'outsourceLabStep in the page');
   await p.evaluate(() => goToLabSection('bench')); await W(2500);
   ok(await p.evaluate(id => !!document.querySelector(`#viewLab [data-l6b="more"][data-lid="${id}"]`), a), 'the order is on the workbench');
   let m = await menu(p); ok(m && m.filter(x => x === 'برون‌سپاری دپارتمان').length === 1, 'row menu has «برون‌سپاری دپارتمان» once', m);

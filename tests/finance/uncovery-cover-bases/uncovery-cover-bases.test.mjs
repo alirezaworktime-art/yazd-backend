@@ -1,6 +1,6 @@
 // uncovery-cover-bases.test.mjs (server): td4 #6/#11 — a session saved with ucv: 1 has uncovery only on its «کاور» bases: 2 cover + 2 healing + 1 custom healing + 1 «بدون کاور و هیلینگ»
 // → invoice «آنکاوری» × 2 at the plan tariff, surgeon's share × 2, doctors' report the same, uncovery booking for the 2 cover teeth only, stock takes cover/healing only
-// (none: neither); a re-implanted healing base gets no half uncovery; the surgery-login estimate (sgUncAdj) counts cover bases only; a session saved before td4 (no ucv) keeps
+// (none: neither); a re-implanted healing base gets no half uncovery; the surgery-login estimate (getUncoverCostAdjustment) counts cover bases only; a session saved before td4 (no ucv) keeps
 // uncovery on every base. Run: WORKER=<bundle> node …
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 600) => JSON.stringify(x).slice(0, n);

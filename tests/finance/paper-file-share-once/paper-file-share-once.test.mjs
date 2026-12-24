@@ -1,5 +1,5 @@
 // paper-file-share-once.test.mjs (server), work item fa1 N-paper-share-twice — cross-review: a paper file's treatment (sessions s.arc, written by the paper form) already
-// carries its doctor share on the paper line (fa1 E, m35Arc). A «کار امروز» on that day made xlAuto → finSuggest rebuild the automatic invoice from
+// carries its doctor share on the paper line (fa1 E, listPaperFileShareRows). A «کار امروز» on that day made xlAuto → finSuggest rebuild the automatic invoice from
 // the paper sessions too («هزینه جراحی <brand>» with the share, the re-implant line), so «مالی» and «گزارش پزشکان» counted the share twice; the
 // stage marker the paper form writes in the prosthesis log («ورود از پرونده‌ی کاغذی…»: the NEXT stage, not work done) became an impression line.
 // Now invoice suggestions (automatic and the accountant's form) never read paper-course sessions or those marker rows; work on the site still counts.

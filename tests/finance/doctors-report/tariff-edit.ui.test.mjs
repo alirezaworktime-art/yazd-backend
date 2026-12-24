@@ -6,7 +6,7 @@ const c = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: '
 await p.goto(h.url); await p.click('[data-lrole="manager"]'); await p.fill('#lg_pw', A.PW.manager); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
 try {
   const tiles = await p.evaluate(() => tileList().map(t => t.k + ':' + t.l)); console.log(tiles.join(' | '));
-  await p.evaluate(() => goTile('dr')); await W(1500); await p.click('[data-drfee]'); await W(3000);
+  await p.evaluate(() => openRoleTile('dr')); await W(1500); await p.click('[data-drfee]'); await W(3000);
   let s = await p.evaluate(() => ({ fee: !!document.getElementById('feeSave'), inp: document.querySelectorAll('[data-fee]').length, txt: (document.querySelector('#viewFin, #finRoot, main') || document.body).innerText.slice(0, 200) }));
   console.log(JSON.stringify(s));
   ok(s.fee && s.inp > 0, 'manager sees the doctor-tariff table with «ذخیره‌ی تعرفه‌ها»', s);

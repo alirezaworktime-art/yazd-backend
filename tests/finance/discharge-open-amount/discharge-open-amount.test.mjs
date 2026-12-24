@@ -14,7 +14,7 @@ const open = (p, id) => p.evaluate(id => !document.getElementById(id).hidden, id
 try {
   // ---------- (A) general-dentist task
   const g1 = await h.add('نمونه عمومی'); await h.plan(g1, 'نمونه عمومی');
-  const c = await login('consultant'); ok(await c.evaluate(() => /---------- m50a \(/.test(document.documentElement.innerHTML)), 'm50a marker in the page');
+  const c = await login('consultant'); ok(await c.evaluate(() => typeof renderGeneralVisitTasks === 'function'), 'renderGeneralVisitTasks in the page');
   await c.evaluate(async id => { const j = await api('get', { id }); openForm(fromDoc(id, j.data || {})) }, g1); await W(1200);
   await c.check('#m48GenC'); await c.fill('#m48GenN', 'ترمیم'); await c.click('#saveBtn'); await W(1800);
   let T = gen(g1); ok(T.length === 1 && !Number(T[0].done) && T[0].info === 'ترمیم', 'ticking the option and saving makes one reception task', T);
@@ -35,16 +35,16 @@ try {
   let s = await p.evaluate(() => { const b = document.getElementById('m50GenL'); return b ? { n: b.querySelectorAll('.m50gen').length, t: b.textContent } : null });
   ok(s && s.n === 1 && /نمونه عمومی/.test(s.t) && /نوبت ویزیت/.test(s.t), '(A) reception sees the card «ویزیت دندانپزشک عمومی»', s);
   await p.evaluate(() => { const b = document.querySelector('#m50GenL [data-m50ga]'); b.scrollIntoView(); b.click() }); await W(600);
-  s = await p.evaluate(() => (typeof AP === 'object' && AP ? { kind: AP.kind, task: !!AP.task, note: AP.note, plan: !!AP.plan } : null)); ok(s && s.kind === 'other' && s.task && s.plan && /دندانپزشک عمومی/.test(s.note), '(A) «نوبت ویزیت» opens the appointment sheet for a visit', s);
+  s = await p.evaluate(() => (typeof appointmentDraft === 'object' && appointmentDraft ? { kind: appointmentDraft.kind, task: !!appointmentDraft.task, note: appointmentDraft.note, plan: !!appointmentDraft.plan } : null)); ok(s && s.kind === 'other' && s.task && s.plan && /دندانپزشک عمومی/.test(s.note), '(A) «نوبت ویزیت» opens the appointment sheet for a visit', s);
   await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => { if (!x.hidden && x.id !== 'pfSheet') x.hidden = true }));
   await p.evaluate(() => document.querySelector('#m50GenL [data-tdone]').click()); await W(1800); T = gen(g1); ok(T.every(x => Number(x.done) === 1) && await p.evaluate(() => !document.getElementById('m50GenL')), '(A) «انجام شد» closes it', T);
   // (B)
   s = await p.evaluate(id => { const c = document.querySelector(`#sdList .item.sdone[data-sd="${id}"]`); if (!c) return null; const r = c.querySelector('.m50owe'); return r ? { t: r.textContent, b: !!r.querySelector(`[data-p4rest="${id}"]`) } : { none: 1 } }, b1);
   ok(s && s.b && /مانده‌ی حساب بیمار/.test(s.t), '(B) discharge card shows the open amount with «تعیین تکلیف مالی»', s);
   await p.evaluate(id => document.querySelector(`#sdList .m50owe [data-p4rest="${id}"]`).click(), b1); await W(2500);
-  s = await p.evaluate(() => (PC ? { part: PC.part, rcash: PC.rcash, open: !document.getElementById('pcSheet').hidden, h: document.querySelector('#pcSheet h3').textContent } : null));
+  s = await p.evaluate(() => (paymentSheet ? { part: paymentSheet.part, rcash: paymentSheet.rcash, open: !document.getElementById('pcSheet').hidden, h: document.querySelector('#pcSheet h3').textContent } : null));
   ok(s && s.open && /تعیین تکلیف مالی/.test(s.h) && (s.part === 's' || s.part === 'b') && s.rcash > 0, '(B) the same sheet opens, on the part that is still open', s);
-  await p.evaluate(() => { document.getElementById('pcSheet').hidden = true; PC = null });
+  await p.evaluate(() => { document.getElementById('pcSheet').hidden = true; paymentSheet = null });
   // (C)
   await p.evaluate(id => { const b = document.querySelector(`[data-settle="${id}"]`); b.scrollIntoView(); b.click() }, b2); await W(2500);
   s = await p.evaluate(() => ({ f: !!document.getElementById('m50F'), old: !!document.getElementById('stForm'), cash: (document.getElementById('m50Cash') || {}).value, pos: document.querySelectorAll('#m50Pos [data-m50pos]').length, btn: document.getElementById('sdSettle').textContent }));

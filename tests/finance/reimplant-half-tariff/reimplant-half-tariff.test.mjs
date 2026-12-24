@@ -18,7 +18,7 @@ const lines = id => { const pn = PN(); const L = []; for (const v of h.sql(`sele
 const sum = (L, n, f = 'q') => L.filter(l => l.n === n).reduce((a, l) => a + l[f], 0);
 try {
   const fee = (n, a) => h.sql(`insert or replace into fin_fee (svc,payee,amount) select '${SV(n).id}', id, ${a} from fin_payee where name like '%علوی%'`);
-  if (!SV('GBR ستاره‌دار')) h.sql(`insert or ignore into fin_svc (id,name,cat,price,rule,ord,active) select 'svtd1gs','GBR ستاره‌دار',cat,price,rule,ord,1 from fin_svc where name='GBR 1'`); /* as td1StarInit makes it */
+  if (!SV('GBR ستاره‌دار')) h.sql(`insert or ignore into fin_svc (id,name,cat,price,rule,ord,active) select 'svtd1gs','GBR ستاره‌دار',cat,price,rule,ord,1 from fin_svc where name='GBR 1'`); /* as ensureStarredGbrService makes it */
   fee('GBR 1', 1000000); fee('GBR ستاره‌دار', 800000); fee('آنکاوری', 600000); fee('نسج سخت 1', 400000); fee('آلوئولوپلاستی', 1200000); fee('سینوس باز 1', 3000000);
   const nm = 'بیمار کاشت مجدد', id = await mk(nm);
   let r = await h.call('surgery', 'surgSave', body(id, nm, 1)); ok(r.ok, 'surgery session with a re-implant (UR6) saved', r);

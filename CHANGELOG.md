@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0 — 2026-12-23 — one definition each, readable names, one subject per file (no behaviour change)
+
+- No patch layers left: every function and table of the server and of the page is defined once, in the file of its subject (page: the last 338 re-definitions and the late edits of shared tables merged; nothing left "on purpose"). `tools/redef.mjs <repo> --max 0` checks it.
+- Readable English names for functions, constants and tables: 1158 on the server, 1860 on the page. Request names, database fields, stored keys and element ids are unchanged.
+- One subject per file: server 159 → 221 files, page scripts 264 → 427 files; new server folder `history/`. Two server files stay large because each is one single function (automatic invoice, saving an invoice).
+- Page: after a browser refresh the first screen is drawn complete at once (before, some badges and tiles were missing until the next change), because no part waits for a later layer.
+- Gates: every top-level statement compared token by token; screens of all roles, money totals, and all requests of the test suite replayed on the old and the new server.
+
 ## 2.1.0 — 2026-12-19 — folders and file names (no behaviour change)
 
 - Every source file renamed to a readable kebab-case name that says what it does (no ticket ids, no run numbers); a few files moved to the feature folder that uses them; the run order stays only in the order list.

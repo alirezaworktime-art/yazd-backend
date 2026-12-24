@@ -18,10 +18,10 @@ let s;
 try {
   const g = await pre('بیمار اوردنچر');
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 800 }]]) {
-    const ps = await login('surgery', vp); await ps.evaluate(() => pollQ(true)); await W(2000);
+    const ps = await login('surgery', vp); await ps.evaluate(() => pollQueue(true)); await W(2000);
     await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
     /* the four overdenture bases picked on the chart, each with a recorded fixture (no cover choice yet) */
-    s = await ps.evaluate(B => { const x = SURG.s.ovd; B.forEach(k => { x.sel[k] = true; SURG.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
+    s = await ps.evaluate(B => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
       return { ticks: document.querySelectorAll('#sgImps [data-hltick], #sgImps .hltick').length, rows: document.querySelectorAll('#sgImps [data-impedit]').length } }, BASES);
     ok(s.ticks === 0 && s.rows === 4, tag + ': one row per base, no separate healing tick', s);
     for (const k of BASES) {
@@ -40,7 +40,7 @@ try {
       await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); /* a second tap keeps the choice (one is always chosen) */
       await ps.click('#impOk'); await W(300);
     }
-    s = await ps.evaluate(() => ({ ht: Object.fromEntries(Object.entries(SURG.imp).map(([k, m]) => [k, m.ht])), rows: Object.fromEntries([...document.querySelectorAll('#sgImps [data-impedit]')].map(b => [b.dataset.impedit, b.textContent])),
+    s = await ps.evaluate(() => ({ ht: Object.fromEntries(Object.entries(surgeryDay.imp).map(([k, m]) => [k, m.ht])), rows: Object.fromEntries([...document.querySelectorAll('#sgImps [data-impedit]')].map(b => [b.dataset.impedit, b.textContent])),
       f: surgeryHealingSessionFields(), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), unc: document.getElementById('sg_unc').checked }));
     ok(JSON.stringify(s.ht) === JSON.stringify(Object.fromEntries(BASES.map(k => [k, PICK[k]]))), tag + ': each base keeps its choice', s.ht);
     ok(BASES.every(k => s.rows[k].includes(LBL[PICK[k]])) && !Object.values(s.rows).some(t => /اباتمنت/.test(t)), tag + ': #9 the session list shows exactly the choice', s.rows);
@@ -50,16 +50,16 @@ try {
     s = await ps.evaluate(() => { const r = document.getElementById('sgImpW').getBoundingClientRect(); const L = [...document.querySelectorAll('#sgImps [data-impedit]')].map(b => { const q = b.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 }); return { L, sw: document.documentElement.scrollWidth, vw: innerWidth } });
     ok(!s.L.some(Boolean) && s.sw <= s.vw + 1, tag + ': rows inside the card, no sideways scroll', s);
     /* the review before saving (#9) and the implant card / report rows */
-    s = await ps.evaluate(() => { const w0 = sgWant; sgWant = (id, j) => td1Got(id, SURG.s[id], j); /* the count check is not under test here */ SURG.asst = SURG.asst || (SURG_ASSTS()[0] || ''); if (!$('sg_by').value) $('sg_by').value = 'دکتر'; surgSave(); const rv = document.getElementById('srBody') ? document.getElementById('srBody').textContent : ''; $('sgRev').hidden = true;
-      return { rv, ses: SGP && SGP.ses ? { ucv: SGP.ses.ucv, hl: SGP.ses.hl } : null, msg: $('sgMsg').textContent, rows: impRows(SURG.imp).map(r => r[3]), w: (sgWant = w0, 1) } });
+    s = await ps.evaluate(() => { const w0 = getRequiredToothCount; getRequiredToothCount = (id, j) => countPickedUnits(id, surgeryDay.s[id], j); /* the count check is not under test here */ surgeryDay.asst = surgeryDay.asst || (SURG_ASSTS()[0] || ''); if (!$('sg_by').value) $('sg_by').value = 'دکتر'; surgSave(); const rv = document.getElementById('srBody') ? document.getElementById('srBody').textContent : ''; $('sgRev').hidden = true;
+      return { rv, ses: pendingSessionReview && pendingSessionReview.ses ? { ucv: pendingSessionReview.ses.ucv, hl: pendingSessionReview.ses.hl } : null, msg: $('sgMsg').textContent, rows: buildImplantRows(surgeryDay.imp).map(r => r[3]), w: (getRequiredToothCount = w0, 1) } });
     ok(s.ses && s.ses.ucv === 1 && s.ses.hl === 2, tag + ': the session sends ucv: 1 and hl 2', s);
     ok(['کاستومایز هیلینگ', 'بدون کاور و هیلینگ', 'هیلینگ', 'کاور'].every(t => s.rv.includes(t)) && !/اباتمنت/.test(s.rv), tag + ': #9 the review shows the four choices', s.rv.slice(0, 600));
     ok(JSON.stringify(s.rows) === JSON.stringify(['بدون کاور و هیلینگ', 'کاور', 'کاستومایز هیلینگ', 'هیلینگ']), tag + ': #9 implant card / report PDF rows (UL1, UL3, UR1, UR3)', s.rows);
     /* #11 the surgery amount: uncovery 500,000 only for the 1 cover base of a ucv session; an older session (no ucv): every base */
-    s = await ps.evaluate(() => { const ses = { s: secDoc(SURG.s), imp: JSON.parse(JSON.stringify(SURG.imp)) }; const a = surgActual(SURG.rec, [Object.assign({}, ses, { ucv: 1 })]), b = surgActual(SURG.rec, [ses]); return { a, b, d: b - a } });
+    s = await ps.evaluate(() => { const ses = { s: serializePlanSections(surgeryDay.s), imp: JSON.parse(JSON.stringify(surgeryDay.imp)) }; const a = surgActual(surgeryDay.rec, [Object.assign({}, ses, { ucv: 1 })]), b = surgActual(surgeryDay.rec, [ses]); return { a, b, d: b - a } });
     ok(s.d === 3 * 500000, tag + ': #11 surgActual: a ucv session is 3 uncoveries (1,500,000) less than the same session saved before td4', s);
-    s = await ps.evaluate(() => { const ses = { s: secDoc(SURG.s), imp: JSON.parse(JSON.stringify(SURG.imp)) }; const a = rcmSessCost(SURG.rec, [Object.assign({}, ses, { ucv: 1 })]).ovd, b = rcmSessCost(SURG.rec, [ses]).ovd; return { a, b } });
-    ok(s.a && s.a.plan - s.a.done === 3 * 500000 && !s.b, tag + ': #11 reception «بابت» breakdown (rcmSessCost): the overdenture row is 1,500,000 under the plan for the ucv session (3 bases without a cover); the old-shape session matches the plan', s);
+    s = await ps.evaluate(() => { const ses = { s: serializePlanSections(surgeryDay.s), imp: JSON.parse(JSON.stringify(surgeryDay.imp)) }; const a = calcSessionCostBySection(surgeryDay.rec, [Object.assign({}, ses, { ucv: 1 })]).ovd, b = calcSessionCostBySection(surgeryDay.rec, [ses]).ovd; return { a, b } });
+    ok(s.a && s.a.plan - s.a.done === 3 * 500000 && !s.b, tag + ': #11 reception «بابت» breakdown (calcSessionCostBySection): the overdenture row is 1,500,000 under the plan for the ucv session (3 bases without a cover); the old-shape session matches the plan', s);
     await ps.context().close();
   }
   /* the patient file timeline names the choice too */

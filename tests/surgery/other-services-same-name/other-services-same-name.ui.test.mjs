@@ -23,13 +23,13 @@ const S0 = await state(id); console.log('S0', JSON.stringify(S0).slice(0, 600));
 ok(S0.othx[0][0] === 3 && S0.othx[1][0] === 1 && S0.L.length === 3, 'setup: three rows, the two «کشیدن» with their own count and doctor', S0);
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }); const PE = [];
 const login = async (role, vw = 1280, vh = 800) => { const c = await b.newContext({ viewport: { width: vw, height: vh }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3200); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
-const rowsX = p => p.evaluate(() => SURG.oth.filter(o => String(o.t || '').trim()).map(o => [String(o.t).trim(), Number(String((o.x || {}).n || '').replace(/[^\d]/g, '')) || 0, ((o.x || {}).teeth || []).join(','), (o.x || {}).doc || '']));
+const rowsX = p => p.evaluate(() => surgeryDay.oth.filter(o => String(o.t || '').trim()).map(o => [String(o.t).trim(), Number(String((o.x || {}).n || '').replace(/[^\d]/g, '')) || 0, ((o.x || {}).teeth || []).join(','), (o.x || {}).doc || '']));
 const want = JSON.stringify([['کشیدن', 3, 'UR1,UR2,UR3', 'دکتر صادقی'], ['کشیدن', 1, '', 'دکتر اکبرپور'], ['قدیمی', 3, '', '']]);
 const save = async p => { await p.evaluate(() => { const bt = document.getElementById('sgSave'); bt.scrollIntoView(); bt.click() }); await W(1200); const t = await p.evaluate(() => (document.getElementById('srBody') || {}).textContent || ''); await p.click('#srOk'); await W(3500); return t };
 try {
-  let p = await login('surgery'); await p.evaluate(() => goTile('surg')); await W(1200); await p.click('[data-m42de]'); await W(2500);
+  let p = await login('surgery'); await p.evaluate(() => openRoleTile('surg')); await W(1200); await p.click('[data-m42de]'); await W(2500);
   ok(JSON.stringify(await rowsX(p)) === want, 'same-day edit: each row comes back with its own count, teeth and doctor', await rowsX(p));
-  await p.evaluate(() => show('queue')); await W(1000); await p.evaluate(() => goTile('surg')); await W(800); await p.click('[data-m42de]'); await W(2500);
+  await p.evaluate(() => showView('queue')); await W(1000); await p.evaluate(() => openRoleTile('surg')); await W(800); await p.click('[data-m42de]'); await W(2500);
   ok(JSON.stringify(await rowsX(p)) === want, 'leaving and coming back (draft): still each row its own', await rowsX(p));
   const rv = await save(p); ok(/۳ × ۴۰۰٬۰۰۰ = ۱٬۲۰۰٬۰۰۰/.test(rv) && /— ۲۵۰٬۰۰۰ تومان/.test(rv) && !/۳ × ۲۵۰٬۰۰۰/.test(rv), 'the review shows 3 × 400,000 and 250,000 (D2)', rv.slice(0, 400));
   let S1 = await state(id); ok(JSON.stringify(S1) === JSON.stringify(S0), 'same-day edit saved with no change: cost, invoice qty and each doctor\'s share unchanged', { S0, S1 });

@@ -1,0 +1,22 @@
+/* a session corrected on a day of a closed accounting period: the invoice stays, a warning is written */
+/* a day inside the closed accounting period (readAccountingSettings.lockDay) */
+const isDayInClosedPeriod = async (db, day) => { const l = (await readAccountingSettings(db)).lockDay || ''; return !!l && day <= l; };
+/* the works of a patient's day as the automatic invoice would bill them: t = their amount (a recorded unit at its recorded amount), f = {doctor: share} */
+async function calculateDayWorkValue(db, plan, day) { await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db);
+  const sug = await suggestInvoice(db, { id: plan, day }), LG = await loadWorkUnits(db, plan, day), o = await getRow(db, plan), RD = listReimplantsOfDay(parseJsonOr(o && o.surg, {}) || {}, day), r = { t: 0, f: {} };
+  const [sv, fe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]), P = {}, F = {}; sv.results.forEach(x => { P[x.id] = Number(x.price) || 0; }); fe.results.forEach(x => { F[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
+  for (const l of (sug && sug.lines) || []) { const q = Number(l.qty) || 0, who = String(l.sp || l.payee || ''), rd = (/#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')) || [])[1]; if (!(q > 0)) continue;
+    const pr = rd && RD[rd] ? Number(RD[rd].rp) || 0 : l.price !== undefined && l.price !== null && l.price !== '' ? Number(l.price) || 0 : P[l.svc] || 0, typed = /\.o\d+$/.test(String(l.wk || '')) || !!rd;
+    const R = Object.values(LG[l.wk] || {}).filter(u => Number(u.n) >= 1 && u.svc === l.svc);
+    for (let i = 0; i < q; i++) { const u = R[i], n = Math.min(1, q - i); if (!l.shOnly) r.t += (u && !typed ? Number(u.amt) || 0 : pr) * n;
+      if (!l.fee0 && !rd && who) r.f[who] = (r.f[who] || 0) + (u && String(u.sp || u.payee || '') === who ? Number(u.fee) || 0 : F[l.svc + '|' + who] || 0) * n; } }
+  r.t = Math.round(r.t); return r; }
+/* a surgery session corrected inside the closed period: its invoice and books stay as they are — the person is told and an event is written.
+   was: calculateDayWorkValue before the correction. Returns the warning, '' when nothing billed changed */
+async function closedDayWarning(db, plan, day, was, n, by, role) {
+  const now = await calculateDayWorkValue(db, plan, day), d = now.t - was.t, N = {}; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; });
+  const W = [...new Set(Object.keys(was.f).concat(Object.keys(now.f)))].filter(k => N[k] && Math.round(now.f[k] || 0) !== Math.round(was.f[k] || 0)); if (!d && !W.length) return '';
+  const say = fig => 'این جلسه (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است: صورتحساب و دفتر آن روز عوض نشد.' + (d ? ' این اصلاح ' + formatPersianNumber(Math.abs(d)) + ' تومان ' + (d > 0 ? 'به مبلغ کارهای جلسه اضافه' : 'از مبلغ کارهای جلسه کم') + ' کرد که در حسابداری نیامد.' : '')
+    + (W.length ? ' سهم پزشک هم عوض نشد: ' + W.map(k => { const x = Math.round((now.f[k] || 0) - (was.f[k] || 0)); return N[k] + (fig ? ' ' + formatPersianNumber(Math.abs(x)) + ' تومان ' + (x > 0 ? 'کمتر' : 'بیشتر') + ' از کار ثبت‌شده' : ''); }).join('، ') + '.' : '') + ' به حسابدار خبر بدهید.';
+  await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', 'اصلاح جلسه‌ی ' + n + ' در دوره‌ی بسته: صورتحساب و دفتر عوض نشد', say(false), by, role), bumpQueueVersion(db)]);
+  return say(role === 'manager'); /* the shares themselves only for the manager */ }

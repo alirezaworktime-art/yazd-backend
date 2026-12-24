@@ -1,0 +1,13 @@
+/* the open balance when a surgery stops: what is owed for the work done, and the decision about it */
+/* owner, 2026-11-07: the balance is decided when «ادامه نمی‌دهد» is recorded */
+const prepareRequestFinanceEventInsert = (db, o, req, role, kind, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength((req._user && req._user.name) || req.by || '', 60), role || req._role || req._r5 || '', kind, 'fin', title, trimToLength(detail, 500));
+/* what the patient still owes for work already done (after the step the request is about to take) */
+async function getOwedForDoneWork(db, o, after) { try { const o2 = after ? after(o) : o; const b = await loadPatientBalance(db, o2); return b.treated && b.rest > 0 ? Math.round(b.rest) : 0; } catch (e) { console.error('ex1 owe', e && e.message); return 0; } }
+const isValidBalanceDecision = x => x && typeof x === 'object' && (x.mode === 'waive' || x.mode === 'collect');
+async function applyBalanceDecision(db, o, req, ctx) {
+  const x = req.ex1 || {}, owe = Number(req._ex1owe) || 0; if (!owe) return;
+  const o2 = await getRow(db, o.id); if (!o2) return; const note = trimToLength(x.note, 300);
+  if (x.mode === 'waive') { const sg = parseJsonOr(o2.surg, null) || { sessions: [] }; sg.waived = (Number(sg.waived) || 0) + owe; sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'بخشش مانده هنگام ' + ctx + ': ' + note, 300);
+    await db.batch([db.prepare('UPDATE plans SET surg=? WHERE id=?').bind(JSON.stringify(sg), o.id), prepareRequestFinanceEventInsert(db, o, req, null, 'ex1Waive', 'مانده‌ی حساب بخشیده شد', owe + ' تومان · ' + ctx + ' — ' + note), bumpQueueVersion(db)]); }
+  else { const due = isDay(x.due) ? x.due : tehranDay(); await db.batch([taskIns(db, o2, 'collect', due, trimToLength('وصول مانده‌ی ' + owe + ' تومان بعد از ' + ctx + (note ? ' — ' + note : ''), 300)), prepareRequestFinanceEventInsert(db, o, req, null, 'ex1Collect', 'مانده‌ی حساب باید وصول شود', owe + ' تومان · پیگیری ' + due + ' · ' + ctx + (note ? ' — ' + note : '')), bumpQueueVersion(db)]); }
+}

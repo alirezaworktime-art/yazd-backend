@@ -15,7 +15,7 @@ try {
   const p = await login('lab');
   await p.evaluate(id => openLabInvoice(id), inv); await W(1000);
   await p.fill('#l5disc', '۲۰۰۰۰۰'); await p.fill('#l5inote', 'توافق آزمون'); await p.click('#l5lAdd'); await W(200);
-  let v = await p.evaluate(() => [toEn($('l5disc').value).replace(/\D/g, ''), $('l5inote').value]); ok(v[0] === '200000' && v[1] === 'توافق آزمون', 'a new line keeps the typed discount and note', v);
+  let v = await p.evaluate(() => [toEnglishDigits($('l5disc').value).replace(/\D/g, ''), $('l5inote').value]); ok(v[0] === '200000' && v[1] === 'توافق آزمون', 'a new line keeps the typed discount and note', v);
   await p.fill('[data-l5li="1"][data-f="t"]', 'اضافه'); await p.fill('[data-l5li="1"][data-f="p"]', '۵۰۰۰۰۰'); await p.click('#l5lAdd'); await W(150); await p.click('[data-l5lx="2"]'); await W(150); await p.click('#l5iSave'); await W(1200);
   const i = h.sql(`select sum, disc, total, note from lab_inv where id='${inv}'`)[0]; ok(i.disc === 200000 && i.note === 'توافق آزمون' && i.total === i.sum - 200000, 'saved with the discount and the note', i); await closeAll(p);
 
@@ -28,9 +28,9 @@ try {
   lost = 0; await p.route(h.url, eat); await pay({ 'مبلغ': '۹۰۰۰۰۰' }); for (let k = -1; k !== lost;) { k = lost; await W(4000) } await p.unroute(h.url, eat); await closeAll(p); const p9 = () => h.sql('select id, del from lab_pay where amount=900000 order by created');
   await p.evaluate(id => { const x = document.createElement('button'); x.dataset.l5pd = id; x.id = 'delT'; document.body.append(x); x.click(); x.click(); x.remove() }, p9()[0].id); await W(1500); await pay({ 'مبلغ': '۹۰۰۰۰۰' }); ok(p9().map(x => x.del).join() === '1,0', 'the answer was lost, the payment was deleted, then entered again: it is recorded', p9());
 
-  await p.evaluate(a => { goToLabSection('a/ledger'); L6.mo.acct = a; l6Go('moein') }, acct); await W(1800); await p.fill('#l6ap', '۳۰۰۰۰'); await p.evaluate(() => { const x = $('l6aok'); x.click(); x.click() }); await W(1500);
+  await p.evaluate(a => { goToLabSection('a/ledger'); labTablesState.mo.acct = a; goToLabLedgerView('moein') }, acct); await W(1800); await p.fill('#l6ap', '۳۰۰۰۰'); await p.evaluate(() => { const x = $('l6aok'); x.click(); x.click() }); await W(1500);
   const man = h.sql(`select count(*) n from lab_inv where kind='manual' and st<>'void'`)[0].n; ok(man === 1, 'two quick clicks on the manual row button: one row', man);
-  h.sql(`update lab_inv set day='2026-11-25' where kind='manual'`); h.sql(`update lab_inv set day='2026-11-10' where id='${inv}'`); await p.evaluate(a => l6Agg(a, 'month'), acct); await W(900);
+  h.sql(`update lab_inv set day='2026-11-25' where kind='manual'`); h.sql(`update lab_inv set day='2026-11-10' where id='${inv}'`); await p.evaluate(a => showLabAccountBreakdown(a, 'month'), acct); await W(900);
   const ms = await p.evaluate(() => [...document.querySelectorAll('#l6AggSh tbody tr')].map(r => r.cells[0].textContent)); ok(ms.join() === '۱۴۰۵/۰۹,۱۴۰۵/۰۸', 'the ledger by month shows Jalali months', ms);
 
   const q = await login('surgery'), pros = () => h.sql(`select pros from plans where id='${pid}'`)[0].pros, p0 = pros();

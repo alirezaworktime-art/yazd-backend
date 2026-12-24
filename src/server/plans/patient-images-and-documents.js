@@ -1,4 +1,4 @@
-/* ---- patient images and documents (radiographs, photos, PDFs) ---- */
+/* images and documents of a patient (radiographs, photos, PDFs) */
 const FILE_KINDS = ['opg', 'cbct', 'pre', 'post', 'intra', 'doc', 'other'], FILE_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 async function fileAdd(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -10,7 +10,7 @@ async function fileAdd(db, req) {
   if (n && n.n >= 80) return { ok: false, error: 'برای این بیمار بیش از ۸۰ فایل ثبت شده است.' };
   const id = uuid(), now = nowIso();
   await db.batch([db.prepare('INSERT INTO files (id,plan,kind,name,mime,size,thumb,data,note,at,by,del) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)')
-    .bind(id, o.id, FILE_KINDS.includes(f.kind) ? f.kind : 'other', tcut(f.name, 120), f.mime, Math.round(data.length * 3 / 4), thumb, data, tcut(f.note, 300), now, tcut(req.by, 60)), bump(db)]);
+    .bind(id, o.id, FILE_KINDS.includes(f.kind) ? f.kind : 'other', trimToLength(f.name, 120), f.mime, Math.round(data.length * 3 / 4), thumb, data, trimToLength(f.note, 300), now, trimToLength(req.by, 60)), bumpQueueVersion(db)]);
   return { ok: true, id };
 }
 async function fileGet(db, req) {
@@ -20,5 +20,13 @@ async function fileGet(db, req) {
 async function fileDel(db, req) {
   const r = await db.prepare('UPDATE files SET del=1 WHERE id=? AND del=0').bind(String(req.fid || '')).run();
   if (!r.meta.changes) return { ok: false, error: 'این فایل پیدا نشد.' };
-  await bump(db).run(); return { ok: true };
+  await bumpQueueVersion(db).run(); return { ok: true };
+}
+
+async function setPhoto(db, req) {
+  const v = String(req.photo || '');
+  if (v && (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 600000)) return { ok: false, error: 'عکس نامعتبر یا خیلی بزرگ است.' };
+  const r = await db.prepare('UPDATE plans SET photo=? WHERE id=?').bind(v, String(req.id || '')).run();
+  if (!r.meta.changes) return { ok: false, error: 'این بیمار پیدا نشد؛ اول طرح را ذخیره کنید.' };
+  return { ok: true };
 }

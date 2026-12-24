@@ -1,6 +1,6 @@
 // uncovery-repeat-tooth.test.mjs (server): td4 — a tooth recorded in a session from before the release (no ses.ci; its surgery day paid the uncovery
 // share) and recorded again, same day, in a session of this server (ses.ci) without a re-implant is still in its first life: the later session is not
-// billed for it (a2Dedup) and its uncovery pays no second share. A life starts only where the tooth is placed (its first session) or re-implanted.
+// billed for it (dropRepeatedWorks) and its uncovery pays no second share. A life starts only where the tooth is placed (its first session) or re-implanted.
 // Fails on the code that started a life at every session recording the tooth (200,000 more to the surgeon).
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 1500) => JSON.stringify(x).slice(0, n);

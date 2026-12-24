@@ -10,7 +10,7 @@ const total = id => Number(h.sql(`select total from plans where id='${id}'`)[0].
 try {
   const nm = 'بیمار نوع درمان صفحه', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const T0 = total(id);
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 812 }]]) {
-    const ps = await login('staff', vp); await ps.evaluate(id => td2Intake(id), id); await W(2500);
+    const ps = await login('staff', vp); await ps.evaluate(id => openPatientInfoEdit(id), id); await W(2500);
     s = await ps.evaluate(() => { const c = $('rc_ionly'), m = $('rcMsg'), l = c && c.closest('label'), r = l && l.getBoundingClientRect();
       return { dis: ['rc_ponly', 'rc_ionly', 'rc_oonly'].map(k => $(k) && $(k).disabled), off: l && l.classList.contains('td2off'), msg: m.textContent, fit: r && r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
     ok(s.dis.every(x => x === false) && !s.off, tag + ': the type boxes are open after the waiting stage', s);
@@ -25,7 +25,7 @@ try {
       const g = await h.must('staff', 'get', { id }); ok(g.bal && g.bal.total === T0 - P, 'desk: the file balance follows', g.bal); }
     await ps.context().close(); }
   /* the manager sets it back from the same sheet */
-  const pm = await login('manager'); await pm.evaluate(id => td2Intake(id), id); await W(2500);
+  const pm = await login('manager'); await pm.evaluate(id => openPatientInfoEdit(id), id); await W(2500);
   s = await pm.evaluate(id => { $('rc_ionly').checked = false; return treatmentTypeAmounts(id) }, id); await pm.click('#rcSend'); await W(3000);
   ok(s && s.parts.P > 0 && total(id) === T0, 'manager: back to «کامل», the prosthesis part returns', { s, t: total(id), T0 });
   if (OUT) await pm.screenshot({ path: OUT + '/type-sheet-manager.png' }); await pm.context().close();

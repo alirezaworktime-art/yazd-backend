@@ -27,7 +27,7 @@ for (const k of ['UR6','LR6']) { await p.click(`[data-sid="imp"][data-k="${k}"]`
 await p.click('[data-sid="ext"][data-k="LL7"]'); await W(300);
 for (const k of ['UR6','LR6']) { await p.click(`[data-sid="crw"][data-k="${k}"]`); await W(300) }
 await shot(p, '2-doc-sel');
-console.log(await p.evaluate(()=>JSON.stringify({imp:F.s.imp&&F.s.imp.sel,crw:F.s.crw,ext:F.s.ext&&F.s.ext.sel,dlg:[...document.querySelectorAll('.sheet:not([hidden]),dialog[open]')].map(x=>x.id)})));
+console.log(await p.evaluate(()=>JSON.stringify({imp:planForm.s.imp&&planForm.s.imp.sel,crw:planForm.s.crw,ext:planForm.s.ext&&planForm.s.ext.sel,dlg:[...document.querySelectorAll('.sheet:not([hidden]),dialog[open]')].map(x=>x.id)})));
 await p.click('#confirmBtn'); await W(2000); await shot(p, '2-doc-sent');
 r = sql(`select status,queue from plans`); ok(r[0].queue==='consult','2 doctor → consult',r);
 if (STEP < 3) throw 'stop';
@@ -39,7 +39,7 @@ await p.fill('#p_n1','3'); await p.dispatchEvent('#p_n1','input'); await W(300);
 await p.fill('#pl9_rcv','5,000,000'); await p.dispatchEvent('#pl9_rcv','input'); await p.click('[data-pl9mt="cash"]'); await W(300);
 await shot(p,'3-cons-filled');
 await p.click('#confirmBtn'); await W(1500); await shot(p,'3-cons-result');
-console.log('rcv field', await p.inputValue('#pl9_rcv'), await p.evaluate(()=>JSON.stringify(F.pay)));
+console.log('rcv field', await p.inputValue('#pl9_rcv'), await p.evaluate(()=>JSON.stringify(planForm.pay)));
 await p.click('[data-out="book"]'); await W(1500); await shot(p,'3-cons-book');
 await p.click('[data-ex1g="0"]').catch(()=>{});
 { const cv = await p.$('#sgnSheet canvas, canvas'); const bb = await cv.boundingBox(); await p.mouse.move(bb.x+30,bb.y+30); await p.mouse.down(); for (let i=1;i<20;i++) await p.mouse.move(bb.x+30+i*12,bb.y+30+(i%5)*10); await p.mouse.up() }
@@ -57,7 +57,7 @@ console.log(JSON.stringify(sql(`select * from appts`)).slice(0,600));
 ok(sql(`select count(*) n from appts where kind='surg'`)[0].n===1,'4 surgery appointment booked');
 if (STEP < 5) throw 'stop';
 /* 5 surgery day: arrival + financial gate */
-await p.evaluate(()=>goTile('surg')); await W(1500); await shot(p,'5-st-today');
+await p.evaluate(()=>openRoleTile('surg')); await W(1500); await shot(p,'5-st-today');
 // «تعیین تکلیف مالی» is in the card's «بیشتر» menu since td3 (owner item 3): open the menu, then the item
 await p.evaluate(()=>{const b=[...document.querySelectorAll('details.more [data-settlemenu][data-p4rest]')].find(x=>x.closest('.item')&&x.closest('.item').offsetParent);b.closest('details').querySelector('summary').click()}); await W(500);
 await p.locator('details.more[open] [data-settlemenu][data-p4rest]').first().click(); await W(1500); await shot(p,'5-st-pay');
@@ -89,14 +89,14 @@ const impPick = async (k, ci, d, l) => { await p.click(`[data-impedit="${k}"]`);
 await p.evaluate(([d,l])=>{const S=$('imp_dS');S.value=d;S.dispatchEvent(new Event('change',{bubbles:true}));const L=$('imp_lS');L.value=l;L.dispatchEvent(new Event('change',{bubbles:true}))},[d,l]); await W(300); await p.click('[data-ht="heal"]'); await p.click('#impOk'); await W(600) };
 await p.click('#impClose'); await W(300);
 await impPick('UR6','0','4','10'); await impPick('LR6','0','4.5','11.5');
-console.log('stock text', await p.evaluate(()=>JSON.stringify(SURG.imp)));
+console.log('stock text', await p.evaluate(()=>JSON.stringify(surgeryDay.imp)));
 await p.click('[data-sgsec="ext"]').catch(()=>{}); await W(600);
-console.log('ext open', await p.evaluate(()=>JSON.stringify(SURG.s.ext.sel)), await p.evaluate(()=>!!document.getElementById('m9Pen')));
+console.log('ext open', await p.evaluate(()=>JSON.stringify(surgeryDay.s.ext.sel)), await p.evaluate(()=>!!document.getElementById('m9Pen')));
 /* td4: no «قلم پزشک» row; the extraction card's own «پزشک انجام‌دهنده» menu picks the doctor, then his teeth are tapped */
-await p.selectOption('#surgSecs [data-sgasst="ext"]', 'دکتر اکبرپور'); await W(300); console.log('pen', await p.evaluate(()=>JSON.stringify({pen:surgerySectionPen('ext'),asst:SURG.asst,sa:SURG.sa,btn:document.querySelector('[data-sid="ext"][data-k="LL7"]').outerHTML.slice(0,200),inSecs:!!document.querySelector('#surgSecs [data-sid="ext"][data-k="LL7"]')})));
+await p.selectOption('#surgSecs [data-sgasst="ext"]', 'دکتر اکبرپور'); await W(300); console.log('pen', await p.evaluate(()=>JSON.stringify({pen:surgerySectionPen('ext'),asst:surgeryDay.asst,sa:surgeryDay.sa,btn:document.querySelector('[data-sid="ext"][data-k="LL7"]').outerHTML.slice(0,200),inSecs:!!document.querySelector('#surgSecs [data-sid="ext"][data-k="LL7"]')})));
 { const bb = await p.locator('#surgSecs [data-sid="ext"][data-k="LL7"]').boundingBox(); await p.mouse.click(bb.x+bb.width/2, bb.y+bb.height/2); await W(400) }
-console.log('ext after', await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel,st:SURG.pl9st})));
-await shot(p,'6-sg-filled'); { const st = await p.evaluate(()=>JSON.stringify({sel:SURG.s.ext.sel.LL7,who:(SURG.pl9st&&SURG.pl9st.ext||{}).LL7,crw:Object.values(SURG.s.crw.sel).some(Boolean)})); const j=JSON.parse(st); ok(j.sel===true && j.who==='دکتر اکبرپور','td4: the card doctor menu re-assigns a plan tooth', st); ok(!j.crw,'m10 crown not pre-ticked on surgery day', st) }
+console.log('ext after', await p.evaluate(()=>JSON.stringify({sel:surgeryDay.s.ext.sel,st:surgeryDay.pl9st})));
+await shot(p,'6-sg-filled'); { const st = await p.evaluate(()=>JSON.stringify({sel:surgeryDay.s.ext.sel.LL7,who:(surgeryDay.pl9st&&surgeryDay.pl9st.ext||{}).LL7,crw:Object.values(surgeryDay.s.crw.sel).some(Boolean)})); const j=JSON.parse(st); ok(j.sel===true && j.who==='دکتر اکبرپور','td4: the card doctor menu re-assigns a plan tooth', st); ok(!j.crw,'m10 crown not pre-ticked on surgery day', st) }
 await p.click('#sgSave'); await W(1500); /* the review's confirm (#srOk) reads «با وجود موارد باقی‌مانده، ثبت و پایان جراحی» when plan items are left on the last session (crowns here) */
 ok(await clickTxt(p,'#sgRev button','تأیید و ثبت|ثبت و پایان جراحی'),'6 session review confirmed'); await W(3000); await shot(p,'6-sg-saved');
 console.log('msgs', await p.evaluate(()=>[...document.querySelectorAll('.msg,.toast,#toast')].filter(x=>x.offsetParent&&x.textContent.trim()).map(x=>x.textContent.trim().slice(0,200))));
@@ -105,14 +105,14 @@ ok(sql(`select count(*) n from inv_moves where type='use'`)[0].n>=2,'6 implants 
 if (STEP >= 7) {
 /* 7 staff after surgery: today's done list + book uncover */
 p = await login(b, h, 'staff'); keep(p);
-await p.evaluate(()=>goTile('sdone')); await W(1500); await shot(p,'7-st-sdone');
+await p.evaluate(()=>openRoleTile('sdone')); await W(1500); await shot(p,'7-st-sdone');
 await p.fill('[data-fxsdin]','1001'); await p.click('[data-fxsdset]'); await W(1000);
 await p.evaluate(()=>{window.__pr=[];printHTML=s=>{window.__pr.push(s)};const c=document.querySelector('[data-sdcare]');if(c&&!c.checked)c.click()});
 await p.click('[data-sdall]'); await W(2000);
 console.log('rx printed', await p.evaluate(()=>window.__pr.length), 'file', JSON.stringify(sql(`select json_extract(data,'$.h.file') f, queue from plans`)));
 await shot(p,'7-st-discharged');
 await p.keyboard.press('Escape'); await p.evaluate(()=>document.querySelectorAll('.sheet').forEach(x=>x.hidden=true));
-await p.evaluate(()=>goTile('q')); await W(800);
+await p.evaluate(()=>openRoleTile('q')); await W(800);
 await p.click('[data-rfab="book"]'); await W(1200); await shot(p,'7-st-bookform');
 await p.click('[data-bkm="pr"]'); await W(1200); await shot(p,'7-st-bookpr');
 await p.fill('#ap_q','رضا آزما'); await p.dispatchEvent('#ap_q','input'); await W(1500);
@@ -121,7 +121,7 @@ const pk = await p.evaluate(()=>{const b=[...document.querySelectorAll('#apSheet
 await p.click('[data-apk="impr"]'); await p.click(`[data-apd="${TD}"]`); await p.evaluate(()=>{const s=$('ap_time');s.value='10:00';s.dispatchEvent(new Event('change',{bubbles:true}));const d=$('ap_doc');if(d.selectedIndex<1){d.selectedIndex=1;d.dispatchEvent(new Event('change',{bubbles:true}))}});
 await p.click('#apSave'); await W(2000);
 console.log('appts', JSON.stringify(sql(`select kind,day,time,plan from appts`)));
-await p.evaluate(()=>goTile('pros')); await W(1500); await shot(p,'7-st-prostile');
+await p.evaluate(()=>openRoleTile('pros')); await W(1500); await shot(p,'7-st-prostile');
 await p.click('[data-apref]'); await W(2000); await shot(p,'7-st-prosref');
 console.log('after ref', JSON.stringify(sql(`select kind,st,ref,refBy from appts where kind='impr' and time='10:00'`)), JSON.stringify(sql(`select queue from plans`)));
 if (STEP >= 8) {
@@ -130,14 +130,14 @@ p = await login(b, h, 'surgery'); keep(p);
 const ASKED = [];
 const answerAsk = async pp => { for (let i = 0; i < 8; i++) { const q = await pp.evaluate(()=>{const s=document.getElementById('uxAskSh');return s&&!s.hidden?document.getElementById('uxAskT').textContent:''}); if (!q) return; ASKED.push(q); await pp.click('#uxAskOk'); await W(1200) } };
 /* «ادامه درمان» on the patient's card: today's work (+ result), saved; returns the sheet state */
-const contTreat = async (pp, work, res) => { await pp.evaluate(()=>{document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);goTile('pros')}); await W(1800);
+const contTreat = async (pp, work, res) => { await pp.evaluate(()=>{document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);openRoleTile('pros')}); await W(1800);
   await pp.locator(`[data-m61="${ID}"]:visible`).first().click(); await W(1800);
   await pp.click(`#m61Sheet [data-m61g="work"][data-v="${work}"]`); await W(250); if (res) { const rb = pp.locator(`#m61Sheet [data-m61g="res"][data-v="${res}"]`); if (await rb.getAttribute('aria-pressed') !== 'true') await rb.click(); await W(250) } /* a chip click toggles: only press it when it is not on */
   await shot(pp, `m61-${work}`); await pp.click('#m61Save'); await W(800); await answerAsk(pp);
   for (let i = 0; i < 60 && await pp.evaluate(()=>!document.getElementById('m61Sheet').hidden); i++) await W(250);
   return pp.evaluate(()=>({ open: !document.getElementById('m61Sheet').hidden, msg: (document.getElementById('m61Msg')||{}).textContent||'' })) };
 /* «سفارش لابراتوار» on the card: the work-order sheet, filled like a doctor does, sent for «forK» */
-const labOrder = async (pp, forK) => { await pp.evaluate(()=>{document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);goTile('pros')}); await W(1800);
+const labOrder = async (pp, forK) => { await pp.evaluate(()=>{document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);openRoleTile('pros')}); await W(1800);
   await pp.locator(`[data-m58lab="${ID}"]:visible`).first().click(); await W(2200);
   const file = await pp.evaluate(()=>{const e=document.querySelector('#pfSheet [data-h9f="file"]');return e?e.value:null});
   await pp.evaluate(()=>{for(const [f,i] of [['doc',2],['brand',1],['asst',1],['shade',2]]){const s=document.querySelector(`#pfSheet [data-h9f="${f}"]`);if(s&&s.tagName==='SELECT'&&s.selectedIndex<1&&s.options.length>i){s.selectedIndex=i;s.dispatchEvent(new Event('change',{bubbles:true}))}}});
@@ -146,7 +146,7 @@ const labOrder = async (pp, forK) => { await pp.evaluate(()=>{document.querySele
   await pp.click('#loSend'); await W(800); await answerAsk(pp);
   for (let i = 0; i < 60 && await pp.evaluate(()=>{const b=document.getElementById('loSend');return !!b&&b.offsetParent!==null}); i++) await W(250);
   return { file, msg: await pp.evaluate(()=>(document.getElementById('loMsg')||{}).textContent||'') } };
-await p.evaluate(()=>goTile('pros')); await W(1800); await shot(p,'8-sg-pros');
+await p.evaluate(()=>openRoleTile('pros')); await W(1800); await shot(p,'8-sg-pros');
 ok(await p.evaluate(id=>[...document.querySelectorAll(`[data-m61="${id}"]`)].some(b=>b.offsetParent&&b.closest('.acts')&&b.closest('.acts').querySelector(`[data-m58lab="${id}"]`)),ID),'8 the prosthesis card has «ادامه درمان» + «سفارش لابراتوار»');
 const ms8 = await contTreat(p, 'impr');
 const PR8 = JSON.parse(sql(`select pros from plans`)[0].pros);
@@ -169,18 +169,18 @@ for (let it=0; it<20; it++) { const o = await h.call('lab','labOrder',{lid:LID})
 console.log('steps', JSON.stringify((await h.call('lab','labOrder',{lid:LID})).steps.map(x=>x.st)));
 {const j=await h.call('lab','labList',{}); console.log('labList', JSON.stringify(j).slice(0,300))} await p.evaluate(()=>pollLab(true)); await W(2500);
 console.log('lab after steps', JSON.stringify(sql(`select st from labs`)), (await vis(p)).split('\n').filter(l=>/lid=|ارسال/.test(l)).join(' || '));
-await shot(p,'9-lab-steps'); console.log('LB', await p.evaluate(()=>JSON.stringify({n:LB.items.length,it:LB.items.map(x=>({st:x.st,steps:(x.steps||[]).map(s=>s.st),del:(x.data||{}).del})),open:typeof L8_OPEN!=='undefined'&&L8_OPEN, rows:labOpenOrderWorkbenchRows().length})));
+await shot(p,'9-lab-steps'); console.log('LB', await p.evaluate(()=>JSON.stringify({n:labBoard.items.length,it:labBoard.items.map(x=>({st:x.st,steps:(x.steps||[]).map(s=>s.st),del:(x.data||{}).del})),rows:collectReferralBenchRows().length})));
 await p.locator('[data-l2send]:visible').first().click(); await W(1500); await shot(p,'9-lab-send');
 await p.click('#uxAskOk'); await W(2000);
 r=sql(`select st from labs`); ok(r[0].st==='ready','9 lab sent to clinic',r);
 if (STEP >= 10) {
 /* 10 clinic: try-in session, then final order */
 p = await login(b, h, 'staff'); keep(p);
-await p.evaluate(()=>goTile('pros')); await W(1500); await shot(p,'10-st-pros');
-const book = async (kind, time) => { await p.evaluate(()=>goTile('pros')); await W(1200); await p.locator('[data-tbook]:visible').first().click(); await W(1500);
+await p.evaluate(()=>openRoleTile('pros')); await W(1500); await shot(p,'10-st-pros');
+const book = async (kind, time) => { await p.evaluate(()=>openRoleTile('pros')); await W(1200); await p.locator('[data-tbook]:visible').first().click(); await W(1500);
   console.log('book kinds', await p.evaluate(()=>[...document.querySelectorAll('[data-apk]')].filter(x=>x.offsetParent).map(x=>x.dataset.apk+(x.getAttribute('aria-pressed')==='true'?'*':'')).join(',')));
   await p.locator(`[data-apk="${kind}"]:visible`).first().click(); await p.click(`[data-apd="${TD}"]`); await p.evaluate(t=>{const s=$('ap_time');s.value=t;s.dispatchEvent(new Event('change',{bubbles:true}));const d=$('ap_doc');if(d.selectedIndex<1){d.selectedIndex=1;d.dispatchEvent(new Event('change',{bubbles:true}))}},time);
-  await p.click('#apSave'); await W(1800); await p.evaluate(()=>goTile('pros')); await W(1500);
+  await p.click('#apSave'); await W(1800); await p.evaluate(()=>openRoleTile('pros')); await W(1500);
   await p.locator('[data-apref]:visible').first().click(); await W(1800) };
 await book('rscr','11:00');
 console.log('appts', JSON.stringify(sql(`select kind,day,time,st,ref from appts where day='${TD}'`)));
@@ -200,11 +200,11 @@ for (let it=0; it<20; it++) { const o = await h.call('lab','labOrder',{lid:LID2}
 await lp.evaluate(()=>pollLab(true)); await W(2000); await lp.locator('[data-l2send]:visible').first().click(); await W(1200); await lp.click('#uxAskOk'); await W(1800);
 ok(sql(`select st from labs where id='${LID2}'`)[0].st==='ready','11 final sent to clinic');
 /* 12 delivery */
-await p.evaluate(()=>goTile('pros')); await W(1500); await book('deliv','12:00');
+await p.evaluate(()=>openRoleTile('pros')); await W(1500); await book('deliv','12:00');
 const ms12 = await contTreat(doc, 'deliv'); console.log('deliv', JSON.stringify(ms12)); await shot(doc,'12-doc-deliv');
-await p.evaluate(()=>{goTile('q');pollQ(true)}); await W(2500); console.log('ST after block', (await vis(p)).split('\n').filter(l=>/\{[a-z]/.test(l)&&!/rfab|tile=q/.test(l)).slice(0,14).join(' || '));
-await p.evaluate(()=>goTile('pros')); await W(1500); await p.evaluate(()=>pollQ(true)); await W(1500); console.log('ST pros', (await vis(p)).split('\n').filter(l=>/\{[a-z]/.test(l)&&!/rfab|raf=|fx2cv/.test(l)).join(' || ')); await shot(p,'12-st-pros'); await clickTxt(p,'button','بیشتر'); await W(800); console.log('MORE', (await vis(p)).split('\n').filter(l=>/\{[a-z]/.test(l)&&!/rfab|raf=|fx2cv|tile/.test(l)).slice(-14).join(' || '));
-await p.evaluate(()=>{goTile('pros');pollQ(true)}); await W(2500); await shot(p,'12-st-pros-m10'); ok(await p.locator('[data-m10pp]:visible').count()>0,'m10 prosthesis payment button on delivery card'); await p.locator('[data-m10pp]:visible').first().click(); await W(1500); ok(await p.evaluate(()=>document.querySelector('#pcSheet [data-pl11pt="p"]').getAttribute('aria-pressed')==='true'),'m10 pros part preselected');
+await p.evaluate(()=>{openRoleTile('q');pollQueue(true)}); await W(2500); console.log('ST after block', (await vis(p)).split('\n').filter(l=>/\{[a-z]/.test(l)&&!/rfab|tile=q/.test(l)).slice(0,14).join(' || '));
+await p.evaluate(()=>openRoleTile('pros')); await W(1500); await p.evaluate(()=>pollQueue(true)); await W(1500); console.log('ST pros', (await vis(p)).split('\n').filter(l=>/\{[a-z]/.test(l)&&!/rfab|raf=|fx2cv/.test(l)).join(' || ')); await shot(p,'12-st-pros'); await clickTxt(p,'button','بیشتر'); await W(800); console.log('MORE', (await vis(p)).split('\n').filter(l=>/\{[a-z]/.test(l)&&!/rfab|raf=|fx2cv|tile/.test(l)).slice(-14).join(' || '));
+await p.evaluate(()=>{openRoleTile('pros');pollQueue(true)}); await W(2500); await shot(p,'12-st-pros-m10'); ok(await p.locator('[data-m10pp]:visible').count()>0,'m10 prosthesis payment button on delivery card'); await p.locator('[data-m10pp]:visible').first().click(); await W(1500); ok(await p.evaluate(()=>document.querySelector('#pcSheet [data-pl11pt="p"]').getAttribute('aria-pressed')==='true'),'m10 pros part preselected');
 console.log('PCP', await p.evaluate(()=>$('pcSheet').innerText.replace(/\n+/g,' | ').slice(0,700)));
 await p.click('[data-p4mode="full"]').catch(()=>{}); await p.click('[data-pcpos="cash"]'); await W(300);
 { const n = await p.evaluate(()=>document.querySelectorAll('[data-pcno]').length); if (n) { await p.click('[data-pcct="sayad"]'); await p.click('[data-pcpe="سید مجتبی علویکیا"]'); for (let i=0;i<n;i++) await p.fill(`[data-pcno="${i}"]`,'9900'+i) } }
@@ -222,7 +222,7 @@ console.log('appts', JSON.stringify(sql(`select kind,day,time,st from appts`)));
 for (const sec of []) { await p.click(`[data-l5sec="${sec}"]`); await W(1500); console.log('SEC',sec, await p.evaluate(()=>document.querySelector('#viewLab, main')?.innerText.match(/رضا آزمایشی[^\n]*/g)), (await vis(p)).split('\n').filter(l=>/lid=|l2|send|ارسال/.test(l)).slice(0,10).join(' || ')); await shot(p,'9-lab-'+sec.replace('/','-')) }
 }
 }
-for (const t of []) { await p.evaluate(t=>goTile(t),t); await W(1200); console.log('TILE',t, (await p.evaluate(()=>document.querySelector('main, #app, body').innerText.split('\n').filter(x=>x.trim()).slice(0,0).join('|'))), (await vis(p)).split('\n').filter(l=>/data|\{[a-z]/.test(l)).slice(6,25).join('\n')) }
+for (const t of []) { await p.evaluate(t=>openRoleTile(t),t); await W(1200); console.log('TILE',t, (await p.evaluate(()=>document.querySelector('main, #app, body').innerText.split('\n').filter(x=>x.trim()).slice(0,0).join('|'))), (await vis(p)).split('\n').filter(l=>/data|\{[a-z]/.test(l)).slice(6,25).join('\n')) }
 }
 console.log('moves', JSON.stringify(sql(`select m.type,m.delta,i.b,i.d,i.l from inv_moves m join inv_items i on i.id=m.item where m.type!='in'`)));
 } catch (e) { if (e !== 'stop') { console.log('ERR', e); bad++ } }

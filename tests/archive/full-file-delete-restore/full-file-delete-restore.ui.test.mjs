@@ -11,13 +11,13 @@ const login = async (role, vw = 1400) => { const c = await b.newContext({ viewpo
 try {
   // ---- reception: the duplicate question
   const s = await login('staff');
-  await s.evaluate(() => fxArcOpen(null)); await W(2000);
+  await s.evaluate(() => openPaperFile(null)); await W(2000);
   await s.evaluate(() => { const i = [...document.querySelectorAll('#a6Root input')].find(x => x.closest('label') && /نام و نام خانوادگی/.test(x.closest('label').textContent)); i.value = 'مریم صادقی'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) });
   await s.click('[data-a6k="extg"]'); await W(300); await s.click('[data-a6lv="ext"]'); await W(400);
-  const id = await s.evaluate(() => A6.lines[0].id); await s.fill(`[data-a6f="dayJ"][data-l="${id}"]`, '1405/08/01'); await s.keyboard.press('Tab');
+  const id = await s.evaluate(() => paperFile.lines[0].id); await s.fill(`[data-a6f="dayJ"][data-l="${id}"]`, '1405/08/01'); await s.keyboard.press('Tab');
   await s.evaluate(id => { const x = document.querySelector(`[data-a6f="doc"][data-l="${id}"]`); x.selectedIndex = 1; x.dispatchEvent(new Event('change', { bubbles: true })) }, id); await s.click(`.a6t[data-l="${id}"][data-a6t="UR8"]`); await W(300);
   await s.click('#a6Save'); await W(1800);
-  let D = await s.evaluate(() => UXA ? { t: document.getElementById('uxAskT').textContent, body: document.getElementById('uxAskSh').innerText.replace(/\s+/g, ' '), ok: document.getElementById('uxAskOk').textContent, no: document.getElementById('uxAskNo').textContent, li: document.querySelectorAll('#uxAskSh .m33dup li').length } : null);
+  let D = await s.evaluate(() => activeDialog ? { t: document.getElementById('uxAskT').textContent, body: document.getElementById('uxAskSh').innerText.replace(/\s+/g, ' '), ok: document.getElementById('uxAskOk').textContent, no: document.getElementById('uxAskNo').textContent, li: document.querySelectorAll('#uxAskSh .m33dup li').length } : null);
   ok(!D || !/مشابه/.test(D.t), 'cl15 #15: the same name is saved with no question', D);
 
   await W(1500);
@@ -25,12 +25,12 @@ try {
   ok(s.PE.length === 0, 'no page errors (reception)', s.PE);
   // ---- manager: delete from the archive
   const p = await login('manager');
-  await p.evaluate(() => goTile('arch')); await W(1800);
+  await p.evaluate(() => openRoleTile('arch')); await W(1800);
   ok(await p.evaluate(() => !document.getElementById('m33Bar') || document.getElementById('m33Bar').hidden), 'no trash link while the trash is empty');
   await p.evaluate(id => openFile(id, 'مریم صادقی'), pid); await W(2000);
   ok(await p.evaluate(() => !!document.querySelector('#pfActs [data-m33del]')), 'the manager sees «حذف کامل پرونده» in the file');
   await p.click('#pfActs [data-m33del]'); await W(1200);
-  D = await p.evaluate(() => UXA ? { t: document.getElementById('uxAskT').textContent, m: document.getElementById('uxAskSh').innerText.replace(/\s+/g, ' ') } : null);
+  D = await p.evaluate(() => activeDialog ? { t: document.getElementById('uxAskT').textContent, m: document.getElementById('uxAskSh').innerText.replace(/\s+/g, ' ') } : null);
   ok(D && D.t === 'حذف کامل پرونده' && /مریم صادقی/.test(D.m) && /۶۶۰۲/.test(D.m) && /۳۰ روز/.test(D.m), 'the question names the patient and the 30-day trash', D);
   await p.screenshot({ path: '/tmp/del.png' });
   await p.click('#uxAskNo'); await W(500); ok(h.sql(`select count(*) n from plans where id='${pid}'`)[0].n === 1, '«انصراف» deletes nothing');
@@ -48,7 +48,7 @@ try {
   ok(D.rows === 0 && D.bar, 'the trash is empty again and the link hides', D);
   ok(p.PE.length === 0, 'no page errors (manager)', p.PE);
   // phone
-  const q = await login('manager', 390); await q.evaluate(() => goTile('arch')); await W(1500); await q.evaluate(id => openFile(id, 'مریم صادقی'), pid); await W(2000);
+  const q = await login('manager', 390); await q.evaluate(() => openRoleTile('arch')); await W(1500); await q.evaluate(id => openFile(id, 'مریم صادقی'), pid); await W(2000);
   const w = await q.evaluate(() => { const b = document.querySelector('#pfActs [data-m33del]'); const r = b && b.getBoundingClientRect(); return { has: !!b, r: r ? r.right : 0, iw: innerWidth, sw: document.documentElement.scrollWidth } });
   ok(w.has && w.r <= w.iw && w.sw <= w.iw + 1, 'phone: the button fits', w);
   for (const role of ['staff', 'accountant', 'doctor']) { const x = await login(role); await x.evaluate(id => openFile(id, 'مریم صادقی'), pid); await W(1800); ok(await x.evaluate(() => !document.querySelector('[data-m33del]')), role + ' does not see the delete button') }

@@ -11,7 +11,7 @@ const item = id => h.sql(`select qty, coalesce(cq,0) cq, avg, val from inv_items
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }), PE = [];
 try { const c = await b.newContext({ viewport: { width: 1280, height: 800 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await p.click('[data-lrole="inventory"]'); await p.fill('#lg_pw', A.PW.inventory); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
-  const seg = async s => { await p.evaluate(async s => { INV.seg = s; await pollInv(true); renderInv() }, s); await W(1200) };
+  const seg = async s => { await p.evaluate(async s => { inventoryState.seg = s; await pollInv(true); renderInv() }, s); await W(1200) };
   const twice = id => p.evaluate(id => { const t = document.getElementById(id); t.click(); t.click() }, id);
   await seg('cons'); await p.evaluate(() => document.getElementById('i3CinBtn').click()); await p.evaluate(id => { document.getElementById('i3c_item').value = id; document.getElementById('i3c_n').value = '3' }, fix); await twice('i3CinOk'); await W(1800);
   ok(item(fix).qty === 8 && item(fix).cq === 3, 'consigned receipt, double tap: 3 units once', item(fix));

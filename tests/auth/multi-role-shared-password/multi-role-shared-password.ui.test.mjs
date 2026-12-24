@@ -10,7 +10,7 @@ const st = p => p.evaluate(() => ({ role: document.body.dataset.role || '', who:
 const PP = 'pers0na1x';
 try {
   // ---- manager: users page
-  let p = await ctx(); await lg(p, 'manager', A.PW.manager); await p.evaluate(() => show('users')); await W(1800);
+  let p = await ctx(); await lg(p, 'manager', A.PW.manager); await p.evaluate(() => showView('users')); await W(1800);
   let u = await p.evaluate(() => ({ n: document.querySelectorAll('#m42Roles [data-m42r]').length, selHidden: document.getElementById('ua_role').closest('label').hidden, rows: document.querySelectorAll('#m42Sh [data-m42sh]').length, staffTick: document.querySelector('[data-m42r="staff"]').checked }));
   ok(u.n === 8 && u.selHidden && u.staffTick, 'users page: eight role ticks instead of the single list', u); ok(u.rows === 6, 'shared-password card: six cartables (no manager)', u);
   await p.fill('#ua_name', 'کارمند نمونه'); await p.check('[data-m42r="consultant"]'); await p.fill('#ua_pw', PP); await p.click('#uaSave'); await W(1800);
@@ -38,15 +38,15 @@ try {
     await p.click('#m42Sw'); await W(500); s = await st(p); ok(s.ch && s.picks.length === 2, tag + ': «تغییر کارتابل» opens the chooser', s);
     await p.click('[data-m42pick="staff"]'); await W(2800); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); s = await st(p); ok(s.role === 'staff' && s.sw && !s.login, tag + ': switched to the staff cartable', s);
     await p.reload(); await W(2800); s = await st(p); ok(s.role === 'staff' && s.sw && /کارمند نمونه/.test(s.who), tag + ': after a reload still the same cartable and name', s);
-    await p.evaluate(() => logout()); await W(400); s = await st(p); ok(s.login && !s.sw, tag + ': logout hides the switch', s);
+    await p.evaluate(() => signOut()); await W(400); s = await st(p); ok(s.login && !s.sw, tag + ': logout hides the switch', s);
     await lg(p, 'staff', A.PW.staff); s = await st(p); ok(s.role === 'staff' && !s.sw && !s.ch, tag + ': shared staff password as before (no chooser)', s);
-    await p.evaluate(() => logout()); await W(400); await lg(p, 'staff', A.PW.consultant); s = await st(p); ok(s.login && /مشاور/.test(s.msg), tag + ': shared password on the wrong tile → the old message', s);
+    await p.evaluate(() => signOut()); await W(400); await lg(p, 'staff', A.PW.consultant); s = await st(p); ok(s.login && /مشاور/.test(s.msg), tag + ': shared password on the wrong tile → the old message', s);
     await lg(p, 'doctor', A.PW.doctor); s = await st(p); ok(s.login && /رمز عبور اشتباه/.test(s.msg), tag + ': switched-off shared password is refused', s);
     await p.context().close(); }
   // ---- one-role personal account: straight in, second time too
   await h.must('manager', 'userSave', { u: { name: 'تک‌نقشی نمونه', roles: ['surgery'], pw: 'pers0na2y' } });
   p = await ctx(); await lg(p, 'staff', 'pers0na2y'); let s = await st(p); ok(s.role === 'surgery' && !s.sw && !s.ch && /تک‌نقشی نمونه/.test(s.who), 'one-role personal account enters its own cartable, no chooser', s);
-  await p.evaluate(() => logout()); await W(400); await lg(p, 'surgery', 'pers0na2y'); s = await st(p); ok(s.role === 'surgery' && !s.ch, 'second login on the same device (remembered) works', s);
+  await p.evaluate(() => signOut()); await W(400); await lg(p, 'surgery', 'pers0na2y'); s = await st(p); ok(s.role === 'surgery' && !s.ch, 'second login on the same device (remembered) works', s);
   await p.context().close();
 } catch (e) { console.log('ERR', e.message.slice(0, 400)); bad++ }
 ok(!PE.length, 'no page errors', PE.slice(0, 3)); await b.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

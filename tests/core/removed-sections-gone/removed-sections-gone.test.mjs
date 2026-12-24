@@ -85,7 +85,7 @@ try {
   await p.context().close();
 
   // the icon that came from the removed code: «گزارش‌ها» (inventory, tile «rep») = the dashboard icon (the alias for a tile «pay» is kept too)
-  p = await open('inventory'); const ic = await p.evaluate(() => ({ dash: TI.dash, chq: TI.chq, arch: TI.arch, rep: TI.rep, pay: TI.pay, d: (document.querySelector('#tiles [data-tile="rep"] svg path') || { getAttribute() { return '' } }).getAttribute('d') }));
+  p = await open('inventory'); const ic = await p.evaluate(() => ({ dash: TILE_ICON_PATHS.dash, chq: TILE_ICON_PATHS.chq, arch: TILE_ICON_PATHS.arch, rep: TILE_ICON_PATHS.rep, pay: TILE_ICON_PATHS.pay, d: (document.querySelector('#tiles [data-tile="rep"] svg path') || { getAttribute() { return '' } }).getAttribute('d') }));
   ok(!!ic.d && ic.d === ic.dash && ic.rep === ic.dash && ic.dash !== ic.arch, 'inventory: tile «گزارش‌ها» keeps its own icon', [ic.d === ic.dash, ic.rep === ic.dash]);
   ok(ic.pay === ic.chq && ic.chq !== ic.arch, 'the icon of a tile «pay» is still the cheque icon');
   await p.context().close();

@@ -323,7 +323,7 @@ try {
   const extA = id => autoOf(id).flatMap(v => v.lines).filter(l => l.svc === svc('نسج سخت 1').id).reduce((t, l) => t + Number(l.qty), 0);
   const setX = (id, ext, who, st) => { const g = sesOf(id), z = g.sessions[g.sessions.length - 1]; z.savedAt = z.savedAt || z.at; z.s = Object.assign({}, z.s, { ext: { sel: ext } }); z.sa = { ext: who }; if (st) z.st = { ext: st }; else delete z.st; putSurg(id, g); };
   /* W5-1 (defect 1): an extraction's work id depends only on the session as recorded (the assistant's name as written), never on fin_payee — deactivating,
-     renaming or adding a payee (m14Sync from the settings' assistant list) renames nothing: no false «gone» warning, nothing billed twice */
+     renaming or adding a payee (syncSettingsToAccounting from the settings' assistant list) renames nothing: no false «gone» warning, nothing billed twice */
   await blk(async () => {
     const [dA] = docs(), nA = dA.name, UNK = 'دستیار آزمایشی پنجم';
     const id = await mk('آزمایشی شناسه‌ی کشیدن'); await h.must('surgery', 'surgSave', surgQ(id)); setX(id, ['UR8', 'UL8'], nA); await trig(id);
@@ -339,11 +339,11 @@ try {
       h.sql(`update fin_payee set active=0 where id='${dA.id}'`); await chk('the assistant\'s payee deactivated');
       h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")} (تغییر نام)' where id='${dA.id}'`); await chk('the assistant\'s payee renamed');
       h.sql(`update fin_payee set name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`);
-      h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw5a','${nA.replace(/'/g, "''")} دوم','doctor',250,1), ('pyw5b','${UNK}','doctor',251,1)`); await chk('payees added (one fuzzy-matching the assistant, one with the unknown name — as m14Sync adds from the settings list)');
+      h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw5a','${nA.replace(/'/g, "''")} دوم','doctor',250,1), ('pyw5b','${UNK}','doctor',251,1)`); await chk('payees added (one fuzzy-matching the assistant, one with the unknown name — as syncSettingsToAccounting adds from the settings list)');
       const cur = (await h.call('manager', 'settings', {})).settings || {}; let st = null;
       try { st = await h.call('manager', 'settings', { settings: Object.assign({}, cur, { assts: [].concat(Array.isArray(cur.assts) ? cur.assts : String(cur.assts || '').split(/\n+/).filter(Boolean), [UNK + ' ب']) }) });
-        ok(st && st.ok && st.m14 && st.m14.payees >= 1 && h.sql(`select id from fin_payee where name='${UNK} ب'`).length === 1, 'W5-1: saving the settings with a new assistant name adds the payee (m14Sync)', st && st.m14);
-        await chk('m14Sync added a payee from the assistant list of the settings'); }
+        ok(st && st.ok && st.m14 && st.m14.payees >= 1 && h.sql(`select id from fin_payee where name='${UNK} ب'`).length === 1, 'W5-1: saving the settings with a new assistant name adds the payee (syncSettingsToAccounting)', st && st.m14);
+        await chk('syncSettingsToAccounting added a payee from the assistant list of the settings'); }
       finally { await h.call('manager', 'settings', { settings: cur }); h.sql(`delete from fin_payee where name='${UNK} ب'`); }
     } finally { h.sql(`update fin_payee set active=1, name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); h.sql(`delete from fin_payee where id in ('pyw5a','pyw5b')`); }
   });
@@ -413,7 +413,7 @@ try {
       h.sql(`update fin_payee set name='${nA.replace(/'/g, "''")}' where id='${dA.id}'`); await trig(id);
       ok(!AW(id) && JSON.stringify(XA(id)) === JSON.stringify(x0), 'W6: the payee back as it was — the warning is gone, the recorded line unchanged', [AW(id), XA(id)]);
       h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pyw6b','${UNK}','doctor',252,1)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E.id}','pyw6b',900000)`);
-      await chk('a payee added with the unknown assistant\'s name (as m14Sync adds it)', true);
+      await chk('a payee added with the unknown assistant\'s name (as syncSettingsToAccounting adds it)', true);
       ok((AW(id2) || []).some(t => /کلینیک/.test(t)), 'W6: the warning says the recorded payee (the clinic) was kept', AW(id2));
       /* a person corrected in the session (same work id, another recorded name) is a changed work: the new doctor and the new share, as before */
       const g = sesOf(id2), z = g.sessions[g.sessions.length - 1], k = Object.keys(z.imp || {})[0], i0 = autoOf(id2).flatMap(v => v.lines).find(l => /^t:/.test(l.wk || ''));
@@ -1110,8 +1110,8 @@ try {
         ok(R.length === 6 && R.every(r => r.ok), 'W16-2 (CV) / W23 P1\': a held unit\'s tooth given to either other assistant — the held unit an orphan (warned, ' + P + '), the tooth billed for its doer at its record (' + P + ', W28), nothing covered, every other unit its recorded ' + P + ', the other assistants\' works stay linkable', R);
       } finally { T0(); TB0(); TC0(); }
     });
-    /* ===== W17 (verifier round 16): finInvSave prices a person's form on the ledger as the save will leave it (wkPlace, the placement xlAuto runs) and a
-       recorded unit keeps its amount whoever the line pays (wkuOn); the cover of a held unit is read only from the units the OTHER forms hold ===== */
+    /* ===== W17 (verifier round 16): finInvSave prices a person's form on the ledger as the save will leave it (placeUnitsByTooth, the placement xlAuto runs) and a
+       recorded unit keeps its amount whoever the line pays (getRecordedUnitPricing); the cover of a held unit is read only from the units the OTHER forms hold ===== */
     const UH = (id, d) => h.sql(`select n, tt, h from wk_unit where plan='${id}' and svc='${E.id}' and payee='${d.id}' and n >= 1 order by n`);
     const amt = id => Number(tot(id).split('/')[0]);
     const exOf = async (id, d) => (await sug(id)).find(l => l.svc === E.id && l.payee === d.id);
@@ -1940,32 +1940,32 @@ try {
   const inside = (sel, box) => `(()=>{const b=document.querySelector('${box}').getBoundingClientRect();return [...document.querySelectorAll('${sel}')].filter(e=>e.offsetParent).every(e=>{const r=e.getBoundingClientRect();return r.right<=b.right+1&&r.left>=b.left-1})})()`;
   for (const [vw, vh, dark] of [[1400, 900, false], [375, 812, false], [1400, 900, true], [375, 812, true]]) { await blk(async () => {
     const tag = vw + (dark ? '-dark' : '-light'), { cx, p } = await login('accountant', vw, vh, dark);
-    await p.evaluate(([i, d]) => xfOpenId(i, d), [pidPage, h.today()]); await W(1500);
+    await p.evaluate(([i, d]) => openExcelEntryForm(i, d), [pidPage, h.today()]); await W(1500);
     const v = await p.evaluate(() => { const s = document.getElementById('fiSheet'), S = [...s.querySelectorAll('select[data-fil="wk"]')], w = s.querySelector('.fiwkw');
       return { open: !s.hidden, n: S.length, rtl: S.every(x => getComputedStyle(x).direction === 'rtl'), opt0: S[0] ? S[0].options[0].textContent : '', gone: S.some(x => /دیگر نیست/.test(x.selectedOptions[0] ? x.selectedOptions[0].textContent : '')), warn: w ? w.textContent : '', faDigits: !/[0-9]/.test(S.map(x => [...x.options].map(o => o.textContent).join('')).join('').replace(/[A-Za-z]{2}\d/g, '')) } });
     ok(v.open && v.n >= 3 && v.rtl && /بدون کار/.test(v.opt0) && v.gone && /هشدار حسابداری/.test(v.warn) && /دندان/.test(v.warn) && v.faDigits, 'page ' + tag + ': each line has the RTL «کار» list (no work first), the gone work is selected and named, the red warning names the tooth, Persian digits', v);
     const fit = await p.evaluate(inside('#fiSheet .fiwk select', '#fiSheet .in')); const ns = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     ok(ns, 'page ' + tag + ': no side scroll of the page'); await shot(p, 'form-' + tag);
     /* the removal question */
-    await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fidel]')].find(x => { const l = FIN.inv.lines[+x.dataset.fidel]; return l && l.wk && fiW(l.wk) }); b.scrollIntoView({ block: 'center' }); b.click() }); await W(500);
+    await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fidel]')].find(x => { const l = financeState.inv.lines[+x.dataset.fidel]; return l && l.wk && findInvoiceWork(l.wk) }); b.scrollIntoView({ block: 'center' }); b.click() }); await W(500);
     const q = await p.evaluate(() => { const s = document.getElementById('fiDelSh'), r = s && s.querySelector('.in').getBoundingClientRect(), B = s ? [...s.querySelectorAll('.fidelc .btn')] : [];
       return { open: s && !s.hidden, t: s ? s.textContent : '', dir: s ? getComputedStyle(s.querySelector('.in')).direction : '', inView: !!r && r.left >= -1 && r.right <= innerWidth + 1, nb: B.length, noClip: B.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1), bin: B.every(b => { const x = b.getBoundingClientRect(); return x.left >= r.left - 1 && x.right <= r.right + 1 }) } });
     ok(q.open && /رایگان \(عمداً بدون هزینه\)/.test(q.t) && /برگشت به صورتحساب خودکار/.test(q.t) && q.dir === 'rtl' && q.inView && q.nb === 2 && q.noClip && q.bin, 'page ' + tag + ': removing a linked line asks in Persian with the two choices; the dialog is RTL, inside the screen, its buttons not clipped', q);
     await shot(p, 'ask-' + tag);
     await p.click('#fiDelFree'); await W(400);
-    const fr = await p.evaluate(() => ({ n: (FIN.inv.fr || []).length, box: !!document.querySelector('#fiSheet .fifr'), t: (document.querySelector('#fiSheet .fifr') || {}).textContent || '' }));
+    const fr = await p.evaluate(() => ({ n: (financeState.inv.fr || []).length, box: !!document.querySelector('#fiSheet .fifr'), t: (document.querySelector('#fiSheet .fifr') || {}).textContent || '' }));
     ok(fr.n === 1 && fr.box && /رایگان/.test(fr.t), 'page ' + tag + ': «رایگان» keeps a free mark shown on the form', fr);
     const fbx = await p.evaluate(inside('#fiSheet .fifrc', '#fiSheet .in')); ok(fbx && fit, 'page ' + tag + ': the list and the free marks stay inside the sheet', [fit, fbx]); await shot(p, 'free-' + tag);
-    await p.click('#fiSheet [data-fifr="0"]'); await W(300); ok(await p.evaluate(() => !(FIN.inv.fr || []).length && !document.querySelector('#fiSheet .fifr')), 'page ' + tag + ': the free mark can be taken off again');
+    await p.click('#fiSheet [data-fifr="0"]'); await W(300); ok(await p.evaluate(() => !(financeState.inv.fr || []).length && !document.querySelector('#fiSheet .fifr')), 'page ' + tag + ': the free mark can be taken off again');
     await cx.close(); }); }
   /* W27-4 (page, verifier round 26 V8): F's line relinked on the page to session 2's work, whose UR8 has its own record — the page shows exactly what the
      server saves (W26: the page priced F's released session-1 unit P / 500,000, which the server never moves there, and saved 2P / 900,000). W28 (one
      tooth, one record): session 2's own record of UR8 is the tooth's record P / 500,000 — the page shows that and the server saves exactly that */
   for (const V of W27P) await blk(async () => { const { id, f, wk2, E, P } = V;
     const { cx, p } = await login('accountant', 1400, 900, false);
-    const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-      const i = FIN.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
-      sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiDraw(); const l = FIN.inv.lines[i];
+    const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+      const i = financeState.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
+      sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); renderInvoiceForm(); const l = financeState.inv.lines[i];
       const r0 = { wk: l.wk === wkB, amt: l._amt, fee: l._fee }; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); return r0; }, [h.today(), f, E, wk2]);
     const sv = (live(id).find(v => v.id === f) || { lines: [] }).lines.filter(l => l.svc === E).map(l => [l.qty, l.amt, l.fee].join(','));
     b.sv = sv; ok(b.wk && sv.length === 1 && sv[0] === '1,' + b.amt + ',' + b.fee && b.amt === P && b.fee === 500000,
@@ -1975,8 +1975,8 @@ try {
      is reserved: wku v), and the page's own save stores exactly that */
   if (pidW26) await blk(async () => { const { P, E, dA, wk } = W26E; h.sql(`update fin_svc set price=${3 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',1300000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      await p.evaluate(([i, d]) => fiOpen({ plan: i, day: d }), [pidW26, h.today()]); await W(2000);
-      const b = await p.evaluate(async ([E, dA, wk]) => { FIN.inv.lines = [{ svc: E, payee: dA, init: dA, qty: 1, wk }]; fiDraw(); await new Promise(r => setTimeout(r, 300)); const l = FIN.inv.lines[0], r0 = { amt: l._amt, fee: l._fee };
+      await p.evaluate(([i, d]) => openInvoiceForm({ plan: i, day: d }), [pidW26, h.today()]); await W(2000);
+      const b = await p.evaluate(async ([E, dA, wk]) => { financeState.inv.lines = [{ svc: E, payee: dA, init: dA, qty: 1, wk }]; renderInvoiceForm(); await new Promise(r => setTimeout(r, 300)); const l = financeState.inv.lines[0], r0 = { amt: l._amt, fee: l._fee };
         document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); return r0; }, [E, dA, wk]);
       const sv = live(pidW26).filter(v => v.by !== 'خودکار').flatMap(v => v.lines).filter(l => l.svc === E && l.wk === wk).map(l => [l.qty, l.amt, l.fee].join(','));
       b.sv = sv; ok(b.amt === 3 * P && b.fee === 1300000 && sv.length === 1 && sv[0] === '1,' + 3 * P + ',1300000' && live(pidW26).flatMap(v => v.lines).filter(l => l.svc === E).reduce((a, l) => a + l.amt, 0) === 4 * P,
@@ -1987,8 +1987,8 @@ try {
      exactly what the server saves (W9-4); a typed price is shown as typed */
   if (pidW9) await blk(async () => { const { P } = W9E; h.sql(`update fin_svc set price=${2 * P} where id='${W9E.E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${W9E.E}','${W9E.dA}',900000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      await p.evaluate(([i, d]) => fiOpen({ plan: i, day: d }), [pidW9, h.today()]); await W(2000);
-      const a = await p.evaluate(E => { const i = FIN.inv.lines.findIndex(l => l.svc === E), l = FIN.inv.lines[i]; const tr = i >= 0 ? document.querySelectorAll('#fiSheet .fiT tbody tr')[i] : null;
+      await p.evaluate(([i, d]) => openInvoiceForm({ plan: i, day: d }), [pidW9, h.today()]); await W(2000);
+      const a = await p.evaluate(E => { const i = financeState.inv.lines.findIndex(l => l.svc === E), l = financeState.inv.lines[i]; const tr = i >= 0 ? document.querySelectorAll('#fiSheet .fiT tbody tr')[i] : null;
         return { n: i, amt: l && l._amt, fee: l && l._fee, cell: tr ? tr.querySelectorAll('td.num')[0].textContent : '', price: tr ? tr.querySelector('[data-fil="price"]').value : '' }; }, W9E.E);
       const nf = n => Number(n).toLocaleString('fa-IR'), dg = s => String(s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d]/g, '');
       ok(a.n >= 0 && a.amt === 2 * P && a.fee === 1000000 && dg(a.cell) === String(2 * P) && dg(a.price) === String(P), 'page W9-5: a new form shows EXT × 2 at the recorded ' + 2 * P + ' (unit price ' + P + ') and share 1,000,000 — not today\'s tariff', a);
@@ -1998,12 +1998,12 @@ try {
      opened from the invoice list and raised to 2 shows P + 2P / 1,400,000 and sends no price (the server prices the units from the ledger) */
   if (pidW10) await blk(async () => { const { P, E, dA, fb } = W10E; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      await p.evaluate(([i, d]) => fiOpen({ plan: i, day: d }), [pidW10, h.today()]); await W(2000);
-      const a = await p.evaluate(E => { const l = FIN.inv.lines.find(l => l.svc === E); return l ? { qty: Number(l.qty), amt: l._amt, fee: l._fee } : null; }, E);
+      await p.evaluate(([i, d]) => openInvoiceForm({ plan: i, day: d }), [pidW10, h.today()]); await W(2000);
+      const a = await p.evaluate(E => { const l = financeState.inv.lines.find(l => l.svc === E); return l ? { qty: Number(l.qty), amt: l._amt, fee: l._fee } : null; }, E);
       await p.evaluate(() => { const s = document.getElementById('fiSheet'); if (s) s.hidden = true; });
-      const b = await p.evaluate(async ([d, iid, E]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-        const i = FIN.inv.lines.findIndex(l => l.svc === E), q = document.querySelector(`#fiSheet [data-fil="qty"][data-i="${i}"]`), l0 = FIN.inv.lines[i], before = { amt: l0._amt, fee: l0._fee };
-        q.value = '2'; q.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); const l = FIN.inv.lines[i], tr = document.querySelector(`#fiSheet [data-fidel="${i}"]`).closest('tr');
+      const b = await p.evaluate(async ([d, iid, E]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = financeState.inv.lines.findIndex(l => l.svc === E), q = document.querySelector(`#fiSheet [data-fil="qty"][data-i="${i}"]`), l0 = financeState.inv.lines[i], before = { amt: l0._amt, fee: l0._fee };
+        q.value = '2'; q.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); const l = financeState.inv.lines[i], tr = document.querySelector(`#fiSheet [data-fidel="${i}"]`).closest('tr');
         const keep = api; let sent = null; api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
         const sl = sent && sent.inv.lines.find(x => x.svc === E); return { before, amt: l._amt, fee: l._fee, cell: tr.querySelectorAll('td.num')[0].textContent, price: sl ? sl.price : 'x', amtFix: sl ? sl.amtFix : 'x' }; }, [h.today(), fb, E]);
       const dg = s => String(s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d]/g, '');
@@ -2016,11 +2016,11 @@ try {
      that stays still shows ITS unit 2P / 900,000 (W10: 500,000), and the save sends each line's own key (wkl) back */
   if (pidW11) await blk(async () => { const { P, E, dA, fa } = W11E; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false), F = live(pidW11).find(v => v.id === fa), K = F.lines.filter(l => l.svc === E).map(l => l.wkl);
-      const b = await p.evaluate(async ([d, iid, E]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-        const L = () => FIN.inv.lines.filter(l => l.svc === E).map(l => l._amt + '/' + l._fee), before = L(), keep = api; let sent = null;
+      const b = await p.evaluate(async ([d, iid, E]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const L = () => financeState.inv.lines.filter(l => l.svc === E).map(l => l._amt + '/' + l._fee), before = L(), keep = api; let sent = null;
         api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); const k0 = sent && sent.inv.lines.filter(x => x.svc === E).map(x => x.wkl);
-        FIN.inv.lines.splice(FIN.inv.lines.findIndex(l => l.svc === E), 1); fiDraw(); const after = L(); sent = null; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
-        const k1 = sent && sent.inv.lines.filter(x => x.svc === E).map(x => x.wkl); const i = FIN.inv.lines.findIndex(l => l.svc === E), tr = document.querySelector(`#fiSheet [data-fidel="${i}"]`).closest('tr');
+        financeState.inv.lines.splice(financeState.inv.lines.findIndex(l => l.svc === E), 1); renderInvoiceForm(); const after = L(); sent = null; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
+        const k1 = sent && sent.inv.lines.filter(x => x.svc === E).map(x => x.wkl); const i = financeState.inv.lines.findIndex(l => l.svc === E), tr = document.querySelector(`#fiSheet [data-fidel="${i}"]`).closest('tr');
         return { before, after, k0, k1, cell: tr.querySelectorAll('td.num')[0].textContent }; }, [h.today(), fa, E]);
       const dg = s => String(s).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^\d]/g, '');
       ok(b.before.join() === P + '/500000,' + 2 * P + '/900000' && b.after.join() === 2 * P + '/900000' && dg(b.cell) === String(2 * P) && K.every(Boolean) && JSON.stringify(b.k0) === JSON.stringify(K) && JSON.stringify(b.k1) === JSON.stringify([K[1]]),
@@ -2035,9 +2035,9 @@ try {
      exactly that */
   if (pidW17) await blk(async () => { const { P, E, dA, dB, f, wkB } = W17E, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0]; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-        const i = FIN.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
-        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiDraw(); const l = FIN.inv.lines[i];
+      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = financeState.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
+        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); renderInvoiceForm(); const l = financeState.inv.lines[i];
         const keep = api; let sent = null; api = (a1, b1) => { if (a1 === 'finInvSave') sent = b1; return keep(a1, b1); }; const r0 = { wk: l.wk === wkB, payee: l.payee, amt: l._amt, fee: l._fee }; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); api = keep;
         const s = sent && sent.inv.lines.find(x => x.svc === E); return Object.assign(r0, { sp: s && s.payee, swk: s && s.wk === wkB }); }, [h.today(), f, E, wkB]);
       const sv = ((live(pidW17).find(v => v.id === f) || { lines: [] }).lines.find(l => l.svc === E) || {});
@@ -2049,9 +2049,9 @@ try {
      only the old link's recorded amount is re-priced from the new work's record (with a notice) */
   if (pidW24) await blk(async () => { const { P, E, dA, dB, f, fok, wkB } = W24E, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0]; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-        const i = FIN.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
-        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiDraw(); const l = FIN.inv.lines[i];
+      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = financeState.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
+        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); renderInvoiceForm(); const l = financeState.inv.lines[i];
         const keep = api; let sent = null; api = (a1, b1) => { if (a1 === 'finInvSave') sent = b1; return keep(a1, b1); }; const r0 = { wk: l.wk === wkB, payee: l.payee, price: l.price, amt: l._amt, fee: l._fee }; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); api = keep;
         const s = sent && sent.inv.lines.find(x => x.svc === E); return Object.assign(r0, { sp: s && s.payee, sprice: s && s.price, swk: s && s.wk === wkB }); }, [h.today(), f, E, wkB]);
       const sv = ((live(pidW24).find(v => v.id === f) || { lines: [] }).lines.find(l => l.svc === E) || {});
@@ -2064,10 +2064,10 @@ try {
      became price × quantity = P) */
   if (pidW25) await blk(async () => { const { P, E, dA, dB, f, fok, f0, wkB } = W25E, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0]; h.sql(`update fin_svc set price=${2 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-        const i = FIN.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
-        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiDraw(); const l = FIN.inv.lines[i];
-        const keep = api; let sent = null; api = (a1, b1) => { if (a1 === 'finInvSave') sent = b1; return keep(a1, b1); }; const r0 = { wk: l.wk === wkB, payee: l.payee, amtFix: l.amtFix, amt: l._amt, fee: l._fee, tot: FIN.inv._total }; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); api = keep;
+      const b = await p.evaluate(async ([d, iid, E, wkB]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = financeState.inv.lines.findIndex(l => l.svc === E), sel = document.querySelector(`#fiSheet select[data-fil="wk"][data-i="${i}"]`); if (!sel) return { nosel: true };
+        sel.value = wkB; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); renderInvoiceForm(); const l = financeState.inv.lines[i];
+        const keep = api; let sent = null; api = (a1, b1) => { if (a1 === 'finInvSave') sent = b1; return keep(a1, b1); }; const r0 = { wk: l.wk === wkB, payee: l.payee, amtFix: l.amtFix, amt: l._amt, fee: l._fee, tot: financeState.inv._total }; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500)); api = keep;
         const s = sent && sent.inv.lines.find(x => x.svc === E); return Object.assign(r0, { sp: s && s.payee, samt: s && s.amtFix, swk: s && s.wk === wkB }); }, [h.today(), f, E, wkB]);
       const sv = ((live(pidW25).find(v => v.id === f) || { lines: [] }).lines.find(l => l.svc === E) || {});
       b.fok = fok; b.f0 = f0; b.sv = [sv.payee, sv.amt, sv.fee]; ok(fok === true && Number(f0[1]) === 4000000 && Number(f0[0]) === P && b.wk && b.payee === dB && b.amt === 4000000 && Number(b.samt) === 4000000 && b.sp === dB && b.swk && sv.payee === dB && sv.amt === 4000000 && sv.fee === b.fee,
@@ -2080,11 +2080,11 @@ try {
   for (const Q of pidW18) await blk(async () => { const { kind, id, f, wkB, E, P, dA, dB, X } = Q, fb0 = h.sql(`select amount from fin_fee where svc='${E}' and payee='${dB}'`)[0];
     h.sql(`update fin_svc set price=${3 * P} where id='${E}'`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dA}',900000)`); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${E}','${dB}',300000)`);
     try { const { cx, p } = await login('accountant', 1400, 900, false);
-      const b = await p.evaluate(async ([d, iid, E, wkB, dB]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
-        const i = FIN.inv.lines.findIndex(l => l.svc === E), q = document.querySelector(`#fiSheet [data-fil="qty"][data-i="${i}"]`); if (!q) return { noq: true };
-        q.value = '1'; q.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); fiRead();
-        FIN.inv.lines.push({ svc: E, payee: dB, init: dB, qty: 1, wk: wkB }); fiDraw(); await new Promise(r => setTimeout(r, 300));
-        const L = FIN.inv.lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l._amt, fee: l._fee })); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500));
+      const b = await p.evaluate(async ([d, iid, E, wkB, dB]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const bt = document.createElement('button'); bt.dataset.fied = iid; document.body.append(bt); bt.click(); bt.remove(); await new Promise(r => setTimeout(r, 1500));
+        const i = financeState.inv.lines.findIndex(l => l.svc === E), q = document.querySelector(`#fiSheet [data-fil="qty"][data-i="${i}"]`); if (!q) return { noq: true };
+        q.value = '1'; q.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); readInvoiceForm();
+        financeState.inv.lines.push({ svc: E, payee: dB, init: dB, qty: 1, wk: wkB }); renderInvoiceForm(); await new Promise(r => setTimeout(r, 300));
+        const L = financeState.inv.lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l._amt, fee: l._fee })); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 2500));
         return { L, open: !document.getElementById('fiSheet').hidden }; }, [h.today(), f, E, wkB, dB]);
       const sv = (live(id).find(v => v.id === f) || { lines: [] }).lines.filter(l => l.svc === E).map(l => ({ p: l.payee, amt: l.amt, fee: l.fee })), sh = (b.L || []).map(x => ({ p: x.p, amt: x.amt, fee: x.fee }));
       const want = [{ p: dA, amt: X.a, fee: X.fa }, { p: dB, amt: X.b, fee: 300000 }];
@@ -2097,16 +2097,16 @@ try {
     const F = live(pidPage).find(v => v.by !== 'خودکار'), wl = F.lines.find(l => l.wk);
     const r = await p.evaluate(async ([F, wl]) => { const keep = api; window.__w1 = null;
       api = (a, b) => a === 'finSuggest' ? new Promise(() => { }) : a === 'finInvSave' ? (window.__w1 = b, Promise.reject(new Error('آزمون'))) : keep(a, b); /* the works never load */
-      fiOpen({ id: F.id, day: F.day, plan: F.plan, pname: F.pname, nid: '', phone: '', pfile: '', note: 'یادداشت', discC: 0, discD: 0, parts: 0, lines: F.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk, wkn: l.wkn })), fr: [{ wk: wl.wk, qty: 1, wkn: wl.wkn }], wkw: [] });
-      await new Promise(r => setTimeout(r, 200)); const wkOn = FIN.inv.wkOn; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 300));
-      const sent = window.__w1 && window.__w1.inv, i = FIN.inv.lines.findIndex(l => l.wk); document.querySelector(`#fiSheet [data-fidel="${i}"]`).click(); await new Promise(r => setTimeout(r, 300));
+      openInvoiceForm({ id: F.id, day: F.day, plan: F.plan, pname: F.pname, nid: '', phone: '', pfile: '', note: 'یادداشت', discC: 0, discD: 0, parts: 0, lines: F.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, price: l.price, init: l.init, fee0: l.fee0, why: l.why, wk: l.wk, wkn: l.wkn })), fr: [{ wk: wl.wk, qty: 1, wkn: wl.wkn }], wkw: [] });
+      await new Promise(r => setTimeout(r, 200)); const wkOn = financeState.inv.wkOn; document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 300));
+      const sent = window.__w1 && window.__w1.inv, i = financeState.inv.lines.findIndex(l => l.wk); document.querySelector(`#fiSheet [data-fidel="${i}"]`).click(); await new Promise(r => setTimeout(r, 300));
       const q = document.getElementById('fiDelSh'), asked = !!q && !q.hidden; if (asked) document.getElementById('fiDelNo').click(); api = keep;
-      return { wkOn, n: sent ? sent.lines.filter(l => l.wk).length : -1, all: F.lines.filter(l => l.wk).length, fr: sent ? sent.fr : null, asked, kept: FIN.inv.lines.length === F.lines.length } }, [F, wl]);
+      return { wkOn, n: sent ? sent.lines.filter(l => l.wk).length : -1, all: F.lines.filter(l => l.wk).length, fr: sent ? sent.fr : null, asked, kept: financeState.inv.lines.length === F.lines.length } }, [F, wl]);
     ok(r.wkOn === false && r.n === r.all && r.n > 0 && r.fr && r.fr.length === 1 && r.fr[0].wk === wl.wk && r.asked && r.kept, 'page R2: saving before the works load sends every stored link and the free mark; removing a linked line still asks', r);
     await cx.close(); });
   for (const [vw, vh] of [[1400, 900], [375, 812]]) await blk(async () => { const { cx, p } = await login('staff', vw, vh, false);
-    await p.evaluate(([i, d]) => xfOpenId(i, d), [pidPage, h.today()]); await W(1500);
-    await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fidel]')].find(x => { const l = FIN.inv.lines[+x.dataset.fidel]; return l && l.wk && fiW(l.wk) }); b.scrollIntoView({ block: 'center' }); b.click() }); await W(500);
+    await p.evaluate(([i, d]) => openExcelEntryForm(i, d), [pidPage, h.today()]); await W(1500);
+    await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fidel]')].find(x => { const l = financeState.inv.lines[+x.dataset.fidel]; return l && l.wk && findInvoiceWork(l.wk) }); b.scrollIntoView({ block: 'center' }); b.click() }); await W(500);
     const q = await p.evaluate(() => { const s = document.getElementById('fiDelSh'), r = s && s.querySelector('.in').getBoundingClientRect(), B = s ? [...s.querySelectorAll('.fidelc .btn')] : [], c = s && s.querySelector('.fidelc');
       return { open: s && !s.hidden, free: !!document.getElementById('fiDelFree'), note: s ? (s.querySelector('.note') || {}).textContent || '' : '', dir: s ? getComputedStyle(s.querySelector('.in')).direction : '', nb: B.length, full: B.length === 1 && Math.abs(B[0].getBoundingClientRect().width - c.getBoundingClientRect().width) < 2, inView: !!r && r.left >= -1 && r.right <= innerWidth + 1, noClip: B.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1) } });
     ok(q.open && !q.free && /فقط حسابدار/.test(q.note) && q.dir === 'rtl' && q.nb === 1 && q.full && q.inView && q.noClip, 'page R2 reception ' + vw + ': the removal question offers only «برگشت به صورتحساب خودکار» (full width), says free is the accountant\'s, RTL, not clipped', q);
@@ -2119,9 +2119,9 @@ try {
     try { const a = autoOf(pidW7)[0], xe = a && a.lines.find(l => l.svc === E.id), xk = a && a.lines.find(l => l.svc === KO.id);
       ok(xe && xe.payee === dA.id && xk && (a.wkw || []).length >= 2, 'W7 page setup: the automatic invoice keeps A (inactive) on the EXT line and the inactive Korean row, with warnings', [xe, xk, a && a.wkw]);
       for (const [vw, vh] of [[1400, 900], [375, 812]]) { const { cx, p } = await login('accountant', vw, vh, false);
-        const r = await p.evaluate(async ([id, d, eid, kid]) => { const j = await api('finInvList', { from: d, to: d }); FIN.invItems = j.items; const iv = j.items.find(v => v.plan === id && v.by === 'خودکار' && v.st === 'ok');
+        const r = await p.evaluate(async ([id, d, eid, kid]) => { const j = await api('finInvList', { from: d, to: d }); financeState.invItems = j.items; const iv = j.items.find(v => v.plan === id && v.by === 'خودکار' && v.st === 'ok');
           const b = document.createElement('button'); b.dataset.fied = iv.id; document.body.append(b); b.click(); b.remove(); await new Promise(r => setTimeout(r, 1500));
-          const s = document.getElementById('fiSheet'), L = FIN.inv.lines, ie = L.findIndex(l => l.svc === eid), ik = L.findIndex(l => l.svc === kid), tx = x => x && x.selectedOptions[0] ? x.selectedOptions[0].textContent : '';
+          const s = document.getElementById('fiSheet'), L = financeState.inv.lines, ie = L.findIndex(l => l.svc === eid), ik = L.findIndex(l => l.svc === kid), tx = x => x && x.selectedOptions[0] ? x.selectedOptions[0].textContent : '';
           const sp = s.querySelector(`select[data-fil="payee"][data-i="${ie}"]`), ss = s.querySelector(`select[data-fil="svc"][data-i="${ik}"]`), tr = s.querySelector(`[data-fidel="${ie}"]`).closest('tr');
           const out = { open: !s.hidden, pay: tx(sp), svc: tx(ss), rtl: !!sp && getComputedStyle(sp).direction === 'rtl', amt: tr ? [...tr.querySelectorAll('td.num')].map(x => x.textContent)[0] : '', warn: (s.querySelector('.fiwkw') || {}).textContent || '', ns: document.documentElement.scrollWidth <= innerWidth + 1, rec: iv.lines[ie].amt };
           const keep = api; let sent = null; api = (a1, b1) => a1 === 'finInvSave' ? (sent = b1, Promise.reject(new Error('آزمون'))) : keep(a1, b1); document.getElementById('fiSave').click(); await new Promise(r => setTimeout(r, 400)); api = keep;
@@ -2129,8 +2129,8 @@ try {
         ok(r.open && r.pay.includes(dA.name) && /غیرفعال/.test(r.pay) && /هزینه جراحی کره ای/.test(r.svc) && /غیرفعال/.test(r.svc) && r.rtl && r.ns && /هشدار حسابداری/.test(r.warn) && r.sentPay === dA.id && r.sentAmt === xe.amt,
           'W7 page ' + vw + ': the list\'s edit form shows the kept inactive payee «' + dA.name + ' (غیرفعال)» and the inactive service on their lines (RTL, no side scroll); saving sends that payee and the recorded amount', r);
         await shot(p, 'w7-edit-' + vw); await p.evaluate(() => { const s = document.getElementById('fiSheet'); if (s) s.hidden = true; });
-        await p.evaluate(([i, d]) => xfOpenId(i, d), [pidW7, h.today()]); await W(1500);
-        const x = await p.evaluate(([eid, kid]) => { const s = document.getElementById('fiSheet'), L = FIN.inv.lines, ie = L.findIndex(l => l.svc === eid), ik = L.findIndex(l => l.svc === kid), tx = e => e && e.selectedOptions[0] ? e.selectedOptions[0].textContent : '';
+        await p.evaluate(([i, d]) => openExcelEntryForm(i, d), [pidW7, h.today()]); await W(1500);
+        const x = await p.evaluate(([eid, kid]) => { const s = document.getElementById('fiSheet'), L = financeState.inv.lines, ie = L.findIndex(l => l.svc === eid), ik = L.findIndex(l => l.svc === kid), tx = e => e && e.selectedOptions[0] ? e.selectedOptions[0].textContent : '';
           const sp = s.querySelector(`select[data-fil="payee"][data-i="${ie}"]`), kr = s.querySelector(`[data-fidel="${ik}"]`), del = new Set([...s.querySelectorAll('[data-fidel]')].map(b => b.dataset.fidel));
           return { pay: tx(sp), svc: kr ? kr.closest('tr').querySelector('td').textContent : '', all: L.every((l, i) => del.has(String(i))), ns: document.documentElement.scrollWidth <= innerWidth + 1 } }, [E.id, KO.id]);
         ok(x.pay.includes(dA.name) && /غیرفعال/.test(x.pay) && /غیرفعال/.test(x.svc) && x.all && x.ns, 'W7 page ' + vw + ': the Excel form shows the kept inactive payee and the inactive service, every line of the invoice visible, no side scroll', x);
