@@ -43,6 +43,11 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
     const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
     const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
+    /* owner, 2026-12-24: moved to an account that has no price for this work — the row keeps its amount (lines, discount, tax), with a warning */
+    if (ex && force !== true && ex.acct !== acct && !pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0)) {
+      const nt = 'این طرف حساب برای این کار قیمت ندارد؛ مبلغ قبلی ماند', old0 = String(ex.note || '');
+      ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, old0.includes(nt) ? old0 : (old0 ? old0 + ' — ' : '') + nt, now, ex.id)); first = first || ex.id;
+      warn.push('«' + ((A.find(x => x.id === acct) || {}).name || '') + '» برای ' + (p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); continue; }
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
     if (ex && force !== true) {
       const ln = parseJsonOr(ex.lines, []) || [], a = ln[0] || {}, rest = ln.slice(1), pq = (Number(a.p) || 0) * (Number(a.q) || 0), own = (Number(ex.sum) || 0) - mat - rest.reduce((s, x) => s + (Number(x.amt) || 0), 0);

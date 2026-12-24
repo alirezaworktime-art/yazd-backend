@@ -6,6 +6,7 @@
 - A missed appointment («نیامد») opens the task of giving the appointment again, once and due today, also for a patient operated before; it closes with the new appointment or when «نیامد» is taken back. Nothing opens when the patient has another appointment for the same work.
 - Reports: a cleared cheque counts in the receipts and profit reports (finance page, management reports, accountant's summary, dashboard) on the day it was cleared; waiting and bounced cheques stay on their due day.
 - Cartables: the mark «مغایرت» is sent for every patient with such a cheque, not the first 80 (read together, kept per queue version).
+- Laboratory: an order moved to an account that has no price for its work keeps its amount, with a warning (before, the amount became zero).
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
