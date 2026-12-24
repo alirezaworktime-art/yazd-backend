@@ -29,16 +29,20 @@ async function summarizePatientMoney(db, S) {
 function sumFileCashByDay(S, k) { const sh = {}, add = (at, v) => { let d = ''; try { d = tehranDay(at); } catch (e) { } if (at && isDay(d) && v) sh[d] = (sh[d] || 0) + k * v; };
   (S.pays || []).forEach(p => { if (p.kind === 'cash' && p.st !== 'del') add(p.at, Number(p.amount) || 0); }); (S.refunds || []).forEach(r => { if (r.st === 'paid' && r.method === 'cash') add(r.paidAt, -(Number(r.amount) || 0)); }); return sh; }
 /* money of another, still existing file that hangs on this one: stop = this file received a credit transfer («انتقال بستانکاری») that is still live, so a delete
-   would take the amount from the giver too and the transfer could no longer be undone; warn = the same for a re-split joint payment, which has no undo */
+   would take the amount from the giver too and the transfer could no longer be undone; warn = the same for a re-split joint payment, which has no undo, and
+   for a file that GAVE money by either of the two: the other file keeps the amount as paid while the receipt behind it leaves the reports with this file */
 async function findLinkedFileMoney(db, id, S) {
-  const own = (S.pays || []).filter(p => p.kind === 'tr' && p.st !== 'del' && p.grp), stop = [], warn = {}, N = v => formatPersianNumber(v) + ' تومان';
+  const own = (S.pays || []).filter(p => p.kind === 'tr' && p.st !== 'del' && p.grp), stop = [], warn = {}, gave = [], N = v => formatPersianNumber(v) + ' تومان';
   for (const g of [...new Set(own.map(p => p.grp))]) { const v = own.filter(p => p.grp === g).reduce((s, p) => s + (Number(p.amount) || 0), 0);
     const o = await db.prepare("SELECT o.id, o.name, o.data FROM pays p JOIN plans o ON o.id=p.plan WHERE p.grp=? AND p.kind='tr' AND p.st<>'del' AND p.plan<>? LIMIT 1").bind(g, id).first(); if (!o) continue;
     const nm = '«' + (o.name || 'بیمار') + '»' + (getFileNumber(o) ? ' (پرونده ' + getFileNumber(o) + ')' : '');
-    if (/^cm-/.test(g)) { if (v > 0) stop.push(N(v) + ' از بستانکاری ' + nm); } else (warn[o.id] = warn[o.id] || { nm, v: 0 }).v += v; }
+    if (/^cm-/.test(g)) { if (v > 0) stop.push(N(v) + ' از بستانکاری ' + nm); else if (v < 0) gave.push(N(-v) + ' از بستانکاری این پرونده به ' + nm); } else (warn[o.id] = warn[o.id] || { nm, v: 0 }).v += v; }
   const w = Object.values(warn).filter(x => x.v > 0).map(x => N(x.v) + ' از سهم ' + x.nm);
+  Object.values(warn).forEach(x => { if (x.v < 0) gave.push(N(-x.v) + ' از پرداخت مشترک این پرونده به ' + x.nm); });
+  const told = [w.length ? w.join(' و ') + ' در پرداخت مشترک به این پرونده منتقل شده است؛ با حذف این پرونده، این مبلغ به آن پرونده برنمی‌گردد.' : '',
+    gave.length ? gave.join(' و ') + ' منتقل شده است؛ با حذف این پرونده، این مبلغ در پرداخت‌های آن پرونده می‌ماند ولی دریافتیِ آن از گزارش‌های مالی کم می‌شود و تا این پرونده برگردانده نشود انتقال برنمی‌گردد. اگر انتقال اشتباه بوده، اول آن را برگردانید.' : ''].filter(Boolean);
   return { stop: stop.length ? stop.join(' و ') + ' به این پرونده منتقل شده است. اول «برگرداندن انتقال» را در بخش پرداخت‌ها بزنید، بعد پرونده را حذف کنید. چیزی حذف نشد.' : '',
-    warn: w.length ? w.join(' و ') + ' در پرداخت مشترک به این پرونده منتقل شده است؛ با حذف این پرونده، این مبلغ به آن پرونده برنمی‌گردد.' : '' }; }
+    warn: told.join(' ') }; }
 const getNameInitials = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
 /* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
    closed day / locked period were looked up now and the kind of login is not known */
