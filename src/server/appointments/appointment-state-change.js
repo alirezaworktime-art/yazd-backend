@@ -2,14 +2,16 @@
 /* owner, 2026-12-24: the patient did not come — the task of giving the appointment is open again for reception, today, once: not while another appointment for
    the same work is set, nor beside another open booking of the surgery. It closes with the next appointment (apptSave) or when «نیامد» is taken back. */
 const MISSED_VISIT_NOTE = 'بیمار نیامد';
-const hasOtherVisit = (db, a, aid) => db.prepare(`SELECT id FROM appts WHERE plan=? AND st='set' AND day>=? AND id<>? AND ((? IN ('surg','tooth','soft') AND kind IN ('surg','tooth','soft')) OR (kind=? AND COALESCE(task,'') IN ('',?)))`).bind(a.plan || '', tehranDay(), aid, a.kind, a.kind, a.task || '') /* the uncovering of other teeth (its own task) is another work */.first();
+const hasOtherVisit = (db, a, aid) => db.prepare(`SELECT id, task FROM appts WHERE plan=? AND st='set' AND day>=? AND id<>? AND ((? IN ('surg','tooth','soft') AND kind IN ('surg','tooth','soft')) OR (kind=? AND COALESCE(task,'') IN ('',?)))`).bind(a.plan || '', tehranDay(), aid, a.kind, a.kind, a.task || '') /* the uncovering of other teeth (its own task) is another work */.first();
 /* true: the task of this appointment has its new state */
 async function changeMissedBookingTask(db, a, aid, st) {
   if (st !== 'noshow' && st !== 'set') return false;
   const t = await db.prepare('SELECT id, kind, done, due, note FROM tasks WHERE id=?').bind(a.task).first(); if (!t || !a.plan || !BOOKING_TASK_KINDS.includes(t.kind)) return false;
   if (st === 'set') { if (Number(t.done) || t.note !== MISSED_VISIT_NOTE) return false;
     await db.prepare("UPDATE tasks SET done=1, doneAt=?, note='نیامد برگردانده شد' WHERE id=?").bind(nowIso(), t.id).run(); return true; }
-  const twin = await hasOtherVisit(db, a, aid) || (t.kind === 'book' && await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0 AND id<>?").bind(a.plan, t.id).first());
+  const next = await hasOtherVisit(db, a, aid);
+  if (next && t.kind !== 'book' && !next.task) await db.batch([db.prepare('UPDATE appts SET task=? WHERE id=?').bind(t.id, next.id), db.prepare("UPDATE tasks SET done=1, doneAt=CASE WHEN COALESCE(doneAt,'')='' THEN ? ELSE doneAt END WHERE id=?").bind(nowIso(), t.id)]); /* given before the miss was marked: that visit is the task's appointment now */
+  const twin = next || (t.kind === 'book' && await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0 AND id<>?").bind(a.plan, t.id).first());
   if (twin) return true;
   await db.prepare("UPDATE tasks SET done=0, doneAt='', due=CASE WHEN due>? THEN ? ELSE due END, note=CASE WHEN done=1 THEN ? ELSE note END WHERE id=?").bind(tehranDay(), tehranDay(), MISSED_VISIT_NOTE, t.id).run(); return true;
 }
@@ -52,7 +54,7 @@ async function changeAppointmentStatus(db, req) {
   if (a && a.plan && st === 'noshow' && !a.task && !(BK.includes(a.kind) && await other())) {
     const po = { id: a.plan, name: a.name, data: '{}' };
     if (BK.includes(a.kind)) { if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='book' AND done=0`).bind(a.plan).first())) await taskIns(db, po, 'book', tehranDay(), 'noshow', a.phone).run(); }
-    else if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND ((kind='reno' AND info=?) OR (kind=? AND due<=? AND kind IN ('suture','uncover','impr')))`).bind(a.plan, a.kind, a.kind, tehranDay()).first()) && !(await hasOtherVisit(db, a, id))) await taskIns(db, po, 'reno', tehranDay(), a.kind, a.phone).run();
+    else if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND ((kind='reno' AND info=?) OR (kind=? AND due<=? AND kind IN ('suture','uncover','impr')))`).bind(a.plan, a.kind, a.kind, tehranDay()).first())) await taskIns(db, po, 'reno', tehranDay(), a.kind, a.phone).run();
   }
   if (a && a.plan && st !== 'done' && (PROSTHESIS_VISIT_KINDS.includes(a.kind) || a.kind === 'uncover')) await closeStoppedProsthesisTasks(db, a);
   if (a && a.plan && st === 'done') await handleCompletedAppointment(db, Object.assign(a, { unc: req.unc }), id, doc);
