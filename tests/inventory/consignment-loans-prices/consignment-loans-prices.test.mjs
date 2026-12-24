@@ -36,6 +36,9 @@ try {
       await fix(full); await want('2.2 the manager puts it back: owed again'); }
     const del = await h.must('manager', 'm1Rep', { op: 'ptDel', id: P, by: 'مدیر' }); { const i = item(id), c = await con(id); ok(i.qty === 10 && i.cq === 10 && i.val === 0 && c.owed === 0, '2.2 file deleted: all consigned units back, nothing owed', [i, c]) }
     await h.must('manager', 'm1Rep', { op: 'ptRest', tid: del.trash, by: 'مدیر' }); await want('2.2 file restored: owed again'); }
+  // ---- owner, 2026-12-24: the stock of a consigned item raised by hand (bought in or counted) is our own; what is owed to the supplier stays
+  { const id = await fresh('IZC', '3.5'); await i3('cin', { item: id, sup, n: 5, price: 1000 }); await inv('invMove', { type: 'out', item: id, n: 2, sendId: uuid() }); const c0 = await con(id), q0 = item(id); await inv('invMove', { type: 'adj', item: id, n: q0.qty + 4, sendId: uuid() }); let c = await con(id), q = item(id);
+    ok(c0.owed === 2 && q.qty === q0.qty + 4 && q.cq === q0.cq && J(c) === J(c0), 'the stock raised by a count: the consignment debt is the same', [q0, q, c0, c]); await inv('invMove', { type: 'in', item: id, n: 3, price: 700, sendId: uuid() }); c = await con(id); q = item(id); ok(q.qty === q0.qty + 7 && q.cq === q0.cq && J(c) === J(c0), 'raised by an entry of our own: the same', [q, c]); }
   // ---- a consigned unit lent and returned; own and consigned units mixed
   { const id = await fresh('IZB', '3.5', 2, 100); await i3('cin', { item: id, sup, n: 3, price: 1000 }); const b0 = item(id), l = await i3('loan', { item: id, n: 1, who: 'کلینیک' }); await i3('loanret', { id: l.id });
     const c = await con(id); ok(J(item(id)) === J(b0) && c.owed === 0, '2.3 a consigned unit lent and returned: item and debt as before', [b0, item(id), c]);
