@@ -57,7 +57,8 @@ INVENTORY_REPORTS.price = async (db, C, q) => {
   return { rows, bySup };
 };
 INVENTORY_REPORTS.bud = async (db, C, q) => {
-  const months = (Array.isArray(q.p.months) ? q.p.months : []).slice(0, 36).filter(m => m && /^\d{4}-\d{2}$/.test(String(m.k)) && isDay(m.from) && isDay(m.to));
+  /* the months of the period, sent by the page: a period of 1830 days (the longest getInventoryReport takes) touches at most 62 Jalali months */
+  const months = (Array.isArray(q.p.months) ? q.p.months : []).slice(0, 62).filter(m => m && /^\d{4}-\d{2}$/.test(String(m.k)) && isDay(m.from) && isDay(m.to));
   if (!months.length) return { ok: false, error: 'ماه‌ها مشخص نیست.' };
   const B = {}; (await db.prepare(`SELECT * FROM inv_budget WHERE month IN (${months.map(() => '?').join(',')})`).bind(...months.map(m => m.k)).all()).results.forEach(b => { B[b.month + '|' + b.grp] = Number(b.amount) || 0; });
   const rows = [];
