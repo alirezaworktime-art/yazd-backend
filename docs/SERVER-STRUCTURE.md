@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 116.7 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 66 | 618.6 KB |
+| `finance/` | 66 | 619.1 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
@@ -137,14 +137,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 161 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 162 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
 | 163 | `payment-account-fields.js` | 5.2 KB | the account behind a payment (card reader, card-to-card, cheque), its columns and their one-time migrations |
-| 171 | `reimplant-typed-tariff.js` | 5.7 KB | the typed tariff of a re-implant: its accounting service, and its change by reception |
+| 171 | `reimplant-typed-tariff.js` | 5.8 KB | the typed tariff of a re-implant: its accounting service, and its change by reception |
 | 179 | `settings-payee-sync.js` | 4.2 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
 | 195 | `doctor-tariffs-and-shares.js` | 10.0 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 196 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
 | 198 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 199 | `cash-discount-after-surgery.js` | 10.4 KB | the cash discount given after the surgery day: only on the surgery part |
 | 204 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
-| 207 | `joint-payment.js` | 15.6 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
+| 207 | `joint-payment.js` | 15.9 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 208 | `debt-now-and-later.js` | 8.8 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 209 | `joint-payment-split.js` | 10.2 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 210 | `payment-edit.js` | 9.8 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
