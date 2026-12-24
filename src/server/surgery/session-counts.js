@@ -32,11 +32,11 @@ async function setSessionCounts(db, req, role) {
   const cash = isCashDiscountActive(d, Number(o.total) || 0); if (U && sentRounded(d, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
   if (U && (cash || readGlobalDiscount(d) || req.delta != null)) { const x = Number(req.delta) - dH, slack = cash ? 1e6 : 0;
     if (!Number.isInteger(x) || x < Math.min(0, U) - (U > 0 ? slack : 0) - 1 || x > Math.max(0, U) + (U < 0 ? slack : 0) + 1) return { ok: false, error: 'تغییر هزینه‌ی جراحی درست حساب نشد؛ صفحه را تازه کنید. چیزی ثبت نشد.' }; dU = x; }
-  const by = trimToLength(req.by, 60) || trimToLength((req._user && req._user.name) || '', 60) || SESSION_COUNT_ROLES[role], now = nowIso(), was = Number(sg.actual), actual = Math.max(0, was + dH + dU), prs0 = sg.prs;
+  const by = trimToLength(req.by, 60) || trimToLength((req._user && req._user.name) || '', 60) || SESSION_COUNT_ROLES[role], now = nowIso(), was = Number(sg.actual), actual = Math.max(0, was + dH + dU);
   keepCountTime(old, neu, now);
   neu.edited = { at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1, role };
   S[n - 1] = neu; sg.actual = actual; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs);
-  { const x = prs0 === undefined ? 0 : sg.prs - prs0; surgFixMoved(sg, n, actual - was, now, x); }
+  surgFixMoved(sg, n, actual - was, now); /* no share: a count moves the surgery work only, what changes in prs is its cut (shareInMovedAmount), and a sheet opened earlier sends the share uncut */
   let settle = o.settle || '';
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   const day = tehranDay(old.at), shut = await isDayInClosedPeriod(db, day) ? await calculateDayWorkValue(db, o.id, day).catch(e => console.error('closed day value', e && e.message)) : null; /* the works of a closed day before the change */

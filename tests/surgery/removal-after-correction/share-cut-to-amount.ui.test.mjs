@@ -19,6 +19,14 @@ try {
     const g = sg(id); g.sessions[0].rh = 2; Object.assign(g.sessions[0].imp.UR6, { rs: 'redo', ri: 1, rp: 0 }); put(id, g); w = await share(pc, id); g.actual = w.net; g.prs = Math.min(w.prs, w.net); put(id, g); ok(g.prs === g.actual && w.prs > w.net, T + 'the share is cut to the amount', w);
     await pr.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data)) }, id); await W(3500); await pr.evaluate(() => { const q = document.querySelector('[data-rcmr]'); q.querySelector('[data-rcmrf="1"]').click(); q.querySelector('[data-rcmrp]').value = '8000000'; q.querySelector('[data-rcmrs]').click() }); await W(3000);
     ok(sg(id).actual > g.actual, T + 'the tariff raises the amount', { a0: g.actual, a: sg(id).actual, s: await pr.evaluate(() => (document.getElementById('rcmRMsg') || {}).textContent) }); await probe(pc, id, T + 'amount and share of the page'); await pr.evaluate(() => document.querySelectorAll('#pcSheet').forEach(x => { x.hidden = true })) }
+  /* session 2 priced on a sheet opened before the count of session 1 went up, sent without rc (the page's last try): the share is not added twice */
+  for (const [m, cs, gm, gd] of [[1, '40', 'p', '45'], [0, '100', 'p', '45'], [1, '50', 'a', '30000000']]) { const T = (m ? 'exact' : 'earlier') + ', cash ' + cs + '%, ' + gd + ', older sheet: ', nm = 'بیمار برگه ' + m + cs, x = await mk(nm, m, d => { GD(gm, gd, cs)(d); d.pay.unc = '2654321' }, pc), id = x.id; await amt(pc, id); await book(id, nm, x.t); await session(ps, id, 1, ['UR6'], false);
+    const s2 = JSON.parse(JSON.stringify(sg(id).sessions[0]).replace(/UR6/g, 'UR5')); for (const k of ['n', 'savedAt', 'sid', 'edited', 'ucn']) delete s2[k];
+    const p = await ps.evaluate(async ([id, s2]) => { const j = await api('get', { id }), S = j.surg.sessions; return { ...surgerySaveAmounts(fromDoc(id, j.data), S.concat([s2])), seen: { s: surgerySessionMarks(S) } } }, [id, s2]);
+    await counts(id, 3); await probe(pc, id, T + 'the count goes up'); await h.must('staff', 'toSurgery', { id });
+    s = await h.call('surgery', 'surgSave', { id, session: s2, finish: false, ...p, pm: 1, cnt: 1, exact: 1, brand: 'ko', dupOk: 1, sendId: A.uuid() }); ok(s.ok && sg(id).sessions.length === 2, T + 'session 2 recorded', s);
+    /* an earlier plan rounds its cash discount over the whole amount, so without rc only the share is exact (session-record-and-cost.js) */
+    if (m) await probe(pc, id, T + 'amount and share of the page'); else { w = await share(pc, id); ok(sg(id).prs === w.prs, T + 'share of the page', { prs: sg(id).prs, w }) } }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { st.bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await end();

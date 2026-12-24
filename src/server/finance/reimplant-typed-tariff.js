@@ -25,7 +25,7 @@ async function changeReimplantTariff(db, req, role) {
   if (!Number.isInteger(dd) || Math.sign(dd) !== Math.sign(ch) || Math.abs(dd) > Math.abs(ch) || Math.abs(dd) * 2 < Math.abs(ch)) return { ok: false, error: 'تغییر هزینه‌ی جراحی درست حساب نشد؛ صفحه را دوباره باز کنید. چیزی ثبت نشد.' };
   const by = trimToLength(req.by, 60) || ((req._user && req._user.name) || '');
   const at = nowIso(); m.rp = nw; (m.rpLog = Array.isArray(m.rpLog) ? m.rpLog.slice(-9) : []).push({ at, by, old, nw, dd, role });
-  const was = Number(sg.actual), prs0 = sg.prs; sg.actual = was + dd; if (prs0 !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs); surgFixMoved(sg, n, dd, at, prs0 === undefined ? 0 : sg.prs - prs0);
+  const was = Number(sg.actual); sg.actual = was + dd; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs); surgFixMoved(sg, n, dd, at); /* no share, as in changeSessionCounts */
   let settle = o.settle || '';
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
   const u = await db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=? AND surg=?').bind(JSON.stringify(sg), settle, o.id, raw).run();
