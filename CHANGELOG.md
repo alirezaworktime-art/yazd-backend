@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.1 — 2026-12-24 — amounts to the toman
+
+- The cash discount (plan, brand chosen later, plan chosen in reception, payment method, discount after surgery, stopped surgery, invoices) and the agreed cash of option 3 are exact, to the toman, for plans agreed from now on. The rule is the mark `pay.exact` stored in the plan's own terms; `finance/plan-amount-rounding.js` holds the one rounding of the server.
+- A plan agreed before keeps its amounts and the earlier rounding for all later work on that file. No save adds the mark to an agreed plan or takes it away.
+- A page opened before this version: its new plans stay on the earlier rule on both sides; for a plan counted to the toman its totals and surgery amounts are refused with a request to refresh.
+- Tolerances that were there for the rounding are a few tomans for plans counted to the toman, unchanged for the others.
+- Unchanged: monthly cheques (multiples of 100,000, the remainder on the first cheque).
+- Tests: 284 files.
+
 ## 2.3.0 — 2026-12-24 — healing for every implant patient, counts of uncovery and healing
 
 - Healing by the number of implant units (plan field `imp.ip.hlm`: cost or deposit) with its own service «هیلینگ» beside «هیلینگ امانی»; plans without the field keep their rules and amounts.
