@@ -55,7 +55,7 @@ async function storeSurgerySession(db, req) {
   if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
   /* the cash discount of the surgery part follows the work done; a session put back as it was brings its own amounts back */
   if (req[SERVER_AMOUNTS_MARK]) for (const k of ['m52d', 'waived']) { if (!(k in req[SERVER_AMOUNTS_MARK])) continue; const v = req[SERVER_AMOUNTS_MARK][k]; if (v === undefined) delete sg[k]; else sg[k] = v; }
-  else if (req.finish) await refitSurgeryDiscount(db, o, sg, fin0);
+  else if (req.finish || req[CORRECTED_SESSION_MARK]) await refitSurgeryDiscount(db, o, sg, fin0); /* a new session of a surgery not finished: at its end */
   const cd1 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0;
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
   const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), bumpQueueVersion(db)];

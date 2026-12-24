@@ -75,7 +75,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (D && ns.fixl) { ns.fixl = ns.fixl.filter(f => f.n < n); if (!ns.fixl.length) delete ns.fixl; } /* the corrections of a removed session go with it */
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
   /* the discount without this session: given, or money forgiven, since the save — counted for the sessions left (surgSave counts it again at the end of the surgery) */
-  if (ns && ns.m52d && (cdOwn || (D && ns.finished))) { if (cdOwn) ns.m52d = Object.assign({}, ns.m52d, { top: surgeryDiscountTop(ns.m52d, cs.finishedAt) }); await refitSurgeryDiscount(db, await getRow(db, id), ns, ns.finishedAt, 1); }
+  if (ns && ns.m52d && (cdOwn || (D && ns.finished))) { if (cdOwn) ns.m52d = Object.assign({}, ns.m52d, { top: surgeryDiscountTop(ns.m52d, siteSurgeryEnd(cs, cs.finishedAt)) }); await refitSurgeryDiscount(db, await getRow(db, id), ns, ns.finishedAt, 1); }
   const cd = x => Number(((x || {}).m52d || {}).amt) || 0, cdEvent = (x, why) => cs.m52d && cd(x) !== cd(cs) ? [prepareDiscountRefitEvent(db, id, { was: cd(cs), amt: cd(x) }, by, role, why)] : [];
   const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;

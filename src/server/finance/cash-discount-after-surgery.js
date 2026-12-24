@@ -26,10 +26,10 @@ async function surgeryDiscountBase(db, o, d, sg) {
    m52d.was: the amount before a stop, for unfitSurgeryDiscount. The part is of surg.waived, so only the change goes into it and forgiven money stays. */
 const surgeryDiscountTop = (c, fin0) => c.top !== undefined ? Number(c.top) || 0 : !fin0 || String(c.at || '') < String(fin0) ? Math.max(Number(c.amt) || 0, Number(c.was) || 0) : 0;
 function setSurgeryDiscount(sg, amt, more) { const c = sg.m52d; sg.waived = Math.max(0, (Number(sg.waived) || 0) + amt - (Number(c.amt) || 0)); sg.m52d = Object.assign({}, c, more, { amt }); }
-/* counts the discount again for the sessions and the cost in sg (changes sg only) → { was, amt } or null when it stays. A surgery not finished: only with open (a session
-   was taken back, or a referral cancelled) */
+/* counts the discount again for the sessions and the cost in sg (changes sg only) → { was, amt } or null when it stays. While the discount of
+   the plan still counts (surgeryGoesOn): only with open (a session was taken back, or a referral cancelled) */
 async function refitSurgeryDiscount(db, o, sg, fin0, open) {
-  const c = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null; if (!c || (!sg.finished && !open)) return null;
+  const c = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null; if (!c || (surgeryGoesOn(sg) && !open)) return null;
   const d = parseJsonOr(o.data, {}) || {}; if (sg.arc && !d.fx4c) return null; const was = Number(c.amt) || 0, top = surgeryDiscountTop(c, siteSurgeryEnd(sg, fin0)), on = surgeryGoesOn(sg); if (!on && sg.actual == null) return null;
   const B = await surgeryDiscountBase(db, o, d, sg), x = roundPlanAmount(d.pay, B.base * (Number(c.pct) > 0 ? Number(c.pct) : 5) / 100), amt = top > 0 ? (on ? top : Math.min(top, x)) : x;
   setSurgeryDiscount(sg, amt, { top });
