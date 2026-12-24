@@ -8,15 +8,15 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `appointments/` | 9 | 66.8 KB |
 | `archive/` | 15 | 116.0 KB |
 | `auth/` | 6 | 34.2 KB |
-| `core/` | 17 | 114.4 KB |
-| `finance/` | 66 | 618.1 KB |
+| `core/` | 17 | 114.5 KB |
+| `finance/` | 66 | 621.3 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
 | `plans/` | 22 | 160.4 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 137.8 KB |
-| `surgery/` | 18 | 159.8 KB |
+| `surgery/` | 18 | 160.0 KB |
 
 ## appointments
 
@@ -78,7 +78,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 96 | `backup-import.js` | 13.4 KB | loading a JSON backup into the database, and the row counts of a copy |
 | 134 | `backup-tables-and-files.js` | 2.1 KB | the accounting tables in the backup, and the patient files sent in parts |
 | 135 | `request-handling.js` | 2.4 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
-| 137 | `request-dispatch.js` | 21.5 KB | the login, the access of each role, the payment gate and then the action itself |
+| 137 | `request-dispatch.js` | 21.6 KB | the login, the access of each role, the payment gate and then the action itself |
 | 148 | `request-follow-ups.js` | 4.2 KB | before and after every request: the state it starts from, and the follow-ups of an action that succeeded |
 | 150 | `indexes-and-list-cache.js` | 3.6 KB | indexes for the JSON filters, and the cache of the archive list |
 | 153 | `retired-tables.js` | 3.5 KB | tables of two retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» and «تعامل لابراتوار و پزشک». |
@@ -113,13 +113,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 113 | `unit-placement-and-cover.js` | 16.5 KB | where a recorded unit stands when teeth move between works, and which work a held unit covers |
 | 114 | `work-service-and-price.js` | 7.4 KB | the service row and the price of a work line, also when the catalog changed since it was recorded |
 | 115 | `plan-amount-rounding.js` | 3.0 KB | exact or rounded amounts of a plan: the mark in its terms, one rounding for the whole server, and the check of |
-| 116 | `invoice-plan-discounts.js` | 3.7 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
+| 116 | `invoice-plan-discounts.js` | 4.1 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 118 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 119 | `service-doctor-and-price.js` | 2.4 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 120 | `one-line-per-tooth.js` | 9.1 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 121 | `closed-period-session-warning.js` | 3.7 KB | a session corrected on a day of a closed accounting period: the invoice stays, a warning is written |
 | 122 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
-| 123 | `invoice-save.js` | 35.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
+| 123 | `invoice-save.js` | 35.5 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 124 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 125 | `invoice-list-and-void.js` | 8.6 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 126 | `reimplant-half-tariff.js` | 9.3 KB | after a failed implant every surgery of that tooth is at half tariff |
@@ -127,12 +127,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 128 | `finance-reports.js` | 14.3 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 129 | `payroll.js` | 5.0 KB | payroll: the list of a month, one payslip, saving it |
 | 130 | `excel-sabt-reports.js` | 13.5 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
-| 131 | `accounting-panel-actions.js` | 5.3 KB | the actions of the accounting panel and which role may call each |
-| 132 | `typed-day-works.js` | 3.2 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
+| 131 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
+| 132 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 133 | `automatic-invoice.js` | 63.8 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 142 | `payment-gate.js` | 17.7 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 143 | `hide-money-fields.js` | 4.8 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 144 | `patient-balance.js` | 7.4 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 144 | `patient-balance.js` | 7.7 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 145 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 161 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 162 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -142,7 +142,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 195 | `doctor-tariffs-and-shares.js` | 10.0 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 196 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
 | 198 | `payment-method-change.js` | 6.7 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
-| 199 | `cash-discount-after-surgery.js` | 15.3 KB | the cash discount given after the surgery day: only on the surgery part |
+| 199 | `cash-discount-after-surgery.js` | 16.7 KB | the cash discount given after the surgery day: only on the surgery part |
 | 204 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 207 | `joint-payment.js` | 15.6 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 208 | `debt-now-and-later.js` | 8.8 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
@@ -150,7 +150,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 210 | `payment-edit.js` | 9.7 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 211 | `credit-transfer.js` | 6.9 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 214 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
-| 217 | `doctor-share-rebuild.js` | 7.8 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
+| 217 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
 | 218 | `extraction-invoice-service.js` | 3.3 KB | the accounting service of an extraction, and the names of shared services |
 | 219 | `clinic-income-shares.js` | 4.8 KB | works whose income is the clinic's and whose doctor gets a share apart (pontic, crown, uncovery, healing) |
 | 221 | `other-services-lines.js` | 3.8 KB | «سایر خدمات» typed in the day's surgery sessions: one line per priced row, for the doctor who did it |
@@ -295,9 +295,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 159 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 169 | `surgery-stop-balance.js` | 2.2 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 187 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 191 | `same-day-session-correction.js` | 24.5 KB | the surgery login corrects the last session on the day it was recorded |
-| 192 | `duplicate-session-removal.js` | 6.3 KB | the manager removes the last surgery session when it was recorded twice |
-| 193 | `manager-session-correction.js` | 11.9 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
-| 194 | `session-counts.js` | 7.7 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
+| 191 | `same-day-session-correction.js` | 24.6 KB | the surgery login corrects the last session on the day it was recorded |
+| 192 | `duplicate-session-removal.js` | 6.4 KB | the manager removes the last surgery session when it was recorded twice |
+| 193 | `manager-session-correction.js` | 12.0 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
+| 194 | `session-counts.js` | 7.8 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 220 | `uncovery-share-records.js` | 2.4 KB | the record of who gets the share of each uncovery (table unc_rec) |
 

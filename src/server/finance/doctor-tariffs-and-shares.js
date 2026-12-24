@@ -62,7 +62,7 @@ async function saveShareRules(db, req) { await initDoctorShares(db); if (!(await
 async function reapplySharesToAutoInvoices(db, req) { await initDoctorShares(db); const after = trimToLength(req.after, 80), lim = 25, from = isDay(req.from) ? req.from : tehranDay(), to = isDay(req.to) ? req.to : '';
   const { results } = await db.prepare(`SELECT id, plan, day FROM fin_inv WHERE st='ok' AND by='خودکار' AND day>=? AND (?='' OR day<=?) AND id>? ORDER BY id LIMIT ?`).bind(from, to, to, after, lim).all(); let done = 0, skip = 0;
   const row = id => db.prepare('SELECT st, doc, total, fees FROM fin_inv WHERE id=?').bind(id).first(), amt = (v, k) => v && v.st === 'ok' ? Number(v[k]) || 0 : 0, c = { n: 0, t0: 0, t1: 0, f0: 0, f1: 0 };
-  for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await isCashDayClosed(db, v.day)) { skip++; continue; } const a = await row(v.id); await rebuildAutoInvoice(db, v.plan, v.day, 'خودکار', true); done++;
+  for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await isCashDayClosed(db, v.day)) { skip++; continue; } const a = await row(v.id); await rebuildAutoInvoice(db, v.plan, v.day, 'خودکار', true); await settlePostedDiscount(db, v.plan, 'خودکار', ''); done++;
     const b = await row(v.id); if (a && b && (a.doc !== b.doc || a.st !== b.st)) { c.n++; c.t0 += amt(a, 'total'); c.t1 += amt(b, 'total'); c.f0 += amt(a, 'fees'); c.f1 += amt(b, 'fees'); } } catch (e) { skip++; console.error('m43 apply', e && e.message); } }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   const m = n => Math.round(n).toLocaleString('en-US'), out = { ok: true, done, skip, changed: c.n, next: results.length === lim ? results[results.length - 1].id : '' };

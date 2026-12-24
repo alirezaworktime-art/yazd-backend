@@ -4,8 +4,10 @@
 
 - Cash discount on the surgery part (`m52SurgDisc`) follows the work done. Given before the end of the surgery: the percent of the work done, never more than was given. Given afterwards: counted again when a session is edited, corrected, removed or recorded again, its counts or a re-implant tariff change, the surgery is stopped or continued, or the cost is counted again at the settlement. File, invoices, ledger, balance and debtors agree; doctor shares and forgiven money stay.
 - An invoice of a closed accounting period stays; the difference of the discount is posted today (voucher `cdd`), once. Closed through today, or an invoice made by hand: the person is told.
+- A closed period opened again: when an invoice of the file is built again, saved or voided, the difference posted before counts, so the discount is in the books once; an invoice of a new day takes no second discount.
+- The discount given on the file has one base in the file and the invoices: the surgery services and the «سایر خدمات» of the sessions, also beside the consultant's general discount. A work outside the plan (an examination) on the same invoice is owed whole. A paper file with a new confirmed plan follows the rules too, for its surgery on the site.
 - «امروز جراحی نشد» after a session was corrected while the patient waited for the surgeon: the cost difference and the settlement follow that correction.
-- A discount recorded before keeps its amount until a session of its file changes. Tests: 290 files.
+- A discount recorded before keeps its amount until a session of its file changes. Tests: 292 files.
 
 ## 2.3.2 — 2026-12-24 — three corrections of amounts
 

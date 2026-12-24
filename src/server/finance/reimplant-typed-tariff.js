@@ -33,7 +33,7 @@ async function changeReimplantTariff(db, req, role) {
   if (!u.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   await db.batch([prepareReceptionMoneyEventInsert(db, o.id, by, role, 'مبلغ کاشت مجدد دندان ' + k + ' (جلسه‌ی ' + n + ')', 'از ' + (old ? formatPersianNumber(old) + ' تومان' : 'رایگان') + ' به ' + (nw ? formatPersianNumber(nw) + ' تومان' : 'رایگان') + (dd !== ch ? ' (هزینه‌ی پرونده ' + formatPersianNumber(dd) + ' تومان با تخفیف نقدی)' : '')), ...(cd ? [prepareDiscountRefitEvent(db, o.id, cd, by, role, 'مبلغ کاشت مجدد')] : []), bumpQueueVersion(db)]);
   try { await rebuildAutoInvoice(db, o.id, tehranDay(ses.at), by); } catch (e) { console.error('rcmRedo xl', e && e.message); } /* the automatic invoice of the surgery day, as every correction of a session */
-  const warn = sg.m52d ? await cashDiscountInvoices(db, o.id, by, role) : '';
+  const warn = sg.m52d || await hasPostedDiscount(db, o.id) ? await cashDiscountInvoices(db, o.id, by, role) : '';
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return Object.assign({ ok: true, rp: nw, old, actual: sg.actual, diff: sg.finished ? sg.diff : null, settle }, warn ? { warn } : {});
 }

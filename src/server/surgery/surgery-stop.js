@@ -49,6 +49,6 @@ async function surgStop(db, req) {
   try { if (r && r.ok && req && req.id) await releaseImpressionHold(db, String(req.id)); } catch (e) { console.error('m53a stop', e && e.message); }
   /* an All on X «لانگ» is charged whole: what its placed bases did not bill goes on today's automatic invoice */
   if (r && r.ok) try { const S = ((parseJsonOr((await getRow(db, id)).surg, {}) || {}).sessions || []); if (S.some(x => listSelectedKeys((((x && x.s) || {}).aox || {}).isel).includes('t:long'))) await rebuildAutoInvoice(db, id, tehranDay(), req.by); } catch (e) { console.error('long stop', e && e.message); }
-  if (r && r.ok && cdFit) { const w = await cashDiscountInvoices(db, id, trimToLength(req.by, 60), req._role || ''); if (w) r.warn = w; }
+  if (r && r.ok && (cdFit || await hasPostedDiscount(db, id))) { const w = await cashDiscountInvoices(db, id, trimToLength(req.by, 60), req._role || ''); if (w) r.warn = w; }
   return r;
 }

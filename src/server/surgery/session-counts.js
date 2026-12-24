@@ -48,7 +48,7 @@ async function setSessionCounts(db, req, role) {
   const out = { ok: true, uc: uc1, hl: hl1, d: a, settle };
   try { if (settle === 'pending') { const x = await netOpenRefunds(db, o.id, by, role); if (x && x.used) out.settle = x.settle; } } catch (e) { console.error('counts net', e && e.message); }
   try { if (shut) { const m = await closedDayWarning(db, o.id, day, shut, n, by, role); if (m) out.warn = m; } else await rebuildAutoInvoice(db, o.id, day, by); } catch (e) { console.error('counts invoice', e && e.message); }
-  if (sg.m52d) { const m = await cashDiscountInvoices(db, o.id, by, role); if (m) out.warn = [out.warn, m].filter(Boolean).join(' '); }
+  if (sg.m52d || await hasPostedDiscount(db, o.id)) { const m = await cashDiscountInvoices(db, o.id, by, role); if (m) out.warn = [out.warn, m].filter(Boolean).join(' '); }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   req.note = 'جلسه‌ی ' + n + ': ' + what;
   return out;

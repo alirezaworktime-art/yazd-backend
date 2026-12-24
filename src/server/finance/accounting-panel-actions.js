@@ -19,8 +19,9 @@ async function runFinanceAction(db, req, role) {
     case 'finCatalog': { const r = await getAccountingCatalog(db); if (role !== 'accountant' && role !== 'manager') { r.fees = []; r.emps = []; r.accs = []; r.costs = []; r.users = []; } return r; }
     case 'finCatSave': return saveCatalogEntry(db, req);
     case 'finSuggest': { const r = await suggestInvoice(db, req); if (role === 'manager' && r && r.ok && r.patient) { r.patient.phone = ''; r.patient.nid = ''; } if (role !== 'accountant' && role !== 'manager' && r && Array.isArray(r.lines)) r.lines.forEach(l => { if (l) [l.wku, l.wkf].forEach(A => { if (Array.isArray(A)) A.forEach(u => { delete u.f; delete u.g; (Array.isArray(u.hu) ? u.hu : []).forEach(x => { delete x.f; delete x.g; }); }); /* W18: hu too */ }); }); /* audit2 money W9: the shares only for the accountant / manager (W17: wkf and g too) */ return r; }
-    case 'finInvSave': return saveInvoice(db, req && req.by === 'خودکار' ? Object.assign({}, req, { by: role === 'staff' ? 'منشی' : role === 'consultant' ? 'مشاور' : 'حسابدار' }) : req, role); /* audit2 money W1: only the server itself writes «خودکار» (rebuildAutoInvoice) */
-    case 'finInvVoid': return voidInvoiceWithPayments(db, req);
+    case 'finInvSave': { const r = await saveInvoice(db, req && req.by === 'خودکار' ? Object.assign({}, req, { by: role === 'staff' ? 'منشی' : role === 'consultant' ? 'مشاور' : 'حسابدار' }) : req, role); /* audit2 money W1: only the server itself writes «خودکار» (rebuildAutoInvoice) */
+      if (r && r.ok && req.inv) { const w = await settlePostedDiscount(db, String(req.inv.plan || ''), req.by, role); if (w) r.warn = w; } return r; }
+    case 'finInvVoid': { const v = await db.prepare('SELECT plan FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first(), r = await voidInvoiceWithPayments(db, req); if (r && r.ok && v) { const w = await settlePostedDiscount(db, String(v.plan || ''), req.by, role); if (w) r.warn = w; } return r; }
     case 'finInvList': return listInvoices(db, req, role);
     case 'finMove': return runOncePerSendId(db, req.sendId, () => recordMoneyMovement(db, req), 'finMove');
     case 'finChqo': return req.op === 'new' ? runOncePerSendId(db, req.sendId, () => runIssuedChequeOp(db, req), 'finChqo') : runIssuedChequeOp(db, req);
