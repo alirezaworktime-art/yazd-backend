@@ -8,14 +8,13 @@ const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d
 /* ---- the three changes reception (or the consultant) makes to a confirmed plan —
    recordChosenBrand, recordChosenPlan, changePaymentTerms — never store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's
-   percent or 5, only with 100% cash, rounded like the page), brand tariff x implants, and for another plan the amounts that the consultant's
+   percent or 5, only with 100% cash, rounded like the page: roundPlanAmount), brand tariff x implants, and for another plan the amounts that the consultant's
    confirmation stored (data.q7t). A lower total may not fall under what the patient has paid. Each action writes the total before and after to
    the history, moves the version (data.updatedAt) and keeps «آخرین مبلغ پذیرفته‌شده» (data.ctot, written at data.ctotAt) in step. ---- */
 const PLAN_TOTAL_MISMATCH_ERROR = 'مبلغ طرح با حساب سرور نمی‌خواند؛ صفحه را تازه کنید. اگر باز هم ثبت نشد، مشاور طرح را دوباره تأیید کند.';
 const PAID_ABOVE_TOTAL_ERROR = 'بیمار بیشتر از مبلغ تازه‌ی طرح پرداخته است؛ این تغییر را مشاور در فرم طرح ثبت کند.';
 const PLAN_AMOUNT_MISSING_ERROR = 'مبلغ این طرح در سرور ثبت نشده است؛ مشاور طرح را یک بار دیگر تأیید کند، بعد طرح را انتخاب کنید.';
 const parseWholeNumber = v => Number(toEnglishDigits(String(v == null ? '' : v)).replace(/[^\d]/g, '')) || 0; /* the page's num() */
-const roundDiscountToMillion = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v); /* the page's rnd(): a discount of a million or more is rounded to the million */
 const isBlankValue = v => v === undefined || v === null || String(v).trim() === '';
 const getCashDiscountPercent = pay => pay.disc === undefined || String(pay.disc).trim() === '' ? 5 : Math.min(100, parseWholeNumber(pay.disc)); /* the page's discPct() */
 /* the page's discOn() from the stored plan: a discount percent and 100% cash (a typed cash amount that covers the total, or cs / cp = 100) */
@@ -36,12 +35,12 @@ function getSurgeryPartAmount(d, g, rq) {
   if (Number.isFinite(ps) && Number.isFinite(pp) && ps >= 0 && pp >= 0 && ps + pp > 0) return Math.min(g, Math.round(g * ps / (ps + pp)));
   return g;
 }
-/* the amounts g that give t after the cash discount (the discount is rounded, so two neighbours can fit) */
-function findAmountsBeforeDiscount(t, pct) {
+/* the amounts g that give t after the cash discount of the terms pay (the discount is rounded, so two neighbours can fit) */
+function findAmountsBeforeDiscount(t, pct, pay) {
   if (!(pct > 0)) return [t]; if (pct >= 100) return [];
   const g0 = t / (1 - pct / 100), k0 = Math.round((g0 - t) / 1e6), out = [];
-  for (let k = Math.max(1, k0 - 2); k <= k0 + 2; k++) { const g = t + k * 1e6; if (g - roundDiscountToMillion(g * pct / 100) === t) out.push(g); }
-  for (let g = Math.round(g0) - 2; g <= Math.round(g0) + 2; g++) if (g - roundDiscountToMillion(g * pct / 100) === t && !out.includes(g)) out.push(g);
+  for (let k = Math.max(1, k0 - 2); k <= k0 + 2; k++) { const g = t + k * 1e6; if (g - roundPlanAmount(pay, g * pct / 100) === t) out.push(g); }
+  for (let g = Math.round(g0) - 2; g <= Math.round(g0) + 2; g++) if (g - roundPlanAmount(pay, g * pct / 100) === t && !out.includes(g)) out.push(g);
   return out;
 }
 /* implants of one stored plan that are priced with the plan's brand (implant row + overdenture bases, counted like the page); sp = selected
@@ -56,20 +55,31 @@ function summarizeImplantUnits(S) {
   n += arr(((S && S.ovd) || {}).sel).reduce((a, k) => a + parseWholeNumber(String(k).split(':')[1]), 0);
   return { n, sp: Object.keys(sp).length, bp: x.bp || {} };
 }
+/* a general discount v in toman, split by the surgery part S and the prosthesis part P before it (the page's calcPlanTotals) */
+const splitFixedDiscount = (S, P, v) => { const d = Math.min(S + P, v), dS = S + P > 0 ? Math.round(d * S / (S + P)) : 0; return { dS, dP: Math.min(P, d - dS) }; };
+/* the parts before that discount which leave s and p after it (rounded, so neighbours can fit) */
+function findPartsBeforeFixedDiscount(s, p, v) {
+  if (!(s + p > 0)) return []; const G = s + p + v, S0 = Math.round(s * G / (s + p)), w = Math.min(20, Math.ceil(G / (s + p)) + 1), out = [];
+  for (let S = Math.max(0, S0 - w); S <= Math.min(G, S0 + w); S++) { const x = splitFixedDiscount(S, G - S, v); if (S - x.dS === s && G - S - x.dP === p) out.push({ S, P: G - S }); }
+  return out;
+}
 /* the totals the page can reach when brand b replaces «برند بعداً» (priced with the cheapest brand) on a plan of total t0:
    t0 + implants x (tariff of b - cheapest tariff), under the plan's own «تخفیف کلی» percent and cash discount. A brand the stored plan has no
-   tariff for (plans older than that brand) is priced like the page does: today's tariff of the settings, Root 21,000,000 when that is empty */
+   tariff for (plans older than that brand) is priced like the page does: today's tariff of the settings, Root 21,000,000 when that is empty.
+   A general discount in toman is split by the parts, so the tariff of b moves the split and with it the cash discount: followed for a plan counted to the
+   toman; in the others the rounding of the cash discount to the million covers it */
 function listPossibleBrandTotals(d, t0, b, fb, hd) {
   const I = summarizeImplantUnits(d.s), bp = k => parseWholeNumber(I.bp[k] !== undefined ? I.bp[k] : ((fb && fb[k]) || (k === 'rt' ? 21000000 : 0))), lo = Math.min(...IMPLANT_BRAND_CODES.map(bp)), pay = d.pay || {}, pct = getCashDiscountPercent(pay), on = isCashDiscountActive(d, t0);
-  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, list = [];
+  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, ga = gv && !gp && on && isExactPlan(pay) ? Math.round(gv) : 0, list = [];
   /* cl15 #9: the discount is of the surgery part only — the stored parts give the surgery part after its discount (S) and the prosthesis part (P) */
   const pS = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.P) >= 0 && Number(d.parts.S) + Number(d.parts.P) > 0 ? Number(d.parts.S) : t0, pP = Math.max(0, t0 - pS);
   const H = Math.min(pS, getPlanHealingAmount(d, null, hd)); /* td4: the ticked healing is in the surgery part undiscounted */
-  for (const s0 of (on ? findAmountsBeforeDiscount(pS - H, pct).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
-    const dl = Math.max(0, I.n - k) * (bp(b) - lo), s1 = s0 + dl - Math.round(dl * gp / 100), g1 = s1 + pP, t1 = g1 - roundDiscountToMillion(Math.max(0, s1 - H) * pct / 100);
-    list.push(on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - roundDiscountToMillion(Math.max(0, s1 - H) * pct / 100)) ? t1 : g1);
+  for (const s0 of (on ? findAmountsBeforeDiscount(pS - H, pct, pay).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
+    const dl = Math.max(0, I.n - k) * (bp(b) - lo), before = ga ? findPartsBeforeFixedDiscount(s0 - H, pP, ga) : [];
+    const parts = before.length ? before.map(x => { const S = x.S + dl, c = splitFixedDiscount(S, x.P, ga); return [S - c.dS + H, x.P - c.dP]; }) : [[s0 + dl - Math.round(dl * gp / 100), pP]];
+    for (const [s1, p1] of parts) { const cut = roundPlanAmount(pay, Math.max(0, s1 - H) * pct / 100); list.push(s1 + p1 - (on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - cut) ? cut : 0)); }
   }
-  return { list, slack: gp ? 2 : 0 };
+  return { list, slack: gp ? 2 : on && isExactPlan(pay) ? 1 : 0 }; /* exact amounts: two neighbours before the discount can end a toman apart */
 }
 /* the amount of plan no. i + 1 with brand b that the consultant's confirmation stored (data.q7t); 0 = not stored */
 function getStoredPlanAmount(d, i, b) { const q = Array.isArray(d.q7t) ? d.q7t[i] : null; return q && q.t && Number(q.t[b]) > 0 ? Number(q.t[b]) : 0; }
@@ -84,7 +94,7 @@ function cleanPlanAmountSheet(q, d) {
 /* the page's cash discount of a total g with the terms pay (changePaymentTerms «نقدی کامل», and recordChosenPlan while the file is in that mode): g less the rounded discount */
 /* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
 /* td4 (owner, 2026-12-21): H = the ticked healing in that surgery part (getPlanHealingAmount): a deposit, never discounted */
-const applyCashDiscount = (pay, g, S, H) => g - roundDiscountToMillion(Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
+const applyCashDiscount = (pay, g, S, H) => g - roundPlanAmount(pay, Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
 /* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
 /* hd: the settings healing tariff (getHealingTariff(db, null)), used when the plan has none, as getHealingTariff and the page */
 const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = ownHealingPrice(v); return planHealingForType(v, !!(v.h && v.h.iOnly), a !== null ? a : Number(hd) || 0); } catch (e) { return 0; } };

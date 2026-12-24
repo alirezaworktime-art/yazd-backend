@@ -40,6 +40,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
   if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; }
+  else { const o = await getRow(db, id); if (sentRounded(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
@@ -63,12 +64,13 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (moved) ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved);
     /* the cash discount is rounded over the whole amount, so with earlier sessions corrected since (corrected; an edit of this session after it keeps the
        mark in the picture), what they moved is not exact without this session: the page's amount of the sessions left is taken when it is within that
-       rounding (the figure here holds four discounts, each rounded by up to 500,000) and the page counts with the prices and cash terms the sessions were recorded with: its amount of all of them (all) is the recorded one (a
+       rounding (the figure here holds four discounts, each rounded by up to 500,000; in a file counted to the toman the same limit, for a general discount
+       whose share of the prosthesis is capped at the planned crowns) and the page counts with the prices and cash terms the sessions were recorded with: its amount of all of them (all) is the recorded one (a
        toman for the rounding of the general discount) and the plan's total has not changed since before this session. Else the figure here stays */
     corrected = corrected || J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions));
-    if (D && corrected && req.seen && req.actual != null && !surgSeenErr(req.seen, cs)) { const o = await getRow(db, id), x = Number(req.actual), T = Number(o && o.total) || 0;
+    if (D && corrected && req.seen && req.actual != null && !surgSeenErr(req.seen, cs)) { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, x = Number(req.actual), T = Number(o && o.total) || 0;
       const sameTerms = req.all != null && Math.abs(Number(req.all) - Number(cs.actual)) <= 1 && [cs, bs || {}].every(s => Number(s.planned) === T);
-      if (sameTerms && Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 2e6 && isCashDiscountActive(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
+      if (sameTerms && Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 2e6 && isCashDiscountActive(d, T)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
     if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
@@ -113,7 +115,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   if (B2 && corrected) B2.corrected = 1;
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
-  const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, pm: req.pm, cnt: req.cnt, hp: req.hp, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1, [CORRECTED_SESSION_MARK]: oldSes };
+  const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, pm: req.pm, cnt: req.cnt, exact: req.exact, hp: req.hp, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1, [CORRECTED_SESSION_MARK]: oldSes };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
   if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SERVER_AMOUNTS_MARK]: { est: as.est ? 1 : 0 } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     /* audit2 money W4: the session put back keeps its own save time (surgSave stamps a new one) — its key is part of every work id of the session
