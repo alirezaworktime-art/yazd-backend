@@ -100,6 +100,8 @@ function sessionCountsGuard(d, sg, req, old) { const ses = req && req.session; i
   const typed = isTypedCount, L = req.seen && Array.isArray(req.seen.s) ? req.seen.s : [], refused = { ok: false, error: canPageRecount(req) ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   if ((typed(ses.ucn) && parseSessionCount(ses.ucn) === null) || (Number(ses.hlr) && parseSessionCount(ses.hl) === null)) return { ok: false, error: COUNT_RANGE_ERROR };
   if (!req.cnt && !((sg && sg.sessions) || []).every((x, i) => pricedWithoutCounts(x, L[i]))) return refused;
+  /* a page that rounds the cash discount, for a file counted to the toman: refused, or counted again by a page that can (rc) */
+  if (sentRounded(d, Number(sg && sg.planned) || 0, req)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   if (typed(ses.ucn) && !(Number(ses.ucv) && (!old || (usesClinicIncomeRules(old) && Number(old.ucv))))) return refused;
   if (healingByCount(d)) return !Number(ses.hlr) && uncoveryUnits(ses.s) > 0 ? refused : null;
   if (Number(ses.hlr)) { if (parseSessionCount(ses.hl) > 0) return refused; delete ses.hlr; }

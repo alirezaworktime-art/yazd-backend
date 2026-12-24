@@ -68,11 +68,11 @@ const UNPAID_APPROVAL_ROLES = { staff: 1, consultant: 1, manager: 1 };
 async function getStepPaymentShortfall(db, o, step, full) {
   /* option 3 (isPartialCashOption): before surgery / discharge only the agreed % (getRequiredCashPercent, default 70) is asked for, plus an open surgery cost difference at discharge */
   try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) {
-    /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded to 100,000 like the page */
+    /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
     const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), pt = d.parts && typeof d.parts === 'object' ? d.parts : null;
     const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
     const S = pt && pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : T;
-    const need = Math.min(T, Math.round(S * getRequiredCashPercent(d) / 100 / 1e5) * 1e5), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, S) : null;
+    const need = Math.min(T, roundPlanAmount(d.pay, S * getRequiredCashPercent(d) / 100, 1e5)), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, S) : null;
     return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) : need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0))) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */

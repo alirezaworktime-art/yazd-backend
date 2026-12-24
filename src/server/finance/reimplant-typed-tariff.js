@@ -20,6 +20,7 @@ async function changeReimplantTariff(db, req, role) {
   if (old === nw) return { ok: true, same: 1, rp: nw };
   if (!Number.isFinite(Number(sg.actual))) return { ok: false, error: 'هزینه‌ی ثبت‌شده‌ی جراحی این بیمار نامعتبر است؛ با مدیر هماهنگ کنید.' };
   if (o.queue === 'surgery') return { ok: false, error: 'این بیمار الان در کارتابل جراحی است؛ مبلغ کاشت مجدد را بعد از ثبت جلسه عوض کنید.' };
+  if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
   const ch = nw - old, dd = Number(req.delta); /* the change of the surgery-day cost, computed by the page like the surgery day (5% cash discount included) */
   if (!Number.isInteger(dd) || Math.sign(dd) !== Math.sign(ch) || Math.abs(dd) > Math.abs(ch) || Math.abs(dd) * 2 < Math.abs(ch)) return { ok: false, error: 'تغییر هزینه‌ی جراحی درست حساب نشد؛ صفحه را دوباره باز کنید. چیزی ثبت نشد.' };
   const by = trimToLength(req.by, 60) || ((req._user && req._user.name) || '');

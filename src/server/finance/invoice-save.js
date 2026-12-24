@@ -38,7 +38,7 @@ async function saveInvoice(db, req, role) {
         const sb = c.lines.filter(l => l.cat === 's' && !isHealingDepositLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0), base = Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0)));
         if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>?").bind(x.plan, String(x.id || '')).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
-          let cum = roundDiscountToMillion((ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);
+          let cum = roundPlanAmount(P.pay, (ob + base) * P.pct / 100); if (P.cap !== null) cum = Math.min(cum, P.cap);
           const room = Math.max(0, c.total - parseNonNegativeAmount(x.discC) - parseNonNegativeAmount(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
           x.cd = { a, b: base, p: P.pct }; if (a > 0) { x.discC = parseNonNegativeAmount(x.discC) + a; x.note = (x.note ? x.note + ' · ' : '') + 'تخفیف نقدی ' + P.pct + '٪: ' + a; } } } } } } } catch (e) { console.error('td2 cd finInvSave', e && e.message); }
   /* M5 / M7 */
