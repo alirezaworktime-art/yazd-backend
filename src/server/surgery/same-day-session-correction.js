@@ -55,24 +55,23 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false;
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (J(cs[k]) !== J(as[k]) || (k === 'm52d' && J(cs.waived) !== J(as.waived)) /* the discount is part of waived: the two stay together */)) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
-  let moved = 0, corrected = !!B.corrected; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
+  let moved = 0, corrected = Number(B.corrected) || 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
     for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
     /* corrections made before fixd was kept: the rest of what the amount moved since this save is theirs, unless this session was corrected so too or the settlement counted it again */
     { const c = sessionMarks(cs.sessions), a = sessionMarks(as.sessions), un = i => c[i] !== a[i] && !(cs.fixd || {})[i + 1], sum = x => Object.values(x || {}).reduce((t, v) => t + (Number(v) || 0), 0);
       if (!un(n - 1) && ns.sessions.some((x, i) => un(i)) && J(cs.fx4ac) === J(as.fx4ac)) moved += (Number(cs.actual) || 0) - (Number(as.actual) || 0) - sum(cs.fixd) + sum(as.fixd); }
     if (Object.keys(fd).length) ns.fixd = fd;
     if (moved) ns.actual = Math.max(0, (Number(ns.actual) || 0) + moved);
-    /* the cash discount is rounded over the whole amount, so with earlier sessions corrected since (corrected; an edit of this session after it keeps the
-       mark in the picture), what they moved is not exact without this session: the page's amount of the sessions left is taken when it is within that
-       rounding (the figure here holds four discounts, each rounded by up to 500,000; in a file counted to the toman the same limit, for a general discount
-       whose share of the prosthesis is capped at the planned crowns) and the page counts with the prices and cash terms the sessions were recorded with: its amount of all of them (all) is the recorded one (a
-       toman for the rounding of the general discount) and the plan's total has not changed since before this session. Else the figure here stays */
-    corrected = corrected || J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions));
-    if (D && corrected && req.seen && req.actual != null && !surgSeenErr(req.seen, cs)) { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, x = Number(req.actual), T = Number(o && o.total) || 0;
-      const sameTerms = req.all != null && Math.abs(Number(req.all) - Number(cs.actual)) <= 1 && [cs, bs || {}].every(s => Number(s.planned) === T);
-      if (sameTerms && Number.isInteger(x) && x >= 0 && Math.abs(x - ns.actual) <= 2e6 && isCashDiscountActive(d, T)) { ns.actual = x; moved = x - (Number(bs && bs.actual) || 0); } }
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
-    if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
+    const had = new Set(((bs && bs.fixl) || []).map(J)), since = (cs.fixl || []).filter(f => f.n !== n && !had.has(J(f)));
+    if (ns.prs !== undefined) ns.prs = Math.max(0, since.reduce((t, f) => t + (Number(f.p) || 0), Number(ns.prs) || 0));
+    /* an earlier session corrected, or the cost counted again at a settlement, since this save (corrected: how many times; an edit of this session after it keeps the
+       number in the picture): what that moved is not exact without this session (amountOfSessionsLeft) */
+    const recount = J(cs.fx4ac) === J(as.fx4ac) || !cs.fx4ac ? 0 : Math.abs((Number(cs.fx4ac.to) || 0) - (Number(cs.fx4ac.from) || 0));
+    if (recount || J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions))) corrected += Math.max(1, since.length);
+    if (D && corrected) { const o = await getRow(db, id), r = amountOfSessionsLeft(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, cs, [cs.planned, (bs || {}).planned], { actual: Number(ns.actual) || 0, prs: ns.prs }, corrected, recount, req);
+      if (r.error) return { ok: false, error: r.error }; ns.actual = r.actual; if (r.prs !== undefined) ns.prs = r.prs; moved = r.actual - (Number(bs && bs.actual) || 0); }
+    if (ns.prs !== undefined) ns.prs = Math.min(ns.actual, ns.prs);
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
   const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
@@ -112,7 +111,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   if (D) await restoreReimplantBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
   if (D) return finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdA(cs) !== cdA(ns));
   const B2 = await snapshotPatientRecords(db, id); /* the patient without this session, with what others did since: the new «before» */
-  if (B2 && corrected) B2.corrected = 1;
+  if (B2 && corrected) B2.corrected = corrected;
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, pm: req.pm, cnt: req.cnt, exact: req.exact, hp: req.hp, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1, [CORRECTED_SESSION_MARK]: oldSes };

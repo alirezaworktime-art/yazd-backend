@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 66 | 612.3 KB |
+| `finance/` | 66 | 612.5 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
-| `plans/` | 22 | 160.0 KB |
+| `plans/` | 22 | 160.5 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 137.8 KB |
-| `surgery/` | 18 | 152.9 KB |
+| `surgery/` | 18 | 156.3 KB |
 
 ## appointments
 
@@ -141,8 +141,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 179 | `settings-payee-sync.js` | 4.2 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
 | 195 | `doctor-tariffs-and-shares.js` | 10.0 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 196 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
-| 198 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
-| 199 | `cash-discount-after-surgery.js` | 10.4 KB | the cash discount given after the surgery day: only on the surgery part |
+| 198 | `payment-method-change.js` | 6.7 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
+| 199 | `cash-discount-after-surgery.js` | 10.7 KB | the cash discount given after the surgery day: only on the surgery part |
 | 204 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 207 | `joint-payment.js` | 15.6 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 208 | `debt-now-and-later.js` | 8.8 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
@@ -230,7 +230,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 93 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 94 | `confirm-plan.js` | 12.0 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
 | 158 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
-| 168 | `brand-chosen-later.js` | 20.8 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
+| 168 | `brand-chosen-later.js` | 21.4 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 173 | `plan-chosen-at-reception.js` | 6.3 KB | reception records which of the consultant's plans the patient chose |
 | 174 | `send-without-settlement.js` | 2.0 KB | surgery without the financial settlement, allowed with the manager's approval and a written note |
 | 197 | `general-dentist-task.js` | 1.8 KB | the reception task «gen»: the patient also needs a general dentist |
@@ -295,8 +295,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 159 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 169 | `surgery-stop-balance.js` | 2.2 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 187 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 191 | `same-day-session-correction.js` | 23.9 KB | the surgery login corrects the last session on the day it was recorded |
-| 192 | `duplicate-session-removal.js` | 2.5 KB | the manager removes the last surgery session when it was recorded twice |
+| 191 | `same-day-session-correction.js` | 23.5 KB | the surgery login corrects the last session on the day it was recorded |
+| 192 | `duplicate-session-removal.js` | 6.3 KB | the manager removes the last surgery session when it was recorded twice |
 | 193 | `manager-session-correction.js` | 11.1 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 194 | `session-counts.js` | 7.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 220 | `uncovery-share-records.js` | 2.4 KB | the record of who gets the share of each uncovery (table unc_rec) |
