@@ -40,6 +40,7 @@ async function voidInvoice(db, req) {
         go = !(A && A.st === 'void' && !((A.m1a ? parseJsonOr(A.m1a, null) : null) || {}).xv && !/ — باطل: کارهای روز حذف شد$/.test(String(A.note || ''))); }
       if (go) { const q = `SELECT id, net, lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by='خودکار' ORDER BY no`, b = (await db.prepare(q).bind(o.plan, o.day).all()).results;
         await rebuildAutoInvoice(db, String(o.plan), o.day, req.by, false, src || (px ? { lines: px.lines } : null));
+        for (const oth of listCorrectedOtherServiceSessions(o)) await rebuildAutoInvoice(db, String(o.plan), o.day, req.by, false, null, false, { oth }); /* «سایر خدمات» corrected while this form held them: back at the amount of the session */
         const c = (await db.prepare(q).bind(o.plan, o.day).all()).results, a = c[c.length - 1];
         /* the answer names the automatic invoice only when it really changed; amounts are its net «قابل پرداخت» (as the invoice list) */
         if (a && JSON.stringify(c.map(v => [v.id, v.lines])) !== JSON.stringify(b.map(v => [v.id, v.lines]))) { auto = a.id; now = Number(a.net) || 0; was = b.reduce((s, v) => s + (Number(v.net) || 0), 0); } }

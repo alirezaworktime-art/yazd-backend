@@ -223,6 +223,7 @@
     "finance/clinic-income-shares.js",
     "surgery/uncovery-share-records.js",
     "finance/other-services-lines.js",
+    "finance/other-services-in-manual-invoice.js",
     "finance/share-rial-to-toman.js",
     "plans/all-on-x-brand.js"
   ]

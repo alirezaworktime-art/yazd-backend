@@ -8,6 +8,7 @@
 - Cartables: the mark «مغایرت» is sent for every patient with such a cheque, not the first 80 (read together, kept per queue version).
 - Laboratory: an order moved to an account that has no price for its work keeps its amount, with a warning (before, the amount became zero).
 - - Reports: paper files count in the performance report (for their doctor, on the day of the treatment) and as planned implants in planned / used and the approval report; a new plan confirmed on the file later counts once, on its own day.
+- - Accounting: «سایر خدمات» of a session corrected while they are on the accountant's own invoice: the invoice stays, it carries a lasting warning with the old and the new amount, and the answer of the correction names it. The new amount typed on that invoice is saved as typed.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 

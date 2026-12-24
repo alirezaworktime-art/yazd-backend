@@ -315,6 +315,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         if (!HWT.includes(t)) HWT.push(t); }); }
     MW = MWf(); if (MW.length) human.forEach(v => (WKW[v.id] = WKW[v.id] || []).push(...MW)); /* audit2 money W7: a work without a service row, on every form of the day too */
     /* audit2 money W1: the lasting warnings of the persons' forms of the day (only written when they change) */
+    human.forEach(v => { const T = listOtherServiceWarnings(v); if (T.length) (WKW[v.id] = WKW[v.id] || []).push(...T); }); /* «سایر خدمات» corrected in the session since the form was saved */
     { const ops = human.map(v => { const t = WKW[v.id] && WKW[v.id].length ? JSON.stringify(WKW[v.id]) : null; return (v.wkw || null) === t ? null : db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, v.id); }).filter(Boolean); if (ops.length) await db.batch(ops); }
     /* audit2 money R2: the automatic invoice as recorded before a person's form first reduced it, and which forms did (by); xv: rebuildAutoInvoice voided it */
     const m1a = (xv) => { if (!auto) return null; const m = (auto.m1a ? parseJsonOr(auto.m1a, null) : null) || { by: [], lines: parseJsonOr(auto.lines, []) || [], discC: Number(auto.discC) || 0, discD: Number(auto.discD) || 0, parts: Number(auto.parts) || 0, note: auto.note || '', pfile: auto.pfile || '', cd: auto.cd || null };
