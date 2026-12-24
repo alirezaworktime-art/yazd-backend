@@ -51,5 +51,5 @@ async function recordUncoveredTeeth(db, id, teeth, by) {
   pr.unc = pr.unc || {}; T.forEach(k => { pr.unc[k] = { at: now, by: trimToLength(doer, 60) }; }); /* the page's «uncovered» mark (the latest life) */
   pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: now, by: trimToLength(by, 60), note: 'آنکاوری — دندان ' + T.join('، ') }]).slice(-80);
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bumpQueueVersion(db)]);
-  try { await rebuildAutoInvoice(db, o.id, td, by); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* td4 #8: the uncovering doctor's share, on this day */
+  try { await rebuildAutoInvoice(db, o.id, td, by); await settlePostedDiscount(db, o.id, by, ''); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* td4 #8: the uncovering doctor's share, on this day */
 }

@@ -22,7 +22,7 @@ async function rebuildAllAutoInvoices(db, req, role) {
       const CK = await clinicIncomeKeys(db, id), cdOff = !!(auto && getInvoiceCashDiscount(auto) > 0 && !(await getPlanCashDiscountTerms(db, id))) /* the discount was taken off since */, cdMiss = !!(auto && !auto.cd && (parseJsonOr(auto.lines, []) || []).some(l => l && l.cat === 's' && !isHealingDepositLine(l, CK) && Number(l.amt) > 0) && await getPlanCashDiscountTerms(db, id));
       if (auto && key(parseJsonOr(auto.lines, [])) === want && !cdMiss && !cdOff) { out.same++; continue; }
       out.change++; if (!run) continue;
-      try { await rebuildAutoInvoice(db, id, day, by, false, null, true); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
+      try { await rebuildAutoInvoice(db, id, day, by, false, null, true); await settlePostedDiscount(db, id, by, ''); out.done++; } catch (e) { out.failed++; console.error('td1 reshare', e && e.message); } } }
   if (run && out.done) try { await db.batch([kvSet(db, 'td1reshare', JSON.stringify({ at: nowIso(), by, done: out.done, human: out.human }))]); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   return out;
 }

@@ -59,9 +59,10 @@ async function correctPastSession(db, req, role) {
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnglishDigits(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
   { const p = prs0 === undefined ? 0 : sg.prs - prs0; if (actual !== was || p) surgFixMoved(sg, n, actual - was, now, p); }
+  const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, role)] : []),
+  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(cd ? [prepareDiscountRefitEvent(db, o.id, cd, by, role, 'اصلاح جلسه‌ی ' + n)] : []), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, role)] : []),
     prepareFinanceEventInsert(db, o.id, 'surgFix', 'جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' (' + by + ') اصلاح شد', [moved ? 'انبار: ' + moved + ' قلم جابه‌جا شد' : 'انبار بدون تغییر', was !== actual ? 'هزینه‌ی جراحی از ' + was + ' به ' + actual + ' تومان' : ''].filter(Boolean).join(' · '), by, role), bumpQueueVersion(db));
   const day = tehranDay(old.at), shut = await readBooksBeforeCorrection(db, o.id, day, getSurgerySessionKey(old)); /* a closed day before the correction */
   await db.batch(ops);
@@ -69,6 +70,7 @@ async function correctPastSession(db, req, role) {
   try { if (settle === 'pending') { const x = await netOpenRefunds(db, o.id, by, MG ? 'manager' : role); if (x && x.used) { out.settle = x.settle; out.fx7net = x.used; } } } catch (e) { console.error('m43b net', e && e.message); }
   try { out.warn = await warnOtherServicesInManualInvoices(db, o.id, old, neu, by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
   try { if (shut) { const w = await postBooksAfterCorrection(db, o.id, shut, n, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); } else await rebuildAutoInvoice(db, o.id, day, by, false, null, false, { oth: getSurgerySessionKey(old) }); } catch (e) { console.error('m43b xl', e && e.message); }
+  if (sg.m52d || await hasPostedDiscount(db, o.id)) { const w = await cashDiscountInvoices(db, o.id, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   if (!out.warn) delete out.warn; req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;

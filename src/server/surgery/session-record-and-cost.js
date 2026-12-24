@@ -25,7 +25,7 @@ async function storeSurgerySession(db, req) {
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: DUPLICATE_SESSION_ERROR }; }
   sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ci: 1 }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
-  const cdBack = unfitSurgeryDiscount(sg);
+  const cd0 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0; unfitSurgeryDiscount(sg);
   const amt = v => { const n = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = trimToLength(req.brand, 4);
   if (!Number.isFinite(sg.actual) || !Number.isFinite(sg.planned)) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' };
@@ -53,9 +53,14 @@ async function storeSurgerySession(db, req) {
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — splitRemovedAndKeptImplants looks only at the sessions after it */
   if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
+  /* the cash discount of the surgery part follows the work done; a session put back as it was brings its own amounts back */
+  if (req[SERVER_AMOUNTS_MARK]) for (const k of ['m52d', 'waived']) { if (!(k in req[SERVER_AMOUNTS_MARK])) continue; const v = req[SERVER_AMOUNTS_MARK][k]; if (v === undefined) delete sg[k]; else sg[k] = v; }
+  else if (req.finish || req[CORRECTED_SESSION_MARK]) await refitSurgeryDiscount(db, o, sg, fin0); /* a new session of a surgery not finished: at its end */
+  const cd1 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0;
   const fgCut = req[SURGERY_BEFORE_EDIT] ? await fitForgivenToCost(db, o, req[SURGERY_BEFORE_EDIT], sg) : 0; if (fgCut) settle = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0) ? 'pending' : (Number(sg.diff) ? 'done' : '');
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
   const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, trimToLength(req.by || ses.by, 60), req._role || '')] : []), bumpQueueVersion(db)];
+  if (cd0 !== cd1 && !req[CORRECTED_SESSION_MARK] && !req[SERVER_AMOUNTS_MARK]) ops.push(prepareDiscountRefitEvent(db, o.id, { was: cd0, amt: cd1 }, trimToLength(req.by || ses.by, 60), req._role || '', req.finish ? 'پایان جراحی' : 'ادامه‌ی جراحی')); /* an edit writes its own (editSameDaySession) */
   // stock: every implant placed takes one fixture (and its cover / healing) out of the store
   let used = 0;
   for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {
@@ -100,7 +105,7 @@ async function storeSurgerySession(db, req) {
   ops.push(...await uncoverOps(db, o, ses, mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
   if (heal.length && !cov.length && !(prW && prW.stage === 'fail') /* a stopped prosthesis has no impression yet */) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
   await db.batch(ops);
-  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: cdBack ? 1 : 0 } };
+  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: sg.m52d ? 1 : 0 } };
 }
 
 /* ---------- m45a (owner, 2026-11-17): surgery day — (1) the session keeps the suture kind (ses.sut: no / abs / non); (2) a «سرجیکال گاید» row of

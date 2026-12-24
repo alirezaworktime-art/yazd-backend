@@ -12,6 +12,10 @@ const isCorrectionInvoice = v => !!(v && v.cr);
 /* what counts of an invoice for a figure read from its whole state (f): of a correction invoice, after less before */
 const signedInvoiceFigure = (v, f) => { if (!isCorrectionInvoice(v)) return f(v); const c = parseJsonOr(v.cr, {}) || {}; return f(Object.assign({}, v, c.now, { cr: null })) - f(Object.assign({}, v, c.was, { cr: null })); };
 
+/* the discount given on the file (surg.m52d) is not in the count of a closed day (countClosedDayInvoice): a state of the books holds it as it was posted. s with the amount a of it, taken of b */
+const withCashDiscount = (s, cd) => { const a = Number((cd || {}).a) || 0; return cd ? Object.assign({}, s, { discC: s.discC + a, net: s.net - a, cd: JSON.stringify(cd) }) : s; };
+const isDiscountOfFile = async (db, plan) => { const P = await getPlanCashDiscountTerms(db, plan); return !P || P.cap !== null; };
+
 /* the last difference posted for a day → {day, n, was, now} or null; the day's automatic invoice as recorded */
 const readLastDifference = async (db, plan, day) => parseJsonOr(((await db.prepare("SELECT cr FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NOT NULL AND json_extract(cr,'$.day')=? ORDER BY no DESC LIMIT 1").bind(plan, day).first()) || {}).cr, null);
 const readRecordedDayInvoice = (db, plan, day) => db.prepare("SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by='خودکار' AND cr IS NULL ORDER BY no").bind(plan, day).first();
@@ -23,7 +27,8 @@ const prepareBookedStateSave = (db, plan, day, base) => db.prepare("INSERT OR RE
 async function findBookedState(db, plan, day, fresh) {
   const cr = await readLastDifference(db, plan, day); if (cr && cr.now) return cr.now;
   const told = await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title LIKE '%' || ? AND instr(detail, ?)>0 LIMIT 1").bind(plan, UNPOSTED_CORRECTION_TITLE, '(' + formatJalaliDateOrText(day) + ')').first();
-  return told ? readInvoiceState(await readRecordedDayInvoice(db, plan, day) || {}) : fresh; }
+  const v = await readRecordedDayInvoice(db, plan, day) || {};
+  return told ? readInvoiceState(v) : await isDiscountOfFile(db, plan) ? withCashDiscount(fresh, parseJsonOr(v.cd, null)) : fresh; }
 
 /* the row beside a closed day, first made from the invoice recorded there; counted again from the works of now → its state (null: it cannot be counted) */
 async function countClosedDayInvoice(db, plan, day, oth) {
@@ -55,14 +60,18 @@ function listInvoiceDifferenceRows(was, now) {
 async function postCorrectionDifference(db, plan, B, now, n, by, role) {
   const day = B.day, was = await readBookedState(db, plan, day), out = { t: now.total - B.was.total, f: {}, warn: '' }; if (!was) return null;
   const addShares = (f, s, k) => { s.lines.forEach(l => { const d = String(l.sp || l.payee || ''); if (d) f[d] = (f[d] || 0) + k * (Number(l.fee) || 0); }); return f; }; addShares(addShares(out.f, now, 1), B.was, -1);
-  const earlier = INVOICE_STATE_FIELDS.some(k => B.was[k] !== was[k]) || listInvoiceDifferenceRows(was.lines, B.was.lines).length > 0; /* earlier corrections of this day the books do not hold yet */
-  const D = Object.fromEntries(INVOICE_STATE_FIELDS.map(k => [k, now[k] - was[k]])), rows = listInvoiceDifferenceRows(was.lines, now.lines);
-  if (!rows.length && INVOICE_STATE_FIELDS.every(k => !D[k])) return out;
+  const ofFile = await isDiscountOfFile(db, plan), cd0 = ofFile ? parseJsonOr(was.cd, null) : null, before = withCashDiscount(B.was, cd0); now = withCashDiscount(now, cd0);
+  const earlier = INVOICE_STATE_FIELDS.some(k => before[k] !== was[k]) || listInvoiceDifferenceRows(was.lines, B.was.lines).length > 0; /* earlier corrections of this day the books do not hold yet */
+  const rows = listInvoiceDifferenceRows(was.lines, now.lines); if (!rows.length && INVOICE_STATE_FIELDS.every(k => now[k] === was[k])) return out;
+  /* the discount of the corrected work: what the books lack of it with these rows, on this day never below 0 nor above its amount; the rest is a voucher (cashDiscountInvoices) */
+  if (ofFile) { const x = await countUnbookedDiscount(db, plan, rows), a0 = Number((cd0 || {}).a) || 0, a = Math.min(Math.max(0, a0 + x.rest), Math.max(a0, now.net + a0)), b = surgeryDiscountLines(rows, await clinicIncomeKeys(db, plan));
+    if (cd0 || a) now = withCashDiscount(withCashDiscount(now, cd0 ? { a: -a0 } : null), { a, b: (Number((cd0 || {}).b) || 0) + b, p: x.P ? x.P.pct : (cd0 || {}).p, f: 1 }); }
+  const D = Object.fromEntries(INVOICE_STATE_FIELDS.map(k => [k, now[k] - was[k]]));
   const o = await getRow(db, plan), pname = (o && o.name) || '', party = partyOfPlan(plan), set = await readAccountingSettings(db), id = uuid(), today = tehranDay(), A = new Map();
   [[now, 1], [was, -1]].forEach(([s, k]) => listInvoiceVoucherLines(s, party, pname).forEach(l => { const key = l.acc + '|' + (l.party || ''), a = A.get(key) || Object.assign({}, l, { b: 0 }); a.b += k * ((l.dr || 0) - (l.cr || 0)); A.set(key, a); }));
   const L = [...A.values()].filter(a => a.b).map(a => ({ acc: a.acc, party: a.party, pname: a.pname, dr: a.b > 0 ? a.b : 0, cr: a.b < 0 ? -a.b : 0, note: 'تفاوت اصلاح جلسه' })), title = 'اصلاح جلسه‌ی ' + n + ' روز ' + formatJalaliDateOrText(day) + ' (دوره‌ی بسته)';
   const doc = L.length ? buildVoucherStatements(db, { day: today, desc: 'صورتحساب ' + pname + ' — ' + title, src: 'inv', ref: id, by: 'خودکار', lines: L }, set) : { id: '', ops: [] }; if (doc.error) { console.error('correction difference', plan, day, doc.error); return null; }
-  const c = [now, was].map(s => parseJsonOr(s.cd, null) || {}), cd = c[0].a || c[1].a || c[0].b || c[1].b ? JSON.stringify({ a: (Number(c[0].a) || 0) - (Number(c[1].a) || 0), b: (Number(c[0].b) || 0) - (Number(c[1].b) || 0), p: c[0].p || c[1].p }) : null;
+  const c = [now, was].map(s => parseJsonOr(s.cd, null) || {}), cd = c[0].a || c[1].a || c[0].b || c[1].b ? JSON.stringify({ a: (Number(c[0].a) || 0) - (Number(c[1].a) || 0), b: (Number(c[0].b) || 0) - (Number(c[1].b) || 0), p: c[0].p || c[1].p, ...(c[0].f || c[1].f ? { f: 1 } : {}) }) : null;
   const g = [now, was].map(s => getInvoiceGlobalDiscount(Object.assign({ by: 'خودکار' }, s)) || 0), gd = [now, was].some(s => s.gdT !== null && s.gdT !== '') ? g[0] - g[1] : null, h = (parseJsonOr(o && o.data, {}) || {}).h || {}, f = addShares(addShares({}, now, 1), was, -1);
   const N = {}; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; }); const F = Object.keys(f).filter(k => N[k] && Math.round(f[k])), money = x => formatPersianNumber(Math.abs(x)) + ' تومان ' + (x > 0 ? 'بیشتر' : 'کمتر');
   const say = fig => 'این جلسه (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است: صورتحساب و دفتر آن روز عوض نشد و تفاوت این اصلاح' + (earlier ? '، همراه اصلاح‌های قبلی این روز که در حسابداری نیامده بود،' : '') + ' با تاریخ امروز ثبت شد' + (D.net ? ': ' + money(D.net) : '') + '.' + (F.length ? ' سهم پزشک هم با تاریخ امروز اصلاح شد: ' + F.map(k => N[k] + (fig ? ' ' + money(Math.round(f[k])) : '')).join('، ') + '.' : '');
@@ -88,7 +97,7 @@ async function bringDifferencesIntoDay(db, plan, day) {
   if (!plan || String(plan).startsWith('x:') || !isDay(day)) return false; await initInvoiceLinkColumns(db);
   const held = () => db.prepare("SELECT id FROM fin_inv WHERE id=? OR (plan=? AND st='ok' AND cr IS NOT NULL AND json_extract(cr,'$.day')=?) LIMIT 1").bind(bookedStateId(plan, day), plan, day).first();
   if (!await held() || await isDayInClosedPeriod(db, day)) return false;
-  await rebuildAutoInvoice(db, plan, day, 'خودکار'); return !await held(); }
+  await rebuildAutoInvoice(db, plan, day, 'خودکار'); await settlePostedDiscount(db, plan, 'خودکار', ''); return !await held(); }
 /* finInvSave of a person, for the day of the form and the day the invoice is on now */
 async function savePersonInvoice(db, req, role) {
   const x = (req && req.inv) || {}, o = x.id ? await db.prepare('SELECT plan, day FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null; let built = false;

@@ -40,7 +40,7 @@ await part('D2', async () => { const id = await file('تخفیف دو جلسه')
   const L0 = await ledger(id), r = await disc(id, 'on'), V = invs(id), a = V.map(v => (v.cd || {}).a || 0), want = r.amt;
   ok(V.length === 2 && a.every(x => x > 0) && a[0] + a[1] === want && await ledger(id) === L0 - want, 'D2 two surgery days: each invoice has its part, together never more than the discount', { a, amt: r.amt, want });
   await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: V[0].day } }); const r2 = await disc(id, 'off'), a2 = invs(id).map(v => (v.cd || {}).a || 0);
-  ok(a2[0] === a[0] && a2[1] === 0 && r2.warn && events(id).some(e => /با صورتحساب یکی نیست/.test(e.title)), 'D2 the first day is closed: its invoice stays, the other follows, the person is warned and an event is written', { a, a2, r2 });
+  ok(a2[0] === a[0] && a2[1] === 0 && r2.warn && events(id).some(e => /در دوره‌ی بسته/.test(e.title)) && await ledger(id) === L0, 'D2 the first day is closed: its invoice stays, the other follows, the rest is posted today, the person is told and an event is written', { a, a2, r2 });
   await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: '' } }); });
 await part('D3', async () => { const id = await file('تخفیف و توقف'); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 20 * M, finish: false, teeth: ['UR6'] }));
   const L0 = await ledger(id), r = await disc(id, 'on'), cap = () => Number((JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg).m52d || {}).amt) || 0, sum = () => invs(id).reduce((t, v) => t + ((v.cd || {}).a || 0), 0);
