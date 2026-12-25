@@ -1,7 +1,9 @@
 // refund-then-bounced-cheque.test.mjs (server): the patient paid with a cheque above the cost, got the 5,000,000 above it back, and then the cheque bounced:
 // 5,000,000 more was given back than was received. What the file and the badge call owed now is what the payment gate asks for (the surgery part and those
 // 5,000,000), only the prosthesis part itself waits, and paying that amount leaves nothing owed now. After the surgery (all in cash) and before it (option 3).
-// Fails on the code where the 5,000,000 were shown with the prosthesis part, «not owed now»: the gate asked for 35,000,000 and the file for 30,000,000.
+// Nothing given back: a service outside the plan that is not paid is not of the surgery part, also when all that was paid is of a paper course.
+// Fails on the code where the 5,000,000 were shown with the prosthesis part, «not owed now»: the gate asked for 35,000,000 and the file for 30,000,000,
+// and on the code where the service outside the plan was named as the surgery part.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 600) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -23,5 +25,11 @@ try {
     await pay(id, 35 * M); const b = await see(id), r2 = await h.call('staff', 'discharge', { id, by: 'منشی' }); ok(b.now === 0 && b.rest === 21 && b.later === 21 && r2.ok, '35,000,000 paid: nothing is owed now and the patient is discharged', [b, r2]) }
   { const { id, bounce } = await file('بیمار پیش از جراحی', 'option3'); await bounce(); const r = await h.call('consultant', 'toSurgery', { id }), a0 = asked(r); await h.must('consultant', 'toSurgery', { id, payAck: 'آزمون ارجاع' }); const a = await see(id);
     ok(a0 === 26 && a.now === 26 && a.badge === 26 && a.rest === 56 && a.later === 30, 'option 3, the day of the surgery: 70% of the surgery part and the 5,000,000, as the gate asks', [r, a]) }
+  { const doc = 'دکتر نمونه', day = new Date(Date.parse(h.today()) - 200 * 864e5).toISOString().slice(0, 10), id = (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name: 'بیمار کاغذی', phone: '09131112233', nid: '', age: '40', city: 'یزد', doc, pfile: '', disc: {}, settled: false, rem: '', open: false, lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day, doc, teeth: ['LR6'], n: 1, price: 10 * M, imp: { LR6: { b: 'Root', d: '4', l: '10' } } }], pays: [{ id: 'p' + uuid().slice(0, 12), amount: 10 * M, day, meth: 'cash', note: '' }] } })).id;
+    await h.travel(1); await h.confirm(id, 'بیمار کاغذی', 'book'); terms(id, TERMS.cash); await h.call('consultant', 'fx4Allow', { id, step: 'surg', reason: 'آزمون ارجاع بدون پرداخت', sendId: uuid() }); await h.must('staff', 'toSurgery', { id, payAck: 'آزمون ارجاع' }); const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); await h.must('surgery', 'surgSave', Object.assign(q, { pm: 1, dupOk: 1, finish: true, actual: ALL, planned: ALL, prs: P }));
+    // the paper course ended with its prosthesis; the new course waits for its delivery
+    await h.must('surgery', 'prosMap', { id, map: { LR6: 'a', UR6: 'a' }, note: '', by: 'پزشک' }); await h.must('surgery', 'prosSet', { id, stage: 'deliv', by: 'پزشک', note: 'آزمون' });
+    const a = await see(id), svc = h.sql("select id from fin_svc where cat='o' limit 1")[0].id, payee = h.sql("select id from fin_payee where kind='doctor' limit 1")[0].id; await h.travel(1); await h.must('accountant', 'finInvSave', { by: 'حسابدار', inv: { day: h.today(), plan: id, lines: [{ svc, payee, qty: 1, price: 3 * M }], fr: [], discC: 0, discD: 0, parts: 0, pays: [], note: '' }, sendId: uuid() }); await h.travel(1); const b = await see(id);
+    ok(a.now === 30 && a.later === 21 && b.rest === 54 && b.now === 30 && b.badge === 30 && b.later === 24, 'a paper course paid, the new plan and a service outside it not: 30,000,000 of the surgery now, 24,000,000 waits', [a, b]) }
 } catch (e) { console.log('ERR', e.stack); bad++; }
 await h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
