@@ -17,7 +17,7 @@ const recv = (b, d, n, price) => inv('invRecv', { r: { day: h.today(), lines: [{
 const totals = async ids => { const sum = r => r.rows.filter(x => ids.includes(x.item)).reduce((a, x) => a + (x.val || 0), 0); let close = 0, fine = true;
   for (const id of ids) { const v = await rep('value', { f: { item: id } }); close += v.total.close; fine = fine && v.ok; } return [sum(await rep('stock')), sum(await rep('asof')), close, fine] };
 try {
-  await h.must('manager', 'settings', { settings: { catalog: ['JD', 'JK', 'JN', 'JQ', 'JV'].map(b => ({ b, sys: '', g: 'ko', d: ['4', '4.5', '5'], l: ['8', '10'], h: [] })) } });
+  await h.must('manager', 'settings', { settings: { catalog: ['JD', 'JK', 'JN', 'JQ', 'JV', 'JW'].map(b => ({ b, sys: '', g: 'ko', d: ['4', '4.5', '5'], l: ['8', '10'], h: [] })) } });
   // ---- the cost table has a cost for the old brand
   { await recv('JD', '4', 5, 10000000); await recv('JDold', '4', 3, ''); const lst = idOf('JD', '4'), old = idOf('JDold', '4');
     await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JDold', cost: 8000000 }] });
@@ -79,5 +79,22 @@ try {
     ok(J(i) === J({ qty: 5, cq: 2, avg: null, val: 0 }), '9.1 5 units, 2 of them consigned, no average', i);
     await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JV', cost: 10000000 }, { k: 'fix:JVold', cost: 7000000 }] }); const t2 = await totals([lst, old]);
     ok(J(t2) === J([30000000, 30000000, 30000000, true]), '9.2 a cost typed afterwards values the 3 own units, nothing for the consigned ones or the old item', t2); }
+  // ---- the old item holds only consigned units, the listed item has units without a price: they stay without a price, not at an average of zero
+  { const A = (await inv('invSup', { s: { name: 'شرکت ب' } })).id; await recv('JW', '4', 5, ''); await recv('JWold', '4', 1, 7000000); const lst = idOf('JW', '4'), old = idOf('JWold', '4'); await inv('invMove', { type: 'out', item: old, n: 1, sendId: uuid() });
+    await inv('inv3', { op: 'cin', item: old, sup: A, n: 2, price: 9000000, sendId: uuid() }); await inv('invCat', { op: 'map', item: old, b: 'JW', sys: '', d: '4', l: '8' });
+    ok(J(item(lst)) === J([7, null, 0, 1]), '10.1 5 own units without a price and 2 consigned: no average', item(lst));
+    await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JW', cost: 10000000 }] }); const t1 = await totals([lst, old]);
+    ok(J(t1) === J([50000000, 50000000, 50000000, true]), '10.2 a cost typed afterwards values the 5 own units', t1);
+    await recv('JW', '4', 5, 10000000); ok(J(item(lst)) === J([12, 10000000, 100000000, 1]), '10.3 5 more at 10,000,000: 10 own units, 100,000,000', item(lst)); }
+  // ---- the old item is short of units that never had a price (it also holds consigned units): the shortage leaves it with the cost the reports hold it at, and is counted once
+  { const A = (await inv('invSup', { s: { name: 'شرکت ج' } })).id; await recv('JW', '4.5', 5, 10000000); await recv('JXold', '4.5', 1, ''); const lst = idOf('JW', '4.5'), old = idOf('JXold', '4.5'); await inv('invMove', { type: 'out', item: old, n: 2, sendId: uuid() });
+    await inv('inv3', { op: 'cin', item: old, sup: A, n: 3, price: 9000000, sendId: uuid() }); await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JXold', cost: 8000000 }] });
+    const t0 = await totals([lst, old]); ok(J(t0) === J([42000000, 42000000, 42000000, true]), '11.0 before: 5 at 10,000,000, one short at the cost table 8,000,000', t0);
+    await inv('invCat', { op: 'map', item: old, b: 'JW', sys: '', d: '4.5', l: '8' }); const t1 = await totals([lst, old]), a = (await rep('asof')).rows.filter(x => x.item === old);
+    ok(J(item(lst)) === J([7, 10000000, 40000000, 1]) && J(t1) === J([40000000, 40000000, 40000000, true]) && !a.some(x => x.val), '11.1 4 own units at 10,000,000 in every report, nothing on the old item', [item(lst), t1, a]); }
+  // ---- the listed item is short of units that never had a price: the units that come over cover them at their own cost
+  { await recv('JW', '5', 1, ''); const lst = idOf('JW', '5'); await inv('invMove', { type: 'out', item: lst, n: 3, sendId: uuid() }); await recv('JYold', '5', 3, 12000000); const old = idOf('JYold', '5');
+    await inv('invCat', { op: 'map', item: old, b: 'JW', sys: '', d: '5', l: '8' }); const t1 = await totals([lst, old]);
+    ok(J(item(lst)) === J([1, 12000000, 12000000, 1]) && J(t1) === J([12000000, 12000000, 12000000, true]), '12.1 one unit left at the 12,000,000 paid for it, in every report', [item(lst), t1]); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

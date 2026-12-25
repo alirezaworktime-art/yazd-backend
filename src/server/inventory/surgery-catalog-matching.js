@@ -20,21 +20,22 @@ async function runInventoryCatalogOp(db, req, role) {
     const mv = (item, delta, qty, val, nt) => db.prepare('INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,val,day) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), item, delta, qty, 'adj', at, by, trimToLength(nt, 300), '', '', val, day);
     outS.delete(it.id);
     if (!tg) { await db.batch([db.prepare('UPDATE inv_items SET k=?, b=?, sys=?, d=?, l=?, upd=?, act=1 WHERE id=?').bind(c.k, c.b, c.sys, c.d, c.l, at, it.id), mv(it.id, 0, Number(it.qty) || 0, 0, note), saveOut(), bumpInventoryVersion(db)]); return { ok: true, id: it.id }; }
-    /* units the old item received without a price come over at the cost the reports hold them at (the cost table; without one the average of the listed item, as a receipt without a price does,
+    /* units the old item holds, or is short of, without a price come over at the cost the reports hold them at (the cost table; without one the average of the listed item, as a receipt without a price does,
        or the listed item's cost in the table when it has no average either — valued first in a row of their own); the old item keeps that cost for its unpriced rows, so what leaves it and
        what it received cancel in every report, whatever the cost table says later. When nothing gives them a cost they move as units without a price (rows without a value; consigned
        units, which never have one, in a row of their own), and the listed item stays without an average. */
     const FC = await loadDefaultItemCosts(db), q = Number(it.qty) || 0, cq = Number(it.cq) || 0, o = q - cq, lq = Number(tg.qty) || 0, L = lq - (Number(tg.cq) || 0), costT = getDefaultItemCost(FC, tg);
-    const bare = it.avg == null && o > 0, listed = bare ? getDefaultItemCost(FC, it) : 0, est = bare ? listed || Number(tg.avg) || costT : 0, none = bare && !est;
+    const bare = it.avg == null && o !== 0, listed = bare ? getDefaultItemCost(FC, it) : 0, est = bare ? listed || Number(tg.avg) || costT : 0, none = bare && !est;
     const v = bare ? Math.round(o * est) : Number(it.val) || 0, tq = lq + q, tcq = (Number(tg.cq) || 0) + cq, own = L + o, more = [], first = [];
-    /* units the listed item itself holds without a price get the value the reports hold them at (its cost in the table; without one the cost of the units that come over, in a row of their
-       own, as a priced receipt does), so they keep it when the item gets an average */
+    /* units the listed item itself holds, or is short of, without a price get the value the reports hold them at (its cost in the table; for units on the shelf without one the cost of the units
+       that come over, in a row of their own, as a priced receipt does), so they keep it when the item gets an average. When no own units come over there is no such cost: they stay without a price */
     let la = tg.avg == null ? null : Number(tg.avg), lv = Number(tg.val) || 0;
-    if (la === null && L > 0 && (costT || v > 0)) { la = costT || v / o; lv = Math.round(L * la); if (!costT) first.push(mv(tg.id, 0, lq, lv, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')); }
+    const over = !o ? 0 : v / o > 0 ? v / o : Number(it.avg) || 0; /* what a unit that comes over costs */
+    if (la === null && L !== 0 && (costT || (L > 0 && over))) { la = costT || over; lv = Math.round(L * la); if (!costT) first.push(mv(tg.id, 0, lq, lv, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')); }
     /* one of the two is short and the other is not: the units cover the shortage as a receipt does. The short units were consumed at the cost of the units that cover them, the item is
        worth units × that cost and a row of its own holds the difference to what the books carried the shortage at. Otherwise the values add up and the average is value / units. */
-    const known = la !== null ? la : (it.avg == null ? null : Number(it.avg)), cross = (L < 0 && o > 0) || (o < 0 && L > 0);
-    const avg = L < 0 && o > 0 ? (v > 0 ? v / o : known) : o < 0 && L > 0 ? known : own > 0 && !(none && la === null) ? (lv + v) / own : known;
+    const known = la !== null ? la : L > 0 ? null : it.avg != null ? Number(it.avg) : est || null, cross = (L < 0 && o > 0) || (o < 0 && L > 0);
+    const avg = L < 0 && o > 0 ? over || known : o < 0 && L > 0 ? known : own > 0 && (la !== null || (L <= 0 && !none)) ? (lv + v) / own : known;
     const tv = cross && avg !== null ? Math.round(own * avg) : lv + v, cover = tv - lv - v;
     const rows = (item, sign, after, nt) => none ? (cq ? [mv(item, sign * o, after - sign * cq, null, nt), mv(item, sign * cq, after, 0, nt)] : [mv(item, sign * q, after, null, nt)]) : [mv(item, sign * q, after, sign * v, nt)];
     /* consigned units keep their supplier and price; an item has one of each, so a merge that would change those of consigned units or of an open debt on the listed item (also one recorded without a price or supplier) is refused */
