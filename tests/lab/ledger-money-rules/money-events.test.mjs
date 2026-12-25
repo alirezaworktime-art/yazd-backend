@@ -1,10 +1,10 @@
-// lab supervision «نظارت»: every money operation of the lab office leaves an event with the person, the account and the amount before and after — a ledger
-// row changed, a manual row added or deleted, the invoice sheet of a row saved or voided, an invoice issued, changed, a row returned from it, the invoice
+// lab supervision «نظارت»: every money operation of the lab office leaves an event with the person, the account and the amount before and after — the ledger
+// row of an order made or priced again from the list, an edit of the order that changed its amount, a ledger row changed, a manual row added or deleted, the invoice sheet of a row saved or voided, an invoice issued, changed, a row returned from it, the invoice
 // cancelled, a payment recorded or deleted, an order returned with a cost and the return undone. An operation that changes nothing leaves none. Invented names only.
 import { h, ok, finish, as, M5, account, order, send, rows, uuid, workType } from '../../harness/lab-ledger-setup.mjs';
 try {
   const w1 = await workType('کار یک'), A = await account('مرکز الف', [{ w: w1, p: 1000000, b: 200000 }]);
-  const evs = () => h.sql(`select act, detail, uname, acctName, lab, no from lab_ev order by at, rowid`), money = ['mrow', 'mrowAdd', 'mrowDel', 'fac', 'facDel', 'facRow', 'facSet', 'pay', 'payDel', 'ret', 'retUndo'];
+  const evs = () => h.sql(`select act, detail, uname, acctName, lab, no from lab_ev order by at, rowid`), money = ['mrowNew', 'mrow', 'mrowAdd', 'mrowDel', 'fac', 'facDel', 'facRow', 'facSet', 'pay', 'payDel', 'ret', 'retUndo'];
   let seen = 0; const next = () => { const E = evs().filter(e => money.includes(e.act)), out = E.slice(seen); seen = E.length; return out; };
   const S = (op, b = {}) => as('sup', 'lab5', Object.assign({ op }, b)), has = (e, ...words) => !!e && words.every(w => e.detail.includes(w));
   const lid = await order(A, 'مرکز الف', ['UR5', 'UR4', 'UR3'], w1); await M5('inv', { lid }); const row = () => rows(lid).find(x => !x.kind); next();
@@ -38,6 +38,16 @@ try {
   await S('invSet', { id: m2.id, void: 1 }); e = next(); ok(e.length === 1 && e[0].act === 'mrowDel' && has(e[0], '۵۰۰٬۰۰۰'), 'a row voided from its sheet: event with its amount', e);
   await send(lid); next(); await S('ret', { lid, cost: 750000, payer: 'acct', note: 'شکست', sendId: uuid() }); e = next(); ok(e.length === 1 && e[0].act === 'ret' && has(e[0], 'هزینه ۷۵۰٬۰۰۰', 'مرکز الف', 'شکست') && e[0].lab === lid, 'an order returned with a cost: event with 750,000 and who pays', e);
   await S('retUndo', { lid }); e = next(); ok(e.length === 1 && e[0].act === 'retUndo' && has(e[0], 'باطل شد', '۷۵۰٬۰۰۰'), 'the return undone: event with the voided cost', e);
+  // the ledger row of an order: made, priced again from the list after a typed debit, and changed by an edit of the order's teeth
+  const lid2 = await order(A, 'مرکز الف', ['UR5', 'UR4', 'UR3'], w1); next(); await S('inv', { lid: lid2 }); e = next();
+  ok(e.length === 1 && e[0].act === 'mrowNew' && has(e[0], 'ساخته شد', '۳٬۲۰۰٬۰۰۰') && e[0].uname === 'سرپرست آزمایشی' && e[0].acctName === 'مرکز الف' && e[0].lab === lid2, 'the ledger row of an order made: event with 3,200,000, the person and the account', e);
+  await S('inv', { lid: lid2 }); e = next(); ok(e.length === 0, 'asking for the row again when it is there leaves no event', e);
+  await S('mset', { id: rows(lid2)[0].id, sum: 2500000 }); next(); await S('inv', { lid: lid2, force: 1 }); e = next();
+  ok(e.length === 1 && e[0].act === 'mrow' && has(e[0], 'از لیست قیمت دوباره حساب شد', 'مبلغ ۲٬۵۰۰٬۰۰۰ ← ۳٬۲۰۰٬۰۰۰'), 'priced again from the list over a typed debit: event with 2,500,000 → 3,200,000', e);
+  await S('inv', { lid: lid2, force: 1 }); e = next(); ok(e.length === 0, 'priced again with the same result leaves no event', e);
+  const edits = () => evs().filter(x => x.act === 'edit' && x.lab === lid2); await S('edit', { lid: lid2, x: { teeth: ['UR5', 'UR4', 'UR3', 'UR2'], pon: [] } });
+  ok(edits().length === 1 && edits()[0].detail.includes('مبلغ ردیف سفارش در «دفتر معین»: ۳٬۲۰۰٬۰۰۰ ← ۴٬۲۰۰٬۰۰۰'), 'an edit that adds a tooth: its event carries the amount 3,200,000 → 4,200,000', edits());
+  await S('edit', { lid: lid2, x: { note: 'یادداشت آزمون' } }); ok(edits().length === 2 && !edits()[1].detail.includes('مبلغ'), 'an edit that changes no amount names none', edits().map(x => x.detail));
   // the supervisor reads them in «نظارت», by kind too
   const L = await S('ev', { act: 'pay' }); ok(L.ok && L.items.length === 2 && L.items.every(x => x.act === 'pay' && x.uname === 'سرپرست آزمایشی'), '«نظارت» lists the two payments with the person', L.items && L.items.length);
   const R = await as('recep', 'lab5', { op: 'ev' }); ok(R.ok === false, 'lab reception still does not read «نظارت»', R.ok);

@@ -13,7 +13,7 @@ try {
   const c = await b.newContext({ viewport: { width: 1500, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200)));
   await p.goto(h.url); await W(800);
   // names
-  const acts = ['mrow', 'mrowAdd', 'mrowDel', 'fac', 'facSet', 'facRow', 'facDel', 'pay', 'payDel', 'ret', 'retUndo'];
+  const acts = ['mrowNew', 'mrow', 'mrowAdd', 'mrowDel', 'fac', 'facSet', 'facRow', 'facDel', 'pay', 'payDel', 'ret', 'retUndo'];
   const noName = await p.evaluate(A => A.filter(a => !LAB_EVENT_LABELS[a] || LAB_EVENT_LABELS[a] === a), acts); ok(noName.length === 0, 'every money event has a Persian name in «نظارت»', noName);
   const ops = ['mset', 'madd', 'mdel', 'invSet', 'facMake', 'facSt', 'facUnrow', 'facDel', 'pay', 'pay6', 'payDel', 'ret', 'retUndo'];
   const plain = await p.evaluate(O => O.filter(o => auditActionLabel({ action: 'lab5', info: JSON.stringify({ op: o }) }) === ACTION_LABELS.lab5), ops); ok(plain.length === 0, 'the change log names every money work of the lab office', plain);
