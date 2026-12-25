@@ -35,6 +35,7 @@ async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, 
   let warn = '', oth = '';
   try { oth = await warnOtherServicesInManualInvoices(db, id, oldSes, null, by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
   try { if (shut) warn = await postBooksAfterCorrection(db, id, shut, n, by, role); else await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  try { warn = [warn, await dropLostUncoveryShares(db, id, by, role)].filter(Boolean).join(' '); } catch (e) { console.error('uncovery shares of a removed session', e && e.message); }
   if (cdFit || await hasPostedDiscount(db, id)) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
   warn = [oth, warn, forgivenCutText(unforgiven, role)].filter(Boolean).join(' ');
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }

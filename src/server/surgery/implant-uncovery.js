@@ -85,6 +85,24 @@ async function writeClosedHealings(db, o, sg, pr, T, { day, at, doer, by, hand, 
 async function heldHealingShareWarning(db, plan, day) { await initInvoiceLinkColumns(db);
   const N = (await db.prepare("SELECT no, wkw FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' AND wkw IS NOT NULL ORDER BY no").bind(plan, day).all()).results.filter(v => String(v.wkw).includes(UNCOVERY_DAY_SHARE_SERVICE)).map(v => v.no);
   return N.length ? 'صورتحساب ' + formatJalaliDateOrText(day) + ' (شماره‌ی ' + N.join('، ') + ') را حسابدار دستی ثبت کرده و سهم پزشک در آن خودکار عوض نمی‌شود؛ با حسابدار هماهنگ کنید.' : ''; }
+/* after a surgery session was corrected or removed: the share records whose implant is not recorded any more, or failed in its own session, go with their share. A tooth
+   placed by another session before its healing was closed keeps its record, on that implant. Returns what the user must know ('' = nothing) */
+async function dropLostUncoveryShares(db, id, by, role) {
+  const o = await getRow(db, id); if (!o) return ''; const L = listImplantLives(parseJsonOr(o.surg, null) || {}), R = await loadPlanUncoverRecords(db, o.id);
+  const failed = x => { const m = (x.ses.imp || {})[x.k] || {}; return m.rs === 'fail' && !Number(m.rep); }, of = r => L.find(x => x.k === r.tooth && x.life === r.life);
+  const lost = R.filter(r => { const x = of(r); return !x || failed(x); }); if (!lost.length) return '';
+  const pr = parseJsonOr(o.pros, null), ops = [], gone = [], had = new Set(R.filter(r => !lost.includes(r)).map(r => r.tooth + '|' + r.life));
+  for (const r of lost) { const x = of(r) ? null : L.filter(z => z.k === r.tooth && z.life <= String(r.at || '') && !failed(z) && !had.has(z.k + '|' + z.life)).sort((a, b) => a.life < b.life ? -1 : 1).pop();
+    if (x) { had.add(x.k + '|' + x.life); ops.push(db.prepare('UPDATE unc_rec SET life=? WHERE plan=? AND tooth=? AND life=?').bind(x.life, o.id, r.tooth, r.life)); continue; }
+    gone.push(r); ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND life=?').bind(o.id, r.tooth, r.life)); }
+  const T = [...new Set(gone.map(r => r.tooth))].filter(k => !had.has(k + '|' + (findImplantLifeAt(L, k, nowIso()) || {}).life)), days = [...new Set(lost.map(r => r.day))], W = [];
+  if (pr && T.length) { T.forEach(k => { if (pr.unc) delete pr.unc[k]; }); pr.log = (pr.log || []).concat([{ k: pr.stage || 'heal', at: nowIso(), by: trimToLength(by, 60), note: 'بستن هیلینگ برداشته شد (اصلاح جلسه‌ی جراحی) — دندان ' + T.join('، ') }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); }
+  if (gone.length) ops.push(prepareFinanceEventInsert(db, o.id, 'surgFix', 'سهم بستن هیلینگ با اصلاح جلسه‌ی جراحی برداشته شد', gone.map(r => 'دندان ' + r.tooth + ' · ' + formatJalaliDateOrText(r.day) + ' · ' + (r.by || '')).join('؛ '), by, role));
+  await db.batch([...ops, bumpQueueVersion(db)]);
+  for (const day of days) { if (await isDayInClosedPeriod(db, day)) { if (gone.some(r => r.day === day)) W.push('سهم بستن هیلینگ ' + formatJalaliDateOrText(day) + ' در دوره‌ی بسته‌ی حسابداری است و عوض نشد؛ با حسابدار هماهنگ کنید.'); continue; }
+    await rebuildAutoInvoice(db, o.id, day, by); W.push(await heldHealingShareWarning(db, o.id, day)); }
+  await settlePostedDiscount(db, o.id, by, ''); return W.filter(Boolean).join(' ');
+}
 /* uncFix {id, day, teeth, was, uncX, doc, docAll, by, sendId} (owner, 2026-12-25: «دستی کم و زیاد شود»): the bases whose healing was closed on a day, set in the patient file at any
    time — a marked base is recorded (due, or confirmed by hand in uncX), an unmarked one goes back to waiting with its share. was = the teeth the page showed for the day.
    doc = the doctor of the teeth added now; the teeth recorded before keep their own doctor, unless docAll says they are his too.
