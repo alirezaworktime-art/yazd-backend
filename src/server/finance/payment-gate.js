@@ -71,7 +71,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
   try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
     const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), C = calculatePartCosts(o, b), S = C.S0 || T;
-    const need = Math.min(T, roundPlanAmount(d.pay, S * getRequiredCashPercent(d) / 100, 1e5)), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, C.S) : null;
+    const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = step === 'dis' && b.agreedNow !== undefined ? receivedForSurgeryPart(o, b) : b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, C.S) : null;
     return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, C.S) - S) : need + Math.max(0, C.S - C.S0)) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */
@@ -87,7 +87,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
   const C = calculatePartCosts(og, b), done = step === 'dis' ? surgeryDoneCost(og, C.S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
   const agreed = full ? null : getSurgeryCashAgreed(d, S, T, b), cap = agreed === null ? S : agreed; /* nine1: 70% or more agreed in cash and received is enough; the cheque of the rest may still be missing */
   const need = step === 'dis' ? (done !== null ? (agreed === null ? done : Math.min(done, cap) + Math.max(0, Math.min(done, C.S) - S)) : Math.min(C.S, cap) + Math.max(0, C.S - S)) : Math.min(cap, T || cap);
-  const s = Math.max(0, need - got);
+  const s = Math.max(0, need - (step === 'dis' && agreed !== null && b.agreedNow !== undefined ? receivedForSurgeryPart(og, b) : got));
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return 0; }
   return s;
