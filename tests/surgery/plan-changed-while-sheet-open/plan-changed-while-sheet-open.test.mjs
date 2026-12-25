@@ -5,20 +5,20 @@
 // Run: WORKER=<bundle> node plan-changed-while-sheet-open.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 700))); if (!c) bad++; };
-const h = await start(), OLD = REC.queueAdd[0].req.id, D = 2000000, AGAIN = /^جلسه‌های قبلی این بیمار در این فاصله اصلاح شده است/;
+const h = await start(), OLD = REC.queueAdd[0].req.id, D = P => Math.round(P.parts.S * 5 / 100) /* the cash discount, to the toman */, AGAIN = /^جلسه‌های قبلی این بیمار در این فاصله اصلاح شده است/;
 const row = id => { const p = h.sql(`select total, settle, queue, data, surg from plans where id='${id}'`)[0], d = JSON.parse(p.data); return { T: Number(p.total), settle: p.settle || '', queue: p.queue, v: d.updatedAt, parts: d.parts, sg: JSON.parse(p.surg || '{}') }; };
 const marks = id => (row(id).sg.sessions || []).map(x => (x.savedAt || '') + '|' + ((x.edited || {}).at || ''));
 const pre = async nm => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id);
   let r = await h.call('staff', 'toSurgery', { id, payAck: 'آزمون آزمون' }); if (!r.ok) { await h.call('staff', 'q9Allow', { id, reason: 'آزمون', sendId: uuid() }); r = await h.must('staff', 'toSurgery', { id, payAck: 'آزمون آزمون' }); } return id; };
-const session = (id, x) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date().toISOString(); return Object.assign(q, { sendId: uuid(), finish: true, pm: 1, cnt: 1, exact: 1, rc: 1, seen: { s: [], v: row(id).v } }, x); };
+const session = (id, x) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date().toISOString(); return Object.assign(q, { sendId: uuid(), finish: true, pm: 1, cnt: 1, exact: 2, rc: 1, seen: { s: [], v: row(id).v } }, x); };
 /* the amounts as a page sends them for the surgery done as planned, with the plan it holds */
 const amounts = (P, cq) => ({ actual: P.T, planned: P.T, prs: P.parts.P, cq });
-const cash = id => { const P = row(id); return h.must('staff', 'm50PayMode', { id, mode: 'cash', total: P.T - D, parts: { S: P.parts.S - D, P: P.parts.P }, by: 'منشی' }); };
+const cash = id => { const P = row(id); return h.must('staff', 'm50PayMode', { id, mode: 'cash', total: P.T - D(P), parts: { S: P.parts.S, P: P.parts.P }, by: 'منشی' }); };
 const back = (id, P) => h.must('staff', 'm50PayMode', { id, mode: 'plan', total: P.T, parts: P.parts, by: 'منشی' });
 try {
   await h.call('accountant', 'finSync', {});
   { const id = await pre('بیمار نقدی کامل'), P0 = row(id), stale = session(id, amounts(P0, 0)); await cash(id); const P1 = row(id);
-    ok(P1.T === P0.T - D && P1.v !== P0.v, 'full cash given while the surgery sheet is open: a lower plan total, a new version of the plan', { P0, P1 });
+    ok(P1.T === P0.T - D(P0) && P1.v !== P0.v, 'full cash given while the surgery sheet is open: a lower plan total, a new version of the plan', { P0, P1 });
     const r = await h.call('surgery', 'surgSave', stale), z = row(id);
     ok(!r.ok && AGAIN.test(r.error || '') && !(z.sg.sessions || []).length && z.queue === 'surgery', 'a new session counted with the plan before: the page is told to count again, nothing is recorded', { r, n: (z.sg.sessions || []).length });
     const r2 = await h.call('surgery', 'surgSave', Object.assign({}, stale, amounts(P1, 5), { seen: { s: [], v: P1.v } })), y = row(id);
@@ -27,14 +27,14 @@ try {
     const r = await h.call('surgery', 'surgSave', stale), r2 = await h.call('surgery', 'surgSave', Object.assign({}, stale, amounts(row(id), 0), { seen: { s: [], v: row(id).v } })), y = row(id);
     ok(!r.ok && AGAIN.test(r.error || '') && r2.ok && y.sg.actual === P0.T && y.sg.diff === 0, 'the other way round, back to the consultant\'s terms: counted again, the full plan total', { r, r2, actual: y.sg.actual, T: P0.T }); }
   { const id = await pre('بیمار ویرایش همان روز'), P0 = row(id); await cash(id); const P1 = row(id); await h.must('surgery', 'surgSave', session(id, amounts(P1, 5)));
-    const ses = row(id).sg.sessions[0], q = { id, n: 1, session: ses, finish: true, pm: 1, cnt: 1, exact: 1, rc: 1, brand: 'ko', seen: { s: marks(id), v: P1.v }, sendId: uuid(), ...amounts(P1, 5) }; await back(id, P0); const was = JSON.stringify(row(id).sg);
+    const ses = row(id).sg.sessions[0], q = { id, n: 1, session: ses, finish: true, pm: 1, cnt: 1, exact: 2, rc: 1, brand: 'ko', seen: { s: marks(id), v: P1.v }, sendId: uuid(), ...amounts(P1, 5) }; await back(id, P0); const was = JSON.stringify(row(id).sg);
     const r = await h.call('surgery', 'surgEdit', q);
     ok(!r.ok && AGAIN.test(r.error || '') && JSON.stringify(row(id).sg) === was, 'the edit of today\'s session counted with the plan before: told to count again, the recorded session stays', { r });
     const r2 = await h.call('surgery', 'surgEdit', Object.assign({}, q, amounts(P0, 0), { rc: undefined })), y = row(id); /* the page counts once more and sends without rc (recordCorrectedSession) */
     ok(r2.ok && y.sg.sessions.length === 1 && y.sg.actual === P0.T && y.sg.diff === 0 && !y.settle, 'the edit counted again: the plan total of now, no difference', { r2, actual: y.sg.actual, T: P0.T, settle: y.settle }); }
   { const id = await pre('بیمار اصلاح جلسه'), P0 = row(id); await cash(id); const P1 = row(id), q0 = session(id, amounts(P1, 5)); q0.session.ucv = 1; await h.must('surgery', 'surgSave', q0);
-    const ses = row(id).sg.sessions[0], q = { id, n: 1, session: ses, cnt: 1, exact: 1, rc: 1, seen: { a: P1.T, s: marks(id), v: P1.v }, sendId: uuid(), actual: P1.T - 1000000, prs: P1.parts.P, by: 'مدیر' }; await back(id, P0); const was = JSON.stringify(row(id).sg);
-    const r = await h.call('manager', 'surgFix', q), r1 = await h.call('manager', 'surgCounts', { id, n: 1, uc: 0, delta: -1, exact: 1, seen: { a: P1.T, s: marks(id), v: P1.v }, by: 'مدیر', sendId: uuid() });
+    const ses = row(id).sg.sessions[0], q = { id, n: 1, session: ses, cnt: 1, exact: 2, rc: 1, seen: { a: P1.T, s: marks(id), v: P1.v }, sendId: uuid(), actual: P1.T - 1000000, prs: P1.parts.P, by: 'مدیر' }; await back(id, P0); const was = JSON.stringify(row(id).sg);
+    const r = await h.call('manager', 'surgFix', q), r1 = await h.call('manager', 'surgCounts', { id, n: 1, uc: 0, delta: -1, exact: 2, seen: { a: P1.T, s: marks(id), v: P1.v }, by: 'مدیر', sendId: uuid() });
     ok(!r.ok && AGAIN.test(r.error || '') && JSON.stringify(row(id).sg) === was, 'the manager\'s correction counted with the plan before: told to count again, the recorded amount stays', { r });
     ok(!r1.ok && /طرح یا شیوه‌ی پرداخت/.test(r1.error || '') && JSON.stringify(row(id).sg) === was, 'an uncovery count typed in a patient file opened before the change: refused, nothing moves', { r1 });
     const r2 = await h.call('manager', 'surgFix', Object.assign({}, q, { actual: P1.T - 500000, rc: undefined }));

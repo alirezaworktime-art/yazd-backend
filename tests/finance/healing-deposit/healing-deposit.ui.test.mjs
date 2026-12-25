@@ -37,6 +37,9 @@ try {
   await pr.evaluate(() => { document.getElementById('td1HlN').value = '1'; document.getElementById('td1HlGo').click() }); await W(1200);
   await pr.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && x.textContent.trim() === 'ثبت'); if (b) b.click() }); await W(3000);
   const i = await h.must('staff', 'hlReturn', { id: g, op: 'info' }); ok(i.ret === 1 && i.out === 2, 'the button records one returned healing', i);
+  /* owner, 2026-12-25: the patient who brings a healing back is a creditor until the money is paid back */
+  s = await pr.evaluate(() => { const j = { owe: { d: 0, c: 0, why: [], later: [] }, bal: { total: 28000000, paid: 30000000, rfOpen: 2000000, rest: 0 } }, T = x => { const d = document.createElement('div'); d.innerHTML = patientBalanceSummaryHtml(x); return d.textContent; }; return { a: T(j), b: T({ owe: j.owe, bal: { total: 30000000, paid: 30000000, rfOpen: 0, rest: 0 } }) } });
+  ok(/بستانکار ۲٬۰۰۰٬۰۰۰ تومان/.test(s.a) && /استرداد باز/.test(s.a) && /تسویه/.test(s.b), 'an open refund of returned healings: «بستانکار» in the file header; without one «تسویه»', s);
   await pr.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

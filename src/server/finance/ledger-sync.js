@@ -17,11 +17,12 @@ async function syncVouchers(db, force) {
   try { const cA = (await readAccountingSettings(db)).cashAcc || '1101', v = await db.prepare(`SELECT COUNT(*) n, SUM(l.dr) d, SUM(l.cr) c, MAX(d.no) m FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc=? AND NOT (COALESCE(d.by,'')='خودکار' AND COALESCE(d.src,'') IN ('pay','exp','rfd','cash'))`).bind(cA).first(),
       k = await db.prepare(`SELECT COUNT(*) n, SUM(counted) c, MAX(at) a FROM cash`).first(), cfp = JSON.stringify([f1.results[0], f2.results[0], f4.results[0], v, k, cA]);
     if (force || cfp !== CASH_SYNC_FINGERPRINT) { if (await cashCarryAll(db, cA)) f3.results[0] = await db.prepare('SELECT COUNT(*) n, MAX(at) u, SUM(diff) d FROM cash').first(); CASH_SYNC_FINGERPRINT = cfp; } } catch (e) { }
-  const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5]);
+  const wv = await listForgivenOfFiles(db); /* the amounts forgiven in settlements (forgiven-amounts.js) */
+  const fp = JSON.stringify([f1.results[0], f2.results[0], f3.results[0], f4.results[0], f5, wv]);
   if (!force && fp === VOUCHER_SYNC_FINGERPRINT) return;
   const set = await readAccountingSettings(db), cashA = set.cashAcc || '1101', posA = set.posAcc || '1104', bankA = set.bankAcc || (await db.prepare(`SELECT acc FROM fin_bank WHERE kind='bank' AND active=1 ORDER BY acc LIMIT 1`).first() || {}).acc || '1103';
   const [py, ex, cs, dc] = await db.batch([db.prepare('SELECT id, plan, name, kind, amount, st, due, at, no, bank, pos, upd, payee, grp, ed, fol, cday, cver FROM pays'), db.prepare('SELECT * FROM exp'), db.prepare('SELECT * FROM cash'),
-    db.prepare(`SELECT d.id, d.no, d.day, d.desc, d.src, d.ref, d.sig FROM fin_doc d WHERE d.st='ok' AND d.src IN ('pay','exp','cash','rfd','arcc','pchq') AND d.by='خودکار' AND NOT EXISTS (SELECT 1 FROM fin_doc r WHERE r.id='rv-'||d.id AND r.st='ok')`)]); /* a voucher of a closed period already reversed (rcvChqBack) is finished */
+    db.prepare(`SELECT d.id, d.no, d.day, d.desc, d.src, d.ref, d.sig FROM fin_doc d WHERE d.st='ok' AND d.src IN ('pay','exp','cash','rfd','arcc','pchq','wvr') AND d.by='خودکار' AND NOT EXISTS (SELECT 1 FROM fin_doc r WHERE r.id='rv-'||d.id AND r.st='ok')`)]); /* a voucher of a closed period already reversed (rcvChqBack) is finished */
   const rfd = await db.prepare(`SELECT * FROM refunds WHERE st='paid'`).all();
   const posM = {}; (await db.prepare(`SELECT id, acc FROM fin_bank WHERE kind='pos'`).all()).results.forEach(b => posM[b.id] = b.acc);
   const have = {}; dc.results.forEach(d => { (have[d.src + '|' + d.ref] = have[d.src + '|' + d.ref] || []).push(d); });
@@ -53,11 +54,12 @@ async function syncVouchers(db, force) {
     want.push(['rfd', x.id, sig, a > 0 ? { day, desc: 'استرداد به بیمار — ' + (x.name || '') + (x.note ? ' (' + x.note + ')' : ''), lines: [{ acc: '1106', dr: a, party, pname: x.name }, { acc: x.method === 'card' ? posA : x.method === 'bank' ? bankA : cashA, cr: a }] } : null]); }
   for (const c of cs.results) { const d = Number(c.diff) || 0, sig = String(d);
     const v = !d ? null : { day: c.day, desc: 'بستن صندوق — ' + (d < 0 ? 'کسری' : 'اضافه'), lines: d < 0 ? [{ acc: '6110', dr: -d }, { acc: cashA, cr: -d }] : [{ acc: cashA, dr: d }, { acc: '4104', cr: d }] }; want.push(['cash', c.day, sig, v]); }
+  if (wv.length) for (const [ref, sig, v] of buildForgivenVouchers(wv, await getPatientDifferenceAccount(db), set.lockDay)) want.push(['wvr', ref, sig, v]);
   const ops = [], KD = {}, FOL = new Set(py.results.filter(p => p.kind === 'tr' && p.fol).map(p => p.id)) /* the moved part of a joint cheque follows it */, RV = new Set((await db.prepare(`SELECT DISTINCT ref FROM fin_doc WHERE src='pchr' AND st='ok'`).all()).results.map(d => d.ref)); py.results.forEach(p => { KD[p.id] = p.kind; });
   /* owner, 2026-12-22: the vouchers of a received cheque inside a closed period stay as they are — a cheque bounced, set back to waiting or corrected
      after the closing gets a reversing voucher today (once: its id is the voucher's), and what takes its place is posted today too; a later correction
      keeps the day of that open voucher */
-  const rcvChqBack = d => !!set.lockDay && d.day <= set.lockDay && !!KD[d.ref] && (d.src === 'pchq' || (d.src === 'pay' && (String(d.sig).startsWith('chq|') || (KD[d.ref] === 'tr' && FOL.has(d.ref)))));
+  const rcvChqBack = d => !!set.lockDay && d.day <= set.lockDay && (d.src === 'wvr' /* a forgiven amount taken back: the same */ || !!KD[d.ref]) && (d.src === 'wvr' || d.src === 'pchq' || (d.src === 'pay' && (String(d.sig).startsWith('chq|') || (KD[d.ref] === 'tr' && FOL.has(d.ref)))));
   const takeBack = async (d, note) => { if (!rcvChqBack(d)) { ops.push(...buildVoucherVoidStatements(db, d.id, 'سیستم', note)); return false; }
     const L = (await db.prepare('SELECT acc, party, pname, dr, cr, note FROM fin_line WHERE doc=?').bind(d.id).all()).results;
     const r = buildVoucherStatements(db, { id: 'rv-' + d.id, day: tehranDay(), desc: 'برگشت سند ' + d.no + ' (دوره‌ی بسته‌شده): ' + d.desc, src: 'pchr', ref: d.ref, by: 'خودکار', sync: 1, lines: L.map(l => Object.assign({}, l, { dr: l.cr, cr: l.dr })) }, set);

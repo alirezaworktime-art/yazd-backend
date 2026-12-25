@@ -27,6 +27,7 @@ r = await h.call('staff', 'hlReturn', { id, n: 4, sendId: uuid() }); ok(!r.ok, '
 r = await h.must('staff', 'hlReturn', { id, n: 2, by: 'پذیرش', sendId: uuid() }); ok(r.amount === 2000000 && r.refund === 2000000 && r.out === 1, 'return 2: 2,000,000 off, an open refund of it', r);
 const rf = h.sql(`select amount, st, note from refunds where plan='${id}'`); ok(rf.length === 1 && Number(rf[0].amount) === 2000000 && rf[0].st === 'open', 'one open refund', rf);
 const b1 = await bal(); ok(b1.total === b0.total - 2000000 && b1.rest + (b1.credit || 0) * 0 === b1.rest && !(b1.rest > 0), 'the file total fell by 2,000,000; nothing owed', { b0, b1 });
+{ const g = await h.must('staff', 'get', { id }), b = g.bal || {}; ok(b.rfOpen === 2000000 && b.paid - b.total === 2000000 && !((g.owe || {}).d > 0), 'the file sends the open refund the header shows as «بستانکار»', { b, owe: g.owe }); }
 i = await h.must('staff', 'hlReturn', { id, op: 'info' }); ok(i.ret === 2 && i.out === 1, 'info: 2 returned, 1 out', i);
 r = await h.call('staff', 'hlReturn', { id, n: 2, sendId: uuid() }); ok(!r.ok, 'only the one left can be returned', r);
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

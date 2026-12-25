@@ -18,7 +18,7 @@ const putRow = (id, d, total) => { try { h.sql(`update plans set total=${total},
 const ev = (id, kind) => h.sql(`select title, detail from events where plan='${id}' and kind='${kind}' order by at`);
 const aud = (id, action) => h.sql(`select info from audit where target='${id}' and action='${action}' order by rowid`).map(x => x.info);
 const mk = async name => { const id = await h.add(name); await h.plan(id, name); return id };
-const cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+const cash = v => v - Math.round(v * 0.05);
 /* a confirmation as the page made it before fa1 J: no amounts of the plans (q7t), no time of the accepted amount */
 const oldStyle = id => { const r = row(id), d = r.d; delete d.q7t; delete d.ctotAt; putRow(id, d, r.total); };
 const SHOT = process.env.SHOTS || join(tmpdir(), 'fa1l-shots'); try { mkdirSync(SHOT, { recursive: true }) } catch (e) {}
@@ -32,7 +32,7 @@ try {
     const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); r.alt = { mode: 'full', text: '' }; r.sx = [restorePlanSections(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1;
     const d = toDoc(r); d.updatedAt = new Date().toISOString(); const tot = k => planTotal(Object.assign({}, r, { brand: k })), alt = k => planTotal(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: k }));
     const out = { total: planTotal(r), by: Object.fromEntries(BRANDS.map(b => [b.k, tot(b.k)])), alt: Object.fromEntries(BRANDS.map(b => [b.k, alt(b.k)])) };
-    /* cl15 #9: the cash amount = the plan less 5% of its surgery part only */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { cs: '100', cp: '100' }) }));
+    /* cl15 #9: the cash amount = the plan less 5% of its surgery part only */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { discExact: 1, cs: '100', cp: '100' }) }));
     out.cash = { total: cz(r), alt: cz(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: 'ko' })) };
     out.res = await api('confirm', { record: { id, data: d, name: (r.h.name || '').trim(), nid: r.h.nid || '', status: d.status, total: out.total, jalali: d.jalali || '' }, next: 'book', sendId: uuid() }); return out }, { id, opt }) };
   // what reception's page sends for the stored plan (previousPlanPayment = calcProposedPlanTotals under the consultant's terms)

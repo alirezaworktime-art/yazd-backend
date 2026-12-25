@@ -118,14 +118,16 @@ async function backfillPaperFileShares(db, force) {
 }
 async function listDoctorServiceRows(db, from, to) {
   const X = await loadDoctorShareContext(db), { sv, pe, S, P } = X; await initInvoiceLinkColumns(db);
-  const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by, gdT, cd FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
+  const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by, gdT, cd, cr FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
   /* (a) paper files */
   const A = await listPaperFileShareRows(db, from, to, X), rows = A.rows, skip = A.skip;
   /* (b) visit bills */
   const plans = {}; for (const v of iv.results) { if (v.plan && !plans[v.plan]) plans[v.plan] = 1; }
   const m1f = await getWorkLinkStartDay(db);
   const gdOf = {}; for (const id of Object.keys(plans)) { try { const o = await getRow(db, id); if (o) { const g = readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (g) gdOf[id] = g.w; } } catch (e) { } }
-  for (const v of iv.results) { const L = (parseJsonOr(v.lines, []) || []).filter(l => l && Number(l.qty) > 0); if (!L.length) continue;
+  /* the difference of a session corrected in the closed period: its day as it is now, less as it was */
+  const bills = [].concat(...iv.results.map(v => { const c = v.cr ? parseJsonOr(v.cr, null) : null; return c ? [Object.assign({}, v, c.now, { cr: 1 }), Object.assign({}, v, c.was, { cr: -1 })] : [v]; }));
+  for (const v of bills) { const L = (Array.isArray(v.lines) ? v.lines : parseJsonOr(v.lines, []) || []).filter(l => l && Number(l.qty) > 0); if (!L.length) continue;
     /* audit2 money R1 + R2 (#11): the consultant's global discount (w=t) is a total discount on the invoice that holds it, whoever saved it: the amount T
        is the recorded gdT (getInvoiceGlobalDiscount); an older invoice without it: «خودکار» = its whole discount, a person's (from m1from on) only a note in exactly pk1's
        format — otherwise the old rule. Only a discount above T is the person's own (clinic / doctor as recorded). Days before m1from keep the old rule. */
@@ -143,8 +145,11 @@ async function listDoctorServiceRows(db, from, to) {
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';
       const dName = clinic ? (l.spn || l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */
       rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: v.pfile || '', svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,
-        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '' }); }); }
+        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '', cr: v.cr || 0 }); }); }
   for (const r of rows) { if (r.src !== 'inv') continue; r.ded = Math.min(r.fee, r.dD + Math.round(r.dT / 2)); r.pay = r.fee - r.ded; }
+  { const G = new Map(), F = ['qty', 'amt', 'dC', 'dD', 'dT', 'net', 'fee', 'ded', 'pay'], one = rows.filter(r => { const k = r.cr; delete r.cr; if (!k) return true; F.forEach(f => { r[f] = (Number(r[f]) || 0) * k; });
+      const key = [r.no, r.svc, r.doc, r.clinic, r.note].join('|'), g = G.get(key); if (g) F.forEach(f => { g[f] += r[f]; }); else G.set(key, Object.assign(r, { note: [r.note, 'اصلاح جلسه‌ی دوره‌ی بسته'].filter(Boolean).join(' · ') })); return false; });
+    rows.splice(0, rows.length, ...one, ...[...G.values()].filter(r => F.some(f => r[f]))); }
   rows.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : String(a.pat).localeCompare(String(b.pat), 'fa'));
   return { rows, skip: Object.entries(skip).map(([k, n]) => ({ k, n })), svcs: sv.results.map(s => ({ name: s.name, rule: s.rule || '' })), docs: pe.results.filter(p => p.kind !== 'clinic').map(p => p.name) };
 }

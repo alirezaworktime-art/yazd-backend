@@ -65,7 +65,7 @@ try {
   });
   // ---------- (5) surgery cost difference settlement: the rest is followed up
   await blk('settle', async () => {
-    const n = 'آزمایشی تسویه', id = await ready(n);
+    const n = 'آزمایشی تسویه', id = await ready(n, 51000000) /* the plan, no more: money above it would pay the difference */;
     h.sql(`update plans set settle='pending', surg=json_set(coalesce(surg,'{}'), '$.diff', 5000000, '$.settledDiff', 0) where id='${id}'`);
     const t0 = taskN(id, 'collect');
     const r = await h.call('consultant', 'settleDone', { id, pays: [{ kind: 'cash', amount: 1000000 }], by: 'م', note: '', sendId: uuid() });
