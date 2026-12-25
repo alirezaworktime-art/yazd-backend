@@ -110,16 +110,24 @@ async function syncPaperFileBalance(db, id, restate, siteOwn, counted) {
   if (!d.fx4c) ops.push(db.prepare('UPDATE plans SET total=? WHERE id=?').bind(vt, o.id));
   await db.batch(ops); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
 }
-/* did a statement stored before se was kept (no sd) count this earlier payment (row, as it is before a correction)? Yes when the payment was in the file the last time the form was saved with
-   the statement; one recorded only afterwards was not known to it, and with its right day it is a payment of that day. When a payment was recorded is read from the change log */
+/* did a statement stored before se was kept (no sd) count this earlier payment (row, as it is before a correction)? Such a statement counts what is dated before the entry (isStatedEarlierPayment), so
+   not a payment that had a day from the entry on when it was recorded, or when the form was last saved: a wrong day set right again is no more than that. A payment with an earlier day was counted when it was in the file
+   by that last save; one recorded only afterwards was not known to the statement, and with its right day it is a payment of that day (isRecordedAfter) */
 async function isCountedByOldStatement(db, row) {
   if (row.kind === 'arc' || !String(row.plan).startsWith('arc-')) return false;
   const o = await getRow(db, row.plan), a = o ? (parseJsonOr(o.data, {}) || {}).arc : null; if (!a || !a.v6 || a.sd || !(a.settled || (a.rem != null && a.rem !== ''))) return false;
-  if (!isStatedEarlierPayment(row, getPaperEntryDay(o, { arc: a }), await getStatedChequeRuleStartDay(db), a)) return false;
-  const saved = String(a.upd || a.at || ''); if (String(row.upd || '') <= saved) return true;
-  const first = await db.prepare('SELECT old FROM pay_hist WHERE pid=? ORDER BY at LIMIT 1').bind(row.id).first(), was = Number((parseJsonOr(first && first.old, {}) || {}).amount) || Number(row.amount) || 0;
-  const { results } = await db.prepare("SELECT info FROM audit WHERE action='payAdd' AND target=? AND at>?").bind(row.plan, saved).all();
-  return !results.some(x => parseReceptionAmount(((parseJsonOr(x.info, {}) || {}).pay || {}).amount) === was);
+  const entry = getPaperEntryDay(o, { arc: a }), saved = String(a.upd || a.at || ''); if (!isStatedEarlierPayment(row, entry, await getStatedChequeRuleStartDay(db), a)) return false;
+  const hist = await loadPaymentHistory(db, row.plan), mine = hist.filter(h => h.pid === row.id && h.old), dayAt = h => (h && h.old.day) || tehranDay(row.at);
+  if (dayAt(mine[0]) >= entry || dayAt(mine.find(h => String(h.at) > saved)) >= entry) return false;
+  return String(row.upd || '') <= saved || !(await isRecordedAfter(db, row, saved, hist));
+}
+/* was this payment with an earlier day recorded after the time `saved`? A payment gets an earlier day only in the payment form, which the change log keeps with its kind, amount and due date but without its id:
+   yes when the log has such a payment since then that is not another payment of the file with the same values, recorded in that minute. hist: loadPaymentHistory of the file */
+async function isRecordedAfter(db, row, saved, hist) {
+  const values = v => [v.kind, parseReceptionAmount(v.amount) || 0, v.kind === 'chq' && isDay(v.due) ? v.due : ''].join('|'), asRecorded = p => { const h = hist.find(x => x.pid === p.id && x.old); return values(h ? h.old : p); }, me = asRecorded(row);
+  const [log, pays] = (await db.batch([db.prepare("SELECT at, info FROM audit WHERE action='payAdd' AND target=? AND at>?").bind(row.plan, saved), db.prepare('SELECT id, kind, amount, due, at, upd FROM pays WHERE plan=? AND id<>?').bind(row.plan, row.id)])).map(r => r.results || []);
+  const others = pays.filter(p => asRecorded(p) === me).flatMap(p => [p.at, p.upd]).map(t => Date.parse(t)).filter(Number.isFinite);
+  return log.some(x => { const p = (parseJsonOr(x.info, {}) || {}).pay, t = Date.parse(x.at); return p && values(p) === me && !others.some(v => v <= t && t - v < 6e4); });
 }
 /* voiding a bounced earlier cheque that the statement of its paper file counted: the row is gone as if it had never been recorded, so what the bounce left
    owed goes with it. Right for a cheque recorded by mistake, wrong for one the patient still owes: the person is asked first (owedAck).
