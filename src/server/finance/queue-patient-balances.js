@@ -7,18 +7,21 @@ async function addSurgeryDebtToBookings(db, r, role, td) {
     const ids = [...new Set(T.map(t => t.plan).concat(A.map(a => a.plan)))].slice(0, 150), M = {};
     const W = {}; /* a creditor shows as one (cred); option 3 owes its % before surgery, its remaining % is shown with when it is due (oweL) */
     for (const id of ids) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue;
-      const s = isPartialCashOption(parseJsonOr(o.data, {}) || {}) ? await getStepPaymentShortfall(db, o, 'surg') : await getAgreedAmountShortfall(db, o, 'surg'); if (s > 0) M[id] = s;
+      const d = parseJsonOr(o.data, {}) || {}, S = Number((d.parts || {}).S) || 0; /* the agreed cash is enough before the surgery (getSurgeryCashAgreed): the same amount as the referral asks for */
+      const s = isPartialCashOption(d) || (S > 0 && getSurgeryCashAgreed(d, S, Number(o.total) || 0, await loadPatientBalance(db, o)) !== null) ? await getStepPaymentShortfall(db, o, 'surg') : await getAgreedAmountShortfall(db, o, 'surg'); if (s > 0) M[id] = s;
       try { const w = await calculateDebtOrCredit(db, o); const l = (w.later || []).filter(x => x.k === 'o3' || x.k === 'next'); if (w.c >= RCM_MIN || l.length) W[id] = { c: w.c >= RCM_MIN ? w.c : 0, l }; } catch (e) { } }
     const put = x => { if (M[x.plan]) x.owe = M[x.plan]; const w = W[x.plan]; if (w) { if (w.c) x.cred = w.c; if (w.l.length) x.oweL = w.l; } };
     T.forEach(put); A.forEach(put);
   } catch (e) { console.error('pl9 owe', e && e.message); } }
 }
-/* reception: the remaining 30 % (payment option 3) shows on the impression appointment */
+/* reception: the remaining 30 % (payment option 3) shows on the impression appointment. nine1 (owner, 2026-12-24): what is still owed of the surgery part of every
+   other plan (oweS) shows on the first prosthesis visit, uncovering or impression; at the uncovering for option 3 too (a patient without a prosthesis here has no other visit) */
 async function addRemainingDebtToImpressionAppts(db, r, role, td) {
   if (role === 'staff' && r && r.ok) { try {
-    const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && a.kind === 'impr' && a.st === 'set' && a.day >= td);
-    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const d = parseJsonOr(o.data, {}) || {}; if (!isPartialCashOption(d)) continue; const s = await getStepPaymentShortfall(db, o, 'deliv'); if (s > 0) M[id] = s; }
-    A.forEach(a => { if (M[a.plan]) a.owe = M[a.plan]; });
+    const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && ['impr', 'uncover'].includes(a.kind) && a.st === 'set' && a.day >= td);
+    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const o3 = isPartialCashOption(parseJsonOr(o.data, {}) || {}), b = await loadPatientBalance(db, o); if (!(b.rest > 0)) continue;
+      M[id] = { impr: o3 ? await getStepPaymentShortfall(db, o, 'deliv') : 0, s: Math.min(b.rest, await getStepPaymentShortfall(db, o, 'dis', 1)) }; }
+    A.forEach(a => { const m = M[a.plan]; if (!m) return; if (a.kind === 'impr' && m.impr > 0) a.owe = m.impr; else if (m.s > 0) { a.owe = m.s; a.oweS = 1; } });
   } catch (e) { console.error('pl10 owe', e && e.message); } }
 }
 /* owner, 2026-11-11: reception sees what is left of the prosthesis part on try-in / delivery appointments */

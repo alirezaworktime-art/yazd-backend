@@ -5,6 +5,18 @@
 const IMPLANT_BRAND_CODES = ['ir', 'ko', 'it', 'sw', 'rt'];
 const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
 const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
+/* nine1 (owner, 2026-12-24): the money of the surgery part S that is enough to go to surgery and be discharged, or null = the whole part. Option 3: its agreed %.
+   Every other option: the agreed cash when it is 70% or more of the part (and not all of it), also while the cheque of the rest is not recorded yet; the cheques in
+   hand count for the rest, not for the cash. A bounced cheque is not a missing one: then the whole part is asked for, as before */
+function getSurgeryCashAgreed(d, S, total, b) {
+  if (!(S > 0)) return null; const pay = (d && d.pay) || {};
+  if (isPartialCashOption(d)) return Math.min(S, roundPlanAmount(pay, S * getRequiredCashPercent(d) / 100, 1e5));
+  if ((b && b.bounce > 0) || isCashDiscountActive(d, total)) return null;
+  const typed = !isBlankValue(pay.cash), pct = typed ? Math.min(S, parseWholeNumber(pay.cash)) / S * 100 : isBlankValue(pay.cs) ? 0 : parseWholeNumber(pay.cs); if (!(pct >= 70 && pct < 100)) return null;
+  /* the page asks for this cash rounded to the million (splitPay): who paid what the page asked for is never short */
+  const cash = typed ? Math.min(S, parseWholeNumber(pay.cash)) : Math.min(roundPlanAmount(pay, S * pct / 100), roundPlanAmount(pay, S * pct / 100, 1e5));
+  return Math.min(S, cash + Math.max(0, Number(b && b.wait) || 0));
+}
 /* ---- the three changes reception (or the consultant) makes to a confirmed plan —
    recordChosenBrand, recordChosenPlan, changePaymentTerms — never store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's

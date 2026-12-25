@@ -84,7 +84,8 @@ async function getStepPaymentShortfall(db, o, step, full) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const C = calculatePartCosts(og, b), done = step === 'dis' ? surgeryDoneCost(og, C.S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
-  const need = step === 'dis' ? (done !== null ? done : C.S) : Math.min(S, T || S);
+  const agreed = full ? null : getSurgeryCashAgreed(d, S, T, b), cap = agreed === null ? S : agreed; /* nine1: 70% or more agreed in cash and received is enough; the cheque of the rest may still be missing */
+  const need = step === 'dis' ? (done !== null ? (agreed === null ? done : Math.min(done, cap) + Math.max(0, Math.min(done, C.S) - S)) : Math.min(C.S, cap) + Math.max(0, C.S - S)) : Math.min(cap, T || cap);
   const s = Math.max(0, need - got);
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return 0; }
