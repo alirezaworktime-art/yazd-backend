@@ -28,6 +28,7 @@ async function recordSettlement(db, req) {
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o.settle !== 'pending') return { ok: false, error: 'تسویه‌ی این بیمار قبلاً ثبت شده است.' };
   const sg = parseJsonOr(o.surg, null) || {};
+  let recountEvent = null; /* the history line of a recount: written with the settlement (the batch below), so a refused settlement leaves none */
   /* audit2 #1 + review: reception's recount is taken only for an amount the server estimated for the surgery login (est), and only within what that
      login could not see (getSurgeryRecountTolerance: uncover fee, general discount, guide, rounding); otherwise the stored amount stays */
   const stOk = ac => sg.est === 1 && Math.abs(ac - (Number(sg.actual) || 0)) <= getSurgeryRecountTolerance(parseJsonOr(o.data, {}) || {});
@@ -35,7 +36,7 @@ async function recordSettlement(db, req) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
     if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
-    await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac).run(); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); } } /* fx4: counted again by the person who settles */
+    recountEvent = db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); } } /* fx4: counted again by the person who settles */
   const P = (Array.isArray(req.pays) ? req.pays : []).slice(0, 24).map(cleanPay), open = await healingOffDiff(db, o.id, sg);
   for (const p of P) {
     if (!p.kind || !p.amount) return { ok: false, error: 'نوع و مبلغ پرداخت را درست وارد کنید.' };
@@ -59,6 +60,7 @@ async function recordSettlement(db, req) {
   sg.settledAt = now; sg.settleNote = trimToLength(req.note, 500); sg.settleBy = by; sg.settledDiff = Number(sg.diff) || 0; sg.settleN = sn;
   if (rfa) sg.refund = { amount: rfa, at: now, by };
   const ops = [db.prepare(`UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), o.id), bumpQueueVersion(db)];
+  if (recountEvent) ops.unshift(recountEvent);
   P.forEach((p, i) => ops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind('st-' + o.id + '-' + sn + '-' + i, o.id, o.name || '', p.kind, 's', p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', now, by, p.note || 'تسویه‌ی اختلاف جراحی', now, p.pos,
       p.kind === 'chq' && CHEQUE_PAYEES.includes(req.pays[i].payee) ? req.pays[i].payee : '', p.kind === 'chq' && CHEQUE_TYPE_LABELS[req.pays[i].ctype] ? req.pays[i].ctype : ''))); /* a collected cheque is booked on its payee's bank account */
