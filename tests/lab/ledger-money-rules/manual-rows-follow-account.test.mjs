@@ -92,6 +92,9 @@ try {
   // whatever stays on another account is named with its account
   lid = await order(A, 'جای دیگر', T3, w1); await M5('inv', { lid }); await M5('madd', { lid, acct: C, p: 150000, q: 1, note: 'سهم مرکز دیگر', sendId: uuid() }); r = await setAcct(lid, B);
   ok(r.ok === true && manual(lid) === 'C 150000' && (r.warn || '').includes('«مرکز ج»') && (r.warn || '').includes('۱۵۰٬۰۰۰') && r.priced === 1, 'a manual row of a third account stays, and the answer names it with its account', [r.warn, at(lid)]);
+  // a manual row written to account B while the order is on A does not follow the order, not even when the order was on B for a while; the order's own manual row does
+  lid = await order(A, 'جای دیگر', T3, w1); await M5('inv', { lid }); await extraRow(lid); await M5('madd', { lid, acct: B, p: 150000, q: 1, note: 'سهم مرکز دیگر', sendId: uuid() }); await setAcct(lid, B); ok(manual(lid) === 'B 400000,B 150000', 'the order goes to B: both manual rows are on B', at(lid));
+  r = await setAcct(lid, A); ok(r.ok === true && manual(lid) === 'A 400000,B 150000' && (r.warn || '').includes('۴۰۰٬۰۰۰) هم به طرف حساب تازه رفت') && (r.warn || '').includes('۱۵۰٬۰۰۰) روی حساب «مرکز ب» است و همان‌جا ماند'), 'and back to A: only the order\'s own manual row comes back, the other one stays on B and is named', [r.warn, at(lid)]);
   // moved to an account without a price: the row keeps its amount (owner, 2026-12-24) and the manual row goes along
   lid = await order(A, 'جای دیگر', T3, w1); await M5('inv', { lid }); await extraRow(lid); r = await setAcct(lid, C);
   ok(r.ok === true && JSON.stringify(at(lid)) === JSON.stringify([['order', 'C', 3200000], ['manual', 'C', 400000]]) && /قیمت ندارد/.test(r.warn || '') && /۱ ردیف دستی/.test(r.warn || '') && !r.priced, 'moved to an account without a price: 3,200,000 and 400,000 are on it, with both messages', [r, at(lid)]);

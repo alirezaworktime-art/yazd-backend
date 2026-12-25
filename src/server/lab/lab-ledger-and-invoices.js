@@ -110,12 +110,12 @@ async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed, ke
 }
 /* the money of an order is on the order's account: when the order's own row is priced on another account than before (the account of the order was changed,
    or another account is now found for it), its open manual rows (extra work, return cost) that were on the accounts it leaves go with it, amounts unchanged.
-   A manual row in an issued invoice stays there, and a manual row written to a third account is not touched. The text says what moved and what stayed, so no
-   row is left on another account in silence */
+   A manual row in an issued invoice stays there, and a manual row written to another account than the order's (apart) is never moved, not even when the order was on
+   that account for a while. The text says what moved and what stayed, so no row is left on another account in silence */
 async function moveOpenManualLabRows(db, lid, from, to, A) {
   from = [...new Set(from)].filter(a => a && a !== to); if (!to || !from.length) return '';
-  const R = (await db.prepare(`SELECT id, total, fac, acct FROM lab_inv WHERE lab=? AND acct<>? AND st<>'void' AND kind='manual' ORDER BY no`).bind(lid, to).all()).results, now = nowIso();
-  const open = R.filter(r => !r.fac && from.includes(r.acct)), kept = R.filter(r => r.fac && from.includes(r.acct)), third = R.filter(r => !r.fac && !from.includes(r.acct));
+  const R = (await db.prepare(`SELECT id, total, fac, acct, apart FROM lab_inv WHERE lab=? AND acct<>? AND st<>'void' AND kind='manual' ORDER BY no`).bind(lid, to).all()).results, now = nowIso();
+  const goes = r => !r.fac && !r.apart && from.includes(r.acct), open = R.filter(goes), kept = R.filter(r => r.fac && from.includes(r.acct)), third = R.filter(r => !r.fac && !goes(r));
   const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '', names = X => [...new Set(X.map(r => (A.find(a => a.id === r.acct) || {}).name || '؟'))].map(n => '«' + n + '»').join('، ');
   if (open.length) await db.batch(open.map(r => db.prepare('UPDATE lab_inv SET acct=?, upd=? WHERE id=?').bind(to, now, r.id)));
   return [say(open, 'هم به طرف حساب تازه رفت.'), say(kept, 'در فاکتور صادرشده‌ی طرف حساب قبلی است و همان‌جا ماند.'), say(third, 'روی حساب ' + names(third) + ' است و همان‌جا ماند.')].filter(Boolean).join(' ');
