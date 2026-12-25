@@ -19,6 +19,12 @@ export async function surgeryPage() {
     return { ses, counts: { ua: c.ua, un: c.un, ha: c.ha, hn: c.hn }, amounts: surgerySaveAmounts(rec, prev.concat([ses])) } }, id, row(id).d, prev, w, at);
   const record = async (id, w, finish, { change, ...o } = {}) => { const x = sheet(id, w, o); if (change) { change(x.ses); x.amounts = amounts(id, (row(id).sg.sessions || []).concat([x.ses])) } const r = await h.call('surgery', 'surgSave', { id, session: x.ses, finish, ...x.amounts, pm: 1, cnt: 1, exact: 1, rc: 1, brand: row(id).d.brand, dupOk: 1, sendId: uuid() }); return { r, ...x } };
   const amounts = (id, sessions) => run((id, d, S) => surgerySaveAmounts(fromDoc(id, d), S), id, row(id).d, sessions);
+  /* session n corrected by the manager to the work w, with the request the page's own correction sends (sendSurgerySessionCorrection) */
+  const correct = async (id, n, w, { hlT = null } = {}) => { const r = row(id), S = r.sg.sessions, x = sheet(id, w, { prev: S.slice(0, n - 1), at: S[n - 1].at });
+    const q = run((id, d, S, n, ses, recorded, hlT) => { const rec = fromDoc(id, d); let sent; recordCorrectedSession = (action, p) => { sent = p; return Promise.resolve() }; surgerySessionCorrection.edit = { id, n, old: S[n - 1], after: S.slice(n), recorded, seen: { a: recorded, s: surgerySessionMarks(S), v: d.updatedAt } };
+      surgeryDay = { id, rec, prev: S.slice(0, n - 1), plan: rec.s, s: restorePlanSections(ses.s), imp: ses.imp, sa: {}, sa2: {}, st: {}, hlT, ucT: null }; delete ses.hl; delete ses.hlk; delete ses.hla; Object.assign(ses, surgeryHealingSessionFields());
+      sendSurgerySessionCorrection('surgSave', { id, session: ses, actual: 0 }, {}, () => null); surgerySessionCorrection.edit = null; return sent }, id, r.d, S, n, x.ses, r.sg.actual, hlT);
+    return h.call('manager', 'surgFix', { ...q, rc: 1, by: 'مدیر', sendId: uuid() }) };
   const lines = id => h.sql(`select lines from fin_inv where plan='${id}' and st='ok'`).flatMap(v => JSON.parse(v.lines || '[]')), qty = (id, re) => lines(id).filter(l => re.test(l.name)).reduce((a, l) => a + Number(l.qty), 0), net = id => h.sql(`select coalesce(sum(net),0) n from fin_inv where plan='${id}' and st='ok'`)[0].n;
-  return { h, page, run, row, put, file, toSurgery, sheet, record, amounts, lines, qty, net };
+  return { h, page, run, row, put, file, toSurgery, sheet, record, amounts, correct, lines, qty, net };
 }

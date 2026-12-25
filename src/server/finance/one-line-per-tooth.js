@@ -54,4 +54,6 @@ function dropRepeatedWorks(sg, day, held) {
       x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== k) : Object.assign({}, x[f], { [k]: false });
       if (x.st && typeof x.st === 'object' && x.st[k] !== undefined) { x.st = Object.assign({}, x.st); delete x.st[k]; } });
     M.set(ses, c); });
+  /* the healings of the day's sessions as they are charged, by the first session in order whatever a person's form holds (they are a number, not a tooth's line) */
+  sessionsWithChargedHealings(sg).forEach((x, i) => { const ses = S[i]; if (x === ses || tehranDay(ses.at) !== day) return; M.set(ses, Object.assign(M.get(ses) || Object.assign({}, ses), { hl: x.hl }, x.hlk ? { hlk: x.hlk } : {})); });
   return { M, W: [...new Set(W)] }; }
