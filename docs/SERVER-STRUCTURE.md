@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.8 KB |
-| `finance/` | 72 | 767.9 KB |
+| `finance/` | 72 | 768.6 KB |
 | `history/` | 5 | 45.7 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -107,7 +107,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 107 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 108 | `catalog-and-settings.js` | 7.8 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
 | 109 | `day-work-invoice-lines.js` | 24.3 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
-| 110 | `plan-row-invoice-units.js` | 18.1 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
+| 110 | `plan-row-invoice-units.js` | 18.8 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
 | 111 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
 | 112 | `recorded-unit-ledger.js` | 12.9 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 113 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
