@@ -99,10 +99,14 @@ async function postClosedPeriodDiscount(db, o, a, by) {
   const v = buildVoucherStatements(db, { id: 'cdd-' + o.id + '-' + n, day: tehranDay(), desc: 'تفاوت تخفیف نقدی پارت جراحی (دوره‌ی بسته) — ' + (o.name || ''), src: 'cdd', ref: o.id + ':' + n, by: by || 'خودکار',
     lines: a > 0 ? [Object.assign(acc, { dr: x }), Object.assign(pat, { cr: x })] : [Object.assign(pat, { dr: x }), Object.assign(acc, { cr: x })] }, await readAccountingSettings(db));
   if (v.error) return false; await db.batch(v.ops); return true; }
-/* what was forgiven before already covers that much of the cost: the discount comes off what is still owed and off money really paid, never off a forgiven
-   amount, which would make the patient a creditor for money nobody paid */
-async function discountAfterForgiven(db, o, sg, amt) { const forgiven = Math.max(0, Number(sg && sg.waived) || 0); if (!forgiven) return amt;
-  const rest = Math.max(0, Number((await loadPatientBalance(db, o)).rest) || 0); return amt - Math.min(forgiven, Math.max(0, amt - rest)); }
+/* a balance forgiven when the patient stopped left nothing to pay: the discount given after it comes off what is owed now and off money received since, never off the forgiven amount, which
+   would make the patient a creditor for money nobody paid. The same as a discount given before it: less would have been forgiven. A difference forgiven in a settlement is other
+   work than the discount: it takes nothing off it, whether the patient has paid the rest or not */
+async function discountAfterForgiven(db, o, sg, amt) { const L = listForgiven(sg), stops = L.filter(x => x.k === 'stop'), atStop = /بخشش مانده هنگام/.test(String((sg && sg.waiveNote) || ''));
+  const old = atStop && !stops.length ? Math.max(0, (Number(sg.waived) || 0) - L.reduce((t, x) => t + Number(x.a), 0)) : 0 /* before the log */, forgiven = stops.reduce((t, x) => t + Number(x.a), 0) + old; if (!(forgiven > 0)) return amt;
+  const at = stops.length ? String(stops[stops.length - 1].at || '') : String(sg.settledAt || sg.finishedAt || '~'), b = await loadPatientBalance(db, o);
+  const got = await db.prepare("SELECT (SELECT COALESCE(SUM(amount),0) FROM pays WHERE plan=? AND at>? AND (st='ok' OR (st='wait' AND kind IN ('chq','tr')))) - (SELECT COALESCE(SUM(amount),0) FROM refunds WHERE plan=? AND at>? AND st IN ('open','paid')) a").bind(o.id, at, o.id, at).first();
+  return amt - Math.min(forgiven, Math.max(0, amt - Math.max(0, Number(b.rest) || 0) - Math.max(0, Number((got || {}).a) || 0))); }
 async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
