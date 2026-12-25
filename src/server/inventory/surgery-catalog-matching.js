@@ -30,12 +30,12 @@ async function runInventoryCatalogOp(db, req, role) {
     /* units the listed item itself holds, or is short of, without a price get the value the reports hold them at (its cost in the table; for units on the shelf without one the cost of the units
        that come over, in a row of their own, as a priced receipt does), so they keep it when the item gets an average. When no own units come over there is no such cost: they stay without a price */
     let la = tg.avg == null ? null : Number(tg.avg), lv = Number(tg.val) || 0;
-    const over = !o ? 0 : v / o > 0 ? v / o : Number(it.avg) || 0; /* what a unit that comes over costs */
+    const over = !o || none ? null : v / o > 0 ? v / o : Number(it.avg) || 0; /* what a unit that comes over costs (0 = free of charge, null = not known) */
     if (la === null && L !== 0 && (costT || (L > 0 && over))) { la = costT || over; lv = Math.round(L * la); if (!costT) first.push(mv(tg.id, 0, lq, lv, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')); }
     /* one of the two is short and the other is not: the units cover the shortage as a receipt does. The short units were consumed at the cost of the units that cover them, the item is
        worth units × that cost and a row of its own holds the difference to what the books carried the shortage at. Otherwise the values add up and the average is value / units. */
     const known = la !== null ? la : L > 0 ? null : it.avg != null ? Number(it.avg) : est || null, cross = (L < 0 && o > 0) || (o < 0 && L > 0);
-    const avg = L < 0 && o > 0 ? over || known : o < 0 && L > 0 ? known : own > 0 && (la !== null || (L <= 0 && !none)) ? (lv + v) / own : known;
+    const avg = L < 0 && o > 0 ? (over !== null ? over : known) : o < 0 && L > 0 ? known : own > 0 && (la !== null || (L <= 0 && !none)) ? (lv + v) / own : known;
     const tv = cross && avg !== null ? Math.round(own * avg) : lv + v, cover = tv - lv - v;
     const rows = (item, sign, after, nt) => none ? (cq ? [mv(item, sign * o, after - sign * cq, null, nt), mv(item, sign * cq, after, 0, nt)] : [mv(item, sign * q, after, null, nt)]) : [mv(item, sign * q, after, sign * v, nt)];
     /* consigned units keep their supplier and price; an item has one of each, so a merge that would change those of consigned units or of an open debt on the listed item (also one recorded without a price or supplier) is refused */

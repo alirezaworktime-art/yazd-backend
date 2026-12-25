@@ -3,6 +3,7 @@
 // - a restored file takes them again and the item keeps its last average; the same day edit moves nothing;
 // - on a shortage they cover it at 0, as a receipt at price 0 does, and what is left on the shelf is worth 0;
 // - next to a paid unit they lower the average, the paid value stays.
+// - a brand merge that brings free units onto a shortage of the listed item covers it the same way.
 // Run: node scripts/run-test.mjs tests/inventory/free-units-come-back/free-units-come-back.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -28,7 +29,7 @@ let sup;
 const given = async d => { const id = await newItem(d); await recv(id, 2, 0); const a = await surg('الف ' + d, d, ['UR6', 'UR5']); await recv(id, 1, 10 * M); const b = await surg('ب ' + d, d); return { id, a, b } };
 try {
   sup = (await inv('invSup', { s: { name: 'تأمین‌کننده الف' } })).id;
-  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', d: ['4', '4.1', '4.2', '4.3', '4.4', '4.5', '9'], l: ['8'], h: [] }] } }); await recv(await newItem('9'), 20, 9 * M);
+  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', d: ['4', '4.1', '4.2', '4.3', '4.4', '4.5', '4.6', '9'], l: ['8'], h: [] }] } }); await recv(await newItem('9'), 20, 9 * M);
   // ---- the file is deleted
   { const { id, a, b } = await given('4'); ok(cost(id, a) === 0 && cost(id, b) === 10 * M && J(item(id)) === J([0, 10 * M, 0]), '1.0 the free boxes cost 0, the other 10,000,000', [item(id), moves(id)]);
     await drop(a); ok(J(item(id)) === J([2, 0, 0]) && cost(id, a) === 0, '1.1 file deleted: two units on the shelf worth 0', [item(id), moves(id)]);
@@ -50,5 +51,9 @@ try {
     await drop(a); ok(J(item(id)) === J([1, 0, 0]) && J(await all(id)) === J([0, 0, 0, 0, true]), '5.1 one free unit covers the shortage, the other stands on the shelf at 0', [item(id), moves(id), await all(id)]); }
   // ---- next to a paid unit
   { const id = await newItem('4.5'); await recv(id, 1, 0); const a = await surg('ط', '4.5'); await recv(id, 1, 10 * M); await drop(a); ok(J(item(id)) === J([2, 5 * M, 10 * M]), '6.1 next to a unit of 10,000,000: the two are worth 10,000,000', [item(id), moves(id)]); }
+  // ---- «تطبیق با فهرست جراحی»: free units of an old item come over to a listed item that is short
+  { const lst = await newItem('4.6'); await recv(lst, 1, 10 * M); await surg('ی', '4.6', ['UR6', 'UR5']); const old = (await inv('invMove', { type: 'in', spec: { kind: 'fix', b: 'IZENold', sys: '', d: '4.6', l: '8' }, n: 2, price: 0, sup, day: h.today(), sendId: uuid() })).id;
+    ok(J(item(lst)) === J([-1, 10 * M, -10 * M]) && J(item(old)) === J([2, 0, 0]), '7.0 the listed item is short by one at 10,000,000, the old one holds two free units', [item(lst), item(old)]);
+    await inv('invCat', { op: 'map', item: old, b: 'IZEN', sys: '', d: '4.6', l: '8' }); ok(J(item(lst)) === J([1, 0, 0]) && J(await all(lst)) === J([0, 0, 0, 0, true]), '7.1 one covers the shortage, the other stands on the shelf at 0', [item(lst), moves(lst), await all(lst)]); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
