@@ -76,5 +76,8 @@ try {
     ok(J(item(id)) === st(-1, 14 * M), '7.0 short by one at 14,000,000', [item(id), moves(id)]); await fix(p, 1, x => { x.UR6.d = '6.85' }); await fix(p, 2, x => { x.UR5.d = '6.85' }); const i0 = J(item(id));
     ok(i0 === st(1, 14 * M) && netOf(id, p) === -14 * M, '7.1 the 8,000,000 unit covered the shortage, the 14,000,000 one is on the shelf', [item(id), moves(id)]);
     await again(p, 2); ok(J(item(id)) === i0 && netOf(id, p) === -14 * M, '7.2 the session saved again: the unit on the shelf still costs 14,000,000', [item(id), moves(id)]); }
+  // ---- kardex: the unit cost and the value of a row agree
+  { const id = await newItem('6.9'); await recv(id, 2, 10 * M); const p = await surg('بیمار یازده', '6.9'); await recv(id, 2, 14 * M); await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); const k = (await rep('kardex', { f: { item: id } })).rows.pop();
+    ok(k.inq === 1 && k.val === 10 * M && k.cost === 10 * M, '8.1 kardex: the unit that came back, unit cost 10,000,000 and value 10,000,000', k); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

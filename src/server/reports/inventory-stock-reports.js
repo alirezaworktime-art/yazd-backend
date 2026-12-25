@@ -14,9 +14,11 @@ INVENTORY_REPORTS.asof = async (db, C, q) => {
 INVENTORY_REPORTS.kardex = async (db, C, q) => {
   if (!q.F.item || !C.I[q.F.item]) return { ok: false, error: 'برای کاردکس یک قلم را انتخاب کنید.' };
   const O = (await loadOpeningStock(db, C, q.from))[q.F.item] || { q: 0, v: 0 }, F2 = buildInventoryFilter({ item: q.F.item }), M = await loadStockMoves(db, C, q.from, q.to, F2);
+  /* the unit cost beside a recorded value is that value per own unit: what comes back holds the value it left with, not the average of the day */
+  const unitCost = m => { const own = (Number(m.delta) || 0) + (Number(m.cu) || 0); return m.val !== null && m.val !== undefined && own ? Math.round(Number(m.val) / own) : null; };
   let b = O.q, bv = O.v; const fc = Math.round(getUnpricedUnitCost(C, q.F.item));
   const rows = M.map(m => { const d = Number(m.delta) || 0, v = getStockBalanceMoveValue(C, m); b += d; bv += v;
-    return { day: m.day, at: m.at, type: m.type, inq: d > 0 ? d : 0, outq: d < 0 ? -d : 0, bal: b, cost: m.cost !== null && m.cost !== undefined ? Math.round(m.cost) : (m.price !== null && m.price !== undefined ? m.price : fc), val: Math.round(v), runv: Math.round(bv), est: isMoveValueEstimated(m),
+    return { day: m.day, at: m.at, type: m.type, inq: d > 0 ? d : 0, outq: d < 0 ? -d : 0, bal: b, cost: unitCost(m) !== null ? unitCost(m) : m.cost !== null && m.cost !== undefined ? Math.round(m.cost) : (m.price !== null && m.price !== undefined ? m.price : fc), val: Math.round(v), runv: Math.round(bv), est: isMoveValueEstimated(m),
       sup: m.sup ? (C.S[m.sup] || '') : '', inv: m.inv || '', ref: m.ref || '', refName: m.refName || '', by: m.by || '', note: m.note || '', po: m.po || '' }; });
   return { rows, open: { q: O.q, v: Math.round(O.v) }, close: { q: b, v: Math.round(bv) }, trunc: M.trunc };
 };
