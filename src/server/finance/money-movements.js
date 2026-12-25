@@ -14,7 +14,7 @@ async function recordMoneyMovement(db, req) {
   else return { ok: false, error: 'نوع نامعتبر' };
   const r = buildVoucherStatements(db, { day, desc: desc || ({ pay: 'پرداخت', rcv: 'دریافت', xfer: 'انتقال بین حساب‌ها', buy: 'خرید از ' + pname }[t] || 'سند دستی'), src, ref: trimToLength(x.ref, 80), by: req.by, lines: L }, set, accs);
   if (r.error) return { ok: false, error: r.error };
-  await db.batch([...(src === 'open' ? [] : closedCashVoucherOps(db, set, day, src, L)), ...r.ops]); return { ok: true, id: r.id }; /* on the cash account of a closed cash day: that day follows */
+  await db.batch([...(src === 'open' ? [] : await closedCashVoucherOps(db, set, day, src, L)), ...r.ops]); return { ok: true, id: r.id }; /* on the cash account of a closed cash day: that day follows */
 }
 /* undoing a voucher of an issued cheque: an open day → the voucher is voided; a day of a closed period → it stays and the reversing voucher is posted today */
 async function chqoBackOps(db, id, by, note, set) {
@@ -22,7 +22,7 @@ async function chqoBackOps(db, id, by, note, set) {
   if (!d || d.st !== 'ok' || !set.lockDay || d.day > set.lockDay) return { ops: [...await closedCashVoidOps(db, set, d), ...buildVoucherVoidStatements(db, id, by, note)] };
   const L = (await db.prepare('SELECT acc, party, pname, dr, cr, note FROM fin_line WHERE doc=?').bind(d.id).all()).results.map(l => Object.assign({}, l, { dr: l.cr, cr: l.dr })), day = tehranDay();
   const r = buildVoucherStatements(db, { id: 'rv-' + d.id, day, desc: note + ' — برگشت سند ' + d.no + ' (دوره‌ی بسته‌شده): ' + d.desc, src: 'chqr', ref: d.ref, by, lines: L }, set);
-  return r.error ? r : Object.assign(r, { ops: [...closedCashVoucherOps(db, set, day, 'chqr', L, 1, 'NOT EXISTS (SELECT 1 FROM fin_doc WHERE id=?)', 'rv-' + d.id), ...r.ops] });
+  return r.error ? r : Object.assign(r, { ops: [...await closedCashVoucherOps(db, set, day, 'chqr', L, 1, 'NOT EXISTS (SELECT 1 FROM fin_doc WHERE id=?)', 'rv-' + d.id), ...r.ops] });
 }
 async function runIssuedChequeOp(db, req) {
   const x = req.c || {}, set = await readAccountingSettings(db), accs = await loadAccountMap(db), op = String(req.op || '');
@@ -33,14 +33,14 @@ async function runIssuedChequeOp(db, req) {
     const L = [{ acc: String(x.acc), dr: amt, party, pname }, { acc: '2102', cr: amt, party: 'c:' + id, pname }];
     const r = buildVoucherStatements(db, { day: x.day, desc: 'صدور چک ' + trimToLength(x.no, 30) + ' در وجه ' + pname + ' سررسید ' + formatJalaliDateOrText(x.due), src: 'chqo', ref: id, by: req.by, lines: L }, set, accs);
     if (r.error) return { ok: false, error: r.error };
-    await db.batch([...closedCashVoucherOps(db, set, x.day, 'chqo', L), ...r.ops, db.prepare('INSERT INTO fin_chqo (id,no,bank,payee,party,acc,amount,day,due,st,note,by,at,doc,pdoc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, trimToLength(x.no, 30), trimToLength(x.bank, 40), pname, party, String(x.acc), amt, x.day, x.due, 'wait', trimToLength(x.note, 200), trimToLength(req.by, 60), nowIso(), r.id, '')]);
+    await db.batch([...await closedCashVoucherOps(db, set, x.day, 'chqo', L), ...r.ops, db.prepare('INSERT INTO fin_chqo (id,no,bank,payee,party,acc,amount,day,due,st,note,by,at,doc,pdoc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, trimToLength(x.no, 30), trimToLength(x.bank, 40), pname, party, String(x.acc), amt, x.day, x.due, 'wait', trimToLength(x.note, 200), trimToLength(req.by, 60), nowIso(), r.id, '')]);
     return { ok: true, id }; }
   const c = await db.prepare('SELECT * FROM fin_chqo WHERE id=?').bind(String(req.id || '')).first(); if (!c) return { ok: false, error: 'چک پیدا نشد.' };
   const bk = await db.prepare('SELECT * FROM fin_bank WHERE id=?').bind(c.bank).first();
   if (op === 'paid') { if (c.st !== 'wait') return { ok: false, error: 'وضعیت این چک «در انتظار» نیست.' }; const day = isDay(req.day) ? req.day : c.due;
     const L = [{ acc: '2102', dr: c.amount, party: 'c:' + c.id, pname: c.payee }, { acc: bk ? bk.acc : '1103', cr: c.amount }];
     const r = buildVoucherStatements(db, { day, desc: 'پاس شدن چک ' + c.no + ' — ' + c.payee, src: 'chqp', ref: c.id, by: req.by, lines: L }, set, accs);
-    if (r.error) return { ok: false, error: r.error }; await db.batch([...closedCashVoucherOps(db, set, day, 'chqp', L, 1, "EXISTS (SELECT 1 FROM fin_chqo WHERE id=? AND st='wait')", c.id), ...r.ops, db.prepare(`UPDATE fin_chqo SET st='paid', pdoc=? WHERE id=?`).bind(r.id, c.id)]); return { ok: true }; }
+    if (r.error) return { ok: false, error: r.error }; await db.batch([...await closedCashVoucherOps(db, set, day, 'chqp', L, 1, "EXISTS (SELECT 1 FROM fin_chqo WHERE id=? AND st='wait')", c.id), ...r.ops, db.prepare(`UPDATE fin_chqo SET st='paid', pdoc=? WHERE id=?`).bind(r.id, c.id)]); return { ok: true }; }
   if (op === 'undo') { if (c.st !== 'paid') return { ok: false, error: 'این چک پاس نشده است.' }; const r = await chqoBackOps(db, c.pdoc, req.by, 'برگشت پاس چک', set); if (r.error) return { ok: false, error: r.error }; await db.batch([...r.ops, db.prepare(`UPDATE fin_chqo SET st='wait', pdoc='' WHERE id=?`).bind(c.id)]); return { ok: true }; }
   if (op === 'void' || op === 'bounce') { if (c.st === 'paid') return { ok: false, error: 'اول پاس شدن را برگردانید.' }; if (c.st !== 'wait') return { ok: false, error: 'وضعیت نامعتبر' };
     const r = await chqoBackOps(db, c.doc, req.by, op === 'void' ? 'ابطال چک' : 'برگشت چک', set); if (r.error) return { ok: false, error: r.error };
