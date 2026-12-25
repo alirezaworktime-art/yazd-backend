@@ -38,6 +38,9 @@ try {
   /* 4. a deposit of «فقط پایه», counted base by base */
   const d = await mk('بیمار فقط پایه', d => { d.h.iOnly = 1; delete d.s.imp.ip.hlc; delete d.s.imp.ip.hlm }); await openDay(d); await fits('#sgCntW', 'surgery day, deposit', 'counts-day-deposit'); s = await boxes('#sgCntW'); ok(s[1].in === 0 && (s[1].text.match(/هیلینگ امانی/g) || []).length === 1 && /۱ از ۴ پایه/.test(s[1].text), 'a deposit: the closed bases in the healing box, once', s);
   await save(); await dialog(d); s = await boxes('#uxAskSh'); ok(s[1].in === 0 && /امانی است و پایه‌به‌پایه ثبت شده/.test(s[1].text), 'dialog of a deposit: why there is no number', s); await closeDialog();
+  /* 5. a plan of before the charge type: «هزینه هیلینگ» ticked for the overdenture bases only, none of them in this session */
+  const e = await mk('بیمار اوردنچر', d => { d.s.imp.ip.hlc = '1'; delete d.s.imp.ip.hlm; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['LR3', 'LL3'] }) }); await openDay(e); await p.evaluate(() => { ['LR3', 'LL3'].forEach(k => { delete surgeryDay.s.ovd.sel[k]; delete surgeryDay.imp[k] }); renderSurg() }); await fits('#sgCntW', 'surgery day, overdenture plan', 'counts-day-ovd');
+  const why = x => x && x.in === 0 && /فقط برای پایه‌های اوردنچر حساب می‌شود؛ این جلسه پایه‌ی اوردنچر ندارد/.test(x.text) && !/حساب نشده/.test(x.text); s = await boxes('#sgCntW'); ok(why(s[1]), 'healing ticked for the overdenture bases only: the box says so', s); await save(); await dialog(e); s = await boxes('#uxAskSh'); ok(why(s[1]), 'dialog: the same line', s); await closeDialog();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
