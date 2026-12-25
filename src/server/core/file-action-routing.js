@@ -44,6 +44,7 @@ async function routeFileAction(db, req, role) {
   if (a === 'm52SurgDisc') return runSurgeryCashDiscountOp(db, req, role);
   if (a === 'm51Dup') return checkPaperFileDuplicate(db, req, role);
   if (a === 'm50PayMode') return changePaymentTerms(db, req, role);
+  if (a === 'discGross') return answerPlansBeforeDiscount(db, req, role);
   /* the manager's tariffs and shares of the doctors */
   if (['m43Get', 'm43Save', 'm43Apply'].includes(a)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };
     return a === 'm43Get' ? getTariffsAndShares(db) : a === 'm43Save' ? saveShareRules(db, req) : reapplySharesToAutoInvoices(db, req); }

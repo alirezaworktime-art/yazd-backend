@@ -18,7 +18,8 @@ const file$ = async id => (await h.must('consultant', 'get', { id })).bal;
 const invs = id => h.sql(`select id, day, by, total, discC, discD, net, cd, lines from fin_inv where plan='${id}' and st='ok' order by day, no`).map(v => ({ ...v, L: JSON.parse(v.lines), cd: JSON.parse(v.cd || 'null') }));
 const events = id => h.sql(`select kind, title, detail from events where plan='${id}' order by at`);
 const SG = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg), amt = id => Number((SG(id).m52d || {}).amt) || 0;
-const disc = (id, op) => h.must('staff', 'm52SurgDisc', { id, op, by: 'منشی' }), exact = id => h.sql(`update plans set data=json_set(data,'$.pay.exact',1) where id='${id}'`);
+const disc = (id, op) => h.must('staff', 'm52SurgDisc', { id, op, by: 'منشی' }), exact = id => h.sql(`update plans set data=json_set(data,'$.pay.exact',1) where id='${id}'`),
+  /* the file as if its discount was given before 2.3.1: one given now is to the toman in an earlier plan too (pay.discExact) */ given = id => h.sql(`update plans set data=json_remove(data,'$.pay.discExact') where id='${id}'`);
 const fix = (id, x) => h.must('manager', 'surgFix', { ...sess(id, x), exact: 1, at0: 1, by: 'مدیر' }), edit = (id, x) => h.must('surgery', 'surgEdit', { ...sess(id, x), exact: 1 }), save = (id, x) => h.must('surgery', 'surgSave', { ...sess(id, x), exact: 1 });
 const posted = id => Number(h.sql(`select coalesce(sum(l.dr-l.cr),0) b from fin_line l join fin_doc d on d.id=l.doc where d.src='cdd' and d.ref like '${id}:%' and l.live=1 and l.acc='4201'`)[0].b), vouchers = id => h.sql(`select id, day from fin_doc where src='cdd' and ref like '${id}:%' order by at`);
 const paid = id => Number(h.sql(`select coalesce(sum(amount),0) a from pays where plan='${id}' and st='ok'`)[0].a), held = id => invs(id).reduce((a, v) => a + ((v.cd || {}).a || 0), 0), fees = id => invs(id).flatMap(v => v.L).reduce((a, l) => a + (Number(l.fee) || 0), 0);
@@ -36,7 +37,7 @@ const one = ['UR6'], three = ['UR6', 'LR6', 'UL6'], st = { imp: { UR6: alv.name,
 
 /* ===== B: given before the end ===== */
 for (const ex of [0, 1]) await part('B' + ex, async () => { const k = ex ? ' (to the toman)' : ' (earlier rounding)', id = await file('پیش از پایان ' + ex); if (ex) exact(id); await refer(id);
-  await save(id, { actual: 20 * M, finish: false, teeth: one, st }); const g0 = (await disc(id, 'on')).amt; ok(g0 > 0 && amt(id) === g0, 'B given while the surgery goes on: of the plan' + k, g0);
+  await save(id, { actual: 20 * M, finish: false, teeth: one, st }); const g0 = (await disc(id, 'on')).amt; ok(g0 > 0 && amt(id) === g0, 'B given while the surgery goes on: of the plan' + k, g0); if (!ex) given(id);
   await h.travel(1); await refer(id); await save(id, { actual: 20 * M + 10.5 * M + 1234567, teeth: ['LR6'], st }); /* prs of the page: one tooth, 10.5M */
   const base = 21234567, want = ex ? Math.round(base * 0.05) : 1 * M; await agree(id, want, 'B less work at the end: the percent of the work done' + k); const F = fees(id);
   ok(events(id).filter(e => e.kind === 'm52SurgDisc').length === 2, 'B it is in the history of the file' + k);
@@ -46,7 +47,7 @@ for (const ex of [0, 1]) await part('B' + ex, async () => { const k = ex ? ' (to
 
 /* ===== A: given afterwards ===== */
 for (const ex of [0, 1]) await part('A' + ex, async () => { const k = ex ? ' (to the toman)' : ' (earlier rounding)', R = v => ex || v < M ? Math.round(v) : Math.round(v / M) * M, id = await file('بعد از جراحی ' + ex); if (ex) exact(id); await refer(id); const A = s => s * M + 21 * M; /* two teeth: 21M prosthesis inside */
-  await save(id, { actual: A(30), st }); await disc(id, 'on'); await agree(id, R(1.5 * M), 'A given after the surgery' + k); const F = fees(id);
+  await save(id, { actual: A(30), st }); await disc(id, 'on'); await agree(id, 1.5 * M, 'A given after the surgery: to the toman' + k); if (!ex) given(id); const F = fees(id);
   await edit(id, { n: 1, actual: 76.5 * M, teeth: three, st }); await agree(id, R(45 * M * 0.05), 'A edited the same day, a third tooth' + k);
   await edit(id, { n: 1, actual: 76.5 * M, teeth: three, st }); await agree(id, R(45 * M * 0.05), 'A the same edit again: the same' + k);
   await edit(id, { n: 1, actual: A(28) + 700001, st }); await agree(id, R(28700001 * 0.05), 'A edited the same day, less work' + k);
