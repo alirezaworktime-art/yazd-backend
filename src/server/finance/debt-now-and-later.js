@@ -25,22 +25,30 @@ async function calculateDebtOrCredit(db, o, b) {
 }
 const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
   pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
-const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی — تا روز آنکاوری/قالب‌گیری';
+const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی';
 /* nine1: the plan's own cheque for the rest, said with its name so that reception sees it is missing */
-const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت نشده) — تا روز آنکاوری/قالب‌گیری';
+const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت نشده)';
 /* the appointments whose day has come and which decide what is due (o._visits: read already with many others) */
 const DUE_VISITS_SQL = "SELECT plan, kind, st FROM appts WHERE plan IN (?) AND kind IN ('surg','tooth','soft','uncover','impr') AND st IN ('set','done') AND day<=?";
 async function loadDueVisits(db, o) { return o._visits || (await db.prepare(DUE_VISITS_SQL).bind(o.id, tehranDay()).all()).results; }
 /* nine1 (owner, 2026-12-24): what is due before the surgery is today's debt from the day of the surgery on: referred to the surgeon, or a surgery appointment (the one of a plan
    confirmed with «جراحی امروز» too) for today or an earlier day that is still open */
 async function surgeryDayReached(db, o) { return o.queue === 'surgery' || (await loadDueVisits(db, o)).some(x => x.st === 'set' && ['surg', 'tooth', 'soft'].includes(x.kind)); }
+/* a surgery without an implant (graft, extraction, impacted tooth) has no uncovering and, unless one is booked, no impression: the rest of its part has no later day and is due
+   when the surgery ends */
+async function hasNoVisitAfterSurgery(db, o) {
+  const sg = parseJsonOr(o.surg, {}) || {}; if (!sg.finished || sg.arc || !Array.isArray(sg.sessions) || !sg.sessions.length || hasImplantInPlace(sg)) return false;
+  return !(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind IN ('uncover','impr') AND st IN ('set','done') UNION ALL SELECT id FROM tasks WHERE plan=? AND kind IN ('uncover','impr') AND done=0 LIMIT 1").bind(o.id, o.id).first());
+}
+/* an implant of the sessions that stayed (the last record of its tooth) */
+function hasImplantInPlace(sg) { const st = {}; (sg.sessions || []).forEach(s => Object.keys((s && s.imp) || {}).forEach(k => { const m = s.imp[k] || {}; st[k] = !(m.rs === 'fail' && !Number(m.rep)); })); return Object.values(st).some(Boolean); }
 /* the rest of the surgery part (after the agreed cash) is due once the patient comes for the uncovering or the impression (an appointment today or
    done, sent to the prosthesis doctor, an uncovering recorded, or the prosthesis started) */
 async function surgeryRestDueNow(db, o) {
   const pr = parseJsonOr(o.pros, null) || {};
   if (isProsthesisInProgress(pr) || pr.stage === 'done' || (pr.unc && typeof pr.unc === 'object' && Object.keys(pr.unc).length)) return true;
   const pf = parseJsonOr(o.pref, null); if (pf && pf.day && pf.day <= tehranDay() && !['chkp', 'check', 'rpr', 'pother'].includes(pf.kind)) return true;
-  return (await loadDueVisits(db, o)).some(x => x.kind === 'uncover' || x.kind === 'impr');
+  return (await loadDueVisits(db, o)).some(x => x.kind === 'uncover' || x.kind === 'impr') || await hasNoVisitAfterSurgery(db, o);
 }
 async function owedNowAndLater(db, o, b) {
   const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
@@ -50,15 +58,16 @@ async function owedNowAndLater(db, o, b) {
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
-  const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL;
+  const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
+    O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   const done = surgeryDoneCost(o, E);
-  if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3); }
+  if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
-    if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(cap - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3); }
+    if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(cap - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3L); }
     else { add(done, 'ses', 1); add(Ss - done, 'next', 0); } }
   else {
-    if (o3) { const base = Math.min(E, cap), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3); }
+    if (o3) { const base = Math.min(E, cap), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3L); }
     else { add(Math.min(E, S), 'surg', 1); add(E - S, 'diff', 1); } }
   /* payments fill the amounts in their order (what is owed now first) */
   let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
