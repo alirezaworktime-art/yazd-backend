@@ -8,7 +8,7 @@ const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === 
 const h = await start();
 try {
   const I = (a, b) => h.must('inventory', a, Object.assign({ by: 'انبار' }, b)), i3 = (op, b) => I('inv3', Object.assign({ op }, b));
-  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10', '12', '14'], h: [] }] } });
+  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5', '5'], l: ['8', '10', '12', '14'], h: [] }] } });
   const cat = (await I('invCat', { op: 'list' })).cat, T = cat.slice(0, 7); ok(T.length === 7, 'the surgery list has fixtures', cat.length);
   const sup = async n => (await I('invSup', { s: { name: n } })).id, A = await sup('تأمین الف'), B = await sup('تأمین ب');
   const mk = async (spec, n = 1) => (await I('invRecv', { r: { day: h.today(), lines: [{ spec: { kind: 'fix', ...spec }, n, price: 1000000 }] } })).id;
@@ -64,5 +64,18 @@ try {
   /* an old order still waiting for an item merged before orders followed the merge can be received */
   { const o = await mk(old(6)), id = (await I('invPo', { op: 'new', po: { sup: A, lines: [{ item: o, n: 2 }] } })).id; const d = new DatabaseSync(h.sql('pragma database_list')[0].file); d.exec("update inv_items set act=0 where id='" + o + "'"); d.close();
     const r = await h.call('inventory', 'invRecv', { r: { po: id, day: h.today(), lines: [{ item: o, n: 2, price: 1000000 }] }, by: 'انبار' }); ok(r.ok && (await I('invPo', { op: 'get', id })).po.st === 'received', 'a hidden item that is still on the order is received', r); }
+  /* 4) consigned units that are lent out while their item is merged come back as the supplier's, and nothing is owed for them */
+  const pair = async (n, own) => { const o = await mk({ b: 'OldLent' + n, sys: '', d: cat[n].d, l: cat[n].l }), t = await mk({ b: cat[n].b, sys: cat[n].sys, d: cat[n].d, l: cat[n].l }, own);
+    return [o, t, () => h.call('inventory', 'invCat', { op: 'map', item: o, b: cat[n].b, sys: cat[n].sys, d: cat[n].d, l: cat[n].l, by: 'انبار' })]; };
+  const num = async id => { const r = await row(id); return [q(id).qty, q(id).cq, q(id).val, r ? r.owed : 0]; };
+  const [n1, n2, n3] = [8, 9, 10];
+  { const [o, t, merge] = await pair(n1, 2); await i3('cin', { item: o, n: 2, sup: A, price: 700000 }); const l = (await i3('loan', { item: o, n: 3, who: 'همکار' })).id;
+    const r = await merge(); ok(r.ok && J(await num(o)) === J([0, 0, 0, 0]) && J(await num(t)) === J([2, 0, 2000000, 2]), 'merged while all is lent out: the open debt of the two units is on the listed item', [r, await num(o), await num(t)]);
+    await i3('loanret', { id: l, n: 1 }); await i3('loanret', { id: l }); ok(J(await num(t)) === J([5, 2, 3000000, 0]) && J(await num(o)) === J([0, 0, 0, 0]), 'they are back as consigned units: own stock 3,000,000, nothing owed on either item', [await num(t), await num(o)]); }
+  { const [o, t, merge] = await pair(n2, 2); await i3('cin', { item: o, n: 2, sup: A, price: 700000 }); const l = (await i3('loan', { item: o, n: 2, who: 'همکار' })).id; await i3('cset', { item: o, n: 1, price: 700000 });
+    const r = await merge(); ok(r.ok && (await num(t))[3] === 1 && (await num(o))[3] === 0, 'one of two lent units is settled: only the other one moves, the old item never shows a negative debt', [r, await num(t), await num(o)]);
+    await i3('loanret', { id: l }); const y = await num(t); ok(y[0] === 5 && y[1] === 1 && y[3] === 0 && (await num(o))[3] === 0, 'back: the unsettled unit is the supplier\'s, the settled one is the clinic\'s own', [y, await num(o)]); }
+  { const [o, t, merge] = await pair(n3, 1); await i3('cin', { item: t, n: 1, sup: B, price: 500000 }); await i3('cin', { item: o, n: 1, sup: A, price: 700000 }); await i3('loan', { item: o, n: 2, who: 'همکار' });
+    const b0 = [q(o), q(t)], r = await merge(); ok(r.ok === false && /امانی/.test(r.error || '') && J([q(o), q(t)]) === J(b0), 'the listed item holds units of another supplier: refused, nothing written', r); }
 } catch (e) { bad++; console.log('FAIL ' + (e.stack || e)) } finally { h.stop() }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

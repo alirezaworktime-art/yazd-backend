@@ -39,10 +39,16 @@ async function runInventoryCatalogOp(db, req, role) {
     const tv = cross && avg !== null ? Math.round(own * avg) : lv + v, cover = tv - lv - v;
     const rows = (item, sign, after, nt) => none ? (cq ? [mv(item, sign * o, after - sign * cq, null, nt), mv(item, sign * cq, after, 0, nt)] : [mv(item, sign * q, after, null, nt)]) : [mv(item, sign * q, after, sign * v, nt)];
     /* consigned units keep their supplier and price; an item has one of each, so a merge that would change those of consigned units or of an open debt on the listed item (also one recorded without a price or supplier) is refused */
-    if (cq > 0) { const a = await getConsignmentState(db, it.id), b = await getConsignmentState(db, tg.id);
+    /* the supplier's units that are lent out go with their open loan: back on the old item and out again on the listed one, so what is owed for them moves too and they return as the supplier's. Only as many as are still owed: a unit already settled is paid for */
+    const lent = (await db.prepare("SELECT m.ref, MAX(m.refName) who, SUM(m.cu) n FROM inv_moves m JOIN inv_loan l ON m.ref='loan:'||l.id WHERE m.item=? AND l.item=m.item AND l.st='open' GROUP BY m.ref HAVING SUM(m.cu)>0").bind(it.id).all()).results;
+    let due = lent.length ? Math.max(0, (await getConsignmentState(db, it.id)).owed) : 0;
+    for (const x of lent) { x.n = Math.min(Number(x.n), due); due -= x.n; }
+    if (cq > 0 || lent.some(x => x.n)) { const a = await getConsignmentState(db, it.id), b = await getConsignmentState(db, tg.id);
       if ((Number(tg.cq) > 0 || b.owed > 0) && ((it.csup && it.csup !== tg.csup) || (a.price && a.price !== b.price))) return { ok: false, error: 'کالای امانی این دو قلم از دو تأمین‌کننده یا با دو قیمت است و یکی کردنشان بدهی امانی را عوض می‌کند. اول امانی قلم فهرست را تمام و تسویه کنید.' };
       if (it.csup) more.push(db.prepare('UPDATE inv_items SET csup=? WHERE id=?').bind(it.csup, tg.id));
       if (a.price) more.push(db.prepare("INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,price,cost,val,day,consign) VALUES (?,?,0,?,'adj',?,?,?,'','',?,?,0,0,?,1)").bind(uuid(), tg.id, tq, at, by, trimToLength('امانی · ' + note, 300), it.csup || null, a.price, day)); }
+    for (const x of lent) if (x.n) { const go = (item, delta, qty, ref, who, cu) => more.push(db.prepare('INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,cost,val,day,cu) VALUES (?,?,?,?,?,?,?,?,?,?,0,0,?,?)').bind(uuid(), item, delta, qty, 'adj', at, by, trimToLength('امانت باز · ' + note, 300), ref, who, day, cu));
+      go(it.id, x.n, x.n, x.ref, x.who || '', -x.n); go(it.id, -x.n, 0, '', '', 0); go(tg.id, x.n, tq + x.n, '', '', 0); go(tg.id, -x.n, tq, x.ref, x.who || '', x.n); }
     /* what is still to come lands on the listed item: open loans, and the part of open orders that has not arrived (what arrived stays on the old line, like its stock rows) */
     more.push(db.prepare("UPDATE inv_loan SET item=? WHERE item=? AND st='open'").bind(tg.id, it.id));
     const PL = {}; (await db.prepare("SELECT l.*, COALESCE((SELECT SUM(delta) FROM inv_moves m WHERE m.po=l.po AND m.item=l.item AND m.type='in'),0) AS got FROM inv_po_line l JOIN inv_po p ON p.id=l.po WHERE l.item=? AND p.st<>'cancel' ORDER BY l.rowid").bind(it.id).all()).results.forEach(l => { (PL[l.po] = PL[l.po] || []).push(l); });
