@@ -44,7 +44,7 @@ const pickKeptUnitFields = u => { const o = {}; KEPT_UNIT_FIELDS.forEach(f => { 
    verifier round 1 (F2/F3): (a) a per-tooth work (TK) that does a tooth no unit of its code records takes that tooth's kept record ('T:'); (b) any other
    work takes, in order, its own kept records, then the units of a work of the same tooth / service that left the day in this rebuild and no form holds
    (a repeat corrected from one session to another the same day), then the kept records of that tooth / service from another session of the day — one
-   tooth, one record, so a correction never re-prices it. sig: an implant's tooth ('t:UR6'), else the work code. onRow(k, n, rec) for a kept record used,
+   tooth, one record, so a correction never re-prices it. The «سایر خدمات» (typed text and amount) are only of their own session, never (b) of another one. sig: an implant's tooth ('t:UR6'), else the work code. onRow(k, n, rec) for a kept record used,
    onMove(j, n, k, n2) for a unit moved from a left work */
 const getToothOrServiceKey = k => { const m = /^t:([^@]+)@/.exec(String(k || '')); return m ? 't:' + m[1] : getWorkServiceKey(k) || ''; };
 function restoreKeptUnits(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) return; TK = TK || {};
@@ -53,7 +53,7 @@ function restoreKeptUnits(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) ret
     if (live1(cd, t)) return; const o = String((P[0].u || {}).wk || ''), C = Object.keys(SQ).filter(j => SQ[j] > 0 && getWorkServiceKey(j) === cd && (TK[j] || []).includes(t)).sort(), k = C.includes(o) ? o : C[0]; if (!k) return;
     const e = P.shift(), n = nxt(k); LG[k] = LG[k] || {}; LG[k][n] = Object.assign(pickKeptUnitFields(e.u), { n, wk: k, tt: t, src: 'back' }); if (LG[k][0]) delete LG[k][0]; onRow(k, n, e); });
   const units = k => Object.keys(LG[k] || {}).map(Number).filter(n => n >= 1);
-  Object.keys(SQ).sort().forEach(k => { if (!(SQ[k] > 0) || TK[k]) return; let need = SQ[k] - units(k).length; if (need <= 0) return; const g = getToothOrServiceKey(k);
+  Object.keys(SQ).sort().forEach(k => { if (!(SQ[k] > 0) || TK[k]) return; let need = SQ[k] - units(k).length; if (need <= 0) return; const g = isOtherServiceLine({ wk: k }) ? '' : getToothOrServiceKey(k);
     const put = (u, src) => { const n = nxt(k); LG[k] = LG[k] || {}; LG[k][n] = Object.assign(pickKeptUnitFields(u), { n, wk: k, src }); if (LG[k][0]) delete LG[k][0]; need--; return n; };
     const own = PK['W:' + k] || []; while (need > 0 && own.length) { const e = own.shift(); onRow(k, put(e.u, 'back'), e); }
     if (!g) return;

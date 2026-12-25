@@ -21,9 +21,9 @@ async function listDebtorsAndCreditors(db, role) {
     const d = parseJsonOr(o.data, {}) || {}, b = calculatePatientBalance(Object.assign({}, o, { data: d, surg: parseJsonOr(o.surg, {}) || {} }), ps, rs), ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
     const started = b.paid > 0 || b.wait > 0 || b.treated;
     if (b.rest > 0 && started && b.total > 0 && !b.hold) debt.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, q: o.queue || '' });
-    if (b.credit > 0) cred.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, credit: b.credit, rfOpen: b.rfOpen, q: o.queue || '' });
+    if (b.credit > 0 || b.creditW > 0) cred.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, credit: b.credit, creditW: b.creditW, rfOpen: b.rfOpen, q: o.queue || '' });
   }
-  debt.sort((x, y) => y.rest - x.rest); cred.sort((x, y) => y.credit - x.credit);
+  debt.sort((x, y) => y.rest - x.rest); cred.sort((x, y) => y.credit + y.creditW - x.credit - x.creditW);
   return { debt, cred };
 }
 
@@ -33,9 +33,11 @@ const isNewProsthesisOnly = pros => { const p = parseJsonOr(pros, null); return 
 let OUTSIDE_PLAN_TOTALS = null, OUTSIDE_PLAN_LOADED_AT = 0;
 async function loadOutsidePlanTotals(db) {
   if (OUTSIDE_PLAN_TOTALS && Date.now() - OUTSIDE_PLAN_LOADED_AT < 60000) return; const X = {};
-  try { const rows = (await db.prepare(`SELECT plan, lines, total, discC, discD, parts FROM fin_inv WHERE st='ok' AND plan NOT LIKE 'x:%'`).all()).results;
-    for (const r of rows) { const L = parseJsonOr(r.lines, []) || [], tot = Number(r.total) || 0, oa = L.filter(l => l && l.cat === 'o' && !isOtherServiceLine(l) /* td2: «سایر خدمات» of a surgery session are in the surgery amount already */).reduce((s, l) => s + (Number(l.amt) || 0), 0), parts = Number(r.parts) || 0;
-      const x = (tot > 0 ? Math.round(oa * (tot - (Number(r.discC) || 0) - (Number(r.discD) || 0)) / tot) : 0) + parts; if (x > 0) X[r.plan] = (X[r.plan] || 0) + x; } } catch (e) { }
+  try { await initInvoiceLinkColumns(db); const rows = (await db.prepare(`SELECT plan, lines, total, discC, discD, parts, cd, cr FROM fin_inv WHERE st='ok' AND plan NOT LIKE 'x:%'`).all()).results;
+    const part = r => { const L = Array.isArray(r.lines) ? r.lines : parseJsonOr(r.lines, []) || [], tot = Number(r.total) || 0, oa = L.filter(l => l && l.cat === 'o' && !isOtherServiceLine(l) /* td2: «سایر خدمات» of a surgery session are in the surgery amount already */).reduce((s, l) => s + (Number(l.amt) || 0), 0), parts = Number(r.parts) || 0;
+      const cd = (parseJsonOr(r.cd, null) || {}).f ? getInvoiceCashDiscount(r) : 0; /* the discount given on the file is of the surgery only and is in surg.waived already */
+      return Math.max(0, (tot > 0 ? Math.round(oa * (tot - (Number(r.discC) || 0) - (Number(r.discD) || 0) + cd) / tot) : 0) + parts); };
+    for (const r of rows) { const x = signedInvoiceFigure(r, part); if (x) X[r.plan] = (X[r.plan] || 0) + x; } } catch (e) { }
   OUTSIDE_PLAN_TOTALS = X; OUTSIDE_PLAN_LOADED_AT = Date.now();
 }
 /* the patient's balance from the plan row, its payments and its refunds */
@@ -45,8 +47,12 @@ function calculatePatientBalance(o, pays, rfs) {
   const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {});
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
+  r.creditW = r.hold || r.lost ? 0 : Math.max(0, -r.rest - r.rfOpen - r.credit);
   return r;
 }
+/* owner, 2026-12-24: money above the cost is the patient's credit, with cheques in the plan too. credit = the part that is there in received money (refunds and
+   transfers take from it); creditW = the part that stands on cheques still waiting: shown as credit everywhere, given back or moved once they are cashed */
+const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.credit + b.creditW) + ' تومانی این بیمار' + (b.credit > 0 ? ' فعلاً تا ' + formatPersianNumber(b.credit) + ' تومان قابل استرداد یا انتقال است؛ بقیه' : '') + ' بعد از وصول چک‌های در راه قابل استرداد یا انتقال می‌شود.';
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the plan, the surgery cost difference, the payments and the refunds */
 function planBalance(o, pays, rfs) {

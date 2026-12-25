@@ -37,7 +37,7 @@ async function undoPatientEvent(db, req) {
 }
 const PATIENT_MOVED_UNDO_ERROR = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
 /* an undone uncovering is not paid: its share record went with it (buildUndoOps), and that day's automatic invoice is made again */
-async function rebuildInvoiceAfterUncoverUndo(db, plan, ops, by) { if (ops.uncDay) try { await rebuildAutoInvoice(db, plan, ops.uncDay, trimToLength(by, 60)); } catch (e) { console.error('undo uncovery share', e && e.message); } }
+async function rebuildInvoiceAfterUncoverUndo(db, plan, ops, by) { if (ops.uncDay) try { await rebuildAutoInvoice(db, plan, ops.uncDay, trimToLength(by, 60)); await settlePostedDiscount(db, plan, by, ''); } catch (e) { console.error('undo uncovery share', e && e.message); } }
 /* the statements that put back what a snapshot diff (diffPatientSnapshots) recorded; at = when the change was made */
 async function buildUndoOps(db, u, by, at) {
   const ops = [];

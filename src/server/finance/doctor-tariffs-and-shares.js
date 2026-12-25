@@ -41,9 +41,9 @@ async function writeDoctorShareAmounts(db) { await initDoctorShares(db); if (!(a
   if (n) { try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { } }
   return n; }
 const countTariffWeekDaysLeft = async db => { const t = Date.parse((await kvGet(db, 'm43Start')) || ''); return Number.isFinite(t) ? Math.max(0, Math.ceil((t + 7 * 864e5 - Date.now()) / 864e5)) : 0; };
-async function getTariffsAndShares(db) { await writeDoctorShareAmounts(db);
+async function getTariffsAndShares(db) { await initInvoiceLinkColumns(db); await writeDoctorShareAmounts(db);
   const [sv, pe, fe, sh] = await db.batch([db.prepare('SELECT * FROM fin_svc ORDER BY ord, name'), db.prepare('SELECT * FROM fin_payee ORDER BY ord, name'), db.prepare('SELECT * FROM fin_fee'), db.prepare('SELECT svc, payee, mode, val FROM fin_share')]);
-  const n = await db.prepare(`SELECT COUNT(*) c FROM fin_inv WHERE st='ok' AND by='خودکار' AND day>=?`).bind(tehranDay()).first(); /* what reapplySharesToAutoInvoices touches: today and later */
+  const n = await db.prepare(`SELECT COUNT(*) c FROM fin_inv WHERE st='ok' AND cr IS NULL AND by='خودکار' AND day>=?`).bind(tehranDay()).first(); /* what reapplySharesToAutoInvoices touches: today and later */
   return { ok: true, svc: sv.results, payees: pe.results, fees: fe.results, shares: sh.results, weekLeft: await countTariffWeekDaysLeft(db), autoInv: (n && n.c) || 0, brandSvc: [IRANIAN_SURGERY_SERVICE, KOREAN_SURGERY_SERVICE, BRAND_SURGERY_SERVICES.it, BRAND_SURGERY_SERVICES.sw, ROOT_SURGERY_SERVICE] }; }
 async function saveShareRules(db, req) { await initDoctorShares(db); if (!(await backfillPaperFileShares(db, 1))) return { ok: false, error: PAPER_SHARES_PENDING_ERROR }; /* fa1 E: no share rule changes before the paper-file shares are recorded */
   const rows = (Array.isArray(req.rows) ? req.rows : []).slice(0, 2000), by = trimToLength(req.by, 60) || 'مدیر', now = nowIso(), ops = [];
@@ -59,10 +59,10 @@ async function saveShareRules(db, req) { await initDoctorShares(db); if (!(await
   return Object.assign(await getTariffsAndShares(db), { saved: n, mat }); }
 /* automatic invoices are built again with today's tariffs and shares (hand-made invoices and closed days are left). Recorded days stay fixed (owner):
    without an explicit date range (from / to) only the invoices of today and later are touched; what it changed is written to the change log */
-async function reapplySharesToAutoInvoices(db, req) { await initDoctorShares(db); const after = trimToLength(req.after, 80), lim = 25, from = isDay(req.from) ? req.from : tehranDay(), to = isDay(req.to) ? req.to : '';
-  const { results } = await db.prepare(`SELECT id, plan, day FROM fin_inv WHERE st='ok' AND by='خودکار' AND day>=? AND (?='' OR day<=?) AND id>? ORDER BY id LIMIT ?`).bind(from, to, to, after, lim).all(); let done = 0, skip = 0;
+async function reapplySharesToAutoInvoices(db, req) { await initInvoiceLinkColumns(db); await initDoctorShares(db); const after = trimToLength(req.after, 80), lim = 25, from = isDay(req.from) ? req.from : tehranDay(), to = isDay(req.to) ? req.to : '';
+  const { results } = await db.prepare(`SELECT id, plan, day FROM fin_inv WHERE st='ok' AND cr IS NULL AND by='خودکار' AND day>=? AND (?='' OR day<=?) AND id>? ORDER BY id LIMIT ?`).bind(from, to, to, after, lim).all(); let done = 0, skip = 0;
   const row = id => db.prepare('SELECT st, doc, total, fees FROM fin_inv WHERE id=?').bind(id).first(), amt = (v, k) => v && v.st === 'ok' ? Number(v[k]) || 0 : 0, c = { n: 0, t0: 0, t1: 0, f0: 0, f1: 0 };
-  for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await isCashDayClosed(db, v.day)) { skip++; continue; } const a = await row(v.id); await rebuildAutoInvoice(db, v.plan, v.day, 'خودکار', true); done++;
+  for (const v of results) { try { if (!v.plan || String(v.plan).startsWith('x:') || await isCashDayClosed(db, v.day)) { skip++; continue; } const a = await row(v.id); await rebuildAutoInvoice(db, v.plan, v.day, 'خودکار', true); await settlePostedDiscount(db, v.plan, 'خودکار', ''); done++;
     const b = await row(v.id); if (a && b && (a.doc !== b.doc || a.st !== b.st)) { c.n++; c.t0 += amt(a, 'total'); c.t1 += amt(b, 'total'); c.f0 += amt(a, 'fees'); c.f1 += amt(b, 'fees'); } } catch (e) { skip++; console.error('m43 apply', e && e.message); } }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   const m = n => Math.round(n).toLocaleString('en-US'), out = { ok: true, done, skip, changed: c.n, next: results.length === lim ? results[results.length - 1].id : '' };

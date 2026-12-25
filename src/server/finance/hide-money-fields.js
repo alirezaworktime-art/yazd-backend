@@ -20,7 +20,7 @@ function hideMoney(d, role, full) {
 
 const BALANCE_VIEW_ROLES = { staff: 1, consultant: 1, manager: 1, accountant: 1 };
 /* doctor and surgery do not see money: parts, surgery amounts and money task texts are removed */
-const SURGERY_MONEY_FIELDS = ['planned', 'actual', 'diff', 'refund', 'settledDiff', 'waived', 'waiveNote', 'settleNote', 'fx4ac', 'm52d', 'fixd', 'fixl'];
+const SURGERY_MONEY_FIELDS = ['planned', 'actual', 'diff', 'refund', 'settledDiff', 'waived', 'waiveNote', 'wvLog', 'settleNote', 'fx4ac', 'm52d', 'fixd', 'fixl'];
 function stripMoneyFields(r) {
   if (!r || typeof r !== 'object') return r;
   if (r.data && typeof r.data === 'object') { r.data = Object.assign({}, r.data); delete r.data.parts; delete r.data.fx4chg; delete r.data.ctot; delete r.data.ctotAt; delete r.data.q7t; if (r.data.arc && typeof r.data.arc === 'object') { r.data.arc = Object.assign({}, r.data.arc); delete r.data.arc.vt; if (Array.isArray(r.data.arc.visits)) r.data.arc.visits = r.data.arc.visits.map(v => Object.assign({}, v, { cost: 0, paid: 0 })); } }
@@ -45,7 +45,7 @@ async function finishMoneyInAnswer(db, r, action, role) {
 
 /* A1: the surgery login gets cs / cp = 100 when a cash-amount plan was paid in full (the discounted total), so its cost is on the same basis */
 function setSurgeryPaidPercents(d, p) {
-  const c = String(d && d.pay && d.pay.cash != null ? d.pay.cash : '').trim(); if (!c) return;
+  const c = String(d && d.pay && d.pay.cash != null ? d.pay.cash : '').trim(); if (!c || isPartialCashOption(d)) return; /* option 3 has no typed cash (isCashDiscountActive) */
   const C = Number(toEnglishDigits(c).replace(/[^\d]/g, '')) || 0, T = resolveAcceptedTotal(d); /* fa1 J: the accepted amount, read like calculatePatientBalance */
   if (T > 0 && C >= T) { p.cs = '100'; p.cp = '100'; } else { p.cs = '0'; p.cp = '0'; }
 }

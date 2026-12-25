@@ -30,13 +30,18 @@ async function addProsthesisDebtToAppts(db, r, role, td) {
   } catch (e) { console.error('m10 owe', e && e.message); } }
 }
 /* owner, 2026-11-11: cheques saved with a total different from what was left are marked «(مغایرت)»; the patient card shows it until the file is settled */
+/* owner, 2026-12-24: for every patient with such a cheque, also one who is not on the cartable (search, archive, the file); one answer for every role,
+   kept while the queue version is the same */
+let CHEQUE_DIFFERENCE_CACHE = { v: '', m: null };
+async function loadChequeDifferences(db) {
+  const M = {}, ids = (await db.prepare(`SELECT DISTINCT plan FROM pays WHERE st<>'del' AND note LIKE '%(مغایرت)%'`).all()).results.map(x => x.plan).filter(Boolean), R = await loadPlansWithMoney(db, ids);
+  for (const id of ids) { const o = R[id]; if (!o) continue; const rest = Math.round(getSettlementRemainder(o, await loadPatientBalance(db, o))); if (Math.abs(rest) >= 1000) M[id] = rest; }
+  return M;
+}
 async function addChequeDifferences(db, r, role) {
   if (r && r.ok && Array.isArray(r.items) && ['staff', 'manager', 'consultant', 'accountant'].includes(role)) { try {
-    const pl = []; r.items.forEach(x => pl.push(x.id)); Object.values(r).forEach(v => { if (Array.isArray(v) && v !== r.items) v.slice(0, 600).forEach(x => { if (x && typeof x === 'object' && typeof x.plan === 'string') pl.push(x.plan); }); });
-    const ids = [...new Set(pl.filter(Boolean))], hit = new Set();
-    for (let i = 0; i < ids.length; i += 90) { const c = ids.slice(i, i + 90); const q = await db.prepare(`SELECT DISTINCT plan FROM pays WHERE st<>'del' AND note LIKE '%(مغایرت)%' AND plan IN (${c.map(() => '?').join(',')})`).bind(...c).all(); (q.results || []).forEach(x => hit.add(x.plan)); }
-    const M = {}; for (const id of [...hit].slice(0, 80)) { const o = await getRow(db, id); if (!o) continue; const b = await loadPatientBalance(db, o); const rest = Math.round(getSettlementRemainder(o, b)); if (Math.abs(rest) >= 1000) M[id] = rest; }
-    r.items.forEach(x => { if (M[x.id]) x.m12 = M[x.id]; }); r.m12 = M;
+    const v = String(r.ver || ''); if (!v || CHEQUE_DIFFERENCE_CACHE.v !== v) CHEQUE_DIFFERENCE_CACHE = { v, m: await loadChequeDifferences(db) };
+    const M = CHEQUE_DIFFERENCE_CACHE.m; r.items.forEach(x => { if (M[x.id]) x.m12 = M[x.id]; }); r.m12 = M;
   } catch (e) { console.error('m12 diff', e && e.message); } }
 }
 /* reception: what a patient in or after surgery owes now, on the card */

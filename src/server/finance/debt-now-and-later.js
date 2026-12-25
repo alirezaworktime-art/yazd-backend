@@ -18,8 +18,8 @@ const RCM_MIN = 100000;
    waits «برای جلسه‌ی بعد»; option 3 («۷۰٪ نقد») owes its % of the surgery part, the remaining % waits until the uncovering / impression day; the
    prosthesis part waits until the prosthesis is delivered; after the delivery everything is owed now. */
 async function calculateDebtOrCredit(db, o, b) {
-  b = b || await loadPatientBalance(db, o); const c = Math.max(0, Number(b.credit) || 0);
-  if (c > 0) return { d: 0, c, why: [], later: [] };
+  b = b || await loadPatientBalance(db, o); const c = Math.max(0, Number(b.credit) || 0) + (Number(b.creditW) || 0);
+  if (c > 0) return { d: 0, c, cw: Number(b.creditW) || 0, why: [], later: [] }; /* cw: the part waiting for cheques */
   if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0, why: [], later: [] };
   return owedNowAndLater(db, o, b);
 }
@@ -59,12 +59,17 @@ async function owedNowAndLater(db, o, b) {
   return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 let RECEPTION_BADGE_CACHE = { v: '', m: null };
-async function loadBalanceBadges(db, ids) {
-  const M = {}, R = {};
+/* the plan rows with their money (o._money, read by loadPatientBalance), many at once: id → row */
+async function loadPlansWithMoney(db, ids) {
+  const R = {};
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
     const [pl, pa, rf] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status FROM plans WHERE id IN (${q})`).bind(...part),
       db.prepare(`SELECT plan, kind, amount, st FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st FROM refunds WHERE plan IN (${q})`).bind(...part)]);
     pl.results.forEach(o => { o._money = [{ results: [] }, { results: [] }]; R[o.id] = o; }); [pa, rf].forEach((x, k) => x.results.forEach(p => { if (R[p.plan]) R[p.plan]._money[k].results.push(p); })); }
+  return R;
+}
+async function loadBalanceBadges(db, ids) {
+  const M = {}, R = await loadPlansWithMoney(db, ids);
   for (const id of ids) {
     try { const o = R[id]; if (!o) continue; const w = await calculateDebtOrCredit(db, o);
       /* td3 #14: the badge says what the debt is for (w); an amount waiting for the next surgery session or the uncovering day is its own badge (l), never «بدهکار» */
