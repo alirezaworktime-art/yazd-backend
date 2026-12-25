@@ -1,0 +1,42 @@
+// page-table-totals.test.mjs (server + the page's own functions, no browser): the «جمع» row of a table, on the screen, in Excel and on paper, is the figure the page says it is.
+// 1 «ریز دریافتی‌ها»: «دریافت‌شده» = «جمع دریافتی» of the card; a waiting or bounced cheque is totalled apart
+// 2 accounting sheet «۲»: «مانده نسیه» = what the patients of the sheet owe at the end of the period, not the same balance once for every day
+// 3 month tables: a period of 1830 days ends with this month, and «جمع» has the money of today
+// 4 a list the server sends in part (521 debtors, 4,102 share rows, 300 of 521 debtors of the accountant): the page says so and «جمع» is the figure of the whole list
+// Run: node scripts/run-test.mjs tests/reports/page-table-totals/page-table-totals.test.mjs
+import { start, uuid } from '../../harness/audit/A.mjs'; import { openPageScripts, readTable, toNumber } from '../../harness/page-scripts.mjs';
+let bad = 0; const M = 1e6, J = (x, n = 600) => String(JSON.stringify(x)).slice(0, n), ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
+const h = await start(), d0 = h.today(), num = (q, k = 'a') => Number((h.sql(q)[0] || {})[k]) || 0;
+const file = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id }, pay = (id, p) => h.must('staff', 'payAdd', { id, pid: 'p-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', by: 'م', note: '', ...p }, sendId: uuid() });
+const cheque = async (id, amount, no, st) => { await pay(id, { kind: 'chq', amount, due: h.today(), no, bank: 'ملی', ctype: 'sayad', payee: 'نگارین' }); if (st) await h.must('accountant', 'paySet', { pid: h.sql(`select id from pays where plan='${id}' and kind='chq' and amount=${amount}`)[0].id, st, by: 'ح' }) };
+const form = x => h.must('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: '', sendId: uuid(), day: h.today(), plan: '', lines: [], discC: 0, discD: 0, parts: 0, note: '', pays: [], ...x } });
+const page = role => openPageScripts(h.url, role, (a, b) => h.call(role, a, b)), excel = (p, id) => { const s = p.json(`buildFinanceTableExcelSheet('${id}')`); return { ...s, foot: Object.fromEntries(s.head.map((k, i) => [k, s.foot[i]])) } }, paper = (p, id) => p.run(`buildFinanceTablesPrintHtml(['${id}'])`);
+/* «مالی»: one section for a period; the table's «جمع» of a column on the screen, in Excel and on paper */
+const overview = async (p, sec, from, to, doc = '') => { p.run(`financeOverview.d=${J(await h.must('manager', 'm1Rep', { from, to }), 1e8)};financeOverview.sec='${sec}';financeOverview.doc=${J(doc)}`); return p.run('financeOverviewSectionHtml()') };
+const totals = (p, html, id, k) => { const t = toNumber(readTable(paper(p, id).replace('<table', `<div data-ft="${id}"><table`), id).foot[k]); return [readTable(html, id).foot[k], excel(p, id).foot[k], t] }, all = (L, v) => L.every(x => x === v);
+try {
+  await h.must('accountant', 'finCatalog', {}); const F = h.sql(`select f.svc, f.payee, p.name from fin_fee f join fin_payee p on p.id=f.payee join fin_svc s on s.id=f.svc where p.kind<>'clinic' and s.rule<>'clinic' and f.amount>0 order by f.payee, f.svc`), S = F[0], line = price => [{ svc: S.svc, payee: S.payee, qty: 1, price }];
+  const a = await file('بیمار دو روز'), b = await file('بیمار یک روز'), c = await file('بیمار قسطی'), man = await page('manager'), acc = await page('accountant');
+  // ---- 1) receipts of one day
+  await pay(a, { amount: 4200000 }); await cheque(b, 5 * M, '1000000000004321', 'ok'); await cheque(b, 6 * M, '1000000000004322', 'bounce'); await cheque(b, 7 * M, '1000000000004323', '');
+  let H = await overview(man, 'rcv', d0, d0); ok(all(totals(man, H, 'm1rcv', 'دریافت‌شده'), 9200000) && all(totals(man, H, 'm1rcv', 'چک در انتظار / برگشتی'), 13 * M), '1 receipts: received 9,200,000 as on the card, the other two cheques 13,000,000 apart', [readTable(H, 'm1rcv').foot, excel(man, 'm1rcv').foot]);
+  ok(/جمع دریافتی<\/b><\/span><span><b>۹٬۲۰۰٬۰۰۰/.test(H), '1 the card says 9,200,000');
+  // ---- 2) sheet «۲»: a has forms on both days, c pays on the second day without a form
+  await form({ plan: a, lines: line(20 * M) }); await form({ plan: b, lines: line(12 * M) }); await form({ plan: c, lines: line(30 * M) }); await h.travel(1); const d1 = h.today(); await form({ plan: a, lines: line(M) }); await pay(c, { amount: 5 * M }); await h.must('accountant', 'finSync', {});
+  const owe = d => num(`select sum(dr-cr) a from fin_line where live=1 and acc='1106' and day<='${d}'`), sheet = async (from, to) => { acc.run(`financeState.per.xs2=${J({ from, to })}`); await acc.run('FINANCE_SECTION_RENDERERS.xs2($("xs2Box"))'); return totals(acc, acc.node('xs2Box').innerHTML, 'xs2T', 'مانده نسیه') };
+  ok(all(await sheet(d0, d1), owe(d1)) && owe(d1) > 0, '2 sheet «۲», two days: «جمع» of «مانده نسیه» = the ledger of its patients at the end', [await sheet(d0, d1), owe(d1)]); ok(all(await sheet(d0, d0), owe(d0)), '2 the first day alone', [await sheet(d0, d0), owe(d0)]);
+  ok(totals(acc, acc.node('xs2Box').innerHTML, 'xs2T', 'کل هزینه درمان').every(x => x === 62 * M), '2 the other columns add their rows');
+  // ---- 3) five years of months
+  const from = new Date(Date.parse(d1) - 1829 * 864e5).toISOString().slice(0, 10), mon = man.json(`sumRowsByMonth(${J((await h.must('manager', 'mgrReport', { kind: 'rev', from, to: d1 })).rows, 1e7)},'${from}','${d1}',['cash','chq'])`);
+  ok(mon[mon.length - 1].mon === man.run(`getJalaliMonthDashKey('${d1}')`) && mon.reduce((s, x) => s + x.cash + x.chq, 0) === 14200000, '3 the last row is this month and the rows hold the receipts of both days', [mon.length, mon[mon.length - 1]]);
+  // ---- 4) long lists: rows cloned straight into the test database
+  const cols = (t, not) => h.sql(`pragma table_info(${t})`).map(x => x.name).filter(x => !not.includes(x)).join(','), seq = n => `with recursive s(i) as (select 1 union all select i+1 from s where i<${n})`, pid = h.sql(`select id from pays where plan='${c}'`)[0].id, inv = h.sql(`select id, lines from fin_inv where plan='${c}'`)[0], fee = JSON.parse(inv.lines)[0].feeNet;
+  h.sql(`${seq(520)} insert into plans (id,${cols('plans', ['id'])}) select 'cl-'||i,${cols('plans', ['id'])} from plans, s where plans.id='${c}'`); h.sql(`${seq(520)} insert into pays (id,plan,amount,${cols('pays', ['id', 'plan', 'amount'])}) select 'cp-'||i,'cl-'||i,1000000+i*10000,${cols('pays', ['id', 'plan', 'amount'])} from pays, s where pays.id='${pid}'`);
+  h.sql(`${seq(4097)} insert into fin_inv (id,no,${cols('fin_inv', ['id', 'no'])}) select 'ci-'||i,900000+i,${cols('fin_inv', ['id', 'no'])} from fin_inv, s where fin_inv.id='${inv.id}'`);
+  H = await overview(man, 'debt', d0, d1); const rep = await h.must('manager', 'm1Rep', { from: d0, to: d1 }), n = rep.debt.n; ok(n > 520 && rep.debt.rows.length === 500 && all(totals(man, H, 'm1debt', 'مانده'), rep.debt.total), '4 debtors: 500 rows came, «جمع» is that of the card', [n, totals(man, H, 'm1debt', 'مانده'), rep.debt.total]);
+  const part = new RegExp('۵۰۰ ردیف از ' + n.toLocaleString('fa-IR')); ok(part.test(readTable(H, 'm1debt').text) && part.test(excel(man, 'm1debt').sub) && part.test(paper(man, 'm1debt')), '4 debtors: the page, Excel and print say that 500 rows came', excel(man, 'm1debt').sub);
+  H = await overview(man, 'docs', d0, d1, S.name); const whole = h.sql(`select count(*) n, sum(fees) f from fin_inv where st='ok'`)[0]; ok(whole.n === 4101 && whole.f === 4101 * fee && all(totals(man, H, 'm5det', 'سهم'), whole.f) && all(totals(man, H, 'm5svc', 'سهم'), whole.f), '4 one doctor: «ریز سهم» and «به تفکیک خدمت» both end in his whole share', [whole, totals(man, H, 'm5det', 'سهم'), totals(man, H, 'm5svc', 'سهم')]);
+  await acc.run('loadAccRep()'); H = acc.node('arBox').innerHTML; const list = (H.split('بدهکاران (')[1] || '').split('</h3>')[1] || '', at = list.search(/۳۰۰ نفر از/); ok(new RegExp('۳۰۰ نفر از ' + n.toLocaleString('fa-IR')).test(list), '4 accountant: a line says that 300 debtors came', [list.length, at]);
+  const open = at < 0 ? 0 : (list.slice(0, at).match(/<div/g) || []).length - (list.slice(0, at).match(/<\/div>/g) || []).length; ok(open === 1, '4 the line stands inside the list (the manager\'s page takes the list away)', open);
+} catch (e) { console.log('ERR ' + (e && e.stack || e)); bad++ }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
