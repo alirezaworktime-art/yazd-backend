@@ -38,8 +38,13 @@ async function cashDay(db, req) {
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
   const o = await cashOpen(db, cashA, day, req, cl.results[0]);
   /* expected = opening + cash in − cash out − transfers out of the box + transfers into the box ± other vouchers (a deposit on the same day or the next day is both right) */
+  const expected = o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, st = cl.results[0] || null;
+  /* a record dated on a closed day moves that day's stored expected cash and difference (closedCashOps, closedCashVoucherOps), not the rows its close stored. While
+     the stored close is in step with the records (the same opening and expected cash) the closed day is given with today's rows, so its table adds up to its
+     expected cash; a close the records have left behind keeps the rows of its close (the page then says the day must be closed again) */
+  const closed = st && st.expected != null && Number(st.expected) === expected && Number(st.opening) === o.opening ? Object.assign({}, st, { cashIn, cashOut, xOut, xIn, accIn, accOut }) : st;
   const r = { ok: true, day, opening: o.opening, first: !!o.first, openSet: !!o.openSet, openDay: o.openDay, openCounted: o.openCounted, gap: o.gap, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, xOut, xIn, accIn, accOut, accX: xOut, accs,
-    expected: o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
+    expected, pays: py.results, exps: ex.results, closed };
   await countJointChequesOnce(db, req, r);
   return r;
 }
