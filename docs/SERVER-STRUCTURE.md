@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.8 KB |
-| `finance/` | 72 | 761.7 KB |
+| `finance/` | 72 | 767.9 KB |
 | `history/` | 5 | 45.7 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -106,8 +106,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 106 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 107 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 108 | `catalog-and-settings.js` | 7.8 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
-| 109 | `day-work-invoice-lines.js` | 24.2 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
-| 110 | `plan-row-invoice-units.js` | 13.7 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
+| 109 | `day-work-invoice-lines.js` | 24.3 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
+| 110 | `plan-row-invoice-units.js` | 18.1 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
 | 111 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
 | 112 | `recorded-unit-ledger.js` | 12.9 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 113 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
@@ -120,7 +120,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 120 | `invoice-plan-discounts.js` | 6.0 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 122 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 123 | `service-doctor-and-price.js` | 4.1 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
-| 124 | `one-line-per-tooth.js` | 10.6 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
+| 124 | `one-line-per-tooth.js` | 12.2 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 125 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
 | 126 | `session-correction-books.js` | 31.6 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 127 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
@@ -134,7 +134,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 135 | `excel-sabt-reports.js` | 13.9 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 136 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
 | 137 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
-| 138 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
+| 138 | `automatic-invoice.js` | 65.8 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 147 | `payment-gate.js` | 18.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 148 | `hide-money-fields.js` | 5.8 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
 | 149 | `patient-balance.js` | 21.0 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |

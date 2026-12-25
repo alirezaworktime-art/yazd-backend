@@ -67,9 +67,29 @@ const readRowTariffs = (d, ses) => (ses && ses.rowTariffs) || buildRowTariffs(d,
 /* the units of the plan rows a session is billed for: those that were charged when they were recorded, at the plan's tariff now (a unit with a recorded amount keeps it:
    finance/recorded-unit-ledger.js), or at the recorded tariff when the plan has none any more: ofRecord, a price for a unit that has no recorded amount yet, which
    never replaces one — also under the manager's rebuild, since the plan has no tariff to put in its place (rebuildAutoInvoice) */
-function listPlanRowUnits(d, ses) { const R = readRowTariffs(d, ses);
-  return listDonePlanRows(d, ses, R.tmpByKind).map(u => { const L = (R.rows || {})[u.row] || [], charged = p => Number(p) > 0;
-    return Object.assign(u, { qty: L.slice(0, u.qty).filter(charged).length + (charged(L.length ? L[L.length - 1] : u.price) ? Math.max(0, u.qty - L.length) : 0), price: u.price || Number(L.find(charged)) || 0, ofRecord: !u.price }); }).filter(u => u.qty > 0 && u.price > 0); }
+function listPlanRowUnits(d, ses) { const R = readRowTariffs(d, ses), whole = ses.whole ? listDonePlanRows(d, ses.whole, R.tmpByKind) : null; /* a repeat taken off by dropRepeatedWorks: the record is of the whole session; what is left of a row is its charged units first */
+  return listDonePlanRows(d, ses, R.tmpByKind).map(u => { const L = (R.rows || {})[u.row] || [], charged = p => Number(p) > 0, n = whole ? (whole.find(x => x.row === u.row) || u).qty : u.qty;
+    return Object.assign(u, { qty: Math.min(u.qty, L.slice(0, n).filter(charged).length + (charged(L.length ? L[L.length - 1] : u.price) ? Math.max(0, n - L.length) : 0)), price: u.price || Number(L.find(charged)) || 0, ofRecord: !u.price }); }).filter(u => u.qty > 0 && u.price > 0); }
+/* the works of the plan rows «one tooth, one record» looks at (dropRepeatedWorks), told by tooth, jaw or quadrant: [{ id, f, k, row, svc, base }]: base = the
+   work id its line is billed under. A tooth in a jaw with a typed count is not one: the count is what is charged (countJawUnits) */
+const getRecordedTemporaryKind = ses => Number(((ses && ses.rowTariffs) || {}).tmpByKind) || 0;
+function listRepeatablePlanRowWorks(ses) { if (!billsEveryPlanRow(ses)) return []; const S = ses.s || {}, kind = getRecordedTemporaryKind(ses), sk = getSurgerySessionKey(ses), out = [];
+  for (const id of ['ram', 'sub', 'tmp', 'vip']) for (const f of ['sel', 'isel']) for (const k of listSelectedKeys((S[id] || {})[f])) { if (isToothKey(k) && parseTariffAmount(((S[id] || {}).jc || {})[k[0]])) continue;
+    const u = listDonePlanRows({}, { s: { [id]: { [f]: [k] } } }, kind)[0]; if (u) out.push({ id, f, k, row: u.row, svc: u.svc, base: 's:c' + hashText(normalizeName(u.svc)) + '@' + (u.tmp ? buildTemporaryWorkKey(sk) : sk) }); }
+  return out; }
+/* how many units of a row are left in a session without some of its keys ([{ id, f, k }]) */
+const countPlanRowUnitsWithout = (ses, row, gone) => { const s = Object.assign({}, ses.s); gone.forEach(({ id, f, k }) => { s[id] = Object.assign({}, s[id], { [f]: listSelectedKeys((s[id] || {})[f]).filter(z => z !== k) }); });
+  return (listDonePlanRows({}, { s }, getRecordedTemporaryKind(ses)).find(u => u.row === row) || { qty: 0 }).qty; };
+/* the patient was charged nothing for it when it was recorded: all units of a plan row, or an impacted tooth / quadrant (key) */
+const isRowUncharged = (ses, row) => { const L = (((ses && ses.rowTariffs) || {}).rows || {})[row], q = (listDonePlanRows({}, ses, getRecordedTemporaryKind(ses)).find(u => u.row === row) || { qty: 0 }).qty; return !!L && q > 0 && !L.slice(0, q).some(p => Number(p) > 0); };
+const isImpactedUncharged = (ses, key) => { const T = ((ses && ses.rowTariffs) || {}).teeth || {}, K = listImpactedUnits(ses).filter(z => z === key || z.replace('cn:', 'c:').slice(0, 4) === key); return K.length > 0 && K.every(z => T[z] && T[z][1] === 0); };
+/* what of those rows a day may hold twice without a tooth to tell it by — a jaw's units when one session typed a count, an anesthesia / sedation:
+   [{ key, svc, where, typed }] of a session, the charged ones only */
+function listCountedPlanRowWorks(ses) { if (!billsEveryPlanRow(ses)) return []; const S = ses.s || {}, kind = getRecordedTemporaryKind(ses), out = [];
+  listDonePlanRows({}, { s: { anes: S.anes } }, kind).forEach(u => { if (!isRowUncharged(ses, u.row)) out.push({ key: u.row, svc: u.svc, where: '', typed: 1 }); });
+  for (const id of ['ram', 'sub', 'tmp']) for (const j of ['U', 'L']) { const typed = parseTariffAmount(((S[id] || {}).jc || {})[j]), teeth = listSelectedKeys((S[id] || {}).sel).filter(k => isToothKey(k) && k[0] === j).length; if (!typed && !teeth) continue;
+    const u = listDonePlanRows({}, { s: { [id]: { jc: { [j]: '1' } } } }, kind)[0]; if (u && !isRowUncharged(ses, u.row)) out.push({ key: id + '|' + j, svc: u.svc, where: ' با تعداد فک ' + (j === 'U' ? 'بالا' : 'پایین'), typed: typed ? 1 : 0 }); }
+  return out; }
 /* the service rows those lines of the day need, before the catalog is read */
 async function ensurePlanRowServices(db, d, sg, day) {
   const N = new Map(); for (const ses of ((sg && sg.sessions) || [])) if (ses && !ses.arc && tehranDay(ses.at) === day && billsEveryPlanRow(ses)) listPlanRowUnits(d, ses).forEach(u => N.set(normalizeName(u.svc), u));
