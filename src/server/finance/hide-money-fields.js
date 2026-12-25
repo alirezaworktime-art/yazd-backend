@@ -36,7 +36,7 @@ async function finishMoneyInAnswer(db, r, action, role) {
     if (action === 'queue') { (r.items || []).forEach(stripMoneyFields); if (Array.isArray(r.tasks)) stripMoneyFields(r); }
     else stripMoneyFields(r);
   }
-  else if ((action === 'get' || action === 'pdfFull') && BALANCE_VIEW_ROLES[role] && r.id) { const o = await getRow(db, r.id); if (o) { r.bal = await loadPatientBalance(db, o); r.bal.part = calculatePartCosts(o, r.bal); try { r.owe = await calculateDebtOrCredit(db, o, r.bal); } catch (e) { console.error('td2 owe', e && e.message); } } } /* td2 #9: owed now / credit for the file header */
+  else if ((action === 'get' || action === 'pdfFull') && BALANCE_VIEW_ROLES[role] && r.id) { const o = await getRow(db, r.id); if (o) { r.bal = await loadPatientBalance(db, o); r.bal.part = calculatePartCosts(o, r.bal); if (o.settle === 'pending' || r.bal.part.S > r.bal.part.S0) r.bal.part.due = surgeryDifferenceToCollect(o, r.bal); /* what is still to be received for the surgery difference */ try { r.owe = await calculateDebtOrCredit(db, o, r.bal); } catch (e) { console.error('td2 owe', e && e.message); } } } /* td2 #9: owed now / credit for the file header */
   if (action === 'get' && BALANCE_VIEW_ROLES[role] && r.id) { try { r.payHist = await loadPaymentHistory(db, r.id); r.joint = await listJointPayments(db, r.id); } catch (e) { console.error('pay hist get', e && e.message); } } /* corrections of payments, joint payments (finance/payment-edit, reception-money-requests) */
   try { if (r && r.ok !== false) { const tag = d => { if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); };
     if (action === 'queue') (r.items || []).forEach(it => tag(it.data)); else tag(r.data); } } catch (e) { }
