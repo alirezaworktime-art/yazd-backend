@@ -17,7 +17,7 @@ async function rebuildAllAutoInvoices(db, req, role) {
       if (ex.some(v => v.by !== 'خودکار')) { out.human++; continue; }
       const sug = await suggestInvoice(db, { id, day }); if (!sug || !sug.ok) { out.failed++; continue; }
       const auto = ex.find(v => v.by === 'خودکار'), pe = (await db.prepare("SELECT id FROM fin_payee WHERE active=1 AND kind='clinic'").all()).results, cl = pe.length ? pe[0].id : '';
-      const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl })));
+      const want = key((sug.lines || []).map(l => Object.assign({}, l, { payee: l.payee || cl }, l.tpNow && l.price ? { price: Math.round(l.tpNow.reduce((t, p) => t + (p || l.price), 0) / l.qty) } : {}) /* impacted teeth: at the plan tariff of each today */));
       /* td2 #8: an automatic invoice of surgery services of a plan with the cash discount, recorded without it, is a change too */
       const CK = await clinicIncomeKeys(db, id), cdOff = !!(auto && getInvoiceCashDiscount(auto) > 0 && !(await getPlanCashDiscountTerms(db, id))) /* the discount was taken off since */, cdMiss = !!(auto && !auto.cd && (parseJsonOr(auto.lines, []) || []).some(l => l && l.cat === 's' && !isHealingDepositLine(l, CK) && Number(l.amt) > 0) && await getPlanCashDiscountTerms(db, id));
       if (auto && key(parseJsonOr(auto.lines, [])) === want && !cdMiss && !cdOff) { out.same++; continue; }

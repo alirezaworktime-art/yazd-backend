@@ -42,25 +42,23 @@ function listDonePlanRows(d, ses, tmpByKind) {
    does not follow, so its invoice must not either. The server writes the tariffs with the session, and what the session is billed for is read from them:
      rows      { row: [tariff of the first unit, of the second, …, then of the units taken off] } — 0 = that unit was charged nothing and is never billed, also when
                the plan has a price now;
-     teeth     { unit key of an impacted tooth: [the tariff part of its work key, tariff] } (getImpactedTariff);
+     teeth     { unit key of an impacted tooth: [the tariff it was charged at («.kc» of the kind, «.kcur» the quadrant's own: getImpactedTariff), the amount, and
+               for a tooth corrected to another quadrant the tariff of where it is now, when that is another one] };
+     off       [[unit key, what the plan charged for it when it was taken off, …its record]] — the impacted teeth taken off, the last one last;
      tmpByKind the temporary crown was priced by kind.
-   A manager's correction moves the recorded cost by the difference it makes at the tariffs of the plan now (surgFix): a unit that was there keeps its record, an
-   impacted tooth corrected to another place takes the record along when that makes no difference in price — before any record of a tooth taken off that place
-   earlier — and a unit added is recorded at the tariff of now. A unit taken off keeps its record, so it comes back at its recorded amount (owner, 2026-12-14),
-   «charged nothing» too when the
-   correction took a price off the cost for a unit of a plan row, since its return only puts that price back; not when it took nothing: done again, that unit is charged at the tariff of now. The same-day edit (edited) counts the whole session again at the plan of now, so its record is written again too; an impacted tooth still at the
-   tariff it was recorded at keeps its work. */
+   A manager's correction moves the recorded cost by the difference it makes at the tariffs of the plan now (surgFix), and the records follow the same steps:
+   a unit that was there keeps its record and a unit added is recorded at the tariff of now. An impacted tooth corrected to another place takes the record along when
+   that makes no difference in price, in one correction or in two (taken off, then another put in at the price the first was taken off at). Of units recorded
+   at different tariffs the one the plan charges now leaves (that is what the cost goes down by), whichever tooth was taken off; the teeth left share the other records.
+   The record of a unit taken off is kept, so it comes back at its recorded amount (owner, 2026-12-14) — «charged nothing» too when the correction took a price
+   off the cost for it, since its return only puts that price back; not when it took nothing: done again, that unit is charged at the tariff of now.
+   The same-day edit (edited) counts the whole session again at the plan of now, so its record is written again too; an impacted tooth still at the tariff it was
+   recorded at keeps its work. */
 const ROW_TARIFF_UNITS_MAX = 100; /* units after these are as the last one */
 function buildRowTariffs(d, ses, old, edited) {
-  const before = old && billsEveryPlanRow(old) ? old.rowTariffs || buildRowTariffs(d, old) : null, kept = before && !edited ? before : null, teeth = {}, now = z => getImpactedTariff(d, z);
+  const before = old && billsEveryPlanRow(old) ? old.rowTariffs || buildRowTariffs(d, old) : null, kept = before && !edited ? before : null;
   const byKind = kept && kept.tmpByKind !== undefined ? kept.tmpByKind : ((((d && d.s) || {}).tmp || {}).ip || {}).m43d ? 1 : 0, rows = buildRowRecords(d, ses, kept && old, (kept || {}).rows, byKind);
-  const was = Object.assign({}, before && before.teeth); if (edited) Object.keys(was).forEach(z => { if (now(z)[1] !== was[z][1]) delete was[z]; });
-  const units = listImpactedUnits(ses), had = before ? listImpactedUnits(old).filter(z => was[z]) : [], left = had.filter(z => !units.includes(z)), quadrant = z => z.replace('cn:', 'c:').slice(0, 4);
-  units.filter(z => had.includes(z)).forEach(z => { teeth[z] = was[z]; });
-  for (const same of [(a, b) => quadrant(a) === quadrant(b), (a, b) => a[0] === b[0] && now(a)[1] === now(b)[1]]) units.filter(z => !teeth[z]).forEach(z => { const i = left.findIndex(y => same(y, z)); if (i < 0) return; const [y] = left.splice(i, 1); teeth[z] = was[y]; delete was[y]; });
-  Object.keys(was).forEach(z => { if (!teeth[z] && was[z][1] !== 0) teeth[z] = was[z]; });
-  units.forEach(z => { if (!teeth[z]) teeth[z] = now(z); });
-  return { rows, teeth, ...(Object.keys(rows).some(k => /^tmp/.test(k)) ? { tmpByKind: byKind } : {}) }; }
+  return Object.assign({ rows }, buildImpactedRecords(d, ses, before && old, before, edited), Object.keys(rows).some(k => /^tmp/.test(k)) ? { tmpByKind: byKind } : {}); }
 /* the units of the plan rows: counted, not told apart, so of a row [the units done, then those taken off, the last one first] */
 function buildRowRecords(d, ses, old, recorded, byKind) {
   const rows = {}, had = {}, units = q => Math.min(q, ROW_TARIFF_UNITS_MAX), D = listDonePlanRows(d, ses, byKind); if (old) listDonePlanRows(d, old, byKind).forEach(u => { had[u.row] = u; });
@@ -69,6 +67,21 @@ function buildRowRecords(d, ses, old, recorded, byKind) {
   D.forEach(u => { const L = rows[u.row] = rows[u.row] || []; while (L.length < units(u.qty)) L.push(u.price); });
   Object.keys(rows).forEach(k => { if (!rows[k].length) delete rows[k]; });
   return rows; }
+/* the impacted teeth: each its own record → { teeth, off } */
+function buildImpactedRecords(d, ses, old, before, edited) {
+  const now = z => getImpactedTariff(d, z), quadrant = z => z.replace('cn:', 'c:').slice(0, 4), was = (before && before.teeth) || {}, teeth = {}, off = edited ? [] : ((before && before.off) || []).slice();
+  const units = listImpactedUnits(ses), had = old ? listImpactedUnits(old).filter(z => was[z] && !(edited && now(z)[1] !== was[z][1])) : [], left = had.filter(z => !units.includes(z)), added = () => units.filter(z => !teeth[z]);
+  const sameQuadrant = (a, b) => quadrant(a) === quadrant(b), sameKind = (a, b) => a[0] === b[0], record = (z, from, r) => sameQuadrant(z, from) ? r : [r[0], r[1]].concat(now(z)[0] === r[0] ? [] : now(z)[0]); /* the record r of one tooth, taken by another */
+  units.filter(z => had.includes(z)).forEach(z => { teeth[z] = was[z]; });
+  for (const same of [sameQuadrant, (a, b) => sameKind(a, b) && now(a)[1] === now(b)[1]]) added().forEach(z => { const i = left.findIndex(y => same(y, z)); if (i >= 0) { const [y] = left.splice(i, 1); teeth[z] = record(z, y, was[y]); } });
+  if (!edited) left.forEach(y => { let r = was[y]; const p = now(y)[1], at = r[1] === p ? [] : units.filter(z => sameKind(z, y) && teeth[z] && teeth[z][1] === p), z = at.findLast(x => sameQuadrant(x, y)) || at[at.length - 1];
+    if (z) [r, teeth[z]] = [record(y, z, teeth[z]), record(z, y, r)];
+    if (r[1] !== 0 || p) off.push([y, p, ...r]); });
+  /* put back: the tooth's own record, else one taken off at the price charged now; first a record of another amount than was taken off the cost for it — its return settles that difference */
+  const back = [(o, z) => o[0] === z, (o, z) => sameQuadrant(o[0], z) && o[1] === now(z)[1], (o, z) => sameKind(o[0], z) && o[1] === now(z)[1]];
+  for (const same of back.map(f => (o, z) => o[1] !== o[3] && f(o, z)).concat(back)) added().forEach(z => { const i = off.findLastIndex(o => same(o, z)); if (i >= 0) { const [[y, , ...r]] = off.splice(i, 1); teeth[z] = record(z, y, r); } });
+  added().forEach(z => { teeth[z] = now(z); });
+  return Object.assign({ teeth }, off.length ? { off: off.slice(-ROW_TARIFF_UNITS_MAX) } : {}); }
 const readRowTariffs = (d, ses) => (ses && ses.rowTariffs) || buildRowTariffs(d, ses);
 
 /* the units of the plan rows a session is billed for: those that were charged when they were recorded, at the plan's tariff now (a unit with a recorded amount keeps it:
@@ -116,17 +129,19 @@ function addPlanRowLines(d, ses, o) { const { add, payee, surgeon, kbOf, wpOf, s
 /* ---------- impacted teeth, as the page counts and prices them (itemCost of «جراحی دندان نهفته») ----------
    A canine quadrant is charged for each tooth marked in it (cn:<quadrant><tooth>; none marked: one), a wisdom quadrant for one; a quadrant with its
    own tariff in the plan (ip['c@UR']) is charged at it, the others at the tariff of the kind; a quadrant whose own tariff is typed 0 is charged nothing
-   and has no line (as a plan row the patient is charged nothing for). → the works of a session, [{ part, keys, price, ofRecord, marks }]:
+   and has no line (as a plan row the patient is charged nothing for). → the works of a session, [{ kd, part, keys, price, now, marks }]:
    part = the kind's part of the work key («.kc» / «.kw», as before); a quadrant with its own tariff is a work of its own («.kcur»); keys = one per
-   unit; marks = who did each (a tooth without a mark follows its quadrant's); price '' = the kind's tariff (the caller's plan tariff lookup), ofRecord as in listPlanRowUnits.
-   Which part a unit has, and that it was charged nothing, is what the session was recorded with (ses.rowTariffs), not what the plan says now. */
+   unit; marks = who did each (a tooth without a mark follows its quadrant's); price '' = no tariff when it was recorded (the caller's plan tariff lookup, else the list
+   price), now = the plan's tariff of it today, 0 where it has none any more (the manager's rebuild).
+   What a unit was charged at is what the session was recorded with (ses.rowTariffs), not what the plan says now, and the recorded amount is in the work key too
+   («.kcur.k<amount>»): units recorded at two tariffs are two works, so one never takes the other's price. */
 /* one key per unit: the teeth of a canine quadrant (cn:UR3), the quadrant itself when none is marked (c:UR), a wisdom quadrant (w:LL) */
 const listImpactedUnits = ses => { const I = listSelectedKeys((((ses && ses.s) || {}).surg || {}).isel); return I.filter(k => /^[cw]:/.test(k)).flatMap(k => { const T = canineTeeth(I, k); return T.length ? T : [k]; }); };
 /* a unit at the tariffs of the plan now: [part, tariff], as the page's getQuadrantItemTariff — 0: its quadrant is typed 0, '': the plan has no tariff of the kind (the list price) */
 function getImpactedTariff(d, z) { const ip = (((d && d.s) || {}).surg || {}).ip || {}, kd = z[0], q = z.replace(/^cn?:|^w:/, '').slice(0, 2), v = ip[kd + '@' + q], own = v !== undefined && v !== '';
   return own ? ['.k' + kd + q.toLowerCase(), parseTariffAmount(v)] : ['.k' + kd, parseTariffAmount(ip[kd]) || '']; }
 function listImpactedWorks(d, ses) { const st = ((ses && ses.st) || {}).surg || {}, W = new Map(), R = readRowTariffs(d, ses).teeth || {};
-  for (const z of listImpactedUnits(ses)) { const [part, was] = R[z] || getImpactedTariff(d, z), kd = part[2], q = part.slice(3).toUpperCase(), now = getImpactedTariff(d, kd + ':' + q); if (was === 0) continue;
-    const own = now[0] === part && now[1]; if (!W.has(part)) W.set(part, { kd, part, keys: [], price: own && !q ? '' : own || was, ofRecord: !own && !!was, marks: {} }); const w = W.get(part);
+  for (const z of listImpactedUnits(ses)) { const [tariff, was, where] = R[z] || getImpactedTariff(d, z), kd = tariff[2], source = where || tariff, today = getImpactedTariff(d, kd + ':' + source.slice(3).toUpperCase()); if (was === 0) continue;
+    const part = was ? tariff + '.k' + was.toString(36) : '.k' + kd, now = (today[0] === source && today[1]) || 0, id = part + '|' + now; if (!W.has(id)) W.set(id, { kd, part, keys: [], price: was, now, marks: {} }); const w = W.get(id);
     w.keys.push(z); const m = st[z] || st[z.replace('cn:', 'c:').slice(0, 4)]; if (m) w.marks[z] = m; }
   return [...W.values()]; }
