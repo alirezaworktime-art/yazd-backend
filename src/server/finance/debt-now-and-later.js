@@ -1,9 +1,13 @@
 /* what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards */
 /* td1 (owner, 2026-12-14): the prosthesis part is settled on the impression day — until the prosthesis visits start, «مغایرت» is measured on the
    surgery part only (its share of the plan total, as getStepPaymentShortfall, plus an open surgery cost difference); after that on the whole balance */
-function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
+/* the end of a surgery opens the prosthesis record with a line of its own (createProsthesisCase), and the uncovering adds one: neither is a visit. The
+   prosthesis has started with a recorded visit, or once it went past the impression by hand, by the laboratory or in a paper file */
+const STAGES_BEFORE_PROSTHESIS_WORK = ['tmpd', 'tmpx', 'heal', 'impr', 'fail', 'pause'];
+function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); if (!pr || typeof pr !== 'object') return false; const past = k => !!k && !STAGES_BEFORE_PROSTHESIS_WORK.includes(k);
+  return !!((Array.isArray(pr.sess) && pr.sess.length) || pr.lastSess || past(pr.stage) || (Array.isArray(pr.log) && pr.log.some(x => x && past(x.k)))); }
 function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
-  const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0; if (!pt || !(pS + pP > 0) || !pP || !T) return Number(b.rest) || 0;
+  const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0; if (!pt || !pS /* no surgery part: only a prosthesis */ || !pP || !T) return Number(b.rest) || 0;
   const S = Math.round(pS * T / (pS + pP)), r = S + prosthesisNotDone(o, S) + (Number(b.diff) || 0) - (Number(b.waived) || 0) - (Number(b.hlBack) || 0) - (Number(b.paid) || 0) - (Number(b.wait) || 0); return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
