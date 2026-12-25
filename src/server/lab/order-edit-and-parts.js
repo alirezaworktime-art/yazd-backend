@@ -42,6 +42,13 @@ function nameLabParts(d, teethOfParts) {
   const last = Math.max(Number(d.partNo) || 0, 0, ...seen.map(p => Number(String(p.p).slice(1)) || 0)); if (last) d.partNo = last + teethOfParts.length;
   return teethOfParts.map((t, i) => 'p' + (last + i + 1));
 }
+/* the earlier shapes of an order that is started again (partsOld), the last of each name; p '' is the whole order. The ledger knows the teeth of an earlier part's row only from here,
+   so a part that has a row is never left out, whatever the number of restarts */
+async function listEarlierLabParts(db, lid, d) {
+  const cur = Array.isArray(d.parts) && d.parts.length ? d.parts : d.wtid ? [{ p: '', teeth: d.teeth || [], wtid: d.wtid, wt: d.wt || '' }] : [], all = (d.partsOld || []).filter(p => !cur.some(c => c.p === p.p)).concat(cur);
+  const billed = (await db.prepare(`SELECT DISTINCT part FROM lab_inv WHERE lab=? AND st<>'void' AND part IS NOT NULL`).bind(lid).all()).results.map(r => r.part);
+  return all.filter((p, i) => i >= all.length - 16 || billed.includes(p.p));
+}
 /* start with parts */
 async function startMultiPartLabOrder(db, req) {
   const me = await getLabActor(db, req); if (!me.recep && !me.sup && !me.nw) return { ok: false, error: 'شروع کار با حساب پذیرش یا سرپرست لابراتوار است.' };
@@ -61,7 +68,7 @@ async function startMultiPartLabOrder(db, req) {
       ops.push(db.prepare('INSERT INTO lab_step (id,lab,idx,dept,dname,grp,st,part) VALUES (?,?,?,?,?,?,?,?)').bind(uuid(), l.id, idx++, Number(s.d), dp ? dp.name : '؟', Number(s.g) ? (i + 1) * 100 + Number(s.g) : 0, 'pend', p)); });
   }
   if (parts.length < 2) return { ok: false, error: 'برای سفارش چندبخشی دست‌کم دو بخش لازم است.' };
-  if (Array.isArray(d.parts)) d.partsOld = (d.partsOld || []).concat(d.parts).slice(-16); d.parts = parts; d.wt = parts.map(p => p.wt).join(' + '); d.wtid = parts[0].wtid; d.proc = parts[0].proc; d.procName = parts.map(p => p.procName).join(' + ');
+  if (steps0.length || Array.isArray(d.parts)) d.partsOld = await listEarlierLabParts(db, l.id, d); d.parts = parts; d.wt = parts.map(p => p.wt).join(' + '); d.wtid = parts[0].wtid; d.proc = parts[0].proc; d.procName = parts.map(p => p.procName).join(' + ');
   d.renew = (Number(d.renew) || 0) + (steps0.length ? 1 : 0);
   if (req.box !== undefined) d.box = trimToLength(req.box, 20); if (req.prio !== undefined) d.prio = req.prio === 'urgent' ? 'urgent' : '';
   const note = trimToLength(req.note, 500), msg = 'دریافت و شروع کار چندبخشی: ' + parts.map(p => p.label + ' ← ' + p.wt).join(' · ') + closeOutsourcingOfSteps(d, steps0.map(s => s.id), me.name);
