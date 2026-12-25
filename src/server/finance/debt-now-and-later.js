@@ -52,11 +52,10 @@ async function surgeryRestDueNow(db, o) {
   return (await loadDueVisits(db, o)).some(x => x.kind === 'uncover' || x.kind === 'impr') || await hasNoVisitAfterSurgery(db, o);
 }
 async function owedNowAndLater(db, o, b) {
-  const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
-  /* a typed second delivery (b.sesOwed) is owed the day it is recorded and named for what it is: one amount of its own, counted once — the payments
-     fill what the plan owes now first, then the second delivery, then what waits (the rest of the surgery part, the prosthesis part) */
-  const redel = { a: Math.max(0, Number(b.sesOwed) || 0), k: 'redel', now: 1, t: DEBT_REASON_LABELS.redel }, x2 = Math.min(rest, redel.a);
-  if (pr.stage === 'done') return { d: rest, c: 0, why: (rest - x2 > 0 ? [{ a: rest - x2, t: DEBT_REASON_LABELS.all, k: 'all' }] : []).concat(x2 > 0 ? [{ a: x2, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : []), later: [] };
+  const all = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {}, sesOwed = Number(b.sesOwed) || 0;
+  /* a typed second delivery is owed the day it is recorded and named for what it is, once, beside what the plan owes (paidForSecondDeliveries: what was paid for it) */
+  const redel = Math.min(all, pr.stage === 'done' ? sesOwed : Math.max(0, sesOwed - (Number(b.sesPaid) || 0))), rest = all - redel, why2 = redel > 0 ? [{ a: redel, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : [];
+  if (pr.stage === 'done') return { d: all, c: 0, why: (rest > 0 ? [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }] : []).concat(why2), later: [] };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
@@ -65,7 +64,7 @@ async function owedNowAndLater(db, o, b) {
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
     O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
-  if (b.treated) got = agreed !== null ? receivedForSurgeryPart(o, bg) : receivedForSurgeryCost(o, bg, got); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
+  if (b.treated) got = Math.min(agreed !== null ? receivedForSurgeryPart(o, bg) : receivedForSurgeryCost(o, bg, got), Math.max(0, got - (Number(b.sesPaid) || 0))); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
   const done = surgeryDoneCost(o, E);
   if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
@@ -75,16 +74,15 @@ async function owedNowAndLater(db, o, b) {
     if (o3) { const base = Math.min(E, cap), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3L); }
     else { const base = Math.min(E, S, agreed === null ? S : agreed), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'surg', 1); } }
   /* payments fill the amounts in their order (what is owed now first) */
-  got += Number(bg.sesPaid) || 0; /* the gate keeps the money paid for a typed second delivery apart; here that delivery is an amount of its own */
-  let left = got, sr = 0; for (const x of L.filter(x => x.now).concat(redel.a > 0 ? [redel] : [], L.filter(x => !x.now))) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
+  let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
   { const [m, n] = L.filter(x => x.k === 'surg'); if (n) { m.a += n.a; n.a = 0; } } /* the agreed cash and the rest of the part: one amount */
   /* 70% or more agreed in cash: money received for the prosthesis part does not stand for the rest of the surgery part (its cheque that is not recorded); that rest stays named and
      is asked for at its own time */
   if (agreed !== null) { const a = Math.round(Math.min(rest - Math.min(rest, sr), surgeryPartOwedByPart(o, bg) - sr)), x = L.find(y => y.k === (o3 ? 'o3' : 'surg') && y.a > 0); if (a > 0) { sr += a; if (x) x.a += a; else L.push({ a, k: o3 ? 'o3' : 'surg', now: o3 ? 0 : 1, t: o3 ? O3L : O3 }); } }
-  let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0), xn = Math.min(rest - dn, redel.a);
+  let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
   if (dn > 0 && dn <= 1e6 && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
   const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
-  return { d: dn + xn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })).concat(xn > 0 ? [{ a: xn, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : []), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
+  return { d: dn + redel, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })).concat(why2), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 let RECEPTION_BADGE_CACHE = { v: '', m: null };
 /* the plan rows with their money (o._money, read by loadPatientBalance), many at once: id → row */
