@@ -20,12 +20,19 @@ async function countHeldWorkUnits(db, plan, day) { const H = new Map(); try { (a
     [...H.keys()].forEach(k => { if (k.startsWith(nw)) { const o = od + k.slice(nw.length); H.set(o, (H.get(o) || 0) + (H.get(k) || 0)); } }); } catch (e) { }
   return H; }
 
+/* the impacted teeth of a session billed by the plan rows (billsEveryPlanRow), one key per unit: a canine quadrant whose teeth are marked (cn:UR3) stands for
+   those teeth, not for itself — another canine of the same quadrant in a second session of the day is another tooth, not a repeat. byQuadrant: the quadrants
+   some session of the day recorded without a tooth (or by the earlier rules): which tooth it was is not known, so they are compared as a quadrant */
+const canineTeeth = (I, k) => k.startsWith('c:') ? I.filter(t => t.startsWith('cn:' + k.slice(2))) : [];
+const impactedUnitKeys = (I, byQuadrant) => I.filter(k => k.startsWith('cn:') ? !byQuadrant.has('c:' + k.slice(3, 5)) : byQuadrant.has(k) || !canineTeeth(I, k).length);
 /* one tooth, one record (dropRepeatedWorks): a person's form holding the extraction work under its new code counts for the same work */
 function dropRepeatedWorks(sg, day, held) {
   const M = new Map(), W = [], prev = {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], H = held instanceof Map ? held : new Map();
-  const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]), lbl = k => fa(String(k).replace(/^[ocw]:?/, '')), jd = ses => { try { return formatJalaliDateOrText(tehranDay(ses.at)); } catch (e) { return tehranDay(ses.at); } };
-  const S = (sg && sg.sessions) || [], keysOf = ses => { const R = []; Object.entries((ses && ses.imp) || {}).forEach(([k, m]) => { if (!m || !IMPLANT_RESULT_LABELS[m.rs] || m.rs === 'new') R.push(['imp', 'sel', k]); });
-    const X = (ses && ses.s) || {}; Object.keys(REPEATABLE_SECTION_NAMES).forEach(id => { const x = X[id]; if (!x) return; ['sel', 'isel'].forEach(f => on(x[f]).forEach(k => R.push([id, f, k]))); }); return R; };
+  const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]), lbl = k => fa(String(k).replace(/^(cn|[ocw]):?/, '')), jd = ses => { try { return formatJalaliDateOrText(tehranDay(ses.at)); } catch (e) { return tehranDay(ses.at); } };
+  const S = (sg && sg.sessions) || [], impactedOf = ses => on((((ses && ses.s) || {}).surg || {}).isel), BQ = new Set();
+  S.forEach(ses => { if (ses && !ses.arc && ses.at && tehranDay(ses.at) === day) { const I = impactedOf(ses); I.forEach(k => { if (k.startsWith('c:') && !(billsEveryPlanRow(ses) && canineTeeth(I, k).length)) BQ.add(k); }); } });
+  const keysOf = (ses, today) => { const R = []; Object.entries((ses && ses.imp) || {}).forEach(([k, m]) => { if (!m || !IMPLANT_RESULT_LABELS[m.rs] || m.rs === 'new') R.push(['imp', 'sel', k]); });
+    const X = (ses && ses.s) || {}; Object.keys(REPEATABLE_SECTION_NAMES).forEach(id => { const x = X[id]; if (!x) return; ['sel', 'isel'].forEach(f => (today && id === 'surg' && f === 'isel' && billsEveryPlanRow(ses) ? impactedUnitKeys(on(x[f]), BQ) : on(x[f])).forEach(k => R.push([id, f, k]))); }); return R; };
   const wkOf = (id, k, ses) => id === 'imp' ? ['t:' + k + '@' + getSurgerySessionKey(ses)] : [SECTION_SERVICE_NAMES[id](k)].concat(id === 'gbr' ? [STARRED_GBR_SERVICE] : []).map(n => 's:c' + hashText(normalizeName(n)) + '@' + getSurgerySessionKey(ses) + (id === 'exi' ? EXT_IMPLANT_KEY_PART : '')); /* verifier round 2 (F4): a starred GBR is the same tooth */
   /* owner decision 2026-12-14 («تعداد فک»): a jaw count (jc U / L, no tooth) of the same section in two sessions of the same day may be a repeat — both are
      billed (nothing is lost) and a lasting warning asks the accountant to check */
@@ -35,13 +42,13 @@ function dropRepeatedWorks(sg, day, held) {
   /* td2: GBR / GBR* recorded as totals (no teeth) in two sessions of the same day — both billed, a lasting warning asks the accountant to check */
   { const GT = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at || tehranDay(ses.at) !== day) return; const g = getGbrTotalsByDoctor(ses); if (g && g.n + g.s > 0) GT.push(ses.n || i + 1); });
     if (GT.length > 1) W.push('«GBR» با تعداد کل در جلسه‌های ' + GT.map(fa).join(' و ') + ' همان روز ثبت شده؛ همه حساب شد — اگر تکراری است، دستی اصلاح کنید'); }
-  const OC = {}, ord = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at) return; const d = tehranDay(ses.at); if (d > day) return; const R = keysOf(ses);
+  const OC = {}, ord = []; S.forEach((ses, i) => { if (!ses || ses.arc || !ses.at) return; const d = tehranDay(ses.at); if (d > day) return; const R = keysOf(ses, d === day);
     if (d < day) { R.forEach(([id, , k]) => { const q = id + '|' + k; if (!prev[q]) prev[q] = jd(ses); }); return; }
     R.forEach(([id, f, k]) => { const q = id + '|' + k; if (!OC[q]) { OC[q] = []; ord.push(q); } OC[q].push({ ses, i, id, f, k }); }); });
   /* verifier round 3 (F6): units of a work now (its session's section: teeth / sides / areas + jaw counts + extra GBR units); a held count above what stays
      done means the form bills that occurrence — it is the one kept (then a held one, then the first) */
   const nOf = (id, ses) => { if (id === 'imp') return 1; const x = ((ses && ses.s) || {})[id] || {}, jc = x.jc || {}, n = v => parseInt(toEnglishDigits(String(v == null ? '' : v)), 10) || 0;
-    return on(x.sel).length + on(x.isel).length + n(jc.U) + n(jc.L) + n(x.cnt) + (id === 'gbr' ? countExtraGbrUnits(x) : 0); };
+    return on(x.sel).length + (id === 'surg' && billsEveryPlanRow(ses) ? impactedUnitKeys(on(x.isel), new Set()) : on(x.isel)).length + n(jc.U) + n(jc.L) + n(x.cnt) + (id === 'gbr' ? countExtraGbrUnits(x) : 0); };
   const NC = new Map(), nKey = o => (o.id === 'imp' ? o.k : o.id) + '@' + getSurgerySessionKey(o.ses), nCur = o => NC.has(nKey(o)) ? NC.get(nKey(o)) : (NC.set(nKey(o), nOf(o.id, o.ses)), NC.get(nKey(o)));
   const hq = o => wkOf(o.id, o.k, o.ses).reduce((a, w) => a + (H.get(w) || 0), 0);
   const drop = new Map(); ord.forEach(q => { const L = OC[q], x0 = L[0], nm = x0.id === 'imp' ? 'ایمپلنت' : REPEATABLE_SECTION_NAMES[x0.id];
@@ -52,6 +59,7 @@ function dropRepeatedWorks(sg, day, held) {
   drop.forEach((L, ses) => { const c = Object.assign({}, ses, { imp: Object.assign({}, ses.imp || {}), s: Object.assign({}, ses.s || {}) });
     L.forEach(({ id, f, k }) => { if (id === 'imp') { if (Number(c.hlr) || (c.ucn != null && c.ucn !== '')) c.drp = Object.assign({}, c.drp, { [k]: c.imp[k] }); /* what its base was closed with: coverBaseUnits */ delete c.imp[k]; return; } const x = c.s[id] = Object.assign({}, c.s[id]);
       x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== k) : Object.assign({}, x[f], { [k]: false });
+      if (/^cn:/.test(k) && !on(x[f]).some(z => z.startsWith(k.slice(0, 5)))) { const q = 'c:' + k.slice(3, 5); x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== q) : Object.assign({}, x[f], { [q]: false }); } /* no tooth of that quadrant left: the quadrant goes too */
       if (x.st && typeof x.st === 'object' && x.st[k] !== undefined) { x.st = Object.assign({}, x.st); delete x.st[k]; } });
     M.set(ses, c); });
   return { M, W: [...new Set(W)] }; }
