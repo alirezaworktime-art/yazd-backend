@@ -83,9 +83,10 @@ function prosthesisPaidAsSurgery(o, r, pays) {
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
   const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
   if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
-    const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
+    const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, [was, prs] = t0 && sg.settledAt && String(sg.settledAt) < t1 ? [settled, sg.settledPrs] : sp && sp.n === sg.settleN ? [Number(sp.was) || 0, sp.prs] : sw && sw.n === sg.settleN ? [Number(sw.was) || 0, sw.prs] : [Number(sg.settleN) > 1 ? settled : 0];
+    const work = was - (prs != null ? Number(prs) - C.P0 : 0); /* of what was settled by then, the surgery work: without what the crowns had changed (settledPrs; not kept with an earlier settlement: all of it) */
     const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0)); /* forgiven money was not paid */
-    all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
+    all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - Math.max(0, Math.min(work, r.diff - C.dP) - free)));
   }
   return all > 0 ? { all, late: all - early } : null;
 }
