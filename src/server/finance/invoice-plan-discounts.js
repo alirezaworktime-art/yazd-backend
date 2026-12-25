@@ -33,12 +33,12 @@ async function readHeldGeneralDiscount(db, plan) {
   const V = (await db.prepare("SELECT day, by, note, discC, discD, gdT, cd, cr FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results;
   return { amt: g.amt, V, held: V.reduce((a, v) => a + (getInvoiceGlobalDiscount(v) || 0), 0) }; }
 /* the works of a day became less and its invoice let go of a part of the general discount (before: readHeldGeneralDiscount before the change): the other days of the file take it at
-   once — an open day with its invoice built again, a closed one with a difference of today. → the text for the person, '' when nothing was let go */
+   once — an open day with its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today. → the text for the person, '' when nothing was let go */
 async function moveGeneralDiscount(db, plan, before, day, by, role) {
   const T = []; let G = before && await readHeldGeneralDiscount(db, plan); if (!G || G.held >= before.held) return '';
   const days = [...new Set(G.V.map(v => v.cr ? (parseJsonOr(v.cr, {}) || {}).day : v.by === 'خودکار' ? v.day : ''))].filter(d => d && d !== day).sort();
   for (const d of days) { if (G.held >= G.amt) break;
-    if (!await isDayInClosedPeriod(db, d)) await rebuildAutoInvoice(db, plan, d, by, false, null, false, { gd: 1 });
+    if (!await isDayInClosedPeriod(db, d)) T.push(await rebuildOpenDayForDiscount(db, plan, d, by, role));
     else { const B = await readBooksBeforeCorrection(db, plan, d), P = B.was && await postCorrectionDifference(db, plan, B, B.was, 0, by, role); T.push(P && P.warn); }
     G = await readHeldGeneralDiscount(db, plan); }
   return T.filter(Boolean).join(' '); }

@@ -142,16 +142,17 @@ async function dropPostedDifferences(db, plan, day) {
   V.forEach(v => ops.push(...(v.doc ? buildVoucherVoidStatements(db, v.doc, 'خودکار', why) : []), db.prepare("UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?").bind(why, v.id)));
   ops.push(db.prepare("DELETE FROM fin_inv WHERE id IN (?,?) AND st='now'").bind(closedDayInvoiceId(plan, day), bookedStateId(plan, day))); await db.batch(ops); if (V.length) OUTSIDE_PLAN_TOTALS = null; }
 
-/* the day is open again: do works missing from the books stand, perhaps, on a hand invoice without a link (as postCorrectionDifference asks for a closed day)? was: the state of the books.
+/* the day is open again: do works missing from the books stand, perhaps, on a hand invoice without a link (as postCorrectionDifference asks for a closed day)? was: the state of the books
+   (of a day without a kept state, corrected by an earlier version: its recorded invoice, when recorded is asked for).
    → null, or { x: listUnbookedWorks (n 0: none is missing now, the services that were are still kept), S: the services such an invoice may have, NO: the numbers of those invoices, svc } */
-async function findWorksHeldByHand(db, plan, day) {
-  const R = await readBookedDay(db, plan, day), was = R.base || (await readLastDifference(db, plan, day) || {}).now; if (!was) return null;
+async function findWorksHeldByHand(db, plan, day, recorded) {
+  const R = await readBookedDay(db, plan, day), was = R.base || (await readLastDifference(db, plan, day) || {}).now || (recorded ? readInvoiceState(await readRecordedDayInvoice(db, plan, day) || {}) : null); if (!was) return null;
   const now = await countClosedDayInvoice(db, plan, day); if (!now) return null; const x = listUnbookedWorks(was, now); if (!x.n && !R.svc.length) return null;
   const S = now.lines.map(l => l.svc).concat(R.svc), NO = await listHandInvoicesOfWorks(db, plan, day, S); return NO.length ? { x, S, NO, svc: [...new Set(R.svc.concat(x.svc))] } : null; }
 /* the automatic invoice of an open day with only the works the books hold (lines), the differences posted for it in it: the sum of the books stays. The state of the books is kept, so the
-   works that are missing are still known. → true when the day was built now, false when nothing had to change */
-async function bringBookedWorksIntoDay(db, plan, day, lines, svc) {
-  const v = await readRecordedDayInvoice(db, plan, day), had = readInvoiceState(v || {}); if (!await readLastDifference(db, plan, day) && !listInvoiceDifferenceRows(had.lines, lines).length) return false;
+   works that are missing are still known. again: build it also when its lines are the same (its discount changed). → true when the day was built now, false when nothing had to change */
+async function bringBookedWorksIntoDay(db, plan, day, lines, svc, again) {
+  const v = await readRecordedDayInvoice(db, plan, day), had = readInvoiceState(v || {}); if (!again && !await readLastDifference(db, plan, day) && !listInvoiceDifferenceRows(had.lines, lines).length) return false;
   if (lines.length) { const o = await getRow(db, plan), h = (parseJsonOr(o && o.data, {}) || {}).h || {}, r = await saveInvoice(db, { by: 'خودکار', inv: { id: v ? v.id : '', day, plan, lines: await keepRecordedAmounts(db, lines), discC: Math.max(0, had.discC - getInvoiceCashDiscount(v)), discD: had.discD, parts: had.parts, pays: [], note: v ? v.note : 'ثبت خودکار از کارهای روز', pfile: v ? v.pfile : h.file || '', nid: (o && o.nid) || h.nid || '', phone: h.phone || '' } }, 'accountant'); if (!r.ok) { console.error('booked works of an opened day', plan, day, r.error); return false; } }
   else if (v) await db.batch([...(v.doc ? buildVoucherVoidStatements(db, v.doc, 'خودکار', 'کارهای روز حذف شد') : []), db.prepare("UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد' WHERE id=?").bind(v.id)]);
   await dropPostedDifferences(db, plan, day); await prepareBookedStateSave(db, plan, day, readInvoiceState(await readRecordedDayInvoice(db, plan, day) || {}), svc).run(); return true; }
@@ -165,6 +166,14 @@ async function bringDifferencesIntoDay(db, plan, day) {
   const held = await findWorksHeldByHand(db, plan, day); let built;
   if (held) built = await bringBookedWorksIntoDay(db, plan, day, held.x.booked, held.svc); else await rebuildAutoInvoice(db, plan, day, 'خودکار');
   if (!held || built || !held.x.n) await settlePostedDiscount(db, plan, 'خودکار', ''); return { built: held ? built : !await kept(), held: held && held.x.n ? held : null }; }
+/* another day let go of a part of the general discount (moveGeneralDiscount) and this open day takes it: its invoice is built again. Works that may stand on a hand invoice are not
+   brought in by that: only the works the books hold are built, and the accountant is asked to check. → the text of that, '' without such works */
+async function rebuildOpenDayForDiscount(db, plan, day, by, role) {
+  const build = () => rebuildAutoInvoice(db, plan, day, by, false, null, false, { gd: 1 });
+  if (!await db.prepare("SELECT id FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NULL AND by<>'خودکار' AND day>=? LIMIT 1").bind(plan, day).first()) { await build(); return ''; }
+  await initInvoiceLinkColumns(db); const kept = await readBookedState(db, plan, day), held = await findWorksHeldByHand(db, plan, day, true);
+  if (!held) { if (!kept) await db.prepare("DELETE FROM fin_inv WHERE id=? AND st='now'").bind(closedDayInvoiceId(plan, day)).run(); await build(); return ''; }
+  await bringBookedWorksIntoDay(db, plan, day, held.x.booked, held.svc, true); return held.x.n ? tellHeldWorks(db, plan, day, held, false, by, role) : ''; }
 /* the works of an opened day that may stand on a hand invoice: the text for the accountant, with one event. posted: a person saved an invoice of that day and the works are in the books now */
 async function tellHeldWorks(db, plan, day, held, posted, by, role) {
   const no = held.NO.map(formatPersianNumber).join('، '), on = formatJalaliDateOrText(day), amt = held.x.amt ? formatPersianNumber(held.x.amt) + ' تومان از کار' : 'کاری از';
