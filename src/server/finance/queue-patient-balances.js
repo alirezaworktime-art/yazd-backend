@@ -1,5 +1,5 @@
 /* money shown on the cartable cards: debts, credits, cheque differences and cheque alarms */
-/* reception sees who still owes the surgery part (deposit only) on the booking list and the surgery appointment */
+/* reception sees who still owes the surgery part (deposit only) on the booking list and the surgery appointment: the amount the referral to surgery asks for (the payment gate) */
 async function addSurgeryDebtToBookings(db, r, role, td) {
   if (role === 'staff' && r && r.ok) { try {
     const T = (Array.isArray(r.tasks) ? r.tasks : []).filter(t => t && t.kind === 'book' && !Number(t.done) && t.plan);
@@ -7,7 +7,7 @@ async function addSurgeryDebtToBookings(db, r, role, td) {
     const ids = [...new Set(T.map(t => t.plan).concat(A.map(a => a.plan)))].slice(0, 150), M = {};
     const W = {}; /* a creditor shows as one (cred); option 3 owes its % before surgery, its remaining % is shown with when it is due (oweL) */
     for (const id of ids) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue;
-      const s = isPartialCashOption(parseJsonOr(o.data, {}) || {}) ? await getStepPaymentShortfall(db, o, 'surg') : await getAgreedAmountShortfall(db, o, 'surg'); if (s > 0) M[id] = s;
+      const s = await getStepPaymentShortfall(db, o, 'surg'); if (s > 0) M[id] = s;
       try { const w = await calculateDebtOrCredit(db, o); const l = (w.later || []).filter(x => x.k === 'o3' || x.k === 'next'); if (w.c >= RCM_MIN || l.length) W[id] = { c: w.c >= RCM_MIN ? w.c : 0, l }; } catch (e) { } }
     const put = x => { if (M[x.plan]) x.owe = M[x.plan]; const w = W[x.plan]; if (w) { if (w.c) x.cred = w.c; if (w.l.length) x.oweL = w.l; } };
     T.forEach(put); A.forEach(put);

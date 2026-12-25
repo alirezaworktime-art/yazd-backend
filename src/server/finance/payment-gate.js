@@ -30,16 +30,6 @@ async function findPaymentGateStep(db, req) {
   try { if (n.step === 'surg' || n.step === 'dis') { const o = n.o || await getRow(db, n.id); if (!o) return null; if (n.step === 'surg' ? isSurgeryReferralBlocked(o) : await isDischargeBlocked(db, o)) return null; } } catch (e) { console.error('fix7b step', e && e.message); }
   return n;
 }
-/* what the agreement asks for by this step: the surgery part before surgery / discharge, everything (and any extra surgery work) before the prosthesis is delivered */
-async function getAgreedAmountShortfall(db, o, step) {
-  const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, sg = parseJsonOr(o.surg, {}) || {};
-  const S = pt ? Math.max(0, Number(pt.S) || 0) : 0, T = Math.max(0, Number(o.total) || 0);
-  const need = step === 'deliv' ? T + Math.max(0, Number(sg.diff) || 0) : Math.min(S, T || S);
-  if (!(need > 0)) return 0;
-  const p = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st IN ('ok','wait')").bind(o.id).first();
-  const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(o.id).first();
-  return Math.max(0, need - ((Number(p && p.s) || 0) - (Number(r && r.s) || 0)));
-}
 async function addCollectionTask(db, planId, info) {
   const o = await getRow(db, planId); if (!o) return;
   if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first()) return;
