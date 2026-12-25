@@ -3,16 +3,15 @@
    surgery part only (its share of the plan total, as getStepPaymentShortfall, plus an open surgery cost difference); after that on the whole balance */
 function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
 function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
-  const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0; if (!pt || !(pS + pP > 0) || !pP || !T) return Number(b.rest) || 0;
-  const S = Math.round(pS * T / (pS + pP)), r = S + (Number(b.diff) || 0) - (Number(b.waived) || 0) - (Number(b.hlBack) || 0) - (Number(b.paid) || 0) - (Number(b.wait) || 0); return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
+  if (!pt || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
+  const r = calculatePartCosts(o, b).S - (Number(b.paid) || 0) - (Number(b.wait) || 0); return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
 
 /* (4) the badge on reception cards: owed now (discharge gate after surgery; the whole rest after the prosthesis is done) or credit */
 /* td2 #7 / #9 (owner, 2026-12-17): one «owed now» for every place (badges on the cards of reception, the consultant, the accountant and the manager, the
    patient file header): credit c, or debt d = after surgery the whole surgery part (option 3 too: its agreed % only lets the patient go to surgery /
-   be discharged, the rest is still owed) plus an open surgery cost difference, after the prosthesis is done the whole rest; before surgery only an
-   option-3 plan that has reached its % shows the rest of its surgery part (other plans show it as «پرداخت پارت جراحی کامل نیست» on the booking card) */
+   be discharged, the rest is still owed) plus an open surgery cost difference, after the prosthesis is done the whole rest; before surgery the surgery part is shown as due before the surgery */
 /* td3 #12 / #14 (owner, 2026-12-20): the same answer, split by what each amount is for (d = owed now, why = its parts; later = owed later, each with
    when it is due — never shown as plain debt): after a surgery session the cost of the session(s) done is owed now and the rest of the surgery part
    waits «برای جلسه‌ی بعد»; option 3 («۷۰٪ نقد») owes its % of the surgery part, the remaining % waits until the uncovering / impression day; the
@@ -42,14 +41,14 @@ async function owedNowAndLater(db, o, b) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
   const o3 = isPartialCashOption(d) && !(await surgeryRestDueNow(db, o)), pct = getRequiredCashPercent(d), cap = o3 ? Math.min(S, roundPlanAmount(d.pay, S * pct / 100, 1e5)) : S, O3 = getRemainingSurgeryPartLabel(pct);
-  const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0) - (Number(bg.hlBack) || 0) /* returned healings are not owed */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
-  const done = surgeryDoneCost(o, S);
+  const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
+  const done = surgeryDoneCost(o, E);
   if (!b.treated) { add(cap, 'pre', 0); if (o3) add(S - cap, 'o3', 0, O3); }
-  else if (done !== null) { const Ss = S + sumPendingOtherServices(sg);
-    if (o3) { add(Math.min(done, cap), 'ses', 1); add(cap - done, 'next', 0); add(Ss - Math.max(cap, Math.min(done, cap)), 'o3', 0, O3); }
+  else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
+    if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(cap - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3); }
     else { add(done, 'ses', 1); add(Ss - done, 'next', 0); } }
-  else { const E = Math.max(0, S + dw);
-    if (o3) { const base = Math.min(E, cap), x = dw > 0 ? dw : 0; add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3); }
+  else {
+    if (o3) { const base = Math.min(E, cap), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3); }
     else { add(Math.min(E, S), 'surg', 1); add(E - S, 'diff', 1); } }
   /* payments fill the amounts in their order (what is owed now first) */
   let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
