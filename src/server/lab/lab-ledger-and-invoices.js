@@ -21,7 +21,9 @@ async function createAutomaticLabLedgerRows(db, lid) {
     if (acct && !(await db.prepare(`SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' LIMIT 1`).bind(l.id).first())) { const pr = await priceLabOrder(db, l, d, acct, A); if (!pr.lines.length) return; }
   } catch (e) { console.error('fix7c inv', e && e.message); }
   try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parseJsonOr(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
-  await initLabOfficeTables(db); const S = await getLabSettings(db); if (Number(S.auto_invoice)) await createLabLedgerRowsForOrder(db, lid, 'خودکار', false);
+  await initLabOfficeTables(db); const S = await getLabSettings(db); if (!Number(S.auto_invoice)) return;
+  const r = await createLabLedgerRowsForOrder(db, lid, 'خودکار', false); /* nobody reads the answer here: what it says about the amount goes to «نظارت» */
+  if (r && r.warn) await recordLabEvent(db, { _role: 'lab' }, lid, 'mrow', { who: { name: 'خودکار', role: 'lab' }, detail: r.warn });
 }
 
 const KEPT_LAB_AMOUNT_NOTE = 'این طرف حساب برای این کار قیمت ندارد؛ مبلغ قبلی ماند';
@@ -61,16 +63,23 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   const before = old ? await findPreviousLabOrderAccount(db, l, old, S, A) || (rows[0] || {}).acct || '' : '', was = !force ? [] : rows.filter(r => !r.fac).map(r => r.acct).concat(before);
   const replaced = other.filter(r => !r.fac), gaps = [], teethOf = r => r.part ? (allP.filter(p => p.p === r.part).pop() || {}).teeth || [] : (d.teeth || []).concat(...parts.map(p => p.teeth || [])), rowOf = p => rows.find(r => !other.includes(r) && (r.part || '') === (p.p || ''));
   for (const r of other) if (r.fac) teethOf(r).forEach(k => billed.add(k));
+  /* the teeth the present rows did not count until now: those in an issued invoice, and those of the open rows of an earlier shape, which the present rows take over when these are voided */
+  const apart = new Set([...billed, ...replaced.flatMap(teethOf)]);
   const priceNew = async p => { const t = getUnbilledLabTeeth(d, p, billed); return priceLabOrder(db, l, Object.assign({}, d, t, { wtid: p.wtid || d.wtid }), acct, A); }, isPriced = pr => pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0);
   /* a part that needs a new row: it has none, and it has teeth that are in no issued invoice */
   const fresh = []; for (const p of parts) if (!rowOf(p)) { const t = getUnbilledLabTeeth(d, p, billed), pr = await priceNew(p); if ((billed.size && !t.teeth.length) || (t.empty && !(pr.lines[0] || {}).q)) continue; fresh.push({ p, pr }); }
   /* owner, 2026-12-24: an account without a price for the work keeps the amount, with a warning. The same when the order was started again in another shape: the open
      rows of the earlier shape stay (on the order's account) until the list has a price for every part of the new shape */
-  const noPrice = fresh.filter(x => !isPriced(x.pr)), money = replaced.reduce((s, r) => s + (Number(r.total) || 0), 0), held = noPrice.length > 0 && money > 0, byHand = [];
+  const taking = []; if (force && replaced.length) for (const p of parts) if (rowOf(p) && !rowOf(p).fac) taking.push({ p, pr: await priceNew(p) }); /* rows the teeth of the earlier rows would go to */
+  const noPrice = fresh.concat(taking).filter(x => !isPriced(x.pr)), money = replaced.reduce((s, r) => s + (Number(r.total) || 0), 0), noList = noPrice.length > 0 && money > 0, byHand = [];
   for (const r of replaced) if (await isLabRowAgreedByHand(db, r, A)) byHand.push(r);
-  if (held) { first = replaced[0].id; warn.push(nameLabAccount(A, acct) + ' برای ' + [...new Set(noPrice.map(x => nameLabWork(d, x.p)))].join(' و ') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(money) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); }
-  for (const r of replaced) {
-    if (held) { const note = String(r.note || ''), kept = note.includes(KEPT_LAB_AMOUNT_NOTE); if (r.acct !== acct || !kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? note : (note ? note + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, r.id)); continue; }
+  /* no person asked for the pricing (the order was sent, or a row is made only when there is none): a row of the earlier shape with an amount agreed by hand stays, as the row of an
+     order that kept its shape does; so does every row returned from an invoice beside the row of the later teeth. An edit or «محاسبه‌ی دوباره» prices the order in its present shape */
+  const waits = !force && !noList && money > 0 && (byHand.length > 0 || parts.some(rowOf)), held = noList || waits;
+  if (waits) { first = replaced[0].id; if (byHand.length) warn.push('سفارش با تقسیم دیگری دوباره شروع شده است؛ مبلغ توافقی یا تخفیف قبلی ماند (جمع ردیف‌های قبلی ' + formatPersianNumber(money) + ').'); }
+  if (noList) { first = replaced[0].id; warn.push(nameLabAccount(A, acct) + ' برای ' + [...new Set(noPrice.map(x => nameLabWork(d, x.p)))].join(' و ') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(money) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); }
+  if (!waits) for (const r of replaced) {
+    if (noList) { const note = String(r.note || ''), kept = note.includes(KEPT_LAB_AMOUNT_NOTE); if (r.acct !== acct || !kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? note : (note ? note + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, r.id)); continue; }
     if (byHand.includes(r)) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
     ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id));
   }
@@ -78,7 +87,7 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   for (const p of parts) {
     const ex = rowOf(p);
     if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
-    if (ex) { const r = await repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, billed); warn.push(...r.warn); first = first || ex.id; open.push(Object.assign({}, p, getUnbilledLabTeeth(d, p, billed), { line: (parseJsonOr(r.row.lines, []) || [])[0] || {}, agreed: await isLabRowAgreedByHand(db, Object.assign({}, ex, r.row), A, true) }));
+    if (ex) { const r = await repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, held ? apart : billed, apart); warn.push(...r.warn); first = first || ex.id; open.push(Object.assign({}, p, getUnbilledLabTeeth(d, p, billed), { line: (parseJsonOr(r.row.lines, []) || [])[0] || {}, agreed: await isLabRowAgreedByHand(db, Object.assign({}, ex, r.row), A, true) }));
       if (!r.kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, asopen=NULL, upd=? WHERE id=?').bind(acct, r.row.lines, r.row.sum, r.row.disc, r.row.vat, r.row.total, r.row.note, now, ex.id));
       else if (ex.acct !== acct || r.row.note !== String(ex.note || '')) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, r.row.note, now, ex.id));
       continue; }
@@ -115,8 +124,9 @@ async function isLabRowAgreedByHand(db, r, A, any) {
 }
 /* what a pricing of the order (force, see above) makes of one row of the present shape. Nothing is written here: the caller writes it on an open row; for a row in an
    issued invoice it is only what the row would be now (describeIssuedLabRowGap). kept: the amounts of the row stay, only its account and note may change.
-   list: the row's own line at the price of the list, null without a price. typed: a total typed over the lines stayed although the work changed. */
-async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, billed) {
+   list: the row's own line at the price of the list, null without a price. typed: a total typed over the lines stayed although the work changed. billed: the teeth that are in an issued invoice; apart: the same before this pricing (teeth of another row that go to
+   this one are in apart only) */
+async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, billed, apart = billed) {
   const warn = [], units = getUnbilledLabTeeth(d, p, billed), pr = await priceLabOrder(db, l, Object.assign({}, d, units, { wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
   /* owner, 2026-12-24: moved to an account that has no price for this work — the row keeps its amount (lines, discount, tax), with a warning, also when it is moved by pricing it
      again from the list (a row returned from an issued invoice of the first account); also at every later change of the
@@ -130,7 +140,7 @@ async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, bill
   if (force !== true) {
     const ln = parseJsonOr(ex.lines, []) || [], a = ln[0] || {}, rest = ln.slice(1), pq = (Number(a.p) || 0) * (Number(a.q) || 0), own = (Number(ex.sum) || 0) - mat - rest.reduce((s, x) => s + (Number(x.amt) || 0), 0);
     if (own !== (Number(a.amt) || 0) && own !== pq + (Number(a.b) || 0)) typed = Number(ex.sum) || 0; /* mset sum: not the total of the lines */
-    const po = findLabPartBefore(old, p), sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), u = a.u || (x || {}).u, n1 = countLabBillingUnits(units, u), n0 = countLabBillingUnits(getUnbilledLabTeeth(old || d, po || p, billed), u);
+    const po = findLabPartBefore(old, p), sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), u = a.u || (x || {}).u, n1 = countLabBillingUnits(units, u), n0 = countLabBillingUnits(getUnbilledLabTeeth(old || d, po || p, apart), u);
     const amount = () => { x.amt = units.empty && !x.q ? 0 : Math.round(x.p * x.q + Number(x.b || 0)); }; /* a part without teeth costs nothing, not even the base fee */
     if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + n1 - n0); amount(); if (priced) list = x.amt; } /* the units may be split over several lines: the own line takes only the difference */
     if (keep && sameWt && (ln.length || typed !== null) && n0 === n1) return stay(note, list);
