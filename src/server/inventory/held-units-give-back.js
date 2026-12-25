@@ -42,11 +42,11 @@ async function listHeldUnits(db, item, ref) {
   return held.map(u => u.cu && u.item !== item ? Object.assign({}, u, { cu: 0, val: null }) : u);
 }
 /* the units a surgery session gives back of an item, first those that left with it (own), then one of the same tooth. had: the teeth of the recorded session with that item, one entry per unit; leave: the teeth that
-   give theirs back, in the order they do (of: the tooth, for the note of the move). A unit without a tooth of the session now (a fixture moved to another tooth moved nothing in the store) is,
+   give theirs back, in the order they do (of: the tooth, for the note of the move). A tooth holds the last unit taken for it: when it took one again, the fixture before it had been moved to another tooth. A unit without a tooth of the session now (a fixture moved to another tooth moved nothing in the store) is,
    in the order they were taken, the unit of a tooth no other unit names. The units of a correction recorded before its rows named their tooth: the tooth that leaves gives the last one back */
 function pickSessionUnits(held, n, own, had, leave) {
   const mine = held.filter(own).map(u => ({ u, t: '' })), rest = had.slice(), out = [], others = held.filter(u => !own(u));
-  for (const x of mine) { const i = rest.indexOf(x.u.tooth); if (i >= 0) x.t = rest.splice(i, 1)[0]; }
+  for (const x of mine.slice().reverse()) { const i = rest.indexOf(x.u.tooth); if (i >= 0) x.t = rest.splice(i, 1)[0]; }
   const bare = mine.filter(x => !x.t && !x.u.tooth);
   if (bare.length) for (const t of leave) { const i = rest.indexOf(t); if (i >= 0 && bare.length) bare.pop().t = rest.splice(i, 1)[0]; }
   for (const x of mine) if (!x.t) x.t = rest.shift() || '';
