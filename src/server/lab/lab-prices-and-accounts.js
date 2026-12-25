@@ -9,6 +9,11 @@ async function findLabOrderAccount(db, l, d, S, A) {
   if (d.clinic) { const m = A.find(a => a.active && (a.name === d.clinic || a.name === 'کلینیک ' + d.clinic)); if (m) return center(m.id); }
   return center(l.plan ? (S.def_acct || '') : '');
 }
+/* the account an order was billed to before an edit. When none is found for it (its account was taken away earlier), its edits are read back to the last account it had */
+async function findPreviousLabOrderAccount(db, l, old, S, A) {
+  const log = (old.editLog || []).slice(), s = Object.assign({}, old);
+  for (;;) { const a = await findLabOrderAccount(db, l, s, S, A); if (a || !log.length) return a; (log.pop().ch || []).forEach(c => { if (c.k === 'acct' || c.k === 'doc') s[c.k] = c.o; }); }
+}
 async function listLabAccounts(db) { return (await db.prepare('SELECT * FROM lab_acct ORDER BY active DESC, name').all()).results; }
 async function priceLabOrder(db, l, d, acct, A) {
   const a = A.find(x => x.id === acct); if (!a || !a.plist) return { lines: [], note: a ? 'لیست قیمت ندارد' : 'طرف حساب ندارد' };

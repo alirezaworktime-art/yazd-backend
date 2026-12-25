@@ -36,8 +36,8 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   const isP = Array.isArray(d.parts) && d.parts.length > 0, parts = isP ? d.parts : [{ p: '', teeth: d.teeth || [], wtid: d.wtid, label: '' }];
   const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null; const warn = [];
   const other = rows.filter(r => isP ? !r.part : !!r.part), allP = (d.partsOld || []).concat(d.parts || []), billed = new Set();
-  /* the account the order's money was on before this pricing: that of its open row; without one, the account found for the order as it was before the edit, or else that of its row in an issued invoice */
-  const open = rows.find(r => !r.fac), was = !force ? '' : open ? open.acct : old ? await findLabOrderAccount(db, l, old, S, A) || (rows[0] || {}).acct || '' : '';
+  /* the accounts the order's money was on before this pricing: those of its open rows (a row returned from an issued invoice is still on the account of that invoice), and the account of the order before the edit */
+  const before = old ? await findPreviousLabOrderAccount(db, l, old, S, A) || (rows[0] || {}).acct || '' : '', was = !force ? [] : rows.filter(r => !r.fac).map(r => r.acct).concat(before);
   for (const r of other) { if (!r.fac) { const ln = parseJsonOr(r.lines, []) || [], amts = ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + (Number(r.mat) || 0);
       if (ln.length > 1 || Number(r.disc) || Number(r.mat) || (Number(r.sum) || 0) !== amts) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
       ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
@@ -71,7 +71,7 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
   if (ops.length) await db.batch(ops);
-  const moved = await moveOpenManualLabRows(db, l.id, was, acct); /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
+  const moved = force ? await moveOpenManualLabRows(db, l.id, was, acct, A) : ''; /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
   return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
 }
 /* the invoice discount is taken before VAT */
@@ -106,14 +106,16 @@ async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed, ke
   return head + (why ? ' ' + why : '') + (diff ? '؛ ' + num(Math.abs(diff)) + net + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
 /* the money of an order is on the order's account: when the order's own row is priced on another account than before (the account of the order was changed,
-   or another account is now found for it), its open manual rows (extra work, return cost) that were on the previous account go with it, amounts unchanged.
-   A manual row in an issued invoice stays there, and a manual row written to a third account is not touched. The text says what moved and what stayed */
-async function moveOpenManualLabRows(db, lid, from, to) {
-  if (!from || !to || from === to) return '';
-  const R = (await db.prepare(`SELECT total, fac FROM lab_inv WHERE lab=? AND acct=? AND st<>'void' AND kind='manual'`).bind(lid, from).all()).results, open = R.filter(r => !r.fac), kept = R.filter(r => r.fac);
-  const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '';
-  if (open.length) await db.prepare(`UPDATE lab_inv SET acct=?, upd=? WHERE lab=? AND acct=? AND st<>'void' AND kind='manual' AND fac IS NULL`).bind(to, nowIso(), lid, from).run();
-  return [say(open, 'هم به طرف حساب تازه رفت.'), say(kept, 'در فاکتور صادرشده‌ی طرف حساب قبلی است و همان‌جا ماند.')].filter(Boolean).join(' ');
+   or another account is now found for it), its open manual rows (extra work, return cost) that were on the accounts it leaves go with it, amounts unchanged.
+   A manual row in an issued invoice stays there, and a manual row written to a third account is not touched. The text says what moved and what stayed, so no
+   row is left on another account in silence */
+async function moveOpenManualLabRows(db, lid, from, to, A) {
+  from = [...new Set(from)].filter(a => a && a !== to); if (!to || !from.length) return '';
+  const R = (await db.prepare(`SELECT id, total, fac, acct FROM lab_inv WHERE lab=? AND acct<>? AND st<>'void' AND kind='manual' ORDER BY no`).bind(lid, to).all()).results, now = nowIso();
+  const open = R.filter(r => !r.fac && from.includes(r.acct)), kept = R.filter(r => r.fac && from.includes(r.acct)), third = R.filter(r => !r.fac && !from.includes(r.acct));
+  const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '', names = X => [...new Set(X.map(r => (A.find(a => a.id === r.acct) || {}).name || '؟'))].map(n => '«' + n + '»').join('، ');
+  if (open.length) await db.batch(open.map(r => db.prepare('UPDATE lab_inv SET acct=?, upd=? WHERE id=?').bind(to, now, r.id)));
+  return [say(open, 'هم به طرف حساب تازه رفت.'), say(kept, 'در فاکتور صادرشده‌ی طرف حساب قبلی است و همان‌جا ماند.'), say(third, 'روی حساب ' + names(third) + ' است و همان‌جا ماند.')].filter(Boolean).join(' ');
 }
 const LAB_LEDGER_ROW_SQL = `SELECT i.*, l.no AS lno, l.name AS lname, l.data AS ldata, l.created AS lcreated, l.due AS ldue, l.st AS lst, (SELECT MAX(done_at) FROM lab_step s WHERE s.lab=i.lab) AS last_at FROM lab_inv i LEFT JOIN labs l ON l.id=i.lab`;
 const toLabLedgerRow = r => { const d = parseJsonOr(r.ldata, {}) || {}, ln = parseJsonOr(r.lines, []) || [], pt = (d.parts || []).find(p => p.p === r.part);
