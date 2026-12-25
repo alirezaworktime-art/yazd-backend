@@ -233,6 +233,9 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
          so it is not recorded */
       human.forEach(v => { const VL = parseJsonOr(v.lines, []) || [], NL = listUnitsPerInvoiceLine(VL, AS, v.id);
         VL.forEach((z, li) => { const N = NL[li]; if (!N || !N.length) return; const k = z.wk, U = LG[k] || {}, nw = N.filter(n => !U[n]);
+          /* the accountant wrote the amount of the fixture kind recorded now over the earlier one: the units are recorded as that kind */
+          { const w = sl0.find(l => l.wk === k), X = N.filter(n => U[n] && !sameFixtureKind(U[n], w)), p = getNewUnitPrice(w, z.svc, SVP); if (X.length && z.svc === w.svc && Number(z.amt) === p * N.length) { const F = splitAmountOverUnits(z.fee0 ? 0 : z.fee, N.length);
+            X.forEach(n => put(k, n, { svc: z.svc, wkc: w.wkc, payee: z.payee, wkp: w.wkp, init: z.init, wkn: w.wkn, why: w.why, fee0: z.fee0, amt: p, fee: F[N.indexOf(n)], h: U[n].h, tt: U[n].tt, sp: z.sp || '' }, 'form')); } }
           { const t = getServiceChangeWarning(z, N.filter(n => U[n]).map(n => U[n]), sl0.find(l => l.wk === k), SNM, SVP); /* audit2 money W20 (P6): the work's service changed under this line */
             if (t) { WKW[v.id] = WKW[v.id] || []; if (!WKW[v.id].includes(t)) WKW[v.id].push(t); const ta = 'صورتحساب دستی شماره‌ی ' + fa(v.no) + ' — ' + t; if (!HWT.includes(ta)) HWT.push(ta); } }
           { const hl = getLineHolderId(v.id, z, li), LX = N.filter(n => U[n] && (getReplacedUnit(U[n]) || {}).h === hl); /* W27: a line still billing the record a cover took from it */
@@ -277,16 +280,16 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
            wkns) is it kept off the invoice (MISS). One line per row, the recorded row first — usually one line, as before. A typed / server-priced line
            (pk1 guide, pk2, pk4, a typed price) keeps the W8 rule (one row). */
         const typed = hasTypedPrice(sl[i]), ns = !typed && sl[i].wkns && SVP[sl[i].wkns] !== undefined ? sl[i].wkns : '', fk = l.sp && pe0.has(l.payee) ? l.sp : l.payee /* td4 #8: whose share */, fx = !l.fee0 && !pe0.has(fk), G = [], gOf = sv => G.find(g => g.svc === sv) || (G.push({ svc: sv, idx: [], P: [], ra: 0, rf: 0, rec: 0 }), G[G.length - 1]);
-        const same = u => !!u && Number(u.n) >= 1 && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!typed && !!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
+        const same = u => !!u && sameFixtureKind(u, l) && Number(u.n) >= 1 && !!u.svc && u.payee === l.payee && (u.svc === l.svc || (!typed && !!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         /* audit2 money W13 (verifier R1): a recorded unit whose person was corrected in the session (another payee on the same work, same recorded
            service) keeps its recorded amount — the patient's bill never changes by a correction — and takes the new person's share (W6), his own
            recorded share of this unit if he had it before (pf); the ledger row is rewritten after the save and the invoice gets a lasting warning */
-        const cor = u => !!u && Number(u.n) >= 1 && !!u.svc && u.payee !== l.payee && (u.svc === l.svc || (!!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
+        const cor = u => !!u && sameFixtureKind(u, l) && Number(u.n) >= 1 && !!u.svc && u.payee !== l.payee && (u.svc === l.svc || (!!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         /* td1 #15: a new unit of the line's own service is priced at the patient's plan tariff (tp), else today's list price; useTp (the manager's rebuild)
            prices a recorded unit of it at the plan tariff too (recorded again, with today's share) */
         const tpP = sl[i].tp && (Number(sl[i].price) > 0 || sl[i].lg) ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
         /* td1 #15 useTp (the manager's rebuild): a recorded unit of the line's own service takes the plan tariff in place — its recorded share is kept (as td1) */
-        if ((useTp || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */ || (only && only.oth && String(k).includes('@' + only.oth + '.o')) /* the amount typed in the session just corrected */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && Number(u.n) >= 1 && u.svc === l.svc && (u.payee === l.payee || (only && only.oth)) && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
+        if ((useTp || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */ || (only && only.oth && String(k).includes('@' + only.oth + '.o')) /* the amount typed in the session just corrected */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && sameFixtureKind(u, l) && Number(u.n) >= 1 && u.svc === l.svc && (u.payee === l.payee || (only && only.oth)) && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
         let blk = 0; gOf(l.svc);
         for (const n of AA) { const u = U[n];
           if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = trimUnitShares(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (trimUnitShares) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
