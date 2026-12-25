@@ -35,14 +35,16 @@ async function surgeryRestDueNow(db, o) {
 }
 async function owedNowAndLater(db, o, b) {
   const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
-  /* a typed second delivery (b.sesOwed) is owed the day it is recorded and named for what it is; payments fill the plan first */
-  const x2 = Math.min(rest, Math.max(0, Number(b.sesOwed) || 0));
+  /* a typed second delivery (b.sesOwed) is owed the day it is recorded and named for what it is: one amount of its own, counted once — the payments
+     fill what the plan owes now first, then the second delivery, then what waits (the rest of the surgery part, the prosthesis part) */
+  const redel = { a: Math.max(0, Number(b.sesOwed) || 0), k: 'redel', now: 1, t: DEBT_REASON_LABELS.redel }, x2 = Math.min(rest, redel.a);
   if (pr.stage === 'done') return { d: rest, c: 0, why: (rest - x2 > 0 ? [{ a: rest - x2, t: DEBT_REASON_LABELS.all, k: 'all' }] : []).concat(x2 > 0 ? [{ a: x2, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : []), later: [] };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
-  const got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
+  /* the gate keeps the money paid for a typed second delivery apart (bg.sesPaid); here that delivery is an amount of its own below, so the money counts */
+  const got = Math.max(0, bg.paid + (Number(bg.sesPaid) || 0) + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
   const o3 = isPartialCashOption(d) && !(await surgeryRestDueNow(db, o)), pct = getRequiredCashPercent(d), cap = o3 ? Math.min(S, roundPlanAmount(d.pay, S * pct / 100, 1e5)) : S, O3 = getRemainingSurgeryPartLabel(pct);
   const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0) - (Number(bg.hlBack) || 0) /* returned healings are not owed */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   const done = surgeryDoneCost(o, S);
@@ -53,11 +55,11 @@ async function owedNowAndLater(db, o, b) {
   else { const E = Math.max(0, S + dw);
     if (o3) { const base = Math.min(E, cap), x = dw > 0 ? dw : 0; add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3); }
     else { add(Math.min(E, S), 'surg', 1); add(E - S, 'diff', 1); } }
-  /* payments fill the amounts in their order (what is owed now first) */
-  let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
-  let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
+  /* payments fill the amounts in their order (what is owed now first: the plan's amounts, then a typed second delivery) */
+  let left = got, sr = 0; for (const x of L.filter(x => x.now).concat(redel.a > 0 ? [redel] : [], L.filter(x => !x.now))) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
+  let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0), xn = Math.min(rest - dn, redel.a);
   if (dn > 0 && dn <= 1e6 && b.treated && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
-  const pr2 = Math.max(0, rest - Math.min(rest, sr)), xn = Math.min(pr2, x2); if (pr2 - xn > 0) later.push({ a: pr2 - xn, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
+  const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
   return { d: dn + xn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })).concat(xn > 0 ? [{ a: xn, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : []), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 let RECEPTION_BADGE_CACHE = { v: '', m: null };

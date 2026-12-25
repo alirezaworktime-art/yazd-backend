@@ -71,10 +71,11 @@ function addOutsidePlanInvoices(r, o) {
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
 }
 /* the typed amount of a second delivery of the final crown (sumSessionAmountsOwedInFile: only a session recorded with the mark) is owed like an invoice
-   outside the plan: the plan's payment gate does not count money paid for it, every other place adds it to the file's total */
+   outside the plan: the plan's payment gate does not count money paid for it (sesPaid: what the gate took out of the payments for it), every other
+   place adds it to the file's total */
 function addOwedSessionAmounts(r, o) {
   const x = sumSessionAmountsOwedInFile(o.pros); if (!x) return;
-  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; }
+  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; r.sesPaid = used; return; }
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.sesOwed = x;
 }
 /* healing abutments the patient gave back (sg.hlBack) are not owed */
