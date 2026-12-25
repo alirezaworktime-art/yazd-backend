@@ -32,7 +32,7 @@ const healingReturnedBefore = (sg, at) => ((sg && Array.isArray(sg.hlLog) && sg.
    difference) takes the same share of the lowered work off the amounts forgiven of it: 3 healings forgiven and corrected to 1 leave 1 forgiven, half of the work
    forgiven leaves half of what is left. A balance forgiven at a stop was the whole debt, so it falls by all that the debt would have been less. The
    cash discount of the surgery part (sg.m52d) is counted again before this (refitSurgeryDiscount): what the debt fell less by it is not taken off the forgiven amount too. Amounts forgiven
-   before the log are only kept within the cost. The settled part falls with them, so the settlement stays closed, or gives back only what was really paid. onlyStop: a removed session, whose
+   before the log are only kept within the cost (of a settlement: whatever the cash discount is, as those of the log). The settled part falls with them, so the settlement stays closed, or gives back only what was really paid. onlyStop: a removed session, whose
    settlement was undone already (undoForgivenSince). Returns the sum taken off */
 async function fitForgivenToCost(db, o, was, sg, onlyStop) {
   const L = listForgiven(sg), wv = Number(sg.waived) || 0, old = Math.max(0, wv - (Number((sg.m52d || {}).amt) || 0) - L.reduce((t, x) => t + Number(x.a), 0)); if (!L.length && !(old > 0)) return 0;
@@ -48,11 +48,13 @@ async function fitForgivenToCost(db, o, was, sg, onlyStop) {
     const h = Math.min(part(h0, hn, hb), roomH), r = Math.min(part(r0, A.o, ob), roomO); roomH -= h; roomO -= r; take(x, h, r); if (x.hb !== undefined) { x.hb = Math.min(hb, hn); x.ob = Math.min(ob, A.o); } }
   for (const x of S.filter(x => x.k === 'stop').reverse()) { const dn = z && String(x.at) <= z, low = dn ? under - Math.max(0, cdLess) : Math.max(0, x.d !== undefined ? x.d - (Number(x.c) || 0) - A.d + cdNow : B.d - A.d - cdLess), c = Math.min(x.a, Math.max(0, low - (dn ? stops : cut))); if (!(c > 0)) continue;
     const h = Math.max(0, (Number(x.hl) || 0) - Math.min(c, Math.max(0, B.sum - A.sum))); x.a -= c; x.hl = Math.min(h, x.a); cut += c; stops += c; if (x.d !== undefined && !dn) { x.d = A.d; x.c = cdNow; } }
-  let less = 0; if (old > 0 && !onlyStop) { const used = S.filter(x => x.k !== 'stop').reduce((t, x) => t + x.a, 0), low = Math.max(0, B.d - A.d - cut - cdLess);
-    less = Math.min(old, z || /بخشش مانده هنگام/.test(String(sg.waiveNote || '')) ? (z ? Math.max(0, under - stops - Math.max(0, cdLess)) : low) : Math.max(0, Math.min(low, old + used - Math.max(0, A.d)))); }
+  let less = 0; if (old > 0 && !onlyStop) { const atStop = /بخشش مانده هنگام/.test(String(sg.waiveNote || '')), cl = atStop ? cdLess : 0, used = S.filter(x => x.k !== 'stop').reduce((t, x) => t + x.a, 0), low = Math.max(0, B.d - A.d - cut - cl);
+    less = Math.min(old, z || atStop ? (z ? Math.max(0, under - stops - Math.max(0, cl)) : low) : Math.max(0, Math.min(low, old + used - Math.max(0, A.d)))); }
   const all = cut + less; if (!all) return 0;
   sg.wvLog = S.filter(x => x.a > 0); if (!sg.wvLog.length) delete sg.wvLog; sg.waived = Math.max(0, wv - all); sg.settledDiff = (Number(sg.settledDiff) || 0) - all; return all; }
 const forgivenCutEvent = (db, id, cut, by, role) => prepareFinanceEventInsert(db, id, 'surgFix', 'مبلغ بخشیده‌شده با اصلاح جراحی کم شد', formatPersianNumber(cut) + ' تومان از مبلغی که پیش‌تر بخشیده شده بود مربوط به کاری است که دیگر در هزینه‌ی جراحی نیست؛ این مبلغ بستانکاری بیمار نمی‌شود.', by, role);
+/* the same for the person who made the change (the surgery login: without the amount), '' when nothing was taken off */
+const forgivenCutText = (cut, role) => cut ? (role === 'surgery' ? 'بخشی' : formatPersianNumber(cut) + ' تومان') + ' از مبلغی که به این بیمار بخشیده شده بود با این تغییر کم شد. اگر این جلسه دوباره به مبلغ قبلی برگردد، این مبلغ بدهی بیمار می‌شود و باید دوباره بخشیده شود.' : '';
 /* the logs of all files, for syncVouchers (also its fingerprint) */
 async function listForgivenOfFiles(db) { return (await db.prepare("SELECT id, name, json_extract(surg,'$.wvLog') w FROM plans WHERE surg LIKE '%\"wvLog\"%' AND json_valid(surg)").all()).results; }
 /* [ref, sig, voucher] of every amount forgiven; lock: the end of the closed period (a voucher that was not there then is posted today) */

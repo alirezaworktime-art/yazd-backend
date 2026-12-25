@@ -50,6 +50,7 @@ async function setSessionCounts(db, req, role) {
   try { if (shut) { const m = await postBooksAfterCorrection(db, o.id, shut, n, by, role); if (m) out.warn = m; } else await rebuildAutoInvoice(db, o.id, day, by); } catch (e) { console.error('counts invoice', e && e.message); }
   if (sg.m52d || await hasPostedDiscount(db, o.id)) { const m = await cashDiscountInvoices(db, o.id, by, role); if (m) out.warn = [out.warn, m].filter(Boolean).join(' '); }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
+  if (fgCut) out.warn = [out.warn, forgivenCutText(fgCut, role)].filter(Boolean).join(' ');
   req.note = 'جلسه‌ی ' + n + ': ' + what;
   return out;
 }

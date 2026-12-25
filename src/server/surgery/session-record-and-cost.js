@@ -105,7 +105,7 @@ async function storeSurgerySession(db, req) {
   ops.push(...await uncoverOps(db, o, ses, mo || aoxM || (koOf(cov) ? 4 : 3), HOL, now));
   if (heal.length && !cov.length && !(prW && prW.stage === 'fail') /* a stopped prosthesis has no impression yet */) merge('impr', addMonths(mo || aoxM || (koOf(heal) ? 4 : 3)), heal);
   await db.batch(ops);
-  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: sg.m52d ? 1 : 0 } };
+  return { ok: true, n: sg.sessions.length, finished: !!req.finish, settle, [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0, cd: sg.m52d ? 1 : 0, fgCut } };
 }
 
 /* ---------- m45a (owner, 2026-11-17): surgery day — (1) the session keeps the suture kind (ses.sut: no / abs / non); (2) a «سرجیکال گاید» row of

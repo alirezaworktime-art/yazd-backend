@@ -116,7 +116,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const day0 = tehranDay(oldSes.at), shut = await readBooksBeforeCorrection(db, id, day0, getSurgerySessionKey(oldSes)); /* a closed day before this change */
   await db.batch(ops);
   if (D) await restoreReimplantBooking(db, id, by).catch(e => console.error('p5 drop', e && e.message));
-  if (D) return finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, !!cs.m52d);
+  if (D) return finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, !!cs.m52d, unforgiven);
   const B2 = await snapshotPatientRecords(db, id); /* the patient without this session, with what others did since: the new «before» */
   if (B2 && corrected) B2.corrected = corrected;
   /* the corrected session, through the normal path */
@@ -143,7 +143,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */
   req.action = 'surgSave'; req.session = req2.session; req.finish = req2.finish; req.note = 'ویرایش جلسه‌ی ' + n; req._m42dEdit = { n, before: B2 };
-  warn = [oth, warn].filter(Boolean).join(' '); return Object.assign({}, r, { edit: 1 }, warn ? { warn } : {});
+  warn = [oth, warn, forgivenCutText((r[SURGERY_COST_RESULT] || {}).fgCut, role)].filter(Boolean).join(' '); return Object.assign({}, r, { edit: 1 }, warn ? { warn } : {});
 }
 /* a visit of the first save that was booked or done meanwhile keeps its teeth: the corrected session's own work of the same kind does not name them again */
 async function keptFollowUps(db, id, kept) {
