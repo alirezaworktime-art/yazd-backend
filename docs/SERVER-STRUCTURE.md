@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 115.0 KB |
-| `finance/` | 70 | 687.9 KB |
+| `finance/` | 70 | 693.5 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -120,7 +120,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 121 | `service-doctor-and-price.js` | 2.4 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 122 | `one-line-per-tooth.js` | 9.1 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 123 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
-| 124 | `session-correction-books.js` | 24.8 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
+| 124 | `session-correction-books.js` | 30.2 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 125 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
 | 126 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 127 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
@@ -129,7 +129,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 130 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 131 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 132 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
-| 133 | `excel-sabt-reports.js` | 13.7 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
+| 133 | `excel-sabt-reports.js` | 13.9 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 134 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
 | 135 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 136 | `automatic-invoice.js` | 65.0 KB | the automatic invoice of a day: built again after every change of the works of that day |

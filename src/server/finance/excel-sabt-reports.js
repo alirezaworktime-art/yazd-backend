@@ -44,7 +44,7 @@ async function getExcelDayForm(db, req, role) {
   await initDayWorkTable(db); await initInvoiceLinkColumns(db);
   const plan = trimToLength(req.id, 60), day = isDay(req.day) ? req.day : tehranDay();
   const o = await getRow(db, plan); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  if (role === 'accountant') await bringDifferencesIntoDay(db, plan, day); /* the invoice his form is made from */
+  const held = role === 'accountant' ? (await bringDifferencesIntoDay(db, plan, day)).held : null, warn = held ? await tellHeldWorks(db, plan, day, held, false, trimToLength(req.by, 60) || 'حسابدار', role) : ''; /* the invoice his form is made from; warn: works not in it that a hand invoice may hold */
   const file = role === 'manager' ? (((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : await ensureFileNumber(db, o), d = parseJsonOr(o.data, {}) || {}, h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {};
   const bal = await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', partyOfPlan(o.id), day).first();
   const inv = (await db.prepare(`SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND cr IS NULL ORDER BY no`).bind(plan, day).all()).results.map(v => { v.lines = parseJsonOr(v.lines, []); if (role !== 'accountant' && role !== 'manager') { delete v.fees; v.lines.forEach(l => { delete l.fee; delete l.feeNet; delete l.xfee; }); } return v; });
@@ -55,7 +55,7 @@ async function getExcelDayForm(db, req, role) {
     Object.entries(ses.imp || {}).forEach(([k, m]) => { if (!m) return; imps.push({ tooth: k, kind: aox[k] ? 'All on X' : 'ایمپلنت', rs: IMPLANT_RESULT_LABELS[m.rs] || IMPLANT_RESULT_LABELS.new, brand: [m.b, m.sys].filter(Boolean).join(' '), size: formatFixtureSize(m), note: m.ht ? baseCoverLabel(m.ht) : '' }); }); });
   const works = (await db.prepare(`SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.day=? AND w.del=0 ORDER BY w.at`).bind(plan, day).all()).results;
   const sug = await suggestInvoice(db, { id: plan, day }); if (role !== 'accountant' && role !== 'manager' && sug && Array.isArray(sug.lines)) sug.lines.forEach(l => { if (l) [l.wku, l.wkf].forEach(A => { if (Array.isArray(A)) A.forEach(u => { delete u.f; delete u.g; (Array.isArray(u.hu) ? u.hu : []).forEach(x => { delete x.f; delete x.g; }); }); /* W18: hu too */ }); }); /* audit2 money W9: shares only for the accountant / manager (W17: wkf and g too) */
-  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, adj, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [], wkOn: !!(sug && sug.wkOn), wkHeld: (sug && sug.wkHeld) || [], wkMiss: (sug && sug.wkMiss) || [], wkSvcW: (sug && sug.wkSvcW) || [] }; /* audit2 money W1; W7: works without a service row */
+  return { ok: true, day, patient: { plan: o.id, name: o.name || h.name || '', nid: o.nid || h.nid || '', phone: h.phone || '', file, doc: h.doc || '', graphy: h.graphy || '' }, prev: bal.b, adj, inv, pays, imps, works, sug: sug && sug.ok ? sug.lines : [], wkOn: !!(sug && sug.wkOn), wkHeld: (sug && sug.wkHeld) || [], wkMiss: (sug && sug.wkMiss) || [], wkSvcW: (sug && sug.wkSvcW) || [], ...(warn ? { warn } : {}) }; /* audit2 money W1; W7: works without a service row */
 }
 /* the other sheets: «2», «محاسبات پزشکان», «محاسبات بیماران», BANK, «اطلاعات ايمپلنت» */
 async function getExcelSheet(db, req) {

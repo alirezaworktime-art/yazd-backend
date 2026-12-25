@@ -54,13 +54,15 @@ async function listHandInvoicesOfWorks(db, plan, day, S) {
   const V = (await db.prepare("SELECT no, lines FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NULL AND by<>'خودکار' AND day>=? ORDER BY no").bind(plan, day).all()).results; if (!V.length) return [];
   const N = {}; (await db.prepare('SELECT id, name FROM fin_svc').all()).results.forEach(x => { N[x.id] = normalizeName(x.name); }); const W = new Set(S.map(k => N[k])), misc = normalizeName(MISC_SERVICE);
   return V.filter(v => (parseJsonOr(v.lines, []) || []).some(l => l && !l.wk && Number(l.qty) > 0 && (!N[l.svc] || N[l.svc] === misc || W.has(N[l.svc])))).map(v => v.no); }
+const handInvoiceCheckTitle = (NO, day) => 'صورتحساب دستی شماره‌ی ' + NO.map(formatPersianNumber).join('، ') + ' با کارهای روز ' + formatJalaliDateOrText(day) + ' بررسی شود';
+/* one event for the same text of the title */
+async function addHandInvoiceEvent(db, plan, title, text, by, role) { if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title=? LIMIT 1").bind(plan, title).first()) await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', title, text, by, role), bumpQueueVersion(db)]); }
 /* works of the day are missing from the books (x: listUnbookedWorks after the correction) and such invoices (NO: their numbers) may hold them: the text that asks to have them checked, with one event for these invoices */
 async function askToCheckHandInvoices(db, plan, day, NO, x, by, role) {
-  const no = NO.map(formatPersianNumber).join('، '), on = formatJalaliDateOrText(day), title = 'صورتحساب دستی شماره‌ی ' + no + ' با کارهای روز ' + on + ' بررسی شود';
+  const no = NO.map(formatPersianNumber).join('، '), on = formatJalaliDateOrText(day);
   const text = !x.n ? 'کاری از روز ' + on + ' (دوره‌ی بسته) که در صورتحساب‌های آن روز نیامده بود از جلسه برداشته شد و شاید در صورتحساب دستی شماره‌ی ' + no + ' مانده باشد. به حسابدار خبر بدهید که آن را بررسی کند.'
     : (x.amt ? formatPersianNumber(x.amt) + ' تومان از کار' : 'کاری از') + ' روز ' + on + ' (دوره‌ی بسته) در صورتحساب‌های آن روز نیامده بود و شاید در صورتحساب دستی شماره‌ی ' + no + ' آمده باشد؛ برای این‌که دو بار حساب نشود ثبت نشد. به حسابدار خبر بدهید که آن را بررسی کند.';
-  if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title=? LIMIT 1").bind(plan, title).first()) await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', title, text, by, role), bumpQueueVersion(db)]);
-  return text; }
+  await addHandInvoiceEvent(db, plan, handInvoiceCheckTitle(NO, day), text, by, role); return text; }
 /* the state of a closed day with only these lines, each as recorded, and the discounts they take (null: it cannot be counted). The row beside the day stays as it was counted */
 async function countLinesOfClosedDay(db, plan, day, lines) {
   if (!lines.length) return readInvoiceState({}); const get = () => db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(closedDayInvoiceId(plan, day)).first(), v = await get();
@@ -140,16 +142,41 @@ async function dropPostedDifferences(db, plan, day) {
   V.forEach(v => ops.push(...(v.doc ? buildVoucherVoidStatements(db, v.doc, 'خودکار', why) : []), db.prepare("UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?").bind(why, v.id)));
   ops.push(db.prepare("DELETE FROM fin_inv WHERE id IN (?,?) AND st='now'").bind(closedDayInvoiceId(plan, day), bookedStateId(plan, day))); await db.batch(ops); if (V.length) OUTSIDE_PLAN_TOTALS = null; }
 
+/* the day is open again: do works missing from the books stand, perhaps, on a hand invoice without a link (as postCorrectionDifference asks for a closed day)? was: the state of the books.
+   → null, or { x: listUnbookedWorks (n 0: none is missing now, the services that were are still kept), S: the services such an invoice may have, NO: the numbers of those invoices, svc } */
+async function findWorksHeldByHand(db, plan, day) {
+  const R = await readBookedDay(db, plan, day), was = R.base || (await readLastDifference(db, plan, day) || {}).now; if (!was) return null;
+  const now = await countClosedDayInvoice(db, plan, day); if (!now) return null; const x = listUnbookedWorks(was, now); if (!x.n && !R.svc.length) return null;
+  const S = now.lines.map(l => l.svc).concat(R.svc), NO = await listHandInvoicesOfWorks(db, plan, day, S); return NO.length ? { x, S, NO, svc: [...new Set(R.svc.concat(x.svc))] } : null; }
+/* the automatic invoice of an open day with only the works the books hold (lines), the differences posted for it in it: the sum of the books stays. The state of the books is kept, so the
+   works that are missing are still known. → true when the day was built now, false when nothing had to change */
+async function bringBookedWorksIntoDay(db, plan, day, lines, svc) {
+  const v = await readRecordedDayInvoice(db, plan, day), had = readInvoiceState(v || {}); if (!await readLastDifference(db, plan, day) && !listInvoiceDifferenceRows(had.lines, lines).length) return false;
+  if (lines.length) { const o = await getRow(db, plan), h = (parseJsonOr(o && o.data, {}) || {}).h || {}, r = await saveInvoice(db, { by: 'خودکار', inv: { id: v ? v.id : '', day, plan, lines: await keepRecordedAmounts(db, lines), discC: Math.max(0, had.discC - getInvoiceCashDiscount(v)), discD: had.discD, parts: had.parts, pays: [], note: v ? v.note : 'ثبت خودکار از کارهای روز', pfile: v ? v.pfile : h.file || '', nid: (o && o.nid) || h.nid || '', phone: h.phone || '' } }, 'accountant'); if (!r.ok) { console.error('booked works of an opened day', plan, day, r.error); return false; } }
+  else if (v) await db.batch([...(v.doc ? buildVoucherVoidStatements(db, v.doc, 'خودکار', 'کارهای روز حذف شد') : []), db.prepare("UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد' WHERE id=?").bind(v.id)]);
+  await dropPostedDifferences(db, plan, day); await prepareBookedStateSave(db, plan, day, readInvoiceState(await readRecordedDayInvoice(db, plan, day) || {}), svc).run(); return true; }
 /* the period of a corrected day is open again and a person opens or writes an invoice of that day: the day's automatic invoice is built first, with the corrections in it — else his
-   form, made from the invoice as it was, would hold the works at the old amounts and the posted differences would be lost. → true when the day was built now */
+   form, made from the invoice as it was, would hold the works at the old amounts and the posted differences would be lost. Works that may stand on a hand invoice are not posted here
+   either. → { built: true when the day was built now, held: such works, missing now (findWorksHeldByHand), or null } */
 async function bringDifferencesIntoDay(db, plan, day) {
-  if (!plan || String(plan).startsWith('x:') || !isDay(day)) return false; await initInvoiceLinkColumns(db);
-  const held = () => db.prepare("SELECT id FROM fin_inv WHERE id=? OR (plan=? AND st='ok' AND cr IS NOT NULL AND json_extract(cr,'$.day')=?) LIMIT 1").bind(bookedStateId(plan, day), plan, day).first();
-  if (!await held() || await isDayInClosedPeriod(db, day)) return false;
-  await rebuildAutoInvoice(db, plan, day, 'خودکار'); await settlePostedDiscount(db, plan, 'خودکار', ''); return !await held(); }
+  const none = { built: false, held: null }; if (!plan || String(plan).startsWith('x:') || !isDay(day)) return none; await initInvoiceLinkColumns(db);
+  const kept = () => db.prepare("SELECT id FROM fin_inv WHERE id=? OR (plan=? AND st='ok' AND cr IS NOT NULL AND json_extract(cr,'$.day')=?) LIMIT 1").bind(bookedStateId(plan, day), plan, day).first();
+  if (!await kept() || await isDayInClosedPeriod(db, day)) return none;
+  const held = await findWorksHeldByHand(db, plan, day); let built;
+  if (held) built = await bringBookedWorksIntoDay(db, plan, day, held.x.booked, held.svc); else await rebuildAutoInvoice(db, plan, day, 'خودکار');
+  if (!held || built || !held.x.n) await settlePostedDiscount(db, plan, 'خودکار', ''); return { built: held ? built : !await kept(), held: held && held.x.n ? held : null }; }
+/* the works of an opened day that may stand on a hand invoice: the text for the accountant, with one event. posted: a person saved an invoice of that day and the works are in the books now */
+async function tellHeldWorks(db, plan, day, held, posted, by, role) {
+  const no = held.NO.map(formatPersianNumber).join('، '), on = formatJalaliDateOrText(day), amt = held.x.amt ? formatPersianNumber(held.x.amt) + ' تومان از کار' : 'کاری از';
+  const title = posted ? 'کارهای روز ' + on + ' شاید در صورتحساب دستی شماره‌ی ' + no + ' هم حساب شده باشد' : handInvoiceCheckTitle(held.NO, day);
+  const text = posted ? amt + ' روز ' + on + ' که پیش از این در صورتحساب‌های آن روز نبود حالا در آن‌ها ثبت شد و شاید در صورتحساب دستی شماره‌ی ' + no + ' هم باشد، یعنی دو بار حساب شده باشد. حسابدار آن را بررسی کند: اگر همان کارهاست، ردیف‌هایش به کارهای آن روز وصل شود یا باطل شود.'
+    : amt + ' روز ' + on + ' در صورتحساب‌های آن روز نیست و شاید در صورتحساب دستی شماره‌ی ' + no + ' آمده باشد؛ برای این‌که دو بار حساب نشود ثبت نشد. حسابدار آن را بررسی کند: اگر همان کارهاست، اول تاریخش همین روز شود و بعد ردیف‌هایش به کارها وصل شود، یا باطل شود.';
+  await addHandInvoiceEvent(db, plan, title, text, by, role); return text; }
 /* finInvSave of a person, for the day of the form and the day the invoice is on now */
 async function savePersonInvoice(db, req, role) {
-  const x = (req && req.inv) || {}, o = x.id ? await db.prepare('SELECT plan, day FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null; let built = false;
-  for (const [plan, day] of [[String(x.plan || ''), x.day], o ? [o.plan, o.day] : []]) if (plan && await bringDifferencesIntoDay(db, plan, day)) built = true;
+  const x = (req && req.inv) || {}, o = x.id ? await db.prepare('SELECT plan, day FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null, H = []; let built = false;
+  for (const [plan, day] of [[String(x.plan || ''), x.day], o ? [o.plan, o.day] : []]) if (plan && !H.some(z => z.plan === plan && z.day === day)) { const b = await bringDifferencesIntoDay(db, plan, day); if (b.built) built = true; if (b.held) H.push({ plan, day, held: b.held }); }
   if (built) return { ok: false, error: 'جلسه‌ی این روز وقتی دوره بسته بود اصلاح شده و صورتحساب آن حالا به‌روز شد؛ فرم را ببندید و دوباره باز کنید. چیزی ثبت نشد.' };
-  return saveInvoice(db, req, role); }
+  const r = await saveInvoice(db, req, role), T = [];
+  if (r && r.ok) for (const { plan, day, held } of H) { const NO = await listHandInvoicesOfWorks(db, plan, day, held.S); if (NO.length) T.push(await tellHeldWorks(db, plan, day, Object.assign({}, held, { NO }), !await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(bookedStateId(plan, day)).first(), trimToLength(req.by, 60), role)); }
+  if (T.length) r.warn = T.join(' '); return r; }
