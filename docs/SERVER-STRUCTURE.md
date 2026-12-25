@@ -9,11 +9,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.6 KB |
-| `finance/` | 71 | 731.2 KB |
+| `finance/` | 71 | 734.0 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 22 | 162.1 KB |
+| `plans/` | 22 | 162.5 KB |
 | `prosthesis/` | 14 | 129.1 KB |
 | `reports/` | 15 | 139.8 KB |
 | `surgery/` | 18 | 189.6 KB |
@@ -91,7 +91,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 10 | `queue-patient-balances.js` | 8.9 KB | money shown on the cartable cards: debts, credits, cheque differences and cheque alarms |
 | 14 | `repairs-at-start.js` | 3.5 KB | money repairs that run once per server start or once per database |
-| 15 | `surgery-cost-difference.js` | 22.3 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
+| 15 | `surgery-cost-difference.js` | 22.9 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
 | 17 | `card-readers-and-payees.js` | 5.3 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
 | 20 | `payment-entry.js` | 14.6 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 54 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
@@ -136,7 +136,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 146 | `payment-gate.js` | 18.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 147 | `hide-money-fields.js` | 5.4 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 148 | `patient-balance.js` | 15.6 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 148 | `patient-balance.js` | 17.8 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 149 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 165 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 166 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -149,7 +149,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 203 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 208 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 211 | `joint-payment.js` | 15.5 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
-| 212 | `debt-now-and-later.js` | 12.3 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
+| 212 | `debt-now-and-later.js` | 12.4 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 213 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 214 | `payment-edit.js` | 9.7 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 215 | `credit-transfer.js` | 16.4 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
@@ -235,7 +235,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 93 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 94 | `confirm-plan.js` | 12.0 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
 | 162 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
-| 172 | `brand-chosen-later.js` | 23.0 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
+| 172 | `brand-chosen-later.js` | 23.4 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 177 | `plan-chosen-at-reception.js` | 6.1 KB | reception records which of the consultant's plans the patient chose |
 | 178 | `send-without-settlement.js` | 2.0 KB | surgery without the financial settlement, allowed with the manager's approval and a written note |
 | 201 | `general-dentist-task.js` | 1.8 KB | the reception task «gen»: the patient also needs a general dentist |

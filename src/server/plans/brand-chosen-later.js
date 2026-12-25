@@ -17,6 +17,8 @@ function getSurgeryCashAgreed(d, S, total, b) {
   const cash = typed ? Math.min(S, parseWholeNumber(pay.cash)) : Math.min(roundPlanAmount(pay, S * pct / 100), roundPlanAmount(pay, S * pct / 100, 1e5));
   return Math.min(S, cash + Math.max(0, Number(b && b.waitB) || 0));
 }
+/* how much more than getSurgeryCashAgreed the page asked for: it rounds the agreed cash of an older plan to the million */
+function getAgreedCashRoundingGap(d, S) { const pay = (d && d.pay) || {}; if (isPartialCashOption(d) || !isBlankValue(pay.cash)) return 0; const c = S * parseWholeNumber(pay.cs) / 100; return Math.max(0, Math.min(S, roundPlanAmount(pay, c)) - Math.min(S, roundPlanAmount(pay, c, 1e5))); }
 /* ---- the three changes reception (or the consultant) makes to a confirmed plan —
    recordChosenBrand, recordChosenPlan, changePaymentTerms — never store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's

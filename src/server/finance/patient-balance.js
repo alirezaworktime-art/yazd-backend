@@ -5,7 +5,7 @@ const isTreatmentStarted = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '
 /* o._money = [payments, refunds] of a row whose money was read already with many others (loadBalanceBadges) */
 async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
-  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
+  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
   return calculatePatientBalance(o, p.results, r.results);
 }
@@ -47,7 +47,7 @@ function calculatePatientBalance(o, pays, rfs) {
   const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {});
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
-  const cash = calculateAgreedCashAfterSurgery(o, r, pays); if (cash !== null) r.agreedNow = cash;
+  const cash = calculateAgreedCashAfterSurgery(o, r, pays); if (cash !== null) { r.agreedNow = cash.due; r.diffPays = cash.diffPays; }
   r.creditW = r.hold || r.lost ? 0 : Math.max(0, -r.rest - r.rfOpen - r.credit);
   return r;
 }
@@ -77,10 +77,16 @@ function splitReceivedByPart(o, b) {
   return X;
 }
 const isBeforeSurgery = (p, t0) => !p.at || String(p.at) < t0;
+/* a cheque written from the payment terms of the plan (the plan's rows of the settlement sheet, the plan's cheque list) or by the instalment calculator */
+const isPlanTermsCheque = p => p.kind === 'chq' && (/^ic-/.test(String(p.id || '')) || (/^cq-/.test(String(p.id || '')) && String(p.note || '').includes('از شرایط پرداخت طرح')));
 /* nine1: once the surgery has begun, how much of the plan's surgery part (S0) counts as due for a plan with 70% or more agreed in cash (getSurgeryCashAgreed); null for the others.
    Money received before the surgery is of the plan. What comes after it is for what is owed now (x: the difference of the work done, an agreed cash that is short), unless it is
-   the rest of the plan (r): exactly its amount, or cheques of one day that cover it. The money of the settlement form is always for x. So the plan's rest paid
-   by its cheque, before or after the surgery, cashed or not, never closes the difference of the work done */
+   the rest of the plan (r). Money is the rest when it is
+   - what one day brought, exactly r (cash that is exactly x too is for x: it was asked for today);
+   - a cheque of the plan's terms (isPlanTermsCheque), one of its equal cheques, or cheques that are more than x and nearly r;
+   and never when it is exactly x, or a cheque larger than r. The money of the settlement form, and what closed a difference before (sg.diffPays), stays for x whatever the
+   difference becomes later. So the plan's rest paid by its cheques, before or after the surgery, never closes the difference of the work done.
+   { due, diffPays: the payments of the sheet that are for x } */
 function calculateAgreedCashAfterSurgery(o, b, pays) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0) return null;
   const C = calculatePartCosts(o, b), mine = (pays || []).filter(p => p.part !== 'p' && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))).map(p => ({ a: Number(p.amount) || 0, p }));
@@ -88,20 +94,30 @@ function calculateAgreedCashAfterSurgery(o, b, pays) {
   const cashedLater = mine.reduce((s, v) => s + (v.p.kind === 'chq' && v.p.st === 'ok' && isBeforeSurgery(v.p, t0) && String(v.p.upd || '') >= t0 ? v.a : 0), 0);
   const cash = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), Object.assign({}, b, { waitB: b.waitB + cashedLater })); if (cash === null) return null;
   /* refunds, transfers to another file and the money of a paper course are taken off what was received before the surgery first */
-  let pre = 0, off = mine.reduce((s, v) => s + Math.max(0, v.a), 0) - splitReceivedByPart(o, b).s; const days = {}, own = [];
-  for (const v of mine) { if (!(v.a > 0)) continue; if (isBeforeSurgery(v.p, t0)) pre += v.a; else if (String(v.p.id || '').startsWith('st-')) own.push(v); else (days[tehranDay(v.p.at)] ||= []).push(v); }
+  let pre = 0, off = mine.reduce((s, v) => s + Math.max(0, v.a), 0) - splitReceivedByPart(o, b).s; const days = {}, own = [], closed = new Set(Array.isArray(sg.diffPays) ? sg.diffPays : []), diffPays = [];
+  for (const v of mine) { if (!(v.a > 0)) continue; const id = String(v.p.id || ''); if (isBeforeSurgery(v.p, t0)) pre += v.a; else if (id.startsWith('st-') || closed.has(id)) { own.push(v); if (closed.has(id)) diffPays.push(id); } else (days[tehranDay(v.p.at)] ||= []).push(v); }
   const cut = Math.min(Math.max(0, off), pre); pre -= cut; off = Math.max(0, off - cut);
   const base = Math.min(C.S0, Math.max(cash, pre)); let r = Math.max(0, Math.min(C.S0, C.S) - base), x = Math.max(0, C.S - r - pre); const rest = r;
-  const same = (m, n) => n > 0 && Math.abs(m - n) < 1, payNow = m => { const v = Math.min(m, x); x -= v; r -= Math.min(r, m - v); }, payRest = m => { const v = Math.min(m, r); r -= v; x -= Math.min(x, m - v); };
-  const sum = L => L.reduce((s, v) => s + v.a, 0); payNow(sum(own));
+  /* a plan confirmed before exact amounts: its page asked for the cash rounded to the million, so its cheques are smaller than r by this gap */
+  const gap = Math.max(0, cash + getAgreedCashRoundingGap(d, C.S0) - base), n = String((d.pay || {}).opt) === '1' ? parseWholeNumber(d.pay.n1) : 1;
+  const same = (m, k) => k > 0 && Math.abs(m - k) < 1, sum = L => L.reduce((s, v) => s + v.a, 0), isRest = m => same(m, r) || (gap > 0 && same(m, r - gap));
+  /* one of the equal cheques of the rest: their number in the plan (shared out to 100,000), or two */
+  const isShare = m => [rest, rest - gap].some(R => R > 0 && ((n > 1 && Math.abs(m - R / n) <= 1e5) || same(m, R / 2)));
+  const payNow = L => { let m = sum(L); if (x > 0) L.forEach(v => { if (!closed.has(String(v.p.id)) && !String(v.p.id || '').startsWith('st-')) diffPays.push(String(v.p.id)); }); const v = Math.min(m, x); x -= v; r -= Math.min(r, m - v); };
+  const payRest = L => { const m = sum(L), v = Math.min(m, r); r -= v; x -= Math.min(x, m - v); };
+  payNow(own);
   for (const k of Object.keys(days).sort()) {
-    let L = days[k]; if (same(sum(L), r)) { payRest(sum(L)); continue; }
-    const i = L.findIndex(v => same(v.a, x)); if (i >= 0) { payNow(L[i].a); L = L.filter((v, j) => j !== i); }
-    const now = sum(L.filter(v => v.p.kind !== 'chq')), chq = sum(L.filter(v => v.p.kind === 'chq'));
-    if (same(now, r)) payRest(now); else payNow(now);
-    if (r > 0 && chq > r - 1 && !same(chq, x)) payRest(chq); else payNow(chq);
+    let L = days[k]; const isCheque = v => v.p.kind === 'chq', all = sum(L);
+    if (isRest(all) && (L.some(isCheque) || !same(all, x))) { payRest(L); continue; }
+    if (same(all, x)) { payNow(L); continue; }
+    const i = L.findIndex(v => same(v.a, x) && !(isCheque(v) && isRest(v.a))); if (i >= 0) { payNow([L[i]]); L = L.filter((v, j) => j !== i); }
+    const now = L.filter(v => !isCheque(v)); if (isRest(sum(now)) && !same(sum(now), x)) payRest(now); else payNow(now);
+    let Q = L.filter(isCheque); if (isRest(sum(Q))) { payRest(Q); continue; }
+    Q = Q.filter(v => { if (!(v.a < r + 1 && (isRest(v.a) || isPlanTermsCheque(v.p) || isShare(v.a)))) return true; payRest([v]); return false; });
+    const q = sum(Q); if (q > x && q < r + 1 && q >= r * 0.9) payRest(Q); else payNow(Q);
   }
-  return Math.min(C.S0, base + Math.max(0, rest - r));
+  if (gap > 0 && rest > gap && r < gap + 1) r = 0; /* the plan's cheques are all here: the rounding is of the agreed cash */
+  return { due: Math.min(C.S0, base + Math.max(0, rest - r)), diffPays };
 }
 /* the money received for the surgery part: its own, and what the prosthesis part received above its cost */
 function receivedForSurgeryPart(o, b) { const X = splitReceivedByPart(o, b); return X.s + Math.max(0, X.p - calculatePartCosts(o, b).P); }
