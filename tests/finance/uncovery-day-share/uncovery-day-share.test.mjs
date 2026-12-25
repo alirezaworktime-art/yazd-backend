@@ -20,7 +20,7 @@ const uncover = async (id, doc) => { for (const tk of h.tasks(id).filter(t => t.
   const r = await h.call('staff', 'taskDone', { id: tk.id, how: 'did', note: '', by: 'منشی' }); if (!r.ok) return r; } return { ok: true } };
 const unc = id => (JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros || '{}').unc) || {};
 try {
-  const alv = PID('علوی'), sad = PID('صادقی'), U = SV('آنکاوری');
+  const alv = PID('علوی'), sad = PID('صادقی'), U = SV('بستن هیلینگ');
   h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000),('${U.id}','${sad}',250000)`);
   /* E: the surgery day kept in the old shape (a hand invoice paying the surgeon the uncovery share) */
   const nE = 'بیمار آنکاوری فاکتور قدیمی', E = await mk(nE); let r = await h.call('surgery', 'surgSave', body(E, nE)); ok(r.ok, 'E: surgery saved, every base covered', r);
@@ -32,16 +32,16 @@ try {
   /* F: a re-implant session (rh) with the re-implanted base UR6 and LR6, both covered */
   const nF = 'بیمار آنکاوری کاشت مجدد', F = await mk(nF); const qF = body(F, nF); qF.session.rh = 1; qF.session.imp.UR6 = Object.assign({}, qF.session.imp.UR6, { rs: 'redo', ri: 1, rp: 0 });
   r = await h.call('surgery', 'surgSave', qF); ok(r.ok, 'F: re-implant surgery saved', r);
-  const RH = SV('آنکاوری · کاشت مجدد'), rf = RH && h.sql(`select amount from fin_fee where svc='${RH.id}' and payee='${sad}'`)[0]; ok(rf && Number(rf.amount) === 125000, 'F: the half uncovery service gives صادقی half his share', rf);
+  const RH = SV('بستن هیلینگ · کاشت مجدد'), rf = RH && h.sql(`select amount from fin_fee where svc='${RH.id}' and payee='${sad}'`)[0]; ok(rf && Number(rf.amount) === 125000, 'F: the half uncovery service gives صادقی half his share', rf);
   await h.travel(1); const d1 = h.today(); ok(d1 !== dE, 'a day later');
   /* E uncovered by reception, no appointment: the doctor is the default surgeon (6) — and no second share (3) */
   r = await uncover(E, ''); ok(r.ok, 'E: uncovered (reception closes the task, no appointment)', r);
   const uE = unc(E); ok(Object.keys(uE).length === 2 && Object.values(uE).every(u => /علوی/.test(u.by)), '6: no doctor recorded → the default surgeon, never «منشی»', uE);
-  const LE = lines(E, d1).filter(l => l.n.startsWith('آنکاوری')); ok(!LE.some(l => l.fee > 0), '3: a base placed before the release (its share paid with the surgery): no uncovery share again', LE);
+  const LE = lines(E, d1).filter(l => l.sh || l.n.startsWith('آنکاوری')); ok(!LE.some(l => l.fee > 0), '3: a base placed before the release (its share paid with the surgery): no uncovery share again', LE);
   /* F uncovered by صادقی (appointment): the re-implanted base at the half share, the other full */
   r = await uncover(F, 'دکتر صادقی'); ok(r.ok, 'F: uncovered by دکتر صادقی', r);
   const LF = lines(F, d1).filter(l => l.sh); console.log('F', J(LF));
-  ok(LF.length === 2 && LF.some(l => l.n === 'آنکاوری · کاشت مجدد' && l.q === 1 && l.fee === 125000 && /صادقی/.test(l.sp)) && LF.some(l => l.n === 'آنکاوری' && l.q === 1 && l.fee === 250000 && /صادقی/.test(l.sp)), '4: the re-implanted base 125,000 (half), the other 250,000', LF);
+  ok(LF.length === 2 && LF.some(l => l.n === 'بستن هیلینگ · کاشت مجدد' && l.q === 1 && l.fee === 125000 && /صادقی/.test(l.sp)) && LF.some(l => l.n === 'بستن هیلینگ' && l.q === 1 && l.fee === 250000 && /صادقی/.test(l.sp)), '4: the re-implanted base 125,000 (half), the other 250,000', LF);
   const dr = await h.must('manager', 'm1Rep', { op: 'drRep', from: d1, to: d1 }), D = (dr.rows || []).filter(x => x.plan === F); ok(D.reduce((a, x) => a + x.fee, 0) === 375000, '«گزارش پزشکان» the same 375,000', D);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

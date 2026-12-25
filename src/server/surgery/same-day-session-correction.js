@@ -120,7 +120,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const B2 = await snapshotPatientRecords(db, id); /* the patient without this session, with what others did since: the new «before» */
   if (B2 && corrected) B2.corrected = corrected;
   /* the corrected session, through the normal path */
-  const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
+  const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; keepSessionRules(ses2, oldSes); /* td4 #11: the uncovery rule stays the stored session's own */
   const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, pm: req.pm, cnt: req.cnt, exact: req.exact, hp: req.hp, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1, [CORRECTED_SESSION_MARK]: oldSes, [SURGERY_BEFORE_EDIT]: cs };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
   if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SERVER_AMOUNTS_MARK]: { est: as.est ? 1 : 0, m52d: cs.m52d, waived: cs.waived } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
@@ -139,6 +139,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   let warn = '', oth = '';
   try { const sg = parseJsonOr((await getRow(db, id)).surg, {}) || {}; oth = await warnOtherServicesInManualInvoices(db, id, oldSes, (sg.sessions || [])[n - 1], by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
   try { if (shut) warn = await postBooksAfterCorrection(db, id, shut, n, by, role); else await rebuildAutoInvoice(db, id, day0, by, false, null, false, { oth: getSurgerySessionKey(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
+  try { warn = [warn, await dropLostUncoveryShares(db, id, by, role)].filter(Boolean).join(' '); } catch (e) { console.error('uncovery shares of an edited session', e && e.message); }
   if (cs.m52d || await hasPostedDiscount(db, id)) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */

@@ -50,6 +50,7 @@ async function routeFileAction(db, req, role) {
     return a === 'm43Get' ? getTariffsAndShares(db) : a === 'm43Save' ? saveShareRules(db, req) : reapplySharesToAutoInvoices(db, req); }
   /* corrections of a surgery session */
   if (a === 'surgFix') return runOncePerSendId(db, req.sendId, () => correctPastSession(db, req, role), 'surgFix');
+  if (a === 'uncFix') { let ran = 0; const r = await runOncePerSendId(db, req.sendId, () => { ran = 1; return correctClosedHealings(db, req, role); }, 'uncFix'); return r && r.ok && !ran ? Object.assign({}, r, { same: 1 }) : r; } /* sent twice: one line in the history */
   if (a === 'surgCounts') return runOncePerSendId(db, req.sendId, () => setSessionCounts(db, req, role), 'surgCounts');
   if (a === 'surgDrop') return runOncePerSendId(db, req.sendId, () => removeDuplicateSession(db, req, role), 'surgDrop');
   if (a === 'surgEditList') return role === 'surgery' ? listEditableSessions(db) : { ok: false, error: 'این فهرست برای ورود پزشک است.' };
