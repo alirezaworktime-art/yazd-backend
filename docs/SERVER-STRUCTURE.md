@@ -9,13 +9,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 66 | 613.4 KB |
+| `finance/` | 66 | 614.3 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
 | `plans/` | 22 | 160.0 KB |
 | `prosthesis/` | 14 | 122.3 KB |
-| `reports/` | 15 | 139.4 KB |
+| `reports/` | 15 | 140.1 KB |
 | `surgery/` | 18 | 152.9 KB |
 
 ## appointments
@@ -126,7 +126,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 127 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 128 | `finance-reports.js` | 15.1 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 129 | `payroll.js` | 5.0 KB | payroll: the list of a month, one payslip, saving it |
-| 130 | `excel-sabt-reports.js` | 13.5 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
+| 130 | `excel-sabt-reports.js` | 14.4 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 131 | `accounting-panel-actions.js` | 5.3 KB | the actions of the accounting panel and which role may call each |
 | 132 | `typed-day-works.js` | 3.2 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 133 | `automatic-invoice.js` | 63.8 KB | the automatic invoice of a day: built again after every change of the works of that day |
@@ -273,7 +273,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 48 | `treatment-and-quality.js` | 5.6 KB | management reports: implants, failures, prosthesis times and cases, lab, repairs |
 | 49 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
 | 99 | `staff-performance.js` | 2.8 KB | what each person did in a period: plans, payments, appointments, tasks |
-| 176 | `finance-period-reports.js` | 12.1 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
+| 176 | `finance-period-reports.js` | 12.8 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 178 | `finance-report-operations.js` | 4.6 KB | the finance report action of the manager and the accountant, with the implants used in the period |
 | 186 | `doctor-services-report.js` | 21.9 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 215 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
