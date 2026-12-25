@@ -81,8 +81,13 @@ async function writeClosedHealings(db, o, sg, pr, T, { day, at, doer, by, hand, 
   await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bumpQueueVersion(db)]);
   try { await rebuildAutoInvoice(db, o.id, day, by); await settlePostedDiscount(db, o.id, by, ''); } catch (e) { console.error('td4 uncovery share', e && e.message); } /* the doctor's share, on this day */
 }
-/* uncFix {id, day, teeth, was, uncX, doc, by, sendId} (owner, 2026-12-25: «دستی کم و زیاد شود»): the bases whose healing was closed on a day, set in the patient file at any
+/* the accountant's own form of a day is never changed here: when it holds healings that are not recorded any more, the user is told */
+async function heldHealingShareWarning(db, plan, day) { await initInvoiceLinkColumns(db);
+  const N = (await db.prepare("SELECT no, wkw FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' AND wkw IS NOT NULL ORDER BY no").bind(plan, day).all()).results.filter(v => String(v.wkw).includes(UNCOVERY_DAY_SHARE_SERVICE)).map(v => v.no);
+  return N.length ? 'صورتحساب ' + formatJalaliDateOrText(day) + ' (شماره‌ی ' + N.join('، ') + ') را حسابدار دستی ثبت کرده و سهم پزشک در آن خودکار عوض نمی‌شود؛ با حسابدار هماهنگ کنید.' : ''; }
+/* uncFix {id, day, teeth, was, uncX, doc, docAll, by, sendId} (owner, 2026-12-25: «دستی کم و زیاد شود»): the bases whose healing was closed on a day, set in the patient file at any
    time — a marked base is recorded (due, or confirmed by hand in uncX), an unmarked one goes back to waiting with its share. was = the teeth the page showed for the day.
+   doc = the doctor of the teeth added now; the teeth recorded before keep their own doctor, unless docAll says they are his too.
    Only the doctor's share moves (the day's automatic invoice is made again); the patient's cost and what he paid stay. */
 const CLOSED_HEALING_ROLES = ['doctor', 'surgery', 'staff', 'consultant', 'manager'];
 async function correctClosedHealings(db, req, role) {
@@ -97,7 +102,7 @@ async function correctClosedHealings(db, req, role) {
   if (bad.length) return { ok: false, error: 'برای این دندان‌ها هیلینگ ثبت نمی‌شود (ایمپلنت ندارد، ناموفق است یا قبلاً ثبت شده): ' + bad.join('، ') };
   { const early = add.filter(k => B[k].life && tehranDay(B[k].life) > day); if (early.length) return { ok: false, error: 'این روز پیش از کاشت این دندان‌ها است: ' + early.join('، ') }; }
   const by = trimToLength(req.by, 60) || X.who || HISTORY_ROLE_LABELS[role], named = trimToLength(req.doc, 80), doer = await uncoveryDoer(db, o.id, named || by, day);
-  const old = await loadUncoverShareRecords(db, o.id, day), move = named ? old.filter(r => !del.includes(r.tooth) && r.by !== doer) : [];
+  const old = await loadUncoverShareRecords(db, o.id, day), move = named && req.docAll ? old.filter(r => !del.includes(r.tooth) && normalizeName(r.by) !== normalizeName(doer)) : [], moved = move.map(r => r.tooth + ' از ' + (r.by || 'نامشخص')).join('، '); /* named in the history: another doctor loses a share */
   if (!add.length && !del.length && !move.length) return { ok: true, same: 1, teeth: cur };
   if (await isDayInClosedPeriod(db, day)) return { ok: false, error: 'این روز در دوره‌ی بسته‌ی حسابداری است؛ با حسابدار هماهنگ کنید. چیزی ثبت نشد.' };
   const hand = add.filter(k => B[k].st !== 'due'), ops = del.map(k => db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND life=? AND day=?').bind(o.id, k, B[k].life, day))
@@ -111,7 +116,7 @@ async function correctClosedHealings(db, req, role) {
   const need = wait.filter(k => !open.some(i => i.includes(k))); if (need.length) await taskIns(db, o, 'uncover', tehranDay(), need.join(',')).run();
   if (add.length) await closeFinishedTasks(db, o.id);
   const now = cur.filter(k => !del.includes(k)).concat(add), say = a => a.length ? a.join('، ') : 'هیچ‌کدام';
-  req.note = formatJalaliDateOrText(day) + ' · از «' + say(cur) + '» به «' + say(now) + '» · پزشک: ' + doer + (hand.length ? ' · دندان ' + hand.join('، ') + ' روز جراحی هیلینگ داشت؛ با تأیید ' + (X.who || by) : '');
-  await bumpQueueVersion(db).run();
-  return { ok: true, teeth: now, by: doer, _undo: Object.assign(diffPatientSnapshots(before, await snapshotPatientState(db, o.id)), { plan: o.id }) };
+  req.note = formatJalaliDateOrText(day) + ' · از «' + say(cur) + '» به «' + say(now) + '»' + (add.length ? ' · پزشک' + (cur.length > del.length ? ' ' + add.join('، ') : '') + ': ' + doer : '') + (moved ? ' · پزشک عوض شد: ' + moved + ' به ' + doer : '') + (hand.length ? ' · دندان ' + hand.join('، ') + ' روز جراحی هیلینگ داشت؛ با تأیید ' + (X.who || by) : '');
+  await bumpQueueVersion(db).run(); const warn = del.length || move.length ? await heldHealingShareWarning(db, o.id, day) : '';
+  return { ok: true, teeth: now, by: doer, ...(warn ? { warn } : {}), _undo: Object.assign(diffPatientSnapshots(before, await snapshotPatientState(db, o.id)), { plan: o.id }) };
 }
