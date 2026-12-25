@@ -59,35 +59,36 @@ async function resplitJointPayment(db, req, role) {
   return { ok: true, moved: 0 };
 }
 
+/* the other row of a part moved by a re-split: '…-a' (the giving file) ↔ '…-b' (the file that got it) */
+const getTransferPairId = id => String(id).replace(/-([ab])$/, (m, x) => x === 'a' ? '-b' : '-a');
 /* a re-split takes a part out of what a file still holds of a joint payment (calculateGiveableJointShare). A part cut from a cheque share follows that
    cheque (moveLinkedTransfersWithCheque). A part cut from the shares that are not cheques relies on those shares: when one of them (row) is voided, the
-   newest such parts the file gave go back, whole, until the shares that stay (with the parts the file got the same way) cover the parts that stay.
-   A cheque share never takes them back: they were not cut from it, and the money they were cut from is still received. A part goes back only while the
-   file that got it still holds it (its refunds and its own transfers stay covered); held = the name of a file that does not.
-   → { rows: the giving file's rows, amt: their sum, held } */
+   re-splits go back, the newest first and whole, in both directions, until what each file gave away of these shares is covered by its shares that stay
+   (after the last one is voided: all of them). So each file is back at an earlier answered split of the money that is still there.
+   A cheque share never takes them back: they were not cut from it, and the money they were cut from is still received. They go back only while the other
+   file still holds what it loses (its refunds and its own transfers stay covered); otherwise held = its name, short = that amount.
+   → { rows: the giving rows of the parts, amt: what the file of `row` gets back by them, held, short } */
 async function listResplitPartsToReturn(db, row) {
-  const none = { rows: [], amt: 0, held: '' }, jid = row.kind === 'chq' ? '' : (/^jt-(.+)-\d+[ab]$/.exec(String(row.id || '')) || [])[1] || ''; if (!jid) return none;
-  const S = ((await db.prepare("SELECT id, amount FROM pays WHERE plan=? AND st='ok' AND kind NOT IN ('chq','tr') AND id<>? AND id LIKE ?").bind(row.plan, row.id, 'jt-' + jid + '-%').all()).results || []).filter(x => (/^jt-(.+)-\d+[ab]$/.exec(String(x.id)) || [])[1] === jid);
-  const T = ((await db.prepare("SELECT * FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND COALESCE(fol,'')='' AND grp LIKE ? ORDER BY at DESC, id DESC").bind(row.plan, 'js-' + jid + '-%').all()).results || []).filter(t => (/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] === jid);
-  const short = -S.concat(T).reduce((s, x) => s + (Number(x.amount) || 0), 0); if (!(short > 0)) return none;
-  const rows = [], took = {}; let amt = 0, held = '';
-  for (const t of T) { if (amt >= short) break; const q = -Number(t.amount) || 0; if (!(q > 0)) continue;
-    const b = /-a$/.test(String(t.id)) ? await db.prepare("SELECT plan, name, amount, st FROM pays WHERE id=? AND kind='tr'").bind(String(t.id).replace(/-a$/, '-b')).first() : null;
-    if (!b || b.st !== 'ok' || Number(b.amount) !== q) continue;
-    if ((await refundCover(db, b.plan, (took[b.plan] || 0) + q)).short) { held = held || b.name || 'پرونده‌ی دیگر'; continue; }
-    took[b.plan] = (took[b.plan] || 0) + q; rows.push(t); amt += q; }
-  return { rows, amt, held: amt >= short ? '' : held };
+  const none = { rows: [], amt: 0, held: '', short: 0 }, jid = row.kind === 'chq' ? '' : (/^jt-(.+)-\d+[ab]$/.exec(String(row.id || '')) || [])[1] || ''; if (!jid) return none;
+  const S = ((await db.prepare("SELECT id, plan, amount FROM pays WHERE st='ok' AND kind NOT IN ('chq','tr') AND id<>? AND id LIKE ?").bind(row.id, 'jt-' + jid + '-%').all()).results || []).filter(x => (/^jt-(.+)-\d+[ab]$/.exec(String(x.id)) || [])[1] === jid);
+  const T = ((await db.prepare("SELECT * FROM pays WHERE kind='tr' AND st='ok' AND COALESCE(fol,'')='' AND grp LIKE ?").bind('js-' + jid + '-%').all()).results || []).filter(t => (/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] === jid);
+  const parts = T.filter(t => /-a$/.test(String(t.id)) && Number(t.amount) < 0).map(t => ({ t, b: T.find(x => x.id === getTransferPairId(t.id)), q: -Number(t.amount), n: Number(/\d+$/.exec(t.grp)[0]) })).filter(p => p.b && Number(p.b.amount) === p.q).sort((x, y) => y.n - x.n);
+  const kept = own => S.filter(x => (x.plan === row.plan) === own).reduce((s, x) => s + (Number(x.amount) || 0), 0), mine = kept(true), theirs = kept(false), gives = p => p.t.plan === row.plan ? p.q : -p.q;
+  let net = parts.reduce((s, p) => s + gives(p), 0), amt = 0; const rows = []; /* net: what the file of `row` gave the other file by the re-splits that stay */
+  for (const p of parts) { if (net <= mine && -net <= theirs) break; net -= gives(p); amt += gives(p); rows.push(p.t); }
+  if (amt > 0) { const o = parts[0].t.plan === row.plan ? parts[0].b : parts[0].t; if ((await refundCover(db, o.plan, amt)).short) return Object.assign(none, { held: o.name || 'پرونده‌ی دیگر', short: amt }); }
+  return { rows, amt, held: '', short: 0 };
 }
 /* the parts picked by listResplitPartsToReturn go back with the payment they relied on: both rows of each part are voided, the first file's share of the
-   joint payment follows, and the history of both files says why */
+   joint payment follows, and the history of both files says why. → what the file of `row` got back by them */
 async function returnResplitParts(db, req, role, row, st, rows) {
-  const why = 'پرداختی که پشتوانه‌ی این تقسیم بود ' + (st === 'del' ? 'باطل شد' : st === 'bounce' ? 'برگشت خورد' : 'دوباره در انتظار شد'), by = getPaymentRecorderName(req), now = nowIso(); let n = 0;
-  for (const t of rows) { const id2 = String(t.id).replace(/-a$/, '-b'), b = await db.prepare('SELECT * FROM pays WHERE id=?').bind(id2).first(); if (!b) continue;
+  const why = 'پرداختی که پشتوانه‌ی این تقسیم بود ' + (st === 'del' ? 'باطل شد' : st === 'bounce' ? 'برگشت خورد' : 'دوباره در انتظار شد'), by = getPaymentRecorderName(req), now = nowIso(); let n = 0, back = 0;
+  for (const t of rows) { const id2 = getTransferPairId(t.id), b = await db.prepare('SELECT * FROM pays WHERE id=?').bind(id2).first(); if (!b) continue;
     const u = await db.prepare("UPDATE pays SET st='del', upd=? WHERE id IN (?,?) AND kind='tr' AND st='ok'").bind(now, t.id, id2).run(); if (!u.meta.changes) continue;
-    const q = -Number(t.amount) || 0, jid = (/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] || ''; n += q;
+    const q = -Number(t.amount) || 0, jid = (/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] || ''; n += t.plan === row.plan ? q : -q; back++;
     await db.batch([preparePaymentHistoryInsert(db, t, 'del', why, by, role, snapshotPayment(t), null), preparePaymentHistoryInsert(db, b, 'del', why, by, role, snapshotPayment(b), null),
       db.prepare('UPDATE joint_pay SET sa = sa + CASE WHEN a=? THEN ? ELSE ? END WHERE jid=?').bind(t.plan, q, -q, jid),
       prepareReceptionMoneyEventInsert(db, t.plan, by, role, 'تقسیم دوباره‌ی پرداخت مشترک برگشت: ' + formatPersianNumber(q) + ' تومان', why), prepareReceptionMoneyEventInsert(db, b.plan, by, role, 'تقسیم دوباره‌ی پرداخت مشترک برگشت: ' + formatPersianNumber(q) + ' تومان', why + ' (در پرونده‌ی ' + (t.name || 'دیگر') + ')'), bumpQueueVersion(db)]); }
-  if (n) FIN_SYNC_AT = 0;
+  if (back) FIN_SYNC_AT = 0;
   return n;
 }
