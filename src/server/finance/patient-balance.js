@@ -30,21 +30,24 @@ async function listDebtorsAndCreditors(db, role) {
 const isNewProsthesisOnly = pros => { const p = parseJsonOr(pros, null); return !!(p && p.pOnly && p.stage === 'impr' && (p.log || []).length <= 1); };
 
 /* ---- M4: invoices for services outside the plan (category «سایر» and parts sold) are owed in the patient's file too ----
-   OUTSIDE_PLAN_TOTALS = { plans: plan → amount, forms: plan → { session → amount } }; forms: listSessionsBilledByForm */
+   OUTSIDE_PLAN_TOTALS = { plans: plan → amount, ofSession(plan, k): what of it is on the lines of the prosthesis session k, forms: plan → { session → amount } }; forms: listSessionsBilledByForm */
 let OUTSIDE_PLAN_TOTALS = null, OUTSIDE_PLAN_LOADED_AT = 0;
 async function loadOutsidePlanTotals(db) {
-  if (OUTSIDE_PLAN_TOTALS && Date.now() - OUTSIDE_PLAN_LOADED_AT < 60000) return; const X = {}; let forms = {};
+  if (OUTSIDE_PLAN_TOTALS && Date.now() - OUTSIDE_PLAN_LOADED_AT < 60000) return; const X = {}, R = {}; let forms = {}, ofSession = () => 0;
   try { await initInvoiceLinkColumns(db); const rows = (await db.prepare(`SELECT plan, lines, total, discC, discD, parts, cd, cr, by, fr, gdT, note FROM fin_inv WHERE st='ok' AND plan NOT LIKE 'x:%'`).all()).results;
-    const part = r => { const L = Array.isArray(r.lines) ? r.lines : parseJsonOr(r.lines, []) || [], tot = Number(r.total) || 0, oa = L.filter(l => l && l.cat === 'o' && !isOtherServiceLine(l) /* td2: «سایر خدمات» of a surgery session are in the surgery amount already */).reduce((s, l) => s + (Number(l.amt) || 0), 0), parts = Number(r.parts) || 0;
+    const outside = k => r => { const L = Array.isArray(r.lines) ? r.lines : parseJsonOr(r.lines, []) || [], tot = Number(r.total) || 0, oa = L.filter(l => l && l.cat === 'o' && (!k || prosthesisSessionOfWork(l.wk) === k) && !isOtherServiceLine(l) /* td2: «سایر خدمات» of a surgery session are in the surgery amount already */).reduce((s, l) => s + (Number(l.amt) || 0), 0), parts = k ? 0 : Number(r.parts) || 0;
       const cd = (parseJsonOr(r.cd, null) || {}).f ? getInvoiceCashDiscount(r) : 0; /* the discount given on the file is of the surgery only and is in surg.waived already */
       return Math.max(0, (tot > 0 ? Math.round(oa * (tot - (Number(r.discC) || 0) - (Number(r.discD) || 0) + cd) / tot) : 0) + parts); };
-    for (const r of rows) { const x = signedInvoiceFigure(r, part); if (x) X[r.plan] = (X[r.plan] || 0) + x; } forms = listSessionsBilledByForm(rows); } catch (e) { }
-  OUTSIDE_PLAN_TOTALS = { plans: X, forms }; OUTSIDE_PLAN_LOADED_AT = Date.now();
+    for (const r of rows) { const x = signedInvoiceFigure(r, outside('')); if (x) X[r.plan] = (X[r.plan] || 0) + x; if (x || isCorrectionInvoice(r)) (R[r.plan] = R[r.plan] || []).push(r); }
+    ofSession = (plan, k) => (R[plan] || []).reduce((t, r) => t + signedInvoiceFigure(r, outside(k)), 0); forms = listSessionsBilledByForm(rows); } catch (e) { }
+  OUTSIDE_PLAN_TOTALS = { plans: X, ofSession, forms }; OUTSIDE_PLAN_LOADED_AT = Date.now();
 }
+/* the prosthesis session («P…») whose work an invoice line bills */
+const prosthesisSessionOfWork = wk => (/@(P\w+)/.exec(String(wk || '')) || [])[1];
 /* the prosthesis sessions a person's live form holds (billed or marked free): what all live invoices bill for each now, less the discount written on the invoice itself (the discounts of the
    plan are not of a session). A second delivery typed with a wrong amount is put right on its invoice: the file owes what the books say (sessionAmountsOwed) */
 function listSessionsBilledByForm(rows) {
-  const F = {}, key = wk => (/@(P\w+)/.exec(String(wk || '')) || [])[1], list = v => Array.isArray(v) ? v : parseJsonOr(v, []) || [];
+  const F = {}, key = prosthesisSessionOfWork, list = v => Array.isArray(v) ? v : parseJsonOr(v, []) || [];
   for (const r of rows) if (r.by !== 'خودکار' && !isCorrectionInvoice(r)) for (const z of list(r.lines).concat(list(r.fr))) { const k = key(z && z.wk); if (k) (F[r.plan] = F[r.plan] || {})[k] = 0; }
   const billed = k => v => { const tot = Number(v.total) || 0, own = (Number(v.discC) || 0) + (Number(v.discD) || 0) - (getInvoiceGlobalDiscount(v) || 0) - getInvoiceCashDiscount(v);
     const a = list(v.lines).reduce((t, l) => t + (l && key(l.wk) === k ? Number(l.amt) || 0 : 0), 0); return tot > 0 && own > 0 ? Math.round(a * (tot - own) / tot) : a; };
@@ -179,16 +182,22 @@ function planBalance(o, pays, rfs) {
   const paid = ok - rfPaid, rest = total - paid - wait;
   return { total, paid, wait, bounce, rest, credit: hold ? 0 : Math.max(0, paid - total - rfOpen), rfOpen, rfPaid, diff, waived, treated: tr ? 1 : 0, hold: hold ? 1 : 0, lost: lost ? 1 : 0, arcOk, gotP /* received for the prosthesis part */, waitB /* cheques in hand; once the surgery has begun only those of the surgery part that were in hand before it */ };
 }
-/* the invoices outside the plan (OUTSIDE_PLAN_TOTALS) are owed too */
+/* the invoices outside the plan (OUTSIDE_PLAN_TOTALS) are owed too. A line of a second delivery that is on a service of «سایر» is owed as that second delivery (addOwedSessionAmounts), not here too */
 function addOutsidePlanInvoices(r, o) {
-  const x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.plans[o.id]) || 0; if (!x) return;
+  let x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.plans[o.id]) || 0; if (!x) return;
+  for (const s of listOwedSecondDeliveries(o)) x -= OUTSIDE_PLAN_TOTALS.ofSession(o.id, s.key); if (!x) return;
   if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
 }
-/* what each second delivery of the final crown owes in the file, { at, a }: its typed amount (sessionAmountOwedInFile), or what the invoices bill for it once a person's form holds it */
+/* the second deliveries of the final crown whose typed amount is owed in the file (sessionAmountOwedInFile), { at, a, key: the session in the works of the invoices } */
+function listOwedSecondDeliveries(o) {
+  const pr = (typeof o.pros === 'string' ? parseJsonOr(o.pros, null) : o.pros) || {};
+  return (Array.isArray(pr.sess) ? pr.sess : []).map(s => ({ at: String((s && s.at) || ''), a: sessionAmountOwedInFile(s), key: s ? 'P' + hashText(s.at || s.dk || '') : '' })).filter(x => x.a > 0);
+}
+/* what each of them owes, { at, a }: its typed amount, or what the invoices bill for it once a person's form holds it */
 function sessionAmountsOwed(o) {
-  const pr = (typeof o.pros === 'string' ? parseJsonOr(o.pros, null) : o.pros) || {}, F = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.forms[o.id]) || {};
-  return (Array.isArray(pr.sess) ? pr.sess : []).filter(s => sessionAmountOwedInFile(s) > 0).map(s => { const a = F['P' + hashText(s.at || s.dk || '')]; return { at: String(s.at || ''), a: a === undefined ? sessionAmountOwedInFile(s) : Math.max(0, a) }; }).filter(x => x.a > 0);
+  const F = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.forms[o.id]) || {};
+  return listOwedSecondDeliveries(o).map(s => ({ at: s.at, a: F[s.key] === undefined ? s.a : Math.max(0, F[s.key]) })).filter(x => x.a > 0);
 }
 /* the amount of a second delivery of the final crown (sessionAmountsOwed: only a session recorded with the mark) is owed like an invoice
    outside the plan. The plan's payment gate does not ask for it: there only the prosthesis part knows it (calculatePartCosts), the total stays the plan's */
