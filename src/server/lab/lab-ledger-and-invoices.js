@@ -72,15 +72,23 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
      rows of the earlier shape stay (on the order's account) until the list has a price for every part of the new shape */
   const taking = []; if (force && replaced.length) for (const p of parts) if (rowOf(p) && !rowOf(p).fac) taking.push({ p, pr: await priceNew(p) }); /* rows the teeth of the earlier rows would go to */
   const noPrice = fresh.concat(taking).filter(x => !isPriced(x.pr)), money = replaced.reduce((s, r) => s + (Number(r.total) || 0), 0), noList = noPrice.length > 0 && money > 0, byHand = [];
-  for (const r of replaced) if (await isLabRowAgreedByHand(db, r, A)) byHand.push(r);
-  /* no person asked for the pricing (the order was sent, or a row is made only when there is none): a row of the earlier shape with an amount agreed by hand stays, as the row of an
-     order that kept its shape does; so does every row returned from an invoice beside the row of the later teeth. An edit or «محاسبه‌ی دوباره» prices the order in its present shape */
-  const waits = !force && !noList && money > 0 && (byHand.length > 0 || parts.some(rowOf)), held = noList || waits;
-  if (waits) { first = replaced[0].id; if (byHand.length) warn.push('سفارش با تقسیم دیگری دوباره شروع شده است؛ مبلغ توافقی یا تخفیف قبلی ماند (جمع ردیف‌های قبلی ' + formatPersianNumber(money) + ').'); }
+  /* units written by hand: not the units of the teeth the row was made for (looked at only when no person asked: an edit may have changed the teeth just now) */
+  const ownUnits = r => { const a = (parseJsonOr(r.lines, []) || [])[0] || {}; return !force && Number(r.sum) > 0 && !String(r.note || '').includes(KEPT_LAB_AMOUNT_NOTE) && Number(a.q) !== countLabBillingUnits({ teeth: [...new Set(teethOf(r))] }, a.u); };
+  for (const r of replaced) if (ownUnits(r) || await isLabRowAgreedByHand(db, r, A)) byHand.push(r);
+  /* no person asked for the pricing (the order was sent, or a row is made only when there is none). Earlier rows stay in two cases: rows returned from an invoice beside the row of the later
+     teeth, which has only those teeth; and rows with something agreed by hand when only the division into parts is another one (the same teeth, each with the same work). When the list
+     gives another amount the answer says so. Else the order is priced here too in its present shape: the work type and the teeth are those of the restart, not of the earlier rows.
+     An edit or «محاسبه‌ی دوباره» always prices the present shape */
+  const workOf = p => Number((p || {}).wtid || d.wtid || 0), toothWork = (teeth, p) => teeth.map(k => k + ':' + workOf(p)), partOf = r => allP.filter(p => p.p === r.part).pop(), billedNow = parts.flatMap(p => toothWork((p.teeth || []).filter(k => !billed.has(k)), p)).sort().join();
+  const sameWork = isP && !!billedNow && replaced.every(r => r.part && (Number(r.sum) > 0 || !teethOf(r).length)) && replaced.flatMap(r => toothWork(teethOf(r), partOf(r))).sort().join() === billedNow;
+  const waits = !force && !noList && money > 0 && (parts.some(rowOf) || (byHand.length > 0 && sameWork)), held = noList || waits;
+  if (waits) { first = replaced[0].id; const has = rows.filter(r => !(r.fac && other.includes(r))).reduce((s, r) => s + (Number(r.sum) || 0), 0), P = []; for (const p of parts) P.push(await priceNew(p)); const list = P.reduce((s, pr) => s + pr.lines.reduce((t, x) => t + x.amt, 0), 0);
+    if (list !== has && P.every(isPriced)) warn.push('ردیف‌های سفارش از تقسیم پیش از شروع دوباره سر جایشان ماندند: جمع ردیف‌های کار ' + formatPersianNumber(has) + ' است و با لیست قیمت الان ' + formatPersianNumber(list) + ' می‌شود' + BEFORE_DISCOUNT_AND_TAX + (billed.size ? '؛ دندان‌هایی که با تقسیم قبلی در فاکتور صادرشده‌اند در این دو عدد نیستند' : '') + '. اگر باید عوض شود، در برگه‌ی فاکتور سفارش «محاسبه‌ی دوباره از لیست قیمت» را بزنید.'); }
+  if (!force && !held && byHand.length) warn.push('سفارش با تقسیم دیگری دوباره شروع شده بود و الان با لیست قیمت حساب شد: ' + formatPersianNumber(fresh.reduce((s, x) => { const v = x.pr.lines.reduce((t, y) => t + y.amt, 0); return s + v + Math.round(v * (Number(S.vat) || 0) / 100); }, 0)) + ' به جای ' + formatPersianNumber(money) + '.');
   if (noList) { first = replaced[0].id; warn.push(nameLabAccount(A, acct) + ' برای ' + [...new Set(noPrice.map(x => nameLabWork(d, x.p)))].join(' و ') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(money) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); }
   if (!waits) for (const r of replaced) {
     if (noList) { const note = String(r.note || ''), kept = note.includes(KEPT_LAB_AMOUNT_NOTE); if (r.acct !== acct || !kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? note : (note ? note + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, r.id)); continue; }
-    if (byHand.includes(r)) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
+    if (byHand.includes(r)) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ اگر ردیف اضافه، تخفیف یا قیمت توافقی داشت، آن را در ردیف تازه بنویسید.');
     ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id));
   }
   /* rows returned from an issued invoice after the order was edited: the edits are in asopen, the row itself still has the amounts of the invoice */

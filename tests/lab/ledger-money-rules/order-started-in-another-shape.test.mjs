@@ -38,7 +38,7 @@ try {
   r = await edit(lid, { acct: F }); ok(sum(lid) === 3000000 && /«کار یک» قیمت ندارد/.test(r.warn || ''), 'one of the two parts has no price on the new account: 3,000,000 stays, the work without a price is named', [r, own(lid).map(x => [x.part, x.total])]);
   // the same division started again keeps its rows, with a price agreed by hand
   lid = await orderInParts(A, 'جای دیگر', w1, S); await send(lid); await M5('mset', { id: own(lid)[0].id, p: 900000, q: 2, mat: 0 }); await restart(lid, w1, [S[1], S[0]]); await send(lid); ok(own(lid).map(x => x.total).join() === '1800000,1000000', 'the same parts started again, in another order: the agreed price stays', own(lid).map(x => x.total));
-  await restart(lid, w1, S2); r = await edit(lid, { pon: ['UR4'] }); ok(sum(lid) === 3000000 && (r.warn || '').includes('۱٬۸۰۰٬۰۰۰') && /مبلغ دستی آن را در ردیف تازه بنویسید/.test(r.warn || ''), 'divided anew: priced from the list, and the row with the agreed price is named', [r.warn, own(lid).map(x => x.total)]);
+  await restart(lid, w1, S2); r = await edit(lid, { pon: ['UR4'] }); ok(sum(lid) === 3000000 && (r.warn || '').includes('۱٬۸۰۰٬۰۰۰') && /قیمت توافقی داشت، آن را در ردیف تازه بنویسید/.test(r.warn || ''), 'divided anew: priced from the list, and the row with the agreed price is named', [r.warn, own(lid).map(x => x.total)]);
   // nothing to keep: a row of 0 is not called priced
   lid = await order(A, 'جای دیگر', T3, w1); await M5('madd', { lid, p: 400000, q: 1, note: 'اضافه کار', sendId: uuid() }); r = await edit(lid, { acct: C }); ok(sum(lid) === 0 && /مبلغ ۰ ساخته شد/.test(r.warn || '') && !r.priced, 'no row yet and no price: the answer says a row of 0 was made', r);
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
