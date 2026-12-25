@@ -83,12 +83,13 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     if (byHand.includes(r)) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
     ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id));
   }
-  const open = []; /* the parts with a row that is in no invoice, and the row's own line */
+  /* rows returned from an issued invoice after the order was edited: the edits are in asopen, the row itself still has the amounts of the invoice */
+  const returned = force ? rows.filter(r => !r.fac).map(readLabRowAsOpen).filter(Boolean) : [], open = []; /* open: the parts with a row that is in no invoice, and the row's own line */
   for (const p of parts) {
-    const ex = rowOf(p);
+    const row = rowOf(p), as = row && !row.fac && force && force !== true ? readLabRowAsOpen(row) : null, ex = as ? Object.assign({}, row, as.row) : row;
     if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
     if (ex) { const r = await repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, held ? apart : billed, apart); warn.push(...r.warn); first = first || ex.id; open.push(Object.assign({}, p, getUnbilledLabTeeth(d, p, billed), { line: (parseJsonOr(r.row.lines, []) || [])[0] || {}, agreed: await isLabRowAgreedByHand(db, Object.assign({}, ex, r.row), A, true) }));
-      if (!r.kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, asopen=NULL, upd=? WHERE id=?').bind(acct, r.row.lines, r.row.sum, r.row.disc, r.row.vat, r.row.total, r.row.note, now, ex.id));
+      if (!r.kept || as) ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, asopen=NULL, upd=? WHERE id=?').bind(acct, r.row.lines, r.row.sum, r.row.disc, r.row.vat, r.row.total, r.row.note, now, ex.id));
       else if (ex.acct !== acct || r.row.note !== String(ex.note || '')) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, r.row.note, now, ex.id));
       continue; }
     const f = fresh.find(x => x.p === p); if (!f || held) continue;
@@ -105,7 +106,7 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     /* with the teeth or one part changed, every part whose row differs from the work is named, so the amounts add up */
     if (!old || edited || gaps.some(g => g.changed)) warn.push(...gaps.map(g => g.text).filter(Boolean));
   }
-  const hand = old ? await describeManualRowsOfGap(db, l, d, gaps) : ''; if (hand) warn.push(hand);
+  const hand = (old && await describeManualRowsOfGap(db, l, d, gaps)) || await describeManualRowsOfReturned(db, l, d, returned); if (hand) warn.push(hand);
   if (ops.length) await db.batch(ops);
   const moved = force ? await moveOpenManualLabRows(db, l.id, was, acct, A) : ''; /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
   return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
@@ -224,6 +225,12 @@ async function describeManualRowsOfGap(db, l, d, gaps) {
   const at = gaps.map(g => g.at).sort()[0], R = await listManualLabRowsSince(db, l, d, at); if (!R.length) return '';
   const num = formatPersianNumber, sum = R.reduce((s, r) => s + (Number(r.sum) || 0), 0), known = gaps.every(g => g.diff !== null), rest = gaps.reduce((s, g) => s + (g.diff || 0), 0) - sum;
   return (gaps.some(g => g.text) ? '' : 'کار الان با فاکتور صادرشده‌ی آن برابر است. ') + 'بعد از این فاکتور ' + num(R.length) + ' ردیف دستی (جمع ' + num(sum) + ') هم برای این سفارش نوشته شده است؛ ' + (!known ? 'اگر برای همین تغییرها بوده، آن را هم حساب کنید.' : 'اگر برای همین تغییرها بوده، ' + (rest > 0 ? 'فقط ' + num(rest) + ' هنوز حساب نشده است.' : rest < 0 ? num(-rest) + ' بیشتر حساب شده است.' : 'چیزی کم نیست.'));
+}
+/* a row returned from its invoice is priced again after the order was edited: the manual rows written since that invoice may be for the same difference, which is now in the row too */
+async function describeManualRowsOfReturned(db, l, d, returned) {
+  const at = returned.map(k => k.since).filter(Boolean).sort()[0]; if (!at) return '';
+  const R = (await listManualLabRowsSince(db, l, d, at)); if (!R.length) return '';
+  return 'بعد از فاکتور قبلی این سفارش ' + formatPersianNumber(R.length) + ' ردیف دستی (جمع ' + formatPersianNumber(R.reduce((s, r) => s + (Number(r.sum) || 0), 0)) + ') هم نوشته شده و سر جایش است؛ اگر برای همین تغییرها بوده، الان دو بار حساب شده است: آن را از «دفتر معین» حذف کنید.';
 }
 /* the manual rows written for the order since then, without the cost of its return */
 const listManualLabRowsSince = async (db, l, d, at) => (await db.prepare(`SELECT id, sum FROM lab_inv WHERE lab=? AND st<>'void' AND kind='manual' AND at>=?`).bind(l.id, at).all()).results.filter(r => r.id !== (d.mrj || {}).inv);

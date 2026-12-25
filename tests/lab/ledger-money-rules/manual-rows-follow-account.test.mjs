@@ -83,7 +83,7 @@ try {
   I = await invoiced(); await setAcct(I.o, B); await M5('facUnrow', { id: I.f.id, row: I.own.id }); r = await setAcct(I.o, E);
   ok(r.ok === true && at(I.o).length === 2 && at(I.o).every(x => x[1] === 'E') && /۱ ردیف دستی/.test(r.warn || ''), 'the row is returned from the invoice and the account changes again: both rows are on the last account', [r.warn, at(I.o)]);
   I = await invoiced(); await setAcct(I.o, B); await M5('facDel', { id: I.f.id }); r = await setAcct(I.o, E, 'recep');
-  ok(r.ok === true && at(I.o).length === 2 && at(I.o).every(x => x[1] === 'E') && at(I.o).some(x => x[0] === 'order' && x[2] === 3200000), 'the invoice is cancelled and lab reception changes the account: both rows are on the last account', [r.warn, at(I.o)]);
+  ok(r.ok === true && at(I.o).length === 2 && at(I.o).every(x => x[1] === 'E') && at(I.o).some(x => x[0] === 'order' && x[2] === 6000000), 'the invoice is cancelled and lab reception changes the account: both rows are on the last account, the order row with the price of B (3 x 2,000,000) that reception keeps, as on a row that was never invoiced', [r.warn, at(I.o)]);
   // an order in two parts, the row of one part returned from an invoice of A
   lid = (await h.must('lab', 'lab4New', { name: 'سفارش آزمون', clinic: 'جای دیگر', acct: A, lid: uuid(), order: { for: 'tryin', teeth: ['UR5', 'UR4', 'LR4', 'LR5'], note: '' } })).id;
   await h.must('lab', 'labStart', { lid, parts: [{ p: 'U', label: 'بالا', teeth: ['UR5', 'UR4'], wt: w1, proc }, { p: 'L', label: 'پایین', teeth: ['LR4', 'LR5'], wt: w1, proc }] }); await M5('inv', { lid }); await extraRow(lid);
