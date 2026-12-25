@@ -48,7 +48,7 @@ try {
       s = await h.call('staff', 'm52SurgDisc', { id, op: 'info' }); ok(s.can === 1 && s.amt === 2600000, T + 'the cash discount after surgery is offered (5% of 52,000,000)', s) } }
   /* «نقدی کامل» and back to the consultant's terms */
   for (const m of [1, 0]) { const x = await mk('بیمار پرداخت ' + m, m, d => { terms('a', '3000000', '40', '50')(d); d.brand = 'ko' }, pc), id = x.id, w0 = await want(pr, id);
-    for (const mode of ['cash', 'plan']) { const t = mode === 'plan' ? w0.t : w0.t - (m ? Math.round(w0.sent.S * .05) : Math.round(w0.sent.S * .05 / 1e6) * 1e6); s = await h.call('staff', 'm50PayMode', { id, mode, total: t, parts: w0.sent }); w = await want(pr, id); ok(s.ok && w.t === t && has(id, w), (m ? 'exact' : 'earlier') + ', payment terms «' + mode + '»: the parts of a confirmation', { s, p: row(id).d.parts, w }) } }
+    for (const mode of ['cash', 'plan']) { const t = mode === 'plan' ? w0.t : w0.t - Math.round(w0.sent.S * .05) /* a discount given now is exact in an earlier plan too */; s = await h.call('staff', 'm50PayMode', { id, mode, total: t, parts: w0.sent }); w = await want(pr, id); ok(s.ok && w.t === t && has(id, w), (m ? 'exact' : 'earlier') + ', payment terms «' + mode + '»: the parts of a confirmation', { s, p: row(id).d.parts, w }) } }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
