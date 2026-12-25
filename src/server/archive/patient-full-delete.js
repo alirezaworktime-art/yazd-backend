@@ -43,24 +43,34 @@ async function findLinkedFileMoney(db, id, S) {
     gave.length ? gave.join(' و ') + ' منتقل شده است؛ با حذف این پرونده، این مبلغ در پرداخت‌های آن پرونده می‌ماند ولی دریافتیِ آن از گزارش‌های مالی کم می‌شود و تا این پرونده برگردانده نشود انتقال برنمی‌گردد. اگر انتقال اشتباه بوده، اول آن را برگردانید.' : ''].filter(Boolean);
   return { stop: stop.length ? stop.join(' و ') + ' به این پرونده منتقل شده است. اول «برگرداندن انتقال» را در بخش پرداخت‌ها بزنید، بعد پرونده را حذف کنید. چیزی حذف نشد.' : '',
     warn: told.join(' ') }; }
-/* one cheque shared by two files (a joint payment) has one state. While one of the files was in the trash only the share that was still there followed the cheque
-   (cashed, bounced, waiting again); the restored share, and a restored part of a cheque that a re-split moved (fol), take the state the cheque has now, with a
-   line in the payment history and in the file. The amounts stay as they were */
+/* one cheque shared by two files (a joint payment) has one state. While a file is in the trash its share cannot follow the cheque (cashed, bounced, waiting
+   again, voided). On a restore every such cheque of the file is read again: the share whose state changed last (payment history) says what the cheque is now,
+   whichever file holds it — the other file may itself have been restored earlier with the older state — and the other shares, and the parts of the cheque that
+   a re-split moved (fol), take that state, with a line in the payment history and in the file. A voided share is never brought back. The amounts stay */
 async function alignRestoredChequeShares(db, plan, by, role) {
-  const rows = (await db.prepare("SELECT * FROM pays WHERE plan=? AND st<>'del' AND ((kind='chq' AND COALESCE(grp,'')<>'') OR (kind='tr' AND COALESCE(fol,'')<>''))").bind(plan).all()).results || []; if (!rows.length) return;
-  await initPaymentHistory(db); const now = nowIso(), td = tehranDay(), ops = [], SAID = { ok: 'وصول شد', bounce: 'برگشت خورد', wait: 'به انتظار وصول برگشت' };
+  const own = (await db.prepare("SELECT kind, grp, fol FROM pays WHERE plan=? AND ((kind='chq' AND COALESCE(grp,'')<>'') OR (kind='tr' AND st<>'del' AND COALESCE(fol,'')<>''))").bind(plan).all()).results || []; if (!own.length) return;
+  await initPaymentHistory(db); const now = nowIso(), td = tehranDay(), ops = [], touched = new Set(), SAID = { ok: 'وصول شد', bounce: 'برگشت خورد', wait: 'به انتظار وصول برگشت', del: 'باطل شد' };
   let lock = ''; try { lock = (await readAccountingSettings(db)).lockDay || ''; } catch (e) { }
-  for (const r of rows) {
-    const c = r.kind === 'chq' ? await db.prepare("SELECT st, cday, no FROM pays WHERE grp=? AND kind='chq' AND plan<>? AND st<>'del' LIMIT 1").bind(r.grp, plan).first()
-      : await db.prepare("SELECT st, cday, no FROM pays WHERE kind='chq' AND (grp=? OR id=?) AND plan<>? AND st<>'del' LIMIT 1").bind(r.fol, r.fol, plan).first();
-    if (!c || c.st === r.st || !SAID[c.st]) continue;
-    const why = 'این چک وقتی این پرونده حذف بود ' + SAID[c.st] + '؛ سهم این پرونده با برگرداندن پرونده همان وضعیت را گرفت', a = formatPersianNumber(Math.abs(Number(r.amount) || 0)) + ' تومان';
-    ops.push(r.kind === 'chq' ? db.prepare('UPDATE pays SET st=?, cday=?, upd=? WHERE id=?').bind(c.st, isDay(c.cday) && !(lock && c.cday <= lock) ? c.cday : td, now, r.id) : db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(c.st, now, r.id),
-      preparePaymentHistoryInsert(db, r, c.st, why, by, role, snapshotPayment(r), Object.assign(snapshotPayment(r), { st: c.st })),
-      prepareReceptionMoneyEventInsert(db, plan, by, role, 'سهم ' + a + ' از چک مشترک' + (c.no ? ' شماره ' + c.no : '') + ' ' + SAID[c.st], why));
-    if (c.st === 'bounce' && r.kind === 'chq') { try { await addCollectionTask(db, plan, 'چک برگشتی ' + (Number(r.amount) || 0) + ' تومان' + (r.no ? ' (شماره ' + r.no + ')' : '')); } catch (e) { } }
+  for (const key of new Set(own.map(r => r.kind === 'chq' ? r.grp : r.fol))) {
+    const one = await db.prepare("SELECT grp FROM pays WHERE kind='chq' AND (grp=? OR id=?) LIMIT 1").bind(key, key).first(); if (!one) continue;
+    const shares = (await db.prepare("SELECT * FROM pays WHERE kind='chq' AND " + (one.grp ? 'grp=?' : 'id=?')).bind(one.grp || key).all()).results || [], ids = shares.map(x => x.id), marks = ids.map(() => '?').join(',');
+    const changed = {}; (await db.prepare(`SELECT pid, MAX(at) t FROM pay_hist WHERE pid IN (${marks}) AND act IN ('ok','bounce','wait','del') GROUP BY pid`).bind(...ids).all()).results.forEach(h => { changed[h.pid] = h.t || ''; });
+    /* the share whose state changed last; without a recorded change, the row written last; equal: the share of a file that was not in the trash now */
+    const rank = x => [changed[x.id] || '', x.upd || '', x.plan === plan ? 0 : 1], last = shares.reduce((m, x) => { const p = rank(m), q = rank(x), i = [0, 1, 2].find(k => p[k] !== q[k]); return i !== undefined && q[i] > p[i] ? x : m; });
+    if (!SAID[last.st]) continue;
+    const parts = (await db.prepare(`SELECT * FROM pays WHERE kind='tr' AND st<>'del' AND COALESCE(fol,'')<>'' AND fol IN (?,${marks})`).bind(one.grp || key, ...ids).all()).results || [];
+    for (const r of shares.concat(parts)) { if (r.id === last.id || r.st === 'del' || r.st === last.st) continue;
+      const why = r.plan === plan ? 'این چک وقتی این پرونده حذف بود ' + SAID[last.st] + '؛ سهم این پرونده با برگرداندن پرونده همان وضعیت را گرفت' : 'این چک مشترک در پرونده‌ی دیگرش ' + SAID[last.st] + '؛ با برگرداندن آن پرونده، سهم این پرونده همان وضعیت را گرفت';
+      ops.push(r.kind === 'chq' ? db.prepare('UPDATE pays SET st=?, cday=?, upd=? WHERE id=?').bind(last.st, isDay(last.cday) && !(lock && last.cday <= lock) ? last.cday : td, now, r.id) : db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(last.st, now, r.id),
+        preparePaymentHistoryInsert(db, r, last.st, why, by, role, snapshotPayment(r), Object.assign(snapshotPayment(r), { st: last.st })),
+        prepareReceptionMoneyEventInsert(db, r.plan, by, role, 'سهم ' + formatPersianNumber(Math.abs(Number(r.amount) || 0)) + ' تومان از چک مشترک' + (last.no ? ' شماره ' + last.no : '') + ' ' + SAID[last.st], why));
+      touched.add(r.plan);
+      if (last.st === 'bounce' && r.kind === 'chq') { try { await addCollectionTask(db, r.plan, 'چک برگشتی ' + (Number(r.amount) || 0) + ' تومان' + (r.no ? ' (شماره ' + r.no + ')' : '')); } catch (e) { } }
+    }
   }
-  if (ops.length) { await db.batch(ops.concat(bumpQueueVersion(db))); FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; }
+  if (!ops.length) return;
+  await db.batch(ops.concat(bumpQueueVersion(db))); FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = '';
+  for (const id of touched) { try { if (String(id).startsWith('arc-')) await syncPaperFileBalance(db, id); } catch (e) { } }
 }
 const getNameInitials = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w => [...w][0] + '.').join('');
 /* fa1 I: a trash row without a permanent record (a delete made before m33_log existed) gets one from its stored rows before the purge can drop it; «late» says the
