@@ -75,7 +75,9 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     /* the prosthesis share inside the amount: as before this session, moved by the corrections of the earlier ones */
     if (ns.prs !== undefined) { const had = new Set(((bs && bs.fixl) || []).map(J)); ns.prs = Math.min(ns.actual, Math.max(0, (cs.fixl || []).reduce((t, f) => f.n === n || had.has(J(f)) ? t : t + (Number(f.p) || 0), Number(ns.prs) || 0))); }
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
-  const settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  let settle = D && moved && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  /* a settlement waits for the difference of a finished surgery: with the surgery open again there is none, so a wait that a count typed or a correction since this save began ends here */
+  if (settle === 'pending' && !(ns && ns.finished)) settle = B.plan.settle === 'done' ? 'done' : '';
   const pros = cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros;
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));
   /* follow-ups this session made that somebody booked or did since stay: their teeth are not put back in another work or in the hold */
