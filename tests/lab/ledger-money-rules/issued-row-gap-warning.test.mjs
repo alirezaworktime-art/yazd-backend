@@ -1,6 +1,7 @@
 // lab ledger: an order's row that is already in an issued invoice is never changed. When the supervisor then adds or removes a tooth, changes the work type
 // or the account, or asks for the row to be priced again from the list, the answer must say so with the amount that is now missing or too much; before, the
-// answer was a plain success and the page said the amount was counted again. An order whose row is still open follows the teeth as before. Invented names only.
+// answer was a plain success and the page said the amount was counted again. An order whose row is still open follows the teeth as before. The amount named
+// is what the same edit by the same person makes of an open row: lab reception keeps the unit price of the row, the supervisor prices from the list. Invented names only.
 import { h, uuid, ok, finish, as, M5, account, order, rows, owed, workType } from '../../harness/lab-ledger-setup.mjs';
 try {
   const w1 = await workType('کار یک'), w2 = await workType('کار دو');
@@ -45,6 +46,25 @@ try {
   // with the value-added tax on, the amount named is the line's, and the warning says it is before the tax
   await M5('setSave', { x: { vat: 9 } }); o = await issued(); r = await as('sup', 'lab5', { op: 'edit', lid: o.lid, x: { teeth: T4, pon: [] } }); await M5('setSave', { x: { vat: 0 } });
   ok(rows(o.lid)[0].total === 3488000 && (r.warn || '').includes('۱٬۰۰۰٬۰۰۰ (پیش از تخفیف و ارزش افزوده‌ی ردیف) هنوز حساب نشده'), 'tax 9%: 1,000,000 before the tax is not billed, and the warning says so', [rows(o.lid)[0].total, r.warn]);
+  // the warning and the ledger rule agree for the person who edits. Lab reception keeps the unit price of the row: 3 x 1,000,000 with the base fee of the new
+  // work (0) = 3,000,000 on an open row, so on an invoiced row 200,000 is billed too much; the supervisor prices from the list: 4,500,000, so 1,300,000 is not billed
+  const openRow = async () => { const lid = await order(A, 'مرکز الف', T3, w1); await M5('inv', { lid }); return lid; }, own = lid => rows(lid).filter(x => !x.kind)[0];
+  let lo = await openRow(); r = await as('recep', 'lab5', { op: 'edit', lid: lo, x: { wtid: w2 } }); ok(r.ok === true && own(lo).total === 3000000, 'reception changes the work type of an open row: 3,000,000 (unit price kept)', [r, own(lo).total]);
+  o = await issued(); r = await as('recep', 'lab5', { op: 'edit', lid: o.lid, x: { wtid: w2 } });
+  ok(/نوع کار عوض شد/.test(r.warn || '') && (r.warn || '').includes('۲۰۰٬۰۰۰ بیشتر حساب شده') && !/هنوز حساب نشده|ردیف دستی/.test(r.warn || ''), 'reception changes the work type of an invoiced row: the warning names the same difference (200,000 too much), not the list price', r.warn); same(o, 'work type by reception');
+  lo = await openRow(); r = await as('sup', 'lab5', { op: 'edit', lid: lo, x: { wtid: w2 } }); ok(r.ok === true && own(lo).total === 4500000, 'the supervisor changes the work type of an open row: 4,500,000 from the list (the difference the warning names above: 1,300,000)', [r, own(lo).total]);
+  // the account changed by lab reception: an open row keeps its amount on the new account; for an invoiced row the warning names that amount, and the list price of the correction it proposes
+  lo = await openRow(); r = await as('recep', 'lab5', { op: 'edit', lid: lo, x: { acct: B } }); ok(r.ok === true && own(lo).total === 3200000 && own(lo).acct === B, 'reception changes the account of an open row: 3,200,000 stays, on the new account', [r, own(lo).total, own(lo).acct === B]);
+  o = await issued(); r = await as('recep', 'lab5', { op: 'edit', lid: o.lid, x: { acct: B } });
+  ok(/طرف حساب قبلی ماند/.test(r.warn || '') && (r.warn || '').includes('با قیمت واحد همین ردیف ۳٬۲۰۰٬۰۰۰ می‌شود') && (r.warn || '').includes('با لیست قیمت طرف حساب تازه ۶٬۰۰۰٬۰۰۰ می‌شود'), 'reception changes the account of an invoiced row: the kept amount (3,200,000) and the list price of the new account (6,000,000) are both named', r.warn); same(o, 'account by reception');
+  // units split over two lines (2 + 1) and the work type changed: only the own line is priced again, on an open row and in the warning alike
+  const split = async () => { const lid = await openRow(), i = own(lid); await M5('invSet', { id: i.id, lines: [Object.assign({}, i.L[0], { q: 2 }), { t: 'واحد سوم', q: 1, u: 'tooth', p: 1000000 }], disc: 0, note: '' }); return lid; };
+  lo = await split(); r = await as('sup', 'lab5', { op: 'edit', lid: lo, x: { wtid: w2 } }); ok(own(lo).total === 4000000, 'two lines, open row, work type changed by the supervisor: 2 x 1,500,000 + the second line 1,000,000 = 4,000,000 (800,000 more)', [r, own(lo).total, own(lo).L]);
+  lo = await split(); await M5('facMake', { acct: A, ids: [own(lo).id], disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); r = await as('sup', 'lab5', { op: 'edit', lid: lo, x: { wtid: w2 } });
+  ok(own(lo).total === 3200000 && (r.warn || '').includes('۸۰۰٬۰۰۰ هنوز حساب نشده'), 'two lines, invoiced row, work type changed by the supervisor: 800,000 not billed', [own(lo).total, r.warn]);
+  lo = await split(); r = await as('recep', 'lab5', { op: 'edit', lid: lo, x: { wtid: w2 } }); ok(own(lo).total === 3000000, 'two lines, open row, work type changed by reception: 2 x 1,000,000 + 1,000,000 = 3,000,000 (200,000 less)', [r, own(lo).total, own(lo).L]);
+  lo = await split(); await M5('facMake', { acct: A, ids: [own(lo).id], disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); r = await as('recep', 'lab5', { op: 'edit', lid: lo, x: { wtid: w2 } });
+  ok(own(lo).total === 3200000 && (r.warn || '').includes('۲۰۰٬۰۰۰ بیشتر حساب شده'), 'two lines, invoiced row, work type changed by reception: 200,000 billed too much', [own(lo).total, r.warn]);
   // lab reception may not change an invoiced order's teeth (unchanged rule)
   o = await issued(); r = await as('recep', 'lab5', { op: 'edit', lid: o.lid, x: { teeth: T4, pon: ['UR2'] } }); ok(r.ok === false && /فقط سرپرست/.test(r.error || ''), 'reception is still refused on an invoiced order', r);
   // an open row follows the teeth, and the answer says the amount was counted again

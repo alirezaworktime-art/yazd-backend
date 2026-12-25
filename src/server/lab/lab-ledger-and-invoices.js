@@ -42,7 +42,7 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
       ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
     (r.part ? ((allP.filter(p => p.p === r.part).pop() || {}).teeth || []) : (d.teeth || [])).forEach(k => billed.add(k)); }
   for (const p of parts) {
-    const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { if (ex.fac && force) { const gap = await describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed); if (gap) warn.push(gap); } first = first || ex.id; continue; }
+    const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { if (ex.fac && force) { const gap = await describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed, force === 'keep'); if (gap) warn.push(gap); } first = first || ex.id; continue; }
     const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
     const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
@@ -76,21 +76,25 @@ async function recalculateLabInvoice(db, fid) {
 }
 /* a row in an issued invoice is never changed. When an edit of the order changes what that row would cost (its units, the work type or the account), or the
    row is asked to be priced again from the list (no old), the answer says so and how far the order now is from the invoice, so the difference is not lost in
-   silence (owner, 2026-12-13: the amount follows the teeth). The amounts named are of the row's own line, before the discount and value-added tax of the row */
-async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed) {
+   silence (owner, 2026-12-13: the amount follows the teeth). The amounts named are of the row's own line, before the discount and value-added tax of the row,
+   and they are what the same edit would make of an open row: with keep the unit price of the row stays (and its base fee, for the same work), else the list price */
+async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed, keep) {
   const ln = parseJsonOr(ex.lines, []) || [], a = ln[0] || {}, one = ln.length === 1, num = formatPersianNumber, teeth = t => (t || []).filter(k => !billed.has(k)), n = t => countLabBillingUnits({ teeth: teeth(t) }, a.u || 'tooth');
   const po = old ? (old.parts || []).find(x => x.p === p.p) || old : null, q1 = n(p.teeth), q0 = !po ? q1 : one ? Number(a.q) || 0 : n(po.teeth); /* several lines may share the units: then the units before this edit count */
   const wtCh = !!po && Number(po.wtid || old.wtid || 0) !== Number(p.wtid || d.wtid || 0), acCh = !!po && String(old.acct || '') !== String(d.acct || '') && ex.acct !== acct;
   if (po && !wtCh && !acCh && (n(po.teeth) === q1 || q0 === q1)) return '';
   const fac = await db.prepare('SELECT no FROM lab_fac WHERE id=?').bind(ex.fac).first(), head = 'ردیف ' + (p.label ? '«' + p.label + '» ' : '') + 'این سفارش در فاکتور صادرشده‌ی شماره‌ی ' + num(fac ? fac.no : 0) + ' است و عوض نشد (' + num(ex.total) + ').';
   if (!po) return head + ' برای حساب دوباره از لیست قیمت، اول ردیف را از فاکتور برگردانید.';
-  const own = Number(a.amt) || 0, net = Number(ex.disc) || Number(ex.vat) ? ' (پیش از تخفیف و ارزش افزوده‌ی ردیف)' : ''; let now = null;
-  if (wtCh || acCh) { const x = (await priceLabOrder(db, l, Object.assign({}, d, { teeth: teeth(p.teeth), wtid: p.wtid || d.wtid }), acct, A)).lines[0]; if (x && (x.p > 0 || x.b > 0)) now = x.amt; } /* no price for this work in the list: no amount is named */
-  else if (a.t !== undefined) now = own + Math.round((Number(a.p) || 0) * (q1 - q0)); /* the unit price of the invoice */
+  const own = Number(a.amt) || 0, net = Number(ex.disc) || Number(ex.vat) ? ' (پیش از تخفیف و ارزش افزوده‌ی ردیف)' : '', pa = Number(a.p) || 0; let now = null, list = null;
+  if (wtCh || acCh) { const x = (await priceLabOrder(db, l, Object.assign({}, d, { teeth: teeth(p.teeth), wtid: p.wtid || d.wtid }), acct, A)).lines[0];
+    if (x && !one && x.u === (a.u || 'tooth')) { x.q = Math.max(0, (Number(a.q) || 0) + q1 - n(po.teeth)); x.amt = Math.round(x.p * x.q + x.b); } /* units split over several lines: the own line takes only the difference */
+    if (x && (x.p > 0 || x.b > 0)) now = list = x.amt; /* no price for this work in the list: no amount from the list is named */
+    if (keep && a.t !== undefined) now = !wtCh && n(po.teeth) === q1 ? own : x ? Math.round(pa * x.q + (wtCh ? x.b : own - pa * (Number(a.q) || 0))) : null; }
+  else if (a.t !== undefined) now = own + Math.round(pa * (q1 - q0)); /* the unit price of the invoice */
   const units = q0 === q1 ? '' : one ? 'فاکتور ' + num(q0) + ' واحد دارد و کار الان ' + num(q1) + ' واحد است' : 'کار پیش از این ویرایش ' + num(q0) + ' واحد بود و الان ' + num(q1) + ' واحد است';
   /* another account: the whole row is on the invoice of the first account, so the difference is not written as a manual row */
-  if (acCh) return head + ' ' + ['طرف حساب سفارش عوض شد و این ردیف در فاکتور طرف حساب قبلی ماند', wtCh ? 'نوع کار عوض شد' : '', units, now === null ? 'طرف حساب تازه برای این کار قیمت ندارد' : 'با لیست قیمت طرف حساب تازه ' + num(now) + net + ' می‌شود'].filter(Boolean).join('؛ ')
-    + '. برای اصلاح، ردیف را از فاکتور برگردانید' + (now === null ? '.' : ' و در برگه‌ی فاکتور آن «محاسبه‌ی دوباره از لیست قیمت» را بزنید.');
+  if (acCh) return head + ' ' + ['طرف حساب سفارش عوض شد و این ردیف در فاکتور طرف حساب قبلی ماند', wtCh ? 'نوع کار عوض شد' : '', units, now !== null && now !== list ? 'با قیمت واحد همین ردیف ' + num(now) + net + ' می‌شود' : '', list === null ? 'طرف حساب تازه برای این کار قیمت ندارد' : 'با لیست قیمت طرف حساب تازه ' + num(list) + net + ' می‌شود'].filter(Boolean).join('؛ ')
+    + '. برای اصلاح، ردیف را از فاکتور برگردانید' + (list === null ? '.' : ' و در برگه‌ی فاکتور آن «محاسبه‌ی دوباره از لیست قیمت» را بزنید.');
   const diff = now === null ? 0 : now - own, why = [wtCh ? 'نوع کار عوض شد' : '', units].filter(Boolean).join('؛ ');
   return head + (why ? ' ' + why : '') + (diff ? '؛ ' + num(Math.abs(diff)) + net + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
