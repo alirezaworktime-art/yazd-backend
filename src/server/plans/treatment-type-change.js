@@ -8,6 +8,9 @@ async function typeChangeInto(db, o, d, tc, now, req, role) {
   const ev = await loadTotalHistoryIfNeeded(db, o.id, d); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
   d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; return tc.total; }
 const typeChangeBy = (req, role) => trimToLength((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
+/* the surgery record written with the new total in one statement, only while it is the one that was read: [set, where], values in that order */
+const typeChangeSurgerySql = tc => tc && tc.surg ? [', surg=?, settle=?', ' AND surg=?'] : ['', ''];
+const typeChangeSurgeryValues = (o, tc) => tc && tc.surg ? [[JSON.stringify(tc.surg.sg), tc.surg.settle], [o.surg]] : [[], []];
 async function typeChangeDone(db, id, d, tc, now, role) {
   await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', trimToLength(tc.detail, 300)).run();
   if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); }
@@ -67,8 +70,30 @@ function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
     const S0 = Math.round(Number(amt.was.S)), S1 = Math.round(Number(amt.parts.S)), pct = getCashDiscountPercent(p), of = (S, H) => roundPlanAmount(p, Math.max(0, S - H) * pct / 100);
     if (Math.abs(S1 - S0 - (g0.dS - g1.dS) - (H1 - H0)) > 2) return null; cash = of(S1, H1) - of(S0, H0); }
   return Math.abs(x - (t + g0.dS - g1.dS - cash)) <= 1 ? x : null; }
-/* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits) and the
-   history line. hp: the plan's healing tariff (td4 #4) */
+/* a file with surgery sessions: their cost (surg.actual) carries the crowns of the implants placed (surg.prs), so when the prosthesis part leaves the plan it
+   leaves the sessions too, and when it comes back their crowns come back — else the file total (plan + actual - planned) loses or keeps them twice.
+   Leaving: the stored share, kept in sg.typeCut (a: the cost left, prs: the crowns taken out). Coming back: that share while the cost is still the one left then;
+   work done exactly as planned gets the plan's part; other work is priced by the page on the stored sessions (amt.surg: n sessions, d what their cost grows by,
+   prs the crowns in it). planned = the new total, and a settled difference stays settled.
+   null: nothing to change (no sessions, a paper course, sessions saved without prs, a difference counted from another plan); else { sg, settle } or { error } */
+function surgeryForNewType(o, old, total, toIOnly, P, amt) {
+  const sg = parseJsonOr(o.surg, null); if (!sg || sg.arc || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return null;
+  const a = Number(sg.actual), p = Number(sg.prs), diff = Number(sg.diff) || 0, settled = Number(sg.settledDiff) || 0;
+  if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs((Number(sg.planned) || 0) - old) > 1 || (sg.finished && Math.abs(a - Number(sg.planned) - diff) > 1)) return null;
+  const cut = sg.typeCut; delete sg.typeCut; let actual, prs = 0;
+  if (toIOnly) { actual = Math.max(0, a - p); sg.typeCut = { a: actual, prs: p, n: sg.sessions.length }; }
+  else if (cut && cut.a === a && cut.n === sg.sessions.length) { actual = a + cut.prs; prs = cut.prs; }
+  else if (sg.finished && !diff) { actual = total; prs = P; }
+  else { const x = (amt && amt.surg) || {}, d = Math.round(Number(x.d)); prs = Math.round(Number(x.prs));
+    if (Number(x.n) !== sg.sessions.length || !Number.isFinite(d) || !(prs >= 0) || !(a + d >= prs) || a + d >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR };
+    actual = a + d; }
+  Object.assign(sg, { actual, prs, planned: total }); let settle = o.settle || '';
+  if (sg.finished) { const open = diff - settled; sg.diff = actual - total; const left = sg.diff - settled, now = open * left > 0 ? left : 0;
+    sg.settledDiff = sg.diff - now; settle = now ? 'pending' : settle === 'pending' ? '' : settle; }
+  return { sg, settle, from: a };
+}
+/* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits), the
+   surgery record of the new type (surg, surgeryForNewType) and the history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
   const h0 = d.h || {}, nx = {}; TYPE_KEYS.forEach(k => { nx[k] = p[k] ? 1 : 0; });
   if (nx.pOnly + nx.iOnly + nx.oOnly > 1) return { error: 'فقط یکی از «فقط پروتز»، «فقط پایه ایمپلنت» و «فقط اوردنچر» را بزنید.' };
@@ -91,7 +116,8 @@ function treatmentTypeChange(o, d, p, amt, hp) {
   }
   let q7t; /* undefined = as stored */
   if (d.q7t && (h0.iOnly ? 1 : 0) !== nx.iOnly) { q7t = typeChangeAmounts(d, nx.iOnly, amt, hp); if (!q7t) return { error: PLAN_TOTAL_MISMATCH_ERROR }; }
-  const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '');
+  const surg = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly ? surgeryForNewType(o, old, total, nx.iOnly, parts.P, amt) : null; if (surg && surg.error) return { error: surg.error };
+  const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '') + (surg && surg.sg.actual !== surg.from ? ' · هزینه‌ی جراحی انجام‌شده از ' + surg.from + ' به ' + surg.sg.actual : '');
   const gd = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly && amt && amt.parts ? readSentGeneralDiscount(d.pay, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, nx.iOnly, hp)) : null;
-  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t, gd };
+  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t, gd, surg };
 }
