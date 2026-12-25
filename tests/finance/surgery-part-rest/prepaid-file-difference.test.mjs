@@ -18,8 +18,9 @@ const is = async (id, want, t, due = want[0]) => {
   const rows = h.sql(`select coalesce(sum(amount),0) a from pays where plan='${id}' and st='ok'`)[0].a, listed = l ? (l.due === undefined ? l.diff : l.due) / M : 0, say = { list: listed, part: g.bal.part.due === undefined ? 0 : g.bal.part.due / M, want: v[2] === 'pending' ? due : 0 };
   ok(J(v) === J(want), t, { v, w }); ok(say.list === say.want && (v[2] !== 'pending' || say.part === say.want), '  the settlement list and the file say the same', say);
   ok(Math.abs(w.d + later - Math.max(0, g.bal.rest)) < 1 && g.bal.paid + g.bal.rfPaid === rows, '  now and later are the rest; the payments are as recorded', { d: w.d, later, bal: g.bal });
-  ok(!('prosAhead' in g.bal) && !('prosAheadLate' in g.bal), '  no inner field in the balance'); return g; };
+  ok(!('movedOut' in g.bal) && !('prosAhead' in g.bal) && !('prosAheadLate' in g.bal), '  no inner field in the balance'); return g; };
 const badge = async id => { const b = (await h.must('staff', 'queue', { ver: '', qh: '' })).rcmBal || {}; return (b[id] || {}).d || 0; };
+const discharge = async id => { const f = 'T-' + uuid().slice(0, 6); h.sql(`update plans set data=json_set(data,'$.h.file','${f}') where id='${id}'`); h.sql(`insert into rxlog (id, plan, at, by) values ('rx-${f}','${id}','${new Date(Date.now() + h.off() * 864e5 + 1000).toISOString()}','x')`); return h.call('staff', 'discharge', { id, by: 'م' }); };
 const refused = async (id, amount) => { const r = await h.call('staff', 'settleDone', { id, pays: [{ kind: 'cash', amount }], by: 'م' }); return r.ok === false; };
 try {
   for (const [t, before, O] of [['part s', [[ALL, 's']], CASH], ['no part', [[ALL, '']], CASH], ['split s / p', [[S, 's'], [P, 'p']], CASH], ['option 2', [[ALL, 's']], OPT2], ['70% agreed', [[ALL, 's']], O70]]) {
@@ -50,11 +51,15 @@ try {
     const n = 'بیمار استرداد ' + (++seq), a = await h.add(n); await h.plan(a, n); await h.confirm(a, n, 'book'); terms(a, O); for (const [v, p] of before) await pay(a, v, p); await back(a, 4 * M);
     const r = await h.call('staff', 'toSurgery', { id: a }); if (!r.ok) await h.must('consultant', 'toSurgery', { id: a, ok: 1, force: 1, payAck: 'آزمون آزمون', by: 'م' }); await surg(a, n, 4 * M);
     await is(a, [4, 0, 'pending'], 'overpaid and given back before the surgery, ' + t + ': the difference is owed'); await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 4 * M }], by: 'م' }); await is(a, [0, 0, 'done'], '  and the form takes it'); }
-  { const a = await file([[ALL, 's']], -2 * M); await h.must('staff', 'settleDone', { id: a, pays: [], refund: { amount: 2 * M, note: 'برگشت' }, by: 'م' }); await payBack(a); await fix(a, 3 * M); await is(a, [3, 2, 'pending'], 'less work, given back, then more work: the difference is all of it', 5); await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 5 * M }], by: 'م' }); await is(a, [0, 0, 'done'], '  and the form takes it'); }
+  { const a = await file([[ALL, 's']], -2 * M); await h.must('staff', 'settleDone', { id: a, pays: [], refund: { amount: 2 * M, note: 'برگشت' }, by: 'م' }); await payBack(a); await fix(a, 3 * M); await is(a, [5, 0, 'pending'], 'less work, given back, then more work: the difference is all of it'); await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 5 * M }], by: 'م' }); await is(a, [0, 0, 'done'], '  and the form takes it'); }
   /* given back after the surgery, then more work */
-  for (const [t, O, now] of [['100%', CASH, 3], ['70% agreed', O70, 0]]) for (const way of ['form', 'sheet']) {
-    const a = await file([[ALL, 's']], 0, O); await pay(a, 3 * M); await back(a, 3 * M); await fix(a, 3 * M); await is(a, [now, 3 - now, 'pending'], 'given back after the surgery, then more work, ' + t + ', ' + way, 3);
-    ok(await refused(a, 3100000), '  no more than it'); if (way === 'form') await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 3 * M }], by: 'م' }); else await pay(a, 3 * M); await is(a, [0, 0, 'done'], '  taken, and closed'); }
+  for (const [t, O] of [['100%', CASH], ['70% agreed', O70]]) for (const way of ['form', 'sheet']) {
+    const a = await file([[ALL, 's']], 0, O); await pay(a, 3 * M); await back(a, 3 * M); await fix(a, 3 * M); await is(a, [3, 0, 'pending'], 'given back after the surgery, then more work, ' + t + ', ' + way);
+    ok(await badge(a) === 3 * M, '  the badge says it too', await badge(a)); ok(await refused(a, 3100000), '  no more than it'); { const r = await discharge(a); ok(r.ok === false && /^ACK\|3000000/.test(r.error || ''), '  the discharge asks for it', r); } if (way === 'form') await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 3 * M }], by: 'م' }); else await pay(a, 3 * M); await is(a, [0, 0, 'done'], '  taken, and closed'); }
+  /* his credit moved to another file is money given back too */
+  for (const [t, O] of [['100%', CASH], ['70% agreed', O70]]) {
+    const a = await file([[ALL, 's']], -2 * M, O), z = await file([], 0); await h.must('staff', 'settleDone', { id: a, pays: [], by: 'م' }); const mid = 'move' + uuid().replace(/-/g, '').slice(0, 12); await h.must('staff', 'creditMove', { from: a, to: z, amount: 2 * M, mid, note: 'خانواده', by: 'م' });
+    await fix(a, 1 * M); await is(a, [3, 0, 'pending'], 'less work, the credit moved out, then more work, ' + t + ': the difference is all of it'); ok(await refused(a, 3100000), '  no more than it'); await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 3 * M }], by: 'م' }); await is(a, [0, 0, 'done'], '  taken, and closed'); }
   { const a = await file([[S, 's']], 0); await pay(a, P + 1 * M, 'p'); await back(a, 1 * M); await fix(a, 4 * M); await is(a, [4, 0, 'pending'], 'too much paid for the prosthesis and given back: only the difference'); await pay(a, 4 * M); await is(a, [0, 0, 'done'], '  and closed'); }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)); }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

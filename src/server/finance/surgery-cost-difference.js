@@ -35,12 +35,19 @@ function surgeryDifferenceMissing(o, b) {
   const all = C.S - got;
   return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
+/* paid back to the patient, or moved to another file as his credit */
+function moneyGivenBack(b) { return (Number(b.rfPaid) || 0) + (Number(b.movedOut) || 0); }
 /* the most that is still to be received for an open difference (a file paid before the surgery: prosthesisPaidAsSurgery). Money given back is not money of the difference: when the surgery
    costs more afterwards it is asked for again, not called paid */
-function surgeryDifferenceToCollect(o, b) { const own = surgeryDifferenceMissing(o, b).own; return Math.max(0, Math.min(Number(b.rest) || 0, b.rfPaid > 0 ? Math.max(own, surgeryDifferenceWithRefunds(o, b)) : own)); }
+function surgeryDifferenceToCollect(o, b) { const own = surgeryDifferenceMissing(o, b).own; return Math.max(0, Math.min(Number(b.rest) || 0, moneyGivenBack(b) > 0 ? Math.max(own, surgeryDifferenceWithRefunds(o, b)) : own)); }
+/* the surgery cost more after money was given back: what the settlement list asks for is owed today, so the header, the badge and the discharge ask for at least as much */
+function differenceDueAfterRefund(o, b) {
+  const sg = parseJsonOr(o.surg, {}) || {}; if (o.settle !== 'pending' || !sg.finished || !(moneyGivenBack(b) > 0) || b.rfOpen > 0) return 0;
+  const x = splitOpenSurgeryDifference(o, (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0)); return x.diff > 0 && !x.allPros ? Math.min(x.diff, surgeryDifferenceToCollect(o, b)) : 0;
+}
 /* all refunds taken off the surgery money, except those of money above the prosthesis part; without the plan's own rest of a plan with 70% or more agreed in cash */
 function surgeryDifferenceWithRefunds(o, b) {
-  const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, p = (Number(b.gotP) || 0) + (Number(b.prosAhead) || 0), s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - paperCourseMoney(d, b) - p;
+  const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), rf = moneyGivenBack(b), p = (Number(b.gotP) || 0) + (Number(b.prosAhead) || 0), s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - paperCourseMoney(d, b) - p;
   const agreed = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), b), rest = agreed === null ? 0 : Math.max(0, Math.min(C.S, C.S0) - Math.max(agreed, s));
   return C.S - s + rf - Math.min(rf, Math.max(0, p - C.P)) - rest;
 }
