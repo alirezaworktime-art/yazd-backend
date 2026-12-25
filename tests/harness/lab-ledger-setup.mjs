@@ -23,3 +23,11 @@ export const order = async (acct, clinic, teeth, wt) => { const r = await h.must
 export const send = async lid => { await L5('finishAll', { lid }); return h.call('lab', 'labSet', { lid, st: 'ready' }); };
 export const rows = lid => h.sql(`select * from lab_inv where lab='${lid}' and st<>'void' order by no`).map(r => Object.assign(r, { L: JSON.parse(r.lines) }));
 export const owed = acct => Number(h.sql(`select coalesce(sum(total),0) t from lab_inv where acct='${acct}' and st<>'void'`)[0].t);
+// an order in parts (teeth: one list for each part), an order sent back by the clinic and started again (whole, or with other parts), an invoice of all the order's own rows
+export const inParts = (wt, teeth) => teeth.map(t => ({ wt, proc, teeth: t }));
+export const orderInParts = async (acct, clinic, wt, teeth) => { const lid = (await h.must('lab', 'lab4New', { name: 'سفارش آزمون', clinic, acct, lid: uuid(), order: { for: 'tryin', teeth: teeth.flat(), note: '' } })).id; await h.must('lab', 'labStart', { lid, parts: inParts(wt, teeth) }); return lid; };
+export const restart = async (lid, wt, teeth) => { await h.must('doctor', 'labSet', { lid, st: 'redo', by: 'پزشک', note: 'اصلاح شود' }); const r = await as('recep', 'labStart', teeth ? { lid, parts: inParts(wt, teeth) } : { lid, wt, proc }); if (r.ok === false) throw new Error('labStart ' + r.error); };
+export const invoiceOf = async lid => { const R = rows(lid).filter(x => !x.kind && !x.fac), r = await M5('facMake', { acct: R[0].acct, ids: R.map(x => x.id), disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); return r.id; };
+export const inFigures = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/٬/g, '');
+// the amounts a warning names as not billed (+) or billed too much (-), added up
+export const namedGap = warn => [...inFigures(warn).matchAll(/؛ (\d+)(?: \(پیش از[^)]*\))? (هنوز حساب نشده|بیشتر حساب شده)/g)].reduce((s, m) => s + (/هنوز/.test(m[2]) ? 1 : -1) * Number(m[1]), 0);

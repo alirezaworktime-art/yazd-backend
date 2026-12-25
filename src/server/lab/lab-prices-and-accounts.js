@@ -1,5 +1,6 @@
 /* the price of a lab order, and the accounts (clinics, doctors) the lab bills */
-const countLabBillingUnits = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (u === 'jaw') return Math.max(1, new Set(t.map(k => /^[UL]/.test(k) ? k[0] : (Number(String(k)[0]) <= 2 ? 'U' : 'L'))).size); return Math.max(1, t.length); };
+/* empty: a part of the order that has no teeth left */
+const countLabBillingUnits = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (d.empty) return 0; if (u === 'jaw') return Math.max(1, new Set(t.map(k => /^[UL]/.test(k) ? k[0] : (Number(String(k)[0]) <= 2 ? 'U' : 'L'))).size); return Math.max(1, t.length); };
 /* billing goes to the center (a found account that is a doctor under a center bills the center; an order's own acct stays) */
 async function findLabOrderAccount(db, l, d, S, A) {
   if (d.acct && A.some(a => a.id === d.acct)) return d.acct;
@@ -21,7 +22,7 @@ async function priceLabOrder(db, l, d, acct, A) {
   const items = parseJsonOr(pl.items, []) || [], wt = Number(d.wtid) || 0;
   const it = items.find(i => wt && (i.w || []).includes(wt));
   if (!it) return { lines: [], note: 'در لیست «' + pl.name + '» قیمتی برای این نوع کار نیست', plist: pl.name };
-  const q = countLabBillingUnits(d, it.u), amt = Math.round(Number(it.p) * q + Number(it.b || 0));
+  const q = countLabBillingUnits(d, it.u), amt = q ? Math.round(Number(it.p) * q + Number(it.b || 0)) : 0;
   return { lines: [{ t: it.n + (it.v ? ' (' + it.v + ')' : ''), q, u: it.u, p: Number(it.p), b: Number(it.b || 0), amt }], plist: pl.name };
 }
 /* acctSave with the extra contact fields of the account (e_*) */
