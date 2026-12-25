@@ -75,7 +75,7 @@ function firstSurgeryTime(sg) { const s = !sg.arc && (Array.isArray(sg.sessions)
 function prosthesisPaidAsSurgery(o, r, pays) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return null;
   const C = calculatePartCosts(o, r), room = C.P0 - (Number(r.gotP) || 0); if (!(room > 0)) return null;
-  const arc = paperCourseMoney(d, r), P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, fit = v => Math.max(0, Math.min(room, v));
+  const gone = paperCourseMoney(d, r) + (Number(r.rfOld) || 0) /* the old course of a paper file, and what was given back before its new plan */, P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - gone, fit = v => Math.max(0, Math.min(room, v));
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
   const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
   if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
