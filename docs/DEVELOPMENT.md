@@ -31,6 +31,7 @@ On GitHub: Actions → **Full regression** → Run workflow (Linux, manual only;
 
 Each test starts the bundle on a fresh temporary database with test passwords (`tests/harness/local-server/start.mjs`, `tests/harness/audit/A.mjs`),
 and uses Playwright (`playwright-core`, Chrome at `$CHROME`, `/usr/bin/google-chrome`, or on Windows the installed Chrome/Edge). `tests/harness/audit/server-clock.mjs` lets a test move the clock.
+A test of the page's amounts and texts alone needs no browser: `tests/harness/page-in-vm.mjs` runs the page's scripts in a node vm.
 Known failing (2026-11-30: Windows 85/89; 2026-11-26, before two tests left and one came: Linux 87/90, Windows 86/90):
 - `lab-redelivery-handover/lab-redelivery-handover.test.mjs` (one check), `audit/e2e10-m36.mjs`, and tests that need `$OLD` (an older bundle, not in the repo: `paper-file-credit/paper-file-credit.test.mjs`, `patient-flow-audits/restart-during-paper-file.test.mjs*.mjs`).
 - Windows only: `paper-file-second-fixture/paper-file-second-fixture.ui.test.mjs` (phone width). The tests block Google Fonts, so the page falls back to Tahoma, which exists on
