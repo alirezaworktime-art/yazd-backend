@@ -79,11 +79,12 @@ async function getExcelSheet(db, req) {
     const svcs = (await db.prepare('SELECT id, name FROM fin_svc ORDER BY ord, name').all()).results.map(s => s.name);
     const pays = (await db.prepare(`SELECT plan, kind, amount, at FROM pays WHERE st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(getTehranDayStartIso(from), getTehranDayStartIso(addDays(1, to))).all()).results;
     const rows = [];
-    const PD8 = new Set();
+    const PD8 = new Set(), onSheet = new Set(); let remEnd = 0;
     for (const v of inv) { const H = hdr(v), L = parseJsonOr(v.lines, []), byDoc = {};
       L.forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک'; const m = byDoc[dn] = byDoc[dn] || {}; m[l.name] = (m[l.name] || 0) + (Number(l.qty) || 0); });
       const pd8 = v.plan + '|' + v.day, once = !PD8.has(pd8) && Object.keys(byDoc).length > 0, P = once ? pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day) : []; if (once) PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
       const bal = v.plan && once ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };
+      if (v.plan ? once : Object.keys(byDoc).length) { if (v.plan) onSheet.add(v.party); else remEnd += invoiceNet(v); }
       const prevD = bal.b > 0 ? bal.b : 0, prevC = bal.b < 0 ? -bal.b : 0; /* audit2-money R2 #8: the balance before the day and the day's payments once per patient per day (on its first invoice with rows); later invoices of that day carry 0, so «مانده نسیه» sums right */
       /* «مانده نسیه» is the patient's ledger balance at the end of the day; adj = what moved it besides the columns shown (refund, bounced cheque, credit
          moved, healing returned). An invoice without rows is not on the sheet: its amount is in adj too */
@@ -92,7 +93,11 @@ async function getExcelSheet(db, req) {
       let first = true;
       Object.entries(byDoc).forEach(([dn, m]) => { const r = { day: v.day, no: v.no, inv: v.id, plan: v.plan, file: H.file, nid: H.nid, name: H.name, phone: H.phone, doc: dn, c: m, by: v.by };
         if (first) Object.assign(r, { total: v.total, discC: v.discC, discD: v.discD, remC: 0, parts: v.parts, prevD, prevC, cash, chq, adj, rem: v.total - v.discC - 0 - v.discD + v.parts + prevD - prevC - cash - chq + adj }); first = false; rows.push(r); }); }
-    return { ok: true, from, to, svcs, rows };
+    /* remEnd, the «جمع» of «مانده نسیه»: what the patients of the sheet owe at the end of the period, from their ledger on its last day. A row is the
+       balance at the end of its own day, so the rows cannot be added: a patient with two days would count twice, and a payment, refund or cheque of a
+       later day without a form would be left out. A form that names no patient has no ledger: its own amount stands */
+    if (onSheet.size) (await db.prepare("SELECT party, COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc='1106' AND day<=? GROUP BY party").bind(to).all()).results.forEach(x => { if (onSheet.has(x.party)) remEnd += Number(x.b) || 0; });
+    return { ok: true, from, to, svcs, rows, remEnd };
   }
   return { ok: false, error: 'نوع شیت ناشناخته' };
 }
