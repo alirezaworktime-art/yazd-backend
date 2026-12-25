@@ -31,7 +31,11 @@ async function runInventoryCatalogOp(db, req, role) {
        own, as a priced receipt does), so they keep it when the item gets an average */
     let la = tg.avg == null ? null : Number(tg.avg), lv = Number(tg.val) || 0;
     if (la === null && L > 0 && (costT || v > 0)) { la = costT || v / o; lv = Math.round(L * la); if (!costT) first.push(mv(tg.id, 0, lq, lv, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')); }
-    const tv = lv + v, avg = own > 0 && !(none && la === null) ? tv / own : (la !== null ? la : it.avg);
+    /* one of the two is short and the other is not: the units cover the shortage as a receipt does. The short units were consumed at the cost of the units that cover them, the item is
+       worth units × that cost and a row of its own holds the difference to what the books carried the shortage at. Otherwise the values add up and the average is value / units. */
+    const known = la !== null ? la : (it.avg == null ? null : Number(it.avg)), cross = (L < 0 && o > 0) || (o < 0 && L > 0);
+    const avg = L < 0 && o > 0 ? (v > 0 ? v / o : known) : o < 0 && L > 0 ? known : own > 0 && !(none && la === null) ? (lv + v) / own : known;
+    const tv = cross && avg !== null ? Math.round(own * avg) : lv + v, cover = tv - lv - v;
     const rows = (item, sign, after, nt) => none ? (cq ? [mv(item, sign * o, after - sign * cq, null, nt), mv(item, sign * cq, after, 0, nt)] : [mv(item, sign * q, after, null, nt)]) : [mv(item, sign * q, after, sign * v, nt)];
     /* consigned units keep their supplier and price; an item has one of each, so a merge that would change those of consigned units or of an open debt on the listed item (also one recorded without a price or supplier) is refused */
     if (cq > 0) { const a = await getConsignmentState(db, it.id), b = await getConsignmentState(db, tg.id);
@@ -46,7 +50,8 @@ async function runInventoryCatalogOp(db, req, role) {
       else more.push(db.prepare('UPDATE inv_po_line SET qty=? WHERE id=?').bind(l.got, l.id), db.prepare('INSERT INTO inv_po_line (id,po,item,qty,price) VALUES (?,?,?,?,?)').bind(uuid(), l.po, tg.id, l.qty - l.got, l.price)); }
     await db.batch([db.prepare('UPDATE inv_items SET qty=0, cq=0, val=0, avg=COALESCE(?, avg), act=0, upd=? WHERE id=?').bind(bare && est ? est : null, at, it.id),
       ...(bare && est && !listed ? [mv(it.id, 0, q, v, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')] : []), ...rows(it.id, -1, 0, note + ' (یکی شد)'),
-      db.prepare('UPDATE inv_items SET qty=?, cq=?, val=?, avg=?, upd=?, act=1 WHERE id=?').bind(tq, tcq, tv, avg == null ? null : avg, at, tg.id), ...first, ...rows(tg.id, 1, tq, note), ...more, saveOut(), bumpInventoryVersion(db)]);
+      db.prepare('UPDATE inv_items SET qty=?, cq=?, val=?, avg=?, upd=?, act=1 WHERE id=?').bind(tq, tcq, tv, avg == null ? null : avg, at, tg.id), ...first, ...rows(tg.id, 1, tq, note),
+      ...(cover ? [mv(tg.id, 0, tq, cover, 'تسویه‌ی کسری قبلی با ارزش واحدهای یکی‌شده')] : []), ...more, saveOut(), bumpInventoryVersion(db)]);
     for (const p in PL) await refreshPurchaseOrderStatus(db, p); /* an excess of the listed item may cover the moved line */
     return { ok: true, id: tg.id, merged: 1 };
   }

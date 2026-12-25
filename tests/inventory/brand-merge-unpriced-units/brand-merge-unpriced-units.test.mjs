@@ -3,7 +3,7 @@
 // so the stock, as-of and value reports say the same before and after the merge, nothing stays on the hidden old item when the stock is used up or
 // when the cost table changes, and the average of the listed item is not pulled down by units entered at zero.
 // The same holds when the listed item itself holds units without a price (they keep the value the reports hold them at; when nothing has a cost, all
-// stay units without a price).
+// stay units without a price), and when one of the two items is short: the units of the other cover the shortage at their cost, as a receipt does.
 // Run: node scripts/run-test.mjs tests/inventory/brand-merge-unpriced-units/brand-merge-unpriced-units.test.mjs
 import { start, uuid } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -61,6 +61,17 @@ try {
   { await recv('JQ', '4', 5, ''); await recv('JQold', '4', 2, 6000000); const lst = idOf('JQ', '4'), old = idOf('JQold', '4');
     await inv('invCat', { op: 'map', item: old, b: 'JQ', sys: '', d: '4', l: '8' }); const t1 = await totals([lst, old]), m = h.sql(`select delta, val, note from inv_moves where item='${lst}' order by at, rowid`).map(x => [x.delta, x.val]);
     ok(J(item(lst)) === J([7, 6000000, 42000000, 1]) && J(m) === J([[5, null], [0, 30000000], [2, 12000000]]) && J(t1) === J([42000000, 42000000, 42000000, true]), '6.1 7 units at 6,000,000 = 42,000,000 in the item and in the three reports', [item(lst), m, t1]); }
+  // ---- the listed item is short by two: the units of the old item cover the shortage at their cost
+  { await recv('JK', '4.5', 1, 10000000); const lst = idOf('JK', '4.5'); await inv('invMove', { type: 'out', item: lst, n: 3, sendId: uuid() }); await recv('JRold', '4.5', 3, 8000000); const old = idOf('JRold', '4.5');
+    ok(J(item(lst)) === J([-2, 10000000, -20000000, 1]), '7.0 one bought at 10,000,000, three issued: short by two', item(lst));
+    await inv('invCat', { op: 'map', item: old, b: 'JK', sys: '', d: '4.5', l: '8' }); const t1 = await totals([lst, old]), m = h.sql(`select delta, val from inv_moves where item='${lst}' order by at, rowid`).map(x => [x.delta, x.val]).slice(-2);
+    ok(J(item(lst)) === J([1, 8000000, 8000000, 1]) && J(m) === J([[3, 24000000], [0, 4000000]]) && J(t1) === J([8000000, 8000000, 8000000, true]), '7.1 three units at 8,000,000 come over: one left, worth 8,000,000', [item(lst), m, t1]);
+    await inv('invMove', { type: 'out', item: lst, n: 3, sendId: uuid() }); const u = h.sql(`select val from inv_moves where item='${lst}' order by at desc, rowid desc limit 1`)[0];
+    ok(u.val === -24000000 && J(item(lst)) === J([-2, 8000000, -16000000, 1]), '7.2 the next three issued cost 24,000,000, nothing below the price paid', [u, item(lst)]); }
+  // ---- the old item is short by two: the units of the listed item cover the shortage at their cost
+  { await recv('JSold', '5', 1, 8000000); const old = idOf('JSold', '5'); await inv('invMove', { type: 'out', item: old, n: 3, sendId: uuid() }); await recv('JK', '5', 5, 10000000); const lst = idOf('JK', '5');
+    await inv('invCat', { op: 'map', item: old, b: 'JK', sys: '', d: '5', l: '8' }); const t1 = await totals([lst, old]), m = h.sql(`select delta, val from inv_moves where item='${lst}' order by at, rowid`).map(x => [x.delta, x.val]).slice(-2);
+    ok(J(item(lst)) === J([3, 10000000, 30000000, 1]) && J(m) === J([[-2, -16000000], [0, -4000000]]) && J(t1) === J([30000000, 30000000, 30000000, true]), '8.1 three units left at 10,000,000 each, none worth more than was paid', [item(lst), m, t1]); }
   // ---- nothing has a cost and the old item also holds consigned units: its own units move without a price, the consigned ones in a row of their own
   { const A = (await inv('invSup', { s: { name: 'شرکت الف' } })).id; await recv('JV', '4', 1, ''); await recv('JVold', '4', 2, ''); const lst = idOf('JV', '4'), old = idOf('JVold', '4');
     await inv('inv3', { op: 'cin', item: old, sup: A, n: 2, price: 9000000, sendId: uuid() }); await inv('invCat', { op: 'map', item: old, b: 'JV', sys: '', d: '4', l: '8' });
