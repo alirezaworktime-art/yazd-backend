@@ -49,8 +49,9 @@ const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan
      the item is written (a receipt, another patient, a count) what came back is part of the average, and a later use of that ref costs the average;
    - a count that finds stock where the books had a shortage: the units on the shelf × average, as a receipt does;
    - anything else that comes in: units × average.
-   A use recorded below zero before this rule has no value (x.unit.free): given back while the item is still short it returns that, after a receipt settled the
-   shortage the average. When the value of a move is not its units × average and stock is left, the average follows the value, as with a receipt.
+   A use recorded below zero before this rule has no value (x.unit.free), and the shortage it left is carried without one (fz short units). A unit a ref gives back covers the units
+   short at a cost first, then those: the box the books had is the one still used there, so that unit returns no value, its cost stays with the use it was recorded on, and nothing is
+   settled. The unit without a value returns none while such a shortage stands, after a receipt settled it the average. When the value of a move is not its units × average and stock is left, the average follows the value, as with a receipt.
    Units a ref gives back onto a shortage cover it, as a receipt does: the short units were consumed at the value of the units that came back, so a row
    of its own (RETURN_COVER_NOTE) holds the difference to what the books carried the shortage at. What is left on the shelf
    is worth what came back (the average follows); a shortage that stays keeps its share of the value it was carried at. */
@@ -78,17 +79,20 @@ const STOCK_MOVE_SQL = `(WITH x(item,delta,ref,back,id,cover,uc,uv,uf) AS (SELEC
   j AS MATERIALIZED (SELECT *, again AND avg IS NOT NULL re, CASE WHEN again THEN own-bn ELSE own END o0, CASE WHEN again THEN val-bv-cv ELSE val END v0, CASE WHEN again THEN a0 ELSE avg END av,
       CASE WHEN again THEN k ELSE 0 END k1, CASE WHEN NOT again THEN 0 WHEN k=bn THEN bv ELSE av0 END bk
     FROM (SELECT *, delta+u mq, MIN(-delta-u, bn) k, delta+u<0 AND bn>0 AND a0 IS NOT NULL again FROM i)),
-  m AS MATERIALIZED (SELECT *, bn-k1 g1, bv-bk w1, CASE WHEN avg IS NULL THEN NULL
+  /* fz = the units the item (o0, v0) is short of without a value, where units come back (c1 = how many); fc = how many of those they cover */
+  f AS MATERIALIZED (SELECT *, bn-k1 g1, bv-bk w1, CASE WHEN re THEN bn-k1 ELSE mq END c1, CASE WHEN ref<>'' AND o0<0 AND av>0 AND (CASE WHEN re THEN bn-k1 ELSE mq END)>0 THEN MAX(0, -o0-MAX(0, CAST(ROUND(-v0*1.0/av) AS INTEGER))) ELSE 0 END fz FROM j),
+  h AS MATERIALIZED (SELECT *, MIN(fz, MAX(0, c1-(CASE WHEN uf=1 AND mq>0 THEN 0 ELSE MAX(0, -o0-fz) END))) fc FROM f),
+  m AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN NULL
       WHEN mq<0 THEN -bk-(CASE WHEN -mq=k1 THEN 0 WHEN o0+mq+k1<=0 THEN MAX(0, v0)+CAST(ROUND((-mq-k1-MAX(0, o0))*av) AS INTEGER) ELSE CAST(ROUND((-mq-k1)*av) AS INTEGER) END)
-      WHEN mq>0 AND uv IS NOT NULL AND (own<0 OR uf=0) THEN uv
+      WHEN mq>0 AND uv IS NOT NULL AND uf=0 THEN CAST(ROUND(uv*1.0*(mq-fc)/mq) AS INTEGER)
       WHEN mq>0 AND ref='' AND own<0 AND own+mq>=0 THEN CAST(ROUND((own+mq)*avg) AS INTEGER)-val
-      ELSE CAST(ROUND(mq*avg) AS INTEGER) END v FROM j),
-  /* gb, gv = own units given back and their value that the item o0, v0 now holds; covers = they came onto a shortage */
-  n AS MATERIALIZED (SELECT *, CASE WHEN re THEN g1 ELSE mq END gb, CASE WHEN re THEN w1 ELSE v END gv, ref<>'' AND o0<0 AND (CASE WHEN re THEN g1 ELSE mq END)>0 covers FROM m),
-  t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN re AND ea IS NOT NULL THEN val-es WHEN covers AND o0+gb>0 THEN CAST(ROUND((o0+gb)*(CASE WHEN gv>0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(o0+gb)/o0) AS INTEGER)
+      ELSE CAST(ROUND((mq-fc)*avg) AS INTEGER) END v FROM h),
+  /* s0 = the item o0 without its valueless shortage; gb, gv = own units given back and their value that it (s0, v0) now holds; covers = they came onto a shortage that has a cost */
+  n AS MATERIALIZED (SELECT *, o0+fz s0, c1-fc gb, CASE WHEN re THEN w1 ELSE v END gv, ref<>'' AND o0+fz<0 AND c1>fc covers FROM m),
+  t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN re AND ea IS NOT NULL THEN val-es WHEN covers AND s0+gb>0 THEN CAST(ROUND((s0+gb)*(CASE WHEN gv>0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(s0+gb)/s0) AS INTEGER)
       WHEN re AND g1>0 THEN v0+w1 WHEN re THEN v0+bk+v ELSE val+v END v1 FROM n),
-  z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN re AND ea IS NOT NULL THEN ea WHEN covers THEN CASE WHEN gv>0 AND o0+gb>0 THEN gv*1.0/gb ELSE av END
-      WHEN o0>=0 AND gb<>0 AND o0+gb>0 AND v1>0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(o0+gb) ELSE av END a1 FROM t) SELECT * FROM z)`;
+  z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN re AND ea IS NOT NULL THEN ea WHEN covers THEN CASE WHEN gv>0 AND s0+gb>0 THEN gv*1.0/gb ELSE av END
+      WHEN s0>=0 AND gb<>0 AND s0+gb>0 AND v1>0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(s0+gb) ELSE av END a1 FROM t) SELECT * FROM z)`;
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const unit = x.unit || { cu: 0, val: null }; const at = nowIso(), id = uuid(), cover = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60), who = trimToLength(by, 60), move = [item, delta, r, back, id, cover, unit.cu, unit.val, unit.free ? 1 : 0];
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, qty+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, v, ?, ?, NULL, u FROM ${STOCK_MOVE_SQL}`)

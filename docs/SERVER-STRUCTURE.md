@@ -11,12 +11,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `core/` | 17 | 116.6 KB |
 | `finance/` | 71 | 738.4 KB |
 | `history/` | 5 | 44.5 KB |
-| `inventory/` | 8 | 85.5 KB |
+| `inventory/` | 8 | 87.3 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.5 KB |
 | `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 141.3 KB |
-| `surgery/` | 18 | 193.9 KB |
+| `surgery/` | 18 | 194.1 KB |
 
 ## appointments
 
@@ -176,8 +176,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 35 | `inventory-base.js` | 2.8 KB | stock items: names and sizes, checking, finding or making an item, editing it |
-| 36 | `stock-moves-and-cost.js` | 19.6 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
-| 37 | `held-units-give-back.js` | 6.7 KB | the very units a patient or a loan still holds of a stock item, and their return to the store at the value the |
+| 36 | `stock-moves-and-cost.js` | 20.4 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
+| 37 | `held-units-give-back.js` | 7.7 KB | the very units a patient or a loan still holds of a stock item, and their return to the store at the value the |
 | 38 | `material-use-and-cost.js` | 7.0 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 39 | `stock-count.js` | 1.9 KB | the stock count «انبارگردانی»: many items counted at once |
 | 40 | `purchases-and-suppliers.js` | 13.1 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
@@ -301,7 +301,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 164 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 174 | `surgery-stop-balance.js` | 3.0 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 192 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 196 | `same-day-session-correction.js` | 26.9 KB | the surgery login corrects the last session on the day it was recorded |
+| 196 | `same-day-session-correction.js` | 27.1 KB | the surgery login corrects the last session on the day it was recorded |
 | 197 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
 | 198 | `manager-session-correction.js` | 13.8 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 199 | `session-counts.js` | 8.1 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
