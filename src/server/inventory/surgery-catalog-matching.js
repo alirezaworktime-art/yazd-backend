@@ -21,10 +21,18 @@ async function runInventoryCatalogOp(db, req, role) {
     outS.delete(it.id);
     if (!tg) { await db.batch([db.prepare('UPDATE inv_items SET k=?, b=?, sys=?, d=?, l=?, upd=?, act=1 WHERE id=?').bind(c.k, c.b, c.sys, c.d, c.l, at, it.id), mv(it.id, 0, Number(it.qty) || 0, 0, note), saveOut(), bumpInventoryVersion(db)]); return { ok: true, id: it.id }; }
     /* units the old item received without a price come over at the cost the reports hold them at (the cost table; without one the average of the listed item, as a receipt without a price does,
-       valued first in a row of their own); the old item keeps that cost for its unpriced rows, so what leaves it and what it received cancel in every report, whatever the cost table says later */
-    const q = Number(it.qty) || 0, cq = Number(it.cq) || 0, bare = it.avg == null && q - cq > 0, listed = bare ? getDefaultItemCost(await loadDefaultItemCosts(db), it) : 0, est = listed || (bare && tg.avg != null ? Number(tg.avg) : 0);
-    const v = bare ? Math.round((q - cq) * est) : Number(it.val) || 0, tq = (Number(tg.qty) || 0) + q, tcq = (Number(tg.cq) || 0) + cq, tv = (Number(tg.val) || 0) + v, own = tq - tcq;
-    const avg = own > 0 ? tv / own : (tg.avg != null ? tg.avg : it.avg), more = [];
+       or the listed item's cost in the table when it has no average either — valued first in a row of their own); the old item keeps that cost for its unpriced rows, so what leaves it and
+       what it received cancel in every report, whatever the cost table says later. When nothing gives them a cost they move as units without a price (rows without a value; consigned
+       units, which never have one, in a row of their own), and the listed item stays without an average. */
+    const FC = await loadDefaultItemCosts(db), q = Number(it.qty) || 0, cq = Number(it.cq) || 0, o = q - cq, lq = Number(tg.qty) || 0, L = lq - (Number(tg.cq) || 0), costT = getDefaultItemCost(FC, tg);
+    const bare = it.avg == null && o > 0, listed = bare ? getDefaultItemCost(FC, it) : 0, est = bare ? listed || Number(tg.avg) || costT : 0, none = bare && !est;
+    const v = bare ? Math.round(o * est) : Number(it.val) || 0, tq = lq + q, tcq = (Number(tg.cq) || 0) + cq, own = L + o, more = [], first = [];
+    /* units the listed item itself holds without a price get the value the reports hold them at (its cost in the table; without one the cost of the units that come over, in a row of their
+       own, as a priced receipt does), so they keep it when the item gets an average */
+    let la = tg.avg == null ? null : Number(tg.avg), lv = Number(tg.val) || 0;
+    if (la === null && L > 0 && (costT || v > 0)) { la = costT || v / o; lv = Math.round(L * la); if (!costT) first.push(mv(tg.id, 0, lq, lv, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')); }
+    const tv = lv + v, avg = own > 0 && !(none && la === null) ? tv / own : (la !== null ? la : it.avg);
+    const rows = (item, sign, after, nt) => none ? (cq ? [mv(item, sign * o, after - sign * cq, null, nt), mv(item, sign * cq, after, 0, nt)] : [mv(item, sign * q, after, null, nt)]) : [mv(item, sign * q, after, sign * v, nt)];
     /* consigned units keep their supplier and price; an item has one of each, so a merge that would change those of consigned units or of an open debt on the listed item (also one recorded without a price or supplier) is refused */
     if (cq > 0) { const a = await getConsignmentState(db, it.id), b = await getConsignmentState(db, tg.id);
       if ((Number(tg.cq) > 0 || b.owed > 0) && ((it.csup && it.csup !== tg.csup) || (a.price && a.price !== b.price))) return { ok: false, error: 'کالای امانی این دو قلم از دو تأمین‌کننده یا با دو قیمت است و یکی کردنشان بدهی امانی را عوض می‌کند. اول امانی قلم فهرست را تمام و تسویه کنید.' };
@@ -37,8 +45,8 @@ async function runInventoryCatalogOp(db, req, role) {
       if (!l.got) more.push(db.prepare('UPDATE inv_po_line SET item=? WHERE id=?').bind(tg.id, l.id));
       else more.push(db.prepare('UPDATE inv_po_line SET qty=? WHERE id=?').bind(l.got, l.id), db.prepare('INSERT INTO inv_po_line (id,po,item,qty,price) VALUES (?,?,?,?,?)').bind(uuid(), l.po, tg.id, l.qty - l.got, l.price)); }
     await db.batch([db.prepare('UPDATE inv_items SET qty=0, cq=0, val=0, avg=COALESCE(?, avg), act=0, upd=? WHERE id=?').bind(bare && est ? est : null, at, it.id),
-      ...(bare && est && !listed ? [mv(it.id, 0, q, v, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')] : []), mv(it.id, -q, 0, -v, note + ' (یکی شد)'),
-      db.prepare('UPDATE inv_items SET qty=?, cq=?, val=?, avg=?, upd=?, act=1 WHERE id=?').bind(tq, tcq, tv, avg == null ? null : avg, at, tg.id), mv(tg.id, q, tq, v, note), ...more, saveOut(), bumpInventoryVersion(db)]);
+      ...(bare && est && !listed ? [mv(it.id, 0, q, v, 'ارزش‌گذاری اولیه‌ی موجودی قبلی (بدون قیمت)')] : []), ...rows(it.id, -1, 0, note + ' (یکی شد)'),
+      db.prepare('UPDATE inv_items SET qty=?, cq=?, val=?, avg=?, upd=?, act=1 WHERE id=?').bind(tq, tcq, tv, avg == null ? null : avg, at, tg.id), ...first, ...rows(tg.id, 1, tq, note), ...more, saveOut(), bumpInventoryVersion(db)]);
     for (const p in PL) await refreshPurchaseOrderStatus(db, p); /* an excess of the listed item may cover the moved line */
     return { ok: true, id: tg.id, merged: 1 };
   }

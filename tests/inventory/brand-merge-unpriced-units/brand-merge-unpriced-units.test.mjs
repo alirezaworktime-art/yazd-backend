@@ -2,6 +2,8 @@
 // The units come over to the listed item at the cost the reports already hold them at (the cost table; without one, the average of the listed item),
 // so the stock, as-of and value reports say the same before and after the merge, nothing stays on the hidden old item when the stock is used up or
 // when the cost table changes, and the average of the listed item is not pulled down by units entered at zero.
+// The same holds when the listed item itself holds units without a price (they keep the value the reports hold them at; when nothing has a cost, all
+// stay units without a price).
 // Run: node scripts/run-test.mjs tests/inventory/brand-merge-unpriced-units/brand-merge-unpriced-units.test.mjs
 import { start, uuid } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -15,7 +17,7 @@ const recv = (b, d, n, price) => inv('invRecv', { r: { day: h.today(), lines: [{
 const totals = async ids => { const sum = r => r.rows.filter(x => ids.includes(x.item)).reduce((a, x) => a + (x.val || 0), 0); let close = 0, fine = true;
   for (const id of ids) { const v = await rep('value', { f: { item: id } }); close += v.total.close; fine = fine && v.ok; } return [sum(await rep('stock')), sum(await rep('asof')), close, fine] };
 try {
-  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5', '5'], l: ['8', '10'], h: [] }] } });
+  await h.must('manager', 'settings', { settings: { catalog: ['JD', 'JK', 'JN', 'JQ', 'JV'].map(b => ({ b, sys: '', g: 'ko', d: ['4', '4.5', '5'], l: ['8', '10'], h: [] })) } });
   // ---- the cost table has a cost for the old brand
   { await recv('JD', '4', 5, 10000000); await recv('JDold', '4', 3, ''); const lst = idOf('JD', '4'), old = idOf('JDold', '4');
     await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JDold', cost: 8000000 }] });
@@ -38,5 +40,33 @@ try {
   { await recv('JD', '5', 2, 10000000); await recv('JFold', '5', 2, 6000000); const lst = idOf('JD', '5'), old = idOf('JFold', '5');
     await inv('invCat', { op: 'map', item: old, b: 'JD', sys: '', d: '5', l: '8' }); const t1 = await totals([lst, old]);
     ok(J(item(lst)) === J([4, 8000000, 32000000, 1]) && J(item(old)) === J([0, 6000000, 0, 0]) && t1[0] === 32000000 && t1[1] === 32000000 && t1[2] === 32000000, '3.1 priced units: 20,000,000 + 12,000,000 = 32,000,000, average 8,000,000', [item(lst), item(old), t1]); }
+  // ---- the listed item itself was received without a price; the cost table has a cost for both brands
+  { await recv('JK', '4', 5, ''); await recv('JKold', '4', 3, ''); const lst = idOf('JK', '4'), old = idOf('JKold', '4');
+    await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JK', cost: 10000000 }, { k: 'fix:JKold', cost: 8000000 }] });
+    const t0 = await totals([lst, old]); ok(J(t0) === J([74000000, 74000000, 74000000, true]), '4.0 before: 5 at the cost table 10,000,000 and 3 at 8,000,000 = 74,000,000', t0);
+    await inv('invCat', { op: 'map', item: old, b: 'JK', sys: '', d: '4', l: '8' }); const t1 = await totals([lst, old]);
+    ok(J(item(lst)) === J([8, 9250000, 74000000, 1]) && J(t1) === J(t0), '4.1 the listed item keeps the value of its own units: 8 units, 74,000,000, the reports as before', [item(lst), t1]);
+    await inv('invMove', { type: 'out', item: lst, n: 1, sendId: uuid() }); const m = h.sql(`select val from inv_moves where item='${lst}' order by at desc, rowid desc limit 1`)[0];
+    ok(m.val === -9250000 && (await totals([lst, old]))[0] === 64750000, '4.2 one unit issued costs 9,250,000', [m, await totals([lst, old])]);
+    await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JK', cost: 12000000 }, { k: 'fix:JKold', cost: 15000000 }] }); const t3 = await totals([lst, old]);
+    ok(J(t3) === J([64750000, 64750000, 64750000, true]), '4.3 the cost table changed afterwards: the reports stay', t3); }
+  // ---- nothing has a cost: the units move as units without a price and the listed item stays without an average
+  { await recv('JN', '4', 5, ''); await recv('JNold', '4', 3, ''); const lst = idOf('JN', '4'), old = idOf('JNold', '4');
+    await inv('invCat', { op: 'map', item: old, b: 'JN', sys: '', d: '4', l: '8' }); const t1 = await totals([lst, old]);
+    ok(J(item(lst)) === J([8, null, 0, 1]) && J(item(old)) === J([0, null, 0, 0]) && J(t1) === J([0, 0, 0, true]), '5.1 8 units without a price, no average of zero', [item(lst), item(old), t1]);
+    await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JN', cost: 10000000 }, { k: 'fix:JNold', cost: 7000000 }] }); const t2 = await totals([lst, old]), a = (await rep('asof')).rows.filter(x => x.item === old);
+    ok(J(t2) === J([80000000, 80000000, 80000000, true]) && !a.some(x => x.val), '5.2 a cost typed afterwards values all 8 at the listed brand, nothing on the old item', [t2, a]);
+    await recv('JN', '4', 2, 10000000); ok(J(item(lst)) === J([10, 10000000, 100000000, 1]), '5.3 a receipt of 2 at 10,000,000: 10 units, 100,000,000', item(lst)); }
+  // ---- the listed item has no price and no cost in the table, the old item has a price: the listed units are valued at it in a row of their own
+  { await recv('JQ', '4', 5, ''); await recv('JQold', '4', 2, 6000000); const lst = idOf('JQ', '4'), old = idOf('JQold', '4');
+    await inv('invCat', { op: 'map', item: old, b: 'JQ', sys: '', d: '4', l: '8' }); const t1 = await totals([lst, old]), m = h.sql(`select delta, val, note from inv_moves where item='${lst}' order by at, rowid`).map(x => [x.delta, x.val]);
+    ok(J(item(lst)) === J([7, 6000000, 42000000, 1]) && J(m) === J([[5, null], [0, 30000000], [2, 12000000]]) && J(t1) === J([42000000, 42000000, 42000000, true]), '6.1 7 units at 6,000,000 = 42,000,000 in the item and in the three reports', [item(lst), m, t1]); }
+  // ---- nothing has a cost and the old item also holds consigned units: its own units move without a price, the consigned ones in a row of their own
+  { const A = (await inv('invSup', { s: { name: 'شرکت الف' } })).id; await recv('JV', '4', 1, ''); await recv('JVold', '4', 2, ''); const lst = idOf('JV', '4'), old = idOf('JVold', '4');
+    await inv('inv3', { op: 'cin', item: old, sup: A, n: 2, price: 9000000, sendId: uuid() }); await inv('invCat', { op: 'map', item: old, b: 'JV', sys: '', d: '4', l: '8' });
+    const i = h.sql(`select qty, cq, avg, coalesce(val,0) val from inv_items where id='${lst}'`)[0];
+    ok(J(i) === J({ qty: 5, cq: 2, avg: null, val: 0 }), '9.1 5 units, 2 of them consigned, no average', i);
+    await h.must('inventory', 'invFin', { op: 'costSave', rows: [{ k: 'fix:JV', cost: 10000000 }, { k: 'fix:JVold', cost: 7000000 }] }); const t2 = await totals([lst, old]);
+    ok(J(t2) === J([30000000, 30000000, 30000000, true]), '9.2 a cost typed afterwards values the 3 own units, nothing for the consigned ones or the old item', t2); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
