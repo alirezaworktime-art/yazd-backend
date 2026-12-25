@@ -48,7 +48,17 @@ async function countStatementExtra(db, o, d, net, paid) {
   if (b.hold || b.lost) return 0; const more = b.paid + b.wait - paid, site = b.total - net;
   return more - (site > 0 ? Math.min(site, Math.max(0, more)) : site);
 }
-const readPaperPaymentRows = async (db, id) => { await initPaymentHistory(db); /* pays.cday */ return (await db.prepare(`SELECT kind, amount, st, at, cday FROM pays WHERE plan=? AND st<>'del'`).bind(id).all()).results; };
+/* the payments of a paper file as its statement reads them. A cheque that bounced and whose dead row was voided afterwards is still the cheque that bounced,
+   with the day it bounced (payment history): voiding the row does not forgive what the bounce left owed. Any other voided row is gone */
+async function readPaperPaymentRows(db, id) {
+  await initPaymentHistory(db); /* pays.cday, pay_hist */
+  const rows = (await db.prepare(`SELECT id, kind, amount, st, at, cday FROM pays WHERE plan=? AND (st<>'del' OR kind='chq')`).bind(id).all()).results;
+  if (!rows.some(x => x.st === 'del')) return rows;
+  const H = (await db.prepare(`SELECT pid, act, at, old FROM pay_hist WHERE plan=? AND act IN ('del','bounce') ORDER BY at`).bind(id).all()).results;
+  return rows.map(x => { if (x.st !== 'del') return x;
+    const mine = H.filter(h => h.pid === x.id), v = mine.filter(h => h.act === 'del').pop(), b = mine.filter(h => h.act === 'bounce').pop();
+    return v && b && (parseJsonOr(v.old, {}) || {}).st === 'bounce' ? Object.assign({}, x, { st: 'bounce', cday: tehranDay(b.at) }) : null; }).filter(Boolean);
+}
 /* for the paper form: what «settled» / a remaining debt ticked or changed now would count as paid besides the form's own earlier payments (see syncPaperFileBalance) */
 async function readStatementMadeNow(db, id) {
   const o = await getRow(db, String(id || '')); if (!o) return 0; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return 0;
