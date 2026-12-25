@@ -48,7 +48,7 @@ async function taskDone(db, req) {
   if (req.undo) { const t0 = await db.prepare('SELECT plan FROM tasks WHERE id=?').bind(String(req.id || '')).first(); if (t0 && t0.plan) { const pq = await db.prepare('SELECT queue FROM plans WHERE id=?').bind(t0.plan).first(); if (pq && pq.queue === 'lost') return { ok: false, error: 'بیمار انصراف داده؛ از «برگرداندن انصراف» استفاده کنید' }; } }
   const r = await db.prepare(`UPDATE tasks SET done=?, doneAt=?, note=?, by=? WHERE id=?`).bind(req.undo ? 0 : 1, req.undo ? '' : nowIso(), trimToLength(req.note, 300), trimToLength(req.by, 60), String(req.id || '')).run();
   if (!r.meta.changes) return { ok: false, error: 'این مورد پیدا نشد.' };
-  const tk = await db.prepare('SELECT * FROM tasks WHERE id=?').bind(String(req.id || '')).first();
+  const tk = await db.prepare('SELECT * FROM tasks WHERE id=?').bind(String(req.id || '')).first(); let warn = '';
   if (req.undo) {
     if (rec && rec.u) { const u = rec.u, cur = new Map((await db.prepare('SELECT id, st, day FROM appts WHERE plan=?').bind(t1.plan).all()).results.map(x => [x.id, x]));
       for (const k of Object.keys(u.appts || {})) { const c = cur.get(k); if (!c || c.st !== (rec.ast || {})[k]) delete u.appts[k]; } /* changed again since: left as it is */
@@ -58,7 +58,8 @@ async function taskDone(db, req) {
       for (const k of Object.keys(u.labd || {})) if (!rec.ldt || cs.labd[k] !== rec.ldt[k]) delete u.labd[k];
       const ops = await buildUndoOps(db, u, req.by, rec.at);
       for (const k in rec.days || {}) { const c = cur.get(k); if (c && c.day === (rec.dnew || {})[k]) ops.push(db.prepare('UPDATE appts SET day=? WHERE id=?').bind(rec.days[k], k)); }
-      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); await rebuildInvoiceAfterUncoverUndo(db, t1.plan, ops, req.by); }
+      ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(UK)); await db.batch(ops); await rebuildInvoiceAfterUncoverUndo(db, t1.plan, ops, req.by);
+      if (u.unr && (u.unr.del || []).length) warn = await heldHealingShareWarning(db, t1.plan, u.unr.del[0].day); /* as an undo from the history does (undoPatientEvent) */ }
     else await db.prepare(`UPDATE appts SET st='set' WHERE task=? AND st='done'`).bind(tid).run(); /* closed before this record existed */
   } else if (req.how === 'no') await db.prepare(`UPDATE appts SET st='cancel' WHERE task=? AND st='set'`).bind(tid).run(); /* audit2 #16: the patient is not coming: the visit did not happen */
   else if (req.how === 'did') { /* audit2 #16: the visit happened today — an automatic visit of a later day is not left «done» in the future */
@@ -81,5 +82,5 @@ async function taskDone(db, req) {
   if (tk && tk.kind === 'recall' && !req.undo && !(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND kind='recall' AND done=0`).bind(tk.plan).first()))
     await taskIns(db, { id: tk.plan, name: tk.name, data: '{}' }, 'recall', addMonths(12, isDay(tk.due) && tk.due > addMonths(-1) ? tk.due : undefined), 'چکاپ سالانه', tk.phone).run(); /* audit2 #30: taskIns takes the plan's current mobile */
   await bumpQueueVersion(db).run();
-  return { ok: true };
+  return { ok: true, ...(warn ? { warn } : {}) };
 }
