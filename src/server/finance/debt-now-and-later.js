@@ -8,7 +8,7 @@ function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); if
   return !!((Array.isArray(pr.sess) && pr.sess.length) || pr.lastSess || past(pr.stage) || (Array.isArray(pr.log) && pr.log.some(x => x && past(x.k)))); }
 function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   if (!pt || !(Number(pt.S) > 0) /* no surgery part: only a prosthesis */ || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
-  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.max(differenceDueAfterRefund(o, b), Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got))); if (open > 0) return open;
+  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open;
   const r = S - got; return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
@@ -81,9 +81,6 @@ async function owedNowAndLater(db, o, b) {
   /* 70% or more agreed in cash: money received for the prosthesis part does not stand for the rest of the surgery part (its cheque that is not recorded); that rest stays named and
      is asked for at its own time */
   if (agreed !== null) { const a = Math.round(Math.min(rest - Math.min(rest, sr), surgeryPartOwedByPart(o, bg) - sr)), x = L.find(y => y.k === (o3 ? 'o3' : 'surg') && y.a > 0); if (a > 0) { sr += a; if (x) x.a += a; else L.push({ a, k: o3 ? 'o3' : 'surg', now: o3 ? 0 : 1, t: o3 ? O3L : O3 }); } }
-  /* a difference after money was given back is owed today: what the settlement list asks for is not left among the later amounts */
-  { let more = differenceDueAfterRefund(o, b) - L.reduce((s, x) => s + (x.now ? x.a : 0), 0); if (more > 0) { const from = L.filter(x => !x.now && x.a > 0), pros = Math.max(0, rest - Math.min(rest, sr)); let x = L.find(y => y.k === 'diff'); if (!x) L.push(x = { a: 0, k: 'diff', now: 1, t: DEBT_REASON_LABELS.diff });
-    for (const y of from) { const v = Math.min(more, y.a); y.a -= v; x.a += v; more -= v; } { const v = Math.round(Math.min(more, pros)); x.a += v; sr += v; } } }
   let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
   if (dn > 0 && dn <= 1e6 && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
   const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
@@ -95,7 +92,7 @@ async function loadPlansWithMoney(db, ids) {
   const R = {};
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
     const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans WHERE id IN (${q})`).bind(...part),
-      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
+      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st, at FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
     pl.results.forEach(o => { o._money = [{ results: [] }, { results: [] }]; o._visits = []; R[o.id] = o; }); vs.results.forEach(x => { if (R[x.plan]) R[x.plan]._visits.push(x); }); [pa, rf].forEach((x, k) => x.results.forEach(p => { if (R[p.plan]) R[p.plan]._money[k].results.push(p); })); }
   return R;
 }
