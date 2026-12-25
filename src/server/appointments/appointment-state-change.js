@@ -57,7 +57,7 @@ async function changeAppointmentStatus(db, req) {
     else if (!(await db.prepare(`SELECT id FROM tasks WHERE plan=? AND done=0 AND ((kind='reno' AND info=?) OR (kind=? AND due<=? AND kind IN ('suture','uncover','impr')))`).bind(a.plan, a.kind, a.kind, tehranDay()).first())) await taskIns(db, po, 'reno', tehranDay(), a.kind, a.phone).run();
   }
   if (a && a.plan && st !== 'done' && (PROSTHESIS_VISIT_KINDS.includes(a.kind) || a.kind === 'uncover')) await closeStoppedProsthesisTasks(db, a);
-  if (a && a.plan && st === 'done') await handleCompletedAppointment(db, Object.assign(a, { unc: req.unc }), id, doc);
+  if (a && a.plan && st === 'done') await handleCompletedAppointment(db, Object.assign(a, { unc: req.unc, uncNone: req.uncNone ? 1 : 0, uncOpt: closedTeethOptions(req) }), id, doc);
   await bumpQueueVersion(db).run();
   return { ok: true };
   })();
@@ -88,13 +88,14 @@ async function apptSet(db, req) {
   /* fix7e: a cancelled / missed surgery appointment of a patient who left (lost / undecided) is not set back by hand */
   if (req && req.st === 'set' && !req.sms) { const a = await db.prepare('SELECT plan, kind, st FROM appts WHERE id=?').bind(String(req.aid || '')).first();
     if (a && a.plan && a.st !== 'set' && NO_REVIVAL_SURGERY_KINDS.includes(a.kind)) { const o = await getRow(db, a.plan); if (o && ['lost', 'undecided'].includes(o.queue || '')) return { ok: false, error: o.queue === 'lost' ? 'بیمار انصراف داده است؛ اول انصراف را برگردانید یا او را دوباره به پزشک بفرستید.' : 'بیمار هنوز تصمیم نگرفته است؛ اول نتیجه‌ی مشاوره را ثبت کنید.' }; } }
+  { const e = await closedTeethGuard(db, req); if (e) return e; }
   /* a done «remove the implant» visit sets the re-implant date; a done uncovering records which abutments were uncovered */
   /* a done uncovering set back to «تعیین‌شده» is an undo: the recorded change is put back as a whole (the uncovered teeth, their share, the next step) */
   if (req && req.st === 'set' && req.aid && !req.sms) { const a = await db.prepare("SELECT plan FROM appts WHERE id=? AND kind='uncover' AND st='done'").bind(String(req.aid)).first();
     const e = a && a.plan ? await getNewestPatientEvent(db, a.plan) : null, u = e ? parseJsonOr(((await db.prepare("SELECT undo FROM events WHERE id=? AND kind='apptSet'").bind(e.id).first()) || {}).undo, null) : null;
     if (u && u.appts && u.appts[String(req.aid)] === 'set') { const x = await undoPatientEvent(db, { eid: e.id, by: req.by }); if (x && x.ok) return x; } }
-  const r = await changeAppointmentStatusWithUndo(db, req, async () => { if (req.st === 'done' && req.aid) try { const a = await db.prepare('SELECT plan, kind, doc, task FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.kind === 'rmv' && a.plan) { const o2 = await getRow(db, a.plan), pr2 = o2 ? parseJsonOr(o2.pros, null) : null; if (pr2 && pr2.stage !== 'fail' && findFailureAwaitingRemoval(pr2, [])) await bookReimplantAfterRemoval(db, o2, pr2, { teeth: await loadRemovalVisitTeeth(db, a.task), by: a.doc || req.doc, note: 'نوبت برداشتن ایمپلنت انجام شد' }); else await postponeReimplantTask(db, a.plan); } if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc)) await recordUncoveredTeeth(db, a.plan, req.unc, a.doc || req.doc);
-    if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc) && req.unc.length) await uncoverRest(db, String(req.aid), req.unc.map(String));
+  const r = await changeAppointmentStatusWithUndo(db, req, async () => { if (req.st === 'done' && req.aid) try { const a = await db.prepare('SELECT plan, kind, doc, task FROM appts WHERE id=?').bind(String(req.aid)).first(); if (a && a.kind === 'rmv' && a.plan) { const o2 = await getRow(db, a.plan), pr2 = o2 ? parseJsonOr(o2.pros, null) : null; if (pr2 && pr2.stage !== 'fail' && findFailureAwaitingRemoval(pr2, [])) await bookReimplantAfterRemoval(db, o2, pr2, { teeth: await loadRemovalVisitTeeth(db, a.task), by: a.doc || req.doc, note: 'نوبت برداشتن ایمپلنت انجام شد' }); else await postponeReimplantTask(db, a.plan); } if (a && a.kind === 'uncover' && a.plan && Array.isArray(req.unc)) await recordUncoveredTeeth(db, a.plan, req.unc, a.doc || req.doc, closedTeethOptions(req));
+    if (a && a.kind === 'uncover' && a.plan && ((Array.isArray(req.unc) && req.unc.length) || req.uncNone)) await uncoverRest(db, a.task, req.uncNone ? [] : req.unc.map(String), closedTeethOptions(req).failing);
     if (a && a.plan && ['suture', 'uncover', 'impr'].includes(a.kind)) await closeFinishedTasks(db, a.plan); /* inside the undo's snapshot */ } catch (e) { console.error('p5 appt', e && e.message); } });
   /* fix7b: an appointment set back to «set» reopens its follow-up task; another open task of the same kind is merged, not doubled */
   try { if (r && r.ok !== false && req && req.st === 'set' && req.aid) { const a = await db.prepare('SELECT plan, task FROM appts WHERE id=?').bind(String(req.aid)).first();

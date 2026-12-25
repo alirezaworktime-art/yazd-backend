@@ -44,7 +44,7 @@ async function holdImpressionAfterUncover(db, o, a, aid, by) {
   /* audit2 review: a new hold is asked about again («ask» dropped); «unc» marks a hold made only by this uncovering, checked by releaseImpressionHold / surgStop */
   const { ask, ...k0 } = k, nu = !k.due || !!k.unc;
   await db.batch([kvSet(db, 'm53impr:' + o.id, JSON.stringify(Object.assign({}, k0, { due: k.due && k.due > due ? k.due : due, info: mergeToothLists(k.info, T.join(',')), uday: k.uday || td }, nu ? { unc: 1 } : {}))), bumpQueueVersion(db)]);
-  if (T.length) await recordUncoveredTeeth(db, o.id, T, by); /* recordUncoveredTeeth skips teeth already recorded today (the caller records them too) */
+  if (T.length) await recordUncoveredTeeth(db, o.id, T, by, a.uncOpt); /* recordUncoveredTeeth skips teeth already recorded today (the caller records them too) */
 }
 /* audit2 review: an uncovering is still on record — a done uncovering visit, or uncovered teeth in the prosthesis record */
 async function hasRecordedUncover(db, o) {

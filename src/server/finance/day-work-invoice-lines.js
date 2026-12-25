@@ -15,7 +15,8 @@ async function suggestInvoiceLines(db, req) {
 async function suggestDayWorkLines(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const day = isDay(req.day) ? req.day : tehranDay(), s = await readSettings(db), d = parseJsonOr(o.data, {}), h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {}, pr = parseJsonOr(o.pros, null);
-  if (hasReimplantOnDay(sg, day)) await reimplantHalfServices(db); /* re-implant: the half-tariff services and shares, before the catalog is read */
+  const URC = await loadUncoverShareRecords(db, o.id, day), LIV = listImplantLives(sg), uncLife = r => LIV.find(z => z.k === r.tooth && z.life === r.life); /* the healings closed on this day */
+  if (hasReimplantOnDay(sg, day) || URC.some(r => { const x = uncLife(r); return x && reimplantTeeth(x.ses).includes(r.tooth); })) await reimplantHalfServices(db); /* re-implant: the half-tariff services and shares, before the catalog is read */
   const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
   const byName = n => sv.results.find(x => normalizeName(x.name) === normalizeName(n)), payee = n => { const k = normalizeName(n); return k ? pe.results.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
   /* audit2 money W3: on a day >= m1from a work of one session (or log row) is never merged with the same service of another — each keeps its own line and key */
@@ -79,13 +80,13 @@ async function suggestDayWorkLines(db, req) {
   /* td4 #8: the doctor who uncovered gets his uncovery share on that day; the patient paid the uncovery with the surgery (clinic income), so this line
      has no amount. Only teeth of the visit sessions (a paper file's uncovery is in its own lines). td4 review: read ONLY from the uncovery-share record
      of this day (one per base and life, surgery/uncovery-share-records.js) */
-  { const G = new Map(), R = await loadUncoverShareRecords(db, o.id, day), L = listImplantLives(sg);
-    for (const r of R.sort((a, b) => a.tooth < b.tooth ? -1 : a.tooth > b.tooth ? 1 : 0)) { const x = L.find(z => z.k === r.tooth && z.life === r.life); if (!x) continue;
-      const rh = reimplantTeeth(x.ses).includes(r.tooth) ? 1 : 0, by = String(r.by || ''), g = rh + '|' + by; /* a re-implanted base: the half service's share (td3 #15) */
-      if (!G.has(g)) G.set(g, { by, rh, K: [] }); G.get(g).K.push(r.tooth); }
-    G.forEach(({ by, rh, K }) => { const nm = rh && byName(getReimplantServiceName('آنکاوری')) ? getReimplantServiceName('آنکاوری') : 'آنکاوری', xu = byName(nm); if (!xu && !M1D) return; const w = payee(by) || surgeon0;
+  { const G = new Map();
+    for (const r of URC.sort((a, b) => a.tooth < b.tooth ? -1 : a.tooth > b.tooth ? 1 : 0)) { const x = uncLife(r); if (!x) continue;
+      const rh = reimplantTeeth(x.ses).includes(r.tooth) ? 1 : 0, by = String(r.by || ''), sv0 = String(r.svc || 'آنکاوری') /* the share-table row the base is paid by */, g = rh + '|' + sv0 + '|' + by; /* a re-implanted base: the half service's share (td3 #15) */
+      if (!G.has(g)) G.set(g, { by, rh, sv0, K: [] }); G.get(g).K.push(r.tooth); }
+    G.forEach(({ by, rh, sv0, K }) => { const nm = rh && byName(getReimplantServiceName(sv0)) ? getReimplantServiceName(sv0) : sv0, uncov = sv0 === 'آنکاوری', xu = byName(nm); if (!xu && !M1D) return; const w = payee(by) || surgeon0;
       out.push(Object.assign({ svc: xu ? xu.id : '', name: xu ? xu.name : nm, qty: K.length, payee: w ? w.id : '', price: 0, amtFix: 0, shOnly: 1,
-        why: 'سهم آنکاوری دندان ' + K.join('، ') + (rh ? ' · کاشت مجدد' : '') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + hashText(day + '|' + normalizeName(by) + (rh ? '|rh' : '')), wkp: wkP(by) }, M1D ? { wkc: normalizeName(nm) } : {})); }); }
+        why: (uncov ? 'سهم آنکاوری دندان ' : sv0 + ' دندان ') + K.join('، ') + (rh ? ' · کاشت مجدد' : '') + ' (هزینه با جراحی گرفته شده)', wkb: 'U' + hashText(day + '|' + normalizeName(by) + (rh ? '|rh' : '') + (uncov ? '' : '|' + normalizeName(sv0))), wkp: wkP(by) }, M1D ? { wkc: normalizeName(nm) } : {})); }); }
   /* audit2 #3 (raw 28): a pros.log row only says which stage the patient is in (an uncovery appointment done → «impr», prosSet, m61 «مرحله‌ی بعد», undo …);
      it is billed only on a day with a real prosthesis session (pr.sess, not «سایر»). A typed session (pk4) is billed by its own lines ,
      an older session without a type keeps the lines it had; a day with no session bills no prosthesis work. */

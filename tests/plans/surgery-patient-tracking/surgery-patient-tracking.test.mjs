@@ -81,17 +81,17 @@ try {
     const U = open(id, 'uncover'); ok(U.length === 2, '#22 two uncover tasks after two sessions', U);
     await h.travel(47);
     const u1 = open(id, 'uncover').find(t => t.info === 'LR6'), a1 = h.appts(id).find(a => a.task === u1.id);
-    const r = await h.call('staff', 'apptSet', { aid: a1.id, st: 'done', doc: 'دکتر' });
+    const r = await h.call('staff', 'apptSet', { aid: a1.id, st: 'done', doc: 'دکتر', unc: ['LR6'] });
     const u2 = h.tasks(id).find(t => t.kind === 'uncover' && t.info === 'UR6'), a2 = h.appts(id).find(a => a.task === u2.id);
     ok(r.ok && !u2.done && a2.st === 'set', '#22 the later session\'s UR6 uncover task and visit stay', [r, u2, a2]);
     ok(h.tasks(id).find(t => t.id === u1.id).done === 1 && pros(id).stage === 'impr', '#22 LR6 uncover done, prosthesis at impression', [pros(id) && pros(id).stage]);
     await h.travel(45); const a2b = h.appts(id).find(a => a.task === u2.id);
-    const r2 = await h.call('staff', 'apptSet', { aid: a2b.id, st: 'done', doc: 'دکتر' });
+    const r2 = await h.call('staff', 'apptSet', { aid: a2b.id, st: 'done', doc: 'دکتر', unc: ['UR6'] });
     ok(r2.ok && h.tasks(id).find(t => t.id === u2.id).done === 1, '#22 UR6 uncover closes with its own visit', h.tasks(id).find(t => t.id === u2.id));
   });
   await blk(async () => { // unchanged: one session, uncover done → its uncover task closes, the stage moves
     const n = 'آزمایشی یک جلسه', id = await mk(n); await surg(id, n, { finish: true, unc: 3, ht: 'cover' }); await h.travel(92);
-    const a = h.appts(id).find(x => x.kind === 'uncover' && x.st === 'set'); const r = await h.call('staff', 'apptSet', { aid: a.id, st: 'done', doc: 'دکتر' });
+    const a = h.appts(id).find(x => x.kind === 'uncover' && x.st === 'set'); const r = await h.call('staff', 'apptSet', { aid: a.id, st: 'done', doc: 'دکتر', unc: ['LR6', 'UR6'] });
     ok(r.ok && !open(id, 'uncover').length && pros(id).stage === 'impr' && open(id, 'impr').length === 1, '#22 one session: unchanged', [open(id), pros(id).stage]);
   });
   /* ================= #23 ================= */
@@ -183,7 +183,7 @@ try {
   await blk(async () => { const n = 'آزمایشی آنکاوری ناتمام', id = await mk(n);
     await surg(id, n, { finish: false, unc: 3, ht: 'cover' }); await h.travel(95);
     const uc = h.appts(id).find(x => x.kind === 'uncover' && x.st === 'set'), td = h.today();
-    const r1 = await h.call('staff', 'apptSet', { aid: uc.id, st: 'done', doc: 'دکتر' }), k = kv('m53impr:' + id);
+    const r1 = await h.call('staff', 'apptSet', { aid: uc.id, st: 'done', doc: 'دکتر', unc: ['LR6', 'UR6'] }), k = kv('m53impr:' + id);
     ok(r1.ok && k && k.uday === td && k.due >= addD(td, 14) && /LR6/.test(k.info) && /UR6/.test(k.info), '#35 uncovering while the surgery is open: impression held with the teeth', k);
     const r = await stop(id), p = pros(id), im = open(id, 'impr');
     ok(r.ok && p && p.stage === 'impr', '#35 stop after the uncovering: prosthesis at impression', p);
@@ -203,7 +203,7 @@ try {
     await h.travel(45); await h.must('staff', 'toSurgery', { id });
     await surg(id, n, { finish: true, unc: 3, imp: { UR6: IMP('cover', 'new') } });
     await h.travel(47); const u1 = open(id, 'uncover').find(t => t.info === 'LR6'), a1 = h.appts(id).find(a => a.task === u1.id);
-    await h.must('staff', 'apptSet', { aid: a1.id, st: 'done', doc: 'دکتر' });
+    await h.must('staff', 'apptSet', { aid: a1.id, st: 'done', doc: 'دکتر', unc: ['LR6'] });
     await h.travel(50); const u2 = h.tasks(id).find(t => t.kind === 'uncover' && t.info === 'UR6');
     ok(u2 && !u2.done && u2.due < h.today(), '#22 review: UR6 uncover task overdue and open', u2);
     const r = await h.call('surgery', 'prosSess', { id, work: 'impr', ty: 'impr', pt: { LR6: 'a' }, by: 'دکتر', sendId: uuid() });
@@ -275,7 +275,7 @@ try {
   await blk(async () => { // #35 review: the stop's impression line is dated on the uncovering day, not a line of the stop day's bill
     const n = 'آزمایشی آنکاوری قبض', id = await mk(n);
     await surg(id, n, { finish: false, unc: 3, ht: 'cover' }); await h.travel(95);
-    const uc = h.appts(id).find(x => x.kind === 'uncover' && x.st === 'set'), ud = uc.day <= h.today() ? uc.day : h.today(); await h.must('staff', 'apptSet', { aid: uc.id, st: 'done', doc: 'دکتر' });
+    const uc = h.appts(id).find(x => x.kind === 'uncover' && x.st === 'set'), ud = uc.day <= h.today() ? uc.day : h.today(); await h.must('staff', 'apptSet', { aid: uc.id, st: 'done', doc: 'دکتر', unc: ['LR6', 'UR6'] });
     await h.travel(5); const r = await stop(id), p = pros(id), li = (p.log || []).find(l => l.k === 'impr');
     ok(r.ok && p.stage === 'impr' && li && tehranOf(li.at) === ud, '#35 review: impression stage line on the uncovering day', li);
     const fs = await h.call('accountant', 'finSuggest', { id, day: h.today() });
