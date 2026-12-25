@@ -37,19 +37,19 @@ const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind]
 /* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
 /* a move of the stock other than a receipt. Unit cost = moving average at that moment; only the clinic's own units (delta + cu) have a value.
-   cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
-   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again.
+   cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) names its units
+   (x.unit, from held-units-give-back.js): the supplier's among them are a negative cu, so the debt to the supplier and the clinic's own value are right again.
    Value of the move (mq = its own units):
    - an issue that leaves stock: units × average;
    - an issue that empties the item or goes below zero: the value still on the item, and the average for every unit the stock did not have. A shortage is
      so carried below zero at its cost, the use has its cost at once, and the receipt that covers the shortage brings the value back;
-   - units a ref gives back: the value they left with (the share of what that ref still holds; a loan also when a brand merge moved it to the listed item meanwhile), not today's average;
-   - units the same ref takes again before anything else moved the item (a session saved again, a restored file) undo the give-back: they cost what they came back with, the supplier's
+   - units a ref gives back: the value those very units left with, not today's average and not a share of all the ref holds;
+   - units the same ref takes again before anything else moved the item (a session saved again, a restored file) undo the give-back: the last one given back is taken first, at what it came back with, the supplier's
      units among them are the supplier's again, and the item is as if only the units that stayed had come back (value, average and the settlement of a shortage below). Once another row of
      the item is written (a receipt, another patient, a count) what came back is part of the average, and a later use of that ref costs the average;
    - a count that finds stock where the books had a shortage: the units on the shelf × average, as a receipt does;
    - anything else that comes in: units × average.
-   A use recorded below zero before this rule has no value (hz): given back while the item is still short it returns that, after a receipt settled the
+   A use recorded below zero before this rule has no value (x.unit.free): given back while the item is still short it returns that, after a receipt settled the
    shortage the average. When the value of a move is not its units × average and stock is left, the average follows the value, as with a receipt.
    Units a ref gives back onto a shortage cover it, as a receipt does: the short units were consumed at the value of the units that came back, so a row
    of its own (RETURN_COVER_NOTE) holds the difference to what the books carried the shortage at. What is left on the shelf
@@ -57,40 +57,40 @@ const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan
 const RETURN_COVER_NOTE = 'تسویه‌ی کسری قبلی با ارزش واحدهای برگشتی';
 /* one row about the move, read from the item as it is before it: u (consigned units), mq (own units), v (value of the move), v1 and a1 (value and average of the item after it).
    It stands after FROM, so the statement still starts as «INSERT … SELECT» and gets the recorder's stamp (auth/record-author-stamp.js, which also skips a statement of more than one select joined).
-   w = the item's rows; l = rows of the loan on the item it was merged from; h = what the ref still holds; p = where the last give-back of this ref begins, when no other row of the item followed; b = the rows since then: bn own units, bc consigned units, bv value, cv shortage settled by it, a0 the average before it */
-const STOCK_MOVE_SQL = `(WITH x(item,delta,ref,back,id,cover) AS (SELECT ?,CAST(? AS INTEGER),?,?,?,?),
+   uc, uv, uf = the units a ref gives back: how many are the supplier's, the value of our own (null = not known), and whether they left without a value; w = the item's rows; p = where the last give-back of this ref begins, when no other row of the item followed; b = the rows since then: bn own units, bc consigned units, bv value, cv shortage settled by it, a0 the average before it */
+const STOCK_MOVE_SQL = `(WITH x(item,delta,ref,back,id,cover,uc,uv,uf) AS (SELECT ?,CAST(? AS INTEGER),?,?,?,?,CAST(? AS INTEGER),CAST(? AS INTEGER),CAST(? AS INTEGER)),
   w AS MATERIALIZED (SELECT r.delta d, r.delta+COALESCE(r.cu,0) g, COALESCE(r.cu,0) cu, r.val, r.cost, r.at||printf('%012d',r.rowid) o, COALESCE(r.ref,'')=x.ref mine, (r.type='adj' AND r.note='${RETURN_COVER_NOTE}') cov
     FROM x, inv_moves r WHERE x.ref<>'' AND r.item=x.item AND r.id<>x.id AND r.id<>x.cover),
-  l AS MATERIALIZED (SELECT r.delta+COALESCE(r.cu,0) g, r.val FROM x, inv_moves r WHERE x.ref LIKE 'loan:%' AND r.ref=x.ref AND r.item<>x.item),
-  h AS MATERIALIZED (SELECT COALESCE(-SUM(g),0)-(SELECT COALESCE(SUM(g),0) FROM l) hn, COALESCE(-SUM(COALESCE(val,0)),0)-(SELECT COALESCE(SUM(val),0) FROM l) hv, COALESCE(SUM(val IS NULL AND g<>0),0)+(SELECT COALESCE(SUM(val IS NULL AND g<>0),0) FROM l) hx,
-      COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(cu),0) hc FROM w WHERE mine),
   p AS MATERIALIZED (SELECT MIN(o) o FROM w WHERE mine AND d>0 AND o>MAX(COALESCE((SELECT MAX(o) FROM w WHERE mine AND d<0 AND o<(SELECT MAX(o) FROM w WHERE mine AND d>0)),''), COALESCE((SELECT MAX(o) FROM w WHERE NOT mine AND NOT cov),''))),
   b AS MATERIALIZED (SELECT MAX(0,COALESCE(SUM(CASE WHEN mine THEN g END),0)) bn, MAX(0,COALESCE(-SUM(cu),0)) bc, COALESCE(SUM(CASE WHEN mine THEN val END),0) bv, COALESCE(SUM(CASE WHEN mine THEN 0 ELSE val END),0) cv,
     (SELECT cost FROM w, p WHERE w.o=p.o) a0, COALESCE(-SUM(CASE WHEN mine AND d<0 THEN d END),0) bt FROM w, p WHERE w.o>=p.o),
-  /* the units given back last are taken again first (bt of them already were): uc = how many of those this move takes are the supplier's */
-  g AS MATERIALIZED (SELECT -cu c, SUM(d) OVER (ORDER BY w.o DESC)-d lo FROM w, p WHERE w.o>=p.o AND mine AND d>0),
-  y AS MATERIALIZED (SELECT COALESCE(SUM(MAX(0, MIN(lo+c, bt-x.delta)-MAX(lo, bt))),0) uc FROM x, b, g),
-  i AS MATERIALIZED (SELECT inv_items.id, COALESCE(qty,0) qty, COALESCE(cq,0) cq, COALESCE(qty,0)-COALESCE(cq,0) own, avg, COALESCE(val,0) val, x.delta, x.ref, h.*, b.*,
-      CASE WHEN x.delta>=0 THEN -MIN(x.delta, MAX(0, hc)) WHEN bn+bc>0 THEN MIN(COALESCE(cq,0), MIN(uc, bc)+MAX(0, MIN(-x.delta-bn-bc, COALESCE(cq,0)-bc)))
+  /* the units given back last are taken again first (bt of them already were), in a row the supplier's before our own: ac = how many of those this move takes are the supplier's, av0 = what our own among them came back with */
+  g AS MATERIALIZED (SELECT -cu c, d n, val, cost, w.o, SUM(d) OVER (ORDER BY w.o DESC)-d lo FROM w, p WHERE w.o>=p.o AND mine AND d>0),
+  y AS MATERIALIZED (SELECT COALESCE(SUM(MAX(0, MIN(lo+c, bt-x.delta)-MAX(lo, bt))),0) ac, COALESCE(SUM(CASE WHEN MIN(lo+n, bt-x.delta)>MAX(lo+c, bt)
+      THEN CAST(ROUND(val*1.0*(MIN(lo+n, bt-x.delta)-lo-c)/(n-c)) AS INTEGER)-CAST(ROUND(val*1.0*(MAX(lo+c, bt)-lo-c)/(n-c)) AS INTEGER) END),0) av0 FROM x, b, g),
+  /* when whole rows are taken again the item is as it was before the first of them: ea = the average then, es = what the rows since then hold, with the shortages they settled */
+  e AS MATERIALIZED (SELECT g.cost ea, (SELECT COALESCE(SUM(w.val),0) FROM w WHERE w.o>=g.o) es FROM x, b, g WHERE g.lo+g.n=b.bt-x.delta),
+  i AS MATERIALIZED (SELECT inv_items.id, COALESCE(qty,0) qty, COALESCE(cq,0) cq, COALESCE(qty,0)-COALESCE(cq,0) own, avg, COALESCE(val,0) val, x.delta, x.ref, uv, uf, av0, ea, es, b.*,
+      CASE WHEN x.delta>=0 THEN -MIN(x.delta, uc) WHEN bn+bc>0 THEN MIN(COALESCE(cq,0), MIN(ac, bc)+MAX(0, MIN(-x.delta-bn-bc, COALESCE(cq,0)-bc)))
         ELSE MIN(COALESCE(cq,0), MAX(0, -x.delta-(CASE WHEN x.back<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=x.item AND c.consign=1 AND c.sup=x.back) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END))) END u
-    FROM x, h, b, y, inv_items WHERE inv_items.id=x.item),
+    FROM x, b, y, inv_items LEFT JOIN e WHERE inv_items.id=x.item),
   /* o0, v0, av = the item an issue is taken from: without the units it takes again (k of the bn given back, worth bk; w1 stays) */
   j AS MATERIALIZED (SELECT *, again AND avg IS NOT NULL re, CASE WHEN again THEN own-bn ELSE own END o0, CASE WHEN again THEN val-bv-cv ELSE val END v0, CASE WHEN again THEN a0 ELSE avg END av,
-      CASE WHEN again THEN k ELSE 0 END k1, CASE WHEN NOT again THEN 0 WHEN k=bn THEN bv ELSE bv*k/bn END bk /* whole tomans: the odd one stays with what was given back first */
+      CASE WHEN again THEN k ELSE 0 END k1, CASE WHEN NOT again THEN 0 WHEN k=bn THEN bv ELSE av0 END bk
     FROM (SELECT *, delta+u mq, MIN(-delta-u, bn) k, delta+u<0 AND bn>0 AND a0 IS NOT NULL again FROM i)),
   m AS MATERIALIZED (SELECT *, bn-k1 g1, bv-bk w1, CASE WHEN avg IS NULL THEN NULL
       WHEN mq<0 THEN -bk-(CASE WHEN -mq=k1 THEN 0 WHEN o0+mq+k1<=0 THEN MAX(0, v0)+CAST(ROUND((-mq-k1-MAX(0, o0))*av) AS INTEGER) ELSE CAST(ROUND((-mq-k1)*av) AS INTEGER) END)
-      WHEN mq>0 AND hn>0 AND hx=0 AND (own<0 OR hz=0) THEN CASE WHEN mq<=hn THEN CAST(ROUND(hv*1.0*mq/hn) AS INTEGER) ELSE hv+CAST(ROUND((mq-hn)*avg) AS INTEGER) END
+      WHEN mq>0 AND uv IS NOT NULL AND (own<0 OR uf=0) THEN uv
       WHEN mq>0 AND ref='' AND own<0 AND own+mq>=0 THEN CAST(ROUND((own+mq)*avg) AS INTEGER)-val
       ELSE CAST(ROUND(mq*avg) AS INTEGER) END v FROM j),
   /* gb, gv = own units given back and their value that the item o0, v0 now holds; covers = they came onto a shortage */
   n AS MATERIALIZED (SELECT *, CASE WHEN re THEN g1 ELSE mq END gb, CASE WHEN re THEN w1 ELSE v END gv, ref<>'' AND o0<0 AND (CASE WHEN re THEN g1 ELSE mq END)>0 covers FROM m),
-  t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN covers AND o0+gb>0 THEN CAST(ROUND((o0+gb)*(CASE WHEN gv>0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(o0+gb)/o0) AS INTEGER)
+  t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN re AND ea IS NOT NULL THEN val-es WHEN covers AND o0+gb>0 THEN CAST(ROUND((o0+gb)*(CASE WHEN gv>0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(o0+gb)/o0) AS INTEGER)
       WHEN re AND g1>0 THEN v0+w1 WHEN re THEN v0+bk+v ELSE val+v END v1 FROM n),
-  z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN covers THEN CASE WHEN gv>0 AND o0+gb>0 THEN gv*1.0/gb ELSE av END
+  z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN re AND ea IS NOT NULL THEN ea WHEN covers THEN CASE WHEN gv>0 AND o0+gb>0 THEN gv*1.0/gb ELSE av END
       WHEN o0>=0 AND gb<>0 AND o0+gb>0 AND v1>0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(o0+gb) ELSE av END a1 FROM t) SELECT * FROM z)`;
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
-  x = x || {}; const at = nowIso(), id = uuid(), cover = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60), who = trimToLength(by, 60), move = [item, delta, r, back, id, cover];
+  x = x || {}; const unit = x.unit || { cu: 0, val: null }; const at = nowIso(), id = uuid(), cover = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60), who = trimToLength(by, 60), move = [item, delta, r, back, id, cover, unit.cu, unit.val, unit.free ? 1 : 0];
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, qty+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, v, ?, ?, NULL, u FROM ${STOCK_MOVE_SQL}`)
     .bind(id, delta, delta, type, at, who, trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, day, x.cid || null, ...move),
     db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,cost,val,day) SELECT ?, id, 0, qty+?, 'adj', ?, ?, ?, '', '', a1, v1-val-v, ? FROM ${STOCK_MOVE_SQL} WHERE v1-val-v<>0`).bind(cover, delta, at, who, RETURN_COVER_NOTE, day, ...move),
