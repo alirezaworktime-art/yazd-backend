@@ -17,6 +17,7 @@ async function storeSurgerySession(db, req) {
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   const sg = parseJsonOr(o.surg, null) || { sessions: [] };
   sg.sessions = sg.sessions || [];
+  keepDiscountByPartMark(ses, sg.sessions); /* the page's mark of the count its amount was worked out with (ses.gdp) is recorded only on a file that is all on that count */
   if (sg.sessions.length >= 40) return { ok: false, error: 'تعداد جلسه‌های این بیمار بیش از حد است.' };
   /* td1 (owner, 2026-12-14): a session identical to the last one of the same day (same implant teeth and the same work in every section) is probably
      recorded twice: it needs a yes (dupOk). A later session with other work is never asked. */
@@ -24,7 +25,7 @@ async function storeSurgerySession(db, req) {
     const fp = x => { const S = (x && x.s && typeof x.s === 'object') ? x.s : {}, w = Object.keys(S).sort().map(id => { const y = S[id] || {}; const u = on(y.sel).concat(on(y.isel)).sort(); const jc = y.jc && typeof y.jc === 'object' ? Object.values(y.jc).filter(Boolean).join('') : ''; return u.length || jc ? id + ':' + u.join(',') + (jc ? '/' + jc : '') : ''; }).filter(Boolean);
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: DUPLICATE_SESSION_ERROR }; }
-  sg.sessions.push(keepDiscountByPartMark(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ci: 1 }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {}), sg.sessions)); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules); the page's mark of its count (ses.gdp) only on a file that is all on that count */
+  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ci: 1 }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
   const cdBack = unfitSurgeryDiscount(sg);
   const amt = v => { const n = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = trimToLength(req.brand, 4);
