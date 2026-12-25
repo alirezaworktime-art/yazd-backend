@@ -46,10 +46,11 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { if (ex.fac && force) { const gap = await describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed, force === 'keep'); if (gap) warn.push(gap); } first = first || ex.id; continue; }
     const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
     const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
-    /* owner, 2026-12-24: moved to an account that has no price for this work — the row keeps its amount (lines, discount, tax), with a warning; also at every later change of the
+    /* owner, 2026-12-24: moved to an account that has no price for this work — the row keeps its amount (lines, discount, tax), with a warning, also when it is moved by pricing it
+       again from the list (a row returned from an issued invoice of the first account); also at every later change of the
        order while the account has no price for it. The note goes when there is a price */
     const priced = pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0), old0 = String((ex && ex.note) || ''), kept = old0.includes(KEPT_LAB_AMOUNT_NOTE), note = priced ? old0.split(' — ').filter(t => t !== KEPT_LAB_AMOUNT_NOTE).join(' — ') : old0;
-    if (ex && !priced && (kept || (force !== true && ex.acct !== acct))) {
+    if (ex && !priced && (kept || ex.acct !== acct)) {
       ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? old0 : (old0 ? old0 + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, ex.id)); first = first || ex.id;
       warn.push('«' + ((A.find(x => x.id === acct) || {}).name || '') + '» برای ' + (p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); continue; }
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
@@ -67,6 +68,8 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
       if (typed !== null) warn.push(keep ? 'مبلغ این کار دستی نوشته شده بود و عوض نشد؛ اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.' : 'مبلغ دستی قبلی این کار (' + formatPersianNumber(typed) + ') کنار رفت و از لیست قیمت حساب شد.');
     }
     const sum = keep && typed !== null ? typed : pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = dpct ? Math.round(sum * dpct / 100) : ex && force !== true ? Math.min(sum, Number(ex.disc) || 0) : 0, vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
+    /* the same account, no price for the work: the amount could not follow the order, so the answer says what the row is now */
+    if (ex && !priced) warn.push('«' + ((A.find(x => x.id === acct) || {}).name || '') + '» برای ' + (p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار') + ' قیمت ندارد؛ مبلغ ردیف ' + (sum - disc + vat === (Number(ex.total) || 0) ? '(' + formatPersianNumber(ex.total) + ') عوض نشد' : 'از ' + formatPersianNumber(ex.total) + ' به ' + formatPersianNumber(sum - disc + vat) + ' رسید') + '. مبلغ درست را در «دفتر معین فاکتورها» بنویسید.');
     if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || note, now, ex.id)); first = first || ex.id; }
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
@@ -101,7 +104,7 @@ async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed, ke
   const units = q0 === q1 ? '' : one ? 'فاکتور ' + num(q0) + ' واحد دارد و کار الان ' + num(q1) + ' واحد است' : 'کار پیش از این ویرایش ' + num(q0) + ' واحد بود و الان ' + num(q1) + ' واحد است';
   /* another account: the whole row is on the invoice of the first account, so the difference is not written as a manual row */
   if (acCh) return head + ' ' + ['طرف حساب سفارش عوض شد و این ردیف در فاکتور طرف حساب قبلی ماند', wtCh ? 'نوع کار عوض شد' : '', units, now !== null && now !== list ? 'با قیمت واحد همین ردیف ' + num(now) + net + ' می‌شود' : '', list === null ? 'طرف حساب تازه برای این کار قیمت ندارد' : 'با لیست قیمت طرف حساب تازه ' + num(list) + net + ' می‌شود'].filter(Boolean).join('؛ ')
-    + '. برای اصلاح، ردیف را از فاکتور برگردانید' + (list === null ? '.' : ' و در برگه‌ی فاکتور آن «محاسبه‌ی دوباره از لیست قیمت» را بزنید.');
+    + '. برای اصلاح، ردیف را از فاکتور برگردانید' + ' و در برگه‌ی فاکتور آن «محاسبه‌ی دوباره از لیست قیمت» را بزنید' + (list === null ? '؛ به طرف حساب تازه می‌رود و مبلغش می‌ماند.' : '.');
   const diff = now === null ? 0 : now - own, why = [wtCh ? 'نوع کار عوض شد' : '', units].filter(Boolean).join('؛ ');
   return head + (why ? ' ' + why : '') + (diff ? '؛ ' + num(Math.abs(diff)) + net + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
