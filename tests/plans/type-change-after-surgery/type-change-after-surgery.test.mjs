@@ -40,6 +40,17 @@ try {
   r = await type(id, 0, back(2, 10.5 * M, 10.5 * M)); ok(!r.ok && row(id).total === S, 'priced on another number of sessions: refused', r);
   r = await type(id, 0, back(1, 10.5 * M, 10.5 * M)); b = await bal(id); o = row(id); ok(r.ok && o.total === T && b.total === 25.5 * M && b.rest === 15.5 * M && o.sg.prs === 10.5 * M, 'made complete: the crown of the implant placed is added, 25,500,000', { r, b });
 
+  /* the balance was forgiven when the patient stopped, or in the settlement: the crowns that leave the file take what was forgiven of them along; it is never a credit */
+  const log = id => (row(id).sg.wvLog || []).reduce((s, x) => s + x.a, 0), voucher = async id => { await h.must('accountant', 'finSync', {}); return Number(h.sql(`select coalesce(sum(l.cr-l.dr),0) a from fin_line l join fin_doc d on d.id=l.doc where l.live=1 and l.acc='1106' and l.party='p:${id}' and d.src='wvr'`)[0].a) };
+  id = await mk('بیمار هفتم', {}, false); r = await h.call('staff', 'surgStop', { id, by: 'منشی' }); ok(/^EX1\|15500000\|/.test(r.error || ''), 'the patient does not go on: 15,500,000 with the crown', r);
+  await h.must('staff', 'surgStop', { id, by: 'منشی', ex1: { mode: 'waive', note: 'آزمون' } }); b = await bal(id); ok(b.rest === 0 && row(id).sg.waived === 15.5 * M, 'forgiven: nothing is owed', b); ok(await voucher(id) === 15.5 * M, '  in the books', await voucher(id));
+  await type(id, 1); b = await bal(id); o = row(id); ok(b.total === 10 * M && b.rest === 0 && b.credit === 0 && o.sg.waived === 5 * M && log(id) === 5 * M, 'then «فقط پایه»: 5,000,000 of the 15,000,000 is forgiven, no credit', { b, w: o.sg.waived, log: o.sg.wvLog });
+  ok(await voucher(id) === 5 * M, '  the books too', await voucher(id)); ok(h.sql(`select count(*) n from events where plan='${id}' and title='مبلغ بخشیده‌شده با اصلاح جراحی کم شد'`)[0].n === 1, '  the history says it');
+  await type(id, 0, back(1, 10.5 * M, 10.5 * M)); b = await bal(id); ok(b.total === 20.5 * M && b.rest === 10.5 * M && b.credit === 0, '  the crown again: it is owed again', b);
+
+  id = await mk('بیمار هشتم', { actual: 57 * M, prs: 25 * M }); await h.must('consultant', 'settleDone', { id, pays: [], waive: { amount: 6 * M, note: 'آزمون' }, by: 'م' }); b = await bal(id); ok(b.total === T && b.rest === 41 * M, 'a difference of 6,000,000 (4,000,000 of it crowns) forgiven in the settlement', b);
+  await type(id, 1); b = await bal(id); o = row(id); ok(b.total === S && b.rest === 20 * M && o.sg.waived === 2 * M && log(id) === 2 * M && o.settle === 'done', 'then «فقط پایه»: only what was forgiven of the implants stays', { b, w: o.sg.waived, s: o.settle });
+
   id = await mk('بیمار پنجم', { prs: undefined }); r = await type(id, 1); o = row(id); ok(r.ok && o.total === S && o.sg.actual === 25.5 * M && o.sg.planned === T, 'a session saved without the prosthesis share: its record is left alone', o.sg);
   const e = h.sql(`select detail from events where kind='planType' order by at limit 1`)[0]; ok(/هزینه‌ی جراحی انجام‌شده از 25500000 به 15000000/.test(e.detail), 'the history says what the surgery cost was and is', e);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }

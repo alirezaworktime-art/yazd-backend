@@ -13,6 +13,7 @@ const typeChangeSurgerySql = tc => tc && tc.surg ? [', surg=?, settle=?', ' AND 
 const typeChangeSurgeryValues = (o, tc) => tc && tc.surg ? [[JSON.stringify(tc.surg.sg), tc.surg.settle], [o.surg]] : [[], []];
 async function typeChangeDone(db, id, d, tc, now, role) {
   await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', trimToLength(tc.detail, 300)).run();
+  if (tc.surg && tc.surg.less) { await db.batch([forgivenCutEvent(db, id, tc.surg.less, d.h.typeBy, role || '')]); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); }
 
 /* ---- pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) and «فقط اوردنچر» ---- */
@@ -90,7 +91,8 @@ function surgeryForNewType(o, old, total, toIOnly, P, amt) {
   Object.assign(sg, { actual, prs, planned: total }); let settle = o.settle || '';
   if (sg.finished) { const open = diff - settled; sg.diff = actual - total; const left = sg.diff - settled, now = open * left > 0 ? left : 0;
     sg.settledDiff = sg.diff - now; settle = now ? 'pending' : settle === 'pending' ? '' : settle; }
-  return { sg, settle, from: a };
+  const less = toIOnly ? fitForgivenToCrowns(o, sg, old + diff - total - (Number(sg.diff) || 0)) : 0; /* money forgiven for the crowns never becomes a credit */
+  return { sg, settle, from: a, less };
 }
 /* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits), the
    surgery record of the new type (surg, surgeryForNewType) and the history line. hp: the plan's healing tariff (td4 #4) */
