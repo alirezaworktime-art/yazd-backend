@@ -82,6 +82,8 @@ function calculatePartCosts(o, r) {
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
   return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
 }
+/* the cost of the prosthesis part that its money is for: a second delivery not paid yet (paidForSecondDeliveries) is asked for by its own name, money that is there already is not kept for it */
+const prosthesisPartToFill = (C, b) => C.P - Math.max(0, (Number(b.sesOwed) || 0) - (Number(b.sesPaid) || 0));
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the time the first session of the surgery was recorded (a paper course is not the surgery of the plan), '' before it */
 function firstSurgeryTime(sg) { const s = !sg.arc && (Array.isArray(sg.sessions) ? sg.sessions : []).find(x => x && !x.arc); return s ? String(s.savedAt || s.at || '') : ''; } /* savedAt: the clock of the server, like the time of a payment */
@@ -113,7 +115,7 @@ function splitReceivedByPart(o, b) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, arc = paperCourseMoney(d, b);
   const X = { p: Number(b.gotP) || 0 }; X.s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - arc - X.p; if (X.s < 0) { X.p += X.s; X.s = 0; }
   { const v = Math.min(X.s, (Number(b.prosAhead) || 0) + (Number(b.sesPaidS) || 0)); X.s -= v; X.p += v; }
-  let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; }; off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - C.P); off('s', X.s - Math.min(C.S0, C.S)); off('p', left); off('s', left);
+  let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; }; off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - prosthesisPartToFill(C, b)); off('s', X.s - Math.min(C.S0, C.S)); off('p', left); off('s', left);
   return X;
 }
 const isBeforeSurgery = (p, t0) => !p.at || String(p.at) < t0;
@@ -161,7 +163,7 @@ function calculateAgreedCashAfterSurgery(o, b, pays, second) {
   return { due: Math.min(C.S0, base + Math.max(0, rest - r)), diffPays };
 }
 /* the money received for the surgery part: its own, and what the prosthesis part received above its cost */
-function receivedForSurgeryPart(o, b) { const X = splitReceivedByPart(o, b); return X.s + Math.max(0, X.p - calculatePartCosts(o, b).P); }
+function receivedForSurgeryPart(o, b) { const X = splitReceivedByPart(o, b); return X.s + Math.max(0, X.p - prosthesisPartToFill(calculatePartCosts(o, b), b)); }
 /* of the money received for the file (got), what counts for the surgery cost once the surgery has begun: the surgery part of the plan is paid by all of it first, as always; the more the
    surgery cost is not paid by the money of the prosthesis part, nor any of it by what paid a second delivery. The header, the badge, the discharge and the settlement of the difference count alike */
 function receivedForSurgeryCost(o, b, got) { if (!b.treated) return got; const plan = Math.max(0, got - (Number(b.sesPaid) || 0)); return Math.min(plan, Math.max(Math.min(plan, calculatePartCosts(o, b).S0), receivedForSurgeryPart(o, b))); }
@@ -213,15 +215,16 @@ function addOwedSessionAmounts(r, o) {
 function paidForSecondDeliveries(o, r, pays, agreedInCash) {
   const read = (v, z) => (typeof v === 'string' ? parseJsonOr(v, {}) : v) || z, d = read(o.data, {}), sg = read(o.surg, {}), C = calculatePartCosts(o, r), S = C.S + (Number(r.othOpen) || 0), done = surgeryDoneCost(o, C.S);
   const now = done === null ? S : Math.min(S, done), more = Math.max(0, now - C.S0), t1 = more > 0 && firstSurgeryTime(sg) && sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '', more0 = t1 ? Math.min(more, surgeryDifferenceBefore(sg, r, C, t1)) : more;
-  const open = { base: Math.min(now, C.S0), more: more0, ses: 0, waits: S - now + C.P - r.sesOwed }, paid = { all: 0, s: 0, of: new Map() };
+  /* a correction that moved cost from the prosthesis part to the surgery part: until then that cost was of the prosthesis part */
+  const moved = Math.min(more - more0, Math.max(0, -C.dP)), open = { base: Math.min(now, C.S0), more: more0, ses: 0, next: S - now, pros: C.P - r.sesOwed + moved }, paid = { all: 0, s: 0, of: new Map() };
   const P = (pays || []).filter(p => Number(p.amount) > 0 && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))).map(p => ({ at: String(p.at || ''), a: Number(p.amount), p: p.part === 'p', row: p }));
   const T = sessionAmountsOwed(o).map(x => ({ at: x.at, k: 'ses', a: x.a })).concat(more > more0 ? [{ at: t1, k: 'more', a: more - more0 }] : [], P).sort((x, y) => x.at < y.at ? -1 : x.at > y.at ? 1 : (x.row ? 1 : 0) - (y.row ? 1 : 0));
-  const pay = (v, m) => { for (const k of !v.p ? ['base', 'more', 'ses', 'waits'] : agreedInCash ? ['ses', 'waits', 'base', 'more'] : ['base', 'ses', 'waits', 'more']) { const c = Math.min(m, open[k]); open[k] -= c; m -= c;
+  const pay = (v, m) => { for (const k of !v.p ? ['base', 'more', 'ses', 'next', 'pros'] : agreedInCash ? ['ses', 'pros', 'base', 'more', 'next'] : ['base', 'ses', 'next', 'pros', 'more']) { const c = Math.min(m, open[k]); open[k] -= c; m -= c;
     if (k === 'ses' && c > 0) { paid.all += c; if (!v.p) paid.s += c; paid.of.set(v.row, (paid.of.get(v.row) || 0) + c); } } return m; };
   /* refunds, transfers, a paper course and services outside the plan are taken off what came first */
   let off = P.reduce((t, v) => t + v.a, 0) - (r.paid + r.wait - paperCourseMoney(d, r) - Math.min(Math.max(0, r.paid), Number(r.xtra) || 0)), above = [];
   for (const x of T) {
-    if (!x.row) { open[x.k] += x.a; above = above.map(y => ({ v: y.v, m: pay(y.v, y.m) })); continue; }
+    if (!x.row) { let a = x.a; if (x.k === 'more') { const c = Math.min(open.pros, moved); open.pros -= c; a -= moved - c; } open[x.k] += a; above = above.map(y => ({ v: y.v, m: pay(y.v, y.m) })); continue; }
     const c = Math.min(Math.max(0, off), x.a); off -= c; above.push({ v: x, m: pay(x, x.a - c) });
   }
   return paid;

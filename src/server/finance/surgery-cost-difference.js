@@ -42,7 +42,7 @@ function surgeryDifferenceToCollect(o, b) { const own = surgeryDifferenceMissing
 function surgeryDifferenceWithRefunds(o, b) {
   const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, p = (Number(b.gotP) || 0) + (Number(b.prosAhead) || 0) + (Number(b.sesPaidS) || 0), s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - paperCourseMoney(d, b) - p;
   const agreed = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), b), rest = agreed === null ? 0 : Math.max(0, Math.min(C.S, C.S0) - Math.max(agreed, s));
-  return C.S - s + rf - Math.min(rf, Math.max(0, p - C.P)) - rest;
+  return C.S - s + rf - Math.min(rf, Math.max(0, p - prosthesisPartToFill(C, b))) - rest;
 }
 /* the surgery part, with its difference, was paid as a payment of the file (the sheet «تعیین تکلیف مالی»): the difference is settled, nobody collects it a second time. The cheques of a sheet arrive one by one: when the
    whole of that day turns out to be the plan's own rest (calculateAgreedCashAfterSurgery), the difference its first cheques closed is open again */
