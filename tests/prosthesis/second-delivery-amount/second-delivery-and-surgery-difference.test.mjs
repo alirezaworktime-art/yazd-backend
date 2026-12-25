@@ -24,19 +24,20 @@ const see = async id => { const g = await h.must('staff', 'get', { id }), l = ((
 const settle = (id, amount) => h.call('staff', 'settleDone', { id, pays: [{ kind: 'cash', amount }], by: 'م' });
 try {
   const other = await file('cash', [[S, 's'], [P, 'p']], true);
+  // what the joint payment form asks of the surgery part; the same file without a second delivery is the measure (all in cash and paid in full: the money of the file covers it)
+  const jointOwed = async id => ((await h.call('staff', 'rcmJoint', { op: 'bal', ids: [id, other] })).files || [{}])[0].sOwe, plain = {}; for (const term of Object.keys(TERMS)) { const id = await file(term, [[S, 's'], [P, 'p']], true); await correct(id, 3 * M); plain[term] = await jointOwed(id); }
+  ok(plain.seventy === 3 * M && plain.option3 === 3 * M && plain.cash === 0, 'without a second delivery the joint form asks as before', plain);
   for (const term of Object.keys(TERMS)) for (const done of [true, false]) for (const [split, paid] of [['all on the surgery part', [[ALL, 's']]], ['each part its own', [[S, 's'], [P, 'p']]]]) for (const part of ['s', 'p']) {
     const id = await file(term, paid, done), t = [term, done ? 'finished' : 'unfinished', split, 'second delivery paid on ' + part].join(', '); await sess(id, { work: 'deliv2', pt: { LR6: 'a' }, amt: 2 * M });
     const a = await see(id); await pay(id, 2 * M, part); const b = await see(id); await correct(id, 3 * M); const c = await see(id);
-    const joint = ((await h.call('staff', 'rcmJoint', { op: 'bal', ids: [id, other] })).files || [{}])[0].sOwe, r = await settle(id, 3 * M), e = await see(id);
+    const joint = await jointOwed(id), r = await settle(id, 3 * M), e = await see(id);
     ok(a.now === 2 * M && a.why.join() === 'redel' && b.now === 0 && b.rest === 0, t + ': 2,000,000 owed, then paid', [a, b]);
-    ok(c.rest === 3 * M && c.now === 3 * M && !c.why.includes('redel') && !c.later && c.due === 3 * M && c.list === 3 * M && joint === 3 * M, t + ': the whole difference is asked for everywhere, nothing for the second delivery', [c, joint]);
+    ok(c.rest === 3 * M && c.now === 3 * M && !c.why.includes('redel') && !c.later && c.due === 3 * M && c.list === 3 * M && joint === plain[term], t + ': the whole difference is asked for everywhere, nothing for the second delivery', [c, joint]);
     ok(r.ok && e.now === 0 && e.rest === 0 && !e.later, t + ': the form takes 3,000,000 and the file is settled', [r, e]);
   }
-  // ---- no second delivery at all: the joint payment form asks for the same difference as the settlement list
-  { const id = await file('cash', [[S, 's'], [P, 'p']], true); await correct(id, 3 * M); const c = await see(id), f = ((await h.call('staff', 'rcmJoint', { op: 'bal', ids: [id, other] })).files || [{}])[0]; ok(c.list === 3 * M && f.sOwe === 3 * M, 'a file paid in full and corrected by 3,000,000: the joint form asks for the same 3,000,000', [c, f.sOwe]) }
   // ---- only the surgery part paid: the prosthesis part waits in full
-  { const id = await file('cash', [[S, 's']], false); await sess(id, { work: 'deliv2', pt: { LR6: 'a' }, amt: 2 * M }); await pay(id, 2 * M, 's'); await correct(id, 3 * M); const c = await see(id), r = await settle(id, 3 * M), e = await see(id);
-    ok(c.rest === 24 * M && c.now === 3 * M && c.due === 3 * M && r.ok && e.now === 0 && e.rest === 21 * M, 'the prosthesis part not paid yet: 3,000,000 now, 21,000,000 waits', [c, r, e]) }
+  { const id = await file('cash', [[S, 's']], false); await sess(id, { work: 'deliv2', pt: { LR6: 'a' }, amt: 2 * M }); await pay(id, 2 * M, 's'); await correct(id, 3 * M); const c = await see(id), joint = await jointOwed(id), r = await settle(id, 3 * M), e = await see(id);
+    ok(joint === 3 * M && c.rest === 24 * M && c.now === 3 * M && c.due === 3 * M && r.ok && e.now === 0 && e.rest === 21 * M, 'the prosthesis part not paid yet: 3,000,000 now, 21,000,000 waits', [c, joint, r, e]) }
   // ---- the second delivery not paid yet: the form takes the difference only, the second delivery stays owed under its own name
   { const id = await file('cash', [[S, 's'], [P, 'p']], true); await sess(id, { work: 'deliv2', pt: { LR6: 'a' }, amt: 2 * M }); await correct(id, 3 * M); const c = await see(id), x = await settle(id, 5 * M), r = await settle(id, 3 * M), e = await see(id);
     ok(c.now === 5 * M && c.due === 3 * M && !x.ok && r.ok && e.now === 2 * M && e.why.join() === 'redel', 'the second delivery not paid: the form takes 3,000,000 of the 5,000,000, the rest is the second delivery', [c, x, r, e]) }

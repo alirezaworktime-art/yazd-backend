@@ -38,10 +38,9 @@ async function getSurgeryPartOwed(db, o) {
   const need = calculatePartCosts(o, b).S;
   const ses = Number(b.sesPaid) || 0; /* what paid a typed second delivery is not of the plan: neither in what was received for it nor off what is left of it */
   const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0) - ses;
-  /* 70% or more agreed in cash: the prosthesis money does not stand for the rest of the surgery part (owedNowAndLater); every other plan: nor for what the surgery costs more
-     (receivedForSurgeryCost, as the settlement of the difference asks) */
+  /* 70% or more agreed in cash: the prosthesis money does not stand for the rest of the surgery part (owedNowAndLater) */
   const agreed = getSurgeryCashAgreed(d, calculatePartCosts(o, b).S0, Math.max(0, Number(o.total) || 0), b) !== null;
-  return { need, got, owed: Math.max(0, need - got, Math.min(b.rest + ses, agreed ? surgeryPartOwedByPart(o, b) : need - receivedForSurgeryCost(o, b, got + ses))) };
+  return { need, got, owed: Math.max(0, need - got, agreed ? Math.min(b.rest + ses, surgeryPartOwedByPart(o, b)) : 0) };
 }
 /* the second file of a joint payment or of a credit transfer: confirmed plans by name, file number, national id or mobile (no more than 20) */
 async function findSecondFile(db, req) {
