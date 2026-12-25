@@ -19,8 +19,8 @@ async function refundPay(db, req) {
   const x = await db.prepare('SELECT * FROM refunds WHERE id=?').bind(String(req.rid || '')).first();
   if (!x) return { ok: false, error: 'مورد استرداد پیدا نشد.' };
   if (x.st !== 'open') return { ok: true };
-  const m = ['cash', 'card', 'bank'].includes(req.method) ? req.method : 'cash', now = nowIso();
-  await db.batch([...closedCashOps(db, m === 'cash' ? { [tehranDay(now)]: -(Number(x.amount) || 0) } : {}, "EXISTS (SELECT 1 FROM refunds WHERE id=? AND st='open')", x.id), db.prepare(`UPDATE refunds SET st='paid', paidAt=?, paidBy=?, method=?, upd=? WHERE id=? AND st='open'`).bind(now, trimToLength(req.by, 60), m, now, x.id), bumpQueueVersion(db)]);
+  const m = ['cash', 'card', 'bank'].includes(req.method) ? req.method : 'cash', now = nowIso(), o = await getRow(db, x.plan), pc = o ? partCostsForRefund(o, await loadPatientBalance(db, o), now) : x.pc;
+  await db.batch([...closedCashOps(db, m === 'cash' ? { [tehranDay(now)]: -(Number(x.amount) || 0) } : {}, "EXISTS (SELECT 1 FROM refunds WHERE id=? AND st='open')", x.id), db.prepare(`UPDATE refunds SET st='paid', paidAt=?, paidBy=?, method=?, upd=?, pc=? WHERE id=? AND st='open'`).bind(now, trimToLength(req.by, 60), m, now, pc || null, x.id), bumpQueueVersion(db)]);
   return { ok: true };
 }
 

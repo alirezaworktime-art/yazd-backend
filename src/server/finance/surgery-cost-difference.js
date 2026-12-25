@@ -165,9 +165,9 @@ async function netOpenRefunds(db, id, by, role, dry) { /* owe: what the patient'
   const sg = parseJsonOr(o.surg, null) || {}, open = await healingOffDiff(db, o.id, sg); if (!(open > 0)) return { used: 0, open };
   const rfs = (await db.prepare(`SELECT id, amount, note, at, pc FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(o.id).all()).results;
   const have = rfs.reduce((s, r) => s + (Number(r.amount) || 0), 0); if (!have) return { used: 0, open };
-  const owe = Math.max(0, have + (await loadPatientBalance(db, o)).rest), used = Math.min(open, have, owe); if (dry || !(used > 0)) return { used, open, owe };
-  let left = used; const now = nowIso(), ops = [], kept = [];
-  for (const r of rfs) { if (left <= 0) { kept.push(r); continue; } const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x; if (a > x) kept.push(Object.assign({}, r, { amount: a - x }));
+  const b = await loadPatientBalance(db, o), owe = Math.max(0, have + b.rest), used = Math.min(open, have, owe); if (dry || !(used > 0)) return { used, open, owe };
+  let left = used; const now = nowIso(), ops = [], kept = [], pc = partCostsForRefund(o, b); /* what stays open is money above what the parts cost now, with the difference it was netted with */
+  for (const r of rfs) { const a = Number(r.amount) || 0, x = Math.min(a, Math.max(0, left)); left -= x; if (a > x) { kept.push(Object.assign({}, r, { amount: a - x, pc })); ops.push(db.prepare(`UPDATE refunds SET pc=? WHERE id=? AND st='open'`).bind(pc, r.id)); } if (!x) continue;
     if (x === a) ops.push(db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(' — تهاتر با هزینه‌ی اضافه‌ی جراحی', now, r.id));
     else ops.push(db.prepare(`UPDATE refunds SET amount=amount-?, note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(x, ' — ' + x + ' تومان تهاتر با هزینه‌ی اضافه‌ی جراحی', now, r.id)); }
   const dP = calculatePartCosts(o, sg).dP, crowns = settledProsthesisShare(sg, dP) + await nettedProsthesisMoney(db, o, rfs, kept); /* of the difference settled with this netting, what is of the prosthesis */
