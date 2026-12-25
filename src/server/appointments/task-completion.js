@@ -65,7 +65,7 @@ async function taskDone(db, req) {
     if (tk && tk.kind === 'uncover' && tk.plan) { /* audit2 #21: the same follow-up as a done uncovering appointment (apptSet): prosthesis heal → impression with its task and visit, the uncovered teeth, the tidy */
       const ap = await db.prepare(`SELECT id, doc FROM appts WHERE task=? AND st='done' ORDER BY day DESC LIMIT 1`).bind(tid).first(), by = trimToLength(req.by, 60);
       /* the teeth marked in the sheet (req.unc), else the due teeth of the task (recordUncoveredTeeth) */
-      const sent = Array.isArray(req.unc) && req.unc.length > 0, X = closedTeethOptions(req), T = sent ? req.unc.map(String) : String(tk.info || '').split(',').map(x => x.trim()).filter(Boolean), doc = trimToLength(req.doc, 80) || (ap && ap.doc);
+      const sent = Array.isArray(req.unc) && req.unc.length > 0, X = closedTeethOptions(req), T = sent ? req.unc.map(String) : String(tk.info || '').split(',').map(x => x.trim()).filter(k => k && !X.failing.includes(k)), doc = trimToLength(req.doc, 80) || (ap && ap.doc);
       try { await handleCompletedAppointment(db, { plan: tk.plan, name: tk.name, phone: tk.phone, kind: 'uncover', doc: doc || '', task: tid, unc: T, uncOpt: X }, ap ? ap.id : '', by);
         await recordUncoveredTeeth(db, tk.plan, T, doc || by, X); if (sent) await uncoverRest(db, tid, T, X.failing); await closeFinishedTasks(db, tk.plan); } catch (e) { console.error('taskDone uncover', e && e.message); } } }
   else await db.prepare(`UPDATE appts SET st='done' WHERE task=? AND st='set'`).bind(tid).run();

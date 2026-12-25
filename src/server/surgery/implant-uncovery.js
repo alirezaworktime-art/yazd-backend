@@ -52,10 +52,19 @@ const CLOSED_TEETH_REQUIRED = 'دندان‌هایی که هیلینگ روی آ
 async function closedTeethGuard(db, req) {
   if (!req || req.st !== 'done' || req.sms || !req.aid || req.uncNone || (Array.isArray(req.unc) && req.unc.length)) return null;
   const a = await db.prepare("SELECT plan FROM appts WHERE id=? AND kind='uncover' AND st<>'done'").bind(String(req.aid)).first(), o = a && a.plan ? await getRow(db, a.plan) : null; if (!o) return null;
-  return Object.values(await readUncoverableBases(db, o)).some(b => b.st === 'due') ? { ok: false, needTeeth: 1, error: CLOSED_TEETH_REQUIRED } : null;
+  const failing = closedTeethOptions(req).failing, B = await readUncoverableBases(db, o);
+  return Object.keys(B).some(k => B[k].st === 'due' && !failing.includes(k)) ? { ok: false, needTeeth: 1, error: CLOSED_TEETH_REQUIRED } : null;
 }
 /* what the page sent with the chosen teeth: hand = bases with a healing (or neither) confirmed by hand, failing = bases marked failed in the same sheet, who = the person who recorded it */
 const closedTeethOptions = req => ({ hand: Array.isArray(req.uncX) ? req.uncX.map(String) : [], failing: Array.isArray(req.failT) ? req.failT.map(String) : [], who: trimToLength((req._user && req._user.name) || req.by, 60) });
+/* a done uncovering visit in which no tooth was marked: do its own teeth (those of its work; every base when it names none) go on all the same? Yes when each of them has its
+   healing already — closed earlier from the patient file, or on the surgery day — or failed, and at least one did not fail. named = the teeth of the work that go on; no base
+   recorded at all: as the visit says (uncNone) */
+async function visitWithoutClosing(db, o, a) {
+  const t = a.task ? await db.prepare('SELECT info FROM tasks WHERE id=?').bind(String(a.task)).first() : null, B = await readUncoverableBases(db, o), failing = (a.uncOpt || {}).failing || [];
+  const own = teethOf(t && t.info).filter(k => B[k]), T = own.length ? own : Object.keys(B), live = T.filter(k => B[k].st !== 'failed' && !failing.includes(k)), wait = live.some(k => B[k].st === 'due');
+  return { goes: wait || !T.length ? !a.uncNone : live.length > 0, named: own.length && !wait ? live : [] };
+}
 /* the teeth of a done uncovering visit that were not uncovered in it still wait: their own work, for reception to give a visit */
 async function uncoverRest(db, task, done, failing = []) {
   const t = await db.prepare("SELECT id, plan, name, phone, info FROM tasks WHERE id=? AND kind='uncover'").bind(String(task || '')).first(); if (!t) return;
@@ -100,6 +109,7 @@ async function dropLostUncoveryShares(db, id, by, role) {
   if (gone.length) ops.push(prepareFinanceEventInsert(db, o.id, 'surgFix', 'سهم بستن هیلینگ با اصلاح جلسه‌ی جراحی برداشته شد', gone.map(r => 'دندان ' + r.tooth + ' · ' + formatJalaliDateOrText(r.day) + ' · ' + (r.by || '')).join('؛ '), by, role));
   await db.batch([...ops, bumpQueueVersion(db)]);
   for (const day of days) { if (await isDayInClosedPeriod(db, day)) { if (gone.some(r => r.day === day)) W.push('سهم بستن هیلینگ ' + formatJalaliDateOrText(day) + ' در دوره‌ی بسته‌ی حسابداری است و عوض نشد؛ با حسابدار هماهنگ کنید.'); continue; }
+    const off = gone.filter(r => r.day === day); if (off.length) W.push('هیلینگ بسته‌شده‌ی دندان ' + off.map(r => r.tooth + (r.by ? ' (' + r.by + ')' : '')).join('، ') + ' در ' + formatJalaliDateOrText(day) + ' با این اصلاح برداشته شد و سهم پزشک آن حساب نمی‌شود. اگر هیلینگ روی دندان دیگری بسته شده بود، دندان درست را در پرونده‌ی بیمار، «هیلینگ‌های بسته‌شده»، برای همان روز ثبت کنید.');
     await rebuildAutoInvoice(db, o.id, day, by); W.push(await heldHealingShareWarning(db, o.id, day)); }
   await settlePostedDiscount(db, o.id, by, ''); return W.filter(Boolean).join(' ');
 }
@@ -126,7 +136,7 @@ async function readUncoverVisitReturn(db, aid) {
     const x = Object.assign({}, pr, { log: undefined, unc });
     if (!rest.length) { if (!(pr.stage === pb.stage || (pb.stage && pr.stage === 'impr')) || (pr.sess || []).length !== (pb.sess || []).length) return { error: 'کار پروتز بیمار بعد از این آنکاوری جلو رفته است؛ نوبت برگردانده نشد. دندان اشتباه را در پرونده‌ی بیمار، «هیلینگ‌های بسته‌شده»، با «اصلاح» بردارید.' };
       Object.assign(x, { stage: pb.stage, at: pb.at, ts: pb.ts, wait: pb.wait }); }
-    if (!Object.keys(unc).length) x.unc = pb.unc; const s = JSON.stringify(x); back.u.pros = s === '{}' ? '' : s; }
+    if (!Object.keys(unc).length) delete x.unc; /* never the marks of before the visit: one of them may have been corrected away since */ const s = JSON.stringify(x); back.u.pros = s === '{}' ? '' : s; }
   return back;
 }
 async function applyUncoverVisitReturn(db, back, by) {
