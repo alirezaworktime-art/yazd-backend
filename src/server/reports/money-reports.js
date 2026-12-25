@@ -44,7 +44,7 @@ MANAGEMENT_REPORTS.settle = async (db, q) => {
   const T = { fin: P.length, up: 0, upv: 0, dn: 0, dnv: 0, pend: 0, pendv: 0, same: 0 };
   P.forEach(p => { const x = D[p.doc] || (D[p.doc] = { doc: p.doc || 'نامشخص', fin: 0, up: 0, upv: 0, dn: 0, dnv: 0, pend: 0 }); x.fin++;
     if (p.diff > 0) { T.up++; T.upv += p.diff; x.up++; x.upv += p.diff; } else if (p.diff < 0) { T.dn++; T.dnv += -p.diff; x.dn++; x.dnv += -p.diff; } else T.same++;
-    if (p.settle === 'pending') { T.pend++; T.pendv += p.diff; x.pend++; } });
+    if (p.settle === 'pending') { T.pend++; T.pendv += p.diff - p.sd /* still open, as in reception's list */; x.pend++; } });
   return { tot: T, byDoc: Object.values(D) };
 };
 MANAGEMENT_REPORTS.pl = async (db, q) => {
