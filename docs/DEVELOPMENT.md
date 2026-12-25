@@ -60,6 +60,7 @@ One-time setup and bootstrap: `ops/production/setup-prod.sh` (header). Old way (
 
 Ask the owner before every change and every release. Never commit passwords, keys or patient data. After a release: md5 of the
 deployed file, version marker on both addresses, service status, error count; keep the previous bundle for rollback.
+Back to 2.3.1 or older with the code only (`rollback-code`): delete the internal rows first, `DELETE FROM fin_inv WHERE st='now'` (derived; the older code counts them in reports).
 `secrets/local.mjs` (git-ignored) holds the real values; `node scripts/secrets-from-bundle.mjs <iran bundle> <cf bundle> ../yazd-frontend`
 recreates it from deployed bundles and checks that the repos rebuild them exactly. `--target cloudflare` builds the Cloudflare copy.
 

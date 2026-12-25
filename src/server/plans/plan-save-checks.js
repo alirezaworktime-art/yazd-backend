@@ -17,7 +17,7 @@ const STALE_PLAN_ERROR = 'این پرونده در این فاصله تغییر 
 /* A4: version the form was opened with (data.updatedAt) */
 async function checkPlanVersion(db, rec) {
   if (!rec || !rec.data || typeof rec.data !== 'object') return {};
-  const v = rec.data._v, sgd = rec.data.sgDiff; delete rec.data._v; delete rec.data.sgDiff;
+  const v = rec.data._v, sgd = rec.data.sgDiff; delete rec.data._v; delete rec.data.sgDiff; delete rec.data._discountTurnsExact;
   const row = rec.id ? await getRow(db, String(rec.id)) : null, od = row ? (parseJsonOr(row.data, {}) || {}) : {};
   if (row && typeof v === 'string' && String(od.updatedAt || '') !== v) return { err: { ok: false, stale: 1, error: STALE_PLAN_ERROR } };
   if (od.fx6b && rec.data.fx6b === undefined) rec.data.fx6b = od.fx6b;

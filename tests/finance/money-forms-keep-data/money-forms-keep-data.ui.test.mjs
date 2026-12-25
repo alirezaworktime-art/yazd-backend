@@ -113,7 +113,7 @@ await part('F', async () => {
   await p.context().close() });
 
 await part('G', async () => {
-  const U = h.sql(`select id from fin_svc where name='آنکاوری'`)[0].id, pid = w => h.sql(`select id from fin_payee where name like '%${w}%'`)[0].id, D1 = pid('صادقی'), D2 = pid('علوی');
+  const U = h.sql(`select id from fin_svc where name='بستن هیلینگ'`)[0].id, pid = w => h.sql(`select id from fin_payee where name like '%${w}%'`)[0].id, D1 = pid('صادقی'), D2 = pid('علوی');
   h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U}','${D1}',250000),('${U}','${D2}',300000)`); h.sql(`update fin_svc set price=700000 where id='${U}'`);
   const share = id => h.sql(`select by, lines from fin_inv where plan='${id}' and st='ok'`).flatMap(v => JSON.parse(v.lines).map(l => Object.assign({ by: v.by }, l))).filter(l => l.svc === U && l.shOnly);
   const mk = async name => { const id = await plan(name), tot = Number(h.sql(`select total from plans where id='${id}'`)[0].total); await h.appt(id, name, 'surg', h.today(), h.tasks(id).find(t => t.kind === 'book').id);

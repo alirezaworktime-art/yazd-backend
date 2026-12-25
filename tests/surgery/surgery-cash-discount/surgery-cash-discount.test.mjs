@@ -15,7 +15,7 @@ try {
   const p0 = await pre('نمونه قبل جراحی'); let r = await h.call('staff', 'm52SurgDisc', { id: p0, op: 'info' }); ok(r.ok && r.can === 0 && !r.on, 'before surgery the surgery-only discount is not offered', r);
   r = await h.call('staff', 'm52SurgDisc', { id: p0, op: 'on' }); ok(r.ok === false, 'and «on» is refused', r);
   const b1 = await pre('نمونه بدهکار'); await h.must('staff', 'q9Allow', { id: b1, reason: 'تأیید مدیریت در آزمون' }); await h.must('staff', 'toSurgery', { id: b1 }); r = await h.call('surgery', 'surgSave', body(b1, false)); ok(r.ok === true, 'operated (not the last session) before paying', r);
-  const row = h.sql(`select total, data from plans where id='${b1}'`)[0], pt = JSON.parse(row.data).parts, T = Number(row.total), S = Math.round(pt.S * T / (pt.S + pt.P)), want = S * 0.05 >= 1e6 ? Math.round(S * 0.05 / 1e6) * 1e6 : Math.round(S * 0.05);
+  const row = h.sql(`select total, data from plans where id='${b1}'`)[0], pt = JSON.parse(row.data).parts, T = Number(row.total), S = Math.round(pt.S * T / (pt.S + pt.P)), want = Math.round(S * 0.05);
   r = await h.call('staff', 'm52SurgDisc', { id: b1, op: 'info' }); ok(r.ok && r.can === 1 && r.amt === want && r.pct === 5 && r.S === S && want > 0, 'after surgery: 5% of the surgery part only', { r, S, want });
   r = await h.call('doctor', 'm52SurgDisc', { id: b1, op: 'on' }); ok(r.ok === false, 'not for the doctor', r);
   const owe0 = (await h.call('staff', 'queue', {})).items; const o0 = (owe0 || []).find(x => x.id === b1) || {};
@@ -42,7 +42,7 @@ try {
   const cash0 = v.cashS;
   await st.click('[data-m52pm="on"]'); await W(600); await st.click('#uxAskOk'); await W(4500); v = await see(); s = sg(b1);
   ok(s.waived === want && v.m52.join() === 'off:false:false,on:true:false' && v.part === 's' && /کم شده/.test(v.note), 'the chip records the discount and the sheet comes back', { v, w: s.waived });
-  const snapS = await st.evaluate(() => calcCashAndCheques(paymentSheet.m52r).S); ok(v.cashS === snapS - want && new RegExp(String((snapS - want).toLocaleString('fa-IR'))).test(v.pn), 'cash expected for the surgery part = part − discount, no surgery cheque', { cashS: v.cashS, snapS, want, pn: v.pn, cash0 });
+  const snapS = await st.evaluate(() => calcCashAndCheques(paymentSheet.m52r).S); ok(v.cashS === snapS - want && new RegExp(String((snapS - want + s.diff).toLocaleString('fa-IR'))).test(v.pn), 'cash expected for the surgery part = part − discount, no surgery cheque; the note adds the difference of the work done', { diff: s.diff, cashS: v.cashS, snapS, want, pn: v.pn, cash0 });
   await st.click('[data-pl11pt="p"]'); await W(400); v = await see(); ok(v.part === 'p' && /پروتز/.test(v.pn), 'the prosthesis part is settled on its own', v.pn);
   await st.click('[data-m52pm="off"]'); await W(600); await st.click('#uxAskOk'); await W(4500); v = await see(); s = sg(b1); ok(!s.waived && v.m52.join() === 'off:true:false,on:false:false', 'back to the plan terms', { v, w: s.waived });
   await st.evaluate(() => { document.getElementById('pcSheet').hidden = true });

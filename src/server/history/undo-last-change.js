@@ -1,15 +1,17 @@
 /* undo of the newest change of a patient: snapshot before and after, and putting it back */
 /* snapshot around a mutation, so it can be undone as a whole */
 async function snapshotPatientState(db, plan) {
-  const [o, t, a, l, h] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan), db.prepare('SELECT v FROM kv WHERE k=?').bind('m53impr:' + plan)]);
+  const [o, t, a, l, h] = await db.batch([db.prepare('SELECT pros, queue, surgAt, surg FROM plans WHERE id=?').bind(plan), db.prepare('SELECT id, done, doneAt FROM tasks WHERE plan=?').bind(plan), db.prepare('SELECT id, st FROM appts WHERE plan=?').bind(plan), db.prepare('SELECT id, st, data FROM labs WHERE plan=?').bind(plan), db.prepare('SELECT v FROM kv WHERE k=?').bind('m53impr:' + plan)]), unr = await loadPlanUncoverRecords(db, plan);
   const pr = o.results[0] ? parseJsonOr(o.results[0].pros, null) : null, o0 = o.results[0], sg = o0 ? parseJsonOr(o0.surg, null) || {} : null;
   /* audit2 #15: the plan's place (queue, surgAt and the two surg keys cancelSurgeryToday changes), so an undo puts the patient back where he was */
   const q = o0 ? JSON.stringify([o0.queue || '', o0.surgAt || '', sg.fx7back === undefined ? null : sg.fx7back, sg.finished === undefined ? null : sg.finished]) : '';
-  return { q, held: (h.results[0] || {}).v || '', pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
+  return { q, unr: Object.fromEntries(unr.map(r => [r.tooth + '|' + r.life, r])), held: (h.results[0] || {}).v || '', pros: pr ? JSON.stringify(Object.assign({}, pr, { log: undefined })) : '', labd: Object.fromEntries(l.results.map(x => [x.id, x.data || ''])), stage: pr ? pr.stage : null, tasks: Object.fromEntries(t.results.map(x => [x.id, [x.done, x.doneAt]])), appts: Object.fromEntries(a.results.map(x => [x.id, x.st])), labs: Object.fromEntries(l.results.map(x => [x.id, x.st])) };
 }
 function diffPatientSnapshots(b, a) {
   const u = { newTasks: Object.keys(a.tasks).filter(k => !(k in b.tasks)), newAppts: Object.keys(a.appts).filter(k => !(k in b.appts)), tasks: {}, appts: {}, labs: {}, stage: b.stage !== a.stage ? b.stage : undefined, pros: b.pros !== undefined && b.pros !== a.pros ? b.pros : undefined, labd: {}, q: b.q !== undefined && a.q !== undefined && b.q !== a.q ? b.q : undefined };
   if (b.held !== undefined && b.held !== a.held) { u.held = b.held; u.held1 = a.held; } /* the held impression (prosthesis/impression-hold-until-surgery-ends.js) */
+  /* the healings closed (or taken back) on the uncovery day: their share records, kept apart from pros («فقط پایه» clears pros) */
+  { const lost = (x, y) => Object.keys(x || {}).filter(k => JSON.stringify(x[k]) !== JSON.stringify((y || {})[k])).map(k => x[k]), del = lost(a.unr, b.unr), add = lost(b.unr, a.unr); if (del.length || add.length) u.unr = { del, add }; }
   if (u.q !== undefined) u.q1 = a.q; /* audit2 review: the place right after the change — an undo restores it only while it is still so */
   for (const k in b.labd || {}) if (a.labd && k in a.labd && b.labd[k] !== a.labd[k]) u.labd[k] = b.labd[k];
   for (const k in b.tasks) if (k in a.tasks && (b.tasks[k][0] !== a.tasks[k][0])) u.tasks[k] = b.tasks[k];
@@ -37,7 +39,7 @@ async function undoPatientEvent(db, req) {
 }
 const PATIENT_MOVED_UNDO_ERROR = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
 /* an undone uncovering is not paid: its share record went with it (buildUndoOps), and that day's automatic invoice is made again */
-async function rebuildInvoiceAfterUncoverUndo(db, plan, ops, by) { if (ops.uncDay) try { await rebuildAutoInvoice(db, plan, ops.uncDay, trimToLength(by, 60)); } catch (e) { console.error('undo uncovery share', e && e.message); } }
+async function rebuildInvoiceAfterUncoverUndo(db, plan, ops, by) { if (ops.uncDay) try { await rebuildAutoInvoice(db, plan, ops.uncDay, trimToLength(by, 60)); await settlePostedDiscount(db, plan, by, ''); } catch (e) { console.error('undo uncovery share', e && e.message); } }
 /* the statements that put back what a snapshot diff (diffPatientSnapshots) recorded; at = when the change was made */
 async function buildUndoOps(db, u, by, at) {
   const ops = [];
@@ -48,6 +50,8 @@ async function buildUndoOps(db, u, by, at) {
   for (const id in u.labs || {}) ops.push(db.prepare('UPDATE labs SET st=?, upd=? WHERE id=?').bind(u.labs[id], nowIso(), id));
   for (const id in u.labd || {}) ops.push(db.prepare('UPDATE labs SET data=? WHERE id=?').bind(u.labd[id], id));
   if (typeof u.held === 'string' && ((await kvGet(db, 'm53impr:' + u.plan)) || '') === u.held1) ops.push(u.held ? kvSet(db, 'm53impr:' + u.plan, u.held) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + u.plan));
+  if (u.unr) { await initUncoverShareRecords(db); (u.unr.del || []).forEach(r => { ops.uncDay = r.day; ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND life=?').bind(u.plan, r.tooth, r.life)); });
+    (u.unr.add || []).forEach(r => { ops.uncDay = r.day; ops.push(db.prepare('INSERT OR IGNORE INTO unc_rec (plan, tooth, life, day, by, src, at, svc) VALUES (?,?,?,?,?,?,?,?)').bind(u.plan, r.tooth, r.life, r.day, r.by || '', r.src || 'unc', r.at || '', r.svc || '')); }); }
   if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); const cur = o ? parseJsonOr(o.pros, null) : null, pb = u.pros ? parseJsonOr(u.pros, null) : null;
     for (const k of Object.keys((cur && cur.unc) || {})) { const x = cur.unc[k] || {}; if (!x.at || ((pb && pb.unc && pb.unc[k]) || {}).at === x.at) continue;
       await initUncoverShareRecords(db); ops.uncDay = tehranDay(x.at); ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND at>=?').bind(u.plan, k, x.at)); }
