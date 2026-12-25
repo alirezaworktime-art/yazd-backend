@@ -6,10 +6,9 @@ const parsePositiveAmount = v => { const n = Math.round(Number(String(v == null 
 /* a typed session recorded by this version carries s.ar = 1 — stored once with the session, never set afterwards: what was billed and owed for an older
    session is not counted again. A session with the mark follows today's rules for its typed amount: the typed amount of a second delivery of the final
    crown is owed in the patient's file (owner, 22 Aban 1405: «تحویل مجدد روکش نهایی» = record + optional amount; the sheet says an empty amount adds
-   nothing to the patient's account) — calculatePatientBalance, owedNowAndLater */
+   nothing to the patient's account) — sessionAmountsOwed, owedNowAndLater */
 const followsTypedAmountRules = s => !!s && Number(s.ar) === 1;
 const sessionAmountOwedInFile = s => followsTypedAmountRules(s) && s.ty === 'deliv2' ? parsePositiveAmount(s.amt) : 0;
-const sumSessionAmountsOwedInFile = pros => { const pr = typeof pros === 'string' ? parseJsonOr(pros, null) : pros; return (pr && Array.isArray(pr.sess) ? pr.sess : []).reduce((a, s) => a + sessionAmountOwedInFile(s), 0); };
 /* one typed amount for the abutments and the pontics of a session is the sum of two invoice lines (the pontic line carries the doctor's pontic share):
    divided in the ratio of the two lines at the list tariff (a line without a tariff: by units), each part at least 1 toman, the parts exactly the amount */
 const splitTypedAmount = (amt, baseQty, basePrice, ponticQty, ponticPrice) => { const a = Math.round(Number(amt) || 0); if (!(ponticQty > 0) || a < 2) return [a, 0];

@@ -29,16 +29,27 @@ async function listDebtorsAndCreditors(db, role) {
 
 const isNewProsthesisOnly = pros => { const p = parseJsonOr(pros, null); return !!(p && p.pOnly && p.stage === 'impr' && (p.log || []).length <= 1); };
 
-/* ---- M4: invoices for services outside the plan (category «سایر» and parts sold) are owed in the patient's file too ---- */
+/* ---- M4: invoices for services outside the plan (category «سایر» and parts sold) are owed in the patient's file too ----
+   OUTSIDE_PLAN_TOTALS = { plans: plan → amount, forms: plan → { session → amount } }; forms: listSessionsBilledByForm */
 let OUTSIDE_PLAN_TOTALS = null, OUTSIDE_PLAN_LOADED_AT = 0;
 async function loadOutsidePlanTotals(db) {
-  if (OUTSIDE_PLAN_TOTALS && Date.now() - OUTSIDE_PLAN_LOADED_AT < 60000) return; const X = {};
-  try { await initInvoiceLinkColumns(db); const rows = (await db.prepare(`SELECT plan, lines, total, discC, discD, parts, cd, cr FROM fin_inv WHERE st='ok' AND plan NOT LIKE 'x:%'`).all()).results;
+  if (OUTSIDE_PLAN_TOTALS && Date.now() - OUTSIDE_PLAN_LOADED_AT < 60000) return; const X = {}; let forms = {};
+  try { await initInvoiceLinkColumns(db); const rows = (await db.prepare(`SELECT plan, lines, total, discC, discD, parts, cd, cr, by, fr, gdT, note FROM fin_inv WHERE st='ok' AND plan NOT LIKE 'x:%'`).all()).results;
     const part = r => { const L = Array.isArray(r.lines) ? r.lines : parseJsonOr(r.lines, []) || [], tot = Number(r.total) || 0, oa = L.filter(l => l && l.cat === 'o' && !isOtherServiceLine(l) /* td2: «سایر خدمات» of a surgery session are in the surgery amount already */).reduce((s, l) => s + (Number(l.amt) || 0), 0), parts = Number(r.parts) || 0;
       const cd = (parseJsonOr(r.cd, null) || {}).f ? getInvoiceCashDiscount(r) : 0; /* the discount given on the file is of the surgery only and is in surg.waived already */
       return Math.max(0, (tot > 0 ? Math.round(oa * (tot - (Number(r.discC) || 0) - (Number(r.discD) || 0) + cd) / tot) : 0) + parts); };
-    for (const r of rows) { const x = signedInvoiceFigure(r, part); if (x) X[r.plan] = (X[r.plan] || 0) + x; } } catch (e) { }
-  OUTSIDE_PLAN_TOTALS = X; OUTSIDE_PLAN_LOADED_AT = Date.now();
+    for (const r of rows) { const x = signedInvoiceFigure(r, part); if (x) X[r.plan] = (X[r.plan] || 0) + x; } forms = listSessionsBilledByForm(rows); } catch (e) { }
+  OUTSIDE_PLAN_TOTALS = { plans: X, forms }; OUTSIDE_PLAN_LOADED_AT = Date.now();
+}
+/* the prosthesis sessions a person's live form holds (billed or marked free): what all live invoices bill for each now, less the discount written on the invoice itself (the discounts of the
+   plan are not of a session). A second delivery typed with a wrong amount is put right on its invoice: the file owes what the books say (sessionAmountsOwed) */
+function listSessionsBilledByForm(rows) {
+  const F = {}, key = wk => (/@(P\w+)/.exec(String(wk || '')) || [])[1], list = v => Array.isArray(v) ? v : parseJsonOr(v, []) || [];
+  for (const r of rows) if (r.by !== 'خودکار' && !isCorrectionInvoice(r)) for (const z of list(r.lines).concat(list(r.fr))) { const k = key(z && z.wk); if (k) (F[r.plan] = F[r.plan] || {})[k] = 0; }
+  const billed = k => v => { const tot = Number(v.total) || 0, own = (Number(v.discC) || 0) + (Number(v.discD) || 0) - (getInvoiceGlobalDiscount(v) || 0) - getInvoiceCashDiscount(v);
+    const a = list(v.lines).reduce((t, l) => t + (l && key(l.wk) === k ? Number(l.amt) || 0 : 0), 0); return tot > 0 && own > 0 ? Math.round(a * (tot - own) / tot) : a; };
+  for (const r of rows) for (const k of Object.keys(F[r.plan] || {})) F[r.plan][k] += signedInvoiceFigure(r, billed(k));
+  return F;
 }
 /* the patient's balance from the plan row, its payments and its refunds */
 function calculatePatientBalance(o, pays, rfs) {
@@ -170,14 +181,19 @@ function planBalance(o, pays, rfs) {
 }
 /* the invoices outside the plan (OUTSIDE_PLAN_TOTALS) are owed too */
 function addOutsidePlanInvoices(r, o) {
-  const x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS[o.id]) || 0; if (!x) return;
+  const x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.plans[o.id]) || 0; if (!x) return;
   if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
 }
-/* the typed amount of a second delivery of the final crown (sumSessionAmountsOwedInFile: only a session recorded with the mark) is owed like an invoice
+/* what each second delivery of the final crown owes in the file, { at, a }: its typed amount (sessionAmountOwedInFile), or what the invoices bill for it once a person's form holds it */
+function sessionAmountsOwed(o) {
+  const pr = (typeof o.pros === 'string' ? parseJsonOr(o.pros, null) : o.pros) || {}, F = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.forms[o.id]) || {};
+  return (Array.isArray(pr.sess) ? pr.sess : []).filter(s => sessionAmountOwedInFile(s) > 0).map(s => { const a = F['P' + hashText(s.at || s.dk || '')]; return { at: String(s.at || ''), a: a === undefined ? sessionAmountOwedInFile(s) : Math.max(0, a) }; }).filter(x => x.a > 0);
+}
+/* the amount of a second delivery of the final crown (sessionAmountsOwed: only a session recorded with the mark) is owed like an invoice
    outside the plan. The plan's payment gate does not ask for it: there only the prosthesis part knows it (calculatePartCosts), the total stays the plan's */
 function addOwedSessionAmounts(r, o) {
-  const x = sumSessionAmountsOwedInFile(o.pros); if (!x) return; r.sesOwed = x;
+  const x = sessionAmountsOwed(o).reduce((t, s) => t + s.a, 0); if (!x) return; r.sesOwed = x;
   if (o._fx7gate && o._fx7gate !== 'deliv') return;
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r);
 }
@@ -186,11 +202,11 @@ function addOwedSessionAmounts(r, o) {
    whole plan. What the patient had paid ahead for the prosthesis stays for the prosthesis. The surgery cost that rises after a payment (surgeryCostChangedAt) does not take that payment back.
    Money of the prosthesis part does not stand for a surgery that costs more, nor — 70% or more agreed in cash — for the surgery part (receivedForSurgeryCost, receivedForSurgeryPart) */
 function paidForSecondDeliveries(o, r, pays, agreedInCash) {
-  const read = (v, z) => (typeof v === 'string' ? parseJsonOr(v, {}) : v) || z, d = read(o.data, {}), sg = read(o.surg, {}), pr = read(o.pros, {}), C = calculatePartCosts(o, r), S = C.S + (Number(r.othOpen) || 0), done = surgeryDoneCost(o, C.S);
+  const read = (v, z) => (typeof v === 'string' ? parseJsonOr(v, {}) : v) || z, d = read(o.data, {}), sg = read(o.surg, {}), C = calculatePartCosts(o, r), S = C.S + (Number(r.othOpen) || 0), done = surgeryDoneCost(o, C.S);
   const now = done === null ? S : Math.min(S, done), more = Math.max(0, now - C.S0), t1 = more > 0 && firstSurgeryTime(sg) && sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '', more0 = t1 ? Math.min(more, surgeryDifferenceBefore(sg, r, C, t1)) : more;
   const open = { base: Math.min(now, C.S0), more: more0, ses: 0, waits: S - now + C.P - r.sesOwed }, paid = { all: 0, s: 0, of: new Map() };
   const P = (pays || []).filter(p => Number(p.amount) > 0 && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))).map(p => ({ at: String(p.at || ''), a: Number(p.amount), p: p.part === 'p', row: p }));
-  const T = (Array.isArray(pr.sess) ? pr.sess : []).map(x => ({ at: String((x || {}).at || ''), k: 'ses', a: sessionAmountOwedInFile(x) })).filter(x => x.a > 0).concat(more > more0 ? [{ at: t1, k: 'more', a: more - more0 }] : [], P).sort((x, y) => x.at < y.at ? -1 : x.at > y.at ? 1 : (x.row ? 1 : 0) - (y.row ? 1 : 0));
+  const T = sessionAmountsOwed(o).map(x => ({ at: x.at, k: 'ses', a: x.a })).concat(more > more0 ? [{ at: t1, k: 'more', a: more - more0 }] : [], P).sort((x, y) => x.at < y.at ? -1 : x.at > y.at ? 1 : (x.row ? 1 : 0) - (y.row ? 1 : 0));
   const pay = (v, m) => { for (const k of !v.p ? ['base', 'more', 'ses', 'waits'] : agreedInCash ? ['ses', 'waits', 'base', 'more'] : ['base', 'ses', 'waits', 'more']) { const c = Math.min(m, open[k]); open[k] -= c; m -= c;
     if (k === 'ses' && c > 0) { paid.all += c; if (!v.p) paid.s += c; paid.of.set(v.row, (paid.of.get(v.row) || 0) + c); } } return m; };
   /* refunds, transfers, a paper course and services outside the plan are taken off what came first */
