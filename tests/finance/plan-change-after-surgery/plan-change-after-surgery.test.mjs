@@ -3,7 +3,8 @@
 // again: the accountant saves the unchanged form, voids it, the manager corrects the session without a change. The recorded surgery cost does not
 // follow the plan, so the invoice, the patient's ledger and the doctors' shares do not either, to the toman. A unit a correction adds is billed at the
 // tariff of the plan now, as the correction moves the cost; a tooth moved to a quadrant of the same tariff keeps its amount. The tariffs a session was
-// recorded at are written by the server only and not sent to the surgery and doctor logins.
+// recorded at are written by the server only and not sent to the surgery and doctor logins. A unit one correction takes off leaves no trace in the next
+// ones: another tooth moved onto its place brings its own record, and a unit that was charged nothing is billed when it is done again at a price.
 // Fails on the code that read the work and its existence from the plan of today (and on the one without a line for the plan rows).
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n), M = 1e6;
@@ -66,6 +67,21 @@ try {
     ['ramus charged nothing, priced, one more tooth', d => { d.s.ram.sel = ['LL5']; }, 0, d => { d.s.ram.price = K; }, s => { s.ram.sel = ['LL5', 'LL6']; }, 9 * M]];
   for (const [tag, mut, add, ch, sesMut, moved] of ADD) { const p = await record(tag, mut, add); await change(p.id, p.name, ch); await h.travel(1);
     for (const [t, m, by] of [['corrected', sesMut, moved], ['corrected again without a change', null, 0]]) { const r = await fix(p.id, m, by), b = await books(p.id); ok(r.ok && b.cost === BASE + add + moved && b.net === b.cost && b.ledger === b.cost, `${tag}: ${t} — invoice and ledger = the cost ${BASE + add + moved}`, { r, b }); } }
+  /* one correction takes a unit off, a later one puts it (or another tooth) there: [step, change, what the correction moves the cost by] */
+  const ownUR = d => { d.s.surg.ip['c@UR'] = K; }, sel = (...k) => s => { s.surg.isel = k; }, ram = (...k) => s => { s.ram.sel = k; }, lock = d => h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: d } });
+  const D1 = [['plan', ownUR], ['fix', sel('c:UR', 'cn:UR3', 'cn:UR4'), 9 * M], ['fix', sel('c:UR', 'cn:UR3'), -9 * M], ['fix', sel('c:UR', 'cn:UR4'), 0], ['fix', null, 0]];
+  const STEPS = [
+    ['a second canine added at the quadrant\'s own tariff, taken off, the first corrected to its place', sel('c:UR', 'cn:UR3'), null, 6 * M, D1],
+    ['the same in a closed period', sel('c:UR', 'cn:UR3'), null, 6 * M, D1, 1],
+    ['wisdom to a quadrant of its own tariff and back, that tariff cleared, there again', sel('w:UR'), null, 5 * M, [['plan', d => { d.s.surg.ip['w@LL'] = K; }], ['fix', sel('w:LL'), 4 * M], ['fix', sel('w:UR'), -4 * M], ['plan', d => { delete d.s.surg.ip['w@LL']; }], ['fix', sel('w:LL'), 0]]],
+    ['ramus charged nothing, taken off, priced, done again', ram('LL5'), null, 0, [['fix', ram(), 0], ['plan', d => { d.s.ram.price = K; }], ['fix', ram('LL5'), 9 * M], ['fix', null, 0]]],
+    ['one of two ramus charged nothing taken off, priced, done again', ram('LL5', 'LL6'), null, 0, [['fix', ram('LL5'), 0], ['plan', d => { d.s.ram.price = K; }], ['fix', ram('LL5', 'LL6'), 9 * M], ['fix', ram('LL5'), -9 * M]]],
+    ['quadrant typed 0, taken off, priced, done again', sel('c:UR'), d => { d.s.surg.ip['c@UR'] = '0'; }, 0, [['fix', sel(), 0], ['plan', ownUR], ['fix', sel('c:UR'), 9 * M]]],
+    ['quadrant typed 0, priced, corrected to another tooth of it', sel('c:UR', 'cn:UR3'), d => { d.s.surg.ip['c@UR'] = '0'; }, 0, [['plan', ownUR], ['fix', sel('c:UR', 'cn:UR4'), 0]]]];
+  for (const [tag, on, price, add, steps, closed] of STEPS) { const p = await record(tag, d => { if (price) price(d); on(d.s); }, add); let cost = BASE + add; await h.travel(1);
+    for (const [i, [what, f, by]] of steps.entries()) { if (what === 'plan') { await change(p.id, p.name, f); if (closed) await lock(p.day); continue; }
+      const r = await fix(p.id, f, by), b = await books(p.id); cost += by; ok(r.ok && b.cost === cost && b.net === cost && b.ledger === cost, `${tag}: step ${i + 1} — invoice and ledger = the cost ${cost}`, { r, b, T: surg(p.id).sessions[0].rowTariffs }); }
+    if (closed) await lock(''); }
   /* the same-day edit counts the whole session again at the plan of now: the invoice follows the cost */
   for (const [tag, mut, add, ch, now] of [['same-day edit, quadrant given its own tariff', d => { d.s.surg.isel = ['c:UR']; }, 6 * M, d => { d.s.surg.ip['c@UR'] = K; }, 9 * M], ['same-day edit, ramus cleared', d => { d.s.ram.sel = ['LL5']; d.s.ram.price = '8,000,000'; }, 8 * M, d => { d.s.ram.price = ''; }, 0]]) {
     const p = await record(tag, mut, add); await change(p.id, p.name, ch); const r = await h.call('surgery', 'surgEdit', Object.assign(body(p.id, p.name, mut, BASE + now), { n: 1 })), b = await books(p.id); ok(r.ok && b.cost === BASE + now && b.net === b.cost && b.ledger === b.cost, `${tag}: invoice and ledger = the cost counted again ${BASE + now}`, { r, b }); }

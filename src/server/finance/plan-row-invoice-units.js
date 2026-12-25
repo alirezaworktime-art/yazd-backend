@@ -44,18 +44,22 @@ function listDonePlanRows(d, ses, tmpByKind) {
      teeth     { unit key of an impacted tooth: [the tariff part of its work key, tariff] } (getImpactedTariff);
      tmpByKind the temporary crown was priced by kind.
    A manager's correction moves the recorded cost by the difference it makes at the tariffs of the plan now (surgFix): a unit that was there keeps its record, an
-   impacted tooth corrected to another place takes the record along when that makes no difference in price, and only a unit added is recorded at the tariff
-   of now. The same-day edit (edited) counts the whole session again at the plan of now, so its record is written again too; an impacted tooth still at the
+   impacted tooth corrected to another place takes the record along when that makes no difference in price — before any record of a tooth taken off that place
+   earlier — and a unit added is recorded at the tariff of now. A unit taken off keeps its record, so it comes back at its recorded amount (owner, 2026-12-14),
+   but not the record that it was charged nothing: there is no amount to come back to, and done again it is charged at the tariff of now. The same-day edit (edited) counts the whole session again at the plan of now, so its record is written again too; an impacted tooth still at the
    tariff it was recorded at keeps its work. */
 const ROW_TARIFF_UNITS_MAX = 100; /* units after these are as the last one */
 function buildRowTariffs(d, ses, old, edited) {
-  const before = old && billsEveryPlanRow(old) ? old.rowTariffs || buildRowTariffs(d, old) : null, rows = {}, teeth = Object.assign({}, before && before.teeth), now = z => getImpactedTariff(d, z);
+  const before = old && billsEveryPlanRow(old) ? old.rowTariffs || buildRowTariffs(d, old) : null, rows = {}, teeth = {}, now = z => getImpactedTariff(d, z);
   if (before && !edited) Object.keys(before.rows || {}).forEach(k => { rows[k] = before.rows[k].slice(); });
   const byKind = before && !edited && before.tmpByKind !== undefined ? before.tmpByKind : ((((d && d.s) || {}).tmp || {}).ip || {}).m43d ? 1 : 0;
-  listDonePlanRows(d, ses, byKind).forEach(u => { const L = rows[u.row] = rows[u.row] || []; while (L.length < Math.min(u.qty, ROW_TARIFF_UNITS_MAX)) L.push(u.price); });
-  if (edited) Object.keys(teeth).forEach(z => { if (now(z)[1] !== teeth[z][1]) delete teeth[z]; });
-  const units = listImpactedUnits(ses), left = before ? listImpactedUnits(old).filter(z => !units.includes(z) && teeth[z]) : [], quadrant = z => z.replace('cn:', 'c:').slice(0, 4);
-  for (const same of [(a, b) => quadrant(a) === quadrant(b), (a, b) => a[0] === b[0] && now(a)[1] === now(b)[1]]) units.filter(z => !teeth[z]).forEach(z => { const i = left.findIndex(y => same(y, z)); if (i < 0) return; const [y] = left.splice(i, 1); teeth[z] = teeth[y]; delete teeth[y]; });
+  const done = {}; listDonePlanRows(d, ses, byKind).forEach(u => { done[u.row] = u.qty; const L = rows[u.row] = rows[u.row] || []; while (L.length < Math.min(u.qty, ROW_TARIFF_UNITS_MAX)) L.push(u.price); });
+  Object.keys(rows).forEach(k => { rows[k] = rows[k].filter((p, i) => i < (done[k] || 0) || p > 0); if (!rows[k].length) delete rows[k]; });
+  const was = Object.assign({}, before && before.teeth); if (edited) Object.keys(was).forEach(z => { if (now(z)[1] !== was[z][1]) delete was[z]; });
+  const units = listImpactedUnits(ses), had = before ? listImpactedUnits(old).filter(z => was[z]) : [], left = had.filter(z => !units.includes(z)), quadrant = z => z.replace('cn:', 'c:').slice(0, 4);
+  units.filter(z => had.includes(z)).forEach(z => { teeth[z] = was[z]; });
+  for (const same of [(a, b) => quadrant(a) === quadrant(b), (a, b) => a[0] === b[0] && now(a)[1] === now(b)[1]]) units.filter(z => !teeth[z]).forEach(z => { const i = left.findIndex(y => same(y, z)); if (i < 0) return; const [y] = left.splice(i, 1); teeth[z] = was[y]; delete was[y]; });
+  Object.keys(was).forEach(z => { if (!teeth[z] && was[z][1] !== 0) teeth[z] = was[z]; });
   units.forEach(z => { if (!teeth[z]) teeth[z] = now(z); });
   return { rows, teeth, ...(Object.keys(rows).some(k => /^tmp/.test(k)) ? { tmpByKind: byKind } : {}) }; }
 const readRowTariffs = (d, ses) => (ses && ses.rowTariffs) || buildRowTariffs(d, ses);
