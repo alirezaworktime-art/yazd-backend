@@ -36,7 +36,7 @@ async function setOnePaymentStatus(db, req, role, kept) {
      change replaces the row's note; the earlier one stays there) */
   if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st }, moved ? { last: await getNewestPaymentId(db, row.plan) } : {})).run(); } catch (e) { console.error('pay hist', e && e.message); } }
   if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
-  if (back && back.length) { const n = await returnResplitParts(db, req, role, row, st, back); if (n) out.splitBack = n; }
+  if (back && back.length) { const n = await returnResplitParts(db, req, role, row, st, back); if (n > 0) out.splitBack = n; }
   if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }
   return out;
 }
