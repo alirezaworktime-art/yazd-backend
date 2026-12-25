@@ -99,6 +99,10 @@ async function postClosedPeriodDiscount(db, o, a, by) {
   const v = buildVoucherStatements(db, { id: 'cdd-' + o.id + '-' + n, day: tehranDay(), desc: 'تفاوت تخفیف نقدی پارت جراحی (دوره‌ی بسته) — ' + (o.name || ''), src: 'cdd', ref: o.id + ':' + n, by: by || 'خودکار',
     lines: a > 0 ? [Object.assign(acc, { dr: x }), Object.assign(pat, { cr: x })] : [Object.assign(pat, { dr: x }), Object.assign(acc, { cr: x })] }, await readAccountingSettings(db));
   if (v.error) return false; await db.batch(v.ops); return true; }
+/* what was forgiven before already covers that much of the cost: the discount comes off what is still owed and off money really paid, never off a forgiven
+   amount, which would make the patient a creditor for money nobody paid */
+async function discountAfterForgiven(db, o, sg, amt) { const forgiven = Math.max(0, Number(sg && sg.waived) || 0); if (!forgiven) return amt;
+  const rest = Math.max(0, Number((await loadPatientBalance(db, o)).rest) || 0); return amt - Math.min(forgiven, Math.max(0, amt - rest)); }
 async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -109,7 +113,8 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['confirmed', 'modified'].includes(o.status)) why = 'طرح این بیمار تأیید نشده است.';
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
   else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100) || isCashDiscountActive(d, Number(o.total) || 0)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی پارت جراحی را دارد؛ این تخفیف دو بار داده نمی‌شود.';
-  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, amt = roundCashDiscount(pay, base * pct / 100);
+  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, whole = roundCashDiscount(pay, base * pct / 100), amt = cur || why || !(whole > 0) ? whole : await discountAfterForgiven(db, o, sg, whole);
+  if (!why && !(amt > 0) && whole > 0) why = 'مانده‌ی حساب این بیمار بخشیده شده است؛ بدهی‌ای برای تخفیف نمانده است.';
   if (!why && !(amt > 0)) why = 'پارت جراحی این طرح مبلغی ندارد.';
   if (op === 'info') return { ok: true, on: cur ? 1 : 0, amt: cur ? Number(cur.amt) || 0 : amt, pct: cur ? Number(cur.pct) || pct : pct, S, can: why ? 0 : 1, why };
   if (op !== 'on' && op !== 'off') return { ok: false, error: 'درخواست درست نیست.' };
@@ -119,8 +124,8 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   if (op === 'on') { if (why) return { ok: false, error: why };
     const cq = await db.prepare("SELECT COUNT(*) c FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','ok') AND COALESCE(part,'s')<>'p'").bind(o.id).first();
     if (cq && Number(cq.c) > 0) return { ok: false, error: 'برای پارت جراحی این بیمار چک ثبت شده است؛ تخفیف نقدی فقط وقتی است که پارت جراحی نقد پرداخت شود.' };
-    a = amt; sg.waived = (Number(sg.waived) || 0) + a; sg.m52d = { amt: a, pct, at: now, by: who, top: surgeryGoesOn(sg) ? a : 0 };
-    if (sg.finished && sg.stopped && sg.stopped.at === sg.finishedAt) { const was = roundCashDiscount(pay, plan * pct / 100); if (was > a) sg.m52d.was = was; } /* given after a stop: of the plan again if the patient goes on */
+    a = amt; sg.waived = (Number(sg.waived) || 0) + a; sg.m52d = { amt: a, pct, at: now, by: who, top: surgeryGoesOn(sg) || a < whole /* made smaller by a forgiven amount: a later count of the sessions never exceeds it */ ? a : 0 };
+    if (a === whole && sg.finished && sg.stopped && sg.stopped.at === sg.finishedAt) { const was = roundCashDiscount(pay, plan * pct / 100); if (was > a) sg.m52d.was = was; } /* given after a stop: of the plan again if the patient goes on */
     sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'تخفیف ' + pct + '٪ پرداخت نقدی پارت جراحی', 300);
   } else { a = Number(cur.amt) || 0; sg.waived = Math.max(0, (Number(sg.waived) || 0) - a); delete sg.m52d; sg.waiveNote = String(sg.waiveNote || '').replace(SURGERY_CASH_DISCOUNT_PATTERN, '').replace(/^ · /, ''); }
   const mark = op === 'on' && isExactCashDiscount(pay) !== isExactCashDiscount(d.pay);
