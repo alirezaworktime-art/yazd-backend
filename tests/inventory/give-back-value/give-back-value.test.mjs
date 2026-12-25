@@ -5,6 +5,8 @@
 // Units that come back onto an item gone short at another price cover the shortage as a receipt does: a row of its own holds the difference, the item
 // value stays units × average and nothing on the shelf is worth more or less than was paid. A later use of the same patient, after another row of the
 // item, costs the average.
+// The same session saved again takes the units back out as they came in: an edit that changes nothing moves neither cost, stock, average nor the debt to a
+// supplier, also when the item is short or empty at another price. A loan returns at its own value also after a brand merge moved it to the listed item.
 // Run: node scripts/run-test.mjs tests/inventory/give-back-value/give-back-value.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -25,6 +27,9 @@ const trash = p => h.sql(`select id from m33_trash where plan='${p}' order by at
 const mat = async () => (await h.must('manager', 'm1Rep', { from: h.today(), to: h.today() })).mat.total;
 const all = async id => { const f = { f: { item: id } }, s = (await rep('stock', f)).rows[0], a = (await rep('asof', f)).rows[0], v = await rep('value', f), k = await rep('kardex', f), w = (await rep('flow', f)).rows[0]; return [s.val, a ? a.val : 0, v.total.close, k.close.v, w.cv, v.ok] };
 const saved = p => JSON.parse(h.sql(`select surg from plans where id='${p}'`)[0].surg);
+/* the session saved again the same day, unchanged or with a change */
+const resave = async (p, change) => { const g = saved(p), s = JSON.parse(JSON.stringify(g.sessions[0])); if (change) change(s); await h.must('surgery', 'surgEdit', { id: p, n: 1, session: s, actual: g.actual, planned: g.planned, prs: g.prs, cnt: g.cnt, by: 'دستیار', sendId: uuid() }) };
+const netOf = (id, p) => h.sql(`select sum(val) v from inv_moves where item='${id}' and ref='${p}'`)[0].v; /* what the patient's units of an item cost */
 let sup;
 try {
   sup = (await inv('invSup', { s: { name: 'تأمین‌کننده الف' } })).id;
@@ -51,7 +56,7 @@ try {
   // ---- the same with two fixtures of one size in the session, then the file deleted and restored
   { const id = await newItem('6.8'); await recv(id, 3, 10000000); const m0 = await mat(), p = await surg('بیمار ده', '6.8', ['UR6', 'UR5']); await recv(id, 3, 14000000); const i0 = J(item(id)), g = saved(p);
     await h.must('surgery', 'surgEdit', { id: p, n: 1, session: JSON.parse(JSON.stringify(g.sessions[0])), actual: g.actual, planned: g.planned, prs: g.prs, cnt: g.cnt, by: 'دستیار', sendId: uuid() });
-    ok(i0 === J({ qty: 4, cq: 0, avg: 13000000, val: 52000000 }) && J(item(id)) === i0 && (await mat()) - m0 === 20000000 && J(moves(id).slice(-4)) === J([['use', 1, 10000000], ['use', 1, 10000000], ['use', -1, -10000000], ['use', -1, -10000000]]), '3.2 two fixtures of one size: both back and out again at 10,000,000', [i0, item(id), moves(id)]);
+    ok(i0 === J({ qty: 4, cq: 0, avg: 13000000, val: 52000000 }) && J(item(id)) === i0 && (await mat()) - m0 === 20000000 && J(moves(id).slice(-3)) === J([['use', 2, 20000000], ['use', -1, -10000000], ['use', -1, -10000000]]), '3.2 two fixtures of one size: both back and out again at 10,000,000', [i0, item(id), moves(id)]);
     await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); ok(J(item(id)) === J({ qty: 6, cq: 0, avg: 12000000, val: 72000000 }) && (await mat()) - m0 === 0, '3.3 the file deleted: six units, 72,000,000 as bought', [item(id), moves(id)]);
     const T = h.sql(`select id from m33_trash where plan='${p}' order by at desc`)[0]; await h.must('manager', 'm1Rep', { op: 'ptRest', tid: T.id, by: 'مدیر' });
     ok(J(item(id)) === i0 && (await mat()) - m0 === 20000000, '3.4 the file restored: stock and cost as before', [item(id), moves(id), (await mat()) - m0]); }
@@ -108,5 +113,33 @@ try {
   { const id = await newItem('7.6'); await recv(id, 2, 10000000); const p = await surg('بیمار بیست‌وشش', '7.6'); await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); await recv(id, 2, 14000000);
     await h.must('manager', 'm1Rep', { op: 'ptRest', tid: trash(p), by: 'مدیر' });
     ok(J(moves(id).pop()) === J(['use', -1, -12000000]) && J(item(id)) === J({ qty: 3, cq: 0, avg: 12000000, val: 36000000 }), '11.1 restored after two more were bought at 14,000,000: 12,000,000, three units at 36,000,000', [item(id), moves(id)]); }
+  // ---- an edit that changes nothing, on an item short at another price: patient cost, stock and average stay, however often it is done
+  { const id = await newItem('8.1'); await recv(id, 1, 10000000); const m0 = await mat(), a = await surg('بیمار سی', '8.1'); await surg('بیمار سی‌ویک', '8.1'); await recv(id, 1, 14000000); await surg('بیمار سی‌ودو', '8.1'); const i0 = J(item(id)), v0 = J((await rep('value', { f: { item: id } })).total);
+    ok(i0 === J({ qty: -1, cq: 0, avg: 14000000, val: -14000000 }) && (await mat()) - m0 === 34000000, '12.0 short by one at 14,000,000, material cost 34,000,000', [item(id), (await mat()) - m0]);
+    await resave(a); const V = async () => J((await rep('value', { f: { item: id } })).total);
+    ok(J(item(id)) === i0 && (await mat()) - m0 === 34000000 && netOf(id, a) === -10000000 && await V() === v0, '12.1 the first patient saved again: his unit still costs 10,000,000, nothing moved', [item(id), moves(id), (await mat()) - m0]);
+    await resave(a); ok(J(item(id)) === i0 && (await mat()) - m0 === 34000000 && netOf(id, a) === -10000000 && await V() === v0, '12.2 and once more', [item(id), moves(id), (await mat()) - m0]);
+    ok(J(await all(id)) === J([-14000000, -14000000, -14000000, -14000000, -14000000, true]), '12.3 all reports agree', await all(id)); }
+  // ---- the same on an item emptied since: the average stays, so the next patient beyond the stock costs today's price
+  { const id = await newItem('8.2'); await recv(id, 1, 10000000); const a = await surg('بیمار سی‌وسه', '8.2'); await recv(id, 1, 14000000); await surg('بیمار سی‌وچهار', '8.2'); await resave(a);
+    ok(J(item(id)) === J({ qty: 0, cq: 0, avg: 14000000, val: 0 }) && netOf(id, a) === -10000000, '13.1 empty, average still 14,000,000', [item(id), moves(id)]);
+    await surg('بیمار سی‌وپنج', '8.2'); ok(J(moves(id).pop()) === J(['use', -1, -14000000]), '13.2 the next patient costs 14,000,000', moves(id)); }
+  // ---- one of two units is taken again: as if only the other had come back onto the shortage
+  { const id = await newItem('8.3'), b = await newItem('8.4'); await recv(id, 2, 10000000); await recv(b, 2, 10000000); const a = await surg('بیمار سی‌وشش', '8.3', ['UR6', 'UR5']); await surg('بیمار سی‌وهفت', '8.3'); await recv(id, 1, 14000000); await surg('بیمار سی‌وهشت', '8.3');
+    ok(J(item(id)) === J({ qty: -1, cq: 0, avg: 14000000, val: -14000000 }), '14.0 short by one at 14,000,000', [item(id), moves(id)]); await resave(a, s => { s.imp.UR5.d = '8.4' });
+    ok(J(item(id)) === J({ qty: 0, cq: 0, avg: 14000000, val: 0 }) && netOf(id, a) === -10000000 && netOf(b, a) === -10000000, '14.1 one size changed: one unit covers the shortage, the other still costs 10,000,000', [item(id), item(b), moves(id)]); }
+  // ---- a loan that comes back after its item was merged into the listed one («تطبیق با فهرست جراحی»)
+  { await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JL', sys: '', g: 'ko', d: ['4'], l: ['8'], h: [] }] } });
+    const buy = async (b, n, price) => { await inv('invRecv', { r: { sup, day: h.today(), lines: [{ spec: { kind: 'fix', b, sys: '', d: '4', l: '8' }, n, price }] }, sendId: uuid() }); return h.sql(`select id from inv_items where b='${b}'`)[0].id };
+    const lst = await buy('JL', 5, 14000000), old = await buy('JLold', 4, 8000000), l = await i3('loan', { item: old, n: 3, who: 'کلینیک دیگر' }); await inv('invCat', { op: 'map', item: old, b: 'JL', sys: '', d: '4', l: '8' }); await i3('loanret', { id: l.id, n: 1 });
+    ok(J(moves(lst).pop()) === J(['in', 1, 8000000]), '15.1 one lent unit back at the 8,000,000 it left with', moves(lst)); await i3('loanret', { id: l.id });
+    ok(J(item(lst)) === J({ qty: 9, cq: 0, avg: 11333333, val: 102000000 }) && J(await all(lst)) === J([102000000, 102000000, 102000000, 102000000, 102000000, true]), '15.2 all back: 9 units, 102,000,000 as bought', [item(lst), moves(lst), await all(lst)]); }
+  // ---- consigned units received after the surgery stay the supplier's when the session is saved again, also after a correction by the manager
+  { const A = (await inv('invSup', { s: { name: 'شرکت امانی' } })).id, id = await newItem('8.5'), b = await newItem('8.6'); await recv(id, 2, 14000000); await recv(b, 2, 10000000); const p = await surg('بیمار سی‌ونه', '8.5', ['UR6', 'UR5']);
+    await i3('cin', { item: id, sup: A, n: 2, price: 9000000 }); const owed = async () => { const r = (await i3('consign')).rows.find(x => x.item === id); return [r.cq, r.owed, r.val] };
+    await resave(p); ok(J(item(id)) === J({ qty: 2, cq: 2, avg: 14000000, val: 0 }) && J(await owed()) === J([2, 0, 0]) && netOf(id, p) === -28000000, '16.1 an edit that changes nothing: the patient keeps our two units, no debt to the supplier', [item(id), await owed(), moves(id)]);
+    const g = saved(p), s2 = JSON.parse(JSON.stringify(g.sessions[0])); s2.imp.UR6.d = s2.imp.UR5.d = '8.6'; await h.must('manager', 'surgFix', { id: p, n: 1, session: s2, actual: g.actual, prs: g.prs, cnt: g.cnt, at0: 1, by: 'مدیر', sendId: uuid() });
+    const i1 = J(item(id)); ok(i1 === J({ qty: 4, cq: 2, avg: 14000000, val: 28000000 }), '16.2 the manager changes both sizes: our two units are back', [item(id), moves(id)]);
+    await resave(p); ok(J(item(id)) === i1 && J(await owed()) === J([2, 0, 0]) && netOf(id, p) === 0 && netOf(b, p) === -20000000, '16.3 the corrected session saved again: nothing moved, no debt, the patient holds only the other size', [item(id), await owed(), moves(id)]); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -105,12 +105,14 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     ops.push(h ? kvSet(db, 'm53impr:' + id, JSON.stringify(h)) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id));
     /* the impressions this session put in the hold are open works again (their visits are set back above) */
     for (const x of (B.tasks || []).filter(x => x.kind === 'impr' && !inS(A, x.id) && !inS(cur, x.id))) { const c = Object.keys(x).filter(n => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)); ops.push(db.prepare(`INSERT OR IGNORE INTO tasks (${c.join(',')}) VALUES (${c.map(() => '?').join(',')})`).bind(...c.map(n => x[n] === undefined ? null : x[n]))); } }
-  /* fixtures and parts of this session go back to the store */
+  /* fixtures and parts of this session go back to the store: per item what the session still holds of it, in one move. Turned back row by row, a unit a correction had already returned would
+     leave the store again for a moment, taking the supplier's consigned units first */
   { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), fx = (await db.prepare("SELECT id FROM inv_moves WHERE ref=? AND type='use' AND note LIKE ?").bind(id, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط %').all()).results.map(r => r.id),
-      mine = [...new Set((A.moves || []).concat(fx))].filter(x => !b0.has(x) && cm0.has(x)); let back = 0; /* its own save and its corrections since (surgFix), not those of an earlier session */
+      mine = [...new Set((A.moves || []).concat(fx))].filter(x => !b0.has(x) && cm0.has(x)); const net = new Map(); /* its own save and its corrections since (surgFix), not those of an earlier session */
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
-      for (const m of results) { const d = Number(m.delta) || 0; if (!d) continue; ops.push(...buildStockMoveOps(db, m.item, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name)); back++; } }
-    if (back) ops.push(bumpInventoryVersion(db)); }
+      for (const m of results) net.set(m.item, (net.get(m.item) || 0) + (Number(m.delta) || 0)); }
+    for (const [it, d] of net) if (d) ops.push(...buildStockMoveOps(db, it, -d, 'use', by, D ? 'حذف جلسه‌ی تکراری ' + n + ' جراحی — برگشت به انبار' : 'ویرایش جلسه‌ی ' + n + ' جراحی — برگشت ثبت قبلی', id, cur.plan.name));
+    if ([...net.values()].some(d => d)) ops.push(bumpInventoryVersion(db)); }
   if (unforgiven) ops.push(prepareFinanceEventInsert(db, id, 'surgFix', 'بخشش تسویه با حذف جلسه‌ی ' + n + ' جراحی برگشت', unforgiven + ' تومان رایگانِ همین جلسه دیگر در حساب بیمار نیست.', by, role));
   if (D) ops.push(...cdEvent(ns, 'حذف جلسه‌ی ' + n)); ops.push(bumpQueueVersion(db));
   const day0 = tehranDay(oldSes.at), shut = await readBooksBeforeCorrection(db, id, day0, getSurgerySessionKey(oldSes)); /* a closed day before this change */
