@@ -82,8 +82,10 @@ function calculatePartCosts(o, r) {
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
   return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
 }
-/* the cost of the prosthesis part that its money is for: a second delivery not paid yet (paidForSecondDeliveries) is asked for by its own name, money that is there already is not kept for it */
-const prosthesisPartToFill = (C, b) => C.P - Math.max(0, (Number(b.sesOwed) || 0) - (Number(b.sesPaid) || 0));
+/* what of the typed second deliveries is not paid yet (paidForSecondDeliveries) */
+const unpaidSecondDeliveries = b => Math.max(0, (Number(b.sesOwed) || 0) - (Number(b.sesPaid) || 0));
+/* the cost of the prosthesis part that its money is for: a second delivery not paid yet is asked for by its own name, money that is there already is not kept for it */
+const prosthesisPartToFill = (C, b) => C.P - unpaidSecondDeliveries(b);
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the time the first session of the surgery was recorded (a paper course is not the surgery of the plan), '' before it */
 function firstSurgeryTime(sg) { const s = !sg.arc && (Array.isArray(sg.sessions) ? sg.sessions : []).find(x => x && !x.arc); return s ? String(s.savedAt || s.at || '') : ''; } /* savedAt: the clock of the server, like the time of a payment */

@@ -52,9 +52,9 @@ async function surgeryRestDueNow(db, o) {
   return (await loadDueVisits(db, o)).some(x => x.kind === 'uncover' || x.kind === 'impr') || await hasNoVisitAfterSurgery(db, o);
 }
 async function owedNowAndLater(db, o, b) {
-  const all = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {}, sesOwed = Number(b.sesOwed) || 0;
+  const all = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
   /* a typed second delivery is owed the day it is recorded and named for what it is, once, beside what the plan owes (paidForSecondDeliveries: what was paid for it) */
-  const redel = Math.min(all, Math.max(0, sesOwed - (Number(b.sesPaid) || 0))), rest = all - redel, why2 = redel > 0 ? [{ a: redel, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : [];
+  const redel = Math.min(all, unpaidSecondDeliveries(b)), rest = all - redel, why2 = redel > 0 ? [{ a: redel, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : [];
   if (pr.stage === 'done') return { d: all, c: 0, why: (rest > 0 ? [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }] : []).concat(why2), later: [] };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */

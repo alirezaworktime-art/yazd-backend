@@ -36,8 +36,8 @@ function surgeryDifferenceMissing(o, b) {
   return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
 /* the most that is still to be received for an open difference (a file paid before the surgery: prosthesisPaidAsSurgery). Money given back is not money of the difference: when the surgery
-   costs more afterwards it is asked for again, not called paid */
-function surgeryDifferenceToCollect(o, b) { const own = surgeryDifferenceMissing(o, b).own; return Math.max(0, Math.min(Number(b.rest) || 0, b.rfPaid > 0 ? Math.max(own, surgeryDifferenceWithRefunds(o, b)) : own)); }
+   costs more afterwards it is asked for again, not called paid. A second delivery not paid yet is in the balance too, but it is no surgery money: it is never asked for as the difference */
+function surgeryDifferenceToCollect(o, b) { const own = surgeryDifferenceMissing(o, b).own; return Math.max(0, Math.min((Number(b.rest) || 0) - unpaidSecondDeliveries(b), b.rfPaid > 0 ? Math.max(own, surgeryDifferenceWithRefunds(o, b)) : own)); }
 /* all refunds taken off the surgery money, except those of money above the prosthesis part; without the plan's own rest of a plan with 70% or more agreed in cash */
 function surgeryDifferenceWithRefunds(o, b) {
   const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, p = (Number(b.gotP) || 0) + (Number(b.prosAhead) || 0) + (Number(b.sesPaidS) || 0), s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - paperCourseMoney(d, b) - p;
