@@ -1,7 +1,7 @@
 // session-counts-in-timeline.ui.test.mjs (browser + server): the counts of uncovery and healing in the patient file (owner, 2026-12-25). They no longer stand on the first lines of
 // the file: each is a line of its own among the works of its surgery session in «سیر درمان», after «سایر خدمات» and before «جراح / دستیار», with the button that changes them. A
-// session without a healing count has the uncovery line only; the button of session 2 changes session 2; nothing on the other tabs; consultant, doctor and accountant have no
-// button. The full PDF has them as two rows of the works of the session, for every role. 390 and 1366 px, light and dark. Screenshots: OUT=<dir>.
+// session without a healing count has the uncovery line only; the button of session 2 changes session 2; nothing on the other tabs; consultant, doctor and accountant see
+// the same lines without the button. The full PDF has them as two rows of the works of the session, for every role. 390 and 1366 px, light and dark. Screenshots: OUT=<dir>.
 // Run: WORKER=<bundle> node scripts/run-test.mjs tests/surgery/session-counts-in-timeline/session-counts-in-timeline.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -43,7 +43,10 @@ try {
   /* the change is made there, for its own session only */
   const a0 = col(id, 'surg').actual; await pr.click('[data-sescnt="2"]'); await W(400); await pr.fill('#uxAskSh input', '3'); await pr.click('#uxAskOk'); await W(400); await pr.click('#uxAskOk'); await W(3500); { const g = col(id, 'surg'); ok(g.sessions[1].ucn === 3 && g.sessions[0].ucn === undefined && g.actual === a0 + 2 * 600000, 'session 2: uncovery 3, session 1 as it was, 1,200,000 more', [g.sessions.map(x => x.ucn), a0, g.actual]) }
   s = await file(pr); ok(s.S[1] && at(s.S[1].L, /^آنکاوری — ۳ عدد$/) > 0 && at(s.S[0].L, /^آنکاوری — ۱ عدد$/) > 0, 'the new number stands in the same place', s.S);
-  for (const r of ['consultant', 'doctor', 'accountant']) { const p = r === 'consultant' ? pc : await login(r); await p.evaluate(id => openFile(id), id); await W(2500); s = await file(p); ok(!s.n && !s.top, r + ': no change button', s) }
+  for (const r of ['consultant', 'doctor', 'accountant']) { const p = r === 'consultant' ? pc : await login(r); await p.evaluate(id => openFile(id), id); await W(2500); s = await file(p); const [a, b] = s.S;
+    ok(!s.n && !s.top, r + ': no change button, no count on the first lines', s);
+    ok(a && b && at(a.L, /^آنکاوری — ۱ عدد$/) > at(a.L, /خدمت آزمون/) && at(a.L, /^هیلینگ — ۲ عدد$/) === at(a.L, /^آنکاوری/) + 1 && at(a.L, /^جراح: /) > at(a.L, /^هیلینگ/) && at(b.L, /^آنکاوری — ۳ عدد$/) > 0 && at(b.L, /^هیلینگ/) < 0, r + ': the same lines among the works of each session', s.S);
+    if (OUT) { await p.evaluate(() => { const l = document.querySelector('#pfBody .sescntl'); if (l) l.scrollIntoView({ block: 'center' }) }); await p.screenshot({ path: `${OUT}/timeline-${r}.png` }) } }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
