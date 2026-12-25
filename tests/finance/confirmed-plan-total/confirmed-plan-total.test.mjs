@@ -36,39 +36,39 @@ try {
     ok(r.ok === false && /حساب سرور/.test(r.error || '') && row(id).total === 51000000 && !row(id).pay.m50o, 'cash with total 1 is refused, nothing stored', r);
     r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 48450000, parts: { S: 30000000, P: 21000000 } });
     ok(r.ok === false && row(id).total === 51000000, 'cash with a total that is not the page discount (48,450,000) is refused', r);
-    r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49000000, parts: { S: 30000000, P: 21000000 } }); const r1 = row(id);
-    ok(r.ok === true && r1.total === 49000000 && r1.pay.m50o && r1.parts.S + r1.parts.P === 49000000, 'cash with the page amount (51,000,000 less 5% of the 30,000,000 surgery part, rounded = 49,000,000) is stored', r);
-    ok(r1.ctot === 49000000 && r1.ctotAt > r0.ctotAt, 'the accepted amount follows the new total', { ctot: r1.ctot, at: r1.ctotAt });
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49500000, parts: { S: 30000000, P: 21000000 } }); const r1 = row(id);
+    ok(r.ok === true && r1.total === 49500000 && r1.pay.m50o && r1.parts.S + r1.parts.P === 49500000, 'cash with the page amount (51,000,000 less 5% of the 30,000,000 surgery part = 49,500,000) is stored', r);
+    ok(r1.ctot === 49500000 && r1.ctotAt > r0.ctotAt, 'the accepted amount follows the new total', { ctot: r1.ctot, at: r1.ctotAt });
     ok(r1.v !== r0.v && r1.v > r0.v, 'the version of the plan moved', { before: r0.v, after: r1.v });
-    const e1 = ev(id, 'm50PayMode'); ok(e1.length === 1 && /از 51000000 به 49000000/.test(e1[0].detail), 'history: total before and after', e1);
-    const a1 = aud(id, 'm50PayMode'); ok(a1.length === 1 && /"from":51000000/.test(a1[0]) && /"to":49000000/.test(a1[0]), 'the change log carries the two amounts', a1);
+    const e1 = ev(id, 'm50PayMode'); ok(e1.length === 1 && /از 51000000 به 49500000/.test(e1[0].detail), 'history: total before and after', e1);
+    const a1 = aud(id, 'm50PayMode'); ok(a1.length === 1 && /"from":51000000/.test(a1[0]) && /"to":49500000/.test(a1[0]), 'the change log carries the two amounts', a1);
     // integrity/4: the consultant's form, opened before reception's change, is refused
     const q = sub(REC.confirm[0].req, id, name); delete q.action; q.sendId = uuid(); q.next = ''; q.record.total = 51000000; q.record.data._v = v0; q.record.data.updatedAt = new Date(Date.now() + 2000).toISOString();
-    r = await h.call('consultant', 'confirm', q); ok(r.ok === false && r.stale === 1 && row(id).total === 49000000 && !!row(id).pay.m50o, 'a consultant confirm from the form opened before the change is refused (stale); the discount stays', r);
-    r = await h.call('consultant', 'save', { record: q.record }); ok(r.ok === false && r.stale === 1 && row(id).total === 49000000, 'the same for a consultant save', r);
+    r = await h.call('consultant', 'confirm', q); ok(r.ok === false && r.stale === 1 && row(id).total === 49500000 && !!row(id).pay.m50o, 'a consultant confirm from the form opened before the change is refused (stale); the discount stays', r);
+    r = await h.call('consultant', 'save', { record: q.record }); ok(r.ok === false && r.stale === 1 && row(id).total === 49500000, 'the same for a consultant save', r);
     // balance/0: the next plan edit does not bring the old amount back
     const b1 = await bal(id); const s = await docEdit(id, name); const r2 = row(id), b2 = await bal(id);
     ok(s.ok && r2.status === 'modified' && !!r2.chg, 'the doctor edits the plan (open edit)', s);
-    ok(b1.total === 49000000 && b2.total === 49000000 && b2.rest === b1.rest, 'the debt stays on the cash amount after the edit (was back to 51,000,000)', { before: b1.total, after: b2.total, rest: b2.rest });
+    ok(b1.total === 49500000 && b2.total === 49500000 && b2.rest === b1.rest, 'the debt stays on the cash amount after the edit (was back to 51,000,000)', { before: b1.total, after: b2.total, rest: b2.rest });
     // back to the plan terms
     await h.confirm(id, name, ''); /* the consultant confirms the page copy again: plan terms, 51,000,000 */ }
   { const name = 'نقدی ب', id = await mk(name); await h.confirm(id, name, 'book');
-    let r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === true, 'second file: cash stored', r);
-    r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 2, parts: { S: 1, P: 1 } }); ok(r.ok === true && r.same === 1 && row(id).total === 49000000, 'cash again changes nothing', r);
-    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 999000000, parts: { S: 1, P: 0 } }); ok(r.ok === false && row(id).total === 49000000, 'back to the plan with total 999,000,000 is refused', r);
-    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 50000000, parts: { S: 30000000, P: 20000000 } }); ok(r.ok === false && row(id).total === 49000000, 'back with a near amount (50,000,000) is refused', r);
+    let r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49500000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === true, 'second file: cash stored', r);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 2, parts: { S: 1, P: 1 } }); ok(r.ok === true && r.same === 1 && row(id).total === 49500000, 'cash again changes nothing', r);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 999000000, parts: { S: 1, P: 0 } }); ok(r.ok === false && row(id).total === 49500000, 'back to the plan with total 999,000,000 is refused', r);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 50000000, parts: { S: 30000000, P: 20000000 } }); ok(r.ok === false && row(id).total === 49500000, 'back with a near amount (50,000,000) is refused', r);
     r = await h.call('consultant', 'm50PayMode', { id, mode: 'plan', total: 51000000, parts: { S: 30000000, P: 21000000 } }); const r1 = row(id);
     ok(r.ok === true && r1.total === 51000000 && !r1.pay.m50o && r1.ctot === 51000000, 'back with the amount the discount came from (51,000,000) is stored; accepted amount follows', r);
-    const e = ev(id, 'm50PayMode'); ok(e.length === 2 && /از 49000000 به 51000000/.test(e[1].detail), 'history: both changes with before and after', e); }
+    const e = ev(id, 'm50PayMode'); ok(e.length === 2 && /از 49500000 به 51000000/.test(e[1].detail), 'history: both changes with before and after', e); }
   { const name = 'نقدی ج', id = await mk(name); await h.confirm(id, name, 'book'); await pay(id, 50000000);
-    const r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49000000, parts: { S: 30000000, P: 21000000 } });
+    const r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49500000, parts: { S: 30000000, P: 21000000 } });
     ok(r.ok === false && /پرداخته/.test(r.error || '') && row(id).total === 51000000, 'a new total under what the patient has paid (50,000,000) is refused', r); }
   { const name = 'نقدی د', id = await mk(name); const c = await cf(id, name, q => { q.record.data.pay.cs = '100'; q.record.data.pay.cp = '100'; q.record.total = 49000000 }); ok(c.ok, 'a plan that is 100% cash with discount itself (49,000,000)', c);
     const r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 46000000, parts: { S: 30000000, P: 21000000 } });
     ok(r.ok === false && /خودش/.test(r.error || '') && row(id).total === 49000000, 'no second cash discount on it', r); }
   { const name = 'نقدی ه', id = await mk(name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
     await pay(id, 30000000); await h.must('staff', 'toSurgery', { id }); await h.surg(id, name);
-    const r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49000000, parts: { S: 30000000, P: 21000000 } });
+    const r = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: 49500000, parts: { S: 30000000, P: 21000000 } });
     ok(r.ok === false && /بعد از روز جراحی/.test(r.error || '') && row(id).total === 51000000, 'after the surgery day the whole-plan cash discount is refused (surgery part only)', r);
     const i = await h.call('staff', 'm52SurgDisc', { id, op: 'info' }); ok(i.ok && i.can === 1, 'the surgery-part discount is still offered', i); }
   // =========================================================== 2) rows from before the fix: stale accepted amount, read side
@@ -87,25 +87,25 @@ try {
     ok(s.ok && r1.total === 60000000 && b1.total === 51000000, 'an unaccepted edit (60,000,000) is still not owed: the debt stays 51,000,000', { row: r1.total, bal: b1.total }); }
   // =========================================================== 2b) review fixes
   const altQ = q => { q.record.data.pay.plater = 1; q.record.data.alt = { mode: 'full', text: '' }; const s2 = JSON.parse(JSON.stringify(q.record.data.s)); s2.imp.sel = s2.imp.sel.concat(['UL6']); q.record.data.sx = [s2]; q.record.data.s2 = s2; const b = q.record.data.brand; q.record.data.q7t = [{ t: { [b]: 51000000 } }, { t: { [b]: 65500000 } }] };
-  const CASH = { mode: 'cash', total: 49000000, parts: { S: 30000000, P: 21000000 } };
+  const CASH = { mode: 'cash', total: 49500000, parts: { S: 30000000, P: 21000000 } };
   { // «نقدی کامل» before reception chooses the plan, then the plan (plan 1)
     const name = 'نقد قبل از طرح الف', id = await mk(name); const c = await cf(id, name, altQ); ok(c.ok && row(id).q7t && row(id).q7t.length === 2, 'two plans to choose, amounts stored', c);
-    let r = await h.call('staff', 'm50PayMode', { id, ...CASH }); ok(r.ok === true && row(id).total === 49000000 && row(id).pay.plater === 1, '«نقدی کامل» while the plan is still to be chosen', r);
+    let r = await h.call('staff', 'm50PayMode', { id, ...CASH }); ok(r.ok === true && row(id).total === 49500000 && row(id).pay.plater === 1, '«نقدی کامل» while the plan is still to be chosen', r);
     r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 51000000, parts: { S: 30000000, P: 21000000 } }); const r0 = row(id);
-    ok(r.ok === false && r0.total === 49000000 && r0.pay.plater === 1 && !!r0.pay.m50o, 'plan 1 with the amount without the cash discount (stale sheet) is refused; the discount stays', { r, total: r0.total });
-    r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 49000000, parts: { S: 30000000, P: 21000000 } }); const r1 = row(id);
-    ok(r.ok === true && r1.total === 49000000 && r1.pay.plater === 0 && !!r1.pay.m50o && r1.ctot === 49000000, 'plan 1 with the page amount in cash mode (49,000,000) is stored, still cash', { r, total: r1.total, ctot: r1.ctot });
-    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 54000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === false && row(id).total === 49000000, '«طبق طرح مشاور» with 54,000,000 (nobody computed it) is refused', r);
+    ok(r.ok === false && r0.total === 49500000 && r0.pay.plater === 1 && !!r0.pay.m50o, 'plan 1 with the amount without the cash discount (stale sheet) is refused; the discount stays', { r, total: r0.total });
+    r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 49500000, parts: { S: 30000000, P: 21000000 } }); const r1 = row(id);
+    ok(r.ok === true && r1.total === 49500000 && r1.pay.plater === 0 && !!r1.pay.m50o && r1.ctot === 49500000, 'plan 1 with the page amount in cash mode (49,500,000) is stored, still cash', { r, total: r1.total, ctot: r1.ctot });
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 54000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === false && row(id).total === 49500000, '«طبق طرح مشاور» with 54,000,000 (nobody computed it) is refused', r);
     r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 51000000, parts: { S: 30000000, P: 21000000 } }); const r2 = row(id);
     ok(r.ok === true && r2.total === 51000000 && r2.ctot === 51000000 && !r2.pay.m50o, '«طبق طرح مشاور» gives exactly the consultant amount of plan 1 (51,000,000)', { r, total: r2.total }); }
   { // the same with plan 2
     const name = 'نقد قبل از طرح ب', id = await mk(name); await cf(id, name, altQ); let r = await h.call('staff', 'm50PayMode', { id, ...CASH }); ok(r.ok === true, 'cash first (plan 2 file)', r);
-    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 65500000, parts: { S: 44500000, P: 21000000 } }); ok(r.ok === false && row(id).total === 49000000 && row(id).pay.plater === 1, 'plan 2 at its amount without the cash discount (65,500,000) is refused in cash mode', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 65500000, parts: { S: 44500000, P: 21000000 } }); ok(r.ok === false && row(id).total === 49500000 && row(id).pay.plater === 1, 'plan 2 at its amount without the cash discount (65,500,000) is refused in cash mode', r);
     r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 62000000, parts: { S: 41000000, P: 21000000 } }); ok(r.ok === false && row(id).pay.plater === 1, 'plan 2 with another discount (62,000,000) is refused', r);
-    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 63500000, parts: { S: 44500000, P: 21000000 } }); const r1 = row(id);
-    ok(r.ok === true && r1.total === 63500000 && r1.ctot === 63500000 && !!r1.pay.m50o && r1.pay.plater === 0, 'plan 2 with the cash amount (65,500,000 less 5% of the 44,500,000 surgery part, rounded = 63,500,000) is stored', { r, total: r1.total });
-    const e = ev(id, 'q7Plan'); ok(e.length === 1 && e[0].detail.includes('از 49000000 به 63500000'), 'history: the total before and after', e);
-    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 66000000, parts: { S: 45000000, P: 21000000 } }); ok(r.ok === false && row(id).total === 63500000, 'back with a neighbour of the plan-2 amount (66,000,000) is refused', r);
+    r = await h.call('staff', 'q7Plan', { id, pick: 2, total: 63275000, parts: { S: 44500000, P: 21000000 } }); const r1 = row(id);
+    ok(r.ok === true && r1.total === 63275000 && r1.ctot === 63275000 && !!r1.pay.m50o && r1.pay.plater === 0, 'plan 2 with the cash amount (65,500,000 less 5% of the 44,500,000 surgery part = 63,275,000) is stored', { r, total: r1.total });
+    const e = ev(id, 'q7Plan'); ok(e.length === 1 && e[0].detail.includes('از 49500000 به 63275000'), 'history: the total before and after', e);
+    r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 66000000, parts: { S: 45000000, P: 21000000 } }); ok(r.ok === false && row(id).total === 63275000, 'back with a neighbour of the plan-2 amount (66,000,000) is refused', r);
     r = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: 65500000, parts: { S: 44500000, P: 21000000 } }); const r2 = row(id);
     ok(r.ok === true && r2.total === 65500000 && r2.ctot === 65500000 && !r2.pay.m50o, '«طبق طرح مشاور» gives exactly the consultant amount of plan 2 (65,500,000)', { r, total: r2.total }); }
   { // cash and back before the plan is chosen: the plan is chosen afterwards as usual
@@ -152,7 +152,7 @@ try {
     if (opt.alt) { const d2 = JSON.parse(JSON.stringify(toDoc(r).s)); d2.imp.sel = d2.imp.sel.concat(['UL6']); d2.crw.sel = d2.crw.sel.concat(['UL6']); if (opt.np) { d2.crw.sel = []; d2.crw.price = '0'; d2.crw.isel = []; d2.crw.icnt = '' } r.alt = { mode: 'full', text: '' }; r.sx = [restorePlanSections(d2)]; r.s2 = r.sx[0]; r.pay.plater = 1 }
     const d = toDoc(r); d.updatedAt = new Date().toISOString(); const tot = k => planTotal(Object.assign({}, r, { brand: k })), alt = k => r.sx && r.sx[0] ? planTotal(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: k })) : 0;
     const out = { total: planTotal(r), by: Object.fromEntries(BRANDS.map(b => [b.k, tot(b.k)])), alt: Object.fromEntries(BRANDS.map(b => [b.k, alt(b.k)])) };
-    /* cl15 #9: the cash amounts (5% of the surgery part only) */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { cs: '100', cp: '100' }) }));
+    /* cl15 #9: the cash amounts (5% of the surgery part only) */ const cz = x => planTotal(Object.assign({}, x, { pay: Object.assign({}, x.pay, { discExact: 1, cs: '100', cp: '100' }) }));
     out.cash = { total: cz(Object.assign({}, r, { brand: 'ko' })), alt: r.sx && r.sx[0] ? cz(Object.assign({}, r, { s: r.sx[0], sx: [], s2: null, alt: { mode: 'none', text: '' }, brand: 'ko' })) : 0 };
     out.res = await api('confirm', { record: { id, data: d, name: (r.h.name || '').trim(), nid: r.h.nid || '', status: d.status, total: out.total, jalali: d.jalali || '' }, next: 'book', sendId: uuid() }); return out }, { id, opt }) };
   const brandSheet = async (id, k) => { await sPage.evaluate(async id => { const j = await api('get', { id }); openPatientBrandSheet(fromDoc(id, j.data || {})) }, id); await W(600); await sPage.click(`#pl10BrSh [data-pl10br="${k}"]`); await W(2500); return sPage.evaluate(() => { const m = document.getElementById('pl10BrMsg'), s = document.getElementById('pl10BrSh'); const o = { hidden: !!(s && s.hidden), msg: m ? m.textContent : '' }; if (s) s.hidden = true; document.querySelectorAll('#pcSheet').forEach(x => x.hidden = true); return o }) };
@@ -203,22 +203,22 @@ try {
     const c2 = await cf(id, name, q => { alt(q); q.record.data.q7t = [{ t: { ko: 51000000 } }] }); ok(c2.ok && row(id).q7t === undefined, 'amounts that do not match the plans are not stored', c2);
     r = await h.call('staff', 'q7Plan', { id, pick: 1, total: 51000000, parts: { S: 30000000, P: 21000000 } }); ok(r.ok === true && row(id).total === 51000000 && row(id).pay.plater === 0, 'plan 1 with the confirmed total is stored as before', r); }
   { // the page: «نقدی کامل» before the plan is chosen, then reception picks plan 2 in the page
-    const name = 'طرح ه', id = await mk(name); const c = await pageConfirm(id, { alt: 1 }); const cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    const name = 'طرح ه', id = await mk(name); const c = await pageConfirm(id, { alt: 1 }); const cash = v => v - Math.round(v * 0.05);
     const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: c.cash.total, parts: { S: 1, P: 1 } }); ok(m.ok === true && row(id).total === c.cash.total, 'cash first with the page amount', { m, want: c.cash.total });
     const s = await planSheet(id, 2); const r1 = row(id); ok(s.hidden && r1.pay.plater === 0 && r1.total === c.cash.alt && !!r1.pay.m50o, 'plan 2 picked in the page in cash mode: the page amount (plan 2 less the cash discount) is stored', { s, total: r1.total, want: c.cash.alt });
     const b = await h.call('staff', 'm50PayMode', { id, mode: 'plan', total: c.alt.ko, parts: { S: 1, P: 1 } }); ok(b.ok === true && row(id).total === c.alt.ko, 'back to the consultant amount of plan 2', { b, total: row(id).total }); }
   { // review 2: terms cs 100 / cp 50 — plan 1 has a prosthesis (no discount in the consultant's amount), plan 2 has none (the consultant's amount of plan 2
     // already has the discount). Cash first, then plan 2 in the page: the consultant's amount of plan 2 as it is (not discounted twice)
-    const name = 'طرح و', id = await mk(name); const c = await pageConfirm(id, { alt: 1, np: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } }); const r0 = row(id), cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    const name = 'طرح و', id = await mk(name); const c = await pageConfirm(id, { alt: 1, np: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } }); const r0 = row(id), cash = v => v - Math.round(v * 0.05);
     ok(c.res && c.res.ok !== false && r0.q7t && r0.q7t.length === 2, 'confirm stores the amounts of the two plans', r0.q7t);
     const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === false && /خودش ۱۰۰٪ نقد/.test(m.error || '') && row(id).total === c.total, 'cl15 #9: terms cs 100 / cp 50 already give the discount (the surgery part is 100% cash), so «نقدی کامل» is refused', m); }
   { // cl15 #9: the same terms with plan 2 with a prosthesis: the same — the consultant amount has the discount already
-    const name = 'طرح ز', id = await mk(name); const c = await pageConfirm(id, { alt: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } }); const r0 = row(id), cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    const name = 'طرح ز', id = await mk(name); const c = await pageConfirm(id, { alt: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } }); const r0 = row(id), cash = v => v - Math.round(v * 0.05);
     const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === false && row(id).total === c.total, 'cash mode refused here too', m); }
   { // cl15 #9: an old confirmation without the mark p, same terms (surgery part 100% cash): already discounted, «نقدی کامل» refused
     const name = 'طرح ح', id = await mk(name); const c = await pageConfirm(id, { alt: 1, np: 1, pay: { cs: '100', cp: '50', opt: '2', disc: '' } });
     { const r = row(id), d = r.d; d.q7t.forEach(q => delete q.p); putRow(id, d, r.total); }
-    const cash = v => v - (v * 0.05 >= 1e6 ? Math.round(v * 0.05 / 1e6) * 1e6 : Math.round(v * 0.05));
+    const cash = v => v - Math.round(v * 0.05);
     const m = await h.call('staff', 'm50PayMode', { id, mode: 'cash', total: cash(c.total), parts: { S: 1, P: 1 } }); ok(m.ok === false && row(id).total === c.total, 'cash mode refused', m); }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }

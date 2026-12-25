@@ -13,6 +13,17 @@ const parseTariffAmount = v => Math.round(Number(String(v == null ? '' : v).repl
 function createPlanTariffLookup(d) { const PS = (d && d.s && typeof d.s === 'object') ? d.s : {}; return (sec, it) => { const x = PS[sec]; if (!x) return '';
   const v = it === undefined ? x.price : it.startsWith('bp:') ? (x.bp || {})[it.slice(3)] : (x.ip || {})[it]; const n = parseTariffAmount(v); return n > 0 ? n : ''; }; }
 
+/* owner, 2026-12-25: an implant (section «پایه ایمپلنت») of a session with ses.fxp is billed for the fixture really placed, at the amount the patient's file charges (the
+   page's surgeryToothImplantPrice, step for step): زایگوما / نازال / تریگوئید by its name — the plan's special tariff (imp.ip.spz / spn / spt), else the settings; Root /
+   Straumann by name, else its catalog group, else the session's brand — the plan's tariff of that group, else the settings (Root 21,000,000), else the plan's brand.
+   Sessions recorded before keep the group price they were billed with. → { kind: 'z' | 'n' | 't' | '', g: price group, price: number | '' } */
+const usesPlacedFixturePrice = ses => !!ses && Number(ses.fxp) === 1;
+const detectFixtureKind = n => /زایگوما|zygoma/i.test(n) ? 'z' : /نازال|nasal/i.test(n) ? 'n' : /تریگوئید|پتریگوئید|pteryg/i.test(n) ? 't' : /root|روت/i.test(n) ? 'rt' : /stra?uman|اشترومن|استرومن/i.test(n) ? 'sw' : '';
+function placedImplantCharge(m, brand, TP, prices) { const P = prices || {}, set = k => parseTariffAmount((P[k] || {}).price), bp = (P.imp || {}).bp || {}, GROUPS = ['ir', 'ko', 'it', 'sw', 'rt'];
+  const kind = detectFixtureKind([m && m.b, m && m.sys].filter(Boolean).join(' ')), named = kind === 'rt' || kind === 'sw', own = named ? kind : (m && (m.g || m.br)) || '', g = GROUPS.includes(own) ? own : brand;
+  if (kind && !named) { const v = TP('imp', 'sp' + kind) || set('sp_' + kind) || set('aox_' + kind) || parseTariffAmount(bp.it); if (v) return { kind, g, price: v }; }
+  return { kind: '', g, price: TP('imp', 'bp:' + g) || parseTariffAmount(bp[g]) || (g === 'rt' ? 21000000 : 0) || TP('imp', 'bp:' + brand) }; }
+
 let SETTINGS_SURGEON_NAME = '';
 /* the default surgeon: the settings surgeon (kept from the last settings read), else دکتر علوی‌کیا */
 const getDefaultSurgeon = () => SETTINGS_SURGEON_NAME || DEFAULT_SURGEON_NAME;

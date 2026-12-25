@@ -16,9 +16,9 @@ const SV = n => h.sql(`select * from fin_svc where name='${n}'`)[0];
 const PID = w => h.sql(`select id from fin_payee where name like '%${w}%'`)[0].id;
 const lines = id => { const pn = PN(), L = []; for (const v of h.sql(`select day, lines from fin_inv where plan='${id}' and st='ok' order by day, no`)) for (const l of JSON.parse(v.lines || '[]'))
   L.push({ d: v.day, n: l.name || '', q: Number(l.qty), amt: Number(l.amt), fee: Number(l.fee) || 0, p: pn[l.payee] || '', sp: pn[l.sp] || '', sh: !!l.shOnly }); return L };
-const uncSh = id => lines(id).filter(l => /^آنکاوری/.test(l.n)).reduce((a, l) => a + l.fee, 0);
+const uncSh = id => lines(id).filter(l => /^(آنکاوری|بستن هیلینگ)/.test(l.n)).reduce((a, l) => a + l.fee, 0);
 try {
-  const alv = PID('علوی'), sad = PID('صادقی'), U = SV('آنکاوری');
+  const alv = PID('علوی'), sad = PID('صادقی'), U = SV('بستن هیلینگ');
   h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000),('${U.id}','${sad}',250000)`);
   const tf = h.sql(`select v from kv where k='td4from'`)[0].v; console.log('td4from', tf);
   /* X: the session time 2 hours before td4from (a tablet that queued it offline), received now */
@@ -42,7 +42,7 @@ try {
   h.sql(`update fin_fee set amount=900000 where svc='${U.id}' and payee='${sad}'`);
   const ws = h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic') and name like '%ویزیت%'`)[0]?.id || h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic')`)[0].id;
   r = await h.call('accountant', 'finXlWork', { op: 'add', plan: Y, day: dY, svc: ws, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, 'Y: uncovery day billed again', r);
-  ok(uncSh(Y) === y0, `Y: share kept after the table change (${y0} expected, ${uncSh(Y)} actual)`, lines(Y).filter(l => /^آنکاوری/.test(l.n)));
-  r = await h.call('manager', 'td1Reshare', { op: 'run', by: 'مدیر' }); ok(uncSh(Y) === y0, `Y: share kept after the rebuild button (${y0} expected, ${uncSh(Y)} actual)`, lines(Y).filter(l => /^آنکاوری/.test(l.n)));
+  ok(uncSh(Y) === y0, `Y: share kept after the table change (${y0} expected, ${uncSh(Y)} actual)`, lines(Y).filter(l => /^(آنکاوری|بستن هیلینگ)/.test(l.n)));
+  r = await h.call('manager', 'td1Reshare', { op: 'run', by: 'مدیر' }); ok(uncSh(Y) === y0, `Y: share kept after the rebuild button (${y0} expected, ${uncSh(Y)} actual)`, lines(Y).filter(l => /^(آنکاوری|بستن هیلینگ)/.test(l.n)));
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -20,7 +20,7 @@ const esc = s => s.replace(/'/g, "''");
 const uncAppt = async (id, nm, day, teeth) => { await h.must('staff', 'apptSave', { appt: { plan: id, name: nm, phone: '09131234567', day, time: '12:00', dur: '30', kind: 'uncover', doc: 'دکتر صادقی', note: '', by: 'منشی', onl: '0' }, aid: '', task: '', sendId: uuid() });
   const aid = h.appts(id).filter(a => a.kind === 'uncover').slice(-1)[0].id; return h.call('staff', 'apptSet', { aid, st: 'done', unc: teeth, by: 'منشی' }); };
 try {
-  const sad = PID('صادقی'), U = SV('آنکاوری'); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${sad}',250000)`);
+  const sad = PID('صادقی'), U = SV('بستن هیلینگ'); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${sad}',250000)`);
   const nm = 'بیمار کاشت مجدد بعد از آنکاوری', A = await mk(nm); const b0 = body(A, nm); let r = await h.call('surgery', 'surgSave', b0); ok(r.ok, 'surgery d0', r);
   const teeth = Object.keys(b0.session.imp); await h.call('staff', 'discharge', { id: A, by: 'منشی' });
   await h.travel(1); const d1 = h.today(); r = await uncAppt(A, nm, d1, teeth); ok(r.ok !== false, 'd1: all bases uncovered by صادقی', r);
@@ -29,7 +29,7 @@ try {
   { const sg = JSON.parse(h.sql(`select surg from plans where id='${A}'`)[0].surg), s1 = sg.sessions[0], k = teeth[0];
     const s2 = { at: new Date(Date.now() + h.off() * 864e5).toISOString(), n: 2, rh: 1, ci: 1 /* recorded by this server */, imp: { [k]: Object.assign({}, s1.imp[k], { rs: 'redo', ri: 1, rp: 0, ht: 'cover' }) }, s: {}, st: {} };
     sg.sessions.push(s2); h.sql(`update plans set surg='${esc(JSON.stringify(sg))}' where id='${A}'`); console.log('d2: re-implant session injected for', k); }
-  const SVA = (Object.values(h.sql(`select id from fin_svc where name='آنکاوری · کاشت مجدد'`))[0] || {}).id; if (SVA) h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${SVA}','${sad}',125000)`); console.log('half svc', SVA);
+  const SVA = (Object.values(h.sql(`select id from fin_svc where name='بستن هیلینگ · کاشت مجدد'`))[0] || {}).id; if (SVA) h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${SVA}','${sad}',125000)`); console.log('half svc', SVA);
   await h.travel(1); const d3 = h.today(); r = await uncAppt(A, nm, d3, [teeth[0]]); ok(r.ok !== false, 'd3: the re-implanted base uncovered', r);
   console.log('unc', J(unc(A)));
   const S3 = lines(A, d3).filter(l => l.sh); console.log('d3 shares', J(S3)); ok(S3.length === 1 && S3[0].q === 1, 'd3: one share line for the re-implanted base', S3);

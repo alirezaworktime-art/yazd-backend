@@ -14,12 +14,12 @@ function getPaperFileSaleAndDates(o, d, sg, pr) {
   return { at: day + 'T08:30:00.000Z', own: !d.fx4c, sale: d.fx4c ? Number(a.vt) || 0 : null, ses: s => (s && s.arc && isDay(String(s.at || '').slice(0, 10)) ? s.at : (s && s.savedAt) || ''), pdone: !d.fx4c && pr && pr.arc && !a.open && pr.stage === 'done' ? last + 'T08:30:00.000Z' : '' };
 }
 async function getManagerDashboard(db) {
-  const td = tehranDay();
+  const td = tehranDay(); await initPaymentHistory(db);
   const [pl, ok, cq, lb, ev] = await db.batch([
     db.prepare('SELECT id, status, createdAt, doneAt, total, queue, surgN, settle, data, surg, pros, lost FROM plans'),
     /* fa1 (night clock): pays.at is UTC; a received payment is on its Tehran day (tehranDay, as cashDay and the reports), so it is grouped by the UTC
        minute here and put on its Tehran day below — a payment made between 00:00 and 03:30 is not on the day before */
-    db.prepare("SELECT (kind='chq') c, CASE WHEN kind='chq' THEN due ELSE substr(at,1,16) END d, SUM(amount) s FROM pays WHERE st='ok' AND kind<>'tr' GROUP BY 1, 2"),
+    db.prepare("SELECT 0 c, substr(at,1,16) d, SUM(amount) s FROM pays WHERE st='ok' AND kind NOT IN ('tr','chq') GROUP BY 1, 2"),
     db.prepare("SELECT due, amount, plan FROM pays WHERE kind='chq' AND st='wait' ORDER BY rowid"),
     db.prepare("SELECT st, due, name, plan FROM labs WHERE st IS NULL OR st NOT IN ('done','cancel') ORDER BY rowid"),
     db.prepare("SELECT plan, MIN(at) at FROM events WHERE kind='confirm' AND undone=0 AND plan LIKE 'arc-%' GROUP BY plan")]);
@@ -37,6 +37,8 @@ async function getManagerDashboard(db) {
   let wait = 0; const late = []; for (const p of cq.results) { if (p.due < td) late.push([p.due, p.amount, p.plan]); else wait += Number(p.amount) || 0; }
   /* fa1 G: «طلب از بیماران» is the debtors list (the one patient balance, listDebtorsAndCreditors) — the same number as «مالی», the accountant's report and «طلب کل» */
   const debt = (await listDebtorsAndCreditors(db, 'manager')).debt;
+  { const C = {}; setReceiptDays((await db.prepare("SELECT kind, amount, st, due, at, upd, cday FROM pays WHERE kind='chq' AND st='ok'").all()).results).forEach(p => { C[p.rday] = (C[p.rday] || 0) + (Number(p.amount) || 0); }); /* a cleared cheque on its clearing day */
+    Object.keys(C).forEach(d => ok.results.push({ c: 1, d, s: C[d] })); }
   const okd = new Map(); for (const r of ok.results) { const d = r.c ? r.d : (r.d && r.d.length === 16 ? tehranDay(r.d + ':00Z') || String(r.d).slice(0, 10) : r.d), k = (r.c ? 1 : 0) + '|' + d, x = okd.get(k); if (x) x[2] += Number(r.s) || 0; else okd.set(k, [r.c ? 1 : 0, d, Number(r.s) || 0]); }
   return { ok: true, v: 2, at: nowIso(), today: td, S, plans: plans.concat(sold), debt: debt.reduce((s, x) => s + x.rest, 0), debtN: debt.length, okd: [...okd.values()], late, wait, labs: lb.results.map(l => [l.st, l.due, l.name, l.plan]) };
 }

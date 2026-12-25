@@ -1,8 +1,8 @@
 /* the summary of receipts, expenses and cash days for the accountant and the manager */
 async function getAccountingReport(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), a = getTehranDayStartIso(from), b = getTehranDayStartIso(addDays(1, to));
-  const [py, ex, pl, pa] = await db.batch([
-    db.prepare(`SELECT kind, amount, st, due, at FROM pays WHERE (kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?)`).bind(a, b, from, to),
+  const py = { results: await loadPaymentsByReceiptDay(db, from, to) };
+  const [ex, pl, pa] = await db.batch([
     db.prepare(`SELECT cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(from, to),
     db.prepare('SELECT 1 WHERE 0'), db.prepare('SELECT 1 WHERE 0')]);
   const inc = { cash: 0, card: 0, chq: 0, chqWait: 0, chqBounce: 0 };
@@ -15,5 +15,5 @@ async function getAccountingReport(db, req, role) {
   /* walk-in patients (no file, party «x:…») with an unpaid invoice: their open balance in the ledger, a list of its own (not in debt / debtSum) */
   let walk = []; try { await initFinance(db); await syncVouchers(db); walk = (await db.prepare(`SELECT MAX(pname) name, SUM(dr)-SUM(cr) rest FROM fin_line WHERE live=1 AND acc='1106' AND party LIKE 'x:%' GROUP BY party HAVING SUM(dr)-SUM(cr)>0 ORDER BY rest DESC`).all()).results; } catch (e) { console.error('accReport walk', e && e.message); }
   const byPos = (await db.prepare(`SELECT COALESCE(pos,'') id, SUM(amount) s, COUNT(*) n FROM pays WHERE kind='card' AND st='ok' AND at>=? AND at<? GROUP BY COALESCE(pos,'') ORDER BY s DESC`).bind(a, b).all()).results;
-  return { ok: true, byPos, from, to, inc, exp, debt: debt.slice(0, 300), debtSum: debt.reduce((s, d) => s + d.rest, 0), cred: cred.slice(0, 300), credSum: cred.reduce((s, d) => s + d.credit, 0), walk: walk.slice(0, 300), walkSum: walk.reduce((s, d) => s + d.rest, 0) };
+  return { ok: true, byPos, from, to, inc, exp, debt: debt.slice(0, 300), debtSum: debt.reduce((s, d) => s + d.rest, 0), cred: cred.slice(0, 300), credSum: cred.reduce((s, d) => s + d.credit + d.creditW, 0), walk: walk.slice(0, 300), walkSum: walk.reduce((s, d) => s + d.rest, 0) };
 }
