@@ -27,7 +27,7 @@ async function editLabOrder(db, req, me) {
   let r = null; const inv = await db.prepare(`SELECT id FROM lab_inv WHERE lab=? AND st='open'`).bind(l.id).first(); if (inv && ch.some(c => ['acct', 'teeth', 'wt', 'pon'].includes(c.k))) r = await createLabLedgerRowsForOrder(db, l.id, me.name, (me.sup && ch.some(c => ['acct', 'wt'].includes(c.k))) ? 'list' : 'keep', parseJsonOr(l.data, {}) || {});
   /* priced: the order has a ledger row that is not in an issued invoice, and it follows the order (manual rows that went with it to its account are no doubt about its amount) */
   const priced = r && r.ok && (!r.warn || r.warn === r.moved) && await db.prepare("SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' AND fac IS NULL AND COALESCE(kind,'')='' LIMIT 1").bind(l.id).first();
-  return Object.assign({ ok: true, ch }, r && r.warn ? { warn: r.warn } : {}, priced ? { priced: 1 } : {});
+  return Object.assign({ ok: true, ch }, r && r.warn ? { warn: r.warn } : {}, r && r.moved ? { moved: r.moved } : {}, priced ? { priced: 1 } : {});
 }
 
 const toTextList = (x, n) => (Array.isArray(x) ? x : (x === undefined || x === null || x === '' ? [] : [x])).map(v => trimToLength(String(v), 80)).filter(Boolean).slice(0, n || 60);

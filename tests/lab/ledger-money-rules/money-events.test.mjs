@@ -48,6 +48,13 @@ try {
   const edits = () => evs().filter(x => x.act === 'edit' && x.lab === lid2); await S('edit', { lid: lid2, x: { teeth: ['UR5', 'UR4', 'UR3', 'UR2'], pon: [] } });
   ok(edits().length === 1 && edits()[0].detail.includes('مبلغ ردیف سفارش در «دفتر معین»: ۳٬۲۰۰٬۰۰۰ ← ۴٬۲۰۰٬۰۰۰'), 'an edit that adds a tooth: its event carries the amount 3,200,000 → 4,200,000', edits());
   await S('edit', { lid: lid2, x: { note: 'یادداشت آزمون' } }); ok(edits().length === 2 && !edits()[1].detail.includes('مبلغ'), 'an edit that changes no amount names none', edits().map(x => x.detail));
+  // rows that go to another account leave an event also when no amount changes: with an edit of the account, and with «محاسبه‌ی دوباره از لیست قیمت» after the doctor's name changed
+  const plist = h.sql(`select plist from lab_acct where id='${A}'`)[0].plist, D = (await M5('acctSave', { x: { name: 'مرکز د', kind: 'clinic', plist } })).id, lid3 = await order(A, 'مرکز الف', ['UR5', 'UR4', 'UR3'], w1); await M5('inv', { lid: lid3 }); await M5('madd', { lid: lid3, p: 400000, q: 1, note: 'اضافه کار', sendId: uuid() });
+  await S('edit', { lid: lid3, x: { acct: D } }); const ed = evs().filter(x => x.act === 'edit' && x.lab === lid3).pop();
+  ok(rows(lid3).every(x => x.acct === D) && has(ed, '«مرکز الف» ← «مرکز د»', '۱ ردیف دستی', '۴۰۰٬۰۰۰'), 'the account of an order changed at the same price: the event names both accounts and the manual row that went along', ed);
+  await S('edit', { lid: lid3, x: { doc: 'مرکز الف' } }); await S('edit', { lid: lid3, x: { acct: '' } }); ok(rows(lid3).every(x => x.acct === A), 'setup: without an account of its own the order is billed to the account of its doctor', rows(lid3).map(x => x.acct === A));
+  await S('edit', { lid: lid3, x: { doc: 'مرکز د' } }); next(); const r3 = await S('inv', { lid: lid3, force: 1 }); e = next();
+  ok(r3.ok && rows(lid3).every(x => x.acct === D) && e.length === 1 && e[0].act === 'mrow' && e[0].acctName === 'مرکز د' && has(e[0], '«مرکز الف» ← «مرکز د»', '۴۰۰٬۰۰۰'), 'priced again from the list at the same amount but on another account: an event with both accounts and the manual row', e);
   // the supervisor reads them in «نظارت», by kind too
   const L = await S('ev', { act: 'pay' }); ok(L.ok && L.items.length === 2 && L.items.every(x => x.act === 'pay' && x.uname === 'سرپرست آزمایشی'), '«نظارت» lists the two payments with the person', L.items && L.items.length);
   const R = await as('recep', 'lab5', { op: 'ev' }); ok(R.ok === false, 'lab reception still does not read «نظارت»', R.ok);

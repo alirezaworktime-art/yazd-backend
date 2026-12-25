@@ -33,9 +33,9 @@ async function runLabOpWithEvents(db, req, role) {
     else if (op === 'edit') { if (req.x && req.x.acct !== undefined) await fillRequestingDoctor(db, req.lid);
       const ch = r.ch || [], bx = ch.find(c => c.k === 'box'), rest = ch.filter(c => c.k !== 'box');
       if (bx) await recordLabEvent(db, req, req.lid, 'box', { detail: 'جعبه: ' + (bx.o || '—') + ' ← ' + (bx.n || '—') });
-      /* an edit that changed the amount of the order's ledger row (teeth, work type, account) says so in its event */
-      const own1 = rest.length && own0 ? await readLabOrderRowTotals(db, req.lid) : null, amount = own1 && Number(own0.s) !== Number(own1.s) ? '؛ مبلغ ردیف سفارش در «دفتر معین»: ' + formatPersianNumber(own0.s) + ' ← ' + formatPersianNumber(own1.s) : '';
-      if (rest.length) await recordLabEvent(db, req, req.lid, 'edit', { detail: rest.map(c => c.l + ': ' + (c.o || '—') + ' ← ' + (c.n || '—')).join('، ') + amount }); }
+      /* an edit that changed the amount or the account of the order's ledger rows (teeth, work type, account) says so in its event, with the manual rows that went along */
+      const own1 = rest.length && own0 ? await readLabOrderRowTotals(db, req.lid) : null, went = own1 ? await describeLabRowsAccountChange(db, own0, own1) : '', amount = own1 && Number(own0.s) !== Number(own1.s) ? '؛ مبلغ ردیف سفارش در «دفتر معین»: ' + formatPersianNumber(own0.s) + ' ← ' + formatPersianNumber(own1.s) : '', money = amount + [went, r.moved].filter(Boolean).map(t => '؛ ' + t).join('');
+      if (rest.length) await recordLabEvent(db, req, req.lid, 'edit', { detail: trimToLength(rest.map(c => c.l + ': ' + (c.o || '—') + ' ← ' + (c.n || '—')).join('، '), Math.max(100, 500 - money.length)) + money /* long lists of teeth never push the money out of the event */ }); }
     else if (op === 'del') await recordLabEvent(db, req, req.lid, 'del', { detail: trimToLength(req.reason, 300) });
     else if (op === 'undel') await recordLabEvent(db, req, req.lid, 'undel', {});
     else if (op === 'renew') await recordLabEvent(db, req, req.lid, 'renew', { detail: trimToLength(req.reason, 300) });

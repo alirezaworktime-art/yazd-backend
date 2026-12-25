@@ -31,8 +31,14 @@ async function recordLabEvent(db, req, lid, act, o) {
    from the list, a ledger row changed, added or voided, an invoice issued, changed or cancelled, a payment recorded or deleted — who, when, and the amount
    before and after */
 const LAB_MONEY_OPS = { inv: 1, mset: 1, invSet: 1, mdel: 1, madd: 1, facMake: 1, facDel: 1, facUnrow: 1, facSt: 1, pay: 1, pay6: 1, payDel: 1 };
-/* the order's own ledger rows (not its manual rows): how many, their total and their account */
-const readLabOrderRowTotals = (db, lid) => lid ? db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s, MAX(acct) acct FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''").bind(String(lid)).first() : null;
+/* the order's own ledger rows (not its manual rows): how many, their total, their account and all their accounts */
+const readLabOrderRowTotals = (db, lid) => lid ? db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s, MAX(acct) acct, GROUP_CONCAT(DISTINCT acct) accts FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''").bind(String(lid)).first() : null;
+/* the ledger rows of an order went to another account: from which to which, by name (the debt of both changes, also when the amount is the same) */
+async function describeLabRowsAccountChange(db, own0, own1) {
+  const L = o => String((o && o.accts) || '').split(',').filter(Boolean).sort(), a = L(own0), b = L(own1); if (!a.length || !b.length || a.join() === b.join()) return '';
+  const nm = Object.fromEntries((await listLabAccounts(db)).map(x => [x.id, x.name])), say = X => X.map(i => '«' + (nm[i] || '؟') + '»').join('، ');
+  return 'طرف حساب ردیف سفارش در «دفتر معین»: ' + say(a) + ' ← ' + say(b);
+}
 const getLabMoneyRecord = (db, table, id) => id ? db.prepare('SELECT * FROM ' + table + ' WHERE id=?').bind(String(id)).first() : null;
 /* what a money operation is about, as it is before the operation runs */
 async function readLabMoneyBefore(db, req, op) {
@@ -53,8 +59,8 @@ async function recordLabMoneyEvent(db, req, op, before, r) {
         const parts = [change('مبلغ', o.total, i.total), change('تعداد', a.q, c.q), change('فی', a.p, c.p), change('تعداد سطرهای برگه', L0.length, L1.length), change('متریال', o.mat, i.mat), change('تخفیف', o.disc, i.disc), (o.note || '') !== (i.note || '') ? 'توضیح عوض شد' : ''].filter(Boolean);
         if (!parts.length) { if (o.lines === i.lines) return; parts.push('شرح سطرها عوض شد'); }
         act = 'mrow'; detail = 'ردیف ' + n(i.no) + ' «دفتر معین»: ' + parts.join('، '); } }
-    else if (op === 'inv') { const o = b.own, i = await readLabOrderRowTotals(db, req.lid); if (!o || !i || !i.n || (o.n === i.n && o.s === i.s)) return; lid = String(req.lid || ''); acct = i.acct || '';
-      act = o.n ? 'mrow' : 'mrowNew'; detail = o.n ? 'ردیف سفارش در «دفتر معین» از لیست قیمت دوباره حساب شد: ' + (change('مبلغ', o.s, i.s) || 'مبلغ ' + n(i.s)) : 'ردیف سفارش در «دفتر معین» ساخته شد: ' + n(i.s); }
+    else if (op === 'inv') { const o = b.own, i = await readLabOrderRowTotals(db, req.lid); const went = await describeLabRowsAccountChange(db, o, i), moved = (r && r.moved) || ''; if (!o || !i || !i.n || (o.n === i.n && o.s === i.s && !went && !moved)) return; lid = String(req.lid || ''); acct = i.acct || '';
+      act = o.n ? 'mrow' : 'mrowNew'; detail = o.n ? 'ردیف سفارش در «دفتر معین» از لیست قیمت دوباره حساب شد: ' + (change('مبلغ', o.s, i.s) || 'مبلغ ' + n(i.s)) + [went, moved].filter(Boolean).map(t => '؛ ' + t).join('') : 'ردیف سفارش در «دفتر معین» ساخته شد: ' + n(i.s); }
     else if (op === 'madd') { const i = await db.prepare("SELECT * FROM lab_inv WHERE lab=? AND kind='manual' AND st<>'void' ORDER BY no DESC LIMIT 1").bind(String(req.lid || '')).first(); if (!i) return;
       lid = i.lab; acct = i.acct || ''; act = 'mrowAdd'; detail = 'ردیف دستی ' + n(i.no) + ' «دفتر معین»: ' + n(i.total) + (i.note ? ' — ' + i.note : ''); }
     else if (op === 'facMake') { const fc = await getLabMoneyRecord(db, 'lab_fac', r && r.id); if (!fc) return; const k = await db.prepare("SELECT COUNT(*) n FROM lab_inv WHERE fac=? AND st<>'void' AND COALESCE(kind,'')<>'fdisc'").bind(fc.id).first();
