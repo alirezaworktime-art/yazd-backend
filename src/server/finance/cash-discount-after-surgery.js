@@ -43,12 +43,15 @@ function unfitSurgeryDiscount(sg) {
   setSurgeryDiscount(sg, was); delete sg.m52d.was;
 }
 const prepareDiscountRefitEvent = (db, id, x, by, role, why) => prepareFinanceEventInsert(db, id, 'm52SurgDisc', 'تخفیف نقدی پارت جراحی به اندازه‌ی کار انجام‌شده شد', 'از ' + x.was + ' به ' + x.amt + ' تومان (' + why + ')', by, role);
+/* recorded lines of an invoice for a save that keeps every amount and share */
+async function keepRecordedAmounts(db, lines) {
+  const cl = new Set((await db.prepare("SELECT id FROM fin_payee WHERE kind='clinic'").all()).results.map(p => p.id)), bare = l => l.xfee === undefined && !l.sp && (!l.payee || cl.has(l.payee)); /* a clinic row without a share */
+  return lines.map(l => Object.assign({}, l, { amtFix: l.amt, feeFix: bare(l) ? undefined : l.xfee !== undefined ? l.xfee : l.fee })); }
 /* the discount was given, taken off or changed: the automatic invoices of the surgery days get their part of it (a negative row; every line, price, share
    and other discount stays as recorded), in the order of the days. An invoice of the closed period or one made by hand is not changed: → the warning, with an event */
 async function cashDiscountInvoice(db, id) {
-  const cl = new Set((await db.prepare("SELECT id FROM fin_payee WHERE kind='clinic'").all()).results.map(p => p.id)), bare = l => l.xfee === undefined && !l.sp && (!l.payee || cl.has(l.payee)); /* a clinic row without a share */
   for (let i = 0; i < 3; i++) { const v = await db.prepare("SELECT * FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok' AND cr IS NULL").bind(id).first(); if (!v) return;
-    const lines = (parseJsonOr(v.lines, []) || []).map(l => Object.assign({}, l, { amtFix: l.amt, feeFix: bare(l) ? undefined : l.xfee !== undefined ? l.xfee : l.fee }));
+    const lines = await keepRecordedAmounts(db, parseJsonOr(v.lines, []) || []);
     const r = await saveInvoice(db, { by: 'خودکار', _cdOnly: 1, inv: { id: v.id, at: v.at, day: v.day, plan: v.plan, lines, discC: Math.max(0, (Number(v.discC) || 0) - getInvoiceCashDiscount(v)), discD: v.discD, parts: v.parts, pays: [], note: v.note, pfile: v.pfile, nid: v.nid, phone: v.phone } }, 'accountant');
     if (r.again) continue; if (!r.ok) console.error('cash discount invoice', v.plan, v.day, r.error); else if (v.wkw) await db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(v.wkw, v.id).run(); /* its lasting warnings stay */ return; } }
 /* ---- one discount in the books. The amount of the file (surg.m52d) is held by: the invoices (cd), the correction invoices of closed days (cr, their cd is + or -) and the vouchers

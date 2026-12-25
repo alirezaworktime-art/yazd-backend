@@ -39,7 +39,7 @@ async function moveGeneralDiscount(db, plan, before, day, by, role) {
   const days = [...new Set(G.V.map(v => v.cr ? (parseJsonOr(v.cr, {}) || {}).day : v.by === 'خودکار' ? v.day : ''))].filter(d => d && d !== day).sort();
   for (const d of days) { if (G.held >= G.amt) break;
     if (!await isDayInClosedPeriod(db, d)) await rebuildAutoInvoice(db, plan, d, by, false, null, false, { gd: 1 });
-    else { const B = await readBooksBeforeCorrection(db, plan, d), P = B.was && await postCorrectionDifference(db, plan, B, B.was, 0, by, role); T.push(B.told, P && P.warn); }
+    else { const B = await readBooksBeforeCorrection(db, plan, d), P = B.was && await postCorrectionDifference(db, plan, B, B.was, 0, by, role); T.push(P && P.warn); }
     G = await readHeldGeneralDiscount(db, plan); }
   return T.filter(Boolean).join(' '); }
 async function findOrCreateSurgicalGuideService(db) {

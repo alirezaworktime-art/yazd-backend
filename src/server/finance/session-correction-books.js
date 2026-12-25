@@ -3,7 +3,7 @@
    reads (fin_inv.st = 'now'), counted by the same rules as any day (rebuildAutoInvoice). A second such row keeps what the books hold of the day (cr = {day, base}): the state counted
    before the first correction, then the state of the last difference that was posted. Each correction posts the count of now less that state — so a difference that could not be posted
    (books closed up to today) comes with the next one: an invoice of today with + and - rows (fin_inv.cr = {day, n, was, now}) and its balanced voucher, doctor shares included.
-   Works a person's invoice holds are only warned of; works it may hold without a link are never posted beside it (keepBookedState). */
+   Works a person's invoice holds are only warned of; works missing from the books that such an invoice may hold without a link are told on every save and not posted (listUnbookedWorks). */
 const closedDayInvoiceId = (plan, day) => 'now:' + plan + ':' + day, bookedStateId = (plan, day) => 'base:' + plan + ':' + day;
 const INVOICE_STATE_FIELDS = ['total', 'discC', 'discD', 'parts', 'net', 'fees'];
 /* an invoice as it counts in the books: its lines, amounts and discounts */
@@ -20,10 +20,8 @@ const isDiscountOfFile = async (db, plan) => { const P = await getPlanCashDiscou
 const readLastDifference = async (db, plan, day) => parseJsonOr(((await db.prepare("SELECT cr FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NOT NULL AND json_extract(cr,'$.day')=? ORDER BY no DESC LIMIT 1").bind(plan, day).first()) || {}).cr, null);
 const readRecordedDayInvoice = (db, plan, day) => db.prepare("SELECT * FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by='خودکار' AND cr IS NULL ORDER BY no").bind(plan, day).first();
 /* what the books hold of a closed day (null: not kept yet), and the statement that keeps it */
-/* by: the invoices a person wrote by hand that were taken to hold works of the day (takeHandInvoices); moved: a difference was posted since */
-const readBookedRow = async (db, plan, day) => { const v = await db.prepare("SELECT cr, at FROM fin_inv WHERE id=? AND st='now'").bind(bookedStateId(plan, day)).first(), c = parseJsonOr(v && v.cr, null); return c && c.base ? Object.assign(c, { at: v.at }) : null; };
-const readBookedState = async (db, plan, day) => (await readBookedRow(db, plan, day) || {}).base || null;
-const prepareBookedStateSave = (db, plan, day, base, by, moved) => db.prepare("INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cr) VALUES (?,0,?,?,?,'[]',0,0,0,0,0,0,'','خودکار',?,'now','',?)").bind(bookedStateId(plan, day), day, plan, partyOfPlan(plan), nowIso(), JSON.stringify(Object.assign({ day, base }, by && by.length ? { by, moved: moved ? 1 : 0 } : {})));
+const readBookedState = async (db, plan, day) => (parseJsonOr(((await db.prepare("SELECT cr FROM fin_inv WHERE id=? AND st='now'").bind(bookedStateId(plan, day)).first()) || {}).cr, null) || {}).base || null;
+const prepareBookedStateSave = (db, plan, day, base) => db.prepare("INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cr) VALUES (?,0,?,?,?,'[]',0,0,0,0,0,0,'','خودکار',?,'now','',?)").bind(bookedStateId(plan, day), day, plan, partyOfPlan(plan), nowIso(), JSON.stringify({ day, base }));
 /* the first correction of a closed day: its count before the correction (fresh) is what the books hold — unless a difference was posted already, or a session or correction of that day
    was only told and left the books as they were (its event): then the recorded invoice is. A day without an automatic invoice (recorded after the closing, or voided before it): nothing.
    So too when a session of that day is in no line of its invoice (recorded after the closing), or when the invoice holds another part of the general discount than is counted now */
@@ -35,26 +33,31 @@ async function findBookedState(db, plan, day, fresh) {
   const S = readInvoiceState(v), billed = listBilledSessions(S.lines);
   return told || !v.id || getInvoiceGlobalDiscount(v) !== getInvoiceGlobalDiscount(Object.assign({ by: 'خودکار' }, fresh)) || (billed.length && listBilledSessions(fresh.lines).some(k => !billed.includes(k))) ? S : await isDiscountOfFile(db, plan) ? withCashDiscount(fresh, parseJsonOr(v.cd, null)) : fresh; }
 
-/* the invoices a person wrote by hand, dated the closed day or later, that may hold works of it without saying so: a line without a work link, or one linked to a work of the day on an
-   invoice of another day (a form of the day itself with links is taken off the count already). since: only those written after it */
-async function listUnlinkedHandInvoices(db, plan, day, fresh, since) {
-  const W = new Set(fresh.lines.map(l => l.wk).filter(Boolean)), pros = fresh.lines.some(l => l.cat === 'p');
-  return (await db.prepare("SELECT id, no, day, lines FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NULL AND by<>'خودکار' AND day>=? AND at>? ORDER BY no").bind(plan, day, since || '').all()).results
-    .filter(v => (parseJsonOr(v.lines, []) || []).some(l => l && Number(l.qty) > 0 && (l.wk ? v.day !== day && W.has(l.wk) : l.cat !== 'p' || pros))); }
-/* what the books hold of a closed day, kept before its correction. Works the books lack are posted with the correction — unless such an invoice of a person was written since: he may have
-   billed them there, so they are never posted a second time, only the difference of this correction is. → { by, moved, told: the text that asks to check it, once } */
-async function keepBookedState(db, plan, day) {
-  let K = await readBookedRow(db, plan, day), told = ''; const NO = V => V.map(v => formatPersianNumber(v.no)).join('، ');
-  const gone = K && K.by ? (await db.prepare(`SELECT no FROM fin_inv WHERE st<>'ok' AND id IN (${K.by.map(() => '?').join(',')})`).bind(...K.by).all()).results : [];
-  if (gone.length && !K.moved) K = null; /* it was voided and nothing was posted since: as if it had never been there */
-  const fresh = await countClosedDayInvoice(db, plan, day); if (!fresh) return K || {};
-  let base = K ? K.base : await findBookedState(db, plan, day, fresh), by = K && K.by || [], moved = K && K.moved;
-  const H = fresh.total > base.total ? await listUnlinkedHandInvoices(db, plan, day, fresh, K && K.at) : [];
-  if (H.length) { told = formatPersianNumber(fresh.total - base.total) + ' تومان از کار روز ' + formatJalaliDateOrText(day) + ' در صورتحساب خودکار نیست و شاید در صورتحساب دستی شماره‌ی ' + NO(H) + ' آمده باشد؛ برای این‌که دو بار حساب نشود دوباره ثبت نشد و فقط تفاوت همین اصلاح حساب شد. به حسابدار بگویید آن را بررسی کند.';
-    base = await isDiscountOfFile(db, plan) ? withCashDiscount(fresh, parseJsonOr(base.cd, null)) : fresh; by = [...new Set(by.concat(H.map(v => v.id)))]; moved = 0; }
-  else if (gone.length && K) { told = 'صورتحساب دستی شماره‌ی ' + NO(gone) + ' که کار روز ' + formatJalaliDateOrText(day) + ' را داشت باطل شده است و آن کار حالا در حسابداری نیست. به حسابدار خبر بدهید.'; by = []; }
-  if (!K || told) await db.batch([prepareBookedStateSave(db, plan, day, base, by, moved), ...(told ? [prepareFinanceEventInsert(db, plan, 'surgFix', 'صورتحساب دستی این پرونده بررسی شود', told, 'خودکار', ''), bumpQueueVersion(db)] : [])]);
-  return { by, moved, told }; }
+/* the works of a closed day that no invoice records as its own: in the state s and not, or with a smaller quantity or amount, in the books → { n: how many, amt: their amount,
+   booked: the lines of s without them (a work recorded in part: as it is recorded) } */
+function listUnbookedWorks(books, s) {
+  const key = l => String(l.wk || l.ref || l.why || l.svc), sum = L => L.reduce((A, l) => { const a = A[key(l)] = A[key(l)] || { qty: 0, amt: 0 }; a.qty += Number(l.qty) || 0; a.amt += Number(l.amt) || 0; return A; }, {});
+  const W = sum(books.lines), N = sum(s.lines), K = new Set(Object.keys(N).filter(k => !W[k] || N[k].qty > W[k].qty || N[k].amt > W[k].amt));
+  return { n: K.size, amt: [...K].reduce((a, k) => a + Math.max(0, N[k].amt - (W[k] ? W[k].amt : 0)), 0), booked: s.lines.filter(l => !K.has(key(l))).concat(books.lines.filter(l => K.has(key(l)))) }; }
+/* the invoices a person wrote, dated the closed day or later, with a line that is linked to no work and could be a work of that day: its service is one of the works L of the day, or it
+   says nothing of the work («متفرقه», a service no longer in the list) */
+async function listHandInvoicesOfWorks(db, plan, day, L) {
+  const V = (await db.prepare("SELECT no, lines FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NULL AND by<>'خودکار' AND day>=? ORDER BY no").bind(plan, day).all()).results; if (!V.length) return [];
+  const N = {}; (await db.prepare('SELECT id, name FROM fin_svc').all()).results.forEach(x => { N[x.id] = normalizeName(x.name); }); const W = new Set(L.map(l => N[l.svc])), misc = normalizeName(MISC_SERVICE);
+  return V.filter(v => (parseJsonOr(v.lines, []) || []).some(l => l && !l.wk && Number(l.qty) > 0 && (!N[l.svc] || N[l.svc] === misc || W.has(N[l.svc])))).map(v => v.no); }
+/* works of the day are missing from the books (x: listUnbookedWorks after the correction) and such invoices (NO: their numbers) may hold them: the text that asks to have them checked, with one event for these invoices */
+async function askToCheckHandInvoices(db, plan, day, NO, x, by, role) {
+  const no = NO.map(formatPersianNumber).join('، '), on = formatJalaliDateOrText(day), title = 'صورتحساب دستی شماره‌ی ' + no + ' با کارهای روز ' + on + ' بررسی شود';
+  const text = !x.n ? 'کاری از روز ' + on + ' (دوره‌ی بسته) که در صورتحساب‌های آن روز نیامده بود از جلسه برداشته شد و شاید در صورتحساب دستی شماره‌ی ' + no + ' مانده باشد. به حسابدار خبر بدهید که آن را بررسی کند.'
+    : (x.amt ? formatPersianNumber(x.amt) + ' تومان از کار' : 'کاری از') + ' روز ' + on + ' (دوره‌ی بسته) در صورتحساب‌های آن روز نیامده بود و شاید در صورتحساب دستی شماره‌ی ' + no + ' آمده باشد؛ برای این‌که دو بار حساب نشود ثبت نشد. به حسابدار خبر بدهید که آن را بررسی کند.';
+  if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title=? LIMIT 1").bind(plan, title).first()) await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', title, text, by, role), bumpQueueVersion(db)]);
+  return text; }
+/* the state of a closed day with only these lines, each as recorded, and the discounts they take (null: it cannot be counted). The row beside the day stays as it was counted */
+async function countLinesOfClosedDay(db, plan, day, lines) {
+  if (!lines.length) return readInvoiceState({}); const get = () => db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(closedDayInvoiceId(plan, day)).first(), v = await get();
+  const r = await saveInvoice(db, { by: 'خودکار', [CLOSED_DAY_INVOICE_MARK]: true, inv: { id: v.id, day, plan, lines: await keepRecordedAmounts(db, lines), discC: Math.max(0, (Number(v.discC) || 0) - getInvoiceCashDiscount(v)), discD: v.discD, parts: v.parts, pays: [], note: v.note, pfile: v.pfile, nid: v.nid, phone: v.phone } }, 'accountant');
+  if (!r.ok) { console.error('closed day lines', plan, day, r.error); return null; } const s = readInvoiceState(await get());
+  await db.prepare(`UPDATE fin_inv SET lines=?, note=?, gdT=?, cd=?, ${INVOICE_STATE_FIELDS.map(k => k + '=?').join(', ')} WHERE id=?`).bind(v.lines, v.note, v.gdT, v.cd, ...INVOICE_STATE_FIELDS.map(k => v[k]), v.id).run(); return s; }
 
 /* the row beside a closed day, first made from the invoice recorded there; counted again from the works of now → its state (null: it cannot be counted) */
 async function countClosedDayInvoice(db, plan, day, oth) {
@@ -69,10 +72,10 @@ async function countClosedDayInvoice(db, plan, day, oth) {
 
 /* before a correction is written. null: the day is open (its invoice is simply built again). The state of the books is counted with the amounts as they were billed, was with the typed
    amounts of the session (oth): an amount billed otherwise comes with this correction. lack: what the books miss of the file's cash discount already;
-   gd: the general discount the invoices hold; told: keepBookedState */
+   gd: the general discount the invoices hold; told: works a hand invoice may hold (postCorrectionDifference) */
 async function readBooksBeforeCorrection(db, plan, day, oth) {
   if (!await isDayInClosedPeriod(db, day)) return null; const B = { day, oth, was: null, v: null, lack: 0, told: '' };
-  try { B.gd = await readHeldGeneralDiscount(db, plan); Object.assign(B, await keepBookedState(db, plan, day));
+  try { B.gd = await readHeldGeneralDiscount(db, plan); if (!await readBookedState(db, plan, day)) { const s = await countClosedDayInvoice(db, plan, day); if (s) await prepareBookedStateSave(db, plan, day, await findBookedState(db, plan, day, s)).run(); }
     B.was = await countClosedDayInvoice(db, plan, day, oth); if (await isDiscountOfFile(db, plan)) B.lack = (await countUnbookedDiscount(db, plan)).rest; } catch (e) { console.error('closed day invoice', e && e.message); }
   try { B.v = await calculateDayWorkValue(db, plan, day); } catch (e) { console.error('closed day value', e && e.message); }
   return B; }
@@ -86,14 +89,16 @@ function listInvoiceDifferenceRows(was, now) {
 
 /* n: the number of the session, 0: only the general discount another day let go of (moveGeneralDiscount).
    → {t: gross amount, f: {doctor: share}, warn} of what this correction changed on the automatic invoice (warn: '' when the books hold it already and nothing was posted);
-   null when it could not be posted */
+   null when it could not be posted. Works that were missing from the books already and may stand on a hand invoice are not posted (held): only what changed on the works the books record is */
 async function postCorrectionDifference(db, plan, B, now, n, by, role) {
   const day = B.day, was = await readBookedState(db, plan, day), out = { t: now.total - B.was.total, f: {}, warn: '' }; if (!was) return null;
   const addShares = (f, s, k) => { s.lines.forEach(l => { const d = String(l.sp || l.payee || ''); if (d) f[d] = (f[d] || 0) + k * (Number(l.fee) || 0); }); return f; }; addShares(addShares(out.f, now, 1), B.was, -1);
+  let held = false; if (listUnbookedWorks(was, B.was).n) { const NO = await listHandInvoicesOfWorks(db, plan, day, B.was.lines.concat(now.lines)), x = listUnbookedWorks(was, now); if (NO.length) {
+    if (n) B.told = await askToCheckHandInvoices(db, plan, day, NO, x, by, role); if (x.n) { held = true; now = await countLinesOfClosedDay(db, plan, day, x.booked); if (!now) return out; } } }
   const ofFile = await isDiscountOfFile(db, plan), cd0 = ofFile ? parseJsonOr(was.cd, null) : null, before = withCashDiscount(B.was, cd0); now = withCashDiscount(now, cd0);
   const none = !was.lines.length && B.was.lines.length > 0; /* the books hold nothing of this day */
   const lack = B.lack > 0 || (B.lack < 0 && Number((cd0 || {}).a) > 0); /* a discount taken off or given that the books of this day do not follow */
-  const earlier = lack || INVOICE_STATE_FIELDS.some(k => before[k] !== was[k]) || listInvoiceDifferenceRows(was.lines, B.was.lines).length > 0; /* earlier corrections of this day the books do not hold yet */
+  const earlier = lack || (!held && (INVOICE_STATE_FIELDS.some(k => before[k] !== was[k]) || listInvoiceDifferenceRows(was.lines, B.was.lines).length > 0)); /* earlier corrections of this day the books do not hold yet */
   const rows = listInvoiceDifferenceRows(was.lines, now.lines); if (!rows.length && !lack && INVOICE_STATE_FIELDS.every(k => now[k] === was[k])) return out;
   /* the discount of the corrected work: what the books lack of it with these rows, on this day never below 0 nor above its amount; the rest is a voucher (cashDiscountInvoices) */
   if (ofFile) { const x = await countUnbookedDiscount(db, plan, rows), a0 = Number((cd0 || {}).a) || 0, a = Math.min(Math.max(0, a0 + x.rest), Math.max(a0, now.net + a0)), b = surgeryDiscountLines(rows, await clinicIncomeKeys(db, plan));
@@ -108,7 +113,7 @@ async function postCorrectionDifference(db, plan, B, now, n, by, role) {
   const N = {}; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; }); const F = Object.keys(f).filter(k => N[k] && Math.round(f[k])), money = x => formatPersianNumber(Math.abs(x)) + ' تومان ' + (x > 0 ? 'بیشتر' : 'کمتر');
   const say = fig => (n ? 'این جلسه (' : 'روز دیگر این پرونده که باقی تخفیف کلی مشاور به آن رسید (') + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است' + (none ? ' و کار این روز صورتحسابی نداشت: همه‌ی آن، با این اصلاح،' : ': صورتحساب و دفتر آن روز عوض نشد و تفاوت ' + (n ? 'این اصلاح' : 'آن') + (n && earlier ? '، همراه اصلاح‌های قبلی این روز که در حسابداری نیامده بود،' : '')) + ' با تاریخ امروز ثبت شد' + (D.net ? ': ' + money(D.net) : '') + '.' + (F.length ? ' سهم پزشک هم با تاریخ امروز اصلاح شد: ' + F.map(k => N[k] + (fig ? ' ' + money(Math.round(f[k])) : '')).join('، ') + '.' : '');
   await db.batch([...doc.ops, db.prepare(`INSERT INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,gdT,cd,cr) VALUES (?,${getNextNumberSql('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'خودکار',?,'ok',?,?,?,?)`)
-    .bind(id, today, plan, party, pname, (o && o.nid) || h.nid || '', h.phone || '', h.file || '', JSON.stringify(rows), ...INVOICE_STATE_FIELDS.map(k => D[k]), title, nowIso(), doc.id, gd, cd, JSON.stringify({ day, n, was, now })), prepareBookedStateSave(db, plan, day, now, B.by, 1),
+    .bind(id, today, plan, party, pname, (o && o.nid) || h.nid || '', h.phone || '', h.file || '', JSON.stringify(rows), ...INVOICE_STATE_FIELDS.map(k => D[k]), title, nowIso(), doc.id, gd, cd, JSON.stringify({ day, n, was, now })), prepareBookedStateSave(db, plan, day, now),
     prepareFinanceEventInsert(db, plan, 'surgFix', title + ': تفاوت با تاریخ امروز ثبت شد', say(false), by, role), bumpQueueVersion(db)]);
   OUTSIDE_PLAN_TOTALS = null; out.warn = say(role === 'manager'); return out; }
 
