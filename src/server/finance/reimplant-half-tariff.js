@@ -9,7 +9,7 @@
    the CGF and the membrane of its quadrant (a session billed by the plan rows, billsEveryPlanRow), its
    uncovery unit (not more than the number typed, ses.ucn) and its healing when ticked (ses.hlk) or counted (ses.hlr: as many of the healings charged; the return of a healing gives back what was charged: healingUnitPrices). */
 const REIMPLANT_NAME_SUFFIX = ' · کاشت مجدد', REIMPLANT_KEY_PART = '.rh';
-const REIMPLANT_HALF_SERVICES = ['GBR 1', 'GBR ستاره‌دار', 'سینوس باز 1', 'سینوس بسته', 'آلوئولوپلاستی', 'نسج سخت 1', 'EXT IMPLANT', 'آنکاوری', 'هیلینگ امانی', 'هیلینگ', PLAN_ROW_SERVICE_NAMES.cgf, PLAN_ROW_SERVICE_NAMES.mem];
+const REIMPLANT_HALF_SERVICES = ['GBR 1', 'GBR ستاره‌دار', 'سینوس باز 1', 'سینوس بسته', 'آلوئولوپلاستی', 'نسج سخت 1', 'EXT IMPLANT', 'آنکاوری', 'بستن هیلینگ', 'هیلینگ امانی', 'هیلینگ', PLAN_ROW_SERVICE_NAMES.cgf, PLAN_ROW_SERVICE_NAMES.mem];
 const getReimplantServiceName = n => n + REIMPLANT_NAME_SUFFIX;
 const buildReimplantWorkKey = (sk, kb) => sk + REIMPLANT_KEY_PART + String(kb || sk).slice(String(sk).length);
 const QUADRANT_SECTION_KEYS = { UR: 'q1', UL: 'q2', LR: 'q4', LL: 'q3' }, QUADRANT_SINUS_SIDES = { UR: 'راست', UL: 'چپ' };

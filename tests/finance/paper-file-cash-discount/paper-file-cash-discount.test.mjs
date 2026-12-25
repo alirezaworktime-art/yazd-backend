@@ -15,7 +15,7 @@ const h = await A.start(); const M = 1e6;
 const D0 = h.today(), dd = n => new Date(Date.parse(D0) + n * 864e5).toISOString().slice(0, 10), AK = 'د. اکبر پور';
 const row = id => { const x = h.sql(`select total, surg, data from plans where id='${id}'`)[0]; return { total: Number(x.total), surg: x.surg ? JSON.parse(x.surg) : null, d: JSON.parse(x.data) } };
 const ev = (id, kind) => h.sql(`select title, detail from events where plan='${id}' and kind='${kind}' order by at`);
-/* cl15 #9: 5% of the surgery part s only */ const cashOf = (v, s) => v - (s * 0.05 >= 1e6 ? Math.round(s * 0.05 / 1e6) * 1e6 : Math.round(s * 0.05));
+/* cl15 #9: 5% of the surgery part s only */ const cashOf = (v, s) => v - Math.round(s * 0.05);
 const pay = (id, amount) => h.must('consultant', 'payAdd', { id, pid: uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'مشاور', note: '' }, sendId: uuid() });
 const paper = async (name, open) => (await h.must('staff', 'fxArc', { id: '', by: 'منشی', ackDup: 1, ackFile: 1, arc: { v6: 1, name, phone: '0913' + String(1000000 + Math.floor(Math.random() * 8999999)), nid: '', age: '40', city: 'یزد', doc: AK, pfile: '', disc: {}, settled: false, rem: '', open: !!open,
   lines: [{ id: 'l' + uuid().slice(0, 10), k: 'imp', day: dd(-200), doc: AK, teeth: ['UR5'], n: 1, price: 10 * M, imp: { UR5: { b: 'Root', d: '4', l: '10' } } }], pays: [{ id: 'p' + uuid().slice(0, 12), amount: 4 * M, day: dd(-195), meth: 'cash', note: '' }] } })).id;

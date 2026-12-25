@@ -21,8 +21,13 @@ const sh = fs.readFileSync(path.join(W, 'reg-all.sh'), 'utf8').replace(/\r/g, ''
 const m = sh.match(/^L=\((.*)\)\s*$/m);
 if (!m) { console.error('test list L=( … ) not found in tests/reg-all.sh'); process.exit(2); }
 const L = [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1].trim().split(/\s+/));
-const EXPECT = Number(process.env.REG_EXPECT || 289);
+const EXPECT = Number(process.env.REG_EXPECT || 336);
 if (L.length !== EXPECT || L.some(e => e.length !== 3)) { console.error(`test list: read ${L.length} entries (expected ${EXPECT}, each "kind dir file")`); process.exit(2); }
+
+// REG_SHARD=2/6: only the second of six equal parts of the list (each test is in exactly one part); used by the GitHub workflow, one machine per part
+const [part, parts] = (process.env.REG_SHARD || '1/1').split('/').map(Number);
+if (!(part >= 1 && part <= parts)) { console.error('REG_SHARD must look like 2/6'); process.exit(2); }
+if (parts > 1) L.splice(0, L.length, ...L.filter((e, i) => i % parts === part - 1));
 
 const STREAMS = Math.max(1, Number(process.env.REG_STREAMS || 4)), TIMEOUT = Number(process.env.REG_TIMEOUT || 580) * 1000;
 const env = { ...process.env, WORKER: B, OLD: process.env.OLD || path.join(W, 'clean', 'm41-clean.mjs') };

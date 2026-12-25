@@ -16,6 +16,9 @@ const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.str
    surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
 const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
 const surgFixMoved = (sg, n, x, at, p) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p); };
+/* the prosthesis share after a change that moves the surgery work only (a count, a re-implant tariff): the share stays, but it is kept cut to the amount (a general discount above the
+   surgery work done), so the page sends it uncut (prs) — taken when, cut to the amount before (was), it is the recorded share; otherwise the recorded one stays */
+const shareInMovedAmount = (sg, was, prs) => { const p0 = Number(sg.prs) || 0, p = prs == null || prs === '' ? NaN : Number(prs); return Math.min(Number.isInteger(p) && Math.min(p, was) === p0 ? p : p0, sg.actual); };
 /* a new session priced from a sheet opened earlier (seen, S = the sessions already recorded): what the corrections made since moved */
 const surgMovedSince = (seen, sg, S) => { const L = seen && Array.isArray(seen.s) ? seen.s : [], r = { x: 0, p: 0 }; (Array.isArray(sg.fixl) ? sg.fixl : []).forEach(f => { const m = String(L[f.n - 1] || '').split(/[|,]/), s = S[f.n - 1];
   if (s && m[0] && m[0] === s.savedAt && !m.some(t => t >= f.at)) { r.x += Number(f.x) || 0; r.p += Number(f.p) || 0; } }); return r; };
@@ -33,13 +36,13 @@ async function correctPastSession(db, req, role) {
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => trimToLength(k, 4)).join('، ') }; }
   { const e = sessionCountsGuard(parseJsonOr(o.data, {}) || {}, sg, req, old); if (e) return e; if (Number(ses.hlr) || ses.ucn != null) cleanSessionHealing(ses); }
-  { let e = null; try { e = healingBelowReturned(sg, old, ses, await chargedHealingPrice(db, o, parseJsonOr(o.data, {}) || {})) || await healingPriceGuard(db, o, req, old) || await dropUnchargedHealing(db, o, req); } catch (x) { delete req.hp; console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
+  { let e = null; try { e = healingBelowReturned(sg, old, ses, await chargedHealingPrice(db, o, parseJsonOr(o.data, {}) || {}), (await healingForgiven(db, o, sg)).f) || await healingPriceGuard(db, o, req, old) || await dropUnchargedHealing(db, o, req); } catch (x) { delete req.hp; console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
   let actual = Math.round(Number(toEnglishDigits(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
   /* the surgery login is not given the recorded amount: its page sends the sessions priced before (was) and after (actual), and the recorded amount moves by the
      difference only (what is in it besides the sessions — the work of a paper file, a reception price change — stays) */
   { const was = req.was == null || req.was === '' ? NaN : Math.round(Number(toEnglishDigits(String(req.was)))); if (role === 'surgery' && Number.isFinite(was) && was >= 0 && sg.actual != null && Number.isFinite(Number(sg.actual))) actual = Math.max(0, Number(sg.actual) + actual - was); }
   const by = trimToLength(req.by, 60) || WHO, now = nowIso(), ops = [];
-  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci, pl: old.pl }); if (neu.ci === undefined) delete neu.ci; if (neu.pl === undefined) delete neu.pl; /* td4: the session keeps its recorded shape (ses.ci, ses.pl) */
+  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp }); keepSessionRules(neu, old);
   if (old.sid) neu.sid = old.sid; else delete neu.sid;
   if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   neu.st = cleanUnitAssistants(neu.st); if (!Object.keys(neu.st).length) delete neu.st; cleanSessionGbr(neu);
@@ -52,20 +55,24 @@ async function correctPastSession(db, req, role) {
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...buildStockMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(bumpInventoryVersion(db));
   S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
-  let settle = o.settle || '';
+  let settle = o.settle || '', fgCut = 0;
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnglishDigits(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
   { const p = prs0 === undefined ? 0 : sg.prs - prs0; if (actual !== was || p) surgFixMoved(sg, n, actual - was, now, p); }
-  if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
+  const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
+  if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
-  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg, req.hp),
+  ops.push(db.prepare('UPDATE plans SET surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(sg), settle, now, o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(cd ? [prepareDiscountRefitEvent(db, o.id, cd, by, role, 'اصلاح جلسه‌ی ' + n)] : []), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, role)] : []),
     prepareFinanceEventInsert(db, o.id, 'surgFix', 'جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' (' + by + ') اصلاح شد', [moved ? 'انبار: ' + moved + ' قلم جابه‌جا شد' : 'انبار بدون تغییر', was !== actual ? 'هزینه‌ی جراحی از ' + was + ' به ' + actual + ' تومان' : ''].filter(Boolean).join(' · '), by, role), bumpQueueVersion(db));
-  const day = tehranDay(old.at), shut = await isDayInClosedPeriod(db, day) ? await calculateDayWorkValue(db, o.id, day).catch(e => console.error('closed day value', e && e.message)) : null; /* the works of a closed day before the correction */
+  const day = tehranDay(old.at), shut = await readBooksBeforeCorrection(db, o.id, day, getSurgerySessionKey(old)); /* a closed day before the correction */
   await db.batch(ops);
   let out = { ok: true, n, settle, moved };
   try { if (settle === 'pending') { const x = await netOpenRefunds(db, o.id, by, MG ? 'manager' : role); if (x && x.used) { out.settle = x.settle; out.fx7net = x.used; } } } catch (e) { console.error('m43b net', e && e.message); }
-  try { if (shut) { const w = await closedDayWarning(db, o.id, day, shut, n, by, role); if (w) out.warn = w; } else await rebuildAutoInvoice(db, o.id, day, by, false, null, false, { oth: getSurgerySessionKey(old) }); } catch (e) { console.error('m43b xl', e && e.message); }
+  try { out.warn = await warnOtherServicesInManualInvoices(db, o.id, old, neu, by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
+  try { if (shut) { const w = await postBooksAfterCorrection(db, o.id, shut, n, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); } else await rebuildAutoInvoice(db, o.id, day, by, false, null, false, { oth: getSurgerySessionKey(old) }); } catch (e) { console.error('m43b xl', e && e.message); }
+  try { const w = await dropLostUncoveryShares(db, o.id, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); } catch (e) { console.error('uncovery shares of a corrected session', e && e.message); }
+  if (sg.m52d || await hasPostedDiscount(db, o.id)) { const w = await cashDiscountInvoices(db, o.id, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
-  req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
+  out.warn = [out.warn, forgivenCutText(fgCut, role)].filter(Boolean).join(' '); if (!out.warn) delete out.warn; req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;
   return out;
 }

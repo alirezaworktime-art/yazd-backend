@@ -36,7 +36,7 @@ try {
   await c.route('**/*', async r => { const d = r.request().postData() || ''; if (r.request().method() === 'POST' && /"action":"get"/.test(d) && d.includes(B)) await W(2500); return r.continue() });
   const press = id => p.evaluate(id => { const t = document.querySelector(`[data-adoc][data-adp="${id}"]`); if (t) t.click(); return !!t }, id);
   ok(await press(B), 'setup: «ثبت انجام» of the first patient'); await W(200); await p.evaluate(() => document.getElementById('dpkClose').click()); ok(await press(C), 'setup: «ثبت انجام» of the second patient'); await W(9000);
-  const s = await p.evaluate(() => ({ boxes: document.querySelectorAll('#dpkSheet .p5fail').length, un: [...document.querySelectorAll('#dpkSheet [data-p5un]')].map(x => x.dataset.p5un), imp: Object.keys(implantFailure.imp), strip: [...document.querySelectorAll('#dpkSheet .q6strip')].map(x => x.dataset.q6plan) }));
+  const s = await p.evaluate(() => ({ boxes: document.querySelectorAll('#dpkSheet .p5fail').length, un: [...document.querySelectorAll('#dpkSheet [data-clht]:not([disabled])')].map(x => x.dataset.clht), imp: Object.keys(implantFailure.imp), strip: [...document.querySelectorAll('#dpkSheet .q6strip')].map(x => x.dataset.q6plan) }));
   ok(s.boxes === 1 && s.un.includes('LL4') && !s.un.includes(tB[0]) && s.imp.includes('LL4') && !s.imp.includes(tB[0]), 'the sheet lists only the implants of its own patient', { b: s.boxes, un: s.un, imp: s.imp });
   ok(s.strip.length === 1 && s.strip[0] === C, 'the sheet shows only the pictures of its own patient', s.strip);
 } catch (e) { console.log('ERR', e.stack.slice(0, 600)); bad++ }

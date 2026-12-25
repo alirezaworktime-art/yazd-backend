@@ -41,7 +41,9 @@ try {
     if (k === 'healall') ok(b.length === 0 && v.length === 0, nm + ': nothing left to uncover: the task and its automatic visit end', { b, v }); }
   /* two open tasks with different teeth (sessions more than a month apart) are two works */
   const again = async (id, nm, teeth, u, ht, more, fin) => { await h.call('staff', 'toSurgery', { id }); const q = body(id, nm, teeth, u, ht, more); if (fin) q.finish = true; const r = await h.call('surgery', 'surgSave', q); if (!r.ok) ok(false, nm, r) };
-  const S = L => L.map(x => set(x.info)).sort().join(' | '), st = async (aid, s) => { const r = await h.call('staff', 'apptSet', { aid, st: s, by: 'منشی' }); if (!r.ok) ok(false, 'visit → ' + s, r) };
+  /* the teeth of the visit's work, or (a visit without a work) of the patient's first open uncovery work */
+  const teethOf = aid => { const a = h.sql(`select a.plan, a.task, k.info from appts a left join tasks k on k.id=a.task where a.id='${aid}'`)[0]; return a.info || (h.sql(`select info from tasks where plan='${a.plan}' and kind='uncover' order by done, created`)[0] || {}).info || '' };
+  const S = L => L.map(x => set(x.info)).sort().join(' | '), st = async (aid, s) => { const r = await h.call('staff', 'apptSet', { aid, st: s, by: 'منشی', ...(s === 'done' ? { unc: ['LR6', 'UR6', 'UL6'].filter(k => teethOf(aid).includes(k)) } : {}) }); if (!r.ok) ok(false, 'visit → ' + s, r) };
   const vis = tid => h.sql(`select id, st from appts where task='${tid}'`)[0], P = {};
   for (const k of ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'I']) { const nm = 'دو کار ' + k, id = await mk(nm); await save(id, nm, k === 'B' ? ['UR6'] : ['LR6', 'UR6'], 3); P[k] = { nm, id }; }
   for (const u of [0, 3]) { const nm = 'برداشته شده ' + u, id = await mk(nm); await save(id, nm, ['LR6', 'UR6'], 3); await again(id, nm, ['UR6'], u, 'cover', { rs: 'fail', rep: 0 }, u === 3); ok(S(open(id)) === 'LR6' && visits(id)[0].note.endsWith('— دندان LR6'), nm + ': an implant removed later leaves its task and visit', [open(id), visits(id)]); }

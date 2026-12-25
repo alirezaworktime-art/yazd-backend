@@ -45,7 +45,7 @@ function planHealingForType(d, iOnly, hp) { const S = (d && d.s) || {}, ip = (S.
 function typeChangeAmounts(d, iOnly, amt, hp) {
   const q = d.q7t; if (!(Array.isArray(q) && q.length === 1 && d.brand === 'ref' && d.pay && d.pay.blater)) return [];
   if (healingByCount(d) && !(amt && amt.healUnits)) return null; /* an older page: its amounts are without the healing by units */
-  if (isExactPlan(d.pay) && !(amt && amt.exact)) return null; /* an older page: its amounts are rounded */
+  if (!pageCountsExact(d.pay, amt)) return null; /* an older page: its amounts are rounded */
   const x = (amt && amt.q7t) || {}, old = (q[0] && q[0].t) || {}, H = Math.max(planHealingForType(d, 0, hp), planHealingForType(d, 1, hp)), t = {};
   for (const k of IMPLANT_BRAND_CODES) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
   return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];

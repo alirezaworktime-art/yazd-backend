@@ -58,9 +58,9 @@ async function addPaymentVouchers(db, out) {
         for (let i = 0; i < ids.length; i += 80) { const s = ids.slice(i, i + 80); const { results } = await db.prepare(`SELECT * FROM fin_line WHERE doc IN (${s.map(() => '?').join(',')})`).bind(...s).all(); L.push(...(results || [])); }
         if (L.length) out.fin_line = (out.fin_line || []).concat(L); } } } catch (e) { console.error('cl15 docs', e && e.message); }
 }
-/* the vouchers of returned healings (src 'hlr', ref «plan:n») */
+/* the vouchers of returned healings (src 'hlr') and of discount differences of a closed period (src 'cdd'), ref «plan:n», and of forgiven amounts (src 'wvr', ref «plan:id»; 'pchr': one reversed after a closing) */
 async function addHealingReturnVouchers(db, id, out) {
-  try { const { results: hd } = await db.prepare("SELECT * FROM fin_doc WHERE src='hlr' AND substr(ref,1,?)=?").bind(id.length + 1, id + ':').all();
-    if ((hd || []).length) { const { results: hl } = await db.prepare("SELECT * FROM fin_line WHERE doc IN (SELECT id FROM fin_doc WHERE src='hlr' AND substr(ref,1,?)=?)").bind(id.length + 1, id + ':').all();
+  try { const { results: hd } = await db.prepare("SELECT * FROM fin_doc WHERE src IN ('hlr','wvr','pchr','cdd') AND substr(ref,1,?)=?").bind(id.length + 1, id + ':').all();
+    if ((hd || []).length) { const { results: hl } = await db.prepare("SELECT * FROM fin_line WHERE doc IN (SELECT id FROM fin_doc WHERE src IN ('hlr','wvr','pchr','cdd') AND substr(ref,1,?)=?)").bind(id.length + 1, id + ':').all();
       out.fin_doc = (out.fin_doc || []).concat(hd); if ((hl || []).length) out.fin_line = (out.fin_line || []).concat(hl); } } catch (e) { console.error('hlr docs', e && e.message); }
 }

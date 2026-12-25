@@ -1,6 +1,6 @@
 // books-follow-corrections.test.mjs (server): what is changed after the surgery day reaches the automatic invoice and the patient's ledger —
 // D the 5% cash discount given / taken off / brought back after a stop; O the typed amount of «سایر خدمات» in a corrected session; C a session corrected inside
-// the closed period (books stay, the person is warned, an event is written); R «مانده نسیه» = the ledger balance of the day; P the 30-day doctor pay without
+// the closed period (its books stay, the difference is posted today, the person is told, an event is written; more: closed-period-corrections); R «مانده نسیه» = the ledger balance of the day; P the 30-day doctor pay without
 // the invoices of a later day. Recorded amounts never move. Run: WORKER=<bundle> node books-follow-corrections.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const M = 1e6, J = (x, n = 700) => String(JSON.stringify(x)).slice(0, n);
@@ -12,7 +12,7 @@ const refer = async id => { await h.call('consultant', 'fx4Allow', { id, step: '
 /* a session: two bases by default; x = { oth, othx, actual, finish, n, st, teeth } */
 const sess = (id, x) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)), T = x.teeth || ['UR6', 'LR6'], s = q.session; delete q.action; s.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.pm = 1; q.dupOk = 1;
   q.finish = x.finish !== false; if (!q.finish) { s.last = 0; q.last = 0; } s.s.imp.sel = T; s.s.crw.sel = T; s.s.ext.sel = []; s.st = x.st || {}; s.imp = Object.fromEntries(T.map(t => [t, { ...REC.surgSave[0].req.session.imp.UR6, ht: 'cover' }]));
-  if (x.oth) s.oth = x.oth; if (x.othx) s.othx = x.othx; q.planned = 51 * M; q.actual = x.actual; q.prs = T.length * 10.5 * M; if (x.n) q.n = x.n; return q; };
+  if (x.oth) s.oth = x.oth; if (x.othx) s.othx = x.othx; q.planned = 51 * M; q.actual = x.actual; q.prs = x.prs || T.length * 10.5 * M; if (x.n) q.n = x.n; return q; };
 const ledger = async id => { await h.must('accountant', 'finSync', {}); return Number(h.sql(`select coalesce(sum(dr)-sum(cr),0) b from fin_line where live=1 and acc='1106' and party='p:${id}'`)[0].b); };
 const file$ = async id => (await h.must('consultant', 'get', { id })).bal;
 const invs = id => h.sql(`select id, day, by, total, discC, discD, net, cd, lines from fin_inv where plan='${id}' and st='ok' order by day, no`).map(v => ({ ...v, L: JSON.parse(v.lines), cd: JSON.parse(v.cd || 'null') }));
@@ -36,11 +36,11 @@ await part('D1', async () => { const id = await file('تخفیف الف'); await
   await disc(id, 'on'); ok(await ledger(id) === L1 && J(rec(id), 9999) === J(R0, 9999), 'D1 on / off / on ends the same');
   h.sql('update fin_svc set price=price/2 where price>0'); });
 await part('D2', async () => { const id = await file('تخفیف دو جلسه'); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 25.5 * M, finish: false, teeth: ['UR6'] }));
-  await h.travel(2); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 51 * M, teeth: ['LR6'] }));
+  await h.travel(2); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 51 * M, prs: 21 * M /* of both sessions, as the page sends it */, teeth: ['LR6'] }));
   const L0 = await ledger(id), r = await disc(id, 'on'), V = invs(id), a = V.map(v => (v.cd || {}).a || 0), want = r.amt;
   ok(V.length === 2 && a.every(x => x > 0) && a[0] + a[1] === want && await ledger(id) === L0 - want, 'D2 two surgery days: each invoice has its part, together never more than the discount', { a, amt: r.amt, want });
   await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: V[0].day } }); const r2 = await disc(id, 'off'), a2 = invs(id).map(v => (v.cd || {}).a || 0);
-  ok(a2[0] === a[0] && a2[1] === 0 && r2.warn && events(id).some(e => /با صورتحساب یکی نیست/.test(e.title)), 'D2 the first day is closed: its invoice stays, the other follows, the person is warned and an event is written', { a, a2, r2 });
+  ok(a2[0] === a[0] && a2[1] === 0 && r2.warn && events(id).some(e => /در دوره‌ی بسته/.test(e.title)) && await ledger(id) === L0, 'D2 the first day is closed: its invoice stays, the other follows, the rest is posted today, the person is told and an event is written', { a, a2, r2 });
   await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: '' } }); });
 await part('D3', async () => { const id = await file('تخفیف و توقف'); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 20 * M, finish: false, teeth: ['UR6'] }));
   const L0 = await ledger(id), r = await disc(id, 'on'), cap = () => Number((JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg).m52d || {}).amt) || 0, sum = () => invs(id).reduce((t, v) => t + ((v.cd || {}).a || 0), 0);
@@ -72,7 +72,7 @@ await part('C', async () => { const id = await file('دوره بسته'), o = [{
   let r = await fix(id, { oth: o, actual: 53 * M, st: { imp: { UR6: alv.name, LR6: alv.name } }, n: 1 }); ok(r.ok && !r.warn, 'C nothing billed changed: no warning', r);
   r = await fix(id, { oth: [{ t: 'خدمت آزمون', amt: 5 * M }], actual: 56 * M, st: { imp: { UR6: alv.name, LR6: alv.name } }, n: 1 });
   ok(r.ok && /بسته/.test(r.warn || '') && /[3۳][,٬][0۰]{3}[,٬][0۰]{3}/.test(r.warn), 'C an amount changed: a plain warning with 3,000,000', r);
-  ok(J(invs(id), 1e6) === I0 && await ledger(id) === L0, 'C the invoice and the ledger of the closed day are the same');
+  { const V = invs(id); ok(J(V.filter(v => v.day === day), 1e6) === I0 && V.length === 2 && V[1].day === h.today() && V[1].total === 3 * M && await ledger(id) === L0 + 3 * M, 'C the invoice of the closed day is the same; the difference is an invoice of today', V.map(v => [v.day, v.total])); }
   ok(events(id).slice(E0).some(e => /دوره‌ی بسته/.test(e.title) && /3,000,000|۳٬۰۰۰٬۰۰۰/.test(e.detail)), 'C an event is written', events(id).slice(E0));
   h.sql(`insert or replace into fin_fee (svc, payee, amount) select id, '${sad.id}', 3000000 from fin_svc where name='متفرقه'`);
   r = await fix(id, { oth: [{ t: 'خدمت آزمون', amt: 5 * M }], othx: [{ teeth: [], n: 1, doc: sad.name }], actual: 56 * M, st: { imp: { UR6: alv.name, LR6: alv.name } }, n: 1 }, 'surgery');
