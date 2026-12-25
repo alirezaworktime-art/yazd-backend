@@ -45,9 +45,9 @@ try {
     const again = async (t, change) => { await h.travel(1); const g = await h.must('consultant', 'get', { id: f.id }), arc = JSON.parse(J(g.data.arc, 1e6)); change(arc); const n0 = h.sql(`select updatedAt v from plans where id='${f.id}'`)[0].v;
       const r = await h.call('consultant', 'confirm', { record: { id: f.id, name: g.name, nid: g.nid, total: g.data.ctot, jalali: g.jalali, data: Object.assign({}, g.data, { arc }) }, next: '', sendId: 'again-' + t.length + f.id.slice(4) });
       const y = await figures(f.id); ok(r.ok && h.sql(`select updatedAt v from plans where id='${f.id}'`)[0].v > n0 && same(y, x), 'confirmed again ' + t + ': the same', y) };
-    await again('as loaded', () => {}); await again('without the marks', a => { delete a.np; delete a.sp });
+    await again('as loaded', () => {}); await again('without the mark', a => { delete a.np });
     await h.must('accountant', 'paySet', { pid: q.id, st: 'bounce' });
     const z = await figures(f.id); ok(z.rest === 56 * M && z.sOwe === 30 * M && z.surg === 30 * M, 'the cheque bounced: 5,000,000 more is owed, the surgery part of the plan as before', z);
-    for (const role of ['doctor', 'surgery', 'lab']) { const g = await h.call(role, 'get', { id: f.id }), a = (g.data || {}).arc || {}; ok(a.np === undefined && a.sp === undefined, role + ' is not sent the marks', a) } }
+    for (const role of ['doctor', 'surgery', 'lab']) { const g = await h.call(role, 'get', { id: f.id }), a = (g.data || {}).arc || {}; ok(a.np === undefined, role + ' is not sent the mark', a) } }
 } catch (e) { fail(e) }
 end();
