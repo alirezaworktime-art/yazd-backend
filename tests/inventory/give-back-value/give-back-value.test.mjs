@@ -2,6 +2,8 @@
 // A deleted file, a fixture a correction takes off a session and a loan that returns bring back exactly what they took out; the average then follows
 // the value. A file that is restored and a session saved again take the same value out again, so both are without effect on stock and cost.
 // A use recorded before the shortage rule (no value) gives back no value while the item is still short.
+// Units that come back onto an item gone short at another price cover the shortage as a receipt does: a row of its own holds the difference, the item
+// value stays units × average and nothing on the shelf is worth more or less than was paid.
 // Run: node scripts/run-test.mjs tests/inventory/give-back-value/give-back-value.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -15,8 +17,9 @@ const recv = (id, n, price) => inv('invRecv', { r: { sup, inv: uuid().slice(0, 6
 const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 // one fixture of that size placed on one tooth
-const surg = async (name, d, teeth = ['UR6']) => { const id = await mk(name), q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = false; q.session.last = 0; q.last = 0;
-  q.session.imp = {}; teeth.forEach(t => { q.session.imp[t] = { b: 'IZEN', sys: '', g: 'ko', d, l: '8', ht: '', hs: '', rs: 'new' } }); for (const x of Object.values(q.session.s || {})) if (x && Array.isArray(x.sel)) x.sel = x.sel.filter(k => teeth.includes(k)); await h.must('surgery', 'surgSave', q); return id };
+const sess = (id, name, d, teeth) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = false; q.session.last = 0; q.last = 0;
+  q.session.imp = {}; teeth.forEach(t => { q.session.imp[t] = { b: 'IZEN', sys: '', g: 'ko', d, l: '8', ht: '', hs: '', rs: 'new' } }); for (const x of Object.values(q.session.s || {})) if (x && Array.isArray(x.sel)) x.sel = x.sel.filter(k => teeth.includes(k)); return q };
+const surg = async (name, d, teeth = ['UR6']) => { const id = await mk(name); await h.must('surgery', 'surgSave', sess(id, name, d, teeth)); return id };
 const mat = async () => (await h.must('manager', 'm1Rep', { from: h.today(), to: h.today() })).mat.total;
 const all = async id => { const f = { f: { item: id } }, s = (await rep('stock', f)).rows[0], a = (await rep('asof', f)).rows[0], v = await rep('value', f), k = await rep('kardex', f), w = (await rep('flow', f)).rows[0]; return [s.val, a ? a.val : 0, v.total.close, k.close.v, w.cv, v.ok] };
 const saved = p => JSON.parse(h.sql(`select surg from plans where id='${p}'`)[0].surg);
@@ -67,5 +70,30 @@ try {
     await recv(id, 2, 10000000); ok(J(item(id)) === J({ qty: 1, cq: 0, avg: 10000000, val: 10000000 }), '6.2 a receipt of two settles the shortage: one unit at 10,000,000', [item(id), moves(id)]);
     await h.must('manager', 'm1Rep', { op: 'ptDel', id: q, by: 'مدیر' });
     ok(J(item(id)) === J({ qty: 2, cq: 0, avg: 10000000, val: 20000000 }), '6.3 after that the other unit comes back at the average: two units, 20,000,000', [item(id), moves(id)]); }
+  // ---- a file deleted while the item is short at another price: the unit that comes back covers the shortage
+  { const id = await newItem('7.1'); await recv(id, 1, 10000000); const m0 = await mat(), a = await surg('بیمار یازده', '7.1'); await surg('بیمار دوازده', '7.1'); await recv(id, 1, 14000000); await surg('بیمار سیزده', '7.1');
+    ok(J(item(id)) === J({ qty: -1, cq: 0, avg: 14000000, val: -14000000 }), '7.0 three used, two bought (10,000,000 and 14,000,000): short by one, carried at 14,000,000', [item(id), moves(id)]);
+    await h.must('manager', 'm1Rep', { op: 'ptDel', id: a, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: 0, cq: 0, avg: 14000000, val: 0 }) && J(moves(id).slice(-2)) === J([['ret', 1, 10000000], ['adj', 0, 4000000]]), '7.1 the first file deleted: its unit comes back at 10,000,000 and covers the shortage; an empty item has no value', [item(id), moves(id)]);
+    ok(J(await all(id)) === J([0, 0, 0, 0, 0, true]), '7.2 all reports close at zero', await all(id));
+    await recv(id, 2, 14000000); ok(J(item(id)) === J({ qty: 2, cq: 0, avg: 14000000, val: 28000000 }), '7.3 two bought at 14,000,000 are worth 28,000,000', item(id));
+    const d = await surg('بیمار چهارده', '7.1'), e = await surg('بیمار پانزده', '7.1'), v = (await rep('value', { f: { item: id } })).total;
+    ok(J(moves(id).slice(-2)) === J([['use', -1, -14000000], ['use', -1, -14000000]]) && J(item(id)) === J({ qty: 0, cq: 0, avg: 14000000, val: 0 }), '7.4 the next two patients cost 14,000,000 each', [moves(id), d, e]);
+    ok((await mat()) - m0 === 52000000 && v.buy === 52000000 && v.cogs === 52000000 && v.adj === 0 && v.close === 0 && v.diff === 0, '7.5 four units bought for 52,000,000, four used: material cost 52,000,000, nothing left over', [(await mat()) - m0, v]); }
+  // ---- a loan that returns onto an item short at another price
+  { const id = await newItem('7.2'); await recv(id, 3, 14000000); const l = await i3('loan', { item: id, n: 3, who: 'کلینیک دیگر' }); await surg('بیمار شانزده', '7.2'); await surg('بیمار هفده', '7.2'); await recv(id, 1, 10000000);
+    ok(J(item(id)) === J({ qty: -1, cq: 0, avg: 10000000, val: -10000000 }), '8.0 all three lent, two used, one bought at 10,000,000: short by one', [item(id), moves(id)]);
+    await i3('loanret', { id: l.id });
+    ok(J(item(id)) === J({ qty: 2, cq: 0, avg: 14000000, val: 28000000 }) && J(moves(id).slice(-2)) === J([['in', 3, 42000000], ['adj', 0, -4000000]]), '8.1 the loan is back: one unit covers the shortage, two on the shelf at 14,000,000 each, as bought', [item(id), moves(id)]);
+    ok(J(await all(id)) === J([28000000, 28000000, 28000000, 28000000, 28000000, true]), '8.2 all reports close at 28,000,000', await all(id));
+    await surg('بیمار هجده', '7.2'); await surg('بیمار نوزده', '7.2'); const v = (await rep('value', { f: { item: id } })).total;
+    ok(J(moves(id).slice(-2)) === J([['use', -1, -14000000], ['use', -1, -14000000]]) && J(item(id)) === J({ qty: 0, cq: 0, avg: 14000000, val: 0 }), '8.3 the next two patients cost 14,000,000 each, none more than any purchase', [moves(id), item(id)]);
+    ok(v.buy === 52000000 && v.cogs - v.adj === 52000000 && v.close === 0 && v.diff === 0, '8.4 bought for 52,000,000, all used: consumption with its corrections is 52,000,000', v); }
+  // ---- a unit that comes back onto a shortage of two covers one; the other stays short at the cost it is carried at
+  { const id = await newItem('7.3'); await recv(id, 1, 10000000); const a = await surg('بیمار بیست', '7.3'); await surg('بیمار بیست‌ویک', '7.3'); await surg('بیمار بیست‌ودو', '7.3'); await recv(id, 1, 14000000); await surg('بیمار بیست‌وسه', '7.3');
+    ok(J(item(id)) === J({ qty: -2, cq: 0, avg: 14000000, val: -28000000 }), '9.0 short by two at 14,000,000', [item(id), moves(id)]);
+    await h.must('manager', 'm1Rep', { op: 'ptDel', id: a, by: 'مدیر' });
+    ok(J(item(id)) === J({ qty: -1, cq: 0, avg: 14000000, val: -14000000 }) && J(moves(id).slice(-2)) === J([['ret', 1, 10000000], ['adj', 0, 4000000]]), '9.1 one unit back at 10,000,000: short by one, still at 14,000,000', [item(id), moves(id)]);
+    ok(J(await all(id)) === J([-14000000, -14000000, -14000000, -14000000, -14000000, true]), '9.2 all reports agree', await all(id)); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
