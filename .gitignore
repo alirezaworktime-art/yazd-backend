@@ -1,4 +1,6 @@
 secrets/local.mjs
+# dated copies of it (local.mjs.before-…) stay local too
+secrets/local.mjs.*
 dist/
 dev-data/
 node_modules/
