@@ -58,6 +58,7 @@ async function correctPayment(db, req, role) {
   const at = day === d0 ? row.at : new Date(Date.parse(row.at) + (Date.parse(day + 'T12:00:00Z') - Date.parse(d0 + 'T12:00:00Z'))).toISOString(), now = nowIso(), by = getPaymentRecorderName(req);
   /* a cashed / bounced cheque keeps the day it was cashed / bounced; only a corrected amount or payee writes that voucher again, on the same day */
   const done = row.kind === 'chq' && p.kind === 'chq' && ['ok', 'bounce'].includes(row.st), cday = done ? getChequeStatusDay(row) : '', cver = (Number(row.cver) || 0) + (done && (old.amount !== nw.amount || String(old.payee) !== nw.payee) ? 1 : 0);
+  const counted = day !== d0 && await isCountedByOldStatement(db, row);
   const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, cday=?, cver=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
     .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, st, now, cday, cver, row.id, row.upd || '').run();
   if (!u.meta.changes) return { ok: false, error: 'این پرداخت هم‌زمان تغییر کرد؛ پرونده را دوباره باز کنید.' };
@@ -74,7 +75,7 @@ async function correctPayment(db, req, role) {
   ops.push(...closedCashOps(db, sh));
   await db.batch(ops);
   for (const d of Object.keys(sh)) { try { await cashCarry(db, d); } catch (e) { } }
-  try { if (String(row.plan).startsWith('arc-')) await syncPaperFileBalance(db, row.plan); } catch (e) { }
+  try { if (String(row.plan).startsWith('arc-')) await syncPaperFileBalance(db, row.plan, false, 0, counted ? row.id : ''); } catch (e) { }
   FIN_SYNC_AT = 0;
   return { ok: true, plan: row.plan, old, pay: nw };
 }

@@ -90,12 +90,14 @@ async function readStatementMadeNow(db, id) {
    on the site leaves no debt and no credit; what is paid, refunded or bounces afterwards changes the balance as for any patient, and a payment it counted
    whose day is corrected later, either way, is still counted once. A statement stored before this rule (no sd) is read as it always was; an earlier cheque of such a file
    that bounced before the rule's first day stays out, as it was counted then.
-   siteOwn (restate): countPaperCourseSiteMoney of the file before this save */
-async function syncPaperFileBalance(db, id, restate, siteOwn) {
+   siteOwn (restate): countPaperCourseSiteMoney of the file before this save.
+   counted: a payment whose day was just corrected and which a statement of before this rule had counted (isCountedByOldStatement): it joins se */
+async function syncPaperFileBalance(db, id, restate, siteOwn, counted) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
   const rows = await readPaperPaymentRows(db, o.id), net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
   const stated = !!a.settled || rem != null, own = restate ? stated : !!a.sd, marks = () => JSON.stringify([a.sd, a.sb, a.sx, a.se, a.sc, a.np]), marks0 = marks(), entry = getPaperEntryDay(o, d);
   if (restate) { delete a.sd; delete a.sb; delete a.sx; delete a.se; delete a.sc; if (stated) { const sc = listBouncedEarlierCheques(rows, entry); if (sc.length) a.sc = sc; } }
+  if (counted && rows.some(x => x.id === counted && tehranDay(x.at) >= entry)) a.se = [...new Set([...(a.se || []), counted])];
   let paid = sumStatedEarlierPayments(rows, entry, own ? '' : await getStatedChequeRuleStartDay(db), a);
   if (restate && stated) { a.sd = tehranDay(); a.sb = await countStatementExtra(db, o, d, net, paid, siteOwn || 0); const sx = rows.filter(x => x.kind !== 'arc' && !(a.sc || []).includes(x.id) && !isStatedEarlierPayment(x, entry, '')).map(x => x.id); if (sx.length) a.sx = sx;
     const se = rows.filter(x => x.kind !== 'arc' && isStatedEarlierPayment(x, entry, '', a)).map(x => x.id); if (se.length) a.se = se; }
@@ -107,6 +109,17 @@ async function syncPaperFileBalance(db, id, restate, siteOwn) {
   const ops = [db.prepare('UPDATE plans SET data=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), nowIso(), o.id), bumpQueueVersion(db)];
   if (!d.fx4c) ops.push(db.prepare('UPDATE plans SET total=? WHERE id=?').bind(vt, o.id));
   await db.batch(ops); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
+}
+/* did a statement stored before se was kept (no sd) count this earlier payment (row, as it is before a correction)? Yes when the payment was in the file the last time the form was saved with
+   the statement; one recorded only afterwards was not known to it, and with its right day it is a payment of that day. When a payment was recorded is read from the change log */
+async function isCountedByOldStatement(db, row) {
+  if (row.kind === 'arc' || !String(row.plan).startsWith('arc-')) return false;
+  const o = await getRow(db, row.plan), a = o ? (parseJsonOr(o.data, {}) || {}).arc : null; if (!a || !a.v6 || a.sd || !(a.settled || (a.rem != null && a.rem !== ''))) return false;
+  if (!isStatedEarlierPayment(row, getPaperEntryDay(o, { arc: a }), await getStatedChequeRuleStartDay(db), a)) return false;
+  const saved = String(a.upd || a.at || ''); if (String(row.upd || '') <= saved) return true;
+  const first = await db.prepare('SELECT old FROM pay_hist WHERE pid=? ORDER BY at LIMIT 1').bind(row.id).first(), was = Number((parseJsonOr(first && first.old, {}) || {}).amount) || Number(row.amount) || 0;
+  const { results } = await db.prepare("SELECT info FROM audit WHERE action='payAdd' AND target=? AND at>?").bind(row.plan, saved).all();
+  return !results.some(x => parseReceptionAmount(((parseJsonOr(x.info, {}) || {}).pay || {}).amount) === was);
 }
 /* voiding a bounced earlier cheque that the statement of its paper file counted: the row is gone as if it had never been recorded, so what the bounce left
    owed goes with it. Right for a cheque recorded by mistake, wrong for one the patient still owes: the person is asked first (owedAck).
