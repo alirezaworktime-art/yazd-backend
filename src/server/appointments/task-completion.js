@@ -41,6 +41,7 @@ async function taskDone(db, req) {
     for (const x of u.newTasks || []) { const n = await db.prepare('SELECT done FROM tasks WHERE id=?').bind(x).first(); if (n && Number(n.done)) return { ok: false, error: 'کار بعدیِ این مورد هم انجام شده است؛ برگرداندن ممکن نیست.' }; }
     for (const x of u.newAppts || []) { const n = await db.prepare("SELECT st, COALESCE(time,'') time FROM appts WHERE id=?").bind(x).first(); if (n && (n.st !== 'set' || n.time)) return { ok: false, error: 'برای مرحله‌ی بعد نوبت داده شده است؛ برگرداندن ممکن نیست.' }; }
     if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, t1.plan), pr = o ? parseJsonOr(o.pros, null) : null; if ((pr ? pr.stage : null) !== rec.stage) return { ok: false, error: 'مرحله‌ی پروتز بیمار بعد از این عوض شده است؛ برگرداندن ممکن نیست.' }; } }
+  if (rec && rec.u) { const shut = await closedUncoveryUndoError(db, Object.assign({}, rec.u, { plan: t1.plan })); if (shut) return { ok: false, error: shut }; }
   const snap0 = !req.undo && t1 && t1.plan && !Number(t1.done) ? await snapshotPatientState(db, t1.plan) : null;
   const day0 = snap0 ? Object.fromEntries((await db.prepare('SELECT id, day FROM appts WHERE task=?').bind(tid).all()).results.map(x => [x.id, x.day])) : {};
   /* lab7: the task itself */

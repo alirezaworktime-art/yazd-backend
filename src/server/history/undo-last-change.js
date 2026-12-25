@@ -30,16 +30,27 @@ async function undoPatientEvent(db, req) {
   if (Date.now() - Date.parse(e.at) > 864e5) return { ok: false, error: 'بیش از یک روز گذشته؛ دیگر قابل برگرداندن نیست.' };
   const u = parseJsonOr(e.undo, null); if (!u) return { ok: false, error: 'اطلاعات برگرداندن ناقص است.' };
   if (typeof u.q === 'string' && u.q && typeof u.q1 === 'string' && (await snapshotPatientState(db, u.plan)).q !== u.q1) return { ok: false, error: PATIENT_MOVED_UNDO_ERROR };
+  { const shut = await closedUncoveryUndoError(db, u); if (shut) return { ok: false, error: shut }; }
   const ops = await buildUndoOps(db, u, req.by, e.at);
   /* audit2 review: the «returned to booking» line written inside the same change (cancelSurgeryToday) is undone with it */
   if (typeof u.q === 'string' && u.q) ops.push(db.prepare("UPDATE events SET undone=1 WHERE plan=? AND kind='fx5sc' AND undone=0 AND at>=? AND at<=?").bind(u.plan, new Date(Date.parse(e.at) - 5000).toISOString(), e.at));
   ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(e.id), bumpQueueVersion(db), bumpLabVersion(db));
   await db.batch(ops); await rebuildInvoiceAfterUncoverUndo(db, u.plan, ops, req.by);
-  return { ok: true, title: e.title, id: u.plan };
+  const warn = u.unr && (u.unr.del || []).length ? await heldHealingShareWarning(db, u.plan, u.unr.del[0].day) : '';
+  return { ok: true, title: e.title, id: u.plan, ...(warn ? { warn } : {}) };
 }
 const PATIENT_MOVED_UNDO_ERROR = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
 /* an undone uncovering is not paid: its share record went with it (buildUndoOps), and that day's automatic invoice is made again */
 async function rebuildInvoiceAfterUncoverUndo(db, plan, ops, by) { if (ops.uncDay) try { await rebuildAutoInvoice(db, plan, ops.uncDay, trimToLength(by, 60)); await settlePostedDiscount(db, plan, by, ''); } catch (e) { console.error('undo uncovery share', e && e.message); } }
+/* the uncovered marks of the prosthesis record cur that the record before the change (pb) did not have: [[tooth, {at, by}]] */
+const listMarksAfterSnapshot = (cur, pb) => Object.entries((cur && cur.unc) || {}).filter(([k, x]) => x && x.at && ((pb && pb.unc && pb.unc[k]) || {}).at !== x.at);
+/* an undo that would take back (or bring back) a doctor's share of closed healings on a day of the closed accounting period: that day's invoice stays as it is, so the share
+   record must stay with it — else the healings closed again are paid a second time. Refused, as every other correction of such a day (correctClosedHealings). '' = may go on */
+async function closedUncoveryUndoError(db, u) {
+  const days = u.unr ? (u.unr.del || []).concat(u.unr.add || []).map(r => r.day) : []; /* of a change recorded before the snapshots kept the share records (unr): the records of its marks */
+  if (!u.unr && u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan), M = listMarksAfterSnapshot(o && parseJsonOr(o.pros, null), u.pros ? parseJsonOr(u.pros, null) : null); if (M.length) (await loadPlanUncoverRecords(db, u.plan)).forEach(r => { if (M.some(([k, x]) => k === r.tooth && String(r.at || '') >= x.at)) days.push(r.day); }); }
+  for (const day of new Set(days)) if (await isDayInClosedPeriod(db, day)) return 'سهم پزشک این آنکاوری (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری ثبت شده است؛ با حسابدار هماهنگ کنید. چیزی عوض نشد.';
+  return ''; }
 /* the statements that put back what a snapshot diff (diffPatientSnapshots) recorded; at = when the change was made */
 async function buildUndoOps(db, u, by, at) {
   const ops = [];
@@ -53,7 +64,7 @@ async function buildUndoOps(db, u, by, at) {
   if (u.unr) { await initUncoverShareRecords(db); (u.unr.del || []).forEach(r => { ops.uncDay = r.day; ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND life=?').bind(u.plan, r.tooth, r.life)); });
     (u.unr.add || []).forEach(r => { ops.uncDay = r.day; ops.push(db.prepare('INSERT OR IGNORE INTO unc_rec (plan, tooth, life, day, by, src, at, svc) VALUES (?,?,?,?,?,?,?,?)').bind(u.plan, r.tooth, r.life, r.day, r.by || '', r.src || 'unc', r.at || '', r.svc || '')); }); }
   if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); const cur = o ? parseJsonOr(o.pros, null) : null, pb = u.pros ? parseJsonOr(u.pros, null) : null;
-    for (const k of Object.keys((cur && cur.unc) || {})) { const x = cur.unc[k] || {}; if (!x.at || ((pb && pb.unc && pb.unc[k]) || {}).at === x.at) continue;
+    for (const [k, x] of listMarksAfterSnapshot(cur, pb)) {
       await initUncoverShareRecords(db); ops.uncDay = tehranDay(x.at); ops.push(db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND at>=?').bind(u.plan, k, x.at)); }
     if (pb && o) { pb.log = ((cur && cur.log) || []).concat([{ k: pb.stage, at: nowIso(), by: trimToLength(by, 60), note: 'برگردانده شد' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pb), u.plan)); }
     else if (!pb && o) ops.push(db.prepare('UPDATE plans SET pros=NULL WHERE id=?').bind(u.plan)); }
