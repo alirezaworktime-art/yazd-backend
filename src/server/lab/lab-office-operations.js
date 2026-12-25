@@ -30,6 +30,8 @@ async function runLabOfficeOp(db, req, role) {
     const lines = sent.map(x => { const b = ownBase(x.b), k = old.findIndex((o, j) => unused[j] && num(o, 'q') === x.q && num(o, 'p') === x.p && num(o, 'b') === b); if (k >= 0) unused[k] = false;
       return { t: x.t, q: x.q, u: x.u, p: x.p, b, amt: k >= 0 ? num(old[k], 'amt') : Math.round(x.q * x.p + b) }; });
     const same = lines.length === old.length && unused.every(v => !v), S = await getLabSettings(db), sum = same ? num(i, 'sum') : lines.reduce((s, x) => s + x.amt, 0), disc = Math.min(sum, parseRoundedNumber(req.disc));
+    /* cut: the rest of a typed discount that waits in the first line for the teeth to come back (repriceLabLedgerRow). It stays while the row costs nothing after its discount and nobody writes another discount */
+    const cut = num(old[0] || {}, 'cut'); if (lines.length && cut > disc && parseRoundedNumber(req.disc) === num(i, 'disc') && disc === sum) lines[0].cut = cut;
     const kept = same && disc === num(i, 'disc'), vat = kept ? num(i, 'vat') : Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
     await db.prepare('UPDATE lab_inv SET lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(JSON.stringify(lines), sum, disc, vat, kept ? num(i, 'total') : sum - disc + vat, trimToLength(req.note, 300), nowIso(), i.id).run(); return { ok: true }; }
   if (op === 'pay') { const e = need(); if (e) return e; const a = await db.prepare('SELECT id FROM lab_acct WHERE id=?').bind(String(req.acct || '')).first(); if (!a) return { ok: false, error: 'طرف حساب را انتخاب کنید.' };
