@@ -47,13 +47,32 @@ const isStatedEarlierPayment = (x, entry, from, made) => (x.kind === 'arc' || te
 const sumStatedEarlierPayments = (rows, entry, from, made) => rows.reduce((s, x) => s + (isStatedEarlierPayment(x, entry, from, made) ? Number(x.amount) || 0 : 0), 0);
 /* the earlier cheques that have bounced: a statement made now knows them as dead */
 const listBouncedEarlierCheques = (rows, entry) => rows.filter(x => x.kind === 'chq' && x.st === 'bounce' && tehranDay(x.at) < entry).map(x => x.id);
+/* a new plan confirmed on a paper file (fx4c): the money received on the site before that plan existed was for the paper course, up to what that course was owed.
+   pre = that money, less what was given back or moved to another file by then; course = the part of it that paid the paper course (arc.vt), besides the rows of the form
+   (arcs: 'arc'); out = given back or moved away since the plan */
+async function readMoneyBeforeNewPlan(db, o, d) {
+  const e = await db.prepare("SELECT MIN(at) at FROM events WHERE plan=? AND kind='confirm' AND undone=0").bind(o.id).first(), at = (e && e.at) || d.ctotAt || '';
+  const [p, r] = await db.batch([db.prepare("SELECT kind, amount, st, at FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare("SELECT amount, paidAt FROM refunds WHERE plan=? AND st='paid'").bind(o.id)]);
+  let arcs = 0, pre = 0, out = 0; const before = t => String(t || '') < at;
+  for (const x of p.results) { const a = Number(x.amount) || 0; if (!(x.st === 'ok' || (x.st === 'wait' && (x.kind === 'chq' || x.kind === 'tr')))) continue; if (x.kind === 'arc') arcs += a; else if (before(x.at)) pre += a; else if (a < 0) out -= a; }
+  for (const x of r.results) { const a = Number(x.amount) || 0; if (before(x.paidAt)) pre -= a; else out += a; }
+  return { arcs, pre, out, course: Math.min(pre, Math.max(0, (Number(d.arc.vt) || 0) - arcs)) };
+}
+/* what of the money of the site is the paper course's and not the new plan's, besides the earlier payments: a statement made now leaves it with that course. What was given
+   back or moved away since the plan comes off what the paper course was paid above its cost first. Read from the file as it is before the statement is saved */
+async function countPaperCourseSiteMoney(db, o, d) {
+  if (!d.fx4c || !d.arc) return 0;
+  const X = await readMoneyBeforeNewPlan(db, o, d), rows = await readPaperPaymentRows(db, o.id), entry = getPaperEntryDay(o, d), earlier = sumStatedEarlierPayments(rows, entry, '', { sc: listBouncedEarlierCheques(rows, entry) }) - X.arcs;
+  const own = Math.min(X.pre - earlier, Math.max(0, X.course - earlier));
+  return own - Math.min(X.out, Math.max(0, X.arcs + earlier + own - (Number(d.arc.vt) || 0)));
+}
 /* what a statement made now counts besides the earlier payments (paid): the money the file holds beyond them — payments on the site, less refunds and money
-   moved to another file. Work done on the site is paid from the money received on the site first and is never settled by the
-   statement of the paper file. A file that is lost or not agreed yet: nothing */
-async function countStatementExtra(db, o, d, net, paid) {
+   moved to another file. Of a new plan confirmed on the file, what was the paper course's already (own, countPaperCourseSiteMoney) stays with it; work done on the site
+   is paid from the other money received on the site first and is never settled by the statement of the paper file. A file that is lost or not agreed yet: nothing */
+async function countStatementExtra(db, o, d, net, paid, own) {
   const b = await loadPatientBalance(db, Object.assign({}, o, { total: d.fx4c ? o.total : net, data: Object.assign({}, d, { arc: Object.assign({}, d.arc, { vt: net }) }) }));
-  if (b.hold || b.lost) return 0; const more = b.paid + b.wait - paid, site = b.total - net;
-  return more - (site > 0 ? Math.min(site, Math.max(0, more)) : site);
+  if (b.hold || b.lost) return 0; const more = b.paid + b.wait - paid - own, site = b.total - net;
+  return own + more - (site > 0 ? Math.min(site, Math.max(0, more)) : site);
 }
 /* the payments of a paper file as its statement reads them; a voided row is gone, as if it had never been recorded (askBeforeVoidingOwedCheque) */
 async function readPaperPaymentRows(db, id) {
@@ -64,7 +83,7 @@ async function readPaperPaymentRows(db, id) {
 async function readStatementMadeNow(db, id) {
   const o = await getRow(db, String(id || '')); if (!o) return 0; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return 0;
   const rows = await readPaperPaymentRows(db, o.id), entry = getPaperEntryDay(o, d), paid = sumStatedEarlierPayments(rows, entry, '', { sc: listBouncedEarlierCheques(rows, entry) });
-  return paid - rows.reduce((s, x) => s + (x.kind === 'arc' && x.st === 'ok' ? Number(x.amount) || 0 : 0), 0) + await countStatementExtra(db, o, d, Number(a.net) || 0, paid);
+  return paid - rows.reduce((s, x) => s + (x.kind === 'arc' && x.st === 'ok' ? Number(x.amount) || 0 : 0), 0) + await countStatementExtra(db, o, d, Number(a.net) || 0, paid, await countPaperCourseSiteMoney(db, o, d));
 }
 /* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt.
    The statement counts the earlier payments (sumStatedEarlierPayments). A statement saved or changed from this rule on (restate) speaks of the balance of that
@@ -73,14 +92,15 @@ async function readStatementMadeNow(db, id) {
    earlier cheques), and which earlier cheques had bounced by then (sc), so «settled» ticked after a refund or after a payment
    on the site leaves no debt and no credit; what is paid, refunded or bounces afterwards changes the balance as for any patient, and a payment it counted
    whose day is corrected later, either way, is still counted once. A statement stored before this rule (no sd) is read as it always was; an earlier cheque of such a file
-   that bounced before the rule's first day stays out, as it was counted then */
-async function syncPaperFileBalance(db, id, restate) {
+   that bounced before the rule's first day stays out, as it was counted then.
+   siteOwn (restate): countPaperCourseSiteMoney of the file before this save */
+async function syncPaperFileBalance(db, id, restate, siteOwn) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
   const rows = await readPaperPaymentRows(db, o.id), net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
   const stated = !!a.settled || rem != null, own = restate ? stated : !!a.sd, marks = () => JSON.stringify([a.sd, a.sb, a.sx, a.se, a.sc]), marks0 = marks(), entry = getPaperEntryDay(o, d);
   if (restate) { delete a.sd; delete a.sb; delete a.sx; delete a.se; delete a.sc; if (stated) { const sc = listBouncedEarlierCheques(rows, entry); if (sc.length) a.sc = sc; } }
   let paid = sumStatedEarlierPayments(rows, entry, own ? '' : await getStatedChequeRuleStartDay(db), a);
-  if (restate && stated) { a.sd = tehranDay(); a.sb = await countStatementExtra(db, o, d, net, paid); const sx = rows.filter(x => x.kind !== 'arc' && !(a.sc || []).includes(x.id) && !isStatedEarlierPayment(x, entry, '')).map(x => x.id); if (sx.length) a.sx = sx;
+  if (restate && stated) { a.sd = tehranDay(); a.sb = await countStatementExtra(db, o, d, net, paid, siteOwn || 0); const sx = rows.filter(x => x.kind !== 'arc' && !(a.sc || []).includes(x.id) && !isStatedEarlierPayment(x, entry, '')).map(x => x.id); if (sx.length) a.sx = sx;
     const se = rows.filter(x => x.kind !== 'arc' && isStatedEarlierPayment(x, entry, '', a)).map(x => x.id); if (se.length) a.se = se; }
   if (a.sd) paid += Number(a.sb) || 0;
   const imp = a.settled ? Math.max(0, net - paid) : rem != null ? Math.max(0, net - paid - rem) : 0, want = paid + (!a.settled && rem != null ? rem : 0), vt = Math.max(net - imp, stated && want > net ? want : 0), over = vt - (net - imp);

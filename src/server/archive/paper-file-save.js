@@ -79,6 +79,7 @@ async function savePaperFileData(db, req, role) {
   const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, sd: a0.v6 ? a0.sd : undefined, sb: a0.v6 ? a0.sb : undefined, sx: a0.v6 ? a0.sx : undefined, se: a0.v6 ? a0.se : undefined, sc: a0.v6 ? a0.sc : undefined, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
   delete arc.vt0; if (arc.sd === undefined) { delete arc.sd; delete arc.sb; } ['sx', 'se', 'sc'].forEach(k => { if (arc[k] === undefined) delete arc[k]; });
   const restate = !o || !a0.v6 || old.settled !== settled || old.rem !== rem; /* the statement of the file is new or changed: it speaks of the balance of this moment */
+  const own = restate && d ? await countPaperCourseSiteMoney(db, o, d) : 0;
   const sessions = buildPaperSessions(lines, now, h.doc);
   let money = describePaperMoneyChange(old, { cost, dc: DQ.dc, dd: DQ.dd, settled, rem }); if (pc.add + pc.upd + pc.del) { const amounts = L => ' (' + L.slice(0, 5).join('؛ ') + (L.length > 5 ? '؛ …' : '') + ')'; /* the amounts stand in the history line: added, before ← after, removed */
     money = [money, 'پرداخت‌های قبلی: ' + [pc.add ? pc.add + ' افزوده' + amounts(said.add) : '', pc.upd ? pc.upd + ' ویرایش' + amounts(said.upd) : '', pc.del ? pc.del + ' حذف' + amounts(said.del) : ''].filter(Boolean).join('، ')].filter(Boolean).join(' · '); }
@@ -93,7 +94,7 @@ async function savePaperFileData(db, req, role) {
       if (!keep.length) { if (!sg.finishedAt) sg.finishedAt = sg.lastDay + 'T12:00:00Z'; if (!sg.dis) sg.dis = { at: now, by: who, care: false, note: 'بایگانی (پرونده‌ی کاغذی)' }; } }
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', all.length, now, o.id), ...pops, bumpQueueVersion(db)]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(net, o.id).run();
-    await syncPaperFileBalance(db, o.id, restate); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
+    await syncPaperFileBalance(db, o.id, restate, own); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
     try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); }
     return { ok: true, id: o.id, edit: 1, money, kept };
   }
