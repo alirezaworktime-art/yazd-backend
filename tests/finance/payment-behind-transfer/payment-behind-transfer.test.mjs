@@ -5,6 +5,8 @@
 // 4 a joint cheque: the other share whose money went on to a third file stops the change of both shares
 // 5 a transfer whose receiver passed the money on is not undone before that second transfer
 // 6 a paper file: its earlier payments are not removed or lowered below the credit it gave to another file
+// 7 a file that is already below zero (an answered bounce, or a state left by an earlier version): a wrong entry on it is voided or corrected as any other;
+//   only a transfer made after a payment relies on it, and the amount named is never more than the payment
 // Run: WORKER=<bundle> node payment-behind-transfer.test.mjs
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid, REC } = A;
 const h = await A.start(); const M = 1e6; let bad = 0;
@@ -89,6 +91,25 @@ try {
     r = await save(id, { pays: [], pays0: [p0()] }); ok(r.ok === false && moved.test(r.error) && row().st === 'ok', 'removing the paper file’s payment is refused: its credit is in another file', r);
     r = await save(id, { pays: [Object.assign({}, p, { amount: 2 * M })], pays0: [p0()] }); ok(r.ok === false && moved.test(r.error) && row().amount === 13 * M, 'so is lowering it below the moved amount', r);
     r = await save(id, { pays: [Object.assign({}, p, { amount: 10 * M })], pays0: [p0()] }); ok(r.ok && row().amount === 10 * M, 'a change that keeps the moved amount covered is saved', r); }
+  // ---- 7a: below zero after an answered bounce; wrong entries on that file
+  { const a = await file('دهنده ده'), b = await file('گیرنده ده'), T = total(a), q = (await cheque(a, T + 9 * M)).id; await h.must('staff', 'paySet', { pid: q, st: 'ok' }); await move(a, b, 9 * M, 'behindmove10'); await h.must('staff', 'paySet', { pid: q, st: 'bounce', rfAck: 1 });
+    const p = (await pay(a, 3 * M)).id; let r = await set(p, 'del'); ok(r.ok && (await bal(a)).paid === -9 * M, 'a wrong entry of 3,000,000 on a file that is 9,000,000 below zero is voided', r);
+    const p2 = (await pay(a, 12 * M)).id; r = await h.call('staff', 'payEdit', { pid: p2, reason: 'مبلغ اشتباه', pay: { kind: 'cash', part: 's', amount: 1 * M } });
+    ok(r.ok && (await bal(a)).paid === -8 * M, 'a wrong entry larger than the shortfall is corrected', r);
+    r = await set(p2, 'del'); ok(r.ok && (await bal(a)).paid === -9 * M, 'and voided', r);
+    r = await h.call('staff', 'creditMove', { op: 'undo', grp: 'cm-behindmove10', reason: 'برگشت آزمون', by: 'م' }); ok(r.ok && (await bal(a)).paid === 0 && (await bal(b)).paid === 0, 'the transfer is undone afterwards: both files at zero', r); }
+  // ---- 7b: a payment received before the transfer still backs it; the amount named is what the file would be short of, never more than the payment
+  { const a = await file('دهنده یازده'), b = await file('گیرنده یازده'), T = total(a), p = (await pay(a, T + 9 * M)).id; await move(a, b, 9 * M, 'behindmove11'); const p2 = (await pay(a, 2 * M)).id;
+    let r = await set(p, 'del'); ok(r.ok === false && moved.test(r.error) && r.error.includes('۷٬۰۰۰٬۰۰۰') && (await bal(a)).paid === T + 2 * M, 'the void of the payment behind the transfer names the 7,000,000 the file would be short of', r);
+    r = await set(p2, 'del'); ok(r.ok && (await bal(a)).paid === T, 'the later payment, which no transfer relies on, is voided', r); }
+  // ---- 7c: a file left below zero by a re-split whose share was voided (as an earlier version allowed): a wrong entry on it does not stay for good
+  { const a = await file('اول دوازده'), b = await file('دوم دوازده'), jid = 'behindjoint12', need = (await files(a, b))[0].sNeed; await pay(a, need - 20 * M); await joint(a, b, [{ kind: 'cash', amount: 40 * M }], jid);
+    await surg(a, 6 * M); const mv = ((await J(a, jid)).ask || {}).move; await split(jid, mv);
+    { const { DatabaseSync } = await import('node:sqlite'), d = new DatabaseSync(h.sql('pragma database_list')[0].file); d.exec('PRAGMA busy_timeout=5000'); d.prepare("update pays set st='del' where id=?").run('jt-' + jid + '-1b'); d.close(); }
+    const p = (await pay(b, mv + 3 * M)).id, b0 = await bal(b);
+    let r = await h.call('staff', 'payEdit', { pid: p, reason: 'مبلغ اشتباه', pay: { kind: 'cash', part: 's', amount: 1 * M } }); const b1 = await bal(b);
+    r = Object.assign({ edit: r }, await set(p, 'del')); const b2 = await bal(b);
+    ok(mv > 0 && b0.paid === 3 * M && r.edit.ok && b1.paid === 1 * M - mv && r.ok && b2.paid === -mv, 'the wrong entry is corrected and then voided; the file is where it was before the entry', { mv, r, b0, b1, b2 }); }
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 h.stop();
 console.log(bad ? 'FAILED ' + bad : 'ALL OK');
