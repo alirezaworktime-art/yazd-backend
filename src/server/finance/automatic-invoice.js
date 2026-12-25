@@ -289,7 +289,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
            prices a recorded unit of it at the plan tariff too (recorded again, with today's share) */
         const tpP = sl[i].tp && (Number(sl[i].price) > 0 || sl[i].lg) ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
         /* td1 #15 useTp (the manager's rebuild): a recorded unit of the line's own service takes the plan tariff in place — its recorded share is kept (as td1) */
-        if ((useTp || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */ || (only && only.oth && String(k).includes('@' + only.oth + '.o')) /* the amount typed in the session just corrected */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && sameFixtureKind(u, l) && Number(u.n) >= 1 && u.svc === l.svc && (u.payee === l.payee || (only && only.oth)) && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
+        if (((useTp && !sl[i].ofRecord /* the plan has no tariff of it any more */) || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */ || (only && only.oth && String(k).includes('@' + only.oth + '.o')) /* the amount typed in the session just corrected */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && sameFixtureKind(u, l) && Number(u.n) >= 1 && u.svc === l.svc && (u.payee === l.payee || (only && only.oth)) && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
         let blk = 0; gOf(l.svc);
         for (const n of AA) { const u = U[n];
           if (!reprice && !typed && cor(u)) { const g = gOf(u.svc), P = trimUnitShares(pfOf(u), u), f = feeFor(u, l.payee, P); /* W28: the shares kept — the first person's and the current one's (trimUnitShares) */ g.ra += Number(u.amt) || 0; g.rf += Number(u.fee0) ? FEE[u.svc + '|' + fk] || 0 : f; g.P.push(Number(u.amt) || 0); g.rec++;
@@ -352,7 +352,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
       lines.forEach((l, i) => { const z = M[i];
         if (z && !z.ref) delete l.ref; /* a row recorded without an id stays as it is, so an unchanged rebuild is still unchanged */
         if (!z || reprice) return;
-        if (sl[i].price === undefined || sl[i].price === '' || (sl[i].tp && !useTp)) { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by saveInvoice */
+        if (sl[i].price === undefined || sl[i].price === '' || (sl[i].tp && (!useTp || sl[i].ofRecord))) { l.price = z.price; l.amtFix = z.amt; } /* a typed price (guide, re-implant) is put back by saveInvoice */
         if (!z.fee0 && !l.fee0 && (!cl.has(l.payee) || (l.sp && String(l.sp) === String(z.sp || '')))) l.feeFix = z.fee; /* a share is carried only when both the recorded and the new line have one (td4: a clinic-income line, of the same doctor) */ });
     }
     const d = parseJsonOr(o.data, {}) || {}, h = d.h || {};

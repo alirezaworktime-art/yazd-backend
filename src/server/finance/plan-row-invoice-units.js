@@ -65,10 +65,11 @@ function buildRowTariffs(d, ses, old, edited) {
 const readRowTariffs = (d, ses) => (ses && ses.rowTariffs) || buildRowTariffs(d, ses);
 
 /* the units of the plan rows a session is billed for: those that were charged when they were recorded, at the plan's tariff now (a unit with a recorded amount keeps it:
-   finance/recorded-unit-ledger.js), or at the recorded tariff when the plan has none any more */
+   finance/recorded-unit-ledger.js), or at the recorded tariff when the plan has none any more: ofRecord, a price for a unit that has no recorded amount yet, which
+   never replaces one — also under the manager's rebuild, since the plan has no tariff to put in its place (rebuildAutoInvoice) */
 function listPlanRowUnits(d, ses) { const R = readRowTariffs(d, ses);
   return listDonePlanRows(d, ses, R.tmpByKind).map(u => { const L = (R.rows || {})[u.row] || [], charged = p => Number(p) > 0;
-    return Object.assign(u, { qty: L.slice(0, u.qty).filter(charged).length + (charged(L.length ? L[L.length - 1] : u.price) ? Math.max(0, u.qty - L.length) : 0), price: u.price || Number(L.find(charged)) || 0 }); }).filter(u => u.qty > 0 && u.price > 0); }
+    return Object.assign(u, { qty: L.slice(0, u.qty).filter(charged).length + (charged(L.length ? L[L.length - 1] : u.price) ? Math.max(0, u.qty - L.length) : 0), price: u.price || Number(L.find(charged)) || 0, ofRecord: !u.price }); }).filter(u => u.qty > 0 && u.price > 0); }
 /* the service rows those lines of the day need, before the catalog is read */
 async function ensurePlanRowServices(db, d, sg, day) {
   const N = new Map(); for (const ses of ((sg && sg.sessions) || [])) if (ses && !ses.arc && tehranDay(ses.at) === day && billsEveryPlanRow(ses)) listPlanRowUnits(d, ses).forEach(u => N.set(normalizeName(u.svc), u));
@@ -81,16 +82,16 @@ async function ensurePlanRowServices(db, d, sg, day) {
    session's «سدیشن 1» work (the session key, as the sedation recorded by a name), to the named person when the session has one. → true when it billed the sedation */
 function addPlanRowLines(d, ses, o) { const { add, payee, surgeon, kbOf, wpOf, sk } = o, S = ses.s || {}; let sedation = false;
   for (const u of listPlanRowUnits(d, ses)) { const ses2 = Object.assign({}, ses, { s: Object.assign({}, S, { [u.sec]: Object.assign({}, S[u.sec], { sel: u.sel, isel: u.isel }) }) });
-    if (u.sedation) { const named = typeof ses.sa === 'string' && ses.sa ? payee(ses.sa) : null, w = named || splitUnitsByDoctor(ses2, u.sec, 1, surgeon, payee)[0][0]; add(u.svc, 1, w, u.why, sk, named ? ses.sa : wpOf(w), u.price); sedation = true; continue; }
-    splitUnitsByDoctor(ses2, u.sec, u.qty, surgeon, payee, u.w8).forEach(([w, q]) => add(u.svc, q, w, u.why, u.tmp ? buildTemporaryWorkKey(sk, kbOf(w)) : kbOf(w), wpOf(w), u.price)); }
+    if (u.sedation) { const named = typeof ses.sa === 'string' && ses.sa ? payee(ses.sa) : null, w = named || splitUnitsByDoctor(ses2, u.sec, 1, surgeon, payee)[0][0]; add(u.svc, 1, w, u.why, sk, named ? ses.sa : wpOf(w), u.price, u.ofRecord); sedation = true; continue; }
+    splitUnitsByDoctor(ses2, u.sec, u.qty, surgeon, payee, u.w8).forEach(([w, q]) => add(u.svc, q, w, u.why, u.tmp ? buildTemporaryWorkKey(sk, kbOf(w)) : kbOf(w), wpOf(w), u.price, u.ofRecord)); }
   return sedation; }
 
 /* ---------- impacted teeth, as the page counts and prices them (itemCost of «جراحی دندان نهفته») ----------
    A canine quadrant is charged for each tooth marked in it (cn:<quadrant><tooth>; none marked: one), a wisdom quadrant for one; a quadrant with its
    own tariff in the plan (ip['c@UR']) is charged at it, the others at the tariff of the kind; a quadrant whose own tariff is typed 0 is charged nothing
-   and has no line (as a plan row the patient is charged nothing for). → the works of a session, [{ part, keys, price, marks }]:
+   and has no line (as a plan row the patient is charged nothing for). → the works of a session, [{ part, keys, price, ofRecord, marks }]:
    part = the kind's part of the work key («.kc» / «.kw», as before); a quadrant with its own tariff is a work of its own («.kcur»); keys = one per
-   unit; marks = who did each (a tooth without a mark follows its quadrant's); price '' = the kind's tariff (the caller's plan tariff lookup).
+   unit; marks = who did each (a tooth without a mark follows its quadrant's); price '' = the kind's tariff (the caller's plan tariff lookup), ofRecord as in listPlanRowUnits.
    Which part a unit has, and that it was charged nothing, is what the session was recorded with (ses.rowTariffs), not what the plan says now. */
 /* one key per unit: the teeth of a canine quadrant (cn:UR3), the quadrant itself when none is marked (c:UR), a wisdom quadrant (w:LL) */
 const listImpactedUnits = ses => { const I = listSelectedKeys((((ses && ses.s) || {}).surg || {}).isel); return I.filter(k => /^[cw]:/.test(k)).flatMap(k => { const T = canineTeeth(I, k); return T.length ? T : [k]; }); };
@@ -99,6 +100,6 @@ function getImpactedTariff(d, z) { const ip = (((d && d.s) || {}).surg || {}).ip
   return own ? ['.k' + kd + q.toLowerCase(), parseTariffAmount(v)] : ['.k' + kd, parseTariffAmount(ip[kd]) || '']; }
 function listImpactedWorks(d, ses) { const st = ((ses && ses.st) || {}).surg || {}, W = new Map(), R = readRowTariffs(d, ses).teeth || {};
   for (const z of listImpactedUnits(ses)) { const [part, was] = R[z] || getImpactedTariff(d, z), kd = part[2], q = part.slice(3).toUpperCase(), now = getImpactedTariff(d, kd + ':' + q); if (was === 0) continue;
-    const w = W.get(part) || { kd, part, keys: [], price: !q ? '' : (now[0] === part && now[1]) || was, marks: {} }; W.set(part, w);
+    const own = now[0] === part && now[1]; if (!W.has(part)) W.set(part, { kd, part, keys: [], price: own && !q ? '' : own || was, ofRecord: !own && !!was, marks: {} }); const w = W.get(part);
     w.keys.push(z); const m = st[z] || st[z.replace('cn:', 'c:').slice(0, 4)]; if (m) w.marks[z] = m; }
   return [...W.values()]; }

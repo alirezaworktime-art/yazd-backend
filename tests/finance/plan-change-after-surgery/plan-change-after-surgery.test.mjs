@@ -5,6 +5,8 @@
 // tariff of the plan now, as the correction moves the cost; a tooth moved to a quadrant of the same tariff keeps its amount. The tariffs a session was
 // recorded at are written by the server only and not sent to the surgery and doctor logins. A unit one correction takes off leaves no trace in the next
 // ones: another tooth moved onto its place brings its own record, and a unit that was charged nothing is billed when it is done again at a price.
+// The manager's rebuild puts the plan's tariff in place of a recorded amount only where the plan has one: a row recorded at two tariffs whose price
+// was cleared keeps both.
 // Fails on the code that read the work and its existence from the plan of today (and on the one without a line for the plan rows).
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n), M = 1e6;
@@ -85,5 +87,15 @@ try {
   /* the same-day edit counts the whole session again at the plan of now: the invoice follows the cost */
   for (const [tag, mut, add, ch, now] of [['same-day edit, quadrant given its own tariff', d => { d.s.surg.isel = ['c:UR']; }, 6 * M, d => { d.s.surg.ip['c@UR'] = K; }, 9 * M], ['same-day edit, ramus cleared', d => { d.s.ram.sel = ['LL5']; d.s.ram.price = '8,000,000'; }, 8 * M, d => { d.s.ram.price = ''; }, 0]]) {
     const p = await record(tag, mut, add); await change(p.id, p.name, ch); const r = await h.call('surgery', 'surgEdit', Object.assign(body(p.id, p.name, mut, BASE + now), { n: 1 })), b = await books(p.id); ok(r.ok && b.cost === BASE + now && b.net === b.cost && b.ledger === b.cost, `${tag}: invoice and ledger = the cost counted again ${BASE + now}`, { r, b }); }
+  /* the manager's rebuild (last: it goes over every patient) */
+  { const cgf = v => d => { d.s.vip.ip = { cgf: v }; }, R = [
+      ['ramus at 8 and 9, cleared', d => { d.s.ram.sel = ['LL5']; d.s.ram.price = '8,000,000'; }, 8 * M, d => { d.s.ram.price = K; }, ram('LL5', 'LL6'), 9 * M, d => { d.s.ram.price = ''; }, 0],
+      ['CGF one at 3 and two at 4, cleared', d => { d.s.vip.isel = ['cgf:UR']; cgf('3,000,000')(d); }, 3 * M, cgf('4,000,000'), s => { s.vip.icnt = { 'cgf:UR': '3' }; }, 8 * M, d => { d.s.vip.ip = {}; }, 0],
+      ['wisdom at 5 and 7, the kind cleared', d => { d.s.surg.isel = ['w:UR']; }, 5 * M, d => { d.s.surg.ip.w = '7,000,000'; }, sel('w:UR', 'w:LL'), 7 * M, d => { delete d.s.surg.ip.w; }, 0],
+      ['two canines of a quadrant at its own 9 and 7, cleared', d => { d.s.surg.isel = ['c:UR', 'cn:UR3']; d.s.surg.ip['c@UR'] = K; }, 9 * M, d => { d.s.surg.ip['c@UR'] = '7,000,000'; }, sel('c:UR', 'cn:UR3', 'cn:UR4'), 7 * M, d => { delete d.s.surg.ip['c@UR']; }, 0],
+      ['ramus at 8 and 9, the plan still at 9', d => { d.s.ram.sel = ['LL5']; d.s.ram.price = '8,000,000'; }, 8 * M, d => { d.s.ram.price = K; }, ram('LL5', 'LL6'), 9 * M, null, 1 * M]], P = [];
+    for (const [tag, mut, add, up, on, by, clear, rebuilt] of R) { const p = await record(tag, mut, add); await change(p.id, p.name, up); await h.travel(1); const r = await fix(p.id, on, by); if (clear) await change(p.id, p.name, clear); const b = await books(p.id); ok(r.ok && b.cost === BASE + add + by && b.net === b.cost, tag + ': billed at both tariffs', { r, b }); P.push([tag, p, b, rebuilt]); }
+    const r = await h.call('manager', 'td1Reshare', { op: 'run', by: 'مدیر' }); ok(r.ok, 'the manager\'s rebuild', r);
+    for (const [tag, p, was, by] of P) { const b = await books(p.id); ok(b.net === was.net + by && b.ledger === b.net && b.cost === was.cost, `${tag}: after the rebuild ${by ? 'every unit at the plan tariff' : 'the recorded amounts stay'} (${was.net + by})`, { was, now: b }); } }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

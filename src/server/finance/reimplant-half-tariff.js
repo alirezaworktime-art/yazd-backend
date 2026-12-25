@@ -51,9 +51,9 @@ function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(
 /* move those units from the session's full-price lines to the half service (suggestInvoiceLines): same doctor, the work key of the line + .rh */
 function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf, sk, TP } = o;
   for (const [nm, dn, q0, sec, it, pf, clin] of U) { const w = clin ? null : (payee(dn) || surgeon), c = normalizeName(nm), kb0 = nm === 'EXT IMPLANT' ? buildExtImplantWorkKey(sk, kbOf(w)) : clin || sec === 'unc' ? sk : kbOf(w);
-    let q = q0, lp = ''; for (const l of out) { if (q <= 0) break; if (l.wkc !== c || l.payee !== (w ? w.id : '') || l.wkb !== kb0) continue; const t = Math.min(q, l.qty); l.qty -= t; q -= t; if (l.price !== undefined) lp = l.price; }
+    let q = q0, lp = '', rec = 0; for (const l of out) { if (q <= 0) break; if (l.wkc !== c || l.payee !== (w ? w.id : '') || l.wkb !== kb0) continue; const t = Math.min(q, l.qty); l.qty -= t; q -= t; if (l.price !== undefined) lp = l.price; if (l.ofRecord) rec = 1; }
     const moved = q0 - q; if (!moved) continue; const p = pf !== undefined ? pf : sec === 'vip' ? lp /* as the line it leaves: the plan may have no tariff any more */ : it ? TP(sec, it) : TP(sec);
-    add(getReimplantServiceName(nm), moved, w, nm + ' · کاشت مجدد (نصف تعرفه)', buildReimplantWorkKey(sk, kb0), clin || sec === 'unc' ? findLineRecorder(out, kb0, c) : wpOf(w), p === '' || p === 0 ? '' : Math.round(p / 2)); }
+    add(getReimplantServiceName(nm), moved, w, nm + ' · کاشت مجدد (نصف تعرفه)', buildReimplantWorkKey(sk, kb0), clin || sec === 'unc' ? findLineRecorder(out, kb0, c) : wpOf(w), p === '' || p === 0 ? '' : Math.round(p / 2), rec); }
   for (let i = out.length - 1; i >= 0; i--) if (out[i] && out[i].qty <= 0) out.splice(i, 1); }
 /* the name the line was recorded by (wkp), for the lines a session books in its own name (uncovery, healing) */
 function findLineRecorder(out, kb, c) { const l = out.find(z => z && z.wkb === kb && z.wkc === c); return l ? l.wkp : ''; }
