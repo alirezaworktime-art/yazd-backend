@@ -6,7 +6,7 @@ function getInvoiceGlobalDiscount(v) { if (!v) return null; if (v.cr) return Num
   if (v.by === 'خودکار') return Math.max(0, D - getInvoiceCashDiscount(v));
   const n = String(v.note || ''), i = n.lastIndexOf(GLOBAL_DISCOUNT_LABEL); if (i < 0) return null; const m = /^(?: \((.*)\))?: (\d+)(?= · |$)/.exec(n.slice(i + GLOBAL_DISCOUNT_LABEL.length));
   return m ? Math.max(0, Math.min(D, Number(m[2]))) : null; }
-/* td2 #8: the cash discount of a plan for its automatic invoices — {pct, cap, pay}: pay = the plan's terms (roundPlanAmount); after the surgery day reception's «نقد جراحی با تخفیف» (surg.m52d: its
+/* td2 #8: the cash discount of a plan for its automatic invoices — {pct, cap, pay}: pay = the plan's terms (roundCashDiscount); after the surgery day reception's «نقد جراحی با تخفیف» (surg.m52d: its
    amount is the cap), else a plan whose terms give the page's cash discount (isCashDiscountActive: 100% cash of the surgery part, the consultant's or reception's
    «نقدی کامل»); the plan's own terms of option 3 never give one. null = none */
 async function getPlanCashDiscountTerms(db, plan) { const o = await getRow(db, plan); if (!o) return null; const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};

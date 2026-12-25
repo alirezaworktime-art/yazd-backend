@@ -35,7 +35,7 @@ try {
   ok(await p.evaluate(() => typeof patientBalanceState !== 'undefined'), 'patientBalanceState in the page');
   await openPC(p, a);
   s = await p.evaluate(() => { const t = document.getElementById('rcmTop'); return t ? t.innerText : null });
-  ok(s && /مبلغ کل پارت جراحی \(تعیین‌شده در مشاوره\)/.test(s) && /کل هزینه‌ی پرونده/.test(s) && /مانده/.test(s), '(6) the surgery-part total set at the consultation is at the top', s);
+  ok(s && /هزینه‌ی پارت جراحی \(تعیین‌شده در مشاوره\)/.test(s) && /کل هزینه‌ی پرونده/.test(s) && /مانده/.test(s), '(6) the surgery-part total set at the consultation is at the top', s);
   s = await p.evaluate(() => { const r = (document.querySelector('#rcmTop .rcmsum') || {}).innerText || ''; const pt = paymentSheet && (paymentSheet.paidS !== undefined); const nums = [...document.querySelectorAll('#rcmTop .rcmsum b')].map(b => Number(toEnglishDigits(b.textContent).replace(/[^\d]/g, ''))); return { nums } });
   const ta = tot(a); ok(s.nums[0] > 0 && s.nums[0] + s.nums[1] === ta, '(6) surgery part + prosthesis part = the file total', { nums: s.nums, ta });
   s = await p.evaluate(() => { const cash = document.getElementById('pc_cash').closest('.fields'), pos = document.getElementById('pcPos').closest('.f'); const cq = document.getElementById('rcmCq'), fc = document.getElementById('fin1PcChq'), list = document.getElementById('pcList');

@@ -15,7 +15,7 @@ try {
   const p0 = await pre('نمونه قبل جراحی'); let r = await h.call('staff', 'm52SurgDisc', { id: p0, op: 'info' }); ok(r.ok && r.can === 0 && !r.on, 'before surgery the surgery-only discount is not offered', r);
   r = await h.call('staff', 'm52SurgDisc', { id: p0, op: 'on' }); ok(r.ok === false, 'and «on» is refused', r);
   const b1 = await pre('نمونه بدهکار'); await h.must('staff', 'q9Allow', { id: b1, reason: 'تأیید مدیریت در آزمون' }); await h.must('staff', 'toSurgery', { id: b1 }); r = await h.call('surgery', 'surgSave', body(b1, false)); ok(r.ok === true, 'operated (not the last session) before paying', r);
-  const row = h.sql(`select total, data from plans where id='${b1}'`)[0], pt = JSON.parse(row.data).parts, T = Number(row.total), S = Math.round(pt.S * T / (pt.S + pt.P)), want = S * 0.05 >= 1e6 ? Math.round(S * 0.05 / 1e6) * 1e6 : Math.round(S * 0.05);
+  const row = h.sql(`select total, data from plans where id='${b1}'`)[0], pt = JSON.parse(row.data).parts, T = Number(row.total), S = Math.round(pt.S * T / (pt.S + pt.P)), want = Math.round(S * 0.05);
   r = await h.call('staff', 'm52SurgDisc', { id: b1, op: 'info' }); ok(r.ok && r.can === 1 && r.amt === want && r.pct === 5 && r.S === S && want > 0, 'after surgery: 5% of the surgery part only', { r, S, want });
   r = await h.call('doctor', 'm52SurgDisc', { id: b1, op: 'on' }); ok(r.ok === false, 'not for the doctor', r);
   const owe0 = (await h.call('staff', 'queue', {})).items; const o0 = (owe0 || []).find(x => x.id === b1) || {};

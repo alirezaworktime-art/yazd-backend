@@ -12,7 +12,7 @@ const refer = async id => { await h.call('consultant', 'fx4Allow', { id, step: '
 /* a session: two bases by default; x = { oth, othx, actual, finish, n, st, teeth } */
 const sess = (id, x) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)), T = x.teeth || ['UR6', 'LR6'], s = q.session; delete q.action; s.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.pm = 1; q.dupOk = 1;
   q.finish = x.finish !== false; if (!q.finish) { s.last = 0; q.last = 0; } s.s.imp.sel = T; s.s.crw.sel = T; s.s.ext.sel = []; s.st = x.st || {}; s.imp = Object.fromEntries(T.map(t => [t, { ...REC.surgSave[0].req.session.imp.UR6, ht: 'cover' }]));
-  if (x.oth) s.oth = x.oth; if (x.othx) s.othx = x.othx; q.planned = 51 * M; q.actual = x.actual; q.prs = T.length * 10.5 * M; if (x.n) q.n = x.n; return q; };
+  if (x.oth) s.oth = x.oth; if (x.othx) s.othx = x.othx; q.planned = 51 * M; q.actual = x.actual; q.prs = x.prs || T.length * 10.5 * M; if (x.n) q.n = x.n; return q; };
 const ledger = async id => { await h.must('accountant', 'finSync', {}); return Number(h.sql(`select coalesce(sum(dr)-sum(cr),0) b from fin_line where live=1 and acc='1106' and party='p:${id}'`)[0].b); };
 const file$ = async id => (await h.must('consultant', 'get', { id })).bal;
 const invs = id => h.sql(`select id, day, by, total, discC, discD, net, cd, lines from fin_inv where plan='${id}' and st='ok' order by day, no`).map(v => ({ ...v, L: JSON.parse(v.lines), cd: JSON.parse(v.cd || 'null') }));
@@ -36,7 +36,7 @@ await part('D1', async () => { const id = await file('تخفیف الف'); await
   await disc(id, 'on'); ok(await ledger(id) === L1 && J(rec(id), 9999) === J(R0, 9999), 'D1 on / off / on ends the same');
   h.sql('update fin_svc set price=price/2 where price>0'); });
 await part('D2', async () => { const id = await file('تخفیف دو جلسه'); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 25.5 * M, finish: false, teeth: ['UR6'] }));
-  await h.travel(2); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 51 * M, teeth: ['LR6'] }));
+  await h.travel(2); await refer(id); await h.must('surgery', 'surgSave', sess(id, { actual: 51 * M, prs: 21 * M /* of both sessions, as the page sends it */, teeth: ['LR6'] }));
   const L0 = await ledger(id), r = await disc(id, 'on'), V = invs(id), a = V.map(v => (v.cd || {}).a || 0), want = r.amt;
   ok(V.length === 2 && a.every(x => x > 0) && a[0] + a[1] === want && await ledger(id) === L0 - want, 'D2 two surgery days: each invoice has its part, together never more than the discount', { a, amt: r.amt, want });
   await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: V[0].day } }); const r2 = await disc(id, 'off'), a2 = invs(id).map(v => (v.cd || {}).a || 0);
