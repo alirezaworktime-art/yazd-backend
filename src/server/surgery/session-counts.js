@@ -22,7 +22,7 @@ async function setSessionCounts(db, req, role) {
   if (bad('uc') || bad('hl')) return { ok: false, error: COUNT_RANGE_ERROR };
   if (sent('uc')) { delete neu.ucn; const x = chargedUncoverySession({ sessions: S.map(s => s === old ? neu : s) }, neu), a = sessionUncoveryUnits(x, x.s), v = req.uc === null ? a : parseSessionCount(req.uc); if (v !== a) neu.ucn = v; }
   if (sent('hl')) { if (!Number(old.hlr) || !healingByCount(d)) return { ok: false, error: 'هیلینگ این جلسه به تعداد فیکسچر حساب نشده است؛ تعداد آن این‌جا عوض نمی‌شود.' };
-    if (req.hl === null) { neu.hl = automaticHealingCount(old); neu.hla = 1; } else { neu.hl = parseSessionCount(req.hl); delete neu.hla; } }
+    neu.hl = req.hl === null ? automaticHealingCount(old) : parseSessionCount(req.hl); if (!healingOfEveryFixture(old)) neu.hla = req.hl === null ? 1 : 0; }
   const after = { sessions: S.map(x => x === old ? neu : x) }, u0 = chargedUncoverySession(sg, old), u1 = chargedUncoverySession(after, neu), uc0 = sessionUncoveryUnits(u0, u0.s), uc1 = sessionUncoveryUnits(u1, u1.s), healed = X => parseHealingCount(sessionsWithChargedHealings(X)[n - 1].hl), hl0 = healed(sg), hl1 = healed(after);
   if (uc0 === uc1 && hl0 === hl1) return { ok: true, same: 1, uc: uc1, hl: hl1 };
   const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }

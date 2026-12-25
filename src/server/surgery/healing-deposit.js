@@ -71,9 +71,11 @@ function sessionsWithChargedHealings(sg) { const S = (sg && Array.isArray(sg.ses
     const n = repeated(day, 'imp', K).length, H = repeated(day, 'hlk', K.filter(k => ticked.includes(k)));
     if (Number(x.hlr)) return Number(x.hla) && n ? Object.assign({}, x, { hl: Math.max(0, parseHealingCount(x.hl) - n) }) : x;
     if (!H.length) return x; const hlk = ticked.filter(k => !H.includes(k)); return Object.assign({}, x, { hlk, hl: hlk.length }); }); }
-/* the automatic healing number of a session (ses.hla): its implants without a fixture that failed in it and was not placed again (ses.ucf, as for the uncovery) */
+/* the automatic healing number of a session (ses.hla): its implants without a fixture that failed in it and was not placed again (ses.ucf, as for the uncovery). A session recorded before
+   that (no ses.hla, which is 0 for a typed number, and no ses.gdp) keeps the number of its day: all its implants */
+const healingOfEveryFixture = ses => !!ses && ses.hla === undefined && !countsDiscountByPart(ses);
 const automaticHealingCount = ses => { const S = (ses && ses.s) || {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], imp = (ses && ses.imp) || {};
-  const failed = Number(ses && ses.ucf) ? ['imp', 'aox', 'ovd'].flatMap(id => on((S[id] || {}).sel)).filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && imp[k].rs === 'fail' && !Number(imp[k].rep)).length : 0; return Math.max(0, uncoveryUnits(S) - failed); };
+  const failed = Number(ses && ses.ucf) && !healingOfEveryFixture(ses) ? ['imp', 'aox', 'ovd'].flatMap(id => on((S[id] || {}).sel)).filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && imp[k].rs === 'fail' && !Number(imp[k].rep)).length : 0; return Math.max(0, uncoveryUnits(S) - failed); };
 function summarizeHealingDeposit(sg) { const S = sessionsWithChargedHealings(sg); let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += parseHealingCount(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
@@ -85,7 +87,7 @@ const BASE_COVER_LBL = { cover: 'کاور', heal: 'هیلینگ', chl: 'کاست
 const baseCoverLabel = ht => BASE_COVER_LBL[ht] || 'کاور';
 function cleanSessionHealing(ses) { if (!ses || typeof ses !== 'object') return;
   delete ses.ucnAt; if (ses.ucn == null || ses.ucn === '') delete ses.ucn; else ses.ucn = parseHealingCount(ses.ucn);
-  if (Number(ses.hlr)) { ses.hlr = 1; ses.hl = parseHealingCount(ses.hl); if (Number(ses.hla)) ses.hla = 1; else delete ses.hla; delete ses.hlk; return; } delete ses.hlr; delete ses.hla;
+  if (Number(ses.hlr)) { ses.hlr = 1; ses.hl = parseHealingCount(ses.hl); if (ses.hla !== undefined) ses.hla = Number(ses.hla) ? 1 : 0; delete ses.hlk; return; } delete ses.hlr; delete ses.hla;
   if (Array.isArray(ses.hlk)) { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {};
     ses.hlk = [...new Set(ses.hlk.map(String))].filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && isHealingCover(imp[k].ht)).slice(0, 40); ses.hl = ses.hlk.length; return; }
   if (ses.hl == null || ses.hl === '') delete ses.hl; else ses.hl = parseHealingCount(ses.hl); }
