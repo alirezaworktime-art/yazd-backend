@@ -5,12 +5,13 @@ function getPlannedProsthesisType(d) { const s = (d && d.s) || {}; const on = k 
 /* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
 /* the new amounts of a type change go into the plan data; returns the new total */
 async function typeChangeInto(db, o, d, tc, now, req, role) {
-  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
+  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); tc.payWas = Object.assign({}, d.pay); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
   d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; return tc.total; }
 const typeChangeBy = (req, role) => trimToLength((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
 async function typeChangeDone(db, id, d, tc, now, role) {
   await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', trimToLength(tc.detail, 300)).run();
-  if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); }
+  /* the prosthesis is back: its share of the general discount leaves the surgery invoices (when it goes, the agreed surgery part stays as it is, and so do they) */
+  if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); else await followGeneralDiscount(db, id, tc.payWas, d.pay, d.h.typeBy, role); }
 
 /* ---- pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) and «فقط اوردنچر» ---- */
 const isImplantOnly = o => { try { return !!(((parseJsonOr(o && o.data, {}) || {}).h || {}).iOnly); } catch (e) { return false; } };

@@ -83,12 +83,24 @@ async function readHeldGeneralDiscount(db, plan) {
    once — an open day with its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today. → the text for the person, '' when nothing was let go */
 async function moveGeneralDiscount(db, plan, before, day, by, role) {
   const T = []; let G = before && await readHeldGeneralDiscount(db, plan); if (!G || G.held >= before.held) return '';
-  const days = [...new Set(G.V.map(v => v.cr ? (parseJsonOr(v.cr, {}) || {}).day : v.by === 'خودکار' ? v.day : ''))].filter(d => d && d !== day).sort();
-  for (const d of days) { if (G.held >= G.amt) break;
-    if (!await isDayInClosedPeriod(db, d)) T.push(await rebuildOpenDayForDiscount(db, plan, d, by, role));
-    else { const B = await readBooksBeforeCorrection(db, plan, d), P = B.was && await postCorrectionDifference(db, plan, B, B.was, 0, by, role); T.push(P && P.warn); }
-    G = await readHeldGeneralDiscount(db, plan); }
+  for (const d of listAutoInvoiceDays(G.V).filter(d => d !== day)) { if (G.held >= G.amt) break; T.push(await countDayForDiscount(db, plan, d, by, role)); G = await readHeldGeneralDiscount(db, plan); }
   return T.filter(Boolean).join(' '); }
+/* the days with an automatic invoice (V: live invoices), a day whose difference is posted later too; and one of them counted again with the general discount of now: an open day has its
+   invoice built again, a closed one gets a difference of today → the text for the person, '' without one */
+const listAutoInvoiceDays = V => [...new Set(V.map(v => v.cr ? (parseJsonOr(v.cr, {}) || {}).day : v.by === 'خودکار' ? v.day : ''))].filter(Boolean).sort();
+async function countDayForDiscount(db, plan, day, by, role, agreed) {
+  if (!await isDayInClosedPeriod(db, day)) return rebuildOpenDayForDiscount(db, plan, day, by, role);
+  const B = Object.assign(await readBooksBeforeCorrection(db, plan, day), { agreed }), P = B.was && await postCorrectionDifference(db, plan, B, B.was, 0, by, role); return (P && P.warn) || ''; }
+/* the plan was agreed again, or its treatment type changed, after days of it were invoiced, and its general discount is another one now (was, pay: the plan's payment terms before and
+   now; was null: a plan changed since it was agreed, its terms of that time are not known): the automatic invoices follow it at once, as the file's cost does. Twice, for a day counted
+   first still sees what the later ones held before. Only for surgery recorded since the discount is counted by plan part: an earlier file's invoices stay as they were recorded */
+const generalDiscountTerms = pay => ['gdAmt', 'gdS', 'gdP', 'gdw'].map(k => k === 'gdw' ? String((pay || {})[k] || 'c') : parseDiscountOrGuideAmount((pay || {})[k])).join('|');
+async function followGeneralDiscount(db, plan, was, pay, by, role) {
+  try { if (was && generalDiscountTerms(was) === generalDiscountTerms(pay)) return; const o = await getRow(db, plan); if (!o || !fileCountsDiscountByPart(parseJsonOr(o.surg, null))) return;
+    await initInvoiceLinkColumns(db); const V = (await db.prepare("SELECT day, by, cr, gdT FROM fin_inv WHERE plan=? AND st='ok' AND by='خودکار'").bind(plan).all()).results, D = listAutoInvoiceDays(V);
+    if (!was && !parseDiscountOrGuideAmount((pay || {}).gdAmt) && !V.some(v => Number(v.gdT))) return;
+    for (const d of D.length > 1 ? D.concat(D) : D) await countDayForDiscount(db, plan, d, by, role, true);
+    await settlePostedDiscount(db, plan, by, role); } catch (e) { console.error('general discount of the plan', plan, e && e.message); } }
 async function findOrCreateSurgicalGuideService(db) {
   let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(SURGICAL_GUIDE_SERVICE).first();
   if (!s) { await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svpk1sgd', SURGICAL_GUIDE_SERVICE, 's', 0, 'doctor', 990).run(); s = { id: 'svpk1sgd' }; }
