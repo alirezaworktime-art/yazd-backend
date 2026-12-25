@@ -77,7 +77,7 @@ async function addPayment(db, req) {
   if (r && r.ok === false) await miss(r);
   /* M3: the card-to-card / cheque columns of a newly written payment; an error there is swallowed */
   if (r && r.ok && !r.dup && r.id) { try { await preparePaymentDetailsUpdate(db, r.id, q).run(); } catch (x) { } }
-  try { if (r && r.ok && !r.dup && (req.pay || {}).part !== 'p' && await settlePaidSurgeryDifference(db, String(req.id), (req.pay || {}).by, role)) r.settled = 1; } catch (e) { console.error('settle paid difference', e && e.message); }
+  try { if (r && r.ok && !r.dup && await settlePaidSurgeryDifference(db, String(req.id), (req.pay || {}).by, role)) r.settled = 1; } catch (e) { console.error('settle paid difference', e && e.message); }
   /* m18 (4): «وصول مانده» closes when nothing is left to collect (cheques in hand count as paid, as everywhere); an error there is swallowed */
   try { if (r && r.ok && req && req.id) { const tk = await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(String(req.id)).all();
     if (tk.results.length) { const o = await getRow(db, req.id), b = o ? await loadPatientBalance(db, o) : null;
