@@ -56,19 +56,25 @@ function sumUncoveredResplitParts(P) {
   return Object.values(net).reduce((s, x) => s + Math.max(0, -x), 0);
 }
 /* the received money of a file is about to fall by `cut` toman: how much of it is in another file by a credit transfer, i.e. how far the received money would
-   be below zero because of transfers (0 = the cut leaves the transfers covered). x.pays: the ids of the payments that are cut; x.gone: those of the rows that go
-   with them.
-   A file whose cheque bounced after a transfer is short of that money without these payments. A wrong entry made on it since then is voided or corrected as any
-   other: while the file is below zero only a transfer entered after the payment relies on it, and once later payments have covered the file again, those
-   transfers no longer count that the user knew of when the cheque bounced (the newest row of that moment, last, is kept with the cheque's history). The order
-   is that of the rows, not of their days: a day can be corrected */
+   be below zero because of transfers (moved; 0 = the cut leaves the transfers covered), and how far below zero it would be in all (short). x.pays: the ids of
+   the payments that are cut; x.gone: those of the rows that go with them; x.told: a shortage the user was told of counts as answered.
+   A file whose cheque bounced after a transfer is short of that money without these payments, so a wrong entry made on it since then goes as any other, but
+   the file never falls lower than it was then without a new question:
+   - told: the bounce was answered, and the cheque's history keeps the shortage (known) and the newest row of that moment (last). It counts for payments
+     entered after that row, up to the shortage that is still there without the later rows, and no longer once that cheque was cashed again;
+   - a file that is below zero now, with no such question since the payment was entered (a state left by an earlier version): down to what it was short of
+     before the payment.
+   The order is that of the rows, not of their days: a day can be corrected */
 async function sumMovedMoneyBehind(db, plan, cut, x) {
   await initPaymentHistory(db); /* the columns grp and fol, and pay_hist */
   const P = (await db.prepare("SELECT rowid AS n, id, kind, amount, grp, fol FROM pays WHERE plan=? AND st='ok'").bind(plan).all()).results || [], sum = L => L.reduce((s, p) => s + (Number(p.amount) || 0), 0), gone = (x && x.gone) || [];
-  const got = sum(P), short = cut - got - sumUncoveredResplitParts(P.filter(p => !gone.includes(p.id))); if (!(cut > 0 && short > 0)) return 0;
-  const rows = P.filter(p => ((x && x.pays) || []).includes(p.id)).map(p => p.n), first = rows.length ? Math.min(...rows) : 0, below = -got - sumUncoveredResplitParts(P) > 0;
-  const h = await db.prepare(`SELECT p.rowid AS n FROM pay_hist h JOIN pays p ON p.id=json_extract(h.nw,'$.last') WHERE h.plan=? AND h.nw LIKE '%"last":%' ORDER BY h.at DESC LIMIT 1`).bind(plan).first(), known = h && first > h.n ? h.n : 0;
-  return Math.min(cut, short, -sum(P.filter(p => p.kind === 'tr' && Number(p.amount) < 0 && !/^js-/.test(String(p.grp || '')) && (p.n > first || (!below && p.n > known)))));
+  const short = cut - sum(P) - sumUncoveredResplitParts(P.filter(p => !gone.includes(p.id))); if (!(cut > 0 && short > 0)) return { moved: 0, short: 0 };
+  const rows = P.filter(p => ((x && x.pays) || []).includes(p.id)).map(p => p.n), first = rows.length ? Math.min(...rows) : 0, missing = L => Math.max(0, -sum(L) - sumUncoveredResplitParts(L));
+  const T = (await db.prepare(`SELECT p.rowid AS n, json_extract(h.nw,'$.known') AS known FROM pay_hist h JOIN pays p ON p.id=json_extract(h.nw,'$.last') WHERE h.plan=? AND h.nw LIKE '%"known":%'
+    AND NOT EXISTS (SELECT 1 FROM pay_hist c WHERE c.pid=h.pid AND json_extract(c.nw,'$.st')='ok' AND (c.at>h.at OR (c.at=h.at AND c.rowid>h.rowid)))`).bind(plan).all()).results || [];
+  let answered = 0; if (x && x.told) for (const m of T) if (first > m.n) answered = Math.max(answered, Math.min(Number(m.known) || 0, missing(P.filter(p => p.n <= m.n))));
+  if (missing(P) > 0 && !T.some(m => m.n >= first)) answered = Math.max(answered, missing(P.filter(p => p.n < first)));
+  return { moved: Math.max(0, Math.min(cut, short - answered, -sum(P.filter(p => p.kind === 'tr' && Number(p.amount) < 0 && !/^js-/.test(String(p.grp || '')))))), short };
 }
 /* deleting / bouncing a received payment that a refund or money moved to another file relies on.
    Moved money (moved, sumMovedMoneyBehind): such a payment is not voided before the credit transfer is undone, and a cheque that bounces or waits again (an
@@ -76,14 +82,15 @@ async function sumMovedMoneyBehind(db, plan, cut, x) {
    The parts of a joint payment split again that were cut from this share go back with it (back, see listResplitPartsToReturn); a share whose parts cannot
    go back is not voided. kept: what is recorded again right after a void (the rest of a lowered deposit, correctDeposit), so only the difference is cut.
    A refund: the page asks first (rfAck), then the open refund is cancelled by the missing amount; a payment whose money was already paid back cannot be
-   deleted → { stop: the answer, moved: money in another file is the reason } or { cut: the amount to cancel, back: the re-split parts to take back } */
+   deleted → { stop: the answer, moved: money in another file is the reason } or { cut: the amount to cancel, back: the re-split parts to take back, moved,
+   known: how far below zero the user was told the file falls } */
 async function checkRefundsBackedByPayment(db, req, row, st, kept) {
   if (!(row && row.st === 'ok' && st && st !== 'ok')) return { cut: 0 };
   await initPaymentHistory(db); /* the columns grp and fol */
   const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0;
   const P = await listResplitPartsToReturn(db, row), back = P.rows, F = await listFollowingTransfers(db, row), less = (Number(row.amount) || 0) + F.reduce((s, t) => s + (Number(t.amount) || 0), 0) - P.amt - (Number(kept) || 0), after = ok - less;
   if (P.held) return { moved: P.short, stop: { ok: false, error: formatPersianNumber(P.short) + ' تومان از پول این پرداخت با تقسیم دوباره‌ی پرداخت مشترک به پرونده‌ی «' + P.held + '» رفته است و آن پرونده دیگر این پول را ندارد (استرداد یا انتقال آن پرونده به آن تکیه دارد)؛ اول آن را بررسی کنید. چیزی تغییر نکرد.' } };
-  const moved = after < 0 ? await sumMovedMoneyBehind(db, row.plan, less, { pays: [row.id], gone: [row.id].concat(F.map(t => t.id), back.flatMap(t => [t.id, getTransferPairId(t.id)])) }) : 0;
+  const { moved, short: known } = after < 0 ? await sumMovedMoneyBehind(db, row.plan, less, { pays: [row.id], told: 1, gone: [row.id].concat(F.map(t => t.id), back.flatMap(t => [t.id, getTransferPairId(t.id)])) }) : { moved: 0, short: 0 };
   if (moved && st === 'del') return { moved, stop: { ok: false, error: getMovedMoneyMessage(moved, 'این پرداخت') } };
   const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0, rf = rp + ro;
   if (!(rf > 0 && rf > after) && !moved) return { cut: 0, back };
@@ -92,7 +99,7 @@ async function checkRefundsBackedByPayment(db, req, row, st, kept) {
   const cut = Math.min(ro, rf - after);
   if (!req.rfAck) return { moved, stop: { ok: false, rfAck: 1, error: 'FX7RF|' + (rf > 0 ? rf - after : moved) + '|' + (rf > 0 ? 'این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > got ? ' چون ' + (rp - got) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') : '')
     + (moved ? (rf > 0 ? ' ' : '') + 'از پول این پرداخت ' + formatPersianNumber(moved) + ' تومان با «انتقال بستانکاری» به پرونده‌ی دیگری منتقل شده است. با ادامه، این پرونده به همین اندازه بدهکار می‌شود تا آن انتقال برگردانده شود.' : '') } };
-  return { cut, back, moved };
+  return { cut, back, moved, known };
 }
 /* the newest open refunds first, until the amount is cancelled */
 async function cancelOpenRefunds(db, req, role, row, st, cut) {
@@ -106,9 +113,10 @@ async function cancelOpenRefunds(db, req, role, row, st, cut) {
 
 /* would the refunds of this file (open and paid, rf) no longer be covered by its received money without `cut` toman of it? moved = how much of the cut is
    in another file: how far the received money would be below zero, at most the cut; with `pays` (the ids of the payments that are cut, see
-   sumMovedMoneyBehind) what the credit transfers of the file need of it */
-async function refundCover(db, plan, cut, pays) {
+   sumMovedMoneyBehind) what the credit transfers of the file need of it. told: a shortage answered at a bounce counts (the payments of a paper file); a
+   correction and the void of an invoice do not use it: such an entry is voided itself, or the transfer is undone first */
+async function refundCover(db, plan, cut, pays, told) {
   const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(plan).first()).s) || 0;
   const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(plan).first()).s) || 0;
-  return { rf, short: rf > okS - cut, moved: pays ? await sumMovedMoneyBehind(db, plan, cut, { pays }) : Math.max(0, Math.min(cut, cut - okS)) };
+  return { rf, short: rf > okS - cut, moved: pays ? (await sumMovedMoneyBehind(db, plan, cut, { pays, told })).moved : Math.max(0, Math.min(cut, cut - okS)) };
 }

@@ -29,12 +29,12 @@ async function setOnePaymentStatus(db, req, role, kept) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   if (row && row.kind === 'tr') return { ok: false, error: 'انتقال بستانکاری با دکمه‌ی «برگرداندن انتقال» برمی‌گردد.' };
-  const { stop, cut, back, moved } = await checkRefundsBackedByPayment(db, req, row, st, kept); if (stop) return stop;
+  const { stop, cut, back, moved, known } = await checkRefundsBackedByPayment(db, req, row, st, kept); if (stop) return stop;
   const out = await writePaymentStatus(db, req, role);
   if (!out || !out.ok) return out;
   /* owner 2026-12-20: every status change (وصول / برگشت / «باطل») keeps the row as it was, who, when and the reason in pay_hist (the note typed with the
      change replaces the row's note; the earlier one stays there) */
-  if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st }, moved ? { last: await getNewestPaymentId(db, row.plan) } : {})).run(); } catch (e) { console.error('pay hist', e && e.message); } }
+  if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st }, moved ? { last: await getNewestPaymentId(db, row.plan), known } : {})).run(); } catch (e) { console.error('pay hist', e && e.message); } }
   if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
   if (back && back.length) { const n = await returnResplitParts(db, req, role, row, st, back); if (n > 0) out.splitBack = n; }
   if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }

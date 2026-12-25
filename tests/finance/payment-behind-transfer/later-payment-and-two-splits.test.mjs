@@ -1,6 +1,6 @@
 // later-payment-and-two-splits.test.mjs (server): which payment carries money that went to another file, when payments follow each other.
 // 1 a payment entered again and the first entry voided: the second one now carries the credit transfer (void, correction of the amount, correction of the day)
-// 2 cash replaced by a cheque that is cashed and bounces: asked first. What is entered after that is voided as any other entry, before the bounce not
+// 2 cash replaced by a cheque that is cashed and bounces: asked first. What is entered after that is voided down to the shortage that was asked about, not further
 // 3 a joint payment split again twice, in opposite directions: after both shares are voided each file has only its own money, in either order
 // 4 a cash share whose part the other file no longer holds is not voided, also when its own file stays above zero
 // 5 a lowered consultation deposit: only the difference is cut
@@ -34,9 +34,10 @@ try {
   { const { a, b, T, p } = await giver('چهار', 'latermove04'), q = await cashed(a, T + 9 * M), p1 = await pay(a, 2 * M); let r = await set(p, 'del'); ok(r.ok, 'the cash is voided: the cheque covers the transfer', r);
     r = await set(q, 'bounce'); ok(r.ok === false && r.rfAck === 1 && /^FX7RF\|7000000\|/.test(r.error) && await paid(a) === T + 2 * M, 'the bounce of the cheque is asked first (7,000,000 short); nothing changes yet', r);
     r = await set(q, 'bounce', { rfAck: 1 }); ok(r.ok && await paid(a) === -7 * M, 'after the answer it is recorded', r);
+    const w = await pay(a, 60 * M); r = await set(w, 'del'); ok(r.ok && await paid(a) === -7 * M && await paid(b) === 9 * M, 'the wrong entry from after the bounce is voided: the user knew the file was 7,000,000 short', r);
     const p2 = await pay(a, 60 * M), at = await paid(a); r = await set(p1, 'del'); ok(r.ok && at === 53 * M && await paid(a) === 51 * M, 'the entry from before the bounce is voided while the file stays above zero', { r, at });
-    r = await set(p2, 'del'); ok(r.ok && await paid(a) === -9 * M && await paid(b) === 9 * M, 'the wrong entry from after the bounce is voided: the user knew the file was short', r);
-    r = await h.call('staff', 'creditMove', { op: 'undo', grp: 'cm-latermove04', reason: 'برگشت آزمون', by: 'م' }); ok(r.ok && await paid(a) === 0 && await paid(b) === 0, 'the transfer is undone: both files at zero', r);
+    r = await set(p2, 'del'); ok(refused(r) && r.error.includes('۲٬۰۰۰٬۰۰۰') && await paid(a) === 51 * M, 'now the later one carries the 2,000,000 the user was not told of', r);
+    r = await h.call('staff', 'creditMove', { op: 'undo', grp: 'cm-latermove04', reason: 'برگشت آزمون', by: 'م' }); const r2 = await set(p2, 'del'); ok(r.ok && r2.ok && await paid(a) === 0 && await paid(b) === 0, 'the transfer is undone, then the payment is voided: both files at zero', { r, r2 });
     const p3 = await pay(a, T + 9 * M); await move(a, b, 9 * M, 'latermove05'); r = await set(p3, 'del'); ok(refused(r) && await paid(a) === T, 'a new transfer relies on the payments again', r); }
   // ---- 3: split again twice, up and then down
   const diff = (id, d) => { const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'); sg.diff = d; exec('update plans set surg=? where id=?', JSON.stringify(sg), id) };
