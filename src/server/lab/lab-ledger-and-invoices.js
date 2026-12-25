@@ -144,7 +144,7 @@ async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, bill
     const po = findLabPartBefore(old, p), sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), u = a.u || (x || {}).u, n1 = countLabBillingUnits(units, u), n0 = countLabBillingUnits(getUnbilledLabTeeth(old || d, po || p, apart), u);
     const amount = () => { x.amt = units.empty && !x.q ? 0 : Math.round(x.p * x.q + Number(x.b || 0)); }; /* a part without teeth costs nothing, not even the base fee */
     if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + n1 - n0); amount(); if (priced) list = x.amt; } /* the units may be split over several lines: the own line takes only the difference */
-    if (keep && sameWt && (ln.length || typed !== null) && n0 === n1) return stay(note, list);
+    if (keep && sameWt && !(noted && ln.length && typed === null) && (ln.length || typed !== null) && n0 === n1) return stay(note, list); /* an amount that stayed on an account without a price did not follow the teeth there: counted now */
     if (keep && a.t !== undefined && x) { x.p = Number(a.p) || 0; if (sameWt) x.b = Number(a.q) || Number(a.amt) ? Math.round((Number(a.amt) || 0) - pq) : Number(a.b) || 0; amount(); }
     else if (keep && !x) pr.lines = ln.slice(0, 1);
     else if (!x && rest.length) pr.lines = [{ t: trimToLength(p.wt || d.wt, 120) || 'ردیف', q: 1, u: 'item', p: 0, b: 0, amt: 0 }]; /* no price in the list: the first line stays the order's own */
