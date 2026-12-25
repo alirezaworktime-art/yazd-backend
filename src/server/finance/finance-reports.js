@@ -62,15 +62,15 @@ async function getFinanceDashboard(db, req) {
   const accs = await loadAccountMap(db);
   return { ok: true, today: td, balances: bal.results.map(r => ({ acc: r.acc, name: (accs[r.acc] || {}).name || r.acc, b: r.b })), pl: pl.results, chqIn: cin.results[0], chqOut: cout.results[0], ar: ar.results[0].b, docPay: dp.results[0].b, months };
 }
-/* the discounts of one invoice by line: a doctor's discount on the lines it was taken from (fee − feeNet), the rest (the clinic's) by line amount with the
-   remainder on the last line that has an amount — the lines add up to discC + discD */
-function spreadInvoiceDiscounts(v, L) {
-  const D = L.map(l => l.feeNet == null ? 0 : Math.max(0, (Number(l.fee) || 0) - (Number(l.feeNet) || 0)));
-  const rest = (Number(v.discC) || 0) + (Number(v.discD) || 0) - D.reduce((a, b) => a + b, 0), A = L.map(l => Math.max(0, Number(l.amt) || 0)), sum = A.reduce((a, b) => a + b, 0);
-  if (!rest || !sum) return D;
-  let left = rest; const last = A.reduce((k, a, i) => a ? i : k, -1);
-  A.forEach((a, i) => { if (!a) return; const s = i === last ? left : Math.round(rest * a / sum); D[i] += s; left -= s; });
-  return D;
+/* the discounts of an invoice by the person of each line → [[name, amount], …], together discC + discD: a doctor's discount on the line it was taken from
+   (fee − feeNet), the clinic's by line amount with the remainder on the last line that has an amount. The invoice of a correction in a closed period holds
+   the changed lines of two states, now and with minus as they were, so its discounts are those of the state now less those of the state before */
+function listInvoiceDiscounts(v) {
+  if (isCorrectionInvoice(v)) { const c = parseJsonOr(v.cr, {}) || {}; return listInvoiceDiscounts(c.now || {}).concat(listInvoiceDiscounts(c.was || {}).map(([n, a]) => [n, -a])); }
+  const L = Array.isArray(v.lines) ? v.lines : parseJsonOr(v.lines, []) || [], D = L.map(l => l.feeNet == null ? 0 : Math.max(0, (Number(l.fee) || 0) - (Number(l.feeNet) || 0)));
+  const rest = (Number(v.discC) || 0) + (Number(v.discD) || 0) - D.reduce((a, b) => a + b, 0), A = L.map(l => Math.max(0, Number(l.amt) || 0)), sum = A.reduce((a, b) => a + b, 0), last = A.reduce((k, a, i) => a ? i : k, -1);
+  let left = rest; if (rest && sum) A.forEach((a, i) => { if (!a) return; const s = i === last ? left : Math.round(rest * a / sum); D[i] += s; left -= s; });
+  return L.map((l, i) => [l.pname, D[i]]).concat(left ? [['کلینیک', left]] : []);
 }
 async function getProfitReport(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), set = await readAccountingSettings(db);
@@ -83,13 +83,14 @@ async function getProfitReport(db, req) {
   const P = {}, D = {}, pat = (party, name) => P[party] = P[party] || { party, name, rev: 0, disc: 0, parts: 0, fees: 0, imp: 0, lab: 0, docs: {} };
   const one = n => D[n] = D[n] || { name: n, rev: 0, disc: 0, fees: 0, n: 0, pats: new Set() };
   iv.results.forEach(v => { const x = pat(v.party, v.pname); x.rev += v.total; x.disc += v.discC + v.discD; x.parts += v.parts; x.fees += v.fees;
-    const L = parseJsonOr(v.lines, []), DL = spreadInvoiceDiscounts(v, L); /* what the patient did not pay is nobody's share: «سهم کلینیک» of a row is its income less its discounts and its doctor shares */
-    L.forEach((l, i) => { const d = one(l.pname); d.rev += l.amt; d.disc += DL[i]; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
+    listInvoiceDiscounts(v).forEach(([n, a]) => { if (a) one(n).disc += a; }); /* what the patient did not pay is nobody's share: «سهم کلینیک» of a row is its income less its discounts and its doctor shares */
+    parseJsonOr(v.lines, []).forEach(l => { const d = one(l.pname); d.rev += l.amt; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
       if (l.sp && l.spn) { const e = one(l.spn); e.fees += l.feeNet || 0; e.pats.add(v.party); } else d.fees += l.feeNet || 0; }); }); /* td4 #8: the revenue of a clinic-income line is the clinic's, its share the doctor's */
   /* healings given back (returnHealingDeposit): the income of the clinic's healing line goes back on the day of the return, as in the ledger (4101) */
-  hr.results.forEach(l => { if (l.src === 'cdd') { pat(l.party, l.pname).disc += (Number(l.cr) || 0) - (Number(l.dr) || 0); return; } /* the cash discount of a closed period, posted later */ const a = Number(l.cr) || 0; pat(l.party, l.pname).rev -= a; one('کلینیک').rev -= a; });
-  /* forgiven in a settlement (forgiven-amounts.js): less income of that patient, as in the ledger; the doctors' shares are not touched */
-  fg.results.forEach(l => { if (Number(l.a)) pat(l.party, l.pname).disc += Number(l.a); });
+  const lessForClinic = (l, a) => { pat(l.party, l.pname).disc += a; one('کلینیک').disc += a; }; /* less income without an invoice: the doctors' shares are not touched, so it is the clinic's */
+  hr.results.forEach(l => { if (l.src === 'cdd') { lessForClinic(l, (Number(l.cr) || 0) - (Number(l.dr) || 0)); return; } /* the cash discount of a closed period, posted later */ const a = Number(l.cr) || 0; pat(l.party, l.pname).rev -= a; one('کلینیک').rev -= a; });
+  /* forgiven in a settlement (forgiven-amounts.js): less income of that patient, as in the ledger */
+  fg.results.forEach(l => { if (Number(l.a)) lessForClinic(l, Number(l.a)); });
   mv.results.forEach(m => { const x = pat('p:' + m.ref, ''); x.imp += -m.delta * (C[m.kind + ':' + m.b] || C[m.kind] || 0); });
   lb.results.forEach(l => { const x = pat('p:' + l.plan, ''); const d = parseJsonOr(l.data, {}); x.lab += ((d.teeth || []).length || 1) * (set.labUnit || 0); });
   const names = Object.keys(P).filter(k => k.startsWith('p:') && !P[k].name).map(k => k.slice(2));

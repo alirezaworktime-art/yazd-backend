@@ -9,13 +9,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.6 KB |
-| `finance/` | 71 | 740.4 KB |
+| `finance/` | 71 | 741.0 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.5 KB |
 | `prosthesis/` | 14 | 129.3 KB |
-| `reports/` | 15 | 142.1 KB |
+| `reports/` | 15 | 142.2 KB |
 | `surgery/` | 18 | 191.5 KB |
 
 ## appointments
@@ -128,7 +128,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 129 | `invoice-list-and-void.js` | 9.4 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 130 | `reimplant-half-tariff.js` | 9.3 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 131 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
-| 132 | `finance-reports.js` | 15.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
+| 132 | `finance-reports.js` | 16.4 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 133 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
 | 134 | `excel-sabt-reports.js` | 14.7 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 135 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
@@ -274,7 +274,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 44 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 45 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 46 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
-| 47 | `money-reports.js` | 8.8 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
+| 47 | `money-reports.js` | 8.9 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
 | 48 | `treatment-and-quality.js` | 5.6 KB | management reports: implants, failures, prosthesis times and cases, lab, repairs |
 | 49 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
 | 99 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
