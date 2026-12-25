@@ -18,7 +18,7 @@ async function closeFinishedTasks(db, planId) {
   /* the teeth of a visit, for a work: a visit whose own work is older than this one was for the tooth's earlier implant (or left the tooth out) */
   const of = (a, t) => a.tc && Date.parse(a.tc) < Date.parse(t.created) - 5000 ? [] : TH(a.info);
   const uncovered = (t, k) => since(t, uncAt(k)) || A.some(a => a.kind === 'uncover' && a.day >= (tehranDay(t.created) || '') && of(a, t).includes(k));
-  const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); return tT.length && aT.length ? tT.every(k => aT.includes(k)) : String(t.due || '') <= a.day; };
+  const covers = (a, t) => { const tT = TH(t.info), aT = TH(a.info); if (t.kind === 'uncover' && a.kind === 'uncover' && aT.length && !of(a, t).length) return false; /* made after that visit for the bases it left without a healing */ return tT.length && aT.length ? tT.every(k => aT.includes(k)) : String(t.due || '') <= a.day; };
   /* audit2 review: the stage closes a later session's task that names its teeth only when those teeth are done (uncovering: uncovered; impression: their
      per-tooth stage is past the impression) — not by its due day; the due day is used only when the task names no teeth */
   const P = pr.stage ? getProsthesisPath(getProsthesisType(pr)) : [], iI = P.indexOf('impr'), ts = pr.ts && typeof pr.ts === 'object' ? pr.ts : {};

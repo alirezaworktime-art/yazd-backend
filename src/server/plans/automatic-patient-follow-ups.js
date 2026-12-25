@@ -52,7 +52,7 @@ async function runAutomaticFollowUps(db) {
   /* closed files: back in a queue → open again; otherwise only money reminders (W1, W3) are made for them — audit2 #10 */
   let CL = await loadClosedFileIds(db); if (CL.length) { const back = (await db.prepare(`SELECT id FROM plans WHERE queue IN ('waiting','reviewing','consult','consulting','surgery') AND id IN (${CL.map(() => '?').join(',')})`).bind(...CL).all()).results.map(x => x.id);
     /* audit2 review: through reopenClosedFile, so what the close shut is put back (in a queue: not the booking work queueReopen / toSurgery close) and a history line is written */
-    for (const id of back) { if (await reopenClosedFile(db, id, '', 'system', 'بیمار دوباره در صف است')) ch++; else { await db.batch([kvSet(db, 'm54closed', JSON.stringify((await loadClosedFileIds(db)).filter(x => x !== id)))]); ch++; } }
+    for (const id of back) { if (await reopenClosedFile(db, id, '', 'system', 'بیمار دوباره در صف است')) ch++; else { await db.batch([kvSet(db, 'm54closed', JSON.stringify((await loadClosedFileIds(db)).filter(x => x !== id)))]); await makeReopenedDiscountExact(db, id); ch++; } }
     if (back.length) CL = await loadClosedFileIds(db); }
   /* audit2 #26: a closed file whose checkup («recall») falls due opens again, so the yearly chain goes on; only a checkup due after the close day (one already
      overdue when the file was closed does not undo the close at once); only the mark comes back, not booking work for long-past appointments */

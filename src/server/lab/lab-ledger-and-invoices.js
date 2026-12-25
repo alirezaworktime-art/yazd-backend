@@ -24,6 +24,7 @@ async function createAutomaticLabLedgerRows(db, lid) {
   await initLabOfficeTables(db); const S = await getLabSettings(db); if (Number(S.auto_invoice)) await createLabLedgerRowsForOrder(db, lid, 'خودکار', false);
 }
 
+const KEPT_LAB_AMOUNT_NOTE = 'این طرف حساب برای این کار قیمت ندارد؛ مبلغ قبلی ماند';
 /* moein rows (lab_inv): one per order, or one per part. They follow the order's shape; a shape change never
    bills the same teeth twice; 'keep' re-price keeps the agreed unit price.
    After an edit of the order ('keep', or 'list' = priced again from the price list; old = the order's data before the edit) only the order's own line
@@ -43,12 +44,18 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
     const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
     const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
+    /* owner, 2026-12-24: moved to an account that has no price for this work — the row keeps its amount (lines, discount, tax), with a warning; also at every later change of the
+       order while the account has no price for it. The note goes when there is a price */
+    const priced = pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0), old0 = String((ex && ex.note) || ''), kept = old0.includes(KEPT_LAB_AMOUNT_NOTE), note = priced ? old0.split(' — ').filter(t => t !== KEPT_LAB_AMOUNT_NOTE).join(' — ') : old0;
+    if (ex && !priced && (kept || (force !== true && ex.acct !== acct))) {
+      ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? old0 : (old0 ? old0 + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, ex.id)); first = first || ex.id;
+      warn.push('«' + ((A.find(x => x.id === acct) || {}).name || '') + '» برای ' + (p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); continue; }
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
     if (ex && force !== true) {
       const ln = parseJsonOr(ex.lines, []) || [], a = ln[0] || {}, rest = ln.slice(1), pq = (Number(a.p) || 0) * (Number(a.q) || 0), own = (Number(ex.sum) || 0) - mat - rest.reduce((s, x) => s + (Number(x.amt) || 0), 0);
       if (own !== (Number(a.amt) || 0) && own !== pq + (Number(a.b) || 0)) typed = Number(ex.sum) || 0; /* mset sum: not the total of the lines */
       const po = old ? (old.parts || []).find(x => x.p === p.p) || old : null, sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), u = a.u || (pr.lines[0] || {}).u, n = t => countLabBillingUnits({ teeth: (t || []).filter(k => !billed.has(k)) }, u);
-      if (keep && sameWt && (ln.length || typed !== null) && n(po.teeth) === n(p.teeth)) { if (ex.acct !== acct) ops.push(db.prepare('UPDATE lab_inv SET acct=?, upd=? WHERE id=?').bind(acct, now, ex.id)); first = first || ex.id; continue; }
+      if (keep && sameWt && (ln.length || typed !== null) && n(po.teeth) === n(p.teeth)) { if (ex.acct !== acct || note !== old0) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, note, now, ex.id)); first = first || ex.id; continue; }
       const x = pr.lines[0];
       if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + n(p.teeth) - n(po.teeth)); x.amt = Math.round(x.p * x.q + x.b); } /* the units may be split over several lines: the own line takes only the difference */
       if (keep && a.t !== undefined && x) { x.p = Number(a.p) || 0; if (sameWt) x.b = Math.round((Number(a.amt) || 0) - pq); x.amt = Math.round(x.p * x.q + Number(x.b || 0)); }
@@ -58,7 +65,7 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
       if (typed !== null) warn.push(keep ? 'مبلغ این کار دستی نوشته شده بود و عوض نشد؛ اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.' : 'مبلغ دستی قبلی این کار (' + formatPersianNumber(typed) + ') کنار رفت و از لیست قیمت حساب شد.');
     }
     const sum = keep && typed !== null ? typed : pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = dpct ? Math.round(sum * dpct / 100) : ex && force !== true ? Math.min(sum, Number(ex.disc) || 0) : 0, vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
-    if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || ex.note || '', now, ex.id)); first = first || ex.id; }
+    if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || note, now, ex.id)); first = first || ex.id; }
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
   if (ops.length) await db.batch(ops);

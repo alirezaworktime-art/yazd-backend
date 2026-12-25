@@ -28,6 +28,7 @@ async function initTreatmentFlow(db) {
   await scheduleDoctorShareRebuild(db);
   try { await getClinicIncomeRuleStart(db); } catch (e) { } /* the release time, set at the first start */
   await scheduleSurgeonFeeUpdate(db);
+  await makeEarlierCashDiscountsExact(db); /* before the first page is answered; an error there is logged and tried again */
 }
 async function createTreatmentTables(db) {
   for (const c of ['pros TEXT', 'sign TEXT', 'tok TEXT', 'snap TEXT', 'lost TEXT', 'fprint TEXT', 'fprintF TEXT']) { try { await db.prepare('ALTER TABLE plans ADD COLUMN ' + c).run(); } catch (e) { } }

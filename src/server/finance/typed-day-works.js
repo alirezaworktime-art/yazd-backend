@@ -30,6 +30,7 @@ async function runDayWorkOp(db, req, role) {
     await db.prepare('UPDATE xl_work SET del=1 WHERE id=?').bind(w.id).run();
     await rebuildAutoInvoice(db, plan, w.day, req.by);
   }
+  const warn = op === 'add' || op === 'del' ? await settlePostedDiscount(db, plan, req.by, role) : '';
   const { results } = await db.prepare(`SELECT w.*, s.name sname FROM xl_work w LEFT JOIN fin_svc s ON s.id=w.svc WHERE w.plan=? AND w.del=0 ${req.all ? '' : 'AND w.day=?'} ORDER BY w.at`).bind(...(req.all ? [plan] : [plan, day])).all();
-  return { ok: true, day, works: results };
+  return Object.assign({ ok: true, day, works: results }, warn ? { warn } : {});
 }

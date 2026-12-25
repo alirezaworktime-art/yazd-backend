@@ -88,7 +88,8 @@ async function answerRequest(db, req) {
     case 'taskDone': if (role === 'surgery' || role === 'doctor') { const tk = await db.prepare('SELECT kind FROM tasks WHERE id=?').bind(String(req.id || '')).first(); if (!tk || !['numb', 'week', 'suture', 'uncover'].includes(tk.kind)) return { ok: false, error: role === 'doctor' ? 'این کار با پذیرش یا مشاور است؛ با ورود پزشک طرح درمان بسته نمی‌شود.' : 'این کار با ورود دستیار جراحی ممکن نیست.' }; } return taskDone(db, req);
     case 'setPhoto': if (role !== 'consultant' && role !== 'doctor') return { ok: false, error: 'فقط مشاور عکس بیمار را ثبت می‌کند.' }; return setPhoto(db, req);
     case 'surgSave': { const r = await runOncePerSendId(db, req.sendId, () => surgSave(db, req), 'surgSave'); if (r && r.ok) await rebuildAutoInvoice(db, String(req.id || ''), tehranDay(req.session && req.session.at), req.by);
-      if (r && r.ok && r[SURGERY_COST_RESULT] && r[SURGERY_COST_RESULT].cd) { const w = await cashDiscountInvoices(db, String(req.id || ''), trimToLength(req.by, 60), req._role || ''); if (w) r.warn = w; } /* the surgery goes on after a stop: the discount given is back */ return r; }
+      if (r && r.ok && ((r[SURGERY_COST_RESULT] && r[SURGERY_COST_RESULT].cd) || await hasPostedDiscount(db, String(req.id || '')))) { const w = await cashDiscountInvoices(db, String(req.id || ''), trimToLength(req.by, 60), req._role || ''); if (w) r.warn = w; } /* a file with the discount of the surgery part: its part of every invoice, the difference of a closed period */
+      if (r && r.ok) { const w = await warnUnbilledSession(db, String(req.id || ''), tehranDay(req.session && req.session.at), Number(r.n) || 1, trimToLength(req.by, 60), req._role || ''); if (w) r.warn = [w, r.warn].filter(Boolean).join(' '); } return r; }
     case 'refundList': return refundList(db);
     case 'refundPay': return refundPay(db, req);
     case 'q9Allow': return runOncePerSendId(db, req.sendId, () => allowSurgeryWithoutSettlement(db, req, role), 'q9Allow'); case 'm14Cat': return getManagerCatalog(db, req, role); case 'm14Save': return saveManagerCatalogEntry(db, req, role); case 'q7Plan': return recordChosenPlan(db, req, role); case 'pl10Brand': return recordChosenBrand(db, req, role); case 'fx4Allow': return runOncePerSendId(db, req.sendId, () => allowUnpaidStep(db, req, role), 'fx4Allow');
@@ -123,7 +124,7 @@ async function answerRequest(db, req) {
     case 'prosRef': return prosRef(db, req, role);
     case 'apptRef': return apptRef(db, req, role);
     case 'sendDoc': return sendDoc(db, req, role);
-    case 'prosSess': { const r = await runOncePerSendId(db, req.sendId || req.lid, async () => (await prosDup(db, req)) || prosSess(db, req), 'prosSess'); if (r && r.ok && !r.dup1) await rebuildAutoInvoice(db, String(req.id || ''), tehranDay(), req.by); return r; }
+    case 'prosSess': { const r = await runOncePerSendId(db, req.sendId || req.lid, async () => (await prosDup(db, req)) || prosSess(db, req), 'prosSess'); if (r && r.ok && !r.dup1) { await rebuildAutoInvoice(db, String(req.id || ''), tehranDay(), req.by); await settlePostedDiscount(db, String(req.id || ''), req.by, req._role || ''); } return r; }
     case 'labStart': return startLabOrderWithDefaultWork(db, req);
     case 'labStep': return runLabStepOp(db, req);
     case 'labOrder': return getLabOrder(db, req, role);

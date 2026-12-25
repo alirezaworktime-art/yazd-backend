@@ -25,13 +25,16 @@ async function changeReimplantTariff(db, req, role) {
   if (!Number.isInteger(dd) || Math.sign(dd) !== Math.sign(ch) || Math.abs(dd) > Math.abs(ch) || Math.abs(dd) * 2 < Math.abs(ch)) return { ok: false, error: 'تغییر هزینه‌ی جراحی درست حساب نشد؛ صفحه را دوباره باز کنید. چیزی ثبت نشد.' };
   const by = trimToLength(req.by, 60) || ((req._user && req._user.name) || '');
   const at = nowIso(); m.rp = nw; (m.rpLog = Array.isArray(m.rpLog) ? m.rpLog.slice(-9) : []).push({ at, by, old, nw, dd, role });
-  sg.actual = Number(sg.actual) + dd; surgFixMoved(sg, n, dd, at);
-  let settle = o.settle || '';
-  if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
+  const was = Number(sg.actual); sg.actual = was + dd; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs); surgFixMoved(sg, n, dd, at); /* no share, as in changeSessionCounts */
+  let settle = o.settle || '', cd = null, fgCut = 0;
+  cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
+  if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(raw, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || fgCut ? 'done' : ''); }
+  const day = tehranDay(ses.at), shut = await readBooksBeforeCorrection(db, o.id, day); /* the books closed up to today */
   const u = await db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=? AND surg=?').bind(JSON.stringify(sg), settle, o.id, raw).run();
   if (!u.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
-  await db.batch([prepareReceptionMoneyEventInsert(db, o.id, by, role, 'مبلغ کاشت مجدد دندان ' + k + ' (جلسه‌ی ' + n + ')', 'از ' + (old ? formatPersianNumber(old) + ' تومان' : 'رایگان') + ' به ' + (nw ? formatPersianNumber(nw) + ' تومان' : 'رایگان') + (dd !== ch ? ' (هزینه‌ی پرونده ' + formatPersianNumber(dd) + ' تومان با تخفیف نقدی)' : '')), bumpQueueVersion(db)]);
-  try { await rebuildAutoInvoice(db, o.id, tehranDay(ses.at), by); } catch (e) { console.error('rcmRedo xl', e && e.message); } /* the automatic invoice of the surgery day, as every correction of a session */
+  await db.batch([...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, role)] : []), prepareReceptionMoneyEventInsert(db, o.id, by, role, 'مبلغ کاشت مجدد دندان ' + k + ' (جلسه‌ی ' + n + ')', 'از ' + (old ? formatPersianNumber(old) + ' تومان' : 'رایگان') + ' به ' + (nw ? formatPersianNumber(nw) + ' تومان' : 'رایگان') + (dd !== ch ? ' (هزینه‌ی پرونده ' + formatPersianNumber(dd) + ' تومان با تخفیف نقدی)' : '')), ...(cd ? [prepareDiscountRefitEvent(db, o.id, cd, by, role, 'مبلغ کاشت مجدد')] : []), bumpQueueVersion(db)]);
+  let told = ''; try { if (shut) told = await postBooksAfterCorrection(db, o.id, shut, n, by, role); else await rebuildAutoInvoice(db, o.id, day, by); } catch (e) { console.error('rcmRedo xl', e && e.message); } /* the automatic invoice of the surgery day, as every correction of a session */
+  const warn = [told, forgivenCutText(fgCut, role), sg.m52d || await hasPostedDiscount(db, o.id) ? await cashDiscountInvoices(db, o.id, by, role) : ''].filter(Boolean).join(' ');
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
-  return { ok: true, rp: nw, old, actual: sg.actual, diff: sg.finished ? sg.diff : null, settle };
+  return Object.assign({ ok: true, rp: nw, old, actual: sg.actual, diff: sg.finished ? sg.diff : null, settle }, warn ? { warn } : {});
 }
