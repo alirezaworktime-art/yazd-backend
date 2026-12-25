@@ -3,7 +3,7 @@
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's reapplySharesToAutoInvoices only) prices every line with today's tables. */
 /* only: what the caller changed just now — { oth: a session's key } its typed «سایر خدمات» amounts; { late: 1 } counts the row beside a closed day (countClosedDayInvoice),
-   never the invoice recorded there. Returns true when the invoice was built */
+   never the invoice recorded there; { gd: 1 } the general discount another day let go of (moveGeneralDiscount). Returns true when the invoice was built */
 async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, only) { /* td1 #15: useTp (the manager's rebuild button, rebuildAllAutoInvoices) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
   try {
     await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db); const late = !!(only && only.late);
@@ -11,6 +11,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     if (!late && !(restore && restore.dry) && await isDayInClosedPeriod(db, day)) { console.error('xlAuto: closed period, nothing written', plan, day); return; } /* a closed period stays as it is, a day without works left too */
     const o = await getRow(db, plan); if (!o) return; await ensureFileNumber(db, o);
     const sug = await suggestInvoice(db, { id: plan, day }); if (!sug || !sug.ok) return;
+    const gd0 = late || (only && only.gd) || (restore && restore.dry) ? null : await readHeldGeneralDiscount(db, plan);
     const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
     /* audit2 money W7: a work without a service row (sug.wkMiss, or a line left without one) is never billed silently — a lasting warning below */
     const MISS = (sug.wkMiss || []).slice(); (sug.lines || []).forEach(l => { if (l && l.qty > 0 && !l.svc) MISS.push({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }); });
@@ -325,7 +326,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         const sig = z => [idOf(z), z.svc, z.payee, z.qty, z.amt, z.fee].join('|'), S = new Set(m.lines.filter(Boolean).map(sig)); (parseJsonOr(auto.lines, []) || []).forEach(z => { if (z && !S.has(sig(z))) m.lines.push(z); }); }
       if (xv) m.xv = 1; return JSON.stringify(m); };
     if (!lines.length && late) { await db.prepare("UPDATE fin_inv SET lines='[]', total=0, discC=0, discD=0, parts=0, net=0, fees=0, gdT=NULL, cd=NULL WHERE id=?").bind(auto.id).run(); await runDel(); return true; }
-    if (!lines.length) { if (!auto) { await runDel(); await dropPostedDifferences(db, plan, day); return true; } await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? buildVoucherVoidStatements(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); OUTSIDE_PLAN_TOTALS = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ await runDel(); await dropPostedDifferences(db, plan, day); return true; }
+    if (!lines.length) { if (!auto) { await runDel(); await dropPostedDifferences(db, plan, day); return true; } await db.batch([db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: کارهای روز حذف شد', m1a=? WHERE id=?`).bind(m1a(1), auto.id), ...((await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc ? buildVoucherVoidStatements(db, (await db.prepare('SELECT doc FROM fin_inv WHERE id=?').bind(auto.id).first()).doc, 'خودکار', 'کارهای روز حذف شد') : [])]); OUTSIDE_PLAN_TOTALS = null; /* fa1: the voided invoice leaves the cache of invoices outside the plan at once (no 60 s stale debt) */ await runDel(); await dropPostedDifferences(db, plan, day); await moveGeneralDiscount(db, plan, gd0, day, by, ''); return true; }
     const rs = restore && Array.isArray(restore.lines) ? restore.lines.filter(Boolean) : [];
     /* audit2 money W1 R2 (fa1-d): on a day >= m1from a work that comes back on the automatic invoice (removed «back to the automatic invoice», a free mark
        taken off, a linked quantity lowered, a form moved away, a void restore) keeps the amounts it was recorded with — audit2 money W8: unit by unit,
@@ -376,6 +377,6 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         .concat(CORW.map(a => '«' + a.wkn + '»' + (a.n > 1 ? ' × ' + fa(a.n) : '') + ': دستیار یا پزشکِ این کار در جلسه عوض شده (ثبت اول: ' + (P[a.o] && P[a.o].kind !== 'clinic' ? '«' + P[a.o].name + '»' : 'کلینیک') + '، حالا: ' + (P[a.p] && P[a.p].kind !== 'clinic' ? '«' + P[a.p].name + '»' : 'کلینیک') + ')؛ مبلغ ثبت‌شده‌ی بیمار بدون تغییر ماند و سهم با سهم پرداخت‌گیرنده‌ی تازه حساب شد — بررسی شود'))
         .concat(HWT).concat(MW).concat(sug.a2dup || []) /* audit2 money: one tooth, one record */, t = T.length ? JSON.stringify(T) : null;
       const cur = await db.prepare(`SELECT wkw FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'`).bind(r.id).first(); if (cur && (cur.wkw || null) !== t) await db.prepare('UPDATE fin_inv SET wkw=? WHERE id=?').bind(t, r.id).run(); }
-    if (r.ok && !late) await dropPostedDifferences(db, plan, day); return !!r.ok;
+    if (r.ok && !late) { await dropPostedDifferences(db, plan, day); await moveGeneralDiscount(db, plan, gd0, day, by, ''); } return !!r.ok;
   } catch (e) { console.error('xlAuto', e && e.message); }
 }
