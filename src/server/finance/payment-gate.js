@@ -57,17 +57,12 @@ const UNPAID_APPROVAL_ROLES = { staff: 1, consultant: 1, manager: 1 };
    surgery and the discharge; the rest of the surgery part is still owed and is shown (sheet, cards, badges), never «settled» */
 async function getStepPaymentShortfall(db, o, step, full) {
   /* option 3 (isPartialCashOption): before surgery / discharge only the agreed % (getRequiredCashPercent, default 70) is asked for, plus an open surgery cost difference at discharge */
+  if (step === 'dis' && !full && await hasNoVisitAfterSurgery(db, o)) full = 1; /* the rest has no later visit: it is asked for at the discharge */
   try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
-    const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), pt = d.parts && typeof d.parts === 'object' ? d.parts : null;
-    const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
-    const S = pt && pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : T;
-    const need = Math.min(T, roundPlanAmount(d.pay, S * getRequiredCashPercent(d) / 100, 1e5)), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, S) : null;
-    if (step !== 'dis') return Math.max(0, need - got);
-    if (done !== null) return Math.max(0, Math.min(need, done) - got);
-    /* finished: the agreed % of the surgery part, no more than the surgery work done when its prosthesis share is known, plus the work above the plan; never more than the whole debt */
-    const less = prosthesisNotDone(o, S), dw = (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0) + less, E = Math.max(0, S + dw);
-    return Math.min(Math.max(0, Number(b.rest) || 0), Math.max(0, (less > 0 ? Math.min(need, E) : need) + Math.max(0, dw) - got)); } } }
+    const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), C = calculatePartCosts(o, b), S = C.S0 || T;
+    const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = step === 'dis' && b.agreedNow !== undefined ? receivedForSurgeryPart(o, b) : b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, C.S) : null;
+    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, C.S) - S) : need + Math.max(0, C.S - C.S0)) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */
     try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) { const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * getRequiredCashPercent(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
@@ -79,15 +74,16 @@ async function getStepPaymentShortfall(db, o, step, full) {
   if (step === 'deliv') return Math.max(0, b.total - got);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
-  const done = step === 'dis' ? surgeryDoneCost(og, S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
-  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived - (b.hlBack || 0) + prosthesisNotDone(og, S))) : Math.min(S, T || S);
-  const s = Math.max(0, need - got);
+  const C = calculatePartCosts(og, b), done = step === 'dis' ? surgeryDoneCost(og, C.S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
+  const agreed = full ? null : getSurgeryCashAgreed(d, S, T, b), cap = agreed === null ? S : agreed; /* nine1: 70% or more agreed in cash and received is enough; the cheque of the rest may still be missing */
+  const need = step === 'dis' ? (done !== null ? (agreed === null ? done : Math.min(done, cap) + Math.max(0, Math.min(done, C.S) - S)) : Math.min(C.S, cap) + Math.max(0, C.S - S)) : Math.min(cap, T || cap);
+  const s = Math.max(0, need - (step === 'dis' && agreed !== null && b.agreedNow !== undefined ? receivedForSurgeryPart(og, b) : step === 'dis' ? receivedForSurgeryCost(og, b, got) : got));
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return 0; }
   return s;
 }
 /* td3 #12 (owner, 2026-12-20): while a surgery is not finished, the discharge and the settlement of that day ask for the cost of the session(s) done —
-   the surgery-day amount without the prosthesis part the sessions carry (sg.prs, stored by the surgery page), never more than the surgery part (+ the
+   the surgery-day amount without the prosthesis part the sessions carry (sg.prs, stored by the surgery page), never more than the surgery part S (what it costs now, calculatePartCosts; + the
    «سایر خدمات» rows of the open sessions); the rest of the surgery part waits for the next session. null: before surgery, after the finish, a paper
    course, or sessions saved before td3 (no sg.prs) — those keep the whole surgery part. */
 function surgeryDoneCost(o, S) {
@@ -95,17 +91,6 @@ function surgeryDoneCost(o, S) {
   if (!Array.isArray(sg.sessions) || !sg.sessions.length || sg.finished || sg.arc || sg.prs === undefined) return null;
   const a = Number(sg.actual), p = Number(sg.prs); if (!Number.isFinite(a) || !Number.isFinite(p)) return null;
   return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + sumPendingOtherServices(sg), a - Math.max(0, p) - Math.max(0, Number(sg.hlBack) || 0) /* healings given back in an earlier course */));
-}
-/* the same rule after the finish: the surgery cost difference (surg.diff) is of the whole plan, so with fewer implants than planned it also holds the
-   prosthesis that will not be made. That share belongs to the prosthesis part and never lowers what is owed for the surgery done: the plan's prosthesis part
-   (its total less the surgery part S) less the prosthesis share of the sessions (sg.prs); added to S + diff it gives the surgery work done (actual less prs).
-   0: nothing left out, no finished surgery, a paper course, sessions saved without prs, or a plan whose total is no longer the one the difference was
-   counted from. A plan agreed before the exact amounts: a gap of up to 1,000,000 toman is its rounding */
-function prosthesisNotDone(o, S) {
-  const sg = typeof (o && o.surg) === 'string' ? (parseJsonOr(o.surg, {}) || {}) : ((o && o.surg) || {}), T = Math.max(0, Number(o && o.total) || 0);
-  if (!sg.finished || sg.arc || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return 0;
-  const a = Number(sg.actual), p = Number(sg.prs), pl = Number(sg.planned); if (![a, p, pl].every(Number.isFinite) || Math.abs(pl - T) > 1 || Math.abs(a - pl - (Number(sg.diff) || 0)) > 1) return 0;
-  const gap = Math.round(T - Math.max(0, Number(S) || 0) - Math.max(0, p)); return gap > (isExactPlan((parseJsonOr(o.data, {}) || {}).pay) ? 1 : 1e6) ? gap : 0;
 }
 /* the payment gate before a step (findPaymentGateStep: referral to surgery, discharge, prosthesis delivery). In this order: the plan and the brand are
    chosen, reception cannot refer to the surgeon with a short payment, delivery without a lab order or with open lab orders asks first, then the

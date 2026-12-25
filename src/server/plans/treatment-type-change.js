@@ -48,7 +48,7 @@ function planHealingForType(d, iOnly, hp) { const S = (d && d.s) || {}, ip = (S.
 function typeChangeAmounts(d, iOnly, amt, hp) {
   const q = d.q7t; if (!(Array.isArray(q) && q.length === 1 && d.brand === 'ref' && d.pay && d.pay.blater)) return [];
   if (healingByCount(d) && !(amt && amt.healUnits)) return null; /* an older page: its amounts are without the healing by units */
-  if (isExactPlan(d.pay) && !(amt && amt.exact)) return null; /* an older page: its amounts are rounded */
+  if (!pageCountsExact(d.pay, amt)) return null; /* an older page: its amounts are rounded */
   const x = (amt && amt.q7t) || {}, old = (q[0] && q[0].t) || {}, H = Math.max(planHealingForType(d, 0, hp), planHealingForType(d, 1, hp)), t = {};
   for (const k of IMPLANT_BRAND_CODES) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
   return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];
@@ -58,7 +58,7 @@ function typeChangeAmounts(d, iOnly, amt, hp) {
    counts the stored plan with both types (amt.wasGd, amt.gd: the discount before and after, each fitting the plan's terms); when its total is the server's
    total t plus exactly the share that left the surgery part, it is the plan's total. On a plan whose surgery part is all in cash the cash discount is of
    the surgery part after its share of the general discount, so it grows with the share that left: the page's surgery parts before and after
-   (amt.was.S, amt.parts.S; apart by that share and the healing that follows the type) give it, counted as the plan's terms count it (roundPlanAmount,
+   (amt.was.S, amt.parts.S; apart by that share and the healing that follows the type) give it, counted as the plan's terms count it (roundCashDiscount,
    never of the ticked healing). A cash amount typed in the terms: not worked out here. A percent discount needs none of this (each part keeps its own
    percent). null = the server's total stays */
 function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
@@ -67,7 +67,7 @@ function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
   const x = Math.round(Number(amt.total)); if (!g0 || !g1 || !(g0.dS > g1.dS) || !Number.isFinite(x) || x < 0 || x >= 1e13) return null;
   let cash = 0; /* what the cash discount grows by */
   if (!isPartialCashOption(d) && isCashDiscountActive(d, t)) { if (!isBlankValue(p.cash)) return null;
-    const S0 = Math.round(Number(amt.was.S)), S1 = Math.round(Number(amt.parts.S)), pct = getCashDiscountPercent(p), of = (S, H) => roundPlanAmount(p, Math.max(0, S - H) * pct / 100);
+    const S0 = Math.round(Number(amt.was.S)), S1 = Math.round(Number(amt.parts.S)), pct = getCashDiscountPercent(p), of = (S, H) => roundCashDiscount(p, Math.max(0, S - H) * pct / 100);
     if (Math.abs(S1 - S0 - (g0.dS - g1.dS) - (H1 - H0)) > 2) return null; cash = of(S1, H1) - of(S0, H0); }
   return Math.abs(x - (t + g0.dS - g1.dS - cash)) <= 1 ? x : null; }
 /* a file with surgery sessions: their cost (surg.actual) carries the crowns of the implants placed (surg.prs), so when the prosthesis part leaves the plan it

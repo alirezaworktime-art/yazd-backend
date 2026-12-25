@@ -1,14 +1,12 @@
 /* management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts */
 /* fa1 G: the payments of paper files (kind 'arc', dated on their real day) are receipts like the others — the same rows as «مالی» (runFinanceReportOp) and the dashboard */
-async function loadPaymentsInRange(db, q) {
-  await initJointPayments(db); return (await db.prepare(`SELECT plan, kind, part, amount, due, st, at, pos, grp FROM pays WHERE st<>'del' AND ((kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(getTehranDayStartIso(q.from), getTehranDayStartIso(addDays(1, q.to)), q.from, q.to).all()).results;
-}
+async function loadPaymentsInRange(db, q) { await initJointPayments(db); return loadPaymentsByReceiptDay(db, q.from, q.to); }
 /* one cheque for two files is two rows with the same grp: counted once (as in cashDay), its shares summed */
 const createSharedChequeCounter = () => { const S = new Set(); return x => { if (x.kind !== 'chq' || !x.grp) return 1; if (S.has(x.grp)) return 0; S.add(x.grp); return 1; }; };
 MANAGEMENT_REPORTS.rev = async (db, q) => {
   const P = filterReportPlans(await loadPlansForReports(db), q.f), ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand), A = {};
   P.forEach(p => { const d = toTehranDayOrBlank(p.ca); if (p.conf && isDayInRange(d, q)) addToGroupTotals(A, d, { val: p.t, conf: 1 }); if (p.pv != null && isDayInRange(p.cd, q)) addToGroupTotals(A, p.cd, { val: p.pv, conf: 1 }); });
-  (await loadPaymentsInRange(db, q)).forEach(x => { if (!all && !ids.has(x.plan)) return; const v = Number(x.amount) || 0, d = x.kind === 'chq' ? x.due : toTehranDayOrBlank(x.at);
+  (await loadPaymentsInRange(db, q)).forEach(x => { if (!all && !ids.has(x.plan)) return; const v = Number(x.amount) || 0, d = x.rday;
     if (x.kind === 'chq') addToGroupTotals(A, d, x.st === 'ok' ? { chq: v } : x.st === 'bounce' ? { bounce: v } : { chqw: v }); else if (x.st === 'ok') addToGroupTotals(A, d, x.kind === 'card' ? { card: v } : x.kind === 'arc' ? { arc: v } : { cash: v }); });
   const rf = await db.prepare(`SELECT plan, amount, paidAt FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(getTehranDayStartIso(q.from), getTehranDayStartIso(addDays(1, q.to))).all();
   rf.results.forEach(x => { if (!all && !ids.has(x.plan)) return; addToGroupTotals(A, toTehranDayOrBlank(x.paidAt), { ref: Number(x.amount) || 0 }); });
@@ -29,7 +27,8 @@ MANAGEMENT_REPORTS.ar = async (db, q) => { /* fx5: same balance as debtors (list
   return { rows: B.map(([k, l]) => Object.assign({ k, l, n: 0, owe: 0, chq: 0, tot: 0 }, A[k] || {}, { l })), byDoc: Object.values(D), today: td };
 };
 MANAGEMENT_REPORTS.chq = async (db, q) => {
-  const td = tehranDay(), L = (await loadPaymentsInRange(db, q)).filter(x => x.kind === 'chq'), A = {}, one = createSharedChequeCounter();
+  /* the cheques of these due days, whatever became of them */
+  await initJointPayments(db); const td = tehranDay(), L = (await db.prepare("SELECT kind, amount, due, st, grp FROM pays WHERE st<>'del' AND kind='chq' AND due>=? AND due<=? ORDER BY at").bind(q.from, q.to).all()).results, A = {}, one = createSharedChequeCounter();
   L.forEach(x => { const v = Number(x.amount) || 0, n = one(x), s = x.st === 'ok' ? 'ok' : x.st === 'bounce' ? 'bounce' : 'wait'; addToGroupTotals(A, x.due, { n, sum: v, [s + 'n']: n, [s]: v, latn: s === 'wait' && x.due < td ? n : 0, lat: s === 'wait' && x.due < td ? v : 0 }); });
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), today: td };
 };
@@ -49,7 +48,7 @@ MANAGEMENT_REPORTS.settle = async (db, q) => {
 };
 MANAGEMENT_REPORTS.pl = async (db, q) => {
   const A = {}, C = {};
-  (await loadPaymentsInRange(db, q)).forEach(x => { if (x.st !== 'ok') return; addToGroupTotals(A, x.kind === 'chq' ? x.due : toTehranDayOrBlank(x.at), { got: Number(x.amount) || 0 }); });
+  (await loadPaymentsInRange(db, q)).forEach(x => { if (x.st !== 'ok') return; addToGroupTotals(A, x.rday, { got: Number(x.amount) || 0 }); });
   (await db.prepare(`SELECT amount, paidAt FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(getTehranDayStartIso(q.from), getTehranDayStartIso(addDays(1, q.to))).all()).results.forEach(x => addToGroupTotals(A, toTehranDayOrBlank(x.paidAt), { ref: Number(x.amount) || 0 }));
   (await db.prepare(`SELECT day, cat, amount FROM exp WHERE del=0 AND day>=? AND day<=?`).bind(q.from, q.to).all()).results.forEach(x => { const v = Number(x.amount) || 0; addToGroupTotals(A, x.day, { exp: v, ['e_' + x.cat]: v }); addToGroupTotals(C, x.cat, { sum: v, n: 1 }); });
   /* fa1 F: signed, not ABS — a fixture given back (the positive 'use' row of a session edit / correction, or a patient's 'ret') lowers the material cost;
@@ -58,7 +57,7 @@ MANAGEMENT_REPORTS.pl = async (db, q) => {
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })), cats: Object.values(C) };
 };
 async function loadInvoicesInRange(db, q) {
-  await initFinance(db); return (await db.prepare(`SELECT day, lines, total, discC, discD, parts, net, fees FROM fin_inv WHERE st<>'void' AND day>=? AND day<=?`).bind(q.from, q.to).all()).results;
+  await initInvoiceLinkColumns(db); return (await db.prepare(`SELECT day, lines, total, discC, discD, parts, net, fees FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(q.from, q.to).all()).results;
 }
 MANAGEMENT_REPORTS.svcrev = async (db, q) => {
   const S = {}, D = {};

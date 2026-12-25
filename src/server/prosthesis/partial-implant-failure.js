@@ -33,6 +33,50 @@ function buildReimplantBookingOps(db, o, pr, months, by, teeth, due0) { /* due0:
   ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',?,?,?,?)').bind(id, o.id, o.name || '', trimToLength((parseJsonOr(o.data, {}).h || {}).phone, 30), 'book', due, 'کاشت دوباره' + (teeth && teeth.length ? ' — دندان ' + teeth.join('، ') : '') + ' · ' + toPersianDigits(months) + ' ماه بعد از برداشتن', trimToLength(by, 60), nowIso(), 'reimp'));
   return { ops, due };
 }
+/* owner, 2026-12-24: a prosthesis stopped by a failed implant stays stopped when only other teeth are implanted, and the prosthesis doctor decides:
+   «go» = on with the other bases (the failure stays open and waits for its own re-implant), «stay» = stopped until that tooth is implanted again.
+   pr.fail: newt = the teeth implanted since, ready = when they are ready, ask = waiting for the decision since, dec = { k, at, by, note, task (the impression it booked) } */
+const FAILURE_DECISION_LABELS = { go: 'پروتز با بقیه‌ی پایه‌ها ادامه پیدا کند', stay: 'پروتز تا کاشت دوباره‌ی همان دندان متوقف بماند' };
+function keepStoppedForDoctorDecision(pr, placed, ready, by) {
+  const f = pr.fail, now = nowIso(); f.newt = [...new Set((f.newt || []).concat(placed))]; if (!(f.ready > ready)) f.ready = ready; if (!f.dec && !f.ask) f.ask = now;
+  pr.log = (pr.log || []).concat([{ k: 'fail', at: now, by: trimToLength(by, 60), note: 'دندان ' + placed.join('، ') + ' کاشته شد؛ پروتز به‌خاطر شکست دندان ' + (f.teeth || []).join('، ') + ' متوقف ماند' + (f.ask ? '؛ منتظر تصمیم پزشک پروتز' : ' (تصمیم پزشک)') }]).slice(-80);
+}
+async function recordFailureDecision(db, req) {
+  const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
+  const pr = parseJsonOr(o.pros, null), f = pr && pr.stage === 'fail' && pr.fail; if (!f || !(f.ask || f.dec)) return { ok: false, error: 'پروتز این بیمار منتظر تصمیم پزشک نیست.' };
+  const dec = Object.prototype.hasOwnProperty.call(FAILURE_DECISION_LABELS, req.dec) ? req.dec : ''; if (!dec) return { ok: false, error: 'تصمیم را انتخاب کنید.' };
+  if (dec === 'stay' && !f.ask) return { ok: false, error: 'همین تصمیم قبلاً ثبت شده است.' };
+  const note = trimToLength(String(req.note || '').trim(), 300); if (note.length < 3) return { ok: false, error: 'دلیل تصمیم را بنویسید.' };
+  const now = nowIso(), by = trimToLength(req.by, 60), teeth = f.teeth || [], ops = [], txt = 'تصمیم پزشک: ' + FAILURE_DECISION_LABELS[dec] + ' — دندان ' + teeth.join('، ') + ' — ' + note;
+  delete f.ask; f.dec = { k: dec, at: now, by, note };
+  if (dec === 'go') {
+    const s0 = getProsthesisPath(getProsthesisType(pr))[0], open = Object.assign({}, f, { cont: 1, stage: s0 });
+    teeth.forEach(k => { if (pr.map && pr.map[k]) { open.map = Object.assign({}, open.map, { [k]: pr.map[k] }); delete pr.map[k]; } if (pr.ts) delete pr.ts[k]; });
+    pr.fails = (pr.fails || []).concat([open]).slice(-10); delete pr.fail; delete pr.prev; delete pr.after; delete pr.wait; pr.redo = {}; pr.stage = s0; pr.at = now; pr.ready = f.ready || tehranDay();
+    /* the uncovering of the new teeth leads to the impression; without one (closed with a healing, or uncovered meanwhile) the impression is booked here */
+    if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(o.id).first())) {
+      const tid = uuid(); open.dec.task = tid; ops.push(db.prepare('INSERT INTO tasks (id,plan,name,phone,kind,due,done,doneAt,note,by,created,info) VALUES (?,?,?,?,?,?,0,\'\',\'\',\'\',?,?)').bind(tid, o.id, o.name || '', trimToLength((parseJsonOr(o.data, {}).h || {}).phone, 30), 'impr', pr.ready > tehranDay() ? pr.ready : tehranDay(), now, (f.newt || []).join(','))); }
+  }
+  pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: txt }]).slice(-80);
+  await db.batch([db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), ...ops, bumpQueueVersion(db)]);
+  return { ok: true, pros: pr, evt: [dec === 'go' ? 'تصمیم پزشک: پروتز ادامه پیدا کند' : 'تصمیم پزشک: پروتز متوقف بماند', 'شکست دندان ' + teeth.join('، ') + ' · ' + note] };
+}
+/* the surgery session a decision rested on is removed, or corrected so that none of its teeth is in it: with nothing recorded for the prosthesis since the decision, it
+   is stopped as it was before that session, the decision and its withdrawal stay in the history, and the impression booked by the decision goes; after later work the prosthesis goes on and only the teeth leave the
+   records. cur / after / before: the prosthesis now, right after the session and before it. null = no such decision */
+async function withdrawFailureDecision(db, id, cur, after, before, old, neu, by) {
+  const P = parseJsonOr(cur, null), A = parseJsonOr(after, null), B = parseJsonOr(before, null), gone = Object.keys((old && old.imp) || {}).filter(k => !((neu && neu.imp) || {})[k]); if (!P || !gone.length || cur === after) return null;
+  const F = (P.stage === 'fail' && P.fail ? [P.fail] : []).concat(P.fails || []).filter(f => f && !f.end && f.dec && (f.newt || []).some(k => gone.includes(k))); if (!F.length) return null;
+  const T = (await db.prepare("SELECT id, info FROM tasks WHERE plan=? AND kind='impr' AND done=0").bind(id).all()).results, mine = new Set(F.map(f => f.dec.task).filter(Boolean)), ops = [], now = nowIso();
+  const seen = new Set(((A || {}).log || []).map(x => JSON.stringify([x.k, x.at, x.note]))), since = (P.log || []).filter(x => !seen.has(JSON.stringify([x.k, x.at, x.note]))), only = since.length > 0 && since.every(x => String(x.note || '').startsWith('تصمیم پزشک: '));
+  if (only && B && B.stage === 'fail' && F.every(f => (f.newt || []).every(k => gone.includes(k)))) {
+    for (const t of T) if (mine.has(t.id)) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=?, note=? WHERE id=?').bind(now, 'جلسه‌ی کاشتی که تصمیم بر پایه‌ی آن بود حذف یا اصلاح شد', t.id), db.prepare("UPDATE appts SET st='cancel' WHERE task=? AND st='set'").bind(t.id));
+    B.log = (B.log || []).concat(since, [{ k: 'fail', at: now, by, note: 'جلسه‌ی کاشت دندان ' + gone.join('، ') + ' حذف یا اصلاح شد؛ تصمیم پزشک دیگر برقرار نیست و پروتز مثل پیش از آن جلسه متوقف است' }]).slice(-80);
+    return { pros: JSON.stringify(B), ops }; }
+  F.forEach(f => { f.newt = f.newt.filter(k => !gone.includes(k)); if (!f.newt.length) delete f.newt; });
+  for (const t of T) if (mine.has(t.id)) ops.push(db.prepare('UPDATE tasks SET info=? WHERE id=?').bind(teethOf(t.info).filter(k => !gone.includes(k)).join(','), t.id));
+  return { pros: JSON.stringify(P), ops };
+}
 async function recordPartialImplantFailure(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const pr = parseJsonOr(o.pros, null); if (!pr || !pr.stage) return { ok: false, error: 'مرحله‌ی پروتز این بیمار هنوز شروع نشده است.' };

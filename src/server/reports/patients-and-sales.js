@@ -35,8 +35,8 @@ MANAGEMENT_REPORTS.monthly = async (db, q) => {
   const P = filterReportPlans(await loadPlansForReports(db), q.f), A = {}, ids = new Set(P.map(p => p.id)), all = !q.f || (!q.f.doc && !q.f.brand);
   P.forEach(p => { if (isDayInRange(p.cd, q)) addToGroupTotals(A, p.cd, { recv: 1 }); const cd = toTehranDayOrBlank(p.ca); if (p.conf && isDayInRange(cd, q)) addToGroupTotals(A, cd, { conf: 1, val: p.t }); if (p.pv != null && isDayInRange(p.cd, q)) addToGroupTotals(A, p.cd, { conf: 1, val: p.pv });
     p.ses.forEach((s, j) => { const d = toTehranDayOrBlank(s.at); if (isDayInRange(d, q)) addToGroupTotals(A, d, { ses: 1, first: j ? 0 : 1, imp: s.imp.length }); }); if (isDayInRange(toTehranDayOrBlank(p.pdone), q)) addToGroupTotals(A, toTehranDayOrBlank(p.pdone), { pdone: 1 }); });
-  const py = await db.prepare(`SELECT plan, kind, amount, due, at FROM pays WHERE st='ok' AND ((kind NOT IN ('chq','tr') AND at>=? AND at<?) OR (kind='chq' AND due>=? AND due<=?))`).bind(getTehranDayStartIso(q.from), getTehranDayStartIso(addDays(1, q.to)), q.from, q.to).all();
-  py.results.forEach(x => { if (!all && !ids.has(x.plan)) return; addToGroupTotals(A, x.kind === 'chq' ? x.due : toTehranDayOrBlank(x.at), { got: Number(x.amount) || 0 }); });
+  const py = (await loadPaymentsByReceiptDay(db, q.from, q.to)).filter(x => x.st === 'ok');
+  py.forEach(x => { if (!all && !ids.has(x.plan)) return; addToGroupTotals(A, x.rday, { got: Number(x.amount) || 0 }); });
   return { rows: Object.values(A).map(x => Object.assign(x, { day: x.k })) };
 };
 MANAGEMENT_REPORTS.svc = async (db, q) => {

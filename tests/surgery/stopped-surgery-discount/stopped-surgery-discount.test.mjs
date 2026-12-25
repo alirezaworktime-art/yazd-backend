@@ -5,7 +5,7 @@ import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 500) => String(JSON.stringify(x)).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const h = await start(); const OLD = REC.surgSave[0].req.id;
-const sg = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'), rnd = v => v >= 1e6 ? Math.round(v / 1e6) * 1e6 : Math.round(v);
+const sg = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'), rnd = v => Math.round(v); /* a discount given now is to the toman */
 const bal = async id => (await h.must('consultant', 'get', { id })).bal || {};
 /* one session: the surgery cost «actual» with its prosthesis share «prs» */
 const operated = async (name, x, finish) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); await h.appt(id, name, 'surg', h.today(), h.tasks(id).find(t => t.kind === 'book').id);

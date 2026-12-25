@@ -37,6 +37,7 @@ async function describePatientEvent(db, req, out) {
   const a = req.action, d = (req.record && req.record.data) || {};
   switch (a) {
     case 'queueAdd': return ['پذیرش شد', [req.patient && req.patient.city ? 'شهر ' + req.patient.city : '', req.patient && req.patient.ref ? 'معرف: ' + req.patient.ref : ''].filter(Boolean).join(' · ')];
+    case 'uncFix': return ['بستن هیلینگ اصلاح شد', trimToLength(req.note, 480)];
     case 'queueUpdate': return ['اطلاعات پذیرش ویرایش شد', ''];
     case 'queueOpen': return ['پزشک طرح درمان را باز کرد', ''];
     case 'queueReopen': return ['دوباره به کارتابل پزشک فرستاده شد', 'کارهای قبلی بسته و نوبت‌های جراحی آینده لغو شد'];

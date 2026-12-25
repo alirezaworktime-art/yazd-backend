@@ -28,7 +28,7 @@ async function loadPlansForReports(db) {
     return { i, id: o.id, st: o.status || '', c: cAt, cd: toTehranDayOrBlank(cAt), conf, paper, arc: !!R, pv: R ? R.sale : null, ca: conf ? (paper ? R.at : (e.confirm || o.doneAt || '')) : '', cons: o.consultAt || e.toConsult || '', cby: e.cby || '',
       doc: String(h.doc || '').trim(), asst: String(h.asst || '').trim(), city: String(h.city || '').trim(), ref: String(h.ref || '').trim(), age: getAgeGroup(h.age), brand: d.brand || '',
       t: Number(o.total) || 0, diff: Number(sg.diff) || 0, sd: Number(sg.settledDiff) || 0 /* the part of it settled before */, sn: Number(o.surgN) || 0, s1: (ses[0] || {}).at || '', sf: sg.finishedAt || '', ses, settle: o.settle || '', q: o.queue || '',
-      pr, pdone, lost, secs, impPlan: uncoveryUnits(d.s) };
+      pr, pdone, lost, secs, impPlan: uncoveryUnits(d.s) + (R ? listPaperImplantTeeth(sg).length : 0) };
   });
 }
 function filterReportPlans(P, f) { const doc = String((f && f.doc) || '').trim(), br = String((f && f.brand) || ''); return P.filter(p => (!doc || p.doc === doc) && (!br || p.brand === br)); }

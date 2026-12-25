@@ -30,8 +30,8 @@ try {
   const no = [...seen].filter(id => C.includes(id) && J((q.rcmBal || {})[id]) !== '{"c":3000000}'); ok(!no.length, 'every one of them has the credit badge of 3,000,000', { without: no.length, x: (q.rcmBal || {})[no[0]] });
   /* a list of more than 600 rows (cheques due) on the consultant's cartable: the patients at its end too */
   const Z = copies(A, 650); db(d => { const s = d.prepare("INSERT INTO pays (id, plan, name, kind, amount, due, st, at) VALUES (?,?,'بیمار الف','chq',1000,?,'wait',?)"); d.exec('BEGIN'); Z.forEach(id => s.run('x-' + uuid(), id, h.today(), new Date().toISOString())); d.exec('COMMIT') }); wrote();
-  { const c = await h.must('consultant', 'queue', { ver: '', qh: '' }), L = (c.chq || []).map(x => x.plan).filter(id => Z.includes(id)), no = L.filter(id => J((c.rcmBal || {})[id]) !== '{"c":3000000}');
-    ok(L.length === 650 && !no.length, 'consultant: every patient of a list of 650 cheques has the credit badge', { rows: L.length, without: no.length, x: (c.rcmBal || {})[no[0]] }) }
+  { const c = await h.must('consultant', 'queue', { ver: '', qh: '' }), L = (c.chq || []).map(x => x.plan).filter(id => Z.includes(id)), no = L.filter(id => J((c.rcmBal || {})[id]) !== '{"c":3001000}');
+    ok(L.length === 650 && !no.length, 'consultant: every patient of a list of 650 cheques has the credit badge (a cheque on the way above the cost is credit too)', { rows: L.length, without: no.length, x: (c.rcmBal || {})[no[0]] }) }
   /* ---- 2) order ---- */
   db(d => d.exec("UPDATE plans SET updatedAt='2026-01-02T00:00:00.000Z' WHERE rowid%3=0"));  wrote();
   const li = (await h.must('staff', 'list')).items.map(x => x.id), want = h.sql('select id from plans order by updatedAt desc, rowid desc').map(x => x.id);
