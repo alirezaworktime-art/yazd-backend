@@ -36,9 +36,8 @@ async function getAgreedAmountShortfall(db, o, step) {
   const S = pt ? Math.max(0, Number(pt.S) || 0) : 0, T = Math.max(0, Number(o.total) || 0);
   const need = step === 'deliv' ? T + Math.max(0, Number(sg.diff) || 0) : Math.min(S, T || S);
   if (!(need > 0)) return 0;
-  const p = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st IN ('ok','wait')").bind(o.id).first();
-  const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(o.id).first();
-  return Math.max(0, need - ((Number(p && p.s) || 0) - (Number(r && r.s) || 0)));
+  const b = await loadPatientBalance(db, Object.assign({}, o, { data: d }));
+  return Math.max(0, need - (b.paid + b.wait - (step !== 'deliv' ? paperCourseMoney(d, b) : 0))); /* the money of the old course of a paper file is not the new plan's */
 }
 async function addCollectionTask(db, planId, info) {
   const o = await getRow(db, planId); if (!o) return;
