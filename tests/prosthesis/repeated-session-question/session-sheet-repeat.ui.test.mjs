@@ -1,7 +1,7 @@
 // session-sheet-repeat.ui.test.mjs (browser): the «کار امروز» sheet of the prosthesis doctor asks before it records the same session a second time
 // that day, as «ادامه درمان» does. Saved twice: the question «این جلسه امروز ثبت شده است»; «نه» records nothing (one session, one invoice line, the
 // sheet stays open with a message), «بله» records the second session. The same for a second delivery of the final crown with a typed amount: the file
-// owes the amount once, and reception's file header names the debt «تحویل مجدد روکش نهایی».
+// owes the amount once, and reception's file header names the debt «تحویل مجدد روکش نهایی», and «تعیین تکلیف مالی» asks for it.
 // Fails on the page whose sheet sent no session key: two sessions, two invoice lines, no question.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -59,6 +59,9 @@ try {
   const st = await login('staff'); await st.evaluate(([id, name]) => openFile(id, name), [p2, 'بیمار تحویل دو بار']);
   let hd = ''; for (let i = 0; i < 40; i++) { hd = await st.evaluate(() => { const e = document.querySelector('#pfSheet .oweb'); return e ? e.textContent.replace(/\s+/g, ' ').trim() : '' }); if (hd) break; await W(250) }
   ok(/بدهکار/.test(hd) && /۲٬۰۰۰٬۰۰۰|۲,۰۰۰,۰۰۰/.test(hd) && /بابت تحویل مجدد روکش نهایی/.test(hd), 'reception\'s file header: «بدهکار ۲٬۰۰۰٬۰۰۰ تومان بابت تحویل مجدد روکش نهایی»', hd);
+  // ---- «تعیین تکلیف مالی» asks for it with the prosthesis part
+  const sheet = await st.evaluate(async id => { try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})); await new Promise(r => setTimeout(r, 2500)); const see = k => { selectPaymentPart(k); return paymentSheet.rcash + listSheetCheques().reduce((a, x) => a + x.amount, 0) }; return { s: see('s'), p: see('p'), note: $('pl11Note').textContent } }, p2);
+  ok(sheet.s === 0 && sheet.p === 2000000, '«تعیین تکلیف مالی»: 2,000,000 with the prosthesis part, nothing for the surgery part', sheet);
   ok(PE.length === 0, 'no page error', PE);
 } catch (e) { console.log('ERR', e.stack); bad++; }
 try { if (b) await b.close() } catch (e) { }
