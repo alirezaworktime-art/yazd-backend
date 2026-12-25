@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 115.0 KB |
-| `finance/` | 70 | 685.5 KB |
+| `finance/` | 70 | 687.9 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -120,7 +120,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 121 | `service-doctor-and-price.js` | 2.4 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 122 | `one-line-per-tooth.js` | 9.1 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 123 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
-| 124 | `session-correction-books.js` | 22.4 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
+| 124 | `session-correction-books.js` | 24.8 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 125 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
 | 126 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 127 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
