@@ -1,15 +1,15 @@
 /* the uncovery and healing counts of a recorded session, changed in the patient file */
 /* ---------- the uncovery and healing counts of a recorded surgery session (owner, 2026-12-23) ----------
-   «دست دستیار و منشی باز باشد که بتواند تعداد آن را تغییر دهد»: the assistant, reception and the manager change either number in the patient file, at any time.
+   «دست دستیار و منشی باز باشد که بتواند تعداد آن را تغییر دهد»: the assistant, reception, the consultant and the manager change either number in the patient file, at any time.
    surgCounts {id, n, uc, hl, seen, delta, prs, by, sendId}: uc = the uncovery number (null = the cover bases again), hl = the healing number (null = the
    implant units of the session); a number not sent stays. Only the counts change: bases, fixtures, follow-ups, uncovery visits and the doctor's uncovery share
    stay. The surgery amount moves by the difference at the plan's own prices (re-implanted teeth at half), and the settlement, the automatic invoice and
    the history follow, as after every correction of a session (correctPastSession). ---------- */
-const SESSION_COUNT_ROLES = { staff: 'پذیرش', surgery: 'دستیار جراحی', manager: 'مدیر' };
+const SESSION_COUNT_ROLES = { staff: 'پذیرش', surgery: 'دستیار جراحی', consultant: 'مشاور', manager: 'مدیر' }; /* the consultant too: owner, 2026-12-25 */
 /* the uncovery of a session in toman, as the page prices it (surgActual less the half of the re-implanted teeth's) */
 const sessionUncoveryAmount = (ses, u) => sessionUncoveryUnits(ses, ses.s) * u - Math.round(0.5 * u * reimplantUncoveryUnits(ses));
 async function setSessionCounts(db, req, role) {
-  if (!SESSION_COUNT_ROLES[role]) return { ok: false, error: 'تغییر تعداد آنکاوری و هیلینگ با دستیار جراحی، پذیرش یا مدیر است.' };
+  if (!SESSION_COUNT_ROLES[role]) return { ok: false, error: 'تغییر تعداد آنکاوری و هیلینگ با دستیار جراحی، پذیرش، مشاور یا مدیر است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const raw = o.surg, sg = parseJsonOr(raw, null) || {}, d = parseJsonOr(o.data, {}) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], n = Math.round(Number(req.n) || 0), old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
