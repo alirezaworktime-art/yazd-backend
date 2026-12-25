@@ -3,9 +3,9 @@
    recorded amount whenever the unit is of the line's service (or the same work code on the work's own row) — WHOEVER the line pays (a unit's amount is
    the patient's, never re-priced because the line names another doctor / assistant); the share: the unit's recorded share when the line pays the
    person it was recorded for, else that person's own recorded share of this unit (pf, a corrected person) or today's table for the line's service
-   and payee; a no-share unit (fee0): today's table, as before. null: no recorded unit of this line (a new unit: today's tariff and share).
+   and payee; a no-share unit (fee0): today's table, as before. An implant corrected to another kind (isUnitOfLineKind) is no longer the recorded one. null: no recorded unit of this line (a new unit: today's tariff and share).
    One rule for saveInvoice (priceFormLinesFromWorkUnits), rebuildAutoInvoice (the units a form records) and the page (getRecordedUnitAmounts). */
-const getRecordedUnitPricing = (u, l, w, FEE) => { if (!u || !u.svc || !(Number(u.n) >= 1) || !l) return null; w = w || {};
+const getRecordedUnitPricing = (u, l, w, FEE) => { if (!u || !u.svc || !(Number(u.n) >= 1) || !l || (w && !isUnitOfLineKind(u, w))) return null; w = w || {};
   if (!(u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns)))) return null;
   const fT = (FEE || {})[l.svc + '|' + l.payee] || 0, P = u.payee === l.payee ? null : readUnitShares(u);
   return { a: Number(u.amt) || 0, f: Number(u.fee0) ? fT : !P ? Number(u.fee) || 0 : P.f[l.payee] !== undefined ? Number(P.f[l.payee]) || 0 : fT }; };
@@ -60,6 +60,7 @@ async function priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL) {
   const nil = v => v === undefined || v === null || v === '';
   const FEEm = FEE, on1 = (u, l) => getRecordedUnitPricing(u, l, W[l.wk], FEEm), usedP = new Set(), TP0 = new Map(); /* F7: the plan-tariff price taken off a line, put back when no unit priced it */
   (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LP[k] || {}, U0 = LG[k] || {}, fk = l.sp && CL.has(l.payee) && !CL.has(l.sp) ? String(l.sp) : l.payee /* td4: a clinic-income line's share is its doctor's */, fT = FEE[l.svc + '|' + fk] || 0;
+    const kn = l.svc === (W[k] || {}).svc && N.some(n => U[n] && U[n].svc && !isUnitOfLineKind(U[n], W[k])); /* the implant is of another kind now: priced again at the tariff of its new kind */
     /* verifier round 4 (F7): a price that is exactly the suggestion's plan tariff (tp) of this work is no typed price — the page copies it from suggestInvoice;
        the units are priced from the ledger (a recorded unit keeps its amount) and a new unit at the plan tariff (getNewUnitPrice), never the tariff over a record */
     if (W[k] && W[k].tp && l.svc === W[k].svc /* round 5 (F8): only on the work's own service — a changed service keeps the typed price */ && !nil(l.price) && nil(l.amtFix) && Math.round(Number(String(l.price).replace(/[^0-9.]/g, ''))) === Math.round(Number(W[k].price))) { TP0.set(l, l.price); l.price = ''; }
@@ -70,8 +71,9 @@ async function priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL) {
         && (!l.wkl || !z.wkl || z.wkl === l.wkl) && (nil(l.price) || Number(l.price) === Number(z.price)) && (nil(l.amtFix) || Number(l.amtFix) === Number(z.amt)));
       /* audit2 money W27: a stored line still billing the record a cover took from it (pf.lx, rebuildAutoInvoice's lasting warning) whose price the accountant cleared
          (no price, no amount sent) is priced again from the units it holds now — exactly what the page shows; sent unchanged it keeps its stored money (P5) */
-      const stale = j >= 0 && nil(l.price) && nil(l.amtFix) && (() => { const z = oL[j], on = N || [], U1 = LP[k] || {}, hl = getLineHolderId(me, z, j), X = on.filter(n => U1[n] && (getReplacedUnit(U1[n]) || {}).h === hl);
-        return X.length > 0 && on.every(n => U1[n]) && on.reduce((t, n) => t + (X.includes(n) ? Number(getReplacedUnit(U1[n]).a) || 0 : Number(U1[n].amt) || 0), 0) === Number(z.amt); })();
+      /* the same for a line still billing the amount recorded for the kind of implant the session no longer has (getServiceChangeWarning) */
+      const stale = j >= 0 && nil(l.price) && nil(l.amtFix) && ((kn && N.every(n => U[n]) && N.reduce((t, n) => t + (Number(U[n].amt) || 0), 0) === Number(oL[j].amt)) || (() => { const z = oL[j], on = N || [], U1 = LP[k] || {}, hl = getLineHolderId(me, z, j), X = on.filter(n => U1[n] && (getReplacedUnit(U1[n]) || {}).h === hl);
+        return X.length > 0 && on.every(n => U1[n]) && on.reduce((t, n) => t + (X.includes(n) ? Number(getReplacedUnit(U1[n]).a) || 0 : Number(U1[n].amt) || 0), 0) === Number(z.amt); })());
       if (j >= 0 && stale) usedP.add(j);
       else if (j >= 0) { usedP.add(j); const z = oL[j]; l.price = z.price; l.amtFix = z.amt; if (!l.fee0 && (!CL.has(l.payee) || (l.sp && !CL.has(l.sp)))) l.feeFix = z.fee; /* td4 review: a clinic-income line keeps its doctor's share too */ return; } }
     /* W10: the stored unit price sent back with a changed quantity (no amount sent) — the stored line was its recorded units, so it is no typed price */
@@ -79,6 +81,6 @@ async function priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL) {
       if (j >= 0) { usedO.add(j); const z = oL[j], on = OL[j]; if (on.length && on.every(n => on1(U0[n], z)) && on.reduce((t, n) => t + (Number(U0[n].amt) || 0), 0) === Number(z.amt)) l.price = ''; } }
     let m = 0, ra = 0, rf = 0; const P = [];
     N.forEach(n => { const r = on1(U[n], l); if (r) { m++; ra += r.a; rf += fk !== l.payee && (Number(U[n].fee0) || String(U[n].sp || '') !== fk) ? fT : r.f; /* td4: a clinic-income unit's recorded share only for its own doctor (as rebuildAutoInvoice) */ P.push(r.a); } else { const p0 = getNewUnitPrice(W[l.wk], l.svc, SVP); ra += p0; rf += fT; P.push(p0); } });
-    if (!m) { if (TP0.has(l)) l.price = TP0.get(l); return; } /* round 6 note: no recorded unit priced it — the plan tariff sent stays */ const q = N.length || 1;
+    if (!m && !kn) { if (TP0.has(l)) l.price = TP0.get(l); return; } /* round 6 note: no recorded unit priced it — the plan tariff sent stays */ const q = N.length || 1;
     if (nil(l.price) && nil(l.amtFix)) { l.amtFix = ra; l.price = P.every(p => p === P[0]) ? P[0] : Math.round(ra / q); }
     if (!l.fee0 && (!CL.has(l.payee) || fk !== l.payee) && nil(l.feeFix)) l.feeFix = rf; }); }

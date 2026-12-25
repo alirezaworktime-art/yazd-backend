@@ -29,6 +29,8 @@ async function initWorkUnitTables(db) { if (WKU_INIT) return;
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN tt TEXT').run(); } catch (e) { }
   /* td4 review: sp — on a clinic-income line (td4 #8), the doctor whose share the unit's recorded fee is; a unit is never paid to another doctor at it */
   try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN sp TEXT').run(); } catch (e) { }
+  /* kd — the kind an implant was priced by when its tariff is not its brand's: z zygoma, n nasal, t pterygoid (findSpecialImplant); empty: its brand */
+  try { await db.prepare('ALTER TABLE wk_unit ADD COLUMN kd TEXT').run(); } catch (e) { }
   /* audit2 money (owner decision 2026-12-14, «مبلغ ثبت‌شده‌ی قبلی»): wk_rec — the record of a unit nobody bills any more (its tooth done by no work, its
      work gone from the day, or fewer units of it), kept so that when the tooth / unit is done again it comes back at its recorded amount and share, never
      at today's tariff. k: 'T:<work code>|<tooth>' (a per-tooth unit) or 'W:<work>' (any other unit); u: the unit as recorded (JSON). Used once, then deleted. */
@@ -38,7 +40,10 @@ async function initWorkUnitTables(db) { if (WKU_INIT) return;
 async function loadKeptUnitRecords(db, plan, day) { await initWorkUnitTables(db); const M = {};
   (await db.prepare('SELECT id, k, u FROM wk_rec WHERE plan=? AND day=? ORDER BY id').bind(String(plan), String(day)).all()).results.forEach(r => { const u = parseJsonOr(r.u, null); if (u) (M[r.k] = M[r.k] || []).push({ id: r.id, u }); }); return M; }
 const getKeptUnitRecordKey = (k, u) => { const cd = getWorkServiceKey(getOriginalWorkOfUnit(k, u)) || getWorkServiceKey(k); return u && u.tt && cd ? 'T:' + cd + '|' + u.tt : 'W:' + k; };
-const KEPT_UNIT_FIELDS = ['svc', 'wkc', 'payee', 'wkp', 'init', 'wkn', 'why', 'fee0', 'amt', 'fee', 'pf', 'tt'];
+const KEPT_UNIT_FIELDS = ['svc', 'wkc', 'payee', 'wkp', 'init', 'wkn', 'why', 'fee0', 'amt', 'fee', 'pf', 'tt', 'kd'];
+/* a recorded unit stands for a line only while the implant is of the kind the unit was priced by: a zygoma corrected to an ordinary fixture of the plan's
+   brand (or back) has the same work and the same service row, but another tariff — it is priced as a new unit, as a changed brand is */
+const isUnitOfLineKind = (u, l) => String((u && u.kd) || '') === String((l && l.kd) || '');
 const pickKeptUnitFields = u => { const o = {}; KEPT_UNIT_FIELDS.forEach(f => { if (u && u[f] !== undefined && u[f] !== null) o[f] = u[f]; }); return o; };
 /* audit2 money: a work done again with fewer units than it needs takes its kept records back first — the same in rebuildAutoInvoice and the preview (previewUnitPlacement).
    verifier round 1 (F2/F3): (a) a per-tooth work (TK) that does a tooth no unit of its code records takes that tooth's kept record ('T:'); (b) any other
@@ -63,8 +68,8 @@ function restoreKeptUnits(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) ret
 /* the units of a plan's day: {wk: {n: unit}} */
 async function loadWorkUnits(db, plan, day) { await initWorkUnitTables(db); const M = {};
   (await db.prepare('SELECT * FROM wk_unit WHERE plan=? AND day=? ORDER BY wk, n').bind(String(plan), String(day)).all()).results.forEach(u => { (M[u.wk] = M[u.wk] || {})[Number(u.n)] = u; }); return M; }
-const prepareWorkUnitSave = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h,t,pf,tt,sp) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), trimToLength(u.wkn || '', 200), trimToLength(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null, u.t ? String(u.t) : null, u.pf ? String(u.pf) : null, u.tt ? String(u.tt) : null, u.sp ? String(u.sp) : null);
+const prepareWorkUnitSave = (db, plan, day, wk, n, u, src) => db.prepare('INSERT OR REPLACE INTO wk_unit (id,plan,day,wk,n,svc,wkc,payee,wkp,init,wkn,why,fee0,amt,fee,src,at,h,t,pf,tt,sp,kd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .bind(String(plan) + '|' + day + '|' + wk + '|' + n, String(plan), day, wk, n, String(u.svc || ''), String(u.wkc || ''), String(u.payee || ''), typeof u.wkp === 'string' ? u.wkp : null, String(u.init || ''), trimToLength(u.wkn || '', 200), trimToLength(u.why || '', 160), u.fee0 ? 1 : 0, Math.round(Number(u.amt) || 0), Math.round(Number(u.fee) || 0), src, nowIso(), u.h ? String(u.h) : null, u.t ? String(u.t) : null, u.pf ? String(u.pf) : null, u.tt ? String(u.tt) : null, u.sp ? String(u.sp) : null, u.kd ? String(u.kd) : null);
 /* audit2 money W28 (P3 — the hidden record depends only on the tooth's record and the final state, verifier o4): a unit that moves keeps of its shares
    (pf.f) only its first person's (pf.o — the tooth's record) and the share of the person it is billed for now (u.payee: u.fee) — the share of a person
    it was billed for only on the way is history, not the tooth's record («A → B → A» == «A»; a person it comes back to gets today's share, as when it

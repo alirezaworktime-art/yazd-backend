@@ -8,7 +8,7 @@ const billsEveryPlanRow = ses => !!ses && Number(ses.pl) === 1;
 const detectSpecialImplantKind = b => { b = String(b || ''); return /زایگوما|zygoma/i.test(b) ? 'z' : /نازال|nasal/i.test(b) ? 'n' : /تریگوئید|پتریگوئید|pteryg/i.test(b) ? 't' : /root|روت/i.test(b) ? 'rt' : /stra?uman|اشترومن|استرومن/i.test(b) ? 'sw' : ''; };
 const SPECIAL_IMPLANT_KIND_LABELS = { z: 'زایگوما', n: 'نازال', t: 'تریگوئید' }, SPECIAL_IMPLANT_SETTINGS_KEYS = { z: 'aox_z', n: 'aox_n', t: 'aox_t' };
 /* a new fixture of the implant row priced by its kind, as the page's surgeryToothImplantPrice: the kind is the name of the fixture placed (m.b, m.sys); a
-   fixture without a name keeps the plan's «موارد خاص» row of the tooth. Zygoma / nasal / pterygoid → { price, kind }: the plan's tariff of that kind
+   fixture without a name keeps the plan's «موارد خاص» row of the tooth. Zygoma / nasal / pterygoid → { price, kind, kd }: the plan's tariff of that kind
    (imp.ip.spz / spn / spt; empty: today's settings, the page's getDefaultSpecialImplantTariff). Root / Straumann → { price, g }: its own price group, also
    when the fixture was typed by hand (the plan's tariff of that group, else today's settings, Root 21,000,000). null: an ordinary fixture (its catalog
    group, else the plan's brand). */
@@ -20,7 +20,7 @@ function findSpecialImplant(d, settings, m, k) {
   if (ty === 'rt' || ty === 'sw') { const v = parseTariffAmount((P.bp || {})[ty]) || parseTariffAmount(((T.imp || {}).bp || {})[ty]) || (ty === 'rt' ? 21000000 : 0); return v ? { price: v, g: ty } : null; }
   if (!SPECIAL_IMPLANT_KIND_LABELS[ty]) return null;
   const price = parseTariffAmount(ip['sp' + ty]) || parseTariffAmount((T['sp_' + ty] || {}).price || (T[SPECIAL_IMPLANT_SETTINGS_KEYS[ty]] || {}).price || ((T.imp || {}).bp || {}).it);
-  return price ? { price, kind: SPECIAL_IMPLANT_KIND_LABELS[ty] } : null; }
+  return price ? { price, kind: SPECIAL_IMPLANT_KIND_LABELS[ty], kd: ty } : null; }
 
 /* ---------- the plan rows that had no invoice line: ramus block graft, subperiosteal implant, temporary crown, anesthesia / sedation, VIP ----------
    The sheet charges each of them count × the plan's tariff (the page's sectionTariffTotals with applyAnesthesiaTariff and

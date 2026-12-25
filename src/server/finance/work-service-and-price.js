@@ -4,9 +4,16 @@
    its recorded unit with the old service — the line is not changed (its recorded amount and share stay), but the form, the automatic invoice and
    suggestInvoice say so with both services and the difference to today's tariff of the new one, until the line is saved again with the work's service.
    z: the form line, U: the recorded units it holds, w: the work's line now (svc, wkc), SN: {svc id: name}, SP: {svc id: tariff}. A unit the form itself
-   recorded first (src «form») counts only when its work code differs (the accountant may bill a work with another service on purpose — W1). */
+   recorded first (src «form») counts only when its work code differs (the accountant may bill a work with another service on purpose — W1). The same when
+   the implant was corrected to another kind on the same service row (isUnitOfLineKind), as long as the line bills the amount recorded for the old kind. */
 const formatRialAmount = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '٬').replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + ' ریال';
-function getServiceChangeWarning(z, U, w, SN, SP) { if (!z || !w || !z.svc || !w.svc || z.svc === w.svc) return ''; const o = SN[z.svc] || '', n = SN[w.svc] || ''; if (!n || o === n) return '';
+const getImplantKindLabel = x => SPECIAL_IMPLANT_KIND_LABELS[(x && x.kd) || ''] || 'ایمپلنت معمولی';
+function getServiceChangeWarning(z, U, w, SN, SP) { if (!z || !w || !z.svc || !w.svc) return '';
+  if (z.svc === w.svc) { const R = (U || []).filter(u => u && u.svc === z.svc && Number(u.n) >= 1), o = R.find(u => !isUnitOfLineKind(u, w)), q = parseQuantity(z.qty) || 1, a = Number(z.amt) || 0, d = getNewUnitPrice(w, w.svc, SP) * q - a;
+    if (!o || !d || R.length !== q || R.reduce((t, u) => t + (Number(u.amt) || 0), 0) !== a) return '';
+    return '«' + (w.wkn || z.wkn || '') + '»: نوع ایمپلنت این کار در جلسه از «' + getImplantKindLabel(o) + '» به «' + getImplantKindLabel(w) + '» عوض شده، ولی ردیف صورتحساب دستی هنوز ' + formatRialAmount(a) + ' حساب می‌کند (با تعرفه‌ی نوع تازه '
+      + formatRialAmount(Math.abs(d)) + (d > 0 ? ' بیشتر' : ' کمتر') + ' می‌شود) — قیمت ردیف را پاک و دوباره ذخیره کنید'; }
+  const o = SN[z.svc] || '', n = SN[w.svc] || ''; if (!n || o === n) return '';
   if (!(U || []).some(u => u && u.svc === z.svc && (String(u.src || '') !== 'form' || (!!u.wkc && !!w.wkc && u.wkc !== w.wkc)))) return '';
   const q = parseQuantity(z.qty) || 1, d = Math.round((Number(SP[w.svc]) || 0) * q) - (Number(z.amt) || 0);
   return '«' + (w.wkn || z.wkn || '') + '»: خدمتِ این کار در جلسه از «' + o + '» به «' + n + '» عوض شده، ولی ردیف صورتحساب دستی هنوز «' + o + '» را با ' + formatRialAmount(z.amt) + ' حساب می‌کند'
