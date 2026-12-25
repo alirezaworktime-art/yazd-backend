@@ -63,7 +63,7 @@ async function importAll(db, req) {
   Object.keys(TB).forEach(tb => (Array.isArray(T[tb]) ? T[tb] : []).filter(r => r && r.id).forEach(r => ops.push(ins(tb, TB[tb], r))));
   Object.keys(FINANCE_TABLE_COLUMNS).forEach(tb => (Array.isArray(T[tb]) ? T[tb] : []).filter(r => r && r[FINANCE_TABLE_COLUMNS[tb][0]] != null).forEach(r => ops.push(ins(tb, FINANCE_TABLE_COLUMNS[tb], r))));
   (Array.isArray(T.audit) ? T.audit : []).filter(r => r && r.n != null).forEach(r => ops.push(ins('audit', ['n', 'at', 'user', 'role', 'action', 'target', 'info', 'ip'], r)));
-  (Array.isArray(T.cash) ? T.cash : []).filter(r => r && r.day).forEach(r => ops.push(ins('cash', ['day', 'cashIn', 'cardIn', 'chqN', 'chqSum', 'cashOut', 'counted', 'diff', 'note', 'by', 'at', 'opening', 'xOut', 'xIn', 'accIn', 'accOut', 'expected', 'openIn'] /* fa1 K */, r)));
+  (Array.isArray(T.cash) ? T.cash : []).filter(r => r && r.day).forEach(r => ops.push(ins('cash', ['day', 'cashIn', 'cardIn', 'chqN', 'chqSum', 'cashOut', 'counted', 'diff', 'note', 'by', 'at', 'opening', 'xOut', 'xIn', 'accIn', 'accOut', 'expected', 'openIn', 'laterVouchers'] /* fa1 K */, r)));
   { /* audit2 #9: every other table of the current schema (fin_share, lab_fac, lab_fchunk, surg_snap, m33_trash, ...): the row's keys that are real columns */
     const H = new Set(['plans', 'kv', 'inv_items', 'inv_moves', 'tasks', 'lab_box', 'inv_budget', 'intake', 'audit', 'cash', 'oc_plan'].concat(Object.keys(TB), Object.keys(FINANCE_TABLE_COLUMNS)));
     Object.keys(T).filter(tb => !H.has(tb) && RC[tb] && Array.isArray(T[tb])).forEach(tb => T[tb].filter(r => r && typeof r === 'object' && Object.keys(r).some(c => RC[tb].includes(c))).forEach(r => ops.push(ins(tb, [], r)))); }
