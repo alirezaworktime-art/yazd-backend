@@ -112,14 +112,18 @@ function surgeryDifferenceBefore(sg, r, C, t1) {
 }
 /* the payments of a paper file that were for its old course */
 const paperCourseMoney = (d, b) => d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0;
-/* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery and what paid a typed second delivery are of p). Of a paper file, what was for its old course is taken off; refunds come first off the part that was paid above its
-   cost, then off what was paid for the surgery above the plan (given back before the surgery cost more), then off the prosthesis part
-   (the surgery part is paid first) */
+/* refunds (rf) taken off the money of the parts X = { s, p }: first off the part that was paid above its cost (fill: of the prosthesis part), then off what was paid for the surgery above the plan (given back
+   before the surgery cost more), then off the prosthesis part (the surgery part is paid first); what paid a second delivery (keep) is the last to go. Returns what is left of them */
+function takeRefundsOffParts(X, rf, C, b, fill, keep) {
+  let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; };
+  off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - fill); off('s', X.s - Math.min(C.S0, C.S)); off('p', X.p - keep); off('s', left); off('p', left); return left;
+}
+/* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery and what paid a typed second delivery are of p). Of a paper file, what was for its old course is taken off; then the refunds (takeRefundsOffParts) */
 function splitReceivedByPart(o, b) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, arc = paperCourseMoney(d, b);
   const X = { p: Number(b.gotP) || 0 }; X.s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - arc - X.p; if (X.s < 0) { X.p += X.s; X.s = 0; }
   { const v = Math.min(X.s, (Number(b.prosAhead) || 0) + (Number(b.sesPaidS) || 0)); X.s -= v; X.p += v; }
-  let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; }; off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - prosthesisPartToFill(C, b)); off('s', X.s - Math.min(C.S0, C.S)); off('p', left); off('s', left);
+  takeRefundsOffParts(X, rf, C, b, prosthesisPartToFill(C, b), Number(b.sesPaid) || 0);
   return X;
 }
 const isBeforeSurgery = (p, t0) => !p.at || String(p.at) < t0;
@@ -228,11 +232,15 @@ function paidForSecondDeliveries(o, r, pays, agreedInCash) {
   const T = SD.map(x => ({ at: x.at, k: 'ses', a: x.a })).concat(more > more0 ? [{ at: t1, k: 'more', a: more - more0 }] : [], P).sort((x, y) => x.at < y.at ? -1 : x.at > y.at ? 1 : (x.row ? 1 : 0) - (y.row ? 1 : 0));
   const pay = (v, m) => { for (const k of !v.p ? ['base', 'more', 'ses', 'next', 'pros', 'other'] : agreedInCash ? ['ses', 'pros', 'base', 'more', 'next', 'other'] : ['base', 'ses', 'next', 'pros', 'more', 'other']) { const c = Math.min(m, open[k]); open[k] -= c; m -= c;
     if (k === 'ses' && c > 0) { paid.all += c; if (!v.p) paid.s += c; if (v.row.st === 'ok') paid.cash += c; paid.of.set(v.row, (paid.of.get(v.row) || 0) + c); } } return m; };
-  /* refunds, transfers, a paper course and services outside the plan are taken off what came first */
-  let off = P.reduce((t, v) => t + v.a, 0) - (got + r.wait - arc - xPaid), above = [];
+  /* transfers, a paper course and services outside the plan are taken off what came first; refunds off the money of each part, as in splitReceivedByPart, that was there before the second delivery */
+  const cut = new Map(), take = (L, m) => { for (const v of L) { const c = Math.min(Math.max(0, m), v.a - (cut.get(v) || 0)); cut.set(v, (cut.get(v) || 0) + c); m -= c; } return m; };
+  const inTime = P.slice().sort((v, w) => v.at < w.at ? -1 : v.at > w.at ? 1 : 0), had = [false, true].map(p => inTime.filter(v => v.p === p && v.at < t2)) /* the surgery part, the prosthesis part */, rf = Number(r.rfPaid) || 0;
+  take(inTime, P.reduce((t, v) => t + v.a, 0) - rf - (got + r.wait - arc - xPaid));
+  const [s, p] = had.map(L => L.reduce((t, v) => t + v.a - cut.get(v), 0)), X = { s, p }, late = takeRefundsOffParts(X, rf, C, r, C.P - r.sesOwed, 0);
+  take(had[0], s - X.s); take(had[1], p - X.p); take(inTime, late); let above = [];
   for (const x of T) {
     if (!x.row) { let a = x.a; if (x.k === 'more') { const c = Math.min(open.pros, moved); open.pros -= c; a -= moved - c; } open[x.k] += a; above = above.map(y => ({ v: y.v, m: pay(y.v, y.m) })); continue; }
-    const c = Math.min(Math.max(0, off), x.a); off -= c; above.push({ v: x, m: pay(x, x.a - c) });
+    above.push({ v: x, m: pay(x, x.a - cut.get(x)) });
   }
   return paid;
 }
