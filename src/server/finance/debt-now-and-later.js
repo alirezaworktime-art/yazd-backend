@@ -58,7 +58,7 @@ async function owedNowAndLater(db, o, b) {
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
-  let got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
+  let got = Math.max(0, bg.paid + bg.wait - paperCourseMoney(d, bg));
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
     O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
@@ -88,7 +88,7 @@ async function loadPlansWithMoney(db, ids) {
   const R = {};
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
     const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans WHERE id IN (${q})`).bind(...part),
-      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
+      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st, paidAt FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
     pl.results.forEach(o => { o._money = [{ results: [] }, { results: [] }]; o._visits = []; R[o.id] = o; }); vs.results.forEach(x => { if (R[x.plan]) R[x.plan]._visits.push(x); }); [pa, rf].forEach((x, k) => x.results.forEach(p => { if (R[p.plan]) R[p.plan]._money[k].results.push(p); })); }
   return R;
 }
