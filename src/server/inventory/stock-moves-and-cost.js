@@ -56,12 +56,14 @@ const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan
    is worth what came back (the average follows); a shortage that stays keeps its share of the value it was carried at. */
 const RETURN_COVER_NOTE = 'تسویه‌ی کسری قبلی با ارزش واحدهای برگشتی';
 /* one row about the move, read from the item as it is before it: u (consigned units), mq (own units), v (value of the move), v1 and a1 (value and average of the item after it).
-   w = the item's rows; p = where the last give-back of this ref begins, when no other row of the item followed; b = the rows since then: bn own units, bc consigned units, bv value, cv shortage settled by it, a0 the average before it */
-const STOCK_MOVE_SQL = `WITH x(item,delta,ref,back,id,cover) AS (SELECT ?,CAST(? AS INTEGER),?,?,?,?),
+   It stands after FROM, so the statement still starts as «INSERT … SELECT» and gets the recorder's stamp (auth/record-author-stamp.js, which also skips a statement of more than one select joined).
+   w = the item's rows; l = rows of the loan on the item it was merged from; h = what the ref still holds; p = where the last give-back of this ref begins, when no other row of the item followed; b = the rows since then: bn own units, bc consigned units, bv value, cv shortage settled by it, a0 the average before it */
+const STOCK_MOVE_SQL = `(WITH x(item,delta,ref,back,id,cover) AS (SELECT ?,CAST(? AS INTEGER),?,?,?,?),
   w AS MATERIALIZED (SELECT r.delta d, r.delta+COALESCE(r.cu,0) g, COALESCE(r.cu,0) cu, r.val, r.cost, r.at||printf('%012d',r.rowid) o, COALESCE(r.ref,'')=x.ref mine, (r.type='adj' AND r.note='${RETURN_COVER_NOTE}') cov
     FROM x, inv_moves r WHERE x.ref<>'' AND r.item=x.item AND r.id<>x.id AND r.id<>x.cover),
-  h AS MATERIALIZED (SELECT COALESCE(-SUM(g),0) hn, COALESCE(-SUM(COALESCE(val,0)),0) hv, COALESCE(SUM(val IS NULL AND g<>0),0) hx, COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(cu),0) hc
-    FROM (SELECT g, val, cost, cu FROM w WHERE mine UNION ALL SELECT r.delta+COALESCE(r.cu,0), r.val, r.cost, 0 FROM x, inv_moves r WHERE x.ref LIKE 'loan:%' AND r.ref=x.ref AND r.item<>x.item)),
+  l AS MATERIALIZED (SELECT r.delta+COALESCE(r.cu,0) g, r.val FROM x, inv_moves r WHERE x.ref LIKE 'loan:%' AND r.ref=x.ref AND r.item<>x.item),
+  h AS MATERIALIZED (SELECT COALESCE(-SUM(g),0)-(SELECT COALESCE(SUM(g),0) FROM l) hn, COALESCE(-SUM(COALESCE(val,0)),0)-(SELECT COALESCE(SUM(val),0) FROM l) hv, COALESCE(SUM(val IS NULL AND g<>0),0)+(SELECT COALESCE(SUM(val IS NULL AND g<>0),0) FROM l) hx,
+      COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(cu),0) hc FROM w WHERE mine),
   p AS MATERIALIZED (SELECT MIN(o) o FROM w WHERE mine AND d>0 AND o>MAX(COALESCE((SELECT MAX(o) FROM w WHERE mine AND d<0 AND o<(SELECT MAX(o) FROM w WHERE mine AND d>0)),''), COALESCE((SELECT MAX(o) FROM w WHERE NOT mine AND NOT cov),''))),
   b AS MATERIALIZED (SELECT MAX(0,COALESCE(SUM(CASE WHEN mine THEN g END),0)) bn, MAX(0,COALESCE(-SUM(cu),0)) bc, COALESCE(SUM(CASE WHEN mine THEN val END),0) bv, COALESCE(SUM(CASE WHEN mine THEN 0 ELSE val END),0) cv,
     (SELECT cost FROM w, p WHERE w.o=p.o) a0 FROM w, p WHERE w.o>=p.o),
@@ -71,7 +73,7 @@ const STOCK_MOVE_SQL = `WITH x(item,delta,ref,back,id,cover) AS (SELECT ?,CAST(?
     FROM x, h, b, inv_items WHERE inv_items.id=x.item),
   /* o0, v0, av = the item an issue is taken from: without the units it takes again (k of the bn given back, worth bk; w1 stays) */
   j AS MATERIALIZED (SELECT *, again AND avg IS NOT NULL re, CASE WHEN again THEN own-bn ELSE own END o0, CASE WHEN again THEN val-bv-cv ELSE val END v0, CASE WHEN again THEN a0 ELSE avg END av,
-      CASE WHEN again THEN k ELSE 0 END k1, CASE WHEN NOT again THEN 0 WHEN k=bn THEN bv ELSE CAST(ROUND(bv*1.0*k/bn) AS INTEGER) END bk
+      CASE WHEN again THEN k ELSE 0 END k1, CASE WHEN NOT again THEN 0 WHEN k=bn THEN bv ELSE bv*k/bn END bk /* whole tomans: the odd one stays with what was given back first */
     FROM (SELECT *, delta+u mq, MIN(-delta-u, bn) k, delta+u<0 AND bn>0 AND a0 IS NOT NULL again FROM i)),
   m AS MATERIALIZED (SELECT *, bn-k1 g1, bv-bk w1, CASE WHEN avg IS NULL THEN NULL
       WHEN mq<0 THEN -bk-(CASE WHEN -mq=k1 THEN 0 WHEN o0+mq+k1<=0 THEN MAX(0, v0)+CAST(ROUND((-mq-k1-MAX(0, o0))*av) AS INTEGER) ELSE CAST(ROUND((-mq-k1)*av) AS INTEGER) END)
@@ -83,13 +85,13 @@ const STOCK_MOVE_SQL = `WITH x(item,delta,ref,back,id,cover) AS (SELECT ?,CAST(?
   t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN covers AND o0+gb>0 THEN CAST(ROUND((o0+gb)*(CASE WHEN gv>0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(o0+gb)/o0) AS INTEGER)
       WHEN re AND g1>0 THEN v0+w1 WHEN re THEN v0+bk+v ELSE val+v END v1 FROM n),
   z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN covers THEN CASE WHEN gv>0 AND o0+gb>0 THEN gv*1.0/gb ELSE av END
-      WHEN o0>=0 AND gb<>0 AND o0+gb>0 AND v1>0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(o0+gb) ELSE av END a1 FROM t)`;
+      WHEN o0>=0 AND gb<>0 AND o0+gb>0 AND v1>0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(o0+gb) ELSE av END a1 FROM t) SELECT * FROM z)`;
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = uuid(), cover = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60), who = trimToLength(by, 60), move = [item, delta, r, back, id, cover];
-  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) ${STOCK_MOVE_SQL} SELECT ?, id, ?, qty+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, v, ?, ?, NULL, u FROM z`)
-    .bind(...move, id, delta, delta, type, at, who, trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, day, x.cid || null),
-    db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,cost,val,day) ${STOCK_MOVE_SQL} SELECT ?, id, 0, qty+?, 'adj', ?, ?, ?, '', '', a1, v1-val-v, ? FROM z WHERE v1-val-v<>0`).bind(...move, cover, delta, at, who, RETURN_COVER_NOTE, day),
-    db.prepare(`UPDATE inv_items SET (qty, cq, val, avg)=(${STOCK_MOVE_SQL} SELECT qty+?, cq-u, v1, a1 FROM z), upd=?, act=1 WHERE id=?`).bind(...move, delta, at, item)];
+  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, qty+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, v, ?, ?, NULL, u FROM ${STOCK_MOVE_SQL}`)
+    .bind(id, delta, delta, type, at, who, trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, day, x.cid || null, ...move),
+    db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,cost,val,day) SELECT ?, id, 0, qty+?, 'adj', ?, ?, ?, '', '', a1, v1-val-v, ? FROM ${STOCK_MOVE_SQL} WHERE v1-val-v<>0`).bind(cover, delta, at, who, RETURN_COVER_NOTE, day, ...move),
+    db.prepare(`UPDATE inv_items SET (qty, cq, val, avg)=(SELECT qty+?, cq-u, v1, a1 FROM ${STOCK_MOVE_SQL}), upd=?, act=1 WHERE id=?`).bind(delta, ...move, at, item)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
 function buildReceiptOps(db, S, it, n, price, FC, x) {

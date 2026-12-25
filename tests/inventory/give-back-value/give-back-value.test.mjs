@@ -56,7 +56,7 @@ try {
   // ---- the same with two fixtures of one size in the session, then the file deleted and restored
   { const id = await newItem('6.8'); await recv(id, 3, 10000000); const m0 = await mat(), p = await surg('بیمار ده', '6.8', ['UR6', 'UR5']); await recv(id, 3, 14000000); const i0 = J(item(id)), g = saved(p);
     await h.must('surgery', 'surgEdit', { id: p, n: 1, session: JSON.parse(JSON.stringify(g.sessions[0])), actual: g.actual, planned: g.planned, prs: g.prs, cnt: g.cnt, by: 'دستیار', sendId: uuid() });
-    ok(i0 === J({ qty: 4, cq: 0, avg: 13000000, val: 52000000 }) && J(item(id)) === i0 && (await mat()) - m0 === 20000000 && J(moves(id).slice(-3)) === J([['use', 2, 20000000], ['use', -1, -10000000], ['use', -1, -10000000]]), '3.2 two fixtures of one size: both back and out again at 10,000,000', [i0, item(id), moves(id)]);
+    ok(i0 === J({ qty: 4, cq: 0, avg: 13000000, val: 52000000 }) && J(item(id)) === i0 && (await mat()) - m0 === 20000000 && J(moves(id).slice(-4)) === J([['use', 1, 10000000], ['use', 1, 10000000], ['use', -1, -10000000], ['use', -1, -10000000]]), '3.2 two fixtures of one size: both back and out again at 10,000,000', [i0, item(id), moves(id)]);
     await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); ok(J(item(id)) === J({ qty: 6, cq: 0, avg: 12000000, val: 72000000 }) && (await mat()) - m0 === 0, '3.3 the file deleted: six units, 72,000,000 as bought', [item(id), moves(id)]);
     const T = h.sql(`select id from m33_trash where plan='${p}' order by at desc`)[0]; await h.must('manager', 'm1Rep', { op: 'ptRest', tid: T.id, by: 'مدیر' });
     ok(J(item(id)) === i0 && (await mat()) - m0 === 20000000, '3.4 the file restored: stock and cost as before', [item(id), moves(id), (await mat()) - m0]); }
@@ -141,5 +141,6 @@ try {
     const g = saved(p), s2 = JSON.parse(JSON.stringify(g.sessions[0])); s2.imp.UR6.d = s2.imp.UR5.d = '8.6'; await h.must('manager', 'surgFix', { id: p, n: 1, session: s2, actual: g.actual, prs: g.prs, cnt: g.cnt, at0: 1, by: 'مدیر', sendId: uuid() });
     const i1 = J(item(id)); ok(i1 === J({ qty: 4, cq: 2, avg: 14000000, val: 28000000 }), '16.2 the manager changes both sizes: our two units are back', [item(id), moves(id)]);
     await resave(p); ok(J(item(id)) === i1 && J(await owed()) === J([2, 0, 0]) && netOf(id, p) === 0 && netOf(b, p) === -20000000, '16.3 the corrected session saved again: nothing moved, no debt, the patient holds only the other size', [item(id), await owed(), moves(id)]); }
+  { const n = h.sql(`select type, delta, note from inv_moves where wrec is null`); ok(!n.length, '17.1 every row of the store carries who recorded it', n.slice(0, 5)); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
