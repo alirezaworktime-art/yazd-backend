@@ -3,7 +3,8 @@
 // - two surgery sessions with the same size at two costs: a correction of one session or the removal of a duplicate one leaves the cost of the other alone;
 // - a session whose second fixture a correction added later, at another cost: each tooth keeps its own, also when the session is saved again the same day;
 // - a use recorded without a value (beyond the stock, before a shortage had a cost) covers the shortage when the file is deleted, the paid unit stands on the shelf at its price.
-// - a paper file and the corrections of the manager: each row names its tooth, so a second removal or an undone correction returns the unit of that tooth.
+// - a paper file and the corrections of the manager: each row names its tooth, so a second removal or an undone correction returns the unit of that tooth;
+// - the material list takes a unit that came back off the line of its own use.
 // Run: node scripts/run-test.mjs tests/inventory/each-unit-own-value/each-unit-own-value.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -87,6 +88,9 @@ try {
   { const id = await newItem('7.4'), T = (...t) => Object.fromEntries(t.map(x => [x, '7.4'])); await recv(id, 2, 10 * M); const p = await paper('', daysAgo(20), T('UR6', 'UR5')); await recv(id, 2, 14 * M); await paper(p, daysAgo(20), T('UR5')); ok(netOf(id, p) === -10 * M, '10.0 UR6 taken off: 10,000,000 back', moves(id));
     await recv(id, 1, 14 * M); await paper(p, daysAgo(20), T('UR5', 'UL6')); ok(netOf(id, p) === -23 * M, '10.1 UL6 added at 13,000,000', moves(id));
     await paper(p, daysAgo(20), T('UL6')); ok(netOf(id, p) === -13 * M && J(item(id)) === st(4, 12250000), '10.2 UR5 taken off: its 10,000,000 is back, UL6 still costs 13,000,000', [item(id), moves(id)]); }
+  // ---- the material list pairs a unit that came back with its own use
+  { const { id, p, oth } = await two('بیمار سیزده', '7.5'); await fix(p, 1, x => { x.UR6.d = oth }); const R = (await h.must('manager', 'm1Rep', { from: h.today(), to: h.today() })).mat.rows.filter(r => /^IZEN 7\.55?×8$/.test(r.item)).map(r => [r.item, r.n, r.cost]).sort();
+    ok(J(R) === J([['IZEN 7.55×8', 1, 9 * M], ['IZEN 7.5×8', 1, 14 * M]].sort()), '11.1 session 1 corrected: one unit of 14,000,000 and one of 9,000,000 are listed, nothing else', R); }
   // ---- kardex: the unit cost and the value of a row agree
   { const id = await newItem('6.9'); await recv(id, 2, 10 * M); const p = await surg('بیمار یازده', '6.9'); await recv(id, 2, 14 * M); await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); const k = (await rep('kardex', { f: { item: id } })).rows.pop();
     ok(k.inq === 1 && k.val === 10 * M && k.cost === 10 * M, '8.1 kardex: the unit that came back, unit cost 10,000,000 and value 10,000,000', k); }

@@ -11,7 +11,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `core/` | 17 | 116.6 KB |
 | `finance/` | 71 | 738.4 KB |
 | `history/` | 5 | 44.5 KB |
-| `inventory/` | 8 | 88.2 KB |
+| `inventory/` | 8 | 88.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.5 KB |
 | `prosthesis/` | 14 | 129.3 KB |
@@ -178,7 +178,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 35 | `inventory-base.js` | 2.8 KB | stock items: names and sizes, checking, finding or making an item, editing it |
 | 36 | `stock-moves-and-cost.js` | 20.4 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
 | 37 | `held-units-give-back.js` | 8.4 KB | the very units a patient or a loan still holds of a stock item, and their return to the store at the value the |
-| 38 | `material-use-and-cost.js` | 7.2 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
+| 38 | `material-use-and-cost.js` | 7.7 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 39 | `stock-count.js` | 1.9 KB | the stock count «انبارگردانی»: many items counted at once |
 | 40 | `purchases-and-suppliers.js` | 13.1 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
 | 41 | `consignment-loans-assets.js` | 23.7 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
