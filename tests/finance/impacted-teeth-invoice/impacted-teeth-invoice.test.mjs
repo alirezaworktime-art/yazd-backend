@@ -1,8 +1,9 @@
 // impacted-teeth-invoice.test.mjs (server): impacted teeth are billed as the surgery day charges them — a canine quadrant for each tooth marked in
 // it (two teeth: two units; none marked: one), a wisdom quadrant for one, and a quadrant that has its own tariff in the plan at that tariff (its
 // own line), the others at the tariff of the kind — so the invoice equals the recorded surgery cost; a tooth marked for another doctor is his
-// unit; a correction that takes a tooth off takes its unit off. A session recorded before (no ses.pl) keeps one unit per quadrant at the tariff
-// of the kind. Fails on the code that billed every quadrant as one unit at the kind's tariff.
+// unit; a correction that takes a tooth off takes its unit off; a quadrant whose own tariff is typed 0 is charged nothing and has no line. A
+// session recorded before (no ses.pl) keeps one unit per quadrant at the tariff of the kind, also after a correction on the day it was recorded.
+// Fails on the code that billed every quadrant as one unit at the kind's tariff.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n), M = 1e6;
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -35,6 +36,9 @@ try {
   /* a quadrant with its own tariff: its own line; the other quadrants at the tariff of the kind */
   await run('عقل قیمت ربع', d => { d.s.surg.isel = ['w:UR', 'w:LL']; d.s.surg.ip = Object.assign({ 'w@UR': '9,000,000' }, IP); }, null, 14 * M, [[1, 9 * M], [1, 5 * M]]);
   await run('نیش قیمت ربع', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4', 'c:UL', 'cn:UL3', 'w:LL']; d.s.surg.ip = Object.assign({ 'c@UR': '7,000,000' }, IP); }, null, 14 * M + 6 * M + 5 * M, [[2, 7 * M], [1, 6 * M], [1, 5 * M]]);
+  /* a quadrant whose own tariff is typed 0: the patient is charged nothing for it, so it has no line (not the list price of the service) */
+  await run('عقل ربع صفر', d => { d.s.surg.isel = ['w:UR', 'w:LL']; d.s.surg.ip = Object.assign({ 'w@LL': '0' }, IP); }, null, 5 * M, [[1, 5 * M]]);
+  await run('نیش ربع صفر', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4', 'c:UL']; d.s.surg.ip = Object.assign({ 'c@UR': '۰' }, IP); }, null, 6 * M, [[1, 6 * M]]);
   /* a canine tooth marked for another doctor is that doctor's unit */
   { const other = h.sql(`select name from fin_payee where active=1 and kind='doctor'`).map(x => x.name).find(n => n !== surgeon);
     const id = await run('نیش دو پزشک', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4']; d.s.surg.ip = IP; }, ses => { ses.st = Object.assign({}, ses.st, { surg: { 'cn:UR4': other } }); }, 12 * M, [[1, 6 * M], [1, 6 * M]]), L = imp(id);
@@ -52,6 +56,9 @@ try {
     const ws = h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic') and name like '%ویزیت%'`)[0]?.id || h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic')`)[0].id;
     r = await h.call('accountant', 'finXlWork', { op: 'add', plan: id, day: h.today(), svc: ws, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, tag + ': the old day billed again (a day work added)', r);
     ok(J(imp(id)) === J(L1), tag + ': the impacted lines stay', { before: L1, after: imp(id) });
-    r = await h.call('manager', 'td1Reshare', { op: 'dry', by: 'مدیر' }); ok(r.ok && r.change === 0, tag + ': the rebuild\'s dry run counts no change', r); }
+    r = await h.call('manager', 'td1Reshare', { op: 'dry', by: 'مدیر' }); ok(r.ok && r.change === 0, tag + ': the rebuild\'s dry run counts no change', r);
+    /* the surgery login corrects that session on the same day (its note only): it stays without the mark and its invoice keeps its lines */
+    const L2 = all(id), n2 = net(id); r = await h.call('surgery', 'surgEdit', Object.assign(body(id, name, mut, ses => { ses.note = 'اصلاح یادداشت'; }, BASE + 21 * M, P0), { n: 1 })); ok(r.ok, tag + ': corrected on the same day', r);
+    ok(surg(id).sessions[0].pl === undefined && J(all(id)) === J(L2) && net(id) === n2, tag + ': after the same-day correction the session is still unmarked and the invoice is the same', { pl: surg(id).sessions[0].pl, before: L2, after: all(id), net: [n2, net(id)] }); }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
