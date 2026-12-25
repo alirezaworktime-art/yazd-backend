@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A day of a closed period that a person billed by hand, without a link to its works, is not posted a second time: a correction of its session posts only its own difference, and the answer (once, with an event) asks to have that invoice checked. The hand invoice voided before any difference: the day is posted whole; voided later: told.
+- The consultant's general discount: when a day with less or no work lets go of a part of it, the other days of the file take it at once, a closed day with a difference of today. The cash discount left on a day without work is no longer counted as general discount.
+- A correction in a closed period no longer says that money is missing when the books, a form linked to the works included, hold exactly the works of now.
 - A surgery session recorded on a day of a closed period: the person is told that no invoice was written for it, with an event. A correction of a day the books hold nothing of (recorded after the closing, or its invoice voided before) posts the whole work and share with today's date, never only the difference; a second session missing from the day's invoice comes the same way.
 - «سایر خدمات» are billed at the amount typed in their own session: the kept amount of a removed session or of another session of the day no longer goes to them. An amount billed otherwise before comes right when that session is saved again, in a closed period too.
 - The tariff of a re-implant changed on its day while the books are closed up to that day: told, and the difference comes with the next correction of the session.
