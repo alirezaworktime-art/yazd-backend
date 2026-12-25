@@ -1,8 +1,10 @@
-// shortage-told-and-mutual-transfers.test.mjs (server): what the user was told when a cheque behind a credit transfer bounced.
+// shortage-told-and-mutual-transfers.test.mjs (server + the page's undo in node): what the user was told when a cheque behind a credit transfer bounced.
 // 1 the cheque is cashed again: the shortage is over, later payments carry the transfer (void, correction, bounce)
 // 2 the answer covers the amount it named, not every earlier transfer; also when a second cheque bounces, and after a part of the transfers is undone
 // 3 a file made whole again after a bounce: the wrong payment is voided, but neither lowered nor taken away with its invoice before the transfer is undone
+// 4 two files (and three in a ring) that gave credit to each other: their transfers go back together, after a question; a chain is still undone from its end
 // Run: WORKER=<bundle> node shortage-told-and-mutual-transfers.test.mjs
+import vm from 'node:vm';
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid } = A;
 const h = await A.start(); const M = 1e6; let bad = 0;
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
@@ -49,6 +51,25 @@ try {
     r = await del(p); ok(r.ok && await paid(a, b) === '-9 / 9', 'as a wrong entry it is voided: the file is where the user was told it is', r);
     const i = await invoice(a, T + 9 * M); r = await voidInvoice(i); ok(refused(r) && await paid(a, b) === t + ' / 9' && h.sql(`select st from fin_inv where id='${i}'`)[0].st === 'ok', 'an invoice that made it whole is not voided with its receipt', r);
     await h.must('staff', 'creditMove', { op: 'undo', grp: 'cm-toldwhole01', reason: 'برگشت آزمون', by: 'م' }); r = await voidInvoice(i); ok(r.ok && await paid(a, b) === '0 / 0', 'after the transfer is undone it is', r); }
+  // ---- 4a: two files
+  const page = (await (await fetch(h.url)).text()).replace(/\r/g, '');
+  { const a = await file('حلقه الف'), c = await file('حلقه پ'), pa = await pay(a, T), p1 = await pay(c, T + 4 * M), p2 = await pay(c, 5 * M); await move(c, a, 9 * M, 'ringmove0001'); await move(a, c, 5 * M, 'ringmove0002'); await del(pa); await del(p1);
+    const at = await paid(a, c); let r = await del(p2); ok(at === '4 / 1' && refused(r), 'the last payment carries the 4,000,000 the other file holds', { at, r });
+    r = await undo('ringmove0001'); const q = await undo('ringmove0002'), T0 = h.sql("select st from pays where grp like 'cm-ringmove000%'");
+    ok([r, q].every(x => x.ok === false && x.error.startsWith('TRRING|2|') && x.error.includes('۹٬۰۰۰٬۰۰۰') && x.error.includes('۵٬۰۰۰٬۰۰۰')) && T0.length === 4 && T0.every(x => x.st === 'ok'), 'neither transfer goes back alone: the answer names both and asks; nothing changes', { r, q });
+    // the page: the question, «no», «yes»
+    const i = page.indexOf('async function undoCreditTransfer('), end = page.indexOf('send({ ring: 1 }) : null } }', i), asks = []; let yes = false;
+    if (i < 0 || end < 0) ok(false, 'the page asks before the transfers go back together');
+    else { const ctx = vm.createContext({ uuid, getCurrentUserLabel: () => 'م', confirmDialog: async m => { asks.push(m); return yes }, api: async (act, p) => { const x = await h.call('staff', act, JSON.parse(JSON.stringify(p))); if (!x.ok) throw new Error(x.error); return x } });
+      vm.runInContext(page.slice(i, end + 'send({ ring: 1 }) : null } }'.length), ctx); const go = () => vm.runInContext("undoCreditTransfer('cm-ringmove0001', 'برگشت آزمون')", ctx);
+      const no = await go(), still = await paid(a, c); yes = true; r = await go();
+      ok(no === null && still === '4 / 1' && asks.length === 2 && !/TRRING|\|/.test(asks[0]) && r.ok && r.together === 2 && await paid(a, c) === '0 / 5', 'the page asks first; «no» changes nothing, «yes» undoes both', { no, still, asks, r, now: await paid(a, c) }); }
+    const H = h.sql("select h.pid from pay_hist h join pays p on p.id=h.pid where h.act='del' and p.grp like 'cm-ringmove000%'"); r = await del(p2); ok(H.length === 4 && r.ok && await paid(a, c) === '0 / 0', 'all four rows have their history, and the payment is voided: both files at zero', { H, r }); }
+  // ---- 4b: three files; 4c: a chain
+  { const F = [await file('سه الف'), await file('سه ب'), await file('سه پ')], P = []; for (const f of F) P.push(await pay(f, T + 6 * M)); for (const k of [0, 1, 2]) await move(F[k], F[(k + 1) % 3], 6 * M, 'ringthree00' + k); for (const p of P) await del(p); const at = await paid(...F);
+    let r = await undo('ringthree001'); ok(at === '0 / 0 / 0' && r.ok === false && r.error.startsWith('TRRING|3|'), 'three files in a ring: asked with all three', { at, r }); r = await undo('ringthree001', { ring: 1 }); ok(r.ok && r.together === 3 && await paid(...F) === '0 / 0 / 0' && h.sql("select st from pays where grp like 'cm-ringthree%' and st='ok'").length === 0, 'and they go back together', r); }
+  { const F = [await file('زنجیر الف'), await file('زنجیر ب'), await file('زنجیر پ')]; await pay(F[0], T + 9 * M); const p = await pay(F[1], T); await move(F[0], F[1], 9 * M, 'chainmove001'); await move(F[1], F[2], 9 * M, 'chainmove002'); await del(p);
+    let r = await undo('chainmove001', { ring: 1 }); ok(refused(r) && !/TRRING/.test(r.error) && await paid(...F) === t + ' / 0 / 9', 'a chain: the end first, never together', r); r = await undo('chainmove002'); const r2 = await undo('chainmove001'); ok(r.ok && r2.ok && await paid(...F) === (t + 9) + ' / 0 / 0', 'from its end both are undone one by one', { r, r2 }); }
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 h.stop();
 console.log(bad ? 'FAILED ' + bad : 'ALL OK');
