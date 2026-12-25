@@ -5,7 +5,9 @@ import { planDay, W, A } from '../../harness/browser/plan-day.mjs';
 const w = await planDay(), { h, ok } = w, T = ['UR6', 'LR6'];
 try {
   const p = await w.login('consultant'), ps = await w.login('surgery'), pm = await w.login('manager'), N = ['بیمار نشانه یک', 'بیمار نشانه دو', 'بیمار نشانه سه'], ID = [];
-  for (const nm of N) { const id = await w.sent(nm); ID.push(id); await w.openForm(p, id); await p.click('#brandTotals [data-brand="ko"]'); await w.type(p, 'p_n1', 2); await w.agree(p, id); await w.book(id, nm, w.row(id).total) }
+  for (const nm of N) { const id = await w.sent(nm); ID.push(id); await w.openForm(p, id); await p.click('#brandTotals [data-brand="ko"]'); await w.type(p, 'p_n1', 2); await w.agree(p, id);
+    /* paid: the plan in full cash, so both changes are open to reception */
+    const q = await w.pagePlan(p, id); await w.book(id, nm, w.row(id).total - Math.round(q.S * 5 / 100)) }
   const P = await w.pagePlan(p, ID[0]), D = Math.round(P.S * 5 / 100), parts = { S: P.S, P: P.P };
   const cash = id => h.must('staff', 'm50PayMode', { id, mode: 'cash', total: P.total - D, parts: { S: P.S - D, P: P.P }, by: 'منشی' }), back = id => h.must('staff', 'm50PayMode', { id, mode: 'plan', total: P.total, parts, by: 'منشی' });
   ok(D > 0 && ID.every(id => w.row(id).total === P.total), 'three files with the same plan, not all in cash', { P, D });
