@@ -32,11 +32,11 @@ function splitOpenSurgeryDifference(o, open) {
 function settledProsthesisShare(sg, dP) {
   const settled = Number(sg.settledDiff) || 0, at = String(sg.settledAt || ''); if (!settled || !at || sg.prs == null) return 0;
   if (sg.settledPrs == null && (sg.sessions || []).some(s => s && String(s.savedAt || s.at || '') > at)) return 0;
-  const since = sg.settledPrs != null ? Number(sg.prs) - Number(sg.settledPrs) : (Array.isArray(sg.fixl) ? sg.fixl : []).reduce((t, f) => t + (f && String(f.at) > at ? Number(f.p) || 0 : 0), 0);
+  const since = sg.settledPrs != null ? Number(crownsInDifference(sg)) - Number(sg.settledPrs) : (Array.isArray(sg.fixl) ? sg.fixl : []).reduce((t, f) => t + (f && String(f.at) > at ? Number(f.p) || 0 : 0), 0);
   return Math.max(Math.min(0, settled), Math.min(Math.max(0, settled), dP - since));
 }
 /* the whole difference is settled now, with the crowns that are in it */
-function settleWholeDifference(sg) { sg.settledDiff = Number(sg.diff) || 0; if (sg.prs != null) sg.settledPrs = Number(sg.prs) || 0; else delete sg.settledPrs; }
+function settleWholeDifference(sg) { sg.settledDiff = Number(sg.diff) || 0; if (sg.prs != null) sg.settledPrs = Number(crownsInDifference(sg)) || 0; else delete sg.settledPrs; }
 /* what is missing of the surgery part for its difference to count as paid (0 or less: it is paid). A plan with 70% or more agreed in cash: the agreed cash and the difference; the
    rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part; plan (only for these plans) = what of it is
    that rest of the plan, its cheque not recorded yet */

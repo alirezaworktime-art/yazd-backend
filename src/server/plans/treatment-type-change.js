@@ -77,23 +77,30 @@ function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
    stored sessions (amt.surg). Kept in sg.typeCut: a / n the cost left and the sessions, st the settlement as it was left; was / diff / prs / settled the cost, its difference, the crowns and the settlement before.
    Coming back: as it was while the cost is still the one left then; work done exactly as planned gets the plan's part; other work is priced by the page (amt.surg: n sessions,
    d what their cost grows by, prs the crowns in it). planned = the new total, and a settled difference stays settled.
+   A patient sent to surgery again (surg.finished off): the file still counts the difference of the end before, so the crowns leave and enter it too. When the cost moved since that end (a
+   session not ended yet, a correction), the end's own crowns are those kept by toSurgery (surg.endPrs), or its implants' share of all: the next end counts everything again.
    null: nothing to change (no sessions, a paper course, sessions saved without prs, a difference counted from another plan); else { sg, settle } or { error } */
 function surgeryForNewType(o, old, total, toIOnly, P, amt, heal, hp) {
   const sg = parseJsonOr(o.surg, null); if (!sg || sg.arc || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return null;
   const a = Number(sg.actual), p = Number(sg.prs), diff = Number(sg.diff) || 0, settled = Number(sg.settledDiff) || 0, n = sg.sessions.length;
+  const again = !sg.finished && !!sg.finishedAt, moved = again && Math.abs(a - (Number(sg.planned) || 0) - diff) > 1, ended = sg.finished || (again && !moved);
+  const placedIn = L => L.reduce((t, s) => t + Object.keys((s && s.imp) || {}).length, 0), placed = placedIn(sg.sessions), before = placed ? placedIn(sg.sessions.filter(s => String((s && (s.savedAt || s.at)) || '') <= String(sg.finishedAt))) / placed : 1; /* the part of the implants placed by the end before */
+  const endCost = old + diff, endCrowns = sg.endPrs != null ? Number(sg.endPrs) : Math.round(p * before);
   if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs((Number(sg.planned) || 0) - old) > 1 || (sg.finished && Math.abs(a - Number(sg.planned) - diff) > 1)) return null;
   const state = () => ({ d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: o.settle || '' }), cut = sg.typeCut, x = (amt && amt.surg) || {}, d = Math.round(Number(x.d)), sent = Number(x.n) === n && Number.isFinite(d); delete sg.typeCut;
   const work = toIOnly && settled ? settled - settledProsthesisShare(sg, calculatePartCosts(o, sg).dP) : settled; /* of what was settled, the part that is not crowns */
   const back = !toIOnly && cut && cut.a === a && cut.n === n; let actual, prs = 0, typeCut = null;
-  if (toIOnly) { if (sg.finished && !diff) actual = total;
+  if (toIOnly) { if (ended && !diff) actual = total;
     else if (!(heal > 0)) actual = Math.max(0, a - p);
-    else { const placed = sg.sessions.reduce((t, s) => t + Object.keys((s && s.imp) || {}).length, 0), least = Math.max(0, a - p); if (!sent || a + d < least || a + d > least + Math.max(heal, hp * placed)) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }
-    typeCut = { a: actual, n, was: a, diff, prs: p, settled: state() }; }
-  else if (back && !(sg.finished && !diff && !cut.diff)) { actual = cut.was; prs = cut.prs; }
-  else if (sg.finished && !diff) { actual = total; prs = P; }
+    else { const least = Math.max(0, a - p); if (!sent || a + d < least || a + d > least + Math.max(heal, hp * placed)) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }
+    typeCut = { a: actual, n, was: a, diff, prs: p, endPrs: sg.endPrs, settled: state() }; }
+  else if (back && !(ended && !diff && !cut.diff)) { actual = cut.was; prs = cut.prs; }
+  else if (ended && !diff) { actual = total; prs = P; }
   else { prs = Math.round(Number(x.prs)); if (!sent || !(prs >= 0) || !(a + d >= prs) || a + d >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }
   Object.assign(sg, { actual, prs, planned: total }); let settle = o.settle || '';
-  if (sg.finished) { sg.diff = actual - total;
+  if (ended || moved) { sg.diff = actual - total; if (!sg.finished) sg.endPrs = prs;
+    if (moved && back) { sg.diff = cut.diff; if (cut.endPrs != null) sg.endPrs = cut.endPrs; else delete sg.endPrs; }
+    else if (moved) { sg.endPrs = toIOnly ? 0 : Math.round(prs * before); sg.diff = endCost - (toIOnly ? endCrowns : 0) + Math.round((toIOnly ? actual - Math.max(0, a - p) : actual - a) * before) - total; }
     if (back && JSON.stringify(cut.st) === JSON.stringify(state())) { sg.settledDiff = cut.settled.d; if (cut.settled.p != null) sg.settledPrs = cut.settled.p; else delete sg.settledPrs; settle = sg.diff === cut.diff || sg.diff === cut.settled.d ? cut.settled.s : 'pending'; } /* nothing was settled meanwhile */
     else { const now = diff !== settled ? sg.diff - work : 0; /* a difference still open stays open with what is left of it */ settleWholeDifference(sg); if (now) { sg.settledDiff -= now; delete sg.settledPrs; }
       settle = now ? 'pending' : settle === 'pending' ? '' : settle; } }
