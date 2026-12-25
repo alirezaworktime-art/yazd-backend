@@ -7,6 +7,8 @@
 - Referral to the surgeon asks no reason when 70% or more of the surgery part is agreed in cash and received; the rest, with the cheque not recorded, is asked for at the first uncovering or impression visit. A surgery without an implant has no such visit: its rest is due when the surgery ends. Prosthesis money does not hide a missing surgery cheque.
 - After the surgery the rest of the surgery part, with the difference of the cost, can be paid in cash or by new cheques of that part. A payment that covers the part closes the difference; it is not collected a second time. More crowns than the plan belong to the prosthesis part.
 - Invoice: a zygoma, nasal or pterygoid fixture is billed by the kind really placed; a session corrected to or from such a kind is still billed once.
+- Closing a healing: at the uncovery the teeth that got a healing are chosen by hand, and the doctor's share is the row «بستن هیلینگ» of the manager's table, once per base, by the number really closed; a failed implant gives none. The patient owes nothing for it at this step. A base that got its healing on the surgery day may be marked after a confirmation. A recorded uncovery can be corrected (action `uncFix`): each tooth keeps its doctor unless told otherwise.
+- «فقط پایه» and overdenture: the patient is charged one uncovery for each cover base and the healing on loan for every base; the money of the healing comes back as credit when it is returned.
 - Rollback: after the discount conversion use `rollback-all`; older versions round these plans again.
 - Tests: the full regression runs in six parts on six GitHub machines.
 
