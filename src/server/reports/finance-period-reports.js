@@ -48,13 +48,15 @@ async function buildFinancePeriodReport(db, req, role) {
   // 3) doctors' shares — invoice lines; a line without a doctor falls back to the file's doctor × the tariff
   const S = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
   const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0, n: 0, amt: 0 };
+  /* a doctor's shares by service (by[].svc), added over every row of the list, also the rows that are not sent: the page's «به تفکیک خدمت» of one doctor */
+  const SV = {}, addServiceShare = (x, svc, qty, amt, fee) => { const k = svc || '—', id = x.name + '\n' + k; let g = SV[id]; if (!g) { g = SV[id] = { svc: k, qty: 0, amt: 0, fee: 0 }; (x.svc = x.svc || []).push(g); } g.qty += Number(qty) || 0; g.amt += Number(amt) || 0; g.fee += Number(fee) || 0; };
   for (const v of iv.results) { const L = parseJsonOr(v.lines, []) || [];
     for (const l of L) { const s = S[l.svc] || {}, q = Number(l.qty) || 0; let fee = Number(l.feeNet) || 0, who = (l.sp ? l.spn : l.pname) || '', note = ''; /* td4 #8: the share of a clinic-income line is its doctor's */
       const clin = !l.payee || !P[l.payee] || P[l.payee].kind === 'clinic';
       if (!fee && !l.fee0 && !l.ci && s.rule !== 'clinic' && clin) { /* td4 #8: a clinic-income line without a share has none (no fallback) */ const p = PN[normalizeName(v.doc || l.initName || '')]; if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
-      docs.n++; docs.amt += Number(l.amt) || 0; docs.by[k].amt = (docs.by[k].amt || 0) + (Number(l.amt) || 0);
+      docs.n++; docs.amt += Number(l.amt) || 0; docs.by[k].amt = (docs.by[k].amt || 0) + (Number(l.amt) || 0); addServiceShare(docs.by[k], l.name || s.name || l.svc, q, l.amt, fee);
       if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: v.pfile || '', svc: l.name || s.name || l.svc, qty: q, amt: Number(l.amt) || 0, doc: who, fee, note }); } }
   // 3b) paper files: the same rows as «گزارش پزشکان» (listPaperFileShareRows) — the share here is its «قابل پرداخت», so the two pages give one number
   { const A = await listPaperFileShareRows(db, from, to, await loadDoctorShareContext(db));
@@ -64,7 +66,7 @@ async function buildFinancePeriodReport(db, req, role) {
       else if (r.note === DOCTOR_NOT_FOUND_NOTE) { docs.unmatched++; note += ' — پزشک مشخص نشد'; }
       else if (r.note === DOCTOR_SHARE_MISSING_NOTE) { docs.zero++; note += ' — تعرفه‌ای برای این پزشک ثبت نشده'; }
       const fee = r.pay; docs.total += fee; const k = r.doc || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
-      docs.n++; docs.amt += Number(r.amt) || 0; docs.by[k].amt = (docs.by[k].amt || 0) + (Number(r.amt) || 0);
+      docs.n++; docs.amt += Number(r.amt) || 0; docs.by[k].amt = (docs.by[k].amt || 0) + (Number(r.amt) || 0); addServiceShare(docs.by[k], r.svc, r.qty, r.amt, fee);
       if (docs.rows.length < 4000) docs.rows.push({ day: r.day, no: '', pat: r.pat, file: r.file, svc: r.svc, qty: r.qty, amt: r.amt, doc: r.doc, fee, note }); }
     docs.arcSkip = A.skip ? Object.entries(A.skip).map(([k, n]) => ({ k, n })) : []; }
   // 4) expenses, material, profit
@@ -81,6 +83,7 @@ async function buildFinancePeriodReport(db, req, role) {
     mat.rows = N.list.filter(r => r.n || r.cost).map(({ m, n, cost, back }) => ({ day: m.day, item: (m.kind === 'other' ? (m.name || '') : [m.b, m.sys, m.d && (m.d + (m.l ? '×' + m.l : ''))].filter(Boolean).join(' ')) + (back ? ' (برگشت به انبار)' : ''), kind: m.kind, n, cost, pat: m.refName || '' }))
       .sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
     mat.lines = mat.rows.length; mat.sum = { n: mat.rows.reduce((a, r) => a + (Number(r.n) || 0), 0), cost: mat.rows.reduce((a, r) => a + (Number(r.cost) || 0), 0) }; mat.rows = mat.rows.slice(0, 3000); }
+  Object.values(docs.by).forEach(x => x.svc.sort((p, q) => q.fee - p.fee));
   const profit = rcv.total - docs.total - exp.total - mat.total;
   return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, sum: { total: debt.reduce((s, d) => s + (Number(d.total) || 0), 0), paid: debt.reduce((s, d) => s + (Number(d.paid) || 0), 0), wait: debt.reduce((s, d) => s + (Number(d.wait) || 0), 0), rest: dsum }, rows: debt.slice(0, 500) }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
 }
