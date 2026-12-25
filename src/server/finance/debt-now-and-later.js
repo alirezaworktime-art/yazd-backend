@@ -54,7 +54,7 @@ async function surgeryRestDueNow(db, o) {
 async function owedNowAndLater(db, o, b) {
   const all = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {}, sesOwed = Number(b.sesOwed) || 0;
   /* a typed second delivery is owed the day it is recorded and named for what it is, once, beside what the plan owes (paidForSecondDeliveries: what was paid for it) */
-  const redel = Math.min(all, pr.stage === 'done' ? sesOwed : Math.max(0, sesOwed - (Number(b.sesPaid) || 0))), rest = all - redel, why2 = redel > 0 ? [{ a: redel, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : [];
+  const redel = Math.min(all, Math.max(0, sesOwed - (Number(b.sesPaid) || 0))), rest = all - redel, why2 = redel > 0 ? [{ a: redel, t: DEBT_REASON_LABELS.redel, k: 'redel' }] : [];
   if (pr.stage === 'done') return { d: all, c: 0, why: (rest > 0 ? [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }] : []).concat(why2), later: [] };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
@@ -64,7 +64,7 @@ async function owedNowAndLater(db, o, b) {
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
     O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
-  if (b.treated) got = Math.min(agreed !== null ? receivedForSurgeryPart(o, bg) : receivedForSurgeryCost(o, bg, got), Math.max(0, got - (Number(b.sesPaid) || 0))); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
+  if (b.treated) got = agreed !== null ? receivedForSurgeryPart(o, bg) : receivedForSurgeryCost(o, bg, got); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
   const done = surgeryDoneCost(o, E);
   if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
