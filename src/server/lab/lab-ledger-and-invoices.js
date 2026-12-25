@@ -45,10 +45,15 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   const before = old ? await findPreviousLabOrderAccount(db, l, old, S, A) || (rows[0] || {}).acct || '' : '', was = !force ? [] : rows.filter(r => !r.fac).map(r => r.acct).concat(before);
   const issued = other.filter(r => r.fac), replaced = other.filter(r => !r.fac), gaps = [];
   for (const r of issued) (r.part ? ((allP.filter(p => p.p === r.part).pop() || {}).teeth || []) : (d.teeth || [])).forEach(k => billed.add(k));
-  const priceNew = async p => { const t = getUnbilledLabTeeth(d, p, billed); return priceLabOrder(db, l, Object.assign({}, d, t, { wtid: p.wtid || d.wtid }), acct, A); };
+  const priceNew = async p => { const t = getUnbilledLabTeeth(d, p, billed); return priceLabOrder(db, l, Object.assign({}, d, t, { wtid: p.wtid || d.wtid }), acct, A); }, isPriced = pr => pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0);
   /* a part that needs a new row: it has none, and it has teeth that are in no issued invoice */
   const fresh = []; for (const p of parts) if (!rows.some(r => !other.includes(r) && (r.part || '') === (p.p || ''))) { const t = getUnbilledLabTeeth(d, p, billed), pr = await priceNew(p); if ((billed.size && !t.teeth.length) || (t.empty && !(pr.lines[0] || {}).q)) continue; fresh.push({ p, pr }); }
+  /* owner, 2026-12-24: an account without a price for the work keeps the amount, with a warning. The same when the order was started again in another shape: the open
+     rows of the earlier shape stay (on the order's account) until the list has a price for every part of the new shape */
+  const noPrice = fresh.filter(x => !isPriced(x.pr)), money = replaced.reduce((s, r) => s + (Number(r.total) || 0), 0), held = noPrice.length > 0 && money > 0;
+  if (held) { first = replaced[0].id; warn.push(nameLabAccount(A, acct) + ' برای ' + [...new Set(noPrice.map(x => nameLabWork(d, x.p)))].join(' و ') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(money) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); }
   for (const r of replaced) {
+    if (held) { const note = String(r.note || ''), kept = note.includes(KEPT_LAB_AMOUNT_NOTE); if (r.acct !== acct || !kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? note : (note ? note + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, r.id)); continue; }
     const ln = parseJsonOr(r.lines, []) || [], amts = ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + (Number(r.mat) || 0);
     if (ln.length > 1 || Number(r.disc) || Number(r.mat) || (Number(r.sum) || 0) !== amts || await isAgreedLabPrice(db, r, ln[0], A)) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
     ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id));
@@ -61,11 +66,12 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
       if (!r.kept) ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, r.row.lines, r.row.sum, r.row.disc, r.row.vat, r.row.total, r.row.note, now, ex.id));
       else if (ex.acct !== acct || r.row.note !== String(ex.note || '')) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, r.row.note, now, ex.id));
       continue; }
-    const f = fresh.find(x => x.p === p); if (!f) continue;
+    const f = fresh.find(x => x.p === p); if (!f || held) continue;
     const pr = f.pr, sum = pr.lines.reduce((s, x) => s + x.amt, 0), vat = Math.round(sum * (Number(S.vat) || 0) / 100), id = uuid(); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
+    if (force && !isPriced(pr)) warn.push(nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ندارد؛ ردیف آن با مبلغ ۰ ساخته شد. مبلغ درست را در «دفتر معین فاکتورها» بنویسید.');
     first = first || id; ownNow += sum; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null));
   }
-  if (force && issued.length) gaps.push(await describeReshapedLabOrderGap(db, l, d, old, parts, issued, ownNow, acct, A, S, force, ops));
+  if (force && issued.length) gaps.push(await describeReshapedLabOrderGap(db, l, d, old, parts, issued, held ? null : ownNow, acct, A, S, force, ops));
   if (!old || gaps.some(g => g.changed)) warn.push(...gaps.map(g => g.text).filter(Boolean)); /* with one part changed, every part whose row differs from the work is named, so the amounts add up */
   const hand = old ? await describeManualRowsOfGap(db, l, d, gaps) : ''; if (hand) warn.push(hand);
   if (ops.length) await db.batch(ops);
@@ -151,7 +157,7 @@ const sayLabGap = (diff, net) => diff ? '؛ ' + formatPersianNumber(Math.abs(dif
 /* the order was started again in another shape (whole, in parts, or divided anew) after its row was put in an issued invoice: no row of the present shape stands
    for the invoiced one, so the work as a whole is compared: what the rows of the present shape would be if nothing were invoiced (a new shape is first priced from the
    list, then every edit follows the ledger's own rule; kept in asopen of the first invoiced row) against the invoiced rows and the open rows made for the
-   teeth that are not in an invoice (openSum) */
+   teeth that are not in an invoice (openSum; null: not known) */
 async function describeReshapedLabOrderGap(db, l, d, old, parts, issued, openSum, acct, A, S, force, ops) {
   const num = formatPersianNumber, facs = [], many = issued.length > 1, billed = issued.reduce((s, r) => s + getOwnLabAmount(r), 0), none = new Set();
   for (const id of new Set(issued.map(r => r.fac))) facs.push(await db.prepare('SELECT no, at FROM lab_fac WHERE id=?').bind(id).first() || { no: 0, at: '' });
@@ -167,7 +173,7 @@ async function describeReshapedLabOrderGap(db, l, d, old, parts, issued, openSum
   }
   ops.push(db.prepare('UPDATE lab_inv SET asopen=? WHERE id=?').bind(due === null ? null : JSON.stringify({ key, at: nowIso(), rows: asOpen }), issued[0].id));
   const wtCh = parts.some(p => Number((findLabPartBefore(old, p) || {}).wtid || old.wtid || 0) !== Number(p.wtid || d.wtid || 0)), away = issued.some(r => r.acct !== acct), acNew = String(old.acct || '') !== String(d.acct || '');
-  const teethCh = [...(old.teeth || [])].sort().join() !== [...(d.teeth || [])].sort().join(), diff = due === null || away || issued.some(r => (parseJsonOr(r.lines, []) || []).length > 1) ? null : due - billed - openSum, changed = wtCh || acNew || teethCh, res = { diff, changed, at: facs.map(f => f.at).sort()[0], text: '' };
+  const teethCh = [...(old.teeth || [])].sort().join() !== [...(d.teeth || [])].sort().join(), diff = due === null || openSum === null || away || issued.some(r => (parseJsonOr(r.lines, []) || []).length > 1) ? null : due - billed - openSum, changed = wtCh || acNew || teethCh, res = { diff, changed, at: facs.map(f => f.at).sort()[0], text: '' };
   if (!changed || (!wtCh && !away && diff === 0)) return res;
   const net = issued.some(r => Number(r.disc) || Number(r.vat)) ? ' (پیش از تخفیف و ارزش افزوده‌ی ردیف)' : '', whole = due === null ? (away ? 'طرف حساب تازه' : 'لیست قیمت') + ' برای این کار قیمت ندارد' : (due !== list ? 'با قیمت واحدی که تا الان مانده، کل کار الان ' + num(due) + net + ' می‌شود؛ ' : '') + 'با لیست قیمت' + (away ? ' طرف حساب تازه' : '') + '، کل کار الان ' + num(list) + net + ' می‌شود';
   const why = [away && acNew ? 'طرف حساب سفارش عوض شد و آنچه فاکتور شده در فاکتور طرف حساب قبلی ماند' : away ? 'طرف حساب سفارش دیگر طرف حساب این فاکتور نیست' : '', wtCh ? 'نوع کار عوض شد' : '', whole].filter(Boolean).join('؛ ');
