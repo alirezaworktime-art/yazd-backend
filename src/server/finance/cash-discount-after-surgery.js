@@ -48,6 +48,10 @@ async function cashDiscountInvoices(db, id, by, role) { let warn = '';
       await db.batch([prepareFinanceEventInsert(db, id, 'm52SurgDisc', 'تخفیف نقدی پارت جراحی با صورتحساب یکی نیست', warn, by, role), bumpQueueVersion(db)]); }
   } catch (e) { console.error('cash discount invoices', e && e.message); }
   return warn; }
+/* what was forgiven before (sg.waived) already covers that much of the cost: the discount comes off what is still owed and off money really paid, never
+   off a forgiven amount, which would make the patient a creditor for money nobody paid */
+async function discountAfterForgiven(db, o, sg, amt) { const forgiven = Math.max(0, Number(sg && sg.waived) || 0); if (!forgiven) return amt;
+  const rest = Math.max(0, Number((await loadPatientBalance(db, o)).rest) || 0); return amt - Math.min(forgiven, Math.max(0, amt - rest)); }
 async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -57,7 +61,8 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['confirmed', 'modified'].includes(o.status)) why = 'طرح این بیمار تأیید نشده است.';
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
   else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی دارد.';
-  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, amt = roundPlanAmount(pay, base * pct / 100);
+  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5; let amt = roundPlanAmount(pay, base * pct / 100);
+  if (!why && !cur && amt > 0) { amt = await discountAfterForgiven(db, o, sg, amt); if (!(amt > 0)) why = 'مانده‌ی حساب این بیمار بخشیده شده است؛ بدهی‌ای برای تخفیف نمانده است.'; }
   if (!why && !(amt > 0)) why = 'پارت جراحی این طرح مبلغی ندارد.';
   if (op === 'info') return { ok: true, on: cur ? 1 : 0, amt: cur ? Number(cur.amt) || 0 : amt, pct: cur ? Number(cur.pct) || pct : pct, S, can: why ? 0 : 1, why };
   if (op !== 'on' && op !== 'off') return { ok: false, error: 'درخواست درست نیست.' };
