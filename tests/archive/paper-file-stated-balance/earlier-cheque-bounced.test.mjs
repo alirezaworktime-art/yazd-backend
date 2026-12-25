@@ -5,7 +5,7 @@
 import { open, M } from './setup.mjs';
 const { h, ok, day, paper, bal, payAdd, cheque, end, fail } = await open();
 /* a statement as the earlier version stored it: without the day of the statement */
-const asStoredBefore = f => h.sql(`update plans set data=json_remove(data,'$.arc.sd','$.arc.sb') where id='${f.id}'`);
+const asStoredBefore = f => h.sql(`update plans set data=json_remove(data,'$.arc.sd','$.arc.sb','$.arc.sx') where id='${f.id}'`);
 try {
   // ---- before the rule's first day (the day after the first run): a bounced earlier cheque of a settled file stays out, as it always was
   const O = await paper('نمونه پیش از قاعده', 10 * M, [[5 * M, -30]], { settled: true }); asStoredBefore(O);

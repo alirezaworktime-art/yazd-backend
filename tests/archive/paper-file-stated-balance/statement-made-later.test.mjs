@@ -1,11 +1,11 @@
 // statement-made-later.test.mjs (server + the page's formula): «حساب تسویه است» or a remaining debt ticked or changed in the paper form after money moved on
 // the site speaks of the balance of that moment, as the form shows it while it is ticked: after a refund or a credit transfer of the patient's credit it
 // leaves no debt, after a payment on the site it leaves no credit. What is paid afterwards lowers the debt as for any patient. Work done on the site is
-// never settled by the statement of the paper file. A form saved again without touching the statement changes nothing. A bounced cheque that the statement
-// took as dead leaves no credit when its row is voided afterwards.
+// never settled by the statement of the paper file. A form saved again without touching the statement changes nothing. What such a statement counted is
+// counted once: a payment whose day is corrected afterwards, or a bounced cheque voided afterwards, leaves the balance as it was.
 // Run: node scripts/run-test.mjs <this file>
 import { open, M, uuid } from './setup.mjs';
-const { h, ok, paper, resave, bal, payAdd, cheque, form, same, refund, end, fail } = await open();
+const { h, ok, day, paper, resave, bal, payAdd, cheque, form, same, refund, end, fail } = await open();
 try {
   // ---- a paper creditor (13,000,000 paid on 10,000,000) whose credit was given back in cash, then «settled» is ticked
   const A = await paper('نمونه بستانکار', 10 * M, [[13 * M, -30]]); let b = await bal(A.id); ok(b.credit === 3 * M, 'paper file paid 13,000,000 on 10,000,000: creditor 3,000,000', b);
@@ -40,6 +40,13 @@ try {
   r = await resave(G, { settled: true }); b = await bal(G.id); ok(r.ok && b.rest === 3 * M, '1,000,000 paid on the site, then «settled»: 3,000,000 of the site work is still owed', b); await same(G.id, 'site work partly paid');
   const H = await paper('نمونه پرداخت بیشتر', 10 * M, [[5 * M, -30]]); site(H, 4 * M); await h.travel(1); await payAdd(H.id, 6 * M);
   r = await resave(H, { settled: true }); b = await bal(H.id); ok(r.ok && b.rest === 0 && b.credit === 0, '6,000,000 paid on the site (4,000,000 for the site work), then «settled»: balance 0', b); await same(H.id, 'site work paid in full');
+  // ---- a payment on the site that a later statement counted, then only its day corrected to before the day the file was entered: counted once
+  const K = await paper('نمونه اصلاح تاریخ', 10 * M, [[5 * M, -30]], { rem: '2000000' }); await h.travel(2); const pk = await payAdd(K.id, 2 * M);
+  r = await resave(K, { settled: true, rem: '' }); b = await bal(K.id); ok(r.ok && b.rest === 0 && b.credit === 0 && b.total === 7 * M, 'stated debt of 2,000,000 paid on the site, «settled» saved: balance 0', b);
+  r = await h.call('accountant', 'payEdit', { pid: pk.id, reason: 'تاریخ اشتباه بود', day: day(-10), pay: { kind: 'cash', part: 's', amount: 2 * M, note: '' }, by: 'حسابدار' });
+  b = await bal(K.id); ok(r.ok && b.rest === 0 && b.credit === 0 && b.listDebt === 0 && b.total === 7 * M && b.paid === 7 * M, 'the day of that payment corrected to before the file was entered: the same 2,000,000 is not counted twice, balance 0', [r, b]);
+  await same(K.id, 'day of a counted payment corrected');
+  r = await resave(K, { settled: false, rem: '0' }); b = await bal(K.id); ok(r.ok && b.rest === 0 && b.credit === 0, 'the statement changed after that (remaining debt «0»): still 0', b);
   // ---- «settled» ticked after an earlier cheque bounced, then the dead cheque is voided: no credit appears
   const Q = await paper('نمونه چک برگشتی', 10 * M, [[5 * M, -30]]); await h.travel(1); const cq = await payAdd(Q.id, 3 * M, cheque(3 * M, -10, 8)); await h.must('accountant', 'paySet', { pid: cq.id, st: 'bounce' });
   b = await bal(Q.id); ok(b.rest === 5 * M, 'no statement, an earlier cheque of 3,000,000 bounced: owes 5,000,000', b);
