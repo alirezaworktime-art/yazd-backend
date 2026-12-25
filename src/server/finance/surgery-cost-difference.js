@@ -84,6 +84,8 @@ async function recordSettlement(db, req) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
     if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
+    /* the same for a page from before the discounts were counted by plan part (no byPart) and a file recorded on that count */
+    if (fileCountsDiscountByPart(sg) && !Number(req.byPart)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     recountEvent = db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); req._cdFit = !!sg.m52d; req._cdNew = await refitSurgeryDiscount(db, o, sg, sg.finishedAt); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, null) || {}, sg); } } /* fx4: counted again by the person who settles */
   const P = (Array.isArray(req.pays) ? req.pays : []).slice(0, 24).map(cleanPay), open = await healingOffDiff(db, o.id, sg);
   for (const p of P) {
