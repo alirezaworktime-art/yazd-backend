@@ -28,15 +28,21 @@ function splitOpenSurgeryDifference(o, open) {
   return !(p > 0) ? { diff: open } : p < open ? { diff: open - p, pros: p } : { diff: open, pros: p, allPros: 1 };
 }
 /* the prosthesis share of the difference settled before (sg.settledDiff): dP (calculatePartCosts, of the whole difference) without what the crowns in the cost changed by since that settlement — by the crowns kept
-   with it (sg.settledPrs), of an earlier settlement by the corrections since (sg.fixl); 0 when a session was recorded after such a one */
+   with it (sg.settledPrs), of an earlier settlement by the corrections since (sg.fixl); 0 when a session was recorded after such a one, or when nothing was settled but a refund netted */
 function settledProsthesisShare(sg, dP) {
-  const settled = Number(sg.settledDiff) || 0, at = String(sg.settledAt || ''); if (!settled || !at || sg.prs == null) return 0;
-  if (sg.settledPrs == null && (sg.sessions || []).some(s => s && String(s.savedAt || s.at || '') > at)) return 0;
+  const settled = Number(sg.settledDiff) || 0, at = String(sg.settledAt || ''); if (!settled || sg.prs == null) return 0;
+  if (sg.settledPrs == null && (!at || (sg.sessions || []).some(s => s && String(s.savedAt || s.at || '') > at))) return 0;
   const since = sg.settledPrs != null ? Number(crownsInDifference(sg)) - Number(sg.settledPrs) : (Array.isArray(sg.fixl) ? sg.fixl : []).reduce((t, f) => t + (f && String(f.at) > at ? Number(f.p) || 0 : 0), 0);
   return Math.max(Math.min(0, settled), Math.min(Math.max(0, settled), dP - since));
 }
 /* the whole difference is settled now, with the crowns that are in it */
 function settleWholeDifference(sg) { sg.settledDiff = Number(sg.diff) || 0; if (sg.prs != null) sg.settledPrs = Number(crownsInDifference(sg)) || 0; else delete sg.settledPrs; }
+/* of the open refunds netted now (rfs before, left after it), what was prosthesis money: a crown that is in the cost again */
+async function nettedProsthesisMoney(db, o, rfs, left) {
+  const { results: pays } = await db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id).all(), { results: all } = await db.prepare('SELECT id, amount, st, at, pc FROM refunds WHERE plan=?').bind(o.id).all();
+  const prosthesisMoney = async open => { const L = all.filter(r => r.st === 'paid').concat(open.map(r => Object.assign({}, r, { st: 'paid' }))), row = Object.assign({}, o, { _money: [{ results: pays }, { results: L }] }); return splitReceivedByPart(row, await loadPatientBalance(db, row)).p; };
+  return Math.max(0, await prosthesisMoney(left) - await prosthesisMoney(rfs));
+}
 /* what is missing of the surgery part for its difference to count as paid (0 or less: it is paid). A plan with 70% or more agreed in cash: the agreed cash and the difference; the
    rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part; plan (only for these plans) = what of it is
    that rest of the plan, its cheque not recorded yet */
@@ -157,14 +163,15 @@ async function settleDone(db, req) {
 async function netOpenRefunds(db, id, by, role, dry) { /* owe: what the patient's payments do not cover when the open refunds stay his; only that is netted */
   const o = await getRow(db, String(id || '')); if (!o || o.settle !== 'pending') return { used: 0 };
   const sg = parseJsonOr(o.surg, null) || {}, open = await healingOffDiff(db, o.id, sg); if (!(open > 0)) return { used: 0, open };
-  const rfs = (await db.prepare(`SELECT id, amount, note FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(o.id).all()).results;
+  const rfs = (await db.prepare(`SELECT id, amount, note, at, pc FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(o.id).all()).results;
   const have = rfs.reduce((s, r) => s + (Number(r.amount) || 0), 0); if (!have) return { used: 0, open };
   const owe = Math.max(0, have + (await loadPatientBalance(db, o)).rest), used = Math.min(open, have, owe); if (dry || !(used > 0)) return { used, open, owe };
-  let left = used; const now = nowIso(), ops = [];
-  for (const r of rfs) { if (left <= 0) break; const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x;
+  let left = used; const now = nowIso(), ops = [], kept = [];
+  for (const r of rfs) { if (left <= 0) { kept.push(r); continue; } const a = Number(r.amount) || 0, x = Math.min(a, left); left -= x; if (a > x) kept.push(Object.assign({}, r, { amount: a - x }));
     if (x === a) ops.push(db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(' — تهاتر با هزینه‌ی اضافه‌ی جراحی', now, r.id));
     else ops.push(db.prepare(`UPDATE refunds SET amount=amount-?, note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(x, ' — ' + x + ' تومان تهاتر با هزینه‌ی اضافه‌ی جراحی', now, r.id)); }
-  sg.settledDiff = (Number(sg.settledDiff) || 0) + used; sg.fx7net = (Array.isArray(sg.fx7net) ? sg.fx7net : []).concat([{ at: now, amount: used }]);
+  const dP = calculatePartCosts(o, sg).dP, crowns = settledProsthesisShare(sg, dP) + await nettedProsthesisMoney(db, o, rfs, kept); /* of the difference settled with this netting, what is of the prosthesis */
+  sg.settledDiff = (Number(sg.settledDiff) || 0) + used; if (sg.prs != null) sg.settledPrs = Number(crownsInDifference(sg)) - dP + crowns; sg.fx7net = (Array.isArray(sg.fx7net) ? sg.fx7net : []).concat([{ at: now, amount: used }]);
   const rest = open - used, st = rest > 0 ? 'pending' : 'done'; if (st === 'done') { settleWholeDifference(sg); sg.settledAt = now; sg.settleNote = 'تهاتر با استرداد باز'; sg.settleBy = trimToLength(by, 60); }
   ops.unshift(db.prepare(`UPDATE plans SET surg=?, settle=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), st, o.id));
   ops.push(prepareFinanceEventInsert(db, o.id, 'fx7net', 'تهاتر استرداد باز با هزینه‌ی اضافه‌ی جراحی', used + ' تومان از استرداد باز کم شد' + (rest > 0 ? '؛ ' + rest + ' تومان برای دریافت مانده است.' : '؛ چیزی برای دریافت نمانده است.'), by, role), bumpQueueVersion(db));

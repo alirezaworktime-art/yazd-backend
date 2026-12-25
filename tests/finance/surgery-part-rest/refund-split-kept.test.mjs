@@ -1,5 +1,5 @@
 // refund-split-kept.test.mjs (server, and what the page's settlement sheet counts): money given back keeps what the parts of the plan cost at that time, so nothing recorded afterwards changes what
-//  that money was: another session, a settlement before it or none, the plan confirmed again, another cash discount. A plan of 30,000,000 surgery +
+//  that money was: another session, a settlement before it or none, the plan confirmed again, an open refund netted with a correction, another cash discount. A plan of 30,000,000 surgery +
 //  21,000,000 prosthesis (or three implants, 45,000,000 + 31,500,000), all paid. Money given back before this was kept is worked out from the file as before.
 // Run: WORKER=<bundle> node scripts/run-test.mjs tests/finance/surgery-part-rest/refund-split-kept.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
@@ -37,6 +37,9 @@ try {
   /* the plan confirmed again with the earlier difference in it */
   { const f = await session(await plan(), 25.5, 10.5); await settledRefund(f.id, 25.5); const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(f.id).split('رضا آزمایشی').join(f.n)); delete q.action; q.record.data.updatedAt = new Date(Date.now() + h.off() * 864e5 + 5000).toISOString(); q.next = 'surg'; q.sendId = uuid();
     await h.must('consultant', 'queueOpen', { id: f.id }); q.record.data._v = row(f.id).d.updatedAt; q.record.data.sgDiff = 'zero'; await h.must('consultant', 'confirm', q); terms(f.id, 30, 21); await is(f.id, 15, 10.5, 'refunded, then the plan confirmed again'); await session(f, 51, 21); await is(f.id, 15, 10.5, '  and after the second session'); }
+  /* a part was paid out, the other part still open is netted by the correction */
+  { const f = await session(await plan(), 25.5, 10.5); await settledRefund(f.id, 10); await refund(f.id, 15.5, 1); await correct(f, 51, 21); await is(f.id, 10, 0, '10 paid out and 15.5 netted by the correction', [10, 0, 10]);
+    const r = await h.call('staff', 'settleDone', { id: f.id, pays: [{ kind: 'cash', amount: 10 * M + 1000 }], by: 'م' }); ok(!r.ok, '  no more than it is received', r); await h.must('staff', 'settleDone', { id: f.id, pays: [{ kind: 'cash', amount: 10 * M }], by: 'م' }); await is(f.id, 0, 0, '  received', null); }
   /* 5% given after the surgery grows with the work: the refund was split with the discount of its time */
   { const f = await session(await plan(), 25.5, 10.5); await h.must('staff', 'm52SurgDisc', { id: f.id, op: 'on', by: 'م' }); const c = (await h.must('staff', 'get', { id: f.id })).bal.credit; ok(c === 26.25 * M, 'credit with the 5% discount: 26,250,000', c); await refund(f.id, c / M); await correct(f, 51, 21); await is(f.id, 14.25, 10.5, 'refunded with the discount of then, corrected'); }
   /* the plan was cut before the surgery, the difference given back, and the plan is as before again */
