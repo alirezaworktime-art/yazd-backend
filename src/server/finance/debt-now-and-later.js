@@ -4,7 +4,7 @@
 function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
 function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0; if (!pt || !(pS + pP > 0) || !pP || !T) return Number(b.rest) || 0;
-  const S = Math.round(pS * T / (pS + pP)), r = S + (Number(b.diff) || 0) - (Number(b.waived) || 0) - (Number(b.hlBack) || 0) - (Number(b.paid) || 0) - (Number(b.wait) || 0); return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
+  const S = Math.round(pS * T / (pS + pP)), r = S + prosthesisNotDone(o, S) + (Number(b.diff) || 0) - (Number(b.waived) || 0) - (Number(b.hlBack) || 0) - (Number(b.paid) || 0) - (Number(b.wait) || 0); return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
 
@@ -42,7 +42,7 @@ async function owedNowAndLater(db, o, b) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
   const o3 = isPartialCashOption(d) && !(await surgeryRestDueNow(db, o)), pct = getRequiredCashPercent(d), cap = o3 ? Math.min(S, roundPlanAmount(d.pay, S * pct / 100, 1e5)) : S, O3 = getRemainingSurgeryPartLabel(pct);
-  const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0) - (Number(bg.hlBack) || 0) /* returned healings are not owed */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
+  const dw = (Number(bg.diff) || 0) - (Number(bg.waived) || 0) - (Number(bg.hlBack) || 0) /* returned healings are not owed */ + prosthesisNotDone(o, S) /* only the surgery work of the difference */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   const done = surgeryDoneCost(o, S);
   if (!b.treated) { add(cap, 'pre', 0); if (o3) add(S - cap, 'o3', 0, O3); }
   else if (done !== null) { const Ss = S + sumPendingOtherServices(sg);

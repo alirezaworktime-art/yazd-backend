@@ -73,7 +73,11 @@ async function getStepPaymentShortfall(db, o, step, full) {
     const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
     const S = pt && pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : T;
     const need = Math.min(T, roundPlanAmount(d.pay, S * getRequiredCashPercent(d) / 100, 1e5)), got = b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, S) : null;
-    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) : need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0))) : need) - got); } } }
+    if (step !== 'dis') return Math.max(0, need - got);
+    if (done !== null) return Math.max(0, Math.min(need, done) - got);
+    /* finished: the agreed % of the surgery part, no more than the surgery work done when its prosthesis share is known, plus the work above the plan; never more than the whole debt */
+    const less = prosthesisNotDone(o, S), dw = (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0) + less, E = Math.max(0, S + dw);
+    return Math.min(Math.max(0, Number(b.rest) || 0), Math.max(0, (less > 0 ? Math.min(need, E) : need) + Math.max(0, dw) - got)); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */
     try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) { const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * getRequiredCashPercent(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
@@ -86,7 +90,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const done = step === 'dis' ? surgeryDoneCost(og, S) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
-  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived - (b.hlBack || 0))) : Math.min(S, T || S);
+  const need = step === 'dis' ? (done !== null ? done : Math.max(0, S + b.diff - b.waived - (b.hlBack || 0) + prosthesisNotDone(og, S))) : Math.min(S, T || S);
   const s = Math.max(0, need - got);
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return 0; }
@@ -101,6 +105,17 @@ function surgeryDoneCost(o, S) {
   if (!Array.isArray(sg.sessions) || !sg.sessions.length || sg.finished || sg.arc || sg.prs === undefined) return null;
   const a = Number(sg.actual), p = Number(sg.prs); if (!Number.isFinite(a) || !Number.isFinite(p)) return null;
   return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + sumPendingOtherServices(sg), a - Math.max(0, p) - Math.max(0, Number(sg.hlBack) || 0) /* healings given back in an earlier course */));
+}
+/* the same rule after the finish: the surgery cost difference (surg.diff) is of the whole plan, so with fewer implants than planned it also holds the
+   prosthesis that will not be made. That share belongs to the prosthesis part and never lowers what is owed for the surgery done: the plan's prosthesis part
+   (its total less the surgery part S) less the prosthesis share of the sessions (sg.prs); added to S + diff it gives the surgery work done (actual less prs).
+   0: nothing left out, no finished surgery, a paper course, sessions saved without prs, or a plan whose total is no longer the one the difference was
+   counted from. A plan agreed before the exact amounts: a gap of up to 1,000,000 toman is its rounding */
+function prosthesisNotDone(o, S) {
+  const sg = typeof (o && o.surg) === 'string' ? (parseJsonOr(o.surg, {}) || {}) : ((o && o.surg) || {}), T = Math.max(0, Number(o && o.total) || 0);
+  if (!sg.finished || sg.arc || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return 0;
+  const a = Number(sg.actual), p = Number(sg.prs), pl = Number(sg.planned); if (![a, p, pl].every(Number.isFinite) || Math.abs(pl - T) > 1 || Math.abs(a - pl - (Number(sg.diff) || 0)) > 1) return 0;
+  const gap = Math.round(T - Math.max(0, Number(S) || 0) - Math.max(0, p)); return gap > (isExactPlan((parseJsonOr(o.data, {}) || {}).pay) ? 1 : 1e6) ? gap : 0;
 }
 /* the payment gate before a step (findPaymentGateStep: referral to surgery, discharge, prosthesis delivery). In this order: the plan and the brand are
    chosen, reception cannot refer to the surgeon with a short payment, delivery without a lab order or with open lab orders asks first, then the
