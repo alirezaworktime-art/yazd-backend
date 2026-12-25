@@ -47,36 +47,52 @@ async function cancelRefund(db, req, role) {
   await db.batch([db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||' — لغو: '||?, upd=? WHERE id=? AND st='open'`).bind(note, nowIso(), x.id), bumpQueueVersion(db)]);
   return { ok: true, plan: x.plan, amount: Number(x.amount) || 0 };
 }
-/* money of a file that went to another file («انتقال بستانکاری», or a joint payment split again) relies on the file's received payments, as a refund does */
-const getMovedMoneyMessage = (amt, what) => 'از پول ' + what + ' ' + formatPersianNumber(amt) + ' تومان به پرونده‌ی دیگری منتقل شده است (انتقال بستانکاری یا تقسیم دوباره‌ی پرداخت مشترک)؛ اول انتقال را برگردانید. چیزی تغییر نکرد.';
-/* the money of a file that went to another file since `since` (the time a payment was received) and is still there: only a transfer made after a payment can
-   rely on it, so a wrong entry on a file that is already below zero is voided or corrected as any other. Not counted: the parts that follow the cheque
-   `row` and the re-split parts in `back`, which go with the payment */
-async function sumMoneyMovedSince(db, plan, since, row, back) {
-  const T = (await db.prepare("SELECT id, amount, fol FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND amount<0 AND at>=?").bind(plan, since || '').all()).results || [], gone = (back || []).map(t => t.id);
-  return T.filter(t => !gone.includes(t.id) && !(row && row.kind === 'chq' && t.fol && (t.fol === row.id || t.fol === row.grp))).reduce((s, t) => s - (Number(t.amount) || 0), 0);
+/* money of a file that went to another file («انتقال بستانکاری») relies on the file's received payments, as a refund does */
+const getMovedMoneyMessage = (amt, what) => 'از پول ' + what + ' ' + formatPersianNumber(amt) + ' تومان با «انتقال بستانکاری» به پرونده‌ی دیگری منتقل شده است؛ اول انتقال را برگردانید. چیزی تغییر نکرد.';
+/* the part of a joint payment split again (js-) that was cut from cash or card shares relies on those shares, never on another payment of the file: how much of
+   such parts the rows `P` of a file no longer cover (a share voided by an earlier version, which left its part behind) */
+function sumUncoveredResplitParts(P) {
+  const net = {}; for (const p of P) { const id = String(p.kind === 'tr' ? p.grp || '' : p.id), jid = p.kind === 'chq' || (p.kind === 'tr' && p.fol) ? '' : ((p.kind === 'tr' ? /^js-(.+)-\d+$/ : /^jt-(.+)-\d+[ab]$/).exec(id) || [])[1]; if (jid) net[jid] = (net[jid] || 0) + (Number(p.amount) || 0); }
+  return Object.values(net).reduce((s, x) => s + Math.max(0, -x), 0);
+}
+/* the received money of a file is about to fall by `cut` toman: how much of it is in another file by a credit transfer, i.e. how far the received money would
+   be below zero because of transfers (0 = the cut leaves the transfers covered). x.pays: the ids of the payments that are cut; x.gone: those of the rows that go
+   with them.
+   A file whose cheque bounced after a transfer is short of that money without these payments. A wrong entry made on it since then is voided or corrected as any
+   other: while the file is below zero only a transfer entered after the payment relies on it, and once later payments have covered the file again, those
+   transfers no longer count that the user knew of when the cheque bounced (the newest row of that moment, last, is kept with the cheque's history). The order
+   is that of the rows, not of their days: a day can be corrected */
+async function sumMovedMoneyBehind(db, plan, cut, x) {
+  await initPaymentHistory(db); /* the columns grp and fol, and pay_hist */
+  const P = (await db.prepare("SELECT rowid AS n, id, kind, amount, grp, fol FROM pays WHERE plan=? AND st='ok'").bind(plan).all()).results || [], sum = L => L.reduce((s, p) => s + (Number(p.amount) || 0), 0), gone = (x && x.gone) || [];
+  const got = sum(P), short = cut - got - sumUncoveredResplitParts(P.filter(p => !gone.includes(p.id))); if (!(cut > 0 && short > 0)) return 0;
+  const rows = P.filter(p => ((x && x.pays) || []).includes(p.id)).map(p => p.n), first = rows.length ? Math.min(...rows) : 0, below = -got - sumUncoveredResplitParts(P) > 0;
+  const h = await db.prepare(`SELECT p.rowid AS n FROM pay_hist h JOIN pays p ON p.id=json_extract(h.nw,'$.last') WHERE h.plan=? AND h.nw LIKE '%"last":%' ORDER BY h.at DESC LIMIT 1`).bind(plan).first(), known = h && first > h.n ? h.n : 0;
+  return Math.min(cut, short, -sum(P.filter(p => p.kind === 'tr' && Number(p.amount) < 0 && !/^js-/.test(String(p.grp || '')) && (p.n > first || (!below && p.n > known)))));
 }
 /* deleting / bouncing a received payment that a refund or money moved to another file relies on.
-   Moved money (moved): how far the received money would drop below zero, at most what was moved out since this payment was received (sumMoneyMovedSince).
-   The re-split parts cut from this share of a joint payment go back with it (back, see listResplitPartsToReturn); beyond that a payment is not voided
-   before the transfer is undone, and a cheque that bounces or waits again (an event at the bank) is asked first: the file owes the moved amount until the
-   transfer is undone.
+   Moved money (moved, sumMovedMoneyBehind): such a payment is not voided before the credit transfer is undone, and a cheque that bounces or waits again (an
+   event at the bank) is asked first: the file owes the moved amount until the transfer is undone.
+   The parts of a joint payment split again that were cut from this share go back with it (back, see listResplitPartsToReturn); a share whose parts cannot
+   go back is not voided. kept: what is recorded again right after a void (the rest of a lowered deposit, correctDeposit), so only the difference is cut.
    A refund: the page asks first (rfAck), then the open refund is cancelled by the missing amount; a payment whose money was already paid back cannot be
    deleted → { stop: the answer, moved: money in another file is the reason } or { cut: the amount to cancel, back: the re-split parts to take back } */
-async function checkRefundsBackedByPayment(db, req, row, st) {
+async function checkRefundsBackedByPayment(db, req, row, st, kept) {
   if (!(row && row.st === 'ok' && st && st !== 'ok')) return { cut: 0 };
+  await initPaymentHistory(db); /* the columns grp and fol */
   const ok = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(row.plan).first()).s) || 0;
-  const P = await listResplitPartsToReturn(db, row), back = P.rows, after = ok - (Number(row.amount) || 0) - await followSum(db, row) + P.amt;
-  const moved = after < 0 ? Math.min(-after, await sumMoneyMovedSince(db, row.plan, row.at, row, back)) : 0;
-  if (moved && st === 'del') return { moved, stop: { ok: false, error: P.held ? formatPersianNumber(moved) + ' تومان از پول این پرداخت با تقسیم دوباره‌ی پرداخت مشترک به پرونده‌ی «' + P.held + '» رفته است و آن پرونده دیگر این پول را ندارد (استرداد یا انتقال آن پرونده به آن تکیه دارد)؛ اول آن را بررسی کنید. چیزی تغییر نکرد.' : getMovedMoneyMessage(moved, 'این پرداخت') } };
+  const P = await listResplitPartsToReturn(db, row), back = P.rows, F = await listFollowingTransfers(db, row), less = (Number(row.amount) || 0) + F.reduce((s, t) => s + (Number(t.amount) || 0), 0) - P.amt - (Number(kept) || 0), after = ok - less;
+  if (P.held) return { moved: P.short, stop: { ok: false, error: formatPersianNumber(P.short) + ' تومان از پول این پرداخت با تقسیم دوباره‌ی پرداخت مشترک به پرونده‌ی «' + P.held + '» رفته است و آن پرونده دیگر این پول را ندارد (استرداد یا انتقال آن پرونده به آن تکیه دارد)؛ اول آن را بررسی کنید. چیزی تغییر نکرد.' } };
+  const moved = after < 0 ? await sumMovedMoneyBehind(db, row.plan, less, { pays: [row.id], gone: [row.id].concat(F.map(t => t.id), back.flatMap(t => [t.id, getTransferPairId(t.id)])) }) : 0;
+  if (moved && st === 'del') return { moved, stop: { ok: false, error: getMovedMoneyMessage(moved, 'این پرداخت') } };
   const R = (await db.prepare(`SELECT st, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid') GROUP BY st`).bind(row.plan).all()).results, rp = Number((R.find(r => r.st === 'paid') || {}).s) || 0, ro = Number((R.find(r => r.st === 'open') || {}).s) || 0, rf = rp + ro;
   if (!(rf > 0 && rf > after) && !moved) return { cut: 0, back };
   const got = Math.max(0, after);
   if (st === 'del' && rf > 0 && rp > after) return { stop: { ok: false, error: 'از پول این پرداخت ' + Math.min(rp, Number(row.amount) || 0) + ' تومان به بیمار پس داده شده است؛ حذف آن ممکن نیست. اگر اشتباه ثبت شده، با حسابدار هماهنگ کنید.' } };
   const cut = Math.min(ro, rf - after);
   if (!req.rfAck) return { moved, stop: { ok: false, rfAck: 1, error: 'FX7RF|' + (rf > 0 ? rf - after : moved) + '|' + (rf > 0 ? 'این پرداخت پشتوانه‌ی استرداد ثبت‌شده‌ی این بیمار است.' + (cut ? ' با ادامه، ' + cut + ' تومان از استرداد باز لغو می‌شود.' : '') + (rp > got ? ' چون ' + (rp - got) + ' تومان قبلاً به بیمار پس داده شده، بیمار به همین اندازه بدهکار می‌شود.' : '') : '')
-    + (moved ? (rf > 0 ? ' ' : '') + 'از پول این پرداخت ' + formatPersianNumber(moved) + ' تومان به پرونده‌ی دیگری منتقل شده است (انتقال بستانکاری یا تقسیم دوباره‌ی پرداخت مشترک). با ادامه، این پرونده به همین اندازه بدهکار می‌شود تا آن انتقال برگردانده شود.' : '') } };
-  return { cut, back };
+    + (moved ? (rf > 0 ? ' ' : '') + 'از پول این پرداخت ' + formatPersianNumber(moved) + ' تومان با «انتقال بستانکاری» به پرونده‌ی دیگری منتقل شده است. با ادامه، این پرونده به همین اندازه بدهکار می‌شود تا آن انتقال برگردانده شود.' : '') } };
+  return { cut, back, moved };
 }
 /* the newest open refunds first, until the amount is cancelled */
 async function cancelOpenRefunds(db, req, role, row, st, cut) {
@@ -89,11 +105,10 @@ async function cancelOpenRefunds(db, req, role, row, st, cut) {
 }
 
 /* would the refunds of this file (open and paid, rf) no longer be covered by its received money without `cut` toman of it? moved = how much of the cut is
-   in another file (a credit transfer or a joint payment split again): how far the received money would be below zero, at most the cut; with `since`
-   (the time the payment that is cut was received, '' = any time) at most the money moved out since then (sumMoneyMovedSince) */
-async function refundCover(db, plan, cut, since) {
+   in another file: how far the received money would be below zero, at most the cut; with `pays` (the ids of the payments that are cut, see
+   sumMovedMoneyBehind) what the credit transfers of the file need of it */
+async function refundCover(db, plan, cut, pays) {
   const okS = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'`).bind(plan).first()).s) || 0;
   const rf = Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st IN ('open','paid')`).bind(plan).first()).s) || 0;
-  const under = Math.max(0, Math.min(cut, cut - okS));
-  return { rf, short: rf > okS - cut, moved: under && since !== undefined ? Math.min(under, await sumMoneyMovedSince(db, plan, since)) : under };
+  return { rf, short: rf > okS - cut, moved: pays ? await sumMovedMoneyBehind(db, plan, cut, { pays }) : Math.max(0, Math.min(cut, cut - okS)) };
 }

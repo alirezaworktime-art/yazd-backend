@@ -56,9 +56,9 @@ async function voidInvoice(db, req) {
 async function voidInvoiceWithPayments(db, req) {
   const o = await db.prepare('SELECT id, st FROM fin_inv WHERE id=?').bind(String(req.iid || '')).first(), pre = o ? 'iv-' + o.id.slice(0, 36) + '-' : '';
   /* a receipt that backs a refund of the file is not deleted (the same rule as correctPayment) */
-  if (o && o.st !== 'void') for (const z of (await db.prepare(`SELECT plan, SUM(amount) s FROM pays WHERE substr(id, 1, ?) = ? AND st='ok' GROUP BY plan`).bind(pre.length, pre).all()).results) {
-    const { rf, short } = await refundCover(db, z.plan, Number(z.s) || 0);
-    if (short) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: (rf ? 'استرداد ثبت‌شده‌ی این بیمار (' + formatPersianNumber(rf) + ' تومان) به دریافتِ همین صورتحساب تکیه دارد؛ با ابطال، دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید.' : 'بستانکاری این بیمار به پرونده‌ی دیگری منتقل شده و به دریافتِ همین صورتحساب تکیه دارد؛ اول انتقال را برگردانید.') + ' چیزی تغییر نکرد.' }; } }
+  if (o && o.st !== 'void') for (const z of (await db.prepare(`SELECT plan, SUM(amount) s, GROUP_CONCAT(id) ids FROM pays WHERE substr(id, 1, ?) = ? AND st='ok' GROUP BY plan`).bind(pre.length, pre).all()).results) {
+    const { rf, short, moved } = await refundCover(db, z.plan, Number(z.s) || 0, String(z.ids || '').split(',')), back = rf > 0 && short;
+    if (back || moved) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: (back ? 'استرداد ثبت‌شده‌ی این بیمار (' + formatPersianNumber(rf) + ' تومان) به دریافتِ همین صورتحساب تکیه دارد؛ با ابطال، دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید.' : 'بستانکاری این بیمار به پرونده‌ی دیگری منتقل شده و به دریافتِ همین صورتحساب تکیه دارد؛ اول انتقال را برگردانید.') + ' چیزی تغییر نکرد.' }; } }
   const r = await voidInvoice(db, req); if (!r || !r.ok || !o) { OUTSIDE_PLAN_TOTALS = null; return r; }
   const cash = (await db.prepare(`SELECT id, amount, at FROM pays WHERE substr(id, 1, ?) = ? AND kind='cash' AND st<>'del'`).bind(pre.length, pre).all()).results || [];
   const now = nowIso(), u = (await db.batch([...cash.flatMap(p => closedCashOps(db, { [tehranDay(p.at)]: -(Number(p.amount) || 0) }, "EXISTS (SELECT 1 FROM pays WHERE id=? AND st<>'del')", p.id)),
