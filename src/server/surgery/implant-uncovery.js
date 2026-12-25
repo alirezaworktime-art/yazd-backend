@@ -23,10 +23,12 @@ function uncoveryUnits(S, onlyTeeth) { let q = 0; if (!S || typeof S !== 'object
 function sessionUncoveryUnits(ses, S, onlyTeeth) { const a = coverBaseUnits(ses, S, onlyTeeth); if (!ses || ses.ucn == null || ses.ucn === '') return a;
   return Math.max(0, parseHealingCount(ses.ucn) - (onlyTeeth ? coverBaseUnits(ses, S) - a : 0)); }
 /* ses.drp: the bases of the teeth dropRepeatedWorks took off (a session with the counts of 2026-12-23 only; an earlier one keeps its recorded invoice): one without a
-   cover had no uncovery, so nothing comes off for it */
+   cover had no uncovery, so nothing comes off for it.
+   ses.ucf (owner, 2026-12-25; sent by the page that prices so, kept by every correction): a cover base whose implant failed in the same session and was not placed
+   again takes no uncovery either; a session recorded without it keeps its count */
 function coverBaseUnits(ses, S, onlyTeeth) { const q = uncoveryUnits(S, onlyTeeth); if (!ses || !Number(ses.ucv) || !S || typeof S !== 'object') return q;
   const im = Object.assign({}, ses.drp, ses.imp && typeof ses.imp === 'object' ? ses.imp : {}), on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [];
-  let free = 0; ['imp', 'aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).filter(k => /^[UL][RL]\d$/.test(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))).forEach(k => { const m = im[k]; if (m && m.ht && m.ht !== 'cover') free++; }); });
+  let free = 0; ['imp', 'aox', 'ovd'].forEach(id => { const x = S[id]; if (x && typeof x === 'object') on(x.sel).filter(k => /^[UL][RL]\d$/.test(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))).forEach(k => { const m = im[k]; if (m && ((m.ht && m.ht !== 'cover') || (Number(ses.ucf) && m.rs === 'fail' && !Number(m.rep)))) free++; }); });
   return Math.max(0, q - free); }
 /* when the uncovering is due: the surgeon's own choice (ses.unc, 2..7 months) wins */
 function cov_ready(ses, brand) { const m = Number(ses && ses.unc); if (m >= 2 && m <= 7) return addMonths(Math.round(m)); const ko = Object.keys(ses.imp || {}).some(k => (ses.imp[k] || {}).g === 'ko' || (!(ses.imp[k] || {}).g && brand === 'ko')); return addMonths(ko ? 4 : 3); }
