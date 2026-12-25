@@ -3,6 +3,8 @@
 // Now the first row whose price is known counts, in every column, in the form's count line and in the PDF; the form refuses a second row for a tooth that has one.
 // That is the rule of plans not finally approved yet (mark imp.ip.spone, put on like imp.ip.m43). A plan approved before it, stored without the mark, is counted
 // as it was approved in every later step: its total, the proposed payments, the PDF, the consultant's form and reception's «نقدی کامل».
+// A confirmation an older page left in this device's send queue (the two rows counted twice) is refused by the server; the page takes it out of the queue,
+// keeps it aside and, put back on the file, counts it by the present rule.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -104,6 +106,19 @@ try {
   ok(en(ask).includes(G0.toLocaleString('en-US')) && en(ask).includes((G0 - cut).toLocaleString('en-US')), 'reception «نقدی کامل»: the question names the agreed total and 5% off its surgery part', en(ask).slice(0, 200));
   ok(r.total === G0 - cut && r.d.parts.S === S0 - cut && r.d.parts.P === t0.pros && !!r.d.pay.m50o && !/سرور/.test(pm), 'and the server accepts it: the total less 5% of the agreed surgery part', { t: r.total, parts: r.d.parts, pm });
 
+  // ---- a confirmation left in the send queue by an older page: it priced both rows and does not say that it counts one price per tooth
+  const kept = await mk('بیمار صف قدیمی');
+  const OLD = await p.evaluate(async id => { const r = await fetchRecord(id); r.brand = 'ko'; r.s.imp.sp = [{ k: 'UR6', b: 'زایگوما', d: '', l: '' }, { k: 'UR6', b: 'روت', d: '', l: '' }]; r.s.imp.ip.spz = '35,000,000'; delete r.s.imp.ip.spone; r.status = 'confirmed';
+    const total = planTotal(r), d = JSON.parse(JSON.stringify(toDoc(r))); d.updatedAt = new Date().toISOString();
+    enqueueSendJob({ kind: 'confirm', id, name: r.h.name, payload: { record: { id, data: d, name: r.h.name, nid: r.h.nid || '', status: 'confirmed', total, healUnits: 1, exact: 1 } } }); return total }, kept);
+  ok(OLD === G0, 'that page counted zygoma + Root for the one tooth', { OLD, G0 });
+  const said = await until(() => p.evaluate(id => !pendingSendJobs.some(x => x.id === id) && getStashedPlanDraft(id) ? (document.getElementById('toast').textContent || ' ') : '', kept), 'kept aside');
+  ok(row(kept).status !== 'confirmed' && /دو مورد خاص روی یک دندان دو بار حساب شده بود/.test(said), 'the server refuses it; the page takes it out of the queue, keeps it aside and says why', said);
+  await p.evaluate(async id => { openForm(await fetchRecord(id)) }, kept); await W(900); await p.click('#fx6Stale [data-fx6st="use"]'); await W(700);
+  const back = await p.evaluate(() => { const T = calcPlanTotals(getPlanView(planForm, 1)); return { mark: planForm.s.imp.ip.spone || '', st: planForm.status, rows: planForm.s.imp.sp.length, ko: T.surg.ko, total: planTotal(planForm) } });
+  ok(back.mark === '1' && back.rows === 2 && back.st !== 'confirmed' && back.ko === Z + unc && back.total === Z + unc + t0.pros, 'put back on the file it is counted by the present rule: the first row of the tooth, once', { back, OLD });
+  await p.click('#confirmBtn'); await W(500); await p.click('#outSheet [data-out="book"]'); await W(600); try { await p.click('#sgnSkip', { timeout: 3000 }) } catch (e) { } await until(() => row(kept).status === 'confirmed', 'confirm of the kept copy');
+  r = row(kept); ok(r.total === Z + unc + t0.pros && r.d.parts.S === Z + unc && r.d.s.imp.ip.spone === '1', 'and confirmed from this page: surgery part 35,000,000 + uncovering, with the mark', { t: r.total, parts: r.d.parts, ip: r.d.s.imp.ip });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

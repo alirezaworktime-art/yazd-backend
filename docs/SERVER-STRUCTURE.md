@@ -8,12 +8,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `appointments/` | 9 | 66.8 KB |
 | `archive/` | 15 | 115.9 KB |
 | `auth/` | 6 | 34.2 KB |
-| `core/` | 17 | 114.5 KB |
+| `core/` | 17 | 114.7 KB |
 | `finance/` | 66 | 612.3 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
-| `plans/` | 23 | 161.8 KB |
+| `plans/` | 23 | 164.4 KB |
 | `prosthesis/` | 14 | 122.3 KB |
 | `reports/` | 15 | 137.8 KB |
 | `surgery/` | 18 | 152.9 KB |
@@ -78,7 +78,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 96 | `backup-import.js` | 13.4 KB | loading a JSON backup into the database, and the row counts of a copy |
 | 135 | `backup-tables-and-files.js` | 2.1 KB | the accounting tables in the backup, and the patient files sent in parts |
 | 136 | `request-handling.js` | 2.4 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
-| 138 | `request-dispatch.js` | 21.6 KB | the login, the access of each role, the payment gate and then the action itself |
+| 138 | `request-dispatch.js` | 21.8 KB | the login, the access of each role, the payment gate and then the action itself |
 | 149 | `request-follow-ups.js` | 4.2 KB | before and after every request: the state it starts from, and the follow-ups of an action that succeeded |
 | 151 | `indexes-and-list-cache.js` | 3.6 KB | indexes for the JSON filters, and the cache of the archive list |
 | 154 | `retired-tables.js` | 3.5 KB | tables of two retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» and «تعامل لابراتوار و پزشک». |
@@ -229,7 +229,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 92 | `reception-entries.js` | 12.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 93 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 94 | `confirm-plan.js` | 12.0 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
-| 116 | `older-page-plan-entries.js` | 1.8 KB | a plan sent by an older page with an entry the present page reads another way: a percent with a decimal part i |
+| 116 | `older-page-plan-entries.js` | 4.5 KB | a plan sent by an older page with an entry the present page reads another way is refused: a percent with a dec |
 | 159 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
 | 169 | `brand-chosen-later.js` | 20.8 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 174 | `plan-chosen-at-reception.js` | 6.3 KB | reception records which of the consultant's plans the patient chose |
