@@ -2,7 +2,8 @@
 /* ---------- owner, 2026-12-25: «exact for all»: a plan agreed while the cash discount was still rounded to the million (no pay.exact) and without a surgery session gets
    its percent to the toman. The total, the surgery part, the accepted amount (ctot) and a typed cash amount move together in one batch with a line in the history (old and new
    total); payments, cheques and the prosthesis part are not touched. A plan with a session, a cash discount already in an invoice, a closed file or an open edit is left
-   as it is (an open edit: exact at the next save, exactAmountsGuard). An earlier plan without a cash discount only takes the mark (pay.discExact), so one given later is exact.
+   as it is (a closed file: exact when it is opened again, makeReopenedDiscountExact; an open edit: at the next save, exactAmountsGuard).
+   An earlier plan without a cash discount only takes the mark (pay.discExact), so one given later is exact.
    The version of a changed plan moves, so a form opened before cannot write the earlier amount back.
    The amount before the discount is not stored; two of them can give the same rounded total. Such a plan (and one whose other plans can still be chosen, data.q7t) waits
    (kv 'discAsk:<id>'): the page of reception or the consultant prices it (answerPlansBeforeDiscount) and the server takes the amount only when the earlier rounding of it
@@ -54,6 +55,9 @@ async function makeEarlierCashDiscountsExact(db) { const J = EXACT_DISCOUNT_JOB;
     for (const p of L) { try { n[await makeCashDiscountExact(db, p.id, hd)]++; } catch (e) { n.failed++; console.error('exact cash discount', p.id, e && e.message); } }
     await kvSet(db, 'discExact', JSON.stringify(Object.assign({ at: nowIso(), st: n.failed ? 'start' : 'done' }, n))).run(); if (L.length) console.log('exact cash discount', JSON.stringify(n)); J.done = !n.failed;
   } catch (e) { console.error('exact cash discount', e && e.message); } finally { J.busy = null; } })(); return J.busy; }
+/* a closed file was opened again: its plan was left out by the job. An error leaves it to the page of reception or the consultant (discAsk) */
+async function makeReopenedDiscountExact(db, id) { try { await initFinance(db); await initInvoiceLinkColumns(db); await makeCashDiscountExact(db, id, await getHealingTariff(db, null)); }
+  catch (e) { console.error('exact cash discount', id, e && e.message); try { await kvSet(db, DISCOUNT_ASK_KEY + id, '1').run(); } catch (x) { } } }
 /* the plans that wait for a page's price (reception, consultant), a few at a time */
 const listPlansAskedBeforeDiscount = async db => (await db.prepare('SELECT k FROM kv WHERE k>=? AND k<? ORDER BY k LIMIT 5').bind(DISCOUNT_ASK_KEY, 'discAsk;').all()).results.map(x => String(x.k).slice(DISCOUNT_ASK_KEY.length));
 /* req: { id, v: the version the page priced, S, P: the parts before the cash discount, q7t: the amounts of the plans to choose from, exact } */

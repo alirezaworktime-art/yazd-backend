@@ -14,7 +14,8 @@ const hasSiteSurgerySession = (d, sg) => ((sg && sg.sessions) || []).some(x => x
 /* an agreed plan that rounds until now: is its cash discount exact from the next save on? No surgery session yet, or no discount to keep as it was recorded */
 function cashDiscountTurnsExact(status, d, sg, total) { if (!isPlanAgreed(status, d) || isExactCashDiscount(d.pay)) return false;
   return !hasSiteSurgerySession(d, sg) || !((sg && sg.m52d) || isCashDiscountActive(d, total)); }
-/* what a page says it can count (exact in its requests): 1 = plans to the toman, 2 = also the exact cash discount of an earlier plan */
+/* how the page counted (exact in its requests): 1 = plans to the toman, 2 = also the exact cash discount of an earlier plan. An amount of a surgery session comes with 1
+   when the file still had the rounded discount as the page read it, so it is not taken once the file is exact */
 const pageCountsExact = (pay, req) => (Number(req && req.exact) || 0) >= (isExactPlan(pay) ? 1 : isExactCashDiscount(pay) ? 2 : 0);
 /* a plan the patient agreed to here. A paper file is stored as confirmed too, but until a plan is confirmed for it here (fx4c, with the accepted amount ctot) it has
    none, or only a draft */

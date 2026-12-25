@@ -111,6 +111,7 @@ async function reopenClosedFile(db, id, who, role, why, mode) {
   const det = [back.t ? back.t + ' کار باز شد' : '', back.a ? back.a + ' نوبت دوباره ثبت شد' : '', back.k ? back.k + ' کار نوبت‌دهی برای نوبت گذشته' : '', legacy && mode !== 'mark' ? 'نوبت‌های لغوشده‌ی بستن قدیمی خودکار برنمی‌گردند' : ''].filter(Boolean).join(' · ');
   await db.batch([db.prepare('DELETE FROM kv WHERE k=?').bind('m54c:' + id), kvSet(db, 'm54closed', JSON.stringify((await loadClosedFileIds(db)).filter(x => x !== id))),
     prepareFileEventInsert(db, id, who, role || 'system', 'm54Close', why ? 'پرونده خودکار دوباره باز شد: ' + why : 'پرونده دوباره باز شد', det), bumpQueueVersion(db)]);
+  await makeReopenedDiscountExact(db, id);
   return back;
 }
 /* audit2 #26: once per request (before the history line): new work recorded for a closed file opens it again. out.m54re = the plan, for the page.
