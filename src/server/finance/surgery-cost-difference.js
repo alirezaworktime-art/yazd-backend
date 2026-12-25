@@ -28,23 +28,35 @@ function splitOpenSurgeryDifference(o, open) {
   return !(p > 0) ? { diff: open } : p < open ? { diff: open - p, pros: p } : { diff: open, pros: p, allPros: 1 };
 }
 /* what is missing of the surgery part for its difference to count as paid (0 or less: it is paid). A plan with 70% or more agreed in cash: the agreed cash and the difference; the
-   rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part */
+   rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part; plan (only for these plans) = what of it is
+   that rest of the plan, its cheque not recorded yet */
 function surgeryDifferenceMissing(o, b) {
-  const C = calculatePartCosts(o, b), got = splitReceivedByPart(o, b).s, agreed = getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, C.S0, Math.max(0, Number(o.total) || 0), Object.assign({}, b, { waitB: b.waitBS }));
-  return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all: C.S - got };
+  const C = calculatePartCosts(o, b), got = receivedForSurgeryPart(o, b), agreed = getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, C.S0, Math.max(0, Number(o.total) || 0), b);
+  const all = C.S - got;
+  return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
 /* the most that is still to be received for an open difference. Money above the whole surgery part (the file paid before the surgery) is of the prosthesis: then the rest of the file */
 function surgeryDifferenceToCollect(o, b) { const m = surgeryDifferenceMissing(o, b), rest = Math.max(0, Number(b.rest) || 0); return m.own > 0 ? Math.min(rest, m.own) : m.all > 0 ? 0 : rest; }
-/* the surgery part, with its difference, was paid as a payment of the file (the sheet «تعیین تکلیف مالی»): the difference is settled, nobody collects it a second time */
+/* the surgery part, with its difference, was paid as a payment of the file (the sheet «تعیین تکلیف مالی»): the difference is settled, nobody collects it a second time. The cheques of a sheet arrive one by one: when the
+   whole of that day turns out to be the plan's own rest (calculateAgreedCashAfterSurgery), the difference its first cheques closed is open again */
 async function settlePaidSurgeryDifference(db, id, by, role) {
-  const o = await getRow(db, id); if (!o || o.settle !== 'pending') return false;
-  const sg = parseJsonOr(o.surg, null) || {}; if (!sg.finished || !(await healingOffDiff(db, o.id, sg) > 0)) return false;
+  const o = await getRow(db, id); if (!o) return false;
+  const sg = parseJsonOr(o.surg, null) || {}, early = sg.settlePaid; if (o.settle === 'done' && sg.finished && early && early.n === sg.settleN && early.day === tehranDay()) return reopenEarlySettlement(db, o, sg, by, role);
+  if (o.settle !== 'pending' || !sg.finished || !(await healingOffDiff(db, o.id, sg) > 0)) return false;
   const b = await loadPatientBalance(db, o); if (b.rfOpen > 0) return false; /* money to be given back is netted by the settlement (netOpenRefunds) */
   if (surgeryDifferenceMissing(o, b).own > 0) return false;
-  sg.settledAt = nowIso(); sg.settledDiff = Number(sg.diff) || 0; sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1;
+  const was = Number(sg.settledDiff) || 0; sg.settledAt = nowIso(); sg.settledDiff = Number(sg.diff) || 0; sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, day: tehranDay() };
   await db.batch([db.prepare("UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
     prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی تسویه شد', 'با دریافت پارت جراحی در «تعیین تکلیف مالی»', by, role), bumpQueueVersion(db)]);
   return true;
+}
+
+async function reopenEarlySettlement(db, o, sg, by, role) {
+  const was = Number(sg.settlePaid.was) || 0; if (!((Number(sg.diff) || 0) > was) || !(surgeryDifferenceMissing(o, await loadPatientBalance(db, o)).own > 0)) return false;
+  sg.settledDiff = was; ['settledAt', 'settleNote', 'settleBy', 'settlePaid'].forEach(k => { delete sg[k]; });
+  await db.batch([db.prepare("UPDATE plans SET settle='pending', surg=? WHERE id=? AND settle='done' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
+    prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی هنوز باز است', 'چک‌های امروز بابت بقیه‌ی پارت جراحی طرح است', by, role), bumpQueueVersion(db)]);
+  return false;
 }
 
 /* records the settlement of the surgery difference: payments, waived part, refund, «collect» task for the rest */
