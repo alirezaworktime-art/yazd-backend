@@ -85,11 +85,12 @@ try {
     let u = await h.call('staff', 'taskDone', { id: tu.id, undo: 1 });
     ok(u.ok === false && stage(id) === 'impr' && JSON.parse(plan(id).pros).hold && open(id, 'impr').some(t => t.id === ti.id), 'review: undo refused after a later prosthesis change; that change is kept', [u, JSON.parse(plan(id).pros).hold, open(id)]);
     h.sql(`update plans set pros=json_remove(pros,'$.hold') where id='${id}'`);
-    // the uncover visit is marked «نیامد» in the calendar (the task reopens); then the task is closed another way and that close is undone
+    // the uncover visit is marked «نیامد» in the calendar: what it recorded goes back (owner, 2026-12-25: no share for a visit that was not), the task reopens; then the task is closed another way and that close is undone
     await h.must('staff', 'apptSet', { aid: au.id, st: 'noshow', by: 'منشی' });
+    const s1 = stage(id); ok(s1 !== 'impr' && !open(id, 'impr').length && open(id, 'uncover').length === 1 && !h.sql(`select tooth from unc_rec where plan='${id}'`).length, 'review: a done visit marked «نیامد»: its healings, the impression work and the stage go back, one uncover work waits', [s1, open(id)]);
     if (open(id, 'uncover').some(t => t.id === tu.id)) await h.must('staff', 'taskDone', { id: tu.id, how: 'no', why: 'فعلا نمی‌آید', by: 'منشی' });
     u = await h.call('staff', 'taskDone', { id: tu.id, undo: 1 });
-    ok(u.ok && stage(id) === 'impr' && open(id, 'impr').some(t => t.id === ti.id) && h.appts(id).some(a => a.task === ti.id) && ap(au.id).st === 'noshow', 'review: undo of a later close does not apply the record of the earlier «بیمار آمد»', [u, stage(id), open(id), ap(au.id)]);
+    ok(u.ok && stage(id) === s1 && !open(id, 'impr').length && open(id, 'uncover').length === 1 && ap(au.id).st === 'noshow', 'review: undo of a later close does not apply the record of the earlier «بیمار آمد»', [u, stage(id), open(id), ap(au.id)]);
     ok(!h.sql(`select k from kv where k='m18u:${tu.id}'`).length, 'review: the stale undo record is gone');
   }
   /* ================= #28 ================= */

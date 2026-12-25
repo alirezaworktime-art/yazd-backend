@@ -12,6 +12,11 @@ function buildWorkLabel(l, pe) { const t = /\| دندان (\S+)/.exec(String(l &
   return (t ? 'دندان ' + t[1] + ' · ' : '') + String(l && l.name || '') + (/^w:/.test(String(l && l.wk || '')) ? ' · کار امروز' : '') + (p && p.kind !== 'clinic' ? ' · ' + p.name : '') + (q > 1 ? ' × ' + q : ''); }
 /* audit2 money W7: on a day >= m1from a line looked up by a fixed service name carries wkc — that name, normalised (the kind of work); the «s:» part of
    its id is that code, never the fin_svc row, so deactivating, renaming or replacing a service row never renames a recorded work */
+/* a zygoma / nasal / pterygoid fixture has its own tariff on the service of its brand: its work code (wkc) ends with «|kz» / «|kn» / «|kt», on the line, its recorded unit and
+   its kept record. The work itself stays the tooth of its session, so a person's form that holds the tooth still holds it when another kind is recorded by a correction; a unit
+   recorded for another kind (sameFixtureKind false) is not the price of this one, as when the brand's service changed */
+const FIXTURE_KIND_MARK = '|k', getFixtureKind = c => (/\|k([znt])$/.exec(String(c || '')) || [])[1] || '', stripFixtureKind = c => String(c || '').replace(/\|k[znt]$/, '');
+const sameFixtureKind = (u, w) => !u || !w || !w.wkc || getFixtureKind(u.wkc) === getFixtureKind(w.wkc);
 const getWorkServiceCode = l => l && l.wkc ? 'c' + hashText(l.wkc) : String(l && l.svc || '');
 function tagLinesWithWorkIds(lines, pe) { const L = lines || [], m = {}, nl = {}, ml = {};
   L.forEach(l => { if (!l) return; let k = l.ref ? String(l.ref) : ''; if (!k) { const t = getInvoiceLineIdentity(l); k = l.wkb ? (t || 's:' + getWorkServiceCode(l)) + '@' + l.wkb : t || 's:' + l.svc + ':' + (l.payee || ''); }

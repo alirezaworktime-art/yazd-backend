@@ -58,9 +58,9 @@ ok(sql(`select count(*) n from appts where kind='surg'`)[0].n===1,'4 surgery app
 if (STEP < 5) throw 'stop';
 /* 5 surgery day: arrival + financial gate */
 await p.evaluate(()=>openRoleTile('surg')); await W(1500); await shot(p,'5-st-today');
-// «تعیین تکلیف مالی» is in the card's «بیشتر» menu since td3 (owner item 3): open the menu, then the item
-await p.evaluate(()=>{const b=[...document.querySelectorAll('details.more [data-settlemenu][data-p4rest]')].find(x=>x.closest('.item')&&x.closest('.item').offsetParent);b.closest('details').querySelector('summary').click()}); await W(500);
-await p.locator('details.more[open] [data-settlemenu][data-p4rest]').first().click(); await W(1500); await shot(p,'5-st-pay');
+// «تعیین تکلیف مالی» of the card: a button of its own, or an entry of «بیشتر» when that menu has others (then the menu is opened first)
+await p.evaluate(()=>{const b=[...document.querySelectorAll('.item [data-p4rest]')].find(x=>x.closest('.item').offsetParent),d=b.closest('details.more');b.dataset.e2e='1';if(d)d.querySelector('summary').click()}); await W(500);
+await p.click('[data-e2e="1"]'); await W(1500); await shot(p,'5-st-pay');
 console.log((await vis(p)).split('\n').filter(l=>!/data-k=|,k=/.test(l)).slice(14,90).join('\n'));
 const shTxt=()=>p.evaluate(()=>{const b=document.getElementById('pcSave');const s=b&&b.closest('[id]:not(button)');return s?s.id+' :: '+s.innerText.replace(/\n+/g,' | ').slice(0,1800):''});
 await W(3000); console.log(await shTxt());
