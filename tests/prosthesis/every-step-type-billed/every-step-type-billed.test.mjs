@@ -3,6 +3,8 @@
 // the catalog at the start: each gets a service of its own the first time it is recorded.
 // Fails on the code where the id of such a service came from the first letters of its name: «قالبگیری …» is the same for all four, so only the first one
 // used got a service; the typed amount of the other three was in no invoice and not in the books.
+// A session recorded by that code and left in no invoice stays so: its amount is not added to the patient's account when something else of its day is
+// counted again (another session that day, the manager's rebuild), also after the step got a service of its own.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -29,5 +31,12 @@ try {
     ok(L.length === 2 && L.some(l => l[0] === NAMES.sgd && l[2] === 500000) && L.some(l => l[0] === NAMES.ng && l[2] === 300000) && books(A) - k === 800000, 'a guide of 500,000 and a night guard of 300,000 the same day: two lines, 800,000 in the books', [L, books(A) - k]) }
   // ---- the services are rows of their own, one per name
   { const S = Object.values(NAMES).map(n => h.sql(`select id from fin_svc where name='${n}'`)); ok(S.every(x => x.length === 1) && new Set(S.map(x => x[0].id)).size === 4, 'four services, each once', S) }
+  // ---- an older session (no mark) whose step had no service of its own then: the row of the shared id is another step's
+  { await h.travel(1); const d = h.today(), at = new Date(Date.now() + h.off() * 864e5).toISOString(), k = books(A), id0 = 'svpk4' + Buffer.from(NAMES.pmmail).toString('hex').slice(0, 24);
+    h.sql(`insert or ignore into fin_svc (id,name,cat,price,rule,ord,active) values ('${id0}','خدمت مرحله‌ی دیگر','p',0,'doctor',995,1)`);
+    const pr = JSON.parse(h.sql(`select pros from plans where id='${A}'`)[0].pros); pr.sess.push({ at, day: d, by: 'پزشک', work: 'pmmail', ty: 'pmmail', res: '', note: '', pt, redo: 0, cem: '', amt: 5000000 });
+    h.sql(`update plans set pros='${JSON.stringify(pr).replace(/'/g, "''")}' where id='${A}'`);
+    const r = await sess(A, 'cem', 300000); let L = lines(A, d); ok(r.ok && L.length === 1 && L[0][2] === 300000 && books(A) - k === 300000, 'an older session left in no invoice is not billed by another session of its day', [r, L, books(A) - k]);
+    await h.travel(1); const m = await h.call('manager', 'td1Reshare', { op: 'run' }); L = lines(A, d); ok(m.ok && L.length === 1 && books(A) - k === 300000, 'nor by the rebuild of the manager', [m, L, books(A) - k]) }
 } catch (e) { console.log('ERR', e.stack); bad++; }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); h.stop(); setTimeout(() => process.exit(bad ? 1 : 0), 300);
