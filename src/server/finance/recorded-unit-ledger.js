@@ -46,7 +46,8 @@ const pickKeptUnitFields = u => { const o = {}; KEPT_UNIT_FIELDS.forEach(f => { 
    (a repeat corrected from one session to another the same day), then the kept records of that tooth / service from another session of the day — one
    tooth, one record, so a correction never re-prices it. The «سایر خدمات» (typed text and amount) are only of their own session, never (b) of another one. sig: an implant's tooth ('t:UR6'), else the work code. onRow(k, n, rec) for a kept record used,
    onMove(j, n, k, n2) for a unit moved from a left work */
-const getToothOrServiceKey = k => { const m = /^t:([^@]+)@/.exec(String(k || '')); return m ? 't:' + m[1] : getWorkServiceKey(k) || ''; };
+/* a zygoma / nasal / pterygoid fixture (.kz / .kn / .kt) has its own tariff on the service of its brand: never the record of an ordinary fixture of that tooth, or the other way */
+const getToothOrServiceKey = k => { const m = /^t:([^@]+)@[^.#]*(\.k[znt])?/.exec(String(k || '')); return m ? 't:' + m[1] + (m[2] || '') : getWorkServiceKey(k) || ''; };
 function restoreKeptUnits(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) return; TK = TK || {};
   const live1 = (cd, t) => Object.keys(LG).some(j => getWorkServiceKey(j) === cd && Object.values(LG[j] || {}).some(u => Number(u.n) >= 1 && u.svc && String(u.tt || '') === String(t)));
   Object.keys(PK).filter(key => key.startsWith('T:')).sort().forEach(key => { const P = PK[key]; if (!P || !P.length) return; const i = key.lastIndexOf('|'), cd = key.slice(2, i), t = key.slice(i + 1);
