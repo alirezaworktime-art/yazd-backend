@@ -87,20 +87,22 @@ function prosthesisPaidAsSurgery(o, r, pays) {
 }
 /* the money of a paper file that was for its old course: its earlier payments, and what the site had received for it when a new plan was confirmed (b.oldSite, splitMoneyBeforeNewPlan) */
 const paperCourseMoney = (d, b) => d.arc && d.fx4c && d.arc.vt != null ? Math.min((Number(b.arcOk) || 0) + (Number(b.oldSite) || 0), Number(d.arc.vt) || 0) : 0;
-/* a deposit («بیعانه») of the consultation or of reception: money of the plan it is given for, never of the old course of a paper file */
-const isDepositPayment = p => /^dep-/.test(String(p.id || '')) || String(p.note || '').includes('بیعانه');
+/* the deposit of the consultation, recorded by the confirm of a plan or by its correction (correctDeposit): money of that plan, never of the old course of a paper file */
+const isConsultationDeposit = (plan, p) => { const pre = 'dep-' + String(plan).slice(0, 36) + '-', id = String(p.id || ''); return id.startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(id.slice(pre.length)); };
+/* received with «بیعانه» written on it: also what the settlement sheet of the consultant or of reception takes, whatever the patient pays with it. On a paper file it pays the old course first; only what is above that is a deposit */
+const isNotedDeposit = p => /^dep-/.test(String(p.id || '')) || String(p.note || '').includes('بیعانه');
 /* the money of a paper file at the time `at` its new plan was confirmed. What the site had received before was for the paper course, up to what that course (d.arc.vt) was owed;
-   but a deposit is the plan's: its time (when the page took it) can be before the confirm reached the server. So is a payment entered on a later day with the day of the confirm (stored at noon).
+   but the deposit of the consultation is the plan's: its time (when the page took it) can be before the confirm reached the server. So is a payment entered on a later day with the day of the confirm (stored at noon).
    An earlier payment that the statement of the paper file counted (arc.se) stays the course's, whatever its day is corrected to.
-   What was given back or moved to another file by then came off what was above the paper course first, then off the deposits, then off the course.
-   arcs: the rows of the form; pre: the other money that is not a deposit; deposit: what is left of the deposits; course: the part of pre that paid the paper course; of: { payment id: its amount in course },
+   What was given back or moved to another file by then came off what was above the paper course first, then off the deposit of the consultation, then off the course.
+   arcs: the rows of the form; pre: the other money but the deposit of the consultation; deposit: what is left of that deposit, and what a payment noted «بیعانه» holds above the paper course; course: the part of pre that paid the paper course; of: { payment id: its amount in course },
    the oldest first; out: given back or moved away since. Counted from the payments every time, so a payment, a refund or a transfer changed or undone later is followed */
 function splitMoneyBeforeNewPlan(o, d, pays, rfs, at) {
-  const entry = getPaperEntryDay(o, d), noon = tehranDay(at) + 'T08:30:00.000Z', counted = d.arc.se || [], before = t => !!t && String(t) < at, L = [], of = {}; let arcs = 0, paid = 0, dep = 0, back = 0, out = 0;
+  const entry = getPaperEntryDay(o, d), noon = tehranDay(at) + 'T08:30:00.000Z', counted = d.arc.se || [], before = t => !!t && String(t) < at, L = [], of = {}; let arcs = 0, paid = 0, dep = 0, noted = 0, back = 0, out = 0;
   for (const p of pays || []) { const a = Number(p.amount) || 0; if (!(p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))) continue;
-    if (p.kind === 'arc') arcs += a; else if (a < 0) { if (before(p.at)) back -= a; else out -= a; } else if (counted.includes(p.id) || (before(p.at) && p.at !== noon)) { if (isDepositPayment(p) && tehranDay(p.at) >= entry && !counted.includes(p.id)) dep += a; else { paid += a; L.push(p); } } }
+    if (p.kind === 'arc') arcs += a; else if (a < 0) { if (before(p.at)) back -= a; else out -= a; } else if (counted.includes(p.id) || (before(p.at) && p.at !== noon)) { const site = tehranDay(p.at) >= entry && !counted.includes(p.id); if (site && isConsultationDeposit(o.id, p)) dep += a; else { paid += a; if (site && isNotedDeposit(p)) noted += a; L.push(p); } } }
   for (const r of rfs || []) { if (r.st !== 'paid') continue; const a = Number(r.amount) || 0; if (before(r.paidAt)) back += a; else out += a; }
-  const vt = Number(d.arc.vt) || 0, deposit = Math.max(0, dep - Math.max(0, back - Math.max(0, arcs + paid - vt))), pre = paid - back + dep - deposit, course = Math.min(pre, Math.max(0, vt - arcs)); let left = course;
+  const vt = Number(d.arc.vt) || 0, own = Math.max(0, dep - Math.max(0, back - Math.max(0, arcs + paid - vt))), pre = paid - back + dep - own, due = Math.max(0, vt - arcs), course = Math.min(pre, due), deposit = own + Math.min(noted, Math.max(0, pre - due)); let left = course;
   L.sort((x, y) => String(x.at) < String(y.at) || (x.at === y.at && String(x.id) < String(y.id)) ? -1 : 1).forEach(p => { const v = Math.min(left, Number(p.amount)); if (v > 0) of[p.id] = v; left -= v; });
   return { arcs, pre, deposit, course, of, out };
 }

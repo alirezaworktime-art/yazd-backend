@@ -1,6 +1,6 @@
 // deposit-of-new-plan.test.mjs (server + the page's registeredByPart): a new plan (51,000,000; surgery part 30,000,000) is confirmed on a paper file that still owes 5,000,000 of its old course, and its deposit
-// («بیعانه») of 10,000,000 is the plan's whenever its time is: taken by the page before the confirm reached the server, after it, entered the next day with the day of the confirm, or taken by reception days
-// before there was a plan. The old course stays owed, the surgery part is 10,000,000 less, and «settled» lets only the old 5,000,000 go. Run: node scripts/run-test.mjs <this file>
+// («بیعانه») of 10,000,000 is the plan's whenever its time is: taken by the page before the confirm reached the server, after it, or entered the next day with the day of the confirm. The old course stays owed, the
+// surgery part is 10,000,000 less, and «settled» lets only the old 5,000,000 go. A payment noted «بیعانه» that reception took before there was a plan pays the old course first: only the 5,000,000 above it is the plan's. Run: node scripts/run-test.mjs <this file>
 import { open, uuid, M } from '../paper-file-stated-balance/setup.mjs';
 const { h, ok, paper, resave, bal, payAdd, form, refund, end, fail } = await open();
 const E5 = [[5 * M, -30]], WORK = { open: true, type: 'fix', stage: 'impw' }, at = ms => new Date(Date.now() + h.off() * 864e5 + ms).toISOString();
@@ -20,9 +20,9 @@ try {
   { const name = 'نمونه بیعانه‌ی دیروز', f = await paper(name, 10 * M, E5, WORK), hr = new Date(Date.now() + h.off() * 864e5 + 3.5 * 36e5).getUTCHours(); await h.travel(1 + (18 - hr) / 24); const day = h.today(); await h.confirm(f.id, name, 'book'); await h.travel(1); await payAdd(f.id, 10 * M, { day });
     const t = 'entered the next day with the day of an afternoon confirm', x = await figures(f.id); ok(is(x, 46 * M, 20 * M), t + ': the plan\'s', x); await settled(t, f, 41 * M, 20 * M) }
   { const t = 'a deposit reception took a day before the plan', name = 'نمونه بیعانه‌ی پذیرش', f = await paper(name, 10 * M, E5, WORK); await h.travel(1); await payAdd(f.id, 10 * M, { note: 'بیعانه' }); await h.travel(1); await h.confirm(f.id, name, 'book');
-    const x = await figures(f.id); ok(is(x, 46 * M, 20 * M), t + ': the plan\'s', x); await settled(t, f, 41 * M, 20 * M) }
+    const x = await figures(f.id); ok(is(x, 46 * M, 25 * M), t + ': the old 5,000,000 is paid, the rest is the plan\'s', x); await settled(t, f, 46 * M, 25 * M) }
   { const t = '«settled» after the deposit, before the plan', name = 'نمونه تسویه', f = await paper(name, 10 * M, E5, WORK); await h.travel(1); await payAdd(f.id, 10 * M, { note: 'بیعانه' }); const F = await form(f.id, { settled: true, rem: '' }); await resave(f, { settled: true, rem: '' });
-    let b = await bal(f.id); ok(b.rest === -10 * M && F.bal === -10 * M, t + ': the deposit stays the patient\'s credit', [F, b]); await h.confirm(f.id, name, 'book'); const x = await figures(f.id); ok(is(x, 41 * M, 20 * M), t + ': it is of the plan then', x); }
+    let b = await bal(f.id); ok(b.rest === -5 * M && F.bal === -5 * M, t + ': what is above the old debt stays the patient\'s credit', [F, b]); await h.confirm(f.id, name, 'book'); const x = await figures(f.id); ok(is(x, 46 * M, 25 * M), t + ': it is of the plan then', x); }
   { const t = 'a deposit given back before the plan', name = 'نمونه پس دادن', f = await paper(name, 10 * M, [[10 * M, -30]], WORK); await h.travel(1); await payAdd(f.id, 5 * M, { note: 'بیعانه' }); await refund(f.id, 5 * M); await h.confirm(f.id, name, 'book');
     const x = await figures(f.id); ok(is(x, 51 * M, 30 * M), t + ': nothing is paid for the plan, the old course is paid', x); }
 } catch (e) { fail(e) }

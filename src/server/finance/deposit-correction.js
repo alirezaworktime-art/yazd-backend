@@ -18,7 +18,7 @@
 async function correctDeposit(db, req, role) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const amt = Number(req.amount); if (!Number.isFinite(amt) || amt < 0 || amt !== Math.floor(amt)) return { ok: false, error: 'مبلغ بیعانه درست نیست.' };
-  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = trimToLength((req.pay || {}).by, 40) || '', chain = r => /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length));
+  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = trimToLength((req.pay || {}).by, 40) || '', chain = r => isConsultationDeposit(o.id, r);
   const rows = ((await db.prepare(`SELECT * FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq' AND substr(id,1,?)=? AND note LIKE '%بیعانه%' ORDER BY at, id`).bind(o.id, pre.length, pre).all()).results || []).filter(r => chain(r));
   const old = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0), d = amt - old;
   if (!d) return { ok: true, same: 1, from: old, to: amt };

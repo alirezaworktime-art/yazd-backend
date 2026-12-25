@@ -64,8 +64,8 @@ async function countPaperCourseSiteMoney(db, o, d) {
 }
 /* what a statement made now counts besides the earlier payments (paid): the money the file holds beyond them — payments on the site, less refunds and money
    moved to another file. Of a new plan confirmed on the file, what was the paper course's already (own, countPaperCourseSiteMoney) stays with it; work done on the site
-   is paid from the other money received on the site first and is never settled by the statement of the paper file. A deposit received before there is a new plan is for that
-   plan: it stays the patient's credit. A file that is lost or not agreed yet: nothing */
+   is paid from the other money received on the site first and is never settled by the statement of the paper file. What a deposit
+   received before there is a new plan holds above the paper course is for that plan: it stays the patient's credit. A file that is lost or not agreed yet: nothing */
 async function countStatementExtra(db, o, d, net, paid, own) {
   const d1 = Object.assign({}, d, { arc: Object.assign({}, d.arc, { vt: net }) }), b = await loadPatientBalance(db, Object.assign({}, o, { total: d.fx4c ? o.total : net, data: d1 }));
   if (b.hold || b.lost) return 0; const deposit = d.fx4c ? 0 : splitMoneyBeforeNewPlan(o, d1, ...await readFileMoney(db, o.id), nowIso()).deposit, more = b.paid + b.wait - paid - own - deposit, site = b.total - net;
