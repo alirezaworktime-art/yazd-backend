@@ -1,0 +1,52 @@
+// session-counts-in-timeline.ui.test.mjs (browser + server): the counts of uncovery and healing in the patient file (owner, 2026-12-25). They no longer stand on the first lines of
+// the file: each is a line of its own among the works of its surgery session in «سیر درمان», after «سایر خدمات» and before «جراح / دستیار», with the button that changes them. A
+// session without a healing count has the uncovery line only; the button of session 2 changes session 2; nothing on the other tabs; consultant, doctor and accountant see
+// the same lines without the button. The full PDF has them as two rows of the works of the session, for every role. 390 and 1366 px, light and dark. Screenshots: OUT=<dir>.
+// Run: WORKER=<bundle> node scripts/run-test.mjs tests/surgery/session-counts-in-timeline/session-counts-in-timeline.ui.test.mjs
+import { createRequire } from 'node:module';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
+const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) bad++ };
+const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }), OUT = process.env.OUT;
+const login = async (role, w = 1366, scheme = 'light') => { const c = await br.newContext({ viewport: { width: w, height: 850 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran', colorScheme: scheme }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(role + ': ' + e.message.slice(0, 200))); p.on('dialog', x => x.accept().catch(() => { }));
+  await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
+const NM = 'بیمار دو جلسه', col = (id, c) => JSON.parse(h.sql(`select ${c} from plans where id='${id}'`)[0][c]), put = (id, c, v) => h.sql(`update plans set ${c}='${JSON.stringify(v).replace(/'/g, "''")}' where id='${id}'`);
+/* the entry of a surgery session: its lines, and what stands above the header of the file */
+const file = p => p.evaluate(() => { const B = document.getElementById('pfBody'), E = [...B.querySelectorAll('.tl-i')].filter(x => /^جلسه‌ی .+ جراحی$/.test(x.querySelector('b').textContent.trim()));
+  const K = [...B.children], top = K.slice(0, K.findIndex(x => x.matches('.pf-head')) + 1).map(x => x.textContent).join(' ');
+  return { top: /آنکاوری|هیلینگ/.test(top), S: E.map(e => ({ t: e.querySelector('b').textContent.trim(), L: [...e.querySelectorAll('.tl-w > li')].map(l => l.textContent), b: [...e.querySelectorAll('[data-sescnt]')].map(b => b.dataset.sescnt) })), n: B.querySelectorAll('[data-sescnt]').length } });
+const at = (L, r) => L.findIndex(t => r.test(t));
+let s;
+try {
+  const id = await h.add(NM); await h.plan(id, NM); await h.confirm(id, NM, 'book'); await h.appt(id, NM, 'surg', h.today(), h.tasks(id).find(t => t.kind === 'book').id); await h.must('staff', 'q9Allow', { id, reason: 'آزمون' }); await h.must('staff', 'toSurgery', { id }); await h.surg(id, NM);
+  /* session 1: two fixtures (one cover), healing counted, one other service and a note; session 2: one cover fixture, no healing count */
+  { const d = col(id, 'data'); d.pay.unc = '600000'; Object.assign(d.s.imp.ip, { ioh: '1,000,000', hlc: '1', hlm: 'c' }); put(id, 'data', d);
+    const g = col(id, 'surg'), a = g.sessions[0]; Object.assign(a, { ucv: 1, hlr: 1, hl: 2, note: 'یادداشت آزمون', oth: [{ t: 'خدمت آزمون', amt: 500000 }] }); a.imp.UR6.ht = 'cover';
+    const b = JSON.parse(JSON.stringify(a)); Object.assign(b, { n: 2, sid: A.uuid(), oth: [], note: '' }); delete b.hlr; delete b.hl; b.at = b.savedAt = new Date(Date.now() + 6e4).toISOString(); for (const x of Object.values(b.s)) if (x && Array.isArray(x.sel)) x.sel = []; b.s.imp.sel = ['UL4']; b.imp = { UL4: Object.assign({}, a.imp.UR6) }; b.st = {}; g.sessions.push(b); put(id, 'surg', g) }
+  const pc = await login('consultant'); { const v = await pc.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data); return Math.round(surgeryNetAfterCashDiscount(r, surgActual(r, j.surg.sessions))) }, id), g = col(id, 'surg'); g.actual = v; g.diff = v - g.planned; put(id, 'surg', g) }
+  const pages = {};
+  for (const [role, w, scheme] of [['staff', 390, 'light'], ['staff', 390, 'dark'], ['surgery', 1366, 'light'], ['manager', 1366, 'dark']]) { const g = `${role} ${w} ${scheme}`, p = await login(role, w, scheme); await p.evaluate(id => openFile(id), id); await W(2500);
+    s = await file(p); ok(!s.top, g + ': no count on the first lines of the file'); const [a, b] = s.S;
+    ok(a && b && at(a.L, /^آنکاوری — ۱ عدد$/) > at(a.L, /خدمت آزمون/) && at(a.L, /خدمت آزمون/) > 0 && at(a.L, /^هیلینگ — ۲ عدد$/) === at(a.L, /^آنکاوری/) + 1 && at(a.L, /^توضیحات: /) > at(a.L, /^هیلینگ/) && at(a.L, /^جراح: /) > at(a.L, /^هیلینگ/) && a.b.join() === '1', g + ': session 1: two lines after its services, before the note and the doctor', a);
+    ok(b && at(b.L, /^آنکاوری — ۱ عدد$/) > 0 && at(b.L, /^هیلینگ/) < 0 && b.b.join() === '2', g + ': session 2: uncovery only', b);
+    s = await p.evaluate(() => { const out = []; document.querySelectorAll('#pfBody [data-sescnt]').forEach(b => { b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), R = b.closest('.tl').getBoundingClientRect(), t = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); if (r.left < R.left || r.right > R.right || r.height < 40 || b.scrollWidth > b.clientWidth + 2 || t !== b) out.push(b.outerHTML) }); return { out, sw: document.documentElement.scrollWidth, vw: innerWidth } }); ok(!s.out.length && s.sw <= s.vw + 1, g + ': the buttons are whole and free', s);
+    if (OUT) { await p.evaluate(() => { document.querySelector('#pfBody [data-sescnt]').scrollIntoView({ block: 'center' }) }); await p.screenshot({ path: `${OUT}/timeline-${role}-${w}-${scheme}.png` }); await p.evaluate(() => document.querySelector('#pfBody .pf-head').scrollIntoView({ block: 'start' })); await p.screenshot({ path: `${OUT}/top-${role}-${w}-${scheme}.png` }) }
+    pages[g] = p }
+  const pr = pages['staff 390 light'], tab = async k => { await pr.evaluate(k => document.querySelector(`#pfBody [data-pft="${k}"]`).click(), k); await W(500) };
+  const tabs = await pr.evaluate(() => [...document.querySelectorAll('#pfBody [data-pft]')].map(b => b.dataset.pft)); ok(tabs.length > 2, 'the tabs of the file', tabs);
+  for (const k of tabs.filter(k => k !== 'tl')) { await tab(k); s = await file(pr); ok(!s.n, 'tab ' + k + ': no count', s.n) } await tab('tl'); s = await file(pr); ok(s.n === 2 && s.S[0].L.filter(t => /^آنکاوری/.test(t)).length === 1, 'back on «سیر درمان»: once', s);
+  /* the full PDF: a row each among the works of the session, before its implants; also for a role without the button */
+  const pdf = p => p.evaluate(async id => { const j = await api('pdfFull', { id }), T = [], f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (t) { T.push(String(t).replace(/[\u2066-\u2069\u200e\u200f]/g, '').trim()); return f.apply(this, arguments) }; let cap; const J = jpegPDF; jpegPDF = function (g) { cap = g; return J.apply(this, arguments) }; try { await fullFilePDF(j) } finally { CanvasRenderingContext2D.prototype.fillText = f; jpegPDF = J }
+    const a = T.findIndex(t => /^جلسه‌ی ۱ جراحی/.test(t)), b = T.findIndex((t, i) => i > a && /^جلسه‌ی ۲ جراحی/.test(t)), part = L => L.filter((t, i) => /^(آنکاوری|هیلینگ)$/.test(t) && /^[۰-۹]+ عدد$/.test(L[i + 1])).map((t, i) => t + ' ' + L[L.indexOf(t) + 1]).join(); const O = cap.map(x => { let s = ''; for (const c of x.jpg) s += String.fromCharCode(c); return btoa(s) });
+    return { a, b, one: part(T.slice(a, b)), two: part(T.slice(b)), before: T.slice(a, b).lastIndexOf('آنکاوری') < T.slice(a, b).indexOf('ایمپلنت‌ها'), O } }, id);
+  for (const [m, p] of [['staff', pr], ['consultant', pc]]) { const { O, ...x } = await pdf(p); ok(x.a > 0 && x.b > x.a && x.one === 'آنکاوری ۱ عدد,هیلینگ ۲ عدد' && x.two === 'آنکاوری ۱ عدد' && x.before, m + ': the full PDF has the counts among the works of each session', x); if (OUT && m === 'staff') for (const [i, b] of O.entries()) (await import('node:fs')).writeFileSync(`${OUT}/pdf-${i + 1}.jpg`, Buffer.from(b, 'base64')) }
+  /* the change is made there, for its own session only */
+  const a0 = col(id, 'surg').actual; await pr.click('[data-sescnt="2"]'); await W(400); await pr.fill('#uxAskSh input', '3'); await pr.click('#uxAskOk'); await W(400); await pr.click('#uxAskOk'); await W(3500); { const g = col(id, 'surg'); ok(g.sessions[1].ucn === 3 && g.sessions[0].ucn === undefined && g.actual === a0 + 2 * 600000, 'session 2: uncovery 3, session 1 as it was, 1,200,000 more', [g.sessions.map(x => x.ucn), a0, g.actual]) }
+  s = await file(pr); ok(s.S[1] && at(s.S[1].L, /^آنکاوری — ۳ عدد$/) > 0 && at(s.S[0].L, /^آنکاوری — ۱ عدد$/) > 0, 'the new number stands in the same place', s.S);
+  for (const r of ['consultant', 'doctor', 'accountant']) { const p = r === 'consultant' ? pc : await login(r); await p.evaluate(id => openFile(id), id); await W(2500); s = await file(p); const [a, b] = s.S;
+    ok(!s.n && !s.top, r + ': no change button, no count on the first lines', s);
+    ok(a && b && at(a.L, /^آنکاوری — ۱ عدد$/) > at(a.L, /خدمت آزمون/) && at(a.L, /^هیلینگ — ۲ عدد$/) === at(a.L, /^آنکاوری/) + 1 && at(a.L, /^جراح: /) > at(a.L, /^هیلینگ/) && at(b.L, /^آنکاوری — ۳ عدد$/) > 0 && at(b.L, /^هیلینگ/) < 0, r + ': the same lines among the works of each session', s.S);
+    if (OUT) { await p.evaluate(() => { const l = document.querySelector('#pfBody .sescntl'); if (l) l.scrollIntoView({ block: 'center' }) }); await p.screenshot({ path: `${OUT}/timeline-${r}.png` }) } }
+  ok(!PE.length, 'no page errors', PE);
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
