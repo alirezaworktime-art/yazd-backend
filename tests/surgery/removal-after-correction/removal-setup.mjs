@@ -1,0 +1,37 @@
+// removal-setup.mjs: the browser, a plan of 3 implants and crowns, its surgery sessions, corrections and removals, for the tests of this folder
+import { createRequire } from 'node:module';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); const PE = [], st = { bad: 0 };
+const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) st.bad++ };
+const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const login = async role => { const c = await br.newContext({ viewport: { width: 1366, height: 850 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(role + ': ' + e.message.slice(0, 200))); p.on('dialog', x => x.accept().catch(() => { }));
+  await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
+const row = id => { const x = h.sql(`select total, data, surg from plans where id='${id}'`)[0]; return { total: Number(x.total), d: JSON.parse(x.data), sg: JSON.parse(x.surg || '{}') } }, sg = id => row(id).sg, UP = 654321, KO = 12875000;
+const setData = (id, f) => { const d = row(id).d; f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`) };
+const pay = (id, amount) => h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'م', note: '' }, sendId: A.uuid() });
+/* an agreed plan: 4 implants of 12,875,000 = 51,500,000 and 4 crowns of 10,500,000; its stored total and parts are the page's */
+const mk = async (nm, m, f, pc) => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book');
+  setData(id, d => { Object.assign(d.pay, { unc: '0', cash: '', disc: '5', cs: '100' }); if (m) d.pay.exact = 1; else delete d.pay.exact; d.s.ext.sel = []; d.s.imp.sel = ['UR6', 'UR5', 'LR6', 'UL1']; d.s.imp.jc = {}; d.s.imp.bp.ko = String(KO); d.s.imp.ip = Object.assign({}, d.s.imp.ip, { hlc: '0' }); f(d) });
+  const t = await pc.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data), T = calcPlanTotals(r), k = getEffectiveBrand(r); return { t: planTotal(r), S: T.surg[k], P: T.pros, on: discOn(r) } }, id);
+  setData(id, d => { d.parts = { S: t.t - t.P, P: t.P } }); h.sql(`update plans set total=${t.t} where id='${id}'`); return { id, ...t } };
+const book = async (id, nm, amount) => { const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); if (amount) await pay(id, amount); await h.must('staff', 'toSurgery', { id }) };
+const openDay = async (p, id) => { await p.evaluate(() => pollQueue(true)); await W(1500); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500) };
+const place = (p, H) => p.evaluate(H => { PLAN_SECTIONS.forEach(x => { const s = surgeryDay.s[x.id]; if (s && s.sel) Object.keys(s.sel).forEach(k => { s.sel[k] = false }) }); surgeryDay.imp = {};
+  H.forEach(k => { surgeryDay.s.imp.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' } }); renderSurg() }, H);
+const yes = async p => { if (await p.evaluate(() => { const q = document.getElementById('uxAskSh'); return !!q && !q.hidden })) { await p.click('#uxAskOk'); await W(500) } };
+const save = async (p, id, n, fin) => { await p.evaluate(fin => { const f = document.getElementById('sg_fin'); if (!f.disabled) f.checked = !!fin; surgSave(document.getElementById('sgSave')) }, fin); await W(500); await yes(p); const m = await p.evaluate(() => document.getElementById('sgRev').hidden ? document.getElementById('sgMsg').textContent : ''); if (!m) { await p.click('#srOk'); await W(1500); await yes(p); await W(2500) } await p.evaluate(() => { document.getElementById('sgDone').hidden = true }); ok(!m && (sg(id).sessions || []).length === n, 'session recorded (' + n + ')', { m, n: (sg(id).sessions || []).length }) };
+const session = async (p, id, n, H, fin) => { await openDay(p, id); await place(p, H); await W(300); await save(p, id, n, fin) };
+/* the page's figures of the recorded sessions: before the discount (a), the part without discount (pr) and the amount */
+const page = (p, id) => p.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data), a = surgActual(r, j.surg.sessions), pr = surgActual.pr || 0; return { a, pr, net: surgeryNetAfterCashDiscount(r, a) } }, id);
+const share = (p, id) => p.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data), a = surgActual(r, j.surg.sessions), prs = surgeryProsthesisShare(r, surgActual.pr); return { net: surgeryNetAfterCashDiscount(r, a), prs, plan: planTotal(r) } }, id);
+const fix = async (p, id, n, H) => { const k = sg(id).sessions.length; await p.evaluate(() => openHomePage()); await W(500); await p.evaluate(id => { openSessionCorrection(id) }, id); await W(1500); await p.selectOption('#uxAskSh select', String(n)); await p.click('#uxAskOk'); await W(3000); await place(p, H); await W(300); await save(p, id, k, false) };
+const drop = async (p, id) => { await p.evaluate(id => openFile(id), id); await W(2500); await p.click('[data-td1drop]'); await W(400); await p.fill('#uxAskSh input', 'تکراری'); await p.click('#uxAskOk'); await W(400); await p.click('#uxAskOk'); await W(3500) };
+const GD = (gdm, gdv, cs) => d => { Object.assign(d.pay, { cs }, gdv ? { gdm, gdv, gdw: 'c', gdwhy: 'توافق' } : {}); d.s.imp.sel = ['UR6', 'UR5', 'LR6'] };
+/* the amount of the general discount in the terms, as the consultant's form stores it (storeDiscountGuideAmounts) */
+const amt = async (p, id) => { const a = await p.evaluate(async id => { const j = await api('get', { id }), g = calcPlanTotals(fromDoc(id, j.data)).gd; return g ? String(g.d) : '' }, id); setData(id, d => { d.pay.gdAmt = a }) };
+const same = (g, w) => g.sessions.length === 1 && g.actual === w.net && (g.prs || 0) === Math.min(w.prs, w.net) && (!g.finished || g.diff === g.actual - g.planned);
+const two = async (nm, m, gd, pc, ps) => { const x = await mk(nm, m, GD(...gd), pc), id = x.id; await amt(pc, id); await book(id, nm, x.t); await session(ps, id, 1, ['UR6'], false); await h.must('staff', 'toSurgery', { id }); await session(ps, id, 2, ['UR5', 'LR6'], true); return id };
+const end = async () => { await br.close(); h.stop(); console.log(st.bad ? 'FAILED ' + st.bad : 'ALL OK'); process.exit(st.bad ? 1 : 0) };
+/* the same with a session for each tooth */
+const three = async (nm, m, gd, pc, ps) => { const x = await mk(nm, m, GD(...gd), pc), id = x.id; await amt(pc, id); await book(id, nm, x.t); for (const [i, k] of ['UR6', 'UR5', 'LR6'].entries()) { if (i) await h.must('staff', 'toSurgery', { id }); await session(ps, id, i + 1, [k], false) } return id };
+export { A, h, W, PE, st, ok, login, row, sg, setData, mk, GD, amt, book, page, share, place, save, session, fix, drop, same, two, three, end };

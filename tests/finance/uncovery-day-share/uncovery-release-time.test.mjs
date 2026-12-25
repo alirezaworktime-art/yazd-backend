@@ -19,17 +19,17 @@ const unc = id => (JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0
 try {
   const kv = h.sql(`select v, t from kv where k='td4from'`)[0]; console.log('td4from', J(kv));
   ok(kv && Number(kv.t) > 0 && /^\d{4}-\d{2}-\d{2}T/.test(kv.v) && kv.v <= new Date().toISOString(), 'the server set the release time at its first start', kv);
-  const alv = PID('علوی'), sad = PID('صادقی'), U = SV('آنکاوری');
+  const alv = PID('علوی'), sad = PID('صادقی'), U = SV('بستن هیلینگ');
   h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000),('${U.id}','${sad}',250000)`);
   const nA = 'بیمار آنکاوری روز انتشار', A = await mk(nA); const q = body(A, nA); let r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'A: surgery saved on the release day', r);
   const teeth = Object.keys(q.session.imp), d0 = h.today();
-  ok(!lines(A, d0).some(l => /^آنکاوری/.test(l.n) && l.fee > 0), 'A: the surgery day (new shape) pays no uncovery share', lines(A, d0));
+  ok(!lines(A, d0).some(l => /^(آنکاوری|بستن هیلینگ)/.test(l.n) && l.fee > 0), 'A: the surgery day (new shape) pays no uncovery share', lines(A, d0));
   await h.travel(1); const d1 = h.today();
   const tk = h.tasks(A).find(t => t.kind === 'uncover' && !t.done); ok(!!tk, 'A: uncover task', h.tasks(A));
   await h.must('staff', 'apptSave', { appt: { plan: A, name: nA, phone: '09131234567', day: d1, time: '12:00', dur: '30', kind: 'uncover', doc: 'دکتر صادقی', note: '', by: 'منشی', onl: '0' }, aid: '', task: tk.id, sendId: uuid() });
   const aid = h.appts(A).filter(a => a.kind === 'uncover').slice(-1)[0].id;
   r = await h.call('staff', 'apptSet', { aid, st: 'done', unc: teeth, by: 'منشی' }); ok(r.ok !== false, 'A: uncovery appointment done', r);
-  const SA = lines(A, d1).filter(l => l.sh && /^آنکاوری/.test(l.n)), fa = SA.reduce((a, l) => a + l.fee, 0); console.log('A shares', J(SA));
+  const SA = lines(A, d1).filter(l => l.sh && /^(آنکاوری|بستن هیلینگ)/.test(l.n)), fa = SA.reduce((a, l) => a + l.fee, 0); console.log('A shares', J(SA));
   ok(fa === teeth.length * 250000 && SA.every(l => /صادقی/.test(l.sp)), `A: the uncovering doctor's share on the uncovery day: ${teeth.length} × 250,000`, SA);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await h.stop?.(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -55,10 +55,11 @@ async function healingPriceGuard(db, o, req, old) { if (!o || req[SERVER_AMOUNTS
   if (own === null && (fixed || old || req.rc)) await db.batch([healingPriceIntoPlan(db, o.id, p), bumpQueueVersion(db)]);
   return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : unsure ? REFRESH_AND_RETRY_ERROR : 'تعرفه‌ی هیلینگ بعد از جراحی این بیمار عوض شده است؛ ' + REFRESH_AND_RETRY_ERROR }; }
 /* a corrected / removed session cannot leave fewer healings, or healings worth less (re-implanted teeth at half), than the patient has already returned
-   (their money went back). p: the healing price of the file */
-function healingBelowReturned(sg, oldSes, ses, p) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, hlr: ses.hlr, imp: ses.imp, rh: ses.rh } : {}; cleanSessionHealing(c); const I = summarizeHealingDeposit(sg), n = I.n - parseHealingCount(oldSes.hl) + parseHealingCount(c.hl);
-  const worth = S => healingUnitPrices({ sessions: S }, p).reduce((t, x) => t + x, 0), S0 = (sg && sg.sessions) || [], back = returnedWorth(sg, p), w = back ? worth(S0.map(x => x === oldSes ? c : x)) : 0;
-  if (back && !(n < I.n && n < I.ret) && w < worth(S0) && w < back) return { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ (' + I.back + ' تومان) ثبت شده است؛ هزینه‌ی هیلینگ جراحی کمتر از مبلغ برگشتی ثبت نمی‌شود.' };
+   (their money went back). p: the healing price of the file; f: the part of the healing forgiven (healingForgiven), which was never charged; with fewer healings
+   it falls with them (fitForgivenToCost), a toman for its rounding */
+function healingBelowReturned(sg, oldSes, ses, p, f) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, hlr: ses.hlr, imp: ses.imp, rh: ses.rh } : {}; cleanSessionHealing(c); const I = summarizeHealingDeposit(sg), n = I.n - parseHealingCount(oldSes.hl) + parseHealingCount(c.hl);
+  const worth = S => healingUnitPrices({ sessions: S }, p).reduce((t, x) => t + x, 0), S0 = (sg && sg.sessions) || [], back = returnedWorth(sg, p), w = back ? worth(S0.map(x => x === oldSes ? c : x)) : 0, w0 = back ? worth(S0) : 0, g = (sg.hlLog || []).reduce((t, x) => t + (x && !x.fg ? Number(x.a) || 0 : 0), 0), fn = w0 > g ? (Number(f) || 0) * Math.max(0, w - g) / (w0 - g) : 0;
+  if (back && !(n < I.n && n < I.ret) && w < w0 && w - fn < back - (f ? 1 : 0)) return { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ (' + I.back + ' تومان) ثبت شده است؛ هزینه‌ی هیلینگ جراحی کمتر از مبلغ برگشتی ثبت نمی‌شود.' };
   return n < I.n && n < I.ret ? { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
 function summarizeHealingDeposit(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += parseHealingCount(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
@@ -136,14 +137,17 @@ async function healingMarkGuard(db, req) { const rec = req && req.record; if (!r
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
 
 /* the balance: returned healings are not owed */
+/* when the surgery cost of the file last changed: its end, a recount at the settlement, a netting, a correction of a session, a re-implant price */
+function surgeryCostChangedAt(sg) {
+  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push((s.edited || {}).at, ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
+  return T.map(t => String(t || '')).sort().pop(); }
 /* an open surgery cost difference falls by the healings returned since it was last settled, each return once (hlLog.off); also asked before a settlement
    or a netting, for returns recorded before this rule. When the cost changed after such an earlier return (last), the difference open now may be other
    work: a return whose money went back, or one after a settlement, is not taken off it. Returns the difference still open */
 async function healingOffDiff(db, id, sg) { let open = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0);
   const L = (Array.isArray(sg.hlLog) ? sg.hlLog : []).filter(x => x && x.off === undefined); if (!L.length) return open;
   const back = new Set((await db.prepare("SELECT at FROM refunds WHERE plan=? AND id LIKE 'rfhl-%'").bind(id).all()).results.map(r => r.at));
-  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push((s.edited || {}).at, ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
-  const last = T.map(t => String(t || '')).sort().pop();
+  const last = surgeryCostChangedAt(sg);
   for (const x of L) { const at = String(x.at || ''); x.off = open > 0 && at > String(sg.settledAt || '') && !(last > at && (sg.settledAt || back.has(x.at))) ? Math.min(open, Math.max(0, Number(x.a) || 0)) : 0;
     if (x.off) { sg.settledDiff = (Number(sg.settledDiff) || 0) + x.off; open -= x.off; } }
   return open; }
@@ -163,32 +167,54 @@ const returnedWorth = (sg, p) => ((sg && Array.isArray(sg.hlLog) && sg.hlLog) ||
    list: healings added after a return move the places */
 function healingReturnAmount(L, I, back, n) { const sum = X => X.reduce((t, x) => t + x, 0), left = Math.max(0, sum(L) - back);
   return n >= I.out ? left : Math.max(0, Math.min(sum(L.slice(0, I.ret + n)) - back, sum(L.slice(0, n)), left)); }
+/* owner, 2026-12-24: a healing whose cost was forgiven gives no money back when it is returned; forgiven in part: only what was really charged.
+   sum: the healings charged; f: the part of it forgiven (the parts named in sg.wvLog); left: still charged and neither forgiven nor returned; due: the part of
+   left that is in the surgery cost difference (the rest is in the plan's total). What was forgiven before the log carries no part: the whole of a balance
+   forgiven at a stop counts for the healing first, a settlement only as far as the other work of the difference does not explain it */
+async function healingForgiven(db, o, sg, p0) { const d = parseJsonOr(o.data, {}) || {}, S = sg || {};
+  if (healingModeOf(d) === 'c' || !summarizeHealingDeposit(S).n) return { sum: 0, f: 0, left: 0, due: 0 };
+  const p = p0 != null ? p0 : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, p).reduce((t, x) => t + x, 0), back = returnedWorth(S, p), L = listForgiven(S);
+  const inDiff = Math.max(0, sum - planHealingForType(d, (d.h || {}).iOnly, p)), old = Math.max(0, (Number(S.waived) || 0) - (Number((S.m52d || {}).amt) || 0) - L.reduce((t, x) => t + Number(x.a), 0));
+  const other = Math.max(0, (Number(S.diff) || Number((S.fx6z || {}).settled) || 0) - inDiff), was = !old ? 0 : /بخشش مانده هنگام/.test(String(S.waiveNote || '')) ? old : Math.min(inDiff, Math.max(0, old - other));
+  const f = Math.min(Math.max(0, sum - back), was + L.reduce((t, x) => t + (Number(x.hl) || 0), 0)), left = Math.max(0, sum - back - f);
+  return { sum, f, left, due: Math.min(left, Math.max(0, inDiff - back - f)) }; }
+/* how much of an amount being forgiven in a settlement (wv, of the open difference) is the healing deposit: sent by the page (hl) when the difference holds other
+   work too, else the part that can only be healing */
+async function healingPartOfForgiven(db, o, sg, open, wv, sent) { const h = Math.min(open, (await healingForgiven(db, o, sg)).due), lo = Math.max(0, wv - (open - h)), hi = Math.min(h, wv);
+  if (sent === undefined || sent === null || sent === '') return { hl: lo };
+  const n = Math.round(Number(toEnglishDigits(String(sent)).replace(/[^\d.-]/g, ''))); if (Number.isFinite(n) && n >= lo && n <= hi) return { hl: n };
+  return { error: 'سهم هیلینگ از مبلغ رایگان باید بین ' + formatPersianNumber(lo) + ' و ' + formatPersianNumber(hi) + ' تومان باشد.' }; }
+/* what n more returned healings give back when a part was forgiven (left: still charged and neither forgiven nor returned): the forgiven part is spread over the
+   healings still with the patient, by their full price; a healing returned before the forgiveness was given back in full and takes no share. The last one gives back all that is left */
+const fullPriceReturned = (sg, p) => ((sg && Array.isArray(sg.hlLog) && sg.hlLog) || []).reduce((t, x) => { const q = Number((x || {}).p) || 0, g = Number(x && x.g !== undefined ? x.g : (x || {}).a) || 0; return t + (q > 0 ? Math.round(g * p / q) : g); }, 0);
+function chargedReturnAmount(L, I, sg, p, left, n) { const g0 = fullPriceReturned(sg, p), all = L.reduce((t, x) => t + x, 0) - g0; if (n >= I.out || all <= 0) return left;
+  return Math.min(left, Math.round(left * healingReturnAmount(L, I, g0, n) / all)); }
 async function returnHealingDeposit(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const sg = parseJsonOr(o.surg, {}) || {}, d = parseJsonOr(o.data, {}) || {}, I = summarizeHealingDeposit(sg);
   if (healingModeOf(d) === 'c') return req.op === 'info' ? { ok: true, n: 0, ret: 0, out: 0, back: 0, p: 0 } : { ok: false, error: 'هیلینگ این طرح «هزینه» است، نه امانی؛ عودت ندارد.' };
   /* p: the price of one; amts: what 1, 2, … more returned healings give back; rest: every healing is back, but a correction left money charged for them */
-  const p = await chargedHealingPrice(db, o, d), L = healingUnitPrices(sg, p), back = returnedWorth(sg, p), rest = I.out ? 0 : healingReturnAmount(L, I, back, 0);
-  if (req.op === 'info') return { ok: true, ...I, p, rest, amts: Array.from({ length: I.out }, (_, i) => healingReturnAmount(L, I, back, i + 1)) };
+  const p = await chargedHealingPrice(db, o, d), L = healingUnitPrices(sg, p), F = await healingForgiven(db, o, sg, p), back = returnedWorth(sg, p), give = k => F.f ? chargedReturnAmount(L, I, sg, p, F.left, k) : healingReturnAmount(L, I, back, k), rest = I.out ? 0 : give(0);
+  if (req.op === 'info') return { ok: true, ...I, p, rest, fg: F.f, due: o.settle === 'pending' ? Math.min(F.due, Math.max(0, await healingOffDiff(db, o.id, sg))) : 0, amts: Array.from({ length: I.out }, (_, i) => give(i + 1)) };
   const n = parseHealingCount(req.n); if (!n && !(rest && parseSessionCount(req.n) === 0)) return { ok: false, error: 'تعداد هیلینگ برگشتی را وارد کنید.' };
   if (n > I.out) return { ok: false, error: I.out ? 'فقط ' + I.out + ' هیلینگ برگشت‌نشده دارد.' : 'هیلینگ برگشت‌نشده‌ای ثبت نشده است.' };
   if (!p && ownHealingPrice(d) === null) return { ok: false, error: 'تعرفه‌ی هیلینگ (در طرح یا تنظیمات) خالی است.' };
   if (!healingOwedInFile(o, sg)) return { ok: false, error: 'هزینه‌ی جراحی این بیمار هنوز بسته نشده؛ عودت هیلینگ بعد از پایان جراحی ثبت می‌شود.' };
-  const by = trimToLength(req.by, 60), now = nowIso(), a = healingReturnAmount(L, I, back, n), what = n ? 'عودت ' + n + ' هیلینگ امانی' : 'باقی‌مانده‌ی عودت هیلینگ امانی'; /* re-implant: a healing charged at half gives back half */
+  const by = trimToLength(req.by, 60), now = nowIso(), a = give(n), what = n ? 'عودت ' + n + ' هیلینگ امانی' : 'باقی‌مانده‌ی عودت هیلینگ امانی'; /* re-implant: a healing charged at half gives back half */
   /* td3 (owner, 2026-12-20): «بیمار بعد از عودت بدهکار نشود» — the healings were billed on the surgery day's invoice (receivable of the patient), so the
      return takes the same amount back off the patient's account (clinic income back); the refund then pays out what he had paid, and his account ends at 0 */
   const fv = !a ? { ops: [] } : buildVoucherStatements(db, { day: tehranDay(), desc: what + ' — ' + (o.name || ''), src: 'hlr', ref: o.id + ':' + (I.ret + n) + (n ? '' : 'r' + (sg.hlLog || []).length), by: by || 'پذیرش',
     lines: [{ acc: '4101', dr: a, note: 'عودت هیلینگ امانی' }, { acc: '1106', cr: a, party: partyOfPlan(o.id), pname: o.name || '' }] }, await readAccountingSettings(db));
   if (fv.error) return { ok: false, error: fv.error };
-  sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([{ at: now, n, p, a, by }]).slice(-50);
+  sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([Object.assign({ at: now, n, p, a, by }, F.f ? { fg: F.f, g: healingReturnAmount(L, I, fullPriceReturned(sg, p), n) } : {}) /* g: at full price */]).slice(-50);
   let settle = o.settle || ''; if (await healingOffDiff(db, o.id, sg) === 0 && settle === 'pending') { settle = 'done'; sg.settledAt = now; sg.settleNote = 'عودت هیلینگ'; sg.settleBy = by; } /* nothing left of the difference = settled */
   const b = await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })), rf = Math.min(a, Math.max(0, b.credit || 0));
   const q = [db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=?').bind(JSON.stringify(sg), settle, o.id), ...await keepHealingPrice(db, o, sg), ...fv.ops, bumpQueueVersion(db)]; let rid = '';
   if (rf > 0) { rid = 'rfhl-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
     q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, what, 'open', by, now, '', '', '', now)); }
   await db.batch(q);
-  return { ok: true, n, p, amount: a, refund: rf, rid, ...summarizeHealingDeposit(sg) };
+  return { ok: true, n, p, amount: a, refund: rf, rid, fg: F.f, ...summarizeHealingDeposit(sg) };
 }
 
 /* the services «هیلینگ امانی» (deposit) and «هیلینگ» (cost) exist in every database: clinic income, price = settings «هیلینگ · هر واحد» (the line itself carries the plan tariff) */

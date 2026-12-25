@@ -1,7 +1,10 @@
 /* a done appointment moves the prosthesis stage; the list of patients waiting for the doctor's decision */
 // appointment «انجام شد» → prosthesis: impression/delivery/uncover advance; tests and repair visits wait for the doctor's decision
 async function moveStageAfterVisit(db, a, aid, doc) {
-  const o = await getRow(db, a.plan); const pr = o ? parseJsonOr(o.pros, null) : null;
+  const o = await getRow(db, a.plan);
+  /* no healing was closed in this visit: while its bases still wait (uncoverRest) nothing moves; when they were all closed before, it goes on with them */
+  if (o && a.kind === 'uncover' && !(Array.isArray(a.unc) && a.unc.length)) { const v = await visitWithoutClosing(db, o, a); if (!v.goes) return; if (v.named.length) a = Object.assign({}, a, { unc: v.named }); }
+  const pr = o ? parseJsonOr(o.pros, null) : null;
   if (!o || !pr || !pr.stage) { if (o && a.kind === 'uncover' && o.queue === 'surgpart') await holdImpressionAfterUncover(db, o, a, aid, doc || a.doc || 'ثبت نوبت'); return; }
   const t = getProsthesisType(pr), st = pr.stage, by = doc || a.doc || 'ثبت نوبت';
   if (a.kind === 'rmv') { if (st === 'fail') await runCheckedProsthesisAction(db, { id: a.plan, op: 'reimp', teeth: await loadRemovalVisitTeeth(db, a.task), by, note: 'نوبت برداشتن ایمپلنت انجام شد' }); return; }

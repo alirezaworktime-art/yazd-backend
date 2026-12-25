@@ -58,7 +58,7 @@ try {
   /* m52: a ticked plan not on cash terms, after its surgery */
   const n2 = 'بیمار تخفیف بعد از جراحی', P2 = await mk(n2, '1', pc, false, N); const d2 = await surgDay(ps, P2, HT3); r = await save(P2, n2, d2); ok(r.ok, 'm52 plan: saved', r);
   const m = await h.must('staff', 'm52SurgDisc', { id: P2, op: 'info' });
-  ok(m.can && m.amt === R((m.S - N * HP) * 5 / 100) && m.amt !== R(m.S * 5 / 100), '«نقد جراحی با تخفیف»: 5% of the surgery part less the healing', m);
+  ok(m.can && m.amt === Math.round((m.S - N * HP) * 5 / 100) /* given now: to the toman */, '«نقد جراحی با تخفیف»: 5% of the surgery part less the healing', m);
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

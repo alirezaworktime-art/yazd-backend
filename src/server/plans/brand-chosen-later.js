@@ -5,10 +5,24 @@
 const IMPLANT_BRAND_CODES = ['ir', 'ko', 'it', 'sw', 'rt'];
 const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
 const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
+/* nine1 (owner, 2026-12-24): the money of the surgery part S that is enough to go to surgery and be discharged, or null = the whole part. Option 3: its agreed %.
+   Every other option: the agreed cash when it is 70% or more of the part (and not all of it), also while the cheque of the rest is not recorded yet; the cheques in
+   hand before the surgery count for the rest, not for the cash; what is received after it: calculateAgreedCashAfterSurgery. A bounced cheque is not a missing one: then the whole part is asked for, as before */
+function getSurgeryCashAgreed(d, S, total, b) {
+  if (!(S > 0)) return null; if (b && b.agreedNow !== undefined) return Math.min(S, b.agreedNow); /* the surgery has begun (calculateAgreedCashAfterSurgery) */ const pay = (d && d.pay) || {};
+  if (isPartialCashOption(d)) return Math.min(S, roundPlanAmount(pay, S * getRequiredCashPercent(d) / 100, 1e5));
+  if ((b && b.bounce > 0) || isCashDiscountActive(d, total)) return null;
+  const typed = !isBlankValue(pay.cash), pct = typed ? Math.min(S, parseWholeNumber(pay.cash)) / S * 100 : isBlankValue(pay.cs) ? 0 : parseWholeNumber(pay.cs); if (!(pct >= 70 && pct < 100)) return null;
+  /* the page asks for this cash rounded to the million (splitPay): who paid what the page asked for is never short */
+  const cash = typed ? Math.min(S, parseWholeNumber(pay.cash)) : Math.min(roundPlanAmount(pay, S * pct / 100), roundPlanAmount(pay, S * pct / 100, 1e5));
+  return Math.min(S, cash + Math.max(0, Number(b && b.waitB) || 0));
+}
+/* how much more than getSurgeryCashAgreed the page asked for: it rounds the agreed cash of an older plan to the million */
+function getAgreedCashRoundingGap(d, S) { const pay = (d && d.pay) || {}; if (isPartialCashOption(d) || !isBlankValue(pay.cash)) return 0; const c = S * parseWholeNumber(pay.cs) / 100; return Math.max(0, Math.min(S, roundPlanAmount(pay, c)) - Math.min(S, roundPlanAmount(pay, c, 1e5))); }
 /* ---- the three changes reception (or the consultant) makes to a confirmed plan —
    recordChosenBrand, recordChosenPlan, changePaymentTerms — never store whatever total the page sends. The plan form's price calculation lives
    in the page, so the server redoes what the stored plan allows and refuses every other amount: the cash discount (the page's rule: the plan's
-   percent or 5, only with 100% cash, rounded like the page: roundPlanAmount), brand tariff x implants, and for another plan the amounts that the consultant's
+   percent or 5, only with 100% cash, rounded like the page: roundCashDiscount), brand tariff x implants, and for another plan the amounts that the consultant's
    confirmation stored (data.q7t). A lower total may not fall under what the patient has paid. Each action writes the total before and after to
    the history, moves the version (data.updatedAt) and keeps «آخرین مبلغ پذیرفته‌شده» (data.ctot, written at data.ctotAt) in step. ---- */
 const PLAN_TOTAL_MISMATCH_ERROR = 'مبلغ طرح با حساب سرور نمی‌خواند؛ صفحه را تازه کنید. اگر باز هم ثبت نشد، مشاور طرح را دوباره تأیید کند.';
@@ -22,7 +36,8 @@ const getCashDiscountPercent = pay => pay.disc === undefined || String(pay.disc)
    A typed cash amount gives it when it covers the stored surgery part (data.parts.S, after its discount), else the whole total */
 function isCashDiscountActive(d, total) {
   const p = (d && d.pay) || {}; if (!(getCashDiscountPercent(p) > 0)) return false;
-  if (!isBlankValue(p.cash)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return parseWholeNumber(p.cash) >= S; }
+  /* option 3 has no typed cash (a confirmation stores none): an amount kept there by an earlier choice of the brand or plan is its % of the whole plan, not 100% cash */
+  if (!isBlankValue(p.cash) && !isPartialCashOption(d)) { const S = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.S) + Number(d.parts.P || 0) > 0 ? Number(d.parts.S) : total; return parseWholeNumber(p.cash) >= S; }
   const cs = isBlankValue(p.cs) ? (p.opt === '1' ? 30 : 50) : Math.min(100, parseWholeNumber(p.cs));
   return cs >= 100;
 }
@@ -39,8 +54,8 @@ function getSurgeryPartAmount(d, g, rq) {
 function findAmountsBeforeDiscount(t, pct, pay) {
   if (!(pct > 0)) return [t]; if (pct >= 100) return [];
   const g0 = t / (1 - pct / 100), k0 = Math.round((g0 - t) / 1e6), out = [];
-  for (let k = Math.max(1, k0 - 2); k <= k0 + 2; k++) { const g = t + k * 1e6; if (g - roundPlanAmount(pay, g * pct / 100) === t) out.push(g); }
-  for (let g = Math.round(g0) - 2; g <= Math.round(g0) + 2; g++) if (g - roundPlanAmount(pay, g * pct / 100) === t && !out.includes(g)) out.push(g);
+  for (let k = Math.max(1, k0 - 2); k <= k0 + 2; k++) { const g = t + k * 1e6; if (g - roundCashDiscount(pay, g * pct / 100) === t) out.push(g); }
+  for (let g = Math.round(g0) - 2; g <= Math.round(g0) + 2; g++) if (g - roundCashDiscount(pay, g * pct / 100) === t && !out.includes(g)) out.push(g);
   return out;
 }
 /* implants of one stored plan that are priced with the plan's brand (implant row + overdenture bases, counted like the page); sp = selected
@@ -70,16 +85,16 @@ function findPartsBeforeFixedDiscount(s, p, v) {
    toman; in the others the rounding of the cash discount to the million covers it */
 function listPossibleBrandTotals(d, t0, b, fb, hd) {
   const I = summarizeImplantUnits(d.s), bp = k => parseWholeNumber(I.bp[k] !== undefined ? I.bp[k] : ((fb && fb[k]) || (k === 'rt' ? 21000000 : 0))), lo = Math.min(...IMPLANT_BRAND_CODES.map(bp)), pay = d.pay || {}, pct = getCashDiscountPercent(pay), on = isCashDiscountActive(d, t0);
-  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, ga = gv && !gp && on && isExactPlan(pay) ? Math.round(gv) : 0, list = [];
+  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, gp = gv && pay.gdm === 'p' ? Math.min(100, gv) : 0, ga = gv && !gp && on && isExactCashDiscount(pay) ? Math.round(gv) : 0, list = [];
   /* cl15 #9: the discount is of the surgery part only — the stored parts give the surgery part after its discount (S) and the prosthesis part (P) */
   const pS = d.parts && Number(d.parts.S) >= 0 && Number(d.parts.P) >= 0 && Number(d.parts.S) + Number(d.parts.P) > 0 ? Number(d.parts.S) : t0, pP = Math.max(0, t0 - pS);
   const H = Math.min(pS, getPlanHealingAmount(d, null, hd)); /* td4: the ticked healing is in the surgery part undiscounted */
   for (const s0 of (on ? findAmountsBeforeDiscount(pS - H, pct, pay).map(u => u + H) : [pS])) for (let k = 0; k <= I.sp; k++) {
     const dl = Math.max(0, I.n - k) * (bp(b) - lo), before = ga ? findPartsBeforeFixedDiscount(s0 - H, pP, ga) : [];
     const parts = before.length ? before.map(x => { const S = x.S + dl, c = splitFixedDiscount(S, x.P, ga); return [S - c.dS + H, x.P - c.dP]; }) : [[s0 + dl - Math.round(dl * gp / 100), pP]];
-    for (const [s1, p1] of parts) { const cut = roundPlanAmount(pay, Math.max(0, s1 - H) * pct / 100); list.push(s1 + p1 - (on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - cut) ? cut : 0)); }
+    for (const [s1, p1] of parts) { const cut = roundCashDiscount(pay, Math.max(0, s1 - H) * pct / 100); list.push(s1 + p1 - (on && (isBlankValue(pay.cash) || parseWholeNumber(pay.cash) >= s1 - cut) ? cut : 0)); }
   }
-  return { list, slack: gp ? 2 : on && isExactPlan(pay) ? 1 : 0 }; /* exact amounts: two neighbours before the discount can end a toman apart */
+  return { list, slack: gp ? 2 : on && isExactCashDiscount(pay) ? 1 : 0 }; /* exact amounts: two neighbours before the discount can end a toman apart */
 }
 /* the amount of plan no. i + 1 with brand b that the consultant's confirmation stored (data.q7t); 0 = not stored */
 function getStoredPlanAmount(d, i, b) { const q = Array.isArray(d.q7t) ? d.q7t[i] : null; return q && q.t && Number(q.t[b]) > 0 ? Number(q.t[b]) : 0; }
@@ -94,7 +109,14 @@ function cleanPlanAmountSheet(q, d) {
 /* the page's cash discount of a total g with the terms pay (changePaymentTerms «نقدی کامل», and recordChosenPlan while the file is in that mode): g less the rounded discount */
 /* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
 /* td4 (owner, 2026-12-21): H = the ticked healing in that surgery part (getPlanHealingAmount): a deposit, never discounted */
-const applyCashDiscount = (pay, g, S, H) => g - roundPlanAmount(pay, Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
+const applyCashDiscount = (pay, g, S, H) => g - roundCashDiscount(pay, Math.max(0, Math.min(g, S == null ? g : S) - (Number(H) || 0)) * getCashDiscountPercent(pay || {}) / 100);
+/* the parts stored with a total t, from the parts the page sends (S0, P0: after the general discount, before the cash discount), as a confirmation stores them
+   (the page's splitSurgeryProsthesisPaid): when t is their sum less the plan's cash discount, all of it is off the surgery part. s, hd: as getPlanHealingAmount */
+function splitTotalByPart(d, S0, P0, t, s, hd) {
+  if (!(S0 + P0 > 0)) return null;
+  if (S0 + P0 > t && P0 <= t && applyCashDiscount(d.pay, S0 + P0, S0, getPlanHealingAmount(d, s, hd)) === t) return { S: t - P0, P: P0 };
+  const S = Math.round(S0 * t / (S0 + P0)); return { S, P: t - S };
+}
 /* the ticked healing a plan view (s: plan 1 by default, or a second plan) holds in its surgery part, at the tariff stored in that plan (plans/treatment-type-change.js) */
 /* hd: the settings healing tariff (getHealingTariff(db, null)), used when the plan has none, as getHealingTariff and the page */
 const getPlanHealingAmount = (d, s, hd) => { try { const v = { s: s || (d && d.s), h: d && d.h }, a = ownHealingPrice(v); return planHealingForType(v, !!(v.h && v.h.iOnly), a !== null ? a : Number(hd) || 0); } catch (e) { return 0; } };
@@ -117,7 +139,7 @@ const needsTotalChangeHistory = d => !!(d && d.fx4chg && d.ctot != null && !d.ct
 async function loadTotalChangeHistory(db, ids) {
   const out = {}; ids = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
-    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','pl10Brand','q7Plan') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
+    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','pl10Brand','q7Plan','discExact') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
     for (const r of rows) { const L = out[r.plan] = out[r.plan] || []; if (r.kind === 'confirm') { L.length = 0; continue; }
       const s = String(r.detail || ''), m = s.match(/جمع طرح از (\d+) به (\d+)/), u = !m && s.match(/جمع طرح (\d+) \(بدون تغییر\)/), y = !m && !u && s.match(/جمع طرح (\d+)/);
       L.push({ at: String(r.at || ''), x: m ? Number(m[1]) : u ? Number(u[1]) : null, y: m ? Number(m[2]) : u ? Number(u[1]) : y ? Number(y[1]) : null }); } }
@@ -169,14 +191,13 @@ async function recordChosenBrand(db, req, role) {
   const N = v => Math.round(Number(v)), total = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
   if (![total, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || !total) return { ok: false, error: 'مبلغ طرح درست نیست.' };
   /* fa1 J: only the amount of this brand — the one the confirmation stored, else the old total + implants x the tariff difference */
-  const old = Number(o.total) || 0, sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, (((await readSettings(db)).prices || {}).imp || {}).bp, await getHealingTariff(db, null));
+  const old = Number(o.total) || 0, hd = await getHealingTariff(db, null), sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, (((await readSettings(db)).prices || {}).imp || {}).bp, hd);
   if (sh ? total !== sh : !bt.list.some(v => Math.abs(v - total) <= bt.slack)) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
   const ev = await loadTotalHistoryIfNeeded(db, o.id, d); if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR };
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
   recordNewPlanTotal(d, old, total, now, ev);
   d.brand = b; d.pay.blater = 0; d.pay.blBy = trimToLength(who, 60); d.pay.blAt = now;
-  if (S0 + P0 > 0) { const s2 = Math.round(S0 * total / (S0 + P0)); d.parts = { S: s2, P: total - s2 }; }
-  if (isPartialCashOption(d) && req.cash != null) { const c = N(req.cash); if (Number.isFinite(c) && c >= 0 && c <= total) d.pay.cash = String(c); }
+  d.parts = splitTotalByPart(d, S0, P0, total, null, hd) || d.parts;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, brand: b, total, was: old };

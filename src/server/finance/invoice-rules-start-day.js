@@ -27,5 +27,7 @@ async function initInvoiceLinkColumns(db) { if (INVOICE_LINK_COLUMNS_READY) retu
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cd TEXT').run(); } catch (e) { }
   /* sid — the sendId of the form that saved the invoice last (the same form sent again is no other person's change); additive, idempotent */
   try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN sid TEXT').run(); } catch (e) { }
+  /* cr — an invoice of the difference a correction inside the closed period made (session-correction-books.js: {day, n, was, now}); additive, idempotent */
+  try { await db.prepare('ALTER TABLE fin_inv ADD COLUMN cr TEXT').run(); } catch (e) { }
   await initWorkUnitTables(db); /* audit2 money W8: the per-unit price ledger (backup / import / initBackupSchema) */
   INVOICE_LINK_COLUMNS_READY = true; }

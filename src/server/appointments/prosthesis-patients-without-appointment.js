@@ -24,6 +24,8 @@ async function listIdleProsthesisPatients(db, td) {
   const out = [];
   const rfOf = f => f && f.cont && f.removed && !f.end && !f.pon && !f.wo, rf = pr => (pr.fails || []).some(rfOf); /* audit2 #23 (review: a tooth made a pontic / left out by m61 waits for nothing) */
   for (const o of pl) {
+    { const p = !o._rf && parseJsonOr(o.pros, {}), f = p && p.stage === 'fail' && p.fail; /* stopped by a failure while other teeth were implanted: waits for the prosthesis doctor (owner, 2026-12-24) */
+      if (f && f.ask) { out.push({ id: o.id, name: o.name, phone: ((parseJsonOr(o.data, {}).h) || {}).phone || '', stage: 'fdec', days: Math.max(0, Math.floor((Date.now() - Date.parse(f.ask)) / 864e5)), teeth: f.teeth || [], newt: f.newt || [], doc: (p.pdoc && p.pdoc.name) || '' }); continue; } }
     if (o._rf || isAwaitingDischarge(o)) continue;
     const pr = parseJsonOr(o.pros, {}) || {}, st = pr.stage, days = pr.at ? Math.floor((Date.now() - Date.parse(pr.at)) / 864e5) : 0, phone = ((parseJsonOr(o.data, {}).h) || {}).phone || '';
     if (st === 'lab') { if (!OL.has(o.id) && days >= 3) out.push({ id: o.id, name: o.name, phone, stage: 'lab', days }); continue; }
