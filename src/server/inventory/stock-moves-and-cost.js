@@ -66,11 +66,14 @@ const STOCK_MOVE_SQL = `(WITH x(item,delta,ref,back,id,cover) AS (SELECT ?,CAST(
       COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(cu),0) hc FROM w WHERE mine),
   p AS MATERIALIZED (SELECT MIN(o) o FROM w WHERE mine AND d>0 AND o>MAX(COALESCE((SELECT MAX(o) FROM w WHERE mine AND d<0 AND o<(SELECT MAX(o) FROM w WHERE mine AND d>0)),''), COALESCE((SELECT MAX(o) FROM w WHERE NOT mine AND NOT cov),''))),
   b AS MATERIALIZED (SELECT MAX(0,COALESCE(SUM(CASE WHEN mine THEN g END),0)) bn, MAX(0,COALESCE(-SUM(cu),0)) bc, COALESCE(SUM(CASE WHEN mine THEN val END),0) bv, COALESCE(SUM(CASE WHEN mine THEN 0 ELSE val END),0) cv,
-    (SELECT cost FROM w, p WHERE w.o=p.o) a0 FROM w, p WHERE w.o>=p.o),
+    (SELECT cost FROM w, p WHERE w.o=p.o) a0, COALESCE(-SUM(CASE WHEN mine AND d<0 THEN d END),0) bt FROM w, p WHERE w.o>=p.o),
+  /* the units given back last are taken again first (bt of them already were): uc = how many of those this move takes are the supplier's */
+  g AS MATERIALIZED (SELECT -cu c, SUM(d) OVER (ORDER BY w.o DESC)-d lo FROM w, p WHERE w.o>=p.o AND mine AND d>0),
+  y AS MATERIALIZED (SELECT COALESCE(SUM(MAX(0, MIN(lo+c, bt-x.delta)-MAX(lo, bt))),0) uc FROM x, b, g),
   i AS MATERIALIZED (SELECT inv_items.id, COALESCE(qty,0) qty, COALESCE(cq,0) cq, COALESCE(qty,0)-COALESCE(cq,0) own, avg, COALESCE(val,0) val, x.delta, x.ref, h.*, b.*,
-      CASE WHEN x.delta>=0 THEN -MIN(x.delta, MAX(0, hc)) WHEN bn+bc>0 THEN MIN(COALESCE(cq,0), MIN(-x.delta, bc)+MAX(0, MIN(-x.delta-bn-bc, COALESCE(cq,0)-bc)))
+      CASE WHEN x.delta>=0 THEN -MIN(x.delta, MAX(0, hc)) WHEN bn+bc>0 THEN MIN(COALESCE(cq,0), MIN(uc, bc)+MAX(0, MIN(-x.delta-bn-bc, COALESCE(cq,0)-bc)))
         ELSE MIN(COALESCE(cq,0), MAX(0, -x.delta-(CASE WHEN x.back<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=x.item AND c.consign=1 AND c.sup=x.back) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END))) END u
-    FROM x, h, b, inv_items WHERE inv_items.id=x.item),
+    FROM x, h, b, y, inv_items WHERE inv_items.id=x.item),
   /* o0, v0, av = the item an issue is taken from: without the units it takes again (k of the bn given back, worth bk; w1 stays) */
   j AS MATERIALIZED (SELECT *, again AND avg IS NOT NULL re, CASE WHEN again THEN own-bn ELSE own END o0, CASE WHEN again THEN val-bv-cv ELSE val END v0, CASE WHEN again THEN a0 ELSE avg END av,
       CASE WHEN again THEN k ELSE 0 END k1, CASE WHEN NOT again THEN 0 WHEN k=bn THEN bv ELSE bv*k/bn END bk /* whole tomans: the odd one stays with what was given back first */
