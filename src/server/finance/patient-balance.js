@@ -91,7 +91,7 @@ function prosthesisPaidAsSurgery(o, r, pays) {
 }
 /* what the parts of the plan cost now, kept with money that is given back (column pc of its row in refunds or pays): a session, a correction, another discount or another plan afterwards
    does not change what that money was. b = the balance (loadPatientBalance) */
-const partCostsForRefund = (o, b) => { const C = calculatePartCosts(o, b); return JSON.stringify({ S: C.S + (Number(b.othOpen) || 0), P: C.P }); };
+const partCostsForRefund = (o, b) => { const C = calculatePartCosts(o, b); return JSON.stringify({ S: C.S + (Number(b.othOpen) || 0), P: C.P, S0: C.S0 }); };
 /* the same for money given back before pc was kept, as far as the file still tells it, at the time t of the refund: before the surgery the plan's own parts, after it without what the
    corrections, the forgiven amounts, the cash discount and the returned healings changed since; with a session recorded after the refund the cost is taken as the plan's */
 function partCostsAt(o, r, sg, t, t0) {
@@ -102,7 +102,8 @@ function partCostsAt(o, r, sg, t, t0) {
     { diff, waived: began ? Math.max(0, r.waived - later(L(sg.wvLog)) - (cut ? 0 : Number((sg.m52d || {}).amt) || 0)) : 0, hlBack: began ? Math.max(0, (Number(r.hlBack) || 0) - later(L(sg.hlLog))) : 0 });
 }
 /* the money of each part that is still here { s, p } when some was paid back to the patient or moved to another file as his credit; null when none was. Money goes back off what the parts
-   cost at that time (partCostsForRefund, partCostsAt): first what was paid for the surgery above its cost, then what was paid for the prosthesis above its cost — a crown that was refunded is prosthesis
+   cost at that time (partCostsForRefund, partCostsAt): first what was paid for the surgery above its cost (it paid the prosthesis part only with what is above the plan's surgery part too: a file
+   with its surgery part alone paid has no prosthesis money, and what is left counts for the surgery when it costs more again), then what was paid for the prosthesis above its cost — a crown that was refunded is prosthesis
    money and waits for the prosthesis when it is in the file again — and only then the money of the plan itself, the prosthesis part first. less: of the surgery money given back,
    what was above the surgery cost of that time (when the surgery costs more afterwards it is owed again) */
 function moneyHeldAfterGivingBack(o, r, pays, rfs) {
@@ -111,12 +112,12 @@ function moneyHeldAfterGivingBack(o, r, pays, rfs) {
   if (!E.some(x => x.back)) return null;
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg), C = calculatePartCosts(o, r);
   let s = -paperCourseMoney(d, r), p = 0, less = 0, begun = false;
-  const spill = c => { const v = Math.max(0, Math.min(s - c.S, c.P - p)); s -= v; p += v; }; /* recorded for the surgery part, above its cost: it paid the prosthesis part */
+  const spill = c => { const v = Math.max(0, Math.min(s - c.S, c.P - p)); s -= v; p += v; }; /* recorded for the surgery part, above it: it paid the prosthesis part */
   E.sort((x, y) => x.t < y.t ? -1 : x.t > y.t ? 1 : (x.back ? 1 : 0) - (y.back ? 1 : 0));
   for (const x of E) {
     if (!begun && t0 && x.t >= t0) { begun = true; spill({ S: C.S0, P: C.P0 }); }
     if (!x.back) { if (x.p) p += x.a; else s += x.a; continue; }
-    const pc = parseJsonOr(x.pc, null), c = pc || partCostsAt(o, r, sg, x.t, t0), oth = pc ? 0 : Number(r.othOpen) || 0; spill(c); let left = x.back; const off = m => { const v = Math.min(left, Math.max(0, m)); left -= v; return v; };
+    const pc = parseJsonOr(x.pc, null), c = pc || partCostsAt(o, r, sg, x.t, t0), oth = pc ? 0 : Number(r.othOpen) || 0; spill({ S: Math.max(c.S, Number(c.S0) || 0), P: c.P }); let left = x.back; const off = m => { const v = Math.min(left, Math.max(0, m)); left -= v; return v; };
     { const v = off(s - c.S - oth); s -= v; less += v; } p -= off(p - c.P); p -= off(p); s -= left;
   }
   if (!begun) spill({ S: C.S0, P: C.P0 }); { const v = Math.max(0, Math.min(Number(r.prosAheadLate) || 0, s - C.S0, C.P0 - p)); s -= v; p += v; }
