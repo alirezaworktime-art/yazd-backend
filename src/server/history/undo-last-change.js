@@ -30,6 +30,7 @@ async function undoPatientEvent(db, req) {
   if (Date.now() - Date.parse(e.at) > 864e5) return { ok: false, error: 'بیش از یک روز گذشته؛ دیگر قابل برگرداندن نیست.' };
   const u = parseJsonOr(e.undo, null); if (!u) return { ok: false, error: 'اطلاعات برگرداندن ناقص است.' };
   if (typeof u.q === 'string' && u.q && typeof u.q1 === 'string' && (await snapshotPatientState(db, u.plan)).q !== u.q1) return { ok: false, error: PATIENT_MOVED_UNDO_ERROR };
+  { const c = await uncoverShareClosedError(db, u); if (c) return { ok: false, error: c }; }
   const ops = await buildUndoOps(db, u, req.by, e.at);
   /* audit2 review: the «returned to booking» line written inside the same change (cancelSurgeryToday) is undone with it */
   if (typeof u.q === 'string' && u.q) ops.push(db.prepare("UPDATE events SET undone=1 WHERE plan=? AND kind='fx5sc' AND undone=0 AND at>=? AND at<=?").bind(u.plan, new Date(Date.parse(e.at) - 5000).toISOString(), e.at));
@@ -38,6 +39,15 @@ async function undoPatientEvent(db, req) {
   return { ok: true, title: e.title, id: u.plan };
 }
 const PATIENT_MOVED_UNDO_ERROR = 'جای بیمار در کارتابل‌ها بعد از این تغییر عوض شده است؛ برگرداندن ممکن نیست.';
+/* an uncovering whose day is in a closed accounting period is not undone: its invoice is closed and keeps the doctor's share, so a share record taken away would
+   let the same base be closed — and paid — a second time (the uncovery visit and «هیلینگ‌های بسته‌شده» refuse it the same way). '' = nothing of a closed period moves */
+async function uncoverShareClosedError(db, u) {
+  const R = u && u.plan ? await loadPlanUncoverRecords(db, u.plan) : [], has = r => R.some(x => x.tooth === r.tooth && x.life === r.life), D = new Set();
+  if (u && u.unr) { (u.unr.del || []).filter(has).forEach(r => D.add(r.day)); (u.unr.add || []).filter(r => !has(r)).forEach(r => D.add(r.day)); }
+  if (u && u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan), cur = o ? parseJsonOr(o.pros, null) : null, pb = u.pros ? parseJsonOr(u.pros, null) : null; /* as buildUndoOps takes them */
+    for (const k of Object.keys((cur && cur.unc) || {})) { const x = cur.unc[k] || {}; if (x.at && ((pb && pb.unc && pb.unc[k]) || {}).at !== x.at) R.filter(r => r.tooth === k && r.at >= x.at).forEach(r => D.add(r.day)); } }
+  for (const day of D) if (await isDayInClosedPeriod(db, day)) return 'هیلینگ‌های بسته‌شده‌ی ' + formatJalaliDateOrText(day) + ' با سهم پزشک در دوره‌ی بسته‌ی حسابداری است؛ با حسابدار هماهنگ کنید. چیزی عوض نشد.';
+  return ''; }
 /* an undone uncovering is not paid: its share record went with it (buildUndoOps), and that day's automatic invoice is made again */
 async function rebuildInvoiceAfterUncoverUndo(db, plan, ops, by) { if (ops.uncDay) try { await rebuildAutoInvoice(db, plan, ops.uncDay, trimToLength(by, 60)); await settlePostedDiscount(db, plan, by, ''); } catch (e) { console.error('undo uncovery share', e && e.message); } }
 /* the statements that put back what a snapshot diff (diffPatientSnapshots) recorded; at = when the change was made */

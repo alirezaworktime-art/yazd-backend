@@ -35,6 +35,7 @@ async function taskDone(db, req) {
   let rec = req.undo && t1 && Number(t1.done) ? parseJsonOr(await kvGet(db, UK), null) : null;
   if (rec && rec.doneAt !== String(t1.doneAt || '')) { rec = null; await db.prepare('DELETE FROM kv WHERE k=?').bind(UK).run(); } /* audit2 review: a record of an earlier close (the task was reopened another way since) is not this close's */
   if (rec && rec.u) { const u = rec.u, cs = await snapshotPatientState(db, t1.plan);
+    { const c = await uncoverShareClosedError(db, u); if (c) return { ok: false, error: c }; }
     /* audit2 review: the prosthesis record and the patient's place are put back only while they are exactly as this close left them */
     if (u.pros !== undefined && u.pros !== null && typeof rec.p1 === 'string' && cs.pros !== rec.p1) return { ok: false, error: 'پرونده‌ی پروتز بیمار بعد از این تغییر کرده است؛ برگرداندن ممکن نیست.' };
     if (typeof u.q === 'string' && u.q && cs.q !== (typeof u.q1 === 'string' ? u.q1 : cs.q)) return { ok: false, error: PATIENT_MOVED_UNDO_ERROR };

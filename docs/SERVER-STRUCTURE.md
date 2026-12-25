@@ -5,12 +5,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | feature | files | size |
 |---|---|---|
-| `appointments/` | 9 | 72.7 KB |
+| `appointments/` | 9 | 72.8 KB |
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
-| `core/` | 17 | 116.6 KB |
-| `finance/` | 72 | 752.8 KB |
-| `history/` | 5 | 44.1 KB |
+| `core/` | 17 | 116.8 KB |
+| `finance/` | 72 | 756.8 KB |
+| `history/` | 5 | 45.7 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.5 KB |
@@ -30,7 +30,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 88 | `prosthesis-patients-without-appointment.js` | 5.8 KB | prosthesis patients who have neither an appointment nor a task |
 | 97 | `win-back.js` | 5.9 KB | patients who drifted away («بازگشت بیماران»): the list and putting one off |
 | 152 | `treatment-task-tidy.js` | 9.3 KB | open suture / uncover / impression tasks close by themselves when that step (or a later one) is done |
-| 169 | `task-completion.js` | 13.4 KB | a task is done, moved to a later day, closed as «بیمار نمی‌آید», or opened again (undo) |
+| 169 | `task-completion.js` | 13.5 KB | a task is done, moved to a later day, closed as «بیمار نمی‌آید», or opened again (undo) |
 
 ## archive
 
@@ -70,7 +70,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 1 | `roles-and-allowed-actions.js` | 4.5 KB | which queues each role sees and which actions each role may call (one literal table per role) |
 | 3 | `text-and-number-helpers.js` | 1.5 KB | small helpers: JSON answers, ids, trimming, parsing, digits and hashes |
 | 4 | `calendar-dates.js` | 2.2 KB | days in Tehran time, Jalali dates, Fridays and official holidays |
-| 5 | `database-tables.js` | 7.9 KB | the base tables of the database, made on the first request |
+| 5 | `database-tables.js` | 8.1 KB | the base tables of the database, made on the first request |
 | 6 | `key-value-store.js` | 1.9 KB | the kv table: read, write, the version counters of the queue and the lab, one result per sendId |
 | 7 | `clinic-settings.js` | 8.4 KB | the clinic settings: read, clean and save (prices, catalog, medicines) and the SMS number of the plan PDF |
 | 9 | `cartable-queue.js` | 17.1 KB | the cartable of each role: its lists, its cache and the hash that says whether it changed |
@@ -98,7 +98,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 55 | `suggested-invoice-lines.js` | 24.0 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
 | 89 | `patient-refunds.js` | 8.7 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 100 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
-| 101 | `cash-box.js` | 21.1 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
+| 101 | `cash-box.js` | 22.9 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
 | 102 | `accountant-summary-report.js` | 2.6 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 103 | `accounting-seed-tables.js` | 6.7 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 104 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
@@ -109,7 +109,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 109 | `day-work-invoice-lines.js` | 24.2 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
 | 110 | `plan-row-invoice-units.js` | 9.1 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
 | 111 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
-| 112 | `recorded-unit-ledger.js` | 12.3 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
+| 112 | `recorded-unit-ledger.js` | 12.9 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 113 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
 | 114 | `invoice-form-units.js` | 13.7 KB | prices the lines of a person's form from the recorded units they hold |
 | 115 | `work-line-keys.js` | 10.8 KB | the identity (wk) of a recorded work and the link of an invoice line to it |
@@ -120,7 +120,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 120 | `invoice-plan-discounts.js` | 6.0 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 122 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 123 | `service-doctor-and-price.js` | 4.1 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
-| 124 | `one-line-per-tooth.js` | 9.1 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
+| 124 | `one-line-per-tooth.js` | 10.6 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 125 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
 | 126 | `session-correction-books.js` | 31.6 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 127 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
@@ -170,7 +170,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 79 | `event-labels.js` | 4.2 KB | the Persian names used in the history of a patient: sections, tasks, stages, payments, roles, categories |
 | 80 | `event-titles.js` | 12.8 KB | the title and detail of a history line, made from the request and what changed |
 | 81 | `patient-events.js` | 7.2 KB | the history of a patient: writing a line, reading it, filling it from the change log, hiding money |
-| 82 | `undo-last-change.js` | 9.7 KB | undo of the newest change of a patient: snapshot before and after, and putting it back |
+| 82 | `undo-last-change.js` | 11.2 KB | undo of the newest change of a patient: snapshot before and after, and putting it back |
 
 ## inventory
 
