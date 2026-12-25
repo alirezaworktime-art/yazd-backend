@@ -71,7 +71,7 @@ try {
   ok(s && /اختلاف هزینه‌ی جراحی/.test(s.t) && /۲٬۰۰۰٬۰۰۰/.test(s.t) && /سینوس لیفت/.test(s.t) && s.btn, '(9) the difference shows its amount, what it is for («سایر درمان‌ها: سینوس لیفت») and its settle button', s);
   s = await p.evaluate(() => { const d = document.querySelector('#rcmTop details.rcmh'); d.open = true; return d.innerText }); ok(/جلسه‌ی ۱/.test(s) && /سینوس لیفت/.test(s) && /۹۰٬۰۰۰٬۰۰۰/.test(s), '(4) history: the payment and the extra work of the surgery session', s.slice(0, 400));
   await p.evaluate(() => document.querySelector('#rcmTop .rcmdiff [data-settle]').click()); await W(2500);
-  s = await p.evaluate(() => ({ pc: document.getElementById('pcSheet').hidden, form: !!document.getElementById('m50F') || !!document.getElementById('stForm') }));
+  s = await p.evaluate(() => ({ pc: document.getElementById('pcSheet').hidden, form: !!document.getElementById('m50F') || !!document.getElementById('stForm') || /قبلاً دریافت شده/.test(document.getElementById('sdBody').textContent) })); /* paid already: nothing to receive */
   ok(s.pc && s.form, '(9) its button opens the settlement form', s);
   await p.evaluate(() => document.querySelectorAll('.sheet').forEach(x => x.hidden = true));
   // discharge card: no settlement row, the section is gone for reception

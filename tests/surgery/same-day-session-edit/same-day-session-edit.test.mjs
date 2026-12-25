@@ -3,8 +3,8 @@ import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 400) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
 const h = await start(); const OLD = REC.queueAdd[0].req.id;
-const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
-  await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
+const mk = async (name, amount = 60000000) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
+  await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 const body = (id, name, finish) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = !!finish; if (!finish) { q.session.last = 0; q.last = 0 } return q };
 const stock = () => Object.fromEntries(h.sql('select id, qty from inv_items').map(r => [r.id, r.qty]));
 const diff = (a, b) => { const o = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = (b[k] || 0) - (a[k] || 0); if (d) o[k] = d } return o };
@@ -67,7 +67,7 @@ try {
   ok(h.sql(`select count(*) c from tasks where plan='${id}' and kind='book' and done=0`)[0].c === 1, 'one open «نوبت ادامه‌ی جراحی» task (not two)', tsig(id));
   ok(used(id) === U1, 'stock use still equals one session', [used(id), U1]);
   // ---- money: extra cost goes to settlement and comes back
-  const n2 = 'بیمار دو', id2 = await mk(n2); const qa = body(id2, n2, true); const planned = Number(h.sql(`select total from plans where id='${id2}'`)[0].total); qa.actual = planned + 2000000; qa.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */
+  const n2 = 'بیمار دو', id2 = await mk(n2, 51000000) /* the plan, no more: money above it would pay the difference */; const qa = body(id2, n2, true); const planned = Number(h.sql(`select total from plans where id='${id2}'`)[0].total); qa.actual = planned + 2000000; qa.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */
   r = await h.call('surgery', 'surgSave', qa); let P2 = plan(id2); ok(r.ok && P2.settle === 'pending' && P2.sg.diff === 2000000, 'finished with 2,000,000 more → «منتظر تسویه»', { s: P2.settle, d: P2.sg.diff });
   const qb2 = body(id2, n2, true); qb2.actual = planned; qb2.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */ r = await h.call('surgery', 'surgEdit', { ...qb2, n: 1 }); P2 = plan(id2); ok(r.ok && P2.sg.diff === 0 && P2.settle !== 'pending', 'edit to the planned amount → nothing left to settle', { s: P2.settle, d: P2.sg.diff });
   const qc2 = body(id2, n2, true); qc2.actual = planned + 500000; qc2.planned = planned; /* audit2 #1: a tablet counts both amounts the same way */ r = await h.call('surgery', 'surgEdit', { ...qc2, n: 1 }); P2 = plan(id2); ok(r.ok && P2.sg.diff === 500000 && P2.settle === 'pending', 'edit that raises the amount → back to «منتظر تسویه»', { s: P2.settle, d: P2.sg.diff });

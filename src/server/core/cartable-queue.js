@@ -121,8 +121,12 @@ async function readCartableQueue(db, v, sv, role, td) {
     const sa = (extra.appts || []).filter(a => a.plan && SURGERY_APPOINTMENT_KINDS.includes(a.kind) && a.st === 'set'); const sids = [...new Set(sa.map(a => a.plan))];
     if (sids.length) { const q = sids.map(() => '?').join(','); const [sg, pc] = await db.batch([db.prepare(`SELECT id, sign FROM plans WHERE id IN (${q})`).bind(...sids), db.prepare(`SELECT plan, COUNT(*) n FROM pays WHERE plan IN (${q}) AND st<>'del' GROUP BY plan`).bind(...sids)]);
       const S = {}; sg.results.forEach(x => S[x.id] = !!x.sign); const P = {}; pc.results.forEach(x => P[x.plan] = x.n); sa.forEach(a => { if (!S[a.plan]) a.nosign = 1; if (!P[a.plan]) a.nopay = 1; }); }
-    const s = await db.prepare(`SELECT id, name, data, surg FROM plans WHERE settle='pending'`).all();
-    extra.settle = s.results.map(o => { const sg = parseJsonOr(o.surg, {}) || {}; return { id: o.id, name: o.name, phone: (parseJsonOr(o.data, {}).h || {}).phone || '', diff: (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0), at: sg.finishedAt || '' }; });
+    const s = await db.prepare(`SELECT id, name, total, data, surg FROM plans WHERE settle='pending'`).all();
+    const M = await loadPlansWithMoney(db, s.results.map(o => o.id)); extra.settle = [];
+    for (const o of s.results) { const sg = parseJsonOr(o.surg, {}) || {}, x = { id: o.id, name: o.name, phone: (parseJsonOr(o.data, {}).h || {}).phone || '', ...splitOpenSurgeryDifference(o, (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0)), at: sg.finishedAt || '' };
+      /* a part of it (or all) was paid already: due = what is still to be received */
+      if (x.diff > 0 && !x.allPros && M[o.id]) { const b = await loadPatientBalance(db, M[o.id]), due = b.rfOpen > 0 ? x.diff : surgeryDifferenceToCollect(o, b); if (due < x.diff) x.due = due; }
+      extra.settle.push(x); }
   }
   const key = role === 'consultant' ? (x => x.consultAt || x.queuedAt) : role === 'surgery' ? (x => x.surgAt || x.queuedAt) : (x => x.queuedAt);
   items.sort((a, b) => key(a) < key(b) ? -1 : 1);

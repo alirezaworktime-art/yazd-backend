@@ -21,7 +21,7 @@ const sh = fs.readFileSync(path.join(W, 'reg-all.sh'), 'utf8').replace(/\r/g, ''
 const m = sh.match(/^L=\((.*)\)\s*$/m);
 if (!m) { console.error('test list L=( … ) not found in tests/reg-all.sh'); process.exit(2); }
 const L = [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1].trim().split(/\s+/));
-const EXPECT = Number(process.env.REG_EXPECT || 319);
+const EXPECT = Number(process.env.REG_EXPECT || 325);
 if (L.length !== EXPECT || L.some(e => e.length !== 3)) { console.error(`test list: read ${L.length} entries (expected ${EXPECT}, each "kind dir file")`); process.exit(2); }
 
 // REG_SHARD=2/6: only the second of six equal parts of the list (each test is in exactly one part); used by the GitHub workflow, one machine per part
