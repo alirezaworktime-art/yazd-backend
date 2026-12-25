@@ -151,7 +151,11 @@ async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, bill
     pr.lines = pr.lines.concat(rest);
     if (typed !== null) warn.push(keep ? 'مبلغ این کار دستی نوشته شده بود و عوض نشد؛ اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.' : 'مبلغ دستی قبلی این کار (' + formatPersianNumber(typed) + ') کنار رفت و از لیست قیمت حساب شد.');
   }
-  const sum = keep && typed !== null ? typed : pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = dpct ? Math.round(sum * dpct / 100) : force !== true ? Math.min(sum, Number(ex.disc) || 0) : 0, vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
+  /* the discount typed on the row. When the row gets smaller than it (a part lost its teeth), the rest is kept in the own line (cut) and comes back with the teeth, as long as nobody wrote another discount */
+  const l0 = (parseJsonOr(ex.lines, []) || [])[0] || {}, had = Number(ex.disc) || 0, off = force === true || dpct ? 0 : Number(l0.cut) > had && had === (Number(ex.sum) || 0) ? Number(l0.cut) : had;
+  const sum = keep && typed !== null ? typed : pr.lines.reduce((s, x) => s + x.amt, 0) + mat, disc = dpct ? Math.round(sum * dpct / 100) : Math.min(sum, off), vat = Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
+  if (pr.lines.length) { const x0 = Object.assign({}, pr.lines[0]); delete x0.cut; if (off > disc && !dpct) x0.cut = off; pr.lines[0] = x0; }
+  if (had > disc && !dpct && force !== true) warn.push('تخفیف نوشته‌شده‌ی ردیف ' + (p.label ? '«' + p.label + '» ' : '') + '(' + formatPersianNumber(off) + ') از مبلغ تازه‌ی آن بیشتر است و الان ' + formatPersianNumber(disc) + ' حساب شد؛ با برگشتن دندان‌ها تخفیف هم برمی‌گردد.');
   /* the same account, no price for the work: the amount could not follow the order, so the answer says what the row is now */
   if (!priced) warn.push(nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ندارد؛ مبلغ ردیف ' + (sum - disc + vat === (Number(ex.total) || 0) ? '(' + formatPersianNumber(ex.total) + ') عوض نشد' : 'از ' + formatPersianNumber(ex.total) + ' به ' + formatPersianNumber(sum - disc + vat) + ' رسید') + '. مبلغ درست را در «دفتر معین فاکتورها» بنویسید.');
   return { kept: false, list, warn, typed: keep && typed !== null, row: { acct, lines: JSON.stringify(pr.lines), sum, disc, vat, total: sum - disc + vat, note: pr.note || note } };
