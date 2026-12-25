@@ -3,7 +3,8 @@
 // the value. A file that is restored and a session saved again take the same value out again, so both are without effect on stock and cost.
 // A use recorded before the shortage rule (no value) gives back no value while the item is still short.
 // Units that come back onto an item gone short at another price cover the shortage as a receipt does: a row of its own holds the difference, the item
-// value stays units × average and nothing on the shelf is worth more or less than was paid.
+// value stays units × average and nothing on the shelf is worth more or less than was paid. A later use of the same patient, after another row of the
+// item, costs the average.
 // Run: node scripts/run-test.mjs tests/inventory/give-back-value/give-back-value.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -20,6 +21,7 @@ const mk = async name => { const id = await h.add(name); await h.plan(id, name);
 const sess = (id, name, d, teeth) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = false; q.session.last = 0; q.last = 0;
   q.session.imp = {}; teeth.forEach(t => { q.session.imp[t] = { b: 'IZEN', sys: '', g: 'ko', d, l: '8', ht: '', hs: '', rs: 'new' } }); for (const x of Object.values(q.session.s || {})) if (x && Array.isArray(x.sel)) x.sel = x.sel.filter(k => teeth.includes(k)); return q };
 const surg = async (name, d, teeth = ['UR6']) => { const id = await mk(name); await h.must('surgery', 'surgSave', sess(id, name, d, teeth)); return id };
+const trash = p => h.sql(`select id from m33_trash where plan='${p}' order by at desc`)[0].id;
 const mat = async () => (await h.must('manager', 'm1Rep', { from: h.today(), to: h.today() })).mat.total;
 const all = async id => { const f = { f: { item: id } }, s = (await rep('stock', f)).rows[0], a = (await rep('asof', f)).rows[0], v = await rep('value', f), k = await rep('kardex', f), w = (await rep('flow', f)).rows[0]; return [s.val, a ? a.val : 0, v.total.close, k.close.v, w.cv, v.ok] };
 const saved = p => JSON.parse(h.sql(`select surg from plans where id='${p}'`)[0].surg);
@@ -95,5 +97,16 @@ try {
     await h.must('manager', 'm1Rep', { op: 'ptDel', id: a, by: 'مدیر' });
     ok(J(item(id)) === J({ qty: -1, cq: 0, avg: 14000000, val: -14000000 }) && J(moves(id).slice(-2)) === J([['ret', 1, 10000000], ['adj', 0, 4000000]]), '9.1 one unit back at 10,000,000: short by one, still at 14,000,000', [item(id), moves(id)]);
     ok(J(await all(id)) === J([-14000000, -14000000, -14000000, -14000000, -14000000, true]), '9.2 all reports agree', await all(id)); }
+  // ---- a later use by a patient who gave a unit back, after another row of the item: the average, not the old figure
+  { const a = await newItem('7.4'), b = await newItem('7.5'); await recv(a, 2, 10000000); await recv(b, 2, 10000000); const p = await surg('بیمار بیست‌وچهار', '7.4'), g = saved(p), s2 = JSON.parse(JSON.stringify(g.sessions[0])); s2.imp.UR6.d = '7.5';
+    await h.must('manager', 'surgFix', { id: p, n: 1, session: s2, actual: g.actual, prs: g.prs, cnt: g.cnt, at0: 1, by: 'مدیر', sendId: uuid() }); await recv(a, 2, 14000000);
+    ok(J(item(a)) === J({ qty: 4, cq: 0, avg: 12000000, val: 48000000 }), '10.0 the size was changed (one unit back at 10,000,000), then two bought at 14,000,000: four units, 48,000,000', item(a));
+    await h.must('staff', 'toSurgery', { id: p }); await h.must('surgery', 'surgSave', sess(p, 'بیمار بیست‌وچهار', '7.4', ['UR5']));
+    ok(J(moves(a).pop()) === J(['use', -1, -12000000]) && J(item(a)) === J({ qty: 3, cq: 0, avg: 12000000, val: 36000000 }), '10.1 a second session of that patient takes the size at the average, 12,000,000', [item(a), moves(a)]);
+    await surg('بیمار بیست‌وپنج', '7.4'); ok(J(moves(a).pop()) === J(['use', -1, -12000000]) && J(item(a)) === J({ qty: 2, cq: 0, avg: 12000000, val: 24000000 }), '10.2 and so does the next patient', [item(a), moves(a)]); }
+  // ---- a file restored after a receipt at another price takes its unit at the average
+  { const id = await newItem('7.6'); await recv(id, 2, 10000000); const p = await surg('بیمار بیست‌وشش', '7.6'); await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); await recv(id, 2, 14000000);
+    await h.must('manager', 'm1Rep', { op: 'ptRest', tid: trash(p), by: 'مدیر' });
+    ok(J(moves(id).pop()) === J(['use', -1, -12000000]) && J(item(id)) === J({ qty: 3, cq: 0, avg: 12000000, val: 36000000 }), '11.1 restored after two more were bought at 14,000,000: 12,000,000, three units at 36,000,000', [item(id), moves(id)]); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

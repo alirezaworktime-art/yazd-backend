@@ -44,7 +44,8 @@ const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan
    - an issue that empties the item or goes below zero: the value still on the item, and the average for every unit the stock did not have. A shortage is
      so carried below zero at its cost, the use has its cost at once, and the receipt that covers the shortage brings the value back;
    - units a ref gives back: the value they left with (the share of what that ref still holds of the item), not today's average; units the same ref
-     takes again after that (a session saved again, a restored file): the value they came back with;
+     takes again after that (a session saved again, a restored file) before anything else moved the item: the value they came back with. Once another
+     row of the item is written (a receipt, another patient, a count) what came back is part of the average, and a later use of that ref costs the average;
    - a count that finds stock where the books had a shortage: the units on the shelf × average, as a receipt does;
    - anything else that comes in: units × average.
    A use recorded below zero before this rule has no value (hz): given back while the item is still short it returns that, after a receipt settled the
@@ -62,8 +63,9 @@ function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
         WHEN mq>0 AND ?='' AND own<0 AND own+mq>=0 THEN CAST(ROUND((own+mq)*avg) AS INTEGER)-COALESCE(val,0)
         ELSE CAST(ROUND(mq*avg) AS INTEGER) END, ?, ?, NULL, u
       FROM (SELECT t.*, ?+u mq FROM (SELECT inv_items.*, ${HAD} own, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, ${HAD}) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u, h.*
-        FROM inv_items, (SELECT COALESCE(-SUM(g),0) hn, COALESCE(-SUM(COALESCE(val,0)),0) hv, COALESCE(SUM(val IS NULL AND g<>0),0) hx, COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(CASE WHEN o>e THEN g ELSE 0 END),0) bn, COALESCE(SUM(CASE WHEN o>e THEN COALESCE(val,0) ELSE 0 END),0) bv
-          FROM (SELECT ${OWN('m')} g, m.val, m.cost, ${ORD('m')} o, COALESCE((SELECT MAX(${ORD('n')}) FROM inv_moves n WHERE n.item=m.item AND n.ref=m.ref AND ${OWN('n')}<0 AND ${ORD('n')}<(SELECT MAX(${ORD('p')}) FROM inv_moves p WHERE p.item=m.item AND p.ref=m.ref AND ${OWN('p')}>0)),'') e
+        FROM inv_items, (SELECT COALESCE(-SUM(g),0) hn, COALESCE(-SUM(COALESCE(val,0)),0) hv, COALESCE(SUM(val IS NULL AND g<>0),0) hx, COALESCE(SUM(g<0 AND val>=0 AND cost>0),0) hz, COALESCE(SUM(CASE WHEN o>e AND o>f THEN g ELSE 0 END),0) bn, COALESCE(SUM(CASE WHEN o>e AND o>f THEN COALESCE(val,0) ELSE 0 END),0) bv
+          FROM (SELECT ${OWN('m')} g, m.val, m.cost, ${ORD('m')} o, COALESCE((SELECT MAX(${ORD('n')}) FROM inv_moves n WHERE n.item=m.item AND n.ref=m.ref AND ${OWN('n')}<0 AND ${ORD('n')}<(SELECT MAX(${ORD('p')}) FROM inv_moves p WHERE p.item=m.item AND p.ref=m.ref AND ${OWN('p')}>0)),'') e,
+              COALESCE((SELECT MAX(${ORD('x')}) FROM inv_moves x WHERE x.item=m.item AND COALESCE(x.ref,'')<>m.ref),'') f
             FROM inv_moves m WHERE m.item=? AND m.ref=? AND m.ref<>'')) h WHERE id=?) t)`)
     .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), r, trimToLength(refName, 200), x.sup || null, x.inv || null, r, day, x.cid || null, delta, delta, delta, back, back, delta, r, item, r, item),
     db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,cost,val,day) SELECT ?, item, 0, qty, 'adj', at, by, ?, '', '', u, t-v0-v, day
