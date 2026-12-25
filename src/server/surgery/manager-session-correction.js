@@ -59,7 +59,9 @@ async function correctPastSession(db, req, role) {
   neu.edited = Object.assign({ at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1 }, MG ? { mgr: 1 } : { role });
   /* store: the difference between what was recorded and what is recorded now */
   const net = {}, held = {}; for (const [bag, sign] of [[listSessionStockItems(old), 1], [listSessionStockItems(neu), -1]]) for (const [spec, q, t] of bag) { const it = await findOrCreateStockItem(db, spec), h = held[it.id] || (held[it.id] = { k: buildStockItemSpec(spec).k, 1: [], '-1': [] }); net[it.id] = (net[it.id] || 0) + sign * q; for (let i = 0; i < q; i++) h[sign].push(trimToLength(t, 4)); }
-  let moved = 0; for (const item of Object.keys(net)) { const d = net[item], h = held[item], nt = 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'); if (!d) continue; ops.push(...(d < 0 ? buildStockMoveOps(db, item, d, 'use', by, nt, o.id, o.name)
+  let moved = 0; for (const item of Object.keys(net)) { const d = net[item], h = held[item], nt = 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'); if (!d) continue;
+    /* one row per unit taken, with its tooth, so that very unit comes back when the tooth is corrected again; a tooth that took over the unit of one that left (the first ones) takes nothing */
+    ops.push(...(d < 0 ? teethOnlyIn(h[-1], h[1]).slice(d).flatMap(t => buildStockMoveOps(db, item, -1, 'use', by, nt + ' — دندان ' + t, o.id, o.name))
     : buildGiveBackOps(db, item, pickUnitsToReturn(pickSessionUnits(await listHeldUnits(db, item, o.id), d, u => getSessionOfUnit(S, u, h.k) === n, h[1], teethOnlyIn(h[1], h[-1])), d), 'use', by, nt, o.id, o.name))); moved += Math.abs(d); }
   if (moved) ops.push(bumpInventoryVersion(db));
   S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;

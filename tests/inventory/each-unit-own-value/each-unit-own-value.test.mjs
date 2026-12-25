@@ -3,6 +3,7 @@
 // - two surgery sessions with the same size at two costs: a correction of one session or the removal of a duplicate one leaves the cost of the other alone;
 // - a session whose second fixture a correction added later, at another cost: each tooth keeps its own, also when the session is saved again the same day;
 // - a use recorded without a value (beyond the stock, before a shortage had a cost) covers the shortage when the file is deleted, the paid unit stands on the shelf at its price.
+// - a paper file and the corrections of the manager: each row names its tooth, so a second removal or an undone correction returns the unit of that tooth.
 // Run: node scripts/run-test.mjs tests/inventory/each-unit-own-value/each-unit-own-value.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -76,6 +77,16 @@ try {
     ok(J(item(id)) === st(-1, 14 * M), '7.0 short by one at 14,000,000', [item(id), moves(id)]); await fix(p, 1, x => { x.UR6.d = '6.85' }); await fix(p, 2, x => { x.UR5.d = '6.85' }); const i0 = J(item(id));
     ok(i0 === st(1, 14 * M) && netOf(id, p) === -14 * M, '7.1 the 8,000,000 unit covered the shortage, the 14,000,000 one is on the shelf', [item(id), moves(id)]);
     await again(p, 2); ok(J(item(id)) === i0 && netOf(id, p) === -14 * M, '7.2 the session saved again: the unit on the shelf still costs 14,000,000', [item(id), moves(id)]); }
+  // ---- two corrections gave one size to two teeth at two costs: each tooth gives its own back
+  for (const [t, back, stays, d] of [['UR6', 14, 10, '7.1'], ['UR5', 10, 14, '7.2']]) { const id = await newItem(d), oth = d + '5'; await recv(await newItem(oth), 5, 9 * M); await recv(id, 1, 10 * M); const p = await surg('بیمار ' + d, oth, ['UR6', 'UR5']); await fix(p, 1, x => { x.UR5.d = d }); await recv(id, 1, 14 * M); await fix(p, 1, x => { x.UR6.d = d });
+    ok(netOf(id, p) === -24 * M, '9.0 UR5 corrected at 10,000,000, UR6 at 14,000,000', moves(id)); await fix(p, 1, x => { x[t].d = oth }); ok(netOf(id, p) === -stays * M && J(item(id)) === st(1, back * M), `9.1 ${t} put back: its ${back},000,000 is back, the other tooth still costs ${stays},000,000`, [item(id), moves(id)]); }
+  // ---- the same recorded before the rows of a correction named their tooth: the last one taken comes back
+  { const id = await newItem('7.3'), oth = '7.35'; await recv(await newItem(oth), 5, 9 * M); await recv(id, 1, 10 * M); const p = await surg('بیمار دوازده', oth, ['UR6', 'UR5']); await fix(p, 1, x => { x.UR5.d = '7.3' }); await recv(id, 1, 14 * M); await fix(p, 1, x => { x.UR6.d = '7.3' });
+    h.sql(`update inv_moves set note='اصلاح جلسه‌ی 1 جراحی توسط مدیر — مصرف اضافه' where item='${id}' and ref='${p}'`); await fix(p, 1, x => { x.UR6.d = oth }); ok(netOf(id, p) === -10 * M && J(item(id)) === st(1, 14 * M), '9.2 older rows: the last correction undone gives its 14,000,000 back', [item(id), moves(id)]); }
+  // ---- paper file: two at one value, one taken off, another added at another cost, then the second one taken off
+  { const id = await newItem('7.4'), T = (...t) => Object.fromEntries(t.map(x => [x, '7.4'])); await recv(id, 2, 10 * M); const p = await paper('', daysAgo(20), T('UR6', 'UR5')); await recv(id, 2, 14 * M); await paper(p, daysAgo(20), T('UR5')); ok(netOf(id, p) === -10 * M, '10.0 UR6 taken off: 10,000,000 back', moves(id));
+    await recv(id, 1, 14 * M); await paper(p, daysAgo(20), T('UR5', 'UL6')); ok(netOf(id, p) === -23 * M, '10.1 UL6 added at 13,000,000', moves(id));
+    await paper(p, daysAgo(20), T('UL6')); ok(netOf(id, p) === -13 * M && J(item(id)) === st(4, 12250000), '10.2 UR5 taken off: its 10,000,000 is back, UL6 still costs 13,000,000', [item(id), moves(id)]); }
   // ---- kardex: the unit cost and the value of a row agree
   { const id = await newItem('6.9'); await recv(id, 2, 10 * M); const p = await surg('بیمار یازده', '6.9'); await recv(id, 2, 14 * M); await h.must('manager', 'm1Rep', { op: 'ptDel', id: p, by: 'مدیر' }); const k = (await rep('kardex', { f: { item: id } })).rows.pop();
     ok(k.inq === 1 && k.val === 10 * M && k.cost === 10 * M, '8.1 kardex: the unit that came back, unit cost 10,000,000 and value 10,000,000', k); }

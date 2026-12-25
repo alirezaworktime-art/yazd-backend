@@ -11,12 +11,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `core/` | 17 | 116.6 KB |
 | `finance/` | 71 | 738.4 KB |
 | `history/` | 5 | 44.5 KB |
-| `inventory/` | 8 | 87.3 KB |
+| `inventory/` | 8 | 88.2 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.5 KB |
 | `prosthesis/` | 14 | 129.3 KB |
-| `reports/` | 15 | 141.3 KB |
-| `surgery/` | 18 | 194.1 KB |
+| `reports/` | 15 | 141.4 KB |
+| `surgery/` | 18 | 194.4 KB |
 
 ## appointments
 
@@ -45,7 +45,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 160 | `paper-file-treatment-lines.js` | 9.2 KB | the treatment lines of a paper file: cost by the tariffs, discounts, uncovering count per session |
 | 161 | `paper-file-save.js` | 22.8 KB | saving a paper file: identity checks, data, payments, stage and the follow-ups |
 | 175 | `paper-file-prosthesis-steps.js` | 2.3 KB | the prosthesis steps of a paper file: kinds, teeth, free redo and cement |
-| 180 | `paper-file-stock-usage.js` | 4.5 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
+| 180 | `paper-file-stock-usage.js` | 4.6 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
 | 182 | `paper-file-duplicate-check.js` | 2.9 KB | a new paper file whose patient may already be on the site |
 | 188 | `paper-file-stage-change.js` | 3.1 KB | an edited paper file whose treatment is still open, or at another stage |
 | 189 | `patient-full-delete.js` | 19.2 KB | full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record |
@@ -177,8 +177,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 35 | `inventory-base.js` | 2.8 KB | stock items: names and sizes, checking, finding or making an item, editing it |
 | 36 | `stock-moves-and-cost.js` | 20.4 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
-| 37 | `held-units-give-back.js` | 7.7 KB | the very units a patient or a loan still holds of a stock item, and their return to the store at the value the |
-| 38 | `material-use-and-cost.js` | 7.0 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
+| 37 | `held-units-give-back.js` | 8.4 KB | the very units a patient or a loan still holds of a stock item, and their return to the store at the value the |
+| 38 | `material-use-and-cost.js` | 7.2 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 39 | `stock-count.js` | 1.9 KB | the stock count «انبارگردانی»: many items counted at once |
 | 40 | `purchases-and-suppliers.js` | 13.1 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
 | 41 | `consignment-loans-assets.js` | 23.7 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
@@ -272,7 +272,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 42 | `inventory-report-base.js` | 11.2 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
 | 43 | `inventory-stock-reports.js` | 12.2 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
 | 44 | `inventory-purchase-reports.js` | 13.4 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
-| 45 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
+| 45 | `inventory-use-reports.js` | 17.7 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 46 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 47 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
 | 48 | `money-reports.js` | 8.5 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
@@ -303,7 +303,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 192 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
 | 196 | `same-day-session-correction.js` | 27.1 KB | the surgery login corrects the last session on the day it was recorded |
 | 197 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
-| 198 | `manager-session-correction.js` | 13.8 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
+| 198 | `manager-session-correction.js` | 14.1 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 199 | `session-counts.js` | 8.1 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 225 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
 

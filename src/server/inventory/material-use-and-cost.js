@@ -1,8 +1,8 @@
 /* what each patient really took from the store: give-backs matched to uses, and the net cost */
 /* fa1 F: what each patient really took, from the stock rows in write order (M: 'use' rows and a patient's 'ret' rows) → the units that are still out, each
    with its tooth. A give-back (a positive row) takes off a use of the same patient and item: first one whose tooth no longer holds that item in the
-   patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
-   back. The fixture a correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
+   patient's record (an older manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
+   back. The fixture an older correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
    kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there). */
 function matchReturnsToUses(M, kOf, toothOf, sesOf) {
   const FX = /اصلاح جلسه‌ی (\d+) جراحی/, RS = /بازگردانی پرونده‌ی حذف‌شده/, open = {}, shut = {}, all = [];
@@ -19,7 +19,7 @@ function matchReturnsToUses(M, kOf, toothOf, sesOf) {
       while (n > 0 && X.length) { const h = X[X.length - 1], t = Math.min(h.t, n); if (!h.u.n) { S.push(h.u); S.sort((a, b) => a.seq - b.seq); } h.u.n += t; h.t -= t; n -= t; if (!h.t) X.pop(); }
       if (!n) return; }
     const fx = FX.exec(m.note || ''), u = { m, seq, n, tooth: toothOf(m.note || ''), fx: fx ? Number(fx[1]) : 0 }; all.push(u); S.push(u); });
-  const out = [];
+  const out = []; all.forEach(u => { if (u.n && u.fx && u.tooth && sesOf(u.m.ref) && !held(u.m, u.tooth)) u.tooth = ''; }); /* the fixture a correction took was moved to another tooth since */
   for (const u of all) { if (!u.n) continue; out.push(u); if (u.tooth || !u.fx) continue;
     const S = open[u.m.ref + '|' + u.m.item], A = teeth(u.m, 0); if (!A) continue;
     S.forEach(o => { const i = o.tooth ? A.indexOf(o.tooth) : -1; if (i >= 0) A.splice(i, 1); });
