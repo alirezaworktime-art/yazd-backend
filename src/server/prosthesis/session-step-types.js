@@ -18,17 +18,20 @@ const splitTypedAmount = (amt, baseQty, basePrice, ponticQty, ponticPrice) => { 
    lines of a recorded session. No s.ap: one line of the abutments (no pontic, a free repeat, a session recorded before) */
 async function typedAmountParts(db, s) {
   const N = PROSTHESIS_STEP_SERVICES[s.ty] || [], units = r => Object.values(s.pt || {}).filter(v => v === r).length, np = units('p'); if (!N[1] || !s.amt || !np || (s.redo && !s.re2)) return {};
-  const price = async name => { try { const v = await db.prepare('SELECT price FROM fin_svc WHERE name=?').bind(name).first(); return v ? Number(v.price) || 0 : 0; } catch (e) { return 0; } };
+  const price = async name => { try { const v = await db.prepare('SELECT price FROM fin_svc WHERE name=?').bind(name).first() || await findRenamedStepService(db, name); return v ? Number(v.price) || 0 : 0; } catch (e) { return 0; } };
   const ap = splitTypedAmount(s.amt, Math.max(1, units('a')), await price(N[0]), np, await price(N[1])); return ap[1] ? { ap } : {};
 }
 const cleanToothRoles = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const describeToothRoles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };
 /* accounting: one line per typed session of the day (suggestInvoice makes the lines; saveInvoice puts the typed amount, or 0 for «مجدد», back) */
 const PROSTHESIS_STEP_SERVICES = { impr: ['قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک'], deliv: ['تحویل پایه', 'تحویل پوینتیک', 'تحویل مجدد پایه', 'تحویل مجدد پوینتیک'], crimpr: ['قالبگیری روکش دندانی'], rscr: ['امتحان رزین'], rabt: ['امتحان رزین اباتمنت'], cem: ['چسب مجدد'], fix: ['اصلاحیه'], ng: ['قالبگیری نایت‌گارد'], essix: ['قالبگیری پایه ESSIX- PMMA'], pmma: ['قالبگیری پایه ESSIX- PMMA'], sgd: ['قالبگیری سرجیکال گاید'], pmmail: ['قالبگیری PMMA ایمدیت لود'], deliv2: ['تحویل پایه', 'تحویل پوینتیک', 'تحویل مجدد پایه', 'تحویل مجدد پوینتیک'] };
+/* a service renamed in the catalog stays the service of its step: the row the name was last billed on (kv «wkcsvc»), while it is active — as resolveWorkServices reads it */
+async function findRenamedStepService(db, name) { const id = (parseJsonOr(await kvGet(db, 'wkcsvc'), {}) || {})[normalizeName(name)]; return id ? db.prepare('SELECT id, name, price FROM fin_svc WHERE id=? AND active=1').bind(id).first() : null; }
 /* the id of a service made here comes from its whole name: names that begin alike («قالبگیری …») are services of their own, never the row of the one made first */
 const isStepServiceOfItsOwn = id => String(id || '').startsWith('svpk4-');
 /* older: for a session recorded before a step service had an id of its own (no followsTypedAmountRules). Its id came from the first letters of the name; when the row of that id is
    another step's, the session was never billed and is not billed now either, whatever else of its day is counted again (none: resolveWorkServices leaves the line without a service) */
 async function findOrCreateProsthesisService(db, name, cat, rule, older) { let s = await db.prepare('SELECT id, name FROM fin_svc WHERE name=?').bind(name).first(); if (s && !(older && isStepServiceOfItsOwn(s.id))) return s;
   if (older) { const id0 = 'svpk4' + Buffer.from(name).toString('hex').slice(0, 24); if (await db.prepare('SELECT id FROM fin_svc WHERE id=?').bind(id0).first()) return { id: id0, name, none: 1 }; if (s) return s; }
+  const renamed = await findRenamedStepService(db, name); if (renamed) return renamed;
   const id = 'svpk4-' + hashText(name); await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind(id, name, cat || 'p', 0, rule || 'doctor', 995).run(); return { id, name }; }
