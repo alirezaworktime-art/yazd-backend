@@ -13,9 +13,10 @@ const PROSTHESIS_SESSION_WORKS = { impr: 'قالب‌گیری ایمپلنت', r
 const getProsthesisSessionMarker = req => { const k = req && typeof req.dk === 'string' ? req.dk.trim() : ''; return /^m61\|\d{4}-\d{2}-\d{2}\|[0-9a-z]{4,40}$/.test(k) ? k : ''; };
 /* audit2 money R3-B (round 3): the teeth of the key are only the worked teeth the doctor picked: dkt (the page's list; empty = none picked), else the
    'a' teeth of pt (an older page). Never the pontic teeth of the plan nor the live-teeth fallback of pt: a failure → pontic recorded the same visit
-   (another device) changes those, and the same session would then pass as new. */
+   (another device) changes those, and the same session would then pass as new. A step without teeth (re-cement, night guard …) has none: an older page sends
+   the whole tooth map of the case with it, which nobody picked. */
 const prosKey = (req, td) => { const pt = req && req.pt && typeof req.pt === 'object' && !Array.isArray(req.pt) ? req.pt : {};
-  const kt = Array.isArray(req.dkt) ? req.dkt.map(k => trimToLength(String(k), 8)) : Object.keys(pt).filter(k => pt[k] === 'a').map(k => trimToLength(k, 8));
+  const kt = Array.isArray(req.dkt) ? req.dkt.map(k => trimToLength(String(k), 8)) : req.work === 'deliv2' || PROSTHESIS_STEPS_WITH_TEETH[req.work] ? Object.keys(pt).filter(k => pt[k] === 'a').map(k => trimToLength(k, 8)) : [];
   const t = Array.from(new Set(kt)).filter(Boolean).sort().join(',');
   return 'm61|' + td + '|' + (req.work || '') + '|' + (req.ty === 'impr' ? 'impr' : '') + '|' + (req.result === 'redo' ? 'redo' : req.result === 'ok' ? 'ok' : '') + '|' + t.slice(0, 600); };
 /* the file keeps its last 60 sessions; a session whose amount is owed in the file (sessionAmountOwedInFile) is never dropped, so the debt stays */

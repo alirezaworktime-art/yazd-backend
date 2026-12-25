@@ -21,7 +21,7 @@ const refused = r => !!r && r.ok === false && !r.dup1 && /صفحه را تازه
 const pt = { LR6: 'a', UR6: 'a' }, both = ['LR6', 'UR6'];
 // the request of the sheet as a page opened earlier sends it (no key, no list of worked teeth), and as today's page sends it
 const older = x => Object.assign({ ty: x.work, pt, redo: false, cem: '', amt: '' }, x);
-const newer = x => Object.assign(older(x), { dkt: x.work === 'cem' ? [] : Object.keys(x.pt || pt).filter(k => (x.pt || pt)[k] === 'a'), dk: key() });
+const newer = x => Object.assign(older(x), { dkt: ['impr', 'deliv', 'deliv2'].includes(x.work) ? Object.keys(x.pt || pt).filter(k => (x.pt || pt)[k] === 'a') : [], dk: key() });
 try {
   // a patient with the whole plan paid, surgery finished, discharged
   const A = await h.add('بیمار صفحه‌ی باز'); await h.plan(A, 'بیمار صفحه‌ی باز'); await h.confirm(A, 'بیمار صفحه‌ی باز', 'book'); const tk = h.tasks(A).find(t => t.kind === 'book'); await h.appt(A, 'بیمار صفحه‌ی باز', 'surg', h.today(), tk.id);
@@ -55,9 +55,13 @@ try {
   r = await sess(A, older({ work: 'deliv2', amt: 1000000 })); ok(refused(r) && today(A) === 1, 'the same work from the older page afterwards is refused', r);
   ok(lines(A, d).length === 1 && (await file(A)).rest - f0.rest === 5000000, 'billed and owed once that day', [lines(A, d), await file(A)]);
   r = await sess(A, older({ work: 'deliv2', pt: { LR6: 'a' }, amt: 0 })); ok(r.ok === true && today(A) === 2, 'a second delivery of other teeth from the older page is its own session', r);
-  // ---- a step without teeth
-  r = await sess(A, older({ work: 'cem', pt: {}, cem: 'gc' })); ok(r.ok === true, 're-cement from the older sheet is recorded', r);
-  r = await sess(A, older({ work: 'cem', pt: {}, cem: 'gc' })); ok(refused(r) && lines(A, d).filter(l => l[0] === 'چسب مجدد').length === 1, 'the same re-cement again is refused and billed once', [r, lines(A, d)]);
+  // ---- a step without teeth: the older sheet sends the whole tooth map of the case with it, today's sheet an empty list of worked teeth
+  r = await sess(A, older({ work: 'cem', cem: 'gc' })); ok(r.ok === true, 're-cement from the older sheet is recorded', r);
+  r = await sess(A, older({ work: 'cem', cem: 'gc' })); ok(refused(r) && lines(A, d).filter(l => l[0] === 'چسب مجدد').length === 1, 'the same re-cement again is refused and billed once', [r, lines(A, d)]);
+  r = await sess(A, newer({ work: 'cem', cem: 'gc' })); ok(r.ok === true && r.dup1 === 1 && lines(A, d).filter(l => l[0] === 'چسب مجدد').length === 1, 'today\'s page is asked about the re-cement of the older page', r);
+  for (const [w, amt] of [['cem', 700000], ['fix', 600000], ['ng', 3000000], ['essix', 900000], ['pmma', 900000], ['sgd', 800000], ['pmmail', 800000]]) { const x = { work: w, amt, cem: w === 'cem' ? 'gc' : '' };
+    for (const [first, second, name] of [[older, newer, 'older page, then today\'s page'], [newer, older, 'today\'s page, then the older page']]) { await h.travel(1); d = h.today(); const k = books(A); r = await sess(A, first(x)); const r2 = await sess(A, second(x));
+      ok(r.ok === true && !r.dup1 && (second === newer ? r2.dup1 === 1 : refused(r2)) && today(A) === 1 && books(A) - k === amt, w + ', ' + name + ': one session, ' + amt + ' billed once', [r, r2, today(A), books(A) - k]) } }
   // ---- the first session saved by the earlier version (it kept no key), the same day
   await h.travel(1); d = h.today();
   r = await sess(A, older({ work: 'deliv2', amt: 700000 })); if (!r.ok) throw new Error('second delivery ' + J(r));
