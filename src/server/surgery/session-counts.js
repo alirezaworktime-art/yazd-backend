@@ -6,7 +6,7 @@
    stay. The surgery amount moves by the difference at the plan's own prices (re-implanted teeth at half), and the settlement, the automatic invoice and
    the history follow, as after every correction of a session (correctPastSession). ---------- */
 const SESSION_COUNT_ROLES = { staff: 'پذیرش', surgery: 'دستیار جراحی', consultant: 'مشاور', manager: 'مدیر' }; /* the consultant too: owner, 2026-12-25 */
-/* the uncovery of a session in toman, as the page prices it (surgActual less the half of the re-implanted teeth's) */
+/* the uncovery of a session (chargedUncoverySession) in toman, as the page prices it (surgActual less the half of the re-implanted teeth's) */
 const sessionUncoveryAmount = (ses, u) => sessionUncoveryUnits(ses, ses.s) * u - Math.round(0.5 * u * reimplantUncoveryUnits(ses));
 async function setSessionCounts(db, req, role) {
   if (!SESSION_COUNT_ROLES[role]) return { ok: false, error: 'تغییر تعداد آنکاوری و هیلینگ با دستیار جراحی، پذیرش، مشاور یا مدیر است.' };
@@ -20,14 +20,14 @@ async function setSessionCounts(db, req, role) {
   if (sg.actual == null || !Number.isFinite(Number(sg.actual))) return { ok: false, error: 'هزینه‌ی ثبت‌شده‌ی جراحی این بیمار نامعتبر است؛ با مدیر هماهنگ کنید.' };
   const neu = Object.assign({}, old), sent = k => req[k] !== undefined, bad = k => sent(k) && req[k] !== null && parseSessionCount(req[k]) === null;
   if (bad('uc') || bad('hl')) return { ok: false, error: COUNT_RANGE_ERROR };
-  if (sent('uc')) { delete neu.ucn; const a = sessionUncoveryUnits(neu, neu.s), v = req.uc === null ? a : parseSessionCount(req.uc); if (v !== a) neu.ucn = v; }
+  if (sent('uc')) { delete neu.ucn; const x = chargedUncoverySession({ sessions: S.map(s => s === old ? neu : s) }, neu), a = sessionUncoveryUnits(x, x.s), v = req.uc === null ? a : parseSessionCount(req.uc); if (v !== a) neu.ucn = v; }
   if (sent('hl')) { if (!Number(old.hlr) || !healingByCount(d)) return { ok: false, error: 'هیلینگ این جلسه به تعداد فیکسچر حساب نشده است؛ تعداد آن این‌جا عوض نمی‌شود.' };
     if (req.hl === null) { neu.hl = automaticHealingCount(old); neu.hla = 1; } else { neu.hl = parseSessionCount(req.hl); delete neu.hla; } }
-  const uc0 = sessionUncoveryUnits(old, old.s), uc1 = sessionUncoveryUnits(neu, neu.s), after = { sessions: S.map(x => x === old ? neu : x) }, healed = X => parseHealingCount(sessionsWithChargedHealings(X)[n - 1].hl), hl0 = healed(sg), hl1 = healed(after);
+  const after = { sessions: S.map(x => x === old ? neu : x) }, u0 = chargedUncoverySession(sg, old), u1 = chargedUncoverySession(after, neu), uc0 = sessionUncoveryUnits(u0, u0.s), uc1 = sessionUncoveryUnits(u1, u1.s), healed = X => parseHealingCount(sessionsWithChargedHealings(X)[n - 1].hl), hl0 = healed(sg), hl1 = healed(after);
   if (uc0 === uc1 && hl0 === hl1) return { ok: true, same: 1, uc: uc1, hl: hl1 };
   const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
   const sum = X => healingUnitPrices(X, p).reduce((a, b) => a + b, 0), u = parseDecimalOrZero((d.pay || {}).unc);
-  const dH = Number(old.hlr) ? sum(after) - sum(sg) : 0, U = sessionUncoveryAmount(neu, u) - sessionUncoveryAmount(old, u); let dU = U;
+  const dH = Number(old.hlr) ? sum(after) - sum(sg) : 0, U = sessionUncoveryAmount(u1, u) - sessionUncoveryAmount(u0, u); let dU = U;
   /* healing is never discounted nor held; the uncovery's part is the one the page worked out as on the surgery day (surgActual, surgeryNetAfterCashDiscount: the
      cash discount rounded by the plan's rule, roundCashDiscount, the rest never below 0) — accepted only between nothing and the whole difference, a toman for its rounding */
   const cash = isCashDiscountActive(d, Number(o.total) || 0); if (U && sentRounded(d, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };

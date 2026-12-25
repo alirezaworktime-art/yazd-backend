@@ -22,7 +22,7 @@ async function countHeldWorkUnits(db, plan, day) { const H = new Map(); try { (a
 
 /* one tooth, one record (dropRepeatedWorks): a person's form holding the extraction work under its new code counts for the same work */
 function dropRepeatedWorks(sg, day, held) {
-  const M = new Map(), W = [], prev = {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], H = held instanceof Map ? held : new Map();
+  const byPart = fileCountsDiscountByPart(sg) /* its uncovery is without the repeats in every section, a typed number as typed (rpo: sessionUncoveryUnits) */, M = new Map(), W = [], prev = {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], H = held instanceof Map ? held : new Map();
   const fa = s => String(s).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]), lbl = k => fa(String(k).replace(/^[ocw]:?/, '')), jd = ses => { try { return formatJalaliDateOrText(tehranDay(ses.at)); } catch (e) { return tehranDay(ses.at); } };
   const S = (sg && sg.sessions) || [], keysOf = ses => { const R = []; Object.entries((ses && ses.imp) || {}).forEach(([k, m]) => { if (!m || !IMPLANT_RESULT_LABELS[m.rs] || m.rs === 'new') R.push(['imp', 'sel', k]); });
     const X = (ses && ses.s) || {}; Object.keys(REPEATABLE_SECTION_NAMES).forEach(id => { const x = X[id]; if (!x) return; ['sel', 'isel'].forEach(f => on(x[f]).forEach(k => R.push([id, f, k]))); }); return R; };
@@ -50,10 +50,10 @@ function dropRepeatedWorks(sg, day, held) {
     L.forEach(o => { if (o === keep) return; NC.set(nKey(o), nCur(o) - 1); (drop.get(o.ses) || drop.set(o.ses, []).get(o.ses)).push(o);
       W.push('«' + nm + '» دندان/ناحیه‌ی ' + lbl(o.k) + ' در جلسه‌ی ' + fa(o.ses.n || o.i + 1) + ' دوباره ثبت شده (همان روز در جلسه‌ی ' + fa(nk) + ' هم هست)؛ یک بار حساب شد — اگر واقعاً دو بار انجام شده، دستی اضافه کنید'); }); });
   drop.forEach((L, ses) => { const c = Object.assign({}, ses, { imp: Object.assign({}, ses.imp || {}), s: Object.assign({}, ses.s || {}) });
-    L.forEach(({ id, f, k }) => { if (id === 'imp') { if (Number(c.hlr) || (c.ucn != null && c.ucn !== '')) c.drp = Object.assign({}, c.drp, { [k]: c.imp[k] }); /* what its base was closed with: coverBaseUnits */ delete c.imp[k]; return; } const x = c.s[id] = Object.assign({}, c.s[id]);
+    L.forEach(({ id, f, k }) => { if (id === 'imp') { if (byPart || Number(c.hlr) || (c.ucn != null && c.ucn !== '')) c.drp = Object.assign({}, c.drp, { [k]: c.imp[k] }); /* what its base was closed with: coverBaseUnits */ delete c.imp[k]; return; } const x = c.s[id] = Object.assign({}, c.s[id]);
       x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== k) : Object.assign({}, x[f], { [k]: false });
       if (x.st && typeof x.st === 'object' && x.st[k] !== undefined) { x.st = Object.assign({}, x.st); delete x.st[k]; } });
-    M.set(ses, c); });
+    if (byPart && c.drp) c.rpo = 1; M.set(ses, c); });
   /* the healings of the day's sessions as they are charged, by the first session in order whatever a person's form holds (they are a number, not a tooth's line) */
   sessionsWithChargedHealings(sg).forEach((x, i) => { const ses = S[i]; if (x === ses || tehranDay(ses.at) !== day) return; M.set(ses, Object.assign(M.get(ses) || Object.assign({}, ses), { hl: x.hl }, x.hlk ? { hlk: x.hlk } : {})); });
   return { M, W: [...new Set(W)] }; }
