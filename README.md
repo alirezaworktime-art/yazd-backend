@@ -1,7 +1,7 @@
 # yazd-backend
 
 API server of the Yazd implant clinic treatment-plan system (طرح درمان ایمپلنت یزد), its build, operations scripts
-and the tests. Version 2.4.0; every function defined once, readable names, one subject per file (see CHANGELOG.md).
+and the tests. Version 2.5.0; every function defined once, readable names, one subject per file (see CHANGELOG.md).
 
 ## Runtime
 - Written as a **Cloudflare Worker** (`fetch` handler, one `POST` endpoint with `action`), database through the **D1** API.
