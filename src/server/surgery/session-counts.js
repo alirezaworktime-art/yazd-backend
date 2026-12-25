@@ -15,7 +15,7 @@ async function setSessionCounts(db, req, role) {
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
   if (!usesClinicIncomeRules(old) || !Number(old.ucv)) return { ok: false, error: 'این جلسه پیش از این امکان ثبت شده است؛ تعداد آن فقط از «اصلاح جلسه‌ی جراحی» عوض می‌شود.' };
-  { const e = surgSeenErr(req.seen, sg); if (e) return e; }
+  { const e = surgSeenErr(req.seen, sg); if (e) return e; if (countedByOlderPage(req.seen, d, sg)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   if (planChangedSinceRead(req.seen, d)) return { ok: false, error: 'طرح یا شیوه‌ی پرداخت این بیمار در این فاصله عوض شده است؛ پرونده را ببندید و دوباره باز کنید.' }; /* delta was worked out with the plan before */
   if (sg.actual == null || !Number.isFinite(Number(sg.actual))) return { ok: false, error: 'هزینه‌ی ثبت‌شده‌ی جراحی این بیمار نامعتبر است؛ با مدیر هماهنگ کنید.' };
   const neu = Object.assign({}, old), sent = k => req[k] !== undefined, bad = k => sent(k) && req[k] !== null && parseSessionCount(req[k]) === null;

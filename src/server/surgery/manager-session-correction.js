@@ -15,6 +15,8 @@ const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.str
 /* the plan the page priced its amount with (seen.v, the version _v it was given) is not the plan of now: reception moved the payment to full cash or back, the
    plan was agreed again, its brand was chosen. The amount would stand on terms the file no longer has, beside the plan total of now. An older page sends none */
 const planChangedSinceRead = (seen, d) => !!seen && typeof seen === 'object' && typeof seen.v === 'string' && !!seen.v && seen.v !== String((d || {}).updatedAt || '');
+/* a page still open from before the discounts were counted by plan part (it says what it saw, but not the plan) works out another amount for a file recorded on that count */
+const countedByOlderPage = (seen, d, sg) => !!seen && typeof seen === 'object' && typeof seen.v !== 'string' && !!(d && d.updatedAt) && fileCountsDiscountByPart(sg);
 /* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (editSameDaySession)
    surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
 const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
@@ -33,7 +35,7 @@ async function correctPastSession(db, req, role) {
   const sg = parseJsonOr(o.surg, null) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
-  { const e = surgSeenErr(req.seen, sg); if (e) return e; }
+  { const e = surgSeenErr(req.seen, sg); if (e) return e; if (countedByOlderPage(req.seen, parseJsonOr(o.data, {}), sg)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   if (req.rc && planChangedSinceRead(req.seen, parseJsonOr(o.data, {}))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
