@@ -40,9 +40,10 @@ async function getStatedChequeRuleStartDay(db) {
 /* the earlier payments the statement of a paper file counts: kind 'arc', or dated before the day the file was entered. A cheque among them counts while it is
    in hand and also after it bounced (bounced on or after the day `from`; '' = whenever): the statement counted it, so the patient owes it again.
    `made`: what a statement made later left out (see syncPaperFileBalance) — sx: the payments of its fixed figure sb, never counted a second time here, also
-   when their day is corrected afterwards to before the day the file was entered; sc: the earlier cheques that had bounced already, no money to it as long as
+   when their day is corrected afterwards to before the day the file was entered; se: the earlier payments it counted, counted still when their day is corrected
+   afterwards to that day or a later one; sc: the earlier cheques that had bounced already, no money to it as long as
    they are cheques, whatever their amount or day is corrected to */
-const isStatedEarlierPayment = (x, entry, from, made) => (x.kind === 'arc' || tehranDay(x.at) < entry) && !(made && ((made.sx || []).includes(x.id) || (x.kind === 'chq' && (made.sc || []).includes(x.id)))) && (x.st === 'ok' || (x.kind === 'chq' && (x.st === 'wait' || (x.st === 'bounce' && (x.cday || '') >= from))));
+const isStatedEarlierPayment = (x, entry, from, made) => (x.kind === 'arc' || tehranDay(x.at) < entry || !!(made && (made.se || []).includes(x.id))) && !(made && ((made.sx || []).includes(x.id) || (x.kind === 'chq' && (made.sc || []).includes(x.id)))) && (x.st === 'ok' || (x.kind === 'chq' && (x.st === 'wait' || (x.st === 'bounce' && (x.cday || '') >= from))));
 const sumStatedEarlierPayments = (rows, entry, from, made) => rows.reduce((s, x) => s + (isStatedEarlierPayment(x, entry, from, made) ? Number(x.amount) || 0 : 0), 0);
 /* the earlier cheques that have bounced: a statement made now knows them as dead */
 const listBouncedEarlierCheques = (rows, entry) => rows.filter(x => x.kind === 'chq' && x.st === 'bounce' && tehranDay(x.at) < entry).map(x => x.id);
@@ -68,17 +69,19 @@ async function readStatementMadeNow(db, id) {
 /* balance of a v6 paper file: implied (unknown) earlier payments when the file says settled / gives the remaining debt.
    The statement counts the earlier payments (sumStatedEarlierPayments). A statement saved or changed from this rule on (restate) speaks of the balance of that
    moment, as the form shows it while it is ticked: it carries its day (sd), what it counted besides the earlier payments (sb, countStatementExtra) and
-   which payments that figure holds (sx: the payments of that moment that were not earlier payments), and which earlier cheques had bounced by then (sc), so «settled» ticked after a refund or after a payment
-   on the site leaves no debt and no credit; what is paid, refunded or bounces afterwards changes the balance as for any patient, and a payment in sb whose
-   day is corrected later is still counted once. A statement stored before this rule (no sd) is read as it always was; an earlier cheque of such a file
+   which payments that figure holds (sx: the payments of that moment that were not earlier payments), the earlier payments it counted that are not rows of the form (se:
+   earlier cheques), and which earlier cheques had bounced by then (sc), so «settled» ticked after a refund or after a payment
+   on the site leaves no debt and no credit; what is paid, refunded or bounces afterwards changes the balance as for any patient, and a payment it counted
+   whose day is corrected later, either way, is still counted once. A statement stored before this rule (no sd) is read as it always was; an earlier cheque of such a file
    that bounced before the rule's first day stays out, as it was counted then */
 async function syncPaperFileBalance(db, id, restate) {
   const o = await getRow(db, String(id || '')); if (!o) return; const d = parseJsonOr(o.data, {}) || {}, a = d.arc; if (!a || !a.v6) return;
   const rows = await readPaperPaymentRows(db, o.id), net = Number(a.net) || 0, rem = a.rem == null || a.rem === '' ? null : Number(a.rem) || 0;
-  const stated = !!a.settled || rem != null, own = restate ? stated : !!a.sd, marks = () => JSON.stringify([a.sd, a.sb, a.sx, a.sc]), marks0 = marks(), entry = getPaperEntryDay(o, d);
-  if (restate) { delete a.sd; delete a.sb; delete a.sx; delete a.sc; if (stated) { const sc = listBouncedEarlierCheques(rows, entry); if (sc.length) a.sc = sc; } }
+  const stated = !!a.settled || rem != null, own = restate ? stated : !!a.sd, marks = () => JSON.stringify([a.sd, a.sb, a.sx, a.se, a.sc]), marks0 = marks(), entry = getPaperEntryDay(o, d);
+  if (restate) { delete a.sd; delete a.sb; delete a.sx; delete a.se; delete a.sc; if (stated) { const sc = listBouncedEarlierCheques(rows, entry); if (sc.length) a.sc = sc; } }
   let paid = sumStatedEarlierPayments(rows, entry, own ? '' : await getStatedChequeRuleStartDay(db), a);
-  if (restate && stated) { a.sd = tehranDay(); a.sb = await countStatementExtra(db, o, d, net, paid); const sx = rows.filter(x => x.kind !== 'arc' && !(a.sc || []).includes(x.id) && !isStatedEarlierPayment(x, entry, '')).map(x => x.id); if (sx.length) a.sx = sx; }
+  if (restate && stated) { a.sd = tehranDay(); a.sb = await countStatementExtra(db, o, d, net, paid); const sx = rows.filter(x => x.kind !== 'arc' && !(a.sc || []).includes(x.id) && !isStatedEarlierPayment(x, entry, '')).map(x => x.id); if (sx.length) a.sx = sx;
+    const se = rows.filter(x => x.kind !== 'arc' && isStatedEarlierPayment(x, entry, '', a)).map(x => x.id); if (se.length) a.se = se; }
   if (a.sd) paid += Number(a.sb) || 0;
   const imp = a.settled ? Math.max(0, net - paid) : rem != null ? Math.max(0, net - paid - rem) : 0, want = paid + (!a.settled && rem != null ? rem : 0), vt = Math.max(net - imp, stated && want > net ? want : 0), over = vt - (net - imp);
   if (a.imp === imp && a.vt === vt && (Number(a.over) || 0) === over && (d.fx4c || Number(o.total) === vt) && marks0 === marks()) return;
