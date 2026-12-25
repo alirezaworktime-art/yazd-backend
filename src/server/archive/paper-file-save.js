@@ -43,7 +43,7 @@ async function savePaperFileData(db, req, role) {
   const first = lines.map(l => l.day).concat(PP.pays.map(p => p.day)).sort()[0] || (o ? (a0.day || td) : td);
   /* payments: kept by id; new ones added, changed ones updated, removed ones soft-deleted */
   const cur = o ? (await db.prepare(`SELECT id, amount, at, meth, pos, bank, no, due, note, st, upd FROM pays WHERE plan=? AND kind='arc' AND st<>'del'`).bind(o.id).all()).results : [];
-  const C = {}; cur.forEach(p => C[p.id] = p); let less = 0; /* how much less this form leaves received */ const pops = [], pc = { add: 0, upd: 0, del: 0 }, nm = h.name, pid = o ? o.id : parseNewPaperFileId(req.newId) || 'arc-' + uuid();
+  const C = {}; cur.forEach(p => C[p.id] = p); let less = 0; const cutIds = []; /* how much less this form leaves received, and the payments it cuts */ const pops = [], pc = { add: 0, upd: 0, del: 0 }, nm = h.name, pid = o ? o.id : parseNewPaperFileId(req.newId) || 'arc-' + uuid();
   /* pays0: the payments as the form loaded them (+ upd). One recorded or changed elsewhere since then is never undone by this form: untouched here = the newer one stays,
      touched here too = refused; a payment is removed only when the form had loaded it */
   const P0 = {}, RAW = {}, js = p => JSON.stringify(Object.assign({}, p, { upd: undefined })), PMSG = 'پرداخت‌های این پرونده هم‌زمان تغییر کرد؛ فرم را ببندید، پرونده را دوباره باز کنید و ثبت کنید.'; let kept = 0;
@@ -56,7 +56,7 @@ async function savePaperFileData(db, req, role) {
       if (Number(c.amount) === p.amount && tehranDay(c.at) === p.day && (c.meth || '') === p.meth && (c.pos || '') === p.pos && (c.bank || '') === p.bank && (c.no || '') === p.no && (c.due || '') === p.due && (c.note || '') === note) continue;
       if (newer(c)) { if (js(P0[p.id]) !== js(RAW[p.id])) return { ok: false, error: PMSG }; kept++; continue; }
       if (lock && (tehranDay(c.at) <= lock || p.day <= lock)) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
-      pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id)); pc.upd++; if (c.st === 'ok') less += (Number(c.amount) || 0) - p.amount;
+      pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id)); pc.upd++; if (c.st === 'ok') { less += (Number(c.amount) || 0) - p.amount; if (p.amount < Number(c.amount)) cutIds.push(c.id); }
     } else {
       const ex = await db.prepare('SELECT plan, st FROM pays WHERE id=?').bind(p.id).first();
       if (ex && ex.plan !== pid) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ صفحه را تازه کنید.' };
@@ -66,8 +66,8 @@ async function savePaperFileData(db, req, role) {
     }
   }
   for (const c of Object.values(C)) { if (Array.isArray(a.pays0) && !P0[c.id]) { kept++; continue; } if (!P0[c.id] || newer(c)) return { ok: false, error: PMSG };
-    if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; if (c.st === 'ok') less += Number(c.amount) || 0; }
-  if (o) { const e = await getPaperPaymentsCutError(db, o.id, less); if (e) return { ok: false, error: e }; }
+    if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; if (c.st === 'ok') { less += Number(c.amount) || 0; cutIds.push(c.id); } }
+  if (o) { const e = await getPaperPaymentsCutError(db, o.id, less, cutIds); if (e) return { ok: false, error: e }; }
   if (lock && o && (old.cost !== cost || old.dc !== DQ.dc || old.dd !== DQ.dd) && (a0.day || first) <= lock) return { ok: false, error: 'هزینه و تخفیف پرونده‌ای که در دوره‌ی بسته‌شده (' + lock + ') ثبت شده تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
   const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
   delete arc.vt0;

@@ -9,11 +9,11 @@ function preparePaperVisitPayments(db, o, visits, who, now) {
   return ops;
 }
 
-/* the earlier payments of a paper file are about to leave `less` toman less received. As with every received payment, what a refund of the file or money of
+/* the earlier payments of a paper file (pays: the ids of those that are cut) are about to leave `less` toman less received. As with every received payment, what a refund of the file or money of
    it moved to another file relies on does not go → the refusal, or '' */
-async function getPaperPaymentsCutError(db, plan, less) {
+async function getPaperPaymentsCutError(db, plan, less, pays) {
   if (!(less > 0)) return '';
-  const c = await refundCover(db, plan, less, '');
+  const c = await refundCover(db, plan, less, pays);
   return c.moved ? getMovedMoneyMessage(c.moved, 'پرداخت‌های این پرونده') : c.rf > 0 && c.short ? 'استرداد ثبت‌شده‌ی این بیمار (' + formatPersianNumber(c.rf) + ' تومان) به پرداخت‌های این پرونده تکیه دارد؛ با این تغییر دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' : '';
 }
 function cleanPaperPayments(P, td) {

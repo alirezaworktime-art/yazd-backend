@@ -29,7 +29,7 @@ async function saveOldFormatPaperFile(db, req, role) {
     const a0 = d.arc || {}, ph0 = String((d.h || {}).phone || ''); d.h = Object.assign(d.h, h, { arc: 1 }); if (!h.file) delete d.h.file;
     d.arc = Object.assign(arc, { at: a0.at || now, by: a0.by || '', upd: now, updBy: who });
     /* the earlier payments are written again from the visits (preparePaperVisitPayments): checked before anything is saved */
-    if (!req._arcSame) { const was = Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND kind='arc' AND st='ok'").bind(o.id).first()).s) || 0, e = await getPaperPaymentsCutError(db, o.id, was - visits.reduce((s, x) => s + x.paid, 0)); if (e) return { ok: false, error: e }; }
+    if (!req._arcSame) { const was = (await db.prepare("SELECT id, amount FROM pays WHERE plan=? AND kind='arc' AND st='ok'").bind(o.id).all()).results || [], e = await getPaperPaymentsCutError(db, o.id, was.reduce((s, p) => s + (Number(p.amount) || 0), 0) - visits.reduce((s, x) => s + x.paid, 0), was.map(p => p.id)); if (e) return { ok: false, error: e }; }
     const sg0 = parseJsonOr(o.surg, null), keep = ((sg0 && sg0.sessions) || []).filter(x => x && !x.arc); /* sessions done later on the site stay */
     let sg = surg ? Object.assign({}, sg0 || {}, keep.length ? { sessions: surg.sessions } : surg, { dis: (sg0 && sg0.dis) || surg.dis }) : (keep.length ? Object.assign({}, sg0) : null);
     if (sg) { sg.sessions = (surg ? surg.sessions : []).concat(keep).map((x, i) => Object.assign(x, { n: i + 1 })); if (keep.length) sg.lastDay = [sg.lastDay || '', ...keep.map(x => tehranDay(x.at))].sort().pop(); }
