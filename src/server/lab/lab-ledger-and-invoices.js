@@ -53,10 +53,13 @@ const readLabRowAsOpen = r => { const k = parseJsonOr(r.asopen, null); return k 
    (the first) is priced: the extra lines, the typed discount and, with 'keep', a total typed over the lines stay. The same number of units of the same
    work keeps the whole row. true = everything from the price list */
 async function writeLabLedgerRows(db, l, d, by, force, old) {
-  const S = await getLabSettings(db), A = await listLabAccounts(db), acct = await findLabOrderAccount(db, l, d, S, A);
+  const S = await getLabSettings(db), A = await listLabAccounts(db); let acct = await findLabOrderAccount(db, l, d, S, A); const lost = !acct;
+  /* an edit of an order that has no account now: its money stays on the last account it had, and the amount follows the teeth and the work there, so nothing is missing when an account is set again */
+  if (lost && old) acct = await findAccountOfOrderWithoutAccount(db, l, d, S, A);
   if (!acct) return { ok: false, error: 'اول «طرف حساب» این سفارش را در «ویرایش سفارش» تعیین کنید.' };
+  if (lost && force === 'list' && Number(old.wtid || 0) === Number(d.wtid || 0)) force = 'keep'; /* taking the account away is no reason to price the row again from the list */
   const isP = Array.isArray(d.parts) && d.parts.length > 0, parts = listBilledLabParts(d);
-  const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')='' ORDER BY no`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null; const warn = [];
+  const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')='' ORDER BY no`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null; const warn = lost ? ['این سفارش الان طرف حساب ندارد؛ مبلغ آن روی آخرین طرف حسابش، ' + nameLabAccount(A, acct) + '، حساب می‌شود. طرف حساب درست را در «ویرایش سفارش» تعیین کنید.'] : [];
   /* the rows of an earlier shape of the order: whole against parts, or (partNo: the parts were divided anew) parts that are no longer there */
   const other = rows.filter(r => isP ? !r.part || (d.partNo && !parts.some(p => p.p === r.part)) : !!r.part), allP = (d.partsOld || []).concat(d.parts || []), billed = new Set();
   /* the accounts the order's money was on before this pricing: those of its open rows (a row returned from an issued invoice is still on the account of that invoice), and the account of the order before the edit */
@@ -118,6 +121,11 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   if (ops.length) await db.batch(ops);
   const moved = force ? await moveOpenManualLabRows(db, l.id, was, acct, A) : ''; /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
   return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
+}
+/* the account the order's money is on while no account is found for the order: the last one it had, else that of its latest row. '' when it has no row of its own */
+async function findAccountOfOrderWithoutAccount(db, l, d, S, A) {
+  const row = await db.prepare(`SELECT acct FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')='' ORDER BY (fac IS NULL) DESC, no DESC LIMIT 1`).bind(l.id).first(); if (!row) return '';
+  return await findPreviousLabOrderAccount(db, l, d, S, A) || row.acct || '';
 }
 /* the unit price of the row is not in the price list of its account: it was agreed by hand (not so for an amount that stayed because the account has no price).
    any: not in the list of any account, so it is not a price the row brought from an account the order was on before */
