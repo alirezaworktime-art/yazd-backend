@@ -40,7 +40,7 @@ async function saveInvoice(db, req, role) {
       const used = others.reduce((a, v) => a + held(v), 0), left = Math.max(0, g.amt - Math.max(0, used)), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
       const sh = byPart ? readGlobalDiscountShares(d, g.amt) : null; let rem = left, onS = null;
       if (sh) { const room = generalDiscountLeftByPart(sh, d, parseJsonOr(o.surg, null), others.length ? await listHeldDiscountByDay(db, x.plan, new Map(others.map(v => [v.id, held(v) || 0]))) : []);
-        onS = Math.min(left, room.S, sumInvoiceLinesOfKind(c.lines, 's')); rem = onS + Math.min(left - onS, room.P, sumInvoiceLinesOfKind(c.lines, 'p')); }
+        const CK = await clinicIncomeKeys(db, x.plan); onS = Math.min(left, room.S, sumDiscountedServices(c.lines, 's', CK)); rem = onS + Math.min(left - onS, room.P, sumDiscountedServices(c.lines, 'p', CK)); }
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD); const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
@@ -62,14 +62,16 @@ async function saveInvoice(db, req, role) {
     if (!o0 || o0.cd || req._cdRe || req._cdOnly) { const P = await getPlanCashDiscountTerms(db, x.plan);
       x.note = String(x.note || '').replace(CASH_DISCOUNT_NOTE_PATTERN, '').trim();
       if (P && !(req[CLOSED_DAY_INVOICE_MARK] && P.cap !== null) /* the discount given on the file: never in the count of a closed day (countUnbookedDiscount) */) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
-        const file = P.cap !== null, sb = file ? surgeryDiscountLines(c.lines, CK) : c.lines.filter(l => l.cat === 's' && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0);
+        const file = P.cap !== null, sb = file ? surgeryDiscountLines(c.lines, CK) : c.lines.filter(l => (l.cat === 's' || (P.oth && isOtherServiceLine(l))) && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0);
         /* the discount given on the file: its amount is the file's (the consultant's discount, less its prosthesis part, is off it already), less what was posted apart (cdd) */
         const base = file ? sb : Math.max(0, sb - Math.min(sb, Math.max(0, gdOfSurgery !== null ? gdOfSurgery : Number(x.gdT) || 0))), cap = file ? Math.max(0, P.cap - Math.max(0, await readPostedDiscount(db, String(x.plan)))) : 0;
         if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
           let cum = roundCashDiscount(P.pay, (ob + base) * P.pct / 100); if (file) cum = Math.min(cum, cap);
           const room = Math.max(0, c.total - parseNonNegativeAmount(x.discC) - parseNonNegativeAmount(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
-          x.cd = Object.assign({ a, b: base, p: P.pct }, file ? { f: 1 } : {}); if (a > 0) { x.discC = parseNonNegativeAmount(x.discC) + a; x.note = (x.note ? x.note + ' · ' : '') + 'تخفیف نقدی ' + P.pct + '٪: ' + a; } } } } } } } catch (e) { console.error('td2 cd finInvSave', e && e.message); }
+          x.cd = Object.assign({ a, b: base, p: P.pct }, file ? { f: 1 } : {}); if (a > 0) { x.discC = parseNonNegativeAmount(x.discC) + a; x.note = (x.note ? x.note + ' · ' : '') + 'تخفیف نقدی ' + P.pct + '٪: ' + a; } }
+        /* nothing to take it of yet (the general discount covers the services, only healings): the invoice still says that it follows this discount, so the day's next session gets it */
+        else if (!file && c.lines.some(l => l.cat === 's')) x.cd = { a: 0, b: 0, p: P.pct }; } } } } } catch (e) { console.error('td2 cd finInvSave', e && e.message); }
   /* M5 / M7 */
   await ensurePaymentMigrations(db); const x = req.inv || {};
   const e = findAmountError(x.pays, 'دریافت') || getAmountError(x.discC, 'تخفیف کلینیک') || getAmountError(x.discD, 'تخفیف پزشک') || getAmountError(x.parts, 'فروش قطعات'); if (e) return { ok: false, error: e };

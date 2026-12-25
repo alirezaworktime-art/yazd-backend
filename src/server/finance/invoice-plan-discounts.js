@@ -10,11 +10,12 @@ function getInvoiceGlobalDiscount(v) { if (!v) return null; if (v.cr) return Num
    amount is the cap), else a plan whose terms give the page's cash discount (isCashDiscountActive: 100% cash of the surgery part, the consultant's or reception's
    «نقدی کامل»); the plan's own terms of option 3 never give one. null = none. heal: the plan's own discount covers the healing too — a plan agreed before
    the healing mark (imp.ip.hlc, owner 2026-12-21: healing gets no cash discount on marked plans, earlier plans keep theirs), as the page counts its
-   surgery day; only for surgery recorded since that count (fileCountsDiscountByPart), an earlier file's invoices stay without it as they were recorded */
+   surgery day; oth: and the «سایر خدمات» of the sessions, as the surgery cost of the file has them and as the discount given on the file does (surgeryDiscountLines).
+   Both only for surgery recorded since that count (fileCountsDiscountByPart), an earlier file's invoices stay without them as they were recorded */
 async function getPlanCashDiscountTerms(db, plan) { const o = await getRow(db, plan); if (!o) return null; const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};
   if (sg.m52d && typeof sg.m52d === 'object') return { pct: Number(sg.m52d.pct) > 0 ? Number(sg.m52d.pct) : 5, cap: Number(sg.m52d.amt) || 0, pay: d.pay };
   if (isPartialCashOption(d)) return null;
-  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); return pct > 0 ? { pct, cap: null, pay: d.pay, heal: healingMarkOf(d) === '' && fileCountsDiscountByPart(sg) } : null; }
+  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); if (!(pct > 0)) return null; const now = fileCountsDiscountByPart(sg); return { pct, cap: null, pay: d.pay, heal: healingMarkOf(d) === '' && now, oth: now }; }
   return null; }
 /* the lines the discount given on the file (surg.m52d) is taken of: the surgery services and the «سایر خدمات» of its sessions, as the surgery cost of the file counts them;
    never the healing deposit */
@@ -53,11 +54,12 @@ function generalDiscountLeftByPart(sh, d, sg, others) {
 /* held: { id of a live invoice: the amount of the general discount it holds } → [{ gd, s }] in the order of the days. The automatic invoice of a day and the
    differences posted for it later (cr, + or -) are one: what that day holds now */
 async function listHeldDiscountByDay(db, plan, held) {
-  const D = new Map(), L = (await db.prepare("SELECT id, day, by, lines, cr FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results.map(v => { const day = v.cr ? (parseJsonOr(v.cr, {}) || {}).day || v.day : v.day; return { v, day, key: v.by === 'خودکار' ? day : v.id }; });
+  const CK = await clinicIncomeKeys(db, plan), D = new Map(), L = (await db.prepare("SELECT id, day, by, lines, cr FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results.map(v => { const day = v.cr ? (parseJsonOr(v.cr, {}) || {}).day || v.day : v.day; return { v, day, key: v.by === 'خودکار' ? day : v.id }; });
   L.forEach(x => { if (held.has(x.v.id)) D.set(x.key, { day: x.day, gd: 0, s: 0 }); });
-  L.forEach(x => { const e = D.get(x.key); if (e) { e.gd += held.get(x.v.id) || 0; e.s += sumInvoiceLinesOfKind(parseJsonOr(x.v.lines, []), 's'); } });
+  L.forEach(x => { const e = D.get(x.key); if (e) { e.gd += held.get(x.v.id) || 0; e.s += sumDiscountedServices(parseJsonOr(x.v.lines, []), 's', CK); } });
   return [...D.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0).map(e => ({ gd: Math.max(0, e.gd), s: Math.max(0, e.s) })); }
-const sumInvoiceLinesOfKind = (L, cat) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat ? Number(l.amt) || 0 : 0), 0);
+/* the services of a plan part (cat) that the general discount is taken of; never of the healing, which the patient's file charges in full beside it (the page's surgActual) */
+const sumDiscountedServices = (L, cat, CK) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat && !isHealingDepositLine(l, CK) ? Number(l.amt) || 0 : 0), 0);
 /* a confirmed plan gets a new total without the plan form (brand or plan chosen at reception, treatment type changed): the amounts of its general discount
    that the form stored (pay.gdAmt / gdS / gdP) follow the new plan. gd = { d, dS, dP } as the page counted them for it, taken only when they fit the plan's
    own terms: a percent of the amount before the discount (S + P: the page's parts after it; H: the ticked healing in S, never discounted), a toman amount
