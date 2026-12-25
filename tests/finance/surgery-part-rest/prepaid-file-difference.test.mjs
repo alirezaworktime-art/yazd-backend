@@ -54,7 +54,7 @@ try {
   { const a = await file([[ALL, 's']], -2 * M); await h.must('staff', 'settleDone', { id: a, pays: [], refund: { amount: 2 * M, note: 'برگشت' }, by: 'م' }); await payBack(a); await fix(a, 3 * M); await is(a, [5, 0, 'pending'], 'less work, given back, then more work: the difference is all of it'); await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 5 * M }], by: 'م' }); await is(a, [0, 0, 'done'], '  and the form takes it'); }
   /* given back after the surgery, then more work */
   for (const [t, O] of [['100%', CASH], ['70% agreed', O70]]) for (const way of ['form', 'sheet']) {
-    const a = await file([[ALL, 's']], 0, O); await pay(a, 3 * M); await back(a, 3 * M); await fix(a, 3 * M); await is(a, [3, 0, 'pending'], 'given back after the surgery, then more work, ' + t + ', ' + way);
+    const a = await file([[ALL, 's']], 0, O); await pay(a, 3 * M); await back(a, 3 * M); await fix(a, 3 * M); { const g = await is(a, [3, 0, 'pending'], 'given back after the surgery, then more work, ' + t + ', ' + way); ok(!g.bal.part.plan, '  the sheet does not offer it as a cheque of the plan', g.bal.part); }
     ok(await badge(a) === 3 * M, '  the badge says it too', await badge(a)); ok(await refused(a, 3100000), '  no more than it'); { const r = await discharge(a); ok(r.ok === false && /^ACK\|3000000/.test(r.error || ''), '  the discharge asks for it', r); } if (way === 'form') await h.must('staff', 'settleDone', { id: a, pays: [{ kind: 'cash', amount: 3 * M }], by: 'م' }); else await pay(a, 3 * M); await is(a, [0, 0, 'done'], '  taken, and closed'); }
   /* his credit moved to another file is money given back too */
   for (const [t, O] of [['100%', CASH], ['70% agreed', O70]]) {
