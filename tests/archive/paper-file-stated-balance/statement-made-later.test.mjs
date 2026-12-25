@@ -2,7 +2,8 @@
 // the site speaks of the balance of that moment, as the form shows it while it is ticked: after a refund or a credit transfer of the patient's credit it
 // leaves no debt, after a payment on the site it leaves no credit. What is paid afterwards lowers the debt as for any patient. Work done on the site is
 // never settled by the statement of the paper file. A form saved again without touching the statement changes nothing. What such a statement counted is
-// counted once: a payment whose day is corrected afterwards, or a bounced cheque voided afterwards, leaves the balance as it was.
+// counted once: a payment whose day is corrected afterwards, or a bounced cheque voided afterwards, leaves the balance as it was. The figures of the
+// statement are not sent to the roles that see no money.
 // Run: node scripts/run-test.mjs <this file>
 import { open, M, uuid } from './setup.mjs';
 const { h, ok, day, paper, resave, bal, payAdd, cheque, form, same, refund, end, fail } = await open();
@@ -53,5 +54,8 @@ try {
   F = await form(Q.id, { settled: true }); r = await resave(Q, { settled: true }); b = await bal(Q.id); ok(r.ok && b.rest === 0 && b.credit === 0 && F.bal === 0, '«settled» ticked now: balance 0, as the form showed', [F, b]);
   r = await h.call('accountant', 'paySet', { pid: cq.id, st: 'del', note: 'چک برگشتی باطل شد', by: 'حسابدار' }); b = await bal(Q.id);
   ok(r.ok && b.rest === 0 && b.credit === 0 && b.listCredit === 0 && b.total === 5 * M, 'the bounced cheque voided afterwards: still balance 0, no credit to refund', [r, b]); await same(Q.id, 'bounced cheque voided after the statement');
+  // ---- the figures of the statement are money: not sent to the roles that see none
+  for (const role of ['doctor', 'surgery']) { const g = await h.call(role, 'get', { id: C.id }), a = (g.data || {}).arc || {}; ok(g.ok !== false && a.v6 && a.sb === undefined && a.sd === undefined && a.sx === undefined && a.vt === undefined, role + ': the paper file comes without what its statement counted', { ok: g.ok, sb: a.sb, sd: a.sd, sx: a.sx }); }
+  { const g = await h.call('accountant', 'get', { id: C.id }), a = g.data.arc; ok(a.sb === 2 * M && !!a.sd, 'the accountant still gets it (2,000,000 counted by the statement)', { sb: a.sb, sd: a.sd }); }
 } catch (e) { fail(e) }
 end();
