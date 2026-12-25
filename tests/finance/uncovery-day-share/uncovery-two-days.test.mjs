@@ -17,7 +17,7 @@ const lines = (id, day) => { const pn = PN(), L = []; for (const v of h.sql(`sel
   L.push({ d: v.day, n: l.name || '', q: Number(l.qty), amt: Number(l.amt), fee: Number(l.fee) || 0, p: pn[l.payee] || '', sp: pn[l.sp] || '', sh: !!l.shOnly }); return L };
 const unc = id => (JSON.parse(h.sql(`select pros from plans where id='${id}'`)[0].pros || '{}').unc) || {};
 try {
-  const alv = PID('علوی'), sad = PID('صادقی'), mp = PID('مرتضی'), U = SV('آنکاوری');
+  const alv = PID('علوی'), sad = PID('صادقی'), mp = PID('مرتضی'), U = SV('بستن هیلینگ');
   h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000),('${U.id}','${sad}',250000)`);
   /* A */
   const nA = 'بیمار آنکاوری دو روزه', A = await mk(nA); let r = await h.call('surgery', 'surgSave', body(A, nA)); ok(r.ok, 'A: surgery saved (covered bases)', r);
@@ -35,7 +35,7 @@ try {
   else { await h.must('staff', 'apptSave', { appt: { plan: A, name: nA, phone: '09131234567', day: d2, time: '12:00', dur: '30', kind: 'uncover', doc: 'دکتر صادقی', note: '', by: 'منشی', onl: '0' }, aid: '', task: '', sendId: uuid() });
     const aid2 = h.appts(A).filter(a => a.kind === 'uncover').slice(-1)[0].id; r = await h.call('staff', 'apptSet', { aid: aid2, st: 'done', unc: teeth, by: 'منشی' }); console.log('A d2 via second appt', J(r)); }
   console.log('unc d2', J(unc(A)));
-  const SA = lines(A).filter(l => l.sh && /^آنکاوری/.test(l.n)); console.log('A all shares', J(SA));
+  const SA = lines(A).filter(l => l.sh && /^(آنکاوری|بستن هیلینگ)/.test(l.n)); console.log('A all shares', J(SA));
   const qa = SA.reduce((a, l) => a + l.q, 0), fa = SA.reduce((a, l) => a + l.fee, 0);
   ok(qa === teeth.length && fa === teeth.length * 250000, `A: one share per base: expected ${teeth.length} × 250,000 = ${teeth.length * 250000}`, { qty: qa, fee: fa, SA });
   ok(SA.filter(l => l.d === d1).reduce((a, l) => a + l.q, 0) === 1 && SA.filter(l => l.d === d2).reduce((a, l) => a + l.q, 0) === teeth.length - 1, 'A: the first base keeps its day-1 share; day 2 pays only the others', SA);

@@ -18,7 +18,7 @@ async function prosList(db) {
   const lab = {}; open.results.forEach(l => { lab[l.plan] = l; });
   const items = results.map(r => { const pr = parseJsonOr(r.pros, {}), h = parseJsonOr(r.data, {}).h || {}, sg = parseJsonOr(r.surg, {}) || {};
     return { id: r.id, name: r.name, phone: h.phone || '', doc: h.doc || '', stage: pr.stage || 'heal', at: pr.at || '', ready: pr.ready || '', lab: lab[r.id] || null, fin: sg.finishedAt || '', map: pr.map || null,
-      type: getProsthesisType(pr), redo: pr.redo || null, after: pr.after || '', wait: pr.wait ? 1 : 0, fail: pr.fail ? 1 : 0, repair: pr.repair ? pr.repair.kind : '', pause: pr.pause ? { until: pr.pause.until || '', stop: pr.pause.stop || '' } : null }; })
+      type: getProsthesisType(pr), redo: pr.redo || null, after: pr.after || '', wait: pr.wait ? 1 : 0, fail: pr.fail ? 1 : 0, fdec: pr.stage === 'fail' && pr.fail && pr.fail.ask ? { at: pr.fail.ask, teeth: pr.fail.teeth || [], newt: pr.fail.newt || [] } : null, repair: pr.repair ? pr.repair.kind : '', pause: pr.pause ? { until: pr.pause.until || '', stop: pr.pause.stop || '' } : null }; })
     .filter(x => x.stage !== 'done' || x.repair || (x.at && x.at >= new Date(Date.now() - 14 * 864e5).toISOString()));
   const r = { ok: true, items };
   try { if (r && r.ok && Array.isArray(r.items) && r.items.length) { const D = new Set((await db.prepare(`SELECT id FROM plans WHERE ${LOST_PROSTHESIS_PLAN_SQL}`).all()).results.map(x => x.id)); if (D.size) r.items = r.items.filter(x => !D.has(x.id)); } } catch (e) { }

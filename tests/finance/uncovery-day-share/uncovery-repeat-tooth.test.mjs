@@ -18,7 +18,7 @@ const inv = id => h.sql(`select id, day, by, total, fees, lines from fin_inv whe
 const lines = id => { const pn = PN(), L = []; for (const v of inv(id)) for (const l of JSON.parse(v.lines || '[]'))
   L.push({ d: v.day, by: v.by, n: l.name || '', q: Number(l.qty), amt: Number(l.amt), fee: Number(l.fee) || 0, why: l.why || '', p: pn[l.payee] || '', sp: pn[l.sp] || '', sh: !!l.shOnly }); return L };
 try {
-  const alv = PID('علوی'), U = SV('آنکاوری'); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000)`);
+  const alv = PID('علوی'), U = SV('بستن هیلینگ'); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${U.id}','${alv}',200000)`);
   const nm = 'بیمار دندان تکراری', id = await mk(nm), q = body(id, nm); q.finish = false; q.session.last = 0; q.last = 0;
   let r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'session 1 (LR6, UR6)', r);
   { const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg); delete sg.sessions[0].ci; h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`); } /* recorded before the release */
@@ -28,7 +28,7 @@ try {
   await h.travel(2); const d = h.today();
   for (const tk of h.tasks(id).filter(t => t.kind === 'uncover' && !t.done)) { r = await h.call('staff', 'taskDone', { id: tk.id, how: 'did', note: '', by: 'منشی' }); ok(r.ok, 'uncovered ' + tk.info, r); }
   const R = h.sql(`select tooth from unc_rec where plan='${id}'`).map(x => x.tooth); console.log('unc_rec', J(R));
-  ok(JSON.stringify(R) === '["UL6"]', 'uncovery record only for UL6, the new tooth of session 2 (it is in the task since 2026-12-22); none for the teeth of the old session (LR6 recorded again is still that life)', R);
-  const sh = lines(id).filter(l => l.d === d && l.sh && /^آنکاوری/.test(l.n)); ok(sh.reduce((a, l) => a + l.fee, 0) === 200000 && sh.reduce((a, l) => a + l.q, 0) === 1, 'one uncovery share on the uncovery day, for UL6; no second one for the old teeth (actual ' + sh.reduce((a, l) => a + l.fee, 0) + ')', sh);
+  ok(JSON.stringify(R) === '["LR6","UL6","UR6"]', 'one uncovery record per base: UL6 of session 2 and, since 2026-12-25, the cover bases of the old session (LR6 recorded again is still that life)', R);
+  const sh = lines(id).filter(l => l.d === d && l.sh && /^(آنکاوری|بستن هیلینگ)/.test(l.n)); ok(sh.reduce((a, l) => a + l.fee, 0) === 600000 && sh.reduce((a, l) => a + l.q, 0) === 3, 'one share per base on the uncovery day, LR6 once (actual ' + sh.reduce((a, l) => a + l.fee, 0) + ')', sh);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

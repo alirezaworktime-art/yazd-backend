@@ -26,8 +26,8 @@ async function buildFinancePeriodReport(db, req, role) {
   await initFinance(db); await backfillPaperFileShares(db); /* fa1 E: the shares of the paper files are recorded before the first report after the release */
   const td = tehranDay(), to = getValidDayOr(req.to, td), from = getValidDayOr(req.from, addDays(-29, to)); if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
   const a = getTehranDayStartIso(from), b = getTehranDayStartIso(addDays(1, to));
-  const [py, iv, ex, rf, mv, sv, pe, fe] = await db.batch([
-    db.prepare(`SELECT p.* FROM pays p WHERE p.st<>'del' AND ((p.kind NOT IN ('chq','tr') AND p.at>=? AND p.at<?) OR (p.kind='chq' AND p.due>=? AND p.due<=?)) ORDER BY p.at`).bind(a, b, from, to),
+  const py = { results: await loadPaymentsByReceiptDay(db, from, to) };
+  const [iv, ex, rf, mv, sv, pe, fe] = await db.batch([
     db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, net, fees, doc, by FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to),
     db.prepare(`SELECT id, day, cat, amount, pay, note, by FROM exp WHERE del=0 AND day>=? AND day<=? ORDER BY day`).bind(from, to),
     db.prepare(`SELECT name, amount, paidAt, method FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(a, b),
@@ -42,7 +42,7 @@ async function buildFinancePeriodReport(db, req, role) {
     if (p.kind === 'chq') { if (p.st === 'ok') { rcv.by.chq += v; rcv.total += v; } else if (p.st === 'bounce') { rcv.bounce += v; } else { rcv.wait += v; } }
     else if (p.st === 'ok') { const k = p.kind === 'card' ? 'card' : p.kind === 'arc' ? 'arc' : 'cash'; rcv.by[k] += v; rcv.total += v; }
     else continue;
-    if (rcv.rows.length < 3000) rcv.rows.push({ day: p.kind === 'chq' ? p.due : tehranDay(p.at), name: role === 'manager' ? p.name : p.name, kind: p.kind, st: p.st, amount: v, no: p.no || '', bank: p.bank || p.payee || '', by: p.by || '' }); }
+    if (rcv.rows.length < 3000) rcv.rows.push({ day: p.rday, name: p.name, kind: p.kind, st: p.st, amount: v, no: p.no || '', bank: p.bank || p.payee || '', by: p.by || '' }); }
   // 2) debts (today, not period-bound)
   const { debt } = await listDebtorsAndCreditors(db, role); const dsum = debt.reduce((s, d) => s + d.rest, 0);
   // 3) doctors' shares — invoice lines; a line without a doctor falls back to the file's doctor × the tariff
