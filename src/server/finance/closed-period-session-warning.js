@@ -19,11 +19,19 @@ async function warnUnbilledSession(db, plan, day, n, by, role) {
     const title = 'جلسه‌ی ' + n + ' جراحی ' + UNPOSTED_CORRECTION_TITLE, text = 'جلسه‌ی ' + formatPersianNumber(n) + ' (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری ثبت شد: برای این جلسه صورتحسابی نوشته نشد و سهم پزشک هم نیامد. به حسابدار خبر بدهید.';
     if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title=? AND detail=? LIMIT 1").bind(plan, title, text).first()) await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', title, text, by, role), bumpQueueVersion(db)]);
     return text; } catch (e) { console.error('closed day session', e && e.message); return ''; } }
+/* what the books hold of the works of a closed day: the state kept of its automatic invoice (readBookedState) and the linked lines of the persons' forms of that day → {t, f} as
+   calculateDayWorkValue, null when no state is kept */
+async function readBookedDayWorks(db, plan, day) {
+  const s = await readBookedState(db, plan, day), r = { t: 0, f: {} }; if (!s) return null;
+  const H = (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND cr IS NULL AND by<>'خودکار'").bind(plan, day).all()).results.flatMap(v => (parseJsonOr(v.lines, []) || []).filter(l => l && l.wk));
+  s.lines.concat(H).forEach(l => { const who = String(l.sp || l.payee || ''); r.t += Number(l.amt) || 0; if (who) r.f[who] = (r.f[who] || 0) + (Number(l.fee) || 0); }); return r; }
 /* what a correction inside the closed period changed that is in no invoice (a person's invoice holds the work, or the books are closed up to today): the person is told and an
-   event is written. was: calculateDayWorkValue before the correction; P: what it changed on the automatic invoice (postCorrectionDifference; null: not posted). Returns the warning, '' when nothing billed changed */
+   event is written. was: calculateDayWorkValue before the correction; P: what it changed on the automatic invoice (postCorrectionDifference; null: not posted). Returns the warning, '' when nothing billed changed
+   or when the books, the lines of a person's forms linked to these works included, hold exactly the works of now */
 async function closedDayWarning(db, plan, day, was, n, by, role, P) {
-  const now = await calculateDayWorkValue(db, plan, day), N = {}; if (P) { now.t -= P.t; Object.keys(P.f).forEach(k => { now.f[k] = (now.f[k] || 0) - P.f[k]; }); } const d = now.t - was.t; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; });
-  const W = [...new Set(Object.keys(was.f).concat(Object.keys(now.f)))].filter(k => N[k] && Math.round(now.f[k] || 0) !== Math.round(was.f[k] || 0)); if (!d && !W.length) return '';
+  const now = await calculateDayWorkValue(db, plan, day), N = {}, held = await readBookedDayWorks(db, plan, day), miss = { t: now.t - (held ? held.t : NaN), f: Object.assign({}, now.f) }; if (held) Object.keys(held.f).forEach(k => { miss.f[k] = (miss.f[k] || 0) - held.f[k]; });
+  if (P) { now.t -= P.t; Object.keys(P.f).forEach(k => { now.f[k] = (now.f[k] || 0) - P.f[k]; }); } const d = now.t - was.t; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; });
+  const W = [...new Set(Object.keys(was.f).concat(Object.keys(now.f)))].filter(k => N[k] && Math.round(now.f[k] || 0) !== Math.round(was.f[k] || 0)); if (!d && !W.length || !miss.t && !Object.keys(miss.f).some(k => N[k] && Math.round(miss.f[k]))) return '';
   const say = fig => (P && P.warn ? 'بخشی از این اصلاح در کارهایی است که صورتحساب دستی آن روز دارد و در حسابداری نیامد.' : 'این جلسه (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است: صورتحساب و دفتر آن روز عوض نشد.') + (d ? ' این اصلاح ' + formatPersianNumber(Math.abs(d)) + ' تومان ' + (d > 0 ? 'به مبلغ کارهای جلسه اضافه' : 'از مبلغ کارهای جلسه کم') + ' کرد که در حسابداری نیامد.' : '')
     + (W.length ? ' سهم پزشک هم عوض نشد: ' + W.map(k => { const x = Math.round((now.f[k] || 0) - (was.f[k] || 0)); return N[k] + (fig ? ' ' + formatPersianNumber(Math.abs(x)) + ' تومان ' + (x > 0 ? 'کمتر' : 'بیشتر') + ' از کار ثبت‌شده' : ''); }).join('، ') + '.' : '') + ' به حسابدار خبر بدهید.';
   await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', 'اصلاح جلسه‌ی ' + n + ' ' + UNPOSTED_CORRECTION_TITLE, say(false), by, role), bumpQueueVersion(db)]);
