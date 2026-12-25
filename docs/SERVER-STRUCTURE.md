@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 119.0 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.6 KB |
-| `finance/` | 71 | 750.4 KB |
+| `finance/` | 71 | 754.0 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -96,7 +96,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 20 | `payment-entry.js` | 14.6 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 54 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
 | 55 | `suggested-invoice-lines.js` | 24.0 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
-| 89 | `patient-refunds.js` | 14.2 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
+| 89 | `patient-refunds.js` | 15.4 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 100 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
 | 101 | `cash-box.js` | 18.2 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
 | 102 | `accountant-summary-report.js` | 2.6 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
@@ -152,7 +152,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 212 | `debt-now-and-later.js` | 12.5 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 213 | `joint-payment-split.js` | 11.6 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 214 | `payment-edit.js` | 9.8 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
-| 215 | `credit-transfer.js` | 16.7 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
+| 215 | `credit-transfer.js` | 19.1 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 218 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
 | 221 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
 | 222 | `extraction-invoice-service.js` | 3.3 KB | the accounting service of an extraction, and the names of shared services |
