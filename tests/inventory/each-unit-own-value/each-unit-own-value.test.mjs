@@ -1,4 +1,5 @@
 // each-unit-own-value.test.mjs (server): a fixture that comes back to the store is the very one that left, at its own value, also when the patient holds the same size at other costs.
+// - a paper file: a corrected tooth or day takes the same fixture again (neither the patient's cost nor the stock moves); an implant taken off the file comes back at its own value;
 // - two surgery sessions with the same size at two costs: a correction of one session or the removal of a duplicate one leaves the cost of the other alone;
 // - a session whose second fixture a correction added later, at another cost: each tooth keeps its own, also when the session is saved again the same day;
 // - a use recorded without a value (beyond the stock, before a shortage had a cost) covers the shortage when the file is deleted, the paid unit stands on the shelf at its price.
@@ -34,6 +35,20 @@ const st = (q, avg) => J({ qty: q, cq: 0, avg, val: Math.round(q * avg) });
 try {
   sup = (await inv('invSup', { s: { name: 'تأمین‌کننده الف' } })).id;
   await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', d: ['3', '3.5', '4', '5', '5.5', '6'], l: ['8'], h: [] }] } });
+  // ---- paper file: tooth, then day corrected; then the implant is taken off the file
+  { const id = await newItem('4'), m0 = await matAll(); await recv(id, 2, 10 * M); const p = await paper('', daysAgo(20), { UR6: '4' }); await recv(id, 2, 14 * M); const i0 = J(item(id));
+    ok(i0 === J({ qty: 3, cq: 0, avg: 12666667, val: 38 * M }) && netOf(id, p) === -10 * M, '1.0 paper file with one fixture of 10,000,000, two more bought at 14,000,000', [item(id), moves(id)]);
+    await paper(p, daysAgo(20), { UR5: '4' }); ok(J(item(id)) === i0 && netOf(id, p) === -10 * M && await matAll() - m0 === 10 * M, '1.1 only the tooth corrected: cost of the patient, stock and average stay', [item(id), moves(id)]);
+    await paper(p, daysAgo(18), { UR5: '4' }); ok(J(item(id)) === i0 && netOf(id, p) === -10 * M && await matAll() - m0 === 10 * M, '1.2 only the day corrected: the same', [item(id), moves(id)]);
+    ok(J(await all(id)) === J([38 * M, 38 * M, 38 * M, 38 * M, 38 * M, true]), '1.3 all reports close at 38,000,000', await all(id));
+    const b = await newItem('5'); await recv(b, 1, 9 * M); await paper(p, daysAgo(18), { UR5: '5' });
+    ok(J(item(id)) === st(4, 12 * M) && netOf(id, p) === 0 && netOf(b, p) === -9 * M, '1.4 another size: the first fixture is back at 10,000,000, four units worth 48,000,000 as bought', [item(id), moves(id), item(b)]); }
+  // ---- paper file with four implants, only the day corrected
+  { const id = await newItem('3'), T = { UR6: '3', UR5: '3', UL5: '3', UL6: '3' }; await recv(id, 4, 10 * M); const p = await paper('', daysAgo(20), T); await recv(id, 4, 14 * M); await paper(p, daysAgo(18), T);
+    ok(J(item(id)) === st(4, 14 * M) && netOf(id, p) === -40 * M, '2.1 four implants, only the day corrected: the patient still costs 40,000,000, the four on the shelf 14,000,000 each', [item(id), moves(id)]); }
+  // ---- paper file with two fixtures of one size at two costs: each tooth gives its own back
+  { const id = await newItem('3.5'); await recv(id, 1, 10 * M); const p = await paper('', daysAgo(20), { UR6: '3.5' }); await recv(id, 2, 14 * M); await paper(p, daysAgo(20), { UR6: '3.5', UL6: '3.5' }); ok(netOf(id, p) === -24 * M, '3.0 UR6 cost 10,000,000, UL6 14,000,000', moves(id));
+    await paper(p, daysAgo(20), { UL6: '3.5' }); ok(netOf(id, p) === -14 * M && J(item(id)) === st(2, 12 * M), '3.1 UR6 taken off: its 10,000,000 is back, UL6 still costs 14,000,000', [item(id), moves(id)]); }
   // ---- two sessions, the same size at 10,000,000 and 14,000,000, then two more at 8,000,000
   const two = async (name, d) => { const id = await newItem(d), oth = await newItem(d + '5'); await recv(id, 1, 10 * M); await recv(oth, 2, 9 * M); const p = await surg(name, d, ['UR6']); await recv(id, 2, 14 * M); await second(p, name, d, ['UR5']); return { id, p, oth: d + '5' } };
   { const { id, p, oth } = await two('بیمار یک', '6.1'); ok(netOf(id, p) === -24 * M && J(item(id)) === st(1, 14 * M), '4.0 session 1 holds a unit of 10,000,000, session 2 one of 14,000,000', [item(id), moves(id)]);

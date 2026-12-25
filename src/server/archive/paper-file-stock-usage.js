@@ -11,10 +11,19 @@ function getPaperImplantStockKeys(sg) {
 async function syncPaperFileStock(db, id, by) {
   const o = await getRow(db, id); if (!o) return 0;
   const want = getPaperImplantStockKeys(parseJsonOr(o.surg, null)), led = parseJsonOr(await kvGet(db, 'a17:' + id), {}) || {}, ops = []; let n = 0;
-  for (const key of Object.keys(want)) { if (led[key]) continue; const w = want[key]; const it = await findOrCreateStockItem(db, { kind: w.kind, b: w.b, sys: w.sys, d: w.d, l: w.l || '' });
-    ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, 'پرونده‌ی کاغذی — دندان ' + trimToLength(w.k, 4), o.id, o.name, { day: w.day })); led[key] = it.id; n++; }
-  for (const key of Object.keys(led)) { if (want[key]) continue;
-    ops.push(...buildStockMoveOps(db, led[key], 1, 'ret', by, 'پرونده‌ی کاغذی — حذف کاشت از پرونده (برگشت به انبار)', o.id, o.name, {})); delete led[key]; n++; }
+  /* what leaves the file goes back first, each fixture at the value it left with; when the same item is taken again (only the tooth or the day was corrected) its return stands right before
+     the use, so the fixture is taken again at that value and neither the patient's cost nor the stock moves */
+  const day = key => key.split('|')[1], tooth = key => key.split('|')[2], held = {};
+  const gone = Object.keys(led).filter(k => !want[k]).map(key => ({ key, item: led[key] })), add = [];
+  for (const key of Object.keys(want)) { if (led[key]) continue; const w = want[key]; add.push({ key, w, item: (await findOrCreateStockItem(db, { kind: w.kind, b: w.b, sys: w.sys, d: w.d, l: w.l || '' })).id }); }
+  for (const alike of [(g, a) => tooth(g.key) === tooth(a.key), (g, a) => day(g.key) === day(a.key), () => true]) for (const a of add) { if (a.of) continue;
+    const g = gone.find(g => !g.taken && g.item === a.item && alike(g, a)); if (g) { a.of = g; g.taken = 1; } }
+  const giveBack = async ({ key, item }) => { const L = held[item] || (held[item] = await listHeldUnits(db, item, o.id)), t = trimToLength(tooth(key), 4);
+    const rank = u => (/^پرونده‌ی کاغذی/.test(u.note) ? 4 : 0) + (u.tooth === t ? 2 : 0) + (u.day === day(key) ? 1 : 0), u = L.reduce((a, x) => (!a || rank(x) >= rank(a) ? x : a), null); if (u) L.splice(L.indexOf(u), 1);
+    ops.push(...buildGiveBackOps(db, item, [u || { cu: 0, val: null }], 'ret', by, 'پرونده‌ی کاغذی — حذف کاشت از پرونده (برگشت به انبار)', o.id, o.name, {})); delete led[key]; n++; };
+  for (const g of gone) if (!g.taken) await giveBack(g);
+  for (const a of add) { if (a.of) await giveBack(a.of);
+    ops.push(...buildStockMoveOps(db, a.item, -1, 'use', by, 'پرونده‌ی کاغذی — دندان ' + trimToLength(a.w.k, 4), o.id, o.name, { day: a.w.day })); led[a.key] = a.item; n++; }
   if (n) { ops.push(kvSet(db, 'a17:' + id, JSON.stringify(led)), bumpInventoryVersion(db)); await db.batch(ops); }
   return n;
 }
