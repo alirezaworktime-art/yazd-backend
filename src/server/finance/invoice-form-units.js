@@ -6,6 +6,7 @@
    and payee; a no-share unit (fee0): today's table, as before. null: no recorded unit of this line (a new unit: today's tariff and share).
    One rule for saveInvoice (priceFormLinesFromWorkUnits), rebuildAutoInvoice (the units a form records) and the page (getRecordedUnitAmounts). */
 const getRecordedUnitPricing = (u, l, w, FEE) => { if (!u || !u.svc || !(Number(u.n) >= 1) || !l) return null; w = w || {};
+  if (!sameFixtureKind(u, w)) return null; /* recorded for another kind of fixture */
   if (!(u.svc === l.svc || (!!w.wkc && u.wkc === w.wkc && (l.svc === w.svc || l.svc === w.wkns)))) return null;
   const fT = (FEE || {})[l.svc + '|' + l.payee] || 0, P = u.payee === l.payee ? null : readUnitShares(u);
   return { a: Number(u.amt) || 0, f: Number(u.fee0) ? fT : !P ? Number(u.fee) || 0 : P.f[l.payee] !== undefined ? Number(P.f[l.payee]) || 0 : fT }; };
@@ -62,7 +63,7 @@ async function priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL) {
   (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LP[k] || {}, U0 = LG[k] || {}, fk = l.sp && CL.has(l.payee) && !CL.has(l.sp) ? String(l.sp) : l.payee /* td4: a clinic-income line's share is its doctor's */, fT = FEE[l.svc + '|' + fk] || 0;
     /* verifier round 4 (F7): a price that is exactly the suggestion's plan tariff (tp) of this work is no typed price — the page copies it from suggestInvoice;
        the units are priced from the ledger (a recorded unit keeps its amount) and a new unit at the plan tariff (getNewUnitPrice), never the tariff over a record */
-    if (W[k] && W[k].tp && l.svc === W[k].svc /* round 5 (F8): only on the work's own service — a changed service keeps the typed price */ && !nil(l.price) && nil(l.amtFix) && Math.round(Number(String(l.price).replace(/[^0-9.]/g, ''))) === Math.round(Number(W[k].price))
+    if (W[k] && W[k].tp && !N.some(n => !sameFixtureKind(U[n], W[k])) /* another kind of fixture was recorded: its new amount is typed over the one on the form */ && l.svc === W[k].svc /* round 5 (F8): only on the work's own service — a changed service keeps the typed price */ && !nil(l.price) && nil(l.amtFix) && Math.round(Number(String(l.price).replace(/[^0-9.]/g, ''))) === Math.round(Number(W[k].price))
       && !(isOtherServiceLine(l) && (oL || []).some(z => z && z.wk === k && Number(z.price) !== Number(W[k].price))) /* «سایر خدمات» corrected in the session since: the accountant types its new amount over the one on the form */) { TP0.set(l, l.price); l.price = ''; }
     /* audit2 money W20 (owner policy P5): an unchanged line is unchanged money — a re-save (the list / Excel form; no share or a share / amount equal to the
        stored one sent) of a stored line of this person's form whose link (work + line key), service, payee and quantity did not change keeps the stored

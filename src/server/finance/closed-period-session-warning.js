@@ -7,7 +7,7 @@ async function calculateDayWorkValue(db, plan, day) { await initFinance(db); awa
   const [sv, fe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]), P = {}, F = {}; sv.results.forEach(x => { P[x.id] = Number(x.price) || 0; }); fe.results.forEach(x => { F[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
   for (const l of (sug && sug.lines) || []) { const q = Number(l.qty) || 0, who = String(l.sp || l.payee || ''), rd = (/#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')) || [])[1]; if (!(q > 0)) continue;
     const pr = rd && RD[rd] ? Number(RD[rd].rp) || 0 : l.price !== undefined && l.price !== null && l.price !== '' ? Number(l.price) || 0 : P[l.svc] || 0, typed = /\.o\d+$/.test(String(l.wk || '')) || !!rd;
-    const R = Object.values(LG[l.wk] || {}).filter(u => Number(u.n) >= 1 && u.svc === l.svc);
+    const R = Object.values(LG[l.wk] || {}).filter(u => Number(u.n) >= 1 && u.svc === l.svc && sameFixtureKind(u, l));
     for (let i = 0; i < q; i++) { const u = R[i], n = Math.min(1, q - i); if (!l.shOnly) r.t += (u && !typed ? Number(u.amt) || 0 : pr) * n;
       if (!l.fee0 && !rd && who) r.f[who] = (r.f[who] || 0) + (u && String(u.sp || u.payee || '') === who ? Number(u.fee) || 0 : F[l.svc + '|' + who] || 0) * n; } }
   r.t = Math.round(r.t); return r; }
