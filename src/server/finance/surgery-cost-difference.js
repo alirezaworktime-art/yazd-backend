@@ -45,14 +45,18 @@ async function settlePaidSurgeryDifference(db, id, by, role) {
   if (o.settle !== 'pending' || !sg.finished || !(await healingOffDiff(db, o.id, sg) > 0)) return false;
   const b = await loadPatientBalance(db, o); if (b.rfOpen > 0) return false; /* money to be given back is netted by the settlement (netOpenRefunds) */
   if (surgeryDifferenceMissing(o, b).own > 0) return false;
-  const was = Number(sg.settledDiff) || 0; sg.settledAt = nowIso(); sg.settledDiff = Number(sg.diff) || 0; sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, day: tehranDay() };
+  const was = Number(sg.settledDiff) || 0; sg.settledAt = nowIso(); sg.settledDiff = Number(sg.diff) || 0; sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
   await db.batch([db.prepare("UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
     prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی تسویه شد', 'با دریافت پارت جراحی در «تعیین تکلیف مالی»', by, role), bumpQueueVersion(db)]);
   return true;
 }
 
+/* the payments of the sheet that closed a surgery difference stay for it: a later correction of the sessions does not read them as the rest of the plan */
+function keepDifferencePayments(sg, b) { if (b.diffPays && b.diffPays.length) sg.diffPays = b.diffPays; else delete sg.diffPays; }
 async function reopenEarlySettlement(db, o, sg, by, role) {
-  const was = Number(sg.settlePaid.was) || 0; if (!((Number(sg.diff) || 0) > was) || !(surgeryDifferenceMissing(o, await loadPatientBalance(db, o)).own > 0)) return false;
+  const was = Number(sg.settlePaid.was) || 0; if (!((Number(sg.diff) || 0) > was)) return false;
+  sg.diffPays = sg.settlePaid.had || []; const o1 = Object.assign({}, o, { surg: JSON.stringify(sg) }); if (!(surgeryDifferenceMissing(o1, await loadPatientBalance(db, o1)).own > 0)) return false;
+  if (!sg.diffPays.length) delete sg.diffPays;
   sg.settledDiff = was; ['settledAt', 'settleNote', 'settleBy', 'settlePaid'].forEach(k => { delete sg[k]; });
   await db.batch([db.prepare("UPDATE plans SET settle='pending', surg=? WHERE id=? AND settle='done' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
     prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی هنوز باز است', 'چک‌های امروز بابت بقیه‌ی پارت جراحی طرح است', by, role), bumpQueueVersion(db)]);
@@ -102,6 +106,7 @@ async function recordSettlement(db, req) {
   const now = nowIso(), by = trimToLength(req.by, 60), sn = (Number(sg.settleN) || 0) + 1;
   sg.settledAt = now; sg.settleNote = trimToLength(req.note, 500); sg.settleBy = by; sg.settledDiff = Number(sg.diff) || 0; sg.settleN = sn;
   if (rfa) sg.refund = { amount: rfa, at: now, by };
+  if (open > 0) keepDifferencePayments(sg, await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })));
   const ops = [...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, req._role || '')] : []), db.prepare(`UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), o.id), ...(req._cdNew ? [prepareDiscountRefitEvent(db, o.id, req._cdNew, by, req._role || '', 'هزینه هنگام تسویه دوباره حساب شد')] : []), bumpQueueVersion(db)];
   P.forEach((p, i) => ops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind('st-' + o.id + '-' + sn + '-' + i, o.id, o.name || '', p.kind, 's', p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', now, by, p.note || 'تسویه‌ی اختلاف جراحی', now, p.pos,
