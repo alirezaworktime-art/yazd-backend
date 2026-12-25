@@ -12,6 +12,13 @@ async function calculateDayWorkValue(db, plan, day) { await initFinance(db); awa
       if (!l.fee0 && !rd && who) r.f[who] = (r.f[who] || 0) + (u && String(u.sp || u.payee || '') === who ? Number(u.fee) || 0 : F[l.svc + '|' + who] || 0) * n; } }
   r.t = Math.round(r.t); return r; }
 const UNPOSTED_CORRECTION_TITLE = 'در دوره‌ی بسته: صورتحساب و دفتر عوض نشد'; /* findBookedState reads it: the end of the event's title */
+/* a surgery session recorded on a day already closed: no invoice was written for it. The person is told, with one event a session (findBookedState reads it) — a correction of the
+   session brings its work into the books. n: the number of the session. → the text, '' when the day is open or nothing of it is billed */
+async function warnUnbilledSession(db, plan, day, n, by, role) {
+  try { if (!isDay(day) || !await isDayInClosedPeriod(db, day)) return ''; const v = await calculateDayWorkValue(db, plan, day); if (!v.t && !Object.values(v.f).some(Boolean)) return '';
+    const title = 'جلسه‌ی ' + n + ' جراحی ' + UNPOSTED_CORRECTION_TITLE, text = 'جلسه‌ی ' + formatPersianNumber(n) + ' (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری ثبت شد: برای این جلسه صورتحسابی نوشته نشد و سهم پزشک هم نیامد. به حسابدار خبر بدهید.';
+    if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title=? AND detail=? LIMIT 1").bind(plan, title, text).first()) await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', title, text, by, role), bumpQueueVersion(db)]);
+    return text; } catch (e) { console.error('closed day session', e && e.message); return ''; } }
 /* what a correction inside the closed period changed that is in no invoice (a person's invoice holds the work, or the books are closed up to today): the person is told and an
    event is written. was: calculateDayWorkValue before the correction; P: what it changed on the automatic invoice (postCorrectionDifference; null: not posted). Returns the warning, '' when nothing billed changed */
 async function closedDayWarning(db, plan, day, was, n, by, role, P) {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A surgery session recorded on a day of a closed period: the person is told that no invoice was written for it, with an event. A correction of a day the books hold nothing of (recorded after the closing, or its invoice voided before) posts the whole work and share with today's date, never only the difference; a second session missing from the day's invoice comes the same way.
+- «سایر خدمات» are billed at the amount typed in their own session: the kept amount of a removed session or of another session of the day no longer goes to them. An amount billed otherwise before comes right when that session is saved again, in a closed period too.
+- The tariff of a re-implant changed on its day while the books are closed up to that day: told, and the difference comes with the next correction of the session.
+- Cash discount after the surgery beside a general discount that uses a whole invoice up: the part of that invoice's work goes to the other invoices of the file, so the books hold all of it.
+- Amounts forgiven with an earlier version in a file with the cash discount: a correction to less work leaves forgiven only what is left of that work, and the settlement stays closed. The answer of a correction that lowers forgiven money says so.
+- A cash discount taken off with an earlier version after the closing comes out of the books with the next correction of the session, also one that changes no amount, and the answer names it. The journal shows the voucher type `cdd` in Persian.
+- Rollback: after corrections in a closed period use `rollback-all`, or after `rollback-code` delete the rows `fin_inv` with `st='now'` (derived, no money of their own): versions up to 2.3.1 count them in the manager's service report and the invoice list.
 - A session of a closed period corrected, with a cash discount and money forgiven: the discount of the corrected work goes into the correction invoice of today and only the rest, if any, into a voucher `cdd`; each difference is in the books once, in any order of the steps, after the period is opened again, saved by hand, or the file is deleted and brought back. The discount is counted first, then the forgiven money falls with the rest of the cost only.
 - Cash discount on the surgery part (`m52SurgDisc`) follows the work done. Given before the end of the surgery: the percent of the work done, never more than was given. Given afterwards: counted again when a session is edited, corrected, removed or recorded again, its counts or a re-implant tariff change, the surgery is stopped or continued, or the cost is counted again at the settlement. File, invoices, ledger, balance and debtors agree; doctor shares stay.
 - An invoice of a closed accounting period stays; the difference of the discount is posted today (voucher `cdd`), once. Closed through today, or an invoice made by hand: the person is told.
@@ -23,7 +30,7 @@
 - Healing whose cost was forgiven and is later returned: no money goes back; forgiven in part, only the part really charged can go back; a healing returned before the forgiveness takes no share of it. Invoice, balance and debt lists follow.
 - Settlement with both parts and more cash than the cost: the cost stays and the surplus is the patient's credit in the file, the balance, the credit list and the cash box, also with cheques in the plan. The part that stands on cheques still waiting (`bal.creditW`) is shown as credit and can be refunded or moved once they are cashed.
 - A prosthesis stopped by one failed implant stays stopped when only another tooth is implanted; the prosthesis doctor decides with a reason (`prosAct` op `fdec`: go / stay), kept in the history with name and time. When the session the decision rested on is removed, the prosthesis is stopped as before it and the impression it booked is closed. The failed tooth implanted again: as before.
-- Tests: 311 files.
+- Tests: 312 files.
 
 ## 2.3.2 — 2026-12-24 — three corrections of amounts
 
