@@ -110,7 +110,7 @@ async function saveTypedSession(db, req) {
   const r = await saveSessionWithSheet(db, Object.assign({}, req, { work: ty === 'crimpr' ? 'impr' : ty }));
   if (!(r && r.ok)) return r;
   try { const o = await getRow(db, req.id); const pr = parseJsonOr(o && o.pros, null); if (!pr || !Array.isArray(pr.sess) || !pr.sess.length) return r;
-    const last = pr.sess[pr.sess.length - 1]; Object.assign(last, { work: ty, ty, pt: x.pt, redo: x.redo ? 1 : 0, cem: x.cem, amt: x.amt, ar: 1 /* followsTypedAmountRules */ }); pr.lastSess = last;
+    const last = pr.sess[pr.sess.length - 1]; Object.assign(last, { work: ty, ty, pt: x.pt, redo: x.redo ? 1 : 0, cem: x.cem, amt: x.amt, ar: 1 /* followsTypedAmountRules */ }); Object.assign(last, await typedAmountParts(db, last)); pr.lastSess = last;
     if (Object.keys(x.pt).length && !(pr.map && Object.keys(pr.map).length)) pr.map = Object.assign({}, x.pt);
     const ex = [Object.keys(x.pt).length ? describeToothRoles(x.pt) : '', x.redo ? 'مجدد (رایگان)' : '', x.cem ? 'چسب ' + CEMENT_BRANDS[x.cem] : '', x.amt ? 'مبلغ ' + x.amt : ''].filter(Boolean).join(' · ');
     const lg = pr.log && pr.log[pr.log.length - 1]; if (lg && /^جلسه‌ی پروتز: /.test(String(lg.note || ''))) lg.note = 'جلسه‌ی پروتز: ' + PROSTHESIS_STEP_LABELS[ty] + String(lg.note).slice(('جلسه‌ی پروتز: ' + PROSTHESIS_SESSION_WORKS[ty === 'crimpr' ? 'impr' : ty]).length) + (ex ? ' · ' + ex : '');
@@ -131,6 +131,7 @@ async function saveSecondDelivery(db, req) {
   const now = nowIso(), by = trimToLength(req.by, 60) || 'پزشک', amt = parsePositiveAmount(req.amt), note = trimToLength(req.note, 500);
   const n = (Array.isArray(pr.sess) ? pr.sess : []).filter(s => s.ty === 'deliv2').length + 1;
   const s = { at: now, by, work: 'deliv2', ty: 'deliv2', result: '', note, pt, redo: 1, re2: 1, cem: '', amt, aid: trimToLength(req.aid, 60), ar: 1 /* followsTypedAmountRules: a typed amount is owed in the file */ };
+  Object.assign(s, await typedAmountParts(db, s));
   if (typeof req._pk === 'string' && req._pk) s.dk = req._pk; /* the server's own session key (prosDup) */
   pr.sess = keepRecentSessions((Array.isArray(pr.sess) ? pr.sess : []).concat([s])); pr.lastSess = s;
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: تحویل مجدد روکش نهایی (بار ' + toPersianDigits(n + 1) + ') · ' + describeToothRoles(pt) + (amt ? ' · مبلغ ' + amt : '') + (note ? ' · ' + note : '') }]).slice(-80);

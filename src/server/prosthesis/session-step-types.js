@@ -15,6 +15,13 @@ const sumSessionAmountsOwedInFile = pros => { const pr = typeof pros === 'string
 const splitTypedAmount = (amt, baseQty, basePrice, ponticQty, ponticPrice) => { const a = Math.round(Number(amt) || 0); if (!(ponticQty > 0) || a < 2) return [a, 0];
   let wb = baseQty * (Number(basePrice) || 0), wp = ponticQty * (Number(ponticPrice) || 0); if (!(wb > 0 && wp > 0)) { wb = baseQty; wp = ponticQty; }
   const p = Math.min(a - 1, Math.max(1, Math.round(a * wp / (wb + wp)))); return [a - p, p]; };
+/* the two parts of a typed amount are worked out once, when the session is recorded, and kept with it (s.ap = [abutments, pontics]): a tariff changed afterwards never moves the
+   lines of a recorded session. No s.ap: one line of the abutments (no pontic, a free repeat, a session recorded before) */
+async function typedAmountParts(db, s) {
+  const N = PROSTHESIS_STEP_SERVICES[s.ty] || [], units = r => Object.values(s.pt || {}).filter(v => v === r).length, np = units('p'); if (!N[1] || !s.amt || !np || (s.redo && !s.re2)) return {};
+  const price = async name => { try { const v = await db.prepare('SELECT price FROM fin_svc WHERE name=?').bind(name).first(); return v ? Number(v.price) || 0 : 0; } catch (e) { return 0; } };
+  const ap = splitTypedAmount(s.amt, Math.max(1, units('a')), await price(N[0]), np, await price(N[1])); return ap[1] ? { ap } : {};
+}
 const cleanToothRoles = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const describeToothRoles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };
 /* accounting: one line per typed session of the day (suggestInvoice makes the lines; saveInvoice puts the typed amount, or 0 for «مجدد», back) */

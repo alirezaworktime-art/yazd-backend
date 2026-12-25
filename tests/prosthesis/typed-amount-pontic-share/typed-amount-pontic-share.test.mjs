@@ -2,6 +2,8 @@
 // the invoice, so the doctor's pontic share is not lost. The two lines (abutments, pontics) add up to exactly the typed amount, divided in the ratio
 // of the two lines at the list tariff; the doctor's share is the same as without a typed amount. The same for a second delivery with an amount.
 // A session without pontics stays one line. A session recorded before this rule (no mark) keeps its one line when its day's invoice is built again.
+// The two parts are kept with the session: a list tariff changed afterwards moves no line of a recorded session, whatever is recorded that day later
+// (another session, the accountant's form that takes one of the two lines), so the patient is never billed more than what was typed.
 // Fails on the code where a typed amount dropped the pontic line: one line of the abutments, the pontic share missing.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n);
@@ -60,8 +62,19 @@ try {
   const O = await discharged('بیمار جلسه قبلی', pt); await h.travel(1); d = h.today();
   r = await sess(O, { work: 'impr', ty: 'impr', pt, amt: 1000000, imp });
   { const pr = P(O), s = pr.sess[pr.sess.length - 1]; ok(s.ty === 'impr' && s.ar === 1, 'a session recorded now carries the mark', s);
-    delete s.ar; pr.lastSess = s; h.sql(`update plans set pros='${JSON.stringify(pr).replace(/'/g, "''")}' where id='${O}'`);
+    delete s.ar; delete s.ap; pr.lastSess = s; h.sql(`update plans set pros='${JSON.stringify(pr).replace(/'/g, "''")}' where id='${O}'`);
     r = await sess(O, { work: 'fix' }); L = lines(O, d); const lb = of(L, 'قالبگیری پایه');
     ok(r.ok && lb.length === 1 && lb[0].q === 2 && lb[0].amt === 1000000 && of(L, 'قالبگیری پوینتیک').length === 0, 'without the mark: still one line of 1,000,000 for the abutments', L) }
+  // ---- the list tariff of the pontic service changes after the session: the recorded lines stay, the books hold what was typed
+  { const books = id => Number(h.sql(`select coalesce(sum(l.dr),0)-coalesce(sum(l.cr),0) v from fin_line l where l.live=1 and l.acc='1106' and l.party like '%${id}%'`)[0].v);
+    const form = async (id, day) => { const s = await h.call('accountant', 'finSuggest', { id, day }); return h.must('accountant', 'finInvSave', { inv: { day, plan: id, pname: 'x', nid: '', phone: '', pfile: '', lines: s.lines.filter(l => l.name === 'قالبگیری پایه').map(l => Object.assign({}, l, { wkl: undefined })), discC: 0, discD: 0, parts: 0, note: '', pays: [] }, sendId: uuid() }) };
+    const X = await discharged('بیمار فرم حسابدار', pt), Y = await discharged('بیمار جلسه دوم', pt), Z = await discharged('بیمار فرم دیرتر', pt); await h.travel(1); d = h.today(); const [b, p] = parts(1000000, 2, 'قالبگیری پایه', 1, 'قالبگیری پوینتیک'), k = {};
+    const two = (id, dd) => { const q = lines(id, dd), lb = of(q, 'قالبگیری پایه'), lp = of(q, 'قالبگیری پوینتیک'); return lb.length === 1 && lp.length === 1 && lb[0].amt === b && lp[0].amt === p };
+    for (const id of [X, Y, Z]) { k[id] = books(id); await sess(id, { work: 'impr', ty: 'impr', pt, amt: 1000000, imp }) }
+    ok([X, Y, Z].every(id => two(id, d) && books(id) - k[id] === 1000000), 'setup: three impressions of 1,000,000 in two lines each', [lines(X, d), b, p]);
+    await form(X, d); ok(two(X, d) && books(X) - k[X] === 1000000, "the accountant's form with the abutment line only: the same two lines, 1,000,000 in the books", [lines(X, d), books(X) - k[X]]);
+    const sv = (await h.must('accountant', 'finCatalog', {})).svc.find(x => x.name === 'قالبگیری پوینتیک'); await h.must('accountant', 'finCatSave', { t: 'svc', x: Object.assign({}, sv, { price: 3000000 }) }); ok(SV('قالبگیری پوینتیک').price === 3000000, 'setup: the list tariff of the pontic impression is 3,000,000 now');
+    for (const id of [X, Y]) { r = await sess(id, { work: 'fix', ty: 'fix', pt: {}, amt: 500000 }); ok(r.ok && two(id, d) && books(id) - k[id] === 1500000, 'after the tariff change and one more session of 500,000 that day: the lines stay, 1,500,000 in the books', [lines(id, d), books(id) - k[id]]) }
+    await h.travel(3); await form(Z, d); ok(two(Z, d) && books(Z) - k[Z] === 1000000, 'a form recorded days later for the abutment line: the recorded parts stay', [lines(Z, d), books(Z) - k[Z]]) }
 } catch (e) { console.log('ERR', e.stack); bad++; }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); h.stop(); setTimeout(() => process.exit(bad ? 1 : 0), 300);
