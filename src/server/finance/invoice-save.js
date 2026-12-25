@@ -179,7 +179,9 @@ async function saveInvoice(db, req, role) {
   /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
   if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)
     && ['total', 'discC', 'discD', 'parts', 'net', 'fees'].every(k => (Number(old[k]) || 0) === c[k]) && (old.note || '') === trimToLength(x.note, 500) && (old.nid || '') === trimToLength(x.nid, 20) && (old.phone || '') === trimToLength(x.phone, 30) && (old.pfile || '') === trimToLength(x.pfile, 30)
-    && (old.doc ? !!(await db.prepare(`SELECT id FROM fin_doc WHERE id=? AND st<>'void'`).bind(old.doc).first()) : !c.net && !c.fees)) return { ok: true, id, same: true };
+    && (old.doc ? !!(await db.prepare(`SELECT id FROM fin_doc WHERE id=? AND st<>'void'`).bind(old.doc).first()) : !c.net && !c.fees)) {
+    const cd = x.cd && typeof x.cd === 'object' ? JSON.stringify(x.cd) : null; if (cd !== (old.cd || null)) await db.prepare('UPDATE fin_inv SET cd=? WHERE id=?').bind(cd, id).run(); /* no room for the cash discount here: the next invoices of the file take the part of this one's work */
+    return { ok: true, id, same: true }; }
   if (!old && x.sendId && await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(id).first()) return { ok: true, id, dup: true };
   const L = listInvoiceVoucherLines(c, party, pname);
   /* xl2 */ const late = !!req[CLOSED_DAY_INVOICE_MARK], r = !late && L.some(l => parseNonNegativeAmount(l.dr) || parseNonNegativeAmount(l.cr)) ? buildVoucherStatements(db, { day, desc: 'صورتحساب ' + pname + (x.note ? ' — ' + x.note : ''), src: 'inv', ref: id, by: req.by, lines: L }, set) : { ops: [], id: '' };

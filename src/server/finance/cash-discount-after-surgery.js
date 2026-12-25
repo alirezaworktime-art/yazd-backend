@@ -74,7 +74,8 @@ async function countUnbookedDiscount(db, id, rows) {
 async function cashDiscountInvoices(db, id, by, role) { let warn = '';
   try { await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db);
     const lock = (await readAccountingSettings(db)).lockDay || '', isShut = v => !!lock && v.day <= lock;
-    for (const v of (await listDiscountInvoices(db, id)).filter(v => v.by === 'خودکار' && !v.cr && !isShut(v))) await cashDiscountInvoice(db, v.id);
+    const open = (await listDiscountInvoices(db, id)).filter(v => v.by === 'خودکار' && !v.cr && !isShut(v)); for (const v of open) await cashDiscountInvoice(db, v.id);
+    if (open.length > 1 && (await countUnbookedDiscount(db, id)).rest > 0) for (const v of open) await cashDiscountInvoice(db, v.id); /* an invoice without room left its part: an earlier one takes it */
     VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
     const { o, rest, gap, posted, closed, hand } = await countUnbookedDiscount(db, id), shut = closed.some(isShut), tell = [];
     if (rest && (closed.length || posted)) { if (await postClosedPeriodDiscount(db, o, rest, by)) tell.push(formatPersianNumber(Math.abs(rest)) + ' تومان ' + (rest > 0 ? 'تخفیف نقدی' : 'برگشت تخفیف نقدی') + ' با تاریخ امروز در دفتر ثبت شد، ' + (shut ? 'چون دوره‌ی حسابداری روز جراحی بسته است؛ صورتحساب آن روز عوض نشد.' : 'چون تفاوت این تخفیف پیش‌تر جدا در دفتر آمده بود و صورتحساب حالا دوباره حساب شد.'));
