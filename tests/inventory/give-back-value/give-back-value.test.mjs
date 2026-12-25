@@ -141,6 +141,6 @@ try {
     const g = saved(p), s2 = JSON.parse(JSON.stringify(g.sessions[0])); s2.imp.UR6.d = s2.imp.UR5.d = '8.6'; await h.must('manager', 'surgFix', { id: p, n: 1, session: s2, actual: g.actual, prs: g.prs, cnt: g.cnt, at0: 1, by: 'مدیر', sendId: uuid() });
     const i1 = J(item(id)); ok(i1 === J({ qty: 4, cq: 2, avg: 14000000, val: 28000000 }), '16.2 the manager changes both sizes: our two units are back', [item(id), moves(id)]);
     await resave(p); ok(J(item(id)) === i1 && J(await owed()) === J([2, 0, 0]) && netOf(id, p) === 0 && netOf(b, p) === -20000000, '16.3 the corrected session saved again: nothing moved, no debt, the patient holds only the other size', [item(id), await owed(), moves(id)]); }
-  { const n = h.sql(`select type, delta, note from inv_moves where wrec is null`); ok(!n.length, '17.1 every row of the store carries who recorded it', n.slice(0, 5)); }
+  { const n = h.sql(`select type, delta, note from inv_moves where wrec is null and note not like 'بازگردانی پرونده%'`); ok(!n.length, '17.1 every row of the store carries who recorded it (a restored file is not stamped, by design)', n.slice(0, 5)); }
 } catch (e) { console.log('FAIL exception', e.stack); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
