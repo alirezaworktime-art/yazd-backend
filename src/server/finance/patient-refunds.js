@@ -35,7 +35,7 @@ async function addRefund(db, req, role) {
   const b = await loadPatientBalance(db, o);
   if (a > b.credit) return { ok: false, error: b.creditW > 0 ? waitingCreditNote(b) : b.credit > 0 ? 'بستانکاری قابل استرداد این بیمار ' + b.credit + ' تومان است.' : 'این بیمار بستانکار نیست' + (b.rfOpen ? ' (استرداد باز ' + b.rfOpen + ' تومان قبلاً ثبت شده)' : '') + '.' };
   const now = nowIso(), id = 'rf4-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
-  await db.batch([db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', a, note, 'open', trimToLength(req.by, 60), now, '', '', '', now),
+  await db.batch([db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd,pc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', a, note, 'open', trimToLength(req.by, 60), now, '', '', '', now, partCostsForRefund(o, b)),
     closeTasks(db, o.id, ['paylost'], 'استرداد ثبت شد'), bumpQueueVersion(db)]);
   return { ok: true, id };
 }

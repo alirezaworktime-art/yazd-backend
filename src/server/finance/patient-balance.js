@@ -5,7 +5,7 @@ const isTreatmentStarted = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '
 /* o._money = [payments, refunds] of a row whose money was read already with many others (loadBalanceBadges) */
 async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
-  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, at FROM refunds WHERE plan=?').bind(o.id)]);
+  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, at, pc FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
   return calculatePatientBalance(o, p.results, r.results);
 }
@@ -89,24 +89,25 @@ function prosthesisPaidAsSurgery(o, r, pays) {
   }
   return all > 0 ? { all, late: all - early } : null;
 }
-/* what the parts of the plan cost at the time t of a refund: before the surgery the plan's own parts, after it without what the corrections, the forgiven amounts, the cash discount and
-   the returned healings changed since. A settlement keeps the crowns that were in the cost then (sg.settledPrs): with a session recorded after the refund only that says it; without it
-   the cost is taken as the plan's */
+/* what the parts of the plan cost now, kept with money that is given back (column pc of its row in refunds or pays): a session, a correction, another discount or another plan afterwards
+   does not change what that money was. b = the balance (loadPatientBalance) */
+const partCostsForRefund = (o, b) => { const C = calculatePartCosts(o, b); return JSON.stringify({ S: C.S + (Number(b.othOpen) || 0), P: C.P }); };
+/* the same for money given back before pc was kept, as far as the file still tells it, at the time t of the refund: before the surgery the plan's own parts, after it without what the
+   corrections, the forgiven amounts, the cash discount and the returned healings changed since; with a session recorded after the refund the cost is taken as the plan's */
 function partCostsAt(o, r, sg, t, t0) {
-  const L = x => (Array.isArray(x) ? x : []).filter(Boolean), sum = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), at = String(sg.settledAt || ''), kept = sg.settledPrs != null && !!at && at <= t;
-  const began = !!t0 && t >= t0 && !sg.arc && (kept || (sg.finished && !L(sg.sessions).some(s => String(s.savedAt || s.at || '') > t)));
-  const F = L(sg.fixl).filter(f => kept ? String(f.at) > at && String(f.at) <= t : String(f.at) > t), k = kept ? 1 : -1, later = l => sum(l.filter(x => String(x.at) > t && !x.fg), x => x.a), cut = began && sg.m52d && String(sg.m52d.at || '') <= t ? sg.m52d : undefined;
-  const diff = began ? (kept ? Number(sg.settledDiff) || 0 : r.diff) + k * sum(F, f => f.x) : 0, prs = sg.prs == null ? undefined : Number(kept ? sg.settledPrs : sg.prs) + k * sum(F, f => f.p);
+  const L = x => (Array.isArray(x) ? x : []).filter(Boolean), sum = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), began = !!t0 && t >= t0 && !sg.arc && sg.finished && !L(sg.sessions).some(s => String(s.savedAt || s.at || '') > t);
+  const F = L(sg.fixl).filter(f => String(f.at) > t), later = l => sum(l.filter(x => String(x.at) > t && !x.fg), x => x.a), cut = began && sg.m52d && String(sg.m52d.at || '') <= t ? sg.m52d : undefined;
+  const diff = began ? r.diff - sum(F, f => f.x) : 0, prs = sg.prs == null ? undefined : Number(sg.prs) - sum(F, f => f.p);
   return calculatePartCosts(Object.assign({}, o, { surg: Object.assign({}, sg, { prs, m52d: cut, actual: (Number(sg.planned) || 0) + diff }) }),
     { diff, waived: began ? Math.max(0, r.waived - later(L(sg.wvLog)) - (cut ? 0 : Number((sg.m52d || {}).amt) || 0)) : 0, hlBack: began ? Math.max(0, (Number(r.hlBack) || 0) - later(L(sg.hlLog))) : 0 });
 }
 /* the money of each part that is still here { s, p } when some was paid back to the patient or moved to another file as his credit; null when none was. Money goes back off what the parts
-   cost at that time (partCostsAt): first what was paid for the surgery above its cost, then what was paid for the prosthesis above its cost — a crown that was refunded is prosthesis
+   cost at that time (partCostsForRefund, partCostsAt): first what was paid for the surgery above its cost, then what was paid for the prosthesis above its cost — a crown that was refunded is prosthesis
    money and waits for the prosthesis when it is in the file again — and only then the money of the plan itself, the prosthesis part first. less: of the surgery money given back,
    what was above the surgery cost of that time (when the surgery costs more afterwards it is owed again) */
 function moneyHeldAfterGivingBack(o, r, pays, rfs) {
-  const E = []; for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st !== 'ok' && !(p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) continue; E.push({ t: String(p.at || ''), a, p: p.part === 'p', back: a < 0 && /^cm-/.test(String(p.id || '')) ? -a : 0 }); }
-  for (const x of rfs || []) if (x.st === 'paid' && Number(x.amount) > 0) E.push({ t: String(x.at || ''), back: Number(x.amount) });
+  const E = []; for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st !== 'ok' && !(p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) continue; E.push({ t: String(p.at || ''), a, p: p.part === 'p', back: a < 0 && /^cm-/.test(String(p.id || '')) ? -a : 0, pc: p.pc }); }
+  for (const x of rfs || []) if (x.st === 'paid' && Number(x.amount) > 0) E.push({ t: String(x.at || ''), back: Number(x.amount), pc: x.pc });
   if (!E.some(x => x.back)) return null;
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg), C = calculatePartCosts(o, r);
   let s = -paperCourseMoney(d, r), p = 0, less = 0, begun = false;
@@ -115,8 +116,8 @@ function moneyHeldAfterGivingBack(o, r, pays, rfs) {
   for (const x of E) {
     if (!begun && t0 && x.t >= t0) { begun = true; spill({ S: C.S0, P: C.P0 }); }
     if (!x.back) { if (x.p) p += x.a; else s += x.a; continue; }
-    const c = partCostsAt(o, r, sg, x.t, t0); spill(c); let left = x.back; const off = m => { const v = Math.min(left, Math.max(0, m)); left -= v; return v; };
-    { const v = off(s - c.S - (Number(r.othOpen) || 0)); s -= v; less += v; } p -= off(p - c.P); p -= off(p); s -= left;
+    const pc = parseJsonOr(x.pc, null), c = pc || partCostsAt(o, r, sg, x.t, t0), oth = pc ? 0 : Number(r.othOpen) || 0; spill(c); let left = x.back; const off = m => { const v = Math.min(left, Math.max(0, m)); left -= v; return v; };
+    { const v = off(s - c.S - oth); s -= v; less += v; } p -= off(p - c.P); p -= off(p); s -= left;
   }
   if (!begun) spill({ S: C.S0, P: C.P0 }); { const v = Math.max(0, Math.min(Number(r.prosAheadLate) || 0, s - C.S0, C.P0 - p)); s -= v; p += v; }
   return s < 0 ? { s: 0, p: p + s, less } : { s, p, less };

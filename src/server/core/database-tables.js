@@ -49,6 +49,7 @@ async function createTreatmentTables(db) {
     db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS plans_tok ON plans(tok)`)
   ]);
   try { await db.prepare('ALTER TABLE pays ADD COLUMN pos TEXT').run(); } catch (e) { }
+  for (const t of ['refunds', 'pays']) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN pc TEXT`).run(); } catch (e) { } } /* money given back: what the parts of the plan cost then (partCostsForRefund) */
   try { await db.prepare('ALTER TABLE users ADD COLUMN pk TEXT').run(); } catch (e) { }
   try { await db.prepare('CREATE INDEX IF NOT EXISTS users_pk ON users(pk)').run(); } catch (e) { }
   try { await db.prepare('ALTER TABLE appts ADD COLUMN task TEXT').run(); } catch (e) { } try { await db.prepare('ALTER TABLE appts ADD COLUMN onl TEXT').run(); } catch (e) { } await initAppointmentReferralColumns(db);
