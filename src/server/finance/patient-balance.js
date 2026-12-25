@@ -88,12 +88,13 @@ function prosthesisPaidAsSurgery(o, r, pays) {
 /* the payments of a paper file that were for its old course */
 const paperCourseMoney = (d, b) => d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0;
 /* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery is of p). Of a paper file, what was for its old course is taken off; refunds come first off the part that was paid above its
-   cost, then off the prosthesis part (the surgery part is paid first) */
+   cost, then off what was paid for the surgery above the plan (given back before the surgery cost more), then off the prosthesis part
+   (the surgery part is paid first) */
 function splitReceivedByPart(o, b) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, arc = paperCourseMoney(d, b);
   const X = { p: Number(b.gotP) || 0 }; X.s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - arc - X.p; if (X.s < 0) { X.p += X.s; X.s = 0; }
   { const v = Math.min(X.s, Number(b.prosAhead) || 0); X.s -= v; X.p += v; }
-  let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; }; off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - C.P); off('p', left); off('s', left);
+  let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; }; off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - C.P); off('s', X.s - Math.min(C.S0, C.S)); off('p', left); off('s', left);
   return X;
 }
 const isBeforeSurgery = (p, t0) => !p.at || String(p.at) < t0;

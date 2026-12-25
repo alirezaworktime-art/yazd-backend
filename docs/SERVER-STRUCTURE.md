@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.6 KB |
-| `finance/` | 71 | 737.4 KB |
+| `finance/` | 71 | 737.5 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -136,7 +136,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 146 | `payment-gate.js` | 18.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 147 | `hide-money-fields.js` | 5.6 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 148 | `patient-balance.js` | 20.8 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 148 | `patient-balance.js` | 21.0 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 149 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 165 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 166 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
