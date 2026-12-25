@@ -64,8 +64,13 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   const other = rows.filter(r => isP ? !r.part || (d.partNo && !parts.some(p => p.p === r.part)) : !!r.part), allP = (d.partsOld || []).concat(d.parts || []), billed = new Set();
   /* the accounts the order's money was on before this pricing: those of its open rows (a row returned from an issued invoice is still on the account of that invoice), and the account of the order before the edit */
   const before = old ? await findPreviousLabOrderAccount(db, l, old, S, A) || (rows[0] || {}).acct || '' : '', was = !force ? [] : rows.filter(r => !r.fac).map(r => r.acct).concat(before);
-  const replaced = other.filter(r => !r.fac), gaps = [], teethOf = r => r.part ? (allP.filter(p => p.p === r.part).pop() || {}).teeth || [] : (d.teeth || []).concat(...parts.map(p => p.teeth || [])), rowOf = p => rows.find(r => !other.includes(r) && (r.part || '') === (p.p || ''));
-  for (const r of other) if (r.fac) teethOf(r).forEach(k => billed.add(k));
+  const gaps = [], teethOf = r => r.part ? (allP.filter(p => p.p === r.part).pop() || {}).teeth || [] : (d.teeth || []).concat(...parts.map(p => p.teeth || [])), rowOf = p => rows.find(r => !other.includes(r) && (r.part || '') === (p.p || ''));
+  /* an open row of an earlier part whose teeth belong now to a row that is in an issued invoice: no row can take them over, so it stays when the order is priced again from the list, or by an
+     edit that changes neither its teeth, its work nor its account (with such a change it is voided and the difference to the invoice is named) */
+  const shapeOf = x => JSON.stringify([x.acct || '', x.doc || '', listBilledLabParts(x).map(p => [Number(p.wtid || x.wtid || 0), [...(p.teeth || [])].sort()])]), untouched = force === true || (!!old && shapeOf(old) === shapeOf(d));
+  const staying = !force || !untouched ? [] : other.filter(r => !r.fac && r.part && Number(r.total) && parts.some(p => (rowOf(p) || {}).fac && (p.teeth || []).some(k => teethOf(r).includes(k)))), replaced = other.filter(r => !r.fac && !staying.includes(r));
+  if (staying.length && force === true) warn.push('ردیف باز این سفارش از تقسیم پیش از شروع دوباره (جمع ' + formatPersianNumber(staying.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') عوض نشد، چون دندان‌های آن الان جزو ردیفی است که در فاکتور صادرشده است.');
+  for (const r of other) if (r.fac || staying.includes(r)) teethOf(r).forEach(k => billed.add(k));
   /* the teeth the present rows did not count until now: those in an issued invoice, and those of the open rows of an earlier shape, which the present rows take over when these are voided */
   const apart = new Set([...billed, ...replaced.flatMap(teethOf)]);
   const priceNew = async p => { const t = getUnbilledLabTeeth(d, p, billed); return priceLabOrder(db, l, Object.assign({}, d, t, { wtid: p.wtid || d.wtid }), acct, A); }, isPriced = pr => pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0);

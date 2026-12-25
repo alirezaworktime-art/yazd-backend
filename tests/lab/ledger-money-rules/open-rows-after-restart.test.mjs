@@ -1,6 +1,6 @@
 // lab ledger: the order comes back, is started again in another shape and is sent. The order is billed in its present shape: its work type and all its teeth, once. What was agreed by hand on
 // the rows of the earlier shape is named in «نظارت» with both amounts, because nobody reads the answer at sending; it stays only when the parts are divided anew over the same teeth and work. Rows returned from an invoice stay beside the row of the later teeth. Invented names only.
-import { h, uuid, ok, finish, as, L5, M5, account, send, rows, workType, proc, orderInParts, restart, invoiceOf, inFigures } from '../../harness/lab-ledger-setup.mjs';
+import { h, uuid, ok, finish, as, L5, M5, account, send, rows, workType, proc, orderInParts, restart, invoiceOf, inFigures, namedGap } from '../../harness/lab-ledger-setup.mjs';
 try {
   const w1 = await workType('کار یک'), w2 = await workType('کار دو'), A = await account('مرکز الف', [{ w: w1, p: 1000000 }, { w: w2, p: 1500000 }]), B = await account('مرکز ب', [{ w: w1, p: 2000000 }]), C = await account('مرکز ج');
   const T4 = ['UR5', 'UR4', 'UR3', 'UR2'], S = [['UR5', 'UR4'], ['UR3']], sum = l => rows(l).reduce((s, x) => s + x.total, 0), edit = (who, lid, x) => as(who, 'lab5', { op: 'edit', lid, x }), events = l => h.sql(`select detail from lab_ev where lab='${l}' and act='mrow' and uname='خودکار'`);
@@ -30,5 +30,10 @@ try {
   l = await back(); let r = await edit('sup', l, { acct: C }); ok(sum(l) === 4000000 && rows(l).every(x => x.acct === C) && /قیمت ندارد/.test(r.warn || ''), 'returned, then an account without a price: 4,000,000 stays, on it, with a warning', [r.warn, rows(l).map(x => [x.part, x.total])]);
   r = await edit('sup', l, { acct: A }); ok(sum(l) === 4000000 && rows(l).length === 1 && r.priced === 1, 'then back: one row of 4,000,000', rows(l).map(x => [x.part, x.total]));
   l = await back(); await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 4000000, 'returned, then priced again from the list: 4,000,000', rows(l).map(x => [x.part, x.total]));
+  // the later tooth's row is in an invoice too, and only the row of the first part is returned: no row can take its teeth over, so it stays
+  const half = async () => { const l = await back(); await invoiceOf(l); const x = rows(l).find(x => x.part === 'p1'); await M5('facUnrow', { id: x.fac, row: x.id }); return l; };
+  l = await half(); r = await edit('sup', l, { pon: ['UR4'] }); ok(sum(l) === 4000000, 'one part returned, the later tooth in an invoice, then only a pontic set: 4,000,000', rows(l).map(x => [x.part, x.total]));
+  l = await half(); r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 4000000 && inFigures(r.warn).includes('(جمع 2000000) عوض نشد'), 'the same, priced again from the list: 4,000,000, and the answer says the open row stayed', [r, rows(l).map(x => [x.part, x.total])]);
+  l = await half(); r = await edit('sup', l, { teeth: T4.concat('UR1') }); ok(sum(l) + namedGap(r.warn) === 5000000, 'the same, a 5th tooth: what is billed and what is named as not billed are 5,000,000', [r, sum(l)]);
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();
