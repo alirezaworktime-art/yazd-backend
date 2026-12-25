@@ -53,13 +53,20 @@ function typeChangeAmounts(d, iOnly, amt, hp) {
 /* the prosthesis part comes back to a plan agreed as «فقط پایه ایمپلنت» with a general discount in toman: that discount was all on the surgery part and is
    now split by the two parts, so adding the page's prosthesis part (already less its share) to the stored total would take that share off twice. The page
    counts the stored plan with both types (amt.wasGd, amt.gd: the discount before and after, each fitting the plan's terms); when its total is the server's
-   total t plus exactly the share that left the surgery part, it is the plan's total. A percent discount needs none of this (each part keeps its own
+   total t plus exactly the share that left the surgery part, it is the plan's total. On a plan whose surgery part is all in cash the cash discount is of
+   the surgery part after its share of the general discount, so it grows with the share that left: the page's surgery parts before and after
+   (amt.was.S, amt.parts.S; apart by that share and the healing that follows the type) give it, counted as the plan's terms count it (roundPlanAmount,
+   never of the ticked healing). A cash amount typed in the terms: not worked out here. A percent discount needs none of this (each part keeps its own
    percent). null = the server's total stays */
 function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
   const p = (d && d.pay) || {}; if (p.gdm === 'p' || !amt || !amt.parts || !amt.was) return null;
-  const g1 = readSentGeneralDiscount(p, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, 0, hp)), g0 = readSentGeneralDiscount(p, amt.wasGd, amt.was.S, amt.was.P, planHealingForType(d, 1, hp));
+  const H1 = planHealingForType(d, 0, hp), H0 = planHealingForType(d, 1, hp), g1 = readSentGeneralDiscount(p, amt.gd, amt.parts.S, amt.parts.P, H1), g0 = readSentGeneralDiscount(p, amt.wasGd, amt.was.S, amt.was.P, H0);
   const x = Math.round(Number(amt.total)); if (!g0 || !g1 || !(g0.dS > g1.dS) || !Number.isFinite(x) || x < 0 || x >= 1e13) return null;
-  return Math.abs(x - (t + g0.dS - g1.dS)) <= 1 ? x : null; }
+  let cash = 0; /* what the cash discount grows by */
+  if (!isPartialCashOption(d) && isCashDiscountActive(d, t)) { if (!isBlankValue(p.cash)) return null;
+    const S0 = Math.round(Number(amt.was.S)), S1 = Math.round(Number(amt.parts.S)), pct = getCashDiscountPercent(p), of = (S, H) => roundPlanAmount(p, Math.max(0, S - H) * pct / 100);
+    if (Math.abs(S1 - S0 - (g0.dS - g1.dS) - (H1 - H0)) > 2) return null; cash = of(S1, H1) - of(S0, H0); }
+  return Math.abs(x - (t + g0.dS - g1.dS - cash)) <= 1 ? x : null; }
 /* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits) and the
    history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
