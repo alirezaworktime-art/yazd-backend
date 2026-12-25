@@ -67,8 +67,7 @@ async function savePaperFileData(db, req, role) {
   }
   for (const c of Object.values(C)) { if (Array.isArray(a.pays0) && !P0[c.id]) { kept++; continue; } if (!P0[c.id] || newer(c)) return { ok: false, error: PMSG };
     if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; if (c.st === 'ok') less += Number(c.amount) || 0; }
-  /* as with every received payment: what a refund of this file or money of it moved to another file relies on does not go */
-  if (o && less > 0) { const c = await refundCover(db, o.id, less); if (c.short) return { ok: false, error: c.moved ? getMovedMoneyMessage(c.moved, 'پرداخت‌های این پرونده') : 'استرداد ثبت‌شده‌ی این بیمار (' + formatPersianNumber(c.rf) + ' تومان) به پرداخت‌های این پرونده تکیه دارد؛ با این تغییر دریافتی‌ها از آن کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' }; }
+  if (o) { const e = await getPaperPaymentsCutError(db, o.id, less); if (e) return { ok: false, error: e }; }
   if (lock && o && (old.cost !== cost || old.dc !== DQ.dc || old.dd !== DQ.dd) && (a0.day || first) <= lock) return { ok: false, error: 'هزینه و تخفیف پرونده‌ای که در دوره‌ی بسته‌شده (' + lock + ') ثبت شده تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
   const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
   delete arc.vt0;

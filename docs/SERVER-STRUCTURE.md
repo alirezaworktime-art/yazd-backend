@@ -6,7 +6,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | feature | files | size |
 |---|---|---|
 | `appointments/` | 9 | 66.8 KB |
-| `archive/` | 15 | 116.7 KB |
+| `archive/` | 15 | 117.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
 | `finance/` | 66 | 621.1 KB |
@@ -38,12 +38,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 138 | `note-list-and-save.js` | 9.5 KB | notes of a patient per treatment stage: table, who may write, list and save; and the notes of a paper file |
 | 139 | `file-numbers.js` | 4.2 KB | the file number of a patient: who has it, the next free one, giving and saving it |
-| 140 | `paper-file-entry.js` | 8.0 KB | saving a paper file in its first form (one course, no dated visits) |
-| 141 | `paper-file-balance.js` | 13.7 KB | payments of a paper file: dated earlier payments, their vouchers and the balance the file states |
+| 140 | `paper-file-entry.js` | 8.4 KB | saving a paper file in its first form (one course, no dated visits) |
+| 141 | `paper-file-balance.js` | 14.5 KB | payments of a paper file: dated earlier payments, their vouchers and the balance the file states |
 | 146 | `paper-file-money-check.js` | 1.9 KB | paper-file money edits: never inside a closed period, and the change is written into the history |
 | 154 | `paper-file-surgery-sessions.js` | 5.2 KB | surgery sessions of a paper file: several dated ones, each with works, implants, surgeon, assistants |
 | 155 | `paper-file-treatment-lines.js` | 9.2 KB | the treatment lines of a paper file: cost by the tariffs, discounts, uncovering count per session |
-| 156 | `paper-file-save.js` | 23.6 KB | saving a paper file: identity checks, data, payments, stage and the follow-ups |
+| 156 | `paper-file-save.js` | 23.1 KB | saving a paper file: identity checks, data, payments, stage and the follow-ups |
 | 170 | `paper-file-prosthesis-steps.js` | 2.3 KB | the prosthesis steps of a paper file: kinds, teeth, free redo and cement |
 | 175 | `paper-file-stock-usage.js` | 3.3 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
 | 177 | `paper-file-duplicate-check.js` | 2.9 KB | a new paper file whose patient may already be on the site |

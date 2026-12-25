@@ -4,7 +4,7 @@
 // 3 a joint cash share that a re-split took money from: its void takes that part back from the other file; refused while the other file no longer holds it
 // 4 a joint cheque: the other share whose money went on to a third file stops the change of both shares
 // 5 a transfer whose receiver passed the money on is not undone before that second transfer
-// 6 a paper file: its earlier payments are not removed or lowered below the credit it gave to another file
+// 6 a paper file: its earlier payments are not removed or lowered below the credit it gave to another file (the form of today and the first form)
 // 7 a file that is already below zero (an answered bounce, or a state left by an earlier version): a wrong entry on it is voided or corrected as any other;
 //   only a transfer made after a payment relies on it, and the amount named is never more than the payment
 // Run: WORKER=<bundle> node payment-behind-transfer.test.mjs
@@ -91,6 +91,13 @@ try {
     r = await save(id, { pays: [], pays0: [p0()] }); ok(r.ok === false && moved.test(r.error) && row().st === 'ok', 'removing the paper file’s payment is refused: its credit is in another file', r);
     r = await save(id, { pays: [Object.assign({}, p, { amount: 2 * M })], pays0: [p0()] }); ok(r.ok === false && moved.test(r.error) && row().amount === 13 * M, 'so is lowering it below the moved amount', r);
     r = await save(id, { pays: [Object.assign({}, p, { amount: 10 * M })], pays0: [p0()] }); ok(r.ok && row().amount === 10 * M, 'a change that keeps the moved amount covered is saved', r); }
+  // ---- 6b: the same in the first form of a paper file (one course with its visits)
+  { const day = h.today(), arc = paid => ({ name: 'کاغذی نه', phone: '', nid: '', age: '40', city: '', doc: '', file: '', imps: [], other: '', note: '', day, visits: [{ day, svc: 'آزمون', teeth: '', doc: '', cost: String(10 * M), paid: String(paid), method: 'cash', no: '', note: '' }] });
+    let r = await h.must('staff', 'fxArc', { arc: arc(30 * M), by: 'م', sendId: uuid() }); const id = r.id, b = await file('گیرنده نه'); await move(id, b, 9 * M, 'behindmove09');
+    r = await h.call('staff', 'fxArc', { id, arc: arc(0), by: 'م' }); let x = await bal(id);
+    ok(r.ok === false && moved.test(r.error) && !refunded.test(r.error) && x.paid === 21 * M && (await bal(b)).paid === 9 * M, 'the first form does not remove the payment behind the transfer; nothing changes', { r, x });
+    r = await h.call('staff', 'fxArc', { id, arc: arc(8 * M), by: 'م' }); ok(r.ok === false && moved.test(r.error) && (await bal(id)).paid === 21 * M, 'nor lower it below the moved amount', r);
+    r = await h.call('staff', 'fxArc', { id, arc: arc(25 * M), by: 'م' }); x = await bal(id); ok(r.ok && x.paid === 16 * M, 'a change that keeps the moved amount covered is saved', { r, x }); }
   // ---- 7a: below zero after an answered bounce; wrong entries on that file
   { const a = await file('دهنده ده'), b = await file('گیرنده ده'), T = total(a), q = (await cheque(a, T + 9 * M)).id; await h.must('staff', 'paySet', { pid: q, st: 'ok' }); await move(a, b, 9 * M, 'behindmove10'); await h.must('staff', 'paySet', { pid: q, st: 'bounce', rfAck: 1 });
     const p = (await pay(a, 3 * M)).id; let r = await set(p, 'del'); ok(r.ok && (await bal(a)).paid === -9 * M, 'a wrong entry of 3,000,000 on a file that is 9,000,000 below zero is voided', r);
