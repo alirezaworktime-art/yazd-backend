@@ -14,9 +14,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.5 KB |
-| `prosthesis/` | 14 | 129.1 KB |
+| `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 139.8 KB |
-| `surgery/` | 18 | 189.6 KB |
+| `surgery/` | 18 | 191.3 KB |
 
 ## appointments
 
@@ -256,7 +256,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 66 | `doctor-session.js` | 21.7 KB | a prosthesis session by the prosthesis doctor: recording it, repeats, the lab order and the next stage |
 | 85 | `stage-actions.js` | 16.9 KB | the prosthesis actions themselves (repair, failure, pause, resume, stop, test results) with undo |
 | 86 | `visits-closed-by-work.js` | 4.9 KB | tasks and visits that close because the prosthesis work itself was recorded, delivered or stopped |
-| 87 | `visit-moves-stage.js` | 5.9 KB | a done appointment moves the prosthesis stage; the list of patients waiting for the doctor's decision |
+| 87 | `visit-moves-stage.js` | 6.1 KB | a done appointment moves the prosthesis stage; the list of patients waiting for the doctor's decision |
 | 155 | `missing-and-open-lab-orders.js` | 2.8 KB | patients whose lab order is missing, and a delivery while a lab order is still open |
 | 164 | `prosthesis-lab-flow.js` | 9.0 KB | which lab work an order may be for at each stage, delivery without a lab order, lost prosthesis patients |
 | 176 | `session-step-types.js` | 3.1 KB | the step types of a prosthesis session, with teeth, «مجدد» free, cement brand and amount |
@@ -289,7 +289,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 31 | `send-to-surgery.js` | 3.7 KB | sends a patient to the surgery cartable and remembers where he came from |
 | 32 | `session-record-and-cost.js` | 17.9 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
-| 33 | `implant-uncovery.js` | 25.7 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
+| 33 | `implant-uncovery.js` | 27.3 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 34 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 50 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 51 | `save-surgery-session.js` | 11.7 KB | saving a surgery session |
