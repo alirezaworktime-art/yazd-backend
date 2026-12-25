@@ -4,9 +4,12 @@ const PROSTHESIS_SESSION_WORKS = { impr: 'قالب‌گیری ایمپلنت', r
 /* audit2 money R3 (#4) + R2-B (round 2): «ادامه درمان» marks its session request with dk (an opt-in: a page that can ask the doctor). The server keys
    the session itself: patient + Tehran day + work + type + teeth (pt) + result — not the free-text note, not the assistant, not who saved it. A session
    whose key this patient already holds today is not recorded again (another device or login, a form filled in again): prosDup answers dup1 at the
-   route, before anything is saved; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. A request
-   without dk is not checked. The «کار امروز» sheet marks its sessions the same way (every step type, the second delivery of the final crown too), so
-   a session saved again from the sheet — and its invoice lines, its doctor's share and its typed amount — is not recorded twice without that yes. */
+   route, before anything is saved; the page then asks the doctor, and only an explicit yes sends force:true, which records a second session. The
+   «کار امروز» sheet marks its sessions the same way (every step type, the second delivery of the final crown too), so a session saved again from the
+   sheet — and its invoice lines, its doctor's share and its typed amount — is not recorded twice without that yes.
+   Every request is keyed and every session keeps its key, marked or not. A repeat sent without dk comes from a page that cannot ask (a page opened
+   before the sheet learned to): it is not recorded, and the answer asks for the page to be refreshed — answering «already recorded» there would
+   pass for a saved second session. */
 const getProsthesisSessionMarker = req => { const k = req && typeof req.dk === 'string' ? req.dk.trim() : ''; return /^m61\|\d{4}-\d{2}-\d{2}\|[0-9a-z]{4,40}$/.test(k) ? k : ''; };
 /* audit2 money R3-B (round 3): the teeth of the key are only the worked teeth the doctor picked: dkt (the page's list; empty = none picked), else the
    'a' teeth of pt (an older page). Never the pontic teeth of the plan nor the live-teeth fallback of pt: a failure → pontic recorded the same visit
@@ -17,9 +20,15 @@ const prosKey = (req, td) => { const pt = req && req.pt && typeof req.pt === 'ob
   return 'm61|' + td + '|' + (req.work || '') + '|' + (req.ty === 'impr' ? 'impr' : '') + '|' + (req.result === 'redo' ? 'redo' : req.result === 'ok' ? 'ok' : '') + '|' + t.slice(0, 600); };
 /* the file keeps its last 60 sessions; a session whose amount is owed in the file (sessionAmountOwedInFile) is never dropped, so the debt stays */
 const keepRecentSessions = S => S.length <= 60 ? S : S.filter((s, i) => i >= S.length - 60 || sessionAmountOwedInFile(s) > 0);
-async function prosDup(db, req) { req._pk = ''; if (!getProsthesisSessionMarker(req)) return null; const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the steps after may change req) */
+/* the key of a session the file holds: its own, or — a session recorded without one (an earlier version of the sheet) — the same key built from
+   what the session keeps: its day, work, result and abutment teeth */
+const storedSessionKey = s => typeof s.dk === 'string' && s.dk ? s.dk : prosKey({ work: s.work, ty: s.ty, result: s.res, pt: s.pt }, s.day || (s.at ? tehranDay(s.at) : ''));
+const REPEATED_SESSION_OLDER_PAGE_ERROR = 'این جلسه امروز برای این بیمار ثبت شده است و دوباره ثبت نشد. اگر جلسه‌ی دوم است، صفحه را تازه کنید و دوباره ثبت کنید.';
+async function prosDup(db, req) { const td = tehranDay(), k = req._pk = prosKey(req, td); /* the key of the request as it came (the steps after may change req) */
   if (req.force === true) return null; const o = await getRow(db, String(req.id || '')); if (!o) return null; const pr = parseJsonOr(o.pros, null) || {};
-  const s = (Array.isArray(pr.sess) ? pr.sess : []).find(x => x && x.dk === k /* the key holds the day */); return s ? { ok: true, dup: true, dup1: 1, lid: s.lid || '', msg: '', stage: pr.stage, ts: pr.ts || null } : null; }
+  const s = (Array.isArray(pr.sess) ? pr.sess : []).find(x => x && storedSessionKey(x) === k /* the key holds the day */); if (!s) return null;
+  if (!getProsthesisSessionMarker(req)) return { ok: false, error: REPEATED_SESSION_OLDER_PAGE_ERROR };
+  return { ok: true, dup: true, dup1: 1, lid: s.lid || '', msg: '', stage: pr.stage, ts: pr.ts || null }; }
 /* records the session: the impression, test or delivery moves the stage, a lab order is placed or joins the returned one, the visit of today is done */
 async function recordSession(db, req) {
   let o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -59,7 +68,7 @@ async function recordSession(db, req) {
   const now = nowIso(), ops = [];
   if (a) { ops.push(db.prepare(`UPDATE appts SET st='done', doc=? WHERE id=? AND st IN ('set','done') /* the delivery may have closed it already */`).bind(by, a.id)); if (a.task) ops.push(db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(now, a.task)); }
   o = await getRow(db, o.id); pr = parseJsonOr(o.pros, {}) || {};
-  const ses = { at: now, day: td, by, work, res, note, lid, aid: a ? a.id : '' }; if (getProsthesisSessionMarker(req) && typeof req._pk === 'string' && req._pk) ses.dk = req._pk; /* audit2 money R3 (#4), R2-B: the server's own session key */
+  const ses = { at: now, day: td, by, work, res, note, lid, aid: a ? a.id : '' }; if (typeof req._pk === 'string' && req._pk) ses.dk = req._pk; /* audit2 money R3 (#4), R2-B: the server's own session key */
   pr.sess = keepRecentSessions((Array.isArray(pr.sess) ? pr.sess : []).concat([ses])); pr.lastSess = ses;
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: ' + PROSTHESIS_SESSION_WORKS[work] + (res ? (res === 'ok' ? ' — تأیید' : ' — اصلاح') : '') + (note ? ' — ' + note : '') + (lid ? ' · سفارش لابراتوار ثبت شد' : '') }]).slice(-80);
   ops.push(db.prepare('UPDATE plans SET pros=?, pref=NULL WHERE id=?').bind(JSON.stringify(pr), o.id), bumpQueueVersion(db));
@@ -122,7 +131,7 @@ async function saveSecondDelivery(db, req) {
   const now = nowIso(), by = trimToLength(req.by, 60) || 'پزشک', amt = parsePositiveAmount(req.amt), note = trimToLength(req.note, 500);
   const n = (Array.isArray(pr.sess) ? pr.sess : []).filter(s => s.ty === 'deliv2').length + 1;
   const s = { at: now, by, work: 'deliv2', ty: 'deliv2', result: '', note, pt, redo: 1, re2: 1, cem: '', amt, aid: trimToLength(req.aid, 60), ar: 1 /* followsTypedAmountRules: a typed amount is owed in the file */ };
-  if (getProsthesisSessionMarker(req) && typeof req._pk === 'string' && req._pk) s.dk = req._pk; /* the server's own session key (prosDup) */
+  if (typeof req._pk === 'string' && req._pk) s.dk = req._pk; /* the server's own session key (prosDup) */
   pr.sess = keepRecentSessions((Array.isArray(pr.sess) ? pr.sess : []).concat([s])); pr.lastSess = s;
   pr.log = (pr.log || []).concat([{ k: pr.stage, at: now, by, note: 'جلسه‌ی پروتز: تحویل مجدد روکش نهایی (بار ' + toPersianDigits(n + 1) + ') · ' + describeToothRoles(pt) + (amt ? ' · مبلغ ' + amt : '') + (note ? ' · ' + note : '') }]).slice(-80);
   const ops = [db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id), bumpQueueVersion(db)];

@@ -1,6 +1,7 @@
 // repeated-second-delivery.test.mjs (server): a session marked with the page's session key (dk) is recorded once a day — the second delivery of the
 // final crown too. The same second delivery sent again (another device, the sheet saved again) answers dup1 and records nothing: one session, one
-// invoice line, the typed amount owed once; only force records a second one. Other teeth, another day and a request without the key are new sessions.
+// invoice line, the typed amount owed once; only force records a second one. Other teeth and another day are new sessions; a repeat without the key
+// (a page that cannot ask) is refused (repeat-from-older-page.test.mjs).
 // Fails on the code where the second delivery never kept its key, so a repeat was billed (and its typed amount charged) twice.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n);
@@ -40,6 +41,6 @@ try {
   r = await sess(A, { work: 'cem', ty: 'cem', cem: 'gc', dkt: [], dk: key() }); ok(r.ok === true && r.dup1 === 1 && P(A).sess.length === n1, 'the same re-cement again answers «already recorded»', r);
   ok(lines(A, d).filter(l => l[0] === 'چسب مجدد').length === 1, 're-cement is billed once', lines(A, d));
   await h.travel(1); r = await sess(A, Object.assign({ dk: key() }, b, { amt: 0 })); ok(r.ok === true && !r.dup1 && P(A).sess.length === n1 + 1, 'the next day the same work is a new session', r);
-  r = await sess(A, Object.assign({}, b, { amt: 0, dkt: undefined })); ok(r.ok === true && !r.dup1 && P(A).sess.length === n1 + 2, 'a request without the key is not checked (a page that cannot ask)', r);
+  r = await sess(A, Object.assign({}, b, { amt: 0, dkt: undefined })); ok(r.ok === false && /صفحه را تازه کنید/.test(r.error || '') && P(A).sess.length === n1 + 1, 'the same work from a page that cannot ask (no key) is not recorded; the page is asked to be refreshed', r);
 } catch (e) { console.log('ERR', e.stack); bad++; }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); h.stop(); setTimeout(() => process.exit(bad ? 1 : 0), 300);

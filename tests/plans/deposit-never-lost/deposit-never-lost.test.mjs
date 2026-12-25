@@ -175,7 +175,8 @@ try {
     r = await h.call('surgery', 'prosSess', Object.assign({ dk, sendId: uuid() }, b, { result: 'ok' })); ok(r.ok && !r.dup1 && rscr(id) === 3, 'R2-B: another result is another session', [r, rscr(id)]);
     const pt2 = Object.assign({}, pt); delete pt2[Object.keys(pt2)[0]];
     if (Object.keys(pt2).length) { r = await h.call('surgery', 'prosSess', Object.assign({ dk, sendId: uuid() }, b, { pt: pt2 })); ok(r.ok && !r.dup1 && rscr(id) === 4, 'R2-B: other teeth are another session', [r, rscr(id)]); }
-    const n0 = rscr(id); r = await h.call('surgery', 'prosSess', Object.assign({ sendId: uuid() }, b, { note: 'بدون کلید' })); ok(r.ok && rscr(id) === n0 + 1, 'R3 #4: a request without a key works as before', [r, rscr(id)]);
+    const n0 = rscr(id); r = await h.call('surgery', 'prosSess', Object.assign({ sendId: uuid() }, b, { note: 'بدون کلید' })); ok(r.ok === false && /صفحه را تازه کنید/.test(r.error || '') && rscr(id) === n0, 'R3 #4: the same session without a key (a page that cannot ask) is not recorded again; the page is asked to be refreshed', [r, rscr(id)]);
+    r = await h.call('surgery', 'prosSess', Object.assign({ sendId: uuid() }, b, { result: 'ok', pt: pt2, note: 'بدون کلید' })); ok(r.ok && rscr(id) === n0 + 1, 'R3 #4: a request without a key for other work is recorded as before', [r, rscr(id)]);
   });
   /* ================= R3-B (round 3): the key holds only the picked worked teeth, not the plan's pontics nor the live-teeth fallback ================= */
   await blk(async () => {
