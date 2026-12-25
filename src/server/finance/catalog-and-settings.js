@@ -35,7 +35,8 @@ async function saveCatalogEntry(db, req) {
   else if (t === 'cost') { (Array.isArray(x.rows) ? x.rows : []).slice(0, 500).forEach(r => ops.push(db.prepare('INSERT OR REPLACE INTO fin_cost (k,cost) VALUES (?,?)').bind(trimToLength(r.k, 80), parseNonNegativeAmount(r.cost)))); }
   else if (t === 'set') { const s = await readAccountingSettings(db), n = Object.assign({}, s);
     ['vatRate', 'insEmp', 'insEr', 'taxRate', 'otRate'].forEach(k => { if (x[k] !== undefined) n[k] = Math.max(0, Math.min(100, Number(String(x[k]).replace(/[^\d.]/g, '')) || 0)); });
-    ['taxFree', 'stdHours', 'labUnit'].forEach(k => { if (x[k] !== undefined) n[k] = parseNonNegativeAmount(x[k]); });
+    ['taxFree', 'labUnit'].forEach(k => { if (x[k] !== undefined) n[k] = parseNonNegativeAmount(x[k]); });
+    if (x.stdHours !== undefined) { const h = parseMonthlyHours(x.stdHours); if (h === null) return { ok: false, error: 'ساعت کار موظف ماهانه را عدد بنویسید (مثلاً ۱۷۶٫۵).' }; n.stdHours = h; }
     ['posAcc', 'bankAcc', 'cashAcc'].forEach(k => { if (x[k] !== undefined) n[k] = String(x[k]).replace(/[^\d]/g, ''); });
     if (x.vatCats !== undefined) n.vatCats = (Array.isArray(x.vatCats) ? x.vatCats : []).filter(c => ['parts', 's', 'p', 'o'].includes(c));
     if (x.lockDay !== undefined) { if (x.lockDay && !isDay(x.lockDay)) return { ok: false, error: 'تاریخ بستن دوره نامعتبر است.' }; n.lockDay = x.lockDay || ''; }

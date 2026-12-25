@@ -2,7 +2,7 @@
 async function captureStateBeforeRequest(req, env) {
   const db = env.DB, a = req && req.action;
   if (a === 'fxFile' && req.op !== 'next') { const o = await getRow(db, String(req.id || '')); return { kv: parseDigits(await kvGet(db, 'xl:fileno')), old: o ? String(((parseJsonOr(o.data, {}) || {}).h || {}).file || '') : '' }; }
-  if (a === 'apptSet' && req.aid) return { ap: await db.prepare('SELECT id, plan, kind, task FROM appts WHERE id=?').bind(String(req.aid)).first() };
+  if (a === 'apptSet' && req.aid) return { ap: await db.prepare('SELECT id, plan, kind, task, day FROM appts WHERE id=?').bind(String(req.aid)).first() };
   return null;
 }
 /* after a request that succeeded: the follow-ups of its action (used approval, booking tasks, file counter). Its writes carry the recorder too (wrapDbWithAuthorStamp) */
@@ -14,7 +14,8 @@ async function runRequestFollowUps(out, req, env, b) {
     if (a === 'apptSet' && b && b.ap) {
       const ap = b.ap, t = ap.task ? await db.prepare('SELECT id, kind FROM tasks WHERE id=?').bind(ap.task).first() : null;
       if (t && t.kind === 'book') { const o = ap.plan ? await getRow(db, ap.plan) : null;
-        if (req.st === 'set' || (o && (Number(o.surgN) > 0 || ['surgery', 'surgdone', 'surgpart'].includes(o.queue || '')) && !(['surgdone', 'surgpart'].includes(o.queue || '') && ['noshow', 'cancel'].includes(req.st)) /* audit2 #24: an operated / partly operated patient keeps the booking task of a missed visit */)) await db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(nowIso(), t.id).run(); }
+        const came = () => ((parseJsonOr(o.surg, null) || {}).sessions || []).some(x => x && !x.arc && (tehranDay(x.at) || '') >= String(ap.day || '')); /* operated on the day of this appointment or later */
+        if (req.st === 'set' || (o && !(req.st === 'noshow' && o.queue !== 'surgery' && !came()) && (Number(o.surgN) > 0 || ['surgery', 'surgdone', 'surgpart'].includes(o.queue || '')) && !(['surgdone', 'surgpart'].includes(o.queue || '') && ['noshow', 'cancel'].includes(req.st)) /* audit2 #24: an operated / partly operated patient keeps the booking task of a missed visit */)) await db.prepare('UPDATE tasks SET done=1, doneAt=? WHERE id=?').bind(nowIso(), t.id).run(); }
       if (ap.plan) await closeFinishedTasks(db, ap.plan);
     }
     if (['sendDoc', 'prosSess', 'prosSet', 'prosAct', 'labNew', 'apptSave'].includes(a)) { const pid = String(req.id || req.plan || (req.appt && req.appt.plan) || ''); if (pid) await closeFinishedTasks(db, pid); }

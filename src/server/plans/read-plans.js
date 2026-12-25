@@ -46,5 +46,5 @@ async function readPlanDetails(db, id) {
     surg: parseJsonOr(o.surg, null), surgN: Number(o.surgN) || 0, settle: o.settle || '', queue: o.queue || '', photo: o.photo || '',
     createdAt: o.createdAt || '', updatedAt: o.updatedAt || '', queuedAt: o.queuedAt || '', surgAt: o.surgAt || '', doneAt: o.doneAt || '', total: Number(o.total) || 0, files: fl.results, tasks: t.results,
     pays: py.results, labs: lb.results.map(l => Object.assign({}, l, { data: parseJsonOr(l.data, {}), log: parseJsonOr(l.log, []) })), appts: ap.results,
-    pros: parseJsonOr(o.pros, null), lost: parseJsonOr(o.lost, null), link: !!o.tok, tok: o.tok || '', sign: o.sign || '', fprint: o.fprint || '', fprintF: o.fprintF || '' }; /* sig1: fingerprint next to the signature */
+    pros: parseJsonOr(o.pros, null), uncb: await readUncoverableBases(db, o) /* the bases for the uncovery day: due, healed, failed or done */, lost: parseJsonOr(o.lost, null), link: !!o.tok, tok: o.tok || '', sign: o.sign || '', fprint: o.fprint || '', fprintF: o.fprintF || '' }; /* sig1: fingerprint next to the signature */
 }

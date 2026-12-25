@@ -30,14 +30,15 @@ try {
   const operated = async (name, paid) => { const p = await ready(name, paid); const d = JSON.parse(row(p.id).data); d.h.iOnly = 1; d.s.imp.ip = { ioh: '1,000,000' }; set(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${p.id}'`);
     await h.must('surgery', 'surgSave', body(p, null, p.T + 5000000, { finish: true, ses: { hl: 2 } })); return p };
   const settle = (id, x = {}) => h.call('staff', 'settleDone', { id, by: 'م', sendId: uuid(), ...x }), openC = id => h.tasks(id).filter(t => t.kind === 'collect' && !Number(t.done));
+  const older = id => set(`update plans set settle='pending', surg=json_set(surg,'$.settledDiff',0) where id='${id}' and settle='done'`); /* a file of before the payment form settled a paid difference (nine1) */
   const back = id => h.must('staff', 'hlReturn', { id, n: 2, by: 'پذیرش', sendId: uuid() });
-  { const p = await operated('استرداد یک', T => T); await pay(p.id, 5000000); ok(row(p.id).settle === 'pending' && (await bal(p.id)).rest === 0, '2 setup: all paid through the payments form, the settlement is still open', await bal(p.id));
+  { const p = await operated('استرداد یک', T => T); await pay(p.id, 5000000); older(p.id); ok(row(p.id).settle === 'pending' && (await bal(p.id)).rest === 0, '2 setup: all paid through the payments form, the settlement is still open', await bal(p.id));
     const r = await back(p.id); ok(r.refund === 2000000 && row(p.id).settle === 'pending', '2 setup: the two healings returned open a refund of 2,000,000', r);
     let s = await settle(p.id, { pays: [{ kind: 'cash', amount: 1000000 }] }); ok(!s.ok && /لازم نیست/.test(s.error || '') && row(p.id).settle === 'pending', '2 nothing is owed: money is not taken again', s);
     s = await settle(p.id); const b = await bal(p.id); ok(s.ok && row(p.id).settle === 'done' && !(s.fx7net > 0), '2 the settlement closes without money', s);
     ok(refunds(p.id).length === 1 && refunds(p.id)[0].st === 'open' && refunds(p.id)[0].amount === 2000000 && b.rfOpen === 2000000 && b.rest === -2000000, '2 the refund stays open', { f: refunds(p.id), b }); ok(!openC(p.id).length, '2 no task to collect money that is not owed', openC(p.id)); }
   /* the page of the consultant and reception also sends the cost it counted (actual) */
-  { const p = await operated('استرداد صفحه', T => T + 4000000); await pay(p.id, 500000); await back(p.id); const act = sg(p.id).actual, m = amount => ({ actual: act, pays: [{ kind: 'cash', amount }] }), f0 = refunds(p.id)[0].amount; ok(f0 === 1500000, '2 setup: 1,500,000 comes back', f0);
+  { const p = await operated('استرداد صفحه', T => T + 4000000); await pay(p.id, 500000); older(p.id); await back(p.id); const act = sg(p.id).actual, m = amount => ({ actual: act, pays: [{ kind: 'cash', amount }] }), f0 = refunds(p.id)[0].amount; ok(f0 === 1500000, '2 setup: 1,500,000 comes back', f0);
     let s = await settle(p.id, m(3000000)); ok(!s.ok && /لازم نیست/.test(s.error || '') && row(p.id).settle === 'pending', '2 the page: money is not taken again', s);
     s = await settle(p.id, { actual: act, waive: { amount: 3000000, note: 'آزمون' } }); ok(!s.ok && !sg(p.id).waived, '2 the page: nor waived', s);
     set(`update pays set amount=amount-1000000 where plan='${p.id}' and amount>=4000000`); s = await settle(p.id, m(1500000)); ok(!s.ok && /فقط 1000000 /.test(s.error || ''), '2 the page: only the part not paid', s);

@@ -34,6 +34,7 @@ async function setUpFinanceTables(db) {
         db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv38', pid['کارگر'], 450000), db.prepare('INSERT OR REPLACE INTO fin_fee (svc,payee,amount) VALUES (?,?,?)').bind('sv43', pid['مرتضی پور'], 160000));
       for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
     }
+    await getPatientDifferenceAccount(db);
   }
   if (!TEMPORARY_SERVICES_READY) { TEMPORARY_SERVICES_READY = true; try { const s = await readSettings(db), P = (s && s.prices) || {}, tmp = await db.prepare(`SELECT ord FROM fin_svc WHERE name=?`).bind(PAPER_LINE_OTHER_SERVICES.tmp).first(), ord = (tmp && Number(tmp.ord)) || 900;
     await db.batch([['svm43es', ESSIX_SERVICE_NAME, 'tmp_es'], ['svm43dn', TEMPORARY_DENTURE_SERVICE_NAME, 'tmp_dn']].map(([id, n, k]) => db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) SELECT ?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM fin_svc WHERE name=?)').bind(id, n, 'p', parseSettingsPrice((P[k] || {}).price) || 0, 'doctor', ord, n))); } catch (e) { TEMPORARY_SERVICES_READY = false; console.error('m43d init', e && e.message); } }

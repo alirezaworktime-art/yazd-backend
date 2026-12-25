@@ -1,4 +1,4 @@
-// owed-now-after-each-session.ui.test.mjs (UI): td3 #3 / #4 / #9 / #12 / #14 — after a surgery session that is not the last: the file header shows reception's note (every role, also the surgery login, without money), «بدهکار» with what for, the next-session amount as «بدهی امروز نیست» and a fixed «تعیین تکلیف مالی» button; reception cards carry «تعیین تکلیف مالی» in «بیشتر» and the badges «بدهکار» + «بعداً»; the sheet asks only today's amount; «همه‌ی توضیح‌ها» labels the note «پذیرش»; the accountant's invoice list shows the badge.
+// owed-now-after-each-session.ui.test.mjs (UI): td3 #3 / #4 / #9 / #12 / #14 — after a surgery session that is not the last: the file header shows reception's note (every role, also the surgery login, without money), «بدهکار» with what for, the next-session amount as «بدهی امروز نیست» and a fixed «تعیین تکلیف مالی» button; reception cards carry «تعیین تکلیف مالی» (in «بیشتر» when that menu has other entries, else directly) and the badges «بدهکار» + «بعداً»; the sheet asks only today's amount; «همه‌ی توضیح‌ها» labels the note «پذیرش»; the accountant's invoice list shows the badge.
 // Desktop (1280) and phone (390) screenshots (OUT=<dir>). Run: WORKER=<bundle> node owed-now-after-each-session.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -20,8 +20,8 @@ try {
   { const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(OLD).join(c).split('رضا آزمایشی').join(nm)); delete q.action; q.sendId = A.uuid(); Object.assign(q, { pm: 1, dupOk: 1, finish: false, actual: 8000000, planned: 50000000, prs: 0 }); const r = await h.call('surgery', 'surgSave', q); ok(r.ok, 'session 1 saved (not finished)', r); }
   for (const [vp, tag] of [[null, 'desk'], [{ width: 390, height: 844 }, 'phone']]) {
     const p = await login('staff', vp); await p.evaluate(() => pollQueue(true)); await W(2500);
-    s = await p.evaluate(id => { const out = []; document.querySelectorAll(`[data-settlemenu][data-p4rest="${id}"]`).forEach(b => out.push({ inMore: !!b.closest('details.more'), txt: b.textContent })); return out }, c);
-    ok(s.length >= 1 && s.every(x => x.inMore && x.txt === 'تعیین تکلیف مالی'), tag + ' #3 reception cards of the patient have «تعیین تکلیف مالی» inside «بیشتر»', s);
+    s = await p.evaluate(id => { const out = []; document.querySelectorAll(`[data-settlemenu][data-p4rest="${id}"]`).forEach(b => { const m = b.closest('details.more .menu'); out.push({ n: m ? m.querySelectorAll('a,button').length : 0, acts: !!b.closest('.acts'), txt: b.textContent }) }); return out }, c);
+    ok(s.length >= 1 && s.every(x => x.acts && x.n !== 1 && x.txt === 'تعیین تکلیف مالی'), tag + ' #3 reception cards of the patient have «تعیین تکلیف مالی», directly or among the entries of «بیشتر»', s);
     s = await p.evaluate(() => [...document.querySelectorAll('.rcmb')].map(b => b.className + ':' + b.textContent));
     ok(s.some(t => /rcmb d:بدهکار ۴٬۰۰۰٬۰۰۰/.test(t)) && s.some(t => /rcmb l:بعداً ۲۲٬۰۰۰٬۰۰۰/.test(t)), tag + ' #14 badges: «بدهکار ۴٬۰۰۰٬۰۰۰» (today) and «بعداً ۲۲٬۰۰۰٬۰۰۰» (next session)', s);
     ok(!(await inside(p, '.rcmb')).length, tag + ' the badges stay inside their cards', await inside(p, '.rcmb'));

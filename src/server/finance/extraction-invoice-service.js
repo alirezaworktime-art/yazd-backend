@@ -13,11 +13,11 @@ const EXTRACTION_SERVICE = 'نسج سخت 1', OLD_EXTRACTION_SERVICE = 'EXT IMPL
 
 /* #2: the service of the extractions of a plan's day */
 async function getExtractionServiceForDay(db, plan, day) {
-  try { if (!(day >= await getWorkLinkStartDay(db))) return OLD_EXTRACTION_SERVICE; /* a day before the work identities: as it was */
+  try { if (!(day >= await getWorkLinkStartDay(db))) return OLD_EXTRACTION_SERVICE; /* a day before the work identities: as it was */ await initInvoiceLinkColumns(db);
     const c = normalizeName(OLD_EXTRACTION_SERVICE), LG = await loadWorkUnits(db, plan, day);
     if (Object.entries(LG).some(([wk, W]) => !String(wk).includes(EXT_IMPLANT_KEY_PART) && Object.values(W || {}).some(u => u && u.wkc === c))) return OLD_EXTRACTION_SERVICE; /* an EXT IMPLANT work (.ei) is not an extraction */
     const ids = new Set((await db.prepare('SELECT id, name FROM fin_svc').all()).results.filter(x => normalizeName(x.name) === c).map(x => x.id));
-    const V = (await db.prepare('SELECT lines, m1a FROM fin_inv WHERE plan=? AND day=?').bind(String(plan), String(day)).all()).results;
+    const V = (await db.prepare('SELECT lines, m1a FROM fin_inv WHERE plan=? AND day=? AND cr IS NULL').bind(String(plan), String(day)).all()).results;
     for (const v of V) { const m = v.m1a ? parseJsonOr(v.m1a, null) : null; const L = [].concat(parseJsonOr(v.lines, []) || [], m && Array.isArray(m.lines) ? m.lines : []);
       if (L.some(z => z && !String(z.wkb || '').includes(EXT_IMPLANT_KEY_PART) && !String(z.wk || '').includes(EXT_IMPLANT_KEY_PART) && (z.wkc === c || ids.has(z.svc)))) return OLD_EXTRACTION_SERVICE; }
     return EXTRACTION_SERVICE; } catch (e) { console.error('td2 ext', e && e.message); return OLD_EXTRACTION_SERVICE; } }
