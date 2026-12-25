@@ -35,6 +35,8 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   const isP = Array.isArray(d.parts) && d.parts.length > 0, parts = isP ? d.parts : [{ p: '', teeth: d.teeth || [], wtid: d.wtid, label: '' }];
   const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null; const warn = [];
   const other = rows.filter(r => isP ? !r.part : !!r.part), allP = (d.partsOld || []).concat(d.parts || []), billed = new Set();
+  /* the account the order's money was on before this pricing: that of its open row; without one, the account found for the order as it was before the edit, or else that of its row in an issued invoice */
+  const open = rows.find(r => !r.fac), was = !force ? '' : open ? open.acct : old ? await findLabOrderAccount(db, l, old, S, A) || (rows[0] || {}).acct || '' : '';
   for (const r of other) { if (!r.fac) { const ln = parseJsonOr(r.lines, []) || [], amts = ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + (Number(r.mat) || 0);
       if (ln.length > 1 || Number(r.disc) || Number(r.mat) || (Number(r.sum) || 0) !== amts) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
       ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
@@ -62,7 +64,8 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
   if (ops.length) await db.batch(ops);
-  return Object.assign({ ok: true, id: first }, warn.length ? { warn: [...new Set(warn)].join(' ') } : {});
+  const moved = await moveOpenManualLabRows(db, l.id, was, acct); /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
+  return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
 }
 /* the invoice discount is taken before VAT */
 async function recalculateLabInvoice(db, fid) {
@@ -91,11 +94,10 @@ async function describeIssuedLabRowGap(db, l, d, old, p, ex, acct, A, billed) {
   const diff = now === null ? 0 : now - own, why = [wtCh ? 'نوع کار عوض شد' : '', units].filter(Boolean).join('؛ ');
   return head + (why ? ' ' + why : '') + (diff ? '؛ ' + num(Math.abs(diff)) + net + (diff > 0 ? ' هنوز حساب نشده است' : ' بیشتر حساب شده است') : '') + '. برای اصلاح، ردیف را از فاکتور برگردانید و در «دفتر معین» درست کنید' + (diff > 0 ? '، یا اختلاف را با «ردیف دستی» بنویسید.' : '.');
 }
-/* the money of an order is on the order's account: when the account of an order changes, its open manual rows (extra work, return cost) that were on the
-   previous account go with it, to the account the order's own row is billed to, amounts unchanged. A manual row in an issued invoice stays there, and a
-   manual row written to a third account is not touched. The text says what moved and what stayed */
-async function moveOpenManualLabRows(db, l, d, from) {
-  const lid = l.id, to = await findLabOrderAccount(db, l, d, await getLabSettings(db), await listLabAccounts(db));
+/* the money of an order is on the order's account: when the order's own row is priced on another account than before (the account of the order was changed,
+   or another account is now found for it), its open manual rows (extra work, return cost) that were on the previous account go with it, amounts unchanged.
+   A manual row in an issued invoice stays there, and a manual row written to a third account is not touched. The text says what moved and what stayed */
+async function moveOpenManualLabRows(db, lid, from, to) {
   if (!from || !to || from === to) return '';
   const R = (await db.prepare(`SELECT total, fac FROM lab_inv WHERE lab=? AND acct=? AND st<>'void' AND kind='manual'`).bind(lid, from).all()).results, open = R.filter(r => !r.fac), kept = R.filter(r => r.fac);
   const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '';
