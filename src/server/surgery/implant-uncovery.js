@@ -103,6 +103,37 @@ async function dropLostUncoveryShares(db, id, by, role) {
     await rebuildAutoInvoice(db, o.id, day, by); W.push(await heldHealingShareWarning(db, o.id, day)); }
   await settlePostedDiscount(db, o.id, by, ''); return W.filter(Boolean).join(' ');
 }
+/* a done uncovering visit is taken back (set, cancelled or missed) after other changes of the patient, when it is not the newest event any more: what the visit itself
+   recorded goes back — its healings with their share, the prosthesis stage it moved and the works it made — and what others did since stays. Returns null (it recorded
+   nothing), { error } (cannot be taken back as it is) or what applyUncoverVisitReturn needs */
+async function readUncoverVisitReturn(db, aid) {
+  const a = await db.prepare("SELECT id, plan, task, day FROM appts WHERE id=? AND kind='uncover' AND st='done'").bind(aid).first(), o = a && a.plan ? await getRow(db, a.plan) : null; if (!o) return null;
+  let u = null, at = '', eid = '', key = ''; const mine = x => x && x.appts && x.appts[aid] === 'set';
+  for (const e of (await db.prepare("SELECT id, at, undo FROM events WHERE plan=? AND kind='apptSet' AND undone=0 AND undo<>'' ORDER BY at DESC, rowid DESC").bind(o.id).all()).results) { const x = parseJsonOr(e.undo, null); if (mine(x)) { u = x; at = e.at; eid = e.id; break; } }
+  if (!u && a.task) { const x = parseJsonOr(await kvGet(db, 'm18u:' + a.task), null); if (x && mine(x.u)) { u = x.u; at = x.at; key = 'm18u:' + a.task; } } /* closed from the work list (taskDone) */
+  const day = u ? tehranDay(at) : a.day, R = await loadUncoverShareRecords(db, o.id, day), del = ((u && u.unr && u.unr.del) || []), own = R.filter(r => del.some(d => d.tooth === r.tooth && d.life === r.life)), rest = R.filter(r => !own.includes(r));
+  const others = await db.prepare("SELECT id FROM appts WHERE plan=? AND kind='uncover' AND st='done' AND id<>? AND day=? LIMIT 1").bind(o.id, aid, day).first();
+  if (rest.length && (!u || !others)) return { error: 'برای ' + formatJalaliDateOrText(day) + ' روی دندان ' + rest.map(r => r.tooth).join('، ') + ' هیلینگ بسته‌شده با سهم پزشک ثبت است. اول در پرونده‌ی بیمار، «هیلینگ‌های بسته‌شده»، با «اصلاح» آن را بردارید؛ بعد نوبت را برگردانید.' };
+  if (!u) return null;
+  if (own.length && await isDayInClosedPeriod(db, day)) return { error: 'روز این نوبت در دوره‌ی بسته‌ی حسابداری است؛ با حسابدار هماهنگ کنید. چیزی عوض نشد.' };
+  const back = { plan: o.id, day, at, eid, key, u: { plan: o.id, newTasks: [], newAppts: [], tasks: u.tasks || {}, appts: {}, unr: { del: own, add: [] }, held: u.held, held1: u.held1, q: u.q, q1: u.q1 } };
+  const now = await snapshotPatientState(db, o.id); for (const k in u.appts) if (k === aid || now.appts[k] === 'cancel') back.u.appts[k] = u.appts[k];
+  if (!rest.length) { /* the healings of another visit keep the next step */
+    for (const id of u.newTasks || []) { const t = await db.prepare('SELECT kind, done FROM tasks WHERE id=?').bind(id).first(); if (!t) continue; if (!Number(t.done)) back.u.newTasks.push(id); else if (t.kind === 'impr') return { error: 'قالب‌گیری بعد از این آنکاوری انجام شده است؛ نوبت برگردانده نشد. دندان اشتباه را در پرونده‌ی بیمار، «هیلینگ‌های بسته‌شده»، با «اصلاح» بردارید.' }; }
+    for (const id of u.newAppts || []) { const x = await db.prepare("SELECT st, COALESCE(time,'') time FROM appts WHERE id=?").bind(id).first(); if (!x) continue; if (x.st === 'set' && x.time) return { error: 'برای مرحله‌ی بعد نوبت داده شده است؛ اول آن نوبت را لغو کنید، بعد این نوبت را برگردانید.' }; if (x.st === 'set') back.u.newAppts.push(id); } }
+  if (u.pros !== undefined && u.pros !== null) { const pr = parseJsonOr(o.pros, null) || {}, pb = u.pros ? parseJsonOr(u.pros, null) || {} : {}, unc = Object.assign({}, pr.unc);
+    for (const k of Object.keys(unc)) if (own.some(r => r.tooth === k) || (((pb.unc || {})[k] || {}).at !== unc[k].at && tehranDay(unc[k].at) === day && !rest.some(r => r.tooth === k))) { if (pb.unc && pb.unc[k]) unc[k] = pb.unc[k]; else delete unc[k]; }
+    const x = Object.assign({}, pr, { log: undefined, unc });
+    if (!rest.length) { if (!(pr.stage === pb.stage || (pb.stage && pr.stage === 'impr')) || (pr.sess || []).length !== (pb.sess || []).length) return { error: 'کار پروتز بیمار بعد از این آنکاوری جلو رفته است؛ نوبت برگردانده نشد. دندان اشتباه را در پرونده‌ی بیمار، «هیلینگ‌های بسته‌شده»، با «اصلاح» بردارید.' };
+      Object.assign(x, { stage: pb.stage, at: pb.at, ts: pb.ts, wait: pb.wait }); }
+    if (!Object.keys(unc).length) x.unc = pb.unc; const s = JSON.stringify(x); back.u.pros = s === '{}' ? '' : s; }
+  return back;
+}
+async function applyUncoverVisitReturn(db, back, by) {
+  const ops = await buildUndoOps(db, back.u, by, back.at); if (back.eid) ops.push(db.prepare('UPDATE events SET undone=1 WHERE id=?').bind(back.eid)); if (back.key) ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(back.key));
+  await db.batch([...ops, bumpQueueVersion(db)]); await rebuildInvoiceAfterUncoverUndo(db, back.plan, ops, by);
+  return back.u.unr.del.length ? heldHealingShareWarning(db, back.plan, back.day) : '';
+}
 /* uncFix {id, day, teeth, was, uncX, doc, docAll, by, sendId} (owner, 2026-12-25: «دستی کم و زیاد شود»): the bases whose healing was closed on a day, set in the patient file at any
    time — a marked base is recorded (due, or confirmed by hand in uncX), an unmarked one goes back to waiting with its share. was = the teeth the page showed for the day.
    doc = the doctor of the teeth added now; the teeth recorded before keep their own doctor, unless docAll says they are his too.
