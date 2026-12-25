@@ -1,6 +1,8 @@
 // one-special-row-per-tooth.ui.test.mjs (browser + server): a tooth has one special price. Two «موارد خاص» rows on the same tooth were priced by two rules, each with
 // its own list of teeth already counted, so the tooth cost Root + zygoma minus the brand tariff and the amount changed with the order of the rows and the brand column.
 // Now the first row whose price is known counts, in every column, in the form's count line and in the PDF; the form refuses a second row for a tooth that has one.
+// That is the rule of plans not finally approved yet (mark imp.ip.spone, put on like imp.ip.m43). A plan approved before it, stored without the mark, is counted
+// as it was approved in every later step: its total, the proposed payments, the PDF, the consultant's form and reception's «نقدی کامل».
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -21,8 +23,10 @@ const ALL = ['ir', 'ko', 'it', 'sw', 'rt'], Z = 35000000, RT = 21000000, UNC = 5
 try {
   const p = await login('consultant');
   // ---- the count of a plan: every brand column, the form's own formula
-  const calc = sp => p.evaluate(sp => { const r = blankForm(), S = r.s; r.pay.unc = 500000; r.pay.exact = 1; Object.assign(S.imp.bp, { ir: '13,500,000', ko: '14,500,000', it: '21,000,000', sw: '22,500,000', rt: '21,000,000' }); S.crw.price = '10,500,000'; S.imp.ip.spz = '35,000,000';
-    S.imp.sel.UR6 = true; S.imp.sel.UR5 = true; S.imp.sp = sp; r.brand = 'ko'; const r2 = fromDoc('x', JSON.parse(JSON.stringify(toDoc(r)))), T = calcPlanTotals(getPlanView(r2, 1)); return { surg: T.surg, pros: T.pros } }, sp);
+  const calc = (sp, st) => p.evaluate(([sp, st]) => { const r = blankForm(), S = r.s; r.pay.unc = 500000; r.pay.exact = 1; Object.assign(S.imp.bp, { ir: '13,500,000', ko: '14,500,000', it: '21,000,000', sw: '22,500,000', rt: '21,000,000' }); S.crw.price = '10,500,000'; S.imp.ip.spz = '35,000,000';
+    S.imp.sel.UR6 = true; S.imp.sel.UR5 = true; S.imp.sp = sp; r.brand = 'ko'; const d = JSON.parse(JSON.stringify(toDoc(r)));
+    /* st: stored by the page of before the rule, without its mark, as a draft or as an approved plan */
+    if (st) { delete d.s.imp.ip.spone; d.status = st } const r2 = fromDoc('x', d), T = calcPlanTotals(getPlanView(r2, 1)); return { surg: T.surg, pros: T.pros, mark: r2.s.imp.ip.spone || '' } }, [sp, st || '']);
   const same = (t, v) => ALL.every(b => t.surg[b] === v), R = (k, b) => ({ k, b, d: '', l: '' }), BP = { ir: 13500000, ko: 14500000, it: 21000000, sw: 22500000, rt: 21000000 };
   /* two implants: UR5 with the plan's brand, UR6 special; both uncovered */
   const want = sp6 => t => ALL.every(b => t.surg[b] === BP[b] + sp6 + 2 * UNC);
@@ -34,6 +38,13 @@ try {
   t = await calc([R('UR6', 'JD زایگوما')]); ok(want(Z)(t), 'one row known to both rules (a price group and a kind in its name) is priced once, by its kind', t);
   t = await calc([R('UR6', 'زایگوما'), R('UR5', 'روت')]); ok(same(t, Z + RT + 2 * UNC), 'two teeth, a row each: both special prices', t);
   t = await calc([R('UR6', 'زایگوما'), R('UR6', 'روت'), R('UR5', 'اشترومن'), R('UR5', 'نازال')]); ok(same(t, Z + BP.sw + 2 * UNC), 'two teeth with two rows each: the first row of each', t);
+
+  // ---- a plan approved before the rule keeps its count (each rule with its own teeth: zygoma first, both rows are priced); a draft of that time moves to the rule
+  t = await calc([R('UR6', 'زایگوما'), R('UR6', 'روت')], 'confirmed'); ok(same(t, Z + RT + 2 * UNC) && t.pros === 2 * CRW && !t.mark, 'approved without the mark, zygoma then Root on one tooth: both rows priced, as it was approved', t);
+  t = await calc([R('UR6', 'زایگوما'), R('UR6', 'روت')], 'modified'); ok(same(t, Z + RT + 2 * UNC) && !t.mark, 'the same for an approved plan changed later', t);
+  t = await calc([R('UR6', 'روت'), R('UR6', 'زایگوما')], 'confirmed'); ok(want(RT)(t) && !t.mark, 'approved without the mark, Root then zygoma: the Root row, as it was approved', t);
+  t = await calc([R('UR6', 'زایگوما')], 'confirmed'); ok(want(Z)(t), 'approved without the mark, one row: the same amount under both counts', t);
+  t = await calc([R('UR6', 'زایگوما'), R('UR6', 'روت')], 'draft'); ok(want(Z)(t) && t.mark === '1', 'a draft stored without the mark gets it when opened: the first row, once', t);
 
   // ---- the PDF and the form's count line count that tooth once
   const pdf = await p.evaluate(async () => { const r = blankForm(), S = r.s; r.h.name = 'ت'; r.pay.unc = 500000; r.pay.exact = 1; Object.assign(S.imp.bp, { ir: '13,500,000', ko: '14,500,000', it: '21,000,000', sw: '22,500,000', rt: '21,000,000' }); S.crw.price = '10,500,000'; S.imp.ip.spz = '35,000,000';
@@ -66,6 +77,33 @@ try {
   ok(same(s, Z + unc) && s.sp.length === 2, 'stored with two rows on one tooth: the first row in every column', s);
   ok(new Set(s.shown).size === 1 && en(s.shown[0]) === (Z + unc + s.pros).toLocaleString('en-US'), 'the brand tiles show one amount', s.shown.map(en));
   const line = en(await p.evaluate(() => document.getElementById('calc_imp').innerText)); ok(/زایگوما 1 × 35,000,000/.test(line) && !/Root 1 ×/.test(line), 'the count line of the form names the zygoma row only', line.slice(0, 300));
+
+  // ---- a plan agreed before the rule with two rows on one tooth: stored without the mark, with the amounts of that count. Every later step keeps them
+  const c = await mk('بیمار توافق قبلی'); await p.evaluate(async id => { openForm(await fetchRecord(id)) }, c); await W(900); await p.click('#brandTotals [data-brand="ko"]'); await W(300);
+  await p.click('[data-sec="imp"] [data-spadd]'); await W(300); await p.selectOption('select[data-sp="0"][data-spf="k"]', 'UR6'); await W(200); await p.selectOption('select[data-sp="0"][data-spf="b"]', 'زایگوما'); await W(600); await p.fill('[data-m55p="z"]', '35000000'); await W(400);
+  await p.click('#confirmBtn'); await W(500); await p.click('#outSheet [data-out="book"]'); await W(600); try { await p.click('#sgnSkip', { timeout: 3000 }) } catch (e) { } await until(() => row(c).status === 'confirmed', 'confirm');
+  const S0 = Z + RT + 2 * unc - t0.surg.ko /* zygoma + Root less the Korean tariff, uncovered once */, G0 = S0 + t0.pros;
+  { const d = row(c).d; d.s.imp.sp = [{ k: 'UR6', b: 'زایگوما', d: '', l: '' }, { k: 'UR6', b: 'روت', d: '', l: '' }]; delete d.s.imp.ip.spone; d.parts = { S: S0, P: t0.pros }; d.ctot = G0;
+    h.sql(`update plans set total=${G0}, data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${c}'`) }
+  r = row(c); ok(r.total === G0 && S0 > Z + unc && r.d.s.imp.sp.length === 2 && !r.d.s.imp.ip.spone, 'stored as the page of that time left it: two rows on the tooth, no mark, surgery part above the zygoma price', { t: r.total, parts: r.d.parts });
+  const st = await login('staff');
+  const read = () => st.evaluate(async id => { try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }), q = fromDoc(id, j.data || {}), T = calcPlanTotals(getPlanView(q, 1)), b = getEffectiveBrand(q); window.__txt = []; await buildPDF(q, { jalali: q.jalali });
+    return { total: planTotal(q), S: T.surg[b], P: T.pros, sug: listSuggestedPayments(q).filter(x => x[1] === 's').reduce((a, x) => a + x[2], 0), mark: q.s.imp.ip.spone || '', pdf: window.__txt } }, c);
+  let v = await read(), sl = v.pdf.map(en).filter(x => x.includes('خاص: '));
+  ok(v.total === G0 && v.S === S0 && v.P === t0.pros && !v.mark, 'the page counts the stored plan as it was agreed', { total: v.total, S: v.S, P: v.P, want: [G0, S0] });
+  ok(v.sug === S0, 'the proposed payments of the surgery part add up to the agreed surgery part', { sug: v.sug, S0 });
+  ok(sl.length === 2 && sl.some(x => /Root 1 × 21,000,000/.test(x)) && sl.some(x => /زایگوما 1 × 35,000,000/.test(x)), 'its PDF keeps both special lines', sl);
+  await p.evaluate(async id => { openForm(await fetchRecord(id)) }, c); await W(900);
+  const bar = await p.evaluate(() => ({ bar: document.getElementById('barTotal').textContent, st: planForm.status, mark: planForm.s.imp.ip.spone || '', ko: calcPlanTotals(getPlanView(planForm, 1)).surg.ko }));
+  ok(en(bar.bar).includes(G0.toLocaleString('en-US')) && bar.st === 'confirmed' && !bar.mark && bar.ko === S0, 'the consultant\'s form of that plan shows the agreed total', bar);
+  await p.evaluate(() => { try { planChanged = false } catch (e) { } try { leaveForm('') } catch (e) { } document.querySelectorAll('.sheet').forEach(x => { x.hidden = true }) }); await W(400);
+  /* reception: «تعیین تکلیف مالی» → «نقدی کامل» with the page's own buttons; the server works from the stored amounts and refuses any other total */
+  await st.evaluate(async id => { try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, c); await W(1200);
+  await st.click('#m50Pm [data-m50pm="cash"]'); await W(800); const ask = await st.evaluate(() => { const q = document.getElementById('uxAskSh'); return q && !q.hidden ? q.innerText.replace(/\s+/g, ' ') : '' }); if (ask) { await st.click('#uxAskOk'); await W(2500) }
+  const cut = Math.round(S0 * 5 / 100), pm = await st.evaluate(() => (document.getElementById('pcMsg') || {}).textContent || ''); r = row(c);
+  ok(en(ask).includes(G0.toLocaleString('en-US')) && en(ask).includes((G0 - cut).toLocaleString('en-US')), 'reception «نقدی کامل»: the question names the agreed total and 5% off its surgery part', en(ask).slice(0, 200));
+  ok(r.total === G0 - cut && r.d.parts.S === S0 - cut && r.d.parts.P === t0.pros && !!r.d.pay.m50o && !/سرور/.test(pm), 'and the server accepts it: the total less 5% of the agreed surgery part', { t: r.total, parts: r.d.parts, pm });
+
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
