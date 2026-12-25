@@ -5,6 +5,9 @@ const bumpQueueVersion = db => kvSet(db, 'qver', String(Date.now()));
 
 const bumpLabVersion = db => kvSet(db, 'lver', String(Date.now()));
 
+/* on an answer given again for a send already done (the stored result of its sendId, or surgSaveAgain): the change log and the patient's history hold it from
+   the first time and are not written again (core/http-entry-point.js). A Symbol key never goes into the JSON answer */
+const REPEATED_ANSWER_MARK = Symbol('again');
 /* a retried send (same sendId) returns the first result instead of running again */
 async function runOncePerSendId(db, sendId, fn, act) {
   sendId = trimToLength(sendId, 80);
@@ -18,7 +21,7 @@ async function runOncePerSendId(db, sendId, fn, act) {
       row = await db.prepare('SELECT v,t FROM kv WHERE k=?').bind(k).first();
       if (!row) break;
       const r0 = parseJsonOr(row.v, {});
-      if (!r0.pending) return r0;
+      if (!r0.pending) { if (r0 && typeof r0 === 'object') r0[REPEATED_ANSWER_MARK] = true; return r0; }
       if (Date.now() - row.t > 60000) break;               // abandoned attempt: run again
       await new Promise(z => setTimeout(z, 500));
     }

@@ -65,7 +65,7 @@ async function surgSaveAgain(db, req) {
     const pr = parseJsonOr(o.pros, null); if (pr && !(pr.fails || []).some(f => f && String(f.at || '') > String(L[i].savedAt || ''))) await closeReimplantedFailures(db, req);
     await clearImplantOnlyProsthesis(db, o.id); if (req.finish) await releaseImpressionHold(db, o.id); else await holdImpressionTask(db, o.id);
   } catch (e) { console.error('surgSave again', e && e.message); }
-  return { ok: true, n: i + 1, finished: !!req.finish, settle: o.settle || '', [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0 } };
+  return { ok: true, n: i + 1, finished: !!req.finish, settle: o.settle || '', [SURGERY_COST_RESULT]: { actual: sg.actual, est: sg.est ? 1 : 0 }, [REPEATED_ANSWER_MARK]: true };
 }
 /* a new surgery session and the failed abutments: a failed tooth placed again ends its failure and is back on the chart (a delivered case
    reopens at the healing stage); the teeth of the same failure not placed yet stay an open failure with their own removal task / re-implant booking */
