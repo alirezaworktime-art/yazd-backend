@@ -51,7 +51,8 @@ const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan
    - anything else that comes in: units × average.
    A use recorded below zero before this rule has no value (x.unit.free), and the shortage it left is carried without one (fz short units). A unit a ref gives back covers the units
    short at a cost first, then those: the box the books had is the one still used there, so that unit returns no value, its cost stays with the use it was recorded on, and nothing is
-   settled. The unit without a value returns none while such a shortage stands, after a receipt settled it the average. When the value of a move is not its units × average and stock is left, the average follows the value, as with a receipt.
+   settled. The unit without a value returns none while such a shortage stands, after a receipt settled it the average. When the value of a move is not its units × average and stock is left, the average follows the value, as with a receipt
+   (units received free of charge that come back onto an empty shelf are worth 0, so the average is 0, as after their receipt).
    Units a ref gives back onto a shortage cover it, as a receipt does: the short units were consumed at the value of the units that came back, so a row
    of its own (RETURN_COVER_NOTE) holds the difference to what the books carried the shortage at. What is left on the shelf
    is worth what came back (the average follows); a shortage that stays keeps its share of the value it was carried at. */
@@ -89,10 +90,10 @@ const STOCK_MOVE_SQL = `(WITH x(item,delta,ref,back,id,cover,uc,uv,uf) AS (SELEC
       ELSE CAST(ROUND((mq-fc)*avg) AS INTEGER) END v FROM h),
   /* s0 = the item o0 without its valueless shortage; gb, gv = own units given back and their value that it (s0, v0) now holds; covers = they came onto a shortage that has a cost */
   n AS MATERIALIZED (SELECT *, o0+fz s0, c1-fc gb, CASE WHEN re THEN w1 ELSE v END gv, ref<>'' AND o0+fz<0 AND c1>fc covers FROM m),
-  t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN re AND ea IS NOT NULL THEN val-es WHEN covers AND s0+gb>0 THEN CAST(ROUND((s0+gb)*(CASE WHEN gv>0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(s0+gb)/s0) AS INTEGER)
+  t AS MATERIALIZED (SELECT *, CASE WHEN avg IS NULL THEN val WHEN re AND ea IS NOT NULL THEN val-es WHEN covers AND s0+gb>0 THEN CAST(ROUND((s0+gb)*(CASE WHEN gv>=0 THEN gv*1.0/gb ELSE av END)) AS INTEGER) WHEN covers THEN CAST(ROUND(v0*1.0*(s0+gb)/s0) AS INTEGER)
       WHEN re AND g1>0 THEN v0+w1 WHEN re THEN v0+bk+v ELSE val+v END v1 FROM n),
-  z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN re AND ea IS NOT NULL THEN ea WHEN covers THEN CASE WHEN gv>0 AND s0+gb>0 THEN gv*1.0/gb ELSE av END
-      WHEN s0>=0 AND gb<>0 AND s0+gb>0 AND v1>0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(s0+gb) ELSE av END a1 FROM t) SELECT * FROM z)`;
+  z AS MATERIALIZED (SELECT id, qty, cq, avg, val, u, v, v1, CASE WHEN avg IS NULL THEN NULL WHEN re AND ea IS NOT NULL THEN ea WHEN covers THEN CASE WHEN gv>=0 AND s0+gb>0 THEN gv*1.0/gb ELSE av END
+      WHEN s0>=0 AND gb<>0 AND s0+gb>0 AND v1>=0 AND ABS(gv-ROUND(gb*av))>(CASE WHEN re THEN 1 ELSE 0 END) THEN v1*1.0/(s0+gb) ELSE av END a1 FROM t) SELECT * FROM z)`;
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const unit = x.unit || { cu: 0, val: null }; const at = nowIso(), id = uuid(), cover = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', r = trimToLength(ref, 60), who = trimToLength(by, 60), move = [item, delta, r, back, id, cover, unit.cu, unit.val, unit.free ? 1 : 0];
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, qty+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, v, ?, ?, NULL, u FROM ${STOCK_MOVE_SQL}`)
