@@ -1,7 +1,7 @@
 /* the uncovery and healing counts of a recorded session, changed in the patient file */
 /* ---------- the uncovery and healing counts of a recorded surgery session (owner, 2026-12-23) ----------
    «دست دستیار و منشی باز باشد که بتواند تعداد آن را تغییر دهد»: the assistant, reception, the consultant and the manager change either number in the patient file, at any time.
-   surgCounts {id, n, uc, hl, seen, delta, prs, by, sendId}: uc = the uncovery number (null = the cover bases again), hl = the healing number (null = automatic,
+   surgCounts {id, n, uc, hl, seen, delta, prs, prs0, by, sendId} (prs, prs0: shareInMovedAmount): uc = the uncovery number (null = the cover bases again), hl = the healing number (null = automatic,
    the implants of the session: automaticHealingCount); a number not sent stays. Only the counts change: bases, fixtures, follow-ups, uncovery visits and the doctor's uncovery share
    stay. The surgery amount moves by the difference at the plan's own prices (re-implanted teeth at half), and the settlement, the automatic invoice and
    the history follow, as after every correction of a session (correctPastSession). ---------- */
@@ -36,8 +36,8 @@ async function setSessionCounts(db, req, role) {
   const by = trimToLength(req.by, 60) || trimToLength((req._user && req._user.name) || '', 60) || SESSION_COUNT_ROLES[role], now = nowIso(), was = Number(sg.actual), actual = Math.max(0, was + dH + dU);
   keepCountTime(old, neu, now);
   neu.edited = { at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1, role };
-  S[n - 1] = neu; sg.actual = actual; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs);
-  surgFixMoved(sg, n, actual - was, now); /* no share: a count moves the surgery work only, what changes in prs is its cut (shareInMovedAmount), and a sheet opened earlier sends the share uncut */
+  S[n - 1] = neu; sg.actual = actual; const cut = moveProsthesisShare(sg, was, req, U);
+  surgFixMoved(sg, n, actual - was, now, 0, cut);
   let settle = o.settle || '', fgCut = 0;
   const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(raw, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }

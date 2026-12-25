@@ -57,7 +57,9 @@ async function storeSurgerySession(db, req) {
   /* the cash discount is rounded over the whole surgery amount, so what a correction moved cannot be added to it exactly here: a page that can count again (rc) is
      told that an earlier session, or the plan, is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
   { const prev = sg.sessions.slice(0, -1); if (req.rc && (surgSeenErr(req.seen, { sessions: prev }) || planChangedSinceRead(req.seen, parseJsonOr(o.data, {})))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
-    const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
+    const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); const full = amt(req.prsFull);
+    /* a share the page had cut (below its uncut one, prsFull) is cut less, or more, by what a count or a tariff moved the surgery work since; an uncut one stays */
+    if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, (mv.c && Number.isFinite(full) && sg.prs < full ? Math.min(full, sg.prs + mv.c) : sg.prs) + mv.p), sg.actual); }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — splitRemovedAndKeptImplants looks only at the sessions after it */

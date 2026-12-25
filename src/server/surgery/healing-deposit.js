@@ -13,7 +13,7 @@ const isHealingDepositLine = (l, K) => !!l && (l.name === getHealingDepositName(
 const HEALING_DEPOSIT_SERVICE = 'هیلینگ امانی';
 /* owner, 2026-12-23: healing for every implant patient, by the number of fixtures placed (cover or healing alike). The plan says how (imp.ip.hlm): 'c' = a
    cost (the service «هیلینگ», not refundable), 'd' = a deposit («هیلینگ امانی», given back on return); a plan without hlm keeps the rules above. A session of
-   such a ticked plan carries hlr: 1 and hl = the number typed, or hla: 1 and hl = the automatic one, all its implant units (charged: sessionsWithChargedHealings); units of re-implanted teeth at half */
+   such a ticked plan carries hlr: 1 and hl = the number typed (hla: 0; without hla: healingOfEveryFixture), or hla: 1 and hl = the automatic one, all its implant units (charged: sessionsWithChargedHealings); units of re-implanted teeth at half */
 const HEALING_COST_SERVICE = 'هیلینگ';
 const healingModeOf = d => { const v = (((((d || {}).s) || {}).imp || {}).ip || {}).hlm; return v === 'c' || v === 'd' ? v : ''; };
 const healingByCount = d => !!healingModeOf(d) && healingMarkOf(d) === '1';
