@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0 — 2026-12-25 — closed periods, cash discount after the surgery, reports
 
 - A correction in a closed period counts as billed only what invoices record for that day. Work of the day that no invoice records is posted with the correction, except when a hand invoice of the file, dated that day or later, has a line without a link that could be that work (a service of the day, «متفرقه», or a service no longer in the list): then nothing of the missing work is posted, and the answer names the invoice on every save and asks to have it checked (one event). The services that were missing are kept with the day, so an invoice written for the work as it was (another brand, a tooth taken out since) stops the posting too, on every later save. Once that invoice is voided or linked, the next save posts what is still missing. The same holds when the period is opened again: the accountant's Excel form of the day, or a refused save, never brings such work into the books; the form shows the invoice to check, only the works the books hold already (with the differences posted for them) come into the invoice of the day, and an invoice saved on that day all the same answers that the work may be billed twice (one event). An examination, a gel, the removal of stitches or a prosthesis by hand stops nothing, and a day whose work is all recorded posts its differences as usual.
 - The consultant's general discount: when a day with less or no work lets go of a part of it, the other days of the file take it at once, a closed day with a difference of today; an open day with work that may stand on a hand invoice takes the discount only, never that work, with an event. The cash discount left on a day without work is no longer counted as general discount.
@@ -33,10 +33,6 @@
 - Healing whose cost was forgiven and is later returned: no money goes back; forgiven in part, only the part really charged can go back; a healing returned before the forgiveness takes no share of it. Invoice, balance and debt lists follow.
 - Settlement with both parts and more cash than the cost: the cost stays and the surplus is the patient's credit in the file, the balance, the credit list and the cash box, also with cheques in the plan. The part that stands on cheques still waiting (`bal.creditW`) is shown as credit and can be refunded or moved once they are cashed.
 - A prosthesis stopped by one failed implant stays stopped when only another tooth is implanted; the prosthesis doctor decides with a reason (`prosAct` op `fdec`: go / stay), kept in the history with name and time. When the session the decision rested on is removed, the prosthesis is stopped as before it and the impression it booked is closed. The failed tooth implanted again: as before.
-- Tests: 312 files.
-
-## 2.3.2 — 2026-12-24 — three corrections of amounts
-
 - Cash discount after the surgery day (`m52SurgDisc`): refused, with the reason, when the plan's own cash discount is already on the surgery part (100% cash with a discount percent), whatever the prosthesis terms are. A file that has it on still shows it and can take it off.
 - Brand or plan chosen later, payment terms changed: the stored surgery and prosthesis parts are the ones a confirmation stores; the cash discount is only off the surgery part. The total is the same.
 - Removing the last session after an earlier one was corrected or the cost was counted again: amount, prosthesis share and difference are those of the sessions left for every general discount and cash percent. The page's figures are taken only for the sessions and prices as recorded and within what the discounts can explain; a stale, older or impossible figure is refused and nothing is recorded.
@@ -44,7 +40,7 @@
 - After a changed count or re-implant tariff the prosthesis share, recorded cut to the surgery amount when a general discount exceeds the work done, is the page's again.
 - Payment option 3 (70% cash) never counts as 100% cash of the surgery part: the brand or plan chosen later stores no typed cash, and an amount kept there before is not read as one.
 - Amounts recorded before are not changed; the corrected calculation is for what is done from now on.
-- Tests: 291 files.
+- Tests: 312 files.
 
 ## 2.3.1 — 2026-12-24 — amounts to the toman
 
