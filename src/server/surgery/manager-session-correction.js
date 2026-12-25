@@ -39,7 +39,7 @@ async function correctPastSession(db, req, role) {
      difference only (what is in it besides the sessions — the work of a paper file, a reception price change — stays) */
   { const was = req.was == null || req.was === '' ? NaN : Math.round(Number(toEnglishDigits(String(req.was)))); if (role === 'surgery' && Number.isFinite(was) && was >= 0 && sg.actual != null && Number.isFinite(Number(sg.actual))) actual = Math.max(0, Number(sg.actual) + actual - was); }
   const by = trimToLength(req.by, 60) || WHO, now = nowIso(), ops = [];
-  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
+  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci, gdp: old.gdp }); if (neu.ci === undefined) delete neu.ci; if (neu.gdp === undefined) delete neu.gdp; /* td4: the session keeps its recorded shape (ses.ci) and the count it was recorded with (ses.gdp) */
   if (old.sid) neu.sid = old.sid; else delete neu.sid;
   if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   neu.st = cleanUnitAssistants(neu.st); if (!Object.keys(neu.st).length) delete neu.st; cleanSessionGbr(neu);

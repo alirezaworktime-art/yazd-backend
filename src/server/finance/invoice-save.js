@@ -12,10 +12,11 @@ async function saveInvoice(db, req, role) {
     const o = await getRow(db, x.plan); const sg = o ? (parseJsonOr(o.surg, {}) || {}) : {}, R = listReimplantsOfDay(sg, isDay(x.day) ? x.day : tehranDay());
     x.lines.forEach(l => { const m = /#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')); if (m && R[m[1]] && (l.price === '' || l.price === undefined)) { l.price = R[m[1]].rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice:
-     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns */
+     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns; a file with surgery
+     recorded before that count keeps the whole discount as one pool (fileCountsDiscountByPart) */
   let gdOfSurgery = null; /* the part of the invoice's general discount that is on its surgery services (null: not worked out here) */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
-    const o = await getRow(db, x.plan), d = o ? (parseJsonOr(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? readGlobalDiscount(d) : null, sg = o ? readSurgicalGuide(d) : null;
+    const o = await getRow(db, x.plan), d = o ? (parseJsonOr(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? readGlobalDiscount(d) : null, sg = o ? readSurgicalGuide(d) : null, byPart = !!o && fileCountsDiscountByPart(parseJsonOr(o.surg, null));
     if (sg && Array.isArray(x.lines)) { const sid = await findOrCreateSurgicalGuideService(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
     if (g) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
       await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT>0)`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%').all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
@@ -23,7 +24,7 @@ async function saveInvoice(db, req, role) {
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
       const held = v => v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0);
       const used = others.reduce((a, v) => a + held(v), 0), left = Math.max(0, g.amt - used), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
-      const sh = readGlobalDiscountShares(d, g.amt); let rem = left, onS = null;
+      const sh = byPart ? readGlobalDiscountShares(d, g.amt) : null; let rem = left, onS = null;
       if (sh) { const OL = others.length ? (await db.prepare("SELECT id, lines FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(x.plan).all()).results : [];
         const room = generalDiscountLeftByPart(sh, d, parseJsonOr(o.surg, null), OL.map(v => [v, others.find(z => z.id === v.id)]).filter(z => z[1]).map(z => ({ gd: held(z[1]) || 0, s: sumInvoiceLinesOfKind(parseJsonOr(z[0].lines, []), 's') })));
         onS = Math.min(left, room.S, sumInvoiceLinesOfKind(c.lines, 's')); rem = onS + Math.min(left - onS, room.P, sumInvoiceLinesOfKind(c.lines, 'p')); }
@@ -32,8 +33,9 @@ async function saveInvoice(db, req, role) {
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD); const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
       x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + GLOBAL_DISCOUNT_LABEL + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } }
     /* the plan has no general discount (any more: taken off by a later confirmation): what this automatic invoice recorded of one (gdT) is not passed on
-       with its discounts; first off the doctor's part, which only that discount gives, the rest off the clinic's */
-    else if (o && !req._cdOnly && x.id) { await initInvoiceLinkColumns(db); const v = await db.prepare("SELECT gdT FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'").bind(String(x.id)).first(), t = v ? Math.max(0, Number(v.gdT) || 0) : 0;
+       with its discounts; first off the doctor's part, which only that discount gives, the rest off the clinic's. Only on a file whose surgery was recorded
+       since the count by part: an earlier file's invoice keeps what it recorded */
+    else if (o && byPart && !req._cdOnly && x.id) { await initInvoiceLinkColumns(db); const v = await db.prepare("SELECT gdT FROM fin_inv WHERE id=? AND by='خودکار' AND st='ok'").bind(String(x.id)).first(), t = v ? Math.max(0, Number(v.gdT) || 0) : 0;
       if (t > 0) { const dD = Math.min(parseNonNegativeAmount(x.discD), t); x.discD = parseNonNegativeAmount(x.discD) - dD; x.discC = Math.max(0, parseNonNegativeAmount(x.discC) - (t - dD));
         x.note = String(x.note || '').replace(new RegExp('(^| · )' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').replace(/^ · /, '').trim(); } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
   /* td2 #8 (owner, 2026-12-17): the 5% cash discount of a patient who paid the surgery part 100% cash is a negative «تخفیف نقدی» row of the automatic

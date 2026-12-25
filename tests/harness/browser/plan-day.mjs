@@ -38,6 +38,11 @@ export async function planDay() {
     return h.must('staff', 'toSurgery', { id, payAck: 'آزمون آزمون', by: 'منشی' }) };
   /* what the page counts for the stored plan */
   const pagePlan = (p, id) => p.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data || {}), T = calcPlanTotals(getPlanView(r, 1)), b = getEffectiveBrand(r); return { total: planTotal(r), S: T.surg[b], P: T.pros, gd: T.gd ? { d: T.gd.d, dS: T.gd.dS, dP: T.gd.dP } : null } }, id);
+  /* what the page counts for the recorded surgery sessions of a file, beside what is stored for it */
+  const pageCost = (p, id) => p.evaluate(async id => { const j = await api('get', { id }), r = fromDoc(id, j.data || {}), sg = j.surg || {}, a0 = surgActual(r, sg.sessions || []); return { cost: Math.round(surgeryNetAfterCashDiscount(r, a0)), stored: sg.actual } }, id);
+  /* on = this page works as a page of the version before the general discount was counted by plan part: it does not mark the session it records
+     (sessionDiscountMark), so it counts and sends that session by the earlier rule, as such a page did; off = the page as it is */
+  const earlierPage = (p, on) => p.evaluate(on => { if (on) { window.markOfThisVersion = window.markOfThisVersion || sessionDiscountMark; sessionDiscountMark = () => ({}) } else if (window.markOfThisVersion) sessionDiscountMark = window.markOfThisVersion }, on);
   const pay = (id, amount) => h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'م', note: '' }, sendId: A.uuid() });
   const book = async (id, nm, amount) => { h.sql(`update plans set sign='data:image/png;base64,AAAA' where id='${id}' and (sign is null or sign='')`); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); if (amount) await pay(id, amount); await h.must('staff', 'toSurgery', { id }) };
   /* the surgery day through its own form: implants placed on the teeth H (brand group g; those in redo are re-implants), fin = the surgery is finished */
@@ -49,5 +54,5 @@ export async function planDay() {
     const m = await p.evaluate(() => document.getElementById('sgRev').hidden ? document.getElementById('sgMsg').textContent : ''); if (!m) { await p.click('#srOk'); await W(1500); await yes(p); await W(2500) } await p.evaluate(() => { document.getElementById('sgDone').hidden = true }); return m };
   const session = async (p, id, H, fin, g, redo) => { await openDay(p, id); await place(p, H, g, redo); await W(300); return save(p, fin) };
   const invoices = id => h.sql(`select * from fin_inv where plan='${id}' and st='ok' order by day, no`).map(v => ({ day: v.day, total: Number(v.total), discC: Number(v.discC), discD: Number(v.discD), gdT: v.gdT == null ? null : Number(v.gdT), net: Number(v.net), cd: JSON.parse(v.cd || 'null'), lines: JSON.parse(v.lines || '[]') }));
-  return { h, PE, ok, bad: () => bad, login, row, until, sent, openForm, discount, agree, agreeAgain, type, refer, pagePlan, pay, book, openDay, place, save, session, invoices, stop: async () => { try { await br.close() } catch (e) { } try { h.stop() } catch (e) { } } };
+  return { h, PE, ok, bad: () => bad, login, row, until, sent, openForm, discount, agree, agreeAgain, type, refer, pagePlan, pageCost, earlierPage, pay, book, openDay, place, save, session, invoices, stop: async () => { try { await br.close() } catch (e) { } try { h.stop() } catch (e) { } } };
 }

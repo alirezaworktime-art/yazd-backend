@@ -9,11 +9,12 @@ function getInvoiceGlobalDiscount(v) { if (!v) return null; const D = (Number(v.
 /* td2 #8: the cash discount of a plan for its automatic invoices — {pct, cap, pay}: pay = the plan's terms (roundPlanAmount); after the surgery day reception's «نقد جراحی با تخفیف» (surg.m52d: its
    amount is the cap), else a plan whose terms give the page's cash discount (isCashDiscountActive: 100% cash of the surgery part, the consultant's or reception's
    «نقدی کامل»); option 3 never has one. null = none. heal: the plan's own discount covers the healing too — a plan agreed before the healing mark
-   (imp.ip.hlc, owner 2026-12-21: healing gets no cash discount on marked plans, earlier plans keep theirs), as the page counts its surgery day */
+   (imp.ip.hlc, owner 2026-12-21: healing gets no cash discount on marked plans, earlier plans keep theirs), as the page counts its surgery day; only
+   for surgery recorded since that count (fileCountsDiscountByPart), an earlier file's invoices stay without it as they were recorded */
 async function getPlanCashDiscountTerms(db, plan) { const o = await getRow(db, plan); if (!o) return null; const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};
   if (isPartialCashOption(d)) return null;
   if (sg.m52d && typeof sg.m52d === 'object' && Number(sg.m52d.amt) > 0) return { pct: Number(sg.m52d.pct) > 0 ? Number(sg.m52d.pct) : 5, cap: Number(sg.m52d.amt), pay: d.pay };
-  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); return pct > 0 ? { pct, cap: null, pay: d.pay, heal: healingMarkOf(d) === '' } : null; }
+  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); return pct > 0 ? { pct, cap: null, pay: d.pay, heal: healingMarkOf(d) === '' && fileCountsDiscountByPart(sg) } : null; }
   return null; }
 const CASH_DISCOUNT_NOTE_PATTERN = / ?· ?تخفیف نقدی [\d.]+٪: \d+|^تخفیف نقدی [\d.]+٪: \d+ ?·? ?/g;
 /* the cash discount amount an invoice row holds (its cd), 0 = none */
@@ -24,6 +25,15 @@ const getInvoiceCashDiscount = v => { if (!v || !v.cd) return 0; const c = typeo
 const SURGICAL_GUIDE_SERVICE = 'سرجیکال گاید', GLOBAL_DISCOUNT_LABEL = 'تخفیف کلی مشاور';
 const parseDiscountOrGuideAmount = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
 const readGlobalDiscount = d => { const p = (d && d.pay) || {}; const amt = parseDiscountOrGuideAmount(p.gdAmt); if (!amt) return null; return { amt, w: ['c', 'd', 't'].includes(p.gdw) ? p.gdw : 'c', why: trimToLength(String(p.gdwhy || '').trim(), 200) }; };
+/* the discount by plan part on the automatic invoices, and what follows that count (the cash discount's base, the healing of a plan agreed before the
+   healing mark, a discount the plan no longer has), is for surgery recorded since: each such session carries its own stored mark (ses.gdp = 1: the page
+   counted its amount that way; storeSurgerySession keeps it only when every earlier session has it, a correction keeps the stored value). A file with an
+   earlier session, or with none on the site, keeps the earlier count on all its invoices, also when one of them is built again, so what was recorded
+   for it stays (owner: no recount of the past). The paper course of a paper file (ses.arc) counts for neither */
+const countsDiscountByPart = ses => !!ses && Number(ses.gdp) === 1;
+const fileCountsDiscountByPart = sg => { const S = (sg && Array.isArray(sg.sessions) ? sg.sessions : []).filter(s => s && !s.arc); return S.length > 0 && S.every(countsDiscountByPart); };
+/* the mark of a session about to be recorded after the sessions `earlier` */
+function keepDiscountByPartMark(ses, earlier) { if (countsDiscountByPart(ses) && (earlier || []).every(s => !s || s.arc || countsDiscountByPart(s))) ses.gdp = 1; else delete ses.gdp; return ses; }
 /* the two shares of that discount as the plan stores them (pay.gdS of the surgery part, pay.gdP of the prosthesis part); null = not stored: one pool */
 const readGlobalDiscountShares = (d, amt) => { const p = (d && d.pay) || {}, has = v => v !== undefined && v !== null && String(v).trim() !== ''; if (!has(p.gdS) || !has(p.gdP)) return null;
   const S = Math.min(amt, parseDiscountOrGuideAmount(p.gdS)); return { S, P: Math.min(amt - S, parseDiscountOrGuideAmount(p.gdP)) }; };
