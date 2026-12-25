@@ -82,7 +82,7 @@ async function finishPaperFileAnswer(out, req, env) {
     const a = req.action, db = env.DB;
     /* fa1 E: the recorded doctor share of a line is for the manager and the accountant only */
     if ((a === 'get' || a === 'pdfFull') && req._role !== 'manager' && req._role !== 'accountant' && out.data && out.data.arc && Array.isArray(out.data.arc.lines)) out.data.arc.lines.forEach(l => { if (l) delete l.sh; });
-    if ((a === 'get' || a === 'pdfFull') && ['doctor', 'surgery', 'lab', 'inventory'].includes(req._role) && out.data && out.data.arc && out.data.arc.v6) { const A = out.data.arc; (A.lines || []).forEach(l => { delete l.price; delete l.amt; }); ['cost', 'net', 'dc', 'dd', 'disc', 'imp', 'vt', 'rem', 'settled', 'sd', 'sb', 'sx'].forEach(k => delete A[k]); return out; }
+    if ((a === 'get' || a === 'pdfFull') && ['doctor', 'surgery', 'lab', 'inventory'].includes(req._role) && out.data && out.data.arc && out.data.arc.v6) { const A = out.data.arc; (A.lines || []).forEach(l => { delete l.price; delete l.amt; }); ['cost', 'net', 'dc', 'dd', 'disc', 'imp', 'vt', 'rem', 'settled', 'sd', 'sb', 'sx', 'sc'].forEach(k => delete A[k]); return out; }
     /* the paper form of the money roles: what a statement ticked or changed now would count (the form then shows the balance the file will have) */
     if ((a === 'get' || a === 'queueOpen') && out.id && out.bal && out.data && out.data.arc && out.data.arc.v6) out.arcNow = await readStatementMadeNow(db, out.id);
     if (!['payAdd', 'paySet', 'refundPay', 'settleDone', 'fx4Refund', 'fx4RefundCancel'].includes(a)) return out;

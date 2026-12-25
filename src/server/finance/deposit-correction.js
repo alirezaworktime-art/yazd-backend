@@ -57,7 +57,7 @@ async function correctDeposit(db, req, role) {
   const undo = async () => { for (const v of voided) await db.prepare('UPDATE pays SET st=?, note=?, upd=? WHERE id=?').bind(v.st, v.note, nowIso(), v.id).run(); if (voided.length) { FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run(); } };
   for (const r of rows.slice().reverse()) {
     if (need <= 0) break;
-    const x = await setLinkedPaymentStatus(db, { pid: r.id, st: 'del', note: 'اصلاح بیعانه: ' + old + ' → ' + amt }, role);
+    const x = await setLinkedPaymentStatus(db, { pid: r.id, st: 'del', note: 'اصلاح بیعانه: ' + old + ' → ' + amt, owedAck: 1 }, role);
     if (!x || !x.ok) { await undo(); return { ok: false, error: x && x.rfAck ? 'این بیعانه پشتوانه‌ی استرداد ثبت‌شده‌ی بیمار است؛ اول استرداد را بررسی کنید.' : (x && x.error) || 'اصلاح بیعانه ممکن نشد.' }; }
     voided.push(r); need -= Number(r.amount) || 0;
   }
