@@ -1,11 +1,11 @@
 /* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* the billing rules a session was recorded with, set by the server only and kept by every correction, so a recorded invoice never changes its rule by itself:
    ci — the clinic-income shape (usesClinicIncomeRules); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25);
-   pl — every plan row the session did is billed at the plan tariff (billsEveryPlanRow).
+   pl — every plan row the session did is billed at the plan tariff (billsEveryPlanRow); with it the server writes ses.rowTariffs, what each unit was charged at (buildRowTariffs).
    SESSION_RULES also has ucf (coverBaseUnits), which comes with the session from the page that priced it: a session waiting on a device with an older page keeps the old count */
 const NEW_SESSION_RULES = { ci: 1, fxp: 1, pl: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf');
 const sameSessionRules = (a, b) => SESSION_RULES.every(k => a[k] === b[k]);
-function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } return x; }
+function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } if (!billsEveryPlanRow(x)) delete x.rowTariffs; return x; }
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
 /* the recorded session a request corrects (editSameDaySession) */
@@ -31,7 +31,7 @@ async function storeSurgerySession(db, req) {
     const fp = x => { const S = (x && x.s && typeof x.s === 'object') ? x.s : {}, w = Object.keys(S).sort().map(id => { const y = S[id] || {}; const u = on(y.sel).concat(on(y.isel)).sort(); const jc = y.jc && typeof y.jc === 'object' ? Object.values(y.jc).filter(Boolean).join('') : ''; return u.length || jc ? id + ':' + u.join(',') + (jc ? '/' + jc : '') : ''; }).filter(Boolean);
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: DUPLICATE_SESSION_ERROR }; }
-  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ...NEW_SESSION_RULES }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
+  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ...NEW_SESSION_RULES, rowTariffs: req[SERVER_AMOUNTS_MARK] ? ses.rowTariffs : buildRowTariffs(parseJsonOr(o.data, {}) || {}, ses, req[CORRECTED_SESSION_MARK], true) }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
   const cd0 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0; unfitSurgeryDiscount(sg);
   const amt = v => { const n = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = trimToLength(req.brand, 4);
