@@ -47,8 +47,8 @@ async function storeSurgerySession(db, req) {
   { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
   /* a session corrected while this sheet was open (or waited in the offline queue): its new contents are in the file, so its amount is kept too; an older page sends no «seen» */
   /* the cash discount is rounded over the whole surgery amount, so what a correction moved cannot be added to it exactly here: a page that can count again (rc) is
-     told that an earlier session is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
-  { const prev = sg.sessions.slice(0, -1); if (req.rc && surgSeenErr(req.seen, { sessions: prev })) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
+     told that an earlier session, or the plan, is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
+  { const prev = sg.sessions.slice(0, -1); if (req.rc && (surgSeenErr(req.seen, { sessions: prev }) || planChangedSinceRead(req.seen, parseJsonOr(o.data, {})))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
     const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';

@@ -40,7 +40,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const cs = parseJsonOr(cur.plan.surg, null) || {}, as = parseJsonOr(A.plan.surg, null) || {}, bs = parseJsonOr(B.plan.surg, null);
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
-  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; }
+  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; if (req.rc && planChangedSinceRead(req.seen, parseJsonOr(((await getRow(db, id)) || {}).data, {}))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR }; }
   else { const o = await getRow(db, id); if (sentRounded(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
