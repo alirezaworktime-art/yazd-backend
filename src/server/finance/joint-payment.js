@@ -34,12 +34,12 @@ async function getJointFileBalance(db, o) {
 /* the surgery part of a file (as the discharge gate counts it: the consultation's surgery part scaled to the plan total, plus an open surgery-day
    difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
 async function getSurgeryPartOwed(db, o) {
-  const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
-  const pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0;
-  const S = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T;
-  const need = Math.max(0, S + (Number(b.diff) || 0) - (Number(b.waived) || 0) - (Number(b.hlBack) || 0));
+  const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), d = parseJsonOr(o.data, {}) || {};
+  const need = calculatePartCosts(o, b).S;
   const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0);
-  return { need, got, owed: Math.max(0, need - got) };
+  /* 70% or more agreed in cash: the prosthesis money does not stand for the rest of the surgery part (owedNowAndLater) */
+  const agreed = getSurgeryCashAgreed(d, calculatePartCosts(o, b).S0, Math.max(0, Number(o.total) || 0), b) !== null;
+  return { need, got, owed: Math.max(0, need - got, agreed ? Math.min(b.rest, surgeryPartOwedByPart(o, b)) : 0) };
 }
 /* the second file of a joint payment or of a credit transfer: confirmed plans by name, file number, national id or mobile (no more than 20) */
 async function findSecondFile(db, req) {

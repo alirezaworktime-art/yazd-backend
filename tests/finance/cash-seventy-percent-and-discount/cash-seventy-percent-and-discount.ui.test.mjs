@@ -48,10 +48,10 @@ try {
   }
   const ps = await login('surgery'); await ps.evaluate(id => openFile(id), c); await W(3500);
   s = await ps.evaluate(() => ({ ow: !!document.querySelector('.td2ow'), head: !!document.querySelector('#pfBody .pf-head') })); ok(s.head && !s.ow, '#9 the surgery login sees no balance in the file', s); await ps.context().close();
-  /* #8 the invoice form: the «تخفیف نقدی» row */
+  /* #8 the invoice form names the cash discount as a part of the clinic discount (not a row that is taken off again); the print has its row */
   const pa = await login('accountant');
-  s = await pa.evaluate(async () => { const iv = { id: '', day: getTehranDayIso(), plan: '', pname: 'نمونه', discC: 2000000, discD: 0, cd: '{"a":2000000,"b":34000000,"p":5}', parts: 0, lines: [] }; await openInvoiceForm(iv); await new Promise(r => setTimeout(r, 800)); const r = document.querySelector('#fiB tr.td2cd'); return { row: r ? r.textContent.replace(/\s+/g, ' ') : '', print: buildInvoicePrintHtml(Object.assign({}, iv, { total: 34000000, net: 32000000, lines: [] })).includes('تخفیف نقدی ۵٪') } });
-  ok(/تخفیف نقدی ۵٪/.test(s.row) && /\(۲٬۰۰۰٬۰۰۰\)/.test(s.row) && s.print, '#8 the invoice shows a negative «تخفیف نقدی ۵٪» row (form and print)', s);
+  s = await pa.evaluate(async () => { const iv = { id: '', day: getTehranDayIso(), plan: '', pname: 'نمونه', discC: 2000000, discD: 0, cd: '{"a":2000000,"b":34000000,"p":5}', parts: 0, lines: [] }; await openInvoiceForm(iv); await new Promise(r => setTimeout(r, 800)); const r = document.querySelector('#fiB .cdpart'); return { row: r ? r.textContent.replace(/\s+/g, ' ') : '', print: buildInvoicePrintHtml(Object.assign({}, iv, { total: 34000000, net: 32000000, lines: [] })).includes('تخفیف نقدی ۵٪') } });
+  ok(/۲٬۰۰۰٬۰۰۰ تومان آن تخفیف پرداخت نقدی ۵٪/.test(s.row) && !/\(۲٬۰۰۰٬۰۰۰\)/.test(s.row) && s.print, '#8 the invoice form shows the cash discount inside the clinic discount, the print as its row', s);
   await shot(pa, '#fiB .fsum', 'td2-invoice-desk'); await pa.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

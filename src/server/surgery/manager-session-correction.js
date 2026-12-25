@@ -42,7 +42,7 @@ async function correctPastSession(db, req, role) {
      difference only (what is in it besides the sessions — the work of a paper file, a reception price change — stays) */
   { const was = req.was == null || req.was === '' ? NaN : Math.round(Number(toEnglishDigits(String(req.was)))); if (role === 'surgery' && Number.isFinite(was) && was >= 0 && sg.actual != null && Number.isFinite(Number(sg.actual))) actual = Math.max(0, Number(sg.actual) + actual - was); }
   const by = trimToLength(req.by, 60) || WHO, now = nowIso(), ops = [];
-  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp, ci: old.ci }); if (neu.ci === undefined) delete neu.ci; /* td4: the session keeps its recorded shape (ses.ci) */
+  const neu = Object.assign({}, ses, { n, at: old.at, jalali: old.jalali, savedAt: old.savedAt, fu: old.fu, unc: old.unc, tmp: old.tmp }); keepSessionRules(neu, old);
   if (old.sid) neu.sid = old.sid; else delete neu.sid;
   if (Number(old.ucv)) neu.ucv = 1; else delete neu.ucv; /* td4 #11: the uncovery rule stays the stored session's own */
   neu.st = cleanUnitAssistants(neu.st); if (!Object.keys(neu.st).length) delete neu.st; cleanSessionGbr(neu);
@@ -70,6 +70,7 @@ async function correctPastSession(db, req, role) {
   try { if (settle === 'pending') { const x = await netOpenRefunds(db, o.id, by, MG ? 'manager' : role); if (x && x.used) { out.settle = x.settle; out.fx7net = x.used; } } } catch (e) { console.error('m43b net', e && e.message); }
   try { out.warn = await warnOtherServicesInManualInvoices(db, o.id, old, neu, by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
   try { if (shut) { const w = await postBooksAfterCorrection(db, o.id, shut, n, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); } else await rebuildAutoInvoice(db, o.id, day, by, false, null, false, { oth: getSurgerySessionKey(old) }); } catch (e) { console.error('m43b xl', e && e.message); }
+  try { const w = await dropLostUncoveryShares(db, o.id, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); } catch (e) { console.error('uncovery shares of a corrected session', e && e.message); }
   if (sg.m52d || await hasPostedDiscount(db, o.id)) { const w = await cashDiscountInvoices(db, o.id, by, role); if (w) out.warn = [out.warn, w].filter(Boolean).join(' '); }
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   out.warn = [out.warn, forgivenCutText(fgCut, role)].filter(Boolean).join(' '); if (!out.warn) delete out.warn; req.note = 'اصلاح جلسه‌ی ' + n + ' توسط ' + WHO;

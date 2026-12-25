@@ -18,7 +18,7 @@ async function recordChosenPlan(db, req, role) {
      plan 2+ reception's page sends the amounts of every plan (req.q7t), computed from the stored plans by the consultant's calculation (calcProposedPlanTotals) under
      the consultant's terms; taken only for such a row, only when plan 1 gives back the stored total, then the path of data.q7t below */
   let q7o = 0;
-  if (n >= 2 && !Array.isArray(d.q7t) && req.q7t != null) { const q = cleanPlanAmountSheet(req.q7t, d); if (!q || (healingByCount({ s: all[n - 1] }) && !req.healUnits) /* an older page: without the healing by units */ || (isExactPlan(d.pay) && !req.exact) /* an older page: rounded */ || !matchesStoredPlanTotal(d, q, n, old, hasB, cashOn, await getHealingTariff(db, null))) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR }; d.q7t = q; q7o = 1; }
+  if (n >= 2 && !Array.isArray(d.q7t) && req.q7t != null) { const q = cleanPlanAmountSheet(req.q7t, d); if (!q || (healingByCount({ s: all[n - 1] }) && !req.healUnits) /* an older page: without the healing by units */ || !pageCountsExact(d.pay, req) /* an older page: rounded */ || !matchesStoredPlanTotal(d, q, n, old, hasB, cashOn, await getHealingTariff(db, null))) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR }; d.q7t = q; q7o = 1; }
   const sh = hasB ? getStoredPlanAmount(d, n - 1, d.brand) : 0;
   const ev = await loadTotalHistoryIfNeeded(db, o.id, d);
   if (n >= 2 && !(hasB ? sh : (Array.isArray(d.q7t) && d.q7t[n - 1]))) return { ok: false, error: PLAN_AMOUNT_MISSING_ERROR };

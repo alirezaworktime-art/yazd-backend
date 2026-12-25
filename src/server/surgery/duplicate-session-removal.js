@@ -16,7 +16,7 @@ function generalDiscountLimit(d, T) { const p = d.pay || {}, v = Number(toEnglis
   return Math.max(g ? g.amt : 0, keep > 0 ? Math.ceil(T / keep * Math.min(100, v) / 100) : 0); }
 /* {n, cash, recount, long}: each of the n changes moved the general discount by at most all of it, and the cash discount by its rounding (four amounts, half a million each;
    half a toman in a file counted to the toman); a recount is known; the typed prices of a «لانگ» All on X are carried by one session only */
-const removalLimit = (d, T, x) => x.n * (generalDiscountLimit(d, T) + (x.cash && !isExactPlan(d.pay) ? 2e6 : 2)) + x.recount + x.long;
+const removalLimit = (d, T, x) => x.n * (generalDiscountLimit(d, T) + (x.cash && !isExactCashDiscount(d.pay) ? 2e6 : 2)) + x.recount + x.long;
 function longAllOnXPrice(d, sg) { const has = S => { const i = ((S || {}).aox || {}).isel; return Array.isArray(i) ? i.includes('t:long') : !!(i && i['t:long']); }; if (!has(d.s) && !((sg.sessions || []).some(x => has(x && x.s)))) return 0;
   const p = (((d.s || {}).aox) || {}).ip || {}; return parseWholeNumber(p.lt) + parseWholeNumber(p.lq); }
 /* cs: the surgery record now, planned: the plan totals the two amounts were recorded with, own: { actual, prs } by the moves, n, recount: as removalLimit → { actual, prs } or { error } */
@@ -35,6 +35,7 @@ async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, 
   let warn = '', oth = '';
   try { oth = await warnOtherServicesInManualInvoices(db, id, oldSes, null, by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
   try { if (shut) warn = await postBooksAfterCorrection(db, id, shut, n, by, role); else await rebuildAutoInvoice(db, id, tehranDay(oldSes.at), by); } catch (e) { console.error('td1 xl', e && e.message); }
+  try { warn = [warn, await dropLostUncoveryShares(db, id, by, role)].filter(Boolean).join(' '); } catch (e) { console.error('uncovery shares of a removed session', e && e.message); }
   if (cdFit || await hasPostedDiscount(db, id)) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
   warn = [oth, warn, forgivenCutText(unforgiven, role)].filter(Boolean).join(' ');
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }

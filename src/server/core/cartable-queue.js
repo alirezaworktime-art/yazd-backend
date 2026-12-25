@@ -5,6 +5,7 @@ const hashQueueText = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i
    The version carries the Tehran day: the lists are the day's, so the first poll after midnight is never «same». */
 async function getCartableQueue(db, ver, role) {
   try { await processMissedSameDaySurgeries(db); } catch (e) { console.error('fx7a tick', e && e.message); }
+  await makeEarlierCashDiscountsExact(db); /* only after a failure at the start */
   try { await addMissingReconfirmTasks(db); } catch (e) { console.error('a2 reconf', e && e.message); }
   const td = tehranDay(), v = ((await kvGet(db, 'qver')) || '0') + '.' + td, sv = (await kvGet(db, 'sver')) || '0';
   if (ver && String(ver) === v) return { ok: true, same: true, ver: v, sv };
@@ -23,6 +24,8 @@ async function getCartableQueue(db, ver, role) {
   if (r && r.ok !== false && !r.same && (role === 'staff' || role === 'surgery')) { try { const L = await listPatientsWithoutLabOrder(db); if (role === 'surgery') r.labNeed = L.map(x => { const y = Object.assign({}, x); delete y.phone; return y; }); else r.f6no = L; } catch (e) { console.error('fix6a noOrd', e && e.message); } }
   /* fix6b A4: every plan the client opens carries its version */
   try { if (r && Array.isArray(r.items)) r.items.forEach(it => { const d = it.data; if (d && typeof d === 'object') d._v = String(d.updatedAt || ''); }); } catch (e) { }
+  /* earlier plans whose amount before the cash discount this page has to work out (answerPlansBeforeDiscount) */
+  if (role === 'staff' || role === 'consultant') { const L = await listPlansAskedBeforeDiscount(db); if (L.length) r = Object.assign({}, r, { discAsk: L }); else if (r && r.discAsk) { r = Object.assign({}, r); delete r.discAsk; } }
   try { /* fix7a R8: the consultant's note when the plan came back to the plan doctor */
     if (r && Array.isArray(r.items) && ['doctor', 'staff', 'manager'].includes(role)) { const ids = r.items.filter(x => x.queue === 'waiting' || x.queue === 'reviewing').map(x => x.id);
       if (ids.length) { const b = await db.prepare(`SELECT id, json_extract(data,'$.fx7back.note') n, json_extract(data,'$.fx7back.by') w FROM plans WHERE id IN (${ids.map(() => '?').join(',')}) AND json_valid(data) AND json_extract(data,'$.fx7back.at')=queuedAt`).bind(...ids).all();
@@ -75,6 +78,7 @@ async function readCartableQueue(db, v, sv, role, td) {
     if (role === 'surgery') it.data = d;
     if (role === 'staff' && (o.queue === 'surgdone' || o.queue === 'surgpart')) { const g = parseJsonOr(o.surg, {}) || {}; it.sg = { lastDay: g.lastDay || '', dis: g.dis || null, rxAt: '' }; }
     else if (role !== 'staff' && role !== 'manager' && o.queue !== 'done') it.data = d;
+    if (role === 'consultant' && it.data && cashDiscountTurnsExact(o.status, d, parseJsonOr(o.surg, null), Number(o.total) || 0)) d._discountTurnsExact = 1; /* the open form counts its cash discount to the toman (markPlanExactAmounts) */
     if (role === 'manager') { it.phone = ''; it.nid = ''; }
     if (it.data && (role === 'surgery' || role === 'doctor')) it.data = hideMoney(it.data, role);
     if ((role === 'surgery' && !it.wait) || o.settle === 'pending') it.surg = parseJsonOr(o.surg, null);
@@ -121,8 +125,12 @@ async function readCartableQueue(db, v, sv, role, td) {
     const sa = (extra.appts || []).filter(a => a.plan && SURGERY_APPOINTMENT_KINDS.includes(a.kind) && a.st === 'set'); const sids = [...new Set(sa.map(a => a.plan))];
     if (sids.length) { const q = sids.map(() => '?').join(','); const [sg, pc] = await db.batch([db.prepare(`SELECT id, sign FROM plans WHERE id IN (${q})`).bind(...sids), db.prepare(`SELECT plan, COUNT(*) n FROM pays WHERE plan IN (${q}) AND st<>'del' GROUP BY plan`).bind(...sids)]);
       const S = {}; sg.results.forEach(x => S[x.id] = !!x.sign); const P = {}; pc.results.forEach(x => P[x.plan] = x.n); sa.forEach(a => { if (!S[a.plan]) a.nosign = 1; if (!P[a.plan]) a.nopay = 1; }); }
-    const s = await db.prepare(`SELECT id, name, data, surg FROM plans WHERE settle='pending'`).all();
-    extra.settle = s.results.map(o => { const sg = parseJsonOr(o.surg, {}) || {}; return { id: o.id, name: o.name, phone: (parseJsonOr(o.data, {}).h || {}).phone || '', diff: (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0), at: sg.finishedAt || '' }; });
+    const s = await db.prepare(`SELECT id, name, total, data, surg FROM plans WHERE settle='pending'`).all();
+    const M = await loadPlansWithMoney(db, s.results.map(o => o.id)); extra.settle = [];
+    for (const o of s.results) { const sg = parseJsonOr(o.surg, {}) || {}, x = { id: o.id, name: o.name, phone: (parseJsonOr(o.data, {}).h || {}).phone || '', ...splitOpenSurgeryDifference(o, (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0)), at: sg.finishedAt || '' };
+      /* a part of it (or all) was paid already: due = what is still to be received */
+      if (x.diff > 0 && !x.allPros && M[o.id]) { const b = await loadPatientBalance(db, M[o.id]), due = b.rfOpen > 0 ? x.diff : surgeryDifferenceToCollect(o, b); if (due < x.diff) x.due = due; }
+      extra.settle.push(x); }
   }
   const key = role === 'consultant' ? (x => x.consultAt || x.queuedAt) : role === 'surgery' ? (x => x.surgAt || x.queuedAt) : (x => x.queuedAt);
   items.sort((a, b) => key(a) < key(b) ? -1 : 1);

@@ -137,14 +137,17 @@ async function healingMarkGuard(db, req) { const rec = req && req.record; if (!r
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
 
 /* the balance: returned healings are not owed */
+/* when the surgery cost of the file last changed: its end, a recount at the settlement, a netting, a correction of a session, a re-implant price */
+function surgeryCostChangedAt(sg) {
+  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push((s.edited || {}).at, ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
+  return T.map(t => String(t || '')).sort().pop(); }
 /* an open surgery cost difference falls by the healings returned since it was last settled, each return once (hlLog.off); also asked before a settlement
    or a netting, for returns recorded before this rule. When the cost changed after such an earlier return (last), the difference open now may be other
    work: a return whose money went back, or one after a settlement, is not taken off it. Returns the difference still open */
 async function healingOffDiff(db, id, sg) { let open = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0);
   const L = (Array.isArray(sg.hlLog) ? sg.hlLog : []).filter(x => x && x.off === undefined); if (!L.length) return open;
   const back = new Set((await db.prepare("SELECT at FROM refunds WHERE plan=? AND id LIKE 'rfhl-%'").bind(id).all()).results.map(r => r.at));
-  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push((s.edited || {}).at, ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
-  const last = T.map(t => String(t || '')).sort().pop();
+  const last = surgeryCostChangedAt(sg);
   for (const x of L) { const at = String(x.at || ''); x.off = open > 0 && at > String(sg.settledAt || '') && !(last > at && (sg.settledAt || back.has(x.at))) ? Math.min(open, Math.max(0, Number(x.a) || 0)) : 0;
     if (x.off) { sg.settledDiff = (Number(sg.settledDiff) || 0) + x.off; open -= x.off; } }
   return open; }

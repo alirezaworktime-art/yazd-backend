@@ -54,7 +54,7 @@ async function saveInvoice(db, req, role) {
         const base = file ? sb : Math.max(0, sb - Math.min(sb, Math.max(0, Number(x.gdT) || 0))), cap = file ? Math.max(0, P.cap - Math.max(0, await readPostedDiscount(db, String(x.plan)))) : 0;
         if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
-          let cum = roundPlanAmount(P.pay, (ob + base) * P.pct / 100); if (file) cum = Math.min(cum, cap);
+          let cum = roundCashDiscount(P.pay, (ob + base) * P.pct / 100); if (file) cum = Math.min(cum, cap);
           const room = Math.max(0, c.total - parseNonNegativeAmount(x.discC) - parseNonNegativeAmount(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
           x.cd = Object.assign({ a, b: base, p: P.pct }, file ? { f: 1 } : {}); if (a > 0) { x.discC = parseNonNegativeAmount(x.discC) + a; x.note = (x.note ? x.note + ' · ' : '') + 'تخفیف نقدی ' + P.pct + '٪: ' + a; } } } } } } } catch (e) { console.error('td2 cd finInvSave', e && e.message); }
   /* M5 / M7 */
