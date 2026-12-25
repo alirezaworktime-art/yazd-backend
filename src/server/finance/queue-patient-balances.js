@@ -63,7 +63,7 @@ async function addReceptionBalances(db, r, role) {
   if (role === 'staff' && r && r.ok && Array.isArray(r.items)) { try {
     const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
     r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
-    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(',');
+    const ids = [...S].sort(), key = String(r.ver || '') + '|' + tehranDay() + '|' + ids.join(',');
     if (RECEPTION_BADGE_CACHE.v !== key) RECEPTION_BADGE_CACHE = { v: key, m: await loadBalanceBadges(db, ids) };
     r.rcmBal = RECEPTION_BADGE_CACHE.m;
     /* a grouped cheque shows once in the cheque lists */
@@ -75,7 +75,7 @@ async function addBalanceBadges(db, r, role) {
   if (['consultant', 'manager', 'accountant'].includes(role) && r && r.ok && Array.isArray(r.items)) { try {
     const S = new Set(); const add = x => { if (x && typeof x === 'object') { const id = x.plan || x.id; if (id && typeof id === 'string') S.add(id); } };
     r.items.forEach(add); for (const k of Object.keys(r)) if (k !== 'items' && Array.isArray(r[k])) r[k].forEach(add);
-    const ids = [...S].sort(), key = String(r.ver || '') + '|' + ids.join(','), C = ROLE_BADGE_CACHE[role] || {};
+    const ids = [...S].sort(), key = String(r.ver || '') + '|' + tehranDay() + '|' + ids.join(','), C = ROLE_BADGE_CACHE[role] || {};
     if (C.v !== key) ROLE_BADGE_CACHE[role] = { v: key, m: await loadBalanceBadges(db, ids) };
     r.rcmBal = ROLE_BADGE_CACHE[role].m;
   } catch (e) { console.error('td2 badges', e && e.message); } }

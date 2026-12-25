@@ -11,7 +11,8 @@ const RCM_MIN = 100000;
 /* (4) the badge on reception cards: owed now (discharge gate after surgery; the whole rest after the prosthesis is done) or credit */
 /* td2 #7 / #9 (owner, 2026-12-17): one «owed now» for every place (badges on the cards of reception, the consultant, the accountant and the manager, the
    patient file header): credit c, or debt d = after surgery the whole surgery part (option 3 too: its agreed % only lets the patient go to surgery /
-   be discharged, the rest is still owed) plus an open surgery cost difference, after the prosthesis is done the whole rest; before surgery the surgery part is shown as due before the surgery */
+   be discharged, the rest is still owed) plus an open surgery cost difference, after the prosthesis is done the whole rest; before surgery the surgery part (option 3 and 70% cash or more: that part of it) is owed from the day of the surgery on, and until then it is
+   shown as due before the surgery */
 /* td3 #12 / #14 (owner, 2026-12-20): the same answer, split by what each amount is for (d = owed now, why = its parts; later = owed later, each with
    when it is due — never shown as plain debt): after a surgery session the cost of the session(s) done is owed now and the rest of the surgery part
    waits «برای جلسه‌ی بعد»; option 3 («۷۰٪ نقد») owes its % of the surgery part, the remaining % waits until the uncovering / impression day; the
@@ -30,6 +31,9 @@ const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت ن�
 /* the appointments whose day has come and which decide what is due (o._visits: read already with many others) */
 const DUE_VISITS_SQL = "SELECT plan, kind, st FROM appts WHERE plan IN (?) AND kind IN ('surg','tooth','soft','uncover','impr') AND st IN ('set','done') AND day<=?";
 async function loadDueVisits(db, o) { return o._visits || (await db.prepare(DUE_VISITS_SQL).bind(o.id, tehranDay()).all()).results; }
+/* nine1 (owner, 2026-12-24): what is due before the surgery is today's debt from the day of the surgery on: referred to the surgeon, or a surgery appointment (the one of a plan
+   confirmed with «جراحی امروز» too) for today or an earlier day that is still open */
+async function surgeryDayReached(db, o) { return o.queue === 'surgery' || (await loadDueVisits(db, o)).some(x => x.st === 'set' && ['surg', 'tooth', 'soft'].includes(x.kind)); }
 /* the rest of the surgery part (after the agreed cash) is due once the patient comes for the uncovering or the impression (an appointment today or
    done, sent to the prosthesis doctor, an uncovering recorded, or the prosthesis started) */
 async function surgeryRestDueNow(db, o) {
@@ -49,7 +53,7 @@ async function owedNowAndLater(db, o, b) {
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL;
   const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   const done = surgeryDoneCost(o, E);
-  if (!b.treated) { add(cap, 'pre', 0); if (o3) add(S - cap, 'o3', 0, O3); }
+  if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
     if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(cap - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3); }
     else { add(done, 'ses', 1); add(Ss - done, 'next', 0); } }
@@ -59,7 +63,7 @@ async function owedNowAndLater(db, o, b) {
   /* payments fill the amounts in their order (what is owed now first) */
   let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
   let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
-  if (dn > 0 && dn <= 1e6 && b.treated && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
+  if (dn > 0 && dn <= 1e6 && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
   const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
   return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
