@@ -58,7 +58,7 @@ async function setLinkedPaymentStatus(db, req, role) {
     if (r2 && r2.ok === false) { /* undo: the first share and any share already moved go back to where they were */
       for (const y of [row].concat(back)) { if (y.st === 'del') continue; try { await setOnePaymentStatus(db, { pid: y.id, st: y.st, note: 'برگشت خودکار: سهم دیگر چک مشترک تغییر نکرد', by: req.by }, role); } catch (e) { console.error('rcm1 undo', e && e.message); } }
       const now = await db.prepare('SELECT st FROM pays WHERE id=?').bind(row.id).first();
-      return { ok: false, error: 'سهم پرونده‌ی دیگر این چک مشترک تغییر نکرد (' + (r2.error || 'خطا') + ')' + (now && now.st === row.st ? '؛ هیچ چیز تغییر نکرد.' : '؛ با حسابدار هماهنگ کنید.') };
+      return { ok: false, error: 'سهم پرونده‌ی دیگر این چک مشترک تغییر نکرد (' + String(r2.error || 'خطا').replace(/^FX7RF\|\d+\|/, '') + ')' + (now && now.st === row.st ? '؛ هیچ چیز تغییر نکرد.' : '؛ با حسابدار هماهنگ کنید.') };
     }
     back.push(x);
   }

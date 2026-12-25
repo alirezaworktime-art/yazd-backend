@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 116.7 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 114.3 KB |
-| `finance/` | 66 | 619.2 KB |
+| `finance/` | 66 | 619.8 KB |
 | `history/` | 5 | 43.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 231.3 KB |
@@ -96,7 +96,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 20 | `payment-entry.js` | 14.4 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 54 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
 | 55 | `suggested-invoice-lines.js` | 24.0 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
-| 89 | `patient-refunds.js` | 11.0 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
+| 89 | `patient-refunds.js` | 10.9 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 100 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
 | 101 | `cash-box.js` | 18.2 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
 | 102 | `accountant-summary-report.js` | 2.7 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
@@ -146,7 +146,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 204 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 207 | `joint-payment.js` | 15.9 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 208 | `debt-now-and-later.js` | 8.8 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
-| 209 | `joint-payment-split.js` | 10.3 KB | the split of a joint payment asked again when the first file's surgery part changed |
+| 209 | `joint-payment-split.js` | 11.0 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 210 | `payment-edit.js` | 9.8 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 211 | `credit-transfer.js` | 7.2 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 214 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |

@@ -59,17 +59,20 @@ async function resplitJointPayment(db, req, role) {
   return { ok: true, moved: 0 };
 }
 
-/* a re-split took a part out of a file's share of a joint payment that was not a cheque (the parts of a cheque follow their cheque,
-   moveLinkedTransfersWithCheque). When that share (row) goes and the file's received money would drop `short` toman below zero, the money of those parts is
-   no longer there: the newest parts of the same joint payment go back, whole, until the file is not below zero. A part goes back only while the file that
-   got it still holds it (its refunds and its own transfers stay covered); held = the name of a file that does not.
+/* a re-split takes a part out of what a file still holds of a joint payment (calculateGiveableJointShare). A part cut from a cheque share follows that
+   cheque (moveLinkedTransfersWithCheque). A part cut from the shares that are not cheques relies on those shares: when one of them (row) is voided, the
+   newest such parts the file gave go back, whole, until the shares that stay (with the parts the file got the same way) cover the parts that stay.
+   A cheque share never takes them back: they were not cut from it, and the money they were cut from is still received. A part goes back only while the
+   file that got it still holds it (its refunds and its own transfers stay covered); held = the name of a file that does not.
    → { rows: the giving file's rows, amt: their sum, held } */
-async function listResplitPartsToReturn(db, row, short) {
-  const jid = (/^jt-(.+)-\d+[ab]$/.exec(String(row.id || '')) || [])[1] || '';
-  const T = jid ? (await db.prepare("SELECT * FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND amount<0 AND COALESCE(fol,'')='' AND grp LIKE ? ORDER BY at DESC, id DESC").bind(row.plan, 'js-' + jid + '-%').all()).results || [] : [];
+async function listResplitPartsToReturn(db, row) {
+  const none = { rows: [], amt: 0, held: '' }, jid = row.kind === 'chq' ? '' : (/^jt-(.+)-\d+[ab]$/.exec(String(row.id || '')) || [])[1] || ''; if (!jid) return none;
+  const S = ((await db.prepare("SELECT id, amount FROM pays WHERE plan=? AND st='ok' AND kind NOT IN ('chq','tr') AND id<>? AND id LIKE ?").bind(row.plan, row.id, 'jt-' + jid + '-%').all()).results || []).filter(x => (/^jt-(.+)-\d+[ab]$/.exec(String(x.id)) || [])[1] === jid);
+  const T = ((await db.prepare("SELECT * FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND COALESCE(fol,'')='' AND grp LIKE ? ORDER BY at DESC, id DESC").bind(row.plan, 'js-' + jid + '-%').all()).results || []).filter(t => (/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] === jid);
+  const short = -S.concat(T).reduce((s, x) => s + (Number(x.amount) || 0), 0); if (!(short > 0)) return none;
   const rows = [], took = {}; let amt = 0, held = '';
-  for (const t of T) { if (amt >= short) break; if ((/^js-(.+)-\d+$/.exec(String(t.grp || '')) || [])[1] !== jid) continue;
-    const q = -Number(t.amount) || 0, b = /-a$/.test(String(t.id)) ? await db.prepare("SELECT plan, name, amount, st FROM pays WHERE id=? AND kind='tr'").bind(String(t.id).replace(/-a$/, '-b')).first() : null;
+  for (const t of T) { if (amt >= short) break; const q = -Number(t.amount) || 0; if (!(q > 0)) continue;
+    const b = /-a$/.test(String(t.id)) ? await db.prepare("SELECT plan, name, amount, st FROM pays WHERE id=? AND kind='tr'").bind(String(t.id).replace(/-a$/, '-b')).first() : null;
     if (!b || b.st !== 'ok' || Number(b.amount) !== q) continue;
     if ((await refundCover(db, b.plan, (took[b.plan] || 0) + q)).short) { held = held || b.name || 'پرونده‌ی دیگر'; continue; }
     took[b.plan] = (took[b.plan] || 0) + q; rows.push(t); amt += q; }
