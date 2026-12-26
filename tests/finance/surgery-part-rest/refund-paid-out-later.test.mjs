@@ -12,6 +12,8 @@ await run(async () => {
   { const f = await one(25.5); await correct(f, 27.5, 10.5); await paidOut(f.id); await session(f, 53, 21); await is(f.id, 15, 10.5, [15, 10.5, 15], '2,000,000 netted, the rest paid out, then the second implant with its crown'); await pay(f.id, 15); await is(f.id, 0, 10.5, null, '  paid'); }
   /* netted twice */
   { const f = await one(25.5); await correct(f, 27.5, 10.5); await correct(f, 40.5, 10.5); ok(open(f.id) === '10.5', 'netted twice: 10,500,000 is left', open(f.id)); await paidOut(f.id); await correct(f, 51, 21); await is(f.id, 0, 10.5, [0, 10.5, 0], '  paid out and the crown comes'); }
+  /* paid out before the costs were kept with it: the file as it was on the day of the payment */
+  for (const [t, more] of [['corrected', f => correct(f, 40.5, 10.5)], ['with a second session', f => session(f, 40.5, 10.5)]]) { const f = await one(25.5); await more(f); await paidOut(f.id); if (h.sql(`select count(*) n from pragma_table_info('refunds') where name='pc'`)[0].n) h.sql(`update refunds set pc=null where plan='${f.id}'`); await correct(f, 51, 21); await is(f.id, 0, 10.5, [0, 10.5, 0], 'an earlier refund, netted in part (' + t + ') and paid out, then the crown'); }
   /* two refunds open: the older one is not touched by the netting */
   { const f = await one(10); await refund(f.id, 15.5); await correct(f, 40.5, 10.5); ok(open(f.id).split(',').reduce((s, a) => s + Number(a), 0) === 10.5, 'two open refunds, 15,000,000 netted', open(f.id)); await paidOut(f.id); await correct(f, 51, 21); await is(f.id, 0, 10.5, [0, 10.5, 0], '  paid out and the crown comes'); }
   /* nothing is netted: his other credit covers the more */

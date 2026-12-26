@@ -5,7 +5,7 @@ const isTreatmentStarted = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '
 /* o._money = [payments, refunds] of a row whose money was read already with many others (loadBalanceBadges) */
 async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
-  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, at, pc FROM refunds WHERE plan=?').bind(o.id)]);
+  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, at, paidAt, pc FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
   return calculatePatientBalance(o, p.results, r.results);
 }
@@ -94,7 +94,7 @@ function prosthesisPaidAsSurgery(o, r, pays) {
    does not change what that money was. A refund is registered first and paid out later: the costs are those of the day it is paid (at), or of the netting that left it open. b = the balance
    (loadPatientBalance) */
 const partCostsForRefund = (o, b, at) => { const C = calculatePartCosts(o, b); return JSON.stringify({ S: C.S + (Number(b.othOpen) || 0), P: C.P, S0: C.S0, ...(at ? { at } : {}) }); };
-/* the same for money given back before pc was kept, as far as the file still tells it, at the time t of the refund: before the surgery the plan's own parts, after it without what the
+/* the same for money given back before pc was kept, as far as the file still tells it, at the time t it was paid out: before the surgery the plan's own parts, after it without what the
    corrections, the forgiven amounts, the cash discount and the returned healings changed since; with a session recorded after the refund the cost is taken as the plan's */
 function partCostsAt(o, r, sg, t, t0) {
   const L = x => (Array.isArray(x) ? x : []).filter(Boolean), sum = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), began = !!t0 && t >= t0 && !sg.arc && sg.finished && !L(sg.sessions).some(s => String(s.savedAt || s.at || '') > t);
@@ -110,7 +110,7 @@ function partCostsAt(o, r, sg, t, t0) {
    what was above the surgery cost of that time (when the surgery costs more afterwards it is owed again) */
 function moneyHeldAfterGivingBack(o, r, pays, rfs) {
   const E = []; for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st !== 'ok' && !(p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) continue; E.push({ t: String(p.at || ''), a, p: p.part === 'p', back: a < 0 && /^cm-/.test(String(p.id || '')) ? -a : 0, pc: p.pc }); }
-  for (const x of rfs || []) if (x.st === 'paid' && Number(x.amount) > 0) E.push({ t: String((parseJsonOr(x.pc, null) || {}).at || x.at || ''), back: Number(x.amount), pc: x.pc });
+  for (const x of rfs || []) if (x.st === 'paid' && Number(x.amount) > 0) E.push({ t: String((parseJsonOr(x.pc, null) || {}).at || (!x.pc && x.paidAt) || x.at || ''), back: Number(x.amount), pc: x.pc });
   if (!E.some(x => x.back)) return null;
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg), C = calculatePartCosts(o, r);
   let s = -paperCourseMoney(d, r), p = 0, less = 0, begun = false;

@@ -42,7 +42,7 @@ function settledProsthesisShare(sg, dP) {
 function settleWholeDifference(sg) { sg.settledDiff = Number(sg.diff) || 0; if (sg.prs != null) sg.settledPrs = Number(crownsInDifference(sg)) || 0; else delete sg.settledPrs; }
 /* of the open refunds netted now (rfs before, left after it), what was prosthesis money: a crown that is in the cost again */
 async function nettedProsthesisMoney(db, o, rfs, left) {
-  const { results: pays } = await db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id).all(), { results: all } = await db.prepare('SELECT id, amount, st, at, pc FROM refunds WHERE plan=?').bind(o.id).all();
+  const { results: pays } = await db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id).all(), { results: all } = await db.prepare('SELECT id, amount, st, at, paidAt, pc FROM refunds WHERE plan=?').bind(o.id).all();
   const prosthesisMoney = async open => { const L = all.filter(r => r.st === 'paid').concat(open.map(r => Object.assign({}, r, { st: 'paid' }))), row = Object.assign({}, o, { _money: [{ results: pays }, { results: L }] }); return splitReceivedByPart(row, await loadPatientBalance(db, row)).p; };
   return Math.max(0, await prosthesisMoney(left) - await prosthesisMoney(rfs));
 }
