@@ -32,10 +32,10 @@ async function getJointFileBalance(db, o) {
   return { id: o.id, name: o.name || '', file: getFileNumber(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, creditW: b.creditW, hold: b.hold, surg: Math.max(0, await getStepPaymentShortfall(db, o, 'surg')), sNeed: s.need, sOwe: s.owed };
 }
 /* the surgery part of a file (as the discharge gate counts it: the consultation's surgery part scaled to the plan total, plus an open surgery-day
-   difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
+   difference and the «سایر خدمات» of sessions not closed yet, as in the header and the sheet of the receipts) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
 async function getSurgeryPartOwed(db, o) {
   const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), d = parseJsonOr(o.data, {}) || {};
-  const need = calculatePartCosts(o, b).S;
+  const need = calculatePartCosts(o, b).S + (Number(b.othOpen) || 0);
   const ses = Number(b.sesPaid) || 0; /* what paid a typed second delivery is not of the plan: neither in what was received for it nor off what is left of it */
   const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - paperCourseMoney(d, b) - ses;
   /* 70% or more agreed in cash: the prosthesis money does not stand for the rest of the surgery part (owedNowAndLater) */
