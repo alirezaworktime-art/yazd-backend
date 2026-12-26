@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.7.0 — 2026-12-26 — referral after every outcome, healing on the surgery day, free uncovery of a re-implant
+
+- Referral to the surgeon after every consultation outcome, by reception or the consultant: the stored plan is confirmed with the patient's signature, then the payment is asked as always. A plan changed after it was agreed is priced and chosen again; an agreed one is only signed.
+- Deposit typed at the consultation: one state (`getDepositState`) tells whether it is recorded; it is asked about while it is open, an answer counts only for the amounts the person saw, and a payment noted «بیعانه» is refused when the file's recorded deposit changed since the form showed it (`depositSeen`).
+- Healing: the surgery session decides whether and how it is charged (`hlr`), whatever the plan says; an agreed plan that has it in its total is not charged again. The healing of a surgery not finished yet is owed from the day of its session.
+- Re-implant: the uncovery of a re-implanted base costs the patient nothing (`rh` 3), on the invoice, in the counts and in the balance, for a base of an All on X or overdenture jaw too, whatever jaw count the session holds. The doctor's share on the uncovery day stays. Recorded sessions keep their amounts; a page that charges the half is refused (`cnt` 2).
+- Rollback: as for 2.6.0, `rollback-all` only.
+
+
 ## 2.6.0 — 2026-12-26 — search, former surgeries, receipts, file numbers in accounting
 
 - Surgery sessions saved from now on: uncovery, healing and pontic of the surgery day are income of the clinic, without a doctor and a share; the share of an uncovery is booked on the uncovery day. Recorded sessions, invoices and shares keep theirs.
