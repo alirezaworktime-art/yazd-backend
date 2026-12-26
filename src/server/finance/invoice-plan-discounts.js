@@ -46,12 +46,13 @@ const readGlobalDiscountShares = (d, amt) => { const p = (d && d.pay) || {}, has
    the stored prosthesis part; no session, or amounts saved without prs: all of it), and with it what of the surgery share is above the surgery work done (above:
    discountAboveSurgeryWork; surg.prs is cut by it), which the file takes off the crowns. others: the plan's other live invoices that hold the discount, in the
    order of the days (listHeldDiscountByDay), each { gd, s } = the amount it holds and its surgery services: it counts for the surgery share up to its surgery services and the rest
-   for the prosthesis share (an invoice written while the whole discount went on the first invoice holds both). What the crowns' invoices hold above their share (surgery
+   for the prosthesis share (an invoice written while the whole discount went on the first invoice holds both). own: what the day counted now held until now; it is told apart in the same
+   way, so that the surgery share this day held itself is not looked for on another day, but it is not taken off. What the crowns' invoices hold above their share (surgery
    was recorded after them) is off the surgery share too: onP, never given twice */
 function generalDiscountLeftByPart(sh, d, sg, others, above) {
-  let uS = 0, uP = 0; others.forEach(v => { const s = Math.max(0, Math.min(v.gd, v.s, sh.S - uS)); uS += s; uP += v.gd - s; });
+  let uS = 0, uP = 0, ownS = 0; others.forEach(v => { const s = Math.max(0, Math.min(v.gd, v.s, sh.S - uS - ownS)); if (v.own) { ownS += s; return; } uS += s; uP += v.gd - s; });
   const pP = Number(d && d.parts && d.parts.P) || 0, prs = sg && Array.isArray(sg.sessions) && sg.sessions.length && sg.prs != null ? Math.max(0, Number(sg.prs)) + above : NaN;
-  const P = Number.isFinite(prs) && pP > 0 && prs < pP ? Math.round(sh.P * prs / pP) : sh.P, onP = Math.min(Math.max(0, uP - P), sh.S - uS);
+  const P = Number.isFinite(prs) && pP > 0 && prs < pP ? Math.round(sh.P * prs / pP) : sh.P, onP = Math.min(Math.max(0, uP - P), sh.S - uS - ownS);
   return { S: sh.S - uS - onP, onP, P: Math.max(0, P + above - uP) }; }
 /* what of the surgery share S of the general discount is above the surgery work done, with the file's cost less it: only when nothing is left of the work in the file (its cost
    without the prosthesis share, the healing and «سایر خدمات»), and never what the surgery services of its invoices (books) can still take */
@@ -59,13 +60,14 @@ async function discountAboveSurgeryWork(db, d, sg, S, books) {
   if (!(S > 0) || !sg || !Array.isArray(sg.sessions) || !sg.sessions.length || sg.prs == null) return 0;
   const heal = healingUnitPrices(sg, await getHealingTariff(db, d)).reduce((a, x) => a + x, 0), oth = sumPendingOtherServices({ sessions: sg.sessions });
   return (Number(sg.actual) || 0) - (Number(sg.prs) || 0) - heal - oth > 1 ? 0 : Math.max(0, S - Math.max(0, await books())); }
-/* held: { id of a live invoice: the amount of the general discount it holds } → [{ gd, s }] in the order of the days. The automatic invoice of a day and the
+/* held: { id of a live invoice: the amount of the general discount it holds } → [{ gd, s, own }] in the order of the days, those without crowns first: on a day with surgery and crowns only what
+   they leave of the surgery share can be of its surgery. own: the ids of the invoice that is counted now (with the differences of its day). The automatic invoice of a day and the
    differences posted for it later (cr, + or -) are one: what that day holds now */
-async function listHeldDiscountByDay(db, plan, held) {
-  const CK = await clinicIncomeKeys(db, plan), D = new Map(), L = (await db.prepare("SELECT id, day, by, lines, cr FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results.map(v => { const day = v.cr ? (parseJsonOr(v.cr, {}) || {}).day || v.day : v.day; return { v, day, key: v.by === 'خودکار' ? day : v.id }; });
-  L.forEach(x => { if (held.has(x.v.id)) D.set(x.key, { day: x.day, gd: 0, s: 0 }); });
-  L.forEach(x => { const e = D.get(x.key); if (e) { e.gd += held.get(x.v.id) || 0; e.s += sumDiscountedServices(parseJsonOr(x.v.lines, []), 's', CK); } });
-  return [...D.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0).map(e => ({ gd: Math.max(0, e.gd), s: Math.max(0, e.s) })); }
+async function listHeldDiscountByDay(db, o, held, own) {
+  const plan = o.id, CK = await clinicIncomeKeys(db, plan), beside = listSessionsBesideCrowns(o), D = new Map(), L = (await db.prepare("SELECT id, day, by, lines, cr FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results.map(v => { const day = v.cr ? (parseJsonOr(v.cr, {}) || {}).day || v.day : v.day; return { v, day, key: v.by === 'خودکار' ? day : v.id }; });
+  L.forEach(x => { if (held.has(x.v.id)) D.set(x.key, { day: x.day, gd: 0, s: 0, p: 0, own: own.has(x.v.id) }); });
+  L.forEach(x => { const e = D.get(x.key); if (e) { e.gd += held.get(x.v.id) || 0; const l = parseJsonOr(x.v.lines, []); e.s += sumDiscountedServices(l, 's', CK); e.p += sumDiscountedServices(l, 'p', CK, beside); } });
+  return [...D.values()].sort((a, b) => (a.p > 0) - (b.p > 0) || (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).map(e => ({ gd: Math.max(0, e.gd), s: Math.max(0, e.s), own: e.own })); }
 /* the services of a plan part (cat) that the general discount is taken of; never of the healing, which the patient's file charges in full beside it (the page's surgActual), nor of the
    prosthesis sessions beside the crowns of the plan (beside: listSessionsBesideCrowns) */
 const sumDiscountedServices = (L, cat, CK, beside) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat && !isHealingDepositLine(l, CK) && !(beside && beside.has(prosthesisSessionOfWork(l.wk))) ? Number(l.amt) || 0 : 0), 0);
