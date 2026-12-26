@@ -29,5 +29,3 @@ export const orderInParts = async (acct, clinic, wt, teeth) => { const lid = (aw
 export const restart = async (lid, wt, teeth) => { await h.must('doctor', 'labSet', { lid, st: 'redo', by: 'پزشک', note: 'اصلاح شود' }); const r = await as('recep', 'labStart', teeth ? { lid, parts: inParts(wt, teeth) } : { lid, wt, proc }); if (r.ok === false) throw new Error('labStart ' + r.error); };
 export const invoiceOf = async lid => { const R = rows(lid).filter(x => !x.kind && !x.fac), r = await M5('facMake', { acct: R[0].acct, ids: R.map(x => x.id), disc: 0, title: 'فاکتور آزمون', sendId: uuid() }); return r.id; };
 export const inFigures = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/٬/g, '');
-// the amounts a warning names as not billed (+) or billed too much (-), added up
-export const namedGap = warn => [...inFigures(warn).matchAll(/؛ (\d+)(?: \(پیش از[^)]*\))? (هنوز حساب نشده|بیشتر حساب شده)/g)].reduce((s, m) => s + (/هنوز/.test(m[2]) ? 1 : -1) * Number(m[1]), 0);
