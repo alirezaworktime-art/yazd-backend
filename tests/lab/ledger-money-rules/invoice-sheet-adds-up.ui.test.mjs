@@ -1,6 +1,6 @@
 // the page: the invoice sheet of a lab ledger row shows amounts that add up — a line with a base fee «پایه» shows units × unit price + base, «جمع» less the
 // discount is «مبلغ قابل پرداخت», and a debit typed in the ledger is shown beside the sum of the lines. «ذخیره» with only a note changes no amount, and a
-// change of the units in the sheet keeps the base fee. Invented names only.
+// change of the units in the sheet keeps the base fee; a unit price of 0 is free work. Invented names only.
 import { createRequire } from 'node:module';
 import { h, ok, finish, as, M5, account, order, rows, workType } from '../../harness/lab-ledger-setup.mjs';
 import { PW } from '../../harness/audit/A.mjs';

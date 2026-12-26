@@ -21,7 +21,9 @@ async function createAutomaticLabLedgerRows(db, lid) {
     if (acct && !(await db.prepare(`SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' LIMIT 1`).bind(l.id).first())) { const pr = await priceLabOrder(db, l, d, acct, A); if (!pr.lines.length) return; }
   } catch (e) { console.error('fix7c inv', e && e.message); }
   try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parseJsonOr(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
-  await initLabOfficeTables(db); const S = await getLabSettings(db); if (Number(S.auto_invoice)) await createLabLedgerRowsForOrder(db, lid, 'خودکار', false);
+  await initLabOfficeTables(db); const S = await getLabSettings(db); if (!Number(S.auto_invoice)) return;
+  const r = await createLabLedgerRowsForOrder(db, lid, 'خودکار', false); /* nobody reads the answer here: what it says about the amount goes to «نظارت» */
+  if (r && r.warn) await recordLabEvent(db, { _role: 'lab' }, lid, 'mrow', { who: { name: 'خودکار', role: 'lab' }, detail: r.warn });
 }
 
 const KEPT_LAB_AMOUNT_NOTE = 'این طرف حساب برای این کار قیمت ندارد؛ مبلغ قبلی ماند';

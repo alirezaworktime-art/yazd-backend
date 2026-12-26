@@ -1,5 +1,5 @@
 // the page: after «پایه و پونتیک» of an order is changed, the page says «مبلغ از نو حساب شد» only when the server counted the open ledger row again. For an
-// order whose row is in an issued invoice the row stays, and the page shows the server's warning (which invoice, what is not billed) in a dialog that
+// order whose row is in an issued invoice the row stays, and the page shows the server's warning (which invoice, what changed) in a dialog that
 // stays until it is read. The invoice sheet of such a row and the order editor show the server's warning the same way: «محاسبه‌ی دوباره از لیست قیمت» on a row
 // in an issued invoice, and a change of the account of an order (the dialog says which manual rows went with it). Invented names only.
 import { createRequire } from 'node:module';
@@ -27,7 +27,7 @@ try {
   ok(rows(open)[0].total === 4000000, 'open row: the ledger row is 4,000,000 for 4 teeth', rows(open)[0].total);
   v = await addTooth(issued);
   ok(/پایه و پونتیک تغییر کرد/.test(v.toast) && !/مبلغ از نو حساب شد/.test(v.toast), 'row in an issued invoice: the page does not say the amount was counted again', v.toast);
-  ok(v.title === 'مبلغ سفارش را بررسی کنید' && /فاکتور صادرشده/.test(v.dialog) && /۱٬۰۰۰٬۰۰۰ هنوز حساب نشده/.test(v.dialog), 'the warning dialog says the invoice was not changed and 1,000,000 is not billed', v);
+  ok(v.title === 'مبلغ سفارش را بررسی کنید' && /فاکتور صادرشده/.test(v.dialog) && /۳ واحد بود و الان ۴ واحد است/.test(v.dialog), 'the warning dialog says the invoice was not changed and the work has 4 units now', v);
   ok(v.onTop, 'the dialog is in front of the order sheet', v.onTop);
   ok(rows(issued)[0].total === 3000000, 'the row in the issued invoice is still 3,000,000', rows(issued)[0].total);
   await p.click('#uxAskOk'); await W(300); ok(await p.evaluate(() => { const d = document.getElementById('uxAskSh'); return !d || d.hidden; }), '«متوجه شدم» closes the dialog', 0);
