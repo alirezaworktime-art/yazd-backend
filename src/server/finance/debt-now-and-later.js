@@ -2,9 +2,9 @@
 /* td1 (owner, 2026-12-14): the prosthesis part is settled on the impression day — until the prosthesis visits start, «مغایرت» is measured on the
    surgery part only (its share of the plan total, as getStepPaymentShortfall, plus an open surgery cost difference); after that on the whole balance */
 function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
-function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
-  if (!pt || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
-  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open;
+function getSettlementRemainder(o, b) { const owed = Number(b.owed) || 0, credit = (Number(b.credit) || 0) + (Number(b.creditW) || 0); try { if (hasProsthesisStarted(o)) return owed > 0 ? owed : Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
+  if (!pt || !(Number(pt.P) > 0) || !T) return owed > 0 ? owed : Number(b.rest) || 0;
+  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.min(owed, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open; if (credit > 0 && owed > 0) return -credit;
   const r = S - got; return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
@@ -20,9 +20,8 @@ const RCM_MIN = 100000;
    prosthesis part waits until the prosthesis is delivered; after the delivery everything is owed now. */
 async function calculateDebtOrCredit(db, o, b) {
   b = b || await loadPatientBalance(db, o); const c = Math.max(0, Number(b.credit) || 0) + (Number(b.creditW) || 0);
-  if (c > 0) return { d: 0, c, cw: Number(b.creditW) || 0, why: [], later: [] }; /* cw: the part waiting for cheques */
-  if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0, why: [], later: [] };
-  return owedNowAndLater(db, o, b);
+  const none = { d: 0, c: 0, why: [], later: [] }, w = b.hold || b.lost || !(Number(b.owed) > 0) ? none : await owedNowAndLater(db, o, b);
+  return c > 0 ? Object.assign({}, w, { c, cw: Number(b.creditW) || 0 }) : w; /* cw: the part waiting for cheques. A credit of the surgery part stands beside the prosthesis part still to come (later) */
 }
 const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', heal: 'هزینه‌ی هیلینگ', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
   pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
@@ -59,8 +58,8 @@ async function loadSurgeryPartAccount(db, o) {
   return { cost: Math.round(cost), got: Math.round(got), free: Math.round(Math.max(0, free)) };
 }
 async function owedNowAndLater(db, o, b) {
-  const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
-  if (pr.stage === 'done') return { d: rest, c: 0, why: [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] };
+  const rest = Math.max(0, Number(b.owed) || 0);
+  if (isPlanProsthesisDelivered(o)) return { d: rest, c: 0, why: [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
@@ -97,7 +96,7 @@ async function loadPlansWithMoney(db, ids) {
   const R = {};
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
     const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans WHERE id IN (${q})`).bind(...part),
-      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
+      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st, at FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
     pl.results.forEach(o => { o._money = [{ results: [] }, { results: [] }]; o._visits = []; R[o.id] = o; }); vs.results.forEach(x => { if (R[x.plan]) R[x.plan]._visits.push(x); }); [pa, rf].forEach((x, k) => x.results.forEach(p => { if (R[p.plan]) R[p.plan]._money[k].results.push(p); })); }
   return R;
 }

@@ -83,7 +83,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
   /* every other plan */
   const b = await loadPatientBalance(db, og), d = parseJsonOr(og.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(og.total) || 0);
   const got = b.paid + b.wait - (d.arc && d.fx4c && d.arc.vt != null && step !== 'deliv' ? Math.min(b.arcOk, Number(d.arc.vt) || 0) : 0); /* fx5: paper-file payments paid the paper visits */
-  if (step === 'deliv') return Math.max(0, b.total - got);
+  if (step === 'deliv') return isFileCovered(b) ? 0 : b.owed;
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const H = Number(b.healOpen) || 0, CS = calculatePartCosts(og, b).S - H, done = step === 'dis' ? surgeryDoneCost(og, CS, H) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */

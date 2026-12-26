@@ -70,7 +70,7 @@ const listTransferRows = (rows, sign) => (rows || []).filter(p => p.kind === 'tr
 function sumTrashedOwnExcess(f) {
   if (f.own !== undefined) return f.own;
   const own = f.pays.filter(p => p.st !== 'del' && !listTransferRows([p], 1).length && !listTransferRows([p], -1).length); if (!f.row) return 0;
-  const b = calculatePatientBalance(f.row, own, []); return (b.hold ? b.paid : Math.max(0, b.paid - b.total)) - f.refunds.filter(r => r.st === 'paid').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const b = calculatePatientBalance(f.row, own, []); return (b.hold ? b.paid : b.credit) - f.refunds.filter(r => r.st === 'paid').reduce((s, r) => s + (Number(r.amount) || 0), 0);
 }
 /* before the stored rows of a deleted file are dropped (30 days): what the transfers of the other files still need, without a name; null = no credit transfer */
 function buildPurgedTransferRecord(S) {

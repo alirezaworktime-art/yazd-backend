@@ -3,7 +3,7 @@ async function handleRequest(req, env) {
   resetRequestUser(req);
   let db = env.DB, recorded = null;
   if (db) { recorded = await rememberRecordedRows(db, req); db = wrapDbWithAuthorStamp(db, req); } /* every write below carries its recorder */
-  const surgeryBefore = await snapshotBeforeSurgerySave(db, req);
+  const surgeryBefore = await snapshotBeforeSurgerySave(db, req), surplusBefore = await readSurgerySurplus(db, req);
   try { if (db && req.password) await resyncOverpaidPaperFiles(db); } catch (e) { } /* once: the credit of the paper files */
   delete req._m40in; req._fx7acks = [];
   let out = await answerRequest(db, req);
@@ -12,6 +12,7 @@ async function handleRequest(req, env) {
   out = keepOwnLabOrders(req, out);
   addLoginRoles(req, out);
   await saveSurgerySnapshot(db, req, out, surgeryBefore);
+  await storeSurgerySurplus(db, surplusBefore, out);
   if (recorded && out && out.ok !== false && req._role) { try { await stampPatientHistory(env.DB, req, recorded); } catch (e) { console.error('who1 stamp', e && e.message); } }
   return out;
 }
