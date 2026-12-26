@@ -16,9 +16,9 @@ async function getExcelReports(db, req) {
     db.prepare(`SELECT id, name, nid, data, surg FROM plans WHERE surg IS NOT NULL AND surg<>'' AND surg<>'null'`)]);
   /* 1 + 3: «گزارش پزشکان و خدمات» (sum of مبلغ کل = qty × doctor tariff, service × doctor) and «دستمزد پزشکان تخصصی» */
   const M = {}, D = {}, SV = {}, docs = new Set();
-  iv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8: a clinic-income line is its doctor's, as in «گزارش پزشکان» */, fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0; docs.add(dn); SV[l.name] = 1;
+  iv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const doc = l.sp && l.spn, clinic = l.pname || 'کلینیک', dn = doc || clinic /* a clinic-income line with a share: the work and the share are the doctor's, the patient's amount the clinic's */, fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0; docs.add(dn); SV[l.name] = 1;
     const m = M[l.name] = M[l.name] || { svc: l.name, c: {}, tot: 0, n: 0 }; m.c[dn] = (m.c[dn] || 0) + fee; m.tot += fee; m.n += Number(l.qty) || 0;
-    const d = D[dn] = D[dn] || { doc: dn, rows: 0, n: 0, fee: 0, amt: 0, pats: new Set() }; d.rows++; d.n += Number(l.qty) || 0; d.fee += (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee); d.amt += Number(l.amt) || 0; d.pats.add(v.party); }));
+    const one = n => D[n] = D[n] || { doc: n, rows: 0, n: 0, fee: 0, amt: 0, pats: new Set() }, amt = Number(l.amt) || 0, d = one(dn), a = doc && amt ? one(clinic) : d; if (a !== d) docs.add(clinic); d.rows++; d.n += Number(l.qty) || 0; d.fee += (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee); a.amt += amt; d.pats.add(v.party); a.pats.add(v.party); }));
   const docList = [...docs].sort((a, b) => a.localeCompare(b, 'fa'));
   const matrix = Object.values(M).sort((a, b) => a.svc.localeCompare(b.svc, 'fa'));
   const perDoc = Object.values(D).map(d => ({ doc: d.doc, rows: d.rows, n: d.n, fee: d.fee, amt: d.amt, pats: d.pats.size })).sort((a, b) => b.fee - a.fee);
@@ -73,7 +73,9 @@ async function getExcelSheet(db, req) {
   const hdr = v => { const p = plans[v.plan] || { h: {} }; return { file: v.pfile || p.h.file || '', nid: v.nid || p.nid || p.h.nid || '', name: v.pname || p.h.name || '', phone: v.phone || p.h.phone || '' }; };
   if (kind === 'docs' || kind === 'pats') {
     const rows = []; inv.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const H = hdr(v), fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0;
-      rows.push({ day: v.day, no: v.no, inv: v.id, name: H.name, file: H.file, nid: H.nid, doc: (l.sp && l.spn) || l.pname || 'کلینیک', svc: l.name, qty: l.qty, tariff: l.qty ? Math.round(fee / l.qty) : 0, fee, init: l.initName || '', discD: fee - (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), final: (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), bill: l.amt, note: l.why || '', phone: H.phone, by: v.by }); }));
+      /* a clinic-income line with a share: the patient's amount is the clinic's — on the doctors' sheet in a row of its own, the doctor's row has his work and share */
+      const clinic = l.pname || 'کلینیک', part = l.sp && l.spn && Number(l.amt) > 0, row = { day: v.day, no: v.no, inv: v.id, name: H.name, file: H.file, nid: H.nid, doc: part && kind === 'pats' ? clinic : (l.sp && l.spn) || clinic, svc: l.name, qty: l.qty, tariff: l.qty ? Math.round(fee / l.qty) : 0, fee, init: l.ci && !l.sp ? '' : l.initName || '', discD: fee - (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), final: (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), bill: l.amt, note: l.why || '', phone: H.phone, by: v.by };
+      if (part && kind === 'docs') { rows.push(Object.assign({}, row, { bill: 0 }), Object.assign({}, row, { doc: clinic, qty: 0, tariff: 0, fee: 0, init: '', discD: 0, final: 0 })); return; } rows.push(row); }));
     return { ok: true, from, to, rows };
   }
   if (kind === 's2') {

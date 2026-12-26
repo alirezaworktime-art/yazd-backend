@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 119.5 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.8 KB |
-| `finance/` | 71 | 743.7 KB |
+| `finance/` | 71 | 746.4 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 162.8 KB |
 | `prosthesis/` | 14 | 129.4 KB |
-| `reports/` | 15 | 139.8 KB |
-| `surgery/` | 18 | 191.5 KB |
+| `reports/` | 15 | 140.2 KB |
+| `surgery/` | 18 | 191.6 KB |
 
 ## appointments
 
@@ -131,7 +131,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 131 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 132 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 133 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
-| 134 | `excel-sabt-reports.js` | 13.9 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
+| 134 | `excel-sabt-reports.js` | 14.6 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 135 | `accounting-panel-actions.js` | 5.9 KB | the actions of the accounting panel and which role may call each |
 | 136 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
@@ -157,7 +157,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 219 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
 | 222 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
 | 223 | `extraction-invoice-service.js` | 3.3 KB | the accounting service of an extraction, and the names of shared services |
-| 224 | `clinic-income-shares.js` | 5.1 KB | works whose income is the clinic's and whose doctor gets a share apart (pontic, crown, uncovery, healing) |
+| 224 | `clinic-income-shares.js` | 7.0 KB | works whose income is the clinic's and whose doctor gets a share apart (pontic, crown, uncovery, healing) |
 | 226 | `other-services-lines.js` | 3.8 KB | «سایر خدمات» typed in the day's surgery sessions: one line per priced row, for the doctor who did it |
 | 227 | `other-services-in-manual-invoice.js` | 4.8 KB | typed «سایر خدمات» of a corrected session that an invoice written by the accountant holds: the invoice stays a |
 | 228 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
@@ -275,13 +275,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 44 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 45 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 46 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
-| 47 | `money-reports.js` | 8.5 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
+| 47 | `money-reports.js` | 8.7 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
 | 48 | `treatment-and-quality.js` | 5.6 KB | management reports: implants, failures, prosthesis times and cases, lab, repairs |
 | 49 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
 | 99 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
-| 180 | `finance-period-reports.js` | 10.9 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
+| 180 | `finance-period-reports.js` | 11.0 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 182 | `finance-report-operations.js` | 4.6 KB | the finance report action of the manager and the accountant, with the implants used in the period |
-| 190 | `doctor-services-report.js` | 22.8 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
+| 190 | `doctor-services-report.js` | 23.0 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 220 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
 
 ## surgery
@@ -289,7 +289,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 31 | `send-to-surgery.js` | 3.7 KB | sends a patient to the surgery cartable and remembers where he came from |
-| 32 | `session-record-and-cost.js` | 17.9 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
+| 32 | `session-record-and-cost.js` | 18.0 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
 | 33 | `implant-uncovery.js` | 27.3 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 34 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 50 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |

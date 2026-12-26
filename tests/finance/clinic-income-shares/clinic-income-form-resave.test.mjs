@@ -23,6 +23,9 @@ try {
   h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${PON.id}','${alv}',400000)`);
   const nA = 'بیمار فرم پونتیک', A = await mk(nA); const qA = body(A, nA); qA.session.s.pon = Object.assign({}, qA.session.s.pon, { sel: ['UR4', 'UR5'] });
   let r = await h.call('surgery', 'surgSave', qA); ok(r.ok, 'D: surgery with 2 pontics', r);
+  { /* recorded before 2026-12-26 (no ses.cio): its pontic pays the surgeon a share; the day billed again gives the invoice that shape */
+    const sg = JSON.parse(h.sql(`select surg from plans where id='${A}'`)[0].surg); sg.sessions.forEach(s => { delete s.cio; }); h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${A}'`);
+    const ws = h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic')`)[0].id; r = await h.call('accountant', 'finXlWork', { op: 'add', plan: A, day: h.today(), svc: ws, qty: 1, doc: '', by: 'حسابدار' }); ok(r.ok, 'D: an earlier session, its day billed again', r); }
   const a = h.sql(`select * from fin_inv where plan='${A}' and st='ok' and by='خودکار'`)[0], La = JSON.parse(a.lines);
   r = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: a.id, day: a.day, plan: A, lines: lnF(La), discC: 0, discD: 0, parts: 0, pays: [], note: 'فرم حسابدار' } }); ok(r.ok, 'D: the accountant saves the form in place', r);
   const P1 = lines(A).filter(l => l.n === 'پوینتیک'); console.log('D form 1', J(P1)); ok(P1.length && P1.every(l => l.by !== 'خودکار') && P1.reduce((s, l) => s + l.fee, 0) === 800000, 'D: form share 2 × 400,000', P1);

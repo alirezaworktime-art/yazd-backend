@@ -22,6 +22,20 @@ async function clinicIncomeKeys(db, id) { const K = new Set(), o = await getRow(
   (Array.isArray(pr.log) ? pr.log : []).forEach(l => { if (l && l.at && String(l.at) >= F) K.add('L' + hashText(l.at)); });
   (Array.isArray(pr.sess) ? pr.sess : []).forEach(s => { if (s && s.at && String(s.at) >= F) K.add('P' + hashText(s.at)); });
   return K; }
+/* owner, 2026-12-26: uncovery, healing and pontic charged on the surgery day are the clinic's only — no doctor on the line and no share; the doctor's
+   share is the uncovery day's (its share-only line). Only a session recorded with ses.cio = 1; an earlier one keeps its surgeon and his share, corrected too */
+const CLINIC_ONLY_SVC = [PONTIC_SERVICE, 'آنکاوری', 'هیلینگ امانی', 'هیلینگ'].map(normalizeName);
+async function clinicOnlyKeys(db, id) { const o = await getRow(db, id), sg = (o && parseJsonOr(o.surg, null)) || {};
+  return new Set((sg.sessions || []).filter(s => usesClinicIncomeRules(s) && Number(s.cio) === 1).map(getSurgerySessionKey)); }
+/* before the work ids are set, so the work's label names no doctor either */
+function clinicOnlyLines(lines, pe, K) { const clinic = (pe || []).find(p => p.kind === 'clinic'); if (!clinic) return;
+  for (const l of (lines || [])) { if (!l || l.shOnly || !K.has(String(l.wkb || '').split('.')[0]) || !CLINIC_ONLY_SVC.includes(clinicIncomeBase(l.name))) continue;
+    l.payee = l.init = clinic.id; l.clinicOnly = 1; /* read by a person's form (page and keepClinicOnlyWorks), never stored */ if (l.why) l.why = String(l.why).replace(' (جراح)', ''); } }
+/* a person's form: a line linked to such a work (W: the works of the day by wk) is the clinic's whatever doctor was picked on it; a line changed to
+   another service, or without a link (an extra service), stays as the person wrote it */
+async function keepClinicOnlyWorks(db, lines, W) { const L = (lines || []).filter(l => l && l.wk && W[l.wk] && W[l.wk].clinicOnly); if (!L.length) return;
+  const own = new Set((await db.prepare('SELECT id, name FROM fin_svc').all()).results.filter(s => CLINIC_ONLY_SVC.includes(clinicIncomeBase(s.name))).map(s => s.id));
+  for (const l of L) if (own.has(l.svc)) { l.payee = l.init = W[l.wk].payee; l.ci = 1; delete l.sp; } }
 const clinicIncomeNew = (K, l) => { const b = String((l && l.wkb) || ''); return b.startsWith('U') || K.has(b.split('.')[0]); };
 /* the suggested lines of a day (suggestInvoice, after the work ids are set): each clinic-income line of a new record (isNew) goes to the clinic, its doctor to l.sp */
 function clinicIncomeLines(lines, pe, isNew) { const P = pe || [], clinic = P.find(p => p.kind === 'clinic'); if (!clinic) return lines;
