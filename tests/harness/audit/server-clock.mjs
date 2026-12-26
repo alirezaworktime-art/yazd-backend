@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
 
-{ const RD = Date, OFF = () => { try { return Number(fs.readFileSync(process.env.CLOCK, 'utf8')) || 0 } catch { return 0 } };
+{ let last = 0; /* the file is locked or empty for a moment while the test writes it: the time stays as it was */
+  const RD = Date, OFF = () => { try { const t = fs.readFileSync(process.env.CLOCK, 'utf8'); if (t !== '') last = Number(t) || 0 } catch { } return last };
   globalThis.Date = class extends RD { constructor(...a) { if (a.length === 0) super(RD.now() + OFF() * 864e5); else super(...a) } static now() { return RD.now() + OFF() * 864e5 } }; }
 const APP = process.env.APP_DIR || '/opt/implant/app';
 const DBF = process.env.DB_FILE || '/opt/implant/data/implant.db';
