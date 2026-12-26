@@ -9,13 +9,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 144.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.7 KB |
-| `finance/` | 72 | 861.5 KB |
+| `finance/` | 72 | 864.1 KB |
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 257.4 KB |
 | `plans/` | 23 | 187.8 KB |
 | `prosthesis/` | 14 | 135.2 KB |
-| `reports/` | 15 | 145.1 KB |
+| `reports/` | 15 | 145.4 KB |
 | `surgery/` | 18 | 208.0 KB |
 
 ## appointments
@@ -118,14 +118,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 118 | `work-service-and-price.js` | 8.8 KB | the service row and the price of a work line, also when the catalog changed since it was recorded |
 | 119 | `plan-amount-rounding.js` | 5.5 KB | exact or rounded amounts of a plan: the mark in its terms, one rounding for the whole server, and the check of |
 | 121 | `exact-cash-discount-of-earlier-plans.js` | 9.3 KB | once per database: the rounded cash discount of the plans agreed before 2.3.1 and not operated yet becomes exa |
-| 122 | `invoice-plan-discounts.js` | 23.3 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
+| 122 | `invoice-plan-discounts.js` | 24.7 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 124 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 125 | `service-doctor-and-price.js` | 4.1 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 126 | `one-line-per-tooth.js` | 12.9 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 127 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
 | 128 | `session-correction-books.js` | 32.4 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 129 | `invoice-amounts.js` | 5.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
-| 130 | `invoice-save.js` | 41.6 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
+| 130 | `invoice-save.js` | 41.9 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 131 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 132 | `invoice-list-and-void.js` | 10.4 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 133 | `reimplant-half-tariff.js` | 10.0 KB | after a failed implant every surgery of that tooth is at half tariff |
@@ -138,7 +138,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 140 | `automatic-invoice.js` | 66.0 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 149 | `payment-gate.js` | 17.6 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 150 | `hide-money-fields.js` | 6.5 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 151 | `patient-balance.js` | 45.2 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 151 | `patient-balance.js` | 46.1 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 152 | `payment-status.js` | 10.6 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 168 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 169 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -284,7 +284,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 100 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
 | 183 | `finance-period-reports.js` | 12.7 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 185 | `finance-report-operations.js` | 4.5 KB | the finance report action of the manager and the accountant, with the implants used in the period |
-| 193 | `doctor-services-report.js` | 23.7 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
+| 193 | `doctor-services-report.js` | 24.0 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 223 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
 
 ## surgery

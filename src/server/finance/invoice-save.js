@@ -202,6 +202,7 @@ async function saveInvoice(db, req, role) {
   if (old && req._cdOnly && String(x.at) !== String(old.at || '')) return { ok: false, again: 1, error: 'saved meanwhile' }; /* cashDiscountInvoices reads it again */
   /* x.at: when the invoice the form was opened from was saved; saved again since then by another form → refused, so that change is not erased */
   if (old && req.by !== 'خودکار' && x.at && String(x.at) !== String(old.at || '') && !(x.sendId && old.sid === trimToLength(x.sendId, 60))) return { ok: false, error: 'این صورتحساب بعد از باز شدن فرم عوض شده است؛ فرم را ببندید و دوباره باز کنید. چیزی ثبت نشد.' };
+  if (req.by !== 'خودکار' && !plan.startsWith('x:')) { const e = findSecondDeliveryDiscountError(await getRow(db, plan) || {}, c, old); if (e) return { ok: false, error: e }; }
   const party = partyOfPlan(plan), id = old ? old.id : (trimToLength(x.sendId, 60) || uuid());
   /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
   if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)
