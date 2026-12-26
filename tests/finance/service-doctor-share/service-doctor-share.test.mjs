@@ -73,7 +73,7 @@ try {
   const M12 = async id => ((await h.must('staff', 'queue', { ver: '', qh: '' })).m12 || {})[id];
   ok(!(await M12(A13.m)), '(13) surgery part paid in full: no «مغایرت» for the prosthesis part', await M12(A13.m));
   ok((await M12(B13.m)) === 1000000, '(13) a real shortfall in the surgery part still shows', await M12(B13.m));
-  h.sql(`update plans set pros='${JSON.stringify({ log: [{ at: new Date().toISOString(), t: 'impr' }] })}' where id='${A13.m}'`);
+  h.sql(`update plans set pros='${JSON.stringify({ stage: 'impr', sess: [{ day: h.today(), ty: 'impr' }], log: [{ k: 'impr', at: new Date().toISOString() }] })}' where id='${A13.m}'`);
   await h.must('consultant', 'payAdd', { id: B13.m, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 1000000, by: 'م', note: '' }, sendId: uuid() });
   ok(!(await M12(B13.m)), '(13) the shortfall paid: no «مغایرت»', await M12(B13.m));
   ok((await M12(A13.m)) === A13.T - A13.S, '(13) after the prosthesis visits start: the whole balance', [await M12(A13.m), A13.T - A13.S]);

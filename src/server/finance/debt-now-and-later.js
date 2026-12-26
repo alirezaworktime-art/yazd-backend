@@ -1,9 +1,13 @@
 /* what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards */
 /* td1 (owner, 2026-12-14): the prosthesis part is settled on the impression day — until the prosthesis visits start, «مغایرت» is measured on the
    surgery part only (its share of the plan total, as getStepPaymentShortfall, plus an open surgery cost difference); after that on the whole balance */
-function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
+/* the end of a surgery opens the prosthesis record with a line of its own (createProsthesisCase), and the uncovering adds one: neither is a visit. The
+   prosthesis has started with a recorded visit, or once it went past the impression by hand, by the laboratory or in a paper file */
+const STAGES_BEFORE_PROSTHESIS_WORK = ['tmpd', 'tmpx', 'heal', 'impr', 'fail', 'pause'];
+function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); if (!pr || typeof pr !== 'object') return false; const past = k => !!k && !STAGES_BEFORE_PROSTHESIS_WORK.includes(k);
+  return !!((Array.isArray(pr.sess) && pr.sess.length) || pr.lastSess || past(pr.stage) || (Array.isArray(pr.log) && pr.log.some(x => x && past(x.k)))); }
 function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
-  if (!pt || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
+  if (!pt || !(Number(pt.S) > 0) /* no surgery part: only a prosthesis */ || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
   const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open;
   const r = S - got; return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
@@ -88,7 +92,7 @@ async function loadPlansWithMoney(db, ids) {
   const R = {};
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
     const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans WHERE id IN (${q})`).bind(...part),
-      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
+      db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan IN (${q}) AND st<>'del'`).bind(...part), db.prepare(`SELECT plan, amount, st, at, paidAt, pc FROM refunds WHERE plan IN (${q})`).bind(...part), db.prepare(DUE_VISITS_SQL.replace('?', q)).bind(...part, tehranDay())]);
     pl.results.forEach(o => { o._money = [{ results: [] }, { results: [] }]; o._visits = []; R[o.id] = o; }); vs.results.forEach(x => { if (R[x.plan]) R[x.plan]._visits.push(x); }); [pa, rf].forEach((x, k) => x.results.forEach(p => { if (R[p.plan]) R[p.plan]._money[k].results.push(p); })); }
   return R;
 }

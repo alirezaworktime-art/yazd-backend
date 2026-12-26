@@ -12,6 +12,9 @@ const listSessionStockItems = ses => { const B = []; for (const k of Object.keys
 const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => { const r = Object.values((x && x.imp) || {}).map(m => (((m && m.rpLog) || []).slice(-1)[0] || {}).at || '').filter(Boolean).join(); return ((x && x.savedAt) || '') + '|' + ((x && x.edited && x.edited.at) || '') + (r ? '|' + r : ''); });
 const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.stringify(seen.s) === JSON.stringify(sessionMarks(sg.sessions)) && (seen.a == null || Number(seen.a) === (Number(sg.actual) || 0))) ? null
   : { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
+/* the plan the page priced its amount with (seen.v, the version _v it was given) is not the plan of now: reception moved the payment to full cash or back, the
+   plan was agreed again, its brand was chosen. The amount would stand on terms the file no longer has, beside the plan total of now. An older page sends none */
+const planChangedSinceRead = (seen, d) => !!seen && typeof seen === 'object' && typeof seen.v === 'string' && !!seen.v && seen.v !== String((d || {}).updatedAt || '');
 /* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (editSameDaySession)
    surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
 const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
@@ -31,6 +34,7 @@ async function correctPastSession(db, req, role) {
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
   { const e = surgSeenErr(req.seen, sg); if (e) return e; }
+  if (req.rc && planChangedSinceRead(req.seen, parseJsonOr(o.data, {}))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });

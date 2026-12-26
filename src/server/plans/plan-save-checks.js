@@ -28,7 +28,7 @@ async function clearSurgeryDifference(db, id, req) {
   const o = await getRow(db, String(id || '')); if (!o) return; const sg = parseJsonOr(o.surg, null); if (!sg || !Number(sg.diff)) return;
   const now = nowIso(), from = Number(sg.diff) || 0;
   sg.fx6z = { at: now, from, settled: Number(sg.settledDiff) || 0, planned: Number(sg.planned) || 0, by: trimToLength((req._user && req._user.name) || req.by, 60) };
-  sg.diff = 0; sg.settledDiff = 0; sg.planned = Number(o.total) || 0;
+  sg.diff = 0; sg.settledDiff = 0; delete sg.settledPrs; sg.planned = Number(o.total) || 0;
   await db.batch([db.prepare("UPDATE plans SET surg=?, settle=CASE WHEN settle='pending' THEN '' ELSE settle END WHERE id=?").bind(JSON.stringify(sg), o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength((req._user && req._user.name) || req.by, 60), req._role || 'consultant', 'fx6z', 'fin', 'اختلاف هزینه‌ی جراحی قبلی صفر شد (در طرح تازه آمده)', 'اختلاف قبلی ' + from + ' تومان'), bumpQueueVersion(db)]);
 }

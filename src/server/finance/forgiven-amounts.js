@@ -52,6 +52,15 @@ async function fitForgivenToCost(db, o, was, sg, onlyStop) {
     less = Math.min(old, z || atStop ? (z ? Math.max(0, under - stops - Math.max(0, cl)) : low) : Math.max(0, Math.min(low, old + used - Math.max(0, A.d)))); }
   const all = cut + less; if (!all) return 0;
   sg.wvLog = S.filter(x => x.a > 0); if (!sg.wvLog.length) delete sg.wvLog; sg.waived = Math.max(0, wv - all); sg.settledDiff = (Number(sg.settledDiff) || 0) - all; return all; }
+/* the same when the crowns leave the file («فقط پایه», surgeryForNewType; sg: the surgery record of the new type, crown: what the cost of the file falls by): the balance forgiven at
+   a stop falls by them, and of a settlement the part that was forgiven of the crowns goes. Returns the sum taken off */
+function fitForgivenToCrowns(o, sg, crown) {
+  const L = listForgiven(sg).map(x => Object.assign({}, x)), wv = Number(sg.waived) || 0, was = parseJsonOr(o.surg, {}) || {}; let left = Math.max(0, crown), cut = 0; if (!(left > 0) || !(wv > 0)) return 0;
+  const take = (x, m) => { const c = Math.min(x.a, m); if (!(c > 0)) return; x.a -= c; x.hl = Math.min(Number(x.hl) || 0, x.a); left -= c; cut += c; };
+  for (const x of L.filter(x => x.k === 'stop').reverse()) { take(x, left); if (x.d !== undefined) x.d = Number(sg.diff) || 0; }
+  if (/بخشش مانده هنگام/.test(String(sg.waiveNote || ''))) { const old = Math.max(0, wv - (Number((sg.m52d || {}).amt) || 0) - listForgiven(sg).reduce((t, x) => t + Number(x.a), 0)), c = Math.min(old, left); left -= c; cut += c; } /* forgiven at a stop before the log */
+  { const c = r => calculatePartCosts(o, { diff: was.diff, waived: r }).dP; let of = Math.max(0, c(Number((was.m52d || {}).amt) || 0) - c(wv)); for (const x of L.filter(x => x.k !== 'stop').reverse()) { const b = cut; take(x, Math.min(left, of)); of -= cut - b; } }
+  if (!cut) return 0; sg.wvLog = L.filter(x => x.a > 0); if (!sg.wvLog.length) delete sg.wvLog; sg.waived = Math.max(0, wv - cut); return cut; }
 const forgivenCutEvent = (db, id, cut, by, role) => prepareFinanceEventInsert(db, id, 'surgFix', 'مبلغ بخشیده‌شده با اصلاح جراحی کم شد', formatPersianNumber(cut) + ' تومان از مبلغی که پیش‌تر بخشیده شده بود مربوط به کاری است که دیگر در هزینه‌ی جراحی نیست؛ این مبلغ بستانکاری بیمار نمی‌شود.', by, role);
 /* the same for the person who made the change (the surgery login: without the amount), '' when nothing was taken off */
 const forgivenCutText = (cut, role) => cut ? (role === 'surgery' ? 'بخشی' : formatPersianNumber(cut) + ' تومان') + ' از مبلغی که به این بیمار بخشیده شده بود با این تغییر کم شد. اگر این جلسه دوباره به مبلغ قبلی برگردد، این مبلغ بدهی بیمار می‌شود و باید دوباره بخشیده شود.' : '';

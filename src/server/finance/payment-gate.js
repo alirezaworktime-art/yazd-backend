@@ -30,16 +30,6 @@ async function findPaymentGateStep(db, req) {
   try { if (n.step === 'surg' || n.step === 'dis') { const o = n.o || await getRow(db, n.id); if (!o) return null; if (n.step === 'surg' ? isSurgeryReferralBlocked(o) : await isDischargeBlocked(db, o)) return null; } } catch (e) { console.error('fix7b step', e && e.message); }
   return n;
 }
-/* what the agreement asks for by this step: the surgery part before surgery / discharge, everything (and any extra surgery work) before the prosthesis is delivered */
-async function getAgreedAmountShortfall(db, o, step) {
-  const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, sg = parseJsonOr(o.surg, {}) || {};
-  const S = pt ? Math.max(0, Number(pt.S) || 0) : 0, T = Math.max(0, Number(o.total) || 0);
-  const need = step === 'deliv' ? T + Math.max(0, Number(sg.diff) || 0) : Math.min(S, T || S);
-  if (!(need > 0)) return 0;
-  const p = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st IN ('ok','wait')").bind(o.id).first();
-  const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(o.id).first();
-  return Math.max(0, need - ((Number(p && p.s) || 0) - (Number(r && r.s) || 0)));
-}
 async function addCollectionTask(db, planId, info) {
   const o = await getRow(db, planId); if (!o) return;
   if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first()) return;
@@ -72,7 +62,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
     const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), C = calculatePartCosts(o, b), S = C.S0 || T;
     const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = step === 'dis' && b.agreedNow !== undefined ? receivedForSurgeryPart(o, b) : b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, C.S) : null;
-    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, C.S) - S) : need + Math.max(0, C.S - C.S0)) : need) - got); } } }
+    return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, C.S) - S) : Math.min(need, C.S) /* less work than the plan: no more than the work done */ + Math.max(0, C.S - C.S0)) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */
     try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) { const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * getRequiredCashPercent(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }

@@ -1,12 +1,12 @@
 /* «انتقال بستانکاری»: moving credit from one file to another, and undoing it */
 /* credit transfer between two files: two linked rows, today. m.parts (re-split of a joint payment): one pair of rows per part; a part taken from a
-   cheque share keeps that cheque's status (wait / ok / bounce) and follows it from then on (fol = the cheque's grp or id, see moveLinkedTransfersWithCheque) */
+   cheque share keeps that cheque's status (wait / ok / bounce) and follows it from then on (fol = the cheque's grp or id, see moveLinkedTransfersWithCheque). m.pc (a credit): what the parts of the giver's plan cost (partCostsForRefund) */
 async function moveMoney(db, m) {
   const now = nowIso(), g = m.id, ff = getFileNumber(m.from), ft = getFileNumber(m.to), a = Math.round(m.amt);
   const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : [{ amt: a, st: 'ok', fol: '' }];
   const nFrom = trimToLength(m.label + ' به پرونده‌ی ' + (ft ? ft + ' ' : '') + (m.to.name || '') + (m.why ? ' — ' + m.why : ''), 300);
   const nTo = trimToLength(m.label + ' از پرونده‌ی ' + (ff ? ff + ' ' : '') + (m.from.name || '') + (m.why ? ' — ' + m.why : ''), 300);
-  const ins = (id, o, amt, part, note, x) => db.prepare("INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,grp,fol) VALUES (?,?,?,'tr',?,?,'','','',?,?,?,?,?,'',?,?)").bind(id, o.id, o.name || '', part, amt, x.st, now, trimToLength(m.by, 60), note, now, g, x.fol || '');
+  const ins = (id, o, amt, part, note, x) => db.prepare("INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,grp,fol,pc) VALUES (?,?,?,'tr',?,?,'','','',?,?,?,?,?,'',?,?,?)").bind(id, o.id, o.name || '', part, amt, x.st, now, trimToLength(m.by, 60), note, now, g, x.fol || '', amt < 0 && m.pc || null);
   const rows = []; parts.forEach((x, k) => { const id = k ? g + '-' + (k + 1) : g, q = Math.round(x.amt), w = x.fol ? ' (از چک؛ همراه وضعیت همان چک)' : ''; rows.push(ins(id + '-a', m.from, -q, '', trimToLength(nFrom + w, 300), x), ins(id + '-b', m.to, q, 's', trimToLength(nTo + w, 300), x)); });
   const r = await db.batch([...rows,
     prepareReceptionMoneyEventInsert(db, m.from.id, m.by, m.role, m.label + ': ' + formatPersianNumber(a) + ' تومان به ' + (m.to.name || 'پرونده‌ی دیگر'), (ft ? 'پرونده‌ی ' + ft : '') + (m.why ? ' — ' + m.why : '')),
@@ -31,7 +31,7 @@ async function creditMove(db, req, role) {
   const b = await loadPatientBalance(db, from);
   if (amt > b.credit) return { ok: false, error: b.creditW > 0 ? waitingCreditNote(b) : b.credit > 0 ? 'بستانکاری قابل انتقال این پرونده ' + formatPersianNumber(b.credit) + ' تومان است.' : 'این پرونده بستانکار نیست' + (b.rfOpen ? ' (استرداد باز ' + formatPersianNumber(b.rfOpen) + ' تومان ثبت شده)' : '') + '.' };
   const set = await readAccountingSettings(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
-  return moveMoney(db, { id, from, to, amt, by: getPaymentRecorderName(req), role, label: 'انتقال بستانکاری', why: trimToLength(req.note, 200) });
+  return moveMoney(db, { id, from, to, amt, by: getPaymentRecorderName(req), role, pc: partCostsForRefund(from, b), label: 'انتقال بستانکاری', why: trimToLength(req.note, 200) });
 }
 async function creditMoveUndo(db, req, role) {
   const g = trimToLength(req.grp, 60); if (!/^cm-/.test(g)) return { ok: false, error: 'این انتقال پیدا نشد.' };

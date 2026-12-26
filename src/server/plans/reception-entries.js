@@ -42,7 +42,8 @@ async function queueUpdate(db, id, p, req, role) {
   d.note = p.note; d.med = p.med;
   let total = Number(o.total) || 0;
   if (tc) total = await typeChangeInto(db, o, d, tc, now, req, role);
-  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=? WHERE id=? AND (queue=? OR ?) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, id, o.queue || '', W ? 0 : 1, Number(o.total) || 0).run();
+  const [set, still] = typeChangeSurgerySql(tc), [sv, wv] = typeChangeSurgeryValues(o, tc);
+  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=?${set} WHERE id=? AND (queue=? OR ?) AND COALESCE(total,0)=?${still}`).bind(p.name, p.nid, JSON.stringify(d), total, now, ...sv, id, o.queue || '', W ? 0 : 1, Number(o.total) || 0, ...wv).run();
   if (!r.meta.changes) return { ok: false, error: 'پرونده هم‌زمان تغییر کرد؛ دوباره باز کنید و ثبت کنید.' };
   if (tc) { await typeChangeDone(db, o.id, d, tc, now, role); }
   await bumpQueueVersion(db).run();
@@ -70,7 +71,8 @@ async function queueReopen(db, id, p, req, role) {
   d.note = p.note; d.med = p.med;
   let total = Number(o.total) || 0;
   if (tc) total = await typeChangeInto(db, o, d, tc, now, req, role); else d.updatedAt = now;
-  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=?, queue='waiting', queuedAt=?, lost=NULL WHERE id=? AND (queue IS NULL OR queue IN ('','done','undecided','lost')) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, now, o.id, Number(o.total) || 0).run();
+  const [set, still] = typeChangeSurgerySql(tc), [sv, wv] = typeChangeSurgeryValues(o, tc);
+  const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=?, queue='waiting', queuedAt=?, lost=NULL${set} WHERE id=? AND (queue IS NULL OR queue IN ('','done','undecided','lost')) AND COALESCE(total,0)=?${still}`).bind(p.name, p.nid, JSON.stringify(d), total, now, now, ...sv, o.id, Number(o.total) || 0, ...wv).run();
   if (!r.meta.changes) return { ok: false, error: 'وضعیت این بیمار همین حالا عوض شد؛ دوباره امتحان کنید.' };
   if (tc) await typeChangeDone(db, o.id, d, tc, now, role);
   await db.batch([closeTasks(db, o.id, ['book', 'fol1', 'fol4', 'fol3', 'reno'], 'طرح بازنگری شد'), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND day>=? AND kind IN ('surg','tooth','soft')`).bind(o.id, tehranDay())]);

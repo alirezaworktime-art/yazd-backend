@@ -209,10 +209,10 @@ async function returnHealingDeposit(db, req, role) {
   if (fv.error) return { ok: false, error: fv.error };
   sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([Object.assign({ at: now, n, p, a, by }, F.f ? { fg: F.f, g: healingReturnAmount(L, I, fullPriceReturned(sg, p), n) } : {}) /* g: at full price */]).slice(-50);
   let settle = o.settle || ''; if (await healingOffDiff(db, o.id, sg) === 0 && settle === 'pending') { settle = 'done'; sg.settledAt = now; sg.settleNote = 'عودت هیلینگ'; sg.settleBy = by; } /* nothing left of the difference = settled */
-  const b = await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })), rf = Math.min(a, Math.max(0, b.credit || 0));
+  const o1 = Object.assign({}, o, { surg: JSON.stringify(sg) }), b = await loadPatientBalance(db, o1), rf = Math.min(a, Math.max(0, b.credit || 0));
   const q = [db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=?').bind(JSON.stringify(sg), settle, o.id), ...await keepHealingPrice(db, o, sg), ...fv.ops, bumpQueueVersion(db)]; let rid = '';
   if (rf > 0) { rid = 'rfhl-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
-    q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, what, 'open', by, now, '', '', '', now)); }
+    q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd,pc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, what, 'open', by, now, '', '', '', now, partCostsForRefund(o1, b))); }
   await db.batch(q);
   return { ok: true, n, p, amount: a, refund: rf, rid, fg: F.f, ...summarizeHealingDeposit(sg) };
 }

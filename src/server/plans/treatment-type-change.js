@@ -5,11 +5,15 @@ function getPlannedProsthesisType(d) { const s = (d && d.s) || {}; const on = k 
 /* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
 /* the new amounts of a type change go into the plan data; returns the new total */
 async function typeChangeInto(db, o, d, tc, now, req, role) {
-  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
+  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
   d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; return tc.total; }
 const typeChangeBy = (req, role) => trimToLength((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
+/* the surgery record written with the new total in one statement, only while it is the one that was read: [set, where], values in that order */
+const typeChangeSurgerySql = tc => tc && tc.surg ? [', surg=?, settle=?', ' AND surg=?'] : ['', ''];
+const typeChangeSurgeryValues = (o, tc) => tc && tc.surg ? [[JSON.stringify(tc.surg.sg), tc.surg.settle], [o.surg]] : [[], []];
 async function typeChangeDone(db, id, d, tc, now, role) {
   await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', trimToLength(tc.detail, 300)).run();
+  if (tc.surg && tc.surg.less) { await db.batch([forgivenCutEvent(db, id, tc.surg.less, d.h.typeBy, role || '')]); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); }
 
 /* ---- pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) and «فقط اوردنچر» ---- */
@@ -50,7 +54,62 @@ function typeChangeAmounts(d, iOnly, amt, hp) {
   for (const k of IMPLANT_BRAND_CODES) { if (!(Number(old[k]) > 0)) continue; const v = Math.round(Number(x.t && x.t[k])); if (!(v > 0 && v < 1e13) || (iOnly ? v > Number(old[k]) + H : v < Number(old[k]) - H)) return null; t[k] = v; }
   return [Object.assign({ t }, x.p === 0 || x.p === 1 ? { p: x.p } : {})];
 }
-/* null = same type; { error } = refused; else the new flags, total, parts and the history line. hp: the plan's healing tariff (td4 #4) */
+/* the prosthesis part comes back to a plan agreed as «فقط پایه ایمپلنت» with a general discount in toman: that discount was all on the surgery part and is
+   now split by the two parts, so adding the page's prosthesis part (already less its share) to the stored total would take that share off twice. The page
+   counts the stored plan with both types (amt.wasGd, amt.gd: the discount before and after, each fitting the plan's terms); when its total is the server's
+   total t plus exactly the share that left the surgery part, it is the plan's total. On a plan whose surgery part is all in cash the cash discount is of
+   the surgery part after its share of the general discount, so it grows with the share that left: the page's surgery parts before and after
+   (amt.was.S, amt.parts.S; apart by that share and the healing that follows the type) give it, counted as the plan's terms count it (roundCashDiscount,
+   never of the ticked healing). A cash amount typed in the terms: not worked out here. A percent discount needs none of this (each part keeps its own
+   percent). null = the server's total stays */
+function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
+  const p = (d && d.pay) || {}; if (p.gdm === 'p' || !amt || !amt.parts || !amt.was) return null;
+  const H1 = planHealingForType(d, 0, hp), H0 = planHealingForType(d, 1, hp), g1 = readSentGeneralDiscount(p, amt.gd, amt.parts.S, amt.parts.P, H1), g0 = readSentGeneralDiscount(p, amt.wasGd, amt.was.S, amt.was.P, H0);
+  const x = Math.round(Number(amt.total)); if (!g0 || !g1 || !(g0.dS > g1.dS) || !Number.isFinite(x) || x < 0 || x >= 1e13) return null;
+  let cash = 0; /* what the cash discount grows by */
+  if (!isPartialCashOption(d) && isCashDiscountActive(d, t)) { if (!isBlankValue(p.cash)) return null;
+    const S0 = Math.round(Number(amt.was.S)), S1 = Math.round(Number(amt.parts.S)), pct = getCashDiscountPercent(p), of = (S, H) => roundCashDiscount(p, Math.max(0, S - H) * pct / 100);
+    if (Math.abs(S1 - S0 - (g0.dS - g1.dS) - (H1 - H0)) > 2) return null; cash = of(S1, H1) - of(S0, H0); }
+  return Math.abs(x - (t + g0.dS - g1.dS - cash)) <= 1 ? x : null; }
+/* a file with surgery sessions: their cost (surg.actual) carries the crowns of the implants placed (surg.prs), so when the prosthesis part leaves the plan it
+   leaves the sessions too, and when it comes back their crowns come back — else the file total (plan + actual - planned) loses or keeps them twice.
+   Leaving: the stored share; a ticked healing charged on every implant only as «فقط پایه» (heal: the more of it in the plan, planHealingForType) comes in with it, priced by the page on the
+   stored sessions (amt.surg). Kept in sg.typeCut: a / n the cost left and the sessions, st the settlement as it was left; was / diff / prs / settled the cost, its difference, the crowns and the settlement before.
+   Coming back: as it was while the cost is still the one left then; work done exactly as planned gets the plan's part; other work is priced by the page (amt.surg: n sessions,
+   d what their cost grows by, prs the crowns in it). planned = the new total, and a settled difference stays settled.
+   A patient sent to surgery again (surg.finished off): the file still counts the difference of the end before, so the crowns leave and enter it too. When the cost moved since that end (a
+   session not ended yet, a correction), the end's own crowns are those kept by toSurgery (surg.endPrs), or its implants' share of all: the next end counts everything again.
+   null: nothing to change (no sessions, a paper course, sessions saved without prs, a difference counted from another plan); else { sg, settle } or { error } */
+function surgeryForNewType(o, old, total, toIOnly, P, amt, heal, hp) {
+  const sg = parseJsonOr(o.surg, null); if (!sg || sg.arc || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return null;
+  const a = Number(sg.actual), p = Number(sg.prs), diff = Number(sg.diff) || 0, settled = Number(sg.settledDiff) || 0, n = sg.sessions.length;
+  const again = !sg.finished && !!sg.finishedAt, moved = again && Math.abs(a - (Number(sg.planned) || 0) - diff) > 1, ended = sg.finished || (again && !moved);
+  const placedIn = L => L.reduce((t, s) => t + Object.keys((s && s.imp) || {}).length, 0), placed = placedIn(sg.sessions), before = placed ? placedIn(sg.sessions.filter(s => String((s && (s.savedAt || s.at)) || '') <= String(sg.finishedAt))) / placed : 1; /* the part of the implants placed by the end before */
+  const endCost = old + diff, endCrowns = sg.endPrs != null ? Number(sg.endPrs) : Math.round(p * before);
+  if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs((Number(sg.planned) || 0) - old) > 1 || (sg.finished && Math.abs(a - Number(sg.planned) - diff) > 1)) return null;
+  const state = () => ({ d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: o.settle || '' }), cut = sg.typeCut, x = (amt && amt.surg) || {}, d = Math.round(Number(x.d)), sent = Number(x.n) === n && Number.isFinite(d); delete sg.typeCut;
+  const work = toIOnly && settled ? settled - settledProsthesisShare(sg, calculatePartCosts(o, sg).dP) : settled; /* of what was settled, the part that is not crowns */
+  const back = !toIOnly && cut && cut.a === a && cut.n === n; let actual, prs = 0, typeCut = null;
+  if (toIOnly) { if (ended && !diff) actual = total;
+    else if (!(heal > 0)) actual = Math.max(0, a - p);
+    else { const least = Math.max(0, a - p); if (!sent || a + d < least || a + d > least + Math.max(heal, hp * placed)) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }
+    typeCut = { a: actual, n, was: a, diff, prs: p, endPrs: sg.endPrs, settled: state() }; }
+  else if (back && !(ended && !diff && !cut.diff)) { actual = cut.was; prs = cut.prs; }
+  else if (ended && !diff) { actual = total; prs = P; }
+  else { prs = Math.round(Number(x.prs)); if (!sent || !(prs >= 0) || !(a + d >= prs) || a + d >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }
+  Object.assign(sg, { actual, prs, planned: total }); let settle = o.settle || '';
+  if (ended || moved) { sg.diff = actual - total; if (!sg.finished) sg.endPrs = prs;
+    if (moved && back) { sg.diff = cut.diff; if (cut.endPrs != null) sg.endPrs = cut.endPrs; else delete sg.endPrs; }
+    else if (moved) { sg.endPrs = toIOnly ? 0 : Math.round(prs * before); sg.diff = endCost - (toIOnly ? endCrowns : 0) + Math.round((toIOnly ? actual - Math.max(0, a - p) : actual - a) * before) - total; }
+    if (back && JSON.stringify(cut.st) === JSON.stringify(state())) { sg.settledDiff = cut.settled.d; if (cut.settled.p != null) sg.settledPrs = cut.settled.p; else delete sg.settledPrs; settle = sg.diff === cut.diff || sg.diff === cut.settled.d ? cut.settled.s : 'pending'; } /* nothing was settled meanwhile */
+    else { const now = diff !== settled ? sg.diff - work : 0; /* a difference still open stays open with what is left of it */ settleWholeDifference(sg); if (now) { sg.settledDiff -= now; delete sg.settledPrs; }
+      settle = now ? 'pending' : settle === 'pending' ? '' : settle; } }
+  const less = toIOnly ? fitForgivenToCrowns(o, sg, old + diff - total - (Number(sg.diff) || 0)) : 0; /* money forgiven for the crowns never becomes a credit */
+  if (typeCut) sg.typeCut = Object.assign(typeCut, { st: { d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: settle } });
+  return { sg, settle, from: a, less };
+}
+/* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits), the
+   surgery record of the new type (surg, surgeryForNewType) and the history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
   const h0 = d.h || {}, nx = {}; TYPE_KEYS.forEach(k => { nx[k] = p[k] ? 1 : 0; });
   if (nx.pOnly + nx.iOnly + nx.oOnly > 1) return { error: 'فقط یکی از «فقط پروتز»، «فقط پایه ایمپلنت» و «فقط اوردنچر» را بزنید.' };
@@ -68,11 +127,13 @@ function treatmentTypeChange(o, d, p, amt, hp) {
       const P = N(amt && amt.parts && amt.parts.P); /* the prosthesis part is never discounted: it adds to the stored total as it is */
       if (!Number.isFinite(P) || P < 0 || old + P >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR };
       const dH = planHealingForType(d, 0, hp) - planHealingForType(d, 1, hp); /* td4 #4: a ticked healing «کامل» does not charge leaves the surgery part */
-      total = Math.max(0, old + P + dH); parts = { S: Math.max(0, old + dH), P };
+      total = Math.max(0, old + P + dH); const x = completeTypeTotalWithDiscountShare(d, amt, total, hp); if (x != null) total = x; parts = { S: Math.max(0, total - P), P };
     } else if (amt && Number.isFinite(N(amt.total)) && N(amt.total) >= 0 && N(amt.total) < 1e13) total = N(amt.total); /* a plan not agreed yet: the page's amount (not owed) */
   }
   let q7t; /* undefined = as stored */
   if (d.q7t && (h0.iOnly ? 1 : 0) !== nx.iOnly) { q7t = typeChangeAmounts(d, nx.iOnly, amt, hp); if (!q7t) return { error: PLAN_TOTAL_MISMATCH_ERROR }; }
-  const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '');
-  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t };
+  const surg = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly ? surgeryForNewType(o, old, total, nx.iOnly, parts.P, amt, planHealingForType(d, 1, hp) - planHealingForType(d, 0, hp), hp) : null; if (surg && surg.error) return { error: surg.error };
+  const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '') + (surg && surg.sg.actual !== surg.from ? ' · هزینه‌ی جراحی انجام‌شده از ' + surg.from + ' به ' + surg.sg.actual : '');
+  const gd = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly && amt && amt.parts ? readSentGeneralDiscount(d.pay, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, nx.iOnly, hp)) : null;
+  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t, gd, surg };
 }

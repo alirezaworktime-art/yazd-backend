@@ -39,7 +39,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const cs = parseJsonOr(cur.plan.surg, null) || {}, as = parseJsonOr(A.plan.surg, null) || {}, bs = parseJsonOr(B.plan.surg, null);
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
-  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; }
+  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; if (req.rc && planChangedSinceRead(req.seen, parseJsonOr(((await getRow(db, id)) || {}).data, {}))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR }; }
   else { const o = await getRow(db, id); if (sentRounded(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
@@ -78,7 +78,9 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   if (ns && ns.m52d && (cdOwn || (D && ns.finished))) { if (cdOwn) ns.m52d = Object.assign({}, ns.m52d, { top: surgeryDiscountTop(ns.m52d, siteSurgeryEnd(cs, cs.finishedAt)) }); await refitSurgeryDiscount(db, await getRow(db, id), ns, ns.finishedAt, 1); }
   const cd = x => Number(((x || {}).m52d || {}).amt) || 0, cdEvent = (x, why) => cs.m52d && cd(x) !== cd(cs) ? [prepareDiscountRefitEvent(db, id, { was: cd(cs), amt: cd(x) }, by, role, why)] : [];
   const unforgiven = D && ns ? undoForgivenSince(ns, as) + await fitForgivenToCost(db, await getRow(db, id), cs, ns, true) : 0;
-  const settle = D && (moved || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  let settle = D && (moved || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  /* a settlement waits for the difference of a finished surgery: with the surgery open again there is none, so a wait that a count typed or a correction since this save began ends here */
+  if (settle === 'pending' && !(ns && ns.finished)) settle = B.plan.settle === 'done' ? 'done' : '';
   const pd = await withdrawFailureDecision(db, id, cur.plan.pros, A.plan.pros, B.plan.pros, oldSes, ses, by); /* the decision about a stopped prosthesis that rested on this session */
   const pros = pd ? pd.pros : cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros; if (pd) ops.push(...pd.ops);
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));

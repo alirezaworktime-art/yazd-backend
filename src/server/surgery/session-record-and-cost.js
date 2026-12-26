@@ -1,8 +1,9 @@
 /* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* the billing rules a session was recorded with, set by the server only and kept by every correction, so a recorded invoice never changes its rule by itself:
    ci — the clinic-income shape (usesClinicIncomeRules); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25).
-   SESSION_RULES also has ucf (coverBaseUnits), which comes with the session from the page that priced it: a session waiting on a device with an older page keeps the old count */
-const NEW_SESSION_RULES = { ci: 1, fxp: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf');
+   SESSION_RULES also has ucf (coverBaseUnits), which comes with the session from the page that priced it: a session waiting on a device with an older page keeps the old count;
+   and gdp (countsDiscountByPart), from the page too and recorded only on a file that is all on that count (keepDiscountByPartMark) */
+const NEW_SESSION_RULES = { ci: 1, fxp: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf', 'gdp');
 const sameSessionRules = (a, b) => SESSION_RULES.every(k => a[k] === b[k]);
 function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } return x; }
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
@@ -23,6 +24,7 @@ async function storeSurgerySession(db, req) {
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   const sg = parseJsonOr(o.surg, null) || { sessions: [] };
   sg.sessions = sg.sessions || [];
+  keepDiscountByPartMark(ses, sg.sessions); /* the page's mark of the count its amount was worked out with (ses.gdp) is recorded only on a file that is all on that count */
   if (sg.sessions.length >= 40) return { ok: false, error: 'تعداد جلسه‌های این بیمار بیش از حد است.' };
   /* td1 (owner, 2026-12-14): a session identical to the last one of the same day (same implant teeth and the same work in every section) is probably
      recorded twice: it needs a yes (dupOk). A later session with other work is never asked. */
@@ -52,8 +54,8 @@ async function storeSurgerySession(db, req) {
   { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
   /* a session corrected while this sheet was open (or waited in the offline queue): its new contents are in the file, so its amount is kept too; an older page sends no «seen» */
   /* the cash discount is rounded over the whole surgery amount, so what a correction moved cannot be added to it exactly here: a page that can count again (rc) is
-     told that an earlier session is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
-  { const prev = sg.sessions.slice(0, -1); if (req.rc && surgSeenErr(req.seen, { sessions: prev })) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
+     told that an earlier session, or the plan, is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
+  { const prev = sg.sessions.slice(0, -1); if (req.rc && (surgSeenErr(req.seen, { sessions: prev }) || planChangedSinceRead(req.seen, parseJsonOr(o.data, {})))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
     const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
