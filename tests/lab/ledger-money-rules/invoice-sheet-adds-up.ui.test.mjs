@@ -29,6 +29,9 @@ try {
   await p.click('#l5lAdd'); await W(200); await p.fill('[data-l5li="1"][data-f="t"]', 'اضافه'); await p.fill('[data-l5li="1"][data-f="p"]', '۳۰۰۰۰۰'); await p.click('#l5lAdd'); await W(200); await p.click('[data-l5lx="2"]'); await W(200); v = await read();
   ok(v.lines.join() === '2200000,300000' && v.S['جمع'] === 2500000, 'a typed new line is added to «جمع» before the save (2,500,000)', v);
   await p.click('#l5iSave'); await W(1300); i = rows(lid)[0]; ok(i.total === 2500000, 'saved with the new line: 2,500,000', i.total);
+  // free work: the base fee is not shown before the save either, as the server stores it
+  lid = await row(); id = rows(lid)[0].id; await open(id); await p.fill('[data-l5li="0"][data-f="p"]', '۰'); await p.click('#l5lAdd'); await W(200); v = await read(); ok(v.lines[0] === 0 && v.S['جمع'] === 0, 'unit price 0, before the save: 0', v);
+  await p.click('#l5iSave'); await W(1300); i = rows(lid)[0]; ok(i.total === 0, 'saved: 0', i.total);
   // a debit typed in the ledger: shown beside the sum of the lines, and kept by a note-only save
   lid = await row(); id = rows(lid)[0].id; await as('sup', 'lab5', { op: 'mset', id, sum: 2500000, dpct: 0 }); v = await open(id);
   ok(v.S['جمع ردیف‌ها'] === 3200000 && v.S['بدهکاری ثبت‌شده در «دفتر معین»'] === 2500000 && v.S['مبلغ قابل پرداخت'] === 2500000 && v.S['جمع'] === undefined, 'a typed debit: lines 3,200,000, recorded debit 2,500,000 = payable', v.S);

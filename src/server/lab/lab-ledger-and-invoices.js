@@ -218,18 +218,27 @@ async function getLabRowWork(db, r) {
   const units = getUnbilledLabTeeth(d, p, billed), x = (await priceLabOrder(db, l, Object.assign({}, d, units, { wtid: p.wtid || d.wtid }), r.acct, await listLabAccounts(db))).lines[0];
   return { n: v => countLabBillingUnits(units, v), x };
 }
+/* what getLabLineBase needs to know: the unit price and the base fee «پایه» of the list (else of the line itself), and whether the work has several units of the list */
+const getLabBaseRule = ({ n, x }, line) => { const several = x ? x.u !== 'item' && n(x.u) > 1 : n('tooth') > 1; return { several, list: !!x, p: x ? x.p : several ? null : Number(line.p) || 0, b: Number((x || line).b) || 0 }; };
+/* the base fee that belongs to q units at the unit price p, typed on the own line of a row (line: as it was before). It stays with units at a unit price; free work has none, nor has one amount for
+   the whole work: one unit for several at another price than the list's, or one unit that costs no less than the unit price and the base fee together. It comes back with the price of the list.
+   The invoice sheet of the page counts the same (lab-invoice-sheet.js) */
+function getLabLineBase(rule, line, q, p) {
+  if (!q || !p || (q === 1 && (rule.several ? p !== rule.p : rule.b > 0 && p >= rule.p + rule.b))) return 0;
+  return Number(line.b) || (rule.list && p === rule.p && (line.whole || !Number(line.q) || !Number(line.p)) ? rule.b : 0);
+}
 /* q units at the unit price p, typed by hand on the own line of an order's row (line: as it was before; rest: the further lines). u: the unit. With a price list by another unit the line takes that
    unit when the typed units or the price are of it; without a list as many units as teeth are teeth. whole: one amount for the whole work, so its unit is «item» and it is never multiplied by teeth:
-   no unit at all (free work), or one unit for several teeth at another price than the list's, unless the units are split over the lines */
+   no unit at all (free work), or one unit for several teeth at another price than the list's, unless the units are split over the lines. b: getLabLineBase */
 async function readTypedLabUnits(db, r, line, q, p, rest) {
-  const w = await getLabRowWork(db, r); if (!w) return {}; const { n, x } = w;
-  const was = Number(line.q) || 0, split = rest.length > 0 && q + rest.reduce((s, y) => s + (Number(y.q) || 0), 0) === n('tooth'); let u = line.u;
+  const w = await getLabRowWork(db, r); if (!w) return {}; const { n, x } = w, rule = getLabBaseRule(w, line), b = getLabLineBase(rule, line, q, p);
+  const was = Number(line.q) || 0, split = rest.length > 0 && q + rest.reduce((s, y) => s + (Number(y.q) || 0), 0) === n('tooth') && !(rule.b > 0 && p >= Number(rule.p) + rule.b); let u = line.u;
   if (x) { if (x.u !== u && (q === n(x.u) || p === x.p || (!split && q !== n(u) && q !== was))) u = x.u; }
   else if (!split && q === n('tooth') && (q !== n(u) || (!was && !Number(line.p)))) u = 'tooth';
   else if (!split && q !== n(u) && u === 'item' && q === n('jaw')) u = 'jaw';
   const several = n('tooth') > 1 && (!x || x.u !== 'item') && (u === 'item' || n(u) > 1);
-  if (!split && (!q || (q === 1 && several && (!x || p !== x.p)))) return { u: 'item', whole: 1 };
-  return { u, whole: undefined };
+  if (!split && (!q || (q === 1 && (several ? !x || p !== x.p : rule.b > 0 && p >= Number(rule.p) + rule.b)))) return { u: 'item', whole: 1, b };
+  return { u, whole: undefined, b };
 }
 const nameLabUnit = u => ({ tooth: '«هر دندان»', jaw: '«هر فک»' })[u] || '«کل کار»';
 /* the amount of a row without its extra lines and material: the order's own line, or what was typed for it */
