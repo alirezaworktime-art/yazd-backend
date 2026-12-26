@@ -1,8 +1,8 @@
 // lab ledger: an order in parts whose teeth are edited. A corrected tooth number stays in the part of the tooth it replaces, a tooth taken off by mistake goes back into its own part, and a part
 // that lost all its teeth is not billed: no row is made for it, and the row the price list gave goes. A row with something written by hand stays, and every edit says that it is still billed;
-// where the parts have different work the answer names the work of a new tooth;
+// where the parts have different work the answer names the work of a new tooth; every tooth of the order is in a part when it is started;
 // «محاسبه‌ی دوباره از لیست قیمت» takes it away. Invented names only.
-import { h, uuid, ok, finish, as, L5, M5, account, order, orderInParts, restart, rows, send, workType, inFigures } from '../../harness/lab-ledger-setup.mjs';
+import { h, uuid, ok, finish, as, L5, M5, account, order, orderInParts, inParts, restart, rows, send, workType, inFigures } from '../../harness/lab-ledger-setup.mjs';
 try {
   const w1 = await workType('کار یک'), w2 = await workType('کار دو'), A = await account('مرکز الف', [{ w: w1, p: 1000000 }, { w: w2, p: 5000000 }]), F = await account('مرکز با پایه', [{ w: w1, p: 2000000, b: 7000000 }]);
   const edit = (who, lid, x) => as(who, 'lab5', { op: 'edit', lid, x }), sum = l => rows(l).reduce((s, x) => s + x.total, 0), at = l => rows(l).map(x => [x.part, x.total, x.fac ? 'invoice' : 'open']), see = (l, r) => [r && r.warn, r && r.priced, at(l)];
@@ -62,5 +62,17 @@ try {
   // a number typed twice is one tooth
   l = await order(A, 'جای دیگر', ['UR5', 'UR3'], w1); await send(l); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR4'] }); ok(sum(l) === 2000000 && silent(r), 'typed twice: two teeth, 2,000,000', see(l, r));
   l = await made([['UR5'], ['UR4']]); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR3', 'UR3'] }); ok(sum(l) === 3000000 && silent(r), 'in parts: three teeth, 3,000,000', see(l, r));
+
+  // the groups chosen when the order was registered follow an edit before the start; no part is started without a tooth of the order being in one
+  const grouped = async P => (await h.must('lab', 'lab4New', { name: 'سفارش آزمون', clinic: 'جای دیگر', acct: A, lid: uuid(), order: { for: 'tryin', teeth: P.flat(), split: P.map((teeth, i) => ({ label: 'گروه ' + (i + 1), teeth })), note: '' } })).id;
+  const data = m => JSON.parse(h.sql(`select data from labs where id='${m}'`)[0].data), sheet = m => { const d = data(m); return inParts(w1, d.split.map(g => g.teeth.filter(k => d.teeth.includes(k))).filter(T => T.length)); }; // the lines of the start sheet
+  l = await grouped([['UR5'], ['UR4', 'UR3']]); await edit('recep', l, { teeth: ['UR5', 'UR2', 'UR3'] }); r = await as('recep', 'labStart', { lid: l, parts: sheet(l) }); await send(l); ok(r.ok && sum(l) === 3000000 && parts(l) === 'UR5|UR3+UR2', 'a number corrected before the start: it is in the group of the old one, 3,000,000', [r.error, at(l)]);
+  l = await grouped([['UR5'], ['UR4']]); await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR3'] }); r = await as('recep', 'labStart', { lid: l, parts: sheet(l) }); await send(l); ok(r.ok && sum(l) === 3000000, 'a tooth added before the start: 3,000,000', [r.error, at(l)]);
+  l = await grouped([['UR5'], ['UR4', 'UR3']]); r = await as('recep', 'labStart', { lid: l, parts: inParts(w1, [['UR5'], ['UR4']]) }); ok(r.ok === false && inFigures(r.error).includes('دندان 13 در هیچ بخشی نیست') && data(l).parts === undefined, 'a tooth left out of all parts: the start says which one', r);
+  // an order started earlier with a tooth in no part: an edit that changes no tooth puts it in a part, and says that the row was made without it
+  l = await made([['UR5'], ['UR4', 'UR3']]); { const d = data(l); d.teeth.push('UR2'); h.sql(`update labs set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${l}'`); }
+  r = await edit('recep', l, { shade: 'A2' }); ok(sum(l) === 3000000 && !r.warn, 'another field only: nothing changes', see(l, r));
+  r = await edit('recep', l, { shade: 'A3', teeth: ['UR5', 'UR4', 'UR3', 'UR2'] }); ok(sum(l) === 3000000 && told(r, 'دندان 12 تا الان در هیچ بخشی نبود'), 'the sheet sends the same teeth: the recorded amount stays, and it is said', see(l, r));
+  r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 4000000, 'priced again from the list: 4,000,000', see(l, r));
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();
