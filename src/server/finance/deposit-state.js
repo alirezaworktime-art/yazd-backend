@@ -43,9 +43,11 @@ function getDepositReceiptTime(o, rcvDay) {
   return rd < td ? { rcvAt: new Date(Math.max(Date.parse(rd + 'T08:30:00.000Z'), Number.isFinite(c0) ? c0 - PAY_RCV_BACK + 1000 : 0)).toISOString() } : {};
 }
 /* the answer to the deposit question, checked before anything is written.
-   a = { taken: '1' | '0', amount, recorded, others (the amounts the person saw), rcvDay, pay }. Answer: { error }, { none: 1 } (nothing left to answer) or { write } for writeDepositAnswer */
-async function checkDepositAnswer(db, o, a, role) {
-  const s = await getDepositState(db, o), taken = String((a && a.taken) || ''), no = error => ({ error, state: s });
+   a = { taken: '1' | '0', amount, recorded, others (the amounts the person saw), rcvDay, pay }; typed: the amount of a form that is not saved yet. Answer: { error }, { none: 1 } (nothing left to answer) or { write } for writeDepositAnswer */
+async function checkDepositAnswer(db, o, a, role, typed) {
+  const s = await getDepositState(db, o, typed), taken = String((a && a.taken) || ''), no = error => ({ error, state: s });
+  /* recorded meanwhile (or by the first try, whose reply was lost): whoever says «گرفته نشده» is told once; with the new amounts in view the same answer goes on */
+  if (!s.missing && s.typed && taken === '0' && (Number(a.recorded) || 0) !== s.recorded) return no('بیعانه‌ی ' + formatToman(s.recorded) + ' در «پرداخت‌ها» ثبت است و همان می‌ماند؛ اگر گرفته نشده، حسابدار آن را در «پرداخت‌ها» باطل کند.');
   if (!s.missing || (s.answered && taken !== '1')) return { none: 1, state: s };
   if (taken !== '1' && taken !== '0') return no('بیعانه‌ی ' + formatToman(s.typed) + ' در طرح نوشته شده ولی ثبت نیست؛ بگویید گرفته شده است یا نه. اگر این پرسش را نمی‌بینید، صفحه را تازه کنید.');
   if (Number(a.amount) !== s.typed) return no('مبلغ بیعانه‌ی این طرح ' + formatToman(s.typed) + ' است، نه ' + formatToman(Number(a.amount) || 0) + '؛ چیزی ثبت نشد. دوباره پاسخ بدهید.');
@@ -56,29 +58,31 @@ async function checkDepositAnswer(db, o, a, role) {
   if (!['cash', 'card'].includes(pay.kind)) return no('روش دریافت بیعانه را انتخاب کنید.');
   { const e = getAmountError(pay.amount) || await getReceiptDayError(db, t.rcvAt, pay.kind, role); if (e) return no(e); }
   if (pay.kind === 'card' && pay.pos) { await initCardReaders(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(String(pay.pos)).first())) return no('کارتخوان انتخاب‌شده پیدا نشد.'); }
-  return { write: { taken, amount: s.typed, rcvAt: t.rcvAt, pay }, state: s };
+  return { write: { taken, amount: s.typed, recorded: s.recorded, rcvAt: t.rcvAt, pay }, state: s };
 }
 /* writes a checked answer: the missing part of the deposit as one row of the chain, or «گرفته نشده یا قبلاً ثبت شده» in the plan. The id of the row depends only on the
-   rows that are there, so two people who answer together write one row */
+   rows that are there, so two people who answer together write one row. A deposit recorded since the answer was checked (reception's payment sheet at the same moment) refuses it */
+const DEPOSIT_RECORDED_MEANWHILE = 'همین حالا بیعانه‌ی این بیمار در «پرداخت‌ها» تغییر کرد؛ پاسخ شما ثبت نشد تا یک پول دو بار شمرده نشود. مبلغ‌ها را دوباره ببینید.';
 async function writeDepositAnswer(db, id, w, role) {
   const by = trimToLength((w.pay || {}).by || w.by, 40) || '', event = (title, detail) => prepareFinanceEventInsert(db, id, 'dep1', title, detail, by, role);
   if (w.taken === '0') {
+    if ((await getDepositState(db, { id }, w.amount)).recorded !== w.recorded) return { ok: false, error: DEPOSIT_RECORDED_MEANWHILE };
     const at = nowIso(); await db.batch([db.prepare(`UPDATE plans SET data=json_set(data,'$.pay.depNo',json(?)) WHERE id=? AND json_valid(data)`).bind(JSON.stringify({ amount: w.amount, by, at, recorded: w.recorded }), id), bumpQueueVersion(db)]);
     try { await event('پاسخ پرسش بیعانه', formatToman(w.amount) + ' — گرفته نشده یا قبلاً ثبت شده است').run(); } catch (e) { }
     return { ok: true, taken: '0' };
   }
   const rows = await loadPlanPayments(db, id), n = rows.filter(r => isConsultationDepositRow(id, r.id)).length;
-  const r = await addPayment(db, { id, pid: getDepositChainPrefix(id) + (n ? 'x' + String(n).padStart(8, '0') : 'f'), rcvAt: w.rcvAt, pay: w.pay, _role: role }, true);
+  const r = await addPayment(db, { id, pid: getDepositChainPrefix(id) + (n ? 'x' + String(n).padStart(8, '0') : 'f'), rcvAt: w.rcvAt, pay: w.pay, _role: role }, { recorded: w.recorded });
   if (!r || !r.ok) return r || { ok: false, error: 'ثبت بیعانه ناموفق بود.' };
   FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run();
   try { if (!r.dup) await event('بیعانه اصلاح شد', formatToman(w.amount - w.pay.amount) + ' → ' + formatToman(w.amount) + ' — بیعانه‌ی ثبت‌نشده‌ی مشاوره ثبت شد').run(); } catch (e) { }
   return { ok: true, taken: '1', from: w.amount - w.pay.amount, to: w.amount, added: r.dup ? 0 : w.pay.amount, id: r.id, fill: 1 };
 }
-/* the question answered on its own (a plan that needs no new confirm, or the ordinary confirm of an agreed plan) */
+/* the question answered on its own (a plan that needs no new confirm, or the ordinary confirm of an agreed plan: req.typed = the deposit in the consultant's form, saved right after) */
 async function answerDepositQuestion(db, req, role) {
   if (role !== 'consultant' && !(role === 'staff' && req.forReferral)) return { ok: false, error: 'پاسخ پرسش بیعانه با مشاور است (پذیرش فقط هنگام ارجاع به جراح).' };
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  const c = await checkDepositAnswer(db, o, Object.assign({ taken: '1' }, req), role); /* a page from before the question has no «taken»: it only recorded */
+  const c = await checkDepositAnswer(db, o, Object.assign({ taken: '1' }, req), role, role === 'consultant' && !req.forReferral ? req.typed : null); /* a page from before the question has no «taken»: it only recorded */
   if (c.error) return { ok: false, error: c.error, deposit: c.state };
   if (c.none) return { ok: true, same: 1, from: c.state.recorded, to: c.state.recorded };
   return writeDepositAnswer(db, o.id, c.write, role);
