@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 144.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.7 KB |
-| `finance/` | 72 | 864.2 KB |
+| `finance/` | 72 | 865.8 KB |
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 257.4 KB |
@@ -123,7 +123,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 125 | `service-doctor-and-price.js` | 4.1 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 126 | `one-line-per-tooth.js` | 12.9 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 127 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
-| 128 | `session-correction-books.js` | 32.4 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
+| 128 | `session-correction-books.js` | 33.9 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 129 | `invoice-amounts.js` | 5.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
 | 130 | `invoice-save.js` | 41.9 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 131 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
@@ -148,7 +148,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 202 | `doctor-tariffs-and-shares.js` | 10.2 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 203 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
 | 205 | `payment-method-change.js` | 7.6 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
-| 206 | `cash-discount-after-surgery.js` | 21.5 KB | the cash discount given after the surgery day: only on the surgery part |
+| 206 | `cash-discount-after-surgery.js` | 21.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 211 | `deposit-correction.js` | 9.9 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 214 | `joint-payment.js` | 19.3 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 215 | `debt-now-and-later.js` | 14.6 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |

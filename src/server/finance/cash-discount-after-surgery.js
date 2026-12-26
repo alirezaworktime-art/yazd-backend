@@ -77,6 +77,7 @@ async function countUnbookedDiscount(db, id, rows) {
 async function cashDiscountInvoices(db, id, by, role) { let warn = '';
   try { await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db);
     const lock = (await readAccountingSettings(db)).lockDay || '', isShut = v => !!lock && v.day <= lock;
+    if (!(parseJsonOr(((await getRow(db, id)) || {}).surg, {}) || {}).m52d) await buildDaysOfPostedCashTerms(db, id);
     const open = (await listDiscountInvoices(db, id)).filter(v => v.by === 'خودکار' && !v.cr && !isShut(v)); for (const v of open) await cashDiscountInvoice(db, v.id);
     if (open.length > 1 && (await countUnbookedDiscount(db, id)).rest > 0) for (const v of open) await cashDiscountInvoice(db, v.id); /* an invoice without room left its part: an earlier one takes it */
     VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
