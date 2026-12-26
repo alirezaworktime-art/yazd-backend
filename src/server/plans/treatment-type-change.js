@@ -105,6 +105,7 @@ function surgeryForNewType(o, old, total, toIOnly, P, amt, heal, hp) {
   const endCost = old + diff, endCrowns = sg.endPrs != null ? Number(sg.endPrs) : Math.round(p * before);
   if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs((Number(sg.planned) || 0) - old) > 1 || (sg.finished && Math.abs(a - Number(sg.planned) - diff) > 1)) return null;
   const state = () => ({ d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: o.settle || '' }), cut = sg.typeCut, x = (amt && amt.surg) || {}, d = Math.round(Number(x.d)), sent = Number(x.n) === n && Number.isFinite(d); delete sg.typeCut;
+  { const I = summarizeHealingDeposit(sg); if (cut && cut.heal && I.n < I.ret) return { error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است که با «فقط پایه ایمپلنت» حساب شده بود؛ نوع درمان دیگر به «کامل» برنمی‌گردد.' }; } /* the healings would leave the cost and their money stay given back */
   const work = toIOnly && settled ? settled - settledProsthesisShare(sg, calculatePartCosts(o, sg).dP) : settled; /* of what was settled, the part that is not crowns */
   const back = !toIOnly && cut && cut.a === a && cut.n === n; let actual, prs = 0, typeCut = null;
   if (toIOnly) { if (ended && !diff && !(heal > 0 && sg.sessions.some(x => x && !x.arc && isTypedCount(x.hl)) /* healings counted on the surgery day: not those of the plan */)) actual = total;
