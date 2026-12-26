@@ -3,8 +3,11 @@ async function listInvoices(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), q = trimToLength(req.q, 60);
   let sql = "SELECT * FROM fin_inv WHERE st<>'now' AND day>=? AND day<=?", a = [from, to];
   if (req.party) { sql = "SELECT * FROM fin_inv WHERE st<>'now' AND party=?"; a = [String(req.party)]; }
-  if (q && role === 'manager') { sql += ' AND (pname LIKE ? OR pfile LIKE ? OR CAST(no AS TEXT)=?)'; a.push('%' + q + '%', '%' + q + '%', q); }
-  else if (q) { sql += ' AND (pname LIKE ? OR nid LIKE ? OR phone LIKE ? OR pfile LIKE ? OR CAST(no AS TEXT)=?)'; a.push('%' + q + '%', '%' + q + '%', '%' + q + '%', '%' + q + '%', q); }
+  if (q) { /* the number of the invoice, or its patient as every search finds him (the numbers on the invoice or in his file); the manager only by a whole national id or mobile */
+    const Q = parsePatientSearch(q), files = new Map((await readPlanListRows(db)).map(x => [x.id, x])), whole = role === 'manager';
+    const all = (await db.prepare(sql.replace('SELECT *', 'SELECT id, no, plan, pname, nid, phone, pfile')).bind(...a).all()).results;
+    const found = Q ? all.filter(r => String(r.no) === Q.joined || rankPatientMatch(Q, { name: r.pname, nid: r.nid, phone: r.phone, fno: r.pfile }, whole) || (files.has(r.plan) && rankPatientMatch(Q, files.get(r.plan), whole))) : [];
+    sql += ' AND id IN (SELECT value FROM json_each(?))'; a.push(JSON.stringify(found.map(r => r.id))); }
   const { results } = await db.prepare(sql + ' ORDER BY day DESC, no DESC LIMIT 2000').bind(...a).all();
   /* td3 #9 (owner, 2026-12-20): the accountant (and the manager) see the same «بدهکار» / «بستانکار» / «بعداً» of each patient as reception */
   let bal; if ((role === 'accountant' || role === 'manager') && !req.party) { try { const ids = [...new Set(results.map(r => r.plan).filter(p => p && typeof p === 'string' && !p.startsWith('x:')))].slice(0, 300); bal = ids.length ? await loadBalanceBadges(db, ids) : {}; } catch (e) { console.error('inv badges', e && e.message); } }

@@ -111,7 +111,7 @@ async function answerRequest(db, req) {
     case 'userList': return userList(db);
     case 'userSave': return userSave(db, req);
     case 'auditList': return auditList(db, req);
-    case 'prosList': { const r = await prosList(db); if (role === 'manager') r.items.forEach(x => { x.phone = ''; }); return r; }
+    case 'prosList': { const r = await prosList(db); if (role === 'manager') r.items.forEach(x => { x.phone = ''; x.nid = ''; }); return r; }
     case 'labNew': return runOncePerSendId(db, req.sendId, () => createClinicLabOrder(db, req), 'labNew');
     case 'labSet': { const r5 = await updateLabOrderStatus(db, req, role); if (r5 && r5.ok && req.st === 'ready') { try { await createAutomaticLabLedgerRows(db, req.lid); } catch (e) { } } return r5; }
     case 'lab4New': return runOncePerSendId(db, req.sendId || req.lid, () => createOrderByLab(db, req), 'lab4New');

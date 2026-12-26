@@ -15,8 +15,8 @@ async function attachNotesForLab(db, items) {
        The cartable the note was written from is the note's role column (already stored), shown next to the writer.
    (3) the lab sees only notes addressed to the lab or written by the lab (checked here, not only hidden in the page); a plain lab employee (m40)
        only for patients that have an order referred to him.
-   (4) runNoteLookupOp: op 'counts' = notes per patient for the «📝 توضیحات (n)» button on cartable cards; op 'find' = the storekeeper's patient search
-       (name or file number; id, name and file number only). ---------- */
+   (4) runNoteLookupOp: op 'counts' = notes per patient for the «📝 توضیحات (n)» button on cartable cards; op 'find' = the patient search of the storekeeper,
+       the manager and the accountant (findPatientFiles; the answer has id, name and file number only). ---------- */
 const getNoteRecipients = n => { try { const t = JSON.parse((n && n.tos) || '[]'); return Array.isArray(t) ? t : []; } catch (e) { return []; } };
 const isNoteForLab = n => !!n && (n.role === 'lab' || getNoteRecipients(n).includes('lab'));
 async function canLabUserSeePlan(db, req, plan) { const me = await getPlainLabEmployee(db, req); if (!me) return true; if (!plan) return false;
@@ -36,13 +36,10 @@ async function runNoteLookupOp(db, req, role) {
   }
   if (op === 'find') {
     if (!['inventory', 'manager', 'accountant'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
-    const q = trimToLength(toTrimmedEnglishDigits(String(req.q || '')).replace(/\s+/g, ' '), 60); if (q.length < 2) return { ok: true, items: [] };
-    const like = '%' + q.replace(/[\\%_]/g, c => '\\' + c) + '%', F = "CASE WHEN json_valid(data) THEN json_extract(data,'$.h.file') END AS f";
-    let byFile = []; /* the file number through its index (pf1), the name with LIKE: no JSON scan of every plan */
-    try { byFile = (await db.prepare(`SELECT id, name, ${F} FROM plans INDEXED BY plans_hfile WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? LIMIT 5`).bind(q).all()).results; } catch (e) { byFile = []; }
-    const { results } = await db.prepare(`SELECT id, name, ${F} FROM plans WHERE name LIKE ? ESCAPE '\\' ORDER BY updatedAt DESC LIMIT 20`).bind(like).all();
-    const seen = new Set(), L = []; for (const x of byFile.concat(results)) if (!seen.has(x.id) && L.length < 20) { seen.add(x.id); L.push(x); }
-    return { ok: true, items: L.map(x => ({ id: x.id, name: x.name || '', file: x.f == null ? '' : String(x.f) })) };
+    if (normalizeSearchText(trimToLength(req.q, 60)).length < 2) return { ok: true, items: [] };
+    /* the manager and the storekeeper do not see national ids and mobiles: only a whole number finds its patient, and the answer never has it */
+    const L = await findPatientFiles(db, trimToLength(req.q, 60), { onlyFullNumbers: role !== 'accountant' });
+    return { ok: true, items: L.map(x => ({ id: x.id, name: x.name || '', file: x.fno == null ? '' : String(x.fno) })) };
   }
   return { ok: false, error: 'درخواست نامعتبر' };
 }

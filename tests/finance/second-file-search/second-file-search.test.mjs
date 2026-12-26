@@ -39,7 +39,8 @@ try {
   set(c, { phone: '09130007744' }); const nid = '4433221100'; h.sql(`update plans set nid='${nid}' where id='${c}'`); set(c, { nid }); L = await find(nid); ok(L.length === 1 && L[0].id === c, 'by national id', L);
   for (const q of ['09130007744', '+989130007744', '0913 000 7744', '7744']) { L = await find(q); ok(L.some(x => x.id === c), 'by mobile: ' + q, L) }
   ok(!/\d{6}/.test(JSON.stringify((await find(nid)).map(({ id, ...x }) => x))), 'no whole phone number or national id is sent');
-  L = await find('7744', 'manager'); ok(L.some(x => x.id === c) && L.every(x => x.phone === ''), 'the manager finds the patient and is shown no phone', L);
+  ok(!(await find('7744', 'manager')).some(x => x.id === c) && !(await find('443322110', 'manager')).length, 'the manager does not find him by a part of a number'); L = await find(nid, 'manager'); ok(L.length === 1 && L[0].id === c && L[0].phone === '', 'the manager finds him by the whole national id', L);
+  L = await find('09130007744', 'manager'); ok(L.some(x => x.id === c) && L.every(x => x.phone === ''), 'the manager finds the patient and is shown no phone', L);
   ok((await find('%%')).length === 0 && (await find('__')).length === 0 && (await find('  ')).length === 0 && (await find('999999')).length === 0, 'signs, blanks and a number nobody has: nothing');
   // roles and the credit transfer
   ok((await h.call('surgery', 'rcmJoint', { op: 'find', q: '6935' })).ok === false && (await h.call('doctor', 'creditMove', { op: 'find', q: '6935' })).ok === false, 'other roles are still refused');
