@@ -154,7 +154,7 @@ function isCashCountDifference(was, sg) { const d = was.d, g = readGlobalDiscoun
   return !!sh && sh.P > 0 && !Number(sg.waived) && Math.abs((Number(sg.diff) || 0) - sh.P * getCashDiscountPercent(d.pay) / 100) <= 1; }
 async function followAgreedCashTerms(db, plan, was, by, role) {
   let o = await getRow(db, plan); const sg = parseJsonOr(o && o.surg, null) || {}, d = parseJsonOr(o && o.data, {}) || {}; if (!sg.finished || isPaperCourseEnd(d, sg) || (was && agreedCashTerms(was.d, was.total) === agreedCashTerms(d, Number(o.total) || 0))) return '';
-  if (Number(sg.diff)) { if (!was || !isCashCountDifference(was, sg)) return ''; await clearSurgeryDifference(db, plan, { by, _role: role }); o = await getRow(db, plan); }
+  if (Number(sg.diff)) { if (!was || !isCashCountDifference(was, sg)) return ''; await clearSurgeryDifference(db, plan, { by, _role: role }, was); o = await getRow(db, plan); }
   return followCashTerms(db, o, by, role); }
 async function followCashTermsAtSession(db, plan, by, role) {
   const o = await getRow(db, plan), d = parseJsonOr(o && o.data, {}) || {}, S = planSurgerySessions(d, parseJsonOr(o && o.surg, null));
