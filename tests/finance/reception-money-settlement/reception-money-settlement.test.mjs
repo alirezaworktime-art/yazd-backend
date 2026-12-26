@@ -98,7 +98,7 @@ try {
   // ---------- (8) re-implant tariff by reception
   const re = await pre('نمونه کاشت مجدد');
   await h.must('consultant', 'payAdd', { id: re, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id: re });
-  r = await h.call('surgery', 'surgSave', body(re, true, q => { q.actual = tot(re); q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0' }));
+  r = await h.call('surgery', 'surgSave', body(re, true, q => { q.cnt = 2; q.actual = tot(re); q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0' }));
   ok(r.ok, '(8) a session with a re-implant (free) is saved', r);
   const sg0 = JSON.parse(h.sql(`select surg from plans where id='${re}'`)[0].surg), n0 = sg0.sessions[0].n, act0 = Number(sg0.actual);
   r = await h.call('staff', 'rcmRedo', { id: re, n: n0, k: 'UR6', rp: 1000000, by: 'م', sendId: uuid() }); ok(r.ok === false, '(8) a tooth that is not a re-implant is refused', r);

@@ -22,7 +22,7 @@ try {
   const df = await pre('نمونه اختلاف'); await pay(df, 90000000); await h.must('staff', 'toSurgery', { id: df });
   await h.must('surgery', 'surgSave', body(df, true, q => { q.actual = tot(df) + 2000000; q.session.oth = [{ t: 'سینوس لیفت', amt: '2000000' }] }));
   const re = await pre('نمونه کاشت مجدد'); await pay(re, 90000000); await h.must('staff', 'toSurgery', { id: re });
-  await h.must('surgery', 'surgSave', body(re, true, q => { q.actual = tot(re); q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0' }));
+  await h.must('surgery', 'surgSave', body(re, true, q => { q.cnt = 2; q.actual = tot(re); q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0' }));
   const cr = await pre('نمونه بستانکار', false); await pay(cr, tot(cr) + 700000);
   // ---------- (3) surgery page: the surgery-day cost of the recorded plan equals the plan (uncovery / guide / global discount priced)
   const su = await pre('نمونه انکاوری'); await pay(su, 90000000); await h.must('staff', 'toSurgery', { id: su });
