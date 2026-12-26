@@ -2,7 +2,7 @@
 // reception's «فقط بیعانه» rows are never voided or counted, and a deposit recorded another way is refused, not doubled.
 // Run: node scripts/run-test.mjs tests/finance/deposit-edit-chain/deposit-edit-chain.test.mjs
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid } = A;
-const h = await A.start(); let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 500))); if (!c) bad++ };
+A.typeDeposit(); const h = await A.start(); let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 500))); if (!c) bad++ };
 const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id };
 const pre = id => 'dep-' + id.slice(0, 36) + '-';
 // pays.at is UTC (nowIso); the server's day is tehranDay(at) (cash day, reports), so the test reads the day the same way:

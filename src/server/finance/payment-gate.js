@@ -131,7 +131,7 @@ async function checkPaymentGate(db, req, role) {
   const n = await findPaymentGateStep(db, req); if (!n) return null;
   const o = n.o || await getRow(db, n.id); if (!o) return null;
   const d = parseJsonOr(o.data, {}) || {};
-  if ((n.step === 'surg' || n.step === 'deliv') && o.status === 'modified' && d.fx4chg) return { ok: false, error: 'طرح درمان این بیمار بعد از تأیید تغییر کرده است؛ ' + (n.step === 'surg' ? 'قبل از جراحی' : 'قبل از تحویل پروتز') + ' مشاور باید طرح تازه را تأیید کند و از بیمار امضا بگیرد.' };
+  if ((n.step === 'surg' || n.step === 'deliv') && o.status === 'modified' && d.fx4chg) return { ok: false, error: 'طرح درمان این بیمار بعد از تأیید تغییر کرده است؛ ' + (n.step === 'surg' ? 'قبل از جراحی' : 'قبل از تحویل پروتز') + ' مشاور باید طرح تازه را تأیید کند و از بیمار امضا بگیرد.', consent: n.step === 'surg' ? 1 : undefined };
   const short = await getStepPaymentShortfall(db, o, n.step); if (!(short > 0)) return null;
   if (!UNPAID_APPROVAL_ROLES[role]) { /* doctor, surgery, accountant: reception or the consultant decides */
     const k = 'fx4ok:' + o.id + ':' + n.step;

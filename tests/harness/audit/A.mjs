@@ -6,6 +6,9 @@ export const PW = { staff: 'tstaff1xx', doctor: 'tdoc1xxxx', consultant: 'tcons1
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 export const REC = JSON.parse(fs.readFileSync(new URL('./rec.json', import.meta.url)));
 const OLD = REC.queueAdd[0].req.id;
+/* the recorded consultation names a deposit of 5,000,000 that has no payment row; the referral to the surgeon asks about such a deposit, so only a test about it types one (typeDeposit) */
+export const typeDeposit = (rcv = '5000000') => { REC.confirm[0].req.record.data.pay.rcv = rcv };
+typeDeposit('');
 export const uuid = () => crypto.randomUUID();
 export async function start() {
   let p; const dir = runDir('au-', () => p && p.kill()), app = path.join(dir, 'app'); fs.mkdirSync(app);

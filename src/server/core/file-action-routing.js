@@ -32,8 +32,8 @@ async function routeFileAction(db, req, role) {
   if (a === 'queueAdd' || a === 'queueUpdate') { const g = await rejectDuplicateNationalId(db, req, typeof req.id === 'string' ? req.id.slice(0, 60) : ''); if (g) return g; }
   if (a === 'rcp1Dup') { if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' }; return { ok: true, dup: (req.patient && req.patient.prev) ? [] : await findDuplicatePatients(db, req.patient, typeof req.id === 'string' ? req.id.slice(0, 60) : '') }; }
   /* deposit */
-  /* the consultant's page asks, before the confirm form closes, whether today's cash day is closed (a deposit would be refused) */
-  if (a === 'depDay') { if (role !== 'consultant') return { ok: false, error: 'این کار با مشاور است.' }; await ensurePaymentMigrations(db); return { ok: true, closed: await isCashDayClosed(db, tehranDay()) ? 1 : 0, msg: getClosedCashDayMessage(tehranDay()) }; }
+  /* the consultant's page asks, before the confirm form closes, whether today's cash day is closed (a deposit would be refused) and whether the deposit of its form (typed) still has to be recorded */
+  if (a === 'depDay') { if (role !== 'consultant') return { ok: false, error: 'این کار با مشاور است.' }; await ensurePaymentMigrations(db); const o = req.id ? await getRow(db, req.id) : null; return { ok: true, closed: await isCashDayClosed(db, tehranDay()) ? 1 : 0, msg: getClosedCashDayMessage(tehranDay()), deposit: o ? await getDepositState(db, o, req.typed) : null }; }
   if (a === 'depEdit') { if (!['consultant', 'manager', 'staff'].includes(role)) return { ok: false, error: 'اصلاح بیعانه با مشاور، مدیر یا پذیرش است.' }; return runOncePerSendId(db, req.sendId, () => correctDeposit(db, req, role), 'depEdit'); }
   /* treatment and file */
   if (a === 'm61') { if (!['surgery', 'doctor', 'manager'].includes(role)) return { ok: false, error: 'این کار با پزشک است.' }; return req.sendId ? runOncePerSendId(db, req.sendId, () => runContinueTreatmentOp(db, req, role), 'm61') : runContinueTreatmentOp(db, req, role); }
