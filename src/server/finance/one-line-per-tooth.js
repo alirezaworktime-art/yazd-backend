@@ -6,7 +6,8 @@
    warning (owner, 2026-12-14: «فقط هشدار»). dropRepeatedWorks(sg, day) → { M: session → its copy without the repeats, W: warnings }; a pure function of the record.
    The plan rows a session is billed for (billsEveryPlanRow: ramus, subperiosteal, temporary crown, CGF, membrane) follow the same rule by their tooth, jaw or
    quadrant (listRepeatablePlanRowWorks); an anesthesia / sedation has none, so a second one of the day is billed like a jaw count: both, with a warning.
-   When one copy was charged nothing at its recording, the charged one stays. */
+   When one copy was charged nothing at its recording, the charged one stays. A CGF or membrane of a quadrant with different counts in the two sessions: the copy that
+   stays has the larger count (owner, 2026-12-26). */
 const REPEATABLE_SECTION_NAMES = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئولوپلاستی', fgg: 'FGG', surg: 'جراحی نهفته', ext: 'نسج سخت (کشیدن دندان)', pon: 'پوینتیک', exi: 'EXT IMPLANT' };
 /* verifier round 1 (F1): the repeat a person's form holds is the one that stays (so the form never holds a work the day left out while the other
    session's copy is billed again); held: the work ids the live forms of the day link (countHeldWorkUnits). Each section's work code as suggestInvoice names it. */
@@ -55,14 +56,16 @@ function dropRepeatedWorks(sg, day, held) {
   const nOf = (id, ses) => { if (id === 'imp') return 1; const x = ((ses && ses.s) || {})[id] || {}, jc = x.jc || {}, n = v => parseInt(toEnglishDigits(String(v == null ? '' : v)), 10) || 0;
     return on(x.sel).length + (id === 'surg' && billsEveryPlanRow(ses) ? impactedUnitKeys(on(x.isel), new Set()) : on(x.isel)).length + n(jc.U) + n(jc.L) + n(x.cnt) + (id === 'gbr' ? countExtraGbrUnits(x) : 0); };
   const NC = new Map(), nKey = o => (o.id === 'imp' ? o.k : o.id) + '@' + getSurgerySessionKey(o.ses), nCur = o => NC.has(nKey(o)) ? NC.get(nKey(o)) : (NC.set(nKey(o), nOf(o.id, o.ses)), NC.get(nKey(o)));
-  const drop = new Map(), hq = o => (o.pw ? [o.pw.base] : wkOf(o.id, o.k, o.ses)).reduce((a, w) => a + (H.get(w) || 0), 0), left = o => o.pw ? countPlanRowUnitsWithout(o.ses, o.pw.row, (drop.get(o.ses) || []).concat(o)) : nCur(o) - 1;
+  const drop = new Map(), more = new Map() /* session → { CGF / membrane key: the larger count of its repeats } */, unitsOf = o => o.id === 'vip' ? parseTariffAmount(((((o.ses.s || {}).vip || {}).icnt) || {})[o.k]) || 1 : 1, hq = o => (o.pw ? [o.pw.base] : wkOf(o.id, o.k, o.ses)).reduce((a, w) => a + (H.get(w) || 0), 0), left = o => o.pw ? countPlanRowUnitsWithout(o.ses, o.pw.row, (drop.get(o.ses) || []).concat(o)) : nCur(o) - 1;
   const free = o => o.pw ? isRowUncharged(o.ses, o.pw.row) : o.id === 'surg' && isImpactedUncharged(o.ses, o.k);
   ord.forEach(q => { const L = OC[q], x0 = L[0], nm = x0.id === 'imp' ? 'ایمپلنت' : x0.pw ? x0.pw.svc : REPEATABLE_SECTION_NAMES[x0.id], where = x0.pw ? fa(x0.k.replace(/^[^:]*:/, '')) : lbl(x0.k), none = L.every(o => o.pw && free(o)); /* a plan row charged nothing in every session: no line, nothing to warn of */
     if (prev[q] && !none && !L.every(o => o.pw && o.pw.idle)) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در روز ' + prev[q] + ' هم ثبت شده؛ احتمالاً تکراری است — حساب شد، بررسی کنید');
-    if (L.length < 2) return; const keep = L.find(o => hq(o) > left(o)) || L.find(o => hq(o) > 0) || L.find(o => !free(o)) || L[0], nk = keep.ses.n || keep.i + 1;
+    if (L.length < 2) return; const keep = L.find(o => hq(o) > left(o)) || L.find(o => hq(o) > 0) || L.find(o => !free(o)) || L[0], nk = keep.ses.n || keep.i + 1, most = Math.max(...L.filter(o => o === keep || !free(o)).map(unitsOf));
+    if (most > unitsOf(keep)) more.set(keep.ses, Object.assign(more.get(keep.ses) || {}, { [keep.k]: String(most) }));
     L.forEach(o => { if (o === keep) return; if (!o.pw) NC.set(nKey(o), nCur(o) - 1); (drop.get(o.ses) || drop.set(o.ses, []).get(o.ses)).push(o);
-      if (!none && !(o.pw && o.pw.idle)) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در جلسه‌ی ' + fa(o.ses.n || o.i + 1) + ' دوباره ثبت شده (همان روز در جلسه‌ی ' + fa(nk) + ' هم هست)؛ یک بار حساب شد — اگر واقعاً دو بار انجام شده، دستی اضافه کنید'); }); });
-  drop.forEach((L, ses) => { const c = Object.assign({}, ses, { imp: Object.assign({}, ses.imp || {}), s: Object.assign({}, ses.s || {}) }, billsEveryPlanRow(ses) ? { whole: ses } : {});
+      if (!none && !(o.pw && o.pw.idle)) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در جلسه‌ی ' + fa(o.ses.n || o.i + 1) + ' دوباره ثبت شده (همان روز در جلسه‌ی ' + fa(nk) + ' هم هست)؛ یک بار حساب شد' + (most > Math.min(...L.map(unitsOf)) ? '، با تعداد بیشتر (' + fa(most) + ')' : '') + ' — اگر واقعاً دو بار انجام شده، دستی اضافه کنید'); }); });
+  const withMore = ses => { const vip = (ses.s || {}).vip || {}; return more.has(ses) ? Object.assign({}, ses, { s: Object.assign({}, ses.s, { vip: Object.assign({}, vip, { icnt: Object.assign({}, vip.icnt, more.get(ses)) }) }) }) : ses; };
+  new Set([...drop.keys(), ...more.keys()]).forEach(ses => { const L = drop.get(ses) || [], whole = withMore(ses), c = Object.assign({}, ses, { imp: Object.assign({}, ses.imp || {}), s: Object.assign({}, whole.s || {}) }, billsEveryPlanRow(ses) ? { whole } : {});
     L.forEach(({ id, f, k }) => { if (id === 'imp') { if (byPart || Number(c.hlr) || (c.ucn != null && c.ucn !== '')) c.drp = Object.assign({}, c.drp, { [k]: c.imp[k] }); /* what its base was closed with: coverBaseUnits */ delete c.imp[k]; return; } const x = c.s[id] = Object.assign({}, c.s[id]);
       x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== k) : Object.assign({}, x[f], { [k]: false });
       if (/^cn:/.test(k) && !on(x[f]).some(z => z.startsWith(k.slice(0, 5)))) { const q = 'c:' + k.slice(3, 5); x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== q) : Object.assign({}, x[f], { [q]: false }); } /* no tooth of that quadrant left: the quadrant goes too */
