@@ -89,10 +89,13 @@ function tickHealingsOfBases(d, sg) { const L = [], free = healingMarkOf(d) === 
     const K = Object.keys(imp).filter(k => had.includes(k) || (!free && imp[k] && isHealingCover(imp[k].ht) && !(Number(s.ucf) && imp[k].rs === 'fail' && !Number(imp[k].rep)))); if (isTypedCount(s.hl) && K.length === had.length) return;
     L.push({ i, day: tehranDay(s.at), n: i + 1, m: K.length - had.length, hl: s.hl, hlk: s.hlk }); s.hlk = K; cleanSessionHealing(s); }); return L; }
 function putHealingsBack(sg, L) { return L.map(x => { const s = sg.sessions[x.i]; for (const k of ['hl', 'hlk']) if (x[k] === undefined) delete s[k]; else s[k] = x[k]; return { day: x.day, n: x.n, m: x.m }; }); }
-/* a plan with an ended surgery agreed again with another total: the prosthesis part of the plan that surgery was counted with is kept beside it (surg.planP: t its total, p its prosthesis part), for a later
-   change of the treatment type. o: the row before the new agreement → the statements to add to its batch */
+/* a plan with an ended surgery agreed again with another total: the prosthesis part of the plan that surgery was counted with is kept beside it (surg.planP: t its total, p its prosthesis part, g the
+   general discount that was taken off it), for a later change of the treatment type. o: the row before the new agreement → the statements to add to its batch */
+const countedPlanOf = (d, planned, p) => ({ t: planned, p, g: crownsGeneralDiscount(d, null) });
+/* what the general discount of the plan takes off crowns of `price` toman (before it; null: the crowns of the plan). null: a discount stored without its parts */
+function crownsGeneralDiscount(d, price) { const g = readGlobalDiscount(d), sh = g && readGlobalDiscountShares(d, g.amt); return !g ? 0 : !sh ? null : price == null ? sh.P : crownDiscountShare(sh, d, price); }
 function keepCountedPlanOps(db, o) { const sg = o && parseJsonOr(o.surg, null), d = (o && parseJsonOr(o.data, null)) || {}, T = Number(o && o.total) || 0; if (!sg || !sg.finishedAt || sg.prs == null || isPaperCourseEnd(d, sg) || Math.abs((Number(sg.planned) || 0) - T) > 1) return [];
-  const p = storedProsthesisPart(d, T, null); return p == null ? [] : [db.prepare("UPDATE plans SET surg=json_set(surg,'$.planP',json(?)) WHERE id=? AND surg=?").bind(JSON.stringify({ t: Number(sg.planned) || 0, p }), o.id, o.surg)]; }
+  const p = storedProsthesisPart(d, T, null); return p == null ? [] : [db.prepare("UPDATE plans SET surg=json_set(surg,'$.planP',json(?)) WHERE id=? AND surg=?").bind(JSON.stringify(countedPlanOf(d, Number(sg.planned) || 0, p)), o.id, o.surg)]; }
 /* that prosthesis part while the difference is still the one of that plan; null = not known */
 const countedPlanKept = sg => sg.planP && Number(sg.planP.t) === Number(sg.planned) ? Number(sg.planP.p) : null;
 /* a file with surgery sessions: their cost (surg.actual) carries the crowns of the implants placed (surg.prs), so when the prosthesis part leaves the plan it
@@ -100,7 +103,7 @@ const countedPlanKept = sg => sg.planP && Number(sg.planP.t) === Number(sg.plann
    Leaving: the stored share; the healings of the bases closed with one, charged only as «فقط پایه», come in (tickHealingsOfBases; the cash discount of a plan agreed before the healing mark covers them too,
    as in its invoices: getPlanCashDiscountTerms), and the invoices follow (healed: the days). heal: the more healing in the plan itself (planHealingForType), 0 for a plan without the mark: its healing was
    never in its total, so what comes in is an open difference. Kept in sg.typeCut: a / n the cost left and the sessions, ret the healings returned by then, hl what tickHealingsOfBases changed, st the settlement as it was left;
-   was / diff / prs / planned / settled the cost, its difference, the crowns, the plan total it was counted with and the settlement before.
+   was / diff / prs / planned / planP / settled the cost, its difference, the crowns, the plan it was counted with (countedPlanOf) and the settlement before.
    Coming back: as it was while the cost is still the one left then; work done exactly as planned gets the plan's part (not with such a healing: the plan has it on every implant or on none, the work on the
    bases closed with one); other work is priced by the page (amt.surg: n sessions, d what their cost grows by, prs the crowns in it). planned = the new total, and a settled difference stays settled.
    A patient sent to surgery again (surg.finished off): the file still counts the difference of the end before, so the crowns leave and enter it too. When the cost moved since that end (a
@@ -119,13 +122,14 @@ function surgeryForNewType(o, d, old, total, toIOnly, P, amt, heal, hp) {
   /* agreed again: the crowns of the plan the difference was counted with (work done as planned: its own crowns), or its total before the crowns left */
   const then = !agreedAgain || !counted ? null : !toIOnly ? (sg.typeCut && sg.typeCut.pl === planned ? sg.typeCut.planned : null) : countedPlanKept(sg) != null ? countedPlanKept(sg) : ended && !diff ? endCrowns : null, stays = agreedAgain && then == null;
   if (then != null) { old = planned; total = toIOnly ? planned - then : then; if (toIOnly) o = Object.assign({}, o, { total: planned, data: Object.assign({}, d, { parts: { S: planned - then, P: then } }) }); }
+  const counts = !toIOnly ? null : then == null ? (agreedAgain ? null : countedPlanOf(d, planned, Math.max(0, old + heal - total))) : countedPlanKept(sg) != null ? sg.planP : { t: planned, p: then, g: null }; /* the plan the crowns that leave were counted with */
   const endCost = old + diff; if (!Number.isFinite(a) || !Number.isFinite(p) || (sg.finished && Math.abs(a - planned - diff) > 1)) return null;
   const state = () => ({ d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: o.settle || '' }), cut = sg.typeCut, x = (amt && amt.surg) || {}, grows = Math.round(Number(x.d)), sent = Number(x.n) === n && Number.isFinite(grows); delete sg.typeCut;
   const work = toIOnly && settled ? settled - settledProsthesisShare(sg, calculatePartCosts(o, sg).dP) : settled; /* of what was settled, the part that is not crowns */
   const ret = Number(sg.hlRet) || 0, back = !toIOnly && cut && cut.a === a && cut.n === n && !(cut.hl && cut.ret !== ret); let actual, prs = 0, typeCut = null, healed = [], more = 0;
   /* the healings of the sessions in toman; those recorded by the end before */
   const pct = healingMarkOf(d) === '' && !sg.m52d && !isPartialCashOption(d) && isCashDiscountActive(d, total) ? getCashDiscountPercent(d.pay || {}) : 0, worth = L => { const h = healingUnitPrices({ sessions: L }, hp).reduce((t, x) => t + x, 0); return h - roundCashDiscount(d.pay || {}, h * pct / 100); }, byEnd = () => sg.sessions.filter(s => String((s && (s.savedAt || s.at)) || '') <= String(sg.finishedAt));
-  const kept = () => ({ n, was: a, diff, prs: p, endPrs: sg.endPrs, planned: Number(sg.planned) || 0, settled: state(), ...(healed.length ? { hl: healed, ret } : {}) }), left = (c, settle) => { sg.typeCut = Object.assign({ a: sg.actual, pl: sg.planned }, c, { st: { d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: settle } }); };
+  const kept = () => ({ n, was: a, diff, prs: p, endPrs: sg.endPrs, planned: Number(sg.planned) || 0, ...(counts ? { planP: counts } : {}), settled: state(), ...(healed.length ? { hl: healed, ret } : {}) }), left = (c, settle) => { sg.typeCut = Object.assign({ a: sg.actual, pl: sg.planned }, c, { st: { d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: settle } }); };
   const restSettled = () => { sg.settledDiff = cut.settled.d; if (cut.settled.p != null) sg.settledPrs = cut.settled.p; else delete sg.settledPrs; return sg.diff === cut.diff || sg.diff === cut.settled.d ? cut.settled.s : 'pending'; }, untouched = () => JSON.stringify(cut.st) === JSON.stringify(state()); /* nothing was settled meanwhile */
   let came = 0; if (toIOnly && !healingByCount(d)) { const h0 = worth(sg.sessions), e0 = again ? worth(byEnd()) : 0; healed = tickHealingsOfBases(d, sg); came = worth(sg.sessions) - h0; more = again ? worth(byEnd()) - e0 : came; }
   if (then != null && toIOnly && heal > 0) total += more; /* the plan of now has the ticked healing in its total: what came in is no difference */
@@ -142,7 +146,7 @@ function surgeryForNewType(o, d, old, total, toIOnly, P, amt, heal, hp) {
   else if (then == null && ended && !diff && !(heal > 0)) { actual = total; prs = P; }
   else { prs = Math.round(Number(x.prs)); if (!sent || !(prs >= 0) || !(a + grows >= prs) || a + grows >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + grows; }
   if (back && cut.hl) healed = putHealingsBack(sg, cut.hl);
-  Object.assign(sg, { actual, prs, planned: total }); let settle = o.settle || '';
+  Object.assign(sg, { actual, prs, planned: total }); if (!toIOnly && then != null && cut.planP) sg.planP = cut.planP; let settle = o.settle || '';
   if (ended || moved) { sg.diff = actual - total; if (!sg.finished) sg.endPrs = prs;
     if (moved && back) { sg.diff = cut.diff; if (cut.endPrs != null) sg.endPrs = cut.endPrs; else delete sg.endPrs; }
     else if (moved) { sg.endPrs = toIOnly ? 0 : Math.round(prs * before); sg.diff = endCost - (toIOnly ? endCrowns : 0) + (toIOnly ? more : Math.round((actual - a) * before)) - total; }
