@@ -20,11 +20,11 @@ async function setSessionCounts(db, req, role) {
   const neu = Object.assign({}, old), sent = k => req[k] !== undefined, bad = k => sent(k) && req[k] !== null && parseSessionCount(req[k]) === null;
   if (bad('uc') || bad('hl')) return { ok: false, error: COUNT_RANGE_ERROR };
   if (sent('uc')) { delete neu.ucn; const a = sessionUncoveryUnits(neu, neu.s), v = req.uc === null ? a : parseSessionCount(req.uc); if (v !== a) neu.ucn = v; }
-  if (sent('hl')) { if (!Number(old.hlr) || !healingByCount(d)) return { ok: false, error: 'هیلینگ این جلسه به تعداد فیکسچر حساب نشده است؛ تعداد آن این‌جا عوض نمی‌شود.' };
+  if (sent('hl')) { if (!Number(old.hlr)) return { ok: false, error: 'هیلینگ این جلسه به تعداد فیکسچر حساب نشده است؛ تعداد آن این‌جا عوض نمی‌شود.' };
     neu.hl = req.hl === null ? uncoveryUnits(old.s) : parseSessionCount(req.hl); }
   const uc0 = sessionUncoveryUnits(old, old.s), uc1 = sessionUncoveryUnits(neu, neu.s), hl0 = parseHealingCount(old.hl), hl1 = parseHealingCount(neu.hl);
   if (uc0 === uc1 && hl0 === hl1) return { ok: true, same: 1, uc: uc1, hl: hl1 };
-  const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
+  const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(d, sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
   const sum = x => healingUnitPrices({ sessions: [x] }, p).reduce((a, b) => a + b, 0), u = parseDecimalOrZero((d.pay || {}).unc);
   const dH = Number(old.hlr) ? sum(neu) - sum(old) : 0, U = sessionUncoveryAmount(neu, u) - sessionUncoveryAmount(old, u); let dU = U;
   /* healing is never discounted nor held; the uncovery's part is the one the page worked out as on the surgery day (surgActual, surgeryNetAfterCashDiscount: the

@@ -22,7 +22,7 @@ function undoForgivenSince(ns, was) { const old = new Set(listForgiven(was).map(
   ns.wvLog = listForgiven(ns).filter(x => !gone.includes(x)); if (!ns.wvLog.length) delete ns.wvLog;
   ns.waived = Math.max(0, (Number(ns.waived) || 0) - a); ns.settledDiff = (Number(ns.settledDiff) || 0) - a; const n = String((was || {}).waiveNote || ''); if (n) ns.waiveNote = n; else delete ns.waiveNote; return a; }
 /* the surgery cost difference of a file and the healing deposit in it: d the difference, h / o the healing / the other work in it, sum all healings, back those returned */
-async function measureSurgeryDifference(db, o, sg, p) { const S = sg || {}, d = parseJsonOr(o.data, {}) || {}, D = Number(S.diff) || 0, on = healingModeOf(d) !== 'c' && summarizeHealingDeposit(S).n > 0;
+async function measureSurgeryDifference(db, o, sg, p) { const d = parseJsonOr(o.data, {}) || {}, S = healingDepositsOf(d, sg), D = Number(S.diff) || 0, on = summarizeHealingDeposit(S).n > 0; /* a healing charged as a cost is other work */
   if (!on) return { d: D, h: 0, o: Math.max(0, D), sum: 0, back: 0 };
   const q = p != null ? p : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, q).reduce((t, x) => t + x, 0), h = Math.min(Math.max(0, D), Math.max(0, sum - planHealingForType(d, (d.h || {}).iOnly, q)));
   return { d: D, h, o: Math.max(0, D) - h, sum, back: returnedWorth(S, q) }; }
