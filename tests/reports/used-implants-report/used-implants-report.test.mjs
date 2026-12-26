@@ -12,7 +12,7 @@ try {
   const a = await mk('نمونه الف'), b = await mk('نمونه ب'), c = await mk('نمونه ج');
   let q = body(a, true); const K = Object.keys(q.session.imp), k0 = K[0], k1 = K[1]; ok((await h.call('surgery', 'surgSave', q)).ok === true, 'A: two placed fixtures');
   q = body(b, true); { const m = q.session.imp[k0]; m.rs = 'fail'; m.rep = 1; m.f2 = { b: m.b, sys: m.sys || '', g: m.g || '', d: String(m.d) === '5' ? '4.5' : '5', l: String(m.l) === '8' ? '10' : '8' } } let r = await h.call('surgery', 'surgSave', q); ok(r.ok === true, 'B: early failure + second fixture on one tooth, one placed', r);
-  q = body(c, true); { const m = q.session.imp[k0]; m.rs = 'redo'; m.ri = 1; m.rp = 0; delete q.session.imp[k1] } r = await h.call('surgery', 'surgSave', q); ok(r.ok === true, 'C: one re-implant', r);
+  q = body(c, true); q.cnt = 2; { const m = q.session.imp[k0]; m.rs = 'redo'; m.ri = 1; m.rp = 0; delete q.session.imp[k1] } r = await h.call('surgery', 'surgSave', q); ok(r.ok === true, 'C: one re-implant', r);
   const R = await h.call('manager', 'm1Rep', { from: h.today(), to: h.today() }); const rows = (R.imp || {}).rows || [];
   ok(R.ok && rows.length === 6 && R.imp.n === 6, 'six fixtures in the period', { n: (R.imp || {}).n, l: rows.length });
   const of = id => rows.filter(x => x.id === id), kinds = L => L.map(x => x.rs + (x.second ? '+2' : '')).sort().join();

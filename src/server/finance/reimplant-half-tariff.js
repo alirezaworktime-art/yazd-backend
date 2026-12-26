@@ -29,11 +29,15 @@ async function reimplantHalfServices(db) {
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   if (ops.length) { try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { } }
   return ops.length; }
-/* rh 3: the uncovery units of the session charged nothing — the re-implanted cover bases (implant, All on X, overdenture). A number typed for the uncovery pays the other bases first */
+/* rh 3: the uncovery units of the session charged nothing — those of the re-implanted bases (implant, All on X, overdenture). A number typed for the uncovery counts the other
+   cover bases first, then the re-implanted cover bases, the other bases without a cover, the re-implanted ones without a cover; what is typed above all the bases is charged only
+   when the session has a base that is not re-implanted. drp: the bases dropRepeatedWorks took off (coverBaseUnits) */
 const hasFreeReimplantUncovery = ses => !!ses && !ses.arc && Number(ses.rh) > 2;
-function freeReimplantUncoveries(ses, onlyTeeth) { if (!hasFreeReimplantUncovery(ses)) return 0; const S = ses.s || {}, im = ses.imp || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), R = reimplantTeeth(ses).filter(k => !Number(ses.ucv) || !im[k].ht || im[k].ht === 'cover');
-  const n = ['imp', 'aox', 'ovd'].reduce((a, id) => { const sel = on((S[id] || {}).sel); return a + R.filter(k => sel.includes(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))).length; }, 0);
-  return Math.min(n, Math.max(0, sessionUncoveryUnits(ses, S, onlyTeeth) - Math.max(0, coverBaseUnits(ses, S, onlyTeeth) - n))); }
+function freeReimplantUncoveries(ses, onlyTeeth) { if (!hasFreeReimplantUncovery(ses)) return 0; const S = ses.s || {}, im = Object.assign({}, ses.drp, ses.imp), on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), cover = k => !Number(ses.ucv) || !im[k].ht || im[k].ht === 'cover';
+  const redo = f => ['imp', 'aox', 'ovd'].reduce((a, id) => a + on((S[id] || {}).sel).filter(k => im[k] && im[k].rs === 'redo' && f(k, id)).length, 0), units = sessionUncoveryUnits(ses, S, onlyTeeth);
+  if (uncoveryUnits(S) <= redo(() => true)) return units;
+  const n = redo((k, id) => cover(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))), bare = redo(k => !cover(k)), other = Math.max(0, uncoveryUnits(S) - coverBaseUnits(ses, S) - bare);
+  const left = Math.max(0, units - Math.max(0, coverBaseUnits(ses, S, onlyTeeth) - n)); return Math.min(n, left) + Math.min(bare, Math.max(0, left - n - other)); }
 /* rh 1, 2 — its uncovery units: the cover bases (all, in a session saved before ucv) among them that the session's uncovery count holds */
 function reimplantUncoveryUnits(ses, onlyTeeth) { const S = ses.s || {}, v = (S.imp || {}).sel, I = Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), cv = k => !Number(ses.ucv) || !((ses.imp || {})[k] && ses.imp[k].ht && ses.imp[k].ht !== 'cover') /* td4: cover bases only */;
   const n = reimplantTeeth(ses).filter(k => I.includes(k) && (!onlyTeeth || onlyTeeth.includes(k)) && cv(k)).length; return ses.ucn == null || ses.ucn === '' ? n : Math.min(n, sessionUncoveryUnits(ses, S, onlyTeeth)); }
