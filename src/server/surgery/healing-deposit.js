@@ -122,6 +122,8 @@ function sessionCountsGuard(d, sg, req, old) { const ses = req && req.session; i
   if (!old && fileCountsDiscountByPart(sg) && !countsDiscountByPart(ses)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   /* the same for a new session of an older page beside a recorded one with a re-implanted All on X or overdenture base, which that page charges in full */
   if (!old && hasReimplantedJaws(sg) && countedByOlderPage(req.seen, d, sg)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
+  /* and for the session with the re-implanted base itself: counted again with the rule by a page that can (sessionWithReimplantedBaseRule), else refused */
+  if (sentWithoutReimplantedBaseRule(ses, old)) return { ok: false, error: req.rc && !old ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   /* a page that rounds the cash discount, for a file counted to the toman: refused, or counted again by a page that can (rc) */
   if (sentRounded(d, Number(sg && sg.planned) || 0, req)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   if (typed(ses.ucn) && !(Number(ses.ucv) && (!old || (usesClinicIncomeRules(old) && Number(old.ucv))))) return refused;

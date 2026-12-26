@@ -40,6 +40,8 @@ function withoutBasesPlacedBefore(sg, ses) { const L = listBasesPlacedBefore(sg,
    [{ day, n, sk }], each day once; the automatic invoice of each is made again with the correction's (correctPastSession) */
 function listDaysOfChangedJaws(before, after, day) { const out = []; ((after && after.sessions) || []).forEach((x, i) => { if (!chargesReimplantedJaws(x) || !x.at) return; const y = before.sessions[i], d = tehranDay(x.at);
   if (d !== day && !out.some(z => z.day === d) && String(listBasesPlacedBefore(before, y)) !== String(listBasesPlacedBefore(after, x))) out.push({ day: d, n: i + 1, sk: getSurgerySessionKey(x) }); }); return out; }
+/* a session with a re-implanted base sent by a page from before the rule (no ses.rhb), which charges the fixture and the whole jaw again; a correction of a session recorded so keeps its count */
+const sentWithoutReimplantedBaseRule = (ses, old) => { if (Number(ses.rhb) || !listReimplantedJawBases(ses).length) return false; return !old || !!Number(old.rhb) || !listReimplantedJawBases(Object.assign({}, old, { rh: 1 })).length; };
 const hasReimplantOnDay = (sg, day) => (sg.sessions || []).some(x => x && !x.arc && tehranDay(x.at) === day && reimplantTeeth(x).length);
 /* the half services and their shares: price = half the service's, each doctor's share = half his share of the service */
 async function reimplantHalfServices(db) {
