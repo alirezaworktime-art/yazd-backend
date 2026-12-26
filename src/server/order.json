@@ -110,6 +110,7 @@
     "finance/receipt-day.js",
     "finance/catalog-and-settings.js",
     "finance/day-work-invoice-lines.js",
+    "finance/plan-row-invoice-units.js",
     "finance/invoice-rules-start-day.js",
     "finance/recorded-unit-ledger.js",
     "finance/unit-holder-assignment.js",

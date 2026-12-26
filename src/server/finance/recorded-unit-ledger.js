@@ -46,7 +46,11 @@ const pickKeptUnitFields = u => { const o = {}; KEPT_UNIT_FIELDS.forEach(f => { 
    (a repeat corrected from one session to another the same day), then the kept records of that tooth / service from another session of the day — one
    tooth, one record, so a correction never re-prices it. The «سایر خدمات» (typed text and amount) are only of their own session, never (b) of another one. sig: an implant's tooth ('t:UR6'), else the work code. onRow(k, n, rec) for a kept record used,
    onMove(j, n, k, n2) for a unit moved from a left work */
-const getToothOrServiceKey = k => { const m = /^t:([^@]+)@/.exec(String(k || '')); return m ? 't:' + m[1] : getWorkServiceKey(k) || ''; };
+const getToothOrServiceKey = k => { const m = /^t:([^@]+)@/.exec(String(k || '')), g = m ? '' : getWorkServiceKey(k); return m ? 't:' + m[1] : g ? g + getWorkTariffPart(k) : ''; };
+/* the part of a work's key that tells its tariff: an impacted canine / wisdom tooth, a quadrant with its own tariff (listImpactedWorks), the temporary crown,
+   the EXT IMPLANT … — every part but the doctor's («.x…») and the twin number. A unit recorded at one tariff is never the price of a work at another: a
+   correction that moves an impacted tooth to a quadrant (or a kind) of another tariff is billed at that tariff, as the patient's file charges it */
+const getWorkTariffPart = k => (/^s:[^@#]+@[^.#]*([^#]*)/.exec(String(k || '')) || ['', ''])[1].replace(/\.x[0-9a-z]+/g, '');
 function restoreKeptUnits(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) return; TK = TK || {};
   const live1 = (cd, t) => Object.keys(LG).some(j => getWorkServiceKey(j) === cd && Object.values(LG[j] || {}).some(u => Number(u.n) >= 1 && u.svc && String(u.tt || '') === String(t)));
   Object.keys(PK).filter(key => key.startsWith('T:')).sort().forEach(key => { const P = PK[key]; if (!P || !P.length) return; const i = key.lastIndexOf('|'), cd = key.slice(2, i), t = key.slice(i + 1);

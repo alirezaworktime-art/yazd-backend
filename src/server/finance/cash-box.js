@@ -38,8 +38,13 @@ async function cashDay(db, req) {
   const cashIn = sum(p => p.kind === 'cash'), cardIn = sum(p => p.kind === 'card'), chq = py.results.filter(p => p.kind === 'chq' && p.st !== 'del'), cashOut = ex.results.filter(e => e.pay === 'cash').reduce((s, e) => s + e.amount, 0) + Number(rfc);
   const o = await cashOpen(db, cashA, day, req, cl.results[0]);
   /* expected = opening + cash in − cash out − transfers out of the box + transfers into the box ± other vouchers (a deposit on the same day or the next day is both right) */
+  const expected = o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, st = cl.results[0] || null;
+  /* a record dated on a closed day moves that day's stored expected cash and difference (closedCashOps, closedCashVoucherOps), not the rows its close stored. While
+     the stored close is in step with the records (the same opening and expected cash) the closed day is given with today's rows, so its table adds up to its
+     expected cash; a close the records have left behind keeps the rows of its close (the page then says the day must be closed again) */
+  const closed = st && st.expected != null && Number(st.expected) === expected && Number(st.opening) === o.opening ? Object.assign({}, st, { cashIn, cashOut, xOut, xIn, accIn, accOut }) : st;
   const r = { ok: true, day, opening: o.opening, first: !!o.first, openSet: !!o.openSet, openDay: o.openDay, openCounted: o.openCounted, gap: o.gap, cashIn, cardIn, chqN: chq.length, chqSum: chq.reduce((s, p) => s + (Number(p.amount) || 0), 0), cashOut, xOut, xIn, accIn, accOut, accX: xOut, accs,
-    expected: o.opening + cashIn - cashOut - xOut + xIn + accIn - accOut, pays: py.results, exps: ex.results, closed: cl.results[0] || null };
+    expected, pays: py.results, exps: ex.results, closed };
   await countJointChequesOnce(db, req, r);
   return r;
 }
@@ -79,11 +84,11 @@ async function cashClose(db, req, role) {
     /* the next day's opening once this close is stored: this day's count + the days between that were not closed */
     const k = await cashCarryCalc(db, cashA, nx, c.day, counted);
     if (k && k.expected < 0) return { ok: false, error: 'با این شمارش، نقد مورد انتظار روز بسته‌شده‌ی بعدی کمتر از صفر می‌شود؛ صندوق بسته نمی‌شود. شمارش این روز و ثبت‌های روزهای بعد را بررسی کنید.' };
-    if (k && (k.expected !== Number(nx.expected) || k.diff !== Number(nx.diff))) nxt = k;
+    if (k && k.moves) nxt = k;
   }
-  const ops = [db.prepare('INSERT INTO cash (day,cashIn,cardIn,chqN,chqSum,cashOut,counted,diff,note,by,at,opening,xOut,xIn,accIn,accOut,expected,openIn) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET cashIn=excluded.cashIn, cardIn=excluded.cardIn, chqN=excluded.chqN, chqSum=excluded.chqSum, cashOut=excluded.cashOut, counted=excluded.counted, diff=excluded.diff, note=excluded.note, by=excluded.by, at=excluded.at, opening=excluded.opening, xOut=excluded.xOut, xIn=excluded.xIn, accIn=excluded.accIn, accOut=excluded.accOut, expected=excluded.expected, openIn=excluded.openIn')
+  const ops = [db.prepare('INSERT INTO cash (day,cashIn,cardIn,chqN,chqSum,cashOut,counted,diff,note,by,at,opening,xOut,xIn,accIn,accOut,expected,openIn) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET cashIn=excluded.cashIn, cardIn=excluded.cardIn, chqN=excluded.chqN, chqSum=excluded.chqSum, cashOut=excluded.cashOut, counted=excluded.counted, diff=excluded.diff, note=excluded.note, by=excluded.by, at=excluded.at, opening=excluded.opening, xOut=excluded.xOut, xIn=excluded.xIn, accIn=excluded.accIn, accOut=excluded.accOut, expected=excluded.expected, openIn=excluded.openIn, laterVouchers=NULL')
     .bind(c.day, c.cashIn, c.cardIn, c.chqN, c.chqSum, c.cashOut, counted, counted - c.expected, trimToLength(req.note, 300), trimToLength(req.by, 60), nowIso(), c.opening, c.xOut, c.xIn, c.accIn, c.accOut, c.expected, c.first ? (c.openSet ? 1 : 0) : null)];
-  if (nxt) ops.push(db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(nxt.opening, nxt.expected, nxt.diff, nxt.day));
+  if (nxt) ops.push(cashCarryOp(db, nxt));
   await db.batch(ops);
   return { ok: true, diff: counted - c.expected, expected: c.expected, opening: c.opening, next: nxt };
 }
@@ -112,12 +117,41 @@ async function cashOlder(db, cashA, day) {
    The statements go before the write of the record in the same batch; when (SQL + its values) = this batch really writes it, so a repeated request moves
    nothing. A row closed before fa1 K (no stored expected) is left alone. */
 const closedCashOps = (db, sh, when = '', ...v) => Object.keys(sh).filter(d => isDay(d) && sh[d]).map(d => db.prepare('UPDATE cash SET expected=expected+?, diff=counted-(expected+?) WHERE day=? AND expected IS NOT NULL' + (when ? ' AND ' + when : '')).bind(sh[d], sh[d], d, ...v));
-/* the carry-over of closed row nx when the close before it is (prevDay, prevCounted): null for a row closed before fa1 K */
+/* an accountant's voucher on the cash account (payment, receipt, transfer, manual voucher, issued cheque) is cash of the box too (cashAccs): dated on a
+   day that is already closed, it moves that day's stored expected cash and difference like every other cash record, so ledger 1101 keeps = counted cash.
+   lines, id: the voucher's; the statements go before the voucher's own in the same batch (when: as closedCashOps).
+   One day is left as it is: the first close of all (no closed day before it) whose opening was never entered (openIn = 0), while cash was recorded before
+   that day, for a transfer out of the box — that transfer shows the older cash was in the box, the stored opening 0 is not a counted one, and moving the
+   day would book a surplus that does not exist; cashClose asks for the opening when that day is closed again (needOpening, the same test) and then counts
+   the transfer. When the day before it is closed afterwards its opening is a counted one: the transfer left out is then taken in (cashCarryCalc). With no
+   cash recorded before it the opening 0 stands (a close of that day would take it too), so the day follows the transfer like any other closed day.
+   The row keeps what each voucher recorded after its close did to it (cash.laterVouchers = { voucher id: [net cash, 1 moved / 0 left out] }, empty again
+   when the day is closed again), so a void takes back exactly that, whatever the books hold by then. */
+const isBoxVoucher = d => !!d && (d.src || '') !== 'open' && !((d.by || '') === 'خودکار' && ['pay', 'exp', 'rfd', 'cash'].includes(d.src || '')); /* the vouchers cashAccs counts */
+async function closedCashVoucherOps(db, set, day, src, lines, id, when = '', ...v) { const cashA = (set && set.cashAcc) || '1101', net = boxNetOfLines(cashA, lines);
+  if (!net || !isDay(day)) return [];
+  const left = src === 'xfer' && net < 0 && !!await db.prepare('SELECT 1 x FROM cash WHERE day=? AND openIn=0 AND NOT EXISTS (SELECT 1 FROM cash p WHERE p.day<?)').bind(day, day).first() && await cashOlder(db, cashA, day);
+  const ops = left ? [] : closedCashOps(db, { [day]: net }, when, ...v);
+  /* after the move, still before the voucher itself (when) */
+  ops.push(db.prepare("UPDATE cash SET laterVouchers=json_set(COALESCE(NULLIF(laterVouchers,''),'{}'),?,json(?)) WHERE day=? AND expected IS NOT NULL" + (when ? ' AND ' + when : '')).bind('$."' + id + '"', JSON.stringify([net, left ? 0 : 1]), day, ...v));
+  return ops; }
+const boxNetOfLines = (cashA, lines) => (lines || []).filter(l => l && String(l.acc || '') === cashA).reduce((a, l) => a + parseNonNegativeAmount(l.dr) - parseNonNegativeAmount(l.cr), 0);
+/* the same for a voucher that is voided (only while it is still in force, so a repeated request moves nothing): what it did to the closed day is taken back.
+   Recorded before the close: the close counted it. Recorded after it: as laterVouchers says; one that is not there was recorded by an earlier version, which
+   never moved the closed day, so its void does not move it either */
+async function closedCashVoidOps(db, set, d) { if (!isBoxVoucher(d) || d.st !== 'ok') return [];
+  const net = boxNetOfLines((set && set.cashAcc) || '1101', (await db.prepare('SELECT acc, dr, cr FROM fin_line WHERE doc=? AND live=1').bind(d.id).all()).results), c = net ? await db.prepare('SELECT at, laterVouchers FROM cash WHERE day=? AND expected IS NOT NULL').bind(d.day).first() : null; if (!c) return [];
+  const e = (parseJsonOr(c.laterVouchers, {}) || {})[d.id], moved = e ? (e[1] ? Number(e[0]) || 0 : 0) : String(d.at || '') <= String(c.at || '') ? net : 0, when = "EXISTS (SELECT 1 FROM fin_doc WHERE id=? AND st='ok')";
+  return [...closedCashOps(db, { [d.day]: -moved }, when, d.id), ...(e ? [db.prepare('UPDATE cash SET laterVouchers=json_remove(laterVouchers,?) WHERE day=? AND ' + when).bind('$."' + d.id + '"', d.day, d.id)] : [])]; }
+/* the carry-over of closed row nx when the close before it is (prevDay, prevCounted): null for a row closed before fa1 K. A transfer that was left out while
+   the row was the first close (laterVouchers) is taken in now that its opening is a counted one; moves: the row is not as it should be */
 async function cashCarryCalc(db, cashA, nx, prevDay, prevCounted) {
   if (!nx || nx.expected == null || nx.opening == null) return null;
-  const g0 = addDays(1, prevDay), g1 = addDays(-1, nx.day), open = (Number(prevCounted) || 0) + (g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0), exp2 = Number(nx.expected) - Number(nx.opening) + open;
-  return { day: nx.day, opening: open, expected: exp2, diff: (Number(nx.counted) || 0) - exp2, was: Number(nx.diff) || 0 };
+  const g0 = addDays(1, prevDay), g1 = addDays(-1, nx.day), open = (Number(prevCounted) || 0) + (g0 <= g1 ? await cashNet(db, cashA, g0, g1) : 0), LV = parseJsonOr(nx.laterVouchers, {}) || {}, out = Object.keys(LV).filter(i => Array.isArray(LV[i]) && !LV[i][1]);
+  const exp2 = Number(nx.expected) - Number(nx.opening) + open + out.reduce((a, i) => a + (Number(LV[i][0]) || 0), 0), diff = (Number(nx.counted) || 0) - exp2; out.forEach(i => { LV[i] = [LV[i][0], 1]; });
+  return { day: nx.day, opening: open, expected: exp2, diff, was: Number(nx.diff) || 0, later: out.length ? JSON.stringify(LV) : nx.laterVouchers || null, moves: !!out.length || open !== Number(nx.opening) || exp2 !== Number(nx.expected) || diff !== Number(nx.diff) };
 }
+const cashCarryOp = (db, k) => db.prepare('UPDATE cash SET opening=?, expected=?, diff=?, laterVouchers=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.later, k.day);
 /* after a cash record on day d (not closed) changed: the next closed day follows; returns what moved or null */
 async function cashCarry(db, day) {
   try {
@@ -126,16 +160,16 @@ async function cashCarry(db, day) {
     const prev = await db.prepare(`SELECT day, counted FROM cash WHERE day<? ORDER BY day DESC LIMIT 1`).bind(nx.day).first(); if (!prev) return null;
     const set = await readAccountingSettings(db); if (set.lockDay && nx.day <= set.lockDay) return null;
     const k = await cashCarryCalc(db, set.cashAcc || '1101', nx, prev.day, prev.counted);
-    if (!k || (k.opening === Number(nx.opening) && k.expected === Number(nx.expected) && k.diff === Number(nx.diff))) return null;
-    await db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.day).run(); return k;
+    if (!k || !k.moves) return null;
+    await cashCarryOp(db, k).run(); return k;
   } catch (e) { return null; }
 }
 /* every closed day after the accounting lock (syncVouchers, when a cash record, a close or a voucher on the cash account changed): catches the records changed by other paths
    (an accountant's voucher or transfer on a gap day, a payment changed on a past day); returns how many rows moved */
 async function cashCarryAll(db, cashA) {
-  const rows = (await db.prepare(`SELECT day, counted, opening, expected, diff FROM cash ORDER BY day`).all()).results, lock = (await readAccountingSettings(db)).lockDay || ''; let n = 0;
+  const rows = (await db.prepare(`SELECT day, counted, opening, expected, diff, laterVouchers FROM cash ORDER BY day`).all()).results, lock = (await readAccountingSettings(db)).lockDay || ''; let n = 0;
   for (let i = 1; i < rows.length; i++) { const nx = rows[i]; if (nx.opening == null || nx.expected == null || (lock && nx.day <= lock)) continue;
     const k = await cashCarryCalc(db, cashA, nx, rows[i - 1].day, rows[i - 1].counted);
-    if (k && (k.opening !== Number(nx.opening) || k.expected !== Number(nx.expected) || k.diff !== Number(nx.diff))) { await db.prepare('UPDATE cash SET opening=?, expected=?, diff=? WHERE day=?').bind(k.opening, k.expected, k.diff, k.day).run(); n++; } }
+    if (k && k.moves) { await cashCarryOp(db, k).run(); n++; } }
   return n;
 }

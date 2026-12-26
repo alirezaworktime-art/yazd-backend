@@ -47,9 +47,10 @@ const listMarksAfterSnapshot = (cur, pb) => Object.entries((cur && cur.unc) || {
 /* an undo that would take back (or bring back) a doctor's share of closed healings on a day of the closed accounting period: that day's invoice stays as it is, so the share
    record must stay with it — else the healings closed again are paid a second time. Refused, as every other correction of such a day (correctClosedHealings). '' = may go on */
 async function closedUncoveryUndoError(db, u) {
-  const days = u.unr ? (u.unr.del || []).concat(u.unr.add || []).map(r => r.day) : []; /* of a change recorded before the snapshots kept the share records (unr): the records of its marks */
-  if (!u.unr && u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan), M = listMarksAfterSnapshot(o && parseJsonOr(o.pros, null), u.pros ? parseJsonOr(u.pros, null) : null); if (M.length) (await loadPlanUncoverRecords(db, u.plan)).forEach(r => { if (M.some(([k, x]) => k === r.tooth && String(r.at || '') >= x.at)) days.push(r.day); }); }
-  for (const day of new Set(days)) if (await isDayInClosedPeriod(db, day)) return 'سهم پزشک این آنکاوری (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری ثبت شده است؛ با حسابدار هماهنگ کنید. چیزی عوض نشد.';
+  const R = await loadPlanUncoverRecords(db, u.plan), has = r => R.some(x => x.tooth === r.tooth && x.life === r.life), days = new Set(); /* only what the undo really moves (buildUndoOps) */
+  if (u.unr) { (u.unr.del || []).filter(has).forEach(r => days.add(r.day)); (u.unr.add || []).filter(r => !has(r)).forEach(r => days.add(r.day)); }
+  if (u.pros !== undefined && u.pros !== null) { const o = await getRow(db, u.plan); for (const [k, x] of listMarksAfterSnapshot(o && parseJsonOr(o.pros, null), u.pros ? parseJsonOr(u.pros, null) : null)) R.filter(r => r.tooth === k && String(r.at || '') >= x.at).forEach(r => days.add(r.day)); }
+  for (const day of days) if (await isDayInClosedPeriod(db, day)) return 'سهم پزشک این آنکاوری (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری ثبت شده است؛ با حسابدار هماهنگ کنید. چیزی عوض نشد.';
   return ''; }
 /* the statements that put back what a snapshot diff (diffPatientSnapshots) recorded; at = when the change was made */
 async function buildUndoOps(db, u, by, at) {
