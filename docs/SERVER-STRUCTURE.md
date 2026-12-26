@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 117.3 KB |
-| `finance/` | 72 | 745.5 KB |
+| `finance/` | 72 | 749.6 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -93,8 +93,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 14 | `repairs-at-start.js` | 3.5 KB | money repairs that run once per server start or once per database |
 | 15 | `surgery-cost-difference.js` | 23.7 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
 | 17 | `card-readers-and-payees.js` | 5.3 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
-| 20 | `payment-entry.js` | 14.7 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
-| 21 | `deposit-state.js` | 10.1 KB | the deposit «بیعانه» typed in a plan: is it recorded, what was answered about it, and the one action that reco |
+| 20 | `payment-entry.js` | 16.3 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
+| 21 | `deposit-state.js` | 11.3 KB | the deposit «بیعانه» typed in a plan: is it recorded, what was answered about it, and the one action that reco |
 | 55 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
 | 56 | `suggested-invoice-lines.js` | 24.0 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
 | 90 | `patient-refunds.js` | 8.7 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
@@ -148,7 +148,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 202 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
 | 204 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 205 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
-| 210 | `deposit-correction.js` | 6.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
+| 210 | `deposit-correction.js` | 7.7 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 213 | `joint-payment.js` | 15.5 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 214 | `debt-now-and-later.js` | 12.5 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 215 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
