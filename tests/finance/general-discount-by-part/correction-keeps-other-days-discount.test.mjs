@@ -1,6 +1,6 @@
 // correction-keeps-other-days-discount.test.mjs (the page's own count + server): a surgery day that also holds the impression of two crowns is corrected to fewer implants. The surgery share
-// of the general discount stays where it was: the untouched surgery day before it, the shares of its doctor and a closed period do not change, and the corrected day keeps only the share of
-// the crowns that are still in the cost. Run: WORKER=<bundle> node correction-keeps-other-days-discount.test.mjs
+// of the general discount stays where it was: the untouched surgery day before it, the shares of its doctor and a closed period do not change, and the corrected day keeps the share of
+// the two crowns that were made. Run: WORKER=<bundle> node correction-keeps-other-days-discount.test.mjs
 import { surgeryPage } from '../../harness/surgery-page.mjs';
 import { uuid } from '../../harness/audit/A.mjs';
 let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 900))); if (!c) bad++ };
@@ -20,8 +20,8 @@ try {
     const day1 = h.today(); await h.travel(1); if (closed) await lock(day1); await surgery(id, T4.slice(2), true); await sync(); await crowns(id, T4.slice(0, 2)); const before = days(id), first = before[0];
     const q = await w.correct(id, 2, imp([T4[2]])); ok(q.ok, t + ': the second day is corrected to one implant', q); await sync(); const D = days(id);
     ok(JSON.stringify(D[0]) === JSON.stringify(first), t + ': the invoice of the first day and the share of its doctor are as they were', { first, now: D[0] });
-    ok(!D.some(v => v.cr === day1), t + ': no difference is written for the first day', D); ok(D[1].gd === 3.15, t + ': the corrected day holds the discount of the three crowns only', D);
-    ok(Math.abs(books(id) + 10.5 - cost(id)) < .002, t + ': the books and the crown still to be made are the cost of the file', { books: books(id), cost: cost(id) });
+    ok(!D.some(v => v.cr === day1), t + ': no difference is written for the first day', D); ok(D[1].gd === 2.1, t + ': the corrected day holds the discount of its two crowns', D);
+    ok(Math.abs(books(id) + 9.45 - cost(id)) < .002, t + ': the books and the crown still to be made, with its own discount, are the cost of the file', { books: books(id), cost: cost(id) });
     if (!closed) { const r = await w.correct(id, 2, imp(T4.slice(2))); ok(r.ok, t + ': the implant is put back', r); await sync(); ok(JSON.stringify(days(id)) === JSON.stringify(before), t + ': and both days are what they were', { before, now: days(id) }) }
     if (closed) await lock('') }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }

@@ -102,21 +102,22 @@ async function readHeldGeneralDiscount(db, plan) {
   const o = await getRow(db, plan), g = o && readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (!g) return null;
   const V = (await db.prepare("SELECT day, by, note, discC, discD, gdT, cd, cr, lines FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results;
   return { amt: g.amt, V, held: V.reduce((a, v) => a + (getInvoiceGlobalDiscount(v) || 0), 0) }; }
-/* the general discount that the invoices of the file should hold now (due: the surgery share and the share of the crown work in them) and the days whose automatic invoice has crowns (V: the
-   live invoices). null: a file whose invoices do not hold the discount by plan part */
+/* the general discount that the invoices of the file can hold now (due: the surgery share, as far as the automatic invoices have surgery work or crowns that take what is above it, and the share
+   of the crown work in them) and the days whose automatic invoice has crowns (V: the live invoices). null: a file whose invoices do not hold the discount by plan part */
 async function readDiscountDueByPart(db, plan, V) {
-  const o = await getRow(db, plan), d = (o && parseJsonOr(o.data, {})) || {}, g = readGlobalDiscount(d), sh = g && fileCountsDiscountByPart(parseJsonOr(o.surg, null)) ? readGlobalDiscountShares(d, g.amt) : null; if (!sh) return null;
-  const CK = await clinicIncomeKeys(db, plan), beside = listSessionsBesideCrowns(o), crowns = v => sumDiscountedServices(parseJsonOr(v.lines, []), 'p', CK, beside);
-  return { due: sh.S + crownDiscountShare(sh, d, V.reduce((a, v) => a + crowns(v), 0)), days: listAutoInvoiceDays(V.filter(v => crowns(v) > 0)) }; }
-/* the works of a day changed (before: readHeldGeneralDiscount before the change). What its invoice let go of the general discount the other days of the file take at once, up to what they
-   should hold now — an open day with its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today; a day that held more than its share gives that back, and the day itself is counted
-   once more and takes it. When the surgery work left is less than the surgery share, the crowns' own days take what is above it, and give back what is too much, the last one first. → the text for the person, '' when nothing moved */
+  const o = await getRow(db, plan), d = (o && parseJsonOr(o.data, {})) || {}, sg = parseJsonOr(o && o.surg, null), g = readGlobalDiscount(d), sh = g && fileCountsDiscountByPart(sg) ? readGlobalDiscountShares(d, g.amt) : null; if (!sh) return null;
+  const CK = await clinicIncomeKeys(db, plan), beside = listSessionsBesideCrowns(o), sum = (L, cat) => L.reduce((a, v) => a + sumDiscountedServices(parseJsonOr(v.lines, []), cat, CK, beside), 0), auto = V.filter(v => v.by === 'خودکار');
+  const P = crownDiscountShare(sh, d, sum(V, 'p')), above = Math.min(await discountAboveSurgeryWork(db, d, sg, sh.S, async () => sum(V, 's')), Math.max(0, sum(auto, 'p') - P)), byHand = V.filter(v => v.by !== 'خودکار').reduce((a, v) => a + (getInvoiceGlobalDiscount(v) || 0), 0);
+  return { due: Math.min(sh.S, sum(auto, 's') + byHand + above) + P, days: listAutoInvoiceDays(V.filter(v => sum([v], 'p') > 0)) }; }
+/* the works of a day changed (before: readHeldGeneralDiscount before the change). What the invoices lack then of the general discount the other days of the file take at once — an open day with
+   its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today; a day that held more than its share gives that back, and the day itself is counted once more and
+   takes it. What they hold above it the crowns' own days give back, the last one first. By plan part a toman of rounding per day is neither. → the text for the person, '' when nothing moved */
 async function moveGeneralDiscount(db, plan, before, day, by, role) {
   const T = []; let G = before && await readHeldGeneralDiscount(db, plan); if (!G) return '';
-  const X = await readDiscountDueByPart(db, plan, G.V), due = X ? X.due : G.amt, count = async d => { T.push(await countDayForDiscount(db, plan, d, by, role)); G = await readHeldGeneralDiscount(db, plan); };
-  if (G.held < before.held) { const all = G.held; for (const d of listAutoInvoiceDays(G.V).filter(d => d !== day)) { if (G.held >= due) break; await count(d); }
+  const X = await readDiscountDueByPart(db, plan, G.V), due = X ? X.due : G.amt, near = X ? X.days.length : 0, all = G.held, count = async d => { T.push(await countDayForDiscount(db, plan, d, by, role)); G = await readHeldGeneralDiscount(db, plan); };
+  if (X ? all < due - near : all < before.held) { for (const d of listAutoInvoiceDays(G.V).filter(d => d !== day)) { if (G.held >= due - near) break; await count(d); }
     if (G.held < all && listAutoInvoiceDays(G.V).includes(day)) await count(day); }
-  if (X) { const D = X.days.filter(d => d !== day).reverse(), more = G.held < due && !X.days.includes(day); if (G.held > due || more) for (const d of D) { if (more ? G.held >= due : G.held <= due) break; await count(d); } }
+  if (X) for (const d of X.days.filter(d => d !== day).reverse()) { if (G.held <= due + near) break; await count(d); }
   return T.filter(Boolean).join(' '); }
 /* the days with an automatic invoice (V: live invoices), a day whose difference is posted later too; and one of them counted again with the general discount of now: an open day has its
    invoice built again, a closed one gets a difference of today → the text for the person, '' without one */

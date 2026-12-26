@@ -142,7 +142,8 @@ async function listDoctorServiceRows(db, from, to) {
     let pkT = discC + discD, xC = 0, xD = 0;
     if (tot && v.by !== 'خودکار') { pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
-    const tS = tot ? splitAmountByWeight(pkT, amts) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : byLine ? offs : splitAmountByWeight(discD, fees);
+    const taken = tot && byLine && v.by === 'خودکار' && discD > 0 ? amts.map((a, i) => fees[i] > 0 && !offs[i] ? 0 : a) : amts; /* a line whose doctor bears nothing of it (a second delivery beside a crown) has no part of the discount */
+    const tS = tot ? splitAmountByWeight(pkT, taken) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : byLine ? offs : splitAmountByWeight(discD, fees);
     const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(splitAmountByWeight(cdA, amts)) : cS0;
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';
       const dName = clinic ? (l.spn || l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */

@@ -10,7 +10,7 @@ const plan = pay => d => { d.brand = 'ko'; Object.values(d.s).forEach(x => { x.s
   d.pay = { opt: '1', cs: '30', cp: '30', n1: '2', n3: '2', exact: 1, unc: '500000', gdw: 'c', gdwhy: 'آزمون', ...pay }; const g = w.run(d => calcPlanTotals(getPlanView(fromDoc('x', d), 1)).gd, d); Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
 const imp = (...K) => ({ imp: Object.fromEntries(K.map(k => [k, {}])) }), at = () => new Date(Date.now() + h.off() * 864e5).toISOString();
 const invs = id => h.sql(`select no, day, net, gdT, cd from fin_inv where plan='${id}' and st='ok' order by day, no`), owed = id => Number(h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party='p:${id}'`)[0].b);
-/* open: the crowns charged in the file and not made yet, at their price before the discount */
+/* open: the crowns charged in the file and not made yet, less their own part of the discount */
 const agree = (id, t, cost, open = 0) => { const a = w.row(id).sg.actual, x = { cost: a, invoices: Number(w.net(id)) + open, ledger: owed(id) + open, V: invs(id) }; ok(x.invoices === a && x.ledger === a && (cost === undefined || a === cost), t, x) };
 const surgery = async (id, K, finish = true) => { const x = await w.record(id, imp(...K), finish, { at: at() }); if (!x.r.ok) throw new Error('surgSave ' + JSON.stringify(x.r)); if (w.row(id).settle === 'pending') await h.must('staff', 'settleDone', { id, pays: [], later: 1, by: 'منشی' }) };
 /* the impression of the crowns K: its service stands for the crown, at the crown's price */
@@ -23,7 +23,7 @@ try {
     const id = await w.file(nm, plan(pay)); await surgery(id, ['UR6']); await h.travel(1); await crowns(id, 'UR6'); agree(id, t + ': one implant of four and its crown are the cost of the file', one);
     let q = await w.correct(id, 1, imp('UR6', 'UR5')); ok(q.ok, t + ': the surgery corrected to two implants', q); await crowns(id, 'UR5'); agree(id, t + ': two implants, two crowns');
     q = await w.correct(id, 1, imp(...T4)); await crowns(id, 'UR4', 'UL4'); agree(id, t + ': the whole plan', four) }
-  { const id = await w.file(nm, plan({ ...P33, cs: '100', disc: '5' })); await surgery(id, ['UR6']); await h.travel(1); await crowns(id, 'UR6'); const own = JSON.stringify(invs(id)); await h.travel(1); await again(id); await surgery(id, ['UR5']); agree(id, 'an implant after the first crown: the discount is given once', 25760000, CROWN);
+  { const id = await w.file(nm, plan({ ...P33, cs: '100', disc: '5' })); await surgery(id, ['UR6']); await h.travel(1); await crowns(id, 'UR6'); const own = JSON.stringify(invs(id)); await h.travel(1); await again(id); await surgery(id, ['UR5']); agree(id, 'an implant after the first crown: the discount is given once', 25760000, CROWN * .67);
     ok(own === JSON.stringify(invs(id).slice(0, 2)), 'the invoices before it are as they were', invs(id)); await h.travel(1); await crowns(id, 'UR5'); agree(id, 'and its crown', 25760000) }
   /* corrected back to one implant: what the surgery lets go goes to the crown, and what the crown held above its share comes back; with those days in a closed period too */
   for (const shut of [0, 1]) { const id = await w.file(nm, plan(P33)); await surgery(id, T4); await h.travel(1); await crowns(id, 'UR6'); const own = JSON.stringify(invs(id)); if (shut) { await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: h.today() } }); await h.travel(1) }
