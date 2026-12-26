@@ -1,0 +1,30 @@
+// type-change-ticked-healing-books.test.mjs (the page's own amounts + server): a plan whose «هزینه هیلینگ» is ticked without a charge type (imp.ip.hlc, no imp.ip.hlm), its treatment type changed
+//  after the surgery. As «فقط پایه» the bases closed with a healing are charged one each and cover bases none, as when the same surgery is recorded on such a file: the cost of the file, its
+//  invoices, the ledger and the page's count of the sessions are the same amount — there, back to «کامل» and there again, after the invoices are priced again and after the same session is saved again.
+//  A closed period keeps its invoice and gets the difference today; a day whose bases are all covered keeps its invoice untouched.
+// Run: WORKER=<bundle> node scripts/run-test.mjs tests/plans/type-change-after-surgery/type-change-ticked-healing-books.test.mjs
+import { surgeryPage } from '../../harness/surgery-page.mjs'; import { typeChange } from '../../harness/type-change.mjs'; import { uuid } from '../../harness/audit/A.mjs';
+let bad = 0; const M = 1e6, ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 500))); if (!c) bad++; };
+const w = await surgeryPage(), { h, row } = w, { ownNid, type, books } = typeChange(w);
+const same = async (id, want, t, r) => { const b = await books(id); ok((!r || r.ok) && b.file === want * M && b.inv === b.file && b.led === b.file && b.page === b.file, t + ': ' + want + ',000,000 in the file, the invoices, the ledger and on the page', { r, ...b }); };
+const work = (ht, teeth = ['UR6', 'UR5']) => ({ imp: Object.fromEntries(teeth.map(k => [k, { ht, g: 'ko' }])) }), marks = id => JSON.stringify(row(id).sg.sessions.map(s => [s.hl, s.hlk]));
+const file = async (iOnly, ht, nm) => { const id = await w.file('بیمار ' + nm, d => { d.brand = 'ko'; d.h = Object.assign({}, d.h, { iOnly }); Object.values(d.s).forEach(x => { x.sel = []; x.isel = []; x.jc = {}; x.cnt = ''; }); d.s.imp.sel = ['UR6', 'UR5']; d.s.crw.sel = ['UR6', 'UR5'];
+  d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: String(M), hlc: '1' }); delete d.s.imp.ip.hlm; Object.assign(d.pay, { exact: 1, unc: '500000', opt: '1', cs: '30', cp: '30', n1: '2', n3: '2' }); }); ownNid(id); return id; };
+const priceAgain = () => h.call('manager', 'm43Apply', { by: 'مدیر' }), lock = v => h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: v } });
+try {
+  /* [closed with, cost as «کامل» less the crowns, as «فقط پایه»]: two implants 14.5M; two uncoveries 0.5M or two healings 1M */
+  for (const [ht, full, only] of [['cover', 30, 30], ['heal', 29, 31]]) {
+    { const t = 'agreed as «کامل», ' + ht + ' bases', id = await file(0, ht, 'کامل ' + ht); ok((await w.record(id, work(ht), true)).r.ok, t); await same(id, full, '  recorded'); const m = marks(id), a0 = row(id).sg.actual;
+      await same(id, only, '  «فقط پایه»', await type(id, 1)); await same(id, full, '  back to «کامل»', await type(id, 0)); ok(marks(id) === m && row(id).sg.actual === a0, '  the sessions and the cost as they were recorded', [marks(id), row(id).sg.actual]);
+      await same(id, only, '  «فقط پایه» again', await type(id, 1)); await priceAgain(); await same(id, only, '  the invoices priced again'); await same(id, only, '  the same session saved again', await w.correct(id, 1, work(ht))); }
+    { const t = 'agreed as «فقط پایه», ' + ht + ' bases', id = await file(1, ht, 'پایه ' + ht); ok((await w.record(id, work(ht), true)).r.ok, t); await same(id, only, '  recorded');
+      await same(id, only, '  made «کامل»: the healings charged stay', await type(id, 0)); await same(id, only, '  «فقط پایه» again', await type(id, 1)); await priceAgain(); await same(id, only, '  the invoices priced again'); await same(id, only, '  the same session saved again', await w.correct(id, 1, work(ht))); } }
+  { const id = await file(0, 'heal', 'یک پایه'); await w.record(id, work('heal', ['UR6']), true); await same(id, 14.5, 'one implant of two'); await same(id, 15.5, '  «فقط پایه»: with one healing', await type(id, 1)); await w.toSurgery(id); await w.record(id, work('heal', ['UR5']), true); await same(id, 31, '  the second implant placed later'); }
+  { const id = await file(0, 'heal', 'برگشت هیلینگ'); await w.record(id, work('heal'), true); await type(id, 1); const r = await h.must('staff', 'hlReturn', { id, n: 1, sendId: uuid() }); let b = await books(id), g = (await h.must('staff', 'get', { id })).bal; ok(r.amount === M && b.file === 31 * M && b.inv === b.file && b.page === b.file && b.led === 30 * M && g.total === 30 * M, '«فقط پایه», then one healing given back: 30,000,000 in the file and the ledger', { ...b, bal: g.total });
+    await type(id, 0); b = await books(id); g = (await h.must('staff', 'get', { id })).bal; ok(b.inv === 31 * M && b.file === b.inv && b.page === b.file && b.led === 30 * M && g.total === row(id).sg.actual - M, '  made «کامل»: the return stays recorded, file and books together', { ...b, bal: g.total }); }
+  { const id = await file(0, 'heal', 'دوره‌ی بسته'), c = await file(0, 'cover', 'دوره‌ی بسته کاور'); await w.record(id, work('heal'), true); await w.record(c, work('cover'), true); await h.call('accountant', 'finSync', {}); const day = h.today(), inv = i => JSON.stringify(h.sql(`select id, st, net, lines from fin_inv where plan='${i}' and day='${day}' and st<>'now' order by no`)), i0 = inv(id), c0 = inv(c); await h.travel(3); await lock(day);
+    await type(id, 1); let b = await books(id); ok(b.file === 31 * M && b.led === b.file && inv(id) === i0, 'a closed period: its invoice as it was, the healings a difference of today', b);
+    await type(id, 0); b = await books(id); ok(b.file === 29 * M && b.led === b.file && inv(id) === i0, '  back to «کامل»: the difference taken back', b);
+    await type(c, 1); b = await books(c); ok(b.file === 30 * M && b.led === b.file && inv(c) === c0, '  cover bases: nothing to add', b); await lock(''); }
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)); }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
