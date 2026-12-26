@@ -51,7 +51,11 @@ async function getStatedChequeRuleStartDay(db) {
    afterwards to that day or a later one; sc: the earlier cheques that had bounced already, no money to it as long as
    they are cheques, whatever their amount or day is corrected to */
 const isStatedEarlierPayment = (x, entry, from, made) => (x.kind === 'arc' || tehranDay(x.at) < entry || !!(made && (made.se || []).includes(x.id))) && !(made && ((made.sx || []).includes(x.id) || (x.kind === 'chq' && (made.sc || []).includes(x.id)))) && (x.st === 'ok' || (x.kind === 'chq' && (x.st === 'wait' || (x.st === 'bounce' && (x.cday || '') >= from))));
-const sumStatedEarlierPayments = (rows, entry, from, made) => rows.reduce((s, x) => s + (isStatedEarlierPayment(x, entry, from, made) ? Number(x.amount) || 0 : 0), 0);
+/* a voided bounced cheque among them (readPaperPaymentRows) leaves its place to the same cheque recorded again after the void: one cheque is owed once */
+function sumStatedEarlierPayments(rows, entry, from, made) {
+  const L = rows.filter(x => isStatedEarlierPayment(x, entry, from, made)), no = x => toTrimmedEnglishDigits(x.no);
+  return L.filter(x => !(x.voided && L.some(y => y.kind === 'chq' && no(y) && no(y) === no(x) && y.seq > x.voided))).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+}
 /* the earlier cheques that have bounced: a statement made now knows them as dead */
 const listBouncedEarlierCheques = (rows, entry) => rows.filter(x => x.kind === 'chq' && x.st === 'bounce' && tehranDay(x.at) < entry).map(x => x.id);
 /* the time a new plan was first confirmed on a paper file (fx4c), kept as arc.np: from the confirm on; for a plan confirmed before that was kept, from the first statement saved after it.
@@ -78,10 +82,17 @@ async function countStatementExtra(db, o, d, net, paid, own) {
   if (b.hold || b.lost) return 0; const deposit = d.fx4c ? 0 : splitMoneyBeforeNewPlan(o, d1, ...await readFileMoney(db, o.id), nowIso()).deposit, more = b.paid + b.wait - paid - own - deposit, site = b.total - net;
   return own + more - (site > 0 ? Math.min(site, Math.max(0, more)) : site);
 }
-/* the payments of a paper file as its statement reads them; a voided row is gone, as if it had never been recorded (askBeforeVoidingOwedCheque) */
+/* the payments of a paper file as its statement reads them (seq: the order they were recorded in). Owner 2026-12-26: voiding a bounced cheque leaves its debt, so a cheque
+   that was bounced when it was voided is still the cheque that bounced, with the day it bounced (payment history); voided: the seq of the newest payment the file had at the void.
+   Any other voided row is gone, as if it had never been recorded */
 async function readPaperPaymentRows(db, id) {
-  await initPaymentHistory(db); /* pays.cday */
-  return (await db.prepare(`SELECT id, kind, amount, st, at, cday FROM pays WHERE plan=? AND st<>'del'`).bind(id).all()).results;
+  await initPaymentHistory(db); /* pays.cday, pay_hist */
+  const rows = (await db.prepare(`SELECT rowid AS seq, id, kind, amount, no, st, at, cday FROM pays WHERE plan=?`).bind(id).all()).results;
+  if (!rows.some(x => x.st === 'del' && x.kind === 'chq')) return rows.filter(x => x.st !== 'del');
+  const hist = await loadPaymentHistory(db, id);
+  return rows.map(x => { if (x.st !== 'del') return x; if (x.kind !== 'chq') return null;
+    const mine = hist.filter(h => h.pid === x.id), gone = mine.filter(h => h.act === 'del').pop(), back = mine.filter(h => h.act === 'bounce').pop(); if (!gone || !back || (gone.old || {}).st !== 'bounce') return null;
+    const last = rows.find(y => y.id === (gone.nw || {}).last); return Object.assign({}, x, { st: 'bounce', cday: tehranDay(back.at), voided: last ? last.seq : Infinity }); }).filter(Boolean);
 }
 /* for the paper form: what «settled» / a remaining debt ticked or changed now would count as paid besides the form's own earlier payments (see syncPaperFileBalance) */
 async function readStatementMadeNow(db, id) {
@@ -135,16 +146,6 @@ async function isRecordedAfter(db, row, saved, hist) {
   const [log, pays] = (await db.batch([db.prepare("SELECT at, info FROM audit WHERE action='payAdd' AND target=? AND at>?").bind(row.plan, saved), db.prepare('SELECT id, kind, amount, due, at, upd FROM pays WHERE plan=? AND id<>?').bind(row.plan, row.id)])).map(r => r.results || []);
   const others = pays.filter(p => asRecorded(p) === me).flatMap(p => [p.at, p.upd]).map(t => Date.parse(t)).filter(Number.isFinite);
   return log.some(x => { const p = (parseJsonOr(x.info, {}) || {}).pay, t = Date.parse(x.at); return p && values(p) === me && !others.some(v => v <= t && t - v < 6e4); });
-}
-/* voiding a bounced earlier cheque that the statement of its paper file counted: the row is gone as if it had never been recorded, so what the bounce left
-   owed goes with it. Right for a cheque recorded by mistake, wrong for one the patient still owes: the person is asked first (owedAck).
-   rows: the shares of the cheque → the refusal that asks, or null */
-async function askBeforeVoidingOwedCheque(db, req, rows) {
-  if (req.owedAck) return null; let sum = 0;
-  for (const x of rows) { if (x.kind !== 'chq' || x.st !== 'bounce') continue;
-    const o = await getRow(db, x.plan), d = o ? parseJsonOr(o.data, {}) || {} : {}, a = d.arc; if (!a || !a.v6 || !(a.settled || (a.rem != null && a.rem !== ''))) continue;
-    if (isStatedEarlierPayment(x, getPaperEntryDay(o, d), a.sd ? '' : await getStatedChequeRuleStartDay(db), a)) sum += Number(x.amount) || 0; }
-  return sum ? { ok: false, owedAck: 1, error: 'CHQOWED|' + sum + '|این چک برگشتی در حساب پرونده‌ی کاغذی آمده و مبلغ آن بدهی بیمار است. باطل کردن یعنی چک اشتباه ثبت شده بود: ' + formatPersianNumber(sum) + ' تومان از بدهی بیمار کم می‌شود. اگر بیمار پول این چک را هنوز بدهکار است یا به‌جای آن پول دیگری داده، چک را «برگشتی» بگذارید و باطل نکنید.' } : null;
 }
 /* the accounting vouchers of a v6 paper file: debt = cost − discount (discount on 4201 like the accountant's invoice), implied settlement */
 function addPaperFileVouchers(want, o, d) {

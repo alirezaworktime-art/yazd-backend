@@ -20,7 +20,7 @@ async function moveLinkedTransfersWithCheque(db, req, role, row, st) {
   try { const F = (await db.prepare("SELECT * FROM pays WHERE kind='tr' AND fol<>'' AND fol IN (?,?) AND st<>'del' AND st<>?").bind(row.grp || row.id, row.id, st).all()).results || [], now = nowIso();
     if (F.length) { await db.batch(F.map(t => db.prepare('UPDATE pays SET st=?, upd=? WHERE id=?').bind(st, now, t.id)).concat(F.map(t => preparePaymentHistoryInsert(db, t, st, 'همراه چک ' + (row.no || ''), getPaymentRecorderName(req), role, snapshotPayment(t), Object.assign(snapshotPayment(t), { st }))), [bumpQueueVersion(db)])); FIN_SYNC_AT = 0; } } catch (e) { console.error('tr follow', e && e.message); }
 }
-/* the newest row of a file at this moment, for what is entered on it later (sumMovedMoneyBehind) */
+/* the newest row of a file at this moment, for what is entered on it later (sumMovedMoneyBehind, readPaperPaymentRows) */
 const getNewestPaymentId = async (db, plan) => ((await db.prepare('SELECT id FROM pays WHERE plan=? ORDER BY rowid DESC LIMIT 1').bind(plan).first()) || {}).id || '';
 /* one payment row: the check of the refunds and the moved money it backs, the status, its history, the transfers that follow a cheque, the re-split parts
    that go back with it and the refunds it backed */
@@ -34,7 +34,7 @@ async function setOnePaymentStatus(db, req, role, kept) {
   if (!out || !out.ok) return out;
   /* owner 2026-12-20: every status change (وصول / برگشت / «باطل») keeps the row as it was, who, when and the reason in pay_hist (the note typed with the
      change replaces the row's note; the earlier one stays there) */
-  if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st }, moved ? { last: await getNewestPaymentId(db, row.plan), known } : {})).run(); } catch (e) { console.error('pay hist', e && e.message); } }
+  if (row && row.st !== st) { try { await initPaymentHistory(db); await preparePaymentHistoryInsert(db, row, st, req.note, getPaymentRecorderName(req), role, snapshotPayment(row), Object.assign(snapshotPayment(row), { st }, moved ? { last: await getNewestPaymentId(db, row.plan), known } : st === 'del' && row.st === 'bounce' ? { last: await getNewestPaymentId(db, row.plan) } : {})).run(); } catch (e) { console.error('pay hist', e && e.message); } }
   if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
   if (back && back.length) { const n = await returnResplitParts(db, req, role, row, st, back); if (n > 0) out.splitBack = n; }
   if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }
@@ -48,7 +48,6 @@ async function setLinkedPaymentStatus(db, req, role, kept) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
-  if (st === 'del' && row) { const ask = await askBeforeVoidingOwedCheque(db, req, [row].concat(sib)); if (ask) return ask; }
   if (!sib.length) return setOnePaymentStatus(db, req, role, kept);
   /* the other share must be able to follow without a question of its own (a refund it backs, money of it moved to another file); otherwise nothing changes */
   for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;
