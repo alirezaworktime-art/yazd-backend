@@ -18,6 +18,11 @@ try {
     ok(x.t.includes('کره‌ای 1 × 14,500,000') && x.t.includes(b + ' 1 × ' + p.toLocaleString('en-US')) && x.sum === 14500000 + p, `a «${b}» tooth: its own line, 14,500,000 + ${p.toLocaleString('en-US')}`, x); ok(x.sum + 2 * U === x.row, 'the sum is the cost of the implants in the plan', x); }
   open(['UR6', 'UR5', 'LR6'], [['UR6', 'زایگوما'], ['UR5', 'روت']]); x = plan(); ok(x.sum === 14500000 + 35000000 + 21000000 && x.sum + 3 * U === x.row, 'zygoma, Root and one of the plan\'s brand: 70,500,000', x);
   const L = en(P.run("addBrandSplitLine('الف\\nجمع کل: ۱')")).split('\n'); ok(L.length === 3 && L[1].includes('= 70,500,000') && L[1].includes('زایگوما 1 × 35,000,000'), 'the text for the patient has the same line', L);
+  /* a plan agreed when two rows on one tooth were both priced: 41,500,000 for its one implant, which no «count × tariff» line says (it was 35,000,000 + 21,000,000): no line */
+  const agreed = (teeth, sp) => { open(teeth, sp); P.run("(()=>{const d=JSON.parse(JSON.stringify(toDoc(planForm)));d.status='confirmed';delete d.s.imp.ip.spone;planForm=fromDoc('p1',d);planForm.brand='ko'})()"); };
+  agreed(['UR6'], [['UR6', 'زایگوما'], ['UR6', 'روت']]); x = P.run("[planImplantsByBrand(planForm)===null,calcSectionTotals(planForm,PLAN_SECTION_BY_ID.imp).brand.ko,addBrandSplitLine('الف\\nجمع کل: ۱').split('\\n').length].join('|')");
+  ok(x === 'true|' + (41500000 + U) + '|2', 'agreed with both rows of its one tooth priced: no line by brand instead of 56,000,000', x);
+  agreed(['UR6', 'LR6', 'LR5'], [['UR6', 'زایگوما'], ['UR6', 'روت']]); x = plan(); ok(x.sum === 14500000 + 35000000 + 21000000 && x.sum + 3 * U === x.row, 'agreed so with two more implants: the line adds up to what the plan charges', x);
 
   /* the surgery day: the line of a session is what surgActual charges for its implants */
   const session = im => { P.set('__s', { n: 1, s: { imp: { sel: Object.keys(im) } }, imp: im }); return JSON.parse(P.run("(()=>{const o=sessionImplantsByBrand(planForm,__s);return JSON.stringify({t:implantsByBrandText(o.G),sum:Object.values(o.G).reduce((a,x)=>a+x.n*x.p,0),cost:Object.keys(__s.imp).reduce((a,k)=>a+surgeryToothImplantPrice(planForm.s.imp,__s.imp[k],'ko',planSpecialImplantType(planForm.s.imp,k)),0)})})()")); };

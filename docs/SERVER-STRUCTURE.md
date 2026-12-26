@@ -9,11 +9,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 140.8 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.3 KB |
-| `finance/` | 72 | 837.6 KB |
+| `finance/` | 72 | 837.7 KB |
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 281.4 KB |
-| `plans/` | 23 | 177.4 KB |
+| `plans/` | 23 | 177.5 KB |
 | `prosthesis/` | 14 | 135.0 KB |
 | `reports/` | 15 | 143.9 KB |
 | `surgery/` | 18 | 205.9 KB |
@@ -236,7 +236,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 93 | `reception-entries.js` | 12.9 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 94 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 95 | `confirm-plan.js` | 12.5 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
-| 120 | `older-page-plan-entries.js` | 4.5 KB | a plan sent by an older page with an entry the present page reads another way is refused: a percent with a dec |
+| 120 | `older-page-plan-entries.js` | 4.7 KB | a plan sent by an older page with an entry the present page reads another way is refused: a percent with a dec |
 | 165 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
 | 175 | `brand-chosen-later.js` | 23.7 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 180 | `plan-chosen-at-reception.js` | 6.4 KB | reception records which of the consultant's plans the patient chose |
