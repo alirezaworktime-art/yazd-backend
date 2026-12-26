@@ -179,7 +179,8 @@ function subtractReturnedHealing(r, sg) {
 /* the healing of the sessions of a surgery not finished yet that the plan's total does not have is owed from its day on (owner, 2026-12-26); after the finish it is in the surgery
    difference. sinceSurgery: what was received for the surgery part since the first session (openHealingOwed) */
 function addOpenHealing(o, r, sg, pays) {
-  const a = r.lost ? 0 : sumPendingHealing(typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg); if (!(a > 0)) return;
+  if (r.lost || !Array.isArray(sg.sessions) || !sg.sessions.length) return; /* most files of a list: nothing to read the plan for */
+  const a = sumPendingHealing(typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg); if (!(a > 0)) return;
   r.total += a; r.rest += a; r.credit = balanceCredit(r); r.healOpen = a;
   const t0 = firstSurgeryTime(sg); r.sinceSurgery = (pays || []).reduce((s, p) => s + (p.part !== 'p' && t0 && !isBeforeSurgery(p, t0) && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) ? Number(p.amount) || 0 : 0), 0);
 }
