@@ -8,8 +8,9 @@ async function getHighestFileNumber(db) {
   return n;
 }
 async function getNextFileNumber(db) { let n = (await getHighestFileNumber(db)) + 1; for (let i = 0; i < 30 && await findFileNumberOwner(db, String(n), ''); i++) n++; return String(n); }
-/* keep the number and the archive data when a form saved in a browser does not carry them */
-function keepFileNumberAndArchive(old, nd) { if (!nd || typeof nd !== 'object') return; const oh = (old && old.h) || {}; nd.h = nd.h || {}; for (const k of ['file', 'arc']) if (oh[k] && !nd.h[k]) nd.h[k] = oh[k]; for (const k of ['arc', 'parts', 'quote']) if (old && old[k] && !nd[k]) nd[k] = old[k]; }
+/* keep the number, the archive data and the links between the files of one patient (h.prev and h.prevJ: the former file, next: the later ones) when a form
+   saved in a browser does not carry them; the links are written at the admission only (queueAdd), so the stored ones win */
+function keepFileNumberAndArchive(old, nd) { if (!nd || typeof nd !== 'object') return; const oh = (old && old.h) || {}; nd.h = nd.h || {}; for (const k of ['file', 'arc']) if (oh[k] && !nd.h[k]) nd.h[k] = oh[k]; for (const k of ['arc', 'parts', 'quote']) if (old && old[k] && !nd[k]) nd[k] = old[k]; for (const k of ['prev', 'prevJ']) if (oh[k]) nd.h[k] = oh[k]; if (old && old.next) nd.next = old.next; }
 async function saveFileNumber(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'شماره پرونده را پذیرش (منشی) یا مشاور ثبت می‌کند.' };
   if (req.op === 'next') return { ok: true, next: await getNextFileNumber(db) };

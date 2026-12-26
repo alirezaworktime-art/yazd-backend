@@ -13,6 +13,9 @@ const MOBILE_NUMBER_PATTERN = /^09\d{9}$/;
    patient (prev) and a retry of the same admission are not duplicates. The answer carries dup: [{id, name, f: 'nid'|'phone'}] for the page's question. ---------- */
 const keepDigitsOnly = v => toEnglishDigits(String(v || '')).replace(/\D/g, '');
 const normalizePhoneNumber = v => { const d = keepDigitsOnly(v); return d.length >= 10 ? d.slice(-10) : ''; }; /* 0912…, +98912…, 0098912… are one number */
+/* the first file of a patient's linked files (h.prev of each names the one before it); two files with the same first file are one patient */
+async function findFirstLinkedFile(db, id) { let at = String(id || ''); const seen = new Set(); while (at && !seen.has(at) && seen.size < 30) { seen.add(at); const o = await getRow(db, at), p = o ? ((parseJsonOr(o.data, {}) || {}).h || {}).prev : ''; if (!p) break; at = String(p); } return at; }
+const areLinkedFiles = async (db, a, b) => !!a && !!b && (await findFirstLinkedFile(db, a)) === (await findFirstLinkedFile(db, b));
 /* read only: the page asks before sending (action rcp1Dup {patient, id}) → {ok, dup} */
 async function findDuplicatePatients(db, p, self) {
   p = p || {}; const nid = keepDigitsOnly(p.nid), ph = p.nophone ? '' : normalizePhoneNumber(p.phone);
@@ -24,7 +27,7 @@ async function findDuplicatePatients(db, p, self) {
   for (const r of results || []) {
     if (!r || skip.has(r.id)) continue;
     const f = nid.length >= 5 && keepDigitsOnly(r.nid) === nid ? 'nid' : ph && normalizePhoneNumber(r.ph) === ph ? 'phone' : '';
-    if (f) out.push({ id: r.id, name: String(r.name || r.hn || '').slice(0, 200), f });
+    if (f && !(self && await areLinkedFiles(db, self, r.id))) out.push({ id: r.id, name: String(r.name || r.hn || '').slice(0, 200), f });
     if (out.length >= 5) break;
   }
   return out;
@@ -33,7 +36,10 @@ async function findDuplicatePatients(db, p, self) {
 /* cl15 #15 (owner, 2026-12-12): only a national id already on another file is refused, and with no override (dupOk is ignored): the page offers to
    open that file instead. The same mobile (or name) is allowed. */
 async function rejectDuplicateNationalId(db, req, self) {
-  if (!req || (req.patient && req.patient.prev)) return null;
+  if (!req) return null;
+  if (req.patient && req.patient.prev) { /* a new file linked to the former one: only of the same patient */
+    const po = await getRow(db, trimToLength(req.patient.prev, 60)), a = keepDigitsOnly(po && po.nid), b = keepDigitsOnly(req.patient.nid);
+    return a.length >= 5 && b.length >= 5 && a !== b ? { ok: false, error: `کد ملی با پرونده‌ی قبلی «${po.name || 'بیمار بدون نام'}» یکی نیست؛ پرونده‌ی تازه به آن وصل نمی‌شود. کد ملی را درست کنید یا بیمار را از نو پذیرش کنید.` } : null; }
   if (self && req.action === 'queueAdd' && (await getRow(db, self))) return null; /* the same admission sent again */
   const d = (await findDuplicatePatients(db, Object.assign({}, req.patient || {}, { nophone: 1 }), self)).filter(x => x.f === 'nid'); if (!d.length) return null;
   const x = d[0];
