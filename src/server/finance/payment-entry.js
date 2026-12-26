@@ -64,9 +64,7 @@ async function addPayment(db, req, answered) {
   const now = nowIso(); let id = trimToLength(req.pid, 60) || uuid();
   { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part, note FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
     if (answered && !(ex0 && ex0.st !== 'del') && (await getDepositState(db, o)).recorded !== answered.recorded) return { ok: false, error: DEPOSIT_RECORDED_MEANWHILE };
-    /* two people at the same moment: the consultation deposit was recorded within the last minute, and the same amount comes from the payment sheet as a separate deposit */
-    if (!ex0 && !depF && id.startsWith(getDepositChainPrefix(o.id)) && !isConsultationDepositRow(o.id, id) && p.note.includes('بیعانه')) { const since = new Date(Date.now() - 60e3).toISOString();
-      if (splitDepositRows(o.id, await loadPlanPayments(db, o.id)).chain.some(r => Number(r.amount) === p.amount && String(r.upd || '') > since)) return { ok: false, error: 'همین حالا بیعانه‌ی ' + formatToman(p.amount) + ' این بیمار ثبت شد؛ دوباره ثبت نشد تا یک پول دو بار شمرده نشود. پرونده را تازه کنید؛ اگر این پول جداست، یک دقیقه بعد دوباره ثبت کنید.' }; }
+    if (!(ex0 && ex0.st !== 'del')) { const e = await findRepeatedDeposit(db, o, id, p, req.depositSeen); if (e) return e; }
     if (depF && !answered) { /* audit2 M2 review: the consultation deposit from the queue of the page (see above) */
       const PR = await loadPlanPayments(db, o.id), R = splitDepositRows(o.id, PR), ch = R.chain.concat(R.voided).filter(r => r.id !== id), rc = sumPaymentRows(R.separate);
       if (ex0 && ex0.st === 'del' && (ch.length || /^اصلاح بیعانه/.test(String(ex0.note || '')))) return { ok: true, id, dup: true, skipped: 1 };

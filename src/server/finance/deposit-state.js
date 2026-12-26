@@ -31,6 +31,17 @@ function keepDepositAnswer(old, nd) {
   if (a && Number(a.amount) === parseWholeNumber(nd.pay.rcv)) nd.pay.depNo = a; else delete nd.pay.depNo;
 }
 
+/* a payment noted «بیعانه» that is recorded as a separate deposit, on any form: why it could be the consultation deposit a second time, or ''.
+   - the same amount was recorded by the consultation within the last minute (two people at the same moment);
+   - seen = the recorded deposit the patient file showed to this person: it has changed since (the file was open from before the consultant's answer) */
+async function findRepeatedDeposit(db, o, id, p, seen) {
+  if (p.kind === 'chq' || !p.note.includes('بیعانه') || isConsultationDepositRow(o.id, id)) return null;
+  const rows = await loadPlanPayments(db, o.id), s = describeDepositState(o, rows), since = new Date(Date.now() - 60e3).toISOString();
+  if (seen != null && String(seen) !== '' && Number(seen) !== s.recorded) return { ok: false, deposit: s, error: 'بیعانه‌ی ثبت‌شده‌ی این بیمار از وقتی پرونده را باز کردید تغییر کرده است (پیش‌تر ' + formatPersianToman(seen) + '، حالا ' + formatPersianToman(s.recorded) + ')؛ این دریافت ثبت نشد تا یک پول دو بار شمرده نشود. پرداخت‌های پرونده‌ی تازه را ببینید؛ اگر این پول جداست، دوباره ثبت کنید.' };
+  if (splitDepositRows(o.id, rows).chain.some(r => Number(r.amount) === p.amount && String(r.upd || '') > since)) return { ok: false, deposit: s, error: 'همین حالا بیعانه‌ی ' + formatPersianToman(p.amount) + ' این بیمار ثبت شد؛ دوباره ثبت نشد تا یک پول دو بار شمرده نشود. پرونده را تازه کنید؛ اگر این پول جداست، یک دقیقه بعد دوباره ثبت کنید.' };
+  return null;
+}
+
 /* the time a deposit was received, from the day the person gives (today by default): only from the plan's first save on the server (createdAt, minus PAY_RCV_BACK) to today.
    A past day = 12:00 Tehran, or just inside the lower bound on the plan's first day; today = now. Answer: { rcvAt } or { error } */
 function getDepositReceiptTime(o, rcvDay) {
