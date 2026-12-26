@@ -26,6 +26,7 @@ async function getPlanForFullPdf(db, id, role) {
 }
 async function getPlanForRole(db, id, role) {
   const r = await readPlanDetails(db, id);
+  if (!BALANCE_VIEW_ROLES[role]) delete r.deposit;
   if (r.ok && role === 'surgery') { r.pays = []; r.refunds = []; r.tok = ''; r.sign = ''; r.fprint = ''; r.fprintF = ''; r.link = false; r.total = 0; }
   if (r.ok && role === 'doctor') { r.pays = []; r.refunds = []; r.tok = ''; r.link = false; }
   if (r.ok && (role === 'surgery' || role === 'doctor') && r.data) r.data = hideMoney(r.data, role);
@@ -45,6 +46,6 @@ async function readPlanDetails(db, id) {
   return { ok: true, id: o.id, notes: fxn, ntStage: fxs, refunds: rf.results, data: parseJsonOr(o.data, {}), status: o.status, jalali: o.jalali, emailStatus: o.emailStatus, emailError: o.emailError, pdfName: o.fileName, edits: Number(o.edits) || 0,
     surg: parseJsonOr(o.surg, null), surgN: Number(o.surgN) || 0, settle: o.settle || '', queue: o.queue || '', photo: o.photo || '',
     createdAt: o.createdAt || '', updatedAt: o.updatedAt || '', queuedAt: o.queuedAt || '', surgAt: o.surgAt || '', doneAt: o.doneAt || '', total: Number(o.total) || 0, files: fl.results, tasks: t.results,
-    pays: py.results, labs: lb.results.map(l => Object.assign({}, l, { data: parseJsonOr(l.data, {}), log: parseJsonOr(l.log, []) })), appts: ap.results,
+    pays: py.results, deposit: describeDepositState(o, py.results), labs: lb.results.map(l => Object.assign({}, l, { data: parseJsonOr(l.data, {}), log: parseJsonOr(l.log, []) })), appts: ap.results,
     pros: parseJsonOr(o.pros, null), uncb: await readUncoverableBases(db, o) /* the bases for the uncovery day: due, healed, failed or done */, lost: parseJsonOr(o.lost, null), link: !!o.tok, tok: o.tok || '', sign: o.sign || '', fprint: o.fprint || '', fprintF: o.fprintF || '' }; /* sig1: fingerprint next to the signature */
 }

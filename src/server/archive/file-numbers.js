@@ -9,7 +9,7 @@ async function getHighestFileNumber(db) {
 }
 async function getNextFileNumber(db) { let n = (await getHighestFileNumber(db)) + 1; for (let i = 0; i < 30 && await findFileNumberOwner(db, String(n), ''); i++) n++; return String(n); }
 /* keep the number and the archive data when a form saved in a browser does not carry them */
-function keepFileNumberAndArchive(old, nd) { if (!nd || typeof nd !== 'object') return; const oh = (old && old.h) || {}; nd.h = nd.h || {}; for (const k of ['file', 'arc']) if (oh[k] && !nd.h[k]) nd.h[k] = oh[k]; for (const k of ['arc', 'parts', 'quote']) if (old && old[k] && !nd[k]) nd[k] = old[k]; }
+function keepFileNumberAndArchive(old, nd) { if (!nd || typeof nd !== 'object') return; const oh = (old && old.h) || {}; nd.h = nd.h || {}; for (const k of ['file', 'arc']) if (oh[k] && !nd.h[k]) nd.h[k] = oh[k]; for (const k of ['arc', 'parts', 'quote']) if (old && old[k] && !nd[k]) nd[k] = old[k]; keepDepositAnswer(old, nd); }
 async function saveFileNumber(db, req, role) {
   if (role !== 'staff' && role !== 'consultant') return { ok: false, error: 'شماره پرونده را پذیرش (منشی) یا مشاور ثبت می‌کند.' };
   if (req.op === 'next') return { ok: true, next: await getNextFileNumber(db) };

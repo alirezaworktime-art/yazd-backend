@@ -31,14 +31,15 @@ function getLeastSurgeryPart(d) { const I = summarizeImplantUnits(d.s), pay = d.
   return Math.max(0, pay.gdm === 'p' ? g * (100 - Math.min(100, gv)) / 100 : g - gv) * (100 - getCashDiscountPercent(pay)) / 100 - (isExactCashDiscount(pay) ? 2 : 1e6); }
 const SURGERY_SECTIONS = ['ext', 'exi', 'imp', 'gbr', 'sin', 'alv', 'surg', 'aox', 'vip', 'ram', 'sub', 'ovd', 'fgg'];
 const hasStoredSurgery = s => hasStoredSelection(Object.fromEntries(SURGERY_SECTIONS.map(k => [k, (s || {})[k]])));
-/* the deposit typed at the consultation that is not in the payments: { amount, day: the day of the consultation, others: the other money received }, or null.
-   A plan never agreed to: whoever refers and from whichever button, only the deposit itself (its own row, or «بیعانه» rows that reach it) answers the question; other
-   payments of the patient are told beside it. An agreed plan: also other payments that reach it, as at its ordinary confirm */
-async function findUnrecordedDeposit(db, o, d, lost, agreed) { const amount = parseWholeNumber(d.pay && d.pay.rcv); if (!(amount > 0)) return null;
-  const rows = (await db.prepare('SELECT id, st, kind, amount, note FROM pays WHERE plan=?').bind(o.id).all()).results || [], live = rows.filter(r => r.st !== 'del' && r.kind !== 'chq');
-  const sum = L => L.reduce((t, r) => t + (Number(r.amount) || 0), 0), deposits = live.filter(r => String(r.note || '').includes('بیعانه')), others = sum(live.filter(r => r.kind !== 'tr'));
-  if (rows.some(r => isConsultationDepositRow(o.id, r.id)) || sum(deposits) >= amount || (agreed && (deposits.length || others >= amount))) return null;
-  const at = Date.parse(String(lost.at || d.ctotAt || '')); return { amount, day: Number.isFinite(at) ? tehranDay(new Date(at)) : tehranDay(), others }; }
+/* nothing but the deposit question can stop the referral of this patient: agreed, signed, unchanged and free for the surgeon */
+const isReadyForReferral = o => !isProsthesisOnly(o) && !isSurgeryReferralBlocked(o) && !(o.status === 'modified' && (parseJsonOr(o.data, {}) || {}).fx4chg);
+/* the referral itself asks: a typed deposit that is not recorded and not answered stops it, before the payment gate, however the plan was confirmed */
+async function askDepositBeforeReferral(db, req) {
+  if (req.action !== 'toSurgery' && !(req.action === 'sendDoc' && req.kind === 'surg')) return null;
+  const o = await getRow(db, String(req.id || '')); if (!o || !isReadyForReferral(o)) return null;
+  const s = await getDepositState(db, o); if (!s.open) return null;
+  return { ok: false, consent: 1, error: 'بیعانه‌ی ' + formatToman(s.typed) + ' در طرح نوشته شده ولی ' + (s.recorded ? formatToman(s.missing) + ' آن ' : '') + 'در «پرداخت‌ها» ثبت نیست؛ اول بگویید گرفته شده است یا نه.' };
+}
 /* why this patient cannot be confirmed for a referral now, or what the page still has to ask: { need: { sign, plan, brand, pay, why } } */
 async function findReferralConfirmNeeds(db, id, role) {
   const no = error => ({ error }); if (!REFERRAL_CONFIRM_ROLES[role]) return no('ارجاع به جراح با پذیرش یا مشاور است.');
@@ -59,11 +60,14 @@ async function findReferralConfirmNeeds(db, id, role) {
   const need = { sign: !(o.sign && settled), plan: !settled && !!alt, brand: !settled && (!d.brand || d.brand === 'ref') && (aox ? aox.length > 1 : units > 0), pay: !settled && lacksPaymentTerms(d.pay), why: !settled && lacksDiscountReason(d.pay) };
   return { o, d, q, lost, agreed, changed, settled, operated, alt, need };
 }
-async function listReferralNeeds(db, req, role) { const c = await findReferralConfirmNeeds(db, req.id, role); return c.error ? { ok: false, error: c.error } : { ok: true, id: c.o.id, need: c.need, lost: c.q === 'lost' ? 1 : 0, settled: c.settled ? 1 : 0, total: Number(c.o.total) || 0, deposit: await findUnrecordedDeposit(db, c.o, c.d, c.lost, c.agreed) }; }
+async function listReferralNeeds(db, req, role) {
+  { const o = REFERRAL_CONFIRM_ROLES[role] ? await getRow(db, String(req.id || '')) : null, s = o && isReadyForReferral(o) ? await getDepositState(db, o) : null;
+    if (s && s.open) return { ok: true, id: o.id, need: {}, depositOnly: 1, lost: 0, settled: 1, total: Number(o.total) || 0, deposit: s }; } /* no new signature, only the deposit question */
+  const c = await findReferralConfirmNeeds(db, req.id, role); return c.error ? { ok: false, error: c.error } : { ok: true, id: c.o.id, need: c.need, lost: c.q === 'lost' ? 1 : 0, settled: c.settled ? 1 : 0, total: Number(c.o.total) || 0, deposit: await getDepositState(db, c.o) }; }
 /* turns the request into the confirm of the stored plan. Returns an answer to send back, or null when the request goes on */
 async function prepareReferralConfirm(db, req, role) {
   const rec = req.record, sent = rec && rec.data; if (!rec || !rec.id || !sent || typeof sent !== 'object') return { ok: false, error: 'اطلاعات فرم نرسید.' };
-  if (req.sendId) { const done = parseJsonOr(await kvGet(db, 'sid:confirm:' + trimToLength(req.sendId, 80)), null); if (done && done.ok) return Object.assign({}, done, { same: 1 }); } /* the same signature sent again on a slow line */
+  if (req.sendId) { const done = parseJsonOr(await kvGet(db, 'sid:confirm:' + trimToLength(req.sendId, 80)), null); if (done && done.ok) return Object.assign({}, done, { same: 1 }, await changeDepositAnswer(db, rec.id, done.deposit, req.deposit, role)); } /* the same signature sent again on a slow line */
   const c = await findReferralConfirmNeeds(db, rec.id, role); if (c.error) return { ok: false, error: c.error };
   const { o, need, alt } = c, d = JSON.parse(JSON.stringify(c.d)), no = error => ({ ok: false, error });
   if (need.sign && !(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(String(req.sign || '')) && String(req.sign).length < 300000)) return no('امضای بیمار نرسید؛ بیمار دوباره امضا کند.');
@@ -98,6 +102,9 @@ async function prepareReferralConfirm(db, req, role) {
   const g = sent.h && sent.h.guard; d.h = Object.assign({}, d.h || {}); if (g && typeof g === 'object' && String(g.name || '').trim()) d.h.guard = { name: trimToLength(g.name, 80), rel: trimToLength(g.rel, 40) }; else delete d.h.guard;
   { const v = String(d.updatedAt || ''), now = nowIso(); d._v = typeof sent._v === 'string' ? sent._v : v; d.updatedAt = now > v ? now : new Date(Date.parse(v) + 1).toISOString(); }
   d.jalali = trimToLength(rec.jalali, 20); d.pdfName = trimToLength(req.fileName, 180);
+  /* the deposit: every check before anything is written; it is recorded with the confirm (confirmWithDeposit) */
+  const dep = await checkDepositAnswer(db, o, req.deposit, role); if (dep.error) return { ok: false, error: dep.error, deposit: dep.state };
+  req._deposit = dep.write || null;
   /* a coming surgery appointment is the booking of this patient: no booking task beside it */
   const booked = c.operated || await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind IN ('surg','tooth','soft') AND st='set' AND day>=?`).bind(o.id, tehranDay()).first();
   const L = c.lost, why = c.q === 'lost' ? L.cr || L.r : L.r, note = c.q === 'lost' ? L.cnote || L.note : L.note;
@@ -105,4 +112,18 @@ async function prepareReferralConfirm(db, req, role) {
   req.action = 'confirm'; req.next = booked ? '' : 'book';
   req.record = { id: o.id, data: d, name: o.name, nid: o.nid, status: 'confirmed', total, jalali: rec.jalali, healUnits: 1, exact: 2 };
   return null;
+}
+
+/* the confirm and the answer about the deposit are one action, run once per sendId. A deposit that still fails is told (deposit.error): the question stays open */
+async function confirmWithDeposit(db, req) {
+  const r = await confirmPlan(db, req), w = req._deposit; if (!r || !r.ok || !w) return r;
+  let q; try { q = await writeDepositAnswer(db, r.id, w, req._role || ''); } catch (e) { console.error('deposit of a referral', e && e.message); q = { ok: false, error: 'خطای سرور' }; }
+  r.deposit = q.ok ? { taken: w.taken } : { taken: '', error: q.error || 'ثبت بیعانه ناموفق بود.' };
+  return r;
+}
+/* the same signature sent again (its first answer was lost) with another answer about the deposit: the answer the person sees now counts */
+async function changeDepositAnswer(db, id, first, a, role) {
+  if (!first || !a || String(a.taken || '') === first.taken) return {};
+  if (first.taken === '1') return { deposit: { taken: '1', error: 'بیعانه همان بار اول ثبت شده است؛ اگر گرفته نشده، حسابدار آن را در «پرداخت‌ها» باطل کند.' } };
+  const r = await answerDepositQuestion(db, Object.assign({}, a, { id, forReferral: 1 }), role); return { deposit: r.ok ? { taken: String(a.taken) } : { taken: '', error: r.error } };
 }

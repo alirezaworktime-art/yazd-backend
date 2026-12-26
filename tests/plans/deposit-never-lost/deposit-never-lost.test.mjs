@@ -14,7 +14,7 @@
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const { uuid, REC } = A;
-const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
+A.typeDeposit(); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
 const blk = async f => { try { await f(); } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)); } };
 const pays = id => h.sql(`select id, amount, st, kind, note, at from pays where plan='${id}' order by at, id`);
@@ -22,7 +22,7 @@ const depRows = id => pays(id).filter(p => p.id.startsWith('dep-' + id.slice(0, 
 const close = () => h.sql(`insert or ignore into cash (day) values ('${h.today()}')`), reopen = () => h.sql(`delete from cash where day='${h.today()}'`);
 const st = id => (h.sql(`select status from plans where id='${id}'`)[0] || {}).status;
 const rx0 = (await h.call('doctor', 'rxGet', {})).tpl;
-const toDis = async (name) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
+const toDis = async (name) => { A.typeDeposit(''); const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); A.typeDeposit(); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id });
   const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(REC.queueAdd[0].req.id).join(id)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; await h.must('surgery', 'surgSave', q);
   await h.must('staff', 'rxGive', { id, ids: [rx0.items[0].id], by: 'منشی' }); await h.must('staff', 'fxFile', { op: 'set', id, file: String(2000 + Math.floor(Math.random() * 7000)), by: 'منشی' }); await h.call('staff', 'discharge', { id, by: 'منشی' }); return id };
@@ -54,7 +54,7 @@ try {
     // never beside reception's own deposit, never without the flag, never with another amount than the plan
     const name2 = 'آزمایشی بیعانه پذیرش', id2 = await h.add(name2); await h.plan(id2, name2); await h.confirm(id2, name2, 'book');
     await h.must('staff', 'payAdd', { id: id2, pid: 'dep-' + id2.slice(0, 36) + '-ab12cd34', pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'منشی', note: 'بیعانه' }, sendId: uuid() });
-    r = await h.call('consultant', 'depEdit', Object.assign({ sendId: uuid() }, body, { id: id2 })); ok(r.ok === false && pays(id2).length === 1, '#5 fill refused when reception already recorded the deposit (no double money)', r);
+    r = await h.call('consultant', 'depEdit', Object.assign({ sendId: uuid() }, body, { id: id2 })); ok(r.ok && r.same === 1 && pays(id2).length === 1, '#5 fill when reception already recorded the deposit: nothing to record (no double money)', r);
     const name3 = 'آزمایشی بیعانه بی‌پرچم', id3 = await h.add(name3); await h.plan(id3, name3); await h.confirm(id3, name3, 'book');
     r = await h.call('consultant', 'depEdit', { id: id3, amount: 5000000, prev: 5000000, pay: body.pay, sendId: uuid() }); ok(r.ok === false && pays(id3).length === 0, '#5 without fill the old refusal stays', r);
     r = await h.call('consultant', 'depEdit', Object.assign({ sendId: uuid() }, body, { id: id3, amount: 7000000, prev: 7000000 })); ok(r.ok === false && pays(id3).length === 0, '#5 fill only with the deposit stored in the plan', r);
@@ -283,11 +283,11 @@ try {
     await cons.p.evaluate(() => { failedDeposits = []; localStorage.setItem('implantDepErr', '[]'); renderSendQueueBar() });
   });
   /* review: pages */
-  await blk(async () => { /* the money is in the file under another note: a re-confirm never asks, never records */
+  await blk(async () => { /* other money is in the file: a re-confirm asks with its sum in view; left for later, nothing is recorded and it stays open */
     const name = 'آزمایشی بیعانه یادداشت دیگر', id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book');
     await h.must('accountant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 5000000, by: 'حسابدار', note: 'نقد' }, sendId: uuid() });
-    const s = await confirmUI(cons.p, id, '5000000'); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0);
-    ok(!s.form && !s.ask && pays(id).length === 1, 'review page: payment under another note ≥ deposit — re-confirm asks nothing and adds no row', { s, p: pays(id) });
+    const s = await confirmUI(cons.p, id, '5000000', 'no'); await waitQ(cons.p, async () => (await qConf(cons.p)) === 0);
+    const g = await h.call('consultant', 'get', { id }); ok(!s.form && /بیعانه‌ی ثبت‌نشده/.test(s.ask) && /سایر دریافتی‌های پرونده: ۵٬۰۰۰٬۰۰۰/.test(s.ask) && pays(id).length === 1 && g.deposit.open === 1, 'review page: a payment under another note ≥ deposit — the re-confirm asks beside it; not answered, no row and still open', { s, p: pays(id), d: g.deposit });
   });
   await blk(async () => { /* a temporary server error is retried; a reopened collection sheet queues nothing */
     const name = 'آزمایشی بیعانه خطای موقت', id = await h.add(name); await h.plan(id, name);

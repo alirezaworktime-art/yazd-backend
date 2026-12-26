@@ -14,10 +14,20 @@ const isDifferentCheque = (e, p) => p.kind === 'chq' && (String(e.no || '') !== 
    the deposit has no row of its own: a chain row of correctDeposit ('-x…' / '-c…', any state) or a '-f' voided by correctDeposit answers dup (never a second deposit);
    a live «بیعانه» row of another kind (reception's) refuses it (the same money twice); every refusal of it is kept in the patient history (depmiss),
    so the patient file keeps warning. audit2 money R3 (#3): also when its '-f' row was deleted (no correctDeposit): a live manual «بیعانه» row (the accountant's
-   re-entry) refuses it instead of re-entering it as '-f-r1'. */
+   re-entry) refuses it instead of re-entering it as '-f-r1'.
+   answered: the deposit question was answered «گرفته شده» with the other rows in view (writeDepositAnswer): the same receipt time and day guards, but nothing beside it refuses it. */
 const PAY_RCV_BACK = 30 * 60e3, PAY_RCV_FWD = 5 * 60e3; /* audit2 money R2-B: the margins of a deposit's receipt time (rcvAt) */
-async function addPayment(db, req) {
-  const depF = !!req && req.id != null && String(req.pid || '') === 'dep-' + String(req.id).slice(0, 36) + '-f';
+/* why money received on this day (at0 = the time of receipt, '' = now) cannot be recorded by this role: the cash day is closed, the accounting period is locked, a held gap day; '' = it can */
+async function getReceiptDayError(db, at0, kind, role) {
+  const td = tehranDay(), pday = at0 ? tehranDay(at0) : td;
+  if (role !== 'accountant' && await isCashDayClosed(db, pday)) return getClosedCashDayMessage(pday);
+  if (!at0 || pday >= td) return '';
+  const set = await readAccountingSettings(db); if (set.lockDay && pday <= set.lockDay) return 'روز دریافت بیعانه (' + formatJalaliDateOrText(pday) + ') در دوره‌ی بسته‌شده‌ی حسابداری است؛ بیعانه ثبت نشد. حسابدار بررسی کند.';
+  if (role !== 'accountant') { const hd = await cashHold(db, pday, kind === 'cash'); if (hd && hd !== pday) return cashHeldMsg(pday, hd, 'ثبت دریافت'); }
+  return '';
+}
+async function addPayment(db, req, answered) {
+  const depF = !!req && req.id != null && (!!answered || String(req.pid || '') === getDepositChainPrefix(req.id) + 'f');
   const miss = async r => { if (depF && r && r.ok === false && !/پیدا نشد/.test(String(r.error || ''))) { try { await prepareFinanceEventInsert(db, String(req.id), 'depmiss', 'بیعانه‌ی مشاوره ثبت نشد', formatToman((req.pay || {}).amount) + ' — ' + String(r.error || ''), (req.pay || {}).by || '', req._r5 || req._role || '').run(); } catch (e) { } } return r; };
   { const e = checkAndRememberChequePayee(req); if (e) return miss({ ok: false, error: e }); }
   /* M7 (amount), M2 (closed cash day: only the accountant, or a resend of a payment that exists) */
@@ -41,12 +51,8 @@ async function addPayment(db, req) {
     const o0 = await db.prepare('SELECT createdAt FROM plans WHERE id=?').bind(String(req.id)).first(), c0 = Date.parse(String((o0 && o0.createdAt) || ''));
     if (o0 && (Number.isFinite(c0) ? t < c0 - PAY_RCV_BACK : tehranDay(new Date(t)) !== tehranDay())) return miss({ ok: false, error: 'زمان دریافت بیعانه (' + formatJalaliDateOrText(tehranDay(new Date(t))) + ') پیش از ثبت این طرح است (ساعت دستگاه درست نیست)؛ بیعانه ثبت نشد. حسابدار آن را در «پرداخت‌ها» با روز درست ثبت کند.' });
     at0 = new Date(Math.min(t, Date.now())).toISOString(); }
-  const pday = at0 ? tehranDay(at0) : tehranDay();
-  if (role !== 'accountant' && !(ex && ex.st !== 'del') && await isCashDayClosed(db, pday)) return miss({ ok: false, error: getClosedCashDayMessage(pday) });
+  if (!(ex && ex.st !== 'del')) { const e = await getReceiptDayError(db, at0, (req.pay || {}).kind, role); if (e) return miss({ ok: false, error: e }); }
   const q = await mapCardTransferAccount(db, dropCardTransferMark(req.pay));
-  if (at0 && pday < tehranDay() && !(ex && ex.st !== 'del')) {
-    const set = await readAccountingSettings(db); if (set.lockDay && pday <= set.lockDay) return miss({ ok: false, error: 'روز دریافت بیعانه (' + formatJalaliDateOrText(pday) + ') در دوره‌ی بسته‌شده‌ی حسابداری است؛ بیعانه ثبت نشد. حسابدار بررسی کند.' });
-    if (role !== 'accountant') { const hd = await cashHold(db, pday, (q || {}).kind === 'cash'); if (hd && hd !== pday) return miss({ ok: false, error: cashHeldMsg(pday, hd, 'ثبت دریافت') }); } }
   const r = await (async req => { /* the payment itself; it works on a copy of the request whose pay is the mapped one */
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const p = cleanPay(req.pay);
@@ -56,13 +62,11 @@ async function addPayment(db, req) {
   if (p.pos) { await initCardReaders(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(p.pos).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; }
   const now = nowIso(); let id = trimToLength(req.pid, 60) || uuid();
   { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part, note FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
-    if (depF) { /* audit2 M2 review: the consultation deposit (see above) */
-      const pre = id.slice(0, -1), oth = (await db.prepare("SELECT id, st, kind, amount, note FROM pays WHERE plan=? AND id<>? AND (substr(id,1,?)=? OR (st<>'del' AND kind<>'chq' AND note LIKE '%بیعانه%'))").bind(o.id, id, pre.length, pre).all()).results || [];
-      const ch = oth.filter(r => String(r.id).startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length)));
+    if (depF && !answered) { /* audit2 M2 review: the consultation deposit from the queue of the page (see above) */
+      const R = splitDepositRows(o.id, await loadPlanPayments(db, o.id)), ch = R.chain.concat(R.voided).filter(r => r.id !== id), rc = sumPaymentRows(R.separate);
       if (ex0 && ex0.st === 'del' && (ch.length || /^اصلاح بیعانه/.test(String(ex0.note || '')))) return { ok: true, id, dup: true, skipped: 1 };
       if (ex0 && ex0.st !== 'del' && ex0.plan === o.id) return { ok: true, id, dup: true }; /* recorded; a later plan amount is the work of correctDeposit, not a second deposit */
       if (!ex0 && ch.length) return { ok: true, id: ch[0].id, dup: true, skipped: 1 };
-      const rc = oth.filter(r => r.st !== 'del' && r.kind !== 'chq' && String(r.note || '').includes('بیعانه') && !ch.includes(r)).reduce((t, r) => t + (Number(r.amount) || 0), 0);
       if ((!ex0 || ex0.st === 'del') && rc > 0) return { ok: false, error: 'بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است (' + formatToman(rc) + ')؛ بیعانه‌ی مشاوره خودکار ثبت نشد تا یک پول دو بار شمرده نشود. حسابدار بررسی کند و اگر جداست در «پرداخت‌ها» ثبت کند.' }; }
     if (ex0 && ex0.st === 'del') { const base = id.slice(0, 48); id = ''; for (let k = 1; k < 40 && !id; k++) { const c = base + '-r' + k, e = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part FROM pays WHERE id=?').bind(c).first(); if (!e) id = c; else if (e.st !== 'del') { if (e.plan === o.id && e.kind === p.kind && Number(e.amount) === p.amount && String(e.due || '') === String(p.due || '')) { if (isDifferentCheque(e, p)) return { ok: false, error: PAY_CHQ_OTHER }; return { ok: true, id: c, dup: true }; } return { ok: false, error: 'این پرداخت قبلاً دوباره ثبت شده است؛ صفحه را تازه کنید.' }; } } if (!id) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' }; } /* fx4: the same id on every resend */
     else if (ex0 && (ex0.plan !== o.id || ex0.kind !== p.kind || Number(ex0.amount) !== p.amount || String(ex0.due || '') !== String(p.due || ''))) return { ok: false, error: 'این پرداخت قبلاً با مبلغ یا نوع دیگری ثبت شده است؛ صفحه را تازه کنید و دوباره ثبت کنید.' };

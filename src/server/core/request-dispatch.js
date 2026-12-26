@@ -26,11 +26,11 @@ async function answerRequest(db, req) {
       if (PASSWORD_CACHE_GENERATION === g8) { if (PASSWORD_CACHE.size > 50) PASSWORD_CACHE.clear(); PASSWORD_CACHE.set(pw0, { role, user }); }
     } finally { const n = (AUTH_PEND.get(ik) || 1) - 1; if (n > 0) AUTH_PEND.set(ik, n); else AUTH_PEND.delete(ik); }
   }
-  if (user && Array.isArray(user.roles) && typeof req.as === 'string' && req.as !== role && user.roles.includes(req.as)) role = req.as; /* m42: the cartable this person chose */ req._role = role; req._user = user; if (user) { req.by = user.name; for (const k of ['pay', 'order', 'appt']) if (req[k] && typeof req[k] === 'object') req[k].by = user.name; }
+  if (user && Array.isArray(user.roles) && typeof req.as === 'string' && req.as !== role && user.roles.includes(req.as)) role = req.as; /* m42: the cartable this person chose */ req._role = role; req._user = user; if (user) { req.by = user.name; for (const k of ['pay', 'order', 'appt', 'deposit']) if (req[k] && typeof req[k] === 'object') req[k].by = user.name; }
   const has = (m, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(m, k);
   if (req.id !== undefined && req.id !== null && typeof req.id === 'object') return { ok: false, error: 'درخواست نامعتبر' };
   /* the consent taken for a referral to the surgeon goes on as a confirm; the only confirm reception can make */
-  delete req._referral; const referralConfirm = req.action === 'confirmForReferral'; if (referralConfirm) { const r = await prepareReferralConfirm(db, req, role); if (r) return r; }
+  delete req._referral; delete req._deposit; const referralConfirm = req.action === 'confirmForReferral'; if (referralConfirm) { const r = await prepareReferralConfirm(db, req, role); if (r) return r; }
   if (['save', 'confirm', 'toConsult', 'undecided'].includes(req.action) && req.record && req.record.id) { try { const p = await getRow(db, String(req.record.id)); if (p) { const pd = parseJsonOr(p.data, {}) || {}; req._prev = { total: Number(p.total) || 0, status: p.status, brand: pd.brand, pay: pd.pay || {}, s: pd.s || {} }; if (pd.h && pd.h.pOnly && req.record.data && typeof req.record.data === 'object') { req.record.data.h = Object.assign({}, req.record.data.h || {}, { pOnly: 1 }); } } } catch (e) { } }
   if (['save', 'confirm', 'toConsult', 'undecided'].includes(req.action)) { const g = await healingMarkGuard(db, req) || healingInTotalGuard(req); if (g) return g; } /* td4: the healing mark stays once the surgery recorded healing; a plan with the healing of its units has it in the total */
   if (role === 'doctor' && !has(DOC_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود پزشک طرح درمان ممکن نیست.' };
@@ -48,7 +48,7 @@ async function answerRequest(db, req) {
   if ((req.action === 'invGet') && !INV_READ[role]) return { ok: false, error: 'دسترسی به انبار ندارید.' };
   if ((req.action === 'invMove' || req.action === 'invItem') && role !== 'inventory') return { ok: false, error: 'ثبت ورود و خروج انبار فقط با ورود انباردار ممکن است.' };
   { const a6 = await routeEarlyActions(db, req, role); if (a6) return a6; } /* arc6 */
-  req._r5 = role; if (PAYMENT_GATED_ACTIONS[req.action]) { const g = await checkPaymentGate(db, req, role); if (g) return g; }
+  req._r5 = role; { const q = await askDepositBeforeReferral(db, req); if (q) return q; } if (PAYMENT_GATED_ACTIONS[req.action]) { const g = await checkPaymentGate(db, req, role); if (g) return g; }
   switch (req.action) {
     case 'ping': { const noQ = role === 'inventory' || role === 'lab' || role === 'accountant';
       const [s, q] = await Promise.all([readSettings(db), noQ ? { ok: true, ver: '0', items: [] } : getCartableQueue(db, '', role).then(r => finishMoneyInAnswer(db, r, 'queue', role)).then(r => queueReply(r))]); /* the same answer as «queue» */
@@ -77,7 +77,7 @@ async function answerRequest(db, req) {
     case 'queueOpen': return finishMoneyInAnswer(db, await queueOpen(db, req.id, role), 'get', role);
     case 'toConsult': return runOncePerSendId(db, req.sendId, () => toConsult(db, req.record), 'toConsult');
     case 'save': return savePlan(db, req.record);
-    case 'confirm': return runOncePerSendId(db, req.sendId, () => confirmPlan(db, req), 'confirm');
+    case 'confirm': return runOncePerSendId(db, req.sendId, () => confirmWithDeposit(db, req), 'confirm');
     case 'referralNeeds': return listReferralNeeds(db, req, role);
     case 'setFile': return setFile(db, req);
     case 'fxFile': return saveFileNumber(db, req, role);

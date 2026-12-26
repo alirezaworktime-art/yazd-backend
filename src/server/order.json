@@ -21,6 +21,7 @@
     "plans/post-op-prescription-templates.js",
     "appointments/patient-tasks.js",
     "finance/payment-entry.js",
+    "finance/deposit-state.js",
     "prosthesis/stage-set-by-hand.js",
     "plans/patient-images-and-documents.js",
     "auth/personal-accounts.js",
