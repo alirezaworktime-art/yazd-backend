@@ -138,12 +138,13 @@ async function dropUnchargedHealing(db, o, req) { const ses = req && req.session
 const HEALING_NOT_IN_TOTAL_ERROR = 'این صفحه قدیمی است و هزینه‌ی هیلینگ را در جمع طرح حساب نکرده است؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
 const plansMarkedHealing = d => [d.s, d.s2].concat(Array.isArray(d.sx) ? d.sx : []).filter(s => s && healingMarkOf({ s }) === '1'), plansWithHealing = d => plansMarkedHealing(d).filter(s => uncoveryUnits(s) > 0);
 /* owner, 2026-12-26: healing is charged on the surgery day only. A plan with healing in its total is taken only for a file that was agreed with it; any other one comes
-   from a page opened before that rule and is refused, nothing is recorded. The mark of the stored plan is enough (as on the page, isPlanHealingKept): its implants may have been taken out for now. The page looks for this exact text too */
+   from a page opened before that rule and is refused, nothing is recorded. The mark of the stored plan is enough (as on the page, isPlanHealingKept): its implants may have been taken out for now. A plan waiting in the send queue of a page (toConsult, confirm) is answered as a
+   stale file: the page of 2.6.0 knows only that text, keeps the draft and stops sending; any other refusal it would send again for ever. healingLeft tells the page of now the reason */
 const HEALING_LEFT_PLAN_ERROR = 'این صفحه قدیمی است و هزینه‌ی هیلینگ را در طرح آورده است؛ هیلینگ حالا فقط روز جراحی گرفته می‌شود. صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
 async function healingInTotalGuard(db, req) { const rec = req && req.record, d = rec && rec.data; if (!d || typeof d !== 'object') return null; const L = plansWithHealing(d); if (!L.length) return null;
   const o = rec.id ? await getRow(db, String(rec.id)) : null, d0 = o ? parseJsonOr(o.data, {}) || {} : {};
   const kept = o && (isPlanAgreed(o.status, d0) || ((parseJsonOr(o.surg, {}) || {}).sessions || []).some(x => x && !x.arc));
-  if (!kept || !plansMarkedHealing(d0).length) return { ok: false, error: HEALING_LEFT_PLAN_ERROR };
+  if (!kept || !plansMarkedHealing(d0).length) return { ok: false, healingLeft: 1, error: !req._referral && ['toConsult', 'confirm'].includes(req.action) ? STALE_PLAN_ERROR : HEALING_LEFT_PLAN_ERROR };
   return !rec.healUnits && L.some(s => healingByCount({ s })) ? { ok: false, error: HEALING_NOT_IN_TOTAL_ERROR } : null; }
 /* td4: once a surgery session has recorded healing for the plan, its «هزینه هیلینگ» mark (imp.ip.hlc, and «هزینه» / «امانی», imp.ip.hlm) stays: changing it would move the healing between
    the plan total and the surgery day again (and a return already given back would be credited twice). save / confirm / toConsult / undecided */
