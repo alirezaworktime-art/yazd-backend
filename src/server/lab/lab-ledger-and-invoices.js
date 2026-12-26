@@ -86,12 +86,32 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || note, now, ex.id)); first = first || ex.id; }
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
+  if (force) { const t = await describeInvoicedLabRows(db, l, d, old, rows.filter(r => r.fac).map(r => Object.assign({ elsewhere: other.includes(r) ? new Set() : billed }, r)), acct0, acct, A); if (t) warn.push(t); }
   const from = force ? rows.filter(r => !r.fac).map(r => r.acct).concat(acct0) : [];
   if (ops.length) await db.batch(ops);
   if (gone.length) { const was = rows.filter(r => !r.fac).reduce((s, r) => s + (Number(r.total) || 0), 0), now1 = (await db.prepare(`SELECT COALESCE(SUM(total),0) s FROM lab_inv WHERE lab=? AND st<>'void' AND fac IS NULL AND COALESCE(kind,'')=''`).bind(l.id).first()).s;
     if (was && now1 !== was) warn.push('سفارش با تقسیم دیگری دوباره شروع شده بود و ردیف آن از نو حساب شد: مبلغ از ' + formatPersianNumber(was) + ' به ' + formatPersianNumber(now1) + ' رسید.'); }
   const moved = force ? await moveOpenManualLabRows(db, l.id, from, acct, A) : ''; /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
   return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
+}
+/* an order's own row that is in an issued invoice is never changed. After an edit (old = the order before it) the answer says what the edit changed that the invoice does not have: the account,
+   the work type, the teeth of the row (one tooth more or less is not billed there) — facts only, the supervisor decides. Nothing is said when the row has the units of the work again, unless
+   the order has manual rows too: the difference may be on one of them. Without old the rows were asked to be priced again from the list.
+   elsewhere: teeth that another row of the order has in an invoice; acct0: the account before the edit */
+async function describeInvoicedLabRows(db, l, d, old, rows, acct0, acct, A) {
+  if (!rows.length) return '';
+  const n = formatPersianNumber, name = id => '«' + ((A.find(a => a.id === id) || {}).name || '؟') + '»', say = [];
+  const m = await db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM lab_inv WHERE lab=? AND st<>'void' AND kind='manual' AND id<>?`).bind(l.id, String((d.mrj || {}).inv || '')).first();
+  /* the teeth a row stands for: of its part, or of the whole order; for a part of an earlier shape its teeth that are still in the order */
+  const teethOf = (o, r) => { const own = !r.part ? o : (o.parts || []).find(p => p.p === r.part), was = own || (d.partsOld || []).filter(p => p.p === r.part).pop() || {}; return (was.teeth || []).filter(k => !r.elsewhere.has(k) && (own || (o.teeth || []).includes(k))); };
+  for (const r of rows) { const f = await db.prepare('SELECT no FROM lab_fac WHERE id=?').bind(r.fac).first(), facts = [], ln = parseJsonOr(r.lines, []) || [], a = ln[0] || {}, u = a.u === 'jaw' ? 'jaw' : 'tooth', head = 'ردیف این سفارش (' + n(r.total) + ') در فاکتور صادرشده‌ی شماره‌ی ' + n(f ? f.no : 0) + ' است و عوض نشد';
+    if (old) { const t0 = teethOf(old, r), t1 = teethOf(d, r), q0 = t0.length ? countLabBillingUnits({ teeth: t0 }, u) : 0, q1 = t1.length ? countLabBillingUnits({ teeth: t1 }, u) : 0;
+      if (r.acct !== acct && acct0 !== acct) facts.push('فاکتور به حساب ' + name(r.acct) + ' است و سفارش به حساب ' + name(acct));
+      if (Number(old.wtid || 0) !== Number(d.wtid || 0)) facts.push('نوع کار عوض شد');
+      if (q0 !== q1 && (ln.length !== 1 || q1 !== Number(a.q) || m.n)) facts.push('این کار ' + n(q0) + ' واحد بود و الان ' + n(q1) + ' واحد است؛ در فاکتور ' + (a.u === 'item' && Number(a.q) === 1 ? 'یک مبلغ برای کل کار است' : n(a.q || 0) + ' واحد است')); }
+    if (!old || facts.length) say.push(head + (facts.length ? ': ' + facts.join('؛ ') : '') + '.'); }
+  if (!say.length) return '';
+  return say.join(' ') + (old && m.n ? ' این سفارش ' + n(m.n) + ' ردیف دستی هم دارد (جمع ' + n(m.s) + ').' : '') + (old ? ' اگر مبلغ باید عوض شود، ردیف را از فاکتور برگردانید و «محاسبه‌ی دوباره از لیست قیمت» را بزنید، یا تفاوت را «ردیف دستی» بنویسید.' : ' برای حساب دوباره، اول ردیف را از فاکتور برگردانید.');
 }
 /* the open manual rows of an order (extra work, the cost of a return) go with it to its account, with their amounts; says what went and what stayed. A row written to another account
    than the order's (apart = 1) stays there, and so does a row in an issued invoice. from: the accounts the order's money was on before; a row recorded before «apart» was kept goes
