@@ -6,8 +6,8 @@ export async function surgeryPage() {
   const h = await start(), page = await pageFunctions(h.url), { run } = page;
   const row = id => { const p = h.sql(`select * from plans where id='${id}'`)[0]; return { ...p, total: Number(p.total), d: JSON.parse(p.data), sg: JSON.parse(p.surg || '{}') } };
   const put = (id, col, v) => h.sql(`update plans set ${col}='${(typeof v === 'string' ? v : JSON.stringify(v)).replace(/'/g, "''")}' where id='${id}'`);
-  /* a confirmed plan changed by f(data), its total and parts as the page counts them, sent to surgery */
-  const file = async (nm, f) => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const d = row(id).d; f(d);
+  /* a confirmed plan changed by f(data), its total and parts as the page counts them, sent to surgery; paper: the id of a paper file (paper-file.mjs) the plan is confirmed on */
+  const file = async (nm, f, paper) => { const id = paper || await h.add(nm); if (!paper) await h.plan(id, nm); await h.confirm(id, nm, 'book'); const d = row(id).d; f(d);
     const t = run((id, d) => { const r = fromDoc(id, d), T = calcPlanTotals(getPlanView(r, 1)); return { total: planTotal(r), S: T.surg[getEffectiveBrand(r)], P: T.pros } }, id, d); d.parts = { S: t.total - t.P, P: t.P }; put(id, 'data', d); h.sql(`update plans set total=${t.total} where id='${id}'`);
     const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await toSurgery(id); return id };
   const toSurgery = async id => { let r = await h.call('staff', 'toSurgery', { id, payAck: 'آزمون آزمون' }); if (!r.ok) { await h.call('manager', 'fx4Allow', { id, step: 'surg', reason: 'آزمون' }); await h.call('staff', 'q9Allow', { id, reason: 'آزمون', sendId: uuid() }); r = await h.must('staff', 'toSurgery', { id, payAck: 'آزمون آزمون' }) } };

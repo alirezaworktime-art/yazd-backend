@@ -3,18 +3,19 @@
 // settlement list and the discharge.
 import { start, uuid, REC } from './audit/A.mjs';
 import { pageFunctions } from './page-functions.mjs';
+import { paperFile } from './paper-file.mjs';
 export async function moneyByPart() {
   let bad = 0, seq = 0; const M = 1e6, J = (x, n = 600) => JSON.stringify(x === undefined ? null : x).slice(0, n);
   const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++; };
   const h = await start(), page = await pageFunctions(h.url), OLD = REC.queueAdd[0].req.id;
   const pay = (id, amount, part = 's') => h.must('staff', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part, amount: Math.round(amount * M), by: 'م', note: '' }, sendId: uuid() });
-  /* a confirmed plan with these payments: [[amount, part]] */
-  const plan = async (pays = []) => { const n = 'بیمار پارت ' + (++seq), id = await h.add(n); await h.plan(id, n); await h.confirm(id, n, 'book'); const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data);
-    d.pay = Object.assign({}, d.pay, { cs: '', cp: '', cash: '', n1: '', n3: '', disc: '0', c3: '', opt: '2' }); d.parts = { S: 30 * M, P: 21 * M }; d.fx6b = 1; h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}', total=${51 * M} where id='${id}'`);
+  /* a confirmed plan with these payments: [[amount, part]]; paper: on a paper file whose old course is paid; pay: the payment terms */
+  const plan = async (pays = [], { paper, pay: terms } = {}) => { const n = 'بیمار پارت ' + (++seq), id = paper ? await paperFile(h, n) : await h.add(n); if (!paper) await h.plan(id, n); await h.confirm(id, n, 'book'); const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data);
+    d.pay = Object.assign({}, d.pay, { cs: '', cp: '', cash: '', n1: '', n3: '', disc: '0', c3: '', opt: '2' }, terms); d.parts = { S: 30 * M, P: 21 * M }; d.fx6b = 1; h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}', total=${51 * M} where id='${id}'`);
     for (const [a, p] of pays) await pay(id, a, p); return { id, n }; };
   const req = (f, cost, crowns, x) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(f.id).split('رضا آزمایشی').join(f.n)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); return Object.assign(q, { pm: 1, dupOk: 1, finish: true, planned: 51 * M, actual: cost * M, prs: crowns * M }, x); };
-  /* a surgery session: the whole cost with the crowns of the implants placed, and those crowns */
-  const session = async (f, cost, crowns) => { const r = await h.call('staff', 'toSurgery', { id: f.id }); if (!r.ok) await h.must('consultant', 'toSurgery', { id: f.id, ok: 1, force: 1, payAck: 'آزمون آزمون', by: 'م' }); await h.must('surgery', 'surgSave', req(f, cost, crowns)); return f; };
+  /* a surgery session: the whole cost with the crowns of the implants placed, and those crowns; x = { finish: false }: more sessions to come */
+  const session = async (f, cost, crowns, x) => { const r = await h.call('staff', 'toSurgery', { id: f.id }); if (!r.ok) await h.must('consultant', 'toSurgery', { id: f.id, ok: 1, force: 1, payAck: 'آزمون آزمون', by: 'م' }); await h.must('surgery', 'surgSave', req(f, cost, crowns, x)); return f; };
   const correct = (f, cost, crowns) => h.must('manager', 'surgFix', { ...req(f, cost, crowns), n: 1, at0: 1, by: 'مدیر', cnt: 1 });
   const paidOut = async id => { for (const x of h.sql(`select id from refunds where plan='${id}' and st='open'`)) await h.must('accountant', 'refundPay', { rid: x.id, method: 'cash', by: 'م' }); };
   /* the settlement of the difference: received, or a refund that stays open (paidOut) */
@@ -28,6 +29,8 @@ export async function moneyByPart() {
     ok(w.d === now * M && L === later * M && b === now * M, t + ': ' + now + ' today, ' + later + ' for the prosthesis', { d: w.d, why: w.why, later: w.later, badge: b, held: g.bal.part.held }); ok(x.s === now * M && x.p === later * M, '  the settlement sheet too', x);
     const v = l ? [(l.allPros ? 0 : l.diff) / M, (l.pros || 0) / M, (l.allPros ? 0 : l.due === undefined ? l.diff : l.due) / M] : null; ok(J(v) === J(list), '  the settlement list: ' + J(list), v); ok(J(x.D && [x.D.pros / M, x.D.due / M]) === J(list && [list[1], list[2]]), '  and the sheet splits the difference like it', x.D);
     const d = await discharge(id); ok(d === now, '  the discharge asks for the same', d); return g; };
+  /* the difference as the settlement sheet of the page writes it */
+  const sheetText = j => page.run(j => buildSurgeryDifferenceHtml(j), j);
   const run = async f => { try { await f(); } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)); } h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0); };
-  return { h, ok, pay, plan, session, correct, paidOut, settle, refund, move, discharge, is, run, M };
+  return { h, page, ok, pay, plan, session, correct, paidOut, settle, refund, move, discharge, is, sheetText, run, M };
 }

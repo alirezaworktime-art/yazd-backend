@@ -50,7 +50,7 @@ async function nettedProsthesisMoney(db, o, rfs, left) {
    rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part; plan (only for these plans) = what of it is
    that rest of the plan, its cheque not recorded yet */
 function surgeryDifferenceMissing(o, b) {
-  const C = calculatePartCosts(o, b), got = receivedForSurgeryPart(o, b), agreed = getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, C.S0, Math.max(0, Number(o.total) || 0), b);
+  const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), agreed = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), b), got = agreed === null ? receivedForSurgeryCost(o, b, b.paid + b.wait - paperCourseMoney(d, b)) : receivedForSurgeryPart(o, b);
   const all = C.S - got;
   return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
@@ -93,7 +93,7 @@ async function recordSettlement(db, req) {
   /* audit2 #1 + review: reception's recount is taken only for an amount the server estimated for the surgery login (est), and only within what that
      login could not see (getSurgeryRecountTolerance: uncover fee, general discount, guide, rounding); otherwise the stored amount stays */
   const stOk = ac => sg.est === 1 && Math.abs(ac - (Number(sg.actual) || 0)) <= getSurgeryRecountTolerance(parseJsonOr(o.data, {}) || {});
-  if (req.actual !== undefined && (req._role === 'consultant' || req._role === 'manager' || req._role === 'staff') && !sg.arc) { const ac = Math.round(Number(req.actual)); if (Number.isFinite(ac) && ac >= 0 && ac < 1e13 && ac !== Number(sg.actual) && (req._role !== 'staff' || stOk(ac))) {
+  if (req.actual !== undefined && (req._role === 'consultant' || req._role === 'manager' || req._role === 'staff') && !isPaperCourseSurgery(parseJsonOr(o.data, {}) || {}, sg)) { const ac = Math.round(Number(req.actual)); if (Number.isFinite(ac) && ac >= 0 && ac < 1e13 && ac !== Number(sg.actual) && (req._role !== 'staff' || stOk(ac))) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
     if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };

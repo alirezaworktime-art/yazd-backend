@@ -88,7 +88,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
    course, or sessions saved before td3 (no sg.prs) — those keep the whole surgery part. */
 function surgeryDoneCost(o, S) {
   const sg = typeof (o && o.surg) === 'string' ? (parseJsonOr(o.surg, {}) || {}) : ((o && o.surg) || {});
-  if (!Array.isArray(sg.sessions) || !sg.sessions.length || sg.finished || sg.arc || sg.prs === undefined) return null;
+  if (!Array.isArray(sg.sessions) || !sg.sessions.length || sg.finished || isPaperCourseSurgery(typeof o.data === 'string' ? parseJsonOr(o.data, {}) : o.data, sg) || sg.prs === undefined) return null;
   const a = Number(sg.actual), p = Number(sg.prs); if (!Number.isFinite(a) || !Number.isFinite(p)) return null;
   return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + sumPendingOtherServices(sg), a - Math.max(0, p) - Math.max(0, Number(sg.hlBack) || 0) /* healings given back in an earlier course */));
 }
