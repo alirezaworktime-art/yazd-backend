@@ -80,12 +80,12 @@ function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
    d what their cost grows by, prs the crowns in it). planned = the new total, and a settled difference stays settled.
    A patient sent to surgery again (surg.finished off): the file still counts the difference of the end before, so the crowns leave and enter it too. When the cost moved since that end (a
    session not ended yet, a correction), the end's own crowns are those kept by toSurgery (surg.endPrs), or its implants' share of all: the next end counts everything again.
-   null: nothing to change (no sessions, a paper course, sessions saved without prs, a difference counted from another plan); else { sg, settle } or { error } */
+   null: nothing to change (no sessions, only the old course of a paper file, sessions saved without prs, a difference counted from another plan); else { sg, settle } or { error } */
 function surgeryForNewType(o, old, total, toIOnly, P, amt, heal, hp) {
-  const sg = parseJsonOr(o.surg, null); if (!sg || sg.arc || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return null;
+  const sg = parseJsonOr(o.surg, null), d0 = parseJsonOr(o.data, {}) || {}; if (!sg || isPaperCourseSurgery(d0, sg) || sg.prs == null || !Array.isArray(sg.sessions) || !sg.sessions.length) return null;
   const a = Number(sg.actual), p = Number(sg.prs), diff = Number(sg.diff) || 0, settled = Number(sg.settledDiff) || 0, n = sg.sessions.length;
-  const again = !sg.finished && !!sg.finishedAt, moved = again && Math.abs(a - (Number(sg.planned) || 0) - diff) > 1, ended = sg.finished || (again && !moved);
-  const placedIn = L => L.reduce((t, s) => t + Object.keys((s && s.imp) || {}).length, 0), placed = placedIn(sg.sessions), before = placed ? placedIn(sg.sessions.filter(s => String((s && (s.savedAt || s.at)) || '') <= String(sg.finishedAt))) / placed : 1; /* the part of the implants placed by the end before */
+  const again = !sg.finished && !!sg.finishedAt && !isPaperCourseEnd(d0, sg), moved = again && Math.abs(a - (Number(sg.planned) || 0) - diff) > 1, ended = sg.finished || (again && !moved);
+  const placedIn = L => L.reduce((t, s) => t + Object.keys((s && s.imp) || {}).length, 0), own = planSurgerySessions(d0, sg), placed = placedIn(own), before = placed ? placedIn(own.filter(s => String((s && (s.savedAt || s.at)) || '') <= String(sg.finishedAt))) / placed : 1; /* the part of the implants placed by the end before */
   const endCost = old + diff, endCrowns = sg.endPrs != null ? Number(sg.endPrs) : Math.round(p * before);
   if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs((Number(sg.planned) || 0) - old) > 1 || (sg.finished && Math.abs(a - Number(sg.planned) - diff) > 1)) return null;
   const state = () => ({ d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: o.settle || '' }), cut = sg.typeCut, x = (amt && amt.surg) || {}, d = Math.round(Number(x.d)), sent = Number(x.n) === n && Number.isFinite(d); delete sg.typeCut;

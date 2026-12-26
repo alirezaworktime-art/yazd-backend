@@ -49,7 +49,7 @@ async function storeSurgerySession(db, req) {
      (pm: priced with the plan's money keys) sends the full cost — taken as main does (planned = the stored total); only a request without pm (an older
      page / offline queue saved before) is worked out here */
   if (req._role === 'surgery' && !req.pm && !req[SERVER_AMOUNTS_MARK] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) { const cq = Math.min(100, Math.max(0, Number(req.cq) || 0));
-    sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + getUncoverCostAdjustment(parseJsonOr(o.data, {}) || {}, sg.sessions, cq))); sg.est = 1; }
+    sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned) + getUncoverCostAdjustment(parseJsonOr(o.data, {}) || {}, sg.sessions.filter(s => !(s && s.arc)), cq))); sg.est = 1; }
   /* a paper file: its own work (the stored total) is not in the page's plan, so the page's amounts are both short of it; it stays in the cost of the file */
   else if (sg.arc && !req[SERVER_AMOUNTS_MARK] && Number(o.total) > 0 && Number.isFinite(amt(req.planned))) sg.actual = Math.max(0, Math.round(Number(o.total) + sg.actual - amt(req.planned)));
   /* td3 #12: the prosthesis part inside «actual» (the sessions carry the plan's crowns too, priced by the page); the settlement of a surgery not

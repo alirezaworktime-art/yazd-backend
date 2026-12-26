@@ -84,7 +84,7 @@ function calculatePartCosts(o, r) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
   const diff = Number(r.diff) || 0, prs = Number(crownsInDifference(sg)), waived = Number(r.waived) || 0; let dP = 0;
-  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if (!endCrownsKept(sg) && (Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
+  if (P0 !== null && diff && !isPaperCourseEnd(d, sg) && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if (!endCrownsKept(sg) && (Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
   return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
 }
@@ -93,24 +93,30 @@ const unpaidSecondDeliveries = b => Math.max(0, (Number(b.sesOwed) || 0) - (Numb
 /* the cost of the prosthesis part that its money is for: a second delivery not paid yet is asked for by its own name, money that is there already is not kept for it */
 const prosthesisPartToFill = (C, b) => C.P - unpaidSecondDeliveries(b);
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
-/* the time the first session of the surgery was recorded (a paper course is not the surgery of the plan), '' before it */
-function firstSurgeryTime(sg) { const s = !sg.arc && (Array.isArray(sg.sessions) ? sg.sessions : []).find(x => x && !x.arc); return s ? String(s.savedAt || s.at || '') : ''; } /* savedAt: the clock of the server, like the time of a payment */
+/* the sessions of the surgery of the plan. The old course of a paper file (sg.arc) is not that surgery; a new plan confirmed on such a file (fx4c) has its own, recorded on the site since that confirm (newPlanTime) */
+function planSurgerySessions(d, sg) { const L = (sg && Array.isArray(sg.sessions) ? sg.sessions : []).filter(x => x && !x.arc); return !sg || !sg.arc ? L : d && d.fx4c ? L.filter(x => !(String(x.savedAt || x.at || '') < newPlanTime(d))) : []; }
+/* the surgery record is of the old course of a paper file alone: its cost and crowns are of no plan */
+const isPaperCourseSurgery = (d, sg) => !!(sg && sg.arc) && !planSurgerySessions(d, sg).length;
+/* its end (sg.finishedAt), and the difference counted then (sg.diff), are of that old course: the surgery of the new plan has not ended yet */
+const isPaperCourseEnd = (d, sg) => !!(sg && sg.arc) && !(firstSurgeryTime(d, sg) && firstSurgeryTime(d, sg) <= String(sg.finishedAt || ''));
+/* the time the first session of the surgery of the plan was recorded, '' before it */
+function firstSurgeryTime(d, sg) { const s = planSurgerySessions(d, sg)[0]; return s ? String(s.savedAt || s.at || '') : ''; } /* savedAt: the clock of the server, like the time of a payment */
 /* money recorded for the surgery part (or without a part) that paid the prosthesis part of the plan ahead: { all, late } or null. What came before the surgery is of the plan as it was
    then: its surgery part first, then its prosthesis part; only what is above both is for a later difference. late: the same for a file paid in full after the surgery and before its cost
    changed (a correction): what is above the surgery part and the difference settled by then. Any other money after the surgery is for the surgery part with its difference first.
    second: what paid a typed second delivery (paidForSecondDeliveries) is not money of the plan */
 function prosthesisPaidAsSurgery(o, r, pays, second) {
-  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return null;
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(d, sg); if (!t0 && !(r.diff > 0)) return null;
   const C = calculatePartCosts(o, r), room = C.P0 - ((Number(r.gotP) || 0) - (second ? second.all - second.s : 0)); if (!(room > 0)) return null;
   const old = r.oldOf || {}, gone = paperCourseMoney(d, r) - Math.max(0, Number(r.oldSite) || 0) + (Number(r.rfOld) || 0) /* the old course of a paper file (oldOf: its share of the payments of the site), and what was given back before its new plan */, P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? (Number(p.amount) || 0) - (old[p.id] || 0) - ((second && second.of.get(p)) || 0) : 0), 0) - gone, fit = v => Math.max(0, Math.min(room, v));
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
   const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
-  if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - surgeryDifferenceBefore(sg, r, C, t1)));
+  if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - surgeryDifferenceBefore(d, sg, r, C, t1)));
   return all > 0 ? { all, late: all - early } : null;
 }
 /* the surgery difference that was settled before the cost of the surgery last changed (t1) */
-function surgeryDifferenceBefore(sg, r, C, t1) {
-  const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, [was, prs] = firstSurgeryTime(sg) && sg.settledAt && String(sg.settledAt) < t1 ? [settled, sg.settledPrs] : sp && sp.n === sg.settleN ? [Number(sp.was) || 0, sp.prs] : sw && sw.n === sg.settleN ? [Number(sw.was) || 0, sw.prs] : [Number(sg.settleN) > 1 ? settled : 0];
+function surgeryDifferenceBefore(d, sg, r, C, t1) {
+  const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, [was, prs] = firstSurgeryTime(d, sg) && sg.settledAt && String(sg.settledAt) < t1 ? [settled, sg.settledPrs] : sp && sp.n === sg.settleN ? [Number(sp.was) || 0, sp.prs] : sw && sw.n === sg.settleN ? [Number(sw.was) || 0, sw.prs] : [Number(sg.settleN) > 1 ? settled : 0];
   const work = was - (prs != null ? Number(prs) - C.P0 : 0); /* of what was settled by then, the surgery work: without what the crowns had changed (settledPrs; not kept with an earlier settlement: all of it) */
   const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0)); /* forgiven money was not paid */
   return Math.max(0, Math.min(work, r.diff - C.dP) - free);
@@ -122,7 +128,7 @@ const partCostsForRefund = (o, b, at) => { const C = calculatePartCosts(o, b); r
 /* the same for money given back before pc was kept, as far as the file still tells it, at the time t it was paid out: before the surgery the plan's own parts, after it without what the
    corrections, the forgiven amounts, the cash discount and the returned healings changed since; with a session recorded after the refund the cost is taken as the plan's */
 function partCostsAt(o, r, sg, t, t0) {
-  const L = x => (Array.isArray(x) ? x : []).filter(Boolean), sum = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), began = !!t0 && t >= t0 && !sg.arc && sg.finished && !L(sg.sessions).some(s => String(s.savedAt || s.at || '') > t);
+  const L = x => (Array.isArray(x) ? x : []).filter(Boolean), sum = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), began = !!t0 && t >= t0 && sg.finished && !L(sg.sessions).some(s => String(s.savedAt || s.at || '') > t);
   const F = L(sg.fixl).filter(f => String(f.at) > t), later = l => sum(l.filter(x => String(x.at) > t && !x.fg), x => x.a), cut = began && sg.m52d && String(sg.m52d.at || '') <= t ? sg.m52d : undefined;
   const diff = began ? r.diff - sum(F, f => f.x) : 0, prs = sg.prs == null ? undefined : Number(sg.prs) - sum(F, shareMovedByFix);
   return calculatePartCosts(Object.assign({}, o, { surg: Object.assign({}, sg, { prs, m52d: cut, actual: (Number(sg.planned) || 0) + diff }) }),
@@ -143,7 +149,7 @@ function listMoneyEvents(o, r, pays, rfs, second) {
    money and waits for the prosthesis when it is in the file again — and only then the money of the plan itself, the prosthesis part first. less: of the surgery money given back,
    what was above the surgery cost of that time (when the surgery costs more afterwards it is owed again). More given back than there was: p is below 0 */
 function moneyLeftByPart(o, r, E, s) {
-  const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg), C = calculatePartCosts(o, r); let p = 0, less = 0, begun = false;
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(d, sg), C = calculatePartCosts(o, r); let p = 0, less = 0, begun = false;
   const spill = c => { const v = Math.max(0, Math.min(s - c.S, c.P - p)); s -= v; p += v; }; /* recorded for the surgery part, above it: it paid the prosthesis part */
   for (const x of E.slice().sort((x, y) => x.t < y.t ? -1 : x.t > y.t ? 1 : (x.back ? 1 : 0) - (y.back ? 1 : 0))) {
     if (!begun && t0 && x.t >= t0) { begun = true; spill({ S: C.S0, P: C.P0 }); }
@@ -204,7 +210,7 @@ const isPlanTermsCheque = p => p.kind === 'chq' && (/^ic-/.test(String(p.id || '
    What paid a typed second delivery (second: paidForSecondDeliveries) is neither.
    { due, diffPays: the payments of the sheet that are for x } */
 function calculateAgreedCashAfterSurgery(o, b, pays, second) {
-  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0) return null;
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(d, sg); if (!t0) return null;
   const C = calculatePartCosts(o, b), old = b.oldOf || {}, mine = (pays || []).filter(p => p.part !== 'p' && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))).map(p => ({ a: (Number(p.amount) || 0) - (old[p.id] || 0) - ((second && second.of.get(p)) || 0), p }));
   /* a plan cheque cashed only after the surgery was in hand on that day like one still waiting */
   const cashedLater = mine.reduce((s, v) => s + (v.p.kind === 'chq' && v.p.st === 'ok' && isBeforeSurgery(v.p, t0) && String(v.p.upd || '') >= t0 ? v.a : 0), 0);
@@ -253,7 +259,7 @@ function planBalance(o, pays, rfs) {
   let total = T + diff - waived;
   const lost = !tr && o.queue === 'lost', hold = !tr && !lost && !['confirmed', 'modified'].includes(o.status || ''); /* hold: not agreed yet, what was paid is a deposit */
   if (lost) total = 0;
-  let ok = 0, wait = 0, bounce = 0, arcOk = 0, gotP = 0, waitB = 0; const t0 = firstSurgeryTime(sg), np = newPlanTime(d), before = np ? splitMoneyBeforeNewPlan(o, d, pays, rfs, np) : null, old = before ? before.of : {};
+  let ok = 0, wait = 0, bounce = 0, arcOk = 0, gotP = 0, waitB = 0; const t0 = firstSurgeryTime(d, sg), np = newPlanTime(d), before = np ? splitMoneyBeforeNewPlan(o, d, pays, rfs, np) : null, old = before ? before.of : {};
   for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st === 'ok') { ok += a; if (p.kind === 'arc') arcOk += a; } else if (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')) { wait += a; if (!t0 || (p.part !== 'p' && isBeforeSurgery(p, t0))) waitB += a - (old[p.id] || 0); } /* tr: a part of a cheque in hand moved by a joint re-split */ else if (p.st === 'bounce') bounce += a; if (p.part === 'p' && (p.st === 'ok' || p.st === 'wait')) gotP += a - (old[p.id] || 0); }
   let rfPaid = 0, rfOpen = 0, rfOld = 0; for (const r of rfs || []) { const a = Number(r.amount) || 0; if (r.st === 'paid') { rfPaid += a; if (r.paidAt && String(r.paidAt) < np) rfOld += a; } else if (r.st === 'open') rfOpen += a; }
   const paid = ok - rfPaid, rest = total - paid - wait;
@@ -263,7 +269,7 @@ function planBalance(o, pays, rfs) {
 function addOutsidePlanInvoices(r, o) {
   let x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS.plans[o.id]) || 0; if (!x) return;
   for (const s of listOwedSecondDeliveries(o)) x -= OUTSIDE_PLAN_TOTALS.ofSession(o.id, s.key); if (!x) return;
-  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.xtra = x; r.xtraPaid = used; r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
+  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid - paperCourseMoney((typeof o.data === 'string' ? parseJsonOr(o.data, {}) : o.data) || {}, r) /* not the money of the old course of a paper file */), x); r.xtra = x; r.xtraPaid = used; r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
 }
 /* the second deliveries of the final crown whose typed amount is owed in the file (sessionAmountOwedInFile), { at, a, key: the session in the works of the invoices } */
@@ -289,7 +295,7 @@ function addOwedSessionAmounts(r, o) {
    Money of the prosthesis part does not stand for a surgery that costs more, nor — 70% or more agreed in cash — for the surgery part (receivedForSurgeryCost, receivedForSurgeryPart) */
 function paidForSecondDeliveries(o, r, pays, rfs, agreedInCash) {
   const read = (v, z) => (typeof v === 'string' ? parseJsonOr(v, {}) : v) || z, d = read(o.data, {}), sg = read(o.surg, {}), C = calculatePartCosts(o, r), S = C.S + (Number(r.othOpen) || 0), done = surgeryDoneCost(o, C.S);
-  const now = done === null ? S : Math.min(S, done), more = Math.max(0, now - C.S0), t1 = more > 0 && firstSurgeryTime(sg) && sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '', more0 = t1 ? Math.min(more, surgeryDifferenceBefore(sg, r, C, t1)) : more;
+  const now = done === null ? S : Math.min(S, done), more = Math.max(0, now - C.S0), t1 = more > 0 && firstSurgeryTime(d, sg) && sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '', more0 = t1 ? Math.min(more, surgeryDifferenceBefore(d, sg, r, C, t1)) : more;
   /* the services outside the plan are paid first, by the cash that was there before the second delivery; the rest of them waits */
   const SD = sessionAmountsOwed(o), arc = paperCourseMoney(d, r), got = r.paid + (r.xtraPaid || 0), x = Number(r.xtra) || 0, t2 = SD.reduce((t, s) => s.at < t ? s.at : t, '~');
   const E = listMoneyEvents(o, r, pays, rfs), P = E.filter(e => e.row && e.a > 0).map(e => ({ at: e.t, a: e.a, p: e.p, row: e.row })), backs = E.filter(e => e.back), back = backs.reduce((t, e) => t + e.back, 0);

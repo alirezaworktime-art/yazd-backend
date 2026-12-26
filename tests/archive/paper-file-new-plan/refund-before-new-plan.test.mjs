@@ -1,6 +1,6 @@
 // refund-before-new-plan.test.mjs (server): a paper file whose 10,000,000 course was paid too much, the 3,000,000 above it given back (or moved to another file) before a new plan (51,000,000; surgery part
 // 30,000,000) is confirmed; the plan is paid with 48,000,000 (45,000,000) and then its surgery costs 3,000,000 more. That money is not in the file any more: every file shows the same parts as the one that
-// had paid exactly 10,000,000, so nothing of the surgery part is asked for. Run: node scripts/run-test.mjs <this file>
+// had paid exactly 10,000,000: the 3,000,000 of the surgery difference is owed today, as in a file without an old course, and the rest with the prosthesis. Run: node scripts/run-test.mjs <this file>
 import { open, uuid, M } from '../paper-file-stated-balance/setup.mjs';
 import { REC } from '../../harness/audit/A.mjs';
 const { h, ok, paper, bal, payAdd, refund, end, fail } = await open();
@@ -17,6 +17,6 @@ try {
   let n = 0; for (const cash of ['', '24,000,000']) for (const paid of [45, 48]) { let A = ''; for (const [t, pays, before] of WAYS) {
     const name = 'نمونه استرداد ' + (++n), f = await paper(name, 10 * M, pays, { open: true, type: 'fix', stage: 'impw' }); await h.travel(1); await before(f.id); await confirm(f.id, name, cash); await payAdd(f.id, paid * M); await h.must('staff', 'toSurgery', { id: f.id }); await surgery(f.id, name, 3 * M);
     const x = await figures(f.id), left = (54 - paid) * M, T = `${cash || 'nothing'} agreed in cash, ${paid},000,000 for the plan, ${t}`;
-    ok(x.rest === left && x.sOwe === 0 && x.now === 0 && JSON.stringify(x.later) === JSON.stringify([['pros', left]]), T + ': only the prosthesis is owed, later', x); A = A || JSON.stringify(x); ok(JSON.stringify(x) === A, T + ': like the file that paid exactly', x) } }
+    ok(x.rest === left && x.sOwe === (cash ? 3 * M : 0) && x.surg === 0 && x.now === 3 * M && JSON.stringify([x.why, x.later]) === JSON.stringify([[['diff', 3 * M]], [['pros', left - 3 * M]]]), T + ': the surgery difference is owed now, the prosthesis later', x); A = A || JSON.stringify(x); ok(JSON.stringify(x) === A, T + ': like the file that paid exactly', x) } }
 } catch (e) { fail(e) }
 end();

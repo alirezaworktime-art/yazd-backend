@@ -61,7 +61,7 @@ async function closeSurgeryFollowUpsForProsthesis(db, id, st0, work) {
   const early = ['tmpx', 'tmpd'].includes(st0 || '') || (!REAL_PROSTHESIS_WORKS.includes(work || '') && !!(sg && sg.lastDay && String(sg.lastDay) > addDays(-21)));
   const open = early ? null : await db.prepare(`SELECT COUNT(*) c FROM tasks WHERE plan=? AND done=0 AND kind IN ('numb','week','suture')`).bind(id).first();
   if (open && Number(open.c) > 0) ops.push(closeTasks(db, id, ['numb', 'week', 'suture'], AUTO_CLOSE_PROSTHESIS_NOTE), db.prepare(`UPDATE appts SET st='cancel' WHERE plan=? AND st='set' AND kind='suture' AND task IN (SELECT id FROM tasks WHERE plan=? AND kind='suture')`).bind(id, id));
-  if (sg && !sg.arc && (sg.sessions || []).length) { const pend = o.settle === 'pending', nd = !sg.dis && sg.lastDay && String(sg.lastDay) >= addDays(-60);
+  if (sg && !isPaperCourseSurgery(parseJsonOr(o.data, {}), sg) && (sg.sessions || []).length) { const pend = o.settle === 'pending', nd = !sg.dis && sg.lastDay && String(sg.lastDay) >= addDays(-60);
     if ((pend || nd) && !(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='nodis' AND done=0").bind(id).first())) ops.push(taskIns(db, o, 'nodis', tehranDay(), pend ? 'اختلاف هزینه‌ی جراحی تسویه نشده' + (nd ? ' و ترخیص ثبت نشده' : '') : 'ترخیص ثبت نشده')); }
   if (ops.length) { ops.push(bumpQueueVersion(db)); await db.batch(ops); }
 }

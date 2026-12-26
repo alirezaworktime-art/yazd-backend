@@ -50,7 +50,7 @@ async function nettedProsthesisMoney(db, o, rfs, left) {
    rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part; plan (only for these plans) = what of it is
    that rest of the plan, its cheque not recorded yet */
 function surgeryDifferenceMissing(o, b) {
-  const C = calculatePartCosts(o, b), got = receivedForSurgeryPart(o, b), agreed = getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, C.S0, Math.max(0, Number(o.total) || 0), b);
+  const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), agreed = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), b), got = agreed === null && b.treated ? receivedForSurgeryCost(o, b, b.paid + b.wait - paperCourseMoney(d, b)) : receivedForSurgeryPart(o, b);
   const all = C.S - got;
   return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
@@ -65,7 +65,7 @@ async function settlePaidSurgeryDifference(db, id, by, role) {
   if (o.settle !== 'pending' || !sg.finished || !(await healingOffDiff(db, o.id, sg) > 0)) return false;
   const b = await loadPatientBalance(db, o); if (b.rfOpen > 0) return false; /* money to be given back is netted by the settlement (netOpenRefunds) */
   if (surgeryDifferenceToCollect(o, b) > 0) return false;
-  const was = Number(sg.settledDiff) || 0, wasPrs = sg.settledPrs; sg.settledAt = nowIso(); settleWholeDifference(sg); sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, ...(wasPrs != null ? { prs: wasPrs } : {}), day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
+  const was = Number(sg.settledDiff) || 0, wasPrs = sg.settledPrs; sg.settledAt = nowIso(); settleWholeDifference(sg); sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, ...(wasPrs != null ? { prs: wasPrs } : {}), to: sg.settledDiff, day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
   await db.batch([db.prepare("UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
     prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی تسویه شد', 'با دریافت پارت جراحی در «تعیین تکلیف مالی»', by, role), bumpQueueVersion(db)]);
   return true;
@@ -73,13 +73,19 @@ async function settlePaidSurgeryDifference(db, id, by, role) {
 
 /* the payments of the sheet that closed a surgery difference stay for it: a later correction of the sessions does not read them as the rest of the plan */
 function keepDifferencePayments(sg, b) { if (b.diffPays && b.diffPays.length) sg.diffPays = b.diffPays; else delete sg.diffPays; }
-async function reopenEarlySettlement(db, o, sg, by, role) {
+/* a payment that closed the difference was voided, or corrected to less: when the money that is left does not pay the difference it is open again and stands in the settlement list, as the header asks for it.
+   Only while that settlement is the last thing that changed what is settled (settlePaid.to; not kept with an earlier one: it stays as it is) */
+async function reopenSettlementLeftUnpaid(db, id, by, role) {
+  const o = await getRow(db, String(id || '')), sg = o ? parseJsonOr(o.surg, null) || {} : {}, sp = sg.settlePaid; if (!sg.finished || !['done', 'pending'].includes(o.settle) || !sp || sp.n !== sg.settleN || sp.to === undefined || sp.to !== (Number(sg.settledDiff) || 0)) return;
+  await reopenEarlySettlement(db, o, sg, by, role, 'پرداختی که آن را بسته بود باطل یا اصلاح شد');
+}
+async function reopenEarlySettlement(db, o, sg, by, role, why) {
   const was = Number(sg.settlePaid.was) || 0, wasPrs = sg.settlePaid.prs; if (!((Number(sg.diff) || 0) > was)) return false;
   sg.diffPays = sg.settlePaid.had || []; const o1 = Object.assign({}, o, { surg: JSON.stringify(sg) }); if (!(surgeryDifferenceToCollect(o1, await loadPatientBalance(db, o1)) > 0)) return false;
   if (!sg.diffPays.length) delete sg.diffPays;
   sg.settledDiff = was; ['settledAt', 'settledPrs', 'settleNote', 'settleBy', 'settlePaid'].forEach(k => { delete sg[k]; }); if (wasPrs != null) sg.settledPrs = wasPrs;
-  await db.batch([db.prepare("UPDATE plans SET settle='pending', surg=? WHERE id=? AND settle='done' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
-    prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی هنوز باز است', 'چک‌های امروز بابت بقیه‌ی پارت جراحی طرح است', by, role), bumpQueueVersion(db)]);
+  await db.batch([db.prepare("UPDATE plans SET settle='pending', surg=? WHERE id=? AND settle IN ('done','pending') AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
+    prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی هنوز باز است', why || 'چک‌های امروز بابت بقیه‌ی پارت جراحی طرح است', by, role), bumpQueueVersion(db)]);
   return false;
 }
 
@@ -93,7 +99,7 @@ async function recordSettlement(db, req) {
   /* audit2 #1 + review: reception's recount is taken only for an amount the server estimated for the surgery login (est), and only within what that
      login could not see (getSurgeryRecountTolerance: uncover fee, general discount, guide, rounding); otherwise the stored amount stays */
   const stOk = ac => sg.est === 1 && Math.abs(ac - (Number(sg.actual) || 0)) <= getSurgeryRecountTolerance(parseJsonOr(o.data, {}) || {});
-  if (req.actual !== undefined && (req._role === 'consultant' || req._role === 'manager' || req._role === 'staff') && !sg.arc) { const ac = Math.round(Number(req.actual)); if (Number.isFinite(ac) && ac >= 0 && ac < 1e13 && ac !== Number(sg.actual) && (req._role !== 'staff' || stOk(ac))) {
+  if (req.actual !== undefined && (req._role === 'consultant' || req._role === 'manager' || req._role === 'staff') && !isPaperCourseSurgery(parseJsonOr(o.data, {}) || {}, sg)) { const ac = Math.round(Number(req.actual)); if (Number.isFinite(ac) && ac >= 0 && ac < 1e13 && ac !== Number(sg.actual) && (req._role !== 'staff' || stOk(ac))) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
     if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
@@ -154,7 +160,7 @@ async function settleDone(db, req) {
   if (o && o.settle === 'pending' && req.actual === undefined) { /* R2 for a difference that became pending before this version */
     const dry = await netOpenRefunds(db, o.id, req.by, role, true);
     if (dry.owe !== undefined) { const sum = pays.reduce((s, p) => s + (cleanPay(p).amount || 0), 0), wv = req.waive && typeof req.waive === 'object' ? (parseInt(toEnglishDigits(req.waive.amount).replace(/[^\d]/g, ''), 10) || 0) : 0;
-      const lim = Math.min(dry.open, dry.owe) - dry.used, net = dry.used ? 'استرداد باز ' + dry.used + ' تومانی بیمار با این مبلغ تهاتر می‌شود؛ ' : '';
+      const lim = Math.min(dry.rest, dry.owe - dry.used), net = dry.used ? 'استرداد باز ' + dry.used + ' تومانی بیمار با این مبلغ تهاتر می‌شود؛ ' : '';
       if (sum + wv > lim) return { ok: false, error: lim > 0 ? net + 'فقط ' + lim + ' تومان دریافت کنید.' : net + (net ? '' : 'این هزینه قبلاً پرداخت شده است؛ ') + 'دریافتی لازم نیست.' };
       const n = await netOpenRefunds(db, o.id, req.by, role);
       if (n.settle === 'done') return { ok: true, fx7net: n.used, msg: 'با استرداد باز تهاتر شد؛ دریافتی لازم نیست.' }; } }
@@ -165,19 +171,22 @@ async function settleDone(db, req) {
 }
 
 /* ---- R2 (rv2 A2): an open refund is netted against a new extra surgery cost; only the remainder is collected ---- */
-async function netOpenRefunds(db, id, by, role, dry) { /* owe: what the patient's payments do not cover when the open refunds stay his; only that is netted */
+/* owe: what the patient's payments do not cover when the open refunds stay his; only that is netted. A refund registered while the difference below the plan was not settled is of that difference: when the surgery then costs
+   more than the plan, nothing of it is his money any more and it pays none of the difference, so what the header asks for the surgery (due) stays open. rest: what is still open after the netting */
+async function netOpenRefunds(db, id, by, role, dry) {
   const o = await getRow(db, String(id || '')); if (!o || o.settle !== 'pending') return { used: 0 };
   const sg = parseJsonOr(o.surg, null) || {}, open = await healingOffDiff(db, o.id, sg); if (!(open > 0)) return { used: 0, open };
   const rfs = (await db.prepare(`SELECT id, amount, note, at, pc FROM refunds WHERE plan=? AND st='open' ORDER BY at DESC, id DESC`).bind(o.id).all()).results;
   const have = rfs.reduce((s, r) => s + (Number(r.amount) || 0), 0); if (!have) return { used: 0, open };
-  const b = await loadPatientBalance(db, o), owe = Math.max(0, have + b.rest), used = Math.min(open, have, owe); if (dry || !(used > 0)) return { used, open, owe };
+  const b = await loadPatientBalance(db, o), owe = Math.max(0, have + b.rest), covered = Math.min(open, have, owe), ask = surgeryDifferenceToCollect(o, b), due = ask <= 1e6 && !(parseJsonOr(o.data, {}) || {}).fx6b ? 0 /* a rounding gap of an earlier plan is not owed (owedNowAndLater) */ : Math.min(open, ask);
+  const rest = Math.max(open - covered, due), used = rest > open - covered ? have : covered; if (dry || !(used > 0)) return { used, open, owe, rest };
   let left = used; const now = nowIso(), ops = [], kept = [], pc = partCostsForRefund(o, b); /* what stays open is money above what the parts cost now, with the difference it was netted with */
   for (const r of rfs) { const a = Number(r.amount) || 0, x = Math.min(a, Math.max(0, left)); left -= x; if (a > x) { kept.push(Object.assign({}, r, { amount: a - x, pc })); ops.push(db.prepare(`UPDATE refunds SET pc=? WHERE id=? AND st='open'`).bind(pc, r.id)); } if (!x) continue;
     if (x === a) ops.push(db.prepare(`UPDATE refunds SET st='cancel', note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(' — تهاتر با هزینه‌ی اضافه‌ی جراحی', now, r.id));
     else ops.push(db.prepare(`UPDATE refunds SET amount=amount-?, note=COALESCE(note,'')||?, upd=? WHERE id=? AND st='open'`).bind(x, ' — ' + x + ' تومان تهاتر با هزینه‌ی اضافه‌ی جراحی', now, r.id)); }
-  const dP = calculatePartCosts(o, sg).dP, crowns = settledProsthesisShare(sg, dP) + await nettedProsthesisMoney(db, o, rfs, kept); /* of the difference settled with this netting, what is of the prosthesis */
-  sg.settledDiff = (Number(sg.settledDiff) || 0) + used; if (sg.prs != null) sg.settledPrs = Number(crownsInDifference(sg)) - dP + crowns; sg.fx7net = (Array.isArray(sg.fx7net) ? sg.fx7net : []).concat([{ at: now, amount: used }]);
-  const rest = open - used, st = rest > 0 ? 'pending' : 'done'; if (st === 'done') { settleWholeDifference(sg); sg.settledAt = now; sg.settleNote = 'تهاتر با استرداد باز'; sg.settleBy = trimToLength(by, 60); }
+  const dP = calculatePartCosts(o, sg).dP, crowns = settledProsthesisShare(sg, dP) + Math.min(open - rest, await nettedProsthesisMoney(db, o, rfs, kept)); /* of the difference settled with this netting, what is of the prosthesis */
+  sg.settledDiff = (Number(sg.settledDiff) || 0) + open - rest; if (sg.prs != null) sg.settledPrs = Number(crownsInDifference(sg)) - dP + crowns; sg.fx7net = (Array.isArray(sg.fx7net) ? sg.fx7net : []).concat([{ at: now, amount: used }]);
+  const st = rest > 0 ? 'pending' : 'done'; if (st === 'done') { settleWholeDifference(sg); sg.settledAt = now; sg.settleNote = 'تهاتر با استرداد باز'; sg.settleBy = trimToLength(by, 60); }
   ops.unshift(db.prepare(`UPDATE plans SET surg=?, settle=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), st, o.id));
   ops.push(prepareFinanceEventInsert(db, o.id, 'fx7net', 'تهاتر استرداد باز با هزینه‌ی اضافه‌ی جراحی', used + ' تومان از استرداد باز کم شد' + (rest > 0 ? '؛ ' + rest + ' تومان برای دریافت مانده است.' : '؛ چیزی برای دریافت نمانده است.'), by, role), bumpQueueVersion(db));
   await db.batch(ops); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;

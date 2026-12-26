@@ -42,7 +42,7 @@ async function surgeryDayReached(db, o) { return o.queue === 'surgery' || (await
 /* a surgery without an implant (graft, extraction, impacted tooth) has no uncovering and, unless one is booked, no impression: the rest of its part has no later day and is due
    when the surgery ends */
 async function hasNoVisitAfterSurgery(db, o) {
-  const sg = parseJsonOr(o.surg, {}) || {}; if (!sg.finished || sg.arc || !Array.isArray(sg.sessions) || !sg.sessions.length || hasImplantInPlace(sg)) return false;
+  const sg = parseJsonOr(o.surg, {}) || {}, L = planSurgerySessions(parseJsonOr(o.data, {}) || {}, sg); if (!sg.finished || !L.length || hasImplantInPlace({ sessions: L })) return false;
   return !(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind IN ('uncover','impr') AND st IN ('set','done') UNION ALL SELECT id FROM tasks WHERE plan=? AND kind IN ('uncover','impr') AND done=0 LIMIT 1").bind(o.id, o.id).first());
 }
 /* an implant of the sessions that stayed (the last record of its tooth) */
