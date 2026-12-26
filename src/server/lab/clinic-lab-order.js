@@ -2,7 +2,7 @@
 /* the fields a lab order may hold, with the work-order sheet fields implant / ctype / cmat */
 function cleanOrder(x) {
   x = x || {}; const t = (v, n) => trimToLength(v, n);
-  const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
+  const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = [...new Set((Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK))];
   const d = { for: LAB_ORDER_PURPOSES.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(IMPRESSION_METHOD_LABELS, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
     shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: cleanLabSearchText(x.file).slice(0, 30), tbrand: cleanToothBrands(x.tbrand) };
   /* lab15 #9 (owner, 2026-12-13): «جدا کردن دندان‌ها» — 2 to 8 groups of the order's teeth, each started with its own work type and stages */

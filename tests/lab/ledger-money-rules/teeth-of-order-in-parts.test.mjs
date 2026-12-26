@@ -45,5 +45,9 @@ try {
   // parts of different work: the corrected tooth keeps the work of its part, and it is said, for that decides the price
   l = await mixed([['UR5', 'UR4'], ['UR1']]); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR2'] }); await send(l); ok(sum(l) === 7000000 && parts(l) === 'UR5+UR4|UR2' && told(r, 'با همان نوع کار', 'کار دو'), 'two of 1,000,000 and one of 5,000,000, its number corrected: 7,000,000', see(l, r));
   l = await mixed([['UR5', 'UR4'], ['UR1', 'UL1']]); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UL1', 'UR3'] }); await send(l); ok(sum(l) === 8000000 && parts(l) === 'UR5+UR4+UR3|UL1' && !r.warn, 'the part still has a tooth: the new one joins the first part of its jaw, as before', see(l, r));
+
+  // a number typed twice is one tooth
+  l = await order(A, 'جای دیگر', ['UR5', 'UR3'], w1); await send(l); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR4'] }); ok(sum(l) === 2000000 && silent(r), 'typed twice: two teeth, 2,000,000', see(l, r));
+  l = await made([['UR5'], ['UR4']]); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR3', 'UR3'] }); ok(sum(l) === 3000000 && silent(r), 'in parts: three teeth, 3,000,000', see(l, r));
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();
