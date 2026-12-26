@@ -31,7 +31,7 @@ const render = (p, id, extra) => p.evaluate(async ([id, extra]) => {
   let cap = null; const _j = jpegPDF; jpegPDF = function (pg) { cap = pg; return _j.apply(this, arguments) };
   let blob; try { blob = await fullFilePDF(j) } finally { drawPdfText = _T; jpegPDF = _j }
   const toU = a => { let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s) };
-  return { TX, pages: cap.map(x => toU(x.jpg)), size: blob.size, bal: j.bal || null, nofin: !!j.nofin, money: j.nofin ? null : (() => { const N = getPaymentSummary(j); return [formatToman(N.total), formatToman(N.got), formatToman(N.wait), formatToman(Math.max(0, N.rest))] })() };
+  return { TX, pages: cap.map(x => toU(x.jpg)), size: blob.size, bal: j.bal || null, nofin: !!j.nofin, money: j.nofin ? null : (() => { const N = getPaymentSummary(j); return [formatToman(N.total), formatToman(N.got), formatToman(N.wait), formatToman(N.owed)] })() };
 }, [id, extra || null]);
 try {
   const nm = 'بیمار آزمایشی پرونده', id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book');
@@ -65,7 +65,7 @@ try {
     ok(X.some(t => /^اینجانب /.test(t)), 'consent page: the consent text');
     // money: the same numbers as the site
     const dg = s => Number(String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[^\d]/g, ''));
-    ok(R.bal && dg(R.money[0]) === R.bal.total && dg(R.money[1]) === R.bal.paid && dg(R.money[2]) === R.bal.wait && dg(R.money[3]) === Math.max(0, R.bal.rest) && R.bal.total === 51000000 && R.bal.paid === 30000000 && R.bal.wait === 7500000, 'money: the summary uses the balance the server computes', { bal: R.bal, m: R.money });
+    ok(R.bal && dg(R.money[0]) === R.bal.total && dg(R.money[1]) === R.bal.paid && dg(R.money[2]) === R.bal.wait && dg(R.money[3]) === R.bal.owed && R.bal.total === 51000000 && R.bal.paid === 30000000 && R.bal.wait === 7500000, 'money: the summary uses the balance the server computes', { bal: R.bal, m: R.money });
     const fi = at('مالی'), ci = at('رضایت‌نامه'), FX = X.slice(fi, ci);
     ok(R.money.map(m => m.replace(/٬/g, ',')).every(m => FX.includes(m)), 'money: final amount, received, cheques waiting and balance drawn as on the site', R.money);
     ok(FX.includes('۳۰,۰۰۰,۰۰۰') && FX.includes('۷,۵۰۰,۰۰۰') && FX.includes('شماره ۱۲۳۴۵۶ · ملی'), 'money: every payment and cheque row (amount, cheque number, bank)');
