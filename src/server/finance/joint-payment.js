@@ -42,19 +42,16 @@ async function getSurgeryPartOwed(db, o) {
   return { need, got, owed: Math.max(0, need - got, agreed ? Math.min(b.rest, surgeryPartOwedByPart(o, b)) : 0) };
 }
 /* the second file of a joint payment or of a credit transfer: confirmed plans by name, file number, national id or mobile (no more than 20) */
-async function findSecondFile(db, req) {
-  const q = toEnglishDigits(String(req.q || '')).trim().slice(0, 40); if (q.length < 2) return { ok: true, items: [] };
-  const like = '%' + q.replace(/[%_]/g, '') + '%', me = trimToLength((Array.isArray(req.ids) && req.ids[0]) || '', 60);
-  /* only the patient's own fields: the same text elsewhere in newer plans (staff names, notes) must not fill the limit */
-  const hf = k => `CAST(json_extract(CASE WHEN json_valid(data) THEN data ELSE '{}' END,'$.h.${k}') AS TEXT)`;
-  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR ${hf('nid')} = ? OR ${hf('file')} = ? OR COALESCE(NULLIF(${hf('mobile')},''),${hf('phone')}) LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, q, q, like).all();
-  const items = []; for (const o of results || []) { const h = (parseJsonOr(o.data, {}) || {}).h || {}; const file = String(h.file || ''), ph = String(h.mobile || h.phone || ''); if (!(String(o.name || '').includes(q) || file === q || ph.includes(q) || String(h.nid || '') === q)) continue; items.push({ id: o.id, name: o.name || '', file, phone: ph.length >= 4 ? '…' + ph.slice(-4) : '' }); if (items.length >= 20) break; }
-  return { ok: true, items };
+async function findSecondFile(db, req, role) {
+  const q = trimToLength(req.q, 60); if (normalizeSearchText(q).length < 2) return { ok: true, items: [] };
+  const me = trimToLength((Array.isArray(req.ids) && req.ids[0]) || '', 60), manager = role === 'manager';
+  const L = await findPatientFiles(db, q, { onlyFullNumbers: manager, keep: x => (x.status === 'confirmed' || x.status === 'modified') && x.queue !== 'lost' && x.id !== me });
+  return { ok: true, items: L.map(x => { const ph = String(x.phone || ''); return { id: x.id, name: x.name || '', file: x.fno == null ? '' : String(x.fno), phone: !manager && ph.length >= 4 ? '…' + ph.slice(-4) : '' }; }) };
 }
 async function runJointPaymentOp(db, req, role) {
   if (!RCM_ROLES[role]) return { ok: false, error: 'تسویه‌ی مشترک با پذیرش، مشاور یا مدیر است.' };
   await initJointPayments(db);
-  if (req.op === 'find') return findSecondFile(db, req);
+  if (req.op === 'find') return findSecondFile(db, req, role);
   if (req.op === 'resplit') return resplitJointPayment(db, req, role);
   const ids = Array.isArray(req.ids) ? req.ids.map(x => trimToLength(x, 60)) : [];
   if (ids.length !== 2 || !ids[0] || !ids[1] || ids[0] === ids[1]) return { ok: false, error: 'دو پرونده‌ی جدا برای تسویه‌ی مشترک انتخاب کنید.' };
