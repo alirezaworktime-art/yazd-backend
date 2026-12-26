@@ -25,7 +25,7 @@ const body = (id, nm, add, x = {}, o = {}) => { const q = JSON.parse(JSON.string
 const save = (id, nm, add, x, o) => { const q = body(id, nm, add, x, o); q.cnt = 2; return h.call('surgery', 'surgSave', q) };
 const L = (id, re, day) => h.sql(`select lines from fin_inv where plan='${id}' and st='ok'${day ? ` and day='${day}'` : ''}`).flatMap(v => JSON.parse(v.lines || '[]')).filter(l => re.test(l.name));
 const inv = (id, re) => L(id, re).map(l => l.name + '×' + Number(l.qty) + '@' + Number(l.price)).sort().join(' '), UN = /^آنکاوری/;
-const cnt = (id, uc, delta) => h.call('staff', 'surgCounts', { id, n: 1, uc, by: 'کاربر', sendId: uuid(), ...(delta === undefined ? {} : { delta }) });
+const cnt = (id, uc, delta) => h.call('staff', 'surgCounts', { id, n: 1, uc, by: 'کاربر', cnt: 2, sendId: uuid(), ...(delta === undefined ? {} : { delta }) });
 const RED = { K: ['UR3', 'UR1'], redo: ['UR1'], HT: { UR3: 'cover', UR1: 'cover' } }, REFRESH = 'صفحه را تازه کنید و دوباره ثبت کنید.';
 let r, id, nm;
 try {
@@ -39,6 +39,9 @@ try {
   r = await cnt(id, 3, UP); ok(r.ok && sg(id).actual === a0 + UP && inv(id, UN) === 'آنکاوری×2@600000', 'typed 3: two charged', { r, i: inv(id, UN) });
   r = await cnt(id, 0, -2 * UP); ok(r.ok && sg(id).actual === a0 - UP && !inv(id, UN), 'typed 0: none', { r, i: inv(id, UN) });
   r = await cnt(id, null, UP); ok(r.ok && sg(id).actual === a0 && inv(id, UN) === 'آنکاوری×1@600000', 'automatic again', { r, i: inv(id, UN) });
+  /* an older page (no cnt) works the number out with the half: refused, nothing recorded */
+  r = await cnt(id, 0, -UP); { const was = JSON.stringify(sg(id)), old = (uc, delta) => h.call('staff', 'surgCounts', { id, n: 1, uc, delta, by: 'کاربر', sendId: uuid() });
+    r = await old(1, UP / 2); ok(!r.ok && r.error === REFRESH && JSON.stringify(sg(id)) === was, 'older page: a count is refused', r); await cnt(id, 1, UP); r = await old(0, -UP / 2); ok(!r.ok && r.error === REFRESH && sg(id).actual === a0, 'older page: 1 to 0 is refused', r); await cnt(id, null, 0) }
   /* 3. a page that charges the half: refused for a correction, a next session and a settlement */
   { const was = JSON.stringify(sg(id)), f = body(id, nm, 1.5 * UP, { rh: 3 }, RED); f.n = 1; r = await h.call('manager', 'surgFix', f); ok(!r.ok && r.error === REFRESH && JSON.stringify(sg(id)) === was, 'older page: a correction is refused, nothing recorded', r);
     r = await h.call('manager', 'surgFix', { ...f, rc: 1, sendId: uuid() }); ok(!r.ok && /دوباره حساب می‌شود/.test(r.error), 'a page that can count again is told so', r);
@@ -50,6 +53,12 @@ try {
     ok(r.ok !== false && JSON.stringify(S) === JSON.stringify([['بستن هیلینگ · کاشت مجدد', 125000, 0], ['بستن هیلینگ', 250000, 0]]), 'uncovery day: 250,000 and half for the re-implanted base, no amount', { r, S }) }
   /* 5. only a re-implanted base: no uncovery on the invoice */
   nm = 'بیمار فقط کاشت مجدد'; id = await mk(nm, null); r = await save(id, nm, 0, { rh: 3 }, { K: ['UR1'], redo: ['UR1'] }); ok(r.ok && !inv(id, UN), 'only a re-implant: no uncovery line', { r, i: inv(id, UN) });
+  { const a = sg(id).actual; r = await cnt(id, 2, 0); ok(r.ok && sg(id).sessions[0].ucn === 2 && sg(id).actual === a && !inv(id, UN), 'only a re-implant with a cover, typed 2: nothing charged', { r, i: inv(id, UN) }) }
+  nm = 'بیمار مجدد با هیلینگ'; id = await mk(nm, null); r = await save(id, nm, 0, { rh: 3 }, { K: ['UR1'], redo: ['UR1'], HT: { UR1: 'heal' } }); { const a = sg(id).actual; r = await cnt(id, 1, 0); ok(r.ok && sg(id).sessions[0].ucn === 1 && sg(id).actual === a && !inv(id, UN), 'only a re-implant with a healing, typed 1: nothing charged', { r, i: inv(id, UN) }) }
+  /* one new base with a cover, one re-implanted with a healing: the typed second is the re-implanted one */
+  nm = 'بیمار مجدد هیلینگ و نو'; id = await mk(nm, null); r = await save(id, nm, UP, { rh: 3 }, { K: ['UR3', 'UR1'], redo: ['UR1'], HT: { UR3: 'cover', UR1: 'heal' } }); { const a = sg(id).actual; r = await cnt(id, 2, 0); ok(r.ok && sg(id).actual === a && inv(id, UN) === 'آنکاوری×1@600000', 'new with a cover, re-implant with a healing, typed 2: one charged', { r, i: inv(id, UN) }) }
+  /* one new base with a healing: the typed second is that one, the re-implanted cover base stays free */
+  nm = 'بیمار نو هیلینگ و مجدد'; id = await mk(nm, null); r = await save(id, nm, 0, { rh: 3 }, { K: ['UR3', 'UR1'], redo: ['UR1'], HT: { UR3: 'heal', UR1: 'cover' } }); { const a = sg(id).actual, i0 = inv(id, UN); r = await cnt(id, 2, UP); ok(!i0 && r.ok && sg(id).actual === a + UP && inv(id, UN) === 'آنکاوری×1@600000', 'new with a healing, re-implant with a cover: none, typed 2: one charged', { r, i0, i: inv(id, UN) }) }
   /* 6. an overdenture base re-implanted */
   nm = 'بیمار اوردنچر مجدد'; id = await mk(nm, null); { const q = body(id, nm, UP, { rh: 3 }, { K: ['LR3', 'LL3'], redo: ['LL3'], HT: { LR3: 'cover', LL3: 'cover' } }); q.cnt = 2; q.session.s.imp.sel = []; q.session.s.ovd = Object.assign({}, q.session.s.ovd, { sel: ['L:2', 'LR3', 'LL3'] }); r = await h.call('surgery', 'surgSave', q); }
   ok(r.ok && inv(id, UN) === 'آنکاوری×1@600000', 'overdenture: the re-implanted base free, the other full', { r, i: inv(id, UN) });
