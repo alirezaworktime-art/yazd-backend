@@ -62,7 +62,8 @@ async function loadInvoicesInRange(db, q) {
 MANAGEMENT_REPORTS.svcrev = async (db, q) => {
   const S = {}, D = {};
   (await loadInvoicesInRange(db, q)).forEach(x => (parseJsonOr(x.lines, []) || []).forEach(l => { const amt = Number(l.amt) || 0, fee = Number(l.feeNet != null ? l.feeNet : l.fee) || 0;
-    addToGroupTotals(S, l.name || l.svc || 'نامشخص', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); addToGroupTotals(D, (l.sp && l.spn) || l.pname || 'کلینیک' /* td4 #8: a clinic-income line is its doctor's */, { qty: Number(l.qty) || 0, amt, fee, n: 1 }); }));
+    addToGroupTotals(S, l.name || l.svc || 'نامشخص', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); const doc = l.sp && l.spn, clinic = l.pname || 'کلینیک';
+    addToGroupTotals(D, doc || clinic, { qty: Number(l.qty) || 0, amt: doc ? 0 : amt, fee, n: 1 }); if (doc && amt) addToGroupTotals(D, clinic, { qty: 0, amt, fee: 0, n: 0 }); /* a clinic-income line with a share: the work and the share are the doctor's, the patient's amount the clinic's */ }));
   return { rows: Object.values(S), byDoc: Object.values(D) };
 };
 MANAGEMENT_REPORTS.disc = async (db, q) => {
