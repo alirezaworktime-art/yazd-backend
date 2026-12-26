@@ -14,4 +14,8 @@ await run(async () => {
   /* the whole prosthesis part was paid before the surgery: 10,500,000 of it stood for the surgery work until the crown came */
   { const f = await settled(21, 42); await correct(f, 63, 21); await is(f.id, 10.5, 0, [10.5, 0, 10.5], '  the crown comes: the surgery work is owed'); }
   { const f = await settled(15, 42); await correct(f, 63, 21); await is(f.id, 4.5, 6, [4.5, 6, 4.5], '  the crown comes: each part by what was paid for it'); }
+  /* «فقط پایه ایمپلنت»: the crowns leave the file; the surgery work that was settled stays settled */
+  { const f = await settled(10.5); h.sql(`update plans set nid='5123456712', data=json_set(data,'$.h.nid','5123456712') where id='${f.id}'`); const d = JSON.parse(h.sql(`select data from plans where id='${f.id}'`)[0].data), x = d.h, S = 30 * M;
+    await h.must('staff', 'queueUpdate', { id: f.id, dupOk: 1, patient: { name: x.name, nid: x.nid, date: x.date, phone: x.phone, age: x.age, asst: x.asst, city: x.city, ref: x.ref, note: '', med: d.med, pOnly: 0, oOnly: 0, iOnly: 1 }, type: { was: { S, P: 21 * M }, parts: { S, P: 0 }, total: S } });
+    const g = await h.must('staff', 'get', { id: f.id }); ok(g.bal.total === 45 * M && g.bal.credit === 10.5 * M, '  «فقط پایه»: the file costs its surgery work, the prosthesis money is his credit', g.bal); ok(h.sql(`select settle from plans where id='${f.id}'`)[0].settle === 'done', '  no difference is open again', h.sql(`select settle, surg from plans where id='${f.id}'`)[0]); }
 });
