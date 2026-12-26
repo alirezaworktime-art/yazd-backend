@@ -80,7 +80,7 @@ async function owedNowAndLater(db, o, b) {
   const done = surgeryDoneCost(o, E);
   if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
-    if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(cap - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3L); }
+    if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(Math.min(cap, Ss) - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3L); }
     else { add(done, 'ses', 1); add(Ss - done, 'next', 0); } }
   else {
     if (o3) { const base = Math.min(E, cap), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3L); }
