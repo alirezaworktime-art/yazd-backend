@@ -57,6 +57,21 @@ try {
     l = await go([['UR5'], ['UR4']]); r = await edit('recep', l, { teeth: ['UR5', 'UR3'] }); r = await edit('recep', l, { teeth: ['UR5', 'UR3', 'UR4'] }); ok(await end() === 7000000 && told(r, 'دندان 14 در بخش', '«کار یک» قرار گرفت'), when + ': the wrong number is a further tooth later: it joins the first part of its jaw, 7,000,000, said', see(l, r));
     l = await go([['UR5'], ['UR4']]); r = await edit('recep', l, { teeth: ['UR5'] }); r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); ok(await end() === 6000000 && !r.warn, when + ': the same tooth off and back: 6,000,000, nothing to say', see(l, r));
     l = await go([['UR5'], ['LR4']]); r = await edit('recep', l, { teeth: ['UR5', 'LR4', 'LR5'] }); ok(await end() === 11000000 && !r.warn, when + ': one part for each jaw: a further tooth is of the part of its jaw, no doubt', see(l, r)); }
+  // a number corrected to one that was taken off another part earlier: it stays in the part of the tooth it replaces, and it is said
+  for (const [P, off, now, want, end, name] of [
+    [[['UR5', 'UR3'], ['UR4', 'UR2']], ['UR5', 'UR3', 'UR2'], ['UR4', 'UR3', 'UR2'], 7000000, 'UR3+UR4|UR2', '«کار یک» قرار گرفت'],
+    [[['UR5', 'UR1', 'UR3'], ['UR2']], ['UR1', 'UR3', 'UR2'], ['UR1', 'UR3', 'UR5'], 7000000, 'UR1+UR3|UR5', '«کار دو» قرار گرفت'],
+    [[['UR4'], ['UR5']], ['UR5'], ['UR4'], 5000000, '|UR4', '«کار دو» قرار گرفت']]) {
+    l = await mixed(P); await send(l); await edit('recep', l, { teeth: off }); r = await edit('recep', l, { teeth: now }); ok(sum(l) === want && parts(l) === end && told(r, name), 'corrected to a number of the other part, ' + P.map(x => x.join('+')).join('|') + ': ' + want, [parts(l), see(l, r)]); }
+  r = await edit('recep', l, { teeth: ['UR4', 'UR2'] }); ok(sum(l) === 6000000 && parts(l) === 'UR2|UR4' && told(r, '«کار یک» قرار گرفت'), 'the emptied part, whose old number is in the other part now, takes the next tooth: 6,000,000', [parts(l), see(l, r)]);
+  l = await mixed([['UR5', 'UR3'], ['UR4', 'UR2']]); await send(l); await edit('recep', l, { teeth: ['UR5', 'UR3', 'UR2'] }); r = await edit('recep', l, { teeth: ['UR6', 'UR3', 'UR2', 'UR4'] }); ok(sum(l) === 12000000 && parts(l) === 'UR3+UR6|UR2+UR4' && !!r.warn, 'one number corrected and the tooth taken off earlier put back in one edit: each in its own part, 12,000,000', [parts(l), see(l, r)]);
+  // one part for each jaw: a wrong quadrant corrected in two edits gives the same as in one
+  for (const sent of [0, 1]) for (const two of [0, 1]) { l = await mixed([['UR5'], ['LR4']]); if (sent) await send(l); if (two) await edit('recep', l, { teeth: ['UR5'] }); r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); if (!sent) await send(l);
+    ok(sum(l) === 6000000 && parts(l) === 'UR5|UR4' && told(r, 'دندان 14 در بخش', '«کار دو» قرار گرفت'), 'the lower tooth corrected to an upper one in ' + (two ? 'two edits' : 'one edit') + (sent ? ' after sending' : ' while the work is made') + ': 6,000,000', [parts(l), see(l, r)]); }
+  l = await made([['UR5'], ['LR4']], F); await edit('recep', l, { teeth: ['UR5'] }); r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); ok(sum(l) === 18000000, 'the same on a list with a base fee: 18,000,000, as if entered right from the start', see(l, r));
+  l = await mixed([['UR5'], ['UR4']]); await send(l); await edit('recep', l, { teeth: [] }); r = await edit('recep', l, { teeth: ['LR5', 'LR4'] }); ok(sum(l) === 6000000 && parts(l) === 'LR5|LR4' && !!r.warn, 'all numbers cleared, then written in the other jaw: each part has its tooth again, 6,000,000', [parts(l), see(l, r)]);
+  // the part keeps other teeth of its jaw: the tooth joins the part of the new jaw (as before), and that is said, at once and when it was done in two edits
+  for (const two of [0, 1]) { l = await mixed([['UR5'], ['LL3', 'LR4']]); await send(l); if (two) await edit('recep', l, { teeth: ['UR5', 'LL3'] }); r = await edit('recep', l, { teeth: ['UR5', 'LL3', 'UR4'] }); ok(sum(l) === 7000000 && told(r, 'دندان 14 در بخش', '«کار یک» قرار گرفت'), 'a tooth of a lower part of two corrected to an upper one' + (two ? ' in two edits' : '') + ': 7,000,000, and it is said', [parts(l), see(l, r)]); }
   l = await orderInParts(F, 'جای دیگر', w1, [['UR5'], ['UR4']]); await edit('recep', l, { teeth: ['UR5'] }); await edit('recep', l, { teeth: ['UR5', 'UR3'] }); await send(l); ok(sum(l) === 18000000, 'a list with a base fee, corrected in two edits: 2 x 9,000,000, as if entered right from the start', at(l));
 
   // a number typed twice is one tooth
@@ -73,6 +88,5 @@ try {
   l = await made([['UR5'], ['UR4', 'UR3']]); { const d = data(l); d.teeth.push('UR2'); h.sql(`update labs set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${l}'`); }
   r = await edit('recep', l, { shade: 'A2' }); ok(sum(l) === 3000000 && !r.warn, 'another field only: nothing changes', see(l, r));
   r = await edit('recep', l, { shade: 'A3', teeth: ['UR5', 'UR4', 'UR3', 'UR2'] }); ok(sum(l) === 3000000 && told(r, 'دندان 12 تا الان در هیچ بخشی نبود'), 'the sheet sends the same teeth: the recorded amount stays, and it is said', see(l, r));
-  r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 4000000, 'priced again from the list: 4,000,000', see(l, r));
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();

@@ -1,27 +1,30 @@
 /* editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts */
-/* the teeth of an order in parts after an edit (t: the teeth of the order now). A tooth that was taken off goes back into its own part. Every other new tooth takes the nearest free place:
-   that of a tooth taken off in this edit (its number was corrected), or of a part that has no teeth any more (corrected in two edits). A place in the other jaw only when no part has teeth in the
-   jaw of the new tooth, or when this edit left the part of the place without teeth. Without a free place it joins the first part with teeth of its jaw, or the last part.
-   off: the teeth taken off a part and not replaced; bare: a part that was started without teeth. Also for the groups of an order not started yet (data.split).
-   Returns [{ p, teeth }]: the teeth that could as well be of a part of another work, with the part each went into: that decides their price */
+/* the teeth of an order in parts after an edit (t: the teeth of the order now). Each new tooth goes, in this order,
+   1. to the place of a tooth of its jaw that this edit took off: its number was corrected (first the numbers that are new to the order, then those that were in a part before);
+   2. back into the part it was taken off earlier;
+   3. into a part that has no teeth any more, whatever its jaw: a correction made in two edits, or to the other jaw. That part is still being made, and it is not billed while it is empty;
+   4. to the first part with teeth of its jaw, or the last part.
+   off: the teeth taken off a part and not replaced (kept, also as an empty list, on a part that was emptied); bare: a part that was started without teeth. Also for the groups of an order
+   not started yet (data.split). Returns [{ p, teeth }]: the teeth that could as well be of a part of another work, with the part each went into: that decides their price */
 function placeTeethInParts(parts, t) {
-  const at = k => (k[1] === 'R' ? -k[2] : k[2] - 1) || 0, sameJaw = (a, b) => a[0] === b[0], free = [], said = [], out = () => t.filter(k => !parts.some(p => p.teeth.includes(k)));
-  const jaws = parts.map(p => (p.teeth || []).concat((p.teeth || []).length ? [] : p.off || []));
-  parts.forEach(p => { const T = p.teeth || [], off = p.off || []; if (!T.length && !off.length) p.bare = 1;
-    p.teeth = T.filter(k => t.includes(k)); T.filter(k => !t.includes(k)).forEach(k => free.push({ p, k, left: !p.teeth.length })); if (!T.length && !p.bare) off.forEach(k => free.push({ p, k })); });
-  const join = (p, k, f) => { p.teeth.push(k); if (f) free.splice(free.indexOf(f), 1); parts.forEach(q => { if (q.off) q.off = q.off.filter(z => z !== k && !(f && q === p && z === f.k)); }); };
-  for (const k of out()) { const p = parts.find(q => (q.off || []).includes(k)); if (p) join(p, k, free.find(f => f.p === p && f.k === k) || free.find(f => f.p === p && sameJaw(f.k, k))); }
-  const added = out(), pairs = added.flatMap(k => free.map(f => ({ k, f, far: Math.abs(at(k) - at(f.k)) + (sameJaw(k, f.k) ? 0 : 100) }))).sort((x, y) => x.far - y.far);
-  for (const { k, f } of pairs) if (free.includes(f) && out().includes(k) && (sameJaw(k, f.k) || f.left || !parts.some(q => q.teeth.some(z => sameJaw(z, k))))) join(f.p, k, f);
-  out().forEach(k => join(parts.find(q => q.teeth.some(z => sameJaw(z, k))) || parts[parts.length - 1], k));
-  free.forEach(f => { f.p.off = [...new Set((f.p.off || []).concat(f.k))]; });
-  for (const k of added) { const p = parts.find(q => q.teeth.includes(k)), near = parts.filter((q, i) => q === p || jaws[i].some(z => sameJaw(z, k)));
-    if (new Set((near.length > 1 || jaws[parts.indexOf(p)].some(z => sameJaw(z, k)) ? near : parts).map(q => Number(q.wtid))).size > 1) { const x = said.find(v => v.p === p); if (x) x.teeth.push(k); else said.push({ p, teeth: [k] }); } }
+  const at = k => (k[1] === 'R' ? -k[2] : k[2] - 1) || 0, sameJaw = (a, b) => a[0] === b[0], free = [], said = [], jaws = parts.map(p => p.teeth || []);
+  parts.forEach(p => { const T = p.teeth || []; if (!T.length && !p.off) p.bare = 1; p.teeth = T.filter(k => t.includes(k));
+    T.filter(k => !t.includes(k)).forEach(k => free.push({ p, k, now: 1 })); if (!T.length && !p.bare) (p.off.length ? p.off : ['']).forEach(k => free.push({ p, k })); });
+  const added = t.filter(k => !parts.some(p => p.teeth.includes(k))), home = new Map(added.map(k => [k, parts.find(p => (p.off || []).includes(k))])), into = new Map(), empty = parts.filter(p => !p.teeth.length), ways = [];
+  for (const k of added) { const h = home.get(k); if (h) ways.push({ k, p: h, f: free.find(f => f.p === h && !f.now && f.k === k), step: 2, far: 0 });
+    free.forEach(f => { const same = sameJaw(k, f.k), step = same && f.now ? (h ? 1 : 0) : 3; if (step < 3 || empty.includes(f.p)) ways.push({ k, p: f.p, f, step, far: Math.abs(at(k) - at(f.k)) + (same ? 0 : 100) }); }); }
+  const join = (k, p, f) => { into.set(k, p); p.teeth.push(k); if (f) f.taken = 1; parts.forEach(q => { if (q.off) q.off = q.off.filter(z => z !== k && !(f && q === p && z === f.k)); }); };
+  for (const w of ways.sort((x, y) => x.step - y.step || x.far - y.far)) if (!into.has(w.k) && !(w.f && w.f.taken)) join(w.k, w.p, w.f);
+  added.filter(k => !into.has(k)).forEach(k => join(k, parts.find(q => q.teeth.some(z => sameJaw(z, k))) || parts[parts.length - 1]));
+  free.filter(f => f.now && !f.taken).forEach(f => { f.p.off = [...new Set((f.p.off || []).concat(f.k))]; });
+  for (const k of added) { const p = into.get(k), h = home.get(k), jaw = q => jaws[parts.indexOf(q)].some(z => sameJaw(z, k));
+    const near = parts.filter(q => q === p || q === h || free.some(f => f.p === q && f.now && sameJaw(f.k, k)) || (h ? free.some(f => f.p === q && f.now && !f.taken) : jaw(q) || (q.off || []).length > 0 || free.some(f => f.p === q && !f.now)));
+    if (new Set((near.length > 1 || h || jaw(p) ? near : parts).map(q => Number(q.wtid))).size > 1) { const x = said.find(v => v.p === p); if (x) x.teeth.push(k); else said.push({ p, teeth: [k] }); } }
   return said;
 }
 const nameLabTeeth = T => T.map(k => formatPersianNumber(/^[UL]/.test(k) ? toFdiToothNumber(k) : k)).join('، ');
 /* a part whose teeth were all taken off while the order still has other work: there is nothing left to bill in it */
-const isLabPartEmptied = (d, p) => !p.bare && (p.off || []).length > 0 && !(p.teeth || []).length && (d.parts || []).some(q => (q.teeth || []).length || q.bare);
+const isLabPartEmptied = (d, p) => !p.bare && !!p.off && !(p.teeth || []).length && (d.parts || []).some(q => (q.teeth || []).length || q.bare);
 async function editLabOrder(db, req, me) {
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const d = parseJsonOr(l.data, {}) || {}, x = req.x || {}, ch = [], now = nowIso();
