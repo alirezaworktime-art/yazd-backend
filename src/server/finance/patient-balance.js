@@ -145,6 +145,8 @@ function receivedForSurgeryPart(o, b) { const X = splitReceivedByPart(o, b); ret
 /* of the money received for the file (got), what counts for the surgery cost once the surgery has begun: the surgery part of the plan is paid by all of it first, as always; the more the
    surgery cost is not paid by the money of the prosthesis part. The header, the badge, the discharge and the settlement of the difference count alike */
 function receivedForSurgeryCost(o, b, got) { return b.treated ? Math.min(got, Math.max(Math.min(got, calculatePartCosts(o, b).S0), receivedForSurgeryPart(o, b))) : got; }
+/* the same once the surgery has begun, for the header, the badges and the list of receipts of the surgery part: a plan with 70% or more agreed in cash counts the money of the part only */
+function receivedForSurgery(o, b, agreed) { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); return agreed ? receivedForSurgeryPart(o, b) : receivedForSurgeryCost(o, b, Math.max(0, b.paid + b.wait - paperCourseMoney(d, b))); }
 /* what is still owed of the surgery part by the money of each part: prosthesis money pays it only with what is above the prosthesis part */
 function surgeryPartOwedByPart(o, b) { return Math.max(0, calculatePartCosts(o, b).S + (Number(b.othOpen) || 0) - receivedForSurgeryPart(o, b)); }
 /* the plan, the surgery cost difference, the payments and the refunds */
