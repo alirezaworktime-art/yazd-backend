@@ -80,6 +80,7 @@ async function confirmPlan(db, req) {
   if (rec && rec.data) r.ver = String(rec.data.updatedAt || '');
   if (pre.sgd === 'zero') await clearSurgeryDifference(db, r.id, req);
   if (was0) await followGeneralDiscount(db, r.id, d0.fx4chg ? null : d0.pay || {}, rec.data.pay, 'مشاور', 'consultant');
+  if (was0) await followAgreedCashTerms(db, r.id, d0.fx4chg ? null : { d: d0, total: Number(o0.total) || 0 }, 'مشاور', 'consultant');
   if (was0 && rec && rec.data) { try {
       const J = v => JSON.stringify(v === undefined ? null : v), same = ['s', 'sx', 's2', 'brand', 'pay'].every(k => J(d0[k]) === J(rec.data[k])) && (Number(o0.total) || 0) === (Number(rec.total) || 0);
       if (same) await db.prepare(`UPDATE plans SET edits=?, data=json_set(data,'$.edits',?) WHERE id=? AND json_valid(data)`).bind(Number(o0.edits) || 0, Number(o0.edits) || 0, o0.id).run();
