@@ -4,6 +4,7 @@
    «<service> · کاشت مجدد»: its list price and every doctor's share are half of the service's (kept in step here each time an invoice is built), so the
    shares, reports and Excel need no other rule. A session saved by this release carries rh (the page sets it when it has a re-implant; 1 and 2 are billed alike, the page's formula differs); sessions
    recorded before keep billing as they did.
+   rh 3 (owner, 2026-12-26): its uncovery is charged nothing, no line; the rest stays at half (freeReimplantUncoveries). A session recorded with 1 or 2 keeps the half uncovery, corrected too.
    Units of a re-implanted tooth: its extraction («نسج سخت 1») and EXT IMPLANT, the alveoloplasty of its quadrant, the sinus of its side (upper teeth),
    GBR of the tooth (old shape) or, in the totals shape (td2, no teeth), the units typed as re-implant (gbr.gt.r of the GBR, gbr.gt.rs of the GBR*), its
    uncovery unit (not more than the number typed, ses.ucn) and its healing when ticked (ses.hlk) or counted (ses.hlr: as many of the healings charged; the return of a healing gives back what was charged: healingUnitPrices). */
@@ -28,7 +29,12 @@ async function reimplantHalfServices(db) {
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   if (ops.length) { try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { } }
   return ops.length; }
-/* its uncovery units: the cover bases (all, in a session saved before ucv) among them that the session's uncovery count holds */
+/* rh 3: the uncovery units of the session charged nothing — the re-implanted cover bases (implant, All on X, overdenture). A number typed for the uncovery pays the other bases first */
+const hasFreeReimplantUncovery = ses => !!ses && !ses.arc && Number(ses.rh) > 2;
+function freeReimplantUncoveries(ses, onlyTeeth) { if (!hasFreeReimplantUncovery(ses)) return 0; const S = ses.s || {}, im = ses.imp || {}, on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), R = reimplantTeeth(ses).filter(k => !Number(ses.ucv) || !im[k].ht || im[k].ht === 'cover');
+  const n = ['imp', 'aox', 'ovd'].reduce((a, id) => { const sel = on((S[id] || {}).sel); return a + R.filter(k => sel.includes(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))).length; }, 0);
+  return Math.min(n, Math.max(0, sessionUncoveryUnits(ses, S, onlyTeeth) - Math.max(0, coverBaseUnits(ses, S, onlyTeeth) - n))); }
+/* rh 1, 2 — its uncovery units: the cover bases (all, in a session saved before ucv) among them that the session's uncovery count holds */
 function reimplantUncoveryUnits(ses, onlyTeeth) { const S = ses.s || {}, v = (S.imp || {}).sel, I = Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), cv = k => !Number(ses.ucv) || !((ses.imp || {})[k] && ses.imp[k].ht && ses.imp[k].ht !== 'cover') /* td4: cover bases only */;
   const n = reimplantTeeth(ses).filter(k => I.includes(k) && (!onlyTeeth || onlyTeeth.includes(k)) && cv(k)).length; return ses.ucn == null || ses.ucn === '' ? n : Math.min(n, sessionUncoveryUnits(ses, S, onlyTeeth)); }
 /* how many units of each section of the session are the re-implanted teeth's, per doctor: [[service, doctor name, units, section, item]] */
@@ -43,7 +49,7 @@ function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(
     take(G2.by, 'GBR 1', Math.min(Number(G2.r) || 0, G2.n)); take(G2.sby, STARRED_GBR_SERVICE, Math.min(Number(G2.rs) || 0, G2.s)); }
   else { const gs = on((S.gbr || {}).sel); R.filter(k => gs.includes(k)).forEach(k => { const st = countStarredGbrUnits(S.gbr, [k]), u = getGbrUnitsOfTooth(S.gbr, k); if (u - st > 0) out.push(['GBR 1', whoOf('gbr', k), u - st, 'gbr']); if (st) out.push([STARRED_GBR_SERVICE, ses.by || '', st, 'gbr']); }); }
   /* its uncovery unit (a tooth with a fixture recorded, as uncoveryUnits counts it) and its healing when ticked: the session's own lines (surgeon / clinic) */
-  const nu = reimplantUncoveryUnits(ses, X.uncTeeth); if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
+  const nu = hasFreeReimplantUncovery(ses) ? 0 : reimplantUncoveryUnits(ses, X.uncTeeth); if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
   if ((Number(ses.hlr) || Array.isArray(ses.hlk)) && X.hlP !== undefined) { const nh = Number(ses.hlr) ? Math.min(parseHealingCount(ses.hl), R.length) : R.filter(k => ses.hlk.includes(k)).length; if (nh) out.push([X.hlNm || HEALING_DEPOSIT_SERVICE, '', nh, 'hl', '', X.hlP, 1]); }
   return out; }
 /* move those units from the session's full-price lines to the half service (suggestInvoiceLines): same doctor, the work key of the line + .rh */
