@@ -37,7 +37,8 @@ try {
   r = await ret(b.id, 1); w = await owe(b.id); ok(r.ok && w.d === 4000000 && row(b.id).settle === 'pending', 'one returned: 4,000,000 of 5,000,000 is still owed', { r, w, settle: row(b.id).settle });
   r = await h.call('staff', 'settleDone', { id: b.id, pays: cash(5000000), by: 'م', sendId: uuid() }); ok(!r.ok && paidSum(b.id) === b.S, 'the old difference is refused', r);
   r = await h.call('staff', 'settleDone', { id: b.id, pays: cash(4000000), by: 'م', sendId: uuid() }); w = await owe(b.id); ok(r.ok && w.d === 0 && row(b.id).settle === 'done', 'the rest is collected and closes the difference', { r, w });
-  r = await ret(b.id, 1); ok(r.ok && r.refund === 0 && row(b.id).settle === 'done' && (await h.must('consultant', 'get', { id: b.id })).bal.total === b.T + 3000000, 'the second return: the file falls by 1,000,000 more, the closed difference stays closed', r);
+  r = await ret(b.id, 1); w = await owe(b.id); ok(r.refund === 1000000 && (w.later || []).reduce((s, x) => s + x.a, 0) === b.T - b.S, 'the second healing was paid with the difference: it is given back, the prosthesis part stays in full', { r, w });
+  ok(r.ok && row(b.id).settle === 'done' && (await h.must('consultant', 'get', { id: b.id })).bal.total === b.T + 3000000, 'the second return: the file falls by 1,000,000 more, the closed difference stays closed', r);
   // ---------- the healing inside the plan's surgery part («هزینه هیلینگ» ticked), other extra work owed: taken off once
   const c = await operated('نمونه عودت پ', { ioh: '1,000,000', hlc: '1' }, 2, 5000000, S => S);
   r = await ret(c.id, 2); w = await owe(c.id); ok(r.ok && w.d === 3000000 && (w.later || []).reduce((s, x) => s + x.a, 0) === c.T - c.S, 'healing inside the plan: taken off once', { r, w });

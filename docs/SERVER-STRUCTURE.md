@@ -8,12 +8,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `appointments/` | 9 | 72.7 KB |
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
-| `core/` | 17 | 116.6 KB |
-| `finance/` | 72 | 748.3 KB |
+| `core/` | 17 | 116.7 KB |
+| `finance/` | 72 | 756.2 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 22 | 162.6 KB |
+| `plans/` | 22 | 162.8 KB |
 | `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 139.8 KB |
 | `surgery/` | 18 | 191.6 KB |
@@ -77,7 +77,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 95 | `backup-export.js` | 7.9 KB | the full JSON backup of the database |
 | 96 | `backup-import.js` | 13.4 KB | loading a JSON backup into the database, and the row counts of a copy |
 | 138 | `backup-tables-and-files.js` | 2.1 KB | the accounting tables in the backup, and the patient files sent in parts |
-| 139 | `request-handling.js` | 2.4 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
+| 139 | `request-handling.js` | 2.5 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
 | 141 | `request-dispatch.js` | 21.8 KB | the login, the access of each role, the payment gate and then the action itself |
 | 153 | `request-follow-ups.js` | 4.5 KB | before and after every request: the state it starts from, and the follow-ups of an action that succeeded |
 | 155 | `indexes-and-list-cache.js` | 3.6 KB | indexes for the JSON filters, and the cache of the archive list |
@@ -136,8 +136,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 146 | `payment-gate.js` | 18.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 147 | `hide-money-fields.js` | 5.7 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 148 | `patient-balance.js` | 21.1 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
-| 149 | `surgery-surplus-credit.js` | 9.4 KB | the surplus of the surgery money: what was received for the surgery and is more than the surgery costs now |
+| 148 | `patient-balance.js` | 21.2 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 149 | `surgery-surplus-credit.js` | 17.0 KB | the surplus of the surgery money: what was received for the surgery and is more than the surgery costs now |
 | 150 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 166 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 167 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -146,7 +146,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 184 | `settings-payee-sync.js` | 4.2 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
 | 200 | `doctor-tariffs-and-shares.js` | 10.2 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 201 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
-| 203 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
+| 203 | `payment-method-change.js` | 7.1 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 204 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 209 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 212 | `joint-payment.js` | 15.6 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
@@ -233,8 +233,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 90 | `plan-save-checks.js` | 3.6 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
 | 91 | `treatment-type-change.js` | 8.7 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
 | 92 | `reception-entries.js` | 12.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
-| 93 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
-| 94 | `confirm-plan.js` | 12.0 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
+| 93 | `save-plan.js` | 7.0 KB | saving a treatment plan and sending it to the consultant |
+| 94 | `confirm-plan.js` | 12.2 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
 | 163 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
 | 173 | `brand-chosen-later.js` | 23.4 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 178 | `plan-chosen-at-reception.js` | 6.1 KB | reception records which of the consultant's plans the patient chose |

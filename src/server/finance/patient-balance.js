@@ -76,13 +76,13 @@ function prosthesisPaidAsSurgery(o, r, pays, rfs) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return null;
   const C = calculatePartCosts(o, r), room = C.P0 - (Number(r.gotP) || 0); if (!(room > 0)) return null;
   const arc = paperCourseMoney(d, r), P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, fit = v => Math.max(0, Math.min(room, v));
-  const D = t0 ? discountPaidBeforeSurgery(o, d, C.S0, pays || [], rfs, t0) : 0; /* paid for the surgery before its cash discount */
-  const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0 - D) : 0; let all = early;
+  const S1 = surgeryPartPaidFor(o, d, sg, C.S0, pays, rfs, t0); /* with what was paid for the surgery before it cost less */
+  const early = t0 ? fit(paidAheadBefore(o, sg, S1, sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)), sum(p => p.part !== 'p' && !isCreditMovedOut(p)))) : 0; let all = early;
   const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
   if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
     const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
     const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0)); /* forgiven money was not paid */
-    all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - D - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
+    all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - S1 - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
   }
   return all > 0 ? { all, late: all - early } : null;
 }
