@@ -51,10 +51,12 @@ async function surgeryRestDueNow(db, o) {
   const pf = parseJsonOr(o.pref, null); if (pf && pf.day && pf.day <= tehranDay() && !['chkp', 'check', 'rpr', 'pother'].includes(pf.kind)) return true;
   return (await loadDueVisits(db, o)).some(x => x.kind === 'uncover' || x.kind === 'impr') || await hasNoVisitAfterSurgery(db, o);
 }
-/* the surgery part for the sheet of its receipts: { cost, got } — the work done (or the plan) with its difference and open other services, and the money that counts for it */
+/* the surgery part for the sheet of its receipts: { cost, got, free } — the work done (or the plan) with its difference and open other services;
+   the money that counts for it (prosthesis money only up to that cost: it makes no surplus of the surgery); what of the forgiven money is of this part */
 async function loadSurgeryPartAccount(db, o) {
   const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), C = calculatePartCosts(o, b), cost = C.S + (Number(b.othOpen) || 0), agreed = getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, C.S0, Math.max(0, Number(o.total) || 0), b) !== null;
-  return { cost: Math.round(cost), got: Math.round(receivedForSurgery(o, b, agreed)) };
+  const got = Math.max(receivedForSurgeryPart(o, b), Math.min(receivedForSurgery(o, b, agreed), cost)), free = (Number(b.waived) || 0) - (Number(((parseJsonOr(o.surg, {}) || {}).m52d || {}).amt) || 0) - C.wP;
+  return { cost: Math.round(cost), got: Math.round(got), free: Math.round(Math.max(0, free)) };
 }
 async function owedNowAndLater(db, o, b) {
   const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
