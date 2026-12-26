@@ -50,7 +50,7 @@ async function storeSurgerySession(db, req) {
   /* td3 #12: the prosthesis part inside «actual» (the sessions carry the plan's crowns too, priced by the page); the settlement of a surgery not
      finished yet asks only for the rest (finance/patient-balance surgeryDoneCost). A request without it (an older page) leaves it out: the old rule. */
   { const p = req.prs === undefined || req.prs === null || req.prs === '' ? NaN : amt(req.prs); if (Number.isFinite(p)) sg.prs = Math.min(p, sg.actual); else delete sg.prs; }
-  { const d = parseJsonOr(o.data, {}) || {}; delete sg.prsOff; if (d.parts) sg.prosPlan = calculatePartCosts({ total: o.total, data: d, surg: {} }, {}).P0; else delete sg.prosPlan; } /* the crowns of the sessions are compared with this part, also when the plan changes later */
+  { const d = parseJsonOr(o.data, {}) || {}; delete sg.prsOff; if (d.parts) sg.prosPlan = Math.max(0, (Number(o.total) || 0) - calculatePartCosts({ total: o.total, data: d, surg: {} }, {}).S0); else delete sg.prosPlan; } /* the crowns of the sessions are compared with this part, also when the plan changes later; the page prices them on the total of now, also while a change waits to be accepted */
   /* a session corrected while this sheet was open (or waited in the offline queue): its new contents are in the file, so its amount is kept too; an older page sends no «seen» */
   /* the cash discount is rounded over the whole surgery amount, so what a correction moved cannot be added to it exactly here: a page that can count again (rc) is
      told that an earlier session is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */

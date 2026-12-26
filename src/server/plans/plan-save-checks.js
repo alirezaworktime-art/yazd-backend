@@ -25,11 +25,13 @@ async function checkPlanVersion(db, rec) {
 }
 /* an agreed plan changed after the surgery (its total T0 and data d0 before; not a plan that already has the surgery difference in it): the amounts of the surgery day move with it, so the difference
    stays that of the work done, and a prosthesis part that left the plan or changed its price is no change of the surgery cost. Crowns the sessions had less than a prosthesis part that is not in the
-   plan any more are not taken off the surgery cost either; they are kept (sg.prsOff) for the day the part comes back */
+   plan any more are not taken off the surgery cost either; they are kept (sg.prsOff) for the day the part comes back. Sessions priced on this very plan while it waited to be accepted: only its
+   prosthesis part is noted */
 async function moveSurgeryCostWithPlan(db, id, T0, d0) {
   const o = await getRow(db, String(id || '')), sg = parseJsonOr(o && o.surg, null); if (!sg || sg.arc || !(sg.sessions || []).length || sg.prs == null || !(Number(sg.planned) > 0)) return;
-  const now = calculatePartCosts({ total: o.total, data: o.data, surg: {} }, {}), was = calculatePartCosts({ total: T0, data: d0, surg: {} }, {}), P0 = prosthesisPartAtSurgery(sg, Number(T0) || 0, was.S0, was.P0), T = Number(o.total) || 0, dP = now.P0 - P0, dT = T - Number(sg.planned);
-  if (!dP && !dT) return; const prs = Number(sg.prs) || 0, left = prs - (Number(sg.prsOff) || 0) + dP, keep = Math.max(0, left), x = keep - prs - dP;
+  const now = calculatePartCosts({ total: o.total, data: o.data, surg: {} }, {}), was = calculatePartCosts({ total: T0, data: d0, surg: {}, _j1ev: await loadTotalHistoryIfNeeded(db, id, d0) }, {}), was0 = was.S0 + was.P0, T = Number(o.total) || 0, dT = T - Number(sg.planned);
+  const P0 = !dT && was0 !== T ? now.P0 : prosthesisPartAtSurgery(sg, was0, was.S0, was.P0), dP = now.P0 - P0; if (!dP && !dT && (sg.prosPlan == null || sg.prosPlan === now.P0)) return;
+  const prs = Number(sg.prs) || 0, left = prs - (Number(sg.prsOff) || 0) + dP, keep = Math.max(0, left), x = keep - prs - dP;
   sg.prs = keep; sg.prosPlan = now.P0; if (keep > left) sg.prsOff = keep - left; else delete sg.prsOff; sg.actual = (Number(sg.actual) || 0) + dT + x; sg.planned = T; let settle = o.settle || '';
   if (x && sg.diff != null) { const open = Number(sg.diff) - (Number(sg.settledDiff) || 0); sg.diff = Number(sg.diff) + x; if (!open) sg.settledDiff = (Number(sg.settledDiff) || 0) + x; else if (!(open + x) && settle === 'pending') settle = ''; }
   await db.batch([db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=? AND surg=?').bind(JSON.stringify(sg), settle, o.id, o.surg), bumpQueueVersion(db)]);

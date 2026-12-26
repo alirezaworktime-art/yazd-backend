@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.7 KB |
-| `finance/` | 72 | 762.6 KB |
+| `finance/` | 72 | 765.0 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 22 | 164.9 KB |
+| `plans/` | 22 | 165.1 KB |
 | `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 139.8 KB |
-| `surgery/` | 18 | 191.8 KB |
+| `surgery/` | 18 | 192.0 KB |
 
 ## appointments
 
@@ -136,8 +136,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 146 | `payment-gate.js` | 18.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 147 | `hide-money-fields.js` | 5.7 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 148 | `patient-balance.js` | 22.1 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
-| 149 | `surgery-surplus-credit.js` | 22.5 KB | the surplus of the surgery money: what was received for the surgery and is more than the surgery costs now |
+| 148 | `patient-balance.js` | 23.1 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 149 | `surgery-surplus-credit.js` | 23.8 KB | the surplus of the surgery money: what was received for the surgery and is more than the surgery costs now |
 | 150 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 166 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 167 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -230,7 +230,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 28 | `undecided-patient.js` | 8.5 KB | the patient who has not decided yet, who declines for good («انصراف») or comes back |
 | 29 | `patient-link.js` | 3.2 KB | the private link of a patient: its token, renewing it and what the patient sees there |
 | 56 | `undecided-accepts-later.js` | 1.8 KB | an undecided patient who accepts later: back to the consultant when the plan was never confirmed |
-| 90 | `plan-save-checks.js` | 5.5 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
+| 90 | `plan-save-checks.js` | 5.7 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
 | 91 | `treatment-type-change.js` | 8.8 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
 | 92 | `reception-entries.js` | 12.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 93 | `save-plan.js` | 7.0 KB | saving a treatment plan and sending it to the consultant |
@@ -289,7 +289,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 31 | `send-to-surgery.js` | 3.7 KB | sends a patient to the surgery cartable and remembers where he came from |
-| 32 | `session-record-and-cost.js` | 18.2 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
+| 32 | `session-record-and-cost.js` | 18.3 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
 | 33 | `implant-uncovery.js` | 27.3 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 34 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 50 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
