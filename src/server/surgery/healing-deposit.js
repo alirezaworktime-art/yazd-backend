@@ -191,8 +191,10 @@ function healingReturnAmount(L, I, back, n) { const sum = X => X.reduce((t, x) =
    sum: the healings charged; f: the part of it forgiven (the parts named in sg.wvLog); left: still charged and neither forgiven nor returned; due: the part of
    left that is in the surgery cost difference (the rest is in the plan's total). What was forgiven before the log carries no part: the whole of a balance
    forgiven at a stop counts for the healing first, a settlement only as far as the other work of the difference does not explain it */
-/* the part of the plan's healing left for the deposits: the healings charged as a cost take it first (a file may have sessions of both kinds) */
-const planHealingForDeposits = (d, sg, p) => { const worth = S => healingUnitPrices(S, p).reduce((t, x) => t + x, 0); return Math.max(0, planHealingForType(d, (d.h || {}).iOnly, p) - (worth(sg) - worth(healingDepositsOf(d, sg)))); };
+/* the part of the plan's healing for the deposits (a file may have sessions of both kinds): the sessions of the plan's own type take it first, so all of it
+   when the plan's healing is a deposit, and only what the healings charged as a cost leave of it when it is a cost */
+const planHealingForDeposits = (d, sg, p) => { const inPlan = planHealingForType(d, (d.h || {}).iOnly, p), worth = S => healingUnitPrices(S, p).reduce((t, x) => t + x, 0);
+  return healingTypeOf(d) !== 'c' ? inPlan : Math.max(0, inPlan - (worth(sg) - worth(healingDepositsOf(d, sg)))); };
 async function healingForgiven(db, o, sg, p0) { const d = parseJsonOr(o.data, {}) || {}, S = healingDepositsOf(d, sg);
   if (!summarizeHealingDeposit(S).n) return { sum: 0, f: 0, left: 0, due: 0 };
   const p = p0 != null ? p0 : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, p).reduce((t, x) => t + x, 0), back = returnedWorth(S, p), L = listForgiven(S);
