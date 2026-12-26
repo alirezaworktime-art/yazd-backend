@@ -1,8 +1,8 @@
 /* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* the billing rules a session was recorded with, set by the server only and kept by every correction, so a recorded invoice never changes its rule by itself:
-   ci — the clinic-income shape (usesClinicIncomeRules); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25).
+   ci — the clinic-income shape (usesClinicIncomeRules); cio — its pontic, uncovery and healing are the clinic's only, no doctor and no share (clinicOnlyLines; owner, 2026-12-26); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25).
    SESSION_RULES also has ucf (coverBaseUnits), which comes with the session from the page that priced it: a session waiting on a device with an older page keeps the old count */
-const NEW_SESSION_RULES = { ci: 1, fxp: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf');
+const NEW_SESSION_RULES = { ci: 1, cio: 1, fxp: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf');
 const sameSessionRules = (a, b) => SESSION_RULES.every(k => a[k] === b[k]);
 function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } return x; }
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
