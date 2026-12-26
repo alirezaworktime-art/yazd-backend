@@ -295,8 +295,8 @@ function paidForSecondDeliveries(o, r, pays, rfs, agreedInCash) {
   const E = listMoneyEvents(o, r, pays, rfs), P = E.filter(e => e.row && e.a > 0).map(e => ({ at: e.t, a: e.a, p: e.p, row: e.row })), backs = E.filter(e => e.back), back = backs.reduce((t, e) => t + e.back, 0);
   const xPaid = Math.min(x, Math.max(0, got - arc - P.reduce((t, v) => t + (v.row.st === 'ok' && v.at >= t2 ? v.a : 0), 0)));
   /* a correction that moved cost from the prosthesis part to the surgery part: until then that cost was of the prosthesis part */
-  const moved = Math.min(more - more0, Math.max(0, -C.dP)), open = { base: Math.min(now, C.S0), more: more0, ses: 0, next: S - now, pros: C.P - r.sesOwed + moved, other: Math.max(0, r.besideParts - arc) + x - xPaid }, paid = { all: 0, s: 0, cash: 0, of: new Map() }; let again = 0;
-  const pay = (v, m) => { for (const k of !v.p ? ['base', 'more', 'ses', 'next', 'pros', 'other'] : agreedInCash ? ['ses', 'pros', 'base', 'more', 'next', 'other'] : ['base', 'ses', 'next', 'pros', 'more', 'other']) { const c = Math.min(m, open[k]); open[k] -= c; m -= c;
+  const moved = Math.min(more - more0, Math.max(0, -C.dP)), open = { base: Math.min(now, C.S0), more: more0, ses: 0, next: S - now, pros: C.P - r.sesOwed + moved, other: Math.max(0, r.besideParts - arc) + x - xPaid }, paid = { all: 0, s: 0, cash: 0, of: new Map() }; let again = 0, prosByS = 0;
+  const pay = (v, m) => { for (const k of !v.p ? ['base', 'more', 'ses', 'next', 'pros', 'other'] : agreedInCash ? ['ses', 'pros', 'base', 'more', 'next', 'other'] : ['base', 'ses', 'next', 'pros', 'more', 'other']) { const c = Math.min(m, open[k]); open[k] -= c; m -= c; if (k === 'pros' && !v.p) prosByS += c;
     if (k === 'ses' && c > 0) { paid.all += c; if (!v.p) paid.s += c; if (v.row.st === 'ok') paid.cash += c; paid.of.set(v.row, (paid.of.get(v.row) || 0) + c); } } return m; };
   /* transfers, a paper course and services outside the plan are taken off what came first; money given back off the money of each part (moneyLeftByPart) that was there before the second delivery */
   const cut = new Map(), take = (L, m) => { for (const v of L) { const c = Math.min(Math.max(0, m), v.a - (cut.get(v) || 0)); cut.set(v, (cut.get(v) || 0) + c); m -= c; } return m; };
@@ -307,9 +307,11 @@ function paidForSecondDeliveries(o, r, pays, rfs, agreedInCash) {
     /* surgery money that was given back because the surgery cost less, and it costs more again: that cost is owed from the time it rose, like any other cost above what was paid for: a payment before it was not for it */
     again = Math.min(X.less, Math.max(0, open.base - X.s)); open.base -= again; }
   const T = SD.map(x => ({ at: x.at, k: 'ses', a: x.a })).concat(again > 0 ? [{ at: surgeryCostChangedAt(sg), k: 'more', a: again, back: 1 }] : [], more > more0 ? [{ at: t1, k: 'more', a: more - more0 }] : [], P).sort((x, y) => x.at < y.at ? -1 : x.at > y.at ? 1 : (x.row ? 1 : 0) - (y.row ? 1 : 0));
+  /* the file asks the more of the surgery cost only for what the money of the surgery part that was there does not hold (prosthesisPaidAsSurgery): the rest of it is paid, and the prosthesis waits for as much */
+  const heldForMore = () => { const had = P.filter(v => !v.p && v.at < t1).reduce((t, v) => t + v.a - (cut.get(v) || 0), 0), ahead = prosthesisPaidAsSurgery(o, r, pays, null); return Math.max(0, had - (ahead ? ahead.all : 0) - C.S0 - more0); };
   let above = [];
   for (const x of T) {
-    if (!x.row) { let a = x.a; if (x.k === 'more' && !x.back) { const c = Math.min(open.pros, moved); open.pros -= c; a -= moved - c; } open[x.k] += a; above = above.map(y => ({ v: y.v, m: pay(y.v, y.m) })); continue; }
+    if (!x.row) { let a = x.a; if (x.k === 'more' && !x.back) { const c = Math.min(open.pros, moved); open.pros -= c; a -= moved - c; if (!back) { const v = Math.min(a, prosByS, heldForMore()); a -= v; open.pros += v; } } open[x.k] += a; above = above.map(y => ({ v: y.v, m: pay(y.v, y.m) })); continue; }
     above.push({ v: x, m: pay(x, x.a - cut.get(x)) });
   }
   return paid;
