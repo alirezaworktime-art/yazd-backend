@@ -43,7 +43,7 @@ try {
       ok(/سابقه‌ی اصلاح/.test(s.t) && /مبلغ اشتباه تایپ شده بود/.test(s.t) && /۵٬۰۰۰٬۰۰۰/.test(s.t) && /۴٬۵۰۰٬۰۰۰/.test(s.t) && s.mk, W0 + ' (7) the history shows before / after / reason; the row says «اصلاح‌شده»', s);
       // «باطل» with a reason
       const other = P(d).find(x => x.id !== p1.id && x.st === 'ok');
-      await p.evaluate(id => document.querySelector(`#pfSheet [data-pyst="del"][data-pid="${id}"]`).click(), other.id); await askFill(p, 'دو بار ثبت شده');
+      await p.evaluate(id => document.querySelector(`#pfSheet [data-pyst="del"][data-pid="${id}"]`).click(), other.id); await W(300); ok(await p.evaluate(() => document.querySelector('#uxAskSh .uxmsg').textContent.includes('به‌جای باطل کردن «اصلاح» را بزنید')), W0 + ' «باطل» says that a wrong amount is put right with «اصلاح»'); for (const [width, height] of [[390, 844], [1366, 900]]) { await p.setViewportSize({ width, height }); await W(300); await shot(p, 'void-' + width); } await p.setViewportSize(vw); await askFill(p, 'دو بار ثبت شده');
       const o2 = P(d).find(x => x.id === other.id); ok(o2 && o2.st === 'del', W0 + ' (7) «باطل»: the row stays with st del', o2);
       ok(h.sql(`select reason from pay_hist where pid='${other.id}' and act='del'`)[0].reason === 'باطل: دو بار ثبت شده', W0 + ' (7) the reason is in the payment history');
       await W(1200); s = await p.evaluate(() => [...document.querySelectorAll('#pfSheet details.pcxh summary')].map(x => x.textContent)); ok(s.some(x => /باطل‌شده/.test(x)), W0 + ' (7) voided payments are listed', s);
