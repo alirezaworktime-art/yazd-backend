@@ -10,7 +10,7 @@ const getMoveSession = note => (/جلسه‌ی (?:تکراری )?(\d+) جراح�
    - a unit taken again before another row of the item is the same unit, the last one given back first (buildStockMoveOps costs it so). What it came back with and what it cost again cancel;
    - a restored file takes back the units its deletion gave, each with its own row again; when the item moved meanwhile, at the value of the new row.
    A loan is read over all items: a brand merge moves an open loan to the listed item. The supplier's units still owed for move with it by rows of their own; one that stayed on the old item
-   was settled, so it comes back as our own, at the average. */
+   (settled, or the listed item held another lot) comes back as our own, at the average. */
 async function listHeldUnits(db, item, ref) {
   const r = trimToLength(ref, 60), loan = r.startsWith('loan:'), held = [], back = [], RS = /بازگردانی پرونده‌ی حذف‌شده/;
   const { results } = await db.prepare(`SELECT id, item, at, day, note, delta, qty, COALESCE(cu,0) cu, val, cost, COALESCE(ref,'')=? mine, (type='adj' AND note=?) cover FROM inv_moves WHERE ${loan ? 'ref' : 'item'}=? ORDER BY at, rowid`).bind(r, RETURN_COVER_NOTE, loan ? r : item).all();

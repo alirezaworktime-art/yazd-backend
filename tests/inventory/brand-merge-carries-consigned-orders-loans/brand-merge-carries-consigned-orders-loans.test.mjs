@@ -74,7 +74,8 @@ try {
   { const [o, t, merge] = await pair(n2, 2); await i3('cin', { item: o, n: 2, sup: A, price: 700000 }); const l = (await i3('loan', { item: o, n: 2, who: 'همکار' })).id; await i3('cset', { item: o, n: 1, price: 700000 });
     const r = await merge(); ok(r.ok && (await num(t))[3] === 1 && (await num(o))[3] === 0, 'one of two lent units is settled: only the other one moves, the old item never shows a negative debt', [r, await num(t), await num(o)]);
     await i3('loanret', { id: l }); const y = await num(t); ok(y[0] === 5 && y[1] === 1 && y[3] === 0 && (await num(o))[3] === 0, 'back: the unsettled unit is the supplier\'s, the settled one is the clinic\'s own', [y, await num(o)]); }
-  { const [o, t, merge] = await pair(n3, 1); await i3('cin', { item: t, n: 1, sup: B, price: 500000 }); await i3('cin', { item: o, n: 1, sup: A, price: 700000 }); await i3('loan', { item: o, n: 2, who: 'همکار' });
-    const b0 = [q(o), q(t)], r = await merge(); ok(r.ok === false && /امانی/.test(r.error || '') && J([q(o), q(t)]) === J(b0), 'the listed item holds units of another supplier: refused, nothing written', r); }
+  { const [o, t, merge] = await pair(n3, 1); await i3('cin', { item: t, n: 1, sup: B, price: 500000 }); await i3('cin', { item: o, n: 1, sup: A, price: 700000 }); const l = (await i3('loan', { item: o, n: 2, who: 'همکار' })).id, debts = async () => { const f = r => [r.sup, r.owed, r.price, r.val]; return J([f(await row(o)), f(await row(t))]); };
+    const b0 = await debts(), r = await merge(); ok(r.ok && r.merged && await debts() === b0 && J(await num(t)) === J([2, 1, 1000000, 0]), 'the listed item holds a lot of another supplier and price: merged, the debt and the price of both stay', [r, b0, await debts()]);
+    await i3('loanret', { id: l }); ok(J(await num(t)) === J([4, 1, 3000000, 0]) && await debts() === b0, 'the loan comes back onto the listed item, the consigned unit there keeps its supplier and price', [await num(t), await debts()]); }
 } catch (e) { bad++; console.log('FAIL ' + (e.stack || e)) } finally { h.stop() }
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
