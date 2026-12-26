@@ -101,15 +101,19 @@ function surgerySurplus(o, r, pays, rfs) {
 /* the requests that can change the surgery cost of a file, or what of its surplus is given back or moved: the surplus is read before and kept after them (handleRequest), so it never depends on the
    time of a payment or of a second save */
 const SURPLUS_ACTIONS = new Set(['surgSave', 'surgEdit', 'surgFix', 'surgCounts', 'surgDrop', 'surgStop', 'fx5SurgCancel', 'rcmRedo', 'uncFix', 'hlReturn', 'm52SurgDisc', 'settleDone', 'confirm', 'm54Close', 'fx4Refund', 'fx4RefundCancel', 'refundPay', 'creditMove']);
+/* a payment voided, bounced or corrected in a file whose surplus is not kept yet (a surgery recorded by an earlier version): kept before its time is lost */
+const PAYMENT_CORRECTIONS = new Set(['paySet', 'payEdit']);
 /* the file of such a request ('' = none) */
 async function findSurplusFile(db, req) {
   const t = v => typeof v === 'string' && v.length <= 80 ? v : '';
   if (req.action === 'creditMove') return t(req.from) || String(((t(req.grp) && await db.prepare("SELECT plan FROM pays WHERE grp=? AND kind='tr' AND amount<0").bind(req.grp).first()) || {}).plan || '');
+  if (PAYMENT_CORRECTIONS.has(req.action)) return String(((t(req.pid) && await db.prepare('SELECT plan FROM pays WHERE id=?').bind(req.pid).first()) || {}).plan || '');
   if (['fx4RefundCancel', 'refundPay'].includes(req.action)) return String(((t(req.rid) && await db.prepare('SELECT plan FROM refunds WHERE id=?').bind(req.rid).first()) || {}).plan || '');
   return t(req.id) || t(req.record && req.record.id);
 }
 async function readSurgerySurplus(db, req) {
-  try { if (!db || !SURPLUS_ACTIONS.has(req.action)) return null; const id = await findSurplusFile(db, req), o = id ? await getRow(db, id) : null; if (!o) return null;
+  try { const corrects = PAYMENT_CORRECTIONS.has(req.action); if (!db || !corrects && !SURPLUS_ACTIONS.has(req.action)) return null; const id = await findSurplusFile(db, req), o = id ? await getRow(db, id) : null; if (!o) return null;
+    if (corrects && (!o.surg || readPlanJson(o.surg).surplus)) return null;
     return { id, state: o.surg ? (await loadPatientBalance(db, o)).surplus || null : null }; } catch (e) { console.error('surgery surplus before', e && e.message); return null; }
 }
 async function storeSurgerySurplus(db, was, out) {
