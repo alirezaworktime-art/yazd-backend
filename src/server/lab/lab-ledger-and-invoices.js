@@ -12,13 +12,14 @@ async function fillMissingLabOrderAccounts(db) {
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
 }
 /* createAutomaticLabLedgerRows: the automatic invoice of a ready order (when it is switched on in the settings). No automatic invoice of 0 when the price list has no price
-   for the work type: the supervisor issues it by hand. The order's readyAt is stamped before the invoice; an error there is swallowed. */
+   for the work type (an order in parts: for the work of none of its parts): the supervisor issues it by hand. The order's readyAt is stamped before the invoice; an error there is swallowed. */
 async function createAutomaticLabLedgerRows(db, lid) {
   try {
     await initLabOfficeTables(db); const S = await getLabSettings(db); if (!Number(S.auto_invoice)) return;
     const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l) return;
     const d = parseJsonOr(l.data, {}) || {}, A = await listLabAccounts(db), acct = await findLabOrderAccount(db, l, d, S, A);
-    if (acct && !(await db.prepare(`SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' LIMIT 1`).bind(l.id).first())) { const pr = await priceLabOrder(db, l, d, acct, A); if (!pr.lines.length) return; }
+    if (acct && !(await db.prepare(`SELECT 1 x FROM lab_inv WHERE lab=? AND st<>'void' LIMIT 1`).bind(l.id).first())) { let priced = false; for (const p of Array.isArray(d.parts) && d.parts.length ? d.parts : [d]) if ((await priceLabOrder(db, l, Object.assign({}, d, { wtid: p.wtid || d.wtid }), acct, A)).lines.length) { priced = true; break; }
+      if (!priced) return; }
   } catch (e) { console.error('fix7c inv', e && e.message); }
   try { const l = await db.prepare('SELECT id, data FROM labs WHERE id=?').bind(String(lid || '')).first(); if (l) { const d = parseJsonOr(l.data, {}) || {}; d.readyAt = nowIso(); await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), l.id).run(); } } catch (e) { }
   await initLabOfficeTables(db); const S = await getLabSettings(db); if (!Number(S.auto_invoice)) return;
