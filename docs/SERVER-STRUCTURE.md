@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 140.8 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.3 KB |
-| `finance/` | 72 | 835.7 KB |
+| `finance/` | 72 | 836.6 KB |
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 281.4 KB |
@@ -96,7 +96,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 20 | `payment-entry.js` | 14.5 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 55 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
 | 56 | `suggested-invoice-lines.js` | 24.8 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
-| 90 | `patient-refunds.js` | 15.5 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
+| 90 | `patient-refunds.js` | 16.4 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 101 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
 | 102 | `cash-box.js` | 22.9 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
 | 103 | `accountant-summary-report.js` | 2.8 KB | the summary of receipts, expenses and cash days for the accountant and the manager |

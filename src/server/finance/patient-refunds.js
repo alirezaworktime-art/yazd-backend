@@ -61,7 +61,8 @@ function sumUncoveredResplitParts(P) {
    A file whose cheque bounced after a transfer is short of that money without these payments, so a wrong entry made on it since then goes as any other, but
    the file never falls lower than it was then without a new question:
    - told: the bounce was answered, and the cheque's history keeps the shortage (known) and the newest row of that moment (last). It counts for payments
-     entered after that row, up to the shortage that is still there without the later rows, and no longer once that cheque was cashed again;
+     entered after that row, up to the lowest shortage of the earlier rows since then (so not after another cheque ended it, also when that one bounces
+     later), and no longer once that cheque was cashed again;
    - a file that is below zero now, with no such question since the payment was entered (a state left by an earlier version): down to what it was short of
      before the payment.
    The order is that of the rows, not of their days: a day can be corrected */
@@ -70,9 +71,13 @@ async function sumMovedMoneyBehind(db, plan, cut, x) {
   const P = (await db.prepare("SELECT rowid AS n, id, kind, amount, grp, fol FROM pays WHERE plan=? AND st='ok'").bind(plan).all()).results || [], sum = L => L.reduce((s, p) => s + (Number(p.amount) || 0), 0), gone = (x && x.gone) || [];
   const short = cut - sum(P) - sumUncoveredResplitParts(P.filter(p => !gone.includes(p.id))); if (!(cut > 0 && short > 0)) return { moved: 0, short: 0 };
   const rows = P.filter(p => ((x && x.pays) || []).includes(p.id)).map(p => p.n), first = rows.length ? Math.min(...rows) : 0, missing = L => Math.max(0, -sum(L) - sumUncoveredResplitParts(L));
-  const T = (await db.prepare(`SELECT p.rowid AS n, json_extract(h.nw,'$.known') AS known FROM pay_hist h JOIN pays p ON p.id=json_extract(h.nw,'$.last') WHERE h.plan=? AND h.nw LIKE '%"known":%'
+  const T = (await db.prepare(`SELECT p.rowid AS n, h.at, h.rowid AS r, json_extract(h.nw,'$.known') AS known FROM pay_hist h JOIN pays p ON p.id=json_extract(h.nw,'$.last') WHERE h.plan=? AND h.nw LIKE '%"known":%'
     AND NOT EXISTS (SELECT 1 FROM pay_hist c WHERE c.pid=h.pid AND json_extract(c.nw,'$.st')='ok' AND (c.at>h.at OR (c.at=h.at AND c.rowid>h.rowid)))`).bind(plan).all()).results || [];
-  let answered = 0; if (x && x.told) for (const m of T) if (first > m.n) answered = Math.max(answered, Math.min(Number(m.known) || 0, missing(P.filter(p => p.n <= m.n))));
+  /* the rows up to that moment as they were after each change since then (pay_hist, from now back): the most they came to */
+  const H = x && x.told && T.length ? ((await db.prepare('SELECT p.rowid AS n, h.at, h.rowid AS r, h.old, h.nw FROM pay_hist h JOIN pays p ON p.id=h.pid WHERE h.plan=? ORDER BY h.at DESC, h.rowid DESC').bind(plan).all()).results || []) : [];
+  const received = v => { const p = parseJsonOr(v, null); return p && p.st === 'ok' ? Number(p.amount) || 0 : 0; };
+  const lowestShortage = m => { const L = P.filter(p => p.n <= m.n); let s = sum(L), most = s; for (const c of H) if (c.n <= m.n && (c.at > m.at || (c.at === m.at && c.r > m.r))) { most = Math.max(most, s); s -= received(c.nw) - received(c.old); } return Math.max(0, -most - sumUncoveredResplitParts(L)); };
+  let answered = 0; if (x && x.told) for (const m of T) if (first > m.n) answered = Math.max(answered, Math.min(Number(m.known) || 0, lowestShortage(m)));
   if (missing(P) > 0 && !T.some(m => m.n >= first)) answered = Math.max(answered, missing(P.filter(p => p.n < first)));
   return { moved: Math.max(0, Math.min(cut, short - answered, -sum(P.filter(p => p.kind === 'tr' && Number(p.amount) < 0 && !/^js-/.test(String(p.grp || '')))))), short };
 }

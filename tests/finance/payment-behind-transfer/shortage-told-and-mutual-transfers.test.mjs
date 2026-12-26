@@ -1,5 +1,6 @@
 // shortage-told-and-mutual-transfers.test.mjs (server + the page's undo in node): what the user was told when a cheque behind a credit transfer bounced.
 // 1 the cheque is cashed again: the shortage is over, later payments carry the transfer (void, correction, bounce)
+// 1b the shortage ends (or becomes less) by another cheque that was there before, and that one bounces later: the same
 // 2 the answer covers the amount it named, not every earlier transfer; also when a second cheque bounces, and after a part of the transfers is undone
 // 3 a file made whole again after a bounce: the wrong payment is voided, but neither lowered nor taken away with its invoice before the transfer is undone
 // 4 two files (and three in a ring) that gave credit to each other: their transfers go back together, after a question; a chain is still undone from its end
@@ -30,6 +31,13 @@ try {
     const p = how === 'bounce' ? await cashed(a, T + 9 * M) : how === 'invoice' ? await invoice(a, T + 9 * M) : await pay(a, T + 9 * M), x = await del(q);
     r = how === 'void' ? await del(p) : how === 'edit' ? await edit(p, 5 * M) : how === 'invoice' ? await voidInvoice(p) : await state(p, 'bounce');
     ok(a1 && low === '-9 / 9' && x.ok && (how === 'bounce' ? asked(r, 9 * M) : refused(r)) && await paid(a, b) === t + ' / 9', how + ': the cheque was cashed again, so the later payment carries the 9,000,000 again', { a1, low, x, r, now: await paid(a, b) }); }
+  // ---- 1b: another cheque from before the bounce ends the shortage, a later payment hides its bounce
+  for (const [how, c0, left] of [['void', T + 9 * M, 9], ['bounce', T + 9 * M, 9], ['part', 5 * M, 5]]) { const a = await file('دهنده چک دیگر ' + how), b = await file('گیرنده چک دیگر ' + how), q = await cashed(a, T + 9 * M); await move(a, b, 9 * M, 'toldother' + how);
+    const c = await pay(a, c0, { kind: 'chq', due: h.today(), no: '1000000000000' + (how.length + 100), bank: 'ملی', ctype: 'sayad', payee: 'نگارین' });
+    let r = await state(q, 'bounce'); const a1 = asked(r, 9 * M); await state(q, 'bounce', { rfAck: 1 }); await state(c, 'ok'); const mid = await paid(a, b);
+    const p = how === 'bounce' ? await cashed(a, T + 9 * M) : await pay(a, T + 9 * M), x = await state(c, 'bounce'), at = await paid(a, b); r = how === 'bounce' ? await state(p, 'bounce') : await del(p);
+    const word = left === 9 ? '۹٬۰۰۰٬۰۰۰' : '۵٬۰۰۰٬۰۰۰';
+    ok(a1 && mid === (c0 / M - 9) + ' / 9' && x.ok && at === t + ' / 9' && (how === 'bounce' ? asked(r, left * M) : refused(r) && r.error.includes(word)) && await paid(a, b) === at, how + ': what another cheque had made good (' + left + ',000,000) is not answered any more: the later payment carries it', { a1, mid, x, at, r, now: await paid(a, b) }); }
   // ---- 2a: told of 1,000,000 only
   { const a = await file('دهنده کم'), b = await file('گیرنده کم'), c = await pay(a, 8 * M), q = await cashed(a, T + M); await move(a, b, 9 * M, 'toldamount01');
     let r = await state(q, 'bounce'); const a1 = asked(r, 1 * M); await state(q, 'bounce', { rfAck: 1 }); const p = await pay(a, T + M); r = await del(c); const at = await paid(a, b);
