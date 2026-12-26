@@ -2,10 +2,12 @@
 # Same runner as on the laptop (scripts/reg-all.mjs). No secrets: the bundle is built with placeholders and the tests use synthetic records.
 # The result file tests/out/reg-linux.out of each part is uploaded as the artifact "reg-linux-<part>".
 name: Full regression
+# On this branch the workflow compares the released version (this branch) with another branch: every request of every test, answered by both.
 on:
   workflow_dispatch:
     inputs:
       frontend_ref: { description: 'branch of yazd-frontend (empty: the same name as this branch)', required: false, default: '' }
+      new_ref: { description: 'branch of both repositories to compare with', required: false, default: 'nine-all' }
 permissions:
   contents: read
 jobs:
@@ -22,6 +24,10 @@ jobs:
         with: { repository: alirezaworktime-art/yazd-frontend, path: yazd-frontend, ref: '${{ inputs.frontend_ref || github.ref_name }}' }
       - uses: actions/checkout@v4
         with: { repository: alirezaworktime-art/yazd-tablet, path: yazd-tablet }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.new_ref }}', path: new/yazd-backend }
+      - uses: actions/checkout@v4
+        with: { repository: alirezaworktime-art/yazd-frontend, path: new/yazd-frontend, ref: '${{ inputs.new_ref }}' }
       - uses: actions/setup-node@v4
         with: { node-version: '24' }
       - name: Build and run all tests
@@ -30,10 +36,11 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
-          node scripts/reg-all.mjs dist/worker.mjs linux
+          (cd ../new/yazd-backend && node scripts/build-bundle.mjs ../yazd-frontend ../../yazd-tablet dist/worker.mjs)
+          node scripts/replay.mjs dist/worker.mjs ../new/yazd-backend/dist/worker.mjs tests/out/replay 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reg-linux-${{ matrix.part }}
-          path: yazd-backend/tests/out/reg-linux.out
+          name: replay-${{ matrix.part }}
+          path: yazd-backend/tests/out/replay*
           retention-days: 30
