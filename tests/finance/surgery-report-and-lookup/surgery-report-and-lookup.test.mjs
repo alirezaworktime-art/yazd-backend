@@ -9,7 +9,7 @@ const tot = id => Number(h.sql(`select total from plans where id='${id}'`)[0].to
 const confirmed = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id };
 const operated = async (name, f) => { const id = await confirmed(name), tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id });
-  const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; q.planned = q.actual = tot(id); f(q.session);
+  const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; q.cnt = 2; q.planned = q.actual = tot(id); f(q.session);
   await h.must('surgery', 'surgSave', q); return id };
 try {
   // ---------- «آرشیو ایمپلنت»

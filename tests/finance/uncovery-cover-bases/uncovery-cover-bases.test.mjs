@@ -17,7 +17,7 @@ const body = (id, name, ucv, redo) => { const q = JSON.parse(JSON.stringify(REC.
   q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true; q.session.st = {}; q.session.s.ext.sel = [];
   q.session.s.imp = Object.assign({}, q.session.s.imp, { sel: TEETH.slice(), jc: {} }); q.session.s.ovd = Object.assign({}, q.session.s.ovd, { sel: [] }); q.session.imp = {};
   TEETH.forEach(k => { q.session.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: redo === k ? 'redo' : 'new' }; });
-  if (redo) q.session.rh = 1; if (ucv) q.session.ucv = 1; else delete q.session.ucv; delete q.session.hlk; delete q.session.hl; q.session.unc = 3; q.planned = T(id); q.actual = T(id); return q };
+  if (redo) { q.session.rh = 1; q.cnt = 2; } if (ucv) q.session.ucv = 1; else delete q.session.ucv; delete q.session.hlk; delete q.session.hl; q.session.unc = 3; q.planned = T(id); q.actual = T(id); return q };
 const SV = n => h.sql(`select * from fin_svc where name='${n}'`)[0];
 const lines = id => { const pn = Object.fromEntries(h.sql('select id, name from fin_payee').map(r => [r.id, r.name])), L = [];
   for (const v of h.sql(`select lines from fin_inv where plan='${id}' and st='ok'`)) for (const l of JSON.parse(v.lines || '[]')) L.push({ n: l.name, q: Number(l.qty), price: Number(l.price), amt: Number(l.amt), fee: Number(l.fee) || 0, p: pn[l.payee] || '' }); return L };

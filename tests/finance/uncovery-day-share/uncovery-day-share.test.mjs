@@ -30,7 +30,7 @@ try {
   /* td4 (owner): E's surgery was recorded before the release: its session without the server's mark (ses.ci) — a base placed then had its share paid with the surgery */
   { const sg = JSON.parse(h.sql(`select surg from plans where id='${E}'`)[0].surg); sg.sessions.forEach(s => { s.at = new Date(Date.parse(s.at) - 3 * 864e5).toISOString(); delete s.ci; /* recorded before the release: without the server's mark */ }); h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${E}'`); }
   /* F: a re-implant session (rh) with the re-implanted base UR6 and LR6, both covered */
-  const nF = 'بیمار آنکاوری کاشت مجدد', F = await mk(nF); const qF = body(F, nF); qF.session.rh = 1; qF.session.imp.UR6 = Object.assign({}, qF.session.imp.UR6, { rs: 'redo', ri: 1, rp: 0 });
+  const nF = 'بیمار آنکاوری کاشت مجدد', F = await mk(nF); const qF = body(F, nF); qF.session.rh = 1; qF.cnt = 2; qF.session.imp.UR6 = Object.assign({}, qF.session.imp.UR6, { rs: 'redo', ri: 1, rp: 0 });
   r = await h.call('surgery', 'surgSave', qF); ok(r.ok, 'F: re-implant surgery saved', r);
   const RH = SV('بستن هیلینگ · کاشت مجدد'), rf = RH && h.sql(`select amount from fin_fee where svc='${RH.id}' and payee='${sad}'`)[0]; ok(rf && Number(rf.amount) === 125000, 'F: the half uncovery service gives صادقی half his share', rf);
   await h.travel(1); const d1 = h.today(); ok(d1 !== dE, 'a day later');

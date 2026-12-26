@@ -5,7 +5,7 @@ let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t +
 const h = await start(), OLD = REC.queueAdd[0].req.id, T = id => Number(h.sql(`select total from plans where id='${id}'`)[0].total), M = {};
 const run = q => { try { h.sql(q) } catch (e) { if (!/no.*(row|result|column)|not return/i.test(String(e))) throw e } };
 const good = (r, t) => { if (!r || !r.ok) ok(false, t, r); return r };
-const body = (k, teeth, fin, more = {}) => { const { id, nm } = M[k], q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action; const im = Object.values(q.session.imp)[0];
+const body = (k, teeth, fin, more = {}) => { const { id, nm } = M[k], q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action; q.cnt = 2; const im = Object.values(q.session.imp)[0];
   q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = !!fin; q.session.s.ext.sel = []; q.session.st = {}; q.session.unc = 0; q.session.s.imp.sel = teeth;
   q.session.imp = Object.fromEntries(teeth.map(t => [t, Object.assign({}, im, { ht: 'heal' }, more)])); q.planned = T(id); q.actual = T(id); return q };
 const first = async (k, teeth = ['LR6', 'UR6', 'UL4'], fin = true) => { const nm = 'شکست ' + k, id = await h.add(nm); M[k] = { nm, id }; await h.plan(id, nm); await h.confirm(id, nm, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id);

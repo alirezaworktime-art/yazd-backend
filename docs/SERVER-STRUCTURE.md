@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 120.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 117.7 KB |
-| `finance/` | 73 | 776.3 KB |
+| `finance/` | 73 | 776.8 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 23 | 182.5 KB |
 | `prosthesis/` | 14 | 129.4 KB |
 | `reports/` | 15 | 140.3 KB |
-| `surgery/` | 18 | 196.9 KB |
+| `surgery/` | 18 | 197.5 KB |
 
 ## appointments
 
@@ -128,7 +128,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 129 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 130 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 131 | `invoice-list-and-void.js` | 10.4 KB | the list of invoices, and voiding an invoice with or without its payments |
-| 132 | `reimplant-half-tariff.js` | 10.5 KB | after a failed implant every surgery of that tooth is at half tariff |
+| 132 | `reimplant-half-tariff.js` | 11.0 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 133 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 134 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 135 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
@@ -298,7 +298,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 51 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 52 | `save-surgery-session.js` | 11.7 KB | saving a surgery session |
 | 79 | `surgery-stop.js` | 7.2 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
-| 122 | `healing-deposit.js` | 37.5 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
+| 122 | `healing-deposit.js` | 38.0 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
 | 142 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 156 | `surgery-day-cancel.js` | 4.8 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |
 | 166 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
@@ -307,6 +307,6 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 198 | `same-day-session-correction.js` | 25.7 KB | the surgery login corrects the last session on the day it was recorded |
 | 199 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
 | 200 | `manager-session-correction.js` | 12.5 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
-| 201 | `session-counts.js` | 8.2 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
+| 201 | `session-counts.js` | 8.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 228 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
 
