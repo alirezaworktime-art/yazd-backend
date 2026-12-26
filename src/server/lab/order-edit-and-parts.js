@@ -85,6 +85,8 @@ async function startMultiPartLabOrder(db, req) {
   if (parts.length < 2) return { ok: false, error: 'برای سفارش چندبخشی دست‌کم دو بخش لازم است.' };
   /* a tooth in no part would be made and billed by nobody */
   const alone = (d.teeth || []).filter(k => isUniversalToothKey(k) && !parts.some(q => q.teeth.includes(k))); if (alone.length) return { ok: false, error: 'دندان ' + nameLabTeeth(alone) + ' در هیچ بخشی نیست. آن را در یکی از بخش‌ها انتخاب کنید؛ اگر ساخته نمی‌شود، اول از «ویرایش سفارش» برش دارید.' };
+  /* the sheet was open while the order was edited: a tooth that is no longer in the order would be billed */
+  const gone = (d.teeth || []).length ? parts.flatMap(q => q.teeth).filter(k => !d.teeth.some(z => z === k || z === toFdiToothNumber(k))) : []; if (gone.length) return { ok: false, error: 'دندان ' + nameLabTeeth([...new Set(gone)]) + ' دیگر در این سفارش نیست؛ سفارش را دوباره باز کنید و از نو شروع کنید.' };
   if (Array.isArray(d.parts)) d.partsOld = (d.partsOld || []).concat(d.parts).slice(-16); d.parts = parts; d.wt = parts.map(p => p.wt).join(' + '); d.wtid = parts[0].wtid; d.proc = parts[0].proc; d.procName = parts.map(p => p.procName).join(' + ');
   d.renew = (Number(d.renew) || 0) + (steps0.length ? 1 : 0);
   if (req.box !== undefined) d.box = trimToLength(req.box, 20); if (req.prio !== undefined) d.prio = req.prio === 'urgent' ? 'urgent' : '';
