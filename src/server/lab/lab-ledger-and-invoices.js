@@ -73,9 +73,9 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
         const v = x ? x.u : 'tooth', q0 = n(po.teeth, v), q1 = n(p.teeth, v), odd = typed === null && !rest.length && u !== 'item' && Number(a.q) !== n(p.teeth) && (moved || acct0 !== acct || (!had && has));
         const say = Number(ex.total) > 0 && emptied ? emptied : Number(ex.total) > 0 && q0 !== q1 ? 'تعداد این کار از ' + num(q0) + ' به ' + num(q1) + ' واحد رسید' : odd ? 'ردیف ' + num(a.q) + ' واحد دارد و کار الان ' + num(n(p.teeth)) + ' واحد است' : '';
         if (say) warn.push(part + sayLabRowAmount(say, ex.total, ex.total)); continue; }
-      const list = x ? Object.assign({}, x) : null, otherUnit = keep && priced && a.t !== undefined && !!a.u && x.u !== a.u;
+      const list = x ? Object.assign({}, x) : null, sameUnit = !!x && (x.u === a.u || (a.u === 'item' && Number(a.q) > 1 && x.u === 'tooth')) /* a number of units typed without a list: they are teeth */, otherUnit = keep && priced && !!a.u && !sameUnit;
       if (x && rest.length && po && x.u === u && !gone.length) { x.q = Math.max(0, (Number(a.q) || 0) + n(p.teeth) - n(po.teeth)); x.amt = Math.round(x.p * x.q + x.b); } /* the units may be split over several lines: the own line takes only the difference */
-      if (priced && typed === null) why = otherUnit ? 'قیمت این کار با واحد دیگری است (' + nameLabUnit(a.u) + ' ← ' + nameLabUnit(x.u) + ')' : x.u === a.u && !gone.length && po && x.q !== Number(a.q) && (Number(a.q) !== n(po.teeth) || !had) ? /* its units were not the teeth it stood for */ 'تعداد ردیف از ' + num(a.q) + ' به ' + num(x.q) + ' رسید' : emptied;
+      if (priced && typed === null) why = otherUnit ? 'قیمت این کار با واحد دیگری است (' + nameLabUnit(a.u) + ' ← ' + nameLabUnit(x.u) + ')' : sameUnit && !gone.length && po && x.q !== Number(a.q) && (Number(a.q) !== n(po.teeth, x.u) || !had) ? /* its units were not the teeth it stood for */ 'تعداد ردیف از ' + num(a.q) + ' به ' + num(x.q) + ' رسید' : emptied;
       if (keep && a.t !== undefined && x) { x.p = Number(a.p) || 0; if (sameWt) x.b = Math.round((Number(a.amt) || 0) - pq); x.amt = Math.round(x.p * x.q + Number(x.b || 0));
         if (otherUnit && x.q !== Number(a.q)) Object.assign(x, list); /* a price by tooth times jaws (or the other way round) is no price: the list's own */ }
       else if (keep && !x) pr.lines = ln.slice(0, 1);

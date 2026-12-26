@@ -3,8 +3,8 @@
 // an order without an account. A unit price by tooth is not multiplied by jaws, nor the other way round: the row takes the price of the list. Invented names only.
 import { ok, finish, as, L5, M5, account, order, send, rows, workType, orderInParts, inFigures } from '../../harness/lab-ledger-setup.mjs';
 try {
-  const crown = await workType('کار دندانی'), denture = await workType('کار فکی'), other = await workType('کار بی‌قیمت'), T10 = ['UR5', 'UR4', 'UR3', 'UR2', 'UR1', 'UL1', 'UL2', 'UL3', 'UL4', 'UL5'], T3 = T10.slice(0, 3), T4 = T10.slice(0, 4), T5 = T10.slice(0, 5);
-  const A = await account('مرکز الف', [{ w: crown, p: 1000000 }, { w: denture, p: 4000000, u: 'jaw' }]), B = await account('مرکز ب', [{ w: crown, p: 2000000 }]), C = await account('مرکز ج');
+  const crown = await workType('کار دندانی'), denture = await workType('کار فکی'), other = await workType('کار بی‌قیمت'), veneer = await workType('کار دندانی دوم'), T10 = ['UR5', 'UR4', 'UR3', 'UR2', 'UR1', 'UL1', 'UL2', 'UL3', 'UL4', 'UL5'], T3 = T10.slice(0, 3), T4 = T10.slice(0, 4), T5 = T10.slice(0, 5);
+  const A = await account('مرکز الف', [{ w: crown, p: 1000000 }, { w: denture, p: 4000000, u: 'jaw' }]), B = await account('مرکز ب', [{ w: crown, p: 2000000 }, { w: veneer, p: 2500000 }]), C = await account('مرکز ج');
   const edit = (who, lid, x) => as(who, 'lab5', { op: 'edit', lid, x }), sum = l => rows(l).reduce((s, x) => s + x.total, 0), made = async (teeth, wt = crown, acct = A) => { const l = await order(acct, 'جای دیگر', teeth, wt); await M5('inv', { lid: l }); return l; };
   const type = (l, x) => M5('mset', Object.assign({ id: rows(l)[0].id }, x)), told = (r, ...a) => !r.priced && a.every(v => inFigures(r.warn).includes(String(v))), silent = r => r.ok && !r.warn && r.priced === 1, see = (l, r) => [r.warn, r.priced, rows(l).map(x => [x.total, x.L])];
 
@@ -35,6 +35,12 @@ try {
   r = await edit('recep', l, { teeth: T10.slice(0, 9) }); ok(sum(l) === 9000000 && silent(r), 'and then it follows the teeth', see(l, r));
   l = await made(T3); r = await edit('recep', l, { wtid: denture }); ok(sum(l) === 4000000 && told(r, 'از 3000000 به 4000000 رسید'), '3 crowns become a denture: 4,000,000, not 1 x 1,000,000', see(l, r));
   l = await made(['UR5']); r = await edit('recep', l, { wtid: denture }); ok(sum(l) === 1000000 && told(r, '(1000000) عوض نشد'), 'one crown becomes a denture: the same number of units, the amount stays as before and it is said', see(l, r));
+
+  // units typed on an account without a list are teeth: an agreed 3 x 1,000,000 keeps its unit price when the work becomes another one by tooth
+  l = await made(T3, crown, C); await type(l, { q: 3, p: 1000000 }); r = await edit('recep', l, { acct: B }); ok(sum(l) === 3000000 && silent(r), '3 x 1,000,000 agreed without a list, moved by reception to an account of 2,000,000 a tooth: 3,000,000 stays', see(l, r));
+  r = await edit('recep', l, { wtid: veneer }); ok(sum(l) === 3000000 && r.ok && !r.warn, 'then another work by tooth: 3 x 1,000,000, the agreed unit price', see(l, r)); r = await edit('recep', l, { teeth: T4 }); ok(sum(l) === 4000000 && silent(r), 'then a 4th tooth: 4,000,000', see(l, r));
+  l = await made(T3, crown, C); await type(l, { q: 1, p: 3000000 }); await edit('recep', l, { acct: B }); r = await edit('recep', l, { teeth: T4 }); ok(sum(l) === 3000000 && told(r, 'از 3 به 4 واحد رسید', '(3000000) عوض نشد'), 'one amount for the whole work, a 4th tooth: it stays, and it is said', see(l, r));
+  r = await edit('recep', l, { wtid: veneer }); ok(sum(l) === 10000000 && told(r, 'از 3000000 به 10000000 رسید'), 'then another work by tooth: 4 x 2,500,000 of the list, not 4 x 3,000,000', see(l, r));
 
   // a part that has no teeth any more still counts one unit
   l = await orderInParts(A, 'جای دیگر', crown, [['UR5', 'UR4'], ['LL3']]); await send(l); r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); ok(sum(l) === 3000000 && told(r, 'دیگر دندانی ندارد', '(1000000) عوض نشد'), 'the only tooth of a part is taken off: said', see(l, r));
