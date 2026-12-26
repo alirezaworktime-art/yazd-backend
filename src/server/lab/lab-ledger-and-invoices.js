@@ -36,28 +36,34 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   const isP = Array.isArray(d.parts) && d.parts.length > 0, parts = isP ? d.parts : [{ p: '', teeth: d.teeth || [], wtid: d.wtid, label: '' }];
   const rows = (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')=''`).bind(l.id).all()).results, ops = [], now = nowIso(); let first = null; const warn = [];
   const other = rows.filter(r => isP ? !r.part : !!r.part), allP = (d.partsOld || []).concat(d.parts || []), billed = new Set();
-  for (const r of other) { if (!r.fac) { const ln = parseJsonOr(r.lines, []) || [], amts = ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + (Number(r.mat) || 0);
+  for (const r of other) if (r.fac) (r.part ? ((allP.filter(p => p.p === r.part).pop() || {}).teeth || []) : (d.teeth || [])).forEach(k => billed.add(k));
+  const rowOf = p => rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')), teethOf = p => (p.teeth || []).filter(k => !billed.has(k)), priceOf = p => priceLabOrder(db, l, Object.assign({}, d, { teeth: teethOf(p), wtid: p.wtid || d.wtid }), acct, A), isPriced = pr => pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0);
+  const keepAmount = (R, p) => { for (const r of R) { const t = String(r.note || ''), has = t.includes(KEPT_LAB_AMOUNT_NOTE); if (r.acct !== acct || !has) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, has ? t : (t ? t + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, r.id)); } first = first || R[0].id;
+    warn.push('«' + ((A.find(x => x.id === acct) || {}).name || '') + '» برای ' + (p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(R.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); };
+  /* the order was started again in another shape (parts, or whole). Its open rows of the earlier shape give way to rows of the new one. They stay
+     - when nothing is priced now (force false) and there is a row of the new shape already: that row was made while they were in an invoice, for the other teeth only
+     - when the account has no price for a new row: that would be a row of 0, so they keep their amount (the same owner's decision as below) until there is a price */
+  const earlier = other.filter(r => !r.fac && (force || !parts.some(rowOf))), unpriced = []; if (earlier.some(r => Number(r.total) > 0)) for (const p of parts) if (!rowOf(p) && (!billed.size || teethOf(p).length) && !isPriced(await priceOf(p))) unpriced.push(p);
+  const gone = unpriced.length ? [] : earlier; if (unpriced.length) keepAmount(earlier, unpriced[0]);
+  for (const r of gone) { const ln = parseJsonOr(r.lines, []) || [], amts = ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + (Number(r.mat) || 0);
       if (ln.length > 1 || Number(r.disc) || Number(r.mat) || (Number(r.sum) || 0) !== amts) warn.push('ردیف قبلی این سفارش (' + formatPersianNumber(r.total) + ') باطل شد چون تقسیم بخش‌های آن عوض شده؛ ردیف اضافه، تخفیف یا مبلغ دستی آن را در ردیف تازه بنویسید.');
-      ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); continue; }
-    (r.part ? ((allP.filter(p => p.p === r.part).pop() || {}).teeth || []) : (d.teeth || [])).forEach(k => billed.add(k)); }
+      ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, r.id)); }
   for (const p of parts) {
-    const ex = rows.find(r => !other.includes(r) && (r.part || '') === (p.p || '')); if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
-    const tt = (p.teeth || []).filter(k => !billed.has(k)); if (!ex && billed.size && !tt.length) continue;
-    const pr = await priceLabOrder(db, l, Object.assign({}, d, { teeth: tt, wtid: p.wtid || d.wtid }), acct, A); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
+    const ex = rowOf(p); if (ex && (!force || ex.fac)) { first = first || ex.id; continue; }
+    if (!ex && (unpriced.length || (billed.size && !teethOf(p).length))) continue;
+    const pr = await priceOf(p); if (p.label) pr.lines.forEach(x => { x.t += ' — ' + p.label; });
     /* owner, 2026-12-24: moved to an account that has no price for this work — the row keeps its amount (lines, discount, tax), with a warning; also at every later change of the
-       order while the account has no price for it. The note goes when there is a price */
-    const priced = pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0), old0 = String((ex && ex.note) || ''), kept = old0.includes(KEPT_LAB_AMOUNT_NOTE), note = priced ? old0.split(' — ').filter(t => t !== KEPT_LAB_AMOUNT_NOTE).join(' — ') : old0;
-    if (ex && !priced && (kept || (force !== true && ex.acct !== acct))) {
-      ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, kept ? old0 : (old0 ? old0 + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, now, ex.id)); first = first || ex.id;
-      warn.push('«' + ((A.find(x => x.id === acct) || {}).name || '') + '» برای ' + (p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار') + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); continue; }
+       order while the account has no price for it, and when the row is priced again from the list. The note goes when there is a price */
+    const priced = isPriced(pr), old0 = String((ex && ex.note) || ''), kept = old0.includes(KEPT_LAB_AMOUNT_NOTE), note = priced ? old0.split(' — ').filter(t => t !== KEPT_LAB_AMOUNT_NOTE).join(' — ') : old0;
+    if (ex && !priced && (kept || ex.acct !== acct)) { keepAmount([ex], p); continue; }
     const mat = ex ? Number(ex.mat) || 0 : 0, dpct = ex ? Number(ex.dpct) || 0 : 0, keep = force === 'keep'; let typed = null;
     if (ex && force !== true) {
       const ln = parseJsonOr(ex.lines, []) || [], a = ln[0] || {}, rest = ln.slice(1), pq = (Number(a.p) || 0) * (Number(a.q) || 0), own = (Number(ex.sum) || 0) - mat - rest.reduce((s, x) => s + (Number(x.amt) || 0), 0);
       if (own !== (Number(a.amt) || 0) && own !== pq + (Number(a.b) || 0)) typed = Number(ex.sum) || 0; /* mset sum: not the total of the lines */
       const po = old ? (old.parts || []).find(x => x.p === p.p) || old : null, sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), u = a.u || (pr.lines[0] || {}).u, n = t => countLabBillingUnits({ teeth: (t || []).filter(k => !billed.has(k)) }, u);
-      if (keep && sameWt && (ln.length || typed !== null) && n(po.teeth) === n(p.teeth)) { if (ex.acct !== acct || note !== old0) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, note, now, ex.id)); first = first || ex.id; continue; }
+      if (keep && sameWt && !gone.length && (ln.length || typed !== null) && n(po.teeth) === n(p.teeth)) { if (ex.acct !== acct || note !== old0) ops.push(db.prepare('UPDATE lab_inv SET acct=?, note=?, upd=? WHERE id=?').bind(acct, note, now, ex.id)); first = first || ex.id; continue; }
       const x = pr.lines[0];
-      if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + n(p.teeth) - n(po.teeth)); x.amt = Math.round(x.p * x.q + x.b); } /* the units may be split over several lines: the own line takes only the difference */
+      if (x && rest.length && po && x.u === u && !gone.length) { x.q = Math.max(0, (Number(a.q) || 0) + n(p.teeth) - n(po.teeth)); x.amt = Math.round(x.p * x.q + x.b); } /* the units may be split over several lines: the own line takes only the difference */
       if (keep && a.t !== undefined && x) { x.p = Number(a.p) || 0; if (sameWt) x.b = Math.round((Number(a.amt) || 0) - pq); x.amt = Math.round(x.p * x.q + Number(x.b || 0)); }
       else if (keep && !x) pr.lines = ln.slice(0, 1);
       else if (!x && rest.length) pr.lines = [{ t: trimToLength(p.wt || d.wt, 120) || 'ردیف', q: 1, u: 'item', p: 0, b: 0, amt: 0 }]; /* no price in the list: the first line stays the order's own */
@@ -70,6 +76,8 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
   }
   const from = force ? rows.filter(r => !r.fac).map(r => r.acct).concat(old ? await findLabOrderAccount(db, l, old, S, A) : []) : [];
   if (ops.length) await db.batch(ops);
+  if (gone.length) { const was = rows.filter(r => !r.fac).reduce((s, r) => s + (Number(r.total) || 0), 0), now1 = (await db.prepare(`SELECT COALESCE(SUM(total),0) s FROM lab_inv WHERE lab=? AND st<>'void' AND fac IS NULL AND COALESCE(kind,'')=''`).bind(l.id).first()).s;
+    if (was && now1 !== was) warn.push('سفارش با تقسیم دیگری دوباره شروع شده بود و ردیف آن از نو حساب شد: مبلغ از ' + formatPersianNumber(was) + ' به ' + formatPersianNumber(now1) + ' رسید.'); }
   const moved = force ? await moveOpenManualLabRows(db, l.id, from, acct, A) : ''; /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
   return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
 }
