@@ -18,9 +18,9 @@ try {
     ok(s.t === 'نسج سخت (کشیدن دندان)', tag + ': the extraction section is «نسج سخت (کشیدن دندان)»', s);
     s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => !SURGEON_ONLY_SECTIONS.includes(v.id) && v.kind === 'teeth'); const h = asstSel(x); return { h: h.slice(0, 400), need: /cl15need/.test(h) } });
     ok(/پزشک انجام‌دهنده/.test(s.h) && /\(جراح\)/.test(s.h) && !/دستیار/.test(s.h) && !s.need, tag + ': the card menu «پزشک انجام‌دهنده» starts at the surgeon «(جراح)» and is not marked as missing', s);
-    s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), m = document.getElementById('td2HlW'); const r = m ? m.getBoundingClientRect() : null, P = m ? m.parentElement.getBoundingClientRect() : null;
+    s = await ps.evaluate(() => { const w = document.querySelector('[data-cntb="hl"]'), m = w && w.querySelector('[data-sgcntn="hl"]'); const r = m ? m.getBoundingClientRect() : null, P = w ? w.getBoundingClientRect() : null;
       return { hl: w && !w.hidden, warn: m ? m.textContent : '', over: r ? (r.right > P.right + 1 || r.left < P.left - 1 || r.width < 120) : null } });
-    ok(s.hl && /هیلینگ.{1,3}هر واحد/.test(s.warn) && s.over === false, tag + ': «فقط پایه»: the healing count warns that its tariff is not set, inside its box', s);
+    ok(s.hl && /تعرفه‌ی هیلینگ در تنظیمات خالی است/.test(s.warn) && s.over === false, tag + ': «فقط پایه»: the healing count warns that its tariff is not set, inside its box', s);
     if (OUT) { const el = await ps.$('#sgHlW'); if (el) await ps.evaluate(() => document.getElementById('sgHlW').scrollIntoView({ block: 'center' })); await ps.screenshot({ path: OUT + `/td2b-surg-${tag}.png` }); }
     /* an extraction with nobody named: the save is not stopped for the assistant */
     s = await ps.evaluate(() => { const st = surgeryDay.s.ext; if (Array.isArray(st.sel)) { if (!st.sel.includes('LL6')) st.sel.push('LL6') } else { st.sel = st.sel || {}; st.sel.LL6 = 1 } surgeryDay.sa = {}; surgeryDay.asst = ''; rerenderPlanSection('ext');

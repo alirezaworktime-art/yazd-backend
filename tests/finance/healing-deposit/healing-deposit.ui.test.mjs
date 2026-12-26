@@ -1,4 +1,4 @@
-// healing-deposit.ui.test.mjs (UI): td1 #16 — the healing deposit: the surgery day shows the «هیلینگ امانی» summary only for «فقط پایه ایمپلنت» (td3: the ticked bases), the session keeps it,
+// healing-deposit.ui.test.mjs (UI): the healing deposit: the healing of a «فقط پایه ایمپلنت» patient starts as a deposit on the surgery day, by the number of the fixtures, the session keeps it,
 // the patient file shows the «هیلینگ امانی» card with «ثبت عودت هیلینگ» for reception, and the plan no longer counts the healing. Run: WORKER=<bundle> node healing-deposit.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -14,18 +14,17 @@ try {
   const g = await pre('بیمار فقط پایه', 1), f = await pre('بیمار کامل', 0);
   const ps = await login('surgery'); await ps.evaluate(() => pollQueue(true)); await W(2000);
   await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), f); await W(3000);
-  s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no healing count on the surgery day', s);
+  s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no base-by-base summary on the surgery day', s);
   await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { surgeryDay = null } catch (e) { } } }); await W(800);
   await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
-  /* td3/td4: the count is the bases closed with a healing (the base sheet's choice; no typed count any more) */
   s = await ps.evaluate(() => { const K = listSessionFixtures().map(o => o.k); K.forEach(k => surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
-    const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(); return { K, vis: !w.hidden && r.width > 0, f: surgeryHealingSessionFields() } });
-  ok(s.K.length && s.vis && s.f.hl === 0, '«فقط پایه»: the «هیلینگ امانی» summary is shown; nothing ticked = 0', s);
+    const w = document.querySelector('[data-cntb="hl"]'), r = w.getBoundingClientRect(); return { K, vis: r.width > 0 && w.querySelector('[data-sghl="d"]').checked && /امانی: با برگرداندن/.test(w.textContent) && document.getElementById('sgHlW').hidden, f: surgeryHealingSessionFields() } });
+  ok(s.K.length && s.vis && s.f.hl === s.K.length && s.f.hlm === 'd', '«فقط پایه»: a deposit from the start, every fixture', s); const n0 = s.K.length;
   await ps.click(`#sgImps [data-impedit="${s.K[0]}"]`); await W(300); await ps.click('#impSheet [data-ht="heal"]'); await ps.click('#impOk'); await W(300); /* td4: the base sheet's «هیلینگ» choice */
   s = await ps.evaluate(() => ({ f: surgeryHealingSessionFields(), n: closedHealingBases().length }));
-  ok(s.f.hl === 1 && s.f.hlk.length === 1 && s.n === 1, 'the session takes the ticked bases', s);
-  const el = await ps.$('#sgHlW'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-hl.png' });
-  s = await ps.evaluate(() => { const w = document.getElementById('sgHlW'), r = w.getBoundingClientRect(), p = w.parentElement.getBoundingClientRect(); return { over: r.right > p.right + 1 || r.left < p.left - 1 } }); ok(!s.over, 'the field stays inside its box', s);
+  ok(s.f.hl === n0 && !s.f.hlk && s.n === 1, 'what closes a base does not change the number', s);
+  const el = await ps.$('#sgCntW'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-hl.png' });
+  s = await ps.evaluate(() => { const w = document.getElementById('sgCntW'), r = w.getBoundingClientRect(), p = w.parentElement.getBoundingClientRect(); return { over: r.right > p.right + 1 || r.left < p.left - 1 } }); ok(!s.over, 'the field stays inside its box', s);
   await ps.context().close();
   // the patient file: a session with 3 healings, then the card
   const sg = JSON.parse(h.sql(`select surg from plans where id='${g}'`)[0].surg || '{}'); sg.sessions = [{ n: 1, at: new Date().toISOString(), by: 'دکتر علویکیا', s: {}, imp: {}, hl: 3 }]; sg.finished = true; sg.diff = 3000000; h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}', queue='surgdone' where id='${g}'`); /* td3: a return needs the surgery cost in the file */

@@ -1,13 +1,13 @@
 /* the uncovery and healing counts of a recorded session, changed in the patient file */
 /* ---------- the uncovery and healing counts of a recorded surgery session (owner, 2026-12-23) ----------
    «دست دستیار و منشی باز باشد که بتواند تعداد آن را تغییر دهد»: the assistant, reception, the consultant and the manager change either number in the patient file, at any time.
-   surgCounts {id, n, uc, hl, seen, delta, prs, by, sendId}: uc = the uncovery number (null = the cover bases again), hl = the healing number (null = the
+   surgCounts {id, n, uc, hl, seen, delta, prs, cnt, by, sendId}: uc = the uncovery number (null = the cover bases again), hl = the healing number (null = the
    implant units of the session); a number not sent stays. Only the counts change: bases, fixtures, follow-ups, uncovery visits and the doctor's uncovery share
-   stay. The surgery amount moves by the difference at the plan's own prices (re-implanted teeth at half), and the settlement, the automatic invoice and
+   stay. The surgery amount moves by the difference at the plan's own prices (a re-implanted tooth: healing at half, uncovery free or, recorded before, at half), and the settlement, the automatic invoice and
    the history follow, as after every correction of a session (correctPastSession). ---------- */
 const SESSION_COUNT_ROLES = { staff: 'پذیرش', surgery: 'دستیار جراحی', consultant: 'مشاور', manager: 'مدیر' }; /* the consultant too: owner, 2026-12-25 */
-/* the uncovery of a session in toman, as the page prices it (surgActual less the half of the re-implanted teeth's) */
-const sessionUncoveryAmount = (ses, u) => sessionUncoveryUnits(ses, ses.s) * u - Math.round(0.5 * u * reimplantUncoveryUnits(ses));
+/* the uncovery of a session in toman, as the page prices it (surgActual less the re-implanted teeth's: all of it, rh 3, or half) */
+const sessionUncoveryAmount = (ses, u) => hasFreeReimplantUncovery(ses) ? (sessionUncoveryUnits(ses, ses.s) - freeReimplantUncoveries(ses)) * u : sessionUncoveryUnits(ses, ses.s) * u - Math.round(0.5 * u * reimplantUncoveryUnits(ses));
 async function setSessionCounts(db, req, role) {
   if (!SESSION_COUNT_ROLES[role]) return { ok: false, error: 'تغییر تعداد آنکاوری و هیلینگ با دستیار جراحی، پذیرش، مشاور یا مدیر است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -20,13 +20,14 @@ async function setSessionCounts(db, req, role) {
   const neu = Object.assign({}, old), sent = k => req[k] !== undefined, bad = k => sent(k) && req[k] !== null && parseSessionCount(req[k]) === null;
   if (bad('uc') || bad('hl')) return { ok: false, error: COUNT_RANGE_ERROR };
   if (sent('uc')) { delete neu.ucn; const a = sessionUncoveryUnits(neu, neu.s), v = req.uc === null ? a : parseSessionCount(req.uc); if (v !== a) neu.ucn = v; }
-  if (sent('hl')) { if (!Number(old.hlr) || !healingByCount(d)) return { ok: false, error: 'هیلینگ این جلسه به تعداد فیکسچر حساب نشده است؛ تعداد آن این‌جا عوض نمی‌شود.' };
+  if (sent('hl')) { if (!Number(old.hlr)) return { ok: false, error: 'هیلینگ این جلسه به تعداد فیکسچر حساب نشده است؛ تعداد آن این‌جا عوض نمی‌شود.' };
     neu.hl = req.hl === null ? uncoveryUnits(old.s) : parseSessionCount(req.hl); }
   const uc0 = sessionUncoveryUnits(old, old.s), uc1 = sessionUncoveryUnits(neu, neu.s), hl0 = parseHealingCount(old.hl), hl1 = parseHealingCount(neu.hl);
   if (uc0 === uc1 && hl0 === hl1) return { ok: true, same: 1, uc: uc1, hl: hl1 };
-  const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
+  const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(d, sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
   const sum = x => healingUnitPrices({ sessions: [x] }, p).reduce((a, b) => a + b, 0), u = parseDecimalOrZero((d.pay || {}).unc);
   const dH = Number(old.hlr) ? sum(neu) - sum(old) : 0, U = sessionUncoveryAmount(neu, u) - sessionUncoveryAmount(old, u); let dU = U;
+  if (U && pricesFreeUncoveryWrong(sg, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; /* an older page works its difference out with the half */
   /* healing is never discounted nor held; the uncovery's part is the one the page worked out as on the surgery day (surgActual, surgeryNetAfterCashDiscount: the
      cash discount rounded by the plan's rule, roundCashDiscount, the rest never below 0) — accepted only between nothing and the whole difference, a toman for its rounding */
   const cash = isCashDiscountActive(d, Number(o.total) || 0); if (U && sentRounded(d, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };

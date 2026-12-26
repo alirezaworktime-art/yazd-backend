@@ -24,7 +24,7 @@ try {
   const pg = () => pc.evaluate(async ([id, ses]) => { const j = await api('get', { id }); const rec = fromDoc(id, j.data); const a0 = surgActual(rec, [ses]), pr = surgActual.pr;
     return { a0, pr, hl: surgActual.hl, net: surgeryNetAfterCashDiscount(rec, a0), td3: a0 - discAmt(rec, Math.max(0, a0 - pr)), planned: planTotal(rec), pct: discPct(rec) } }, [id, S]);
   let a = await pg(); h.sql(`update plans set total=${a.planned} where id='${id}'`); a = await pg();
-  ok(a.hl === 2000000 && a.pct === 2 && a.td3 !== a.a0 - Math.round((a.a0 - a.pr - a.hl) * a.pct / 100), 'setup: 2 healings, 2% cash discount', a);
+  ok(a.hl === 0 /* none left out of the discount */ && a.pct === 2 && a.td3 !== a.a0 - Math.round((a.a0 - a.pr - 2000000) * a.pct / 100), 'setup: 2 healings, 2% cash discount', a);
   ok(a.net === a.td3, 'page: a plan without the healing mark keeps the td3 amount (healing inside the cash discount base)', a);
   Object.assign(q, { pm: 1, cq: a.pct, planned: a.planned, actual: a.td3, finish: true, sendId: uuid() });
   const r = await h.call('surgery', 'surgSave', q); ok(r && r.ok && sg(id).actual === a.td3, 'surgery day recorded with the td3 amount', { r, actual: sg(id).actual, td3: a.td3 });
@@ -32,7 +32,7 @@ try {
   ok(w.includes('rcmdiff') && !w.includes('rcmwarn'), 'reception: the difference is shown without the «فرق دارد» warning', w.slice(0, 600));
   let sent; pc.on('request', q => { try { const b = JSON.parse(q.postData() || ''); if (b.action === 'settleDone') sent = b } catch (e) { } });
   const s = await pc.evaluate(async id => { try { return await api('settleDone', { id, pays: [], by: 'مشاور', sendId: uuid() }) } catch (e) { return { err: e.message } } }, id);
-ok(sent && sent.actual === a.td3 && sent.cnt === 1, 'settlement: this page says its amount knows the counts', sent);
+ok(sent && sent.actual === a.td3 && sent.cnt === 2, 'settlement: this page says its amount knows the counts', sent);
   const g = sg(id); ok(s && s.ok && g.actual === a.td3 && !g.fx4ac, 'settlement: the recorded amount stays (no recount)', { s, actual: g.actual, fx4ac: g.fx4ac, td3: a.td3 });
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { console.log('ERR', e.stack); bad++ }

@@ -6,7 +6,7 @@ const h = await start(); const OLD = REC.queueAdd[0].req.id;
 const T = id => Number(h.sql(`select total from plans where id='${id}'`)[0].total);
 const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: T(id), by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
-const body = (id, name, teeth, unc, ht, more) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; const im = Object.values(q.session.imp)[0];
+const body = (id, name, teeth, unc, ht, more) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.cnt = 2; const im = Object.values(q.session.imp)[0];
   q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = false; q.session.s.ext.sel = []; q.session.st = {}; q.session.unc = unc; q.session.ucv = 1;
   q.session.s.imp.sel = teeth.slice(); q.session.imp = Object.fromEntries(teeth.map(k => [k, Object.assign({}, im, { ht: ht || 'cover' }, more)])); q.planned = T(id); q.actual = T(id); return q };
 const save = async (id, nm, teeth, unc, ht, more) => { const r = await h.call('surgery', 'surgSave', body(id, nm, teeth, unc, ht, more)); if (!r.ok) ok(false, 'session of ' + nm, r); return r };

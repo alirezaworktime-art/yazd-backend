@@ -25,10 +25,12 @@ const ROUNDED_AMOUNTS_ERROR = 'این صفحه قدیمی است و مبلغ‌�
 /* save / confirm / toConsult / undecided: the mark is set only while the plan was never agreed, by a page that counts to the toman (record.exact); an older
    page's plan goes without it and stays on the earlier rule here and on the page. On an agreed plan the stored mark stays: a total counted by the other rule is
    refused and nothing is recorded; the same for the mark of the cash discount (pay.discExact), which a plan without it takes when it is due (cashDiscountTurnsExact).
-   The doctor's page does not see the terms: its save keeps the stored terms and total. Returns an error to send back, or null */
+   The doctor's page does not see the terms: its save keeps the stored terms and total. The signature of an agreed plan for a referral (signOnly) sends the stored terms
+   and amounts back as they are: nothing to check, a discount that is still rounded stays so until the plan is confirmed again. Returns an error to send back, or null */
 async function exactAmountsGuard(db, req, role) { const rec = req && req.record; if (!rec || !rec.data || typeof rec.data !== 'object') return null;
   const o = rec.id ? await getRow(db, String(rec.id)) : null, d = o ? parseJsonOr(o.data, {}) || {} : {}, pay = rec.data.pay && typeof rec.data.pay === 'object' ? rec.data.pay : null, sent = isExactPlan(pay), knows = !!rec.exact;
   if (!o || !isPlanAgreed(o.status, d)) { if (pay) { if (!(sent && knows)) delete pay.exact; delete pay.discExact; } return null; }
+  if (req._referral && req._referral.signOnly) return null;
   const kept = isExactPlan(d.pay), due = !kept && (isExactCashDiscount(d.pay) || cashDiscountTurnsExact(o.status, d, parseJsonOr(o.surg, null), Number(o.total) || 0));
   if (role !== 'doctor') { if (kept && !knows) return { ok: false, error: ROUNDED_AMOUNTS_ERROR }; if (knows && kept !== sent) return { ok: false, stale: 1, error: STALE_PLAN_ERROR };
     /* with a discount in the terms the page has to count it by the mark of the file; a typed cash amount may be one */

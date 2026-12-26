@@ -71,9 +71,9 @@ async function suggestDayWorkLines(db, req) {
     /* td3 (owner, 2026-12-20): uncovery — one for every implant unit placed in the session (implants, All on X and overdenture bases, as the patient's
        cost counts them), at the patient's plan tariff (pay.unc); the surgeon's share for the same count. A plan without that tariff: the service
        list price (td1 #15, as every service without a plan tariff). */
-    { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by dropRepeatedWorks is not counted again) */ nu = sessionUncoveryUnits(ses, S, im);
+    { const im = ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null, /* the implant teeth with a fixture recorded (a repeated one taken off by dropRepeatedWorks is not counted again) */ nu = sessionUncoveryUnits(ses, S, im) - freeReimplantUncoveries(ses, im);
       if (nu > 0) add('آنکاوری', nu, surgeon, 'آنکاوری', sk, ses.by, parseDecimalOrZero((d.pay || {}).unc) || '');
-      /* re-implant: the surgery of that tooth at half tariff, its uncovery and healing too (finance/reimplant-half-tariff.js) */
+      /* re-implant: the surgery of that tooth at half tariff, its healing too, its uncovery free or (recorded before) at half (finance/reimplant-half-tariff.js) */
       if (M1D) reimplantHalfMove(out, reimplantHalfUnits(ses, G2, { uncTeeth: im, uncP: parseDecimalOrZero((d.pay || {}).unc) || '', hlP: healP, hlNm: healingServiceOf(d, ses) }), { add, payee, surgeon, kbOf, wpOf, sk, TP }); }
     if (ses.sa) add('سدیشن 1', 1, payee(ses.sa), 'سدیشن', sk, ses.sa); if (ses.sa2) add('سدیشن 2', 1, payee(ses.sa2), 'سدیشن', sk, ses.sa2);
   }
