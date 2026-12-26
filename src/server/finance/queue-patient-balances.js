@@ -17,7 +17,7 @@ async function addSurgeryDebtToBookings(db, r, role, td) {
 /* what is owed of the surgery part of a plan with 70% or more agreed in cash, whatever was paid for the prosthesis (owedNowAndLater); 0 for the others */
 async function agreedPlanSurgeryRest(db, o, b) {
   const T = Math.max(0, Number(o.total) || 0); if (getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, calculatePartCosts(o, b).S0, T, b) === null) return 0;
-  const w = await calculateDebtOrCredit(db, o, b); return w.why.concat(w.later).filter(x => ['surg', 'ses', 'diff', 'next', 'o3'].includes(x.k)).reduce((s, x) => s + x.a, 0);
+  const w = await calculateDebtOrCredit(db, o, b); return w.why.concat(w.later).filter(x => ['surg', 'ses', 'heal', 'diff', 'next', 'o3'].includes(x.k)).reduce((s, x) => s + x.a, 0);
 }
 /* reception: the remaining 30 % (payment option 3) shows on the impression appointment. nine1 (owner, 2026-12-24): what is still owed of the surgery part of every
    other plan (oweS) shows on the first prosthesis visit, uncovering or impression; at the uncovering for option 3 too (a patient without a prosthesis here has no other visit) */
