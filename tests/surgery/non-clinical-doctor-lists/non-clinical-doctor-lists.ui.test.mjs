@@ -19,8 +19,14 @@ try {
     await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(3000);
     s = await ps.evaluate(NC => { const has = L => NC.filter(n => (L || []).includes(n)); const x = PLAN_SECTIONS.find(v => v.id === 'ext');
       const sec = asstSel(x), opts = [...new DOMParser().parseFromString(sec, 'text/html').querySelectorAll('option')].map(o => o.value);
-      return { gbr: has(listGbrDoctors({ by: {}, sby: {} }, getGbrSurgeon())), pl9: has(listSurgeryDoctors()), sec: has(opts), dl: has([...document.querySelectorAll('#dlSgDoc option')].map(o => o.value)), pros: has(listDecisionDoctors()), inv: has(listAssistantDoctors()), secN: opts.length } }, NC).catch(e => ({ err: String(e) }));
+      return { gbr: has(listGbrDoctors(getGbrRows(), getGbrSurgeon())), pl9: has(listSurgeryDoctors()), sec: has(opts), dl: has([...document.querySelectorAll('#dlSgDoc option')].map(o => o.value)), pros: has(listDecisionDoctors()), inv: has(listAssistantDoctors()), secN: opts.length } }, NC).catch(e => ({ err: String(e) }));
     ok(s.gbr && !s.gbr.length && !s.pl9.length, tag + ': GBR / section doctors leave out آسایش and کارگر', s);
+    const all = s;
+    /* the drawn card: the menu of the surgeon's row and of a new, empty row */
+    const menus = () => ps.evaluate(() => [...document.querySelectorAll('#gbrDoctors [data-gbr-doctor]')].map(x => ({ v: x.value, o: [...x.options].map(o => o.value).filter(Boolean) })));
+    await ps.evaluate(() => { surgeryDay.openSecs.add('gbr'); rerenderPlanSection('gbr') }); await ps.evaluate(() => document.querySelector('#gbrDoctors [data-gbr-add]').click()); s = await menus(); const sur = await ps.evaluate(() => getGbrSurgeon());
+    ok(s.length === 2 && s[0].v === sur && s[0].o.includes(sur) && s[1].v === '' && s.every(m => m.o.length >= 2 && !m.o.some(n => NC.includes(n))), tag + ': the GBR menus of the surgeon and of an empty row leave them out', [sur, s]);
+    s = all;
     ok(s.sec && !s.sec.length && s.secN >= 3, tag + ': the section assistant menu leaves them out (others stay)', s);
     ok(s.dl && !s.dl.length, tag + ': the surgeon suggestions leave them out', s);
     ok(s.pros && !s.pros.length, tag + ': the prosthesis doctor list leaves them out', s);
@@ -29,8 +35,8 @@ try {
     s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => v.id === 'ext'); surgeryDay.sa = Object.assign({}, surgeryDay.sa, { ext: 'آقای کارگر' }); const h = asstSel(x); return { kept: /value="آقای کارگر" selected/.test(h) } });
     ok(s.kept, tag + ': a section already saved with آقای کارگر still shows him (old records keep their names)', s);
     /* GBR split: an old count already given to one of them stays listed */
-    s = await ps.evaluate(() => listGbrDoctors({ by: { 'آقای آسایش': 1 }, sby: {} }, getGbrSurgeon()).includes('آقای آسایش'));
-    ok(s === true, tag + ': GBR units already given to آقای آسایش keep his row', s);
+    await ps.evaluate(() => { const g = surgeryDay.s.gbr; applyGbrTotals(g, { n: 2, s: 0, by: { 'آقای آسایش': 1, [getGbrSurgeon()]: 1 }, sby: {} }); rerenderPlanSection('gbr') }); s = await menus();
+    ok(s.length === 2 && s[1].v === 'آقای آسایش' && !s.some(m => m.o.includes('آقای کارگر')), tag + ': GBR units already given to آقای آسایش keep his row', s);
     if (OUT) { await ps.evaluate(() => { const g = document.querySelector('[data-sec="gbr"]') || document.querySelector('[data-sec="ext"]'); if (g) g.scrollIntoView({ block: 'start' }) }); await W(300); await ps.screenshot({ path: OUT + `/nonclin-surg-${tag}.png` }); }
     await ps.context().close();
     /* manager settings: the field shows the two names and fits the sheet */
