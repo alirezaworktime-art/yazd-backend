@@ -191,10 +191,12 @@ function healingReturnAmount(L, I, back, n) { const sum = X => X.reduce((t, x) =
    sum: the healings charged; f: the part of it forgiven (the parts named in sg.wvLog); left: still charged and neither forgiven nor returned; due: the part of
    left that is in the surgery cost difference (the rest is in the plan's total). What was forgiven before the log carries no part: the whole of a balance
    forgiven at a stop counts for the healing first, a settlement only as far as the other work of the difference does not explain it */
+/* the part of the plan's healing left for the deposits: the healings charged as a cost take it first (a file may have sessions of both kinds) */
+const planHealingForDeposits = (d, sg, p) => { const worth = S => healingUnitPrices(S, p).reduce((t, x) => t + x, 0); return Math.max(0, planHealingForType(d, (d.h || {}).iOnly, p) - (worth(sg) - worth(healingDepositsOf(d, sg)))); };
 async function healingForgiven(db, o, sg, p0) { const d = parseJsonOr(o.data, {}) || {}, S = healingDepositsOf(d, sg);
   if (!summarizeHealingDeposit(S).n) return { sum: 0, f: 0, left: 0, due: 0 };
   const p = p0 != null ? p0 : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, p).reduce((t, x) => t + x, 0), back = returnedWorth(S, p), L = listForgiven(S);
-  const inDiff = Math.max(0, sum - planHealingForType(d, (d.h || {}).iOnly, p)), old = Math.max(0, (Number(S.waived) || 0) - (Number((S.m52d || {}).amt) || 0) - L.reduce((t, x) => t + Number(x.a), 0));
+  const inDiff = Math.max(0, sum - planHealingForDeposits(d, sg, p)), old = Math.max(0, (Number(S.waived) || 0) - (Number((S.m52d || {}).amt) || 0) - L.reduce((t, x) => t + Number(x.a), 0));
   const other = Math.max(0, (Number(S.diff) || Number((S.fx6z || {}).settled) || 0) - inDiff), was = !old ? 0 : /بخشش مانده هنگام/.test(String(S.waiveNote || '')) ? old : Math.min(inDiff, Math.max(0, old - other));
   const f = Math.min(Math.max(0, sum - back), was + L.reduce((t, x) => t + (Number(x.hl) || 0), 0)), left = Math.max(0, sum - back - f);
   return { sum, f, left, due: Math.min(left, Math.max(0, inDiff - back - f)) }; }

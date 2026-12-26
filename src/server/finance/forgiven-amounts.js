@@ -24,7 +24,7 @@ function undoForgivenSince(ns, was) { const old = new Set(listForgiven(was).map(
 /* the surgery cost difference of a file and the healing deposit in it: d the difference, h / o the healing / the other work in it, sum all healings, back those returned */
 async function measureSurgeryDifference(db, o, sg, p) { const d = parseJsonOr(o.data, {}) || {}, S = healingDepositsOf(d, sg), D = Number(S.diff) || 0, on = summarizeHealingDeposit(S).n > 0; /* a healing charged as a cost is other work */
   if (!on) return { d: D, h: 0, o: Math.max(0, D), sum: 0, back: 0 };
-  const q = p != null ? p : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, q).reduce((t, x) => t + x, 0), h = Math.min(Math.max(0, D), Math.max(0, sum - planHealingForType(d, (d.h || {}).iOnly, q)));
+  const q = p != null ? p : await chargedHealingPrice(db, o, d), sum = healingUnitPrices(S, q).reduce((t, x) => t + x, 0), h = Math.min(Math.max(0, D), Math.max(0, sum - planHealingForDeposits(d, sg, q)));
   return { d: D, h, o: Math.max(0, D) - h, sum, back: returnedWorth(S, q) }; }
 /* the healings returned (at their full price) before the time `at` */
 const healingReturnedBefore = (sg, at) => ((sg && Array.isArray(sg.hlLog) && sg.hlLog) || []).reduce((t, x) => x && String(x.at || '') < at ? t + (Number(x.g !== undefined ? x.g : x.a) || 0) : t, 0);
