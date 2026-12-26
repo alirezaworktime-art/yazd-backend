@@ -1,0 +1,49 @@
+// lab ledger: an order in parts whose teeth are edited. A corrected tooth number stays in the part of the tooth it replaces, a tooth taken off by mistake goes back into its own part, and a part
+// that lost all its teeth is not billed: no row is made for it, and the row the price list gave goes. A row with something written by hand stays, and every edit says that it is still billed;
+// «محاسبه‌ی دوباره از لیست قیمت» takes it away. Invented names only.
+import { h, uuid, ok, finish, as, L5, M5, account, order, orderInParts, restart, rows, send, workType, inFigures } from '../../harness/lab-ledger-setup.mjs';
+try {
+  const w1 = await workType('کار یک'), w2 = await workType('کار دو'), A = await account('مرکز الف', [{ w: w1, p: 1000000 }, { w: w2, p: 5000000 }]), F = await account('مرکز با پایه', [{ w: w1, p: 2000000, b: 7000000 }]);
+  const edit = (who, lid, x) => as(who, 'lab5', { op: 'edit', lid, x }), sum = l => rows(l).reduce((s, x) => s + x.total, 0), at = l => rows(l).map(x => [x.part, x.total, x.fac ? 'invoice' : 'open']), see = (l, r) => [r && r.warn, r && r.priced, at(l)];
+  const parts = l => JSON.parse(h.sql(`select data from labs where id='${l}'`)[0].data).parts.map(p => p.teeth.join('+')).join('|'), silent = r => r.ok && !r.warn && r.priced === 1, told = (r, ...a) => r.ok && !r.priced && a.every(v => inFigures(r.warn).includes(String(v)));
+  const made = async (P, acct = A) => { const l = await orderInParts(acct, 'جای دیگر', w1, P); await send(l); return l; }, invoice = (l, part) => M5('facMake', { acct: A, ids: rows(l).filter(x => !part || x.part === part).map(x => x.id), disc: 0, title: 'فاکتور آزمون', sendId: uuid() });
+  const mixed = async P => { const lid = await order(A, 'جای دیگر', P.flat(), w1); await restart(lid, w1, P); const d = JSON.parse(h.sql(`select data from labs where id='${lid}'`)[0].data); d.parts[1].wtid = w2; d.parts[1].wt = 'کار دو'; h.sql(`update labs set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${lid}'`); return lid; };
+  await M5('setSave', { x: { auto_invoice: 1 } });
+
+  // before the first row
+  let l = await orderInParts(A, 'جای دیگر', w1, [['UR5'], ['UR4']]), r = await edit('recep', l, { teeth: ['UR5', 'UR3'] }); await send(l); ok(sum(l) === 2000000 && parts(l) === 'UR5|UR3', 'two crowns in two parts, one tooth number corrected while the work is made: 2,000,000', [parts(l), at(l)]);
+  l = await orderInParts(A, 'جای دیگر', w1, [['UR5'], ['UR4'], ['UR3']]); await edit('recep', l, { teeth: ['UR5', 'UR4'] }); await send(l); ok(sum(l) === 2000000 && rows(l).length === 2, 'one of three teeth taken off while the work is made: 2,000,000, no row for the empty part', at(l));
+  r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR3'] }); ok(sum(l) === 3000000 && parts(l) === 'UR5|UR4|UR3' && silent(r), 'the tooth comes back after sending: its own part gets a row, 3,000,000', see(l, r));
+  l = await orderInParts(F, 'جای دیگر', w1, [['UR5'], ['UR4']]); await edit('recep', l, { teeth: ['UR5'] }); await send(l); ok(sum(l) === 9000000, 'a list with a base fee, one tooth left: 2,000,000 + 7,000,000, no second base fee', at(l));
+  l = await orderInParts(F, 'جای دیگر', w1, [['UR5'], ['UR4']]); await edit('recep', l, { teeth: ['UR5', 'UR3'] }); await send(l); ok(sum(l) === 18000000, 'the same with a corrected number: as if entered right from the start, 2 x 9,000,000', at(l));
+  l = await orderInParts(A, 'جای دیگر', w1, [['UR5'], []]); await edit('recep', l, { teeth: ['UR5', 'UR4'] }); await edit('recep', l, { teeth: ['UR5'] }); await send(l); ok(sum(l) === 2000000 && rows(l).length === 2, 'a part started without teeth is work of its own and stays billed as one', at(l));
+  l = await orderInParts(A, 'جای دیگر', w1, [['UR5'], []]); await edit('recep', l, { teeth: ['UR5', 'LR4'] }); await edit('recep', l, { teeth: ['UR5'] }); await send(l); ok(sum(l) === 2000000 && rows(l).length === 2, 'also after a tooth was in it for a while', at(l));
+
+  // with rows
+  l = await made([['UR5'], ['UR4']]); r = await edit('recep', l, { teeth: ['UR5', 'UR3'] }); ok(sum(l) === 2000000 && silent(r), 'a number corrected after sending: 2,000,000, nothing to say', see(l, r));
+  r = await edit('recep', l, { teeth: ['UR5', 'UR3', 'UR2'] }); ok(sum(l) === 3000000 && silent(r), 'one more tooth: 3,000,000', see(l, r)); r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 3000000 && !r.warn, 'priced again from the list: 3,000,000', see(l, r));
+  l = await made([['UR5'], ['UR4']]); r = await edit('recep', l, { teeth: ['UR5'] }); ok(sum(l) === 1000000 && silent(r), 'the only tooth of a part taken off: the row of the list goes, 1,000,000', see(l, r));
+  r = await edit('sup', l, { teeth: ['UR5'], pon: ['UR5'] }); ok(sum(l) === 1000000 && silent(r), 'then a pontic: 1,000,000', see(l, r)); r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 1000000 && r.ok, 'priced again: 1,000,000', see(l, r));
+  r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); ok(sum(l) === 2000000 && rows(l).length === 2 && silent(r), 'put back: 2,000,000', see(l, r));
+  l = await made([['UR5'], ['UL2']]); r = await edit('recep', l, { teeth: ['LR3', 'UL2'] }); ok(sum(l) === 2000000 && parts(l) === 'LR3|UL2', 'a number corrected to the other jaw: 2,000,000', [parts(l), at(l)]);
+  l = await made([['UR5', 'UR4'], ['LR4']], F); await edit('recep', l, { teeth: ['UR5', 'UR4'] }); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'LR4'] }); ok(sum(l) === 20000000, 'the lower part off and back on a list with a base fee: 11,000,000 + 9,000,000', see(l, r));
+
+  // something written by hand on the row of the emptied part: it stays, said at every edit; units of 0 stay 0
+  const agreed = async x => { const l = await made([['UR5'], ['UR4']]); await M5('mset', Object.assign({ id: rows(l)[1].id }, x)); return l; };
+  l = await agreed({ p: 800000 }); r = await edit('recep', l, { teeth: ['UR5'] }); ok(sum(l) === 1800000 && told(r, 'دیگر دندانی ندارد', '(800000) عوض نشد'), 'an agreed price: stays, and it is said', see(l, r));
+  r = await edit('sup', l, { teeth: ['UR5'], pon: ['UR5'] }); ok(sum(l) === 1800000 && told(r, 'دیگر دندانی ندارد'), 'said again at the next edit', see(l, r)); r = await edit('recep', l, { teeth: ['UR5', 'UR3'] }); ok(sum(l) === 2800000 && told(r, 'دیگر دندانی ندارد'), 'and when a tooth joins the other part', see(l, r));
+  r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 2000000 && told(r, 'از 800000 به 0 رسید'), 'priced again from the list: 2 teeth, 2,000,000, and it is said', see(l, r));
+  l = await agreed({ q: 0 }); await edit('recep', l, { teeth: ['UR5'] }); ok(sum(l) === 1000000, 'units of 0: 1,000,000', at(l)); r = await edit('recep', l, { teeth: ['UR5', 'UR3'] }); ok(sum(l) === 2000000 && silent(r), 'one more tooth: 2,000,000', see(l, r));
+  r = await edit('sup', l, { wtid: w2 }); ok(sum(l) === 10000000, 'another work type by the supervisor: 2 x 5,000,000, the units of 0 do not come back', see(l, r)); r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 10000000, 'priced again: 10,000,000', see(l, r));
+  l = await agreed({ mat: 300000 }); await edit('recep', l, { teeth: ['UR5'] }); r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 1300000 && told(r, 'از 1300000 به 300000 رسید'), 'material written on it stays, the work goes', see(l, r));
+
+  // one part in an issued invoice: a tooth off by mistake and back is not billed twice
+  l = await made([['UR5'], ['UR4', 'UR3']]); await invoice(l, 'p2'); r = await edit('sup', l, { teeth: ['UR5', 'UR4'] }); ok(sum(l) === 3000000 && told(r, 'فاکتور صادرشده'), 'off: the invoice stays, said', see(l, r));
+  r = await edit('sup', l, { teeth: ['UR5', 'UR4', 'UR3'] }); ok(sum(l) === 3000000 && silent(r), 'back in its own part: 3,000,000 for 3 teeth', see(l, r)); r = await edit('sup', l, { teeth: ['UR5', 'UR4', 'UR2'] }); ok(sum(l) === 3000000 && silent(r) && parts(l) === 'UR5|UR4+UR2', 'its number corrected: 3,000,000', see(l, r));
+  l = await made([['UR5'], ['UR4', 'UR3']]); await invoice(l); await edit('sup', l, { teeth: ['UR5', 'UR4'] }); r = await edit('sup', l, { teeth: ['UR5', 'UR4', 'UR3'] }); ok(sum(l) === 3000000 && r.ok && !r.warn, 'both parts in the invoice, off and back: nothing is missing, nothing is said', see(l, r));
+
+  // parts of different work: the corrected tooth keeps the work of its part, and it is said, for that decides the price
+  l = await mixed([['UR5', 'UR4'], ['UR1']]); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UR2'] }); await send(l); ok(sum(l) === 7000000 && parts(l) === 'UR5+UR4|UR2' && told(r, 'با همان نوع کار', 'کار دو'), 'two of 1,000,000 and one of 5,000,000, its number corrected: 7,000,000', see(l, r));
+  l = await mixed([['UR5', 'UR4'], ['UR1', 'UL1']]); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'UL1', 'UR3'] }); await send(l); ok(sum(l) === 8000000 && parts(l) === 'UR5+UR4+UR3|UL1' && !r.warn, 'the part still has a tooth: the new one joins the first part of its jaw, as before', see(l, r));
+} catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
+finish();

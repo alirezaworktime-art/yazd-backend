@@ -43,8 +43,8 @@ try {
   l = await made(T3, crown, C); await type(l, { q: 1, p: 3000000 }); await edit('recep', l, { acct: B }); r = await edit('recep', l, { teeth: T4 }); ok(sum(l) === 3000000 && told(r, 'از 3 به 4 واحد رسید', '(3000000) عوض نشد'), 'one amount for the whole work, a 4th tooth: it stays, and it is said', see(l, r));
   r = await edit('recep', l, { wtid: veneer }); ok(sum(l) === 10000000 && told(r, 'از 3000000 به 10000000 رسید'), 'then another work by tooth: 4 x 2,500,000 of the list, not 4 x 3,000,000', see(l, r));
 
-  // a part that has no teeth any more still counts one unit
-  l = await orderInParts(A, 'جای دیگر', crown, [['UR5', 'UR4'], ['LL3']]); await send(l); r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); ok(sum(l) === 3000000 && told(r, 'دیگر دندانی ندارد', '(1000000) عوض نشد'), 'the only tooth of a part is taken off: said', see(l, r));
+  // a part that has no teeth any more, its amount written by hand: the row stays and it is said (a row of the price list goes: teeth-of-order-in-parts.test.mjs)
+  l = await orderInParts(A, 'جای دیگر', crown, [['UR5', 'UR4'], ['LL3']]); await send(l); await M5('mset', { id: rows(l)[1].id, p: 900000 }); r = await edit('recep', l, { teeth: ['UR5', 'UR4'] }); ok(sum(l) === 2900000 && told(r, 'دیگر دندانی ندارد', '(900000) عوض نشد'), 'the only tooth of a part is taken off: said', see(l, r));
   await M5('mset', { id: rows(l)[1].id, q: 0 }); ok(sum(l) === 2000000, 'its units set to 0, as the answer advises: 2,000,000', see(l, r)); r = await edit('recep', l, { teeth: ['UR5', 'UR4', 'LL3'] }); ok(told(r, 'ردیف 0 واحد دارد و کار الان 1 واحد است'), 'the tooth comes back: the row of 0 units is named', see(l, r));
 
   // no account is found for the order: the row stays on the first account, and the answer says so
