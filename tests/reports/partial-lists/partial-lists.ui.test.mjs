@@ -2,7 +2,7 @@
 // The page then says how many rows came of how many, and its «جمع» row, in Excel and on paper too, is the figure of the whole list, the same as the card.
 //   521 debtors (rows cloned straight into the test database) → «مالی ← بدهی بیماران»: «۵۰۰ ردیف از ۵۲۱», «جمع» of «مانده» = the card
 //   3,121 receipts of one day → «مالی ← دریافتی‌ها»: «۳٬۰۰۰ ردیف از ۳٬۱۲۱», «جمع» of «دریافت‌شده» = «جمع دریافتی»; no «اکسل همه را دارد»
-//   accountant «بدهکاران»: 300 listed, a line says so under the list
+//   accountant «صندوق و هزینه»: the debtors list is not on this page (it is in «مالی»), and the line about its 300 of 521 does not stay behind alone. The line itself: page-table-totals.test.mjs
 // Run: node scripts/run-test.mjs tests/reports/partial-lists/partial-lists.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -49,10 +49,10 @@ try {
   await p.evaluate(() => { financeOverview.sec = 'pl'; renderFinanceOverview() }); await W(500);
   const w = await p.evaluate(() => { const T = document.querySelector('[data-ft="m1expr"]'); return { count: T.querySelector('.ftn').innerText, note: T.querySelectorAll('p.note').length } });
   ok(!/از/.test(w.count) && w.note === 0, 'a list that came whole has no such line', w);
-  // ---- the page: accountant «بدهکاران»
+  // ---- the page: accountant «صندوق و هزینه»
   const q = await open('accountant'); await q.evaluate(() => loadAccRep()); await W(2500);
-  const t = await q.evaluate(() => document.body.textContent);
-  ok(/۳۰۰ نفر از ۵۲۱ نفرِ این فهرست آمده است/.test(t), 'accountant: a line under «بدهکاران» says that 300 of 521 are listed');
+  const t = await q.evaluate(() => document.getElementById('arBox').textContent);
+  ok(/درآمد وصول‌شده/.test(t) && !/بدهکاران \(پرداخت/.test(t) && !/نفرِ این فهرست آمده است/.test(t), 'accountant: the report is there, without the debtors list and without its line left alone', t.slice(0, 400));
   ok(PE.length === 0, 'no page errors', PE);
 } catch (e) { console.log('ERR ' + (e && e.stack || e)); bad++ }
 if (br) await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
