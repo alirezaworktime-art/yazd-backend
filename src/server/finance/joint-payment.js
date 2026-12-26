@@ -80,6 +80,8 @@ async function runJointPaymentOp(db, req, role) {
   for (let i = 0; i < rows.length; i++) {
     const x = rows[i] || {}, n = i + 1, kind = ['cash', 'card', 'chq'].includes(x.kind) ? x.kind : '';
     if (!kind) return { ok: false, error: 'نوع پرداخت ردیف ' + n + ' را انتخاب کنید.' };
+    /* an amount is digits only, as in every other payment: "1.5" or "-1000" is refused, never read as its digits */
+    { const e = getAmountError(x.amount) || (Array.isArray(x.sh) ? findAmountError(x.sh.map(v => ({ amount: v }))) : ''); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
     const amt = parseReceptionAmount(x.amount);
     if (!(amt > 0)) return { ok: false, error: 'مبلغ ردیف ' + n + ' را وارد کنید.' };
     let sh;

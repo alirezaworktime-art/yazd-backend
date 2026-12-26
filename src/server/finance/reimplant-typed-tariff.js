@@ -21,6 +21,7 @@ async function changeReimplantTariff(db, req, role) {
   if (!ses || !m || m.rs !== 'redo' || !isImplantToothSelected(ses.s, k)) return { ok: false, error: 'این دندان در این جلسه کاشت مجدد ثبت نشده است.' };
   if (sg.arc || ses.arc) return { ok: false, error: 'مبلغ پرونده‌ی کاغذی از ویرایش پرونده‌ی کاغذی عوض می‌شود.' };
   const sday = tehranDay(Date.parse(ses.savedAt || ses.at || '')); if (sday !== tehranDay()) return { ok: false, error: 'مبلغ کاشت مجدد فقط در همان روز جراحی در پذیرش عوض می‌شود؛ بعد از آن با مدیر (اصلاح جلسه‌ی جراحی).' };
+  { const e = getAmountError(req.rp, 'کاشت مجدد'); if (e) return { ok: false, error: e }; } /* digits only, as every typed amount */
   const nw = parseReceptionAmount(req.rp); if (!Number.isFinite(nw) || nw > 1e11) return { ok: false, error: 'مبلغ نامعتبر است.' };
   const old = Math.max(0, Math.round(Number(toEnglishDigits(String(m.rp == null ? '' : m.rp)).replace(/[^\d.]/g, '')) || 0));
   if (old === nw) return { ok: true, same: 1, rp: nw };

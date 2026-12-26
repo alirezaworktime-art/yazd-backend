@@ -33,22 +33,37 @@ async function creditMove(db, req, role) {
   const set = await readAccountingSettings(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
   return moveMoney(db, { id, from, to, amt, by: getPaymentRecorderName(req), role, pc: partCostsForRefund(from, b), label: 'انتقال بستانکاری', why: trimToLength(req.note, 200) });
 }
+/* files that gave credit to each other (A → B and B → A, or a longer ring): each transfer is held by the next one, so none of them can be undone alone.
+   → the transfers (their giving and receiving rows a, b) that go back together with `g`, after which every file still covers its refunds; [] = there is no
+   such ring: the transfer goes back alone, or another one can be undone first */
+async function listTransfersUndoneTogether(db, g) {
+  const pair = async grp => { const R = (await db.prepare("SELECT * FROM pays WHERE grp=? AND kind='tr' AND st='ok'").bind(grp).all()).results || [], a = R.find(x => Number(x.amount) < 0), b = R.find(x => Number(x.amount) > 0); return a && b ? { a, b } : null; };
+  const p0 = await pair(g); if (!p0) return []; const L = [p0], change = {}, count = p => { const q = Number(p.b.amount); change[p.a.plan] = (change[p.a.plan] || 0) + q; change[p.b.plan] = (change[p.b.plan] || 0) - q; }; count(p0);
+  for (;;) { let low = ''; for (const f of Object.keys(change)) if (change[f] < 0 && (await refundCover(db, f, -change[f])).short) { low = f; break; }
+    if (!low) break;
+    const next = ((await db.prepare("SELECT grp FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND amount<0 AND grp LIKE 'cm-%' ORDER BY rowid DESC").bind(low).all()).results || []).find(r => !L.some(p => p.a.grp === r.grp)), p = next ? await pair(next.grp) : null;
+    if (!p) return []; L.push(p); count(p); }
+  for (const p of L) if (!(await refundCover(db, p.b.plan, Number(p.b.amount))).short) return [];
+  return L;
+}
 async function creditMoveUndo(db, req, role) {
   const g = trimToLength(req.grp, 60); if (!/^cm-/.test(g)) return { ok: false, error: 'این انتقال پیدا نشد.' };
   const R = (await db.prepare("SELECT * FROM pays WHERE grp=? AND kind='tr'").bind(g).all()).results || [], a = R.find(x => Number(x.amount) < 0), b = R.find(x => Number(x.amount) > 0);
   if (!a || !b) return { ok: false, error: 'این انتقال پیدا نشد.' };
   if (a.st === 'del' && b.st === 'del') return { ok: true, same: 1 };
   const why = trimToLength(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل برگرداندن را بنویسید.' };
-  const set = await readAccountingSettings(db); if (set.lockDay && tehranDay(b.at) <= set.lockDay && role !== 'manager') return { ok: false, error: 'این انتقال در دوره‌ی بسته‌شده‌ی حسابداری است؛ برگرداندن آن فقط با مدیر است.' };
-  const x = Number(b.amount) || 0;
-  if ((await refundCover(db, b.plan, x)).short) return { ok: false, error: 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
+  const x = Number(b.amount) || 0, c = await refundCover(db, b.plan, x), ring = c.short ? await listTransfersUndoneTogether(db, g) : [], L = ring.length ? ring : [{ a, b }];
+  const set = await readAccountingSettings(db); if (set.lockDay && role !== 'manager' && L.some(p => tehranDay(p.b.at) <= set.lockDay)) return { ok: false, error: (ring.length ? 'یکی از انتقال‌هایی که باید با هم برگردند' : 'این انتقال') + ' در دوره‌ی بسته‌شده‌ی حسابداری است؛ برگرداندن آن فقط با مدیر است.' };
+  if (ring.length && !req.ring) return { ok: false, ring: 1, error: 'TRRING|' + ring.length + '|این پرونده‌ها به هم بستانکاری منتقل کرده‌اند و هیچ‌کدام از این انتقال‌ها تنها برنمی‌گردد. با ادامه، هر ' + formatPersianNumber(ring.length) + ' انتقال با هم برگردانده می‌شوند: ' + ring.map(p => formatPersianNumber(p.b.amount) + ' تومان از «' + (p.a.name || '') + '» به «' + (p.b.name || '') + '»').join('، ') + '.' };
+  if (c.short && !ring.length) return { ok: false, error: c.moved ? 'پرونده‌ی «' + (b.name || '') + '» ' + formatPersianNumber(c.moved) + ' تومان از این پول را به پرونده‌ی دیگری منتقل کرده است؛ اول آن انتقال را برگردانید. چیزی تغییر نکرد.' : 'استرداد ثبت‌شده‌ی پرونده‌ی «' + (b.name || '') + '» به این انتقال تکیه دارد؛ اول استرداد آن پرونده را بررسی کنید. چیزی تغییر نکرد.' };
   const now = nowIso(), by = getPaymentRecorderName(req);
-  const u = await db.prepare(`UPDATE pays SET st='del', upd=? WHERE grp=? AND kind='tr' AND st<>'del'`).bind(now, g).run();
+  const u = await db.prepare(`UPDATE pays SET st='del', upd=? WHERE grp IN (${L.map(() => '?').join(',')}) AND kind='tr' AND st<>'del'`).bind(now, ...L.map(p => p.a.grp)).run();
   if (!u.meta.changes) return { ok: true, same: 1 };
-  await db.batch([preparePaymentHistoryInsert(db, a, 'del', why, by, role, snapshotPayment(a), null), preparePaymentHistoryInsert(db, b, 'del', why, by, role, snapshotPayment(b), null),
-    prepareReceptionMoneyEventInsert(db, a.plan, by, role, 'انتقال بستانکاری برگردانده شد: ' + formatPersianNumber(x) + ' تومان', 'دلیل: ' + why), prepareReceptionMoneyEventInsert(db, b.plan, by, role, 'انتقال بستانکاری برگردانده شد: ' + formatPersianNumber(x) + ' تومان', 'دلیل: ' + why), bumpQueueVersion(db)]);
+  await db.batch([...L.flatMap(p => { const t = 'انتقال بستانکاری برگردانده شد: ' + formatPersianNumber(p.b.amount) + ' تومان', d = 'دلیل: ' + why + (ring.length ? ' (همراه انتقال متقابل)' : '');
+    return [preparePaymentHistoryInsert(db, p.a, 'del', why, by, role, snapshotPayment(p.a), null), preparePaymentHistoryInsert(db, p.b, 'del', why, by, role, snapshotPayment(p.b), null),
+      prepareReceptionMoneyEventInsert(db, p.a.plan, by, role, t, d), prepareReceptionMoneyEventInsert(db, p.b.plan, by, role, t, d)]; }), bumpQueueVersion(db)]);
   FIN_SYNC_AT = 0;
-  return { ok: true, undone: x };
+  return ring.length ? { ok: true, undone: x, together: ring.length } : { ok: true, undone: x };
 }
 
 /* ---- owner, 2026-12-24: a credit transfer (cm-) whose two files were deleted. Only the giver restored: the money is his credit again, so his row is set aside
