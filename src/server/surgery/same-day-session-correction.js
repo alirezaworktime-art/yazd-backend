@@ -154,7 +154,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   try { const sg = parseJsonOr((await getRow(db, id)).surg, {}) || {}; oth = await warnOtherServicesInManualInvoices(db, id, oldSes, (sg.sessions || [])[n - 1], by, role); } catch (e) { console.error('other services in a manual invoice', e && e.message); }
   try { if (shut) warn = await postBooksAfterCorrection(db, id, shut, n, by, role); else await rebuildAutoInvoice(db, id, day0, by, false, null, false, { oth: getSurgerySessionKey(oldSes) }); } catch (e) { console.error('m42d xl', e && e.message); }
   try { warn = [warn, await dropLostUncoveryShares(db, id, by, role)].filter(Boolean).join(' '); } catch (e) { console.error('uncovery shares of an edited session', e && e.message); }
-  if (cs.m52d || await hasPostedDiscount(db, id)) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
+  const terms = await followCashTermsAtSession(db, id, by, role, true); /* the plan was agreed with other cash terms since: the invoices of every day follow them, as the cost does */
+  if (terms) warn = [warn, terms].filter(Boolean).join(' '); else if (cs.m52d || await hasPostedDiscount(db, id)) warn = [warn, await cashDiscountInvoices(db, id, by, role)].filter(Boolean).join(' ');
   try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { }
   /* the rest of the request is treated as a recorded session (follow-up hooks, history, change log) */
   req.action = 'surgSave'; req.session = req2.session; req.finish = req2.finish; req.note = 'ویرایش جلسه‌ی ' + n; req._m42dEdit = { n, before: B2 };

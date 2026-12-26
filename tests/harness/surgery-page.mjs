@@ -28,5 +28,11 @@ export async function surgeryPage() {
   /* the last session removed by the manager, with the figures the page sends (amountWithoutLastSession) */
   const drop = async (id, more) => { const r = row(id); return h.call('manager', 'surgDrop', { id, n: r.sg.sessions.length, ...run((id, j) => amountWithoutLastSession(id, j), id, { data: r.d, surg: r.sg }), ...more, why: 'آزمون', by: 'مدیر', sendId: uuid() }) };
   const lines = id => h.sql(`select lines from fin_inv where plan='${id}' and st='ok'`).flatMap(v => JSON.parse(v.lines || '[]')), qty = (id, re) => lines(id).filter(l => re.test(l.name)).reduce((a, l) => a + Number(l.qty), 0), net = id => h.sql(`select coalesce(sum(net),0) n from fin_inv where plan='${id}' and st='ok'`)[0].n;
-  return { h, page, run, row, put, file, toSurgery, sheet, record, amounts, correct, drop, lines, qty, net };
+  /* the last session edited on its day by the surgery login, as the page's sheet of that edit builds it */
+  const edit = async (id, wk, { finish, brand } = {}) => { const r = row(id), S = r.sg.sessions, n = S.length, x = sheet(id, wk, { prev: S.slice(0, n - 1), at: S[n - 1].at });
+    const q = run((id, d, S, n, ses) => { const rec = fromDoc(id, d); surgeryDay = null; prepareSurgeryCorrectionDraft(id, n, S[n - 1], S.slice(0, n - 1)); const v = JSON.parse(localStorage.getItem(getSurgeryDraftKey(id))); sameDaySessions.edit = { id, n, old: S[n - 1] };
+      surgeryDay = { id, rec, prev: S.slice(0, n - 1), plan: rec.s, s: restorePlanSections(ses.s), imp: ses.imp, sa: {}, sa2: {}, st: {}, hlT: v.hlt == null ? null : v.hlt, ucT: v.uct == null ? null : v.uct }; for (const k of ['hl', 'hlk', 'hla', 'hlr', 'ucn', 'ucf', 'gdp', 'rh', 'rhb']) delete ses[k]; const rh = getReimplantRule();
+      Object.assign(ses, surgeryHealingSessionFields(), failedBasesTakeNoUncovery() ? { ucf: 1 } : {}, rh ? { rh } : {}, typeof sessionDiscountMark === 'function' ? sessionDiscountMark() : {}, typeof reimplantedBaseMark === 'function' ? reimplantedBaseMark() : {}); const out = { session: ses, ...surgerySaveAmounts(rec, S.slice(0, n - 1).concat([ses])), exact: countedExact(rec), seen: { s: surgerySessionMarks(S), v: d.updatedAt } }; sameDaySessions.edit = null; return out }, id, r.d, S, n, x.ses);
+    return h.call('surgery', 'surgEdit', { id, n, ...q, finish: !!finish, pm: 1, cnt: 1, rc: 1, brand: brand || r.d.brand, by: 'پزشک', sendId: uuid() }) };
+  return { h, page, run, row, put, file, toSurgery, sheet, record, amounts, correct, edit, drop, lines, qty, net };
 }
