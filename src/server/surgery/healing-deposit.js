@@ -68,8 +68,8 @@ function healingBelowReturned(sg, oldSes, ses, p, f) { const c = ses ? { hl: ses
    The page: withoutRepeatedWorks */
 function sessionsWithChargedHealings(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : [], byPart = fileCountsDiscountByPart(sg); if (!byPart && !hasReimplantedJaws(sg)) return S;
   const had = new Set(), repeated = (day, f, K, L) => K.filter(k => { const q = day + '|' + f + '|' + k, a = byPart && had.has(q); had.add(q); return a || L.includes(k); });
-  return S.map((x, i) => { if (!x || x.arc || !x.at) return x; const day = tehranDay(x.at), imp = x.imp && typeof x.imp === 'object' ? x.imp : {}, K = Object.keys(imp).filter(k => imp[k] && imp[k].rs !== 'redo' && imp[k].rs !== 'fail'), ticked = Array.isArray(x.hlk) ? x.hlk : [];
-    const placed = listBasesPlacedBefore(sg, x), n = repeated(day, 'imp', K, placed).length, H = repeated(day, 'hlk', K.filter(k => ticked.includes(k)), placed.filter(k => S.slice(0, i).some(y => y && Array.isArray(y.hlk) && y.hlk.includes(k))));
+  return S.map(x => { if (!x || x.arc || !x.at) return x; const day = tehranDay(x.at), imp = x.imp && typeof x.imp === 'object' ? x.imp : {}, K = Object.keys(imp).filter(k => imp[k] && imp[k].rs !== 'redo' && imp[k].rs !== 'fail'), ticked = Array.isArray(x.hlk) ? x.hlk : [];
+    const placed = listBasesPlacedBefore(sg, x), n = repeated(day, 'imp', K, placed).length, H = repeated(day, 'hlk', K.filter(k => ticked.includes(k)), listHealingsClosedBefore(sg, x));
     if (Number(x.hlr)) return Number(x.hla) && n ? Object.assign({}, x, { hl: Math.max(0, parseHealingCount(x.hl) - n) }) : x;
     if (!H.length) return x; const hlk = ticked.filter(k => !H.includes(k)); return Object.assign({}, x, { hlk, hl: hlk.length }); }); }
 /* the automatic healing number of a session (ses.hla): its implants without a fixture that failed in it and was not placed again (ses.ucf, as for the uncovery). A session recorded before
