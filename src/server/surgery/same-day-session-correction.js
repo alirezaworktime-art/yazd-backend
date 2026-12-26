@@ -80,8 +80,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const cd = x => Number(((x || {}).m52d || {}).amt) || 0, cdEvent = (x, why) => cs.m52d && cd(x) !== cd(cs) ? [prepareDiscountRefitEvent(db, id, { was: cd(cs), amt: cd(x) }, by, role, why)] : [];
   const unforgiven = D && ns ? undoForgivenSince(ns, as) + await fitForgivenToCost(db, await getRow(db, id), cs, ns, true) : 0;
   let settle = D && (moved || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
-  /* a settlement waits for the difference of a finished surgery: with the surgery open again there is none, so a wait that a count typed or a correction since this save began ends here */
-  if (settle === 'pending' && !(ns && ns.finished)) settle = B.plan.settle === 'done' ? 'done' : '';
+  /* the surgery is open again: a wait that a count typed or a correction since this save began ends here, one that was there before this session (the difference of the end before) goes on */
+  if (settle === 'pending' && !(ns && ns.finished)) settle = B.plan.settle || '';
   const pd = await withdrawFailureDecision(db, id, cur.plan.pros, A.plan.pros, B.plan.pros, oldSes, ses, by); /* the decision about a stopped prosthesis that rested on this session */
   const pros = pd ? pd.pros : cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros; if (pd) ops.push(...pd.ops);
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));

@@ -98,7 +98,7 @@ async function moveGeneralDiscount(db, plan, before, day, by, role) {
 const listAutoInvoiceDays = V => [...new Set(V.map(v => v.cr ? (parseJsonOr(v.cr, {}) || {}).day : v.by === 'خودکار' ? v.day : ''))].filter(Boolean).sort();
 async function countDayForDiscount(db, plan, day, by, role, agreed) {
   if (!await isDayInClosedPeriod(db, day)) return rebuildOpenDayForDiscount(db, plan, day, by, role);
-  const B = Object.assign(await readBooksBeforeCorrection(db, plan, day), { agreed }), P = B.was && await postCorrectionDifference(db, plan, B, B.was, 0, by, role); return (P && P.warn) || ''; }
+  const B = Object.assign(await readBooksBeforeCorrection(db, plan, day), { agreed }), now = B.was && agreed === 'cash' ? await countClosedDayInvoice(db, plan, day, null, true) : B.was, P = now && await postCorrectionDifference(db, plan, B, now, 0, by, role); return (P && P.warn) || ''; }
 /* the plan was agreed again, or its treatment type changed, after days of it were invoiced, and its general discount is another one now (was, pay: the plan's payment terms before and
    now; was null: a plan changed since it was agreed, its terms of that time are not known): the automatic invoices follow it at once, as the file's cost does. Twice, for a day counted
    first still sees what the later ones held before. Only for surgery recorded since the discount is counted by plan part: an earlier file's invoices stay as they were recorded */
@@ -109,6 +109,23 @@ async function followGeneralDiscount(db, plan, was, pay, by, role) {
     if (!was && !parseDiscountOrGuideAmount((pay || {}).gdAmt) && !V.some(v => Number(v.gdT))) return;
     for (const d of D.length > 1 ? D.concat(D) : D) await countDayForDiscount(db, plan, d, by, role, true);
     await settlePostedDiscount(db, plan, by, role); } catch (e) { console.error('general discount of the plan', plan, e && e.message); } }
+/* so too the cash discount of the plan's own terms, given, taken off or of another percent by an agreement after days of the surgery were invoiced. After a surgery done as planned the automatic
+   invoices follow at once (followAgreedCashTerms; was: the plan and its total before, null: a plan changed since it was agreed). The recorded cost of a surgery that goes on, or of other work than
+   the plan, is counted with the new terms only by the next session: the invoices follow then (followCashTermsAtSession), and stay with the recorded cost until that. An open day keeps every line
+   and share, only the discount changes; a closed one gets a difference of today. A file with the discount given on it (surg.m52d) follows that one. The old course of a paper file is no surgery
+   of the plan: its end and its sessions count for nothing here (planSurgerySessions) */
+const agreedCashTerms = (d, total) => !isPartialCashOption(d) && isCashDiscountActive(d, total) ? getCashDiscountPercent(d.pay || {}) + '|' + isExactCashDiscount(d.pay) : '';
+async function followAgreedCashTerms(db, plan, was, by, role) {
+  const o = await getRow(db, plan), sg = parseJsonOr(o && o.surg, null) || {}, d = parseJsonOr(o && o.data, {}) || {}; if (!sg.finished || isPaperCourseEnd(d, sg) || Number(sg.diff) || (was && agreedCashTerms(was.d, was.total) === agreedCashTerms(d, Number(o.total) || 0))) return '';
+  return followCashTerms(db, o, by, role); }
+async function followCashTermsAtSession(db, plan, by, role) {
+  const o = await getRow(db, plan), d = parseJsonOr(o && o.data, {}) || {}, S = planSurgerySessions(d, parseJsonOr(o && o.surg, null));
+  return S.length > 1 && String(d.ctotAt || '') > String(S[S.length - 2].savedAt || '') ? followCashTerms(db, o, by, role) : ''; }
+async function followCashTerms(db, o, by, role) {
+  try { const sg = parseJsonOr(o.surg, null) || {}, d = parseJsonOr(o.data, {}) || {}, now = agreedCashTerms(d, Number(o.total) || 0); if (!planSurgerySessions(d, sg).length || sg.m52d) return '';
+    await initFinance(db); await initInvoiceLinkColumns(db); const V = (await db.prepare("SELECT day, by, cr, cd FROM fin_inv WHERE plan=? AND st='ok' AND by='خودکار'").bind(o.id).all()).results; if (!now && !V.some(v => getInvoiceCashDiscount(v))) return '';
+    for (const day of listAutoInvoiceDays(V)) if (await isDayInClosedPeriod(db, day)) await countDayForDiscount(db, o.id, day, by, role, 'cash');
+    return await cashDiscountInvoices(db, o.id, by, role); } catch (e) { console.error('cash discount of the plan', o && o.id, e && e.message); return ''; } }
 async function findOrCreateSurgicalGuideService(db) {
   let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(SURGICAL_GUIDE_SERVICE).first();
   if (!s) { await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svpk1sgd', SURGICAL_GUIDE_SERVICE, 's', 0, 'doctor', 990).run(); s = { id: 'svpk1sgd' }; }
