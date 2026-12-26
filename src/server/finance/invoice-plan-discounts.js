@@ -49,8 +49,8 @@ const crownDiscountShare = (sh, d, billed) => { const full = (Number(d && d.part
    discountAboveSurgeryWork), which the file takes off the crowns. days: the live invoices of the plan by day (listHeldDiscountByDay), each { gd, s, p } = the discount it holds, its surgery
    services and its crown work: the discount counts for the surgery share up to the surgery services and the rest for the prosthesis share. own: what the day counted now held until now; it is
    told apart in the same way, so that the surgery share this day held itself is not looked for on another day, but it is not taken off. now: { s, p } = the surgery services and the crown work of
-   the invoice counted now. What
-   the crowns' invoices hold above their share (surgery was recorded after them) is off the surgery share too: onP, never given twice (a toman of rounding per day is none); what the surgery did not take of its share because of it (kept) stays with the crowns when more of them are made */
+   the invoice counted now. What the crowns' invoices hold above their share (surgery was recorded after them) is off the surgery share too: onP, never given twice (a toman of rounding per day
+   is none); what the surgery did not take of its share because of it (kept) stays with the crowns when more of them are made */
 function generalDiscountLeftByPart(sh, d, days, now, above) {
   let uS = 0, uP = 0, ownS = 0, billed = 0; days.forEach(v => { const s = Math.max(0, Math.min(v.gd, v.s, sh.S - uS - ownS)); if (v.own) { ownS += s; return; } uS += s; uP += v.gd - s; billed += v.p; });
   const over = uP - crownDiscountShare(sh, d, billed), onP = over > days.length ? Math.min(over, sh.S - uS - ownS) : 0, S = sh.S - uS - onP, kept = onP ? Math.min(over, Math.max(0, sh.S - uS - Math.min(S, now.s) - above)) : 0;
