@@ -57,11 +57,12 @@ async function saveInvoice(db, req, role) {
      invoice — part of its clinic discount (doctor shares untouched), so the invoices add up to what the patient paid. Taken of the surgery services of the
      invoice (less the consultant's global discount on it), cumulative over the plan's live invoices: all invoices together hold the page's rounded
      discount of all their surgery amounts (one plan, one rounding); rebuildAutoInvoice passes the clinic discount without the invoice's old cash discount. A recorded
-     automatic invoice without it gets it only from the manager's rebuild or when the discount is given or changed (_cdOnly, cashDiscountInvoices); a new one, or one that holds it, always. */
+     automatic invoice without it gets it only from the manager's rebuild or when the discount is given or changed (_cdOnly, cashDiscountInvoices); a new one, or one that holds it, always —
+     and one with no surgery work in it so far (the crowns' impression was recorded first that day): its first surgery work is as on a new one. */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) { await initInvoiceLinkColumns(db);
-    const o0 = x.id ? await db.prepare('SELECT cd, gdT FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;
+    const o0 = x.id ? await db.prepare('SELECT cd, gdT, lines FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null, noSurgeryYet = o0 && !(parseJsonOr(o0.lines, []) || []).some(l => l && (l.cat === 's' || isOtherServiceLine(l)));
     if (req._cdOnly && o0) x.gdT = o0.gdT; /* only the cash discount changes: the consultant's global discount stays as recorded */
-    if (!o0 || o0.cd || req._cdRe || req._cdOnly) { const P = await getPlanCashDiscountTerms(db, x.plan);
+    if (!o0 || o0.cd || noSurgeryYet || req._cdRe || req._cdOnly) { const P = await getPlanCashDiscountTerms(db, x.plan);
       x.note = String(x.note || '').replace(CASH_DISCOUNT_NOTE_PATTERN, '').trim();
       if (P && !(req[CLOSED_DAY_INVOICE_MARK] && P.cap !== null) /* the discount given on the file: never in the count of a closed day (countUnbookedDiscount) */) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
         const file = P.cap !== null, sb = file ? surgeryDiscountLines(c.lines, CK) : c.lines.filter(l => (l.cat === 's' || (P.oth && isOtherServiceLine(l))) && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0);

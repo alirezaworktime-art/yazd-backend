@@ -27,13 +27,6 @@ async function getHealingTariff(db, d) { const a = ownHealingPrice(d); if (a !==
    used from then on by the page and the server for every session, count, invoice line, correction and return. A save or a settings change cannot move it.
    A file operated before this rule with no price in its plan: fixed at first use at the price of chargedHealingPrice. */
 const chargedHealings = (d, x) => !x || x.arc ? 0 : isTypedCount(x.hl) ? parseHealingCount(x.hl) : ((d || {}).h || {}).iOnly ? uncoveryUnits(x.s) : 0; /* without a count: an old «فقط پایه» session, charged by its implants */
-/* the healings that came into the cost of a recorded session with a change to «فقط پایه» (sg.typeCut.heal, treatment-type-change.js); a count recorded since is the session's own.
-   ses may be the session without what an earlier one of the day has already (dropRepeatedWorks): never more than the implants left in it, as the file counts it */
-const healingsWithType = (sg, ses) => { const q = !ses || ses.arc || isTypedCount(ses.hl) ? 0 : Number((((sg || {}).typeCut || {}).heal || {})[getSurgerySessionKey(ses)]) || 0; return q && fileCountsDiscountByPart(sg) ? Math.min(q, healingUnitsOf(ses)) : q; };
-/* the sessions with every healing charged in them, those that came with the type too: their price, their return and what is discounted go by it */
-const sessionsWithAllHealings = sg => { const L = sessionsWithChargedHealings(sg); if (!((sg || {}).typeCut || {}).heal) return L;
-  const byPart = fileCountsDiscountByPart(sg); return L.map((x, i) => { const s = sg.sessions[i], q = healingsWithType(sg, (byPart && s && s.at && dropRepeatedWorks(sg, tehranDay(s.at)).M.get(s)) || s); return q ? Object.assign({}, x, { hl: q }) : x; }); };
-const healingUnitsOf = ses => uncoveryUnits(ses.s, ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null);
 const healingPriceFixed = (d, sg) => healingMarkOf(d) !== '0' && ((sg && sg.sessions) || []).some(x => x && !x.arc && (isTypedCount(x.hl) || chargedHealings(d, x) > 0));
 /* the statements that write the fixed price; p: the price of the first session, when it is not the plan's (healingPriceGuard) */
 async function keepHealingPrice(db, o, sg, p) { const d = parseJsonOr(o.data, {}) || {}, im = (d.s || {}).imp, own = ownHealingPrice(d); if (!im || typeof im !== 'object' || !healingPriceFixed(d, sg)) return [];
@@ -64,8 +57,8 @@ async function healingPriceGuard(db, o, req, old) { if (!o || req[SERVER_AMOUNTS
 /* a corrected / removed session cannot leave fewer healings, or healings worth less (re-implanted teeth at half), than the patient has already returned
    (their money went back). p: the healing price of the file; f: the part of the healing forgiven (healingForgiven), which was never charged; with fewer healings
    it falls with them (fitForgivenToCost), a toman for its rounding */
-function healingBelowReturned(sg, oldSes, ses, p, f) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, hlr: ses.hlr, hla: ses.hla, s: ses.s, imp: ses.imp, rh: ses.rh, at: oldSes.at, savedAt: oldSes.savedAt, gdp: oldSes.gdp } : {}; cleanSessionHealing(c); const I = summarizeHealingDeposit(sg), after = L => ses ? L.map(x => x === oldSes ? c : x) : L.filter(x => x !== oldSes), of = S => Object.assign({}, sg, { sessions: S }), n = summarizeHealingDeposit(of(after((sg && sg.sessions) || []))).n;
-  const worth = S => healingUnitPrices(of(S), p).reduce((t, x) => t + x, 0), S0 = (sg && sg.sessions) || [], back = returnedWorth(sg, p), w = back ? worth(after(S0)) : 0, w0 = back ? worth(S0) : 0, g = (sg.hlLog || []).reduce((t, x) => t + (x && !x.fg ? Number(x.a) || 0 : 0), 0), fn = w0 > g ? (Number(f) || 0) * Math.max(0, w - g) / (w0 - g) : 0;
+function healingBelowReturned(sg, oldSes, ses, p, f) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, hlr: ses.hlr, hla: ses.hla, imp: ses.imp, rh: ses.rh, at: oldSes.at, gdp: oldSes.gdp } : {}; cleanSessionHealing(c); const I = summarizeHealingDeposit(sg), after = L => ses ? L.map(x => x === oldSes ? c : x) : L.filter(x => x !== oldSes), n = summarizeHealingDeposit({ sessions: after((sg && sg.sessions) || []) }).n;
+  const worth = S => healingUnitPrices({ sessions: S }, p).reduce((t, x) => t + x, 0), S0 = (sg && sg.sessions) || [], back = returnedWorth(sg, p), w = back ? worth(after(S0)) : 0, w0 = back ? worth(S0) : 0, g = (sg.hlLog || []).reduce((t, x) => t + (x && !x.fg ? Number(x.a) || 0 : 0), 0), fn = w0 > g ? (Number(f) || 0) * Math.max(0, w - g) / (w0 - g) : 0;
   if (back && !(n < I.n && n < I.ret) && w < w0 && w - fn < back - (f ? 1 : 0)) return { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ (' + I.back + ' تومان) ثبت شده است؛ هزینه‌ی هیلینگ جراحی کمتر از مبلغ برگشتی ثبت نمی‌شود.' };
   return n < I.n && n < I.ret ? { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
 /* the sessions of a file with the healings charged in them (hl, and hlk of a session ticked by bases). An implant recorded in two sessions of one day is one work («یک دندان، یک ردیف»), so it has
@@ -83,7 +76,7 @@ function sessionsWithChargedHealings(sg) { const S = (sg && Array.isArray(sg.ses
 const healingOfEveryFixture = ses => !!ses && ses.hla === undefined && !countsDiscountByPart(ses);
 const automaticHealingCount = ses => { const S = (ses && ses.s) || {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], imp = (ses && ses.imp) || {};
   const failed = Number(ses && ses.ucf) && !healingOfEveryFixture(ses) ? ['imp', 'aox', 'ovd'].flatMap(id => on((S[id] || {}).sel)).filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && imp[k].rs === 'fail' && !Number(imp[k].rep)).length : 0; return Math.max(0, uncoveryUnits(S) - failed); };
-function summarizeHealingDeposit(sg) { const S = sessionsWithAllHealings(sg); let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += parseHealingCount(x.hl);
+function summarizeHealingDeposit(sg) { const S = sessionsWithChargedHealings(sg); let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += parseHealingCount(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
    teeth; each one an implant of the session whose cover is a healing, ht heal / chl); the rest are cover screws and get the uncovery booking. ses.hl is

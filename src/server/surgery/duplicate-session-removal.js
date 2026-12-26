@@ -39,6 +39,16 @@ function amountOfSessionsLeft(d, T, cs, planned, own, n, recount, shared, req) {
   if (!hasP || !near(Math.min(Number(req.prsAll), all), cs.prs)) return { actual: x, prs: own.prs };
   const p = Number(req.prs); return fits(p, own.prs, req.prsAll) ? { actual: x, prs: p } : { error: REFRESH_AND_RETRY_ERROR };
 }
+/* the treatment type was changed after the removed session: the picture made before it has the cost, the crowns and the plan total of the earlier type. The sessions left as the page prices them with the
+   plan of now (its figure of all of them is the recorded one), against the total of now; the difference of a surgery that had ended before the removed session is counted again with them.
+   d, T: the plan and its total now, cs: the surgery record now, bs: the one before the removed session, saved at savedAt → { actual, prs, planned, diff?, endPrs? } or null (no such change, or
+   figures that do not fit: the amounts of the picture stay) */
+function sessionsLeftOfNewType(d, T, cs, bs, savedAt, req) {
+  if (!bs || Number(bs.planned) === T || Number(cs.planned) !== T || !(String((d.h || {}).typeAt || '') > String(savedAt))) return null;
+  const near = (a, b) => a != null && a !== '' && Math.abs(Number(a) - Number(b)) <= 1, x = Number(req.actual), p = Number(req.prs), end = String(bs.finishedAt || '');
+  if (cs.prs == null || !req.seen || surgSeenErr(req.seen, cs) || !near(req.all, cs.actual) || !near(req.prsAll, cs.prs) || req.actual == null || req.prs == null || !Number.isInteger(x) || !Number.isInteger(p) || p < 0 || x < p || x > Number(cs.actual) + 1) return null;
+  if (!end || isPaperCourseEnd(d, bs)) return { actual: x, prs: p, planned: T }; /* no surgery of the plan ended before the removed session (the end of the old course of a paper file is none): no difference yet */
+  return (bs.sessions || []).every(s => String((s && (s.savedAt || s.at)) || '') <= end) ? { actual: x, prs: p, planned: T, diff: x - T, ...(bs.finished ? {} : { endPrs: p }) } : null; }
 async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdFit, unforgiven) {
   await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),
     db.prepare('DELETE FROM surg_snap WHERE pid=? AND n=?').bind(id, n), bumpQueueVersion(db)]);
