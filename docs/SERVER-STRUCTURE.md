@@ -13,7 +13,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 22 | 163.7 KB |
+| `plans/` | 22 | 164.6 KB |
 | `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 139.8 KB |
 | `surgery/` | 18 | 191.5 KB |
@@ -78,7 +78,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 96 | `backup-import.js` | 13.4 KB | loading a JSON backup into the database, and the row counts of a copy |
 | 138 | `backup-tables-and-files.js` | 2.1 KB | the accounting tables in the backup, and the patient files sent in parts |
 | 139 | `request-handling.js` | 2.4 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
-| 141 | `request-dispatch.js` | 21.8 KB | the login, the access of each role, the payment gate and then the action itself |
+| 141 | `request-dispatch.js` | 21.9 KB | the login, the access of each role, the payment gate and then the action itself |
 | 152 | `request-follow-ups.js` | 4.5 KB | before and after every request: the state it starts from, and the follow-ups of an action that succeeded |
 | 154 | `indexes-and-list-cache.js` | 3.6 KB | indexes for the JSON filters, and the cache of the archive list |
 | 157 | `retired-tables.js` | 3.5 KB | tables of two retired sections (owner, 2026-11-30): «سایر کلینیک‌ها» and «تعامل لابراتوار و پزشک». |
@@ -231,7 +231,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 56 | `undecided-accepts-later.js` | 1.8 KB | an undecided patient who accepts later: back to the consultant when the plan was never confirmed |
 | 90 | `plan-save-checks.js` | 3.6 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
 | 91 | `treatment-type-change.js` | 8.7 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
-| 92 | `reception-entries.js` | 12.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
+| 92 | `reception-entries.js` | 13.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 93 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 94 | `confirm-plan.js` | 12.0 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
 | 162 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |

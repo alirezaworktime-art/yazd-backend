@@ -68,7 +68,7 @@ async function answerRequest(db, req) {
     case 'get': return finishMoneyInAnswer(db, await getPlanForRole(db, req.id, role), 'get', role);
     case 'pdfFull': return finishMoneyInAnswer(db, await getPlanForFullPdf(db, req.id, role), 'pdfFull', role);
     case 'queue': return queueReply(await finishMoneyInAnswer(db, await getCartableQueue(db, req.ver, role), 'queue', role), typeof req.qhash === 'string' ? req.qhash : '');
-    case 'queueAdd': { const r = await queueAdd(db, req.patient, req.id); if (r.ok && req.intake) await intakeUse(db, req.intake, r.id, req.by); if (r.ok) { try { await ensureFileNumber(db, await getRow(db, r.id)); } catch (e) { } } return r; }
+    case 'queueAdd': { const r = await queueAdd(db, req.patient, req.id, (req._user && req._user.name) || (req.patient || {}).asst); if (r.ok && req.intake) await intakeUse(db, req.intake, r.id, req.by); if (r.ok) { try { await ensureFileNumber(db, await getRow(db, r.id)); } catch (e) { } } return r; }
     case 'queueUpdate': return queueUpdate(db, req.id, req.patient, req, role);
     case 'queueReopen': return queueReopen(db, req.id, req.patient, req, role);
     case 'queueDelete': return queueDelete(db, req.id);
