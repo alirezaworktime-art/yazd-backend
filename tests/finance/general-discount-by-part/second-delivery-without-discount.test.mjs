@@ -1,0 +1,31 @@
+// second-delivery-without-discount.test.mjs (the page's own count + server): the consultant's general discount is of the plan. Its prosthesis share is taken of the steps of the plan's crowns
+// (impression, try-in, delivery), never of a typed second delivery, a night guard or another prosthesis work beside the plan: those are invoiced in full, with the whole share of the doctor,
+// and the invoice, the ledger and the file rise by the same amount. What is left of the share waits for the next crowns. Run: WORKER=<bundle> node second-delivery-without-discount.test.mjs
+import { surgeryPage } from '../../harness/surgery-page.mjs';
+import { uuid } from '../../harness/audit/A.mjs';
+let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 700))); if (!c) bad++ };
+const w = await surgeryPage(), { h } = w, T4 = ['UR6', 'UR5', 'UR4', 'UL4'], AGAIN = 2000000, SHARE = 400000;
+const plan = pay => d => { d.brand = 'ko'; Object.values(d.s).forEach(x => { x.sel = []; x.isel = []; x.jc = {}; x.cnt = '' }); d.s.imp.sel = T4; d.s.crw.sel = T4; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1000000', hlc: '1', hlm: 'c' });
+  d.pay = { opt: '1', cs: '30', cp: '30', n1: '2', n3: '2', exact: 1, unc: '500000', gdwhy: 'آزمون', ...pay }; const g = w.run(d => calcPlanTotals(getPlanView(fromDoc('x', d), 1)).gd, d); Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
+const ledger = id => Number(h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party='p:${id}'`)[0].b), total = async id => (await h.must('staff', 'get', { id })).bal.total;
+const last = id => { const v = h.sql(`select id, net, gdT, lines from fin_inv where plan='${id}' and st='ok' order by day desc, no desc limit 1`)[0]; return { net: Number(v.net), gd: Number(v.gdT) || 0, lines: JSON.parse(v.lines), share: Number(h.sql(`select coalesce(sum(l.cr-l.dr),0) a from fin_line l join fin_doc d on d.id=l.doc where l.live=1 and l.acc='2103' and d.ref='${v.id}'`)[0].a) } };
+const session = async (id, x) => { const r = await h.call('surgery', 'prosSess', { id, result: '', note: '', by: 'پزشک', sendId: uuid(), noLabAck: 1, payAck: 'آزمون', ...x }); if (!r.ok) throw new Error(x.work + ' ' + JSON.stringify(r)); await h.call('accountant', 'finSync', {}); await new Promise(r => setTimeout(r, 300)) };
+try {
+  await h.call('accountant', 'finSync', {}); const all = Object.fromEntries(T4.map(k => [k, 'a'])), one = { UR6: 'a' };
+  for (const [t, pay, first] of [['10% of the clinic', { gdm: 'p', gdv: '10', gdw: 'c' }, one], ['10% of both', { gdm: 'p', gdv: '10', gdw: 't' }, one], ['10% of the doctor', { gdm: 'p', gdv: '10', gdw: 'd' }, one], ['20%, all four crowns delivered', { gdm: 'p', gdv: '20', gdw: 'c' }, all]]) {
+    const id = await w.file('بیمار تخفیف', plan(pay)), x = await w.record(id, { imp: Object.fromEntries(T4.map(k => [k, {}])) }, true, { at: new Date(Date.now() + h.off() * 864e5).toISOString() }); if (!x.r.ok) throw new Error(JSON.stringify(x.r));
+    await h.travel(1); await h.call('staff', 'discharge', { id, by: 'منشی', payAck: 'آزمون' }); await h.must('surgery', 'prosMap', { id, map: all, note: '', by: 'پزشک' }); await session(id, { work: 'impr', ty: 'impr', pt: all, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' } });
+    ok(last(id).gd > 0 && last(id).net === 0, t + ': the impression of the crowns takes the share of the prosthesis part', last(id));
+    await h.travel(1); await h.must('surgery', 'prosSet', { id, stage: 'deliv', by: 'پزشک', note: 'آزمون' }); await h.call('staff', 'fx4Allow', { id, step: 'deliv', reason: 'آزمون تحویل', sendId: uuid() }); await session(id, { work: 'deliv', pt: first });
+    const l = last(id).lines[0], who = l.sp || l.payee; ok(last(id).gd > 0, t + ': and so does their delivery', last(id)); h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${l.svc}','${who}',${SHARE})`);
+    const b = ledger(id), f = await total(id); await h.travel(1); await session(id, { work: 'deliv2', pt: one, amt: AGAIN }); const v = last(id);
+    ok(v.net === AGAIN && v.gd === 0, t + ': the second delivery is invoiced in full', v); ok(v.share === SHARE, t + ': its doctor has his whole share', v.share);
+    const more = { ledger: ledger(id) - b, file: await total(id) - f }; ok(more.ledger === AGAIN && more.file === AGAIN, t + ': the ledger and the file rise by its amount', more);
+    await h.travel(1); await session(id, { work: 'ng', amt: 3000000 }); ok(last(id).net === 3000000 && last(id).gd === 0, t + ': a night guard is invoiced in full too', last(id)) }
+  { /* a crown delivered on the day of a second delivery takes the share up to its own amount */
+    const id = await w.file('بیمار یک روز', plan({ gdm: 'p', gdv: '10', gdw: 'c' })), x = await w.record(id, { imp: Object.fromEntries(T4.map(k => [k, {}])) }, true, { at: new Date(Date.now() + h.off() * 864e5).toISOString() }); if (!x.r.ok) throw new Error(JSON.stringify(x.r));
+    await h.travel(1); await h.call('staff', 'discharge', { id, by: 'منشی', payAck: 'آزمون' }); await h.must('surgery', 'prosMap', { id, map: all, note: '', by: 'پزشک' }); await session(id, { work: 'impr', ty: 'impr', pt: all, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' } });
+    await h.travel(1); await h.must('surgery', 'prosSet', { id, stage: 'deliv', by: 'پزشک', note: 'آزمون' }); await h.call('staff', 'fx4Allow', { id, step: 'deliv', reason: 'آزمون تحویل', sendId: uuid() }); await session(id, { work: 'deliv', pt: one }); await h.travel(1);
+    await h.call('staff', 'fx4Allow', { id, step: 'deliv', reason: 'آزمون تحویل', sendId: uuid() }); await session(id, { work: 'deliv', pt: { UR5: 'a' } }); await session(id, { work: 'deliv2', pt: one, amt: AGAIN }); const v = last(id), crown = v.lines.filter(l => Number(l.amt) !== AGAIN).reduce((a, l) => a + Number(l.amt), 0); ok(crown > 0 && v.gd === crown && v.net === AGAIN, 'a crown and a second delivery on one day: only the crown takes the discount', v) }
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

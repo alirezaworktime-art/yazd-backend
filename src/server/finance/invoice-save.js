@@ -26,7 +26,7 @@ async function saveInvoice(db, req, role) {
   /* what this day's automatic invoice replaces does not count beside it: the differences posted for the day and, for the row beside a closed day, the invoice recorded there */
   const otherDays = req && req._cdOnly ? '?<>1' : `NOT (by='خودکار' AND CASE WHEN cr IS NULL THEN ${req && req[CLOSED_DAY_INVOICE_MARK] ? 'day' : "''"} ELSE json_extract(cr,'$.day') END=?)`;
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice:
-     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns; a file with surgery
+     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns, nor a second delivery that of the plan; a file with surgery
      recorded before that count keeps the whole discount as one pool (fileCountsDiscountByPart) */
   let gdOfSurgery = null; /* the part of the general discount that is of the invoice's surgery services, a part the crowns' invoices hold too (null: not worked out here) */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
@@ -42,7 +42,7 @@ async function saveInvoice(db, req, role) {
       if (sh) { const surg = parseJsonOr(o.surg, null), CK = await clinicIncomeKeys(db, x.plan), own = sumDiscountedServices(c.lines, 's', CK);
         const books = async () => (await db.prepare(`SELECT lines FROM fin_inv WHERE plan=? AND st='ok' AND id<>? AND ${otherDays}`).bind(x.plan, String(x.id || ''), x.day).all()).results.reduce((a, v) => a + sumDiscountedServices(parseJsonOr(v.lines, []), 's', CK), own);
         const room = generalDiscountLeftByPart(sh, d, surg, others.length ? await listHeldDiscountByDay(db, x.plan, new Map(others.map(v => [v.id, held(v) || 0]))) : [], await discountAboveSurgeryWork(db, d, surg, sh.S, books));
-        onS = Math.min(left, room.S, own); onP = Math.min(room.onP, own - onS); rem = onS + Math.min(left - onS, room.P, sumDiscountedServices(c.lines, 'p', CK)); }
+        onS = Math.min(left, room.S, own); onP = Math.min(room.onP, own - onS); rem = onS + Math.min(left - onS, room.P, sumDiscountedServices(c.lines, 'p', CK, listSessionsBesideCrowns(o))); }
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD) + onP; const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();

@@ -21,6 +21,8 @@ async function typedAmountParts(db, s) {
   const price = async name => { try { const v = await db.prepare('SELECT price FROM fin_svc WHERE name=?').bind(name).first() || await findRenamedStepService(db, name); return v ? Number(v.price) || 0 : 0; } catch (e) { return 0; } };
   const ap = splitTypedAmount(s.amt, Math.max(1, units('a')), await price(N[0]), np, await price(N[1])); return ap[1] ? { ap } : {};
 }
+/* a prosthesis session in the works of the invoices */
+const prosthesisSessionKey = s => 'P' + hashText(s.at || s.dk || '');
 const cleanToothRoles = pt => { const o = {}; if (pt && typeof pt === 'object') Object.keys(pt).slice(0, 40).forEach(k => { if (/^[UL][RL][1-8]$/.test(k) && (pt[k] === 'a' || pt[k] === 'p')) o[k] = pt[k]; }); return o; };
 const describeToothRoles = pt => { const a = Object.keys(pt).filter(t => pt[t] === 'a'), p = Object.keys(pt).filter(t => pt[t] === 'p'); return (a.length ? 'پایه ' + a.join('، ') : '') + (a.length && p.length ? ' · ' : '') + (p.length ? 'پونتیک ' + p.join('، ') : ''); };
 /* accounting: one line per typed session of the day (suggestInvoice makes the lines; saveInvoice puts the typed amount, or 0 for «مجدد», back) */

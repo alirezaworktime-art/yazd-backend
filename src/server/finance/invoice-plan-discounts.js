@@ -66,8 +66,11 @@ async function listHeldDiscountByDay(db, plan, held) {
   L.forEach(x => { if (held.has(x.v.id)) D.set(x.key, { day: x.day, gd: 0, s: 0 }); });
   L.forEach(x => { const e = D.get(x.key); if (e) { e.gd += held.get(x.v.id) || 0; e.s += sumDiscountedServices(parseJsonOr(x.v.lines, []), 's', CK); } });
   return [...D.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0).map(e => ({ gd: Math.max(0, e.gd), s: Math.max(0, e.s) })); }
-/* the services of a plan part (cat) that the general discount is taken of; never of the healing, which the patient's file charges in full beside it (the page's surgActual) */
-const sumDiscountedServices = (L, cat, CK) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat && !isHealingDepositLine(l, CK) ? Number(l.amt) || 0 : 0), 0);
+/* the services of a plan part (cat) that the general discount is taken of; never of the healing, which the patient's file charges in full beside it (the page's surgActual), nor of the
+   prosthesis sessions beside the crowns of the plan (beside: listSessionsBesideCrowns) */
+const sumDiscountedServices = (L, cat, CK, beside) => (Array.isArray(L) ? L : []).reduce((a, l) => a + (l && l.cat === cat && !isHealingDepositLine(l, CK) && !(beside && beside.has(prosthesisSessionOfWork(l.wk))) ? Number(l.amt) || 0 : 0), 0);
+/* the prosthesis sessions of a file whose work is not a step of the plan's crowns (a second delivery, a night guard, a re-cement …): the patient pays them in full, the plan's discount is not of them */
+const listSessionsBesideCrowns = o => new Set((((o && parseJsonOr(o.pros, null)) || {}).sess || []).filter(s => s && s.ty && !PROSTHESIS_STEPS_WITH_TEETH[s.ty]).map(prosthesisSessionKey));
 /* a confirmed plan gets a new total without the plan form (brand or plan chosen at reception, treatment type changed): the amounts of its general discount
    that the form stored (pay.gdAmt / gdS / gdP) follow the new plan. gd = { d, dS, dP } as the page counted them for it, taken only when they fit the plan's
    own terms: a percent of the amount before the discount (S + P: the page's parts after it; H: the ticked healing in S, never discounted), a toman amount

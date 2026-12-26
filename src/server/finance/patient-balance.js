@@ -269,7 +269,7 @@ function addOutsidePlanInvoices(r, o) {
 /* the second deliveries of the final crown whose typed amount is owed in the file (sessionAmountOwedInFile), { at, a, key: the session in the works of the invoices } */
 function listOwedSecondDeliveries(o) {
   const pr = (typeof o.pros === 'string' ? parseJsonOr(o.pros, null) : o.pros) || {};
-  return (Array.isArray(pr.sess) ? pr.sess : []).map(s => ({ at: String((s && s.at) || ''), a: sessionAmountOwedInFile(s), key: s ? 'P' + hashText(s.at || s.dk || '') : '' })).filter(x => x.a > 0);
+  return (Array.isArray(pr.sess) ? pr.sess : []).map(s => ({ at: String((s && s.at) || ''), a: sessionAmountOwedInFile(s), key: s ? prosthesisSessionKey(s) : '' })).filter(x => x.a > 0);
 }
 /* what each of them owes, { at, a }: its typed amount, or what the invoices bill for it once a person's form holds it */
 function sessionAmountsOwed(o) {
