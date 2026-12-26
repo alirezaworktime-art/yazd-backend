@@ -5,6 +5,7 @@ function getPlannedProsthesisType(d) { const s = (d && d.s) || {}; const on = k 
 /* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
 /* the new amounts of a type change go into the plan data; returns the new total */
 async function typeChangeInto(db, o, d, tc, now, req, role) {
+  if (tc.surg) tc.healingBooks = await readBooksOfTypeHealing(db, o, tc.surg.sg);
   const ev = await loadTotalHistoryIfNeeded(db, o.id, d); tc.payWas = Object.assign({}, d.pay); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
   d.h.typeBy = typeChangeBy(req, role); d.h.typeAt = now; return tc.total; }
 const typeChangeBy = (req, role) => trimToLength((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
@@ -13,9 +14,19 @@ const typeChangeSurgerySql = tc => tc && tc.surg ? [', surg=?, settle=?', ' AND 
 const typeChangeSurgeryValues = (o, tc) => tc && tc.surg ? [[JSON.stringify(tc.surg.sg), tc.surg.settle], [o.surg]] : [[], []];
 async function typeChangeDone(db, id, d, tc, now, role) {
   await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', trimToLength(tc.detail, 300)).run();
+  for (const x of tc.healingBooks || []) await bookTypeHealing(db, id, x, d.h.typeBy, role);
   if (tc.surg && tc.surg.less) { await db.batch([forgivenCutEvent(db, id, tc.surg.less, d.h.typeBy, role || '')]); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   /* the prosthesis is back: its share of the general discount leaves the surgery invoices (when it goes, the agreed surgery part stays as it is, and so do they) */
   if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); else await followGeneralDiscount(db, id, tc.payWas, d.pay, d.h.typeBy, role); }
+
+/* a ticked healing that comes into the recorded sessions with «فقط پایه», and leaves them again with «کامل» (sg.typeCut.heal, surgeryForNewType), comes into the books of their days too, as it does
+   in the file: an open day has its invoice built again, a closed one gets a difference of today. before the change: the days with the books of the closed ones */
+async function readBooksOfTypeHealing(db, o, sg) {
+  const was = parseJsonOr(o.surg, {}) || {}, D = new Set(); for (const s of [was, sg]) for (const x of s.sessions || []) if (healingsWithType(s, x) > 0) D.add(tehranDay(x.at));
+  const L = []; for (const day of [...D].sort()) { const B = await readBooksBeforeCorrection(db, o.id, day); L.push({ day, B: B && Object.assign(B, { type: true }) }); } return L; }
+async function bookTypeHealing(db, id, { day, B }, by, role) {
+  try { if (!B) return void await rebuildOpenDayForDiscount(db, id, day, by, role);
+    const now = B.was && await countClosedDayInvoice(db, id, day); if (now) await postCorrectionDifference(db, id, B, now, 0, by, role); } catch (e) { console.error('healing of the new type', id, day, e && e.message); } }
 
 /* ---- pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) and «فقط اوردنچر» ---- */
 const isImplantOnly = o => { try { return !!(((parseJsonOr(o && o.data, {}) || {}).h || {}).iOnly); } catch (e) { return false; } };
@@ -72,10 +83,15 @@ function completeTypeTotalWithDiscountShare(d, amt, t, hp) {
     const S0 = Math.round(Number(amt.was.S)), S1 = Math.round(Number(amt.parts.S)), pct = getCashDiscountPercent(p), of = (S, H) => roundCashDiscount(p, Math.max(0, S - H) * pct / 100);
     if (Math.abs(S1 - S0 - (g0.dS - g1.dS) - (H1 - H0)) > 2) return null; cash = of(S1, H1) - of(S0, H0); }
   return Math.abs(x - (t + g0.dS - g1.dS - cash)) <= 1 ? x : null; }
+/* the healings (N in all) that came into the cost of the recorded sessions with the type, by session key: the sessions without a count of their own, each its implant units. An implant recorded in two
+   sessions of a day is one (healingsWithType takes the repeat off when it is read); fewer than the implants (a number typed in the plan): the first ones */
+function healingsOfNewType(sg, N) {
+  const H = {}, L = sg.sessions.filter(x => x && !x.arc && !isTypedCount(x.hl)), byPart = fileCountsDiscountByPart(sg), own = L.map(x => healingUnitsOf(byPart && dropRepeatedWorks(sg, tehranDay(x.at)).M.get(x) || x)), all = own.reduce((a, q) => a + q, 0) <= N;
+  L.forEach((x, i) => { const q = all ? uncoveryUnits(x.s) : Math.max(0, Math.min(N, own[i])); if (q) H[getSurgerySessionKey(x)] = q; N -= q; }); return H; }
 /* a file with surgery sessions: their cost (surg.actual) carries the crowns of the implants placed (surg.prs), so when the prosthesis part leaves the plan it
    leaves the sessions too, and when it comes back their crowns come back — else the file total (plan + actual - planned) loses or keeps them twice.
    Leaving: the stored share; a ticked healing charged on every implant only as «فقط پایه» (heal: the more of it in the plan, planHealingForType) comes in with it, priced by the page on the
-   stored sessions (amt.surg). Kept in sg.typeCut: a / n the cost left and the sessions, st the settlement as it was left; was / diff / prs / settled the cost, its difference, the crowns and the settlement before.
+   stored sessions (amt.surg). Kept in sg.typeCut: heal the healings of each session that came in so (healingsOfNewType), a / n the cost left and the sessions, st the settlement as it was left; was / diff / prs / settled the cost, its difference, the crowns and the settlement before.
    Coming back: as it was while the cost is still the one left then; work done exactly as planned gets the plan's part; other work is priced by the page (amt.surg: n sessions,
    d what their cost grows by, prs the crowns in it). planned = the new total, and a settled difference stays settled.
    A patient sent to surgery again (surg.finished off): the file still counts the difference of the end before, so the crowns leave and enter it too. When the cost moved since that end (a
@@ -91,10 +107,10 @@ function surgeryForNewType(o, old, total, toIOnly, P, amt, heal, hp) {
   const state = () => ({ d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: o.settle || '' }), cut = sg.typeCut, x = (amt && amt.surg) || {}, d = Math.round(Number(x.d)), sent = Number(x.n) === n && Number.isFinite(d); delete sg.typeCut;
   const work = toIOnly && settled ? settled - settledProsthesisShare(sg, calculatePartCosts(o, sg).dP) : settled; /* of what was settled, the part that is not crowns */
   const back = !toIOnly && cut && cut.a === a && cut.n === n; let actual, prs = 0, typeCut = null;
-  if (toIOnly) { if (ended && !diff) actual = total;
+  if (toIOnly) { if (ended && !diff && !(heal > 0 && sg.sessions.some(x => x && !x.arc && isTypedCount(x.hl)) /* healings counted on the surgery day: not those of the plan */)) actual = total;
     else if (!(heal > 0)) actual = Math.max(0, a - p);
     else { const least = Math.max(0, a - p); if (!sent || a + d < least || a + d > least + Math.max(heal, hp * placed)) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }
-    typeCut = { a: actual, n, was: a, diff, prs: p, endPrs: sg.endPrs, settled: state() }; }
+    typeCut = { a: actual, n, was: a, diff, prs: p, endPrs: sg.endPrs, settled: state(), ...(heal > 0 ? { heal: healingsOfNewType(sg, Math.round((actual - Math.max(0, a - p)) / hp)) } : {}) }; }
   else if (back && !(ended && !diff && !cut.diff)) { actual = cut.was; prs = cut.prs; }
   else if (ended && !diff) { actual = total; prs = P; }
   else { prs = Math.round(Number(x.prs)); if (!sent || !(prs >= 0) || !(a + d >= prs) || a + d >= 1e13) return { error: PLAN_TOTAL_MISMATCH_ERROR }; actual = a + d; }

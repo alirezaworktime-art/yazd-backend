@@ -27,6 +27,10 @@ async function getHealingTariff(db, d) { const a = ownHealingPrice(d); if (a !==
    used from then on by the page and the server for every session, count, invoice line, correction and return. A save or a settings change cannot move it.
    A file operated before this rule with no price in its plan: fixed at first use at the price of chargedHealingPrice. */
 const chargedHealings = (d, x) => !x || x.arc ? 0 : isTypedCount(x.hl) ? parseHealingCount(x.hl) : ((d || {}).h || {}).iOnly ? uncoveryUnits(x.s) : 0; /* without a count: an old «فقط پایه» session, charged by its implants */
+/* the healings that came into the cost of a recorded session with a change to «فقط پایه» (sg.typeCut.heal, treatment-type-change.js); a count recorded since is the session's own.
+   ses may be the session without what an earlier one of the day has already (dropRepeatedWorks): never more than the implants left in it, as the file counts it */
+const healingsWithType = (sg, ses) => { const q = !ses || ses.arc || isTypedCount(ses.hl) ? 0 : Number((((sg || {}).typeCut || {}).heal || {})[getSurgerySessionKey(ses)]) || 0; return q && fileCountsDiscountByPart(sg) ? Math.min(q, healingUnitsOf(ses)) : q; };
+const healingUnitsOf = ses => uncoveryUnits(ses.s, ses.imp && typeof ses.imp === 'object' ? Object.keys(ses.imp) : null);
 const healingPriceFixed = (d, sg) => healingMarkOf(d) !== '0' && ((sg && sg.sessions) || []).some(x => x && !x.arc && (isTypedCount(x.hl) || chargedHealings(d, x) > 0));
 /* the statements that write the fixed price; p: the price of the first session, when it is not the plan's (healingPriceGuard) */
 async function keepHealingPrice(db, o, sg, p) { const d = parseJsonOr(o.data, {}) || {}, im = (d.s || {}).imp, own = ownHealingPrice(d); if (!im || typeof im !== 'object' || !healingPriceFixed(d, sg)) return [];
