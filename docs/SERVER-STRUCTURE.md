@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 119.8 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.8 KB |
-| `finance/` | 71 | 747.9 KB |
+| `finance/` | 71 | 748.5 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 164.9 KB |
 | `prosthesis/` | 14 | 129.4 KB |
 | `reports/` | 15 | 140.2 KB |
-| `surgery/` | 18 | 192.2 KB |
+| `surgery/` | 18 | 192.3 KB |
 
 ## appointments
 
@@ -127,7 +127,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 127 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 128 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 129 | `invoice-list-and-void.js` | 10.2 KB | the list of invoices, and voiding an invoice with or without its payments |
-| 130 | `reimplant-half-tariff.js` | 10.5 KB | after a failed implant every surgery of that tooth is at half tariff |
+| 130 | `reimplant-half-tariff.js` | 11.0 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 131 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 132 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 133 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
@@ -304,6 +304,6 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 195 | `same-day-session-correction.js` | 25.7 KB | the surgery login corrects the last session on the day it was recorded |
 | 196 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
 | 197 | `manager-session-correction.js` | 12.5 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
-| 198 | `session-counts.js` | 8.3 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
+| 198 | `session-counts.js` | 8.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 225 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
 
