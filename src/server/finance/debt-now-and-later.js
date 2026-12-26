@@ -8,7 +8,7 @@ function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); if
   return !!((Array.isArray(pr.sess) && pr.sess.length) || pr.lastSess || past(pr.stage) || (Array.isArray(pr.log) && pr.log.some(x => x && past(x.k)))); }
 function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   if (!pt || !(Number(pt.S) > 0) /* no surgery part: only a prosthesis */ || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
-  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open;
+  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - paperCourseMoney(d, b) /* the money of the old course of a paper file is not of the plan */, open = Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open;
   const r = S - got; return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
