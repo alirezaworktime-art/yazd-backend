@@ -149,6 +149,7 @@
     "finance/payment-gate.js",
     "finance/hide-money-fields.js",
     "finance/patient-balance.js",
+    "finance/surgery-surplus-credit.js",
     "finance/payment-status.js",
     "archive/paper-file-money-check.js",
     "appointments/treatment-task-tidy.js",

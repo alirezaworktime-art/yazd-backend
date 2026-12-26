@@ -29,7 +29,7 @@ const getFileNumber = o => { const d = parseJsonOr(o && o.data, {}) || {}; retur
 /* (1) joint settlement */
 async function getJointFileBalance(db, o) {
   const b = await loadPatientBalance(db, o), s = await getSurgeryPartOwed(db, o);
-  return { id: o.id, name: o.name || '', file: getFileNumber(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, creditW: b.creditW, hold: b.hold, surg: Math.max(0, await getStepPaymentShortfall(db, o, 'surg')), sNeed: s.need, sOwe: s.owed };
+  return { id: o.id, name: o.name || '', file: getFileNumber(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, owed: b.owed, credit: b.credit, creditW: b.creditW, hold: b.hold, surg: Math.max(0, await getStepPaymentShortfall(db, o, 'surg')), sNeed: s.need, sOwe: s.owed };
 }
 /* the surgery part of a file (as the discharge gate counts it: the consultation's surgery part scaled to the plan total, plus an open surgery-day
    difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
@@ -39,7 +39,7 @@ async function getSurgeryPartOwed(db, o) {
   const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0);
   /* 70% or more agreed in cash: the prosthesis money does not stand for the rest of the surgery part (owedNowAndLater) */
   const agreed = getSurgeryCashAgreed(d, calculatePartCosts(o, b).S0, Math.max(0, Number(o.total) || 0), b) !== null;
-  return { need, got, owed: Math.max(0, need - got, agreed ? Math.min(b.rest, surgeryPartOwedByPart(o, b)) : 0) };
+  return { need, got, back: b.rfOpen /* still to be given back */, owed: Math.max(0, need - got, agreed ? Math.min(b.rest, surgeryPartOwedByPart(o, b)) : 0) };
 }
 /* the second file of a joint payment or of a credit transfer: confirmed plans by name, file number, national id or mobile (no more than 20) */
 async function findSecondFile(db, req) {

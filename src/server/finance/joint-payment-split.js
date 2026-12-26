@@ -13,7 +13,7 @@ async function listJointPayments(db, plan, jid) {
     const oa = await getRow(db, j.a), ob = await getRow(db, j.b); if (!oa || !ob) continue;
     const x = { jid: j.jid, a: j.a, b: j.b, an: oa.name || '', bn: ob.name || '', af: getFileNumber(oa), bf: getFileNumber(ob), total: Number(j.total) || 0, sa: Number(j.sa) || 0, at: j.at, by: j.by || '', live, log: parseJsonOr(j.log, []) || [] };
     x.sb = x.total - x.sa;
-    if (live === x.total) { const s = await getSurgeryPartOwed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = ideal > x.sa ? Math.min(ideal - x.sa, s.owed) : Math.max(ideal - x.sa, Math.min(0, s.need - s.got));
+    if (live === x.total) { const s = await getSurgeryPartOwed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = ideal > x.sa ? Math.min(ideal - x.sa, s.owed) : Math.max(ideal - x.sa, Math.min(0, s.need - s.got + s.back));
       x.need = s.need; x.nack = Number(j.nack) || 0;
       const move = s.need !== x.nack && d !== 0 ? Math.sign(d) * (await calculateGiveableJointShare(db, j.jid, d > 0 ? j.b : j.a, d > 0 ? 'b' : 'a', Math.abs(d))).amt : 0;
       if (move !== 0) x.ask = { from: x.nack, to: s.need, move, sa: x.sa + move, sb: x.sb - move }; }
