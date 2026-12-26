@@ -97,7 +97,7 @@ try {
     enqueueSendJob({ kind: 'confirm', id, name: r.h.name, payload: { record: { id, data: d, name: r.h.name, nid: r.h.nid || '', status: 'confirmed', total, ...PLAN_TOTAL_MARK } } }); return total }, kept);
   ok(OLD === G - G / 4, 'that page counted 25% off', { OLD, G });
   const said = await until(() => p.evaluate(id => !pendingSendJobs.some(x => x.id === id) && getStashedPlanDraft(id) ? (document.getElementById('toast').textContent || ' ') : '', kept), 'kept aside');
-  ok(row(kept).status !== 'confirmed' && /درصد اعشاری آن اشتباه خوانده شده بود/.test(said), 'the server refuses it; the page takes it out of the queue, keeps it aside and says why', said);
+  ok(row(kept).status !== 'confirmed' && /درصد آن اشتباه خوانده شده بود/.test(said), 'the server refuses it; the page takes it out of the queue, keeps it aside and says why', said);
   await open(kept); await p.click('#fx6Stale [data-fx6st="use"]'); await W(700); s = await seen(); ok(s.gdv === '۲/۵' && !(await confirm(kept)) && row(kept).status !== 'confirmed', 'put back on the file, the percent has to be typed again before the confirmation', s);
   await type('#p_gdv', '۲/۵'); ok(await confirm(kept) && row(kept).total === G - want && row(kept).d.pay.gdv === '2.5', 'typed again: confirmed with 2.5% off', row(kept).total);
   ok(!PE.length, 'no page errors', PE);

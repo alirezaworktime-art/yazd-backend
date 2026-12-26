@@ -1,11 +1,12 @@
 // older-page-percent-text.test.mjs (server only): the final confirmation sent by an older page with a percent it misread. That page keeps the typed text
 // («۲/۵», «۲٫۵», «2,5») and reads it as 25, so it sends a total with ten times the discount, or option 3 with 75% cash for 7.5%. The server refuses such a
 // confirmation with a text the present page knows, and records nothing. The plain text the present page writes («2.5») is accepted, a draft is only stored, and
-// a stored plan is not counted again.
+// a stored plan is not counted again. A percent above 100 (the whole plan off, or option 3 with its default 70) and 0 in option 3 are refused as well, as the
+// present page does at its button.
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); let bad = 0;
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
 const row = id => { const x = h.sql(`select status, total, data from plans where id='${id}'`)[0]; return { status: x.status, total: Number(x.total), d: JSON.parse(x.data) } };
-const REFUSAL = 'این صفحه قدیمی است و درصد اعشاری این طرح را اشتباه می‌خواند؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
+const REFUSAL = 'این صفحه قدیمی است و درصد این طرح را اشتباه می‌خواند؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
 /* the recorded request of the real page (a plan of 51,000,000: surgery part 30,000,000, prosthesis part 21,000,000), with the terms an older page would send */
 const request = (id, nm, pay, total) => { const q = JSON.parse(JSON.stringify(A.REC.confirm[0].req).split(A.REC.queueAdd[0].req.id).join(id).split('رضا آزمایشی').join(nm)); delete q.action;
   q.record.data.updatedAt = new Date(Date.now() + 1000).toISOString(); q.sendId = A.uuid(); q.next = 'book'; q.record.data._v = row(id).d.updatedAt; Object.assign(q.record.data.pay, pay); if (total) q.record.total = total; return q };
@@ -25,6 +26,11 @@ try {
     ok(j.ok === false && j.error === REFUSAL && r.status === was.status && r.d.updatedAt === was.d.updatedAt, `option 3 with «${v}»: the confirmation is refused, nothing recorded`, { j, st: r.status }) }
   for (const v of ['7.5', '62.5', '۸۰', '']) { const id = await plan('بیمار گزینه سه'), j = await h.call('consultant', 'confirm', request(id, 'بیمار گزینه سه', { opt: '3', c3: v })), r = row(id);
     ok(j.ok && r.status === 'confirmed' && r.d.pay.c3 === v && r.total === G, `option 3 with «${v}»: confirmed`, { j, st: r.status }) }
+  // ---- a percent the count takes for another one
+  for (const [v, pay, total] of [['150', { ...off, gdv: '150', gdAmt: '51000000' }, 0], ['۱۰۰.۵', { ...off, gdv: '۱۰۰.۵', gdAmt: '51000000' }, 0], ['625', { opt: '3', c3: '625' }, G], ['0', { opt: '3', c3: '0' }, G]]) { const id = await plan('بیمار درصد بزرگ'), was = row(id), q = request(id, 'بیمار درصد بزرگ', pay, total); q.record.total = total; const j = await h.call('consultant', 'confirm', q), r = row(id);
+    ok(j.ok === false && j.error === REFUSAL && r.status === was.status && r.total === was.total && r.d.updatedAt === was.d.updatedAt, `«${v}» as ${pay.opt ? 'the cash percent of option 3' : 'the general discount percent'}: the confirmation is refused, nothing recorded`, { j, st: r.status, t: r.total }) }
+  { const id = await plan('بیمار صد درصد'), q = request(id, 'بیمار صد درصد', { ...off, gdv: '100', gdAmt: '51000000' }); q.record.total = 0; const j = await h.call('consultant', 'confirm', q); ok(j.ok && row(id).status === 'confirmed' && row(id).total === 0, '100 is a percent: confirmed', j) }
+
   /* a text left in a box that is not in use is no percent of the plan */
   { const id = await plan('بیمار گزینه یک'), j = await h.call('consultant', 'confirm', request(id, 'بیمار گزینه یک', { opt: '1', c3: '7/5', gdm: 'a', gdv: '' })); ok(j.ok && row(id).status === 'confirmed', 'instalments (option 1) with a text left in the option 3 box: confirmed', j) }
   { const id = await plan('بیمار نقد کامل'), j = await h.call('consultant', 'confirm', request(id, 'بیمار نقد کامل', { opt: '3', c3: '7/5', mode: 'cash', cs: '100', cp: '100' })); ok(j.ok && row(id).status === 'confirmed', '«نقد کامل» with a text left in the option 3 box: confirmed', j) }

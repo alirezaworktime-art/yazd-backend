@@ -1,14 +1,15 @@
-/* a plan sent by an older page with an entry the present page reads another way is refused: a percent with a decimal part, two special implant rows on one tooth */
+/* a plan sent by an older page with an entry the present page reads another way is refused: a percent with a decimal part or above 100, two special implant rows on one tooth */
 /* An older page left open across a release (or a confirmation kept in its send queue) would record an amount the present page does not get from the same
    plan. A refusal records nothing, and no stored plan is counted again here. The page looks for the exact texts (plan/stale-plan-draft.js). */
-const MISREAD_PERCENT_ERROR = 'این صفحه قدیمی است و درصد اعشاری این طرح را اشتباه می‌خواند؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
+const MISREAD_PERCENT_ERROR = 'این صفحه قدیمی است و درصد این طرح را اشتباه می‌خواند؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
 /* the two percents of the payment terms that may have a decimal part: «تخفیف کلی» in percent (pay.gdv with pay.gdm 'p') and the cash percent of option 3
-   (pay.c3 with pay.opt 3, not in «نقد کامل»). Page and server read digits and one dot and drop every other separator, so «۲/۵» is 25. The present page writes
-   «2.5» itself and refuses any other text at its confirm button (finance/money-amount-checks.js, the same pattern); an older page sends what was typed. */
-const isPlainPercentText = v => { const s = toEnglishDigits(String(v == null ? '' : v)).trim(); return s === '' || /^\d+(\.\d+)?\s*[%٪]?$/.test(s); };
+   (pay.c3 with pay.opt 3, not in «نقد کامل»). Page and server read digits and one dot and drop every other separator, so «۲/۵» is 25; above 100 the
+   discount takes the whole plan off, and option 3 counts its default 70 (for 0 too). The present page writes «2.5» itself and refuses any other text at its
+   confirm button (isInvalidPercentText of finance/money-amount-checks.js, the same rule); an older page sends what was typed. */
+const isMisreadPercentText = (v, k) => { const s = toEnglishDigits(String(v == null ? '' : v)).trim(), n = parseFloat(s); return s !== '' && (!/^\d+(\.\d+)?\s*[%٪]?$/.test(s) || n > 100 || (k === 'c3' && n === 0)); };
 const isFullCashMode = p => p.mode === 'cash' || (p.mode !== 'inst' && String(p.cs) === '100' && String(p.cp) === '100'); /* the page's getPaymentMode */
 function misreadPercentGuard(req) { const d = req && req.record && req.record.data, p = d && typeof d === 'object' && d.pay && typeof d.pay === 'object' ? d.pay : null; if (!p) return null;
-  const bad = (p.gdm === 'p' && !isPlainPercentText(p.gdv)) || (String(p.opt) === '3' && !isFullCashMode(p) && !isPlainPercentText(p.c3));
+  const bad = (p.gdm === 'p' && isMisreadPercentText(p.gdv, 'gdv')) || (String(p.opt) === '3' && !isFullCashMode(p) && isMisreadPercentText(p.c3, 'c3'));
   return bad ? { ok: false, error: MISREAD_PERCENT_ERROR } : null; }
 
 /* «موارد خاص» of the implant row: a tooth has one special price (page plan/special-implant-pricing.js). A page that counts so says it with the total it sends
