@@ -68,6 +68,10 @@ try {
   await setSur(SA); await W(250); await reopen(p, idNo); await setSur(AK); await W(250); let D2 = JSON.parse(await gt(p)); ok(D2.by[AK] === 2 && D2.sby[AK] === 1 && D2.by[SA] === 1 && D2.sby[SA] === 1, 'the same with the draft left and reopened between the two changes', D2);
   await setSur(sur); await W(250); ok(await gt(p) === G32, 'and back after the draft', await gt(p));
   await reopen(p, idNo); if (!(await blk(p))) await click(p, '[data-sgsec="gbr"]'); /* the surgeon's row first again */
+  // the first row given to the real surgeon in the menu before «جراح» is changed to him: a former surgeon added later as a helper keeps his own count
+  await click(p, '[data-gbr-remove="1"]'); await who(p, 0, AK); await setSur(AK); await W(250); await click(p, '[data-gbr-add]'); await who(p, 1, sur); await step(p, 'n', 1); await setSur(SA); await W(250); B = await blk(p);
+  ok(B.rows.join() === SA + '=۲=۱,' + sur + '=۱=۰', 'the surgeon corrected again: his row follows, the helper (the default surgeon) keeps his count', B);
+  await click(p, '[data-gbr-remove="1"]'); await setSur(sur); await W(250); await click(p, '[data-gbr-add]'); await who(p, 1, SA); await step(p, 'n', 1); await step(p, 's', 1); ok(await gt(p) === G32, 'and back to the first counts', await gt(p));
   await shots(p, '1366'); let L = await layout(p); ok(okLay(L), '1366: rows fit, nothing overlaps or is cut', L);
   for (const w of [1024, 768]) { await p.setViewportSize({ width: w, height: 1000 }); await W(300); L = await layout(p); const sel = await p.evaluate(() => document.querySelector('[data-gbr-doctor="0"]').getBoundingClientRect().width); ok(okLay(L) && sel > 150, w + ': the rows fit beside the side lists, the menu stays readable', [L, sel]) } await p.setViewportSize({ width: 1366, height: 1000 }); await W(300);
   ok(await p.evaluate(() => /✓/.test(document.querySelector('[data-sgsec="gbr"]').textContent)), 'the picker marks GBR as done');
@@ -89,6 +93,7 @@ try {
   await p.click('#srOk'); await W(3500);
   const G = SG(idNo), ss = (G.sessions || [])[0] || {};
   ok(ss.s && ss.s.gbr && ss.s.gbr.cnt === '5' && JSON.stringify(ss.s.gbr.sel) === '[]' && ss.s.gbr.gt && ss.s.gbr.gt.n === 3 && ss.s.gbr.gt.by['دکتر صادقی'] === 1 && ss.s.gbr.gt.by[sur] === 2, 'stored session: GBR 3 / GBR* 2 with the split, cnt 5', ss.s && ss.s.gbr);
+  ok(ss.ci === 1 && ss.cio === 1, 'the same new session carries the rule of the clinic\'s own income (uncovery, healing, pontic)', { ci: ss.ci, cio: ss.cio });
   ok(G.actual === exp, 'recorded surgery amount = the page amount', [G.actual, exp]);
   const bal1 = (await h.must('consultant', 'get', { id: idNo })).bal || {};
   ok(bal1.total - bal0.total === G.actual - G.planned, 'patient file: the cost moves by the surgery difference (GBR included)', { bal0, bal1, actual: G.actual, planned: G.planned });
