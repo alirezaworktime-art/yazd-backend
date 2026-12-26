@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.6 KB |
-| `finance/` | 71 | 738.4 KB |
+| `finance/` | 71 | 741.9 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -148,7 +148,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 202 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 203 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 208 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
-| 211 | `joint-payment.js` | 15.5 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
+| 211 | `joint-payment.js` | 19.1 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 212 | `debt-now-and-later.js` | 12.5 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 213 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 214 | `payment-edit.js` | 9.7 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |

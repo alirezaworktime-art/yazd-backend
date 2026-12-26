@@ -41,20 +41,50 @@ async function getSurgeryPartOwed(db, o) {
   const agreed = getSurgeryCashAgreed(d, calculatePartCosts(o, b).S0, Math.max(0, Number(o.total) || 0), b) !== null;
   return { need, got, owed: Math.max(0, need - got, agreed ? Math.min(b.rest, surgeryPartOwedByPart(o, b)) : 0) };
 }
-/* the second file of a joint payment or of a credit transfer: confirmed plans by name, file number, national id or mobile (no more than 20) */
-async function findSecondFile(db, req) {
-  const q = toEnglishDigits(String(req.q || '')).trim().slice(0, 40); if (q.length < 2) return { ok: true, items: [] };
-  const like = '%' + q.replace(/[%_]/g, '') + '%', me = trimToLength((Array.isArray(req.ids) && req.ids[0]) || '', 60);
-  /* only the patient's own fields: the same text elsewhere in newer plans (staff names, notes) must not fill the limit */
-  const hf = k => `CAST(json_extract(CASE WHEN json_valid(data) THEN data ELSE '{}' END,'$.h.${k}') AS TEXT)`;
-  const { results } = await db.prepare(`SELECT id, name, data FROM plans WHERE status IN ('confirmed','modified') AND COALESCE(queue,'')<>'lost' AND id<>? AND (name LIKE ? OR nid = ? OR ${hf('nid')} = ? OR ${hf('file')} = ? OR COALESCE(NULLIF(${hf('mobile')},''),${hf('phone')}) LIKE ?) ORDER BY rowid DESC LIMIT 60`).bind(me, like, q, q, q, like).all();
-  const items = []; for (const o of results || []) { const h = (parseJsonOr(o.data, {}) || {}).h || {}; const file = String(h.file || ''), ph = String(h.mobile || h.phone || ''); if (!(String(o.name || '').includes(q) || file === q || ph.includes(q) || String(h.nid || '') === q)) continue; items.push({ id: o.id, name: o.name || '', file, phone: ph.length >= 4 ? '…' + ph.slice(-4) : '' }); if (items.length >= 20) break; }
-  return { ok: true, items };
+/* the second file of a joint payment or of a credit transfer (no more than 20): by name, national id, mobile or any number shown as this patient's file
+   number — the site number, the number on the paper file, the number of an earlier / later file of the same patient, the one written on an invoice or a lab
+   order. The exact number comes first, then a part of a number. A patient who cannot take part is listed too, with the reason (no), and is not selectable. */
+const FILE_NUMBER_SEPARATORS = /[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const toFileNumberKey = v => toEnglishDigits(v).replace(FILE_NUMBER_SEPARATORS, '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').toLowerCase().replace(/^0+(?=\d)/, '');
+const toNameSearchKey = v => toEnglishDigits(v).replace(/[\u200b-\u200f\s]+/g, ' ').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase();
+function whyNotSecondFile(o) {
+  if (o.queue === 'lost') return 'بیمار انصراف داده است';
+  if (['confirmed', 'modified'].includes(o.status || '')) return '';
+  return (o.status || 'queued') === 'queued' ? 'طرح درمان هنوز نوشته نشده' : 'طرح هنوز تأیید نشده';
+}
+async function findSecondFile(db, req, role) {
+  const q = toNameSearchKey(req.q).slice(0, 40), num = toFileNumberKey(q), digits = /^[\d\s+\-]+$/.test(q) ? q.replace(/\D/g, '') : ''; if (q.length < 2 || !num) return { ok: true, items: [] };
+  const me = trimToLength((Array.isArray(req.ids) && req.ids[0]) || '', 60), name = q.replace(/ /g, ''), words = q.split(' '), phoneKey = normalizePhoneNumber(digits);
+  /* only the patient's own fields: the same text elsewhere in a plan (staff names, notes) is not this patient */
+  const { results } = await db.prepare("SELECT id, name, nid, status, queue, json_extract(CASE WHEN json_valid(data) THEN data ELSE '{}' END,'$.h.file','$.h.pfile','$.h.nid','$.h.mobile','$.h.phone','$.h.prev','$.h.name') h FROM plans WHERE typeof(id)<>'' ORDER BY rowid DESC").all();
+  const P = (results || []).map(o => { const [file, pfile, nid, mobile, phone, prev, hn] = (parseJsonOr(o.h, []) || []).map(v => v == null ? '' : String(v)); return { id: o.id, status: o.status, queue: o.queue, name: o.name || hn || '', nids: [o.nid, nid].map(keepDigitsOnly), file, pfile, phone: mobile || phone || '', prev, r: 9, note: '' }; });
+  const set = (p, r, note) => { if (p && r < p.r) { p.r = r; p.note = note || ''; } };
+  for (const p of P) {
+    const nums = [p.file, p.pfile].filter(Boolean), at = nums.findIndex(n => toFileNumberKey(n) === num), part = nums.findIndex(n => toFileNumberKey(n).includes(num)), ph = keepDigitsOnly(p.phone), n = toNameSearchKey(p.name);
+    const paper = x => x === p.pfile && x !== (p.file || p.pfile) ? 'شماره‌ی کاغذی: ' + x : '';
+    if (at >= 0) set(p, 0, paper(nums[at]));
+    else if (digits.length >= 5 && p.nids.includes(digits)) set(p, 1);
+    else if (part >= 0) set(p, 4, paper(nums[part]));
+    else if (digits && ph && (ph.includes(digits) || phoneKey && normalizePhoneNumber(ph) === phoneKey)) set(p, 5);
+    else if (n && (words.every(w => n.includes(w)) || n.replace(/ /g, '').includes(name))) set(p, 6);
+  }
+  if (/\d/.test(num)) {
+    const byId = new Map(P.map(p => [p.id, p])), links = new Map(), link = (a, b) => links.set(a, (links.get(a) || []).concat(b));
+    for (const p of P) if (p.prev && byId.has(p.prev)) { link(p.id, p.prev); link(p.prev, p.id); }
+    for (const p of P.filter(x => x.r === 0)) { const seen = new Set([p.id]), go = [p.id]; while (go.length) for (const id of links.get(go.pop()) || []) if (!seen.has(id)) { seen.add(id); go.push(id); set(byId.get(id), 2, 'پرونده‌ی دیگر همین بیمار: ' + (toFileNumberKey(p.file) === num ? p.file : p.pfile)); } }
+    const elsewhere = async (sql, label) => { let L = []; try { L = (await db.prepare(sql).all()).results || []; } catch (e) { return; } /* the table is made at its first use */ for (const x of L) if (toFileNumberKey(x.f) === num) set(byId.get(x.plan), 3, label + ': ' + x.f); };
+    await elsewhere("SELECT DISTINCT plan, pfile f FROM fin_inv WHERE st='ok' AND COALESCE(plan,'')<>'' AND COALESCE(pfile,'')<>''", 'شماره‌ی روی فاکتور');
+    await elsewhere("SELECT plan, f FROM (SELECT plan, CASE WHEN json_valid(data) THEN json_extract(data,'$.file') END f FROM labs WHERE COALESCE(plan,'')<>'') WHERE COALESCE(f,'')<>''", 'شماره‌ی روی سفارش لابراتوار');
+  }
+  /* the open file itself is listed only when its own number or national id is typed */
+  const found = P.filter(p => p.r < 9 && (p.id !== me || p.r < 2)).map(p => ({ p, no: p.id === me ? 'همین پرونده‌ی باز است' : whyNotSecondFile(p) }));
+  found.sort((a, b) => a.p.r - b.p.r || (a.no ? 1 : 0) - (b.no ? 1 : 0));
+  return { ok: true, items: found.slice(0, 20).map(({ p, no }) => Object.assign({ id: p.id, name: p.name, file: p.file || p.pfile, phone: role !== 'manager' && p.phone.length >= 4 ? '…' + p.phone.slice(-4) : '' }, p.note ? { note: p.note } : {}, no ? { no } : {})) };
 }
 async function runJointPaymentOp(db, req, role) {
   if (!RCM_ROLES[role]) return { ok: false, error: 'تسویه‌ی مشترک با پذیرش، مشاور یا مدیر است.' };
   await initJointPayments(db);
-  if (req.op === 'find') return findSecondFile(db, req);
+  if (req.op === 'find') return findSecondFile(db, req, role);
   if (req.op === 'resplit') return resplitJointPayment(db, req, role);
   const ids = Array.isArray(req.ids) ? req.ids.map(x => trimToLength(x, 60)) : [];
   if (ids.length !== 2 || !ids[0] || !ids[1] || ids[0] === ids[1]) return { ok: false, error: 'دو پرونده‌ی جدا برای تسویه‌ی مشترک انتخاب کنید.' };

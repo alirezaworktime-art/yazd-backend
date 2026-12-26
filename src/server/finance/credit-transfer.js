@@ -17,7 +17,7 @@ async function moveMoney(db, m) {
 async function creditMove(db, req, role) {
   if (!PAYFIX_ROLES[role]) return { ok: false, error: 'انتقال بستانکاری با پذیرش، حسابدار یا مدیر است.' };
   await ensurePaymentMigrations(db); await initPaymentHistory(db);
-  if (req.op === 'find') return findSecondFile(db, req);
+  if (req.op === 'find') return findSecondFile(db, req, role);
   if (req.op === 'undo') return creditMoveUndo(db, req, role);
   const from = await getRow(db, trimToLength(req.from, 60)), to = await getRow(db, trimToLength(req.to, 60));
   if (!from || !to) return { ok: false, error: 'یکی از دو پرونده پیدا نشد.' };
