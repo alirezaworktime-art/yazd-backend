@@ -78,6 +78,7 @@ async function savePastPayment(db, req, role) {
         if (p.pos && !(await hasCardReader(db, p.pos))) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' };
         const id = trimToLength(req.pid, 60) || ('pp-' + (trimToLength(req.sendId, 50) || uuid())), at = day + 'T08:30:00.000Z', now = nowIso();
         const ex = await db.prepare('SELECT plan FROM pays WHERE id=?').bind(id).first(); if (ex) return ex.plan === o.id ? { ok: true, id, dup: true } : { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' };
+        { const e2 = await findRepeatedDeposit(db, o, id, p, req.depositSeen); if (e2) return e2; }
         const meth = p.kind === 'chq' ? 'chq' : p.kind === 'cash' ? 'cash' : q._xfer ? 'xfer' : 'pos';
         await db.batch([...closedCashOps(db, p.kind === 'cash' ? { [day]: p.amount } : {}, 'NOT EXISTS (SELECT 1 FROM pays WHERE id=?)', id), db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,acct,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
           .bind(id, o.id, o.name || '', p.kind, p.part || 's', p.amount, p.due, p.no, p.bank, p.kind === 'chq' ? 'wait' : 'ok', at, p.by, trimToLength('دریافت در ' + formatJalaliDate(day) + (p.note ? ' — ' + p.note : ''), 300), now, p.pos || '', meth,
@@ -96,6 +97,7 @@ async function savePastPayment(db, req, role) {
   if (p.kind === 'chq' && !p.due) return { ok: false, error: 'تاریخ سررسید چک را درست وارد کنید.' }; { const e1 = checkChequeDetails(p); if (e1) return { ok: false, error: e1 }; }
   const id = trimToLength(req.pid, 60) || ('pp-' + (trimToLength(req.sendId, 50) || uuid())), at = day + 'T08:30:00.000Z', now = nowIso();
   const ex = await db.prepare('SELECT plan FROM pays WHERE id=?').bind(id).first(); if (ex) return ex.plan === o.id ? { ok: true, id, dup: true } : { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' };
+  { const e2 = await findRepeatedDeposit(db, o, id, p, req.depositSeen); if (e2) return e2; }
   const meth = p.kind === 'chq' ? 'chq' : p.kind === 'cash' ? 'cash' : p.pos ? 'pos' : 'xfer';
   if (p.kind === 'chq') await db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,payee,ctype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', 'chq', p.part, p.amount, p.due, p.no, p.bank, 'wait', at, p.by, trimToLength('دریافت در ' + formatJalaliDate(day) + (p.note ? ' — ' + p.note : ''), 300), now, '', meth, CHEQUE_PAYEES.includes(q.payee) ? q.payee : '', CHEQUE_TYPE_LABELS[q.ctype] ? q.ctype : '').run();
   else await db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id, o.id, o.name || '', 'arc', p.part || 's', p.amount, '', '', p.bank || '', 'ok', at, p.by, formatPastPaymentNote({ meth, bank: p.bank, note: p.note }), now, p.pos || '', meth).run();

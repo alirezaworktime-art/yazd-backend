@@ -15,3 +15,4 @@ const createRandomHex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(
 
 /* ---- amounts and dates written for people (Persian digits, separators, Jalali) */
 const formatPersianNumber = n => { const v = Math.round(Number(n) || 0); try { return v.toLocaleString('fa-IR'); } catch (e) { return String(v); } };
+const formatPersianToman = n => formatPersianNumber(n) + ' تومان';
