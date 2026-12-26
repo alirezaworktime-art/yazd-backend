@@ -29,13 +29,15 @@ async function answerRequest(db, req) {
   if (user && Array.isArray(user.roles) && typeof req.as === 'string' && req.as !== role && user.roles.includes(req.as)) role = req.as; /* m42: the cartable this person chose */ req._role = role; req._user = user; if (user) { req.by = user.name; for (const k of ['pay', 'order', 'appt']) if (req[k] && typeof req[k] === 'object') req[k].by = user.name; }
   const has = (m, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(m, k);
   if (req.id !== undefined && req.id !== null && typeof req.id === 'object') return { ok: false, error: 'درخواست نامعتبر' };
+  /* the consent taken for a referral to the surgeon goes on as a confirm; the only confirm reception can make */
+  delete req._referral; const referralConfirm = req.action === 'confirmForReferral'; if (referralConfirm) { const r = await prepareReferralConfirm(db, req, role); if (r) return r; }
   if (['save', 'confirm', 'toConsult', 'undecided'].includes(req.action) && req.record && req.record.id) { try { const p = await getRow(db, String(req.record.id)); if (p) { const pd = parseJsonOr(p.data, {}) || {}; req._prev = { total: Number(p.total) || 0, status: p.status, brand: pd.brand, pay: pd.pay || {}, s: pd.s || {} }; if (pd.h && pd.h.pOnly && req.record.data && typeof req.record.data === 'object') { req.record.data.h = Object.assign({}, req.record.data.h || {}, { pOnly: 1 }); } } } catch (e) { } }
   if (['save', 'confirm', 'toConsult', 'undecided'].includes(req.action)) { const g = await healingMarkGuard(db, req) || healingInTotalGuard(req); if (g) return g; } /* td4: the healing mark stays once the surgery recorded healing; a plan with the healing of its units has it in the total */
   if (role === 'doctor' && !has(DOC_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود پزشک طرح درمان ممکن نیست.' };
   if (role === 'doctor' && (req.action === 'save' || req.action === 'toConsult') && req.record && req.record.data && typeof req.record.data === 'object' && req._prev && req._prev.pay && Object.keys(req._prev.pay).length) req.record.data.pay = req._prev.pay;
   if (role === 'doctor' && (req.action === 'save' || req.action === 'toConsult') && req.record && req._prev && (req._prev.status === 'confirmed' || req._prev.status === 'modified')) req.record.total = req._prev.total; /* fx4: the doctor does not see the payment terms (discount) */
   if (['save', 'confirm', 'toConsult', 'undecided'].includes(req.action)) { const g = await exactAmountsGuard(db, req, role); if (g) return g; } /* exact or rounded amounts: the mark of an agreed plan stays */
-  if (role === 'staff' && !has(STAFF_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود منشی ممکن نیست.' };
+  if (role === 'staff' && !referralConfirm && !has(STAFF_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود منشی ممکن نیست.' };
   if (role === 'surgery' && !has(SURG_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود پزشک ممکن نیست.' };
   if (role === 'inventory' && !has(INV_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود انباردار ممکن نیست.' };
   if (role === 'lab' && !has(LAB_ACTIONS, req.action)) return { ok: false, error: 'این کار با ورود لابراتوار ممکن نیست.' };
@@ -76,6 +78,7 @@ async function answerRequest(db, req) {
     case 'toConsult': return runOncePerSendId(db, req.sendId, () => toConsult(db, req.record), 'toConsult');
     case 'save': return savePlan(db, req.record);
     case 'confirm': return runOncePerSendId(db, req.sendId, () => confirmPlan(db, req), 'confirm');
+    case 'referralNeeds': return listReferralNeeds(db, req, role);
     case 'setFile': return setFile(db, req);
     case 'fxFile': return saveFileNumber(db, req, role);
     case 'fxNote': return req.op === 'add' ? runOncePerSendId(db, req.sendId, () => runPlanNoteOp(db, req, role), 'fxNote') : runPlanNoteOp(db, req, role);

@@ -48,7 +48,7 @@ async function confirmPlan(db, req) {
     rec.data.fx4c = 1; delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; { const q = cleanPlanAmountSheet(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J */ { const od5 = parseJsonOr(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
   keepFileNumberAndArchive(parseJsonOr(o.data, {}) || {}, rec.data);
   o.data = JSON.stringify(rec.data);
-  const ops = [putRow(db, o), bumpQueueVersion(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf'], 'طرح تأیید شد')];
+  const ops = [putRow(db, o), bumpQueueVersion(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf', ...(q0 === 'lost' ? ['paylost'] : [])], 'طرح تأیید شد')];
   const nx0 = String(req.next || ''), hh = (rec.data && rec.data.h) || {}, PO = !!hh.pOnly, nx = PO ? '' : nx0;
   if (PO) { { const now4 = nowIso(), t4 = getPlannedProsthesisType(rec.data); ops.push(db.prepare(`UPDATE plans SET pros=? WHERE id=? AND (pros IS NULL OR pros='')`).bind(JSON.stringify({ stage: 'impr', at: now4, type: t4, pOnly: 1, log: [{ k: 'impr', at: now4, by: 'مشاور', note: 'فقط پروتز (ایمپلنت در جای دیگر)؛ طرح تأیید شد' }] }), o.id)); }
     /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from syncLostProsthesisPatient (after confirm), the impression tasks and

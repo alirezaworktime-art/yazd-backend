@@ -95,6 +95,7 @@
     "plans/reception-entries.js",
     "plans/save-plan.js",
     "plans/confirm-plan.js",
+    "plans/confirm-for-surgery-referral.js",
     "core/backup-export.js",
     "core/backup-import.js",
     "appointments/win-back.js",
