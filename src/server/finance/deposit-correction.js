@@ -15,11 +15,13 @@
    (prev = amount = the deposit stored in the plan) and no chain row ever (live or voided) records it now as the chain's first row 'dep-<id36>-f',
    with the usual addPayment guards (closed cash day …); reception's own «بیعانه» rows still refuse it. audit2 M2 review: fill only for the consultant (and reception
    on the consent sheet of a referral to the surgeon, req.forReferral, where the deposit is asked about) and only while the plan's live non-cheque payments are less than the deposit (else the money may be in the file under another note: the old refusal).
-   req.typed (the consultant's own outcome form with a referral): he answered on the sheet that this deposit is taken, so other payments do not refuse it, as at the first confirm. */
+   On that consent sheet the person sees the other payments and answers that this deposit is taken: they do not refuse it, as at the first confirm. */
+/* a row of the consultation deposit's own chain, by its id */
+const isConsultationDepositRow = (planId, payId) => { const pre = 'dep-' + String(planId).slice(0, 36) + '-', id = String(payId); return id.startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(id.slice(pre.length)); };
 async function correctDeposit(db, req, role) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const amt = Number(req.amount); if (!Number.isFinite(amt) || amt < 0 || amt !== Math.floor(amt)) return { ok: false, error: 'مبلغ بیعانه درست نیست.' };
-  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = trimToLength((req.pay || {}).by, 40) || '', chain = r => /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length));
+  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = trimToLength((req.pay || {}).by, 40) || '', chain = r => isConsultationDepositRow(o.id, r.id);
   const rows = ((await db.prepare(`SELECT * FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq' AND substr(id,1,?)=? AND note LIKE '%بیعانه%' ORDER BY at, id`).bind(o.id, pre.length, pre).all()).results || []).filter(r => chain(r));
   const old = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0), d = amt - old;
   if (!d) return { ok: true, same: 1, from: old, to: amt };
@@ -31,7 +33,7 @@ async function correctDeposit(db, req, role) {
     else if (req.fill && (role === 'consultant' || (role === 'staff' && req.forReferral)) && prev === amt && amt > 0 && !all.some(chain)) { let pd = {}; try { pd = (JSON.parse(o.data || '{}') || {}).pay || {}; } catch (e) { } fill = (parseInt(toEnglishDigits(pd.rcv).replace(/[^\d]/g, ''), 10) || 0) === amt;
       /* audit2 M2 review: never when the plan's live payments (no cheques) already reach the deposit: it may be in the file under another note */
       /* a credit transfer between files (kind 'tr') is never the consultant's deposit: it does not count here (a transfer in would hide a deposit not yet recorded) */
-      if (fill && !(req.typed && role === 'consultant')) { const pd2 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st<>'del' AND kind NOT IN ('chq','tr')").bind(o.id).first(); if ((Number(pd2 && pd2.s) || 0) >= amt) fill = false; } }
+      if (fill && !req.forReferral) { const pd2 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st<>'del' AND kind NOT IN ('chq','tr')").bind(o.id).first(); if ((Number(pd2 && pd2.s) || 0) >= amt) fill = false; } }
     other = all.filter(r => r.st !== 'del' && !chain(r) && String(r.note || '').includes('بیعانه')).reduce((s, r) => s + (Number(r.amount) || 0), 0);
   }
   if (prev != null && !fill) { /* the deposit was recorded another way: changing rows here would lose or double count money */

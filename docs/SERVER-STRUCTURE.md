@@ -9,11 +9,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 117.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 117.0 KB |
-| `finance/` | 71 | 738.6 KB |
+| `finance/` | 71 | 739.3 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 23 | 177.0 KB |
+| `plans/` | 23 | 177.4 KB |
 | `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 139.8 KB |
 | `surgery/` | 18 | 192.0 KB |
@@ -114,7 +114,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 115 | `work-line-keys.js` | 10.8 KB | the identity (wk) of a recorded work and the link of an invoice line to it |
 | 116 | `unit-placement-and-cover.js` | 16.5 KB | where a recorded unit stands when teeth move between works, and which work a held unit covers |
 | 117 | `work-service-and-price.js` | 8.6 KB | the service row and the price of a work line, also when the catalog changed since it was recorded |
-| 118 | `plan-amount-rounding.js` | 5.5 KB | exact or rounded amounts of a plan: the mark in its terms, one rounding for the whole server, and the check of |
+| 118 | `plan-amount-rounding.js` | 5.8 KB | exact or rounded amounts of a plan: the mark in its terms, one rounding for the whole server, and the check of |
 | 119 | `exact-cash-discount-of-earlier-plans.js` | 9.3 KB | once per database: the rounded cash discount of the plans agreed before 2.3.1 and not operated yet becomes exa |
 | 120 | `invoice-plan-discounts.js` | 6.0 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 122 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
@@ -147,7 +147,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 201 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
 | 203 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 204 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
-| 209 | `deposit-correction.js` | 10.0 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
+| 209 | `deposit-correction.js` | 10.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 212 | `joint-payment.js` | 15.5 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 213 | `debt-now-and-later.js` | 12.5 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 214 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
@@ -234,7 +234,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 92 | `reception-entries.js` | 12.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 93 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 94 | `confirm-plan.js` | 12.3 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
-| 95 | `confirm-for-surgery-referral.js` | 14.0 KB | the consent and signature taken at the moment of the referral to the surgeon, for a plan that is not confirmed |
+| 95 | `confirm-for-surgery-referral.js` | 14.4 KB | the consent and signature taken at the moment of the referral to the surgeon, for a plan that is not confirmed |
 | 163 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
 | 173 | `brand-chosen-later.js` | 23.4 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 178 | `plan-chosen-at-reception.js` | 6.3 KB | reception records which of the consultant's plans the patient chose |
