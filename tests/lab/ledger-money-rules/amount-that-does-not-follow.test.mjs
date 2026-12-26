@@ -16,6 +16,7 @@ try {
 
   // an account without a price: the row typed by hand does not follow the teeth, and the answer says so
   for (const x of [{ q: 1, p: 3000000 }, { q: 3, p: 1000000 }]) { l = await made(T3, crown, C); await type(l, x); for (const who of ['recep', 'sup']) { r = await edit(who, l, { teeth: rows(l) && who === 'recep' ? T4 : T5 }); ok(sum(l) === 3000000 && told(r, 'مبلغ ردیف (3000000) عوض نشد'), 'typed ' + x.q + ' x ' + x.p + ' without a list, ' + who + ' adds a tooth: 3,000,000 stays, and it is said', see(l, r)); } }
+  l = await made([], crown, C); await type(l, { q: 3, p: 1000000 }); r = await edit('recep', l, { teeth: T3 }); ok(sum(l) === 3000000 && r.ok && !r.warn, 'typed 3 x 1,000,000 without a list and teeth, then the 3 teeth: nothing to say', see(l, r));
   l = await made(T3); r = await edit('recep', l, { wtid: other }); ok(sum(l) === 3000000 && told(r, 'قیمت ندارد', '(3000000) عوض نشد'), 'reception sets a work type without a price: 3,000,000 stays, and it is said', see(l, r));
   l = await made(T3); r = await edit('sup', l, { wtid: other }); ok(told(r, 'قیمت ندارد', 'از 3000000 به ' + sum(l) + ' رسید'), 'the supervisor sets a work type without a price: the answer names the amount before and after', see(l, r));
   // teeth added while there was no price, then an account with a price
