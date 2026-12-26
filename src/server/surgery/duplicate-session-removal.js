@@ -24,9 +24,10 @@ function longAllOnXPrice(d, sg) { const has = S => { const i = ((S || {}).aox ||
   const p = (((d.s || {}).aox) || {}).ip || {}; return parseWholeNumber(p.lt) + parseWholeNumber(p.lq); }
 /* the last session (n) and the earlier ones of its day, in a file that charges a repeated work once: null = none; repeat: they share a work now or did when it was recorded
    (before: the surgery record without it); edited: the last session had other work meanwhile, or a session of
-   the day whose repeats were in the moves is already removed (surg.rpd = that day) */
-function sameDayWork(cs, before, n) { const last = cs.sessions[n - 1], day = tehranDay(last.at), left = cs.sessions.slice(0, n - 1); if (!fileCountsDiscountByPart(cs) || !left.some(x => x && !x.arc && tehranDay(x.at) === day)) return null;
-  return { day, edited: !!last.edited || cs.rpd === day, repeat: [left, (before && before.sessions) || []].some(S => dropRepeatedWorks({ sessions: S.concat([last]) }, day).M.size > 0) }; }
+   the day whose repeats were in the moves is already removed (surg.rpd = that day). The same for a last session with a re-implanted base of a jaw and the bases placed before it, on any day and in any file (listBasesPlacedBefore) */
+function sameDayWork(cs, before, n) { const last = cs.sessions[n - 1], day = tehranDay(last.at), left = cs.sessions.slice(0, n - 1); const jaw = [left, (before && before.sessions) || []].some(S => listBasesPlacedBefore({ sessions: S.concat([last]) }, last).length > 0);
+  if (!jaw && (!fileCountsDiscountByPart(cs) || !left.some(x => x && !x.arc && tehranDay(x.at) === day))) return null;
+  return { day, edited: !!last.edited || cs.rpd === day, repeat: jaw || [left, (before && before.sessions) || []].some(S => dropRepeatedWorks({ sessions: S.concat([last]) }, day).M.size > 0) }; }
 /* cs: the surgery record now, planned: the plan totals the two amounts were recorded with, own: { actual, prs } by the moves, n, recount: as removalLimit, shared: sameDayWork → { actual, prs } or { error } */
 function amountOfSessionsLeft(d, T, cs, planned, own, n, recount, shared, req) {
   const cash = isCashDiscountActive(d, T), long = longAllOnXPrice(d, cs); if (cs.actual == null || !(cash || recount || long || shared || generalDiscountLimit(d, T) > 0)) return own;
