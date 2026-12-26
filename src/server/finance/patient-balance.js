@@ -79,14 +79,14 @@ const endCrownsKept = sg => !sg.finished && sg.endPrs != null;
 const crownsInDifference = sg => endCrownsKept(sg) ? sg.endPrs : sg.prs;
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
-   parts); r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part. The typed amount of a second delivery (r.sesOwed) is of the prosthesis part. S + P is always the plan with its difference (and that amount): only the split is told here, no total changes */
+   parts); a plan agreed again after that surgery ended: the crowns are compared with the prosthesis part it was counted with (Pc, surg.planP), or a general discount given since would be taken for a change of the crowns. r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part. The typed amount of a second delivery (r.sesOwed) is of the prosthesis part. S + P is always the plan with its difference (and that amount): only the split is told here, no total changes */
 function calculatePartCosts(o, r) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
-  const diff = Number(r.diff) || 0, prs = Number(crownsInDifference(sg)), waived = Number(r.waived) || 0; let dP = 0;
-  if (P0 !== null && diff && !isPaperCourseEnd(d, sg) && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if (!endCrownsKept(sg) && (Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
+  const diff = Number(r.diff) || 0, prs = Number(crownsInDifference(sg)), waived = Number(r.waived) || 0, was = P0 !== null && Math.abs((Number(sg.planned) || 0) - T) > 1 ? countedPlanKept(sg) : null, Pc = was != null ? was : P0 || 0; let dP = 0;
+  if (P0 !== null && diff && !isPaperCourseEnd(d, sg) && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - Pc); if (!endCrownsKept(sg) && (Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
-  return { S0, P0: P0 || 0, dP: dP - wP, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
+  return { S0, P0: P0 || 0, Pc, dP: dP - wP, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
 }
 /* what of the typed second deliveries is not paid yet (paidForSecondDeliveries) */
 const unpaidSecondDeliveries = b => Math.max(0, (Number(b.sesOwed) || 0) - (Number(b.sesPaid) || 0));
@@ -117,7 +117,7 @@ function prosthesisPaidAsSurgery(o, r, pays, second) {
 /* the surgery difference that was settled before the cost of the surgery last changed (t1) */
 function surgeryDifferenceBefore(d, sg, r, C, t1) {
   const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, [was, prs] = firstSurgeryTime(d, sg) && sg.settledAt && String(sg.settledAt) < t1 ? [settled, sg.settledPrs] : sp && sp.n === sg.settleN ? [Number(sp.was) || 0, sp.prs] : sw && sw.n === sg.settleN ? [Number(sw.was) || 0, sw.prs] : [Number(sg.settleN) > 1 ? settled : 0];
-  const work = was - (prs != null ? Number(prs) - C.P0 : 0); /* of what was settled by then, the surgery work: without what the crowns had changed (settledPrs; not kept with an earlier settlement: all of it) */
+  const work = was - (prs != null ? Number(prs) - C.Pc : 0); /* of what was settled by then, the surgery work: without what the crowns had changed (settledPrs; not kept with an earlier settlement: all of it) */
   const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0)); /* forgiven money was not paid */
   return Math.max(0, Math.min(work, r.diff - C.dP) - free);
 }

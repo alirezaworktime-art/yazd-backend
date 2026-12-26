@@ -90,7 +90,7 @@ function tickHealingsOfBases(d, sg) { const L = [], free = healingMarkOf(d) === 
     L.push({ i, day: tehranDay(s.at), n: i + 1, m: K.length - had.length, hl: s.hl, hlk: s.hlk }); s.hlk = K; cleanSessionHealing(s); }); return L; }
 function putHealingsBack(sg, L) { return L.map(x => { const s = sg.sessions[x.i]; for (const k of ['hl', 'hlk']) if (x[k] === undefined) delete s[k]; else s[k] = x[k]; return { day: x.day, n: x.n, m: x.m }; }); }
 /* a plan with an ended surgery agreed again with another total: the prosthesis part of the plan that surgery was counted with is kept beside it (surg.planP: t its total, p its prosthesis part, g the
-   general discount that was taken off it), for a later change of the treatment type. o: the row before the new agreement → the statements to add to its batch */
+   general discount that was taken off it), for a later change of the treatment type and for what the parts cost now (calculatePartCosts). o: the row before the new agreement → the statements to add to its batch */
 const countedPlanOf = (d, planned, p) => ({ t: planned, p, g: crownsGeneralDiscount(d, null) });
 /* what the general discount of the plan takes off crowns of `price` toman (before it; null: the crowns of the plan). null: a discount stored without its parts */
 function crownsGeneralDiscount(d, price) { const g = readGlobalDiscount(d), sh = g && readGlobalDiscountShares(d, g.amt); return !g ? 0 : !sh ? null : price == null ? sh.P : crownDiscountShare(sh, d, price); }
@@ -98,6 +98,8 @@ function keepCountedPlanOps(db, o) { const sg = o && parseJsonOr(o.surg, null), 
   const p = storedProsthesisPart(d, T, null); return p == null ? [] : [db.prepare("UPDATE plans SET surg=json_set(surg,'$.planP',json(?)) WHERE id=? AND surg=?").bind(JSON.stringify(countedPlanOf(d, Number(sg.planned) || 0, p)), o.id, o.surg)]; }
 /* that prosthesis part while the difference is still the one of that plan; null = not known */
 const countedPlanKept = sg => sg.planP && Number(sg.planP.t) === Number(sg.planned) ? Number(sg.planP.p) : null;
+/* a correction counted the crowns of an ended surgery again with the plan of now, its general discount too: so is the prosthesis part they are compared with */
+function recountCountedPlan(sg, d) { const p = countedPlanKept(sg); if (p == null || !sg.finished) return; const was = sg.planP.g, now = was == null ? null : crownsGeneralDiscount(d, p + was); if (now == null) delete sg.planP; else sg.planP = { t: sg.planP.t, p: p + was - now, g: now }; }
 /* a file with surgery sessions: their cost (surg.actual) carries the crowns of the implants placed (surg.prs), so when the prosthesis part leaves the plan it
    leaves the sessions too, and when it comes back their crowns come back — else the file total (plan + actual - planned) loses or keeps them twice.
    Leaving: the stored share; the healings of the bases closed with one, charged only as «فقط پایه», come in (tickHealingsOfBases; the cash discount of a plan agreed before the healing mark covers them too,
