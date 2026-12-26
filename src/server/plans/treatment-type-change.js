@@ -5,7 +5,7 @@ function getPlannedProsthesisType(d) { const s = (d && d.s) || {}; const on = k 
 /* who changed the treatment type; its history line, and the prosthesis works of a patient who becomes «فقط پایه» */
 /* the new amounts of a type change go into the plan data; returns the new total */
 async function typeChangeInto(db, o, d, tc, now, req, role) {
-  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); tc.payWas = Object.assign({}, d.pay); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
+  const ev = await loadTotalHistoryIfNeeded(db, o.id, d); tc.payWas = Object.assign({}, d.pay); recordNewPlanTotal(d, tc.old, tc.total, now, ev); if (tc.parts) d.parts = tc.parts; storeGeneralDiscountAmounts(d.pay, tc.gd); /* the general discount of the plan with the new type: the invoices read it */ if (tc.gdv != null) { d.pay.gdv = tc.gdv; if (tc.typed) d.pay.gdTyped = tc.typed; else delete d.pay.gdTyped; } /* discountLeftOnSurgery */ if (tc.q7t) { if (tc.q7t.length) d.q7t = tc.q7t; else delete d.q7t; }
   /* a session whose healings changed with the type: the books of its day before the change (null: an open day), for followRecordedHealings */
   if (tc.surg && tc.surg.healed.length) { const p = await getHealingTariff(db, d), ip = d.s && d.s.imp && d.s.imp.ip; if (ip && ownHealingPrice(d) === null) ip.ioh = String(p); /* one healing price per file (keepHealingPrice) */
     tc.books = []; for (const x of tc.surg.healed) if (x.m && !tc.books.some(b => b.day === x.day)) tc.books.push({ ...x, shut: await readBooksBeforeCorrection(db, o.id, x.day) }); }
@@ -126,6 +126,15 @@ function surgeryForNewType(o, old, total, toIOnly, P, amt, heal, hp) {
   if (typeCut) sg.typeCut = Object.assign(typeCut, { st: { d: Number(sg.settledDiff) || 0, p: sg.settledPrs, s: settle } });
   return { sg, settle, from: a, less, healed };
 }
+/* a general discount in toman of a file with surgery sessions, when the crowns leave the plan: their share of it (pay.gdP) leaves with them — the new total, the cost of the sessions and the
+   invoices keep the surgery share only (pay.gdS). So that is the plan's discount from then on (pay.gdv), and every later count of the page and of the invoices is the same as the file. The discount as it was
+   typed is kept beside it (pay.gdTyped: v typed, k kept) and is the plan's again when they come back, unless somebody typed another one meanwhile (the page:
+   discountBeforeTypeChange). A percent needs none of this. Not for a surgery recorded before the discount was counted by plan part: its invoices hold the whole discount and stay so.
+   → { v, k } or null */
+const typedDiscountOf = pay => Math.round(Number(toEnglishDigits(String((pay || {}).gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, ''))) || 0;
+function discountLeftOnSurgery(d, sg) { const g = readGlobalDiscount(d), sh = g && d.pay.gdm !== 'p' && fileCountsDiscountByPart(sg) ? readGlobalDiscountShares(d, g.amt) : null, v = typedDiscountOf(d.pay);
+  return sh && sh.S < v && sh.S + sh.P === g.amt ? { v: String(d.pay.gdv), k: sh.S } : null; }
+function payBeforeTypeChange(d) { const p = d.pay || {}, c = p.gdTyped; return c && p.gdm !== 'p' && typedDiscountOf(p) === c.k ? Object.assign({}, p, { gdv: c.v }) : null; }
 /* null = same type; { error } = refused; else the new flags, total, parts, the general discount of the new type (gd, when the page sent one that fits), the
    surgery record of the new type (surg, surgeryForNewType) and the history line. hp: the plan's healing tariff (td4 #4) */
 function treatmentTypeChange(o, d, p, amt, hp) {
@@ -148,10 +157,13 @@ function treatmentTypeChange(o, d, p, amt, hp) {
       total = Math.max(0, old + P + dH); const x = completeTypeTotalWithDiscountShare(d, amt, total, hp); if (x != null) total = x; parts = { S: Math.max(0, total - P), P };
     } else if (amt && Number.isFinite(N(amt.total)) && N(amt.total) >= 0 && N(amt.total) < 1e13) total = N(amt.total); /* a plan not agreed yet: the page's amount (not owed) */
   }
-  let q7t; /* undefined = as stored */
+  let q7t, gdv = null; /* undefined = as stored */
   if (d.q7t && (h0.iOnly ? 1 : 0) !== nx.iOnly) { q7t = typeChangeAmounts(d, nx.iOnly, amt, hp); if (!q7t) return { error: PLAN_TOTAL_MISMATCH_ERROR }; }
   const surg = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly ? surgeryForNewType(o, old, total, nx.iOnly, parts.P, amt, planHealingForType(d, 1, hp) - planHealingForType(d, 0, hp), hp) : null; if (surg && surg.error) return { error: surg.error };
   const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '') + (surg && surg.sg.actual !== surg.from ? ' · هزینه‌ی جراحی انجام‌شده از ' + surg.from + ' به ' + surg.sg.actual : '');
-  const gd = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly && amt && amt.parts ? readSentGeneralDiscount(d.pay, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, nx.iOnly, hp)) : null;
-  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t, gd, surg };
+  const typed = agreed && h0.iOnly && !nx.iOnly ? payBeforeTypeChange(d) : null, left = surg && nx.iOnly ? discountLeftOnSurgery(d, surg.sg) : null;
+  let gd = agreed && (h0.iOnly ? 1 : 0) !== nx.iOnly && amt && amt.parts ? readSentGeneralDiscount(typed || d.pay, amt.gd, amt.parts.S, amt.parts.P, planHealingForType(d, nx.iOnly, hp)) : null;
+  if (typed) { if (!gd) return { error: PLAN_TOTAL_MISMATCH_ERROR }; gdv = typed.gdv; } /* a page opened before: its prosthesis part is not of the whole discount */
+  if (left) { gd = { d: left.k, dS: left.k, dP: 0 }; gdv = left.k.toLocaleString('en-US'); }
+  return { nx, total, parts, old, detail: detail + (gdv != null ? ' · تخفیف کلی مشاور از ' + typedDiscountOf(d.pay) + ' به ' + typedDiscountOf({ gdv }) : ''), toIOnly: !!nx.iOnly && !h0.iOnly, q7t, gd, gdv, typed: left, surg };
 }
