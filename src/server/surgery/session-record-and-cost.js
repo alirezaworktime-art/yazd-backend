@@ -36,7 +36,7 @@ async function storeSurgerySession(db, req) {
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: DUPLICATE_SESSION_ERROR }; }
   sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ...NEW_SESSION_RULES, rowTariffs: req[SERVER_AMOUNTS_MARK] ? ses.rowTariffs : buildRowTariffs(parseJsonOr(o.data, {}) || {}, ses, req[CORRECTED_SESSION_MARK], true) }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
-  const cd0 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0; unfitSurgeryDiscount(sg);
+  const cd0 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0;
   const amt = v => { const n = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = trimToLength(req.brand, 4);
   if (!Number.isFinite(sg.actual) || !Number.isFinite(sg.planned)) return { ok: false, error: 'مبلغ‌های جلسه نامعتبر است.' };
@@ -68,7 +68,7 @@ async function storeSurgerySession(db, req) {
   if (req.finish) { sg.finished = true; sg.finishedAt = nowIso(); sg.diff = sg.actual - sg.planned; queue = 'surgdone'; const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' ? 'done' : ''); }
   /* the cash discount of the surgery part follows the work done; a session put back as it was brings its own amounts back */
   if (req[SERVER_AMOUNTS_MARK]) for (const k of ['m52d', 'waived']) { if (!(k in req[SERVER_AMOUNTS_MARK])) continue; const v = req[SERVER_AMOUNTS_MARK][k]; if (v === undefined) delete sg[k]; else sg[k] = v; }
-  else if (req.finish || req[CORRECTED_SESSION_MARK]) await refitSurgeryDiscount(db, o, sg, fin0); /* a new session of a surgery not finished: at its end */
+  else await refitSurgeryDiscount(db, o, sg, fin0); /* a surgery without an end yet: at its end */
   const cd1 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0;
   const fgCut = req[SURGERY_BEFORE_EDIT] ? await fitForgivenToCost(db, o, req[SURGERY_BEFORE_EDIT], sg) : 0; if (fgCut) settle = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0) ? 'pending' : (Number(sg.diff) ? 'done' : '');
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
