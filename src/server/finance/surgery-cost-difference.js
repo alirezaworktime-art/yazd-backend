@@ -26,7 +26,7 @@ function getSurgeryRecountTolerance(d) { const g = readGlobalDiscount(d), s = re
    settled is of the prosthesis as far as the prosthesis part is not paid: the prosthesis money above its cost had paid the surgery work. b = the balance */
 function splitOpenSurgeryDifference(o, open, b) {
   const sg = parseJsonOr(o.surg, {}) || {}, C = calculatePartCosts(o, { diff: sg.diff, waived: sg.waived, hlBack: sg.hlBack }), settled = Number(sg.settledDiff) || 0, share = settledProsthesisShare(sg, C.dP);
-  const more = C.dP - Math.max(Math.min(0, settled), Math.min(Math.max(0, settled), share)), unpaid = b ? Math.min(Number(b.rest) || 0, C.P - splitReceivedByPart(o, b).p) : 0, p = open > 0 ? Math.min(open, Math.max(0, more, Math.min(C.dP - share, unpaid))) : 0;
+  const more = C.dP - Math.max(Math.min(0, settled), Math.min(Math.max(0, settled), share)), unpaid = b ? Math.min((Number(b.rest) || 0) - unpaidSecondDeliveries(b), C.P + (Number(b.sesPaid) || 0) - splitReceivedByPart(o, b).p) : 0, p = open > 0 ? Math.min(open, Math.max(0, more, Math.min(C.dP - share, unpaid))) : 0;
   return !(p > 0) ? { diff: open } : p < open ? { diff: open - p, pros: p } : { diff: open, pros: p, allPros: 1 };
 }
 /* the prosthesis share of the difference settled before (sg.settledDiff): dP (calculatePartCosts, of the whole difference) without what the crowns in the cost changed by since that settlement — by the crowns kept
@@ -43,7 +43,7 @@ function settleWholeDifference(sg) { sg.settledDiff = Number(sg.diff) || 0; if (
 /* of the open refunds netted now (rfs before, left after it), what was prosthesis money: a crown that is in the cost again */
 async function nettedProsthesisMoney(db, o, rfs, left) {
   const { results: pays } = await db.prepare("SELECT id, kind, amount, st, part, at, upd, note, pc FROM pays WHERE plan=? AND st<>'del'").bind(o.id).all(), { results: all } = await db.prepare('SELECT id, amount, st, at, paidAt, pc FROM refunds WHERE plan=?').bind(o.id).all();
-  const prosthesisMoney = async open => { const L = all.filter(r => r.st === 'paid').concat(open.map(r => Object.assign({}, r, { st: 'paid' }))), row = Object.assign({}, o, { _money: [{ results: pays }, { results: L }] }); return splitReceivedByPart(row, await loadPatientBalance(db, row)).p; };
+  const prosthesisMoney = async open => { const L = all.filter(r => r.st === 'paid').concat(open.map(r => Object.assign({}, r, { st: 'paid' }))), row = Object.assign({}, o, { _money: [{ results: pays }, { results: L }] }); const b = await loadPatientBalance(db, row); return splitReceivedByPart(row, b).p - (Number(b.sesPaid) || 0); };
   return Math.max(0, await prosthesisMoney(left) - await prosthesisMoney(rfs));
 }
 /* what is missing of the surgery part for its difference to count as paid (0 or less: it is paid). A plan with 70% or more agreed in cash: the agreed cash and the difference; the
@@ -55,8 +55,8 @@ function surgeryDifferenceMissing(o, b) {
   return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
 /* the most that is still to be received for an open difference (a file paid before the surgery: prosthesisPaidAsSurgery). Money given back is not money of the difference: when the surgery
-   costs more afterwards it is asked for again, not called paid (moneyHeldAfterGivingBack) */
-function surgeryDifferenceToCollect(o, b) { return Math.max(0, Math.min(Number(b.rest) || 0, surgeryDifferenceMissing(o, b).own)); }
+   costs more afterwards it is asked for again, not called paid (moneyHeldAfterGivingBack). A second delivery not paid yet is in the balance too, but it is no surgery money: it is never asked for as the difference */
+function surgeryDifferenceToCollect(o, b) { return Math.max(0, Math.min((Number(b.rest) || 0) - unpaidSecondDeliveries(b), surgeryDifferenceMissing(o, b).own)); }
 /* the surgery part, with its difference, was paid as a payment of the file (the sheet «تعیین تکلیف مالی»): the difference is settled, nobody collects it a second time. The cheques of a sheet arrive one by one: when the
    whole of that day turns out to be the plan's own rest (calculateAgreedCashAfterSurgery), the difference its first cheques closed is open again */
 async function settlePaidSurgeryDifference(db, id, by, role) {

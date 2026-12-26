@@ -106,7 +106,7 @@ async function discountAfterForgiven(db, o, sg, amt) { const L = listForgiven(sg
   const old = atStop && !stops.length ? Math.max(0, (Number(sg.waived) || 0) - L.reduce((t, x) => t + Number(x.a), 0)) : 0 /* before the log */, forgiven = stops.reduce((t, x) => t + Number(x.a), 0) + old; if (!(forgiven > 0)) return amt;
   const at = stops.length ? String(stops[stops.length - 1].at || '') : String(sg.settledAt || sg.finishedAt || '~'), b = await loadPatientBalance(db, o);
   const got = await db.prepare("SELECT (SELECT COALESCE(SUM(amount),0) FROM pays WHERE plan=? AND at>? AND (st='ok' OR (st='wait' AND kind IN ('chq','tr')))) - (SELECT COALESCE(SUM(amount),0) FROM refunds WHERE plan=? AND at>? AND st IN ('open','paid')) a").bind(o.id, at, o.id, at).first();
-  return amt - Math.min(forgiven, Math.max(0, amt - Math.max(0, Number(b.rest) || 0) - Math.max(0, Number((got || {}).a) || 0))); }
+  return amt - Math.min(forgiven, Math.max(0, amt - Math.max(0, (Number(b.rest) || 0) - unpaidSecondDeliveries(b) /* no surgery money */) - Math.max(0, Number((got || {}).a) || 0))); }
 async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };

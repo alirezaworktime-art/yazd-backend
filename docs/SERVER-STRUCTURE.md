@@ -9,12 +9,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 139.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 117.7 KB |
-| `finance/` | 71 | 786.0 KB |
+| `finance/` | 71 | 799.9 KB |
 | `history/` | 5 | 46.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 172.9 KB |
-| `prosthesis/` | 14 | 129.3 KB |
+| `prosthesis/` | 14 | 135.0 KB |
 | `reports/` | 15 | 139.9 KB |
 | `surgery/` | 18 | 202.5 KB |
 
@@ -91,11 +91,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 10 | `queue-patient-balances.js` | 8.6 KB | money shown on the cartable cards: debts, credits, cheque differences and cheque alarms |
 | 14 | `repairs-at-start.js` | 3.5 KB | money repairs that run once per server start or once per database |
-| 15 | `surgery-cost-difference.js` | 27.2 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
+| 15 | `surgery-cost-difference.js` | 27.4 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
 | 17 | `card-readers-and-payees.js` | 5.3 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
 | 20 | `payment-entry.js` | 14.5 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 54 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
-| 55 | `suggested-invoice-lines.js` | 23.9 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
+| 55 | `suggested-invoice-lines.js` | 24.8 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
 | 89 | `patient-refunds.js` | 15.5 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 100 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
 | 101 | `cash-box.js` | 18.2 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
@@ -113,7 +113,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 113 | `invoice-form-units.js` | 13.7 KB | prices the lines of a person's form from the recorded units they hold |
 | 114 | `work-line-keys.js` | 10.8 KB | the identity (wk) of a recorded work and the link of an invoice line to it |
 | 115 | `unit-placement-and-cover.js` | 16.5 KB | where a recorded unit stands when teeth move between works, and which work a held unit covers |
-| 116 | `work-service-and-price.js` | 8.6 KB | the service row and the price of a work line, also when the catalog changed since it was recorded |
+| 116 | `work-service-and-price.js` | 8.8 KB | the service row and the price of a work line, also when the catalog changed since it was recorded |
 | 117 | `plan-amount-rounding.js` | 5.5 KB | exact or rounded amounts of a plan: the mark in its terms, one rounding for the whole server, and the check of |
 | 118 | `exact-cash-discount-of-earlier-plans.js` | 9.3 KB | once per database: the rounded cash discount of the plans agreed before 2.3.1 and not operated yet becomes exa |
 | 119 | `invoice-plan-discounts.js` | 15.6 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
@@ -134,9 +134,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 135 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
 | 136 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
-| 146 | `payment-gate.js` | 17.4 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
-| 147 | `hide-money-fields.js` | 6.1 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 148 | `patient-balance.js` | 31.2 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 146 | `payment-gate.js` | 17.5 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
+| 147 | `hide-money-fields.js` | 6.2 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
+| 148 | `patient-balance.js` | 42.5 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 149 | `payment-status.js` | 10.3 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 165 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 166 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -148,8 +148,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 202 | `payment-method-change.js` | 7.6 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 203 | `cash-discount-after-surgery.js` | 21.5 KB | the cash discount given after the surgery day: only on the surgery part |
 | 208 | `deposit-correction.js` | 9.9 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
-| 211 | `joint-payment.js` | 15.8 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
-| 212 | `debt-now-and-later.js` | 13.1 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
+| 211 | `joint-payment.js` | 15.9 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
+| 212 | `debt-now-and-later.js` | 13.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 213 | `joint-payment-split.js` | 11.6 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 214 | `payment-edit.js` | 9.9 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 215 | `credit-transfer.js` | 19.2 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
@@ -253,13 +253,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 25 | `prosthesis-patient-list.js` | 3.8 KB | the base / pontic map of a prosthesis and the list of prosthesis patients |
 | 52 | `partial-implant-failure.js` | 15.9 KB | the failure of some abutments: recording it, the re-implant booking and the removal visit |
 | 53 | `stage-action-checks.js` | 9.9 KB | checks and follow-ups around the prosthesis actions (repair, failure, pause, resume, stop) |
-| 66 | `doctor-session.js` | 21.7 KB | a prosthesis session by the prosthesis doctor: recording it, repeats, the lab order and the next stage |
+| 66 | `doctor-session.js` | 23.7 KB | a prosthesis session by the prosthesis doctor: recording it, repeats, the lab order and the next stage |
 | 85 | `stage-actions.js` | 16.9 KB | the prosthesis actions themselves (repair, failure, pause, resume, stop, test results) with undo |
 | 86 | `visits-closed-by-work.js` | 4.9 KB | tasks and visits that close because the prosthesis work itself was recorded, delivered or stopped |
 | 87 | `visit-moves-stage.js` | 6.1 KB | a done appointment moves the prosthesis stage; the list of patients waiting for the doctor's decision |
 | 155 | `missing-and-open-lab-orders.js` | 2.8 KB | patients whose lab order is missing, and a delivery while a lab order is still open |
 | 164 | `prosthesis-lab-flow.js` | 9.0 KB | which lab work an order may be for at each stage, delivery without a lab order, lost prosthesis patients |
-| 176 | `session-step-types.js` | 3.1 KB | the step types of a prosthesis session, with teeth, «مجدد» free, cement brand and amount |
+| 176 | `session-step-types.js` | 6.7 KB | the step types of a prosthesis session, with teeth, «مجدد» free, cement brand and amount |
 | 204 | `impression-hold-until-surgery-ends.js` | 9.1 KB | the impression waits until the surgery is finished, and post-op follow-ups close when prosthesis work starts |
 | 207 | `continue-treatment-stage.js` | 18.4 KB | «ادامه درمان»: the stage of every implant tooth, the next step, and the decision after a failure |
 

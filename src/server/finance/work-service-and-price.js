@@ -31,12 +31,12 @@ async function resolveWorkServices(db, r, plan, day) {
     const V = (await db.prepare(`SELECT by, st, lines, m1a FROM fin_inv WHERE plan=? AND day=? AND cr IS NULL ORDER BY CASE WHEN st='now' THEN -1 WHEN st='ok' AND by='خودکار' THEN 0 ELSE 1 END, no DESC`).bind(String(plan), day).all()).results;
     const RA = [], RP = []; V.forEach(v => { const m = v.m1a ? parseJsonOr(v.m1a, null) : null; if (v.by === 'خودکار') RA.push(...(parseJsonOr(v.lines, []) || [])); if (m && Array.isArray(m.lines)) RA.push(...m.lines); if (v.by !== 'خودکار' && v.st === 'ok') RP.push(...(parseJsonOr(v.lines, []) || [])); });
     const LG = await loadWorkUnits(db, plan, day); /* audit2 money W8: the unit ledger is the record of a work's service */
-    L.forEach(l => { if (!l || !l.wkc) return; const nm = stripFixtureKind(l.wkc) /* the name of the service: the map has no kinds */, cur = act(nm), U = Object.values(LG[l.wk] || {}).filter(u => u.wkc === l.wkc && u.svc && byId[u.svc]).sort((a, b) => a.n - b.n);
+    L.forEach(l => { if (!l || !l.wkc) return; const nm = stripFixtureKind(l.wkc) /* the name of the service: the map has no kinds */, its = s => (s && l.noSvc && isStepServiceOfItsOwn(s.id) ? null : s) /* an older prosthesis step that never had a service (findOrCreateProsthesisService) */, cur = its(act(nm)), U = Object.values(LG[l.wk] || {}).filter(u => u.wkc === l.wkc && u.svc && byId[u.svc]).sort((a, b) => a.n - b.n);
       const z = U.length ? { svc: U[0].svc } : (LG[l.wk] ? null : RA.find(z => z && z.wk === l.wk && z.wkc === l.wkc && z.svc && byId[z.svc])); /* a day recorded before the ledger: its recorded line */
       /* audit2 money W9: the ACTIVE row a unit the ledger does not have is billed on (production's lookup: the active row of the name, the active row
          of the kv entry, the active Korean fallback; then the active row a live person's form gave the work) — also when the work's recorded units keep
          another row (a replaced row: the old row deactivated, a new active row of the same name added) */
-      const pf = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]), nw = cur || (map[nm] && on(byId[map[nm]]) ? byId[map[nm]] : null) || (l.wkf ? act(l.wkf) : null); /* W25: never the row a person's form gave the work (D2) */
+      const pf = RP.find(y => y && y.wk === l.wk && y.svc && byId[y.svc]), nw = cur || (map[nm] && on(byId[map[nm]]) ? its(byId[map[nm]]) : null) || (l.wkf ? act(l.wkf) : null); /* W25: never the row a person's form gave the work (D2) */
       let s = z ? byId[z.svc] : nw, bor = false; if (!s && pf) s = byId[pf.svc];
       /* audit2 money W15 (verifier D1 / R3; design point 2): an assistant's extraction work no active row resolves, whose tooth was recorded on a SIBLING
          work (same session, another assistant — the tooth was given to this person): the recorded unit follows its tooth here (rebuildAutoInvoice), so the work keeps
@@ -50,7 +50,7 @@ async function resolveWorkServices(db, r, plan, day) {
       l.wkcur = cur ? cur.id : ''; if (nw && nw.id !== s.id) { l.wkns = nw.id; l.wknv = !cur || cur.id !== nw.id ? 2 : 0; } });
     if (mch) await kvSet(db, 'wkcsvc', JSON.stringify(map)).run();
   } } catch (e) { console.error('wkSvcFix', e && e.message); }
-  L.forEach(l => { if (l) delete l.wkf; });
+  L.forEach(l => { if (l) { delete l.wkf; delete l.noSvc; } });
   r.wkMiss = L.filter(l => l && l.wkc && !l.svc).map(l => ({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }));
   if (r.wkMiss.length) { console.error('wkSvcFix: works without a service row', plan, day, r.wkMiss.map(m => m.wkn).join(' / ')); r.lines = L.filter(l => !(l && l.wkc && !l.svc)); }
 }
