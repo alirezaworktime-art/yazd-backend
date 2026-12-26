@@ -1,6 +1,5 @@
 /* the price of a lab order, and the accounts (clinics, doctors) the lab bills */
-/* empty: a part of the order that has no teeth left */
-const countLabBillingUnits = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (d.empty) return 0; if (u === 'jaw') return Math.max(1, new Set(t.map(k => /^[UL]/.test(k) ? k[0] : (Number(String(k)[0]) <= 2 ? 'U' : 'L'))).size); return Math.max(1, t.length); };
+const countLabBillingUnits = (d, u) => { const t = Array.isArray(d.teeth) ? d.teeth : []; if (u === 'item') return 1; if (u === 'jaw') return Math.max(1, new Set(t.map(k => /^[UL]/.test(k) ? k[0] : (Number(String(k)[0]) <= 2 ? 'U' : 'L'))).size); return Math.max(1, t.length); };
 /* billing goes to the center (a found account that is a doctor under a center bills the center; an order's own acct stays) */
 async function findLabOrderAccount(db, l, d, S, A) {
   if (d.acct && A.some(a => a.id === d.acct)) return d.acct;
@@ -10,11 +9,6 @@ async function findLabOrderAccount(db, l, d, S, A) {
   if (d.clinic) { const m = A.find(a => a.active && (a.name === d.clinic || a.name === 'کلینیک ' + d.clinic)); if (m) return center(m.id); }
   return center(l.plan ? (S.def_acct || '') : '');
 }
-/* the account an order was billed to before an edit. When none is found for it (its account was taken away earlier), its edits are read back to the last account it had */
-async function findPreviousLabOrderAccount(db, l, old, S, A) {
-  const log = (old.editLog || []).slice(), s = Object.assign({}, old);
-  for (;;) { const a = await findLabOrderAccount(db, l, s, S, A); if (a || !log.length) return a; (log.pop().ch || []).forEach(c => { if (c.k === 'acct' || c.k === 'doc') s[c.k] = c.o; }); }
-}
 async function listLabAccounts(db) { return (await db.prepare('SELECT * FROM lab_acct ORDER BY active DESC, name').all()).results; }
 async function priceLabOrder(db, l, d, acct, A) {
   const a = A.find(x => x.id === acct); if (!a || !a.plist) return { lines: [], note: a ? 'لیست قیمت ندارد' : 'طرف حساب ندارد' };
@@ -22,9 +16,13 @@ async function priceLabOrder(db, l, d, acct, A) {
   const items = parseJsonOr(pl.items, []) || [], wt = Number(d.wtid) || 0;
   const it = items.find(i => wt && (i.w || []).includes(wt));
   if (!it) return { lines: [], note: 'در لیست «' + pl.name + '» قیمتی برای این نوع کار نیست', plist: pl.name };
-  const q = countLabBillingUnits(d, it.u), amt = q ? Math.round(Number(it.p) * q + Number(it.b || 0)) : 0;
+  const q = countLabBillingUnits(d, it.u), amt = Math.round(Number(it.p) * q + Number(it.b || 0));
   return { lines: [{ t: it.n + (it.v ? ' (' + it.v + ')' : ''), q, u: it.u, p: Number(it.p), b: Number(it.b || 0), amt }], plist: pl.name };
 }
+/* the base fee «پایه» that is in the amount of a line of the ledger: what the amount has beyond units × unit price (a line of 0 units has no amount, only its base fee written) */
+const getLabLineBase = x => Number(x.q) ? (Number(x.amt) || 0) - (Number(x.p) || 0) * Number(x.q) : Number(x.b) || 0;
+/* the money of a line when its units or unit price are written by hand: other units at the line's own unit price keep its base fee; a written unit price is the whole price, without one */
+const writeLabLineMoney = (x, q, p) => { const b = p === (Number(x.p) || 0) ? getLabLineBase(x) : 0; return { q, p, b, amt: q ? Math.round(p * q + b) : 0 }; };
 /* acctSave with the extra contact fields of the account (e_*) */
 async function saveLabAccount(db, req, role) {
   const x = (req && req.x) || {}, has = LAB_ACCOUNT_EXTRA_FIELDS.some(([k]) => x['e_' + k] !== undefined); let ext = null;

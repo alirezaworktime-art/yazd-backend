@@ -1,6 +1,6 @@
 // lab ledger: when an order is moved to another account, its open manual rows (extra work, return cost) go with it, so the first account owes nothing more
 // for an order that is no longer its own; the amounts of those rows do not change. A manual row that is already in an issued invoice stays there (with a
-// warning), and a manual row that was written to a third account is not touched. The account the rows leave is the one the order's money was really on:
+// warning), and a manual row that was written to a third account is not touched. The rows go whatever account they are on:
 // also when the order had no account of its own and was billed to the account found by its name, when its account was first taken away, and when its own row is still
 // in (or came back from) an invoice of an earlier account. A row that stays on another account is named with that account. Invented names only.
 import { h, uuid, ok, finish, as, L5, M5, account, order, send, rows, owed, workType, proc } from '../../harness/lab-ledger-setup.mjs';
@@ -83,7 +83,7 @@ try {
   I = await invoiced(); await setAcct(I.o, B); await M5('facUnrow', { id: I.f.id, row: I.own.id }); r = await setAcct(I.o, E);
   ok(r.ok === true && at(I.o).length === 2 && at(I.o).every(x => x[1] === 'E') && /۱ ردیف دستی/.test(r.warn || ''), 'the row is returned from the invoice and the account changes again: both rows are on the last account', [r.warn, at(I.o)]);
   I = await invoiced(); await setAcct(I.o, B); await M5('facDel', { id: I.f.id }); r = await setAcct(I.o, E, 'recep');
-  ok(r.ok === true && at(I.o).length === 2 && at(I.o).every(x => x[1] === 'E') && at(I.o).some(x => x[0] === 'order' && x[2] === 6000000), 'the invoice is cancelled and lab reception changes the account: both rows are on the last account, the order row with the price of B (3 x 2,000,000) that reception keeps, as on a row that was never invoiced', [r.warn, at(I.o)]);
+  ok(r.ok === true && at(I.o).length === 2 && at(I.o).every(x => x[1] === 'E') && at(I.o).some(x => x[0] === 'order' && x[2] === 3200000), 'the invoice is cancelled and lab reception changes the account: both rows are on the last account, the order row with its amount (3,200,000)', [r.warn, at(I.o)]);
   // an order in two parts, the row of one part returned from an invoice of A
   lid = (await h.must('lab', 'lab4New', { name: 'سفارش آزمون', clinic: 'جای دیگر', acct: A, lid: uuid(), order: { for: 'tryin', teeth: ['UR5', 'UR4', 'LR4', 'LR5'], note: '' } })).id;
   await h.must('lab', 'labStart', { lid, parts: [{ p: 'U', label: 'بالا', teeth: ['UR5', 'UR4'], wt: w1, proc }, { p: 'L', label: 'پایین', teeth: ['LR4', 'LR5'], wt: w1, proc }] }); await M5('inv', { lid }); await extraRow(lid);
@@ -95,6 +95,10 @@ try {
   // a manual row written to account B while the order is on A does not follow the order, not even when the order was on B for a while; the order's own manual row does
   lid = await order(A, 'جای دیگر', T3, w1); await M5('inv', { lid }); await extraRow(lid); await M5('madd', { lid, acct: B, p: 150000, q: 1, note: 'سهم مرکز دیگر', sendId: uuid() }); await setAcct(lid, B); ok(manual(lid) === 'B 400000,B 150000', 'the order goes to B: both manual rows are on B', at(lid));
   r = await setAcct(lid, A); ok(r.ok === true && manual(lid) === 'A 400000,B 150000' && (r.warn || '').includes('۴۰۰٬۰۰۰) هم به طرف حساب تازه رفت') && (r.warn || '').includes('۱۵۰٬۰۰۰) روی حساب «مرکز ب» است و همان‌جا ماند'), 'and back to A: only the order\'s own manual row comes back, the other one stays on B and is named', [r.warn, at(lid)]);
+  // rows written before this rule (nothing is known of the account they were meant for): one on the account the order leaves goes along, one on a third account stays
+  lid = await order(A, 'جای دیگر', T3, w1); await M5('inv', { lid }); await extraRow(lid); await M5('madd', { lid, acct: C, p: 150000, q: 1, note: 'سهم مرکز دیگر', sendId: uuid() });
+  if (h.sql("select name from pragma_table_info('lab_inv') where name='apart'").length) h.sql(`update lab_inv set apart=null where lab='${lid}'`); await setAcct(lid, B);
+  ok(manual(lid) === 'B 400000,C 150000', 'earlier rows: the one on account A goes to B, the one on the third account stays', at(lid));
   // moved to an account without a price: the row keeps its amount (owner, 2026-12-24) and the manual row goes along
   lid = await order(A, 'جای دیگر', T3, w1); await M5('inv', { lid }); await extraRow(lid); r = await setAcct(lid, C);
   ok(r.ok === true && JSON.stringify(at(lid)) === JSON.stringify([['order', 'C', 3200000], ['manual', 'C', 400000]]) && /قیمت ندارد/.test(r.warn || '') && /۱ ردیف دستی/.test(r.warn || '') && !r.priced, 'moved to an account without a price: 3,200,000 and 400,000 are on it, with both messages', [r, at(lid)]);
