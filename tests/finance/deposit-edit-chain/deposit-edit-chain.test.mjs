@@ -37,7 +37,7 @@ ok(q.ok && sum(a) === 21000000 && row4() === r4, '4M → 1M: the row depEdit add
 q = await dep('staff', a, 0, 1000000);
 ok(q.ok && sum(a) === 20000000 && row4() === r4 && await paid(a) === 20000000, '1M → 0: the consultation deposit is removed, the 20M of reception remains', [q, live(a)]);
 let before = all(a); q = await dep('manager', a, 4000000, 0);
-ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && /20,000,000 تومان/.test(q.error || '') && all(a) === before, 'no live consultation deposit but reception has 20M: a deposit typed in the plan is refused, not added again', q);
+ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && /۲۰٬۰۰۰٬۰۰۰ تومان/.test(q.error || '') && all(a) === before, 'no live consultation deposit but reception has 20M: a deposit typed in the plan is refused, not added again', q);
 q = await dep('manager', a, 4000000);
 ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && all(a) === before && await paid(a) === 20000000, 'the same from a page without the previous value', q);
 
@@ -54,9 +54,9 @@ const b = await mk('بیمار بیعانه سه');
 await add('staff', b, uuid(), 5000000, 'پذیرش');
 before = all(b); q = await dep('consultant', b, 6000000, 5000000);
 ok(!q.ok && /یکی نیست/.test(q.error || '') && all(b) === before && await paid(b) === 5000000, 'no consultation-deposit row, plan says 5M → 6M: refused with a clear message, nothing changes', q);
-ok(/«پرداخت‌ها»/.test(q.error || '') && /5,000,000 تومان/.test(q.error || '') && /\(0 تومان\)/.test(q.error || ''), 'the message names both amounts and where to correct', q);
+ok(/«پرداخت‌ها»/.test(q.error || '') && /۵٬۰۰۰٬۰۰۰ تومان/.test(q.error || '') && /\(۰ تومان\)/.test(q.error || ''), 'the message names both amounts and where to correct', q);
 q = await dep('consultant', b, 6000000);
-ok(!q.ok && /یکی نیست/.test(q.error || '') && /5,000,000 تومان/.test(q.error || '') && all(b) === before && await paid(b) === 5000000, 'the same from a page without the previous value: the server takes it from the stored plan (5M) and refuses', q);
+ok(!q.ok && /یکی نیست/.test(q.error || '') && /۵٬۰۰۰٬۰۰۰ تومان/.test(q.error || '') && all(b) === before && await paid(b) === 5000000, 'the same from a page without the previous value: the server takes it from the stored plan (5M) and refuses', q);
 ok(h.sql(`select count(*) n from events where plan='${b}' and kind='dep1'`)[0].n === 0, 'a refused correction leaves no history line');
 
 // B2) plan confirmed with deposit 0, reception records «فقط بیعانه» 20M later, then the same 20M is typed in the plan: refused, one row stays
@@ -64,7 +64,7 @@ const b2 = await mk('بیمار بیعانه پنج'), kb = pre(b2) + (Date.now(
 h.sql(`update plans set data=json_set(data,'$.pay.rcv','') where id='${b2}'`);
 await add('staff', b2, kb, 20000000, 'پذیرش'); before = all(b2);
 q = await dep('consultant', b2, 20000000, 0);
-ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && /«پرداخت‌ها»/.test(q.error || '') && /به 0 تومان برگردانید/.test(q.error || '') && all(b2) === before && await paid(b2) === 20000000, 'deposit 0 in the plan, 20M at reception, 0 → 20M: refused, still one 20M row', [q, live(b2)]);
+ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && /«پرداخت‌ها»/.test(q.error || '') && /به ۰ تومان برگردانید/.test(q.error || '') && all(b2) === before && await paid(b2) === 20000000, 'deposit 0 in the plan, 20M at reception, 0 → 20M: refused, still one 20M row', [q, live(b2)]);
 q = await dep('consultant', b2, 20000000);
 ok(!q.ok && /جدا از مشاوره/.test(q.error || '') && all(b2) === before, 'the same without the previous value (stored plan says 0)', q);
 q = await dep('consultant', b2, 0, 0);
