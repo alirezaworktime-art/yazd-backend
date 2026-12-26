@@ -88,5 +88,10 @@ try {
   l = await made([['UR5'], ['UR4', 'UR3']]); { const d = data(l); d.teeth.push('UR2'); h.sql(`update labs set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${l}'`); }
   r = await edit('recep', l, { shade: 'A2' }); ok(sum(l) === 3000000 && !r.warn, 'another field only: nothing changes', see(l, r));
   r = await edit('recep', l, { shade: 'A3', teeth: ['UR5', 'UR4', 'UR3', 'UR2'] }); ok(sum(l) === 3000000 && told(r, 'دندان 12 تا الان در هیچ بخشی نبود'), 'the sheet sends the same teeth: the recorded amount stays, and it is said', see(l, r));
+  const B = await account('مرکز ب', [{ w: w1, p: 2000000 }]);
+  for (const [x, want, t] of [[{ pon: ['UR3'] }, 4000000, 'a pontic is marked'], [{ acct: B }, 8000000, 'the order goes to an account of 2,000,000 a tooth'], [{ wtid: w2 }, 20000000, 'the work type is changed']]) {
+    const m = await made([['UR5'], ['UR4', 'UR3']]), d = data(m); d.teeth.push('UR2'); h.sql(`update labs set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${m}'`);
+    r = await edit('sup', m, { teeth: ['UR5', 'UR4', 'UR3', 'UR2'], ...x }); ok(sum(m) === want && silent(r), t + ': the rows are counted again with that tooth, ' + want + ', nothing is missing and nothing is said', see(m, r)); }
+  r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 4000000, 'priced again from the list: 4,000,000', see(l, r));
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();
