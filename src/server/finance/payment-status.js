@@ -38,6 +38,7 @@ async function setOnePaymentStatus(db, req, role, kept) {
   if (row && row.kind === 'chq' && row.st !== st) await moveLinkedTransfersWithCheque(db, req, role, row, st);
   if (back && back.length) { const n = await returnResplitParts(db, req, role, row, st, back); if (n > 0) out.splitBack = n; }
   if (cut > 0) { await cancelOpenRefunds(db, req, role, row, st, cut); out.fx7rf = cut; }
+  if (st === 'del' && row && kept === undefined) { try { await reopenSettlementLeftUnpaid(db, row.plan, getPaymentRecorderName(req), role); } catch (e) { console.error('settlement of a voided payment', e && e.message); } }
   return out;
 }
 /* the status of a payment (setPaymentStatus). One cheque, two shares: a change on one share does the other share too, or nothing changes.

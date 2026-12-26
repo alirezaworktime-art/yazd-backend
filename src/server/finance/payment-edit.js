@@ -76,6 +76,7 @@ async function correctPayment(db, req, role) {
   await db.batch(ops);
   for (const d of Object.keys(sh)) { try { await cashCarry(db, d); } catch (e) { } }
   try { if (String(row.plan).startsWith('arc-')) await syncPaperFileBalance(db, row.plan, false, 0, counted ? row.id : ''); } catch (e) { }
+  try { await reopenSettlementLeftUnpaid(db, row.plan, by, role); } catch (e) { console.error('settlement of a corrected payment', e && e.message); }
   FIN_SYNC_AT = 0;
   return { ok: true, plan: row.plan, old, pay: nw };
 }

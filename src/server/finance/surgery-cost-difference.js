@@ -65,7 +65,7 @@ async function settlePaidSurgeryDifference(db, id, by, role) {
   if (o.settle !== 'pending' || !sg.finished || !(await healingOffDiff(db, o.id, sg) > 0)) return false;
   const b = await loadPatientBalance(db, o); if (b.rfOpen > 0) return false; /* money to be given back is netted by the settlement (netOpenRefunds) */
   if (surgeryDifferenceToCollect(o, b) > 0) return false;
-  const was = Number(sg.settledDiff) || 0, wasPrs = sg.settledPrs; sg.settledAt = nowIso(); settleWholeDifference(sg); sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, ...(wasPrs != null ? { prs: wasPrs } : {}), day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
+  const was = Number(sg.settledDiff) || 0, wasPrs = sg.settledPrs; sg.settledAt = nowIso(); settleWholeDifference(sg); sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, ...(wasPrs != null ? { prs: wasPrs } : {}), to: sg.settledDiff, day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
   await db.batch([db.prepare("UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
     prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی تسویه شد', 'با دریافت پارت جراحی در «تعیین تکلیف مالی»', by, role), bumpQueueVersion(db)]);
   return true;
@@ -73,13 +73,19 @@ async function settlePaidSurgeryDifference(db, id, by, role) {
 
 /* the payments of the sheet that closed a surgery difference stay for it: a later correction of the sessions does not read them as the rest of the plan */
 function keepDifferencePayments(sg, b) { if (b.diffPays && b.diffPays.length) sg.diffPays = b.diffPays; else delete sg.diffPays; }
-async function reopenEarlySettlement(db, o, sg, by, role) {
+/* a payment that closed the difference was voided, or corrected to less: when the money that is left does not pay the difference it is open again and stands in the settlement list, as the header asks for it.
+   Only while that settlement is the last thing that changed what is settled (settlePaid.to; not kept with an earlier one: it stays as it is) */
+async function reopenSettlementLeftUnpaid(db, id, by, role) {
+  const o = await getRow(db, String(id || '')), sg = o ? parseJsonOr(o.surg, null) || {} : {}, sp = sg.settlePaid; if (!sg.finished || !['done', 'pending'].includes(o.settle) || !sp || sp.n !== sg.settleN || sp.to === undefined || sp.to !== (Number(sg.settledDiff) || 0)) return;
+  await reopenEarlySettlement(db, o, sg, by, role, 'پرداختی که آن را بسته بود باطل یا اصلاح شد');
+}
+async function reopenEarlySettlement(db, o, sg, by, role, why) {
   const was = Number(sg.settlePaid.was) || 0, wasPrs = sg.settlePaid.prs; if (!((Number(sg.diff) || 0) > was)) return false;
   sg.diffPays = sg.settlePaid.had || []; const o1 = Object.assign({}, o, { surg: JSON.stringify(sg) }); if (!(surgeryDifferenceToCollect(o1, await loadPatientBalance(db, o1)) > 0)) return false;
   if (!sg.diffPays.length) delete sg.diffPays;
   sg.settledDiff = was; ['settledAt', 'settledPrs', 'settleNote', 'settleBy', 'settlePaid'].forEach(k => { delete sg[k]; }); if (wasPrs != null) sg.settledPrs = wasPrs;
-  await db.batch([db.prepare("UPDATE plans SET settle='pending', surg=? WHERE id=? AND settle='done' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
-    prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی هنوز باز است', 'چک‌های امروز بابت بقیه‌ی پارت جراحی طرح است', by, role), bumpQueueVersion(db)]);
+  await db.batch([db.prepare("UPDATE plans SET settle='pending', surg=? WHERE id=? AND settle IN ('done','pending') AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
+    prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی هنوز باز است', why || 'چک‌های امروز بابت بقیه‌ی پارت جراحی طرح است', by, role), bumpQueueVersion(db)]);
   return false;
 }
 
