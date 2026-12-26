@@ -97,13 +97,16 @@ function pricedWithoutCounts(x, mark) { if (!x || x.arc) return true; if (Number
   return (x.ucnAt && !m.some(t => t >= x.ucnAt)) || (now && m[1] === String((x.edited && x.edited.at) || '')); }
 /* a page that charges a re-implanted base half an uncovery (cnt below 2) prices a session with the free one (rh 3) wrong */
 const pricesFreeUncoveryWrong = (sg, req) => !(Number(req.cnt) > 1) && ((sg && sg.sessions) || []).some(hasFreeReimplantUncovery);
+/* the session such a page sends has a re-implant and not the rule of now (rh 3): a new session, or a correction that adds the re-implant (one recorded with it keeps its rule) */
+const hasReimplantedBase = ses => Object.values((ses && ses.imp) || {}).some(m => m && m.rs === 'redo');
+const sendsHalfReimplantUncovery = (req, old) => !(Number(req.cnt) > 1) && !(Number(req.session.rh) > 2) && hasReimplantedBase(req.session) && !hasReimplantedBase(old);
 /* a session an older page left waiting (no cnt), sent by a page that can count it again (rc): told to do so (EARLIER_SESSION_CHANGED_ERROR), a refusal would keep it waiting for ever */
 const canPageRecount = req => !!(req.rc && !req.cnt);
 function sessionCountsGuard(d, sg, req, old) { const ses = req && req.session; if (!ses || typeof ses !== 'object' || req[SERVER_AMOUNTS_MARK]) return null;
   const typed = isTypedCount, L = req.seen && Array.isArray(req.seen.s) ? req.seen.s : [], refused = { ok: false, error: canPageRecount(req) ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   if ((typed(ses.ucn) && parseSessionCount(ses.ucn) === null) || (Number(ses.hlr) && parseSessionCount(ses.hl) === null)) return { ok: false, error: COUNT_RANGE_ERROR };
   if (!req.cnt && !((sg && sg.sessions) || []).every((x, i) => pricedWithoutCounts(x, L[i]))) return refused;
-  if (pricesFreeUncoveryWrong(sg, req)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
+  if (pricesFreeUncoveryWrong(sg, req) || sendsHalfReimplantUncovery(req, old)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   /* a page that rounds the cash discount, for a file counted to the toman: refused, or counted again by a page that can (rc) */
   if (sentRounded(d, Number(sg && sg.planned) || 0, req)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   if (typed(ses.ucn) && !(Number(ses.ucv) && (!old || (usesClinicIncomeRules(old) && Number(old.ucv))))) return refused;
