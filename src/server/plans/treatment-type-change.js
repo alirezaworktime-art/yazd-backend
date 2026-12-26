@@ -97,7 +97,7 @@ function putHealingsBack(sg, L) { return L.map(x => { const s = sg.sessions[x.i]
    was / diff / prs / planned / settled the cost, its difference, the crowns, the plan total it was counted with and the settlement before.
    Coming back: as it was while the cost is still the one left then; work done exactly as planned gets the plan's part (not with such a healing: the plan has it on every implant or on none, the work on the
    bases closed with one); other work is priced by the page (amt.surg: n sessions, d what their cost grows by, prs the crowns in it). planned = the new total, and a settled difference stays settled.
-   A patient sent to surgery again (surg.finished off): the file still counts the difference of the end before, so the crowns leave and enter it too. When the cost moved since that end (a
+   A patient sent to surgery again (surg.finished off): the difference of the end before (the file counts it, or the work recorded since: surgeryDifferenceNow) is kept, so the crowns leave and enter it too. When the cost moved since that end (a
    session not ended yet, a correction), the end's own crowns are those kept by toSurgery (surg.endPrs), or its implants' share of all: the next end counts everything again.
    Agreed again since the last session (stays): the cost and its crowns stay as recorded until the next session counts them with the plan of now; only the healings follow the type already, in the sessions, their
    cost and their invoices, else that session would count one for every implant and the invoices none.
