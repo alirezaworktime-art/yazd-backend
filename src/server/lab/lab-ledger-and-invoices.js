@@ -68,8 +68,22 @@ async function writeLabLedgerRows(db, l, d, by, force, old) {
     if (ex) { ops.push(db.prepare('UPDATE lab_inv SET acct=?, lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(acct, JSON.stringify(pr.lines), sum, disc, vat, sum - disc + vat, pr.note || note, now, ex.id)); first = first || ex.id; }
     else { const id = uuid(); first = first || id; ops.push(db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,part,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,?,?,'open',?,?,?,?,0,0)`).bind(id, l.id, acct, now, tehranDay(), JSON.stringify(pr.lines), sum, vat, sum + vat, pr.note || '', trimToLength(by, 60) || 'لابراتوار', now, p.p || null)); }
   }
+  const from = force ? rows.filter(r => !r.fac).map(r => r.acct).concat(old ? await findLabOrderAccount(db, l, old, S, A) : []) : [];
   if (ops.length) await db.batch(ops);
-  return Object.assign({ ok: true, id: first }, warn.length ? { warn: [...new Set(warn)].join(' ') } : {});
+  const moved = force ? await moveOpenManualLabRows(db, l.id, from, acct, A) : ''; /* moved is part of warn, and alone too: it is no doubt about the amount of the order's row */
+  return Object.assign({ ok: true, id: first }, warn.length || moved ? { warn: [...new Set(warn), moved].filter(Boolean).join(' ') } : {}, moved ? { moved } : {});
+}
+/* the open manual rows of an order (extra work, the cost of a return) go with it to its account, with their amounts; says what went and what stayed. A row written to another account
+   than the order's (apart = 1) stays there, and so does a row in an issued invoice. from: the accounts the order's money was on before; a row recorded before «apart» was kept goes
+   only when it is on one of them */
+async function moveOpenManualLabRows(db, lid, from, to, A) {
+  from = [...new Set(from)].filter(a => a && a !== to);
+  const R = (await db.prepare(`SELECT id, total, fac, acct, apart FROM lab_inv WHERE lab=? AND acct<>? AND st<>'void' AND kind='manual' ORDER BY no`).bind(lid, to).all()).results, now = nowIso();
+  const goes = r => !r.fac && (r.apart === 0 || (r.apart === null && from.includes(r.acct))), open = R.filter(goes); if (!from.length && !open.length) return '';
+  const kept = R.filter(r => r.fac && from.includes(r.acct)), third = R.filter(r => !r.fac && !goes(r));
+  const say = (X, t) => X.length ? formatPersianNumber(X.length) + ' ردیف دستی این سفارش (جمع ' + formatPersianNumber(X.reduce((s, r) => s + (Number(r.total) || 0), 0)) + ') ' + t : '', names = X => [...new Set(X.map(r => (A.find(a => a.id === r.acct) || {}).name || '؟'))].map(n => '«' + n + '»').join('، ');
+  if (open.length) await db.batch(open.map(r => db.prepare('UPDATE lab_inv SET acct=?, upd=? WHERE id=?').bind(to, now, r.id)));
+  return [say(open, 'هم به طرف حساب تازه رفت.'), say(kept, 'در فاکتور صادرشده‌ی طرف حساب قبلی است و همان‌جا ماند.'), say(third, 'روی حساب ' + names(third) + ' است و همان‌جا ماند.')].filter(Boolean).join(' ');
 }
 /* the invoice discount is taken before VAT */
 async function recalculateLabInvoice(db, fid) {

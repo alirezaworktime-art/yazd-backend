@@ -33,7 +33,7 @@ const LAB_ORDER_STATUS_LABELS = { new: 'سفارش تازه', recv: 'دریاف�
 let LAB_LEDGER_READY = false;
 async function initLabLedgerTables(db) {
   if (LAB_LEDGER_READY) return; await initLabWorkflowTables(db); await initLabOfficeTables(db);
-  for (const [t, c] of [['lab_step', 'part TEXT'], ['lab_step', 'dc INTEGER'], ['lab_inv', 'part TEXT'], ['lab_inv', 'fac TEXT'], ['lab_inv', 'mat INTEGER'], ['lab_inv', 'matinfo TEXT'], ['lab_inv', 'dpct REAL'], ['lab_inv', 'kind TEXT'], ['lab_pay', 'type TEXT'], ['lab_pay', 'chq TEXT'], ['lab_pay', 'chqday TEXT'], ['lab_pay', 'fac TEXT']]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c}`).run(); } catch (e) { } }
+  for (const [t, c] of [['lab_step', 'part TEXT'], ['lab_step', 'dc INTEGER'], ['lab_inv', 'part TEXT'], ['lab_inv', 'fac TEXT'], ['lab_inv', 'mat INTEGER'], ['lab_inv', 'matinfo TEXT'], ['lab_inv', 'dpct REAL'], ['lab_inv', 'kind TEXT'], ['lab_inv', 'apart INTEGER'], ['lab_pay', 'type TEXT'], ['lab_pay', 'chq TEXT'], ['lab_pay', 'chqday TEXT'], ['lab_pay', 'fac TEXT']]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c}`).run(); } catch (e) { } }
   await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS lab_fac (id TEXT PRIMARY KEY, no INTEGER, acct TEXT, title TEXT, day TEXT, at TEXT, sum INTEGER, disc INTEGER, total INTEGER, st TEXT, note TEXT, by TEXT, del INTEGER DEFAULT 0)'),
     db.prepare('CREATE INDEX IF NOT EXISTS lab_inv_fac ON lab_inv (fac)'), db.prepare('CREATE INDEX IF NOT EXISTS lab_fac_acct ON lab_fac (acct)')]);
   LAB_LEDGER_READY = true;
