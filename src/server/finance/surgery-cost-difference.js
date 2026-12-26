@@ -50,7 +50,7 @@ async function nettedProsthesisMoney(db, o, rfs, left) {
    rest of its part is asked at the first prosthesis visit and does not keep the difference open. all = what is missing of the whole surgery part; plan (only for these plans) = what of it is
    that rest of the plan, its cheque not recorded yet */
 function surgeryDifferenceMissing(o, b) {
-  const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), agreed = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), b), got = agreed === null ? receivedForSurgeryCost(o, b, b.paid + b.wait - paperCourseMoney(d, b)) : receivedForSurgeryPart(o, b);
+  const d = parseJsonOr(o.data, {}) || {}, C = calculatePartCosts(o, b), agreed = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), b), got = agreed === null && b.treated ? receivedForSurgeryCost(o, b, b.paid + b.wait - paperCourseMoney(d, b)) : receivedForSurgeryPart(o, b);
   const all = C.S - got;
   return { own: (agreed === null ? C.S : Math.min(C.S, agreed) + Math.max(0, C.S - C.S0)) - got, all, ...(agreed === null ? {} : { plan: Math.max(0, Math.min(all, Math.min(C.S, C.S0) - agreed)) }) };
 }
