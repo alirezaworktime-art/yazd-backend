@@ -32,9 +32,8 @@ async function runLabOfficeOp(db, req, role) {
     const same = lines.length === old.length && unused.every(v => !v), S = await getLabSettings(db), sum = same ? num(i, 'sum') : lines.reduce((s, x) => s + x.amt, 0), disc = Math.min(sum, parseRoundedNumber(req.disc));
     /* cut: the rest of a typed discount that waits in the first line for the teeth to come back (repriceLabLedgerRow). It stays while the row costs nothing after its discount and nobody writes another discount */
     const cut = num(old[0] || {}, 'cut'); if (lines.length && cut > disc && parseRoundedNumber(req.disc) === num(i, 'disc') && disc === sum) lines[0].cut = cut;
-    if (same && lines.length && (old[0] || {}).late) lines[0].late = old[0].late; /* no amount was changed: its teeth still wait to be counted (repriceLabLedgerRow) */
-    /* units or a unit price written on the order's own line: the unit they are of */
-    const own0 = old[0] || { u: (lines[0] || {}).u }; if (lines.length && lines[0].u === own0.u && (lines[0].q !== num(own0, 'q') || lines[0].p !== num(own0, 'p'))) lines[0].u = (await findTypedLabUnit(db, i, own0, lines[0].q, lines.length < 2 || (lines.length === old.length && lines[0].q !== num(own0, 'q'))) || own0).u;
+    /* what was typed by hand about the units of the order's own line (readTypedLabUnits): read again when its units or unit price are written, else as it was */
+    const own0 = old[0] || { u: (lines[0] || {}).u }; if (lines.length && lines[0].u === own0.u) Object.assign(lines[0], lines[0].q !== num(own0, 'q') || lines[0].p !== num(own0, 'p') ? await readTypedLabUnits(db, i, own0, lines[0].q, lines.slice(1)) : { extra: own0.extra, whole: own0.whole });
     const kept = same && disc === num(i, 'disc'), vat = kept ? num(i, 'vat') : Math.round((sum - disc) * (Number(S.vat) || 0) / 100);
     await db.prepare('UPDATE lab_inv SET lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(JSON.stringify(lines), sum, disc, vat, kept ? num(i, 'total') : sum - disc + vat, trimToLength(req.note, 300), nowIso(), i.id).run(); return { ok: true }; }
   if (op === 'pay') { const e = need(); if (e) return e; const a = await db.prepare('SELECT id FROM lab_acct WHERE id=?').bind(String(req.acct || '')).first(); if (!a) return { ok: false, error: 'طرف حساب را انتخاب کنید.' };
