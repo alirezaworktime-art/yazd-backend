@@ -22,7 +22,7 @@ async function saveInvoice(db, req, role) {
   /* pk2: the automatic invoice drops the price — put the typed re-implant tariff back by tooth */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:') && Array.isArray(x.lines) && x.lines.some(l => l && /#pk2:/.test(String(l.why || '')))) {
     const o = await getRow(db, x.plan); const sg = o ? (parseJsonOr(o.surg, {}) || {}) : {}, R = listReimplantsOfDay(sg, isDay(x.day) ? x.day : tehranDay());
-    x.lines.forEach(l => { const m = /#pk2:([A-Z]{2}\d)/.exec(String(l.why || '')); if (m && R[m[1]] && (l.price === '' || l.price === undefined)) { l.price = R[m[1]].rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
+    x.lines.forEach(l => { const z = reimplantOfLine(R, l); if (z && (l.price === '' || l.price === undefined)) { l.price = z.rp; l.qty = 1; l.fee0 = 1; } }); } } catch (e) { console.error('pk2 finInvSave', e && e.message); }
   /* what this day's automatic invoice replaces does not count beside it: the differences posted for the day and, for the row beside a closed day, the invoice recorded there */
   const otherDays = req && req._cdOnly ? '?<>1' : `NOT (by='خودکار' AND CASE WHEN cr IS NULL THEN ${req && req[CLOSED_DAY_INVOICE_MARK] ? 'day' : "''"} ELSE json_extract(cr,'$.day') END=?)`;
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice:

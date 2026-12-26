@@ -1,10 +1,11 @@
 /* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* the billing rules a session was recorded with, set by the server only and kept by every correction, so a recorded invoice never changes its rule by itself:
    ci — the clinic-income shape (usesClinicIncomeRules); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25);
+   rit — a re-implant of a tooth re-implanted earlier that day has its own tariff line (listReimplantsOfDay);
    axf — an All on X fixture that failed in the session is billed at the plan's tariff, as the patient's cost has it (suggestDayWorkLines).
    SESSION_RULES also has ucf (coverBaseUnits), which comes with the session from the page that priced it: a session waiting on a device with an older page keeps the old count;
    and gdp (countsDiscountByPart), from the page too and recorded only on a file that is all on that count (keepDiscountByPartMark) */
-const NEW_SESSION_RULES = { ci: 1, fxp: 1, axf: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf', 'gdp');
+const NEW_SESSION_RULES = { ci: 1, fxp: 1, axf: 1, rit: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf', 'gdp');
 const sameSessionRules = (a, b) => SESSION_RULES.every(k => a[k] === b[k]);
 function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } return x; }
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
