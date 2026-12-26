@@ -6,7 +6,7 @@ let bad = 0; const ok = (c, t) => { console.log((c ? 'ok   ' : 'FAIL ') + t); if
 const OLD = REC.queueAdd[0].req.id;
 const ready = async (name) => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
-const ses = id => JSON.parse(JSON.stringify(REC.surgSave[0].req.session).split(OLD).join(id));
+const ses = id => Object.assign(JSON.parse(JSON.stringify(REC.surgSave[0].req.session).split(OLD).join(id)), { hlr: 1, hl: 0, hlm: 'c' }); /* as this page records it */
 const nses = id => h.sql(`select coalesce(json_array_length(surg,'$.sessions'),0) n from plans where id='${id}'`)[0].n;
 await h.travel(-2); const P4 = await ready('جامانده'); await h.travel(2);
 const P1 = await ready('آفلاین یک'), P2 = await ready('پاسخ گم‌شده'), P3 = await ready('رد سرور');

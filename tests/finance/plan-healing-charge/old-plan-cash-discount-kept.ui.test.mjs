@@ -24,7 +24,7 @@ try {
   const pg = () => pc.evaluate(async ([id, ses]) => { const j = await api('get', { id }); const rec = fromDoc(id, j.data); const a0 = surgActual(rec, [ses]), pr = surgActual.pr;
     return { a0, pr, hl: surgActual.hl, net: surgeryNetAfterCashDiscount(rec, a0), td3: a0 - discAmt(rec, Math.max(0, a0 - pr)), planned: planTotal(rec), pct: discPct(rec) } }, [id, S]);
   let a = await pg(); h.sql(`update plans set total=${a.planned} where id='${id}'`); a = await pg();
-  ok(a.hl === 2000000 && a.pct === 2 && a.td3 !== a.a0 - Math.round((a.a0 - a.pr - a.hl) * a.pct / 100), 'setup: 2 healings, 2% cash discount', a);
+  ok(a.hl === 0 /* none left out of the discount */ && a.pct === 2 && a.td3 !== a.a0 - Math.round((a.a0 - a.pr - 2000000) * a.pct / 100), 'setup: 2 healings, 2% cash discount', a);
   ok(a.net === a.td3, 'page: a plan without the healing mark keeps the td3 amount (healing inside the cash discount base)', a);
   Object.assign(q, { pm: 1, cq: a.pct, planned: a.planned, actual: a.td3, finish: true, sendId: uuid() });
   const r = await h.call('surgery', 'surgSave', q); ok(r && r.ok && sg(id).actual === a.td3, 'surgery day recorded with the td3 amount', { r, actual: sg(id).actual, td3: a.td3 });

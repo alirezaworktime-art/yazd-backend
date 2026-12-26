@@ -98,7 +98,7 @@ try {
     o.forms = ['healthy', 'nerve', 'anes'].map(k => consentFormText(k, r).slice(0, 40));
     const P = { bp: { ir: 10, ko: 20, it: 30, sw: 40, rt: 50 }, ip: { spz: 99 } }; o.tp = [surgeryToothImplantPrice(P, { b: 'x', g: 'ko' }, 'ir', ''), surgeryToothImplantPrice(P, { b: 'زایگوما', sys: 'زایگوما', g: 'it' }, 'ir', '')];
     const r2 = fromDoc('x2', JSON.parse(JSON.stringify(d))); try { Object.defineProperty(r2.s, '_io', { value: 1, enumerable: false }) } catch (e) { } settings.prices = settings.prices || {}; settings.prices.io_heal = { price: '1,000,000' };
-    o.heal = implantOnlyHealingAmount(r2); o.heal0 = implantOnlyHealingAmount(fromDoc('x3', JSON.parse(JSON.stringify(d))));
+    o.heal = (calcPlanHealing(r2) || {}).amt; o.heal0 = (calcPlanHealing(fromDoc('x3', JSON.parse(JSON.stringify(d)))) || { amt: 0 }).amt;
     return o }, data);
   ok(R.callPh === false && R.callNone === false, '#11 fail-safe: no call note while a number is not set (placeholder or missing)', { callPh: R.callPh, callNone: R.callNone });
   if (R.telSet) ok(R.telOk, '#11 the numbers print digit by digit with the leading zero, no separators', { telOk: R.telOk });

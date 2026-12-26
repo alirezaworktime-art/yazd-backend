@@ -23,10 +23,10 @@ const mk = async (nm, mark, pc, cash = true, N) => { const id = await h.add(nm);
   const t = await pc.evaluate(async id => { const j = await api('get', { id }); return planTotal(fromDoc(id, j.data)) }, id); h.sql(`update plans set total=${t} where id='${id}'`);
   const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await pay(id, T(id)); await h.must('staff', 'toSurgery', { id }); return id };
 /* the surgery day of a plan, the page's own numbers: the session fields and surgActual */
-const surgDay = async (ps, id, HT) => { await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500);
-  return ps.evaluate(([B, HT]) => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['U:4'] = true; renderImps();
+const surgDay = async (ps, id, HT, n) => { await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500);
+  return ps.evaluate(([B, HT, n]) => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['U:4'] = true; if (n === false) surgeryDay.hlOn = false; else surgeryDay.hlT = n; renderImps(); /* n: the healings typed; false: the tick «هزینه هیلینگ» off */
     const f = surgeryHealingSessionFields(), ses = Object.assign({ s: serializePlanSections(surgeryDay.s), imp: JSON.parse(JSON.stringify(surgeryDay.imp)), ucv: 1 }, f), a = surgeryNetAfterCashDiscount(surgeryDay.rec, surgActual(surgeryDay.rec, [ses]));
-    return { f, actual: a, planned: planTotal(surgeryDay.rec), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), ses } }, [BASES, HT]) };
+    return { f, actual: a, planned: planTotal(surgeryDay.rec), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), ses } }, [BASES, HT, n]) };
 const save = async (id, nm, d) => { const OLD = A.REC.queueAdd[0].req.id; const q = JSON.parse(JSON.stringify(A.REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action;
   q.session = Object.assign({}, q.session, d.ses, { at: new Date(Date.now() + h.off() * 864e5).toISOString(), st: {}, fu: [] }); q.session.s.ext = Object.assign({}, q.session.s.ext || {}, { sel: [] }); q.sendId = A.uuid(); q.finish = true; q.pm = 1; q.planned = d.planned; q.actual = d.actual;
   return h.call('surgery', 'surgSave', q) };
@@ -45,7 +45,7 @@ try {
   ok(s[0].on && s[1].on && s[1].hl === N * HP, 'both plans 100% cash with the 5% discount; the ticked one holds N × 1,000,000 of healing (N = ' + N + ')', s);
   ok(T(P1) - T(P0) === N * HP && s[1].t - s[0].t === N * HP, 'plan total: ticked − unticked = N × 1,000,000 exactly (no discount on the healing)', { t1: T(P1), t0: T(P0), page: s });
   ok(s[1].c - s[0].c === N * HP, 'cash share: + N × 1,000,000 exactly', s);
-  const d0 = await surgDay(ps, P0, HT0), d1 = await surgDay(ps, P1, HT3);
+  const d0 = await surgDay(ps, P0, HT0, false), d1 = await surgDay(ps, P1, HT3, 3);
   ok(d1.f.hl === 3 && d1.actual - d0.actual === 3 * HP, 'surgery day: 3 healings closed → + 3,000,000 exactly', { a1: d1.actual, a0: d0.actual, f: d1.f });
   let r = await save(P0, n0, d0); ok(r.ok, 'unticked: saved', r); r = await save(P1, n1, d1); ok(r.ok, 'ticked: saved', r);
   await h.must('accountant', 'finSync', {}); const H = lines(P1).filter(l => l.n === 'هیلینگ امانی');
@@ -56,7 +56,7 @@ try {
   r = await h.must('staff', 'hlReturn', { id: P1, n: 3, by: 'پذیرش', sendId: A.uuid() }); ok(r.amount === 3 * HP, 'return of 3 healings → 3,000,000', r);
   const b1 = await bal(P1); ok(-b1.rest === c0 + N * HP, 'after the return: owed back = unticked + N × 1,000,000 (all paid in full: the unused and the 3 returned)', { b1, c0 });
   /* m52: a ticked plan not on cash terms, after its surgery */
-  const n2 = 'بیمار تخفیف بعد از جراحی', P2 = await mk(n2, '1', pc, false, N); const d2 = await surgDay(ps, P2, HT3); r = await save(P2, n2, d2); ok(r.ok, 'm52 plan: saved', r);
+  const n2 = 'بیمار تخفیف بعد از جراحی', P2 = await mk(n2, '1', pc, false, N); const d2 = await surgDay(ps, P2, HT3, 3); r = await save(P2, n2, d2); ok(r.ok, 'm52 plan: saved', r);
   const m = await h.must('staff', 'm52SurgDisc', { id: P2, op: 'info' });
   ok(m.can && m.amt === Math.round((m.S - N * HP) * 5 / 100) /* given now: to the toman */, '«نقد جراحی با تخفیف»: 5% of the surgery part less the healing', m);
   ok(!PE.length, 'no page errors', PE);
