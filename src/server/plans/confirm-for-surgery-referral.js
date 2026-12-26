@@ -22,11 +22,20 @@ function listPlanValues(s) {
 /* the page's plan is the stored one: nothing taken out or changed, and nothing added but prices and pricing marks the stored one does not have yet */
 function isSameStoredPlan(stored, sent) { const a = listPlanValues(stored), b = listPlanValues(sent);
   return Object.keys(a).every(k => b[k] && b[k].v === a[k].v) && Object.keys(b).every(k => a[k] || b[k].pr); }
+/* the brand has to be chosen: the plan has implants (or an All on X of two brands) and no brand it can get */
+function isReferralBrandOpen(d) { const aox = getAllOnXBrands(d); return aox ? aox.length > 1 && !aox.includes(d.brand) : summarizeImplantUnits(d.s).n > 0 && !IMPLANT_BRAND_CODES.includes(d.brand); }
+/* the least the surgery part of the plan can be: its implants at the tariff stored in the plan (those of «موارد خاص» have their own), less every discount of its terms.
+   The server does not price a plan; this keeps the payment gate from being passed with a surgery part that is not the plan's */
+function getLeastSurgeryPart(d) { const I = summarizeImplantUnits(d.s), pay = d.pay || {}, aox = getAllOnXBrands(d), tariff = parseWholeNumber(I.bp[aox && !aox.includes(d.brand) ? 'it' : d.brand]);
+  const gv = Number(toEnglishDigits(String(pay.gdv == null ? '' : pay.gdv)).replace(/[^\d.]/g, '')) || 0, g = Math.max(0, I.n - I.sp) * tariff;
+  return Math.max(0, pay.gdm === 'p' ? g * (100 - Math.min(100, gv)) / 100 : g - gv) * (100 - getCashDiscountPercent(pay)) / 100 - (isExactCashDiscount(pay) ? 2 : 1e6); }
+const SURGERY_SECTIONS = ['ext', 'exi', 'imp', 'gbr', 'sin', 'alv', 'surg', 'aox', 'vip', 'ram', 'sub', 'ovd', 'fgg'];
+const hasStoredSurgery = s => hasStoredSelection(Object.fromEntries(SURGERY_SECTIONS.map(k => [k, (s || {})[k]])));
 /* why this patient cannot be confirmed for a referral now, or what the page still has to ask: { need: { sign, plan, brand, pay, why } } */
 async function findReferralConfirmNeeds(db, id, role) {
   const no = error => ({ error }); if (!REFERRAL_CONFIRM_ROLES[role]) return no('ارجاع به جراح با پذیرش یا مشاور است.');
   const o = await getRow(db, String(id || '')); if (!o) return no('این بیمار پیدا نشد.');
-  const d = parseJsonOr(o.data, {}) || {}, q = o.queue || '', lost = parseJsonOr(o.lost, {}) || {}, agreed = isPlanAgreed(o.status, d), changed = o.status === 'modified' && !!d.fx4chg;
+  const d = parseJsonOr(o.data, {}) || {}, q = o.queue || '', lost = parseJsonOr(o.lost, {}) || {}, agreed = isPlanAgreed(o.status, d), changed = o.status === 'modified' && !!d.fx4chg, settled = agreed && !changed;
   if (isProsthesisOnly(o)) return no('این بیمار «فقط پروتز» است؛ ارجاع به جراحی ندارد.');
   if (q === 'surgery') return no('این بیمار همین حالا در کارتابل جراحی است.');
   if (q === 'waiting' || q === 'reviewing') return no('طرح درمان این بیمار هنوز نزد پزشک است.');
@@ -35,13 +44,14 @@ async function findReferralConfirmNeeds(db, id, role) {
   if (!agreed && d.h && d.h.arc) return no('این پرونده‌ی جا مانده هنوز طرح تأییدشده ندارد؛ مشاور اول طرح را بنویسد و تأیید کند.');
   if (!listStoredPlans(d).some(hasStoredSelection)) return no('برای این بیمار هنوز طرح درمانی نوشته نشده است.');
   const operated = isTreatmentStarted(o) || Number(o.surgN) > 0;
-  if (operated && (changed || !agreed)) return no('طرح این بیمار بعد از شروع درمان تغییر کرده است؛ مشاور طرح را باز و دوباره تأیید کند.');
+  if (operated && !settled) return no('طرح این بیمار بعد از شروع درمان تغییر کرده است؛ مشاور طرح را باز و دوباره تأیید کند.');
   const alt = d.alt && d.alt.mode && d.alt.mode !== 'none' ? d.alt : null, aox = getAllOnXBrands(d), units = Math.max(...listStoredPlans(d).map(s => summarizeImplantUnits(s).n), 0);
-  /* a plan the patient agreed to keeps its terms: a brand or plan left to reception is asked by the referral itself, with the amounts stored for it */
-  const need = { sign: !(o.sign && agreed && !changed), plan: !agreed && !!alt, brand: !agreed && (!d.brand || d.brand === 'ref') && (aox ? aox.length > 1 : units > 0), pay: !agreed && lacksPaymentTerms(d.pay), why: !agreed && lacksDiscountReason(d.pay) };
-  return { o, d, q, lost, agreed, operated, alt, need };
+  /* settled: a plan the patient agreed to and nobody changed since keeps its terms and amount: a brand or plan left to reception is asked by the referral itself, with the
+     amounts stored for it. A plan changed after that is priced and chosen again, like one never agreed */
+  const need = { sign: !(o.sign && settled), plan: !settled && !!alt, brand: !settled && (!d.brand || d.brand === 'ref') && (aox ? aox.length > 1 : units > 0), pay: !settled && lacksPaymentTerms(d.pay), why: !settled && lacksDiscountReason(d.pay) };
+  return { o, d, q, lost, agreed, changed, settled, operated, alt, need };
 }
-async function listReferralNeeds(db, req, role) { const c = await findReferralConfirmNeeds(db, req.id, role); return c.error ? { ok: false, error: c.error } : { ok: true, id: c.o.id, need: c.need, lost: c.q === 'lost' ? 1 : 0, agreed: c.agreed ? 1 : 0 }; }
+async function listReferralNeeds(db, req, role) { const c = await findReferralConfirmNeeds(db, req.id, role); return c.error ? { ok: false, error: c.error } : { ok: true, id: c.o.id, need: c.need, lost: c.q === 'lost' ? 1 : 0, settled: c.settled ? 1 : 0, total: Number(c.o.total) || 0 }; }
 /* turns the request into the confirm of the stored plan. Returns an answer to send back, or null when the request goes on */
 async function prepareReferralConfirm(db, req, role) {
   const rec = req.record, sent = rec && rec.data; if (!rec || !rec.id || !sent || typeof sent !== 'object') return { ok: false, error: 'اطلاعات فرم نرسید.' };
@@ -50,7 +60,7 @@ async function prepareReferralConfirm(db, req, role) {
   const { o, need, alt } = c, d = JSON.parse(JSON.stringify(c.d)), no = error => ({ ok: false, error });
   if (need.sign && !(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(String(req.sign || '')) && String(req.sign).length < 300000)) return no('امضای بیمار نرسید؛ بیمار دوباره امضا کند.');
   let total = Number(o.total) || 0;
-  if (!c.agreed) {
+  if (!c.settled) {
     const pay = d.pay = Object.assign({}, d.pay || {}), sp = sent.pay && typeof sent.pay === 'object' ? sent.pay : {}, now = nowIso(), who = trimToLength((req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role], 60);
     if (need.plan) { const all = listStoredPlans(d), n = Math.round(Number(req.pick));
       if (!(n >= 1) || (n >= 2 && alt.mode === 'full' && n > all.length)) return no('طرح را انتخاب کنید.');
@@ -58,18 +68,23 @@ async function prepareReferralConfirm(db, req, role) {
       keepProposedPlans(d, n, who, now); }
     if (!isSameStoredPlan(d.s, sent.s)) return no(REFERRAL_PLAN_CHANGED_ERROR);
     d.s = sent.s;
-    if (need.brand) { const b = String(sent.brand || ''), aox = getAllOnXBrands(d), units = summarizeImplantUnits(d.s).n;
-      if (!aox && !units) { if (IMPLANT_BRAND_CODES.includes(b)) d.brand = b; } /* the chosen plan has no implant */
-      else { if (!(aox || IMPLANT_BRAND_CODES).includes(b)) return no('برند ایمپلنت بیمار را انتخاب کنید.'); d.brand = b; } }
+    /* the stored brand stays, unless there is none or the chosen plan cannot get it */
+    if ((need.brand || isReferralBrandOpen(d)) && IMPLANT_BRAND_CODES.includes(sent.brand)) d.brand = sent.brand;
+    if (isReferralBrandOpen(d)) return no('برند ایمپلنت بیمار را انتخاب کنید.');
     pay.plater = 0; pay.blater = 0;
     if (need.pay) { const t = {}; REFERRAL_PAY_TERMS.forEach(k => { t[k] = trimToLength(sp[k], 5); });
       if (!['cash', 'inst'].includes(t.mode) || !/^[123]$/.test(t.opt || '1') || REFERRAL_PAY_TERMS.slice(2).some(k => !/^\d{0,3}$/.test(t[k]))) return no('روش پرداخت بیمار را انتخاب کنید.');
       if (t.mode === 'cash') Object.assign(t, { cs: '100', cp: '100', n1: '', m2: '', n3: '', c3: '' }); t.opt = t.opt || '1'; Object.assign(pay, t); }
     if (need.why) { const w = trimToLength(sp.gdwhy, 200).trim(); if (!w) return no('برای تخفیف کلی، «دلیل تخفیف» را بنویسید.'); pay.gdwhy = w; }
-    pay.exact = 1; const N = v => Math.round(Number(v)), t = N(rec.total), S = N(sent.parts && sent.parts.S), P = N(sent.parts && sent.parts.P);
+    /* the marks of the exact amounts: an agreed plan keeps its own (exactAmountsGuard) */
+    if (!c.agreed) pay.exact = 1; else if (!isExactPlan(pay) && Number(sp.discExact) === 1) pay.discExact = 1;
+    const N = v => Math.round(Number(v)), t = N(rec.total), S = N(sent.parts && sent.parts.S), P = N(sent.parts && sent.parts.P);
     if (![t, S, P].every(v => Number.isFinite(v) && v >= 0 && v < 1e13)) return no('مبلغ طرح درست نیست.');
-    /* reception gives no discount: under the stored total only the cash discount of the terms chosen here (and the rounding of an older draft) */
-    if (role === 'staff' && !(need.plan && Number(req.pick) >= 2) && t < total - 1e6 - (need.pay && pay.mode === 'cash' ? total * getCashDiscountPercent(pay) / 100 : 0)) return no(PLAN_TOTAL_MISMATCH_ERROR);
+    /* reception gives no discount: under the stored total only the cash discount of the terms chosen here (and the rounding of an older draft). The total of a plan the
+       doctor changed is still the agreed one (the doctor does not see the terms): not compared */
+    const counted = !c.changed || (d.ctot != null && total !== Number(d.ctot));
+    if (role === 'staff' && (Math.abs(t - S - P) > 1 || S < getLeastSurgeryPart(d) || (S === 0 && hasStoredSurgery(d.s)))) return no(PLAN_TOTAL_MISMATCH_ERROR);
+    if (role === 'staff' && counted && !(need.plan && Number(req.pick) >= 2) && t < total - 1e6 - (need.pay && pay.mode === 'cash' ? total * getCashDiscountPercent(pay) / 100 : 0)) return no(PLAN_TOTAL_MISMATCH_ERROR);
     total = t; d.parts = { S, P }; delete d.q7t;
   }
   const g = sent.h && sent.h.guard; d.h = Object.assign({}, d.h || {}); if (g && typeof g === 'object' && String(g.name || '').trim()) d.h.guard = { name: trimToLength(g.name, 80), rel: trimToLength(g.rel, 40) }; else delete d.h.guard;
@@ -78,7 +93,7 @@ async function prepareReferralConfirm(db, req, role) {
   /* a coming surgery appointment is the booking of this patient: no booking task beside it */
   const booked = c.operated || await db.prepare(`SELECT id FROM appts WHERE plan=? AND kind IN ('surg','tooth','soft') AND st='set' AND day>=?`).bind(o.id, tehranDay()).first();
   const L = c.lost, why = c.q === 'lost' ? L.cr || L.r : L.r, note = c.q === 'lost' ? L.cnote || L.note : L.note;
-  req._referral = { outcome: c.q === 'lost' ? 'انصراف' : c.q === 'undecided' ? (L.o === 'other' ? 'سایر' : 'مردد') : '', why: [why === 'سایر' ? '' : why, note].filter(Boolean).join('، ') };
+  req._referral = { signOnly: c.settled, outcome: c.q === 'lost' ? 'انصراف' : c.q === 'undecided' ? (L.o === 'other' ? 'سایر' : 'مردد') : '', why: [why === 'سایر' ? '' : why, note].filter(Boolean).join('، ') };
   req.action = 'confirm'; req.next = booked ? '' : 'book';
   req.record = { id: o.id, data: d, name: o.name, nid: o.nid, status: 'confirmed', total, jalali: rec.jalali, healUnits: 1, exact: 2 };
   return null;
