@@ -63,7 +63,7 @@ async function addPayment(db, req, answered) {
   if (p.pos) { await initCardReaders(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(p.pos).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; }
   const now = nowIso(); let id = trimToLength(req.pid, 60) || uuid();
   { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part, note FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
-    if (answered && !(ex0 && ex0.st !== 'del') && (await getDepositState(db, o)).recorded !== answered.recorded) return { ok: false, error: DEPOSIT_RECORDED_MEANWHILE };
+    if (answered && !(ex0 && ex0.st !== 'del')) { const s = await getDepositState(db, o, answered.amount); if (s.recorded !== answered.recorded) return { ok: false, error: DEPOSIT_RECORDED_MEANWHILE }; if (s.answer && s.answer.at !== answered.answerAt) return { ok: false, deposit: s, error: getDepositAnsweredMessage(s) }; }
     if (!(ex0 && ex0.st !== 'del')) { const e = await findRepeatedDeposit(db, o, id, p, req.depositSeen); if (e) return e; }
     if (depF && !answered) { /* audit2 M2 review: the consultation deposit from the queue of the page (see above) */
       const PR = await loadPlanPayments(db, o.id), R = splitDepositRows(o.id, PR), ch = R.chain.concat(R.voided).filter(r => r.id !== id), rc = sumPaymentRows(R.separate);
