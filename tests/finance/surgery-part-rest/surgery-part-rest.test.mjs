@@ -1,6 +1,7 @@
-// surgery-part-rest.test.mjs (server): the crowns counted in the surgery cost (prs) are prosthesis money, not surgery debt; the difference is settled when the surgery part is paid in the settlement sheet and is never collected twice.
+// surgery-part-rest.test.mjs (server): the crowns counted in the surgery cost (prs) are prosthesis money, not surgery debt; the difference is settled when the surgery part is paid in the settlement sheet and is never collected twice. The money that paid the more work takes nothing off the plan's cheque in the settlement sheet of the page (its own functions).
 // Run: WORKER=<bundle> node scripts/run-test.mjs tests/finance/surgery-part-rest/surgery-part-rest.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
+import { pageFunctions } from '../../harness/page-functions.mjs';
 let bad = 0; const J = (x, n = 600) => JSON.stringify(x === undefined ? null : x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++; };
 const h = await start(); const OLD = REC.queueAdd[0].req.id;
@@ -36,5 +37,11 @@ try {
   const c = await done('بیمار بخشش'); await h.must('consultant', 'settleDone', { id: c, pays: [], waive: { amount: 40800000, note: 'گارانتی' }, by: 'م' }); g = await h.must('staff', 'get', { id: c }); ok(g.bal.part.S === 36600000 && g.bal.part.P === 41000000 && g.bal.total === 77600000, 'forgiven money is of the surgery work first, the rest of it of the prosthesis', g.bal.part);
   const d = await done('بیمار پیش پروتز'); await pay(d, 46000000, 'p'); ok(row(d).settle === 'pending', 'prosthesis money does not close the surgery difference');
   h.sql(`update plans set surg=json_remove(surg,'$.prs') where id='${b}'`); g = await h.must('staff', 'get', { id: b }); ok(g.bal.part.S === S + 58800000 && g.bal.part.dP === 0, 'an old session without the prosthesis share: as before', g.bal.part);
+  /* 30,000,000 + 21,000,000, 70% in cash: 21,000,000 before the surgery, 5,000,000 more work. The sheet of the page: the cash proposed and the surgery cheques of the plan still to be registered */
+  const page = await pageFunctions(h.url), sheet = id => page.runWith(async (server, id) => { api = server; const j = await api('get', { id }), c = calcCashAndCheques(fromDoc(id, j.data)), sum = k => c.chq.filter(x => x.part === k).reduce((t, x) => t + x.amount, 0); fetchedPlansById[id] = j;
+    paymentSheet = { id, cash: c.cash, cashS: c.cashS, cashP: c.cashP, chq: c.chq, rcash: c.cash, after: 1, _o: { cash: c.cash, cashS: c.cashS, cashP: c.cashP, chq: c.chq.slice(), need: { s: c.cashS + sum('s'), p: c.cashP + sum('p') } } };
+    await deductRegisteredPayments(); Object.assign(paymentSheet, { _j: j, reg: registeredByPart(j), paidS: paymentSheet.got.s, paidP: paymentSheet.got.p, cqParts: {} }); selectPaymentPartBase('s'); return [paymentSheet.rcash / 1e6, ...paymentSheet.chq.map(x => x.part + x.amount / 1e6)] }, (action, p) => h.call('staff', action, JSON.parse(JSON.stringify(p))), id);
+  for (const [before, after, want] of [[21, [2], [3, 's9']], [21, [2, 3], [0, 's9']], [27, [3], [5]], [21, [5, 9], [0]]]) { const name = 'بیمار چک طرح ' + before + after, id = await plan(name); terms(id, { opt: '', cs: '70' }, 30e6, 21e6); await pay(id, before * 1e6); await h.must('staff', 'toSurgery', { id }); await surg(id, name, { finish: true, actual: 56e6, planned: 51e6, prs: 21e6 }); for (const x of after) await pay(id, x * 1e6);
+    const v = await sheet(id); ok(J(v) === J(want), `70% in cash, ${before} before the surgery and ${after.join(' + ')} after it: the sheet proposes ${want[0]} in cash and ${want[1] ? 'the whole plan cheque of 9' : 'no cheque'}`, v); }
 } catch (e) { bad++; console.log("ERR", String(e && e.stack || e).slice(0, 900)); }
 h.stop(); console.log(bad ? "FAILED " + bad : "ALL OK"); process.exit(bad ? 1 : 0);
