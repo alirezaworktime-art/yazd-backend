@@ -7,6 +7,7 @@ async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
   const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, at FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
+  if (needsFirstDiscountTime(o.surg)) o = Object.assign({}, o, { _discountAt: (await loadFirstDiscountTimes(db, [o.id]))[o.id] });
   return calculatePatientBalance(o, p.results, r.results);
 }
 /* debtors and creditors from the same balance; a patient with a credit of the surgery part and the prosthesis part still to pay is in both, so debts less credits are the balances */
@@ -16,6 +17,7 @@ async function listDebtorsAndCreditors(db, role) {
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
   const debt = [], cred = [];
   { const need = pl.results.filter(o => String(o.data || '').includes('"fx4chg"') && needsTotalChangeHistory(parseJsonOr(o.data, {}) || {})); if (need.length) { const E = await loadTotalChangeHistory(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J */
+  { const need = pl.results.filter(o => needsFirstDiscountTime(o.surg || '')); if (need.length) { const at = await loadFirstDiscountTimes(db, need.map(o => o.id)); need.forEach(o => { o._discountAt = at[o.id]; }); } }
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
     const d = parseJsonOr(o.data, {}) || {}, b = calculatePatientBalance(Object.assign({}, o, { data: d, surg: parseJsonOr(o.surg, {}) || {} }), ps, rs), ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
