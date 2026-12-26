@@ -28,7 +28,7 @@ async function saveInvoice(db, req, role) {
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice:
      each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns; a file with surgery
      recorded before that count keeps the whole discount as one pool (fileCountsDiscountByPart) */
-  let gdOfSurgery = null; /* the part of the invoice's general discount that is on its surgery services (null: not worked out here) */
+  let gdOfSurgery = null; /* the part of the general discount that is of the invoice's surgery services, a part the crowns' invoices hold too (null: not worked out here) */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
     const o = await getRow(db, x.plan), d = o ? (parseJsonOr(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? readGlobalDiscount(d) : null, sg = o ? readSurgicalGuide(d) : null, byPart = !!o && fileCountsDiscountByPart(parseJsonOr(o.surg, null));
     if (sg && Array.isArray(x.lines)) { const sid = await findOrCreateSurgicalGuideService(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
@@ -38,12 +38,14 @@ async function saveInvoice(db, req, role) {
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
       const held = v => v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0);
       const used = others.reduce((a, v) => a + held(v), 0), left = Math.max(0, g.amt - Math.max(0, used)), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
-      const sh = byPart ? readGlobalDiscountShares(d, g.amt) : null; let rem = left, onS = null;
-      if (sh) { const room = generalDiscountLeftByPart(sh, d, parseJsonOr(o.surg, null), others.length ? await listHeldDiscountByDay(db, x.plan, new Map(others.map(v => [v.id, held(v) || 0]))) : []);
-        const CK = await clinicIncomeKeys(db, x.plan); onS = Math.min(left, room.S, sumDiscountedServices(c.lines, 's', CK)); rem = onS + Math.min(left - onS, room.P, sumDiscountedServices(c.lines, 'p', CK)); }
+      const sh = byPart ? readGlobalDiscountShares(d, g.amt) : null; let rem = left, onS = null, onP = 0;
+      if (sh) { const surg = parseJsonOr(o.surg, null), CK = await clinicIncomeKeys(db, x.plan), own = sumDiscountedServices(c.lines, 's', CK);
+        const books = async () => (await db.prepare(`SELECT lines FROM fin_inv WHERE plan=? AND st='ok' AND id<>? AND ${otherDays}`).bind(x.plan, String(x.id || ''), x.day).all()).results.reduce((a, v) => a + sumDiscountedServices(parseJsonOr(v.lines, []), 's', CK), own);
+        const room = generalDiscountLeftByPart(sh, d, surg, others.length ? await listHeldDiscountByDay(db, x.plan, new Map(others.map(v => [v.id, held(v) || 0]))) : [], await discountAboveSurgeryWork(db, d, surg, sh.S, books));
+        onS = Math.min(left, room.S, own); onP = Math.min(room.onP, own - onS); rem = onS + Math.min(left - onS, room.P, sumDiscountedServices(c.lines, 'p', CK)); }
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
-      x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD); const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
+      x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD) + onP; const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
       x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + GLOBAL_DISCOUNT_LABEL + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } }
     /* the plan has no general discount (any more: taken off by a later confirmation): what this automatic invoice recorded of one (gdT) is not passed on
        with its discounts; first off the doctor's part, which only that discount gives, the rest off the clinic's. Only on a file whose surgery was recorded
