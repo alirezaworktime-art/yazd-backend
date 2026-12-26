@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.1 KB |
-| `finance/` | 72 | 766.6 KB |
+| `finance/` | 72 | 767.4 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -128,7 +128,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 129 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 130 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 131 | `invoice-list-and-void.js` | 10.4 KB | the list of invoices, and voiding an invoice with or without its payments |
-| 132 | `reimplant-half-tariff.js` | 11.0 KB | after a failed implant every surgery of that tooth is at half tariff |
+| 132 | `reimplant-half-tariff.js` | 11.8 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 133 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 134 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 135 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
