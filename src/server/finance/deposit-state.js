@@ -47,7 +47,7 @@ function getDepositReceiptTime(o, rcvDay) {
 async function checkDepositAnswer(db, o, a, role, typed) {
   const s = await getDepositState(db, o, typed), taken = String((a && a.taken) || ''), no = error => ({ error, state: s });
   /* recorded meanwhile (or by the first try, whose reply was lost): whoever says «گرفته نشده» is told once; with the new amounts in view the same answer goes on */
-  if (!s.missing && s.typed && taken === '0' && (Number(a.recorded) || 0) !== s.recorded) return no('بیعانه‌ی ' + formatToman(s.recorded) + ' در «پرداخت‌ها» ثبت است و همان می‌ماند؛ اگر گرفته نشده، حسابدار آن را در «پرداخت‌ها» باطل کند.');
+  if (!s.missing && s.typed && taken === '0' && (Number(a.recorded) || 0) !== s.recorded) return no('بیعانه‌ی ' + formatPersianToman(s.recorded) + ' در «پرداخت‌ها» ثبت است و همان می‌ماند؛ اگر گرفته نشده، حسابدار آن را در «پرداخت‌ها» باطل کند.');
   if (!s.missing || (s.answered && taken !== '1')) return { none: 1, state: s };
   if (taken !== '1' && taken !== '0') return no('بیعانه‌ی ' + formatToman(s.typed) + ' در طرح نوشته شده ولی ثبت نیست؛ بگویید گرفته شده است یا نه. اگر این پرسش را نمی‌بینید، صفحه را تازه کنید.');
   if (Number(a.amount) !== s.typed) return no('مبلغ بیعانه‌ی این طرح ' + formatToman(s.typed) + ' است، نه ' + formatToman(Number(a.amount) || 0) + '؛ چیزی ثبت نشد. دوباره پاسخ بدهید.');

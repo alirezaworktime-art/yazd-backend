@@ -26,16 +26,16 @@ async function correctDeposit(db, req, role) {
   const base = prev == null && rows.length ? describeDepositState(o, []).typed : prev, whole = separate > 0 && chain !== base && ((rows.length && recorded === base) || recorded === amt), old = whole ? recorded : chain, d = amt - old, other = whole || rows.length ? 0 : separate;
   if (!d) return { ok: true, same: 1, from: old, to: amt };
   if (prev != null) { /* the deposit was recorded another way: changing rows here would lose or double count money */
-    if (old !== prev) return { ok: false, deposit: describeDepositState(o, all, amt), error: 'بیعانه‌ی ثبت‌شده‌ی مشاوره (' + formatToman(chain) + ') با بیعانه‌ی قبلی طرح (' + formatToman(prev) + ') یکی نیست. مبلغ بیعانه را به ' + formatToman(prev) + ' برگردانید و دریافتی را در «پرداخت‌ها» اصلاح کنید.' + (separate ? ' ' + formatToman(separate) + ' بیعانه جدا از مشاوره ثبت شده است.' : '') };
+    if (old !== prev) return { ok: false, deposit: describeDepositState(o, all, amt), error: 'بیعانه‌ی ثبت‌شده‌ی مشاوره (' + formatPersianToman(chain) + ') با بیعانه‌ی قبلی طرح (' + formatPersianToman(prev) + ') یکی نیست. مبلغ بیعانه را به ' + formatPersianToman(prev) + ' برگردانید و دریافتی را در «پرداخت‌ها» اصلاح کنید.' + (separate ? ' ' + formatPersianToman(separate) + ' بیعانه جدا از مشاوره ثبت شده است.' : '') };
   }
-  if (other > 0) return { ok: false, error: 'بیعانه‌ی این بیمار قبلاً جدا از مشاوره ثبت شده است (' + formatToman(other) + ') و دوباره ثبت نمی‌شود. مبلغ بیعانه را ' + (prev != null ? 'به ' + formatToman(prev) + ' ' : '') + 'برگردانید و دریافتی تازه را در «پرداخت‌ها» ثبت کنید.' };
+  if (other > 0) return { ok: false, error: 'بیعانه‌ی این بیمار قبلاً جدا از مشاوره ثبت شده است (' + formatPersianToman(other) + ') و دوباره ثبت نمی‌شود. مبلغ بیعانه را ' + (prev != null ? 'به ' + formatPersianToman(prev) + ' ' : '') + 'برگردانید و دریافتی تازه را در «پرداخت‌ها» ثبت کنید.' };
   const done = async (txt, extra) => { FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run(); try { await prepareFinanceEventInsert(db, o.id, 'dep1', 'بیعانه اصلاح شد', formatToman(old) + ' → ' + formatToman(amt) + (txt ? ' — ' + txt : ''), by, role).run(); } catch (e) { } return Object.assign({ ok: true, from: old, to: amt }, extra); };
   if (d > 0) {
     const r = await addPayment(db, { id: o.id, pid: pre + 'x' + Date.now().toString(36), pay: Object.assign({}, req.pay || {}, { amount: d, part: 's', note: 'بیعانه (تکمیلی)' }) });
     if (!r || !r.ok) return r || { ok: false, error: 'ثبت بیعانه ناموفق بود.' };
     return done('بیعانه‌ی تکمیلی ' + formatToman(d), { added: d, id: r.id });
   }
-  if (-d > chain) return { ok: false, error: formatToman(separate) + ' از بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است و از این‌جا کم نمی‌شود؛ بیعانه را کمتر از آن ننویسید. اگر آن مبلغ درست نیست، حسابدار آن را در «پرداخت‌ها» اصلاح کند.' };
+  if (-d > chain) return { ok: false, error: formatPersianToman(separate) + ' از بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است و از این‌جا کم نمی‌شود؛ بیعانه را کمتر از آن ننویسید. اگر آن مبلغ درست نیست، حسابدار آن را در «پرداخت‌ها» اصلاح کند.' };
   let need = -d; const voided = [];
   const undo = async () => { for (const v of voided) await db.prepare('UPDATE pays SET st=?, note=?, upd=? WHERE id=?').bind(v.st, v.note, nowIso(), v.id).run(); if (voided.length) { FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run(); } };
   for (const r of rows.slice().reverse()) {
