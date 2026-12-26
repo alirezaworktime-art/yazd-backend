@@ -32,18 +32,19 @@ try {
     const a = J(await h.must(r, 'nt3', { op: 'find', q: PH })); ok(!a.includes(PH) && !a.includes(NID) && !a.includes('4417'), r + ': the answer does not have the numbers', a) }
   /* ---- the second file of a joint payment and of a credit transfer: confirmed plans, not the file itself */
   for (const [act, me] of [['rcmJoint', p2], ['creditMove', p2]]) for (const q of ['70123', NID, '+989130004417', '4417', 'علی یوسفی نژاد']) { const L = (await h.must('staff', act, { op: 'find', q, ids: [me] })).items; ok(L.length === 1 && L[0].id === p1 && L[0].file === '70123' && L[0].phone === '…4417', act + ': found by ' + q, L) }
-  ok(!(await h.must('staff', 'rcmJoint', { op: 'find', q: '5544332211', ids: [p1] })).items.length, 'joint payment: a patient without a confirmed plan is not offered');
+  { const L = (await h.must('staff', 'rcmJoint', { op: 'find', q: '5544332211', ids: [p1] })).items; ok(L.length === 1 && L[0].id === waiting && !!L[0].no, 'joint payment: a patient without a confirmed plan comes with the reason and cannot be chosen', L) }
   { const L = (await h.must('manager', 'rcmJoint', { op: 'find', q: PH, ids: [p2] })).items; ok(L.length === 1 && L[0].phone === '', 'manager, joint payment: found by the whole mobile, without its last digits', L); ok(!(await h.must('manager', 'rcmJoint', { op: 'find', q: '4417', ids: [p2] })).items.length, 'manager, joint payment: not by a part of it') }
   /* ---- the invoice list: by the numbers on the invoice or in the patient's file */
   { const d = new DatabaseSync(h.sql('pragma database_list')[0].file); d.exec('PRAGMA busy_timeout=5000'); await h.must('accountant', 'finInvList', {});
     const C = d.prepare('pragma table_info(fin_inv)').all().map(c => c.name); const add = o => { const k = Object.keys(o).filter(x => C.includes(x)); d.prepare(`INSERT INTO fin_inv (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`).run(...k.map(x => o[x])) };
     const base = { day: h.today(), lines: '[]', total: 0, discC: 0, discD: 0, parts: 0, net: 0, fees: 0, st: 'ok', at: new Date().toISOString(), by: 'تست' };
-    add({ ...base, id: 'iv-1', no: 911, plan: p1, pname: N1, nid: '', phone: '', pfile: '' }); add({ ...base, id: 'iv-2', no: 912, plan: 'x:1', pname: 'بيمار بیرونی', nid: '7788990011', phone: '09177778888', pfile: '' }); d.close();
+    add({ ...base, id: 'iv-1', no: 911, plan: p1, pname: N1, nid: '', phone: '', pfile: '' }); add({ ...base, id: 'iv-2', no: 912, plan: 'x:بیماربیرونی:9177778888', party: 'x:بیماربیرونی:9177778888', pname: 'بيمار بیرونی', nid: '7788990011', phone: '09177778888', pfile: '' }); d.close();
     const inv = async (r, q) => (await h.must(r, 'finInvList', { q })).items.map(x => x.id).join();
     for (const q of ['70123', NID, '+989130004417', '4417', 'علی یوسفی نژاد', '911']) ok(await inv('accountant', q) === 'iv-1', 'invoices: found by ' + q, await inv('accountant', q));
     ok(await inv('accountant', 'بیمار بیرونی') === 'iv-2' && await inv('accountant', '8888') === 'iv-2', 'invoices: a patient without a file');
     ok(await inv('manager', PH) === 'iv-1' && await inv('manager', '7788990011') === 'iv-2' && await inv('manager', '4417') === '' && await inv('manager', '77889') === '', 'invoices, manager: whole numbers only');
-    ok((await h.must('manager', 'finInvList', { q: PH })).items.every(x => !x.nid && !x.phone), 'invoices, manager: without the numbers'); }
+    ok((await h.must('manager', 'finInvList', { q: PH })).items.every(x => !x.nid && !x.phone), 'invoices, manager: without the numbers');
+    { const a = JSON.stringify(await h.must('manager', 'finInvList', { q: 'بیمار بیرونی' })); ok(a.includes('iv-2') && !a.includes('9177778888') && !a.includes('7788990011'), 'invoices, manager: a patient without a file, by name: the numbers are nowhere in the answer', a) } }
   /* ---- the entry form «1»: the manager reads it without the two numbers (the file's and the invoice's) and cannot save it back */
   { const f = h.sql('pragma database_list')[0].file, d = new DatabaseSync(f); d.exec('PRAGMA busy_timeout=5000'); d.prepare("UPDATE fin_inv SET nid=?, phone=? WHERE id='iv-1'").run(NID, PH); d.close();
     const m = await h.must('manager', 'finXlForm', { id: p1, day: h.today() }); ok(m.patient.name === N1 && m.patient.file === '70123' && m.inv.some(v => v.id === 'iv-1') && !J(m.patient).includes(NID) && !JSON.stringify(m).includes(NID) && !JSON.stringify(m).includes(PH), 'entry form, manager: the patient and the invoice without the numbers', m.patient);

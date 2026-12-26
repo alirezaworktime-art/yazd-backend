@@ -1,4 +1,6 @@
 /* the list of invoices, and voiding an invoice with or without its payments */
+/* the key of a patient without a file ends with his mobile or national id: x:name:number → x:name */
+const hideNumberInOutsideKey = k => typeof k === 'string' && k.startsWith('x:') ? k.replace(/:\d*$/, '') : k;
 async function listInvoices(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), q = trimToLength(req.q, 60);
   let sql = "SELECT * FROM fin_inv WHERE st<>'now' AND day>=? AND day<=?", a = [from, to];
@@ -11,7 +13,7 @@ async function listInvoices(db, req, role) {
   const { results } = await db.prepare(sql + ' ORDER BY day DESC, no DESC LIMIT 2000').bind(...a).all();
   /* td3 #9 (owner, 2026-12-20): the accountant (and the manager) see the same «بدهکار» / «بستانکار» / «بعداً» of each patient as reception */
   let bal; if ((role === 'accountant' || role === 'manager') && !req.party) { try { const ids = [...new Set(results.map(r => r.plan).filter(p => p && typeof p === 'string' && !p.startsWith('x:')))].slice(0, 300); bal = ids.length ? await loadBalanceBadges(db, ids) : {}; } catch (e) { console.error('inv badges', e && e.message); } }
-  return { ok: true, from, to, bal, items: results.map(r => { const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; } return Object.assign(r, { cr: r.cr ? 1 : 0, lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
+  return { ok: true, from, to, bal, items: results.map(r => { const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; for (const k of ['plan', 'party']) r[k] = hideNumberInOutsideKey(r[k]); } return Object.assign(r, { cr: r.cr ? 1 : 0, lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
 }
 
 /* voids an invoice with a reason; every answer drops the cache OUTSIDE_PLAN_TOTALS */
