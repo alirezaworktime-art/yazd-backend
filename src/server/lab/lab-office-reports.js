@@ -22,13 +22,22 @@ async function buildLabReport(db, req) {
   const S = await getLabSettings(db), A = await listLabAccounts(db), an = Object.fromEntries(A.map(a => [a.id, a.name]));
   const inc = (m, k, f) => { m[k] = m[k] || { k, n: 0, units: 0, late: 0, redo: 0, amt: 0 }; f(m[k]); };
   const byWt = {}, byAc = {}, bySt = {};
-  const inv = (await db.prepare(`SELECT lab, total, acct FROM lab_inv WHERE st<>'void' AND day>=? AND day<=?`).bind(from, to).all()).results, invBy = inv.reduce((m, i) => { if (i.lab) m[i.lab] = (m[i.lab] || 0) + (i.total || 0); return m; }, {});
+  const inv = (await db.prepare(`SELECT * FROM lab_inv WHERE st<>'void' AND day>=? AND day<=?`).bind(from, to).all()).results;
+  const wtKey = d => d.wt || (d.for === 'tryin' ? 'رزین پیچ‌شونده' : '—'), acKey = async l => an[await findLabOrderAccount(db, l, l.d, S, A)] || (l.d.clinic ? 'کلینیک ' + l.d.clinic : '— بدون طرف حساب');
   for (const l of labs) {
-    const d = l.d, ac = await findLabOrderAccount(db, l, d, S, A), late = l.due && ((['ready', 'done'].includes(l.st) ? toTehranDate(l.upd) : tehranDay()) > l.due) ? 1 : 0, redo = Number(d.redo) || 0, units = (d.teeth || []).length, amt = invBy[l.id] || 0;
-    inc(byWt, d.wt || (d.for === 'tryin' ? 'رزین پیچ‌شونده' : '—'), m => { m.n++; m.units += units; m.late += late; m.redo += redo ? 1 : 0; m.amt += amt; });
-    inc(byAc, an[ac] || (d.clinic ? 'کلینیک ' + d.clinic : '— بدون طرف حساب'), m => { m.n++; m.units += units; m.late += late; m.redo += redo ? 1 : 0; m.amt += amt; });
+    const d = l.d, late = l.due && ((['ready', 'done'].includes(l.st) ? toTehranDate(l.upd) : tehranDay()) > l.due) ? 1 : 0, redo = Number(d.redo) || 0, units = (d.teeth || []).length;
+    inc(byWt, wtKey(d), m => { m.n++; m.units += units; m.late += late; m.redo += redo ? 1 : 0; });
+    inc(byAc, await acKey(l), m => { m.n++; m.units += units; m.late += late; m.redo += redo ? 1 : 0; });
     bySt[l.st] = (bySt[l.st] || 0) + 1;
   }
+  /* «مبلغ فاکتور» of both tables is every ledger row dated in the range, the same rows as the total «فاکتور صادرشده»: the row of an order that was received
+     before the range counts too (its group may have no order of the range), a row counts for the account it is billed to, and a row without an order (the
+     general discount of an issued invoice) has its own line by work type, so each table adds up to the total */
+  const byId = Object.fromEntries(labs.map(l => [l.id, l])), miss = [...new Set(inv.map(i => i.lab).filter(k => k && !byId[k]))];
+  for (let k = 0; k < miss.length; k += 50) for (const l of (await db.prepare('SELECT * FROM labs WHERE id IN (' + miss.slice(k, k + 50).map(() => '?').join(',') + ')').bind(...miss.slice(k, k + 50)).all()).results) byId[l.id] = Object.assign(l, { d: parseJsonOr(l.data, {}) || {} });
+  for (const i of inv) { const l = i.lab ? byId[i.lab] : null, amt = Number(i.total) || 0;
+    inc(byWt, l ? wtKey(l.d) : i.kind === 'fdisc' ? 'تخفیف کلی فاکتور' : '— بدون سفارش', m => { m.amt += amt; });
+    inc(byAc, an[i.acct] || (l ? await acKey(l) : '— بدون طرف حساب'), m => { m.amt += amt; }); }
   const steps = (await db.prepare(`SELECT dname, done_name, acc_at, done_at, st FROM lab_step WHERE st='done' AND done_at>=? AND done_at<?`).bind(F, T).all()).results;
   const byDept = {}, byStaff = {};
   for (const s of steps) { const mins = s.acc_at && s.done_at ? (Date.parse(s.done_at) - Date.parse(s.acc_at)) / 60000 : null;
@@ -39,7 +48,7 @@ async function buildLabReport(db, req) {
   for (const l of (await db.prepare('SELECT data, log FROM labs WHERE upd>=?').bind(F).all()).results) { const d = parseJsonOr(l.data, {}) || {}; for (const e of (parseJsonOr(l.log, []) || [])) if (e && e.st === 'redo' && e.at >= F && e.at < T) { const k = 'اصلاح از کلینیک: ' + (FOR_FA[d.redoFor || d.for] || d.wt || '—'); byRet[k] = (byRet[k] || 0) + 1; rets.push(1); } }
   const pays = (await db.prepare('SELECT COALESCE(SUM(amount),0) s, COUNT(*) n FROM lab_pay WHERE del=0 AND day>=? AND day<=?').bind(from, to).first());
   const nowD = tehranDay(), open = (await db.prepare(`SELECT COUNT(*) n FROM labs WHERE st IN ('new','recv','making','redo')`).first()).n, lateOpen = (await db.prepare(`SELECT COUNT(*) n FROM labs WHERE st IN ('new','recv','making','redo') AND due<>'' AND due<?`).bind(nowD).first()).n;
-  const V = o => Object.values(o).sort((a, b) => b.n - a.n);
+  const V = o => Object.values(o).sort((a, b) => b.n - a.n || (b.amt || 0) - (a.amt || 0));
   return { ok: true, from, to, n: labs.length, bySt, byWt: V(byWt), byAc: V(byAc), byDept: V(byDept).map(x => Object.assign(x, { avg: x.mn ? Math.round(x.mins / x.mn) : null })), byStaff: V(byStaff).map(x => Object.assign(x, { avg: x.mn ? Math.round(x.mins / x.mn) : null })),
     rets: rets.length, byRet: Object.entries(byRet).map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n), invSum: inv.reduce((s, i) => s + (i.total || 0), 0), invN: inv.filter(i => i.lab).length, paySum: pays.s, payN: pays.n, open, lateOpen };
 }

@@ -87,7 +87,7 @@ async function runLabOrderAndLedgerOp(db, req, role, me, sup) {
   if (op === 'facGet') return getLabInvoice(db, req.id);
   if (op === 'mset') { const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i || i.st === 'void') return { ok: false, error: 'ردیف پیدا نشد.' }; if (i.fac) return { ok: false, error: 'این ردیف در فاکتور صادرشده است.' };
     const ln = parseJsonOr(i.lines, []) || [], l0 = Object.assign({ t: 'ردیف', u: 'item', b: 0 }, ln[0] || {}), p1 = req.p !== undefined ? parseRoundedNumber(req.p) : Number(l0.p) || 0, q1 = req.q !== undefined ? parseRoundedNumber(req.q) : Number(l0.q) || 0;
-    if (p1 !== (Number(l0.p) || 0) || q1 !== (Number(l0.q) || 0)) { l0.p = p1; l0.q = q1; l0.amt = Math.round(p1 * q1); ln[0] = l0; }
+    if (p1 !== (Number(l0.p) || 0) || q1 !== (Number(l0.q) || 0)) { l0.p = p1; l0.q = q1; l0.amt = Math.round(p1 * q1 + (Number(l0.b) || 0)); /* the base fee «پایه» of the price list stays */ ln[0] = l0; }
     /* a save with no amount in it (note, material info) changes no money */
     const calc = ['p', 'q', 'mat'].some(k => req[k] !== undefined), typed = req.sum !== undefined && req.sum !== '' && req.sum !== null, money = calc || typed || req.dpct !== undefined;
     const mat = req.mat !== undefined ? parseRoundedNumber(req.mat) : (Number(i.mat) || 0), sum = typed ? parseRoundedNumber(req.sum) : calc ? ln.reduce((s, x) => s + (Number(x.amt) || 0), 0) + mat : Number(i.sum) || 0;
@@ -96,7 +96,8 @@ async function runLabOrderAndLedgerOp(db, req, role, me, sup) {
     return { ok: true, total: sum - disc + vat }; }
   if (op === 'madd') { const l = await getL(); if (!l) return { ok: false, error: 'سفارش را انتخاب کنید.' }; const acct = String(req.acct || l.d.acct || ''); if (!acct) return { ok: false, error: 'طرف حساب سفارش مشخص نیست.' };
     const p = parseRoundedNumber(req.p), q = Math.max(1, Number(parseRoundedNumber(req.q)) || 1), t = trimToLength(req.note, 120) || 'ردیف دستی'; if (!p) return { ok: false, error: 'قیمت را بنویسید.' };
-    await db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0)`).bind(uuid(), l.id, acct, now, tehranDay(), JSON.stringify([{ t, q, u: 'item', p, b: 0, amt: p * q }]), p * q, p * q, t, trimToLength(me.name, 60), now).run();
+    const own = await findLabOrderAccount(db, l, l.d, await getLabSettings(db), await listLabAccounts(db)); /* apart: written to another account than the order's, so it does not follow the order (moveOpenManualLabRows) */
+    await db.prepare(`INSERT INTO lab_inv (id,no,lab,acct,at,day,lines,sum,disc,vat,total,st,note,by,upd,kind,mat,dpct,apart) VALUES (?,${getNextNumberSql('lab_inv')},?,?,?,?,?,?,0,0,?,'open',?,?,?,'manual',0,0,?)`).bind(uuid(), l.id, acct, now, tehranDay(), JSON.stringify([{ t, q, u: 'item', p, b: 0, amt: p * q }]), p * q, p * q, t, trimToLength(me.name, 60), now, own && own !== acct ? 1 : 0).run();
     try { const S = await getLabSettings(db), v = Number(S.vat) || 0; if (v) await db.prepare(`UPDATE lab_inv SET vat=ROUND(sum*?/100.0), total=sum+ROUND(sum*?/100.0) WHERE id=(SELECT id FROM lab_inv WHERE lab=? AND kind='manual' ORDER BY no DESC LIMIT 1)`).bind(v, v, String(req.lid || '')).run(); } catch (e) { }
     return { ok: true }; }
   if (op === 'mdel') { const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i || i.kind !== 'manual' || i.fac) return { ok: false, error: 'فقط ردیف دستیِ صادرنشده حذف می‌شود.' }; await db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, i.id).run(); return { ok: true }; }

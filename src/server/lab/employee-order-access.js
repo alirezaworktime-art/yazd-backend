@@ -18,8 +18,21 @@ const UNSTARTED_LAB_STATUSES = ['new', 'recv', 'redo'];
 async function canAcceptNewLabOrder(db, me, lid) { if (!me || !me.nw || !lid) return false; const l = await db.prepare('SELECT st FROM labs WHERE id=?').bind(String(lid)).first(); return !!(l && UNSTARTED_LAB_STATUSES.includes(l.st)); }
 async function canAccessLabOrder(db, me, lid) { if (!lid) return false; if (await canAcceptNewLabOrder(db, me, lid)) return true;
   return !!(await db.prepare('SELECT 1 AS y FROM lab_step WHERE lab=? AND (asg=? OR acc_by=? OR done_by=?) LIMIT 1').bind(String(lid), me.id, me.id, me.id).first()); }
-function hideLabMoneyFields(d) { if (!d || typeof d !== 'object') return d; const o = {}; for (const k of Object.keys(d)) if (!/^(acct|acctName|pay|price|cost|inv|fac|plist|disc)/.test(k)) o[k] = d[k]; return o; }
-const hideMoneyLogEntries = L => (Array.isArray(L) ? L : []).filter(e => !/تومان|مبلغ|قیمت|فاکتور|صورت.?حساب|تعرفه/.test(JSON.stringify(e)));
+/* money and the customer account are also inside two fields of the order: the return («مرجوع»: its cost, who pays, its ledger row) and the edit history
+   (a change of the account). The employee sees that the order came back, when, by whom and the note, and the other changes of an edit */
+function hideLabMoneyFields(d) { if (!d || typeof d !== 'object') return d; const o = {};
+  for (const k of Object.keys(d)) { const v = d[k];
+    if (k === 'mrj' && v && typeof v === 'object') o[k] = { at: v.at, by: v.by, note: v.note };
+    else if (k === 'editLog' && Array.isArray(v)) o[k] = v.map(e => e && Array.isArray(e.ch) ? Object.assign({}, e, { ch: e.ch.filter(c => !c || c.k !== 'acct') }) : e).filter(e => !e || !Array.isArray(e.ch) || e.ch.length);
+    else if (!/^(acct|acctName|pay|price|cost|inv|fac|plist|disc)/.test(k)) o[k] = v; }
+  return o; }
+/* the history line of a return carries its cost and who pays, and the line of an edit may carry a change of the account: the first is shortened, the account
+   is taken out of the second (the line goes when nothing else changed) */
+function hideMoneyInLogEntry(e) { const n = e && typeof e.note === 'string' ? e.note : '';
+  if (n.startsWith('مرجوع سفارش:')) return Object.assign({}, e, { note: 'مرجوع سفارش' });
+  if (n.startsWith('ویرایش سفارش:') && n.includes('طرف حساب «')) { const rest = n.slice('ویرایش سفارش:'.length).replace(/،?\s*طرف حساب «[^»]*» ← «[^»]*»/g, '').replace(/^[\s،]+/, ''); return rest ? Object.assign({}, e, { note: 'ویرایش سفارش: ' + rest }) : null; }
+  return e; }
+const hideMoneyLogEntries = L => (Array.isArray(L) ? L : []).map(hideMoneyInLogEntry).filter(e => e && !/تومان|مبلغ|قیمت|فاکتور|صورت.?حساب|تعرفه/.test(JSON.stringify(e)));
 async function getPlainLabEmployee(db, req) { if (!req || req._role !== 'lab') return null; const me = await getLabActor(db, req); return isPlainLabEmployee(me) ? me : null; }
 
 /* the lab operations open to a plain employee besides the steps of his own orders. Referring others stays with reception; of the definitions he gets the

@@ -25,13 +25,17 @@ async function runLabOpWithEvents(db, req, role) {
     return r; }
   const L0 = req.lid ? await db.prepare('SELECT st, data FROM labs WHERE id=?').bind(String(req.lid)).first() : null, d0 = L0 ? parseJsonOr(L0.data, {}) || {} : {};
   const s0 = req.sid ? await db.prepare('SELECT * FROM lab_step WHERE id=?').bind(String(req.sid)).first() : null;
+  const money0 = LAB_MONEY_OPS[op] ? await readLabMoneyBefore(db, req, op) : null, own0 = op === 'edit' ? await readLabOrderRowTotals(db, req.lid) : null;
   const r = await runLabOfficeOp(db, req, role);
   if (r && r.ok && !r.same) {
-    if (op === 'boot') { const x = await listLabBoxesWithWorks(db); r.boxes = x.boxes; }
+    if (money0) await recordLabMoneyEvent(db, req, op, money0, r);
+    else if (op === 'boot') { const x = await listLabBoxesWithWorks(db); r.boxes = x.boxes; }
     else if (op === 'edit') { if (req.x && req.x.acct !== undefined) await fillRequestingDoctor(db, req.lid);
       const ch = r.ch || [], bx = ch.find(c => c.k === 'box'), rest = ch.filter(c => c.k !== 'box');
       if (bx) await recordLabEvent(db, req, req.lid, 'box', { detail: 'جعبه: ' + (bx.o || '—') + ' ← ' + (bx.n || '—') });
-      if (rest.length) await recordLabEvent(db, req, req.lid, 'edit', { detail: rest.map(c => c.l + ': ' + (c.o || '—') + ' ← ' + (c.n || '—')).join('، ') }); }
+      /* an edit that changed the amount or the account of the order's ledger rows (teeth, work type, account) says so in its event, with the manual rows that went along */
+      const own1 = rest.length && own0 ? await readLabOrderRowTotals(db, req.lid) : null, went = own1 ? await describeLabRowsAccountChange(db, own0, own1) : '', amount = own1 && Number(own0.s) !== Number(own1.s) ? '؛ مبلغ ردیف سفارش در «دفتر معین»: ' + formatPersianNumber(own0.s) + ' ← ' + formatPersianNumber(own1.s) : '', money = amount + [went, r.moved].filter(Boolean).map(t => '؛ ' + t).join('');
+      if (rest.length) await recordLabEvent(db, req, req.lid, 'edit', { detail: trimToLength(rest.map(c => c.l + ': ' + (c.o || '—') + ' ← ' + (c.n || '—')).join('، '), Math.max(100, 500 - money.length)) + money /* long lists of teeth never push the money out of the event */ }); }
     else if (op === 'del') await recordLabEvent(db, req, req.lid, 'del', { detail: trimToLength(req.reason, 300) });
     else if (op === 'undel') await recordLabEvent(db, req, req.lid, 'undel', {});
     else if (op === 'renew') await recordLabEvent(db, req, req.lid, 'renew', { detail: trimToLength(req.reason, 300) });

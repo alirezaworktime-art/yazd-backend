@@ -12,7 +12,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `finance/` | 72 | 835.7 KB |
 | `history/` | 5 | 46.0 KB |
 | `inventory/` | 7 | 64.7 KB |
-| `lab/` | 29 | 232.6 KB |
+| `lab/` | 29 | 281.4 KB |
 | `plans/` | 23 | 177.4 KB |
 | `prosthesis/` | 14 | 135.0 KB |
 | `reports/` | 15 | 142.3 KB |
@@ -188,26 +188,26 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 11 | `lab-office-setup.js` | 5.6 KB | the lab office: its tables, first content, settings and shared constants |
+| 11 | `lab-office-setup.js` | 5.7 KB | the lab office: its tables, first content, settings and shared constants |
 | 26 | `order-status-change.js` | 13.3 KB | changing the status of a lab order, with its checks and its effect on the prosthesis case |
 | 57 | `departments-and-processes.js` | 11.4 KB | lab workflow inside the lab cartable (departments → processes → steps, workbench, returns, files) |
 | 58 | `order-files.js` | 12.6 KB | files of a lab order: upload in parts, download, delete, names, and scans of the patient file |
 | 59 | `step-order-and-access.js` | 4.6 KB | the steps of a lab order: their order, which one is open now and who may work on it |
-| 60 | `order-return.js` | 6.5 KB | a lab order that comes back (redo, reopen, renew): recording the return and listing the returns |
+| 60 | `order-return.js` | 7.5 KB | a lab order that comes back (redo, reopen, renew): recording the return and listing the returns |
 | 61 | `step-work.js` | 13.7 KB | work on one step of a lab order: accept, finish, note, assign, reopen, skip |
-| 62 | `supervision-log.js` | 3.9 KB | the supervision log «نظارت» of the lab: recording an event with its actor, and the list |
+| 62 | `supervision-log.js` | 11.6 KB | the supervision log «نظارت» of the lab: recording an event with its actor, and the list |
 | 65 | `departments-without-staff.js` | 2.0 KB | departments without active staff are open to every lab login; clinic scan step closes itself |
 | 67 | `new-order-by-lab.js` | 7.5 KB | the lab makes an order itself: required fields, box, requester; and its search for patients and orders |
 | 68 | `start-order-work.js` | 10.2 KB | the lab receives an order and builds its steps |
-| 69 | `lab-prices-and-accounts.js` | 4.7 KB | the price of a lab order, and the accounts (clinics, doctors) the lab bills |
-| 70 | `lab-office-reports.js` | 6.2 KB | lab office: the ledger of an account, all account balances and the lab reports |
-| 71 | `lab-office-operations.js` | 10.7 KB | the basic operations of the lab office: files, invoices, payments, accounts, prices, boxes, staff, settings |
+| 69 | `lab-prices-and-accounts.js` | 5.2 KB | the price of a lab order, and the accounts (clinics, doctors) the lab bills |
+| 70 | `lab-office-reports.js` | 7.3 KB | lab office: the ledger of an account, all account balances and the lab reports |
+| 71 | `lab-office-operations.js` | 12.2 KB | the basic operations of the lab office: files, invoices, payments, accounts, prices, boxes, staff, settings |
 | 72 | `lab-boxes.js` | 2.6 KB | the boxes of the lab: valid numbers, which ones hold work, switching several off at once |
-| 73 | `lab-request-routing.js` | 10.5 KB | where each request of the lab cartable goes, and what a plain lab employee may call |
-| 74 | `order-edit-and-parts.js` | 9.0 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
+| 73 | `lab-request-routing.js` | 11.5 KB | where each request of the lab cartable goes, and what a plain lab employee may call |
+| 74 | `order-edit-and-parts.js` | 11.5 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
 | 75 | `lab-order-lists.js` | 14.3 KB | the lists of lab orders: the page's orders, one order, the office list and its filters |
-| 76 | `lab-ledger-and-invoices.js` | 14.7 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
-| 77 | `orders-and-invoices-operations.js` | 23.9 KB | operations of the lab office on orders, ledger rows and invoices |
+| 76 | `lab-ledger-and-invoices.js` | 46.5 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
+| 77 | `orders-and-invoices-operations.js` | 24.2 KB | operations of the lab office on orders, ledger rows and invoices |
 | 171 | `work-order-sheet.js` | 1.9 KB | the work-order sheet of the lab: «ایمپلنت» (one option) and «روکش ایمپلنت» type + material are required fields |
 | 172 | `department-change.js` | 3.7 KB | moving an accepted / waiting step of a lab order to another department |
 | 173 | `lab-centers-and-doctors.js` | 3.2 KB | centers (clinics) of the lab and the doctors under each |
@@ -215,7 +215,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 187 | `prosthesis-pause-flag.js` | 1.9 KB | a paused prosthesis marks its open lab orders; a past delivery date needs a yes |
 | 188 | `department-outsourcing.js` | 5.9 KB | a lab step sent to an outside company and coming back |
 | 194 | `referral-flow.js` | 9.7 KB | the lab works by referral: who gets the next step, and sending a step back to reception |
-| 195 | `employee-order-access.js` | 3.5 KB | what a plain lab employee sees and may do: only the orders referred to him, without money |
+| 195 | `employee-order-access.js` | 4.9 KB | what a plain lab employee sees and may do: only the orders referred to him, without money |
 | 212 | `return-to-earlier-stage.js` | 5.5 KB | sending a lab order in the making to an earlier or later stage of its path |
 
 ## plans
