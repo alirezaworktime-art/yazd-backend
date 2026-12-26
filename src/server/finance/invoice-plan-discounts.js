@@ -41,6 +41,10 @@ function keepDiscountByPartMark(ses, earlier) { if (countsDiscountByPart(ses) &&
 /* the two shares of that discount as the plan stores them (pay.gdS of the surgery part, pay.gdP of the prosthesis part); null = not stored: one pool */
 const readGlobalDiscountShares = (d, amt) => { const p = (d && d.pay) || {}, has = v => v !== undefined && v !== null && String(v).trim() !== ''; if (!has(p.gdS) || !has(p.gdP)) return null;
   const S = Math.min(amt, parseDiscountOrGuideAmount(p.gdS)); return { S, P: Math.min(amt - S, parseDiscountOrGuideAmount(p.gdP)) }; };
+/* the prosthesis share of the crowns that are in the cost of the file now, with crowns: their price before it */
+function crownDiscountShare(sh, d, sg, above) {
+  const pP = Number(d && d.parts && d.parts.P) || 0, prs = sg && Array.isArray(sg.sessions) && sg.sessions.length && sg.prs != null ? Math.max(0, Number(sg.prs)) + above : NaN;
+  const part = Number.isFinite(prs) && pP > 0 && prs < pP, P = part ? Math.round(sh.P * prs / pP) : sh.P; return { P, crowns: (part ? prs : pP) + P }; }
 /* what is left of each share for one more automatic invoice, so that the books hold what the patient's file holds (the page's surgActual): the surgery
    share on surgery services, whole; the prosthesis share on prosthesis services, up to the share of the prosthesis the surgery sessions charged (surg.prs of
    the stored prosthesis part; no session, or amounts saved without prs: all of it), and with it what of the surgery share is above the surgery work done (above:
@@ -51,8 +55,7 @@ const readGlobalDiscountShares = (d, amt) => { const p = (d && d.pay) || {}, has
    was recorded after them) is off the surgery share too: onP, never given twice */
 function generalDiscountLeftByPart(sh, d, sg, others, above) {
   let uS = 0, uP = 0, ownS = 0; others.forEach(v => { const s = Math.max(0, Math.min(v.gd, v.s, sh.S - uS - ownS)); if (v.own) { ownS += s; return; } uS += s; uP += v.gd - s; });
-  const pP = Number(d && d.parts && d.parts.P) || 0, prs = sg && Array.isArray(sg.sessions) && sg.sessions.length && sg.prs != null ? Math.max(0, Number(sg.prs)) + above : NaN;
-  const P = Number.isFinite(prs) && pP > 0 && prs < pP ? Math.round(sh.P * prs / pP) : sh.P, onP = Math.min(Math.max(0, uP - P), sh.S - uS - ownS);
+  const { P } = crownDiscountShare(sh, d, sg, above), onP = Math.min(Math.max(0, uP - P), sh.S - uS - ownS);
   return { S: sh.S - uS - onP, onP, P: Math.max(0, P + above - uP) }; }
 /* what of the surgery share S of the general discount is above the surgery work done, with the file's cost less it: only when nothing is left of the work in the file (its cost
    without the prosthesis share, the healing and «سایر خدمات»), and never what the surgery services of its invoices (books) can still take */
@@ -90,14 +93,26 @@ const readSurgicalGuide = d => { const p = (d && d.pay) || {}; const j = ['U', '
 /* what the live invoices of a file hold of its general discount, the differences posted for closed days too (null: the file has none) */
 async function readHeldGeneralDiscount(db, plan) {
   const o = await getRow(db, plan), g = o && readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (!g) return null;
-  const V = (await db.prepare("SELECT day, by, note, discC, discD, gdT, cd, cr FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results;
+  const V = (await db.prepare("SELECT day, by, note, discC, discD, gdT, cd, cr, lines FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no").bind(plan).all()).results;
   return { amt: g.amt, V, held: V.reduce((a, v) => a + (getInvoiceGlobalDiscount(v) || 0), 0) }; }
-/* the works of a day became less and its invoice let go of a part of the general discount (before: readHeldGeneralDiscount before the change): the other days of the file take it at
-   once — an open day with its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today. A day that held more than its share gives that back: the day itself is counted once more and takes it. → the text for the person, '' when nothing was let go */
+/* the general discount that is in the cost of the file now (due: the surgery share and the share of its crowns), the days whose automatic invoice has crowns, and whether all the crowns of the
+   cost are billed (V: the live invoices). null: a file whose invoices do not hold the discount by plan part */
+async function readDiscountInCost(db, plan, V) {
+  const o = await getRow(db, plan), d = (o && parseJsonOr(o.data, {})) || {}, sg = o && parseJsonOr(o.surg, null), g = readGlobalDiscount(d), sh = g && fileCountsDiscountByPart(sg) ? readGlobalDiscountShares(d, g.amt) : null; if (!sh) return null;
+  const CK = await clinicIncomeKeys(db, plan), beside = listSessionsBesideCrowns(o), sum = (v, cat) => sumDiscountedServices(parseJsonOr(v.lines, []), cat, CK, beside), all = cat => V.reduce((a, v) => a + sum(v, cat), 0);
+  const { P, crowns } = crownDiscountShare(sh, d, sg, await discountAboveSurgeryWork(db, d, sg, sh.S, async () => all('s')));
+  return { due: sh.S + P, days: listAutoInvoiceDays(V.filter(v => sum(v, 'p') > 0)), billed: all('p') >= crowns - 1 }; }
+/* the works of a day changed (before: readHeldGeneralDiscount before the change). What its invoice let go of the general discount the other days of the file take at once, up to what is in
+   the cost now — an open day with its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today; a day that held more than its share gives that back, and the day itself is counted
+   once more and takes it. A correction that took a crown out of the cost (or brought it back) moves the share of the crowns although the surgery holds what it held: the crowns' own days
+   give back what is above it, the last one first, and take what is missing when no crown of the cost is left to be billed. → the text for the person, '' when nothing moved */
 async function moveGeneralDiscount(db, plan, before, day, by, role) {
-  const T = []; let G = before && await readHeldGeneralDiscount(db, plan); if (!G || G.held >= before.held) return '';
-  const all = G.held; for (const d of listAutoInvoiceDays(G.V).filter(d => d !== day)) { if (G.held >= G.amt) break; T.push(await countDayForDiscount(db, plan, d, by, role)); G = await readHeldGeneralDiscount(db, plan); }
-  if (G.held < all && listAutoInvoiceDays(G.V).includes(day)) T.push(await countDayForDiscount(db, plan, day, by, role)); return T.filter(Boolean).join(' '); }
+  const T = []; let G = before && await readHeldGeneralDiscount(db, plan); if (!G) return '';
+  const X = await readDiscountInCost(db, plan, G.V), due = X ? X.due : G.amt, count = async d => { T.push(await countDayForDiscount(db, plan, d, by, role)); G = await readHeldGeneralDiscount(db, plan); };
+  if (G.held < before.held) { const all = G.held; for (const d of listAutoInvoiceDays(G.V).filter(d => d !== day)) { if (G.held >= due) break; await count(d); }
+    if (G.held < all && listAutoInvoiceDays(G.V).includes(day)) await count(day); }
+  if (X) { const D = X.days.filter(d => d !== day).reverse(), more = G.held < due && X.billed && !X.days.includes(day); if (G.held > due || more) for (const d of D) { if (more ? G.held >= due : G.held <= due) break; await count(d); } }
+  return T.filter(Boolean).join(' '); }
 /* the days with an automatic invoice (V: live invoices), a day whose difference is posted later too; and one of them counted again with the general discount of now: an open day has its
    invoice built again, a closed one gets a difference of today → the text for the person, '' without one */
 const listAutoInvoiceDays = V => [...new Set(V.map(v => v.cr ? (parseJsonOr(v.cr, {}) || {}).day : v.by === 'خودکار' ? v.day : ''))].filter(Boolean).sort();

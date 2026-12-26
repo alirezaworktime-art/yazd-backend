@@ -1,0 +1,27 @@
+// crown-discount-after-fewer-implants.test.mjs (the page's own count + server): the impression of the crowns, on a day of its own, took the whole prosthesis share of the general discount; the
+// surgery is corrected afterwards to fewer implants, so a crown and its part of the discount leave the cost of the file. The invoice of the impression gives that part back (a closed day with a
+// difference of today): the books end at the cost of the file, and the same when the implant is put back. Run: WORKER=<bundle> node crown-discount-after-fewer-implants.test.mjs
+import { surgeryPage } from '../../harness/surgery-page.mjs';
+import { uuid } from '../../harness/audit/A.mjs';
+let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 900))); if (!c) bad++ };
+const w = await surgeryPage(), { h } = w, T4 = ['UR6', 'UR5', 'UR4', 'UL4'], mil = x => Math.round(Number(x || 0) / 1e3) / 1e3, imp = K => ({ imp: Object.fromEntries(K.map(k => [k, {}])) });
+const plan = d => { d.brand = 'ko'; Object.values(d.s).forEach(x => { x.sel = []; x.isel = []; x.jc = {}; x.cnt = '' }); d.s.imp.sel = T4; d.s.crw.sel = T4; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1000000', hlc: '1', hlm: 'c' });
+  d.pay = { opt: '1', cs: '30', cp: '30', n1: '2', n3: '2', exact: 1, unc: '500000', gdm: 'p', gdv: '10', gdw: 'c', gdwhy: 'آزمون' }; const g = w.run(d => calcPlanTotals(getPlanView(fromDoc('x', d), 1)).gd, d); Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
+const sync = async () => { await h.call('accountant', 'finSync', {}); await new Promise(r => setTimeout(r, 300)) }, lock = day => h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: day } });
+const days = id => h.sql(`select day, net, gdT, cr from fin_inv where plan='${id}' and st='ok' order by day, no`).map(v => ({ day: v.day, net: mil(v.net), gd: mil(v.gdT), cr: v.cr ? JSON.parse(v.cr).day : '' }));
+const books = id => mil(h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party='p:${id}'`)[0].b), cost = id => mil(w.row(id).sg.actual), same = (a, b) => Math.abs(a - b) < .002;
+const surgery = async (id, K, fin) => { h.sql(`update plans set queue='surgery' where id='${id}'`); const x = await w.record(id, imp(K), fin, { at: new Date(Date.now() + h.off() * 864e5).toISOString() }); if (!x.r.ok) throw new Error(JSON.stringify(x.r)); if (w.row(id).settle === 'pending') await h.must('staff', 'settleDone', { id, pays: [], later: 1, by: 'منشی' }) };
+const crowns = async (id, K) => { await h.call('staff', 'discharge', { id, by: 'منشی', payAck: 'آزمون' }); const pt = Object.fromEntries(K.map(k => [k, 'a'])); await h.must('surgery', 'prosMap', { id, map: pt, note: '', by: 'پزشک' }); const r = await h.call('surgery', 'prosSess', { id, work: 'impr', ty: 'impr', pt, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' }, result: '', note: '', by: 'پزشک', sendId: uuid(), noLabAck: 1, payAck: 'آزمون', force: true }); if (!r.ok) throw new Error(JSON.stringify(r)); await sync() };
+try {
+  await sync(); h.sql("update fin_svc set price=10500000 where name='قالبگیری پایه'");
+  for (const closed of [0, 1]) { const t = closed ? 'a closed period' : 'open days', id = await w.file('بیمار ایمپلنت کمتر', plan); await surgery(id, T4.slice(0, 2), false); await sync(); await h.travel(1); await surgery(id, T4.slice(2), true); await sync(); await h.travel(1);
+    await crowns(id, T4.slice(0, 2)); const before = days(id), day = h.today(); await h.travel(1); if (closed) await lock(day);
+    const q = await w.correct(id, 2, imp([T4[2]])); ok(q.ok, t + ': the second surgery day is corrected to one implant', q); await sync(); const D = days(id), of = d => mil(D.filter(v => v.day === d && !v.cr || v.cr === d).reduce((a, v) => a + v.gd, 0) * 1e6);
+    ok(JSON.stringify(D[0]) === JSON.stringify(before[0]), t + ': the first surgery day is as it was', D); ok(of(day) === 3.15, t + ': the impression holds the discount of three crowns', D);
+    if (closed) ok(before.every((v, i) => JSON.stringify(v) === JSON.stringify(D[i])) && D.slice(3).every(v => v.day === h.today()), t + ': the invoices of the closed days are as they were, the differences are of today', D);
+    ok(same(books(id) + 10.5, cost(id)), t + ': the books and the crown still to be made are the cost of the file', { books: books(id), cost: cost(id) });
+    if (closed) await h.travel(1); await crowns(id, [T4[2]]); ok(same(books(id), cost(id)), t + ': with the last crown the books end at the cost of the file', { books: books(id), cost: cost(id), days: days(id) }); if (closed) await lock('') }
+  { const id = await w.file('بیمار اصلاح و برگشت', plan); await surgery(id, T4, true); await sync(); await h.travel(1); await crowns(id, T4); const before = days(id); ok(same(books(id), cost(id)), 'all crowns made: the books are the cost of the file', days(id));
+    for (const K of [T4.slice(0, 3), T4]) { const q = await w.correct(id, 1, imp(K)); if (!q.ok) throw new Error(JSON.stringify(q)); await sync() } ok(JSON.stringify(days(id)) === JSON.stringify(before), 'all crowns made, one implant taken out and put back: both days are what they were', { before, now: days(id) }) }
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
