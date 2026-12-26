@@ -47,6 +47,7 @@ async function setLinkedPaymentStatus(db, req, role, kept) {
   const st = ['wait', 'ok', 'bounce', 'del'].includes(req.st) ? req.st : '';
   const row = st ? await db.prepare('SELECT * FROM pays WHERE id=?').bind(String(req.pid || '')).first() : null;
   const sib = row && row.grp && row.kind === 'chq' ? (await db.prepare("SELECT * FROM pays WHERE grp=? AND id<>? AND kind='chq'").bind(row.grp, row.id).all()).results.filter(x => x.st !== st && x.st !== 'del') : [];
+  if (st === 'del' && row) { const ask = await askBeforeVoidingOwedCheque(db, req, [row].concat(sib)); if (ask) return ask; }
   if (!sib.length) return setOnePaymentStatus(db, req, role, kept);
   /* the other share must be able to follow without a question of its own (a refund it backs, money of it moved to another file); otherwise nothing changes */
   for (const x of sib) { if (x.st !== 'ok' || st === 'ok') continue;

@@ -61,16 +61,16 @@ async function getStepPaymentShortfall(db, o, step, full) {
   try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
     const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), C = calculatePartCosts(o, b), S = C.S0 || T;
-    const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = step === 'dis' && b.agreedNow !== undefined ? receivedForSurgeryPart(o, b) : b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, C.S) : null;
+    const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = step === 'dis' && b.agreedNow !== undefined ? receivedForSurgeryPart(o, b) : b.paid + b.wait - paperCourseMoney(d, b), done = step === 'dis' ? surgeryDoneCost(o, C.S) : null;
     return Math.max(0, (step === 'dis' ? (done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, C.S) - S) : Math.min(need, C.S) /* less work than the plan: no more than the work done */ + Math.max(0, C.S - C.S0)) : need) - got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */
-    try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) { const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * getRequiredCashPercent(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
+    try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) { const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait - paperCourseMoney(d, b), need = Math.min(T, Math.round(T * getRequiredCashPercent(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
   /* M4: the balance is asked with the step (_fx7gate, on a copy of the row), so money paid for services outside the plan does not count for the plan's gate */
   const og = o ? Object.assign({}, o, { _fx7gate: step }) : o;
   /* every other plan */
   const b = await loadPatientBalance(db, og), d = parseJsonOr(og.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(og.total) || 0);
-  const got = b.paid + b.wait - (d.arc && d.fx4c && d.arc.vt != null && step !== 'deliv' ? Math.min(b.arcOk, Number(d.arc.vt) || 0) : 0); /* fx5: paper-file payments paid the paper visits */
+  const got = b.paid + b.wait - (step !== 'deliv' ? paperCourseMoney(d, b) : 0); /* fx5: paper-file payments paid the paper visits */
   if (step === 'deliv') return Math.max(0, b.total - got);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));

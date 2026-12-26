@@ -79,7 +79,7 @@ function firstSurgeryTime(sg) { const s = !sg.arc && (Array.isArray(sg.sessions)
 function prosthesisPaidAsSurgery(o, r, pays) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return null;
   const C = calculatePartCosts(o, r), room = C.P0 - (Number(r.gotP) || 0); if (!(room > 0)) return null;
-  const arc = paperCourseMoney(d, r), P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, fit = v => Math.max(0, Math.min(room, v));
+  const old = r.oldOf || {}, gone = paperCourseMoney(d, r) - Math.max(0, Number(r.oldSite) || 0) + (Number(r.rfOld) || 0) /* the old course of a paper file (oldOf: its share of the payments of the site), and what was given back before its new plan */, P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? (Number(p.amount) || 0) - (old[p.id] || 0) : 0), 0) - gone, fit = v => Math.max(0, Math.min(room, v));
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
   const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
   if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
@@ -107,13 +107,15 @@ function partCostsAt(o, r, sg, t, t0) {
    cost at that time (partCostsForRefund, partCostsAt): first what was paid for the surgery above its cost (it paid the prosthesis part only with what is above the plan's surgery part too: a file
    with its surgery part alone paid has no prosthesis money, and what is left counts for the surgery when it costs more again), then what was paid for the prosthesis above its cost — a crown that was refunded is prosthesis
    money and waits for the prosthesis when it is in the file again — and only then the money of the plan itself, the prosthesis part first. less: of the surgery money given back,
-   what was above the surgery cost of that time (when the surgery costs more afterwards it is owed again) */
+   what was above the surgery cost of that time (when the surgery costs more afterwards it is owed again). Money of the old course of a paper file is of no part, and what went out before its new plan
+   (newPlanTime) came off the money of that time: it is no money given back of the plan */
 function moneyHeldAfterGivingBack(o, r, pays, rfs) {
-  const E = []; for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st !== 'ok' && !(p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) continue; E.push({ t: String(p.at || ''), a, p: p.part === 'p', back: a < 0 && /^cm-/.test(String(p.id || '')) ? -a : 0, pc: p.pc }); }
-  for (const x of rfs || []) if (x.st === 'paid' && Number(x.amount) > 0) E.push({ t: String((parseJsonOr(x.pc, null) || {}).at || (!x.pc && x.paidAt) || x.at || ''), back: Number(x.amount), pc: x.pc });
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), np = newPlanTime(d), old = r.oldOf || {};
+  const E = []; for (const p of pays || []) { const a = (Number(p.amount) || 0) - (old[p.id] || 0); if (p.st !== 'ok' && !(p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) continue; E.push({ t: String(p.at || ''), a, p: p.part === 'p', back: a < 0 && /^cm-/.test(String(p.id || '')) && !(String(p.at || '') < np) ? -a : 0, pc: p.pc }); }
+  for (const x of rfs || []) if (x.st === 'paid' && Number(x.amount) > 0) E.push(x.paidAt && String(x.paidAt) < np ? { t: String(x.paidAt), a: -Number(x.amount) } : { t: String((parseJsonOr(x.pc, null) || {}).at || (!x.pc && x.paidAt) || x.at || ''), back: Number(x.amount), pc: x.pc });
   if (!E.some(x => x.back)) return null;
-  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg), C = calculatePartCosts(o, r);
-  let s = -paperCourseMoney(d, r), p = 0, less = 0, begun = false;
+  const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg), C = calculatePartCosts(o, r);
+  let s = Math.max(0, Number(r.oldSite) || 0) - paperCourseMoney(d, r) /* the rows of the form that paid the old course; the shares of the other payments (oldOf) are off their amounts */, p = 0, less = 0, begun = false;
   const spill = c => { const v = Math.max(0, Math.min(s - c.S, c.P - p)); s -= v; p += v; }; /* recorded for the surgery part, above it: it paid the prosthesis part */
   E.sort((x, y) => x.t < y.t ? -1 : x.t > y.t ? 1 : (x.back ? 1 : 0) - (y.back ? 1 : 0));
   for (const x of E) {
@@ -125,8 +127,29 @@ function moneyHeldAfterGivingBack(o, r, pays, rfs) {
   if (!begun) spill({ S: C.S0, P: C.P0 }); { const v = Math.max(0, Math.min(Number(r.prosAheadLate) || 0, s - C.S0, C.P0 - p)); s -= v; p += v; }
   return s < 0 ? { s: 0, p: p + s, less } : { s, p, less };
 }
-/* the payments of a paper file that were for its old course */
-const paperCourseMoney = (d, b) => d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0;
+/* the time the new plan of a paper file was confirmed (arc.np); '' = none, or a plan confirmed before that was kept */
+const newPlanTime = d => (d.fx4c && d.arc && d.arc.vt != null && d.arc.np) || '';
+/* the money of a paper file that was for its old course: its earlier payments, and what the site had received for it when a new plan was confirmed (b.oldSite, splitMoneyBeforeNewPlan) */
+const paperCourseMoney = (d, b) => d.arc && d.fx4c && d.arc.vt != null ? Math.min((Number(b.arcOk) || 0) + (Number(b.oldSite) || 0), Number(d.arc.vt) || 0) : 0;
+/* the deposit of the consultation, recorded by the confirm of a plan or by its correction (correctDeposit): money of that plan, never of the old course of a paper file */
+const isConsultationDeposit = (plan, p) => { const pre = 'dep-' + String(plan).slice(0, 36) + '-', id = String(p.id || ''); return id.startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(id.slice(pre.length)); };
+/* received with «بیعانه» written on it: also what the settlement sheet of the consultant or of reception takes, whatever the patient pays with it. On a paper file it pays the old course first; only what is above that is a deposit */
+const isNotedDeposit = p => /^dep-/.test(String(p.id || '')) || String(p.note || '').includes('بیعانه');
+/* the money of a paper file at the time `at` its new plan was confirmed. What the site had received before was for the paper course, up to what that course (d.arc.vt) was owed;
+   but the deposit of the consultation is the plan's: its time (when the page took it) can be before the confirm reached the server. So is a payment entered on a later day with the day of the confirm (stored at noon).
+   An earlier payment that the statement of the paper file counted (arc.se) stays the course's, whatever its day is corrected to.
+   What was given back or moved to another file by then came off what was above the paper course first, then off the deposit of the consultation, then off the course.
+   arcs: the rows of the form; pre: the other money but the deposit of the consultation; deposit: what is left of that deposit, and what a payment noted «بیعانه» holds above the paper course; course: the part of pre that paid the paper course; of: { payment id: its amount in course },
+   the oldest first; out: given back or moved away since. Counted from the payments every time, so a payment, a refund or a transfer changed or undone later is followed */
+function splitMoneyBeforeNewPlan(o, d, pays, rfs, at) {
+  const entry = getPaperEntryDay(o, d), noon = tehranDay(at) + 'T08:30:00.000Z', counted = d.arc.se || [], before = t => !!t && String(t) < at, L = [], of = {}; let arcs = 0, paid = 0, dep = 0, noted = 0, back = 0, out = 0;
+  for (const p of pays || []) { const a = Number(p.amount) || 0; if (!(p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))) continue;
+    if (p.kind === 'arc') arcs += a; else if (a < 0) { if (before(p.at)) back -= a; else out -= a; } else if (counted.includes(p.id) || (before(p.at) && p.at !== noon)) { const site = tehranDay(p.at) >= entry && !counted.includes(p.id); if (site && isConsultationDeposit(o.id, p)) dep += a; else { paid += a; if (site && isNotedDeposit(p)) noted += a; L.push(p); } } }
+  for (const r of rfs || []) { if (r.st !== 'paid') continue; const a = Number(r.amount) || 0; if (before(r.paidAt)) back += a; else out += a; }
+  const vt = Number(d.arc.vt) || 0, own = Math.max(0, dep - Math.max(0, back - Math.max(0, arcs + paid - vt))), pre = paid - back + dep - own, due = Math.max(0, vt - arcs), course = Math.min(pre, due), deposit = own + Math.min(noted, Math.max(0, pre - due)); let left = course;
+  L.sort((x, y) => String(x.at) < String(y.at) || (x.at === y.at && String(x.id) < String(y.id)) ? -1 : 1).forEach(p => { const v = Math.min(left, Number(p.amount)); if (v > 0) of[p.id] = v; left -= v; });
+  return { arcs, pre, deposit, course, of, out };
+}
 /* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery is of p). Of a paper file, what was for its old course is taken off; money given back:
    moneyHeldAfterGivingBack */
 function splitReceivedByPart(o, b) {
@@ -148,7 +171,7 @@ const isPlanTermsCheque = p => p.kind === 'chq' && (/^ic-/.test(String(p.id || '
    { due, diffPays: the payments of the sheet that are for x } */
 function calculateAgreedCashAfterSurgery(o, b, pays) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0) return null;
-  const C = calculatePartCosts(o, b), mine = (pays || []).filter(p => p.part !== 'p' && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))).map(p => ({ a: Number(p.amount) || 0, p }));
+  const C = calculatePartCosts(o, b), old = b.oldOf || {}, mine = (pays || []).filter(p => p.part !== 'p' && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')))).map(p => ({ a: (Number(p.amount) || 0) - (old[p.id] || 0), p }));
   /* a plan cheque cashed only after the surgery was in hand on that day like one still waiting */
   const cashedLater = mine.reduce((s, v) => s + (v.p.kind === 'chq' && v.p.st === 'ok' && isBeforeSurgery(v.p, t0) && String(v.p.upd || '') >= t0 ? v.a : 0), 0);
   const cash = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), Object.assign({}, b, { waitB: b.waitB + cashedLater })); if (cash === null) return null;
@@ -195,11 +218,11 @@ function planBalance(o, pays, rfs) {
   let total = T + diff - waived;
   const lost = !tr && o.queue === 'lost', hold = !tr && !lost && !['confirmed', 'modified'].includes(o.status || ''); /* hold: not agreed yet, what was paid is a deposit */
   if (lost) total = 0;
-  let ok = 0, wait = 0, bounce = 0, arcOk = 0, gotP = 0, waitB = 0; const t0 = firstSurgeryTime(sg);
-  for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st === 'ok') { ok += a; if (p.kind === 'arc') arcOk += a; } else if (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')) { wait += a; if (!t0 || (p.part !== 'p' && isBeforeSurgery(p, t0))) waitB += a; } /* tr: a part of a cheque in hand moved by a joint re-split */ else if (p.st === 'bounce') bounce += a; if (p.part === 'p' && (p.st === 'ok' || p.st === 'wait')) gotP += a; }
-  let rfPaid = 0, rfOpen = 0; for (const r of rfs || []) { const a = Number(r.amount) || 0; if (r.st === 'paid') rfPaid += a; else if (r.st === 'open') rfOpen += a; }
+  let ok = 0, wait = 0, bounce = 0, arcOk = 0, gotP = 0, waitB = 0; const t0 = firstSurgeryTime(sg), np = newPlanTime(d), before = np ? splitMoneyBeforeNewPlan(o, d, pays, rfs, np) : null, old = before ? before.of : {};
+  for (const p of pays || []) { const a = Number(p.amount) || 0; if (p.st === 'ok') { ok += a; if (p.kind === 'arc') arcOk += a; } else if (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr')) { wait += a; if (!t0 || (p.part !== 'p' && isBeforeSurgery(p, t0))) waitB += a - (old[p.id] || 0); } /* tr: a part of a cheque in hand moved by a joint re-split */ else if (p.st === 'bounce') bounce += a; if (p.part === 'p' && (p.st === 'ok' || p.st === 'wait')) gotP += a - (old[p.id] || 0); }
+  let rfPaid = 0, rfOpen = 0, rfOld = 0; for (const r of rfs || []) { const a = Number(r.amount) || 0; if (r.st === 'paid') { rfPaid += a; if (r.paidAt && String(r.paidAt) < np) rfOld += a; } else if (r.st === 'open') rfOpen += a; }
   const paid = ok - rfPaid, rest = total - paid - wait;
-  return { total, paid, wait, bounce, rest, credit: hold ? 0 : Math.max(0, paid - total - rfOpen), rfOpen, rfPaid, diff, waived, treated: tr ? 1 : 0, hold: hold ? 1 : 0, lost: lost ? 1 : 0, arcOk, gotP /* received for the prosthesis part */, waitB /* cheques in hand; once the surgery has begun only those of the surgery part that were in hand before it */ };
+  return { total, paid, wait, bounce, rest, credit: hold ? 0 : Math.max(0, paid - total - rfOpen), rfOpen, rfPaid, diff, waived, treated: tr ? 1 : 0, hold: hold ? 1 : 0, lost: lost ? 1 : 0, arcOk, ...(rfOld ? { rfOld } : {}) /* given back before the new plan of a paper file: no refund of the plan's money */, ...(before && before.course ? { oldSite: before.course, oldOf: before.of } : {}) /* received by the site for the old course of a paper file */, gotP /* received for the prosthesis part */, waitB /* cheques in hand; once the surgery has begun only those of the surgery part that were in hand before it */ };
 }
 /* the invoices outside the plan (OUTSIDE_PLAN_TOTALS) are owed too */
 function addOutsidePlanInvoices(r, o) {

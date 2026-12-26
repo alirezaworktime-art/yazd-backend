@@ -18,7 +18,7 @@
 async function correctDeposit(db, req, role) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const amt = Number(req.amount); if (!Number.isFinite(amt) || amt < 0 || amt !== Math.floor(amt)) return { ok: false, error: 'مبلغ بیعانه درست نیست.' };
-  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = trimToLength((req.pay || {}).by, 40) || '', chain = r => /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length));
+  const pre = 'dep-' + o.id.slice(0, 36) + '-', by = trimToLength((req.pay || {}).by, 40) || '', chain = r => isConsultationDeposit(o.id, r);
   const rows = ((await db.prepare(`SELECT * FROM pays WHERE plan=? AND st<>'del' AND kind<>'chq' AND substr(id,1,?)=? AND note LIKE '%بیعانه%' ORDER BY at, id`).bind(o.id, pre.length, pre).all()).results || []).filter(r => chain(r));
   const old = rows.reduce((s, r) => s + (Number(r.amount) || 0), 0), d = amt - old;
   if (!d) return { ok: true, same: 1, from: old, to: amt };
@@ -57,7 +57,7 @@ async function correctDeposit(db, req, role) {
   const undo = async () => { for (const v of voided) await db.prepare('UPDATE pays SET st=?, note=?, upd=? WHERE id=?').bind(v.st, v.note, nowIso(), v.id).run(); if (voided.length) { FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run(); } };
   for (const r of rows.slice().reverse()) {
     if (need <= 0) break;
-    const x = await setLinkedPaymentStatus(db, { pid: r.id, st: 'del', note: 'اصلاح بیعانه: ' + old + ' → ' + amt }, role, Math.max(0, (Number(r.amount) || 0) - need) /* recorded again below */);
+    const x = await setLinkedPaymentStatus(db, { pid: r.id, st: 'del', note: 'اصلاح بیعانه: ' + old + ' → ' + amt, owedAck: 1 }, role, Math.max(0, (Number(r.amount) || 0) - need) /* recorded again below */);
     if (!x || !x.ok) { await undo(); return { ok: false, error: x && x.rfAck ? 'این بیعانه پشتوانه‌ی استرداد ثبت‌شده‌ی بیمار است؛ اول استرداد را بررسی کنید.' : (x && x.error) || 'اصلاح بیعانه ممکن نشد.' }; }
     voided.push(r); need -= Number(r.amount) || 0;
   }

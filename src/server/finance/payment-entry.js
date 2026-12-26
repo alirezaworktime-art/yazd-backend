@@ -58,7 +58,7 @@ async function addPayment(db, req) {
   { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part, note FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
     if (depF) { /* audit2 M2 review: the consultation deposit (see above) */
       const pre = id.slice(0, -1), oth = (await db.prepare("SELECT id, st, kind, amount, note FROM pays WHERE plan=? AND id<>? AND (substr(id,1,?)=? OR (st<>'del' AND kind<>'chq' AND note LIKE '%بیعانه%'))").bind(o.id, id, pre.length, pre).all()).results || [];
-      const ch = oth.filter(r => String(r.id).startsWith(pre) && /^(f|[xc][0-9a-z]{8,})(-r\d+)?$/.test(String(r.id).slice(pre.length)));
+      const ch = oth.filter(r => isConsultationDeposit(o.id, r));
       if (ex0 && ex0.st === 'del' && (ch.length || /^اصلاح بیعانه/.test(String(ex0.note || '')))) return { ok: true, id, dup: true, skipped: 1 };
       if (ex0 && ex0.st !== 'del' && ex0.plan === o.id) return { ok: true, id, dup: true }; /* recorded; a later plan amount is the work of correctDeposit, not a second deposit */
       if (!ex0 && ch.length) return { ok: true, id: ch[0].id, dup: true, skipped: 1 };

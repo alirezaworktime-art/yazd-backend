@@ -36,7 +36,7 @@ async function getJointFileBalance(db, o) {
 async function getSurgeryPartOwed(db, o) {
   const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), d = parseJsonOr(o.data, {}) || {};
   const need = calculatePartCosts(o, b).S;
-  const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0);
+  const got = (Number(b.paid) || 0) + (Number(b.wait) || 0) - paperCourseMoney(d, b);
   /* 70% or more agreed in cash: the prosthesis money does not stand for the rest of the surgery part (owedNowAndLater) */
   const agreed = getSurgeryCashAgreed(d, calculatePartCosts(o, b).S0, Math.max(0, Number(o.total) || 0), b) !== null;
   return { need, got, owed: Math.max(0, need - got, agreed ? Math.min(b.rest, surgeryPartOwedByPart(o, b)) : 0) };

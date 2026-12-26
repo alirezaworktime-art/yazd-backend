@@ -43,36 +43,47 @@ async function savePaperFileData(db, req, role) {
   const first = lines.map(l => l.day).concat(PP.pays.map(p => p.day)).sort()[0] || (o ? (a0.day || td) : td);
   /* payments: kept by id; new ones added, changed ones updated, removed ones soft-deleted */
   const cur = o ? (await db.prepare(`SELECT id, amount, at, meth, pos, bank, no, due, note, st, upd FROM pays WHERE plan=? AND kind='arc' AND st<>'del'`).bind(o.id).all()).results : [];
-  const C = {}; cur.forEach(p => C[p.id] = p); let less = 0; const cutIds = []; /* how much less this form leaves received, and the payments it cuts */ const pops = [], pc = { add: 0, upd: 0, del: 0 }, nm = h.name, pid = o ? o.id : parseNewPaperFileId(req.newId) || 'arc-' + uuid();
+  const C = {}; cur.forEach(p => C[p.id] = p); let less = 0; const cutIds = []; /* how much less this form leaves received, and the payments it cuts */ const pops = [], pc = { add: 0, upd: 0, del: 0 }, said = { add: [], upd: [], del: [] }, nm = h.name, pid = o ? o.id : parseNewPaperFileId(req.newId) || 'arc-' + uuid();
   /* pays0: the payments as the form loaded them (+ upd). One recorded or changed elsewhere since then is never undone by this form: untouched here = the newer one stays,
      touched here too = refused; a payment is removed only when the form had loaded it */
   const P0 = {}, RAW = {}, js = p => JSON.stringify(Object.assign({}, p, { upd: undefined })), PMSG = 'پرداخت‌های این پرونده هم‌زمان تغییر کرد؛ فرم را ببندید، پرونده را دوباره باز کنید و ثبت کنید.'; let kept = 0;
   (Array.isArray(a.pays0) ? a.pays0 : []).forEach(p => { if (p && p.id) P0[p.id] = p; }); (Array.isArray(a.pays) ? a.pays : []).forEach(p => { if (p && p.id) RAW[p.id] = p; });
   if (req._again) cur.forEach(c => { if (c.upd === o.createdAt) P0[c.id] = { id: c.id, upd: c.upd }; }); /* a new file sent again: the payments its first press stored are this form's own, so one taken out since then is removed */
   const newer = c => P0[c.id] && String(P0[c.id].upd || '') !== String(c.upd || '');
+  /* a payment changed or removed in this form keeps its earlier version in the payment history (who, when, before and after), as a correction in the payments tab does */
+  const asStored = c => snapshotPayment(Object.assign({ kind: 'arc', part: 's' }, c)); if (cur.length) await initPaymentHistory(db);
+  /* the earlier payments are the ones made before the file was entered on the site; money received after that day is recorded in the payments tab with its date */
+  const entered = o ? getPaperEntryDay(o, d) : '', LATE = p => 'پرداخت ' + formatJalaliDate(p.day) + ' بعد از ورود این پرونده به سایت (' + formatJalaliDate(entered) + ') گرفته شده و «پرداخت قبلی» نیست؛ آن را در بخش پرداخت‌های پرونده («مالی بیماران») با همان تاریخ ثبت کنید.';
   for (const p of PP.pays) {
     const c = C[p.id], at = p.day + 'T08:30:00.000Z', note = formatPastPaymentNote(p);
     if (c) { delete C[p.id];
       if (Number(c.amount) === p.amount && tehranDay(c.at) === p.day && (c.meth || '') === p.meth && (c.pos || '') === p.pos && (c.bank || '') === p.bank && (c.no || '') === p.no && (c.due || '') === p.due && (c.note || '') === note) continue;
       if (newer(c)) { if (js(P0[p.id]) !== js(RAW[p.id])) return { ok: false, error: PMSG }; kept++; continue; }
+      if (entered && p.day >= entered && tehranDay(c.at) < entered) return { ok: false, error: LATE(p) };
       if (lock && (tehranDay(c.at) <= lock || p.day <= lock)) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
-      pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id)); pc.upd++; if (c.st === 'ok') { less += (Number(c.amount) || 0) - p.amount; if (p.amount < Number(c.amount)) cutIds.push(c.id); }
+      pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id),
+        preparePaymentHistoryInsert(db, { id: c.id, plan: pid }, 'edit', 'ویرایش در فرم پرونده‌ی کاغذی', who, role, asStored(c), asStored(Object.assign({}, c, { amount: p.amount, at, meth: p.meth, pos: p.pos, bank: p.bank, no: p.no, due: p.due, note })))); pc.upd++;
+      said.upd.push(Number(c.amount) === p.amount ? 'همان مبلغ ' + p.amount : (Number(c.amount) || 0) + ' ← ' + p.amount); if (c.st === 'ok') { less += (Number(c.amount) || 0) - p.amount; if (p.amount < Number(c.amount)) cutIds.push(c.id); }
     } else {
       const ex = await db.prepare('SELECT plan, st FROM pays WHERE id=?').bind(p.id).first();
       if (ex && ex.plan !== pid) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ صفحه را تازه کنید.' };
       if (ex) continue; /* already saved by an earlier attempt of this same save */
+      if (entered && p.day >= entered) return { ok: false, error: LATE(p) };
       if (lock && p.day <= lock) return { ok: false, error: 'پرداخت با تاریخ قبل از ' + lock + ' (دوره‌ی بسته‌شده) ثبت نمی‌شود.' };
-      pops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(p.id, pid, nm, 'arc', 's', p.amount, p.due, p.no, p.bank, 'ok', at, who, note, now, p.pos, p.meth)); pc.add++; less -= p.amount;
+      pops.push(db.prepare('INSERT OR IGNORE INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(p.id, pid, nm, 'arc', 's', p.amount, p.due, p.no, p.bank, 'ok', at, who, note, now, p.pos, p.meth)); pc.add++; said.add.push(p.amount); less -= p.amount;
     }
   }
   for (const c of Object.values(C)) { if (Array.isArray(a.pays0) && !P0[c.id]) { kept++; continue; } if (!P0[c.id] || newer(c)) return { ok: false, error: PMSG };
-    if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id)); pc.del++; if (c.st === 'ok') { less += Number(c.amount) || 0; cutIds.push(c.id); } }
+    if (lock && tehranDay(c.at) <= lock) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) حذف نمی‌شود.' }; pops.push(db.prepare(`UPDATE pays SET st='del', upd=?, note=COALESCE(note,'')||' — حذف از فرم پرونده‌ی کاغذی' WHERE id=?`).bind(now, c.id), preparePaymentHistoryInsert(db, { id: c.id, plan: pid }, 'del', 'حذف از فرم پرونده‌ی کاغذی', who, role, asStored(c), null)); pc.del++; said.del.push(Number(c.amount) || 0); if (c.st === 'ok') { less += Number(c.amount) || 0; cutIds.push(c.id); } }
   if (o) { const e = await getPaperPaymentsCutError(db, o.id, less, cutIds); if (e) return { ok: false, error: e }; }
   if (lock && o && (old.cost !== cost || old.dc !== DQ.dc || old.dd !== DQ.dd) && (a0.day || first) <= lock) return { ok: false, error: 'هزینه و تخفیف پرونده‌ای که در دوره‌ی بسته‌شده (' + lock + ') ثبت شده تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
-  const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
-  delete arc.vt0;
+  const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, sd: a0.v6 ? a0.sd : undefined, sb: a0.v6 ? a0.sb : undefined, sx: a0.v6 ? a0.sx : undefined, se: a0.v6 ? a0.se : undefined, sc: a0.v6 ? a0.sc : undefined, np: a0.v6 ? a0.np : undefined, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
+  delete arc.vt0; if (arc.sd === undefined) { delete arc.sd; delete arc.sb; } ['sx', 'se', 'sc', 'np'].forEach(k => { if (arc[k] === undefined) delete arc[k]; });
+  const restate = !o || !a0.v6 || old.settled !== settled || old.rem !== rem; /* the statement of the file is new or changed: it speaks of the balance of this moment */
+  const own = restate && d ? await countPaperCourseSiteMoney(db, o, d) : 0;
   const sessions = buildPaperSessions(lines, now, h.doc);
-  let money = describePaperMoneyChange(old, { cost, dc: DQ.dc, dd: DQ.dd, settled, rem }); if (pc.add + pc.upd + pc.del) money = [money, 'پرداخت‌های قبلی: ' + [pc.add ? pc.add + ' افزوده' : '', pc.upd ? pc.upd + ' ویرایش' : '', pc.del ? pc.del + ' حذف' : ''].filter(Boolean).join('، ')].filter(Boolean).join(' · ');
+  let money = describePaperMoneyChange(old, { cost, dc: DQ.dc, dd: DQ.dd, settled, rem }); if (pc.add + pc.upd + pc.del) { const amounts = L => ' (' + L.slice(0, 5).join('؛ ') + (L.length > 5 ? '؛ …' : '') + ')'; /* the amounts stand in the history line: added, before ← after, removed */
+    money = [money, 'پرداخت‌های قبلی: ' + [pc.add ? pc.add + ' افزوده' + amounts(said.add) : '', pc.upd ? pc.upd + ' ویرایش' + amounts(said.upd) : '', pc.del ? pc.del + ' حذف' + amounts(said.del) : ''].filter(Boolean).join('، ')].filter(Boolean).join(' · '); }
   if (o) { /* edit: patient data, treatment lines, money; sessions done later on the site stay */
     const ph0 = String((d.h || {}).phone || ''); d.h = Object.assign(d.h || {}, h, { arc: 1 }); if (!h.pfile) delete d.h.pfile;
     const a8 = await changePaperFileStage(db, o, a0, a, lines, h, who, now, td); if (a8.err) return { ok: false, error: a8.err }; d.arc = Object.assign(arc, { at: a0.at || now, by: a0.by || '', upd: now, updBy: who, open: a8.open, type: a8.type, stage: a8.stage });
@@ -84,7 +95,7 @@ async function savePaperFileData(db, req, role) {
       if (!keep.length) { if (!sg.finishedAt) sg.finishedAt = sg.lastDay + 'T12:00:00Z'; if (!sg.dis) sg.dis = { at: now, by: who, care: false, note: 'بایگانی (پرونده‌ی کاغذی)' }; } }
     await db.batch([db.prepare('UPDATE plans SET name=?, nid=?, data=?, surg=?, surgN=?, updatedAt=? WHERE id=?').bind(h.name, h.nid, JSON.stringify(d), sg ? JSON.stringify(sg) : '', all.length, now, o.id), ...pops, bumpQueueVersion(db)]);
     if (!d.fx4c) await db.prepare('UPDATE plans SET total=? WHERE id=?').bind(net, o.id).run();
-    await syncPaperFileBalance(db, o.id); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
+    await syncPaperFileBalance(db, o.id, restate, own); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
     try { if (ph0 !== String(h.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync arc6', e && e.message); }
     return { ok: true, id: o.id, edit: 1, money, kept };
   }
@@ -104,7 +115,7 @@ async function savePaperFileData(db, req, role) {
   if (task) ops.push(taskIns(db, row, task, due, task === 'book' ? 'cont' : lines.filter(l => l.k === 'imp').flatMap(l => l.teeth).join(','), h.phone));
   if (task === 'book') { ops.push(db.prepare("UPDATE plans SET queue='surgpart' WHERE id=?").bind(pid)); if (surg) ops.push(db.prepare("UPDATE plans SET surg=json_set(surg,'$.finished',json('false')) WHERE id=?").bind(pid)); } /* arc9: the rest of the surgery is still to come */
   await db.batch(ops);
-  await syncPaperFileBalance(db, pid); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
+  await syncPaperFileBalance(db, pid, restate); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0;
   return { ok: true, id: pid, money };
 }
 async function getPaperFileOptions(db) {
