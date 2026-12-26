@@ -15,7 +15,9 @@ const isDifferentCheque = (e, p) => p.kind === 'chq' && (String(e.no || '') !== 
    a live «بیعانه» row of another kind (reception's) refuses it (the same money twice); every refusal of it is kept in the patient history (depmiss),
    so the patient file keeps warning. audit2 money R3 (#3): also when its '-f' row was deleted (no correctDeposit): a live manual «بیعانه» row (the accountant's
    re-entry) refuses it instead of re-entering it as '-f-r1'.
-   answered: the deposit question was answered «گرفته شده» with the other rows in view (writeDepositAnswer): the same receipt time and day guards, but nothing beside it refuses it. */
+   answered: the deposit question was answered «گرفته شده» with the other rows in view (writeDepositAnswer; recorded = the deposit the person saw): the same receipt time and day guards, and
+   only a deposit recorded or an answer given since then refuses it. The one from the queue is refused too when the question was answered «گرفته نشده یا قبلاً ثبت شده» for its amount,
+   or for the amount the plan has by now (describeDepositState). A separate payment noted «بیعانه», from any form, goes through findRepeatedDeposit (req.depositSeen = the recorded deposit its file showed). */
 const PAY_RCV_BACK = 30 * 60e3, PAY_RCV_FWD = 5 * 60e3; /* audit2 money R2-B: the margins of a deposit's receipt time (rcvAt) */
 /* why money received on this day (at0 = the time of receipt, '' = now) cannot be recorded by this role: the cash day is closed, the accounting period is locked, a held gap day; '' = it can */
 async function getReceiptDayError(db, at0, kind, role) {
@@ -62,12 +64,16 @@ async function addPayment(db, req, answered) {
   if (p.pos) { await initCardReaders(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(p.pos).first())) return { ok: false, error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; }
   const now = nowIso(); let id = trimToLength(req.pid, 60) || uuid();
   { const ex0 = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part, note FROM pays WHERE id=?').bind(id).first(); /* fx3: a payment entered again after it was deleted gets a new id; a different payment under the same id is refused */
+    if (answered && !(ex0 && ex0.st !== 'del')) { const s = await getDepositState(db, o, answered.amount); if (s.recorded !== answered.recorded) return { ok: false, error: DEPOSIT_RECORDED_MEANWHILE }; if (s.answer && s.answer.at !== answered.answerAt) return { ok: false, deposit: s, error: getDepositAnsweredMessage(s) }; }
+    if (!(ex0 && ex0.st !== 'del')) { const e = await findRepeatedDeposit(db, o, id, p, req.depositSeen); if (e) return e; }
     if (depF && !answered) { /* audit2 M2 review: the consultation deposit from the queue of the page (see above) */
-      const R = splitDepositRows(o.id, await loadPlanPayments(db, o.id)), ch = R.chain.concat(R.voided).filter(r => r.id !== id), rc = sumPaymentRows(R.separate);
+      const PR = await loadPlanPayments(db, o.id), R = splitDepositRows(o.id, PR), ch = R.chain.concat(R.voided).filter(r => r.id !== id), rc = sumPaymentRows(R.separate);
       if (ex0 && ex0.st === 'del' && (ch.length || /^اصلاح بیعانه/.test(String(ex0.note || '')))) return { ok: true, id, dup: true, skipped: 1 };
       if (ex0 && ex0.st !== 'del' && ex0.plan === o.id) return { ok: true, id, dup: true }; /* recorded; a later plan amount is the work of correctDeposit, not a second deposit */
       if (!ex0 && ch.length) return { ok: true, id: ch[0].id, dup: true, skipped: 1 };
-      if ((!ex0 || ex0.st === 'del') && rc > 0) return { ok: false, error: 'بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است (' + formatToman(rc) + ')؛ بیعانه‌ی مشاوره خودکار ثبت نشد تا یک پول دو بار شمرده نشود. حسابدار بررسی کند و اگر جداست در «پرداخت‌ها» ثبت کند.' }; }
+      if ((!ex0 || ex0.st === 'del') && rc > 0) return { ok: false, error: 'بیعانه‌ی این بیمار جدا از مشاوره ثبت شده است (' + formatPersianToman(rc) + ')؛ بیعانه‌ی مشاوره خودکار ثبت نشد تا یک پول دو بار شمرده نشود. حسابدار بررسی کند و اگر جداست در «پرداخت‌ها» ثبت کند.' };
+      { const s = describeDepositState(o, PR); if (s.answered && s.typed !== p.amount) return { ok: false, error: 'بیعانه‌ی این طرح به ' + formatPersianToman(s.typed) + ' تغییر کرده و برای آن پاسخ «گرفته نشده یا قبلاً ثبت شده» داده شده است؛ بیعانه‌ی ' + formatPersianToman(p.amount) + ' که در صف ارسال مانده بود خودکار ثبت نشد تا یک پول دو بار شمرده نشود. اگر این پول جداست، آن را در «پرداخت‌ها» ثبت کنید.' }; }
+      if (describeDepositState(o, PR, p.amount).answered) return { ok: false, error: 'برای این بیعانه پاسخ «گرفته نشده یا قبلاً ثبت شده» داده شده است؛ خودکار ثبت نشد تا یک پول دو بار شمرده نشود. اگر این پول جداست، آن را در «پرداخت‌ها» ثبت کنید.' }; }
     if (ex0 && ex0.st === 'del') { const base = id.slice(0, 48); id = ''; for (let k = 1; k < 40 && !id; k++) { const c = base + '-r' + k, e = await db.prepare('SELECT plan, kind, amount, due, st, no, bank, part FROM pays WHERE id=?').bind(c).first(); if (!e) id = c; else if (e.st !== 'del') { if (e.plan === o.id && e.kind === p.kind && Number(e.amount) === p.amount && String(e.due || '') === String(p.due || '')) { if (isDifferentCheque(e, p)) return { ok: false, error: PAY_CHQ_OTHER }; return { ok: true, id: c, dup: true }; } return { ok: false, error: 'این پرداخت قبلاً دوباره ثبت شده است؛ صفحه را تازه کنید.' }; } } if (!id) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است.' }; } /* fx4: the same id on every resend */
     else if (ex0 && (ex0.plan !== o.id || ex0.kind !== p.kind || Number(ex0.amount) !== p.amount || String(ex0.due || '') !== String(p.due || ''))) return { ok: false, error: 'این پرداخت قبلاً با مبلغ یا نوع دیگری ثبت شده است؛ صفحه را تازه کنید و دوباره ثبت کنید.' };
     else if (ex0 && isDifferentCheque(ex0, p)) return { ok: false, error: PAY_CHQ_OTHER };

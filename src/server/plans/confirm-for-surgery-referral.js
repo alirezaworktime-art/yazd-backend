@@ -38,7 +38,7 @@ async function askDepositBeforeReferral(db, req) {
   if (req.action !== 'toSurgery' && !(req.action === 'sendDoc' && req.kind === 'surg')) return null;
   const o = await getRow(db, String(req.id || '')); if (!o || !isReadyForReferral(o)) return null;
   const s = await getDepositState(db, o); if (!s.open) return null;
-  return { ok: false, consent: 1, error: 'بیعانه‌ی ' + formatToman(s.typed) + ' در طرح نوشته شده ولی ' + (s.recorded ? formatToman(s.missing) + ' آن ' : '') + 'در «پرداخت‌ها» ثبت نیست؛ اول بگویید گرفته شده است یا نه.' };
+  return { ok: false, consent: 1, error: 'بیعانه‌ی ' + formatPersianToman(s.typed) + ' در طرح نوشته شده ولی ' + (s.recorded ? formatPersianToman(s.missing) + ' آن ' : '') + 'در «پرداخت‌ها» ثبت نیست؛ اول بگویید گرفته شده است یا نه.' };
 }
 /* why this patient cannot be confirmed for a referral now, or what the page still has to ask: { need: { sign, plan, brand, pay, why } } */
 async function findReferralConfirmNeeds(db, id, role) {
@@ -71,7 +71,7 @@ async function dropHealingOfOpenPlan(db, d) { const amount = getPlanHealingAmoun
 /* turns the request into the confirm of the stored plan. Returns an answer to send back, or null when the request goes on */
 async function prepareReferralConfirm(db, req, role) {
   const rec = req.record, sent = rec && rec.data; if (!rec || !rec.id || !sent || typeof sent !== 'object') return { ok: false, error: 'اطلاعات فرم نرسید.' };
-  if (req.sendId) { const done = parseJsonOr(await kvGet(db, 'sid:confirm:' + trimToLength(req.sendId, 80)), null); if (done && done.ok) return Object.assign({}, done, { same: 1 }, await changeDepositAnswer(db, rec.id, done.deposit, req.deposit, role)); } /* the same signature sent again on a slow line */
+  if (req.sendId) { const done = parseJsonOr(await kvGet(db, 'sid:confirm:' + trimToLength(req.sendId, 80)), null); if (done && done.ok) return Object.assign({}, done, { same: 1 }, await changeDepositAnswer(db, req, done.deposit, role)); } /* the same signature sent again on a slow line */
   const c = await findReferralConfirmNeeds(db, rec.id, role); if (c.error) return { ok: false, error: c.error };
   const { o, need, alt } = c, d = JSON.parse(JSON.stringify(c.d)), no = error => ({ ok: false, error });
   if (need.sign && !(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(String(req.sign || '')) && String(req.sign).length < 300000)) return no('امضای بیمار نرسید؛ بیمار دوباره امضا کند.');
@@ -121,13 +121,14 @@ async function prepareReferralConfirm(db, req, role) {
 /* the confirm and the answer about the deposit are one action, run once per sendId. A deposit that still fails is told (deposit.error): the question stays open */
 async function confirmWithDeposit(db, req) {
   const r = await confirmPlan(db, req), w = req._deposit; if (!r || !r.ok || !w) return r;
-  let q; try { q = await writeDepositAnswer(db, r.id, w, req._role || ''); } catch (e) { console.error('deposit of a referral', e && e.message); q = { ok: false, error: 'خطای سرور' }; }
+  let q; try { q = await writeDepositAnswer(db, r.id, w, req._role || '', (req._user || {}).name); } catch (e) { console.error('deposit of a referral', e && e.message); q = { ok: false, error: 'خطای سرور' }; }
   r.deposit = q.ok ? { taken: w.taken } : { taken: '', error: q.error || 'ثبت بیعانه ناموفق بود.' };
   return r;
 }
 /* the same signature sent again (its first answer was lost) with another answer about the deposit: the answer the person sees now counts */
-async function changeDepositAnswer(db, id, first, a, role) {
+async function changeDepositAnswer(db, req, first, role) {
+  const a = req.deposit;
   if (!first || !a || String(a.taken || '') === first.taken) return {};
   if (first.taken === '1') return { deposit: { taken: '1', error: 'بیعانه همان بار اول ثبت شده است؛ اگر گرفته نشده، حسابدار آن را در «پرداخت‌ها» باطل کند.' } };
-  const r = await answerDepositQuestion(db, Object.assign({}, a, { id, forReferral: 1 }), role); return { deposit: r.ok ? { taken: String(a.taken) } : { taken: '', error: r.error } };
+  const r = await answerDepositQuestion(db, Object.assign({}, a, { id: req.record.id, forReferral: 1, _user: req._user }), role); return { deposit: r.ok ? { taken: String(a.taken) } : { taken: '', error: r.error } };
 }
