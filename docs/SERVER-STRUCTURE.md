@@ -6,14 +6,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | feature | files | size |
 |---|---|---|
 | `appointments/` | 9 | 72.7 KB |
-| `archive/` | 15 | 117.2 KB |
+| `archive/` | 15 | 117.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.6 KB |
 | `finance/` | 71 | 738.4 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 22 | 162.5 KB |
+| `plans/` | 22 | 163.7 KB |
 | `prosthesis/` | 14 | 129.3 KB |
 | `reports/` | 15 | 139.8 KB |
 | `surgery/` | 18 | 191.5 KB |
@@ -37,13 +37,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 142 | `note-list-and-save.js` | 9.5 KB | notes of a patient per treatment stage: table, who may write, list and save; and the notes of a paper file |
-| 143 | `file-numbers.js` | 4.2 KB | the file number of a patient: who has it, the next free one, giving and saving it |
+| 143 | `file-numbers.js` | 4.5 KB | the file number of a patient: who has it, the next free one, giving and saving it |
 | 144 | `paper-file-entry.js` | 8.0 KB | saving a paper file in its first form (one course, no dated visits) |
 | 145 | `paper-file-balance.js` | 13.7 KB | payments of a paper file: dated earlier payments, their vouchers and the balance the file states |
 | 150 | `paper-file-money-check.js` | 1.9 KB | paper-file money edits: never inside a closed period, and the change is written into the history |
 | 158 | `paper-file-surgery-sessions.js` | 5.2 KB | surgery sessions of a paper file: several dated ones, each with works, implants, surgeon, assistants |
 | 159 | `paper-file-treatment-lines.js` | 9.2 KB | the treatment lines of a paper file: cost by the tariffs, discounts, uncovering count per session |
-| 160 | `paper-file-save.js` | 22.8 KB | saving a paper file: identity checks, data, payments, stage and the follow-ups |
+| 160 | `paper-file-save.js` | 22.7 KB | saving a paper file: identity checks, data, payments, stage and the follow-ups |
 | 174 | `paper-file-prosthesis-steps.js` | 2.3 KB | the prosthesis steps of a paper file: kinds, teeth, free redo and cement |
 | 179 | `paper-file-stock-usage.js` | 3.3 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
 | 181 | `paper-file-duplicate-check.js` | 2.9 KB | a new paper file whose patient may already be on the site |
@@ -222,7 +222,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 2 | `read-plans.js` | 5.4 KB | reading plans: the row of a plan, the plan list, one plan for a role or for the PDF |
-| 8 | `patient-identity.js` | 4.4 KB | name, national id and phone of a patient: checks, cleaning and the search for duplicates |
+| 8 | `patient-identity.js` | 5.5 KB | name, national id and phone of a patient: checks, cleaning and the search for duplicates |
 | 16 | `online-intake-form.js` | 4.6 KB | the online intake form: its link, what the patient sends, using it for an admission or deleting it |
 | 18 | `post-op-prescription-templates.js` | 4.8 KB | prescription and post-op instruction templates, and the prescription given to a patient |
 | 22 | `patient-images-and-documents.js` | 2.6 KB | images and documents of a patient (radiographs, photos, PDFs) |
