@@ -31,10 +31,12 @@ function getLeastSurgeryPart(d) { const I = summarizeImplantUnits(d.s), pay = d.
   return Math.max(0, pay.gdm === 'p' ? g * (100 - Math.min(100, gv)) / 100 : g - gv) * (100 - getCashDiscountPercent(pay)) / 100 - (isExactCashDiscount(pay) ? 2 : 1e6); }
 const SURGERY_SECTIONS = ['ext', 'exi', 'imp', 'gbr', 'sin', 'alv', 'surg', 'aox', 'vip', 'ram', 'sub', 'ovd', 'fgg'];
 const hasStoredSurgery = s => hasStoredSelection(Object.fromEntries(SURGERY_SECTIONS.map(k => [k, (s || {})[k]])));
-/* the deposit typed at the consultation that is not in the payments (as the page's isDepositRecorded): { amount, day: the day of the consultation }, or null */
-async function findUnrecordedDeposit(db, o, d, lost) { const amount = parseWholeNumber(d.pay && d.pay.rcv); if (!(amount > 0)) return null;
+/* the deposit typed at the consultation that is not in the payments (as the page's isDepositRecorded): { amount, day: the day of the consultation }, or null.
+   typed: the consultant's own form of a plan never agreed to asks: as at the first confirm only a row of a deposit itself answers it, other payments of the patient do not */
+async function findUnrecordedDeposit(db, o, d, lost, typed) { const amount = parseWholeNumber(d.pay && d.pay.rcv); if (!(amount > 0)) return null;
   const pre = 'dep-' + o.id.slice(0, 36) + '-', rows = (await db.prepare('SELECT id, st, kind, amount, note FROM pays WHERE plan=?').bind(o.id).all()).results || [], live = rows.filter(r => r.st !== 'del' && r.kind !== 'chq');
-  if (rows.some(r => String(r.id).startsWith(pre)) || live.some(r => String(r.note || '').includes('بیعانه')) || live.filter(r => r.kind !== 'tr').reduce((t, r) => t + (Number(r.amount) || 0), 0) >= amount) return null;
+  if (rows.some(r => String(r.id).startsWith(pre))) return null;
+  if (!typed && (live.some(r => String(r.note || '').includes('بیعانه')) || live.filter(r => r.kind !== 'tr').reduce((t, r) => t + (Number(r.amount) || 0), 0) >= amount)) return null;
   const at = Date.parse(String(lost.at || d.ctotAt || '')); return { amount, day: Number.isFinite(at) ? tehranDay(new Date(at)) : tehranDay() }; }
 /* why this patient cannot be confirmed for a referral now, or what the page still has to ask: { need: { sign, plan, brand, pay, why } } */
 async function findReferralConfirmNeeds(db, id, role) {
@@ -56,7 +58,7 @@ async function findReferralConfirmNeeds(db, id, role) {
   const need = { sign: !(o.sign && settled), plan: !settled && !!alt, brand: !settled && (!d.brand || d.brand === 'ref') && (aox ? aox.length > 1 : units > 0), pay: !settled && lacksPaymentTerms(d.pay), why: !settled && lacksDiscountReason(d.pay) };
   return { o, d, q, lost, agreed, changed, settled, operated, alt, need };
 }
-async function listReferralNeeds(db, req, role) { const c = await findReferralConfirmNeeds(db, req.id, role); return c.error ? { ok: false, error: c.error } : { ok: true, id: c.o.id, need: c.need, lost: c.q === 'lost' ? 1 : 0, settled: c.settled ? 1 : 0, total: Number(c.o.total) || 0, deposit: await findUnrecordedDeposit(db, c.o, c.d, c.lost) }; }
+async function listReferralNeeds(db, req, role) { const c = await findReferralConfirmNeeds(db, req.id, role); return c.error ? { ok: false, error: c.error } : { ok: true, id: c.o.id, need: c.need, lost: c.q === 'lost' ? 1 : 0, settled: c.settled ? 1 : 0, total: Number(c.o.total) || 0, deposit: await findUnrecordedDeposit(db, c.o, c.d, c.lost, !!req.typed && role === 'consultant' && !c.agreed) }; }
 /* turns the request into the confirm of the stored plan. Returns an answer to send back, or null when the request goes on */
 async function prepareReferralConfirm(db, req, role) {
   const rec = req.record, sent = rec && rec.data; if (!rec || !rec.id || !sent || typeof sent !== 'object') return { ok: false, error: 'اطلاعات فرم نرسید.' };
