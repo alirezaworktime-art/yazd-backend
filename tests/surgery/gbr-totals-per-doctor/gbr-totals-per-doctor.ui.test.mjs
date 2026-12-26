@@ -54,6 +54,12 @@ try {
   await setSur('دکتر نمونه'); await W(250); B = await blk(p); ok(B.rows[0] === 'دکتر نمونه=۲=۱' && B.rows[1] === SA + '=۱=۱', 'another surgeon: the surgeon\'s row takes the new name', B);
   await setSur(SA); await W(250); B = await blk(p); ok(B.rows.join() === 'دکتر نمونه=۲=۱,' + SA + '=۱=۱', 'a surgeon who already has a row: the rows stay as counted', B);
   await setSur('دکتر نمونه'); await W(250); await setSur(sur); await W(250); ok(await gt(p) === G32, 'back to the first surgeon', await gt(p));
+  // a doctor out of the menu list (a guest surgeon) keeps his row and his name there when lowered to zero
+  await setSur('دکتر مهمان'); await W(250); await setSur(SA); await W(250); await step(p, 'n', 0, -1, 2); await step(p, 's', 0, -1); B = await blk(p); ok(B.rows.join() === 'دکتر مهمان=۰=۰,' + SA + '=۱=۱', 'an unlisted doctor at zero stays shown in his own row', B);
+  await step(p, 'n', 0, 1, 2); await step(p, 's', 0); await setSur('دکتر مهمان'); await W(250); await setSur(sur); await W(250); ok(await gt(p) === G32, 'counted again and back to the first surgeon', await gt(p));
+  // the new surgeon already picked in a row without a count: that row goes, the surgeon's units follow
+  await click(p, '[data-gbr-add]'); await who(p, 2, AK); await setSur(AK); await W(250); B = await blk(p); ok(B.rows.join() === AK + '=۲=۱,' + SA + '=۱=۱', 'the new surgeon had an empty row: the units follow him in one row', B);
+  await setSur(sur); await W(250); ok(await gt(p) === G32, 'and back', await gt(p));
   await shots(p, '1366'); let L = await layout(p); ok(okLay(L), '1366: rows fit, nothing overlaps or is cut', L);
   for (const w of [1024, 768]) { await p.setViewportSize({ width: w, height: 1000 }); await W(300); L = await layout(p); const sel = await p.evaluate(() => document.querySelector('[data-gbr-doctor="0"]').getBoundingClientRect().width); ok(okLay(L) && sel > 150, w + ': the rows fit beside the side lists, the menu stays readable', [L, sel]) } await p.setViewportSize({ width: 1366, height: 1000 }); await W(300);
   ok(await p.evaluate(() => /✓/.test(document.querySelector('[data-sgsec="gbr"]').textContent)), 'the picker marks GBR as done');
@@ -100,6 +106,8 @@ try {
   const s1 = (SG(idIn).sessions || [])[0]; ok(s1 && JSON.stringify(s1.s.gbr.gt) === JSON.stringify({ n: 1, s: 0, by: { [SA]: 1 }, sby: {} }), 'saved: 1 GBR, the assistant\'s', s1 && s1.s.gbr);
   await p.evaluate(async id => { const j = await api('get', { id }); openSurg({ id, name: 'x', data: j.data, surg: j.surg }) }, idIn); await W(1500); if (!(await blk(p))) await click(p, '[data-sgsec="gbr"]'); B = await blk(p);
   ok(B.rows.join() === sur + '=۱=۰' && /مانده‌ی طرح: ۱ از ۲/.test(B.plan) && !B.note, 'second session: starts with the 1 left of the plan\'s 2', B);
+  const two = SG(idIn), again = JSON.parse(JSON.stringify(s1)); again.s.gbr.gt = { n: 1, s: 0, by: { [sur]: 1 }, sby: {} }; again.n = 2; two.sessions.push(again); /* that second session, recorded */
+  h.sql(`update plans set surg='${JSON.stringify(two).replace(/'/g, "''")}' where id='${idIn}'`);
   // ---- 3) an old-shape draft opens as totals (each tooth's doctor kept, its stars the surgeon's)
   await p.evaluate(([id, n]) => { localStorage.setItem(getSurgeryDraftKey(id), JSON.stringify({ d: toJalaliDate(new Date()).slash, n: 0, s: { gbr: { sel: ['UR6', 'UL6'], icnt: { 'gn:UR6': '3', 'gs:UR6': '1' }, isel: [], jc: {} } }, imp: {}, asst: '', sa: {}, sa2: {}, st: { gbr: { UL6: 'دکتر صادقی' } }, os: ['gbr'] })) }, [idOl]);
   await qopen(p, OL); const go = JSON.parse(await gt(p) || 'null');
@@ -113,6 +121,11 @@ try {
     B = await blk(m); ok(B && !B.chart && B.rows.join() === rows, 'correction, ' + nm + ': opens as rows', B);
     await m.evaluate(() => surgSave(document.createElement('button'))); await W(900); await m.click('#srOk'); await W(4000);
     ok(gbrOf(id) === want && SG(id).actual === a0 && (id === idOr || gl(id) === l0), 'correction, ' + nm + ': saved untouched, the counts, the amount and the GBR invoice lines stay', [gbrOf(id), a0, SG(id).actual, l0, gl(id)]) }
+  // the first of two sessions: the session after it counts too
+  await m.evaluate(() => openHomePage()); await W(500); m.evaluate(i => openSessionCorrection(i), idIn).catch(() => { }); await m.waitForSelector('#uxAskSh select');
+  await m.selectOption('#uxAskSh select', '1'); await m.click('#uxAskOk'); await W(3000); if (!(await blk(m))) await click(m, '[data-sgsec="gbr"]');
+  B = await blk(m); ok(B.rows.join() === SA + '=۱=۰' && /مانده‌ی طرح: ۱ از ۲/.test(B.plan) && !B.note, 'correcting the first of two sessions: the later one is counted, no wrong «fewer than the plan»', B);
+  await step(m, 'n', 0); B = await blk(m); ok(/۱ عدد بیشتر از مانده‌ی طرح/.test(B.note), 'one more there is over the plan and is said', B);
   ok(m.PE.length === 0, 'no page errors (manager)', m.PE); await m.context().close();
   // ---- 5) the form fails: an error line, never the tooth chart
   const er = await p.evaluate(() => { const f = surgeryGbrTotalsHtml; surgeryGbrTotalsHtml = () => { throw new Error('x') }; rerenderPlanSection('gbr'); const c = document.querySelector('#surgSecs [data-sec="gbr"]'), r = { t: c.innerText, chart: !!c.querySelector('.chart,.t[data-k]') }; surgeryGbrTotalsHtml = f; rerenderPlanSection('gbr'); return r });
