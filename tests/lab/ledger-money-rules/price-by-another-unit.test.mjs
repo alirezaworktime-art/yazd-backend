@@ -1,6 +1,6 @@
 // lab ledger: when lab reception edits an order, its row keeps the agreed unit price. A price by tooth cannot be counted by jaw or by item (nor the other way round): then the amount
 // stays and the answer says so. The supervisor's change of the work type or the account takes the price of the list. Invented names only.
-import { ok, finish, as, account, order, send, rows, workType, invoiceOf, inFigures, M5 } from '../../harness/lab-ledger-setup.mjs';
+import { ok, finish, as, account, order, send, rows, workType, invoiceOf, inFigures, L5, M5 } from '../../harness/lab-ledger-setup.mjs';
 try {
   const crown = await workType('کار دندانی'), denture = await workType('کار فکی'), T10 = ['UR5', 'UR4', 'UR3', 'UR2', 'UR1', 'UL1', 'UL2', 'UL3', 'UL4', 'UL5'], T3 = T10.slice(0, 3), T4 = T10.slice(0, 4);
   const A = await account('مرکز الف', [{ w: crown, p: 1000000 }, { w: denture, p: 4000000, u: 'jaw' }]), B = await account('مرکز ب', [{ w: crown, p: 5000000, u: 'jaw' }]);
@@ -13,5 +13,19 @@ try {
   { const l = await made(T3, crown), r = await edit('recep', l, { acct: B, teeth: T4 }); ok(total(l) === 3000000 && told(r, 3000000), 'account and teeth in one edit: 3,000,000 stays with a warning', [r, total(l)]); }
   { const l = await made(T3, crown); await edit('recep', l, { acct: B }); await M5('mset', { id: rows(l)[0].id, q: 1, p: 5000000 }); await edit('recep', l, { teeth: T3.concat('LL3') }); ok(total(l) === 10000000, 'the row corrected by hand to the units and the price of the list follows the teeth: two jaws, 10,000,000', total(l)); }
   { const l = await made(T10, denture); await invoiceOf(l); const r = await edit('recep', l, { wtid: crown }); ok(total(l) === 4000000 && /نوع کار عوض شد/.test(r.warn) && !/هنوز حساب نشده|بیشتر حساب شده/.test(r.warn), 'the row in an issued invoice: the change is named, without an amount nobody can know', r); }
+  // after the warning the supervisor types the units and the price of the list: the row is by that unit from then on, so a later edit by reception never multiplies the price by units of the other kind
+  const type = (l, x) => M5('mset', Object.assign({ id: rows(l)[0].id }, x)), silent = r => !!r.priced && !r.warn, T8 = ['UR5', 'UR4', 'UR3', 'UR2', 'UR1', 'UL1', 'UL2', 'UL3'];
+  { const l = await made(T3, crown); await edit('recep', l, { wtid: denture }); await type(l, { q: 1, p: 1000000 }); await type(l, { q: 1, p: 4000000 }); ok(total(l) === 4000000 && rows(l)[0].L[0].u === 'jaw', 'corrected as advised to 1 x 4,000,000, by jaw', rows(l)[0].L);
+    const r = await edit('recep', l, { wtid: crown }); ok(total(l) === 4000000 && told(r, 4000000), 'the first work type again: not 3 x 4,000,000, the amount stays with a warning', [r, total(l)]); }
+  { const l = await made(T8, denture); await edit('recep', l, { wtid: crown }); await type(l, { q: 8, p: 1000000 }); const r = await edit('recep', l, { wtid: denture }); ok(total(l) === 8000000 && told(r, 8000000), '8 teeth corrected by tooth, then the work by jaw again: not 1 x 1,000,000, the amount stays with a warning', [r, total(l)]); }
+  { const l = await made(T3, crown); await edit('recep', l, { acct: B }); await edit('recep', l, { teeth: T4 }); await type(l, { q: 1, p: 5000000 }); await edit('recep', l, { acct: A }); const r = await edit('recep', l, { teeth: T10.slice(0, 5) }); ok(total(l) === 5000000 && told(r, 5000000), 'corrected on the account by jaw, back on the account by tooth and a tooth added: not 5 x 5,000,000', [r, total(l)]); }
+  { const l = await made(T3, crown); await edit('recep', l, { wtid: denture }); const g = (await L5('invGet', { lid: l })).inv; await M5('invSet', { id: g.id, lines: [{ ...g.lines[0], q: 1, p: 4000000 }], disc: 0, note: '' }); const r = await edit('recep', l, { wtid: crown }); ok(total(l) === 4000000 && told(r, 4000000), 'the same correction in the sheet of the row', [r, total(l)]); }
+  { const l = await made(T3, crown); await edit('recep', l, { wtid: denture }); await type(l, { q: 3, p: 1200000 }); const r = await edit('recep', l, { wtid: crown, teeth: T4 }); ok(total(l) === 4800000 && silent(r), 'a price by tooth typed for the 3 teeth stays a price by tooth: 4 x 1,200,000', [r, total(l)]); }
+  { const l = await made(T3, crown); await type(l, { sum: 2500000 }); await edit('recep', l, { wtid: denture, teeth: T4 }); ok(total(l) === 2500000 && rows(l)[0].L[0].u === 'tooth', 'a typed total stays and its line keeps the unit of its price', rows(l)[0].L); }
+  // one tooth is one unit in both kinds: its price is still a price by tooth
+  for (const [name, start, x] of [['one tooth', ['UR5'], { wtid: denture, teeth: T8 }], ['one tooth in each jaw', ['UR5', 'LL3'], { wtid: denture, teeth: T8.concat('LL3', 'LL4') }], ['one tooth, another account', ['UR5'], { acct: B, teeth: T4 }]]) {
+    const l = await made(start, crown), was = total(l), r = await edit('recep', l, x); ok(total(l) === was && told(r, was), name + ', a price by jaw and more teeth in one save: ' + was + ' stays with a warning', [r, total(l)]);
+    const n = x.teeth.length * 1000000, s = await edit('recep', l, { wtid: crown, acct: A }); ok(total(l) === n && silent(s), name + ', put back: every tooth counts, ' + n, [s, total(l)]); }
+  { const l = await made(['UR5'], crown); await edit('recep', l, { wtid: denture }); const r = await edit('recep', l, { teeth: T8 }); ok(total(l) === 1000000 && told(r, 1000000), 'the same in two saves: both answers warn', [r, total(l)]); }
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();

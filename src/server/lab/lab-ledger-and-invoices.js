@@ -26,6 +26,7 @@ async function createAutomaticLabLedgerRows(db, lid) {
   if (r && r.warn) await recordLabEvent(db, { _role: 'lab' }, lid, 'mrow', { who: { name: 'خودکار', role: 'lab' }, detail: r.warn });
 }
 
+const KEPT_TYPED_LAB_AMOUNT = 'مبلغ این کار دستی نوشته شده بود و عوض نشد؛ اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.';
 const KEPT_LAB_AMOUNT_NOTE = 'این طرف حساب برای این کار قیمت ندارد؛ مبلغ قبلی ماند';
 const nameLabAccount = (A, id) => '«' + ((A.find(x => x.id === id) || {}).name || '؟') + '»';
 const nameLabWork = (d, p) => p.wt || d.wt ? '«' + (p.wt || d.wt) + '»' : 'این کار';
@@ -154,31 +155,36 @@ async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, bill
      again from the list (a row returned from an issued invoice of the first account); also at every later change of the
      order while the account has no price for it. The note goes when there is a price */
   const priced = pr.lines.some(x => Number(x.p) > 0 || Number(x.b) > 0), old0 = String(ex.note || ''), noted = old0.includes(KEPT_LAB_AMOUNT_NOTE), note = priced ? old0.split(' — ').filter(t => t !== KEPT_LAB_AMOUNT_NOTE).join(' — ') : old0;
-  /* the row's own line against the order before and after the edit: n0 and n1 units, counted by the line's own unit. asList: the row has as many units as the
-     order by the unit of the list (units typed in the ledger, where a line keeps the unit it had); when they are not the order's units by the line's own unit, the unit of the list counts */
+  /* the row's own line against the order before and after the edit: n0 and n1 units, counted by the line's own unit */
   const keep = force === 'keep', x = pr.lines[0], ln = parseJsonOr(ex.lines, []) || [], a = ln[0] || {}, rest = ln.slice(1), mat = Number(ex.mat) || 0, pq = (Number(a.p) || 0) * (Number(a.q) || 0), own = (Number(ex.sum) || 0) - mat - rest.reduce((s, x) => s + (Number(x.amt) || 0), 0);
   const typed = force !== true && own !== (Number(a.amt) || 0) && own !== pq + (Number(a.b) || 0) ? Number(ex.sum) || 0 : null; /* mset sum: not the total of the lines */
-  const po = findLabPartBefore(old, p), had0 = getUnbilledLabTeeth(old || d, po || p, apart), n = countLabBillingUnits, asList = !!x && !a.late && Number(a.q) === n(had0, x.u), u = x && (!a.u || (asList && Number(a.q) !== n(had0, a.u))) ? x.u : a.u, n0 = n(had0, u), n1 = n(units, u);
-  /* late: the teeth changed while the amount stayed (no price, or a price by another unit), and the row still has the units of the teeth before that. Its units are counted at the next price by its own
-     unit. Never for units written by hand: those stay as they are. An amount typed later in the ledger takes the mark off */
-  const late = !!a.late || (force !== true && !!old && ln.length === 1 && typed === null && n0 !== n1 && Number(a.q) === n0), lines = late && !a.late ? JSON.stringify([Object.assign({}, a, { late: 1 })]) : ex.lines;
+  const po = findLabPartBefore(old, p), had0 = getUnbilledLabTeeth(old || d, po || p, apart), n = countLabBillingUnits, u = a.u || (x || {}).u, n0 = n(had0, u), n1 = n(units, u);
+  /* late, in the line: the units that came or went while the amount stayed (no price, or a price by another unit); they are counted at the next price by the line's unit. In a row of one line
+     only when it had the units of the order: units written by hand stay as they are. An amount typed later in the ledger takes them off */
+  const behind = (Number(a.late) || 0) + n1 - n0, follows = rest.length > 0 || !!a.late || Number(a.q) === n0, own0 = Object.assign({}, a); delete own0.late; if (behind) own0.late = behind;
+  const lines = force !== true && old && ln.length && typed === null && follows ? JSON.stringify([own0].concat(rest)) : ex.lines;
   const stay = (note, list) => ({ kept: true, list, warn, row: { acct, lines, sum: Number(ex.sum) || 0, disc: Number(ex.disc) || 0, vat: Number(ex.vat) || 0, total: Number(ex.total) || 0, note } });
   if (!priced && (noted || ex.acct !== acct)) {
-    warn.push(nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.');
+    warn.push(sayKeptLabAmount(A, acct, d, p, ex));
     return stay(noted ? old0 : (old0 ? old0 + ' — ' : '') + KEPT_LAB_AMOUNT_NOTE, null); }
   const dpct = Number(ex.dpct) || 0; let list = priced ? x.amt : null;
   if (force !== true) {
-    const sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), other = !!x && !!u && x.u !== u; /* other: the list prices the work by another unit than the row */
+    const sameWt = !!po && Number(po.wtid || old.wtid || 0) === Number(p.wtid || d.wtid || 0), other = !!x && !!u && x.u !== u, sameTeeth = [...had0.teeth].sort().join() === [...units.teeth].sort().join(); /* other: the list prices the work by another unit than the row */
     const amount = () => { x.amt = units.empty && !x.q ? 0 : Math.round(x.p * x.q + Number(x.b || 0)); }; /* a part without teeth costs nothing, not even the base fee */
-    if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + n1 - n0); amount(); if (priced) list = x.amt; } /* the units may be split over several lines: the own line takes only the difference */
-    if (keep && sameWt && !late && (ln.length || typed !== null) && n0 === n1 && (!other || n(had0, x.u) === n(units, x.u))) return stay(note, list);
+    if (x && rest.length && po && x.u === u) { x.q = Math.max(0, (Number(a.q) || 0) + behind); amount(); if (priced) list = x.amt; } /* the units may be split over several lines: the own line takes only the difference */
+    if (keep && sameWt && n0 === n1 && (typed !== null || (ln.length && !a.late)) && (!other || (sameTeeth && n(had0, x.u) === n(units, x.u) && (typed !== null || ex.acct === acct)))) {
+      if (priced || sameTeeth || u === 'tooth' || u === 'jaw') return stay(note, list);
+      warn.push(sayKeptLabAmount(A, acct, d, p, ex)); return Object.assign(stay(note, list), { unfollowed: true }); } /* written by hand for the whole work, and no list says what the teeth cost */
+    /* the units and the unit price of the list: the line is by the unit of the list (it was typed where no list said which unit it is) */
+    if (keep && other && typed === null && Number(a.q) === x.q && Number(a.p) === x.p) { const r = stay(note, list); delete own0.late; r.row.lines = JSON.stringify([Object.assign(own0, { u: x.u })].concat(rest)); return r; }
     /* a unit price by tooth says nothing about a price by jaw or by item: the amount stays, with a warning */
-    if (keep && other && typed === null && !(asList && n0 !== n1)) { warn.push('لیست قیمت ' + nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ' + nameLabUnit(x.u) + ' دارد و این ردیف قیمت ' + nameLabUnit(u) + '؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); return Object.assign(stay(note, list), { otherUnit: true }); }
+    if (keep && other && typed === null) { warn.push('لیست قیمت ' + nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ' + nameLabUnit(x.u) + ' دارد و این ردیف قیمت ' + nameLabUnit(u) + '؛ مبلغ قبلی (' + formatPersianNumber(ex.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.'); return Object.assign(stay(note, list), { otherUnit: true }); }
+    if (keep && other) { warn.push(KEPT_TYPED_LAB_AMOUNT); return Object.assign(stay(note, list), { typed: true }); } /* a typed total: the line keeps its unit price with its unit */
     if (keep && a.t !== undefined && x) { x.p = Number(a.p) || 0; if (sameWt) x.b = Number(a.q) || Number(a.amt) ? Math.round((Number(a.amt) || 0) - pq) : Number(a.b) || 0; amount(); }
-    else if (keep && !x) pr.lines = late ? JSON.parse(lines).slice(0, 1) : ln.slice(0, 1);
+    else if (keep && !x) pr.lines = (parseJsonOr(lines, []) || []).slice(0, 1);
     else if (!x && rest.length) pr.lines = [{ t: trimToLength(p.wt || d.wt, 120) || 'ردیف', q: 1, u: 'item', p: 0, b: 0, amt: 0 }]; /* no price in the list: the first line stays the order's own */
     pr.lines = pr.lines.concat(rest);
-    if (typed !== null) warn.push(keep ? 'مبلغ این کار دستی نوشته شده بود و عوض نشد؛ اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.' : 'مبلغ دستی قبلی این کار (' + formatPersianNumber(typed) + ') کنار رفت و از لیست قیمت حساب شد.');
+    if (typed !== null) warn.push(keep ? KEPT_TYPED_LAB_AMOUNT : 'مبلغ دستی قبلی این کار (' + formatPersianNumber(typed) + ') کنار رفت و از لیست قیمت حساب شد.');
   }
   /* the discount typed on the row. When the row gets smaller than it (a part lost its teeth), the rest is kept in the own line (cut) and comes back with the teeth, as long as nobody wrote another discount */
   const had = Number(ex.disc) || 0, off = force === true || dpct ? 0 : Number(a.cut) > had && had === (Number(ex.sum) || 0) ? Number(a.cut) : had;
@@ -188,6 +194,18 @@ async function repriceLabLedgerRow(db, l, d, old, p, ex, acct, A, S, force, bill
   /* the same account, no price for the work: the amount could not follow the order, so the answer says what the row is now */
   if (!priced) warn.push(nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ندارد؛ مبلغ ردیف ' + (sum - disc + vat === (Number(ex.total) || 0) ? '(' + formatPersianNumber(ex.total) + ') عوض نشد' : 'از ' + formatPersianNumber(ex.total) + ' به ' + formatPersianNumber(sum - disc + vat) + ' رسید') + '. مبلغ درست را در «دفتر معین فاکتورها» بنویسید.');
   return { kept: false, list, warn, typed: keep && typed !== null, row: { acct, lines: JSON.stringify(pr.lines), sum, disc, vat, total: sum - disc + vat, note: pr.note || note } };
+}
+const sayKeptLabAmount = (A, acct, d, p, r) => nameLabAccount(A, acct) + ' برای ' + nameLabWork(d, p) + ' قیمت ندارد؛ مبلغ قبلی (' + formatPersianNumber(r.total) + ') عوض نشد. اگر باید عوض شود، از «دفتر معین فاکتورها» اصلاح کنید.';
+/* the unit of the units q typed by hand on the own line of an order's row (line: as it was before). A price list that prices the work by another unit: the line takes that unit, with the
+   list's name and base fee, unless the typed units are those of the order by the line's own unit. No price in a list: as many units as teeth are teeth, one unit for several teeth is
+   the whole work. single: the units are not split over several lines. Nothing (null) when the unit stays */
+async function findTypedLabUnit(db, r, line, q, single) {
+  const l = r.lab && !r.kind ? await db.prepare('SELECT * FROM labs WHERE id=?').bind(r.lab).first() : null; if (!l) return null;
+  const d = parseJsonOr(l.data, {}) || {}, parts = (d.partsOld || []).concat(d.parts || []), partOf = id => parts.filter(p => p.p === id).pop(), p = partOf(r.part || '') && r.part ? partOf(r.part) : { teeth: d.teeth || [] };
+  const billed = new Set((await db.prepare(`SELECT part FROM lab_inv WHERE lab=? AND id<>? AND fac IS NOT NULL AND st<>'void' AND COALESCE(kind,'')='' AND part IS NOT NULL`).bind(l.id, r.id).all()).results.flatMap(x => (partOf(x.part) || {}).teeth || []));
+  const units = getUnbilledLabTeeth(d, p, billed), x = (await priceLabOrder(db, l, Object.assign({}, d, units, { wtid: p.wtid || d.wtid }), r.acct, await listLabAccounts(db))).lines[0], u = line.u, n = v => countLabBillingUnits(units, v);
+  if (x) return x.u !== u && (q === n(x.u) || (single && q !== n(u) && q !== (Number(line.q) || 0))) ? { u: x.u, t: x.t + (p.label ? ' — ' + p.label : ''), b: x.b } : null;
+  const v = !single || q === n(u) ? u : q === n('tooth') ? 'tooth' : q === 1 ? 'item' : u === 'item' && q === n('jaw') ? 'jaw' : u; return v === u ? null : { u: v };
 }
 const nameLabUnit = u => ({ tooth: '«هر دندان»', jaw: '«هر فک»' })[u] || '«کل کار»';
 /* the amount of a row without its extra lines and material: the order's own line, or what was typed for it */
@@ -220,7 +238,7 @@ async function describeIssuedLabRowGap(db, l, d, old, p, po, ex, acct, A, S, for
   const again = p.other && (k ? k.wtid : po.wt0) && Number(k ? k.wtid : po.wt0) !== Number(po.wtid || 0); /* started again in another shape with another work type: priced from the list, as an open row is */
   let was = Object.assign({}, ex, k ? k.row : {});
   if (was.acct !== acct0 || again || (old.editLog || []).some(e => e.at > (k ? k.at : fac.at) && (e.ch || []).some(c => c.k === 'wt'))) was = Object.assign(was, (await repriceLabLedgerRow(db, l, oP, oP, po, was, acct0, A, S, 'list', none)).row);
-  const r = await repriceLabLedgerRow(db, l, dP, oP, p, was, acct, A, S, force, none), now = r.row, moved = n(old, po) !== q1, res = { diff: null, changed: wtCh || acNew || moved || now.sum !== was.sum, at: since, later: since < fac.at, row: now, text: '', kept: wtCh || acNew ? (force === 'keep' ? 1 : 0) : (k && k.kept) || 0 }; /* kept: the unit price stayed (lab reception) through another work type or account */
+  const r = await repriceLabLedgerRow(db, l, dP, oP, p, was, acct, A, S, force, none), now = r.row, moved = n(old, po) !== q1, res = { diff: null, changed: wtCh || acNew || moved || now.sum !== was.sum || !!r.unfollowed, at: since, later: since < fac.at, row: now, text: '', kept: wtCh || acNew ? (force === 'keep' ? 1 : 0) : (k && k.kept) || 0 }; /* kept: the unit price stayed (lab reception) through another work type or account */
   ops.push(db.prepare('UPDATE lab_inv SET asopen=? WHERE id=?').bind(JSON.stringify({ key: getLabRowKey(ex), at: nowIso(), since, wtid: Number(p.wtid || 0), kept: res.kept, row: now }), ex.id));
   const net = Number(ex.disc) || Number(ex.vat) ? BEFORE_DISCOUNT_AND_TAX : '';
   /* the teeth of one invoiced row are in parts of different works now: no unit price of the row fits them all, so only the price of the list is named */
