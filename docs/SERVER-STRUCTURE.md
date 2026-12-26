@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 140.8 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.3 KB |
-| `finance/` | 72 | 836.6 KB |
+| `finance/` | 72 | 837.6 KB |
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 281.4 KB |
@@ -129,7 +129,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 132 | `invoice-list-and-void.js` | 9.5 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 133 | `reimplant-half-tariff.js` | 10.0 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 134 | `money-movements.js` | 8.8 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
-| 135 | `finance-reports.js` | 16.4 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
+| 135 | `finance-reports.js` | 17.5 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 136 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
 | 137 | `excel-sabt-reports.js` | 14.7 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 138 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
