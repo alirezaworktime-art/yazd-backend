@@ -46,6 +46,7 @@ async function changePaymentTerms(db, req, role) {
   if (cl15P != null) d.parts = { S: total - cl15P, P: cl15P };
   else d.parts = splitTotalByPart(d, S0, P0, total, null, hlD) || d.parts;
   d.pay.m50By = who; d.pay.m50At = now;
+  { const S = mode === 'cash' ? calculatePartCosts({ total, data: d, surg: {} }, {}).S0 : 0, a = mode === 'cash' ? await discountPaidNow(db, o, d, S, old - total) : 0; if (a > 0) d.discPaid = { a, at: now }; else delete d.discPaid; }
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm50PayMode', 'fin', mode === 'cash' ? 'روش پرداخت: نقدی کامل با تخفیف' : 'روش پرداخت: برگشت به شرایط طرح', trimToLength('جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, mode, total, was: old };
