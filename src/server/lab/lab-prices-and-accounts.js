@@ -19,6 +19,10 @@ async function priceLabOrder(db, l, d, acct, A) {
   const q = countLabBillingUnits(d, it.u), amt = Math.round(Number(it.p) * q + Number(it.b || 0));
   return { lines: [{ t: it.n + (it.v ? ' (' + it.v + ')' : ''), q, u: it.u, p: Number(it.p), b: Number(it.b || 0), amt }], plist: pl.name };
 }
+/* the base fee «پایه» that is in the amount of a line of the ledger: what the amount has beyond units × unit price (a line of 0 units has no amount, only its base fee written) */
+const getLabLineBase = x => Number(x.q) ? (Number(x.amt) || 0) - (Number(x.p) || 0) * Number(x.q) : Number(x.b) || 0;
+/* the money of a line when its units or unit price are written by hand: other units at the line's own unit price keep its base fee; a written unit price is the whole price, without one */
+const writeLabLineMoney = (x, q, p) => { const b = p === (Number(x.p) || 0) ? getLabLineBase(x) : 0; return { q, p, b, amt: q ? Math.round(p * q + b) : 0 }; };
 /* acctSave with the extra contact fields of the account (e_*) */
 async function saveLabAccount(db, req, role) {
   const x = (req && req.x) || {}, has = LAB_ACCOUNT_EXTRA_FIELDS.some(([k]) => x['e_' + k] !== undefined); let ext = null;
