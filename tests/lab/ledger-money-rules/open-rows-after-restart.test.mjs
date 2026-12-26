@@ -35,5 +35,10 @@ try {
   l = await half(); r = await edit('sup', l, { pon: ['UR4'] }); ok(sum(l) === 4000000, 'one part returned, the later tooth in an invoice, then only a pontic set: 4,000,000', rows(l).map(x => [x.part, x.total]));
   l = await half(); r = await L5('inv', { lid: l, force: 1 }); ok(sum(l) === 4000000 && inFigures(r.warn).includes('(جمع 2000000) عوض نشد'), 'the same, priced again from the list: 4,000,000, and the answer says the open row stayed', [r, rows(l).map(x => [x.part, x.total])]);
   l = await half(); r = await edit('sup', l, { teeth: T4.concat('UR1') }); ok(sum(l) + namedGap(r.warn) === 5000000, 'the same, a 5th tooth: what is billed and what is named as not billed are 5,000,000', [r, sum(l)]);
+  // a tooth taken off and put back went to the other part, whose row stays in the invoice for one tooth; the row of its first part was returned from the invoice. No new row would be made for
+  // the tooth, so that row stays when the order is started again and sent, and «نظارت» says so
+  for (const again of [[['UR4'], ['UR5']], null]) { const l = await orderInParts(A, 'جای دیگر', w1, [['UR5'], ['UR4']]); await send(l); await invoiceOf(l); for (const teeth of [['UR4'], ['UR4', 'UR5']]) await as('recep', 'lab5', { op: 'edit', lid: l, x: { teeth } });
+    const x = rows(l).find(r => r.part === 'p1'); await M5('facUnrow', { id: x.fac, row: x.id }); await restart(l, w1, again); await send(l); const S = rows(l).reduce((s, r) => s + r.total, 0);
+    ok(S === 2000000 && events(l).some(e => inFigures(e.detail).includes('(جمع 1000000) عوض نشد')), 'a tooth that changed its part after the invoice, started again ' + (again ? 'in other parts' : 'as one') + ' and sent: 2,000,000 for 2 teeth', S); }
 } catch (e) { console.log('ERR', e.stack); ok(false, 'no error'); }
 finish();
