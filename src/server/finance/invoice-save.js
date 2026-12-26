@@ -123,7 +123,7 @@ async function saveInvoice(db, req, role) {
     if (WKON) {
       let sg = null; try { sg = SUG || await suggestInvoice(db, { id: plan, day }); } catch (e) { sg = null; }
       if (!sg || !sg.ok) return { ok: false, error: 'کارهای ثبت‌شده‌ی این روز خوانده نشد؛ دوباره امتحان کنید.' };
-      const W = {}; (sg.lines || []).forEach(l => { if (l && l.wk && Number(l.qty) > 0) W[l.wk] = l; });
+      const W = {}; (sg.lines || []).forEach(l => { if (l && l.wk && Number(l.qty) > 0) W[l.wk] = l; }); await keepClinicOnlyWorks(db, x.lines, W);
       const say = k => { const t = /^t:([^#@]+)/.exec(k); return t ? 'دندان ' + t[1] : /^w:/.test(k) ? 'کار امروز' : 'خدمت'; };
       const me = String(x.id || trimToLength(x.sendId, 60) || ''), oth = (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(plan, day).all()).results.filter(v => v.id !== me);
       /* audit2 money W5 (defect 2): what the other forms hold includes the units their extra units cover on a sibling work (coverSiblingWorks) — so a unit
