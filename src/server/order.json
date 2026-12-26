@@ -119,6 +119,7 @@
     "finance/unit-placement-and-cover.js",
     "finance/work-service-and-price.js",
     "finance/plan-amount-rounding.js",
+    "plans/older-page-plan-entries.js",
     "finance/exact-cash-discount-of-earlier-plans.js",
     "finance/invoice-plan-discounts.js",
     "surgery/healing-deposit.js",
