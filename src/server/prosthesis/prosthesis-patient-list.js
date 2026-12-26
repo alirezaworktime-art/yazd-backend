@@ -13,11 +13,11 @@ async function prosMap(db, req) {
 }
 /* prosList: patients with a prosthesis case (lost prosthesis-only patients dropped), with the assigned prosthesis doctor and the surgeon hold */
 async function prosList(db) {
-  const { results } = await db.prepare(`SELECT id, name, data, pros, surg FROM plans WHERE pros IS NOT NULL AND pros<>'' AND NOT (json_valid(pros) AND json_extract(pros,'$.stage')='done' AND json_extract(pros,'$.repair') IS NULL AND COALESCE(json_extract(pros,'$.at'),'')<?)`).bind(new Date(Date.now() - 14 * 864e5).toISOString()).all(); /* perf2 */
+  const { results } = await db.prepare(`SELECT id, name, nid, data, pros, surg FROM plans WHERE pros IS NOT NULL AND pros<>'' AND NOT (json_valid(pros) AND json_extract(pros,'$.stage')='done' AND json_extract(pros,'$.repair') IS NULL AND COALESCE(json_extract(pros,'$.at'),'')<?)`).bind(new Date(Date.now() - 14 * 864e5).toISOString()).all(); /* perf2 */
   const open = await db.prepare(`SELECT id, plan, st, due, upd FROM labs WHERE st NOT IN ('done','cancel')`).all();
   const lab = {}; open.results.forEach(l => { lab[l.plan] = l; });
   const items = results.map(r => { const pr = parseJsonOr(r.pros, {}), h = parseJsonOr(r.data, {}).h || {}, sg = parseJsonOr(r.surg, {}) || {};
-    return { id: r.id, name: r.name, phone: h.phone || '', doc: h.doc || '', stage: pr.stage || 'heal', at: pr.at || '', ready: pr.ready || '', lab: lab[r.id] || null, fin: sg.finishedAt || '', map: pr.map || null,
+    return { id: r.id, name: r.name, phone: h.phone || '', nid: r.nid || '', fno: h.file || h.pfile || '', doc: h.doc || '', stage: pr.stage || 'heal', at: pr.at || '', ready: pr.ready || '', lab: lab[r.id] || null, fin: sg.finishedAt || '', map: pr.map || null,
       type: getProsthesisType(pr), redo: pr.redo || null, after: pr.after || '', wait: pr.wait ? 1 : 0, fail: pr.fail ? 1 : 0, fdec: pr.stage === 'fail' && pr.fail && pr.fail.ask ? { at: pr.fail.ask, teeth: pr.fail.teeth || [], newt: pr.fail.newt || [] } : null, repair: pr.repair ? pr.repair.kind : '', pause: pr.pause ? { until: pr.pause.until || '', stop: pr.pause.stop || '' } : null }; })
     .filter(x => x.stage !== 'done' || x.repair || (x.at && x.at >= new Date(Date.now() - 14 * 864e5).toISOString()));
   const r = { ok: true, items };

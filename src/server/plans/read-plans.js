@@ -7,12 +7,16 @@ function putRow(db, o) {
   const v = PLAN_COLUMNS.map(c => o[c] === undefined || o[c] === null ? '' : (c === 'total' || c === 'edits' || c === 'surgN' ? Number(o[c]) || 0 : String(o[c])));
   return db.prepare(`INSERT INTO plans (${PLAN_COLUMNS.join(',')}) VALUES (${PLAN_COLUMNS.map(() => '?').join(',')}) ON CONFLICT(id) DO UPDATE SET ${PLAN_COLUMNS.filter(c => c !== 'id').map(c => c + '=excluded.' + c).join(',')}`).bind(...v);
 }
-async function listPlans(db, role) {
+/* the rows of the files list, kept until a write (every column of the query is in the index plans_list2) */
+async function readPlanListRows(db) {
   /* perf2 */ const k0 = ((await kvGet(db, 'qver')) || '') + '|' + JSON.stringify(await db.prepare('SELECT COUNT(*) n, MAX(updatedAt) u FROM plans').first());
-  if (!(PLAN_LIST_CACHE.r && PLAN_LIST_CACHE.k === k0 && Date.now() - PLAN_LIST_CACHE.t < 30000)) PLAN_LIST_CACHE = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${PLAN_COLUMNS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans WHERE typeof(id)<>'' ORDER BY +updatedAt DESC, rowid DESC`).all()).results };
-  const results = PLAN_LIST_CACHE.r.map(r => Object.assign({}, r));
+  if (!(PLAN_LIST_CACHE.r && PLAN_LIST_CACHE.k === k0 && Date.now() - PLAN_LIST_CACHE.t < 30000)) PLAN_LIST_CACHE = { k: k0, t: Date.now(), r: (await db.prepare(`SELECT ${PLAN_COLUMNS.filter(c => c !== 'data' && c !== 'surg').join(',')}, CASE WHEN json_valid(data) THEN COALESCE(NULLIF(json_extract(data,'$.h.file'),''), json_extract(data,'$.h.pfile')) END fno, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.phone') END phone, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.arc') END arc, CASE WHEN json_valid(pros) THEN json_extract(pros,'$.stage') END pst FROM plans WHERE typeof(id)<>'' ORDER BY +updatedAt DESC, rowid DESC`).all()).results };
+  return PLAN_LIST_CACHE.r;
+}
+async function listPlans(db, role) {
+  const results = (await readPlanListRows(db)).map(r => Object.assign({}, r));
   if (role === 'surgery') results.forEach(r => { r.total = 0; });
-  if (role === 'manager') results.forEach(r => { r.nid = ''; });
+  if (role === 'manager') results.forEach(r => { r.nid = ''; r.phone = ''; });
   return { ok: true, items: results };
 }
 const PDF_ROLES = { staff: 1, doctor: 1, consultant: 1, surgery: 1, manager: 1, accountant: 1 };

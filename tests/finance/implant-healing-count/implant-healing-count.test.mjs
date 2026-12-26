@@ -36,6 +36,9 @@ try {
   ok(inv(id, HE) === 'هیلینگ×4@1000000' && inv(id, UN) === 'آنکاوری×3@600000', 'automatic: invoice «هیلینگ» × 4 (its own service) and «آنکاوری» × 3', [inv(id, HE), inv(id, UN)]);
   ok(h.sql(`select count(*) n from fin_svc where name='هیلینگ' and cat='s' and rule='clinic' and active=1`)[0].n === 1, 'the service «هیلینگ» exists once');
   const total0 = g.actual, diff0 = g.diff, due0 = h.tasks(id).filter(t => /unc|آنکاوری/.test(t.kind + t.title)).length;
+  { h.sql(`insert or replace into fin_fee (svc,payee,amount) select s.id, p.id, 100000 from fin_svc s, fin_payee p where s.name='هیلینگ' and p.kind='doctor'`); r = await cnt('staff', id, 1, { hl: 3 }); r = await cnt('manager', id, 1, { hl: null });
+    const L = h.sql(`select lines from fin_inv where plan='${id}' and st='ok'`).flatMap(v => JSON.parse(v.lines)).filter(l => HE.test(l.name) || UN.test(l.name));
+    ok(r.ok && L.length === 2 && L.every(l => l.ci === 1 && l.pname === 'کلینیک' && !l.sp && !l.fee), '«هیلینگ» as a cost: the clinic\'s, no doctor and no share although the table has one', L); h.sql(`delete from events where plan='${id}' and kind='surgCounts'`); }
   /* 2. reception changes both later */
   r = await cnt('staff', id, 1, { uc: 5, hl: 2, delta: 2 * UP - 2 * HP }); g = sg(id);
   ok(r.ok && r.d === 2 * UP - 2 * HP && g.actual === total0 + 2 * UP - 2 * HP && g.diff === diff0 + 2 * UP - 2 * HP && g.sessions[0].ucn === 5 && g.sessions[0].hl === 2, 'reception: uncovery 3 → 5, healing 4 → 2: cost and difference move by exactly −800,000', { r, a: g.actual, total0, d: g.diff });

@@ -43,8 +43,8 @@ try {
   await p.evaluate(() => document.querySelector('#surgSecs [data-sid="alv"][data-k="q1"]').click()); await W(300); await pick(p, 'alv', AK);
   s = await p.evaluate(() => (document.querySelector('[data-sec="alv"] .m9who') || {}).textContent || ''); ok(/بالا راست/.test(s) && !/q1/.test(s) && /دکتر اکبرپور/.test(s), 'alveoloplasty legend names the quadrant and says to tap the picked doctor\'s areas', s);
   /* GBR (td2): 2 units, one by دکتر صادقی */
-  await p.evaluate(() => { document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="n||1"]').click() }); await W(200);
-  await p.evaluate(sa => { const b = [...document.querySelectorAll('[data-sec="gbr"] [data-td2]')].find(x => (x.getAttribute('aria-label') || '').includes(sa) && /بیشتر/.test(x.getAttribute('aria-label'))); b.click() }, SA); await W(200);
+  await p.evaluate(() => { document.querySelector('[data-gbr-step="n|0|1"]').click(); document.querySelector('[data-gbr-add]').click() }); await W(200);
+  await p.selectOption('[data-gbr-doctor="1"]', SA); await p.evaluate(() => document.querySelector('[data-gbr-step="n|1|1"]').click()); await W(200);
   s = await p.evaluate(() => JSON.stringify(surgeryDay.s.gbr.gt)); ok(/"n":2/.test(s) && s.includes('"دکتر صادقی":1'), 'GBR counts per doctor (td2) unchanged', s);
   await p.evaluate(() => { const sec = document.querySelector('[data-sec="ext"]'); sec.scrollIntoView({ block: 'start' }) }); await W(300);
   s = await p.evaluate(() => { const sec = document.querySelector('[data-sec="ext"]'), hh = sec.querySelector('h2'); return { fit: hh.scrollWidth <= hh.clientWidth + 2, wide: document.documentElement.scrollWidth <= innerWidth + 2 } }); ok(s.fit && s.wide, 'desktop: the card title with its menu fits its row', s);

@@ -11,7 +11,7 @@ async function runFinanceReportOp(db,req,role) {
   /* implants used in the period */
   if (rep && r && r.ok) {
   try {
-    const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, CASE WHEN json_valid(p.data) THEN COALESCE(json_extract(p.data,'$.h.file'), json_extract(p.data,'$.h.pfile')) END fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND (m.day>=? OR m.ref IN (${INV_BACK})) ORDER BY m.at, m.rowid`).bind(r.from, r.from).all();
+    const q = await db.prepare(`SELECT m.id, m.day, m.at, m.type, m.delta, m.note, m.ref, m.refName, m.item, i.k ik, i.b, i.sys, i.d, i.l, ${shownFileNumberSql('p.data')} fno, p.name pname FROM inv_moves m JOIN inv_items i ON i.id=m.item LEFT JOIN plans p ON p.id=m.ref WHERE i.kind='fix' AND m.type IN ('use','ret') AND COALESCE(m.ref,'')<>'' AND (m.day>=? OR m.ref IN (${INV_BACK})) ORDER BY m.at, m.rowid`).bind(r.from, r.from).all();
     /* fa1 F: give-backs are netted (matchReturnsToUses) — a 'ret' row, or the positive 'use' row that a session edit / a manager correction
        writes, takes off the use it cancels, also a use before the period (the query brings the earlier rows of such a patient); a give-back after the
        period counts too (the fixture was not used) */

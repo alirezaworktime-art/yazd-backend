@@ -22,7 +22,7 @@ const due = pid => Number(h.sql(`select coalesce(sum(cr)-sum(dr),0) c from fin_l
 /* the old shape, as the code before the release recorded it: each clinic-income line back to its doctor (fee from the table × qty; the surgery-day
    uncovery to the surgeon), the healing deposit the clinic's with no share; its recorded units the same; the session without the server's mark */
 const FEE = (svc, p) => Number((h.sql(`select amount from fin_fee where svc='${svc}' and payee='${p}'`)[0] || {}).amount) || 0;
-const makeOld = (id, surgeon) => { const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg); sg.sessions.forEach(s => delete s.ci);
+const makeOld = (id, surgeon) => { const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg); sg.sessions.forEach(s => { delete s.ci; delete s.cio; });
   h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
   for (const v of h.sql(`select id, lines from fin_inv where plan='${id}' and st='ok' and by='خودکار'`)) { const L = JSON.parse(v.lines);
     for (const l of L) { if (!l.ci) continue; const hl = /^هیلینگ امانی/.test(l.name), p = hl ? l.payee : (l.sp || surgeon), f = hl ? 0 : FEE(l.svc, p) * Number(l.qty);

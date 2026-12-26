@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.0 — 2026-12-26 — search, former surgeries, receipts, file numbers in accounting
+
+- Surgery sessions saved from now on: uncovery, healing and pontic of the surgery day are income of the clinic, without a doctor and a share; the share of an uncovery is booked on the uncovery day. Recorded sessions, invoices and shares keep theirs.
+- Patient search by file number, name, national id and mobile through one shared matcher. The manager finds by the whole national id or mobile and never receives the numbers.
+- Second file of a joint payment or a credit transfer: found by file number too (site, paper, linked, invoice and lab order numbers); a file that cannot be chosen is listed with the reason.
+- Works of former sessions and of a linked former file are sent for the surgery form, marked and never counted again. A new file linked to one with an unfinished surgery.
+- Account of the surgery part with every receipt of it, for the discharge card of reception; corrections and voids follow the existing rules.
+- Accounting lists, prints and reports read the file number from the file when the invoice was written before the number was given. Stored invoices are not changed.
+- Rollback: as for 2.5.0, `rollback-all` only.
+
+
 ## 2.5.0 — 2026-12-25 — cash discount to the toman, surgery part, surgery day
 
 - Cash discount of 5% on plans agreed before 2.3.1 and not operated yet: exact to the toman. Once per database, at the start of the server, with one history line per file (`finance/exact-cash-discount-of-earlier-plans.js`, kv `discExact`); recorded surgeries, invoices, payments and cheques keep their amounts. A plan whose stored amounts fit more than one cost waits for the price of a page of this version (action `discGross`), and is taken only when it gives the stored total back. A cash discount given from now on to an earlier plan is exact too (`pay.discExact`).

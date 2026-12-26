@@ -1,5 +1,5 @@
-// clinic-income-shares.test.mjs (server): td4 #8 — pontic, crowns, uncovery and healing are clinic income: the invoice line is the clinic's, the share is the
-// doctor's who did the work (share table, none → 0), on the day he did it: surgery day → patient cost → balance → invoice line → share → journal (2103) →
+// clinic-income-shares.test.mjs (server): pontic, crowns, uncovery and healing are clinic income. Charged on the surgery day (owner, 2026-12-26) pontic, healing
+// and uncovery have no doctor and no share; a doctor's share is paid on the uncovery day and for the prosthesis steps he did: surgery day → patient cost → balance → invoice line → share → journal (2103) →
 // «گزارش پزشکان»; uncovery: billed with the surgery (no share), the uncovering doctor's share on the uncovery day; prosthesis impression; and the one-time
 // rebuild of an automatic invoice recorded the old way (line to the surgeon), a manual one kept. Run: WORKER=<bundle> node clinic-income-shares.test.mjs
 import { freePort } from '../../harness/free-port.mjs';
@@ -35,25 +35,25 @@ try {
   const alv = PID('علوی'), sad = PID('صادقی');
   const fee = (svc, pid, a) => h.sql(`insert or replace into fin_fee (svc,payee,amount) values ('${svc === 'هیلینگ امانی' ? 'svtd1hl' : SV(svc).id}', '${pid}', ${a})`);
   fee('پوینتیک', alv, 400000); fee('هیلینگ امانی', alv, 100000); fee('آنکاوری', alv, 200000); fee('بستن هیلینگ', sad, 250000); fee('قالبگیری پایه', sad, 300000);
-  /* A: two pontics on the surgery day → the clinic's line, the surgeon's share 2 × 400,000 */
+  /* A: two pontics on the surgery day → the clinic's line, no doctor and no share although the share table has one */
   const nA = 'بیمار پونتیک کلینیک', A = await mk(nA); const qA = body(A, nA, true); qA.session.s.ext.sel = []; qA.session.st = {}; qA.session.s.pon = Object.assign({}, qA.session.s.pon, { sel: ['UR4', 'UR5'] });
   const due0 = due(alv); let r = await h.call('surgery', 'surgSave', qA); ok(r.ok, 'A: surgery with 2 pontics saved', r);
   await h.must('accountant', 'finSync', {});
   const PA = lines(A).filter(l => l.n === 'پوینتیک'); console.log('A', J(PA, 600));
-  ok(PA.length && PA.every(l => l.p === 'کلینیک' && /علوی/.test(l.sp)), 'A: the pontic line is the clinic\'s, the share the surgeon\'s', PA);
-  ok(sum(PA, 'q') === 2 && sum(PA, 'fee') === 800000, 'A: share 2 × 400,000 from the share table', PA);
+  ok(PA.length && PA.every(l => l.p === 'کلینیک' && !l.sp), 'A: the pontic line is the clinic\'s, no doctor on it', PA);
+  ok(sum(PA, 'q') === 2 && sum(PA, 'fee') === 0, 'A: 2 pontics, no share', PA);
   const ptA = Number(SV('پوینتیک').price) || 0, dA = await drRows(A, 'پوینتیک');
   ok(sum(PA, 'amt') === sum(PA, 'q') * (PA[0] ? PA[0].price : 0) && sum(PA, 'amt') > 0, 'A: the patient\'s amount is the clinic\'s revenue (qty × price)', { PA, ptA });
-  ok(dA.reduce((a, x) => a + x.fee, 0) === 800000 && dA.every(x => /علوی/.test(x.doc)), 'A: «گزارش پزشکان»: the share under the surgeon', dA);
-  ok(due(alv) - due0 >= 800000, 'A: the journal owes the surgeon his pontic share (2103)', { before: due0, after: due(alv) });
-  /* B: overdenture 4 bases, 3 healings (session surgeon), uncovery billed with the surgery (no share), then uncovered by صادقی → his share that day */
+  ok(dA.length === 1 && dA.every(x => x.clinic && !x.doc && x.fee === 0 && x.qty === 2), 'A: «گزارش پزشکان»: the clinic\'s, no doctor', dA);
+  { const own = lines(A).filter(l => /علوی/.test(l.p)); ok(due(alv) - due0 === sum(own, 'fee'), 'A: the journal owes the surgeon only the share of his own lines (2103)', { before: due0, after: due(alv), own }); }
+  /* B: overdenture 4 bases, 3 healings, uncovery billed with the surgery (no share), then uncovered by صادقی → his share that day */
   const nB = 'بیمار هیلینگ آنکاوری کلینیک', B = await mk(nB, d => { d.pay.unc = UNC; d.s.imp.sel = []; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['U:4'] }); d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1,000,000' }); });
   const qB = body(B, nB, true); qB.session.st = {}; qB.session.s.ext.sel = []; qB.session.s.imp.sel = []; qB.session.s.ovd = Object.assign({}, qB.session.s.ovd, { sel: ['U:4'].concat(BASES) }); qB.session.imp = {};
   BASES.forEach(k => { qB.session.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: k === 'UL3' ? 'cover' : 'heal', hs: '', rs: 'new' }; }); qB.session.hlk = ['UR3', 'UR1', 'UL1']; qB.actual = T(B) + 3 * HP;
   r = await h.call('surgery', 'surgSave', qB); ok(r.ok, 'B: surgery with 3 healings saved', r);
   let LB = lines(B); console.log('B', J(LB.map(l => [l.n, l.q, l.price, l.amt, l.fee, l.p, l.sp, l.sh]), 900));
   const HB = LB.filter(l => l.n === 'هیلینگ امانی'), UB = LB.filter(l => l.n === 'آنکاوری');
-  ok(HB.length === 1 && HB[0].q === 3 && HB[0].amt === 3 * HP && HB[0].p === 'کلینیک' && /علوی/.test(HB[0].sp) && HB[0].fee === 300000, 'B: healing × 3 is the clinic\'s, share 3 × 100,000 to the session surgeon', HB);
+  ok(HB.length === 1 && HB[0].q === 3 && HB[0].amt === 3 * HP && HB[0].p === 'کلینیک' && !HB[0].sp && HB[0].fee === 0, 'B: healing × 3 is the clinic\'s, no doctor and no share', HB);
   ok(UB.length === 1 && UB[0].q === 4 && UB[0].amt === 4 * UNC && UB[0].p === 'کلینیک' && UB[0].fee === 0 && !UB[0].sp, 'B: uncovery × 4 billed with the surgery, the clinic\'s, no share yet', UB);
   const bB = (await h.must('consultant', 'get', { id: B })).bal || {}; ok(bB.rest === 3 * HP, 'B: the patient owes the healings (the plan paid)', bB);
   const tk = h.tasks(B).find(t => t.kind === 'uncover' && !t.done); ok(!!tk, 'B: the uncovery task', h.tasks(B).map(t => t.kind));
@@ -63,7 +63,7 @@ try {
   LB = lines(B); const SB = LB.filter(l => l.n === 'بستن هیلینگ' && l.sh); console.log('B2', J(LB.filter(l => l.n === 'آنکاوری'), 600));
   ok(SB.length === 1 && SB[0].q === 1 && SB[0].amt === 0 && SB[0].fee === 250000 && /صادقی/.test(SB[0].sp) && SB[0].p === 'کلینیک', 'B: the uncovering doctor\'s share 1 × 250,000, no amount', SB);
   const bB2 = (await h.must('consultant', 'get', { id: B })).bal || {}; ok(bB2.rest === bB.rest, 'B: the share line changes nothing the patient owes', { before: bB, after: bB2 });
-  const dB = await drRows(B, 'بستن هیلینگ'); ok(dB.reduce((a, x) => a + x.fee, 0) === 250000 && dB.filter(x => x.fee).every(x => /صادقی/.test(x.doc)), 'B: «گزارش پزشکان»: the uncovery share under صادقی', dB);
+  const dB = await drRows(B, 'بستن هیلینگ'); ok(dB.reduce((a, x) => a + x.fee, 0) === 250000 && dB.filter(x => x.fee).every(x => /صادقی/.test(x.doc) && !x.clinic && x.qty === 1 && x.amt === 0), 'B: «گزارش پزشکان»: the uncovery share under صادقی', dB);
   { const st = await h.must('accountant', 'finPayee', { pid: sad, from: h.today(), to: h.today() }), R = (st.rows || []).filter(x => x.svc === 'بستن هیلینگ');
     ok(R.length === 1 && Number(R[0].fee) === 250000, 'B: the payee statement of صادقی lists his uncovery share (a clinic line with his share)', st.rows); }
   { /* every per-doctor report gives the share to the doctor in sp, as «گزارش پزشکان» does */
@@ -73,7 +73,7 @@ try {
     const ds = await h.must('accountant', 'finXlSheet', { kind: 'docs', from: d, to: d }), dr = (ds.rows || []).filter(r => r.svc === 'بستن هیلینگ' && r.fee);
     ok(dr.length === 1 && /صادقی/.test(dr[0].doc) && dr[0].fee === 250000, 'finXlSheet docs: the share row is صادقی\'s', ds.rows && ds.rows.filter(r => r.svc === 'بستن هیلینگ'));
     const s2 = await h.must('accountant', 'finXlSheet', { kind: 's2', from: d, to: d }), sr = (s2.rows || []).filter(r => r.plan === B);
-    ok(sr.some(r => /صادقی/.test(r.doc) && r.c['بستن هیلینگ'] === 1) && sr.some(r => /علوی/.test(r.doc) && r.c['هیلینگ امانی'] === 3), 'finXlSheet s2: each doctor\'s own works (uncovery share صادقی, healing علوی)', sr.map(r => [r.doc, r.c]));
+    ok(sr.some(r => /صادقی/.test(r.doc) && r.c['بستن هیلینگ'] === 1) && sr.some(r => r.doc === 'کلینیک' && r.c['هیلینگ امانی'] === 3 && r.c['آنکاوری'] === 4) && !sr.some(r => r.doc !== 'کلینیک' && r.c['هیلینگ امانی']), 'finXlSheet s2: the uncovery share صادقی, healing and uncovery of the surgery the clinic', sr.map(r => [r.doc, r.c]));
     const mr = await h.must('manager', 'mgrReport', { kind: 'svcrev', from: d, to: d }), md = mr.byDoc || [], ms = md.find(r => /صادقی/.test(r.k || r.name || r.doc || ''));
     ok(ms && ms.fee === 250000 && !(md.find(r => (r.k || r.name || r.doc) === 'کلینیک') || {}).fee, 'mgrReport svcrev byDoc: the share under صادقی, none under «کلینیک»', md); }
   /* C: prosthesis impression by صادقی → «قالبگیری پایه» the clinic's, his share */

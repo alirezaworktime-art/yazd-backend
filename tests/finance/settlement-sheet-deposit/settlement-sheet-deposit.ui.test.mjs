@@ -38,12 +38,12 @@ try {
   const ps = await login('surgery'); await ps.evaluate(() => pollQueue(true)); await W(2000); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
   await ps.evaluate(() => { const c = document.querySelector('[data-sgsec="gbr"]'); if (c && c.getAttribute('aria-pressed') !== 'true') c.click() }); await W(800);
   /* td2 (owner, 2026-12-17): the surgery day GBR is the session's totals (no tooth chart) — the money follows at once; details in surgery/gbr-totals-per-doctor/gbr-totals-per-doctor.ui.test.mjs */
-  s = await ps.evaluate(() => { let n = 0; const _r = recalcPlanForm; recalcPlanForm = function () { n++; return _r.apply(this, arguments) }; document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="n||1"]').click(); document.querySelector('[data-td2="s||1"]').click(); recalcPlanForm = _r; return { n, q: getSectionQuantity(surgeryDay.s.gbr, PLAN_SECTION_BY_ID.gbr), chart: !!document.querySelector('[data-sec="gbr"] .chart') } });
+  s = await ps.evaluate(() => { let n = 0; const _r = recalcPlanForm; recalcPlanForm = function () { n++; return _r.apply(this, arguments) }; document.querySelector('[data-gbr-step="n|0|1"]').click(); document.querySelector('[data-gbr-step="n|0|1"]').click(); document.querySelector('[data-gbr-step="s|0|1"]').click(); recalcPlanForm = _r; return { n, q: getSectionQuantity(surgeryDay.s.gbr, PLAN_SECTION_BY_ID.gbr), chart: !!document.querySelector('[data-sec="gbr"] .chart') } });
   ok(s.n >= 1 && s.q === 3 && !s.chart, '(9)(14) GBR 2 + GBR* 1 on the surgery day: recalculated at once, 3 units, no tooth chart', s);
   s = await ps.evaluate(() => { const S = { gbr: { sel: ['UR6'], isel: [] } }, base = { by: 'دکتر علویکیا', sa: { gbr: 'دکتر صادقی' }, s: S };
     return { none: surgeryAssistantWarningHtml(Object.assign({}, base, { st: {} })), marked: surgeryAssistantWarningHtml(Object.assign({}, base, { st: { gbr: { UR6: 'دکتر صادقی' } } })), solo: surgeryAssistantWarningHtml({ by: 'دکتر علویکیا', sa: { imp: 'دکتر صادقی' }, s: { imp: { sel: ['UR6'] } }, st: {} }) } });
   ok(/دکتر صادقی/.test(s.none) && /پزشک انجام‌دهنده/.test(s.none) && !/قلم پزشک/.test(s.none) && !s.marked && !s.solo, '(8) review warns only when an assistant doctor of a split section has no tooth marked (td4: «پزشک انجام‌دهنده» of the card)', s);
-  const el = await ps.$('[data-sec="gbr"] .td2g'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-star.png' });
+  const el = await ps.$('[data-sec="gbr"] #gbrDoctors'); if (el && process.env.OUT) await el.screenshot({ path: process.env.OUT + '/td1-star.png' });
   await ps.context().close();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 700)) }

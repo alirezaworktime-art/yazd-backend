@@ -27,7 +27,11 @@ await part('A', async () => {
   const surgery = async name => { const id = await plan(name), tot = Number(h.sql(`select total from plans where id='${id}'`)[0].total); await h.appt(id, name, 'surg', h.today(), h.tasks(id).find(t => t.kind === 'book').id);
     await h.must('consultant', 'payAdd', { id, pid: uuid(), pay: { kind: 'cash', part: 's', amount: tot, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id });
     const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(REC.queueAdd[0].req.id).join(id).split('رضا آزمایشی').join(name)); delete q.action; Object.assign(q, { sendId: uuid(), finish: true, planned: tot, actual: tot }); q.session.at = new Date().toISOString();
-    q.session.s.pon = Object.assign({}, q.session.s.pon, { sel: ['UR4', 'UR5'] }); await h.must('surgery', 'surgSave', q); return id };
+    q.session.s.pon = Object.assign({}, q.session.s.pon, { sel: ['UR4', 'UR5'] }); await h.must('surgery', 'surgSave', q);
+    /* a surgery recorded before 2026-12-26 (no ses.cio): its pontic pays the surgeon a share; the day billed again gives the automatic invoice that shape */
+    const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg); sg.sessions.forEach(x => { delete x.cio; }); h.sql(`update plans set surg='${JSON.stringify(sg).replace(/'/g, "''")}' where id='${id}'`);
+    const ws = h.sql(`select id from fin_svc where active=1 and (rule is null or rule<>'clinic')`)[0].id; await h.must('accountant', 'finXlWork', { op: 'add', plan: id, day: h.today(), svc: ws, qty: 1, doc: '', by: 'حسابدار' });
+    await h.must('accountant', 'finXlWork', { op: 'del', plan: id, id: h.sql(`select id from xl_work where plan='${id}' and del=0`)[0].id, by: 'حسابدار' }); return id };
   const inv = id => h.sql(`select id, by, lines from fin_inv where plan='${id}' and st='ok'`).flatMap(v => JSON.parse(v.lines).map(l => Object.assign({ iv: v.id, by: v.by }, l)));
   const P = id => inv(id).filter(l => l.svc === pon), sum = L => [L.reduce((a, l) => a + l.amt, 0), L.reduce((a, l) => a + l.fee, 0), L.reduce((a, l) => a + l.feeNet, 0)].join();
   const X = [await surgery('بیمار فرم یک'), await surgery('بیمار فرم دو'), await surgery('بیمار فرم سه')], p = await login('accountant');

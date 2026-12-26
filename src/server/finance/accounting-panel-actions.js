@@ -37,7 +37,7 @@ async function runFinanceAction(db, req, role) {
     case 'finDash': return getFinanceDashboard(db, req);
     case 'finProfit': return getProfitReport(db, req);
     case 'finXl': return getExcelReports(db, req);
-    case 'finXlForm': return getExcelDayForm(db, req, role);
+    case 'finXlForm': { const r = await getExcelDayForm(db, req, role); if (role === 'manager' && r.ok) [r.patient, ...r.inv].forEach(x => { x.phone = ''; x.nid = ''; }); /* the manager only reads the form: finInvSave is not his */ return r; }
     case 'finXlWork': return req.op === 'add' ? runOncePerSendId(db, req.sendId, () => runDayWorkOp(db, req, role), 'finXlWork') : runDayWorkOp(db, req, role);
     case 'finXlSheet': if (role !== 'accountant' && role !== 'manager') return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' }; return getExcelSheet(db, req);
     case 'finBudget': if (role === 'manager' && req.op === 'save') return { ok: false, error: 'ورود مدیر فقط برای دیدن گزارش‌هاست.' }; return runBudgetOp(db, req);

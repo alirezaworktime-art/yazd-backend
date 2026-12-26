@@ -1,4 +1,4 @@
-// extraction-hard-tissue.test.mjs (server): td2 #2 extraction → «نسج سخت 1» at the plan tariff → doctor share → «گزارش پزشکان» / assistants report; #4 nobody named → the default surgeon; #5 pontic: clinic income, share only from the share table; #6 «سایر خدمات» → invoice line + share + patient balance before / after the finish (once), healing price from settings. Run: WORKER=<bundle> node extraction-hard-tissue.test.mjs
+// extraction-hard-tissue.test.mjs (server): td2 #2 extraction → «نسج سخت 1» at the plan tariff → doctor share → «گزارش پزشکان» / assistants report; #4 nobody named → the default surgeon; #5 pontic of a surgery day: the clinic's only, also when the share table has a share; #6 «سایر خدمات» → invoice line + share + patient balance before / after the finish (once), healing price from settings. Run: WORKER=<bundle> node extraction-hard-tissue.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 500) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -50,7 +50,7 @@ try {
   const q3 = body(id2, n2, true); q3.session.s.ext.sel = []; q3.session.st = {}; q3.planned = Number(h.sql(`select total from plans where id='${id2}'`)[0].total); q3.actual = q3.planned + 3000000; q3.dupOk = 1; q3.session.imp = {}; q3.session.s.imp.sel = [];
   r = await h.call('surgery', 'surgSave', q3); ok(r.ok, '#6 the surgery is finished', r);
   const b2 = await bal(id2), sg2 = JSON.parse(h.sql(`select surg from plans where id='${id2}'`)[0].surg); ok(sg2.diff === 3000000 && b2.total === b1.total, '#6 after the finish the difference holds it: the total is the same (no double count)', { diff: sg2.diff, b1: b1.total, b2: b2.total });
-  /* #5 pontic: billed to the surgeon with no share until the manager sets one */
+  /* #5 pontic of a surgery day (owner, 2026-12-26): clinic income without a doctor and without a share, also after the manager sets one */
   const n3 = 'بیمار پونتیک', id3 = await mk(n3); const PO = SV('پوینتیک'); ok(PO.rule !== 'clinic' && !h.sql(`select 1 from fin_fee where svc='${PO.id}'`).length, '#5 pontic: no seeded doctor share', PO);
   const q4 = body(id3, n3, true); q4.session.s.ext.sel = []; q4.session.st = {}; q4.session.s.pon = Object.assign({}, q4.session.s.pon, { sel: ['UR4', 'UR5'] });
   r = await h.call('surgery', 'surgSave', q4); ok(r.ok, '#5 session with 2 pontics saved', r);
@@ -59,9 +59,9 @@ try {
   await h.must('manager', 'm43Save', { rows: [{ svc: PO.id, payee: alv, mode: 'a', val: '400000' }] });
   ok(fee(PO.id, 'علوی') === 400000, '#5 the share table gives دکتر علوی‌کیا his pontic share', fee(PO.id, 'علوی'));
   for (let after = '', i = 0; i < 20; i++) { const a = await h.must('manager', 'm43Apply', { from: h.today(), after }); if (!a.next) break; after = a.next; }
-  P4 = lines(id3).filter(l => l.n === 'پوینتیک'); ok(P4.reduce((a, l) => a + l.fee, 0) === 800000, '#5 after «اعمال تعرفه و سهم امروز» the invoice gives 2 × 400,000', P4);
+  P4 = lines(id3).filter(l => l.n === 'پوینتیک'); ok(P4.reduce((a, l) => a + l.q, 0) === 2 && P4.every(l => l.fee === 0 && l.p === 'کلینیک'), '#5 after «اعمال تعرفه و سهم امروز» it is still the clinic\'s, no share', P4);
   const dr3 = await h.must('manager', 'm1Rep', { op: 'drRep', from, to: from }); const D3 = (dr3.rows || []).filter(x => x.plan === id3 && x.svc === 'پوینتیک');
-  ok(D3.reduce((a, x) => a + x.fee, 0) === 800000, '#5 «گزارش پزشکان» shows the same pontic share', D3);
+  ok(D3.length && D3.every(x => x.clinic && !x.doc && x.fee === 0), '#5 «گزارش پزشکان»: the pontic is the clinic\'s, no doctor', D3);
   /* #6 healing: no plan tariff, settings empty → the price of the file is fixed at 0 with its first session: no line, then or later; settings set → the next
      file takes it and the service follows */
   const n4 = 'بیمار هیلینگ تنظیمات', id4 = await mk(n4, d => { d.h.iOnly = 1; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '' }); });

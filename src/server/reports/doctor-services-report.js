@@ -123,7 +123,7 @@ async function listDoctorServiceRows(db, from, to) {
   const A = await listPaperFileShareRows(db, from, to, X), rows = A.rows, skip = A.skip;
   /* (b) visit bills */
   const plans = {}; for (const v of iv.results) { if (v.plan && !plans[v.plan]) plans[v.plan] = 1; }
-  const m1f = await getWorkLinkStartDay(db);
+  const m1f = await getWorkLinkStartDay(db), numbers = await loadShownFileNumbers(db, Object.keys(plans));
   const gdOf = {}; for (const id of Object.keys(plans)) { try { const o = await getRow(db, id); if (o) { const g = readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (g) gdOf[id] = g.w; } } catch (e) { } }
   /* the difference of a session corrected in the closed period: its day as it is now, less as it was */
   const bills = [].concat(...iv.results.map(v => { const c = v.cr ? parseJsonOr(v.cr, null) : null; return c ? [Object.assign({}, v, c.now, { cr: 1 }), Object.assign({}, v, c.was, { cr: -1 })] : [v]; }));
@@ -142,9 +142,9 @@ async function listDoctorServiceRows(db, from, to) {
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
     const tS = tot ? splitAmountByWeight(pkT, amts) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : splitAmountByWeight(discD, fees);
     const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(splitAmountByWeight(cdA, amts)) : cS0;
-    L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = s.rule === 'clinic' || !p || p.kind === 'clinic';
-      const dName = clinic ? (l.spn || l.initName || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */
-      rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: v.pfile || '', svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,
+    L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = !(l.shOnly && l.sp) /* the share of the uncovery day: the doctor's own row, no amount */ && (s.rule === 'clinic' || !p || p.kind === 'clinic'), init = P[l.init] && P[l.init].kind === 'clinic' ? '' : l.initName;
+      const dName = l.shOnly && l.sp ? l.spn : clinic ? (l.spn || init || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */
+      rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: getInvoiceFileNumber(v, numbers), svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,
         amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '', cr: v.cr || 0 }); }); }
   for (const r of rows) { if (r.src !== 'inv') continue; r.ded = Math.min(r.fee, r.dD + Math.round(r.dT / 2)); r.pay = r.fee - r.ded; }
   { const G = new Map(), F = ['qty', 'amt', 'dC', 'dD', 'dT', 'net', 'fee', 'ded', 'pay'], one = rows.filter(r => { const k = r.cr; delete r.cr; if (!k) return true; F.forEach(f => { r[f] = (Number(r[f]) || 0) * k; });

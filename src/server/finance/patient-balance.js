@@ -79,14 +79,14 @@ const endCrownsKept = sg => !sg.finished && sg.endPrs != null;
 const crownsInDifference = sg => endCrownsKept(sg) ? sg.endPrs : sg.prs;
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
-   parts); r = the balance. Forgiven money is of the surgery work first. The typed amount of a second delivery (r.sesOwed) is of the prosthesis part. S + P is always the plan with its difference (and that amount): only the split is told here, no total changes */
+   parts); r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part. The typed amount of a second delivery (r.sesOwed) is of the prosthesis part. S + P is always the plan with its difference (and that amount): only the split is told here, no total changes */
 function calculatePartCosts(o, r) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
   const diff = Number(r.diff) || 0, prs = Number(crownsInDifference(sg)), waived = Number(r.waived) || 0; let dP = 0;
   if (P0 !== null && diff && !isPaperCourseEnd(d, sg) && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if (!endCrownsKept(sg) && (Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
-  return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
+  return { S0, P0: P0 || 0, dP: dP - wP, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
 }
 /* what of the typed second deliveries is not paid yet (paidForSecondDeliveries) */
 const unpaidSecondDeliveries = b => Math.max(0, (Number(b.sesOwed) || 0) - (Number(b.sesPaid) || 0));
@@ -248,6 +248,11 @@ function receivedForSurgeryPart(o, b) { const X = splitReceivedByPart(o, b); ret
    surgery cost is not paid by the money of the prosthesis part, nor by what was given back because it cost less then, nor any of it by what paid a second delivery. The header, the badge, the discharge and the
    settlement of the difference count alike */
 function receivedForSurgeryCost(o, b, got) { if (!b.treated) return got; const less = b.held ? b.held.less : 0, plan = got - (Number(b.sesPaid) || 0); return Math.min(plan, Math.max(Math.min(plan + less, calculatePartCosts(o, b).S0) - less, receivedForSurgeryPart(o, b))); }
+/* the money received for the plan (cheques in hand too), without that of the old course of a paper file; below 0 only when more was given back than was received (a cashed cheque that bounced
+   after a refund): that is owed first, not with the prosthesis part. The payment gate has taken what paid the services outside the plan off it (b.xtraPaid): that alone never makes it less than nothing */
+function receivedForPlan(d, b) { const v = b.paid + b.wait - paperCourseMoney(d, b); return Math.max(v, Math.min(0, v + (Number(b.xtraPaid) || 0))); }
+/* what counts for the surgery part once the surgery has begun, for the header, the badges and the list of receipts of the surgery part: a plan with 70% or more agreed in cash counts the money of the part only */
+function receivedForSurgery(o, b, agreed) { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); return agreed ? receivedForSurgeryPart(o, b) : receivedForSurgeryCost(o, b, receivedForPlan(d, b)); }
 /* what is still owed of the surgery part by the money of each part: prosthesis money pays it only with what is above the prosthesis part */
 function surgeryPartOwedByPart(o, b) { return Math.max(0, calculatePartCosts(o, b).S + (Number(b.othOpen) || 0) - receivedForSurgeryPart(o, b)); }
 /* the plan, the surgery cost difference, the payments and the refunds */

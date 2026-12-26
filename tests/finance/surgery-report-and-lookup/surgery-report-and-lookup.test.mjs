@@ -26,8 +26,8 @@ try {
   await redo(3000000, 3000000); let i = inv(); ok(i.n === 1 && i.redo[0] === 3000000 && i.total === i0.total + 3000000, 'reception sets 3,000,000: the invoice of the day carries it', { i0, i });
   await redo(0, -3000000); i = inv(); ok(i.n === 1 && i.redo[0] === 0 && i.total === i0.total, 'back to free: the invoice is as it was', { i0, i });
   // ---------- the second file of a joint payment / credit transfer
-  const c = await confirmed('مریم آزمونفر'); h.sql(`update plans set data=json_set(data,'$.h.file','9911','$.h.mobile','09120009911') where id='${c}'`);
-  const d = JSON.parse(h.sql(`select data from plans where id='${c}'`)[0].data); d.h.asst = 'آزمونفر'; d.h.file = ''; d.h.mobile = ''; d.h.phone = ''; d.note = '9911 09120009911'; const dj = JSON.stringify(d).replace(/'/g, "''");
+  const c = await confirmed('مریم آزمونفر'); h.sql(`update plans set data=json_set(data,'$.h.file','9911','$.h.phone','09120009911') where id='${c}'`);
+  const d = JSON.parse(h.sql(`select data from plans where id='${c}'`)[0].data); d.h.asst = 'آزمونفر'; d.h.file = ''; d.h.phone = ''; d.note = '9911 09120009911'; const dj = JSON.stringify(d).replace(/'/g, "''");
   for (let k = 0; k < 65; k++) h.sql(`insert into plans (id, name, data, status, queue) values ('fill-${k}','پرکننده ${k}','${dj}','confirmed','')`);
   const find = async q => (await h.must('staff', 'rcmJoint', { op: 'find', q, ids: [a] })).items.map(y => y.id);
   for (const [q, t] of [['آزمونفر', 'name'], ['۹۹۱۱', 'file number'], ['0009911', 'mobile']]) { const L = await find(q); ok(L.length === 1 && L[0] === c, 'found by ' + t + ' behind 65 newer files that carry the same text elsewhere', L) }

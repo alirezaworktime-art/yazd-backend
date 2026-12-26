@@ -35,6 +35,9 @@ async function listWinBackPatients(db) {
     const late = (await db.prepare(`SELECT t.plan, t.name, t.phone, MIN(t.due) due, t.kind FROM tasks t JOIN plans p ON p.id=t.plan WHERE t.done=0 AND t.kind IN ('impr','uncover') AND t.due<? AND COALESCE(p.queue,'') NOT IN ('lost','surgery','surgpart') GROUP BY t.plan`).bind(addDays(-30)).all()).results;
     for (const t of late) { if (have.has(t.plan) || sn.has(t.plan + '|pros')) continue; r.items.push({ kind: 'pros', id: t.plan, name: t.name || '', phone: t.phone || '', since: t.due, info: 'heal' }); }
     r.items = r.items.filter(x => !S.has(x.id)); r.items.sort((a, b) => String(b.since).localeCompare(String(a.since))); r.total = r.items.length; } } catch (e) { console.error('m54a winback', e && e.message); }
+  /* the search box finds these patients by file number and national id too */
+  const files = new Map((await readPlanListRows(db)).map(x => [x.id, x]));
+  r.items.forEach(x => { const f = files.get(x.id) || {}; x.nid = f.nid || ''; x.fno = f.fno == null ? '' : String(f.fno); });
   return r;
 }
 async function snoozeWinBackPatient(db, req) {

@@ -28,11 +28,11 @@ async function savePaperFileData(db, req, role) {
     const O = {}; (Array.isArray(a0.lines) ? a0.lines : []).forEach(l => { if (l && l.id) O[l.id] = l; });
     lines.forEach(l => { try { if (!isDoctorReportLine(l, a.only)) return; /* not listed by the report: no record */ const sh = buildShareRecord(l, X, O[l.id], now); if (sh) l.sh = sh; } catch (e) { console.error('fa1e sh', e && e.message); } }); }
   if (o && oldNet !== net && Number(req.ackTotal) !== net) return { ok: false, ack: 'total', error: 'A6TOT|' + oldNet + '|' + net };
-  { /* cl15 #15 (owner, 2026-12-12): a national id already on another file is refused, no override; the same name or mobile is allowed. The file's own earlier / later treatment period is the same patient. */
+  { /* cl15 #15 (owner, 2026-12-12): a national id already on another file is refused, no override; the same name or mobile is allowed. The file's own earlier / later treatment periods (linked files) are the same patient. */
     const ni = String(h.nid || '').replace(/[^\d]/g, ''), me = o ? o.id : '';
     if (ni.length >= 8) {
-      const { results } = await db.prepare(`SELECT id, name, nid, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END f, CASE WHEN json_valid(data) THEN json_extract(data,'$.h.prev') END pv FROM plans`).all();
-      const hit = (results || []).find(r => r.id !== me && !(h.prev && r.id === String(h.prev)) && !(me && String(r.pv || '') === me) && String(r.nid || '').replace(/[^\d]/g, '') === ni);
+      const { results } = await db.prepare(`SELECT id, name, nid, CASE WHEN json_valid(data) THEN COALESCE(json_extract(data,'$.h.file'), json_extract(data,'$.h.pfile')) END f FROM plans`).all();
+      let hit = null; for (const r of results || []) if (r.id !== me && String(r.nid || '').replace(/[^\d]/g, '') === ni && !(await areLinkedFiles(db, me, r.id))) { hit = r; break; }
       if (hit) return { ok: false, error: 'این کد ملی تکراری است: قبلاً برای «' + (hit.name || 'بیمار بدون نام') + '»' + (hit.f ? ' (پرونده ' + hit.f + ')' : '') + ' ثبت شده است. همان پرونده را باز کنید.' };
     }
   }
