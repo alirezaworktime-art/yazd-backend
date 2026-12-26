@@ -14,6 +14,7 @@
    A row re-entered after a delete ('…-f-r1', addPayment fx3) is the chain too. No live chain row but another live «بیعانه» row of this
    patient (reception's): a deposit typed in the plan is refused, it would be the same money a second time.
    req.fill = the deposit question («گرفته شده» or «گرفته نشده یا قبلاً ثبت شده») is answered: answerDepositQuestion (finance/deposit-state.js). */
+const getDepositCorrectionNote = (from, to) => 'اصلاح بیعانه: ' + from + ' → ' + to; /* on the rows voided by a decrease */
 async function correctDeposit(db, req, role) {
   if (req.fill) return answerDepositQuestion(db, req, role);
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -24,7 +25,10 @@ async function correctDeposit(db, req, role) {
   else if (!rows.length && !S.voided.length) prev = describeDepositState(o, []).typed; /* nothing ever on the chain and no prev from the page: the deposit stored in the plan */
   /* the typed deposit is the chain together with the separate part; prev = 0 or prev = the chain alone: the separate deposits are other money */
   const base = prev == null && rows.length ? describeDepositState(o, []).typed : prev, whole = separate > 0 && chain !== base && ((rows.length && recorded === base) || recorded === amt), old = whole ? recorded : chain, d = amt - old, other = whole || rows.length ? 0 : separate;
-  if (!d) return { ok: true, same: 1, from: old, to: amt };
+  /* the consultation part alone is already the new amount beside a separate deposit: nothing to do when it is the first time's own result (pressed again before the plan was saved) or
+     the separate deposit is other money; else more is recorded than the new amount, and it is told below */
+  const last0 = rows[rows.length - 1], repeated = amt > prev ? !!last0 && Number(last0.amount) === amt - prev : S.voided.some(r => String(r.note || '') === getDepositCorrectionNote(prev, amt));
+  if (!d && (!separate || recorded === amt || !prev || repeated)) return { ok: true, same: 1, from: old, to: amt };
   if (prev != null) { /* the deposit was recorded another way: changing rows here would lose or double count money */
     if (old !== prev) return { ok: false, deposit: describeDepositState(o, all, amt), error: 'بیعانه‌ی ثبت‌شده‌ی مشاوره (' + formatPersianToman(chain) + ') با بیعانه‌ی قبلی طرح (' + formatPersianToman(prev) + ') یکی نیست. مبلغ بیعانه را به ' + formatPersianToman(prev) + ' برگردانید و دریافتی را در «پرداخت‌ها» اصلاح کنید.' + (separate ? ' ' + formatPersianToman(separate) + ' بیعانه جدا از مشاوره ثبت شده است.' : '') };
   }
@@ -40,7 +44,7 @@ async function correctDeposit(db, req, role) {
   const undo = async () => { for (const v of voided) await db.prepare('UPDATE pays SET st=?, note=?, upd=? WHERE id=?').bind(v.st, v.note, nowIso(), v.id).run(); if (voided.length) { FIN_SYNC_AT = 0; VOUCHER_SYNC_FINGERPRINT = ''; await bumpQueueVersion(db).run(); } };
   for (const r of rows.slice().reverse()) {
     if (need <= 0) break;
-    const x = await setLinkedPaymentStatus(db, { pid: r.id, st: 'del', note: 'اصلاح بیعانه: ' + old + ' → ' + amt }, role);
+    const x = await setLinkedPaymentStatus(db, { pid: r.id, st: 'del', note: getDepositCorrectionNote(old, amt) }, role);
     if (!x || !x.ok) { await undo(); return { ok: false, error: x && x.rfAck ? 'این بیعانه پشتوانه‌ی استرداد ثبت‌شده‌ی بیمار است؛ اول استرداد را بررسی کنید.' : (x && x.error) || 'اصلاح بیعانه ممکن نشد.' }; }
     voided.push(r); need -= Number(r.amount) || 0;
   }
