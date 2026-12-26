@@ -121,7 +121,7 @@ async function runFullDeleteOp(db, req, role) {
       if (S[t][0].id === undefined && S[t][0].plan !== undefined) { del(t, 'plan', [id]); continue } /* a table without its own id (unc_rec) */
       del(t, 'id', S[t].map(r => r.id)); }
     for (const k of (S._kv || [])) ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(k.k));
-    for (const m of (S._stock || [])) ops.push(...buildStockMoveOps(db, m.item, m.n, 'ret', by, 'حذف کامل پرونده — برگشت به انبار', id, o.name || '', {}));
+    for (const m of (S._stock || [])) ops.push(...buildGiveBackOps(db, m.item, pickUnitsToReturn(await listHeldUnits(db, m.item, id), m.n), 'ret', by, 'حذف کامل پرونده — برگشت به انبار', id, o.name || '', {}));
     if ((S._stock || []).length) ops.push(bumpInventoryVersion(db));
     ops.push(bumpQueueVersion(db)); await db.batch(ops); await purgeExpiredDeletedFiles(db);
     return { ok: true, trash: tid, name: o.name || '', info: I }; }

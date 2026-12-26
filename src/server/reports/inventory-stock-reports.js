@@ -14,9 +14,11 @@ INVENTORY_REPORTS.asof = async (db, C, q) => {
 INVENTORY_REPORTS.kardex = async (db, C, q) => {
   if (!q.F.item || !C.I[q.F.item]) return { ok: false, error: 'برای کاردکس یک قلم را انتخاب کنید.' };
   const O = (await loadOpeningStock(db, C, q.from))[q.F.item] || { q: 0, v: 0 }, F2 = buildInventoryFilter({ item: q.F.item }), M = await loadStockMoves(db, C, q.from, q.to, F2);
+  /* the unit cost beside a recorded value is that value per own unit: what comes back holds the value it left with, not the average of the day */
+  const unitCost = m => { const own = (Number(m.delta) || 0) + (Number(m.cu) || 0); return m.val !== null && m.val !== undefined && own ? Math.round(Number(m.val) / own) : null; };
   let b = O.q, bv = O.v; const fc = Math.round(getUnpricedUnitCost(C, q.F.item));
   const rows = M.map(m => { const d = Number(m.delta) || 0, v = getStockBalanceMoveValue(C, m); b += d; bv += v;
-    return { day: m.day, at: m.at, type: m.type, inq: d > 0 ? d : 0, outq: d < 0 ? -d : 0, bal: b, cost: m.cost !== null && m.cost !== undefined ? Math.round(m.cost) : (m.price !== null && m.price !== undefined ? m.price : fc), val: Math.round(v), runv: Math.round(bv), est: isMoveValueEstimated(m),
+    return { day: m.day, at: m.at, type: m.type, inq: d > 0 ? d : 0, outq: d < 0 ? -d : 0, bal: b, cost: unitCost(m) !== null ? unitCost(m) : m.cost !== null && m.cost !== undefined ? Math.round(m.cost) : (m.price !== null && m.price !== undefined ? m.price : fc), val: Math.round(v), runv: Math.round(bv), est: isMoveValueEstimated(m),
       sup: m.sup ? (C.S[m.sup] || '') : '', inv: m.inv || '', ref: m.ref || '', refName: m.refName || '', by: m.by || '', note: m.note || '', po: m.po || '' }; });
   return { rows, open: { q: O.q, v: Math.round(O.v) }, close: { q: b, v: Math.round(bv) }, trunc: M.trunc };
 };
@@ -29,12 +31,13 @@ INVENTORY_REPORTS.flow = async (db, C, q) => {
     /* fa1 F: surgery use is netted — a give-back (the positive 'use' row of a session edit / correction, a patient's positive 'ret') lowers it, so the closing count holds */
     if (m.type === 'use' || (m.type === 'ret' && d > 0)) { x.useq += -d; x.usev += -v; } else
     if (isLoanMove(m)) { x.outq += -d; x.outv += -v; } else // a returned loan lowers the issues; it is not a purchase
-    if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
+    if (k) { const g = m.type === 'in' ? 1 : -1; x[k + 'q'] += g * d; x[k + 'v'] += g * v; /* with its sign: an issue row that holds a value the wrong way round still closes at the stock value */ } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
   const rows = Object.values(A).map(x => { x.cq = x.oq + x.inq - x.useq - x.outq - x.retq - x.wasteq + x.apq - x.amq; x.cv = x.ov + x.inv - x.usev - x.outv - x.retv - x.wastev + x.apv - x.amv;
     Object.keys(x).forEach(k => { if (k !== 'item') x[k] = Math.round(x[k]); }); return x; }).filter(x => x.oq || x.cq || x.inq || x.useq || x.outq || x.retq || x.wasteq || x.apq || x.amq || x.ov || x.cv);
   return { rows, trunc: M.trunc };
 };
-async function loadLastReceipts(db) { const L = {}; (await db.prepare(`SELECT item, day, sup, price FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' ORDER BY day, at`).all()).results.forEach(m => { L[m.item] = { day: m.day, sup: m.sup || '', price: m.price }; }); return L; }
+/* the last purchase of each item (supplier, price); a consigned receipt is not a purchase */
+async function loadLastReceipts(db) { const L = {}; (await db.prepare(`SELECT item, day, sup, price FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' AND COALESCE(consign,0)<>1 ORDER BY day, at`).all()).results.forEach(m => { L[m.item] = { day: m.day, sup: m.sup || '', price: m.price }; }); return L; }
 INVENTORY_REPORTS.stale = async (db, C, q) => {
   const N = parseClampedInteger(q.p.n, 90, 7, 1000), mode = q.p.mode === 'any' ? 'any' : 'use', td = tehranDay(), LA = {}, LU = {}, O = await loadOpeningStock(db, C, '9999-12-31');
   (await db.prepare(`SELECT item, MAX(day) a, MAX(CASE WHEN type IN ('use','out') AND COALESCE(ref,'') NOT LIKE 'loan:%' THEN day END) u FROM inv_moves GROUP BY item`).all()).results.forEach(x => { LA[x.item] = x.a || ''; LU[x.item] = x.u || ''; });
@@ -87,12 +90,13 @@ INVENTORY_REPORTS.daily = async (db, C, q) => {
 };
 INVENTORY_REPORTS.age = async (db, C, q) => {
   const td = tehranDay(), R = {};
-  (await db.prepare(`SELECT item, day, delta, price, cost FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' ORDER BY day DESC, at DESC`).all()).results.forEach(m => { (R[m.item] = R[m.item] || []).push(m); });
+  (await db.prepare(`SELECT item, day, delta, price, cost, consign FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' ORDER BY day DESC, at DESC`).all()).results.forEach(m => { (R[m.item] = R[m.item] || []).push(m); });
   const B = [['b1', 30], ['b2', 90], ['b3', 180], ['b4', 1e9]];
-  const rows = Object.values(C.I).filter(i => Number(i.qty) > 0 && q.F.itemOk(i)).map(i => { let left = Number(i.qty); const x = { item: i.id, qty: left, b1: 0, b2: 0, b3: 0, b4: 0, nd: 0, v1: 0, v2: 0, v3: 0, v4: 0, vnd: 0, oldest: '' }, avg = i.avg !== null && i.avg !== undefined ? i.avg : getDefaultItemCost(C.FC, i);
-    for (const m of R[i.id] || []) { if (left <= 0) break; const n = Math.min(left, Number(m.delta)), age = countDaysBetweenDates(m.day, td), b = B.find(z => age <= z[1])[0], up = m.price !== null && m.price !== undefined ? Number(m.price) : (m.cost !== null && m.cost !== undefined ? m.cost : avg);
-      x[b] += n; x['v' + b.slice(1)] += n * up; left -= n; x.oldest = m.day; }
-    if (left > 0) { x.nd = left; x.vnd = left * avg; }
+  /* our own units are aged over our receipts and valued; the supplier's (consigned) units still in the store are aged over the consigned receipts and have no value, as in the stock report */
+  const rows = Object.values(C.I).filter(i => Number(i.qty) > 0 && q.F.itemOk(i)).map(i => { const qty = Number(i.qty), their = Math.min(qty, Math.max(0, Number(i.cq) || 0)), pool = [qty - their, their]; const x = { item: i.id, qty, b1: 0, b2: 0, b3: 0, b4: 0, nd: 0, v1: 0, v2: 0, v3: 0, v4: 0, vnd: 0, oldest: '' }, avg = i.avg !== null && i.avg !== undefined ? i.avg : getDefaultItemCost(C.FC, i);
+    for (const m of R[i.id] || []) { const c = Number(m.consign) === 1 ? 1 : 0; if (pool[0] <= 0 && pool[1] <= 0) break; if (pool[c] <= 0) continue; const n = Math.min(pool[c], Number(m.delta)), age = countDaysBetweenDates(m.day, td), b = B.find(z => age <= z[1])[0], up = m.price !== null && m.price !== undefined ? Number(m.price) : (m.cost !== null && m.cost !== undefined ? m.cost : avg);
+      x[b] += n; if (!c) x['v' + b.slice(1)] += n * up; pool[c] -= n; if (!x.oldest || m.day < x.oldest) x.oldest = m.day; }
+    if (pool[0] > 0) { x.nd = pool[0]; x.vnd = pool[0] * avg; } if (pool[1] > 0) x.nd += pool[1];
     ['v1', 'v2', 'v3', 'v4', 'vnd'].forEach(k => { x[k] = Math.round(x[k]); }); x.val = x.v1 + x.v2 + x.v3 + x.v4 + x.vnd; return x; });
   return { rows };
 };

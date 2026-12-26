@@ -1,7 +1,9 @@
 /* inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders */
+// a consigned receipt is the supplier's stock in our store, not a purchase: it is bought when a used unit is settled, so the purchase reports leave it out
+const isConsignedReceipt = m => m.type === 'in' && Number(m.consign) === 1;
 INVENTORY_REPORTS.buy = async (db, C, q) => {
   const M = await loadStockMoves(db, C, q.from, q.to, q.F, ['in']), BS = {}, BI = {};
-  const rows = M.filter(m => Number(m.delta) > 0 && !isLoanMove(m)).map(m => { const v = Math.round(getStockMoveValue(C, m)), n = Number(m.delta), sup = m.sup || '';
+  const rows = M.filter(m => Number(m.delta) > 0 && !isLoanMove(m) && !isConsignedReceipt(m)).map(m => { const v = Math.round(getStockMoveValue(C, m)), n = Number(m.delta), sup = m.sup || '';
     const s = BS[sup] || (BS[sup] = { sup, name: C.S[sup] || '', lines: 0, n: 0, val: 0, inv: new Set() }); s.lines++; s.n += n; s.val += v; s.inv.add(m.inv || ('-' + m.day));
     const i = BI[m.item] || (BI[m.item] = { item: m.item, n: 0, val: 0, pn: 0, pv: 0, min: null, max: null, last: null, lastDay: '' });
     i.n += n; i.val += v; if (m.price !== null && m.price !== undefined) { const p = Number(m.price); i.pn += n; i.pv += p * n; i.min = i.min === null ? p : Math.min(i.min, p); i.max = i.max === null ? p : Math.max(i.max, p); if (m.day >= i.lastDay) { i.last = p; i.lastDay = m.day; } }
@@ -10,7 +12,9 @@ INVENTORY_REPORTS.buy = async (db, C, q) => {
 };
 INVENTORY_REPORTS.bysup = async (db, C, q) => {
   const M = await loadStockMoves(db, C, q.from, q.to, q.F, ['in', 'ret']), A = {};
-  M.filter(m => !isLoanMove(m) && (m.type === 'in' || !m.ref)).forEach(m => { const s = m.sup || '', x = A[s] || (A[s] = { sup: s, name: C.S[s] || '', inv: new Set(), items: new Set(), lines: 0, n: 0, val: 0, retn: 0, retv: 0 }), v = Math.abs(Math.round(getStockMoveValue(C, m))), n = Math.abs(Number(m.delta) || 0);
+  /* returns: our own units only (a consigned unit that goes back to its supplier was never bought) */
+  M.filter(m => !isLoanMove(m) && !isConsignedReceipt(m) && (m.type === 'in' || !m.ref)).forEach(m => { const s = m.sup || '', v = Math.abs(Math.round(getStockMoveValue(C, m))), n = Math.abs(m.type === 'in' ? Number(m.delta) || 0 : countOwnUnitsMoved(m)); if (!n && !v) return;
+    const x = A[s] || (A[s] = { sup: s, name: C.S[s] || '', inv: new Set(), items: new Set(), lines: 0, n: 0, val: 0, retn: 0, retv: 0 });
     if (m.type === 'in') { x.lines++; x.n += n; x.val += v; x.inv.add(m.inv || ('-' + m.day)); x.items.add(m.item); } else { x.retn += n; x.retv += v; } });
   return { rows: Object.values(A).map(x => ({ sup: x.sup, name: x.name, invs: x.inv.size, items: x.items.size, lines: x.lines, n: x.n, val: x.val, retn: x.retn, retv: x.retv, net: x.val - x.retv })) };
 };
@@ -48,7 +52,7 @@ INVENTORY_REPORTS.fore = async (db, C, q) => {
   return { rows, appts: list.map(a => Object.assign({}, a, { req: undefined })), n: N, to };
 };
 INVENTORY_REPORTS.price = async (db, C, q) => {
-  const M = (await loadStockMoves(db, C, q.from, q.to, q.F, ['in'])).filter(m => m.price !== null && m.price !== undefined && Number(m.delta) > 0), A = {}, S = {};
+  const M = (await loadStockMoves(db, C, q.from, q.to, q.F, ['in'])).filter(m => m.price !== null && m.price !== undefined && Number(m.delta) > 0 && !isConsignedReceipt(m)), A = {}, S = {};
   M.forEach(m => { const p = Number(m.price), n = Number(m.delta), x = A[m.item] || (A[m.item] = { item: m.item, first: p, fday: m.day, last: p, lday: m.day, min: p, max: p, qn: 0, qv: 0, lines: 0 });
     x.last = p; x.lday = m.day; x.min = Math.min(x.min, p); x.max = Math.max(x.max, p); x.qn += n; x.qv += n * p; x.lines++;
     const k = m.item + '|' + (m.sup || ''), s = S[k] || (S[k] = { item: m.item, sup: m.sup || '', supName: C.S[m.sup] || '', min: p, max: p, last: p, qn: 0, qv: 0, lines: 0 }); s.min = Math.min(s.min, p); s.max = Math.max(s.max, p); s.last = p; s.qn += n; s.qv += n * p; s.lines++; });

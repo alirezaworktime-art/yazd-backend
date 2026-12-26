@@ -109,9 +109,9 @@ try {
     { const s2 = less(body(Q.G, N2.G, true), first); r = await h.call('manager', 'surgFix', { id: Q.G, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 2, 'G: manager removes the first-written tooth', r); }
     // H: the same fixture on both teeth — the manager removes the first-written tooth (the give-back row names no tooth)
     { const s2 = less(twin(body(Q.H, N2.H, true)), first); r = await h.call('manager', 'surgFix', { id: Q.H, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 2, 'H: same fixture on two teeth, manager removes the first-written tooth', r); }
-    // K: both teeth get the same new fixture — one «مصرف اضافه» row of two units
+    // K: both teeth get the same new fixture — one «مصرف اضافه» row per tooth
     { const s2 = body(Q.K, N2.K, true); for (const t of T) s2.session.imp[t] = Object.assign({}, s2.session.imp[t], { d: '5', l: '8' }); r = await h.call('manager', 'surgFix', { id: Q.K, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 4, 'K: both teeth changed to one new fixture', r);
-      ok(h.sql(`select count(*) n from inv_moves where ref='${Q.K}' and type='use' and delta=-2`)[0].n === 1, 'K: the correction wrote one row of two units'); }
+      ok(T.every(t => h.sql(`select count(*) n from inv_moves where ref='${Q.K}' and type='use' and delta=-1 and note like '%مصرف اضافه — دندان ${t}'`)[0].n === 1), 'K: the correction wrote one row per tooth'); }
     // L: the file is deleted and restored
     r = await h.call('manager', 'm1Rep', { op: 'ptDel', id: Q.L, by: 'مدیر' }); ok(r.ok && r.trash, 'L: file deleted', r);
     r = await h.call('manager', 'm1Rep', { op: 'ptRest', tid: r.trash, by: 'مدیر' }); ok(r.ok, 'L: file restored', r);

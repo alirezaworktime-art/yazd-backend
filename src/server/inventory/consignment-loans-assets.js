@@ -29,7 +29,12 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const it = await item(req.item); if (!it) return { ok: false, error: 'قلم پیدا نشد.' };
       const n = parseIntegerOrZero(req.n); if (n <= 0 || n > 100000) return { ok: false, error: 'تعداد را درست وارد کنید.' };
       const sup = req.sup ? await getSupplier(db, req.sup) : null; if (!sup) return { ok: false, error: 'تأمین‌کننده‌ی امانی را انتخاب کنید.' };
-      const price = parseIntegerOrZero(req.price), day = getDayOrToday(req.day), id = uuid();
+      const price = parseIntegerOrZero(req.price), day = getDayOrToday(req.day), id = uuid(); if (price < 0) return { ok: false, error: 'قیمت را درست وارد کنید.' };
+      /* an item has one consignment supplier and one consigned price: while it still holds consigned units or an unsettled debt, units of another supplier or at another price would
+         re-price and re-assign what is already owed (the brand merge refuses the same) */
+      const st = await getConsignmentState(db, it.id); if ((Number(it.cq) || 0) > 0 || st.owed > 0) { const old = it.csup ? await getSupplier(db, it.csup) : null;
+        if (old && old.id !== sup.id) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده از «' + old.name + '» دارد. اول آن را تمام و تسویه کنید؛ امانی تأمین‌کننده‌ی دیگر بدهی قبلی را به نام او می‌برد.' };
+        if (price && st.price && price !== st.price) return { ok: false, error: 'این قلم هنوز کالای امانی یا بدهی تسویه‌نشده با قیمت ' + formatToman(st.price) + ' دارد. اول آن را تمام و تسویه کنید؛ قیمت دیگر بدهی قبلی را عوض می‌کند.' }; }
       await db.batch([db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,consign) SELECT ?, id, ?, COALESCE(qty,0)+?, 'in', ?, ?, ?, '', '', ?, ?, ?, 0, 0, ?, 1 FROM inv_items WHERE id=?`).bind(id, n, n, now, by, 'امانی · ' + (trimToLength(req.note, 200) || ''), sup.id, trimToLength(req.inv, 40) || null, price || null, day, it.id),
         db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)+?, csup=?, upd=?, act=1 WHERE id=?').bind(n, n, sup.id, now, it.id), bumpInventoryVersion(db)]);
       return { ok: true, id };
@@ -37,8 +42,13 @@ async function runConsignmentAndAssetOp(db, req, role) {
     case 'cset': { // settle used consigned units with the supplier (the purchase invoice itself is recorded by accounting)
       const it = await item(req.item); if (!it) return { ok: false, error: 'قلم پیدا نشد.' };
       const n = parseIntegerOrZero(req.n); if (n <= 0) return { ok: false, error: 'تعداد را درست وارد کنید.' };
-      const sup = req.sup ? await getSupplier(db, req.sup) : (it.csup ? await getSupplier(db, it.csup) : null); if (!sup) return { ok: false, error: 'تأمین‌کننده را انتخاب کنید.' };
-      await db.prepare('INSERT INTO inv_cset (id,item,sup,n,price,day,note,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), it.id, sup.id, n, parseIntegerOrZero(req.price) || null, getDayOrToday(req.day), trimToLength(req.note, 200), by, now).run();
+      /* only what is owed can be settled, and only with the supplier whose consigned units the item holds: more than that would show a negative debt and hide the debt of other items */
+      if (!it.csup) return { ok: false, error: 'این قلم کالای امانی نداشته است.' };
+      const sup = await getSupplier(db, it.csup); if (!sup) return { ok: false, error: 'تأمین‌کننده را انتخاب کنید.' };
+      if (req.sup && String(req.sup) !== sup.id) return { ok: false, error: 'امانی این قلم از «' + sup.name + '» است؛ تسویه فقط با همان تأمین‌کننده ثبت می‌شود.' };
+      const price = parseIntegerOrZero(req.price); if (price < 0) return { ok: false, error: 'قیمت را درست وارد کنید.' };
+      const owed = Math.max(0, (await getConsignmentState(db, it.id)).owed); if (n > owed) return { ok: false, error: owed ? 'بیش از مانده‌ی تسویه‌نشده است (مانده: ' + owed + ').' : 'این قلم مانده‌ی تسویه‌نشده ندارد.' };
+      await db.prepare('INSERT INTO inv_cset (id,item,sup,n,price,day,note,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), it.id, sup.id, n, price || null, getDayOrToday(req.day), trimToLength(req.note, 200), by, now).run();
       return { ok: true };
     }
     case 'consign': {
@@ -67,7 +77,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const l = await db.prepare('SELECT * FROM inv_loan WHERE id=?').bind(String(req.id || '')).first(); if (!l) return { ok: false, error: 'امانت پیدا نشد.' };
       const n = parseIntegerOrZero(req.n) || (l.n - l.ret); if (n <= 0 || n > l.n - l.ret) return { ok: false, error: 'تعداد برگشتی درست نیست.' };
       const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open';
-      await db.batch([...buildStockMoveOps(db, l.item, n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: getDayOrToday(req.day) }),
+      await db.batch([...buildGiveBackOps(db, l.item, pickUnitsToReturn(await listHeldUnits(db, l.item, 'loan:' + l.id), n), 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: getDayOrToday(req.day) }),
         db.prepare('UPDATE inv_loan SET ret=?, st=? WHERE id=?').bind(ret, st, l.id), bumpInventoryVersion(db)]);
       return { ok: true, st };
     }
@@ -85,7 +95,10 @@ async function runConsignmentAndAssetOp(db, req, role) {
         do { c++; no = (cls === 'g' ? 'ع-' : 'ت-') + String(c).padStart(4, '0'); } while (await db.prepare('SELECT id FROM inv_asset WHERE no=?').bind(no).first()); /* a number typed by hand is skipped */ await kvSet(db, k, String(c)).run(); }
       const dup = await db.prepare('SELECT id FROM inv_asset WHERE no=? AND id<>?').bind(no, a ? a.id : '').first(); if (dup) return { ok: false, error: 'این شماره اموال قبلاً ثبت شده.' };
       const st = ASSET_STATUS_LABELS[x.st] ? x.st : (a ? a.st : 'ok'), vals = [no, cls, name, trimToLength(x.model, 120), trimToLength(x.serial, 80), trimToLength(x.loc, 120), isDay(x.buyDay) ? x.buyDay : (a ? a.buyDay : ''), parseIntegerOrZero(x.price), trimToLength(x.sup, 120), st, trimToLength(x.note, 1000), now];
-      if (a) { await db.prepare('UPDATE inv_asset SET no=?, cls=?, name=?, model=?, serial=?, loc=?, buyDay=?, price=?, sup=?, st=?, note=?, upd=?, act=? WHERE id=?').bind(...vals, x.act === false ? 0 : 1, a.id).run(); if (st !== a.st) await db.prepare('INSERT INTO inv_asset_log (id,asset,kind,day,note,cost,who,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), a.id, 'status', tehranDay(), 'وضعیت: ' + ASSET_STATUS_LABELS[st], 0, '', by, now).run(); return { ok: true, id: a.id, no }; }
+      if (a) { await db.prepare('UPDATE inv_asset SET no=?, cls=?, name=?, model=?, serial=?, loc=?, buyDay=?, price=?, sup=?, st=?, note=?, upd=?, act=? WHERE id=?').bind(...vals, x.act === false ? 0 : 1, a.id).run();
+        /* a changed purchase price stays in the asset's history (old and new figure, who and when) */
+        if ((Number(a.price) || 0) !== vals[7]) await db.prepare('INSERT INTO inv_asset_log (id,asset,kind,day,note,cost,who,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), a.id, 'note', tehranDay(), 'قیمت خرید از ' + formatToman(Number(a.price) || 0) + ' به ' + formatToman(vals[7]) + ' تغییر کرد', 0, '', by, now).run();
+        if (st !== a.st) await db.prepare('INSERT INTO inv_asset_log (id,asset,kind,day,note,cost,who,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), a.id, 'status', tehranDay(), 'وضعیت: ' + ASSET_STATUS_LABELS[st], 0, '', by, now).run(); return { ok: true, id: a.id, no }; }
       const id = uuid(); await db.prepare('INSERT INTO inv_asset (id,no,cls,name,model,serial,loc,buyDay,price,sup,st,note,upd,at,by,act) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)').bind(id, ...vals, now, by).run();
       return { ok: true, id, no };
     }
@@ -141,7 +154,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const id = uuid(); await db.batch([db.prepare('INSERT INTO inv_items (id,k,kind,b,sys,d,l,name,unit,min,qty,upd,act) VALUES (?,?,?,?,?,?,?,?,?,?,0,?,1)').bind(id, k, 'gen', '', '', '', '', name, trimToLength(req.unit, 20) || 'عدد', Math.max(0, Math.min(9999, parseIntegerOrZero(req.min))), now), bumpInventoryVersion(db)]);
       return { ok: true, id };
     }
-    case 'gen': { const { results } = await db.prepare(`SELECT * FROM inv_items WHERE kind='gen' AND (act=1 OR qty<>0) ORDER BY name`).all(); return { ok: true, rows: results.map(x => ({ id: x.id, name: x.name, unit: x.unit, min: x.min, qty: x.qty, avg: x.avg, cq: x.cq })) }; }
+    case 'gen': { const { results } = await db.prepare(`SELECT * FROM inv_items WHERE kind='gen' AND (act=1 OR qty<>0) ORDER BY name`).all(); return { ok: true, rows: results.map(x => Object.assign({ id: x.id, name: x.name, unit: x.unit, min: x.min, qty: x.qty, avg: x.avg, cq: x.cq }, ROLES_SEEING_STOCK_PRICES[role] ? { val: Number(x.val) || 0 } : {})) }; }
     /* ---- brand × size chart: stock, used in the period, need ---- */
     case 'chart': {
       const days = Math.max(7, Math.min(365, parseIntegerOrZero(req.days) || 90)), cover = Math.max(7, Math.min(365, parseIntegerOrZero(req.cover) || 60)), since = addDays(-days);

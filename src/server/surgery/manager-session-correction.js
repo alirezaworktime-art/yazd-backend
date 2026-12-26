@@ -6,6 +6,13 @@
 const listSessionStockItems = ses => { const B = []; for (const k of Object.keys((ses && ses.imp) || {}).slice(0, 40)) { const m = ses.imp[k] || {};
   if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? getReplacementFixtureItem(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); }
   if ((m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; }; /* fa1 F: each entry names its tooth (third element), for the reports that net give-backs (matchReturnsToUses) */
+const teethOnlyIn = (A, B) => { const R = B.slice(); return A.filter(t => { const i = R.indexOf(t); if (i < 0) return true; R.splice(i, 1); return false; }); }; /* one entry per unit */
+/* the number of the session a unit of the store left with (listHeldUnits): the one its correction names, otherwise the last one saved before it that holds the item (k) on its tooth; a unit of a paper file: none */
+function getSessionOfUnit(S, u, k) {
+  const f = /اصلاح جلسه‌ی (\d+) جراحی/.exec(u.note); if (f) return Number(f[1]); if (/^پرونده‌ی کاغذی/.test(u.note)) return 0;
+  let last = 0, same = 0; S.forEach((s, i) => { if (!s || s.arc || String(s.savedAt || '') > u.at) return; last = i + 1; if (listSessionStockItems(s).some(([sp, , t]) => trimToLength(t, 4) === u.tooth && buildStockItemSpec(sp).k === k)) same = i + 1; });
+  return same || last;
+}
 /* the sheet of a recorded session replaces it and the surgery amount: refused when the surgery record is not the one the sheet was opened from
    (seen: { a: the recorded amount, where the login sees it; s: the mark of every session: its save, its last correction and reception's last change of a
    re-implant amount (changeReimplantTariff) }; an older page sends none) */
@@ -63,8 +70,11 @@ async function correctPastSession(db, req, role) {
   keepCountTime(old, neu, now);
   neu.edited = Object.assign({ at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1 }, MG ? { mgr: 1 } : { role });
   /* store: the difference between what was recorded and what is recorded now */
-  const net = {}; for (const [bag, sign] of [[listSessionStockItems(old), 1], [listSessionStockItems(neu), -1]]) for (const [spec, q] of bag) { const it = await findOrCreateStockItem(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }
-  let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...buildStockMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
+  const net = {}, held = {}; for (const [bag, sign] of [[listSessionStockItems(old), 1], [listSessionStockItems(neu), -1]]) for (const [spec, q, t] of bag) { const it = await findOrCreateStockItem(db, spec), h = held[it.id] || (held[it.id] = { k: buildStockItemSpec(spec).k, 1: [], '-1': [] }); net[it.id] = (net[it.id] || 0) + sign * q; for (let i = 0; i < q; i++) h[sign].push(trimToLength(t, 4)); }
+  let moved = 0; for (const item of Object.keys(net)) { const d = net[item], h = held[item], nt = 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'); if (!d) continue;
+    /* one row per unit taken, with its tooth, so that very unit comes back when the tooth is corrected again; a tooth that took over the unit of one that left (the first ones) takes nothing */
+    ops.push(...(d < 0 ? teethOnlyIn(h[-1], h[1]).slice(d).flatMap(t => buildStockMoveOps(db, item, -1, 'use', by, nt + ' — دندان ' + t, o.id, o.name))
+    : buildGiveBackOps(db, item, pickUnitsToReturn(pickSessionUnits(await listHeldUnits(db, item, o.id), d, u => getSessionOfUnit(S, u, h.k) === n, h[1], teethOnlyIn(h[1], h[-1])), d), 'use', by, nt, o.id, o.name))); moved += Math.abs(d); }
   if (moved) ops.push(bumpInventoryVersion(db));
   S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
   let settle = o.settle || '', fgCut = 0;

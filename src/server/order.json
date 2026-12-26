@@ -37,6 +37,7 @@
     "surgery/implants-failed-in-session.js",
     "inventory/inventory-base.js",
     "inventory/stock-moves-and-cost.js",
+    "inventory/held-units-give-back.js",
     "inventory/material-use-and-cost.js",
     "inventory/stock-count.js",
     "inventory/purchases-and-suppliers.js",
