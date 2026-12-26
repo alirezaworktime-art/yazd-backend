@@ -13,7 +13,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 281.4 KB |
-| `plans/` | 23 | 184.1 KB |
+| `plans/` | 23 | 185.4 KB |
 | `prosthesis/` | 14 | 135.0 KB |
 | `reports/` | 15 | 143.9 KB |
 | `surgery/` | 18 | 207.9 KB |
@@ -232,7 +232,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 29 | `patient-link.js` | 3.1 KB | the private link of a patient: its token, renewing it and what the patient sees there |
 | 57 | `undecided-accepts-later.js` | 1.8 KB | an undecided patient who accepts later: back to the consultant when the plan was never confirmed |
 | 91 | `plan-save-checks.js` | 3.6 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
-| 92 | `treatment-type-change.js` | 24.1 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
+| 92 | `treatment-type-change.js` | 25.4 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
 | 93 | `reception-entries.js` | 12.9 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 94 | `save-plan.js` | 6.9 KB | saving a treatment plan and sending it to the consultant |
 | 95 | `confirm-plan.js` | 12.7 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
