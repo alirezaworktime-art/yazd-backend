@@ -1,5 +1,15 @@
 /* the file number of a patient: who has it, the next free one, giving and saving it */
 const toTrimmedEnglishDigits = v => String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim();
+/* the number every list shows for a file: the site number, else the number of its paper file; an invoice shows the number written on it, else the number of
+   its file now (reception gives the number at discharge, after the automatic invoice was made). Only read: the stored invoices stay as they are */
+const getShownFileNumber = h => String((h && (h.file || h.pfile)) || '');
+const shownFileNumberSql = data => `CASE WHEN json_valid(${data}) THEN COALESCE(NULLIF(json_extract(${data},'$.h.file'),''), NULLIF(json_extract(${data},'$.h.pfile'),'')) END`;
+const getInvoiceFileNumber = (v, numbers) => String(v.pfile || numbers.get(v.plan) || '');
+/* the shown numbers of many files in one query: Map of file id → number */
+async function loadShownFileNumbers(db, ids) {
+  const L = [...new Set(ids)].filter(x => x && !String(x).startsWith('x:')); if (!L.length) return new Map();
+  return new Map((await db.prepare(`SELECT id, ${shownFileNumberSql('data')} fno FROM plans WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(L)).all()).results.map(r => [r.id, r.fno === null || r.fno === undefined ? '' : String(r.fno)]));
+}
 const FILE_NUMBER_PATTERN = /^[0-9A-Za-z\u0600-\u06FF\/\-_. ]{1,20}$/;
 const findFileNumberOwner = async (db, f, id) => { try { return await db.prepare("SELECT id, name FROM plans INDEXED BY plans_hfile WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? AND id<>? LIMIT 1").bind(f, id || '').first(); } catch (e) { return db.prepare("SELECT id, name FROM plans WHERE json_valid(data) AND CAST(json_extract(data,'$.h.file') AS TEXT)=? AND id<>? LIMIT 1").bind(f, id || '').first(); } }; /* use the index */
 async function getHighestFileNumber(db) {

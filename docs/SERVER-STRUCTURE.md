@@ -6,16 +6,16 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | feature | files | size |
 |---|---|---|
 | `appointments/` | 9 | 72.9 KB |
-| `archive/` | 16 | 119.8 KB |
+| `archive/` | 16 | 120.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 116.8 KB |
-| `finance/` | 71 | 746.4 KB |
+| `finance/` | 71 | 747.0 KB |
 | `history/` | 5 | 44.1 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 164.9 KB |
 | `prosthesis/` | 14 | 129.4 KB |
-| `reports/` | 15 | 140.2 KB |
+| `reports/` | 15 | 140.3 KB |
 | `surgery/` | 18 | 191.6 KB |
 
 ## appointments
@@ -37,7 +37,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 142 | `note-list-and-save.js` | 9.5 KB | notes of a patient per treatment stage: table, who may write, list and save; and the notes of a paper file |
-| 143 | `file-numbers.js` | 4.5 KB | the file number of a patient: who has it, the next free one, giving and saving it |
+| 143 | `file-numbers.js` | 5.6 KB | the file number of a patient: who has it, the next free one, giving and saving it |
 | 144 | `paper-file-entry.js` | 8.0 KB | saving a paper file in its first form (one course, no dated visits) |
 | 145 | `paper-file-balance.js` | 13.7 KB | payments of a paper file: dated earlier payments, their vouchers and the balance the file states |
 | 150 | `paper-file-money-check.js` | 1.9 KB | paper-file money edits: never inside a closed period, and the change is written into the history |
@@ -126,12 +126,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 126 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
 | 127 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 128 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
-| 129 | `invoice-list-and-void.js` | 10.2 KB | the list of invoices, and voiding an invoice with or without its payments |
+| 129 | `invoice-list-and-void.js` | 10.4 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 130 | `reimplant-half-tariff.js` | 9.3 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 131 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
 | 132 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 133 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
-| 134 | `excel-sabt-reports.js` | 14.6 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
+| 134 | `excel-sabt-reports.js` | 14.7 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 135 | `accounting-panel-actions.js` | 5.9 KB | the actions of the accounting panel and which role may call each |
 | 136 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 137 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
@@ -149,7 +149,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 202 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 203 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 208 | `deposit-correction.js` | 9.8 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
-| 211 | `joint-payment.js` | 18.5 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
+| 211 | `joint-payment.js` | 18.8 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 212 | `debt-now-and-later.js` | 13.3 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 213 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 214 | `payment-edit.js` | 9.7 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
@@ -280,8 +280,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 49 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
 | 99 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
 | 180 | `finance-period-reports.js` | 11.0 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
-| 182 | `finance-report-operations.js` | 4.6 KB | the finance report action of the manager and the accountant, with the implants used in the period |
-| 190 | `doctor-services-report.js` | 23.0 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
+| 182 | `finance-report-operations.js` | 4.5 KB | the finance report action of the manager and the accountant, with the implants used in the period |
+| 190 | `doctor-services-report.js` | 23.1 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 220 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
 
 ## surgery

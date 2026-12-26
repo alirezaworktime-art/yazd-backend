@@ -45,13 +45,14 @@ async function buildFinancePeriodReport(db, req, role) {
   // 3) doctors' shares — invoice lines; a line without a doctor falls back to the file's doctor × the tariff
   const S = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
   const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0 };
+  const numbers = await loadShownFileNumbers(db, iv.results.map(v => v.plan));
   for (const v of iv.results) { const L = parseJsonOr(v.lines, []) || [];
     for (const l of L) { const s = S[l.svc] || {}, q = Number(l.qty) || 0; let fee = Number(l.feeNet) || 0, who = (l.sp ? l.spn : l.pname) || '', note = ''; /* td4 #8: the share of a clinic-income line is its doctor's */
       const clin = !l.payee || !P[l.payee] || P[l.payee].kind === 'clinic';
       if (!fee && !l.fee0 && !l.ci && s.rule !== 'clinic' && clin) { /* td4 #8: a clinic-income line without a share has none (no fallback) */ const p = PN[normalizeName(v.doc || l.initName || '')]; if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
-      if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: v.pfile || '', svc: l.name || s.name || l.svc, qty: q, amt: l.sp ? 0 /* the clinic's income: only the share is the doctor's */ : Number(l.amt) || 0, doc: who, fee, note }); } }
+      if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: getInvoiceFileNumber(v, numbers), svc: l.name || s.name || l.svc, qty: q, amt: l.sp ? 0 /* the clinic's income: only the share is the doctor's */ : Number(l.amt) || 0, doc: who, fee, note }); } }
   // 3b) paper files: the same rows as «گزارش پزشکان» (listPaperFileShareRows) — the share here is its «قابل پرداخت», so the two pages give one number
   { const A = await listPaperFileShareRows(db, from, to, await loadDoctorShareContext(db));
     for (const r of A.rows) { let note = 'پرونده‌ی کاغذی';
