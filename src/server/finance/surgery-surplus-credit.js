@@ -78,19 +78,27 @@ function moveSurplus(z, x, X) {
   return Object.assign({}, z, x, { e: Math.max(Math.min(0, e), e - more), b, f, at, x: fall ? X : z.x - more + back }); /* more given back than the surplus was of the credit of the whole file */
 }
 /* the payments of the file were put right (was, now: its rows before and after the request; z: the surplus): an amount or a part corrected, a payment recorded late with its real day, or one voided or
-   bounced before the cost fell and recorded again with the same amount after it. What the money at the time of the fall (z.at) really was decides, as if it had been recorded so from the start: more of
-   it makes the unpaid part of the falls a surplus, once the debt is paid; less of it takes the surplus back. A payment only voided or bounced after the fall, or moved to a later day, changes nothing */
+   bounced before the cost fell and recorded again with the same amount after it (recordedAgain). What the money at the time of the fall (z.at) really was decides, as if it had been recorded so from the start: more of
+   it makes the unpaid part of the falls a surplus, once the debt is paid; less of it takes the surplus back. A payment only voided or bounced after the fall, or moved to a later day, changes nothing;
+   when another one is entered on the day of the fall, or gets that day or an earlier one, it takes the place of the voided one (z.v: { voided: the payment that took its place }) */
 function correctSurplusMoney(z, was, now) {
-  const inPart = p => p.part !== 'p' && isMoneyInHand(p) ? Number(p.amount) || 0 : 0, old = p => String(p.at || '') < z.at, W = new Map(was.map(p => [p.id, p])); let { e, f, x, h, m } = z;
-  /* a lost payment (voided or bounced before the fall) that no other payment of the same amount took the place of yet */
-  const recordedAgain = q => { const S = was.filter(p => p.part !== 'p' && Number(p.amount) === Number(q.amount)), L = S.filter(p => (p.st === 'del' || p.st === 'bounce') && old(p) && String(p.upd || '') < z.at), t = L.map(p => String(p.upd || '')).sort()[0]; return L.length > S.filter(p => String(p.at || '') > t).length; };
+  const inPart = p => p.part !== 'p' && isMoneyInHand(p) ? Number(p.amount) || 0 : 0, v = Object.assign({}, z.v), old = p => String(p.at || '') < z.at || Object.values(v).includes(p.id), W = new Map(was.map(p => [p.id, p])); let { e, f, x, h, m } = z;
+  const amount = p => Number(p.amount) || 0, upd = p => String(p.upd || '');
+  /* a lost payment (bounced before the fall; or voided before it, at most a day before q came) that no other payment of the same amount took the place of yet. Voided while another one of the same
+     amount was there: it was recorded twice, nothing was lost */
+  const recordedAgain = q => { const S = was.filter(p => p.part !== 'p' && amount(p) === amount(q)), twice = p => S.some(y => y !== p && isMoneyInHand(y) && String(y.at || '') < upd(p));
+    const L = S.filter(p => old(p) && upd(p) < z.at && (p.st === 'bounce' || p.st === 'del' && Date.parse(q.at) - Date.parse(upd(p)) <= 864e5 && !twice(p))), t = L.map(upd).sort()[0]; return L.length > S.filter(p => String(p.at || '') > t).length; };
+  /* the payment voided after the fall whose place q takes: the same amount first, else the last one voided; not one that is there again with a later day */
+  const byFall = p => old(p) || tehranDay(p.at) <= tehranDay(z.at);
+  const placeOf = q => { const L = now.filter(p => p.st === 'del' && p.part !== 'p' && old(p) && upd(p) >= z.at && !v[p.id] && !now.some(y => y !== q && inPart(y) === amount(p) && !old(y))).sort((a, b) => upd(a) < upd(b) ? 1 : -1); return L.find(p => amount(p) === amount(q)) || L[0]; };
   for (const q of now) { const p = W.get(q.id); let d = 0;
     if (!p) d = inPart(q) > 0 && q.kind !== 'tr' && (old(q) || recordedAgain(q)) ? inPart(q) : 0;
     else if (isMoneyInHand(q) && (isMoneyInHand(p) || String(p.upd || '') < z.at)) d = (old(p) || old(q) ? inPart(q) : 0) - (old(p) ? inPart(p) : 0);
-    if (d > 0) { const v = Math.min(f, Math.max(0, x + d) - Math.max(0, x)); e += v; f -= v; }
-    if (d < 0) { const a = Math.min(h, -d); h -= a; m -= a; d += a; const v = Math.max(0, e - Math.max(0, x + d)); e -= v; f += v; } /* money paid ahead goes first */
+    if (inPart(q) > 0 && !(p && byFall(p)) && byFall(q)) { const gone = placeOf(q); if (gone) { d = inPart(q) - amount(gone); v[gone.id] = q.id; } }
+    if (d > 0) { const a = Math.min(f, Math.max(0, x + d) - Math.max(0, x)); e += a; f -= a; }
+    if (d < 0) { const a = Math.min(h, -d); h -= a; m -= a; d += a; const b = Math.max(0, e - Math.max(0, x + d)); e -= b; f += b; } /* money paid ahead goes first */
     x += d; m += d; }
-  return Object.assign({}, z, { e, f, x, h, m });
+  return Object.assign({}, z, { e, f, x, h, m }, Object.keys(v).length ? { v } : {});
 }
 /* when the cash discount of a surgery was first given (→ { file: time }), for files whose surplus is not kept yet: given again after it was taken off, sg.m52d has only the last time */
 const needsFirstDiscountTime = surg => { const s = typeof surg === 'string' ? surg : JSON.stringify(surg || {}); return s.includes('"m52d":{') && !s.includes('"surplus":{'); };
