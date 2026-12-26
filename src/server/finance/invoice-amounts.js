@@ -1,4 +1,13 @@
 /* the amounts of an invoice: lines, discounts, doctor shares, payments and what is left */
+/* the doctors' discount over the lines with a doctor share, by share; the remainder goes to the last of those → the part of each line */
+function spreadDoctorDiscount(lines, dd) {
+  const off = lines.map(() => 0), L = lines.map((l, i) => i).filter(i => (Number(lines[i].fee) || 0) > 0), sum = L.reduce((s, i) => s + lines[i].fee, 0); if (!(dd > 0 && sum > 0)) return off;
+  let left = Math.min(dd, sum); L.forEach((i, n) => { const fee = lines[i].fee, s = Math.max(0, Math.min(n === L.length - 1 ? left : Math.round(dd * fee / sum), fee, left)); off[i] = s; left -= s; });
+  for (const i of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(lines[i].fee - off[i], left); off[i] += s; left -= s; } return off; }
+/* x.kept: lines whose doctors' discount is known by line already (the general discount by plan part: divideGeneralDiscount; the invoice as it is recorded), taken only when they are these lines
+   with these shares and add up to this discount; otherwise the discount is spread over every line with a share */
+const keptShares = (kept, lines, dd) => Array.isArray(kept) && kept.length === lines.length && lines.every((l, i) => { const k = kept[i], off = k ? (Number(k.fee) || 0) - Number(k.feeNet) : NaN; return k && k.svc === l.svc && (k.payee || '') === l.payee && (k.sp || '') === (l.sp || '') && (Number(k.fee) || 0) === l.fee && off >= 0 && off <= l.fee; })
+  && kept.reduce((a, k) => a + (Number(k.fee) || 0) - Number(k.feeNet), 0) === dd ? kept.map(k => (Number(k.fee) || 0) - Number(k.feeNet)) : null;
 async function calculateInvoice(db, x) {
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
   const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
@@ -22,11 +31,6 @@ async function calculateInvoice(db, x) {
   const total = lines.reduce((a, l) => a + l.amt, 0), discC = parseNonNegativeAmount(x.discC), parts = parseNonNegativeAmount(x.parts), feeSum = lines.reduce((a, l) => a + l.fee, 0);
   let discD = parseNonNegativeAmount(x.discD); if (discD > feeSum) return { err: 'تخفیف سهم پزشک بیشتر از جمع سهم پزشکان در این صورتحساب است.' };
   if (discC + discD > total) return { err: 'جمع تخفیف‌ها بیشتر از هزینه‌ی خدمات است.' };
-  /* the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those */
-  const L = lines.filter(l => (Number(l.fee) || 0) > 0), feeSumD = L.reduce((s, l) => s + l.fee, 0), dd = Number(discD) || 0;
-  lines.forEach(l => { l.feeNet = Number(l.fee) || 0; });
-  if (dd > 0 && feeSumD > 0) { let left = Math.min(dd, feeSumD);
-    L.forEach((l, i) => { let s = i === L.length - 1 ? left : Math.round(dd * l.fee / feeSumD); s = Math.max(0, Math.min(s, l.fee, left)); l.feeNet = l.fee - s; left -= s; });
-    for (const l of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(l.feeNet, left); l.feeNet -= s; left -= s; } }
+  const off = keptShares(x.kept, lines, discD) || spreadDoctorDiscount(lines, discD); lines.forEach((l, i) => { l.feeNet = (Number(l.fee) || 0) - off[i]; });
   return { lines, total, discC, discD, parts, net: total - discC - discD + parts, fees: lines.reduce((s, l) => s + l.feeNet, 0) };
 }

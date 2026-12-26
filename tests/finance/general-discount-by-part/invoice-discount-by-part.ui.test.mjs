@@ -1,6 +1,6 @@
 // invoice-discount-by-part.ui.test.mjs (browser + server): the consultant's general discount on the automatic invoices. The patient's file takes the
 // surgery share of it on the surgery work and the prosthesis share on the crowns; the invoices must hold the same: the surgery day's invoice the surgery
-// share (never the discount of the crowns too), a prosthesis day's invoice what is left of the prosthesis share, and never more than the whole discount.
+// share (never the discount of the crowns too), a prosthesis day's invoice the percent of its crown work that the plan gives the crowns, and never more than the whole discount.
 // Run: WORKER=<bundle> node invoice-discount-by-part.ui.test.mjs
 import { planDay, W, A } from '../../harness/browser/plan-day.mjs';
 const w = await planDay(), { h, ok } = w, sum = (L, c) => L.reduce((a, l) => a + (l.cat === c ? Number(l.amt) || 0 : 0), 0);
@@ -21,7 +21,8 @@ try {
   await h.must('surgery', 'prosSess', { id, aid, work: 'impr', result: '', note: '', by: 'پزشک', ty: 'impr', pt: { LR6: 'a', UR6: 'a' }, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' }, sendId: A.uuid() }); await W(800);
   const all = w.invoices(id), i2 = all.find(v => v.day === d2), lp = i2 ? sum(i2.lines, 'p') : 0;
   ok(i2 && lp > 0, 'prosthesis day: an invoice with priced prosthesis services', { i2: i2 && { total: i2.total, gdT: i2.gdT }, lp });
-  ok(i2 && i2.gdT === Math.min(lp, g.dP), 'prosthesis day: the invoice holds the prosthesis share of the discount (up to its services)', { gdT: i2 && i2.gdT, lp, dP: g.dP });
+  const share = Math.min(g.dP, Math.round(g.dP * lp / (Number(r.d.parts.P) + g.dP)));
+  ok(i2 && share > 0 && i2.gdT === share, 'prosthesis day: the invoice holds the part of the prosthesis share that goes with its crown work', { gdT: i2 && i2.gdT, lp, dP: g.dP, share });
   ok(all.reduce((a, v) => a + (v.gdT || 0), 0) <= g.d && all.find(v => v.day !== d2).gdT === g.dS, 'the invoices together never hold more than the discount; the surgery day\'s invoice is as it was', all.map(v => [v.day, v.gdT]));
   ok(!w.PE.length, 'no page error', w.PE);
 } catch (e) { ok(false, 'ERR ' + String(e && e.stack || e).slice(0, 600)) }

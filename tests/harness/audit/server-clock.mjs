@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
 
-{ const RD = Date, OFF = () => { try { return Number(fs.readFileSync(process.env.CLOCK, 'utf8')) || 0 } catch { return 0 } };
+/* the clock file cannot be read, or is empty, for a moment while it is written again: the last day read stays (it was day 0 then, and a test under load recorded a work on a wrong day) */
+{ let last = 0; const RD = Date, OFF = () => { try { const t = fs.readFileSync(process.env.CLOCK, 'utf8').trim(); if (t !== '') last = Number(t) || 0 } catch { } return last };
   globalThis.Date = class extends RD { constructor(...a) { if (a.length === 0) super(RD.now() + OFF() * 864e5); else super(...a) } static now() { return RD.now() + OFF() * 864e5 } }; }
 const APP = process.env.APP_DIR || '/opt/implant/app';
 const DBF = process.env.DB_FILE || '/opt/implant/data/implant.db';

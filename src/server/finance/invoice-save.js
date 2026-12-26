@@ -16,7 +16,7 @@ function listInvoiceVoucherLines(c, party, pname) {
   return L; }
 async function saveInvoice(db, req, role) {
   if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
-  try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
+  try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; delete req.inv.kept; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
   /* pk4: the automatic invoice drops the price — put the typed amount of a prosthesis session (or 0 for a redo) back */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && Array.isArray(x.lines)) x.lines.forEach(l => { const m = /#pk4:amt=(\d+)/.exec(String(l && l.why || '')); if (m) { const a = Number(m[1]), q = Math.max(1, Number(l.qty) || 1); l.price = Math.round(a / q); l.amtFix = a; if (!a) l.fee0 = 1; } }); } catch (e) { console.error('pk4 finInvSave', e && e.message); }
   /* pk2: the automatic invoice drops the price — put the typed re-implant tariff back by tooth */
@@ -26,26 +26,28 @@ async function saveInvoice(db, req, role) {
   /* what this day's automatic invoice replaces does not count beside it: the differences posted for the day and, for the row beside a closed day, the invoice recorded there */
   const otherDays = req && req._cdOnly ? '?<>1' : `NOT (by='خودکار' AND CASE WHEN cr IS NULL THEN ${req && req[CLOSED_DAY_INVOICE_MARK] ? 'day' : "''"} ELSE json_extract(cr,'$.day') END=?)`;
   /* pk1: the surgical guide line gets the consultant's price, and what is left of the consultant's global discount goes on the automatic invoice:
-     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns; a file with surgery
-     recorded before that count keeps the whole discount as one pool (fileCountsDiscountByPart) */
+     each share of it on its own services (generalDiscountLeftByPart), so the surgery day does not hold the discount of crowns, nor a second delivery that of the plan, and each part is
+     off the shares of its own doctors (divideGeneralDiscount); a file with surgery recorded before that count, or without surgery, keeps the whole discount as one pool (fileCountsDiscountByPart) */
   let gdOfSurgery = null; /* the part of the general discount that is of the invoice's surgery services, a part the crowns' invoices hold too (null: not worked out here) */
+  let shareHeldByCrowns = 0; /* the whole surgery share of the plan's discount, when the crowns' invoices hold a part of it */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:')) {
     const o = await getRow(db, x.plan), d = o ? (parseJsonOr(o.data, {}) || {}) : {}; const g = o && !req._cdOnly ? readGlobalDiscount(d) : null, sg = o ? readSurgicalGuide(d) : null, byPart = !!o && fileCountsDiscountByPart(parseJsonOr(o.surg, null));
     if (sg && Array.isArray(x.lines)) { const sid = await findOrCreateSurgicalGuideService(db); x.lines.forEach(l => { if (l && l.svc === sid && (l.price === '' || l.price === undefined)) { l.price = sg.a; l.qty = sg.n; } }); }
+    const holds = v => Number(v.gdT) || String(v.note || '').includes(GLOBAL_DISCOUNT_LABEL);
     if (g) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err && c.lines && c.lines.length) {
-      await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT, cr FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT<>0) AND ${otherDays}`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%', x.day).all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
+      await initInvoiceLinkColumns(db); const all = (await db.prepare(`SELECT id, day, discC, discD, note, by, gdT, cr, lines, (${otherDays}) other FROM fin_inv WHERE plan=? AND st='ok' ORDER BY day, no`).bind(x.day, x.plan).all()).results.map(v => Object.assign(v, { own: !v.other || v.id === x.id })), others = all.filter(v => !v.own && holds(v)); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
       /* audit2 money R2 (#11): only the global discount itself counts (gdT) — a person's own extra clinic / doctor discount on that invoice never uses up
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
       const held = v => v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0);
-      const used = others.reduce((a, v) => a + held(v), 0), left = Math.max(0, g.amt - Math.max(0, used)), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
-      const sh = byPart ? readGlobalDiscountShares(d, g.amt) : null; let rem = left, onS = null, onP = 0;
-      if (sh) { const surg = parseJsonOr(o.surg, null), CK = await clinicIncomeKeys(db, x.plan), own = sumDiscountedServices(c.lines, 's', CK);
-        const books = async () => (await db.prepare(`SELECT lines FROM fin_inv WHERE plan=? AND st='ok' AND id<>? AND ${otherDays}`).bind(x.plan, String(x.id || ''), x.day).all()).results.reduce((a, v) => a + sumDiscountedServices(parseJsonOr(v.lines, []), 's', CK), own);
-        const room = generalDiscountLeftByPart(sh, d, surg, others.length ? await listHeldDiscountByDay(db, x.plan, new Map(others.map(v => [v.id, held(v) || 0]))) : [], await discountAboveSurgeryWork(db, d, surg, sh.S, books));
-        onS = Math.min(left, room.S, own); onP = Math.min(room.onP, own - onS); rem = onS + Math.min(left - onS, room.P, sumDiscountedServices(c.lines, 'p', CK)); }
-      let dC = 0, dD = 0;
-      if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
-      x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) gdOfSurgery = Math.min(onS, dC + dD) + onP; const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
+      const used = others.reduce((a, v) => a + held(v), 0), left = Math.max(0, g.amt - Math.max(0, used));
+      const sh = byPart ? readGlobalDiscountShares(d, g.amt) : null, CK = await clinicIncomeKeys(db, x.plan), beside = listSessionsBesideCrowns(o, !sh); let parts, onS = null, onP = 0;
+      if (sh) { const surg = parseJsonOr(o.surg, null), S = listDiscountedServices(c.lines, 's', CK), C = listDiscountedServices(c.lines, 'p', CK, beside), sum = L => L.reduce((a, l) => a + l.amt, 0), own = sum(S);
+        const books = async () => all.filter(v => !v.own).reduce((a, v) => a + sumDiscountedServices(parseJsonOr(v.lines, []), 's', CK), own);
+        const room = generalDiscountLeftByPart(sh, d, await listHeldDiscountByDay(db, o, all.map(v => Object.assign(v, { held: holds(v) ? held(v) || 0 : 0 }))), { s: own, p: sum(C) }, await discountAboveSurgeryWork(db, d, surg, sh.S, books));
+        onS = Math.min(left, room.S, own); onP = Math.min(room.onP, own - onS); parts = [[onS, S], [Math.min(left - onS, room.P), C]]; }
+      else parts = [[left, c.lines.filter(l => !beside.has(prosthesisSessionOfWork(l.wk)))]];
+      const { dC, dD, lines: kept } = divideGeneralDiscount(g.w, c.lines, parts); x.kept = kept;
+      x.discC = dC; x.discD = dD; x.gdT = dC + dD; if (onS !== null) { gdOfSurgery = onS + onP; if (onP) shareHeldByCrowns = sh.S; } const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
       x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + GLOBAL_DISCOUNT_LABEL + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } }
     /* the plan has no general discount (any more: taken off by a later confirmation): what this automatic invoice recorded of one (gdT) is not passed on
        with its discounts; first off the doctor's part, which only that discount gives, the rest off the clinic's. Only on a file whose surgery was recorded
@@ -65,10 +67,13 @@ async function saveInvoice(db, req, role) {
     if (!o0 || o0.cd || noSurgeryYet || req._cdRe || req._cdOnly) { const P = await getPlanCashDiscountTerms(db, x.plan);
       x.note = String(x.note || '').replace(CASH_DISCOUNT_NOTE_PATTERN, '').trim();
       if (P && !(req[CLOSED_DAY_INVOICE_MARK] && P.cap !== null) /* the discount given on the file: never in the count of a closed day (countUnbookedDiscount) */) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
-        const file = P.cap !== null, sb = file ? surgeryDiscountLines(c.lines, CK) : c.lines.filter(l => (l.cat === 's' || (P.oth && isOtherServiceLine(l))) && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0);
+        const file = P.cap !== null, sumOf = L => file ? surgeryDiscountLines(L, CK) : L.filter(l => (l.cat === 's' || (P.oth && isOtherServiceLine(l))) && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0), sb = sumOf(c.lines);
+        const oth = ((await db.prepare("SELECT cd, lines FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => Object.assign({}, parseJsonOr(v.cd, null), { lines: v.lines }));
+        /* the surgery share is left out of the discounted amounts once: what the other invoices left out already is not left out here again */
+        if (shareHeldByCrowns) gdOfSurgery = Math.min(gdOfSurgery, Math.max(0, shareHeldByCrowns - oth.reduce((s, v) => s + sumOf(parseJsonOr(v.lines, []) || []) - (Number(v.b) || 0), 0)));
         /* the discount given on the file: its amount is the file's (the consultant's discount, less its prosthesis part, is off it already), less what was posted apart (cdd) */
-        const base = file ? sb : Math.max(0, sb - Math.min(sb, Math.max(0, gdOfSurgery !== null ? gdOfSurgery : Number(x.gdT) || 0))), cap = file ? Math.max(0, P.cap - Math.max(0, await readPostedDiscount(db, String(x.plan)))) : 0;
-        if (base > 0) { const oth = ((await db.prepare("SELECT cd FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => parseJsonOr(v.cd, null)).filter(v => v && typeof v === 'object');
+        const of = req._cdOnly && P.oth && o0 && parseJsonOr(o0.cd, null), base = file ? sb : of && !of.f ? Number(of.b) || 0 /* the services and the general discount on them are as recorded, so is what the 5% is taken of */ : Math.max(0, sb - Math.min(sb, Math.max(0, gdOfSurgery !== null ? gdOfSurgery : Number(x.gdT) || 0))), cap = file ? Math.max(0, P.cap - Math.max(0, await readPostedDiscount(db, String(x.plan)))) : 0;
+        if (base > 0) {
           const oa = oth.reduce((s, v) => s + (Number(v.a) || 0), 0), ob = oth.reduce((s, v) => s + (Number(v.b) || 0), 0);
           let cum = roundCashDiscount(P.pay, (ob + base) * P.pct / 100); if (file) cum = Math.min(cum, cap);
           const room = Math.max(0, c.total - parseNonNegativeAmount(x.discC) - parseNonNegativeAmount(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
@@ -183,6 +188,8 @@ async function saveInvoice(db, req, role) {
           return { ok: false, error: 'تعداد «' + w.wkn + '» در این صورتحساب (' + mine[k] + (xa ? '، از جمله ' + xa + ' واحد که دندانش دیگر در این کار نیست' : '') + ') بیشتر از تعداد آزاد این کار است (' + cap + ' از ' + all + (held[k] ? '؛ بقیه در صورتحساب دیگری از همین روز' : '') + (OM[k] ? '؛ این صورتحساب پیش‌تر ' + OM[k] + ' واحد آن را داشت' : '') + ').' + (sib ? ' دستیار یا پزشکِ این کار در جلسه عوض شده؛ واحد اضافه را در فهرست «کار» به «' + W[sib].wkn + '» بدهید.' : '') }; } }
       const FA = Object.keys(F).map(k => ({ wk: k, qty: F[k], wkn: W[k].wkn })); FR = FA.length ? JSON.stringify(FA) : null;
       await priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL); } }
+  /* a save that leaves the lines and the doctors' discount as they are recorded (a person's form, only the cash discount) keeps each doctor's part of it */
+  if (x.id && !x.kept && (req.by !== 'خودکار' || req._cdOnly)) { const v = await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(String(x.id)).first(); x.kept = v ? parseJsonOr(v.lines, null) : null; }
   const c = await calculateInvoice(db, x); if (c.err) return { ok: false, error: c.err };
   if (!c.lines.length && !c.parts && !FR) return { ok: false, error: 'دست‌کم یک خدمت یا فروش قطعه وارد کنید.' };
   const old = x.id ? await db.prepare('SELECT * FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null;

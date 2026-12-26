@@ -135,12 +135,15 @@ async function listDoctorServiceRows(db, from, to) {
     const tag = typeof GLOBAL_DISCOUNT_LABEL !== 'undefined' && gdOf[v.plan] === 't' && (hasT ? Number(v.gdT) > 0 : String(v.note || '').includes(GLOBAL_DISCOUNT_LABEL));
     const T = tag && (v.by === 'خودکار' || v.day >= m1f) ? getInvoiceGlobalDiscount(v) : null, tot = T !== null;
     /* td2 #8: the cash discount (cd) inside the clinic discount is the clinic's own discount — never part of the consultant's global discount T */
+    /* what each line's own doctor bears as the invoice recorded it (the general discount is taken of the lines of its plan part), when it adds up to discD */
+    const offs = L.map(l => l.feeNet == null ? 0 : (Number(l.fee) || 0) - (Number(l.feeNet) || 0)), byLine = offs.reduce((a, x) => a + x, 0) === (Number(v.discD) || 0);
     const cdA = Math.min(Number(v.discC) || 0, getInvoiceCashDiscount(v)), discC = (Number(v.discC) || 0) - cdA, discD = Number(v.discD) || 0;
     const amts = L.map(l => Number(l.amt) || 0), fees = L.map(l => Number(l.fee) || 0);
     let pkT = discC + discD, xC = 0, xD = 0;
     if (tot && v.by !== 'خودکار') { pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
-    const tS = tot ? splitAmountByWeight(pkT, amts) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : splitAmountByWeight(discD, fees);
+    const taken = tot && byLine && v.by === 'خودکار' && discD > 0 ? amts.map((a, i) => fees[i] > 0 && !offs[i] ? 0 : a) : amts; /* a line whose doctor bears nothing of it (a second delivery beside a crown) has no part of the discount */
+    const tS = tot ? splitAmountByWeight(pkT, taken) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : byLine ? offs : splitAmountByWeight(discD, fees);
     const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(splitAmountByWeight(cdA, amts)) : cS0;
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = !(l.shOnly && l.sp) /* the share of the uncovery day: the doctor's own row, no amount */ && (s.rule === 'clinic' || !p || p.kind === 'clinic'), init = P[l.init] && P[l.init].kind === 'clinic' ? '' : l.initName;
       const dName = l.shOnly && l.sp ? l.spn : clinic ? (l.spn || init || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */

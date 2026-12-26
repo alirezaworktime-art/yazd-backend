@@ -1,0 +1,32 @@
+// cash-discount-with-crowns.test.mjs (the page's own count + server): the 5% cash discount of a patient whose surgery part is all in cash, in a file whose crowns are made between the surgery days.
+// A prosthesis work (impression, night guard, re-cement) recorded in the morning of a surgery day has an invoice without a cash discount; the surgery of that day gets it all the same: the books
+// are the cost of the file, in whatever order the day is recorded, and with a general discount too. A general discount that the crowns hold a part of is left out of the discounted amount once.
+// An invoice that has surgery and was recorded without the discount stays as it is. Run: WORKER=<bundle> node cash-discount-with-crowns.test.mjs
+import { surgeryPage } from '../../harness/surgery-page.mjs';
+import { uuid } from '../../harness/audit/A.mjs';
+let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 900))); if (!c) bad++ };
+const w = await surgeryPage(), { h } = w, T4 = ['UR6', 'UR5', 'UR4', 'UL4'], CROWN = 10500000, imp = K => ({ imp: Object.fromEntries(K.map(k => [k, {}])) });
+const plan = (gd, T = T4) => d => { d.brand = 'ko'; Object.values(d.s).forEach(x => { x.sel = []; x.isel = []; x.jc = {}; x.cnt = '' }); d.s.imp.sel = T; d.s.crw.sel = T; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1000000', hlc: '1', hlm: 'c' });
+  d.pay = { opt: '1', cs: '100', cp: '100', disc: '5', n1: '2', n3: '2', exact: 1, unc: '500000', gdw: 'c', gdwhy: 'آزمون', ...gd }; const g = w.run(d => calcPlanTotals(getPlanView(fromDoc('x', d), 1)).gd, d); if (g && gd) Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
+const wait = () => new Promise(r => setTimeout(r, 300)), next = () => h.travel(1);
+const invs = id => h.sql(`select day, net, gdT, cd from fin_inv where plan='${id}' and st='ok' order by day, no`), cash = v => (JSON.parse(v.cd || 'null') || {}).a || 0, cost = id => Number(w.row(id).sg.actual);
+const books = id => Number(h.sql(`select coalesce(sum(dr-cr),0) b from fin_line where live=1 and acc='1106' and party='p:${id}'`)[0].b);
+const surgery = async (id, K, fin) => { h.sql(`update plans set queue='surgery' where id='${id}'`); const x = await w.record(id, imp(K), fin, { at: new Date(Date.now() + h.off() * 864e5).toISOString() }); if (!x.r.ok) throw new Error(JSON.stringify(x.r)); if (w.row(id).settle === 'pending') await h.must('staff', 'settleDone', { id, pays: [], later: 1, by: 'منشی' }); await wait() };
+const correct = async (id, n, K) => { const q = await w.correct(id, n, imp(K)); if (!q.ok) throw new Error(JSON.stringify(q)); if (w.row(id).settle === 'pending') await h.must('staff', 'settleDone', { id, pays: [], later: 1, by: 'منشی' }); await wait() };
+const mapped = new Set(), session = async (id, x) => { await h.call('staff', 'discharge', { id, by: 'منشی', payAck: 'آزمون' }); if (!mapped.has(id)) { await h.must('surgery', 'prosMap', { id, map: Object.fromEntries(w.row(id).d.s.crw.sel.map(k => [k, 'a'])), note: '', by: 'پزشک' }); mapped.add(id) }
+  const r = await h.call('surgery', 'prosSess', { id, ty: x.work, result: '', note: '', by: 'پزشک', sendId: uuid(), noLabAck: 1, payAck: 'آزمون', force: true, sameDay: 1, ...x }); if (!r.ok) throw new Error(x.work + ' ' + JSON.stringify(r)); await wait() };
+const crowns = (id, K) => session(id, { work: 'impr', pt: Object.fromEntries(K.map(k => [k, 'a'])), imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' } });
+try {
+  await h.call('accountant', 'finSync', {}); await wait(); h.sql(`update fin_svc set price=${CROWN} where name='قالبگیری پایه'`);
+  for (const [t, gd] of [['no general discount', null], ['a general discount of 10%', { gdm: 'p', gdv: '10' }]]) for (const first of ['impression', 'surgery']) { const id = await w.file('بیمار نقدی', plan(gd)); await surgery(id, T4.slice(0, 2), false); const one = cash(invs(id)[0]); await next();
+    if (first === 'impression') { await crowns(id, T4.slice(0, 2)); await surgery(id, T4.slice(2), true) } else { await surgery(id, T4.slice(2), true); await crowns(id, T4.slice(0, 2)) }
+    const V = invs(id); ok(V.length === 2 && one > 0 && cash(V[0]) === one && cash(V[1]) > 0, t + ', ' + first + ' first: the surgery of the second day has its cash discount', V);
+    await next(); await crowns(id, T4.slice(2)); ok(books(id) === cost(id), t + ', ' + first + ' first: with all crowns made the books are the cost of the file', { books: books(id), cost: cost(id), V: invs(id) }); await next() }
+  for (const x of [{ work: 'ng', amt: 700000 }, { work: 'cem', cem: 'gc' }]) { const id = await w.file('بیمار کار صبح', plan(null)); await surgery(id, T4.slice(0, 2), false); await next(); await session(id, x); await surgery(id, T4.slice(2), true); const V = invs(id); ok(V.length === 2 && cash(V[0]) > 0 && cash(V[1]) === cash(V[0]), x.work + ' in the morning: both surgery days have the same cash discount', V); await next() }
+  { /* recorded with its surgery and without the discount: built again, it stays without */
+    const id = await w.file('بیمار ثبت قدیمی', plan(null)); await surgery(id, T4.slice(0, 2), false); await next(); const day = invs(id)[0].day; h.sql(`update fin_inv set net=net+${cash(invs(id)[0])}, discC=0, cd=null, note='ثبت خودکار از کارهای روز' where plan='${id}'`); const was = JSON.stringify(invs(id)); await correct(id, 1, T4.slice(0, 2)); ok(JSON.stringify(invs(id)) === was, 'an invoice recorded with surgery and without the discount stays as it is', { day, was, now: invs(id) }) }
+  { /* a large typed discount: the crown holds more than its share when the surgery is corrected, and a later surgery follows */
+    const T = ['UL5', 'UL4', 'UR5', 'UR6', 'LR6'], id = await w.file('بیمار تخفیف بزرگ', plan({ gdm: 't', gdv: '45000000' }, T)); await surgery(id, ['UL5'], false); await next(); await crowns(id, ['UL5']); await next(); await correct(id, 1, ['UL5', 'UL4']); await next(); await crowns(id, ['UL4']); await next(); await surgery(id, ['UR5', 'UR6', 'LR6'], true); await next(); await crowns(id, ['UR5', 'UR6', 'LR6']);
+    ok(books(id) === cost(id), 'a discount of 45,000,000, crowns between the surgery days: the books are the cost of the file', { books: books(id), cost: cost(id), V: invs(id) }) }
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -1,0 +1,27 @@
+// second-delivery-on-surgery-part-after-correction.test.mjs (server): the plan paid partly ahead on the surgery part, the surgery cost corrected upwards afterwards (the file does not ask for
+// that difference, the money of the surgery part covers it), then a second delivery with a typed amount. Its payment on the surgery part is of the second delivery like a payment on the
+// prosthesis part: nothing of it is asked for again, and what is owed now and what waits are the same. Run: WORKER=<bundle> node second-delivery-on-surgery-part-after-correction.test.mjs
+import { start, uuid, REC } from '../../harness/audit/A.mjs';
+let bad = 0; const J = (x, n = 700) => JSON.stringify(x).slice(0, n), ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
+const h = await start(), OLD = REC.queueAdd[0].req.id, M = 1e6, S = 30 * M, P = 21 * M, ALL = S + P, pt = { LR6: 'a', UR6: 'a' };
+const TERMS = { cash: { opt: '1', cs: '100', cp: '100' }, seventy: { opt: '1', cs: '70', cp: '30', n1: '1', n3: '1' }, fifty: { opt: '1', cs: '50', cp: '50', n1: '2' } };
+const terms = (id, pay) => { const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data); d.pay = Object.assign({}, d.pay, { cs: '', cp: '', cash: '', n1: '', n3: '', disc: '0', c3: '' }, pay); d.parts = { S, P }; d.fx6b = 1; h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}', total=${ALL} where id='${id}'`) };
+const pay = (id, amount, part) => h.must('staff', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part, amount, by: 'م', note: '' }, sendId: uuid() });
+const sess = async (id, x) => { const r = await h.call('surgery', 'prosSess', { id, result: '', note: '', by: 'پزشک', sendId: uuid(), ...x }); if (!r.ok) throw new Error(x.work + ' ' + J(r)) };
+const surgery = id => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; return q };
+let seq = 0; const file = async (term, before, after) => { const name = 'بیمار ' + (++seq), id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); terms(id, TERMS[term]); for (const [a, p] of before) await pay(id, a, p);
+  await h.must('staff', 'toSurgery', { id, payAck: 'آزمون ارجاع' }); const q = surgery(id); q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); await h.must('surgery', 'surgSave', Object.assign(q, { pm: 1, dupOk: 1, finish: true, actual: ALL, planned: ALL, prs: P }));
+  const rx = (await h.call('doctor', 'rxGet', {})).tpl; await h.call('staff', 'rxGive', { id, ids: [rx.items[0].id], by: 'منشی' }); await h.call('staff', 'fxFile', { op: 'set', id, file: String(5000 + seq), by: 'منشی' }); await h.must('staff', 'discharge', { id, by: 'منشی', payAck: 'آزمون ترخیص' });
+  await h.travel(1); for (const [a, p] of after) await pay(id, a, p); await h.must('surgery', 'prosMap', { id, map: pt, note: '', by: 'پزشک' }); await h.travel(1); await sess(id, { work: 'impr', pt, imp: { meth: 'open', shade: 'A2', abut: '', ret: 'پیچی' } });
+  await h.travel(1); await h.must('surgery', 'prosSet', { id, stage: 'deliv', by: 'پزشک', note: 'آزمون' }); await h.call('staff', 'fx4Allow', { id, step: 'deliv', reason: 'آزمون تحویل', sendId: uuid() }); await sess(id, { work: 'deliv', pt: { LR6: 'a' }, noLabAck: 1, payAck: 'آزمون' }); await h.travel(1); return id };
+const see = async id => { const g = await h.must('staff', 'get', { id }), l = ((await h.must('staff', 'queue', { ver: '', qh: '' })).settle || []).find(x => x.id === id) || {}, L = x => (x || []).map(y => y.k + ' ' + y.a / M).join(); return { rest: g.bal.rest / M, now: g.owe.d / M, why: L(g.owe.why), later: L(g.owe.later), due: ((g.bal.part || {}).due || 0) / M, list: (l.due === undefined ? l.diff || 0 : l.due) / M } };
+try {
+  for (const [t, term, before, after] of [['21 paid before the surgery and 19 after it', 'seventy', [[21 * M, 's']], [[19 * M, 's']]], ['30 before and 10 after it', 'fifty', [[30 * M, 's']], [[10 * M, 's']]], ['40 before it, all in cash', 'cash', [[40 * M, 's']], []]]) { const end = {}, was = {};
+    for (const part of ['p', 's']) { const id = await file(term, before, after); await h.must('manager', 'surgFix', { ...surgery(id), n: 1, actual: ALL + 3 * M, planned: ALL, prs: P, at0: 1, by: 'مدیر', cnt: 1, sendId: uuid() }); await h.travel(1); was[part] = await see(id);
+      await sess(id, { work: 'deliv2', pt: { LR6: 'a' }, amt: 2 * M }); const a = await see(id); ok(a.rest === was[part].rest + 2 && a.now === was[part].now + 2 && /redel 2/.test(a.why), t + ': the second delivery is owed now', [was[part], a]); await pay(id, 2 * M, part); end[part] = await see(id) }
+    ok(JSON.stringify(end.p) === JSON.stringify(was.p), t + ': paid on the prosthesis part, the file owes what it owed before it', [was.p, end.p]);
+    if (term !== 'cash') ok(JSON.stringify(end.s) === JSON.stringify(end.p), t + ': paid on the surgery part, the same', [end.s, end.p]);
+    /* all in cash: the file asks for the difference itself, so money on the surgery part settles the difference first, as it does everywhere */
+    else ok(end.s.rest === end.p.rest && end.s.now === end.p.now, t + ': paid on the surgery part, as much is owed now', [end.s, end.p]) }
+} catch (e) { console.log('ERR', e.stack); bad++ }
+await h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
