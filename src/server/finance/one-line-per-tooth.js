@@ -58,10 +58,10 @@ function dropRepeatedWorks(sg, day, held) {
   const drop = new Map(), hq = o => (o.pw ? [o.pw.base] : wkOf(o.id, o.k, o.ses)).reduce((a, w) => a + (H.get(w) || 0), 0), left = o => o.pw ? countPlanRowUnitsWithout(o.ses, o.pw.row, (drop.get(o.ses) || []).concat(o)) : nCur(o) - 1;
   const free = o => o.pw ? isRowUncharged(o.ses, o.pw.row) : o.id === 'surg' && isImpactedUncharged(o.ses, o.k);
   ord.forEach(q => { const L = OC[q], x0 = L[0], nm = x0.id === 'imp' ? 'ایمپلنت' : x0.pw ? x0.pw.svc : REPEATABLE_SECTION_NAMES[x0.id], where = x0.pw ? fa(x0.k.replace(/^[^:]*:/, '')) : lbl(x0.k), none = L.every(o => o.pw && free(o)); /* a plan row charged nothing in every session: no line, nothing to warn of */
-    if (prev[q] && !none) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در روز ' + prev[q] + ' هم ثبت شده؛ احتمالاً تکراری است — حساب شد، بررسی کنید');
+    if (prev[q] && !none && !L.every(o => o.pw && o.pw.idle)) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در روز ' + prev[q] + ' هم ثبت شده؛ احتمالاً تکراری است — حساب شد، بررسی کنید');
     if (L.length < 2) return; const keep = L.find(o => hq(o) > left(o)) || L.find(o => hq(o) > 0) || L.find(o => !free(o)) || L[0], nk = keep.ses.n || keep.i + 1;
     L.forEach(o => { if (o === keep) return; if (!o.pw) NC.set(nKey(o), nCur(o) - 1); (drop.get(o.ses) || drop.set(o.ses, []).get(o.ses)).push(o);
-      if (!none) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در جلسه‌ی ' + fa(o.ses.n || o.i + 1) + ' دوباره ثبت شده (همان روز در جلسه‌ی ' + fa(nk) + ' هم هست)؛ یک بار حساب شد — اگر واقعاً دو بار انجام شده، دستی اضافه کنید'); }); });
+      if (!none && !(o.pw && o.pw.idle)) W.push('«' + nm + '» دندان/ناحیه‌ی ' + where + ' در جلسه‌ی ' + fa(o.ses.n || o.i + 1) + ' دوباره ثبت شده (همان روز در جلسه‌ی ' + fa(nk) + ' هم هست)؛ یک بار حساب شد — اگر واقعاً دو بار انجام شده، دستی اضافه کنید'); }); });
   drop.forEach((L, ses) => { const c = Object.assign({}, ses, { imp: Object.assign({}, ses.imp || {}), s: Object.assign({}, ses.s || {}) }, billsEveryPlanRow(ses) ? { whole: ses } : {});
     L.forEach(({ id, f, k }) => { if (id === 'imp') { if (byPart || Number(c.hlr) || (c.ucn != null && c.ucn !== '')) c.drp = Object.assign({}, c.drp, { [k]: c.imp[k] }); /* what its base was closed with: coverBaseUnits */ delete c.imp[k]; return; } const x = c.s[id] = Object.assign({}, c.s[id]);
       x[f] = Array.isArray(x[f]) ? x[f].filter(z => String(z) !== k) : Object.assign({}, x[f], { [k]: false });

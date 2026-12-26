@@ -90,12 +90,12 @@ const readRowTariffs = (d, ses) => (ses && ses.rowTariffs) || buildRowTariffs(d,
 function listPlanRowUnits(d, ses) { const R = readRowTariffs(d, ses), whole = ses.whole ? listDonePlanRows(d, ses.whole, R.tmpByKind) : null; /* a repeat taken off by dropRepeatedWorks: the record is of the whole session; what is left of a row is its charged units first */
   return listDonePlanRows(d, ses, R.tmpByKind).map(u => { const L = (R.rows || {})[u.row] || [], charged = p => Number(p) > 0, n = whole ? (whole.find(x => x.row === u.row) || u).qty : u.qty;
     return Object.assign(u, { qty: Math.min(u.qty, L.slice(0, n).filter(charged).length + (charged(L.length ? L[L.length - 1] : u.price) ? Math.max(0, n - L.length) : 0)), price: u.price || Number(L.find(charged)) || 0, ofRecord: !u.price }); }).filter(u => u.qty > 0 && u.price > 0); }
-/* the works of the plan rows «one tooth, one record» looks at (dropRepeatedWorks), told by tooth, jaw or quadrant: [{ id, f, k, row, svc, base }]: base = the
-   work id its line is billed under. A tooth in a jaw with a typed count is not one: the count is what is charged (countJawUnits) */
+/* the works of the plan rows «one tooth, one record» looks at (dropRepeatedWorks), told by tooth, jaw or quadrant: [{ id, f, k, row, svc, base, idle }]: base = the
+   work id its line is billed under; idle = the kind of a temporary crown («0:PMMA») beside its teeth, which are what is charged: it goes with a repeat, without a warning. A tooth in a jaw with a typed count is not one: the count is what is charged (countJawUnits) */
 const getRecordedTemporaryKind = ses => Number(((ses && ses.rowTariffs) || {}).tmpByKind) || 0;
 function listRepeatablePlanRowWorks(ses) { if (!billsEveryPlanRow(ses)) return []; const S = ses.s || {}, kind = getRecordedTemporaryKind(ses), sk = getSurgerySessionKey(ses), out = [];
   for (const id of ['ram', 'sub', 'tmp', 'vip']) for (const f of ['sel', 'isel']) for (const k of listSelectedKeys((S[id] || {})[f])) { if (isToothKey(k) && parseTariffAmount(((S[id] || {}).jc || {})[k[0]])) continue;
-    const u = listDonePlanRows({}, { s: { [id]: { [f]: [k] } } }, kind)[0]; if (u) out.push({ id, f, k, row: u.row, svc: u.svc, base: 's:c' + hashText(normalizeName(u.svc)) + '@' + (u.tmp ? buildTemporaryWorkKey(sk) : sk) }); }
+    const u = listDonePlanRows({}, { s: { [id]: { [f]: [k] } } }, kind)[0]; if (u) out.push({ id, f, k, row: u.row, svc: u.svc, base: 's:c' + hashText(normalizeName(u.svc)) + '@' + (u.tmp ? buildTemporaryWorkKey(sk) : sk), idle: id === 'tmp' && /^0:/.test(k) && countJawUnits(S.tmp) > 0 }); }
   return out; }
 /* how many units of a row are left in a session without some of its keys ([{ id, f, k }]) */
 const countPlanRowUnitsWithout = (ses, row, gone) => { const s = Object.assign({}, ses.s); gone.forEach(({ id, f, k }) => { s[id] = Object.assign({}, s[id], { [f]: listSelectedKeys((s[id] || {})[f]).filter(z => z !== k) }); });

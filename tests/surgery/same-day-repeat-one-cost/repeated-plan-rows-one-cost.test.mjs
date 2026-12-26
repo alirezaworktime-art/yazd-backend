@@ -16,6 +16,7 @@ const same = (id, t, want) => { const { sg } = w.row(id), cost = sg.actual - sg.
   ok(cost === net && L === net && (want === undefined || cost === want), t, { cost, net, ledger: L, want, prs: sg.prs, L: w.lines(id).map(l => [l.name, l.qty, l.amt].join('|')) }); return cost; };
 let n = 0; const two = async (tag, a, b, extra, o) => { const id = await w.file('بیمار ' + (++n), plan(o)), x = await w.record(id, { imp: { UR6: {} } }, false, put(a)); await h.call('accountant', 'finSync', {}); const one = w.row(id).sg, c1 = one.actual - one.prs;
   await w.toSurgery(id); const y = await w.record(id, {}, true, put(b)); ok(x.r.ok && y.r.ok, tag + ': two sessions of one day recorded', { x: x.r, y: y.r }); await h.call('accountant', 'finSync', {}); same(id, `${tag}: ${extra} more than the first session, in the cost, the invoices and the ledger`, c1 + extra); return { id, one, c1, y }; };
+const warned = id => h.sql(`select wkw from fin_inv where plan='${id}' and st='ok'`).map(v => v.wkw || '').join('').split('یک بار حساب شد').length - 1;
 const note = id => { const { sg, d } = w.row(id); return w.run((d, S) => typeof sameDayRepeatsReviewHtml === 'function' ? sameDayRepeatsReviewHtml(S) : '', d, sg.sessions); };
 try {
   await h.call('accountant', 'finSync', {}); ok(!w.page.errors.length, 'the page\'s scripts load', w.page.errors);
@@ -25,7 +26,8 @@ try {
   await two('subperiosteal', sub('LL5'), sub('LL5'), 0);
   const t = await two('temporary crowns: a tooth and a jaw again, a denture beside them', tmp('UR6', '0:PMMA', '0:Essix', '1:بالا'), tmp('UR6', '0:PMMA', '0:Essix', '0:دنچر', '1:بالا', '2:پایین'), 3 * M); ok(/روکش موقت/.test(note(t.id)), 'the review names the temporary crown', note(t.id));
   const k = await two('temporary crowns of two teeth', tmp('UR6', '0:PMMA'), tmp('UR5', '0:PMMA'), 1.8 * M); ok(note(k.id) === '', 'the kind of the crown is not a repeat beside its teeth', note(k.id));
-  await two('temporary crown of the single price, the tooth and its kind again', tmp('UR6', '0:PMMA'), tmp('UR6', '0:PMMA'), 0, { oneKind: 1 });
+  const s1 = await two('temporary crown of the single price, the tooth and its kind again', tmp('UR6', '0:PMMA'), tmp('UR6', '0:PMMA'), 0, { oneKind: 1 }); ok(warned(s1.id) === 1, 'the invoice warns once, of the tooth', warned(s1.id));
+  const s2 = await two('temporary crowns of two teeth at the single price, their kind on both', tmp('UR6', '0:PMMA'), tmp('UR5', '0:PMMA'), 1.8 * M, { oneKind: 1 }); ok(warned(s2.id) === 0 && note(s2.id) === '', 'no warning of a repeat, on the invoice or in the review', { w: warned(s2.id), n: note(s2.id) });
   await two('temporary crown of the single price, its kind only', tmp('0:PMMA'), tmp('0:PMMA'), 0, { oneKind: 1 });
   await two('CGF of a quadrant, two units, other quadrants beside the repeat', vip(['cgf:UR'], { 'cgf:UR': '2' }), vip(['cgf:UR', 'cgf:LL', 'mem:UR'], { 'cgf:UR': '2', 'cgf:LL': '3' }), 13 * M);
   await two('ramus by a jaw count', jaw('1'), jaw('1'), 8 * M);
