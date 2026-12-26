@@ -9,13 +9,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 15 | 139.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 117.9 KB |
-| `finance/` | 72 | 833.1 KB |
+| `finance/` | 72 | 835.7 KB |
 | `history/` | 5 | 46.0 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 22 | 172.9 KB |
 | `prosthesis/` | 14 | 135.0 KB |
-| `reports/` | 15 | 139.9 KB |
+| `reports/` | 15 | 142.3 KB |
 | `surgery/` | 18 | 202.9 KB |
 
 ## appointments
@@ -99,7 +99,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 89 | `patient-refunds.js` | 15.5 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 100 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
 | 101 | `cash-box.js` | 22.9 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
-| 102 | `accountant-summary-report.js` | 2.6 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
+| 102 | `accountant-summary-report.js` | 2.8 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 103 | `accounting-seed-tables.js` | 6.7 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 104 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
 | 105 | `forgiven-amounts.js` | 11.9 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
@@ -129,9 +129,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 130 | `invoice-list-and-void.js` | 9.5 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 131 | `reimplant-half-tariff.js` | 10.0 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 132 | `money-movements.js` | 8.8 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
-| 133 | `finance-reports.js` | 14.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
+| 133 | `finance-reports.js` | 16.4 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 134 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
-| 135 | `excel-sabt-reports.js` | 13.9 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
+| 135 | `excel-sabt-reports.js` | 14.7 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 136 | `accounting-panel-actions.js` | 5.7 KB | the actions of the accounting panel and which role may call each |
 | 137 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 138 | `automatic-invoice.js` | 65.9 KB | the automatic invoice of a day: built again after every change of the works of that day |
@@ -268,18 +268,18 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 30 | `manager-dashboard.js` | 6.0 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
+| 30 | `manager-dashboard.js` | 6.1 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
 | 41 | `inventory-report-base.js` | 11.2 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
 | 42 | `inventory-stock-reports.js` | 11.2 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
-| 43 | `inventory-purchase-reports.js` | 13.0 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
+| 43 | `inventory-purchase-reports.js` | 13.1 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
 | 44 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 45 | `management-reports.js` | 6.5 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 46 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
-| 47 | `money-reports.js` | 8.5 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
+| 47 | `money-reports.js` | 9.0 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
 | 48 | `treatment-and-quality.js` | 5.6 KB | management reports: implants, failures, prosthesis times and cases, lab, repairs |
 | 49 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
 | 99 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
-| 181 | `finance-period-reports.js` | 10.9 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
+| 181 | `finance-period-reports.js` | 12.6 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 183 | `finance-report-operations.js` | 4.6 KB | the finance report action of the manager and the accountant, with the implants used in the period |
 | 191 | `doctor-services-report.js` | 22.8 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 220 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
