@@ -39,7 +39,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const cs = parseJsonOr(cur.plan.surg, null) || {}, as = parseJsonOr(A.plan.surg, null) || {}, bs = parseJsonOr(B.plan.surg, null);
   /* td1 (owner, 2026-12-14): a discharged patient may still be corrected on the same day; the discharge (and its drug code) is kept */
   const dis0 = cs.dis && typeof cs.dis === 'object' ? JSON.parse(JSON.stringify(cs.dis)) : null;
-  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; if (req.rc && planChangedSinceRead(req.seen, parseJsonOr(((await getRow(db, id)) || {}).data, {}))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR }; }
+  if (!D) { const e = surgSeenErr(req.seen, cs); if (e) return e; const d = parseJsonOr(((await getRow(db, id)) || {}).data, {}); if (countedByOlderPage(req.seen, d, cs)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
+    if (req.rc && planChangedSinceRead(req.seen, d)) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR }; }
   else { const o = await getRow(db, id); if (sentRounded(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   const oldSes = (cs.sessions || [])[n - 1]; if (!oldSes) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   const ses = req.session && typeof req.session === 'object' ? req.session : (D ? {} : null); if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
@@ -69,8 +70,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
        number in the picture): what that moved is not exact without this session (amountOfSessionsLeft) */
     const recount = J(cs.fx4ac) === J(as.fx4ac) || !cs.fx4ac ? 0 : Math.abs((Number(cs.fx4ac.to) || 0) - (Number(cs.fx4ac.from) || 0));
     if (recount || J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions))) corrected += Math.max(1, since.length);
-    if (D && corrected) { const o = await getRow(db, id), r = amountOfSessionsLeft(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, cs, [cs.planned, (bs || {}).planned], { actual: Number(ns.actual) || 0, prs: ns.prs }, corrected, recount, req);
-      if (r.error) return { ok: false, error: r.error }; ns.actual = r.actual; if (r.prs !== undefined) ns.prs = r.prs; moved = r.actual - (Number(bs && bs.actual) || 0); }
+    if (D && corrected) { const o = await getRow(db, id), shared = sameDayWork(cs, bs, n), r = amountOfSessionsLeft(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, cs, [cs.planned, (bs || {}).planned], { actual: Number(ns.actual) || 0, prs: ns.prs }, corrected, recount, shared, req);
+      if (r.error) return { ok: false, error: r.error }; if (shared && shared.repeat) ns.rpd = shared.day; ns.actual = r.actual; if (r.prs !== undefined) ns.prs = r.prs; moved = r.actual - (Number(bs && bs.actual) || 0); }
     if (ns.prs !== undefined) ns.prs = Math.min(ns.actual, ns.prs);
     if (D && ns.fixl) { ns.fixl = ns.fixl.filter(f => f.n < n); if (!ns.fixl.length) delete ns.fixl; } /* the corrections of a removed session go with it */
     if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }

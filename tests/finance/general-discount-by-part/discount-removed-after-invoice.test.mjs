@@ -28,12 +28,15 @@ try {
     /* a discount of 5,200,000 by a new confirmation: 3,100,000 on the surgery part, 2,100,000 on the prosthesis part */
     r = await confirm(id, nm, d => { Object.assign(d.pay, { gdv: '5,200,000', gdm: 'a', gdw: 'c', gdwhy: 'آزمایش', gdAmt: '5200000', gdS: '3100000', gdP: '2100000' }) }, 46800000, { S: 27900000, P: 18900000 });
     ok(r.ok && Number(h.sql(`select total from plans where id='${id}'`)[0].total) === 46800000, t + 'agreed again with a general discount: 46,800,000', r);
+    { const b1 = live(id); if (now) ok(b1.length === 1 && b1[0].gdT === 3100000 && b1[0].net === 27900000 && owed(id) === 27900000, t + 'the invoice and the ledger follow the new agreement at once: 27,900,000', [b1, owed(id)]);
+      else ok(b1.length === 1 && b1[0].net === 31000000 && !b1[0].gdT && owed(id) === 31000000, t + 'the recorded invoice stays 31,000,000', [b1, owed(id)]) }
     r = await h.call('manager', 'm43Apply', { by: 'مدیر' }); const a1 = live(id), on = now ? 3100000 : 5200000;
     ok(r.ok && a1.length === 1 && a1[0].gdT === on && a1[0].net === 31000000 - on, t + 'rebuilt: the invoice holds ' + (now ? 'the surgery share of the discount, 27,900,000' : 'the whole discount as before, 25,800,000'), a1);
     ok(/تخفیف کلی مشاور/.test(a1[0].note), t + 'the discount is named in the invoice\'s note', a1[0].note);
     /* the discount is taken off again by another confirmation */
     r = await confirm(id, nm, d => { Object.assign(d.pay, { gdv: '', gdAmt: '', gdS: '', gdP: '' }) }, 52000000, { S: 31000000, P: 21000000 });
     ok(r.ok && Number(h.sql(`select total from plans where id='${id}'`)[0].total) === 52000000, t + 'agreed again without the discount: 52,000,000', r);
+    if (now) { const b2 = live(id); ok(b2.length === 1 && !b2[0].gdT && b2[0].net === 31000000 && owed(id) === 31000000, t + 'without the discount: 31,000,000 at once', [b2, owed(id)]) }
     r = await h.call('manager', 'm43Apply', { by: 'مدیر' }); const a2 = live(id);
     if (now) { ok(r.ok && a2.length === 1 && a2[0].net === 31000000 && a2[0].discC === 0 && a2[0].discD === 0, t + 'rebuilt: nothing of the discount stays, 31,000,000', a2);
       ok(!a2[0].gdT && !/تخفیف کلی مشاور/.test(a2[0].note), t + 'the invoice records no general discount and does not name one', a2);

@@ -51,11 +51,11 @@ async function suggestInvoice(db, req) {
     r.lines = (r.lines || []).concat([{ svc: id, name: SURGICAL_GUIDE_SERVICE, qty: g.n, price: g.a, payee: who ? who.id : '', wkb: 'G', wkc: day >= await getWorkLinkStartDay(db) ? normalizeName(SURGICAL_GUIDE_SERVICE) : undefined /* audit2 money W7 */, wkp: typeof first.by === 'string' ? normalizeName(first.by) : '', why: 'گاید جراحی — ' + ({ U: 'فک بالا', L: 'فک پایین', B: 'هر دو فک' })[g.j] + ' (مبلغ مشاور)' }]);
   } } catch (e) { console.error('pk1 finSuggest', e && e.message); }
   /* pk2: a re-implant = service line at the tariff typed on the surgery day, doctor fee 0 */
-  try { pk2: { const o = await getRow(db, req.id); if (!o) break pk2; const sg = parseJsonOr(o.surg, {}) || {}, day = isDay(req.day) ? req.day : tehranDay(), R = listReimplantsOfDay(sg, day), keys = Object.keys(R); if (!keys.length) break pk2;
+  try { pk2: { const o = await getRow(db, req.id); if (!o) break pk2; const sg = parseJsonOr(o.surg, {}) || {}, day = isDay(req.day) ? req.day : tehranDay(), R = listReimplantsOfDay(sg, day); if (!R.length) break pk2;
     const id = await findOrCreateReimplantService(db), base = (r.lines || []).filter(l => !(l && /^کاشت مجدد \|/.test(String(l.why || ''))));
     const sur = (r.lines || []).find(l => l && /^کاشت مجدد \|/.test(String(l.why || ''))), src = sur || (r.lines || []).find(l => l && l.payee) || {}, payee = src.payee || '', wkp = typeof src.wkp === 'string' ? src.wkp : undefined;
     const c2 = day >= await getWorkLinkStartDay(db) ? normalizeName(REIMPLANT_SERVICE) : undefined; /* audit2 money W7 */
-    keys.forEach(k => { const x = R[k]; base.push({ svc: id, name: REIMPLANT_SERVICE, qty: 1, price: x.rp, payee, wkp, fee0: 1, wkb: x.sk /* audit2 money W3: the re-implant's own session */, wkc: c2, why: REIMPLANT_ROUND_LABELS[x.ri] + ' | ' + [x.m.b, x.m.sys].filter(Boolean).join(' ') + ' | ' + formatFixtureSize(x.m) + ' | دندان ' + k + ' | #pk2:' + k }); });
+    R.forEach(x => { base.push({ svc: id, name: REIMPLANT_SERVICE, qty: 1, price: x.rp, payee, wkp, fee0: 1, wkb: x.sk /* audit2 money W3: the re-implant's own session */, wkc: c2, why: REIMPLANT_ROUND_LABELS[x.ri] + ' | ' + [x.m.b, x.m.sys].filter(Boolean).join(' ') + ' | ' + formatFixtureSize(x.m) + ' | دندان ' + x.k + ' | ' + reimplantLineMark(R, x) }); });
     r.lines = base;
   } } catch (e) { console.error('pk2 finSuggest', e && e.message); }
   /* one line per typed prosthesis session of the day, instead of the impression / delivery / try-in lines of that day */

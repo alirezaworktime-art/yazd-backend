@@ -35,7 +35,7 @@ function splitOpenSurgeryDifference(o, open, b) {
 function settledProsthesisShare(sg, dP) {
   const settled = Number(sg.settledDiff) || 0, at = String(sg.settledAt || ''); if (!settled || sg.prs == null) return 0;
   if (sg.settledPrs == null && (!at || (sg.sessions || []).some(s => s && String(s.savedAt || s.at || '') > at))) return 0;
-  const since = sg.settledPrs != null ? Number(crownsInDifference(sg)) - Number(sg.settledPrs) : (Array.isArray(sg.fixl) ? sg.fixl : []).reduce((t, f) => t + (f && String(f.at) > at ? Number(f.p) || 0 : 0), 0);
+  const since = sg.settledPrs != null ? Number(crownsInDifference(sg)) - Number(sg.settledPrs) : (Array.isArray(sg.fixl) ? sg.fixl : []).reduce((t, f) => t + (f && String(f.at) > at ? shareMovedByFix(f) : 0), 0);
   return sg.settledPrs != null ? dP - since : Math.max(Math.min(0, settled), Math.min(Math.max(0, settled), dP - since));
 }
 /* the whole difference is settled now, with the crowns that are in it */
@@ -97,6 +97,8 @@ async function recordSettlement(db, req) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
     if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
+    /* the same for a page from before the discounts were counted by plan part (no byPart) and a file recorded on that count */
+    if (fileCountsDiscountByPart(sg) && !Number(req.byPart)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     recountEvent = db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(req.by, 60), req._role, 'fx5ac', 'fin', 'هزینه‌ی جراحی هنگام تسویه دوباره حساب شد', 'از ' + (Number(sg.actual) || 0) + ' به ' + ac); sg.fx4ac = { from: Number(sg.actual) || 0, to: ac, at: nowIso() }; sg.actual = ac; delete sg.est; sg.diff = ac - (Number(sg.planned) || 0); req._cdFit = !!sg.m52d; req._cdNew = await refitSurgeryDiscount(db, o, sg, sg.finishedAt); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, null) || {}, sg); } } /* fx4: counted again by the person who settles */
   const P = (Array.isArray(req.pays) ? req.pays : []).slice(0, 24).map(cleanPay), open = await healingOffDiff(db, o.id, sg);
   for (const p of P) {

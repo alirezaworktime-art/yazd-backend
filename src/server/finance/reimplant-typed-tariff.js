@@ -3,7 +3,13 @@
 const REIMPLANT_SERVICE = 'کاشت مجدد', REIMPLANT_ROUND_LABELS = { 1: 'کاشت مجدد اول', 2: 'کاشت مجدد دوم' };
 const parseReimplantTariff = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
 async function findOrCreateReimplantService(db) { let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(REIMPLANT_SERVICE).first(); if (!s) { await db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,1)').bind('svpk2redo', REIMPLANT_SERVICE, 's', 0, 'doctor', 991).run(); s = { id: 'svpk2redo' }; } return s.id; }
-const listReimplantsOfDay = (sg, day) => { const out = {}; (sg.sessions || []).forEach(ses => { if (!ses || ses.arc || tehranDay(ses.at) !== day) return; /* fa1 N: not a paper-course session */ Object.entries(ses.imp || {}).forEach(([k, m]) => { if (m && m.rs === 'redo') out[k] = { ri: Number(m.ri) === 2 ? 2 : 1, rp: parseReimplantTariff(m.rp), m, sk: getSurgerySessionKey(ses) /* audit2 money W3: its session (work id) */ }; }); }); return out; };
+/* the re-implants of a day [{ k: tooth, ri, rp, m, sk }], each at the tariff typed in its session: the same tooth re-implanted in two sessions of the day is two works, as the cost
+   of the file has them. A session recorded before that (without ses.rit) takes the place of the earlier one of its tooth, as its invoice was recorded */
+const listReimplantsOfDay = (sg, day) => { const L = []; (sg.sessions || []).forEach(ses => { if (!ses || ses.arc || tehranDay(ses.at) !== day) return; /* fa1 N: not a paper-course session */
+  Object.entries(ses.imp || {}).forEach(([k, m]) => { if (!m || m.rs !== 'redo') return; const x = { k, ri: Number(m.ri) === 2 ? 2 : 1, rp: parseReimplantTariff(m.rp), m, sk: getSurgerySessionKey(ses) /* audit2 money W3: its session (work id) */ }, i = Number(ses.rit) ? -1 : L.findIndex(y => y.k === k); if (i < 0) L.push(x); else L[i] = x; }); }); return L; };
+/* the re-implant an invoice line is of, by its mark: the tooth, and the session too when the tooth has more than one that day; null = none */
+const reimplantLineMark = (L, x) => '#pk2:' + x.k + (L.filter(y => y.k === x.k).length > 1 ? '@' + x.sk : '');
+const reimplantOfLine = (L, l) => { const m = /#pk2:([A-Z]{2}\d)(?:@(\w+))?/.exec(String((l && l.why) || '')); return m ? L.find(x => x.k === m[1] && (!m[2] || x.sk === m[2])) || null : null; };
 
 /* (3) re-implant tariff by reception */
 const isImplantToothSelected = (S, k) => { const sel = S && S.imp && S.imp.sel; return Array.isArray(sel) ? sel.includes(k) : !!(sel && sel[k]); };
@@ -25,7 +31,7 @@ async function changeReimplantTariff(db, req, role) {
   if (!Number.isInteger(dd) || Math.sign(dd) !== Math.sign(ch) || Math.abs(dd) > Math.abs(ch) || Math.abs(dd) * 2 < Math.abs(ch)) return { ok: false, error: 'تغییر هزینه‌ی جراحی درست حساب نشد؛ صفحه را دوباره باز کنید. چیزی ثبت نشد.' };
   const by = trimToLength(req.by, 60) || ((req._user && req._user.name) || '');
   const at = nowIso(); m.rp = nw; (m.rpLog = Array.isArray(m.rpLog) ? m.rpLog.slice(-9) : []).push({ at, by, old, nw, dd, role });
-  const was = Number(sg.actual); sg.actual = was + dd; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs); surgFixMoved(sg, n, dd, at); /* no share, as in changeSessionCounts */
+  const was = Number(sg.actual); sg.actual = was + dd; const cut = moveProsthesisShare(sg, was, req, ch); surgFixMoved(sg, n, dd, at, 0, cut);
   let settle = o.settle || '', cd = null, fgCut = 0;
   cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(raw, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || fgCut ? 'done' : ''); }

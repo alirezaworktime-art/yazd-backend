@@ -15,16 +15,24 @@ const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.str
 /* the plan the page priced its amount with (seen.v, the version _v it was given) is not the plan of now: reception moved the payment to full cash or back, the
    plan was agreed again, its brand was chosen. The amount would stand on terms the file no longer has, beside the plan total of now. An older page sends none */
 const planChangedSinceRead = (seen, d) => !!seen && typeof seen === 'object' && typeof seen.v === 'string' && !!seen.v && seen.v !== String((d || {}).updatedAt || '');
+/* a page still open from before the discounts were counted by plan part (it says what it saw, but not the plan) works out another amount for a file recorded on that count */
+const countedByOlderPage = (seen, d, sg) => !!seen && typeof seen === 'object' && typeof seen.v !== 'string' && !!(d && d.updatedAt) && fileCountsDiscountByPart(sg);
 /* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (editSameDaySession)
-   surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
-const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
-const surgFixMoved = (sg, n, x, at, p) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p); };
-/* the prosthesis share after a change that moves the surgery work only (a count, a re-implant tariff): the share stays, but it is kept cut to the amount (a general discount above the
-   surgery work done), so the page sends it uncut (prs) — taken when, cut to the amount before (was), it is the recorded share; otherwise the recorded one stays */
-const shareInMovedAmount = (sg, was, prs) => { const p0 = Number(sg.prs) || 0, p = prs == null || prs === '' ? NaN : Number(prs); return Math.min(Number.isInteger(p) && Math.min(p, was) === p0 ? p : p0, sg.actual); };
+   surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it, c = what a change of the surgery work alone moved the cut of that share (moveProsthesisShare) */
+const surgFixLog = (sg, n, x, at, p, c) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {}, c ? { c } : {})]); };
+/* what an entry of that log moved of the prosthesis share in the surgery record (sg.prs) */
+const shareMovedByFix = f => (Number(f.p) || 0) + (Number(f.c) || 0);
+const surgFixMoved = (sg, n, x, at, p, c) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p, c); };
+/* the prosthesis share after a change that moves the surgery work only (a count, a re-implant tariff). It is cut when a general discount is above the surgery work done, so it can move with that
+   work, by no more than the work itself (most). The page sends it as it is after the change (prs) and before it (prs0): taken when prs0 is the recorded share, else the recorded one stays.
+   In a file on the earlier count it is kept cut to the whole amount (was: before the change) and the page sends it uncut */
+const shareInMovedAmount = (sg, was, req, most) => { const p0 = Number(sg.prs) || 0, sent = v => v == null || v === '' ? NaN : Number(v), p = sent(req.prs);
+  const fits = Number.isInteger(p) && (fileCountsDiscountByPart(sg) ? Math.abs(sent(req.prs0) - p0) <= 1 && p >= 0 && Math.abs(p - p0) <= Math.abs(most) + 1 : Math.min(p, was) === p0); return Math.min(fits ? p : p0, sg.actual); };
+/* … put into the surgery record; what it moved, for the log of the corrections (a file on the earlier count: none, a sheet opened earlier sends the share uncut) */
+function moveProsthesisShare(sg, was, req, most) { if (sg.prs === undefined) return 0; const p0 = Number(sg.prs) || 0; sg.prs = shareInMovedAmount(sg, was, req, most); return fileCountsDiscountByPart(sg) ? sg.prs - p0 : 0; }
 /* a new session priced from a sheet opened earlier (seen, S = the sessions already recorded): what the corrections made since moved */
-const surgMovedSince = (seen, sg, S) => { const L = seen && Array.isArray(seen.s) ? seen.s : [], r = { x: 0, p: 0 }; (Array.isArray(sg.fixl) ? sg.fixl : []).forEach(f => { const m = String(L[f.n - 1] || '').split(/[|,]/), s = S[f.n - 1];
-  if (s && m[0] && m[0] === s.savedAt && !m.some(t => t >= f.at)) { r.x += Number(f.x) || 0; r.p += Number(f.p) || 0; } }); return r; };
+const surgMovedSince = (seen, sg, S) => { const L = seen && Array.isArray(seen.s) ? seen.s : [], r = { x: 0, p: 0, c: 0 }; (Array.isArray(sg.fixl) ? sg.fixl : []).forEach(f => { const m = String(L[f.n - 1] || '').split(/[|,]/), s = S[f.n - 1];
+  if (s && m[0] && m[0] === s.savedAt && !m.some(t => t >= f.at)) { r.x += Number(f.x) || 0; r.p += Number(f.p) || 0; r.c += Number(f.c) || 0; } }); return r; };
 async function correctPastSession(db, req, role) {
   /* owner, 2026-12-17: each role edits its own section with no date limit, the manager edits all — the surgery session is the surgery login's own */
   if (role !== 'manager' && role !== 'surgery') return { ok: false, error: 'اصلاح جلسه‌ی جراحی با ورود پزشک (روز جراحی) یا مدیر است.' };
@@ -33,7 +41,7 @@ async function correctPastSession(db, req, role) {
   const sg = parseJsonOr(o.surg, null) || {}, S = Array.isArray(sg.sessions) ? sg.sessions : [], old = S[n - 1];
   if (!old) return { ok: false, error: 'این جلسه در پرونده پیدا نشد.' };
   if (old.arc) return { ok: false, error: 'جلسه‌های پرونده‌ی کاغذی از «ویرایش پرونده‌ی کاغذی» اصلاح می‌شوند.' };
-  { const e = surgSeenErr(req.seen, sg); if (e) return e; }
+  { const e = surgSeenErr(req.seen, sg); if (e) return e; if (countedByOlderPage(req.seen, parseJsonOr(o.data, {}), sg)) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; }
   if (req.rc && planChangedSinceRead(req.seen, parseJsonOr(o.data, {}))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
   const ses = req.session && typeof req.session === 'object' ? req.session : null; if (!ses) return { ok: false, error: 'اطلاعات جلسه نرسید.' };
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };

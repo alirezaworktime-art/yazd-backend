@@ -9,7 +9,10 @@
    - it was worked out from the sessions as they are now (seen) and with the prices and terms they were recorded with: its amount of all of them is the recorded
      one (a toman for the rounding of the general discount) and the plan's total has not changed since; otherwise own stays, as recorded;
    - it differs from own by no more than the discounts can explain (removalLimit); more, or a page that does not send it: refused, nothing is recorded.
-   Without a discount, a recount or a «لانگ» All on X own is exact and the page is not asked. ---------- */
+   - with an earlier session of the same day the removed one may have repeated its work, which is charged once («یک دندان، یک ردیف»). Moves of the earlier session made or
+     ended such a repeat, so own can be apart by all of that work: with a repeat (sameDayWork) any amount up to the recorded one is taken, also when the plan or its prices
+     changed since (the page sends the recorded amount less what the removed session is worth beside the others).
+   Without a discount, a recount, a «لانگ» All on X or an earlier session of the day own is exact and the page is not asked. ---------- */
 /* the most the general discount of a plan can be: its toman amount, or the percent of the total before the discounts */
 function generalDiscountLimit(d, T) { const p = d.pay || {}, v = Number(toEnglishDigits(String(p.gdv == null ? '' : p.gdv)).replace(/[^\d.]/g, '')) || 0; if (!(v > 0)) return 0;
   if (p.gdm !== 'p') return Math.round(v); const keep = (1 - Math.min(100, v) / 100) * (1 - (isCashDiscountActive(d, T) ? getCashDiscountPercent(p) : 0) / 100), g = readGlobalDiscount(d);
@@ -19,15 +22,22 @@ function generalDiscountLimit(d, T) { const p = d.pay || {}, v = Number(toEnglis
 const removalLimit = (d, T, x) => x.n * (generalDiscountLimit(d, T) + (x.cash && !isExactCashDiscount(d.pay) ? 2e6 : 2)) + x.recount + x.long;
 function longAllOnXPrice(d, sg) { const has = S => { const i = ((S || {}).aox || {}).isel; return Array.isArray(i) ? i.includes('t:long') : !!(i && i['t:long']); }; if (!has(d.s) && !((sg.sessions || []).some(x => has(x && x.s)))) return 0;
   const p = (((d.s || {}).aox) || {}).ip || {}; return parseWholeNumber(p.lt) + parseWholeNumber(p.lq); }
-/* cs: the surgery record now, planned: the plan totals the two amounts were recorded with, own: { actual, prs } by the moves, n, recount: as removalLimit → { actual, prs } or { error } */
-function amountOfSessionsLeft(d, T, cs, planned, own, n, recount, req) {
-  const cash = isCashDiscountActive(d, T), long = longAllOnXPrice(d, cs); if (cs.actual == null || !(cash || recount || long || generalDiscountLimit(d, T) > 0)) return own;
+/* the last session (n) and the earlier ones of its day, in a file that charges a repeated work once: null = none; repeat: they share a work now or did when it was recorded
+   (before: the surgery record without it); edited: the last session had other work meanwhile, or a session of
+   the day whose repeats were in the moves is already removed (surg.rpd = that day) */
+function sameDayWork(cs, before, n) { const last = cs.sessions[n - 1], day = tehranDay(last.at), left = cs.sessions.slice(0, n - 1); if (!fileCountsDiscountByPart(cs) || !left.some(x => x && !x.arc && tehranDay(x.at) === day)) return null;
+  return { day, edited: !!last.edited || cs.rpd === day, repeat: [left, (before && before.sessions) || []].some(S => dropRepeatedWorks({ sessions: S.concat([last]) }, day).M.size > 0) }; }
+/* cs: the surgery record now, planned: the plan totals the two amounts were recorded with, own: { actual, prs } by the moves, n, recount: as removalLimit, shared: sameDayWork → { actual, prs } or { error } */
+function amountOfSessionsLeft(d, T, cs, planned, own, n, recount, shared, req) {
+  const cash = isCashDiscountActive(d, T), long = longAllOnXPrice(d, cs); if (cs.actual == null || !(cash || recount || long || shared || generalDiscountLimit(d, T) > 0)) return own;
   const sent = k => req[k] != null && req[k] !== '', hasP = own.prs !== undefined && cs.prs !== undefined; if (!req.seen || !sent('actual') || !sent('all') || (hasP && !(sent('prs') && sent('prsAll')))) return { error: REFRESH_AND_RETRY_ERROR };
   const e = surgSeenErr(req.seen, cs); if (e) return e;
-  const near = (a, b) => Math.abs(Number(a) - Number(b)) <= 1, all = Number(req.all); if (!near(all, cs.actual) || !planned.every(x => Number(x) === T)) return own;
-  const lim = removalLimit(d, T, { n, cash, recount, long }), fits = (x, y) => Number.isInteger(x) && x >= 0 && Math.abs(x - y) <= lim, x = Number(req.actual); if (!fits(x, own.actual)) return { error: REFRESH_AND_RETRY_ERROR };
+  const near = (a, b) => Math.abs(Number(a) - Number(b)) <= 1, all = Number(req.all), x = Number(req.actual), upTo = (x, y) => Number.isInteger(x) && x >= 0 && x <= Number(y) + 1;
+  if (!near(all, cs.actual) || !planned.every(x => Number(x) === T)) { if (!(shared && shared.repeat)) return own; const p = hasP ? Math.max(0, cs.prs - (Number(req.prsAll) - Number(req.prs))) : own.prs;
+    return upTo(x, cs.actual) && (!hasP || upTo(p, cs.prs)) ? { actual: x, prs: p } : { error: REFRESH_AND_RETRY_ERROR }; }
+  const lim = removalLimit(d, T, { n, cash, recount, long }), wide = !!shared && (shared.repeat || shared.edited), fits = (x, y, now) => (Number.isInteger(x) && x >= 0 && Math.abs(x - y) <= lim) || (wide && upTo(x, now)); if (!fits(x, own.actual, cs.actual)) return { error: REFRESH_AND_RETRY_ERROR };
   if (!hasP || !near(Math.min(Number(req.prsAll), all), cs.prs)) return { actual: x, prs: own.prs };
-  const p = Number(req.prs); return fits(p, own.prs) ? { actual: x, prs: p } : { error: REFRESH_AND_RETRY_ERROR };
+  const p = Number(req.prs); return fits(p, own.prs, req.prsAll) ? { actual: x, prs: p } : { error: REFRESH_AND_RETRY_ERROR };
 }
 async function finishDuplicateSessionRemoval(db, id, n, oldSes, by, role, shut, cdFit, unforgiven) {
   await db.batch([prepareFinanceEventInsert(db, id, 'surgDel', 'جلسه‌ی ' + n + ' جراحی (ثبت تکراری) حذف شد', 'ثبت این جلسه برگشت: فیکسچر و مواد به انبار، پیگیری‌ها و مبلغ جراحی مثل قبل از این جلسه؛ پرداخت‌ها دست نخورد.', by, role),

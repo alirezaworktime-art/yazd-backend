@@ -1,9 +1,11 @@
 /* the record of a surgery session and what the surgery cost (planned, actual, difference) */
 /* the billing rules a session was recorded with, set by the server only and kept by every correction, so a recorded invoice never changes its rule by itself:
-   ci — the clinic-income shape (usesClinicIncomeRules); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25).
+   ci — the clinic-income shape (usesClinicIncomeRules); fxp — an implant is billed for the fixture really placed (placedImplantCharge; owner, 2026-12-25);
+   rit — a re-implant of a tooth re-implanted earlier that day has its own tariff line (listReimplantsOfDay);
+   axf — an All on X fixture that failed in the session is billed at the plan's tariff, as the patient's cost has it (suggestDayWorkLines).
    SESSION_RULES also has ucf (coverBaseUnits), which comes with the session from the page that priced it: a session waiting on a device with an older page keeps the old count;
    and gdp (countsDiscountByPart), from the page too and recorded only on a file that is all on that count (keepDiscountByPartMark) */
-const NEW_SESSION_RULES = { ci: 1, fxp: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf', 'gdp');
+const NEW_SESSION_RULES = { ci: 1, fxp: 1, axf: 1, rit: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf', 'gdp');
 const sameSessionRules = (a, b) => SESSION_RULES.every(k => a[k] === b[k]);
 function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } return x; }
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
@@ -56,7 +58,9 @@ async function storeSurgerySession(db, req) {
   /* the cash discount is rounded over the whole surgery amount, so what a correction moved cannot be added to it exactly here: a page that can count again (rc) is
      told that an earlier session, or the plan, is not the one it read, nothing is recorded, and it sends the amount of the sessions as they are now */
   { const prev = sg.sessions.slice(0, -1); if (req.rc && (surgSeenErr(req.seen, { sessions: prev }) || planChangedSinceRead(req.seen, parseJsonOr(o.data, {})))) return { ok: false, error: EARLIER_SESSION_CHANGED_ERROR };
-    const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, sg.prs + mv.p), sg.actual); }
+    const mv = surgMovedSince(req.seen, sg, prev); if (mv.x) sg.actual = Math.max(0, sg.actual + mv.x); const full = amt(req.prsFull);
+    /* a share the page had cut (below its uncut one, prsFull) is cut less, or more, by what a count or a tariff moved the surgery work since; an uncut one stays */
+    if (sg.prs !== undefined) sg.prs = Math.min(Math.max(0, (mv.c && Number.isFinite(full) && sg.prs < full ? Math.min(full, sg.prs + mv.c) : sg.prs) + mv.p), sg.actual); }
   sg.lastDay = tehranDay(); delete sg.dis;
   let settle = o.settle || '', queue = 'surgpart';
   const fin0 = String(sg.finishedAt || ''); /* audit2 review: the end of the last surgery run — splitRemovedAndKeptImplants looks only at the sessions after it */

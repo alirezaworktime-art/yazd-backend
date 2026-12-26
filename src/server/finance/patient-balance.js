@@ -99,7 +99,7 @@ const partCostsForRefund = (o, b, at) => { const C = calculatePartCosts(o, b); r
 function partCostsAt(o, r, sg, t, t0) {
   const L = x => (Array.isArray(x) ? x : []).filter(Boolean), sum = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), began = !!t0 && t >= t0 && !sg.arc && sg.finished && !L(sg.sessions).some(s => String(s.savedAt || s.at || '') > t);
   const F = L(sg.fixl).filter(f => String(f.at) > t), later = l => sum(l.filter(x => String(x.at) > t && !x.fg), x => x.a), cut = began && sg.m52d && String(sg.m52d.at || '') <= t ? sg.m52d : undefined;
-  const diff = began ? r.diff - sum(F, f => f.x) : 0, prs = sg.prs == null ? undefined : Number(sg.prs) - sum(F, f => f.p);
+  const diff = began ? r.diff - sum(F, f => f.x) : 0, prs = sg.prs == null ? undefined : Number(sg.prs) - sum(F, shareMovedByFix);
   return calculatePartCosts(Object.assign({}, o, { surg: Object.assign({}, sg, { prs, m52d: cut, actual: (Number(sg.planned) || 0) + diff }) }),
     { diff, waived: began ? Math.max(0, r.waived - later(L(sg.wvLog)) - (cut ? 0 : Number((sg.m52d || {}).amt) || 0)) : 0, hlBack: began ? Math.max(0, (Number(r.hlBack) || 0) - later(L(sg.hlLog))) : 0 });
 }

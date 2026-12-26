@@ -7,7 +7,7 @@ import { uuid } from '../../harness/audit/A.mjs';
 let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 900))); if (!c) bad++ };
 const w = await surgeryPage(), { h } = w, T = ['UR6', 'UR5'];
 const plan = d => { d.brand = 'ko'; d.pay = { opt: '1', cs: '30', cp: '30', n1: '2', n3: '2', exact: 1, unc: '500000', gdv: '10', gdm: 'p', gdw: 'c', gdwhy: 'آزمون' }; Object.values(d.s).forEach(x => { x.sel = []; x.isel = []; x.jc = {}; x.cnt = '' }); d.s.imp.sel = T; d.s.crw.sel = T; d.s.ext.price = '2000000'; if (d.s.imp.ip) delete d.s.imp.ip.hlc;
-  const g = w.run(d => generalDiscountAmounts(calcPlanTotals(getPlanView(fromDoc('x', d), 1))), d); Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
+  const g = w.run(d => calcPlanTotals(getPlanView(fromDoc('x', d), 1)).gd, d); Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
 const invs = id => h.sql(`select id, day, net, total, discC, gdT, cr, by from fin_inv where plan='${id}' and st='ok' order by day, no`), sum = (V, k) => V.reduce((a, v) => a + (Number(v[k]) || 0), 0);
 const owed = id => Number(h.sql(`select coalesce(sum(l.dr-l.cr),0) b from fin_line l join fin_doc d on d.id=l.doc where l.live=1 and l.acc='1106' and l.party='p:${id}' and d.src='inv'`)[0].b) || 0;
 const lock = day => h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: day } });

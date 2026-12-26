@@ -56,7 +56,7 @@ function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf,
 /* the name the line was recorded by (wkp), for the lines a session books in its own name (uncovery, healing) */
 function findLineRecorder(out, kb, c) { const l = out.find(z => z && z.wkb === kb && z.wkc === c); return l ? l.wkp : ''; }
 /* the price of each healing charged (p: the price of the file; re-implant ones at half), highest first (a return gives back by their worth: healingReturnAmount) */
-function healingUnitPrices(sg, p) { const L = []; for (const x of ((sg && sg.sessions) || [])) { if (!x || x.arc || x.hl == null) continue; const R = reimplantTeeth(x);
+function healingUnitPrices(sg, p) { const L = []; for (const x of sessionsWithChargedHealings(sg)) { if (!x || x.arc || x.hl == null) continue; const R = reimplantTeeth(x);
     if (Number(x.hlr)) for (let i = 0, n = parseHealingCount(x.hl), h = Math.min(n, R.length); i < n; i++) L.push(i < h ? Math.round(p / 2) : p);
     else if (Array.isArray(x.hlk)) x.hlk.forEach(k => L.push(R.includes(k) ? Math.round(p / 2) : p)); else for (let i = 0; i < parseHealingCount(x.hl); i++) L.push(p); }
   return L.sort((a, b) => b - a); }

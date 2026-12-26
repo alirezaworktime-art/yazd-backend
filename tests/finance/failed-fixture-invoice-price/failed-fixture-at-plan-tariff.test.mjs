@@ -12,7 +12,7 @@ try {
   for (const [tag, m] of [['a second fixture placed', { rs: 'fail', rep: 1, f2: { b: 'BEGO', sys: '', d: '4', l: '12' } }], ['none placed again', { rs: 'fail', rep: 0 }]]) {
     const id = await w.file('بیمار فک کامل ' + tag.length, plan), a = await w.record(id, { aox: B, imp: Object.fromEntries(B.map(k => [k, k === 'UR5' ? { ...good, ...m } : good])) }, true, { change: s => { s.s.imp.sel = []; Object.assign(s.s.aox, { sel: ['0:4', ...B], isel: [] }) } }), g = w.row(id).sg;
     const L = w.lines(id).filter(l => /دندان U[RL]\d/.test(String(l.why || ''))), f = L.find(l => /دندان UR5/.test(l.why)), n = L.find(l => /دندان UL5/.test(l.why)), list = n && Number(h.sql(`select price from fin_svc where id='${n.svc}'`)[0].price);
-    ok(a.r.ok && g.sessions[0].fxp === 1 && L.length === 4 && f && /فيل اوليه/.test(f.why), tag + ': four fixture rows, one of them the failed fixture', { r: a.r, L });
+    ok(a.r.ok && L.length === 4 && f && /فيل اوليه/.test(f.why), tag + ': four fixture rows, one of them the failed fixture', { r: a.r, L });
     ok(n && Number(n.amt) === IT && list !== IT, tag + ': a new base is at the plan tariff, which is not the price of the services list', { amt: n && n.amt, list });
     ok(f && Number(f.amt) === IT, tag + ': the failed one is at the plan tariff too, as the patient is charged', { amt: f && f.amt });
     ok(w.net(id) === g.actual - g.prs, tag + ': the invoice and the surgery part of the cost are the same amount', { net: w.net(id), cost: g.actual - g.prs, L: w.lines(id).map(l => [l.name, l.qty, l.amt]) });

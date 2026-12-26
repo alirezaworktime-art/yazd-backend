@@ -14,5 +14,7 @@ export async function pageFunctions(url) {
   for (const m of html.matchAll(/<script(?![^>]*src=)([^>]*)>([\s\S]*?)<\/script>/g)) if (!/type="(?!text\/javascript|module)/.test(m[1])) try { vm.runInContext(m[2], c) } catch (e) { errors.push(String(e).slice(0, 200)) }
   /* run(source, args…): the source is a function expression evaluated in the page; its arguments and its answer go as JSON */
   const run = (f, ...a) => { const r = vm.runInContext(`JSON.stringify((${f})(...${JSON.stringify(a)}))`, c); return r === undefined ? undefined : JSON.parse(r) };
-  return { run, errors };
+  /* runWith(source, f, args…): the same for an async function of the page that is given f, a function of the test (the request to the server) */
+  const runWith = async (source, f, ...a) => { const r = await vm.runInContext(`(f, a) => (${source})(f, ...JSON.parse(a))`, c)(f, JSON.stringify(a)); return r === undefined ? undefined : JSON.parse(JSON.stringify(r)) };
+  return { run, runWith, errors };
 }

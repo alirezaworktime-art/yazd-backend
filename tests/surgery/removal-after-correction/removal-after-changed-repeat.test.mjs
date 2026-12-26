@@ -1,0 +1,27 @@
+// removal-after-changed-repeat.test.mjs (the page's own count + server): two sessions of one day, the FIRST one corrected so that a repeat of its work in the second begins or ends, then the
+// second removed by the manager. What the correction moved was worked out with that repeat; the session left costs what the same work costs when it is recorded alone: in the file (and the
+// prosthesis inside it), on the invoices and in the ledger. Without a discount, with crowns, with a general discount and with 100% cash and 5%; also three sessions removed one by one,
+// a last session corrected meanwhile, a plan price changed since, and figures no page would send. Run: WORKER=<bundle> node removal-after-changed-repeat.test.mjs
+import { surgeryPage } from '../../harness/surgery-page.mjs';
+let bad = 0; const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 700))); if (!c) bad++ };
+const w = await surgeryPage(), { h } = w, KINDS = { 'no discount': {}, 'with crowns': { crowns: 1 }, 'general discount': { pay: { gdm: 'a', gdv: '1200000', gdw: 'c', gdwhy: 'آزمون' } }, '100% cash, 5%': { pay: { opt: '1', cs: '100', disc: '5' } } };
+const plan = ({ crowns, pay }) => d => { d.brand = 'ko'; Object.values(d.s).forEach(x => { x.sel = []; x.isel = []; x.jc = {}; x.cnt = '' }); d.s.imp.sel = ['UR6', 'UR5', 'UR4']; if (crowns) d.s.crw.sel = d.s.imp.sel.slice(); else d.h.iOnly = 1; d.s.imp.ip = { ioh: '1000000', hlc: '1', hlm: 'c' }; Object.assign(d.pay, { exact: 1, unc: '500000' }, pay);
+  const g = w.run(d => calcPlanTotals(getPlanView(fromDoc('x', d), 1)).gd, d); if (g) Object.assign(d.pay, { gdAmt: String(g.d), gdS: String(g.dS), gdP: String(g.dP) }) };
+const imp = (...K) => ({ imp: Object.fromEntries(K.map(k => Array.isArray(k) ? k : [k, {}])) }), failed = k => [k, { rs: 'fail' }];
+const owed = id => Number(h.sql(`select coalesce(sum(l.dr-l.cr),0) b from fin_line l where l.live=1 and l.acc='1106' and l.party='p:${id}'`)[0].b);
+const rec = async (o, ...L) => { const id = await w.file('بیمار آزمون', plan(o)); for (let i = 0; i < L.length; i++) { if (i) await w.toSurgery(id); const x = await w.record(id, L[i], false); if (!x.r.ok) ok(false, 'recorded', x.r) } return id };
+const all = async id => { await h.call('accountant', 'finSync', {}); const { sg } = w.row(id); return { sessions: sg.sessions.length, cost: sg.actual, prosthesis: sg.prs || 0, invoices: w.net(id), ledger: owed(id) } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const CASES = [['a repeat that ended', [imp('UR6'), imp('UR6')], imp('UR5')], ['one of two repeats ended', [imp('UR6', 'UR5'), imp('UR6', 'UR5')], imp('UR6')], ['a repeat that ended with a failure', [imp('UR6'), imp('UR6', 'UR5')], imp(failed('UR6'))], ['a repeat that began', [imp('UR5'), imp('UR6')], imp('UR6')], ['no repeat', [imp('UR6'), imp('UR5')], imp('UR4')]];
+try {
+  await h.call('accountant', 'finSync', {});
+  for (const [kind, o] of Object.entries(KINDS)) for (const [what, L, fixed] of CASES) { const want = await all(await rec(o, fixed)), id = await rec(o, ...L), f = await w.correct(id, 1, fixed), both = await all(id), once = await all(await rec(o, fixed, L[1]));
+    ok(f.ok && same(both, once), kind + ', ' + what + ': both sessions cost what they cost recorded right at once', { f, both, once }); const r = await w.drop(id), now = await all(id); ok(r.ok && same(now, want), kind + ', ' + what + ': the session left, as recorded alone', { r, now, want }) }
+  for (const [kind, o] of Object.entries(KINDS)) { const id = await rec(o, imp('UR6'), imp('UR4'), imp('UR6')); await w.correct(id, 1, imp('UR5')); let r = await w.drop(id), now = await all(id), want = await all(await rec(o, imp('UR5'), imp('UR4'))); ok(r.ok && same(now, want), kind + ', three sessions, the third removed', { r, now, want });
+    r = await w.drop(id); now = await all(id); want = await all(await rec(o, imp('UR5'))); ok(r.ok && same(now, want), kind + ', then the second too', { r, now, want }) }
+  for (const [kind, o] of Object.entries(KINDS)) { const id = await rec(o, imp('UR5'), imp('UR6')); await w.correct(id, 1, imp('UR6')); await w.correct(id, 2, imp('UR4')); const r = await w.drop(id), now = await all(id), want = await all(await rec(o, imp('UR6'))); ok(r.ok && same(now, want), kind + ', the last session corrected to other work meanwhile', { r, now, want }) }
+  { const id = await rec({}, imp('UR5'), imp('UR6')); await w.correct(id, 1, imp('UR6')); const d = w.row(id).d; d.s.imp.bp.ko = String(Number(String(d.s.imp.bp.ko).replace(/\D/g, '')) + 1000000); w.put(id, 'data', d); const r = await w.drop(id), now = await all(id); ok(r.ok && now.cost === 16000000, 'an implant price changed since: the recorded amount less what the removed repeat is worth', { r, now }) }
+  { const id = await rec(KINDS['with crowns'], imp('UR6'), imp('UR6')); await w.correct(id, 1, imp('UR5')); const was = await all(id);
+    for (const [t, m] of [['more than the recorded cost', { actual: was.cost + 1000000 }], ['a negative amount', { actual: -1 }], ['half a toman', { actual: 26500000.5 }], ['more prosthesis than recorded', { prs: 90000000 }], ['no figures', { actual: undefined, all: undefined, seen: undefined }]]) { const r = await w.drop(id, m), now = await all(id); ok(!r.ok && same(now, was), t + ': refused, nothing recorded', { r, now }) } }
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
