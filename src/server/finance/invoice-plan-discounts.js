@@ -109,6 +109,10 @@ async function readDiscountDueByPart(db, plan, V) {
   const CK = await clinicIncomeKeys(db, plan), beside = listSessionsBesideCrowns(o), sum = (L, cat) => L.reduce((a, v) => a + sumDiscountedServices(parseJsonOr(v.lines, []), cat, CK, beside), 0), auto = V.filter(v => v.by === 'خودکار');
   const P = crownDiscountShare(sh, d, sum(V, 'p')), above = Math.min(await discountAboveSurgeryWork(db, d, sg, sh.S, async () => sum(V, 's')), Math.max(0, sum(auto, 'p') - P)), byHand = V.filter(v => v.by !== 'خودکار').reduce((a, v) => a + (getInvoiceGlobalDiscount(v) || 0), 0);
   return { due: Math.min(sh.S, sum(auto, 's') + byHand + above) + P, days: listAutoInvoiceDays(V.filter(v => sum([v], 'p') > 0)) }; }
+/* gd: what an invoice of such a file holds of the general discount, as it is recorded → what of it is of its surgery services; the rest is the share of its crown work (lines) */
+async function surgeryPartOfHeldDiscount(db, plan, gd, lines, CK) {
+  const o = await getRow(db, plan), d = (o && parseJsonOr(o.data, {})) || {}, g = readGlobalDiscount(d), sh = g && readGlobalDiscountShares(d, g.amt); if (!(gd > 0) || !sh) return gd;
+  return Math.max(0, gd - crownDiscountShare(sh, d, sumDiscountedServices(lines, 'p', CK, listSessionsBesideCrowns(o)))); }
 /* the works of a day changed (before: readHeldGeneralDiscount before the change). What the invoices lack then of the general discount the other days of the file take at once — an open day with
    its invoice built again (rebuildOpenDayForDiscount), a closed one with a difference of today; a day that held more than its share gives that back, and the day itself is counted once more and
    takes it. What they hold above it the crowns' own days give back, the last one first. By plan part a toman of rounding per day is neither. → the text for the person, '' when nothing moved */
@@ -150,7 +154,7 @@ async function followCashTermsAtSession(db, plan, by, role) {
 async function followCashTerms(db, o, by, role) {
   try { const sg = parseJsonOr(o.surg, null) || {}, d = parseJsonOr(o.data, {}) || {}, now = agreedCashTerms(d, Number(o.total) || 0); if (!planSurgerySessions(d, sg).length || sg.m52d) return '';
     await initFinance(db); await initInvoiceLinkColumns(db); const V = (await db.prepare("SELECT day, by, cr, cd FROM fin_inv WHERE plan=? AND st='ok' AND by='خودکار'").bind(o.id).all()).results; if (!now && !V.some(v => getInvoiceCashDiscount(v))) return '';
-    for (const day of listAutoInvoiceDays(V)) if (await isDayInClosedPeriod(db, day)) await countDayForDiscount(db, o.id, day, by, role, 'cash');
+    for (const day of listAutoInvoiceDays(V)) if (await isDayInClosedPeriod(db, day)) await countDayForDiscount(db, o.id, day, by, role, 'cash'); else await bringDifferencesIntoDay(db, o.id, day); /* an opened period: the discount is taken of the works of the day with the differences posted for it */
     return await cashDiscountInvoices(db, o.id, by, role); } catch (e) { console.error('cash discount of the plan', o && o.id, e && e.message); return ''; } }
 async function findOrCreateSurgicalGuideService(db) {
   let s = await db.prepare('SELECT id FROM fin_svc WHERE name=?').bind(SURGICAL_GUIDE_SERVICE).first();
