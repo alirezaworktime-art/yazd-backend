@@ -22,6 +22,7 @@ const qopen = async (p, name) => { await p.evaluate(() => { const d = document.g
 const gt = p => p.evaluate(() => JSON.stringify(surgeryDay.s.gbr.gt || null));
 const blk = p => p.evaluate(() => { const w = document.querySelector('#surgSecs [data-sec="gbr"] #gbrDoctors'); if (!w) return null; const tx = s => (w.querySelector(s) || {}).textContent || '';
   return { rows: [...w.querySelectorAll('[data-gbr-row]')].map(r => [r.querySelector('select').value, ...[...r.querySelectorAll('.n')].map(x => x.textContent)].join('=')), sum: tx('[data-gbr-sum]'), plan: tx('[data-gbr-plan]'), note: tx('[data-gbr-note]'), ask: tx('.gbrask'), menus: [...w.querySelectorAll('select')].map(s => [...s.options].map(o => o.value).filter(Boolean)), chart: !!document.querySelector('#surgSecs [data-sec="gbr"] .chart') } });
+const reopen = async (p, id) => { await p.click('[data-m57q]'); await W(900); await p.click('.m57t [data-m57o="' + id + '"]'); await W(1600) }; /* leaves the sheet (its draft is kept) and comes back */
 const step = (p, k, i, d = 1, n = 1) => (async () => { for (let j = 0; j < n; j++) await click(p, `[data-gbr-step="${k}|${i}|${d}"]`) })();
 const who = async (p, i, name) => { await p.selectOption(`[data-gbr-doctor="${i}"]`, name); await W(250) };
 const shots = async (p, name) => { for (const th of ['light', 'dark']) { await p.evaluate(t => { document.documentElement.dataset.theme = t; const e = document.querySelector('#surgSecs [data-sec="gbr"]'); e.scrollIntoView({ block: 'start' }); scrollBy(0, -150) }, th); await W(400); await p.screenshot({ path: `${SHOT}/gbr-rows-${name}-${th}.png` }).catch(() => { }) } await p.evaluate(() => { delete document.documentElement.dataset.theme }) };
@@ -60,11 +61,18 @@ try {
   // the new surgeon already picked in a row without a count: that row goes, the surgeon's units follow
   await click(p, '[data-gbr-add]'); await who(p, 2, AK); await setSur(AK); await W(250); B = await blk(p); ok(B.rows.join() === AK + '=۲=۱,' + SA + '=۱=۱', 'the new surgeon had an empty row: the units follow him in one row', B);
   await setSur(sur); await W(250); ok(await gt(p) === G32, 'and back', await gt(p));
+  // the surgeon changed twice, first to a doctor with his own count: the first surgeon's units go to the last one, the doctor keeps his
+  await setSur(SA); await W(250); ok(await p.evaluate(() => document.querySelector('[data-gbr-doctor="1"]').selectedOptions[0].textContent.includes('(جراح)') && !document.querySelector('[data-gbr-doctor="0"]').selectedOptions[0].textContent.includes('(جراح)')), 'the menu marks the new surgeon, though no row moved');
+  await setSur(AK); await W(250); B = await blk(p); ok(B.rows.join() === AK + '=۲=۱,' + SA + '=۱=۱', 'surgeon changed to a doctor with his own count and then to another: that doctor keeps his count', B);
+  await setSur(SA); await W(250); await setSur(sur); await W(250); ok(await gt(p) === G32, 'and back over the same doctor', await gt(p));
+  await setSur(SA); await W(250); await reopen(p, idNo); await setSur(AK); await W(250); let D2 = JSON.parse(await gt(p)); ok(D2.by[AK] === 2 && D2.sby[AK] === 1 && D2.by[SA] === 1 && D2.sby[SA] === 1, 'the same with the draft left and reopened between the two changes', D2);
+  await setSur(sur); await W(250); ok(await gt(p) === G32, 'and back after the draft', await gt(p));
+  await reopen(p, idNo); if (!(await blk(p))) await click(p, '[data-sgsec="gbr"]'); /* the surgeon's row first again */
   await shots(p, '1366'); let L = await layout(p); ok(okLay(L), '1366: rows fit, nothing overlaps or is cut', L);
   for (const w of [1024, 768]) { await p.setViewportSize({ width: w, height: 1000 }); await W(300); L = await layout(p); const sel = await p.evaluate(() => document.querySelector('[data-gbr-doctor="0"]').getBoundingClientRect().width); ok(okLay(L) && sel > 150, w + ': the rows fit beside the side lists, the menu stays readable', [L, sel]) } await p.setViewportSize({ width: 1366, height: 1000 }); await W(300);
   ok(await p.evaluate(() => /✓/.test(document.querySelector('[data-sgsec="gbr"]').textContent)), 'the picker marks GBR as done');
   // ---- draft: leave and come back
-  await p.click('[data-m57q]'); await W(900); await p.click('.m57t [data-m57o="' + idNo + '"]'); await W(1600);
+  await reopen(p, idNo);
   ok(await gt(p) === G32, 'sgo1 draft: leaving and coming back keeps the totals and the split', await gt(p));
   if (!(await p.evaluate(() => !!document.querySelector('#surgSecs [data-sec="gbr"]')))) await click(p, '[data-sgsec="gbr"]');
   // ---- money and review
