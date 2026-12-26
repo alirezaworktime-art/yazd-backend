@@ -11,14 +11,15 @@ const listReimplantsOfDay = (sg, day) => { const L = []; (sg.sessions || []).for
 const reimplantLineMark = (L, x) => '#pk2:' + x.k + (L.filter(y => y.k === x.k).length > 1 ? '@' + x.sk : '');
 const reimplantOfLine = (L, l) => { const m = /#pk2:([A-Z]{2}\d)(?:@(\w+))?/.exec(String((l && l.why) || '')); return m ? L.find(x => x.k === m[1] && (!m[2] || x.sk === m[2])) || null : null; };
 
-/* (3) re-implant tariff by reception */
+/* (3) re-implant tariff by reception: a tooth whose typed tariff is in the patient's cost — of the implant section, or a base of All on X / overdenture in a session with their rule (ses.rhb) */
 const isImplantToothSelected = (S, k) => { const sel = S && S.imp && S.imp.sel; return Array.isArray(sel) ? sel.includes(k) : !!(sel && sel[k]); };
+const isReimplantTariffCharged = (ses, k) => isImplantToothSelected(ses.s, k) || (chargesReimplantedJaws(ses) && listReimplantedJawBases(ses).some(b => b.k === k));
 async function changeReimplantTariff(db, req, role) {
   if (!RCM_ROLES[role]) return { ok: false, error: 'این تغییر با پذیرش، مشاور یا مدیر است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const raw = o.surg, sg = parseJsonOr(raw, null); if (!sg || !Array.isArray(sg.sessions)) return { ok: false, error: 'برای این بیمار جلسه‌ی جراحی ثبت نشده است.' };
   const n = Number(req.n), k = trimToLength(req.k, 8), ses = sg.sessions.find(s => s && Number(s.n) === n), m = ses && ses.imp && ses.imp[k];
-  if (!ses || !m || m.rs !== 'redo' || !isImplantToothSelected(ses.s, k)) return { ok: false, error: 'این دندان در این جلسه کاشت مجدد ثبت نشده است.' };
+  if (!ses || !m || m.rs !== 'redo' || !isReimplantTariffCharged(ses, k)) return { ok: false, error: 'این دندان در این جلسه کاشت مجدد ثبت نشده است.' };
   if (sg.arc || ses.arc) return { ok: false, error: 'مبلغ پرونده‌ی کاغذی از ویرایش پرونده‌ی کاغذی عوض می‌شود.' };
   const sday = tehranDay(Date.parse(ses.savedAt || ses.at || '')); if (sday !== tehranDay()) return { ok: false, error: 'مبلغ کاشت مجدد فقط در همان روز جراحی در پذیرش عوض می‌شود؛ بعد از آن با مدیر (اصلاح جلسه‌ی جراحی).' };
   { const e = getAmountError(req.rp, 'کاشت مجدد'); if (e) return { ok: false, error: e }; } /* digits only, as every typed amount */
