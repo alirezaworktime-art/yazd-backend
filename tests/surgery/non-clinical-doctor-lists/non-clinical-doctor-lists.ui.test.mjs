@@ -24,7 +24,7 @@ try {
     const all = s;
     /* the drawn card: the menu of the surgeon's row and of a new, empty row */
     const menus = () => ps.evaluate(() => [...document.querySelectorAll('#gbrDoctors [data-gbr-doctor]')].map(x => ({ v: x.value, o: [...x.options].map(o => o.value).filter(Boolean) })));
-    await ps.evaluate(() => { surgeryDay.openSecs.add('gbr'); rerenderPlanSection('gbr') }); await ps.evaluate(() => document.querySelector('#gbrDoctors [data-gbr-add]').click()); s = await menus(); const sur = await ps.evaluate(() => getGbrSurgeon());
+    await ps.evaluate(() => { if (!document.querySelector('#gbrDoctors')) document.querySelector('[data-sgsec="gbr"]').click() }); await W(300); await ps.evaluate(() => document.querySelector('#gbrDoctors [data-gbr-add]').click()); s = await menus(); const sur = await ps.evaluate(() => getGbrSurgeon());
     ok(s.length === 2 && s[0].v === sur && s[0].o.includes(sur) && s[1].v === '' && s.every(m => m.o.length >= 2 && !m.o.some(n => NC.includes(n))), tag + ': the GBR menus of the surgeon and of an empty row leave them out', [sur, s]);
     s = all;
     ok(s.sec && !s.sec.length && s.secN >= 3, tag + ': the section assistant menu leaves them out (others stay)', s);
