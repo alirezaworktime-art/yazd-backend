@@ -106,6 +106,7 @@ try {
   await p.evaluate(() => { $('rS').value = ''; openAppt({}) }); await W(600); await shot(p, 'booking-empty-390'); await type(p, '#ap_q', '4417'); ok(await wide(p), 'phone: booking without sideways scroll'); await shot(p, 'booking-390');
   p = await login('manager', 390); await p.evaluate(() => openRoleTile('arch')); await W(1500); ok(await fits(p, '#q'), 'phone, manager: the text of the box fits'); await shot(p, 'manager-empty-390'); await type(p, '#q', '4417', 600); ok(await wide(p), 'phone: manager without sideways scroll'); await shot(p, 'manager-390');
   p = await login('accountant', 390); await p.evaluate(() => { showView('fin'); financeState.sec = 'xform'; renderFinancePanel() }); await W(2500); ok(await wide(p) && await fits(p, '#xf_q'), 'phone: accounting without sideways scroll'); await shot(p, 'accounting-390');
+  for (const role of ['accountant', 'manager']) { p = await login(role, 390); await p.evaluate(() => { showView('fin'); financeState.sec = 'inv'; renderFinancePanel() }); await W(2500); ok(await wide(p) && await fits(p, '#fiQ'), 'phone, invoice list, ' + role + ': the text of the box fits', await p.evaluate(() => $('fiQ') && $('fiQ').placeholder)); await shot(p, 'invoices-' + role + '-390') }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', e.stack.slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
