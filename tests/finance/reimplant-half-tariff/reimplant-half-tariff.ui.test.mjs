@@ -16,11 +16,11 @@ try {
     const p = await login('surgery', vp); await p.evaluate(() => pollQueue(true)); await W(2000); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(3000);
     /* UR6 a re-implant, LR6 new: the question shows, nothing typed = 0 */
     s = await p.evaluate(() => { const S = surgeryDay.s; S.imp.sel = { UR6: true, LR6: true }; const m = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'heal', hs: '' }; surgeryDay.imp.UR6 = Object.assign({}, m, { rs: 'redo', ri: 1, rp: 0 }); surgeryDay.imp.LR6 = Object.assign({}, m, { rs: 'new' });
-      surgeryDay.openSecs = new Set(['gbr']); applyGbrTotals(S.gbr, normalizeGbrTotals({ n: 3, s: 1, by: {}, sby: {} }, getGbrSurgeon())); renderSurg(); const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]');
+      surgeryDay.openSecs = new Set(['gbr']); applyGbrTotals(S.gbr, normalizeGbrTotals({ n: 3, s: 1, by: {}, sby: {} }, getGbrSurgeon())); renderSurg(); const row = document.querySelector('[data-sec="gbr"] [data-gbr-reimplant]');
       return { row: !!row, v: row ? row.querySelector('b.n').textContent : '' } });
     ok(s.row && s.v === '۰', tag + ': GBR totals ask «کاشت مجدد», 0 when another implant is new', s);
-    await p.evaluate(() => { const b = document.querySelector('[data-td2="r||1"]'); b.click(); document.querySelector('[data-td2="r||1"]').click() }); await W(300);
-    s = await p.evaluate(() => { const row = document.querySelector('[data-sec="gbr"] [data-td2k="r"]'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return { v: row.querySelector('b.n').textContent, r: getGbrTotals(surgeryDay.s.gbr).r, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
+    await p.evaluate(() => { const b = document.querySelector('[data-gbr-step="r||1"]'); b.click(); document.querySelector('[data-gbr-step="r||1"]').click() }); await W(300);
+    s = await p.evaluate(() => { const row = document.querySelector('[data-sec="gbr"] [data-gbr-reimplant]'); row.scrollIntoView({ block: 'center' }); const r = row.getBoundingClientRect(); return { v: row.querySelector('b.n').textContent, r: getGbrTotals(surgeryDay.s.gbr).r, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
     ok(s.v === '۲' && s.r === 2 && s.fit, tag + ': + twice → 2 units for the re-implant, inside the screen', s);
     if (OUT) { await W(300); await p.screenshot({ path: OUT + `/reimplant-gbr-${tag}.png` }); }
     if (tag === 'desk') {
@@ -39,7 +39,7 @@ try {
       const sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg), sg2 = JSON.parse(h.sql(`select surg from plans where id='${id2}'`)[0].surg);
       ok(Number(sg2.diff) - Number(sg.diff) === D && s.actual2 - s.actual === D, 'chain: the balance (surgery difference) is lower by exactly that amount than the same session without the rule', { d: [sg.diff, sg2.diff], D, s });
       /* every implant a re-implant: all GBR and GBR* units by default; the saved session carries both */
-      s = await p.evaluate(() => { surgeryDay.imp.LR6.rs = 'redo'; const S = surgeryDay.s; S.gbr.gt = { n: 3, s: 1, by: S.gbr.gt.by, sby: {} }; rerenderPlanSection('gbr'); const v = [...document.querySelectorAll('[data-sec="gbr"] [data-td2k="r"] b.n')].map(b => b.textContent).join();
+      s = await p.evaluate(() => { surgeryDay.imp.LR6.rs = 'redo'; const S = surgeryDay.s; S.gbr.gt = { n: 3, s: 1, by: S.gbr.gt.by, sby: {} }; rerenderPlanSection('gbr'); const v = [...document.querySelectorAll('[data-sec="gbr"] [data-gbr-reimplant] b.n')].map(b => b.textContent).join();
         const g = normalizeGbrTotals(S.gbr.gt, getGbrSurgeon(), true); return { v, r: g.r, rs: g.rs } });
       ok(s.v === '۳,۱' && s.r === 3 && s.rs === 1, 'desk: every implant a re-implant → all 3 GBR and the 1 GBR* by default', s);
     }
