@@ -42,6 +42,9 @@ export async function start() {
   H.confirm = async (id, name, next = 'book') => { const q = sub(REC.confirm[0].req, id, name); delete q.action; q.record.data.updatedAt = new Date(Date.now() + off * 864e5 + 1000).toISOString(); q.next = next; q.sendId = uuid(); await must('consultant', 'queueOpen', { id }); q.record.data._v = ver(id); return must('consultant', 'confirm', q) };
   H.appt = async (id, name, kind, day, task = '', time = '09:00') => must('staff', 'apptSave', { appt: { plan: id, name, phone: '09131234567', day, time, dur: '60', kind, doc: 'دکتر سید مجتبی علویکیا', note: '', by: 'منشی', onl: '0' }, aid: '', task, sendId: uuid() });
   H.surg = async (id, name, last = true) => { const q = sub(REC.surgSave[0].req, id, name); delete q.action; q.session.at = new Date(Date.now() + off * 864e5).toISOString(); q.sendId = uuid(); if (!last) { q.session.last = 0; q.last = 0 } return must('surgery', 'surgSave', q) };
+  /* a session with a re-implant as an earlier version recorded it (rh 1, 2 or none, healing by its ticked bases). No page can record a new one so any more: saved without the re-implant, then the manager's correction adds it */
+  H.surgEarlier = async q => { const p = JSON.parse(JSON.stringify(q)); delete p.cnt; delete p.session.rh; Object.values(p.session.imp).forEach(m => { if (m.rs === 'redo') { m.rs = 'new'; delete m.ri; delete m.rp } });
+    const r = await call('surgery', 'surgSave', {}, p); if (!r.ok) return r; const f = Object.assign({}, q, { n: JSON.parse(sql(`select surg from plans where id='${q.id}'`)[0].surg).sessions.length, cnt: 2, by: 'مدیر', sendId: uuid() }); return call('manager', 'surgFix', {}, f) };
   // ---- where is this plan visible right now?
   H.where = async id => { const W = []; const td = today();
     for (const role of ['staff', 'doctor', 'consultant', 'surgery']) { const q = await call(role, 'queue', { ver: '', qh: '' });

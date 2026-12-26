@@ -21,7 +21,7 @@ try {
   if (!SV('GBR ستاره‌دار')) h.sql(`insert or ignore into fin_svc (id,name,cat,price,rule,ord,active) select 'svtd1gs','GBR ستاره‌دار',cat,price,rule,ord,1 from fin_svc where name='GBR 1'`); /* as ensureStarredGbrService makes it */
   fee('GBR 1', 1000000); fee('GBR ستاره‌دار', 800000); fee('آنکاوری', 600000); fee('نسج سخت 1', 400000); fee('آلوئولوپلاستی', 1200000); fee('سینوس باز 1', 3000000);
   const nm = 'بیمار کاشت مجدد', id = await mk(nm);
-  let r = await h.call('surgery', 'surgSave', body(id, nm, 1)); ok(r.ok, 'surgery session with a re-implant (UR6) saved', r);
+  let r = await h.surgEarlier(body(id, nm, 1)); ok(r.ok, 'surgery session with a re-implant (UR6) saved', r);
   const P = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data).s, N = v => Number(String(v || '').replace(/[^0-9]/g, '')) || 0, half = v => Math.round(N(v) / 2);
   const L = lines(id); console.log('lines', J(L.map(l => [l.n, l.q, l.price, l.fee]), 1400));
   ok(sum(L, 'GBR 1 · کاشت مجدد') === 2 && L.find(l => l.n === 'GBR 1 · کاشت مجدد').price === half(P.gbr.price) && half(P.gbr.price) > 0, 'GBR: the 2 re-implant units at half the plan tariff', L);
@@ -51,7 +51,7 @@ try {
   const bal = BAL(); ok(bal0 - bal === 900000, 'patient account: the returns take exactly the 900,000 charged off (never more, no new debt)', [bal0, bal]);
   /* a session recorded before this rule (no rh): bills as before */
   const nm2 = 'بیمار کاشت مجدد قدیمی', id2 = await mk(nm2, nidOf(Date.now() % 1e9));
-  r = await h.call('surgery', 'surgSave', body(id2, nm2, 0)); ok(r.ok, 'an older-shape re-implant session (no rh) saved', r);
+  r = await h.surgEarlier(body(id2, nm2, 0)); ok(r.ok, 'an older-shape re-implant session (no rh) saved', r);
   const L2 = lines(id2); ok(!L2.some(l => /· کاشت مجدد/.test(l.n)) && sum(L2, 'GBR 1') === 3 && sum(L2, 'نسج سخت 1') === 2, 'no rh: everything at full tariff as before', L2.map(l => [l.n, l.q]));
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
