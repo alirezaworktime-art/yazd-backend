@@ -1,5 +1,5 @@
 // reception-section-search.ui.test.mjs: reception quick search inside a section shows that section's own full cards (with ترخیص and every other button), beyond the row cap;
-// patients of other sections stay in the list under the box; clearing the search brings the section back unchanged. Fake data only.
+// a patient who is not in the section comes from the archive under the box, with the normal buttons; clearing the search brings the section back unchanged. Fake data only.
 // Run: WORKER=<bundle> node reception-section-search.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -38,7 +38,7 @@ try {
   const c1 = v.cards.filter(c => c.list === 'sdList');
   ok(v.on && c1.length === 1 && c1[0].nm === far, 'searching that name in «جراحی‌شده‌ی امروز» shows its own discharge card only', v.cards);
   ok(c1[0] && c1[0].btn.some(b => /ترخیص/.test(b)) && c1[0].btn.some(b => /ثبت تحویل نسخه/.test(b)) && c1[0].btn.includes('پرونده') && c1[0].btn.includes('تماس'), 'the card has «ثبت تحویل نسخه و ترخیص» (rcp1: no printing), «ثبت تحویل نسخه», «تماس» and «پرونده»', c1[0]);
-  ok(v.more === 0 && v.cards.length === 1 && v.res === '' && !v.resRows.length, 'no «more» button and no patient-wide list under the box (rsq2: only this section)', v);
+  ok(v.more === 0 && v.cards.length === 1 && v.res === '' && !v.resRows.length, 'no «more» button and no list under the box while the section has the patient', v);
   ok(p.ACTS.slice(before).every(a => a === 'queue' || a === 'ping' || a === 'nt3'), 'searching sends nothing to the server but the usual poll (and the read-only nt3 note counts)', p.ACTS.slice(before));
   // the card works as usual and stays filtered after its redraw
   const fid = await p.evaluate(nm => listUndischargedPatients().find(x => x.name === nm).id, far);
@@ -54,7 +54,7 @@ try {
   await search(p, 'بیمار ترخیص'); v = await view(p); ok(v.cards.filter(c => c.list === 'sdList').length === 33 && v.more === 0, 'a common part of the name shows all 33 cards (cap lifted)', v.cards.length);
   // ---------- a patient of another section
   await search(p, 'مریم نوبتی'); v = await view(p);
-  ok(v.cards.length === 0 && v.res === 'در این بخش بیماری با این مشخصات نیست.' && !v.resRows.length, 'a patient of another section: «در این بخش بیماری با این مشخصات نیست» and no patient-wide list', v);
+  ok(v.cards.length === 0 && /^در این بخش نیست؛ در پرونده‌ها پیدا شد:/.test(v.res) && J(v.resRows) === J(['مریم نوبتی']) && ['ارجاع به پزشک…', 'نوبت', 'تماس', 'PDF'].every(b => v.res.includes(b)), 'a patient of another section: the line and her row with the normal buttons under the box (owner, 2026-12-26)', v);
   
   // keep the text and open «نوبت‌دهی»: her booking card with its buttons
   await p.evaluate(() => openRoleTile('surg')); await W(1500); v = await view(p);
@@ -64,7 +64,7 @@ try {
   await p.evaluate(() => openRoleTile('plan')); await search(p, 'کاوه'); await W(800); v = await view(p);
   ok(v.cards.length === 1 && v.cards[0].nm === 'کاوه پذیرشی' && v.cards[0].list === 'rList' && v.cards[0].btn.length > 0, '«طرح درمان امروز»: the reception card with its buttons', v.cards);
   // nobody anywhere
-  await search(p, 'ناموجود زز'); v = await view(p); ok(v.cards.length === 0 && v.res === 'در این بخش بیماری با این مشخصات نیست.' && !v.resRows.length, 'nobody: the same line', v.res);
+  await search(p, 'ناموجود زز'); v = await view(p); ok(v.cards.length === 0 && v.res === 'بیماری پیدا نشد.' && !v.resRows.length, 'nobody anywhere: «بیماری پیدا نشد»', v.res);
   // ---------- clearing brings the section back exactly
   await p.evaluate(() => openRoleTile('sdone')); await search(p, ''); await W(800); v = await view(p);
   ok(!v.on && v.rsqx === 0 && v.cards.filter(c => c.list === 'sdList').length === 30 && v.more === 1 && v.res === '', 'clearing the box: 30 cards and «more» again, nothing hidden', { on: v.on, x: v.rsqx, n: v.cards.length, more: v.more });

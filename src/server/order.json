@@ -216,6 +216,7 @@
     "finance/joint-payment-split.js",
     "finance/payment-edit.js",
     "finance/credit-transfer.js",
+    "archive/patient-text-search.js",
     "archive/note-counts-search-and-lab.js",
     "auth/record-author-stamp.js",
     "finance/cheque-alarm.js",

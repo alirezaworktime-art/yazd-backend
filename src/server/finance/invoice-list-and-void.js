@@ -1,14 +1,20 @@
 /* the list of invoices, and voiding an invoice with or without its payments */
+/* the key of a patient without a file ends with his mobile or national id: x:name:number → x:name */
+const hideNumberInOutsideKey = k => typeof k === 'string' && k.startsWith('x:') ? k.replace(/:\d*$/, '') : k;
 async function listInvoices(db, req, role) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), q = trimToLength(req.q, 60);
   let sql = "SELECT * FROM fin_inv WHERE st<>'now' AND day>=? AND day<=?", a = [from, to];
   if (req.party) { sql = "SELECT * FROM fin_inv WHERE st<>'now' AND party=?"; a = [String(req.party)]; }
-  if (q && role === 'manager') { sql += ' AND (pname LIKE ? OR pfile LIKE ? OR CAST(no AS TEXT)=?)'; a.push('%' + q + '%', '%' + q + '%', q); }
-  else if (q) { sql += ' AND (pname LIKE ? OR nid LIKE ? OR phone LIKE ? OR pfile LIKE ? OR CAST(no AS TEXT)=?)'; a.push('%' + q + '%', '%' + q + '%', '%' + q + '%', '%' + q + '%', q); }
+  if (q) { /* the number of the invoice, or its patient as every search finds him (the numbers on the invoice or in his file); the manager only by a whole national id or mobile */
+    const Q = parsePatientSearch(q), files = new Map((await readPlanListRows(db)).map(x => [x.id, x])), whole = role === 'manager';
+    const all = (await db.prepare(sql.replace('SELECT *', 'SELECT id, no, plan, pname, nid, phone, pfile')).bind(...a).all()).results;
+    const found = Q ? all.filter(r => String(r.no) === Q.joined || rankPatientMatch(Q, { name: r.pname, nid: r.nid, phone: r.phone, fno: r.pfile }, whole) || (files.has(r.plan) && rankPatientMatch(Q, files.get(r.plan), whole))) : [];
+    sql += ' AND id IN (SELECT value FROM json_each(?))'; a.push(JSON.stringify(found.map(r => r.id))); }
   const { results } = await db.prepare(sql + ' ORDER BY day DESC, no DESC LIMIT 2000').bind(...a).all();
   /* td3 #9 (owner, 2026-12-20): the accountant (and the manager) see the same «بدهکار» / «بستانکار» / «بعداً» of each patient as reception */
   let bal; if ((role === 'accountant' || role === 'manager') && !req.party) { try { const ids = [...new Set(results.map(r => r.plan).filter(p => p && typeof p === 'string' && !p.startsWith('x:')))].slice(0, 300); bal = ids.length ? await loadBalanceBadges(db, ids) : {}; } catch (e) { console.error('inv badges', e && e.message); } }
-  return { ok: true, from, to, bal, items: results.map(r => { const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; } return Object.assign(r, { cr: r.cr ? 1 : 0, lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
+  const numbers = await loadShownFileNumbers(db, results.map(r => r.plan)); /* file: the number to show; pfile stays the one stored on the invoice */
+  return { ok: true, from, to, bal, items: results.map(r => { r.file = getInvoiceFileNumber(r, numbers); const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; for (const k of ['plan', 'party']) r[k] = hideNumberInOutsideKey(r[k]); } return Object.assign(r, { cr: r.cr ? 1 : 0, lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
 }
 
 /* voids an invoice with a reason; every answer drops the cache OUTSIDE_PLAN_TOTALS */

@@ -1,7 +1,7 @@
 /* reception's entries: admission, editing it, reopening a file, deleting an untouched admission */
 /* new course: the new file remembers the old one and the old one lists the new */
 /* a new admission. The link between the old and the new course is also written when the file was already there, i.e. on a repeated send. */
-async function queueAdd(db, p, id) {
+async function queueAdd(db, p, id, by) {
   const prev = trimToLength(p && p.prev, 60); /* ex1 c): read before the patient is cleaned */
   p = cleanPatient(p);
   { const e = getPatientPhoneError(p); if (e) return { ok: false, error: e }; }
@@ -16,7 +16,10 @@ async function queueAdd(db, p, id) {
   /* ex1 c) */
   if (r && r.ok && prev && r.id && prev !== r.id) { try { const po = await getRow(db, prev), no = await getRow(db, r.id);
     if (po && no && ['confirmed', 'modified'].includes(po.status || '')) { const nd = parseJsonOr(no.data, {}) || {}, pd = parseJsonOr(po.data, {}) || {}; nd.h = nd.h || {};
-      if (nd.h.prev !== po.id) { nd.h.prev = po.id; nd.h.prevJ = po.jalali || ''; pd.next = [...new Set((Array.isArray(pd.next) ? pd.next : []).concat([no.id]))].slice(-10);
+      if (nd.h.prev !== po.id) {
+        /* a patient on the surgeon's list with sessions recorded goes back to «ادامه‌ی جراحی» (or «جراحی‌شده»): there reception can close the former surgery */
+        if (po.queue === 'surgery' && hasSurgerySession(po) && (parseJsonOr(po.pros, null) || {}).stage !== 'done') await cancelSurgeryToday(db, { id: po.id, by, reason: REFERRED_TO_PLAN_REASON }, 'staff');
+        nd.h.prev = po.id; nd.h.prevJ = po.jalali || ''; pd.next = [...new Set((Array.isArray(pd.next) ? pd.next : []).concat([no.id]))].slice(-10);
         await db.batch([db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(nd), no.id), db.prepare('UPDATE plans SET data=? WHERE id=?').bind(JSON.stringify(pd), po.id),
           db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), po.id, nowIso(), '', 'staff', 'ex1Next', 'plan', 'دوره‌ی درمان تازه آغاز شد', trimToLength('پرونده‌ی تازه ' + no.id, 300)), bumpQueueVersion(db)]); } } } catch (e) { console.error('ex1 prev', e && e.message); } }
   return r;
@@ -49,7 +52,9 @@ async function queueUpdate(db, id, p, req, role) {
   try { const ph0 = String(((parseJsonOr(o.data, {}) || {}).h || {}).phone || ''); if (ph0 !== String(p.phone || '')) await syncPatientPhone(db, o.id, ph0); } catch (e) { console.error('phSync queueUpdate', e && e.message); }
   return tc ? { ok: true, total, was: tc.old, type: tc.nx } : { ok: true };
 }
-/* queueReopen: in the order they run: fix7e («ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
+const REFERRED_TO_PLAN_REASON = 'ارجاع به پزشک طرح درمان', hasSurgerySession = o => !!(((parseJsonOr(o.surg, null) || {}).sessions || []).length || Number(o.surgN));
+/* queueReopen: a patient on the surgeon's list without a recorded session leaves it, and the same plan is reopened (owner, 2026-12-26: a second file is only
+   for a surgery that has begun). In the order they run: fix7e («ارسال به پزشک» keeps «فقط پروتز» for a patient whose prosthesis case started
    without surgery here), pros2 (the main part), fix7a A11 (after a reopen the still-open surgery appointments, past ones too, are closed). */
 async function queueReopen(db, id, p, req, role) {
   try { const o = await getRow(db, trimToLength(id, 60));
@@ -62,7 +67,7 @@ async function queueReopen(db, id, p, req, role) {
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const q = o.queue || '';
   if (['waiting', 'reviewing', 'consult', 'consulting'].includes(q)) return { ok: false, error: 'این بیمار همین الان در کارتابل است.' };
-  if (q === 'surgery' || q === 'surgdone' || q === 'surgpart') return { ok: false, error: 'طرح این بیمار در مرحله‌ی جراحی است؛ برای او طرح تازه بسازید.' };
+  const onList = q === 'surgery' && !hasSurgerySession(o); if (!onList && (q === 'surgery' || q === 'surgdone' || q === 'surgpart')) return { ok: false, error: 'طرح این بیمار در مرحله‌ی جراحی است؛ برای او طرح تازه بسازید.' };
   const d = parseJsonOr(o.data, {}), now = nowIso(), ph0 = String((d.h || {}).phone || '');
   /* a change of the treatment type in the same form is priced and written to the history as in queueUpdate */
   const tc = treatmentTypeChange(o, d, p, req && req.type, await getHealingTariff(db, d)); if (tc && tc.error) return { ok: false, error: tc.error };
@@ -70,6 +75,7 @@ async function queueReopen(db, id, p, req, role) {
   d.note = p.note; d.med = p.med;
   let total = Number(o.total) || 0;
   if (tc) total = await typeChangeInto(db, o, d, tc, now, req, role); else d.updatedAt = now;
+  if (onList) { const c = await cancelSurgeryToday(db, { id: o.id, _user: req && req._user, by: p.asst, reason: REFERRED_TO_PLAN_REASON }, 'staff'); if (!c.ok) return c; }
   const r = await db.prepare(`UPDATE plans SET name=?, nid=?, data=?, total=?, updatedAt=?, queue='waiting', queuedAt=?, lost=NULL WHERE id=? AND (queue IS NULL OR queue IN ('','done','undecided','lost')) AND COALESCE(total,0)=?`).bind(p.name, p.nid, JSON.stringify(d), total, now, now, o.id, Number(o.total) || 0).run();
   if (!r.meta.changes) return { ok: false, error: 'وضعیت این بیمار همین حالا عوض شد؛ دوباره امتحان کنید.' };
   if (tc) await typeChangeDone(db, o.id, d, tc, now, role);

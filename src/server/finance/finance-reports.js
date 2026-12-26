@@ -38,7 +38,7 @@ async function getPayeeStatement(db, req) {
   const pid = String(req.pid || ''), from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay();
   const p = await db.prepare('SELECT * FROM fin_payee WHERE id=?').bind(pid).first(); if (!p) return { ok: false, error: 'پیدا نشد.' };
   const inv = await db.prepare(`SELECT id, no, day, pname, lines, discD FROM fin_inv WHERE st='ok' AND day>=? AND day<=? AND (lines LIKE ? OR lines LIKE ?) ORDER BY day`).bind(from, to, '%"payee":"' + pid + '"%', '%"sp":"' + pid + '"%').all(); /* td4 #8: a clinic-income line names its doctor in sp */
-  const rows = []; inv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { if (l.sp ? l.sp === pid : l.payee === pid) rows.push({ day: v.day, no: v.no, pname: v.pname, svc: l.name, qty: l.qty, amt: l.amt, fee: l.fee, feeNet: l.feeNet }); })); /* td4 #8: a clinic-income line is its doctor's for the share */
+  const rows = []; inv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { if (l.sp ? l.sp === pid : l.payee === pid) rows.push({ day: v.day, no: v.no, pname: v.pname, svc: l.name, qty: l.qty, amt: l.sp ? 0 : l.amt, fee: l.fee, feeNet: l.feeNet }); })); /* a clinic-income line is its doctor's for the share only; the patient's amount is the clinic's */
   const led = await getLedger(db, { acc: '2103', party: 'd:' + pid, from, to });
   return { ok: true, payee: p, from, to, rows, open: led.open, lines: led.lines, skip: led.skip };
 }

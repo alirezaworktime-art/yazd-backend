@@ -77,7 +77,7 @@ async function suggestInvoice(db, req) {
   /* audit2 money W1: every suggested line is one work of the day with its identity (wk) and Persian label (wkn); on a day >= m1from a person's form links
      its lines to these (wkOn), and wkHeld says what the live persons' forms of the day already hold ({inv, wk, qty, fr}) — the page shows what is free */
   try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results, CK = await clinicIncomeKeys(db, String(req.id || '')), NL = new Set((r.lines || []).filter(l => clinicIncomeNew(CK, l))); /* td4: before tagLinesWithWorkIds drops wkb */
-    tagLinesWithWorkIds(r.lines, pe); clinicIncomeLines(r.lines, pe, l => NL.has(l)); const day = isDay(req.day) ? req.day : tehranDay();
+    clinicOnlyLines(r.lines, pe, await clinicOnlyKeys(db, String(req.id || ''))); tagLinesWithWorkIds(r.lines, pe); clinicIncomeLines(r.lines, pe, l => NL.has(l)); const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await getWorkLinkStartDay(db); r.wkHeld = [];
     if (r.wkOn) await resolveWorkServices(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */
     if (r.wkOn) { await initInvoiceLinkColumns(db); (await db.prepare(`SELECT id, no, lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار' ORDER BY no`).bind(String(req.id || ''), day).all()).results
