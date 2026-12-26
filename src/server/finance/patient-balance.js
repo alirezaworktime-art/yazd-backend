@@ -47,6 +47,7 @@ function calculatePatientBalance(o, pays, rfs) {
   const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {});
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
+  addOpenHealing(o, r, sg, pays);
   const ahead = prosthesisPaidAsSurgery(o, r, pays); if (ahead) { r.prosAhead = ahead.all; r.prosAheadLate = ahead.late; }
   const cash = calculateAgreedCashAfterSurgery(o, r, pays); if (cash !== null) { r.agreedNow = cash.due; r.diffPays = cash.diffPays; }
   r.creditW = r.hold || r.lost ? 0 : Math.max(0, -r.rest - r.rfOpen - r.credit);
@@ -64,7 +65,7 @@ function calculatePartCosts(o, r) {
   const diff = Number(r.diff) || 0, prs = Number(sg.prs), waived = Number(r.waived) || 0; let dP = 0;
   if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
-  return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) };
+  return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0) + (Number(r.healOpen) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) };
 }
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the time the first session of the surgery was recorded (a paper course is not the surgery of the plan), '' before it */
@@ -118,7 +119,7 @@ function calculateAgreedCashAfterSurgery(o, b, pays) {
   let pre = 0, off = mine.reduce((s, v) => s + Math.max(0, v.a), 0) - splitReceivedByPart(o, b).s - (Number(b.prosAheadLate) || 0) /* received after the surgery: judged below, not taken off what came before it */; const days = {}, own = [], closed = new Set(Array.isArray(sg.diffPays) ? sg.diffPays : []), diffPays = [];
   for (const v of mine) { if (!(v.a > 0)) continue; const id = String(v.p.id || ''); if (isBeforeSurgery(v.p, t0)) pre += v.a; else if (id.startsWith('st-') || closed.has(id)) { own.push(v); if (closed.has(id)) diffPays.push(id); } else (days[tehranDay(v.p.at)] ||= []).push(v); }
   const cut = Math.min(Math.max(0, off), pre); pre -= cut; off = Math.max(0, off - cut);
-  const base = Math.min(C.S0, Math.max(cash, pre)); let r = Math.max(0, Math.min(C.S0, C.S) - base), x = Math.max(0, C.S - r - pre); const rest = r;
+  const base = Math.min(C.S0, Math.max(cash, pre)); let r = Math.max(0, Math.min(C.S0, C.S - (Number(b.healOpen) || 0)) - base), x = Math.max(0, C.S - r - pre); const rest = r;
   /* a plan confirmed before exact amounts: its page asked for the cash rounded to the million, so its cheques are smaller than r by this gap */
   const gap = Math.max(0, cash + getAgreedCashRoundingGap(d, C.S0) - base), n = String((d.pay || {}).opt) === '1' ? parseWholeNumber(d.pay.n1) : 1;
   const same = (m, k) => k > 0 && Math.abs(m - k) < 1, sum = L => L.reduce((s, v) => s + v.a, 0), isRest = m => same(m, r) || (gap > 0 && same(m, r - gap));
@@ -172,6 +173,20 @@ function addOutsidePlanInvoices(r, o) {
 function subtractReturnedHealing(r, sg) {
   const back = Math.max(0, Number(sg.hlBack) || 0); if (!back || r.lost) return;
   r.total -= back; r.rest -= back; r.credit = balanceCredit(r); r.hlBack = back;
+}
+/* the healing of the sessions of a surgery not finished yet that the plan's total does not have is owed from its day on (owner, 2026-12-26); after the finish it is in the surgery
+   difference. sinceSurgery: what was received for the surgery part since the first session (openHealingOwed) */
+function addOpenHealing(o, r, sg, pays) {
+  const a = r.lost ? 0 : sumPendingHealing(typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg); if (!(a > 0)) return;
+  r.total += a; r.rest += a; r.credit = balanceCredit(r); r.healOpen = a;
+  const t0 = firstSurgeryTime(sg); r.sinceSurgery = (pays || []).reduce((s, p) => s + (p.part !== 'p' && t0 && !isBeforeSurgery(p, t0) && (p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))) ? Number(p.amount) || 0 : 0), 0);
+}
+/* what of that healing is not paid yet. got: the money received for the surgery part; done / next: the plan's work due now and at the next session. The money of the plan (received
+   before the surgery; 70% or more agreed in cash: agreedNow) is for its own work, done and next, and pays healing only with what is above both; what came later pays the work done, then the healing */
+function openHealingOwed(b, done, next, got) {
+  const h = Number(b.healOpen) || 0; if (!h) return 0;
+  const plan = Math.min(got, b.agreedNow !== undefined ? b.agreedNow : Math.max(0, got - (Number(b.sinceSurgery) || 0)));
+  return Math.max(0, h - Math.max(0, plan - done - next) - Math.max(0, got - plan - Math.max(0, done - plan)));
 }
 /* «سایر خدمات» of the sessions of a surgery not finished yet are owed now; after the finish they are in the surgery difference */
 function addOpenOtherServices(r, sg) {

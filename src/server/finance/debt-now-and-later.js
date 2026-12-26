@@ -24,7 +24,7 @@ async function calculateDebtOrCredit(db, o, b) {
   if (b.hold || b.lost || !(Number(b.rest) > 0)) return { d: 0, c: 0, why: [], later: [] };
   return owedNowAndLater(db, o, b);
 }
-const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
+const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', heal: 'هزینه‌ی هیلینگ', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
   pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
 const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی';
 /* nine1: the plan's own cheque for the rest, said with its name so that reception sees it is missing */
@@ -61,9 +61,9 @@ async function owedNowAndLater(db, o, b) {
   let got = Math.max(0, bg.paid + bg.wait - (d.arc && d.fx4c && d.arc.vt != null ? Math.min(bg.arcOk, Number(d.arc.vt) || 0) : 0));
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
     O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
-  const E = calculatePartCosts(o, bg).S /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
+  const H = Number(bg.healOpen) || 0 /* healing of the open sessions: owed now, apart from the surgery part */, E = calculatePartCosts(o, bg).S - H /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   if (b.treated) got = agreed !== null ? receivedForSurgeryPart(o, bg) : receivedForSurgeryCost(o, bg, got); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
-  const done = surgeryDoneCost(o, E);
+  const done = surgeryDoneCost(o, E, H);
   if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
     if (o3) { const x = Math.max(0, Math.min(done, E) - S) /* going on again: the extra work of the end before */; add(Math.min(done, cap) + x, 'ses', 1); add(cap - done, 'next', 0); add(Ss - cap - x, 'o3', 0, O3L); }
@@ -71,8 +71,10 @@ async function owedNowAndLater(db, o, b) {
   else {
     if (o3) { const base = Math.min(E, cap), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'o3', 0, O3L); }
     else { const base = Math.min(E, S, agreed === null ? S : agreed), x = Math.max(0, E - S); add(base, 'surg', 1); add(x, 'diff', 1); add(E - base - x, 'surg', 1); } }
-  /* payments fill the amounts in their order (what is owed now first) */
-  let left = got, sr = 0; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
+  /* payments fill the amounts in their order (what is owed now first); healing by its own rule */
+  const sum = f => L.reduce((s, x) => s + (f(x) ? x.a : 0), 0), heal = b.treated ? openHealingOwed(bg, sum(x => x.now), sum(x => x.k === 'next'), got) : 0;
+  let left = got - (H - heal), sr = heal; for (const x of L) { const p = Math.min(left, x.a); left -= p; x.a -= p; sr += x.a; }
+  add(heal, 'heal', 1);
   { const [m, n] = L.filter(x => x.k === 'surg'); if (n) { m.a += n.a; n.a = 0; } } /* the agreed cash and the rest of the part: one amount */
   /* 70% or more agreed in cash: money received for the prosthesis part does not stand for the rest of the surgery part (its cheque that is not recorded); that rest stays named and
      is asked for at its own time */

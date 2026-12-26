@@ -68,6 +68,10 @@ function healingBelowReturned(d, all, oldSes, ses, p, f) { const k = ((all && al
   const worth = S => healingUnitPrices({ sessions: S }, p).reduce((t, x) => t + x, 0), S0 = sg.sessions, back = returnedWorth(sg, p), w = back ? worth(S0.map((x, i) => i === k ? c : x)) : 0, w0 = back ? worth(S0) : 0, g = (sg.hlLog || []).reduce((t, x) => t + (x && !x.fg ? Number(x.a) || 0 : 0), 0), fn = w0 > g ? (Number(f) || 0) * Math.max(0, w - g) / (w0 - g) : 0;
   if (back && !(n < I.n && n < I.ret) && w < w0 && w - fn < back - (f ? 1 : 0)) return { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ (' + I.back + ' تومان) ثبت شده است؛ هزینه‌ی هیلینگ جراحی کمتر از مبلغ برگشتی ثبت نمی‌شود.' };
   return n < I.n && n < I.ret ? { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
+/* the healing of the sessions after the last finish (a surgery not finished) that the plan's total does not have: owed now; the finish puts it in the surgery difference, which
+   has the plan's own healing in it from the first one on */
+function sumPendingHealing(d, sg) { const p = ownHealingPrice(d), f = String((sg && sg.finishedAt) || ''), at = x => String(x.savedAt || x.at || ''), S = ((sg && Array.isArray(sg.sessions) && sg.sessions) || []).filter(x => x && !x.arc), L = S.filter(x => at(x) > f); if (!(p > 0) || !L.length) return 0;
+  return Math.max(0, healingUnitPrices({ sessions: L }, p).reduce((t, x) => t + x, 0) - (L.length < S.length ? 0 : planHealingForType(d, (d.h || {}).iOnly, p))); }
 function summarizeHealingDeposit(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += parseHealingCount(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
