@@ -58,11 +58,17 @@ const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.cre
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
    parts); r = the balance. Forgiven money is of the surgery work first. S + P is always the plan with its difference: only the split is told here, no total changes */
+/* the prosthesis part of the plan as it was at the surgery (sg.prosPlan). A surgery recorded by an earlier version: the plan's own; when the total changed since, the plan of the surgery (sg.planned) less
+   the surgery part, if that is nearer to the crowns of the sessions */
+function prosthesisPartAtSurgery(sg, T, S0, P0) {
+  if (sg.prosPlan != null) return Number(sg.prosPlan) || 0; const then = (Number(sg.planned) || 0) - S0, prs = Number(sg.prs) || 0;
+  return Number(sg.planned) > 0 && Number(sg.planned) !== T && then >= 0 && Math.abs(prs - then) < Math.abs(prs - P0) ? then : P0;
+}
 function calculatePartCosts(o, r) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
   const diff = Number(r.diff) || 0, prs = Number(sg.prs), waived = Number(r.waived) || 0; let dP = 0;
-  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
+  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - prosthesisPartAtSurgery(sg, T, S0, P0)); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
   return { S0, P0: P0 || 0, dP: dP - wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) };
 }

@@ -78,7 +78,7 @@ async function confirmPlan(db, req) {
   /* audit2 #30: a corrected mobile reaches the open tasks and the coming appointments */
   try { if (String(((d0 && d0.h) || {}).phone || '') !== String(hh.phone || '')) await syncPatientPhone(db, o.id, ((d0 && d0.h) || {}).phone); } catch (e) { console.error('phSync confirm', e && e.message); }
   if (rec && rec.data) r.ver = String(rec.data.updatedAt || '');
-  if (pre.sgd === 'zero') await clearSurgeryDifference(db, r.id, req);
+  if (pre.sgd === 'zero' && Number((parseJsonOr(o.surg, {}) || {}).diff)) await clearSurgeryDifference(db, r.id, req); else if (was0) await moveSurgeryCostWithPlan(db, r.id, o0.total, d0);
   if (was0 && rec && rec.data) { try {
       const J = v => JSON.stringify(v === undefined ? null : v), same = ['s', 'sx', 's2', 'brand', 'pay'].every(k => J(d0[k]) === J(rec.data[k])) && (Number(o0.total) || 0) === (Number(rec.total) || 0);
       if (same) await db.prepare(`UPDATE plans SET edits=?, data=json_set(data,'$.edits',?) WHERE id=? AND json_valid(data)`).bind(Number(o0.edits) || 0, Number(o0.edits) || 0, o0.id).run();

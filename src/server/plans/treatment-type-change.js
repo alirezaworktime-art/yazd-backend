@@ -10,6 +10,7 @@ async function typeChangeInto(db, o, d, tc, now, req, role) {
 const typeChangeBy = (req, role) => trimToLength((req && req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور', manager: 'مدیر' })[role] || '', 60);
 async function typeChangeDone(db, id, d, tc, now, role) {
   await db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), id, now, d.h.typeBy, role || '', 'planType', 'plan', 'نوع درمان عوض شد', trimToLength(tc.detail, 300)).run();
+  if (tc.total !== tc.old) await moveSurgeryCostWithPlan(db, id, tc.old, { parts: tc.was });
   if (tc.toIOnly) await clearImplantOnlyProsthesis(db, id); }
 
 /* ---- pl11 (owner, 2026-11-05): reception «فقط ایمپلنت» (surgery only; no prosthesis stage, impression or lab tasks) and «فقط اوردنچر» ---- */
@@ -74,5 +75,5 @@ function treatmentTypeChange(o, d, p, amt, hp) {
   let q7t; /* undefined = as stored */
   if (d.q7t && (h0.iOnly ? 1 : 0) !== nx.iOnly) { q7t = typeChangeAmounts(d, nx.iOnly, amt, hp); if (!q7t) return { error: PLAN_TOTAL_MISMATCH_ERROR }; }
   const detail = 'نوع درمان از «' + treatmentTypeLabel(h0) + '» به «' + treatmentTypeLabel(nx) + '»' + (total !== old ? ' · جمع طرح از ' + old + ' به ' + total : '');
-  return { nx, total, parts, old, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t };
+  return { nx, total, parts, old, was: d.parts, detail, toIOnly: !!nx.iOnly && !h0.iOnly, q7t };
 }
