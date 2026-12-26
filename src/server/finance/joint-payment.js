@@ -66,7 +66,9 @@ async function findSecondFile(db, req, role) {
   }
   if (/\d/.test(num)) {
     const byId = new Map(P.map(p => [p.id, p])), links = new Map(), link = (a, b) => links.set(a, (links.get(a) || []).concat(b));
-    for (const p of P) if (p.prev && byId.has(p.prev)) { link(p.id, p.prev); link(p.prev, p.id); }
+    /* a linked file that now carries another national id is another patient's */
+    const other = (a, b) => { const x = a.nids.filter(Boolean), y = b.nids.filter(Boolean); return x.length > 0 && y.length > 0 && !x.some(n => y.includes(n)); };
+    for (const p of P) if (p.prev && byId.has(p.prev) && !other(p, byId.get(p.prev))) { link(p.id, p.prev); link(p.prev, p.id); }
     for (const p of P.filter(x => x.r === 0)) { const seen = new Set([p.id]), go = [p.id]; while (go.length) for (const id of links.get(go.pop()) || []) if (!seen.has(id)) { seen.add(id); go.push(id); set(byId.get(id), 2, 'پرونده‌ی دیگر همین بیمار: ' + (toFileNumberKey(p.file) === num ? p.file : p.pfile)); } }
     const elsewhere = async (sql, label) => { let L = []; try { L = (await db.prepare(sql).all()).results || []; } catch (e) { return; } /* the table is made at its first use */ for (const x of L) if (toFileNumberKey(x.f) === num) set(byId.get(x.plan), 3, label + ': ' + x.f); };
     await elsewhere("SELECT DISTINCT plan, pfile f FROM fin_inv WHERE st='ok' AND COALESCE(plan,'')<>'' AND COALESCE(pfile,'')<>''", 'شماره‌ی روی فاکتور');

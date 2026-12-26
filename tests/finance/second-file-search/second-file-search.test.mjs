@@ -28,6 +28,9 @@ try {
   // an earlier / later file of the same patient
   const l1 = await confirmed('نمونه دوره'); set(l1, { prev: b }); L = await find('6935'); ok(ids(L).join() === [b, l1, c].join() && /همین بیمار: 6935/.test(L[1].note) && !L[1].no, 'the later file of the same patient comes with the number of the earlier one', L);
   L = await find('6935', 'staff', b); ok(L[0].id === b && L[0].no === 'همین پرونده‌ی باز است', 'the number of the open file itself: said, not «not found»', L);
+  { const nids = h.sql(`select id, nid, json_extract(data,'$.h.nid') hn from plans where id in ('${b}','${l1}')`), put = (id, a, z) => { h.sql(`update plans set nid='${a}' where id='${id}'`); set(id, { nid: z }) };
+    put(b, '1111111111', '1111111111'); put(l1, '2222222222', '2222222222'); L = await find('6935'); ok(ids(L).join() === [b, c].join(), 'a linked file that carries another national id is not «the same patient»', L);
+    put(l1, '1111111111', '1111111111'); L = await find('6935'); ok(ids(L).includes(l1), 'with the same national id it is', L); for (const r of nids) put(r.id, r.nid || '', r.hn || '') }
   // not payable: listed with the reason, after those who can be chosen
   const q0 = await added('نمونه منتظر'), d0 = await h.add('نمونه پیش‌نویس'), x0 = await confirmed('نمونه منصرف'); await h.plan(d0, 'نمونه پیش‌نویس'); set(d0, { phone: phone(np++) }); h.sql(`update plans set queue='lost' where id='${x0}'`);
   set(q0, { file: '3001' }); set(d0, { file: '3002' }); set(x0, { file: '3003' });
