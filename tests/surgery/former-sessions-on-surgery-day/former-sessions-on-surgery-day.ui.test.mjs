@@ -30,7 +30,7 @@ try {
   { const g = col(a, 'surg'), x = g.sessions[0]; x.note = 'یادداشت جلسه‌ی یک'; x.oth = [{ t: 'خدمت آزمون', amt: 777000 }]; x.othx = [{ teeth: ['UR3'], n: 1, doc: 'دکتر صادقی' }]; x.s.sin.isel = ['o:راست']; x.s.gbr = Object.assign({}, x.s.gbr, { cnt: '2', gt: { n: 1, s: 1, by: {}, sby: {} } }); put(a, 'surg', g) }
   await h.must('staff', 'q9Allow', { id: a, reason: 'آزمون' }); await h.must('staff', 'toSurgery', { id: a });
   const c = A.uuid(); { const q = { name: NC, nid: '1111111111', phone: '09131112233', date: '', age: '40', asst: '', city: '', ref: '', note: '', med: null, prev: a }; await h.must('staff', 'queueAdd', { id: c, patient: q }) }
-  ok(col(c, 'data').h.prev === a, 'the new file is linked to the unfinished one', col(c, 'data').h); await toSurgery(c, NC, '1111111111'); ok(col(c, 'data').h.prev === a, 'the link stays after the doctor and the consultant saved the plan', col(c, 'data').h);
+  ok(col(c, 'data').h.prev === a, 'the new file is linked to the unfinished one', col(c, 'data').h); await h.must('staff', 'toSurgery', { id: a }) /* the link took him off the surgeon's list */; await toSurgery(c, NC, '1111111111'); ok(col(c, 'data').h.prev === a, 'the link stays after the doctor and the consultant saved the plan', col(c, 'data').h);
 
   for (const [w, scheme] of [[1366, 'light'], [390, 'light'], [390, 'dark']]) { const g = `${w} ${scheme}`, p = await login(w, scheme); await open(p, a); s = await look(p);
     ok(!s.hidden && s.order && s.cards.length === 1 && /✓ جلسه‌ی ۱/.test(s.cards[0]) && /یادداشت جلسه‌ی یک/.test(s.cards[0]) && /جراح: دکتر علویکیا/.test(s.cards[0]) && /دکتر اکبرپور/.test(s.cards[0]), g + ': a card for session 1 under the plan, with its note and doctors', s);
