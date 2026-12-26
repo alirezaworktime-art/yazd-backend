@@ -47,26 +47,64 @@ function surgeryWorkFall(o, sg, r) {
   const fall = sg.finished ? Math.max(0, calculatePartCosts(o, r).dP - (Number(sg.diff) || 0)) : 0, settled = Number(sg.settledDiff) || 0;
   return { fall, kept: Math.min(fall, settled < 0 ? Math.max(0, -settled - (Number((sg.refund || {}).amount) || 0)) : 0) };
 }
+/* when the surgery cost fell, the latest first: { at, a: by how much } of every correction (sg.fixl) and recount that made it less and was not taken back by a higher cost after it, then the end of the
+   surgery (Infinity: all the rest). A session saved again as it is moves nothing; its save the same day writes the end anew, so the end is then the time the session was first saved */
+function surgeryCostFalls(sg) {
+  const S = Array.isArray(sg.sessions) ? sg.sessions : [], z = S[S.length - 1] || {}, end = String((z.edited && z.savedAt) || sg.finishedAt || ''), ac = sg.fx4ac || {}, N = Number; let up = 0;
+  const L = (Array.isArray(sg.fixl) ? sg.fixl : []).map(y => ({ at: String(y.at || ''), a: (N(y.p) || 0) - (N(y.x) || 0) })).concat(ac.at ? [{ at: String(ac.at), a: (N(ac.from) || 0) - (N(ac.to) || 0) }] : []).filter(y => y.a && y.at > end).sort((x, y) => x.at < y.at ? 1 : -1);
+  return L.map(y => { if (y.a < 0) { up -= y.a; return { a: 0 }; } const v = Math.min(up, y.a); up -= v; return { at: y.at, a: y.a - v }; }).filter(y => y.a > 0).concat({ at: end, a: Infinity });
+}
 /* a lower cost that a confirmed plan took into its total before the surplus was kept in the file (sg.fx6z), without what was settled of it */
 const fallInsidePlan = sg => sg.fx6z && !sg.finished ? 0 : Math.max(0, (Number((sg.fx6z || {}).settled) || 0) - (Number((sg.fx6z || {}).from) || 0));
 /* the surplus as it was when the surgery cost last changed (sg.surplus, storeSurgerySurplus; o._surplus: just before the request):
    s = the surgery cost, e = the surplus of the surgery money then (less than 0: more was given back), b = money paid ahead that a higher cost uses for now, p = given back or moved, k = settled with
-   «از مانده کم شود» (sg.creditKept), m = the money of the surgery part when it began, s0 = the surgery part it was paid for, h = what was paid ahead for the prosthesis before it */
+   «از مانده کم شود» (sg.creditKept), m = the money of the surgery part when it began, s0 = the surgery part it was paid for, h = what was paid ahead for the prosthesis before it;
+   for a payment put right afterwards (correctSurplusMoney): f = the part of the falls that was not paid, so not a surplus, at = when the first of them came (none: the last change of the cost),
+   x = the money above the cost at the last change of the cost */
 const storedSurplus = (o, sg) => o._surplus || (sg.surplus && typeof sg.surplus === 'object' ? sg.surplus : null);
 /* the surgery part that the money before the surgery was paid for */
 const surgeryPartPaidFor = (o, d, sg, S0, pays, rfs, t0) => { const z = storedSurplus(o, sg); return z ? Math.max(S0, Number(z.s0) || 0) : S0 + (t0 ? discountPaidBeforeSurgery(o, d, S0, pays || [], rfs, t0) + fallInsidePlan(sg) : 0); };
 /* the money that came before the surgery above the surgery part S1 it was paid for; with a kept surplus, whatever happened to the payments since (money: of the surgery part now, with what was moved to another file) */
 const paidAheadBefore = (o, sg, S1, before, money) => { const z = storedSurplus(o, sg); return Math.max(0, z ? Math.min((Number(z.h) || 0) - (S1 - (Number(z.s0) || 0)), money - S1) : before - S1); };
 /* the surplus after a change: x = { s, p, k } now, X = the money of the surgery part above its cost now, less p. A lower cost first frees the money paid ahead that the higher cost used, the rest
-   is a surplus as far as it was paid; a higher cost takes the surplus first, then money paid ahead. A payment never changes it, so a payment corrected, or recorded again, does not lose it */
+   is a surplus as far as it was paid; a higher cost takes the surplus first, then money paid ahead. A payment never changes it here, so a payment recorded again does not lose it */
 function moveSurplus(z, x, X) {
-  const more = Math.max(0, x.p - z.p), back = Math.max(0, z.p - x.p), kept = Math.max(0, x.k - z.k), fall = z.s - x.s; let e = z.e, b = z.b, left = X + more - back - fall; /* left: above the cost, before the change */
-  const comes = a => { const own = Math.max(0, e), v = Math.min(a, Math.max(0, left + a - Math.max(left, own))), free = Math.min(b, v); left += a; b -= free; e += v - free; }; /* a debt takes it first */
+  const more = Math.max(0, x.p - z.p), back = Math.max(0, z.p - x.p), kept = Math.max(0, x.k - z.k), fall = z.s - x.s; let e = z.e, b = z.b, f = z.f, at = z.at, left = X + more - back - fall; /* left: above the cost, before the change */
+  const comes = a => { const own = Math.max(0, e), v = Math.min(a, Math.max(0, left + a - Math.max(left, own))), free = Math.min(b, v); left += a; b -= free; e += v - free; return a - v; }; /* a debt takes it first */
   if (back) comes(back); /* a refund cancelled, a transfer undone */
-  if (fall > 0) comes(fall);
-  if (fall < 0) { const own = Math.max(0, e), v = Math.min(-fall, own); b += Math.min(-fall - v, Math.max(0, left - own)); e -= v; }
+  if (fall > 0) { const unpaid = comes(fall); if (!f) at = nowIso(); f += unpaid; }
+  if (fall < 0) { f = Math.min(f, Math.max(0, Math.max(0, e) + f + fall)); if (!f) at = nowIso(); const own = Math.max(0, e), v = Math.min(-fall, own); b += Math.min(-fall - v, Math.max(0, left - own)); e -= v; }
   e -= Math.min(kept, Math.max(0, e));
-  return Object.assign({}, z, x, { e: Math.max(Math.min(0, e), e - more), b }); /* more given back than the surplus was of the credit of the whole file */
+  return Object.assign({}, z, x, { e: Math.max(Math.min(0, e), e - more), b, f, at, x: fall ? X : z.x - more + back }); /* more given back than the surplus was of the credit of the whole file */
+}
+/* the payments of the file were put right (was, now: its rows before and after the request; z: the surplus): an amount or a part corrected, a payment recorded late with its real day, or one voided or
+   bounced before the cost fell and recorded again with the same amount after it (recordedAgain). What the money at the time of the fall (z.at) really was decides, as if it had been recorded so from the start: more of
+   it makes the unpaid part of the falls a surplus, once the debt is paid; less of it takes the surplus back. A payment only voided or bounced after the fall, or moved to a later day, changes nothing;
+   when another one is entered on the day of the fall, or gets that day or an earlier one, it takes the place of the voided one (z.v: { voided: the payment that took its place }) */
+function correctSurplusMoney(z, was, now) {
+  const inPart = p => p.part !== 'p' && isMoneyInHand(p) ? Number(p.amount) || 0 : 0, v = Object.assign({}, z.v), old = p => String(p.at || '') < z.at || Object.values(v).includes(p.id), W = new Map(was.map(p => [p.id, p])); let { e, f, x, h, m } = z;
+  const amount = p => Number(p.amount) || 0, upd = p => String(p.upd || '');
+  /* a lost payment (bounced before the fall; or voided before it, at most a day before q came) that no other payment of the same amount took the place of yet. Voided while another one of the same
+     amount was there: it was recorded twice, nothing was lost */
+  const recordedAgain = q => { const S = was.filter(p => p.part !== 'p' && amount(p) === amount(q)), twice = p => S.some(y => y !== p && isMoneyInHand(y) && String(y.at || '') < upd(p));
+    const L = S.filter(p => old(p) && upd(p) < z.at && (p.st === 'bounce' || p.st === 'del' && Date.parse(q.at) - Date.parse(upd(p)) <= 864e5 && !twice(p))), t = L.map(upd).sort()[0]; return L.length > S.filter(p => String(p.at || '') > t).length; };
+  /* the payment voided after the fall whose place q takes: the same amount first, else the last one voided; not one that is there again with a later day */
+  const byFall = p => old(p) || tehranDay(p.at) <= tehranDay(z.at);
+  const placeOf = q => { const L = now.filter(p => p.st === 'del' && p.part !== 'p' && old(p) && upd(p) >= z.at && !v[p.id] && !now.some(y => y !== q && inPart(y) === amount(p) && !old(y))).sort((a, b) => upd(a) < upd(b) ? 1 : -1); return L.find(p => amount(p) === amount(q)) || L[0]; };
+  for (const q of now) { const p = W.get(q.id); let d = 0;
+    if (!p) d = inPart(q) > 0 && q.kind !== 'tr' && (old(q) || recordedAgain(q)) ? inPart(q) : 0;
+    else if (isMoneyInHand(q) && (isMoneyInHand(p) || String(p.upd || '') < z.at)) d = (old(p) || old(q) ? inPart(q) : 0) - (old(p) ? inPart(p) : 0);
+    if (inPart(q) > 0 && !(p && byFall(p)) && byFall(q)) { const gone = placeOf(q); if (gone) { d = inPart(q) - amount(gone); v[gone.id] = q.id; } }
+    if (d > 0) { const a = Math.min(f, Math.max(0, x + d) - Math.max(0, x)); e += a; f -= a; }
+    if (d < 0) { const a = Math.min(h, -d); h -= a; m -= a; d += a; const b = Math.max(0, e - Math.max(0, x + d)); e -= b; f += b; } /* money paid ahead goes first */
+    x += d; m += d; }
+  return Object.assign({}, z, { e, f, x, h, m }, Object.keys(v).length ? { v } : {});
+}
+/* when the cash discount of a surgery was first given (→ { file: time }), for files whose surplus is not kept yet: given again after it was taken off, sg.m52d has only the last time */
+const needsFirstDiscountTime = surg => { const s = typeof surg === 'string' ? surg : JSON.stringify(surg || {}); return s.includes('"m52d":{') && !s.includes('"surplus":{'); };
+async function loadFirstDiscountTimes(db, ids) {
+  const { results } = await db.prepare("SELECT plan, MIN(at) at FROM events WHERE kind='m52SurgDisc' AND title='تخفیف نقدی پارت جراحی' AND plan IN (SELECT value FROM json_each(?)) GROUP BY plan").bind(JSON.stringify(ids)).all();
+  return Object.fromEntries(results.map(x => [x.plan, x.at]));
 }
 /* the credit of the surgery money: { all, cash, state, moved } or null when the surgery has not begun. all: with the cheques in hand, cash: only what was received; both are less than 0 when more
    was given back than the surplus is now. state: the surplus now (moveSurplus), moved: any money went in or out since */
@@ -85,41 +123,47 @@ function surgerySurplus(o, r, pays, rfs) {
   /* a surgery without a kept surplus: right after its first session, or recorded by an earlier version. Each fall of the cost makes a surplus only of the money that was there by then: what is paid
      later above the cost is for the prosthesis */
   function firstSurplus() {
-    const c = sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : {}, amt = Number(c.amt) || 0, at = String(c.at || ''), workAt = surgeryCostChangedAt(sg) || '', W = surgeryWorkFall(o, sg, r), less = W.fall - W.kept;
+    const c = sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : {}, amt = Number(c.amt) || 0, at = [o._discountAt, c.at].map(t => String(t || '')).filter(Boolean).sort()[0] || '', falls0 = surgeryCostFalls(sg), workAt = falls0[0].at, W = surgeryWorkFall(o, sg, r), less = W.fall - W.kept;
     const forDifference = new Set(Array.isArray(sg.diffPays) ? sg.diffPays : []), isSettled = p => /^st-/.test(String(p.id || '')) || forDifference.has(String(p.id || '')), money = t => sumAmounts(mine.filter(p => isBeforeSurgery(p, t) || isSettled(p)));
     const T = R.filter(x => !before(x)).concat(out).map(x => String(x.at || '')).sort()[0], diff = Number(sg.diff) || 0;
     /* a discount that was there before the work became less was then of more work: that much of the fall is the discount's own */
     const more = at && at < workAt ? Math.min(less, Math.round(less * (Number(c.pct) || 5) / 100), Number(c.top) > 0 ? Math.max(0, Number(c.top) - amt) : Infinity) : 0;
     /* also a difference that was settled for more than it is after a correction, and a lower cost that is inside the plan by now */
-    const falls = [{ a: fallInsidePlan(sg), at: String((sg.fx6z || {}).at || '') }, { a: less - more + Math.max(0, (Number(sg.settledDiff) || 0) - Math.max(0, diff)), at: workAt }, { a: amt + more, at }].filter(x => x.a > 0).sort((x, y) => x.at < y.at ? -1 : 1);
+    const falls = [{ a: fallInsidePlan(sg), at: String((sg.fx6z || {}).at || '') }, ...shareOut(less - more + Math.max(0, (Number(sg.settledDiff) || 0) - Math.max(0, diff))), { a: amt + more, at }].filter(x => x.a > 0).sort((x, y) => x.at < y.at ? -1 : 1);
     let later = falls.reduce((s, x) => s + x.a, 0), e = Math.max(0, discountPaidBeforeSurgery(o, d, C.S0, pays || [], rfs, t0) - Math.max(0, diff - C.dP + (Number(r.healOpen) || 0)));
-    for (const x of falls) { later -= x.a; e += Math.max(0, Math.min(x.a, money(x.at) - own - ahead - C.S - later - e)); }
+    let f = 0, since = '';
+    for (const x of falls) { later -= x.a; const v = Math.max(0, Math.min(x.a, money(x.at) - own - ahead - C.S - later - e)); e += v; if (x.a > v) { f += x.a - v; since = since || x.at; } }
+    const last = falls.length ? falls[falls.length - 1].at : t0, m = money(last);
     /* what was given back and asked for again (the cost rose, its difference was paid) can become a surplus again */
-    return { e: e - Math.max(0, spent - (T ? sumAmounts(mine.filter(p => isSettled(p) && String(p.at || '') > T)) : 0)), m: money(falls.length ? falls[falls.length - 1].at : t0) };
+    return { f, at: since || last, x: m - own - ahead - C.S - spent, m, e: e - Math.max(0, spent - (T ? sumAmounts(mine.filter(p => isSettled(p) && String(p.at || '') > T)) : 0)) };
+    /* the whole lower cost a over the times it came, the latest first */
+    function shareOut(a) { const L = falls0.map(y => { const v = Math.min(a, y.a); a -= v; return { a: v, at: y.at }; }); return L; }
   }
 }
 /* the requests that can change the surgery cost of a file, or what of its surplus is given back or moved: the surplus is read before and kept after them (handleRequest), so it never depends on the
    time of a payment or of a second save */
 const SURPLUS_ACTIONS = new Set(['surgSave', 'surgEdit', 'surgFix', 'surgCounts', 'surgDrop', 'surgStop', 'fx5SurgCancel', 'rcmRedo', 'uncFix', 'hlReturn', 'm52SurgDisc', 'settleDone', 'confirm', 'confirmForReferral', 'm54Close', 'fx4Refund', 'fx4RefundCancel', 'refundPay', 'creditMove']);
-/* a payment voided, bounced or corrected in a file whose surplus is not kept yet (a surgery recorded by an earlier version): kept before its time is lost */
-const PAYMENT_CORRECTIONS = new Set(['paySet', 'payEdit']);
+/* a payment recorded, voided, bounced or corrected: correctSurplusMoney says what it was at the time the cost fell; a surplus that is not kept yet (a surgery recorded by an earlier version) is kept first */
+const PAYMENT_CHANGES = new Set(['payAdd', 'paySet', 'payEdit']);
+const readPaymentRows = async (db, id) => (await db.prepare('SELECT id, kind, amount, st, part, at, upd FROM pays WHERE plan=?').bind(id).all()).results;
 /* the file of such a request ('' = none) */
 async function findSurplusFile(db, req) {
   const t = v => typeof v === 'string' && v.length <= 80 ? v : '';
   if (req.action === 'creditMove') return t(req.from) || String(((t(req.grp) && await db.prepare("SELECT plan FROM pays WHERE grp=? AND kind='tr' AND amount<0").bind(req.grp).first()) || {}).plan || '');
-  if (PAYMENT_CORRECTIONS.has(req.action)) return String(((t(req.pid) && await db.prepare('SELECT plan FROM pays WHERE id=?').bind(req.pid).first()) || {}).plan || '');
+  if (req.action !== 'payAdd' && PAYMENT_CHANGES.has(req.action)) return String(((t(req.pid) && await db.prepare('SELECT plan FROM pays WHERE id=?').bind(req.pid).first()) || {}).plan || '');
   if (['fx4RefundCancel', 'refundPay'].includes(req.action)) return String(((t(req.rid) && await db.prepare('SELECT plan FROM refunds WHERE id=?').bind(req.rid).first()) || {}).plan || '');
   return t(req.id) || t(req.record && req.record.id);
 }
 async function readSurgerySurplus(db, req) {
-  try { const corrects = PAYMENT_CORRECTIONS.has(req.action); if (!db || !corrects && !SURPLUS_ACTIONS.has(req.action)) return null; const id = await findSurplusFile(db, req), o = id ? await getRow(db, id) : null; if (!o) return null;
-    if (corrects && (!o.surg || readPlanJson(o.surg).surplus)) return null;
-    return { id, state: o.surg ? (await loadPatientBalance(db, o)).surplus || null : null }; } catch (e) { console.error('surgery surplus before', e && e.message); return null; }
+  try { const paying = db && PAYMENT_CHANGES.has(req.action); if (!db || !paying && !SURPLUS_ACTIONS.has(req.action)) return null; const id = await findSurplusFile(db, req), o = id ? await getRow(db, id) : null; if (!o) return null;
+    if (paying && !o.surg) return null;
+    return { id, action: req.action, state: o.surg ? (await loadPatientBalance(db, o)).surplus || null : null, rows: paying ? await readPaymentRows(db, id) : null }; } catch (e) { console.error('surgery surplus before', e && e.message); return null; }
 }
 async function storeSurgerySurplus(db, was, out) {
   try { if (!was || !out || out.ok === false) return; const o = await getRow(db, was.id), sg = parseJsonOr(o && o.surg, null); if (!sg) return;
     if (!siteSurgeryTime(sg)) { if (sg.surplus) await db.prepare("UPDATE plans SET surg=json_remove(surg,'$.surplus','$.creditKept') WHERE id=? AND surg=?").bind(o.id, o.surg).run(); return; }
-    if (was.state) o._surplus = was.state; const z = (await loadPatientBalance(db, o)).surplus; if (!z || JSON.stringify(z) === JSON.stringify(sg.surplus)) return;
+    if (was.state) o._surplus = was.state; let z = (await loadPatientBalance(db, o)).surplus; if (z && was.rows) z = correctSurplusMoney(z, was.rows, await readPaymentRows(db, o.id));
+    if (z && was.action === 'settleDone') z = Object.assign({}, z, { f: 0 }); /* settled: what was not paid of the lower cost is no surplus later either */ if (!z || JSON.stringify(z) === JSON.stringify(sg.surplus)) return;
     await db.prepare("UPDATE plans SET surg=json_set(surg,'$.surplus',json(?)) WHERE id=? AND surg=?").bind(JSON.stringify(z), o.id, o.surg).run(); } catch (e) { console.error('surgery surplus', e && e.message); }
 }
 /* the credit of the file and what is still owed beside it. credit / creditW: money received / cheques in hand; net: the credit in money, less than 0 when it is short; rfHeld: the part of the open

@@ -7,6 +7,7 @@ async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
   const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, at FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
+  if (needsFirstDiscountTime(o.surg)) o = Object.assign({}, o, { _discountAt: (await loadFirstDiscountTimes(db, [o.id]))[o.id] });
   return calculatePatientBalance(o, p.results, r.results);
 }
 /* debtors and creditors from the same balance; a patient with a credit of the surgery part and the prosthesis part still to pay is in both, so debts less credits are the balances */
@@ -16,6 +17,7 @@ async function listDebtorsAndCreditors(db, role) {
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
   const debt = [], cred = [];
   { const need = pl.results.filter(o => String(o.data || '').includes('"fx4chg"') && needsTotalChangeHistory(parseJsonOr(o.data, {}) || {})); if (need.length) { const E = await loadTotalChangeHistory(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J */
+  { const need = pl.results.filter(o => needsFirstDiscountTime(o.surg || '')); if (need.length) { const at = await loadFirstDiscountTimes(db, need.map(o => o.id)); need.forEach(o => { o._discountAt = at[o.id]; }); } }
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
     const d = parseJsonOr(o.data, {}) || {}, b = calculatePatientBalance(Object.assign({}, o, { data: d, surg: parseJsonOr(o.surg, {}) || {} }), ps, rs), ph = role === 'manager' ? '' : (((d.h) || {}).phone || '');
@@ -43,6 +45,7 @@ async function loadOutsidePlanTotals(db) {
 /* the patient's balance from the plan row, its payments and its refunds */
 function calculatePatientBalance(o, pays, rfs) {
   const r = planBalance(o, pays, rfs);
+  addMissingCrownsOutsidePlan(r, o);
   addOutsidePlanInvoices(r, o);
   const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {});
   subtractReturnedHealing(r, sg);
@@ -59,13 +62,28 @@ const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.cre
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
    parts); r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part. S + P is always the plan with its difference: only the split is told here, no total changes */
+/* the prosthesis part of the plan as it was at the surgery (sg.prosPlan). A surgery recorded by an earlier version: the plan's own; when the total changed since, the plan of the surgery (sg.planned) less
+   the surgery part, if the crowns of the sessions are exactly that (all of them were recorded). Otherwise the larger of the two: the smaller one would call prosthesis money the patient never paid a
+   surplus of the surgery */
+function prosthesisPartAtSurgery(sg, T, S0, P0) {
+  if (sg.prosPlan != null) return Number(sg.prosPlan) || 0; const then = (Number(sg.planned) || 0) - S0;
+  return !(Number(sg.planned) > 0) || Number(sg.planned) === T || then < 0 ? P0 : (Number(sg.prs) || 0) === then ? then : Math.max(then, P0);
+}
+/* the total the parts of the plan (data.parts) belong to: a change of the plan the patient has not accepted yet has its new total already, but still the parts of the accepted one */
+const totalOfPlanParts = (o, d) => Math.max(0, d.fx4chg && d.ctot != null ? resolveAcceptedTotal(d, o._j1ev) : Number(o.total) || 0);
 function calculatePartCosts(o, r) {
-  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = totalOfPlanParts(o, d);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
   const diff = Number(r.diff) || 0, prs = Number(sg.prs), waived = Number(r.waived) || 0; let dP = 0;
-  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
+  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - prosthesisPartAtSurgery(sg, T, S0, P0)); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
-  return { S0, P0: P0 || 0, dP: dP - wP, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0) + (Number(r.healOpen) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) };
+  return { S0, P0: P0 || 0, dP: dP - wP, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0) + (Number(r.healOpen) || 0)), P: Math.max(0, (P0 || 0) + dP - wP), missing: Math.max(0, -(P0 || 0) - dP) };
+}
+/* a plan whose prosthesis part left it (or became cheaper) in an earlier version after the surgery: the crowns the sessions had less than that part are not taken off the surgery cost
+   (now the amounts of the surgery day move with the plan: moveSurgeryCostWithPlan) */
+function addMissingCrownsOutsidePlan(r, o) {
+  const x = r.lost ? 0 : calculatePartCosts(o, r).missing; if (!(x > 0)) return;
+  r.total += x; r.rest += x; r.credit = balanceCredit(r);
 }
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the time the first session of the surgery was recorded (a paper course is not the surgery of the plan), '' before it */

@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 73 | 785.0 KB |
+| `finance/` | 73 | 793.2 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 23 | 182.6 KB |
+| `plans/` | 23 | 185.0 KB |
 | `prosthesis/` | 14 | 129.4 KB |
 | `reports/` | 15 | 140.3 KB |
-| `surgery/` | 18 | 197.7 KB |
+| `surgery/` | 18 | 198.1 KB |
 
 ## appointments
 
@@ -137,9 +137,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 138 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 139 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 148 | `payment-gate.js` | 18.8 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
-| 149 | `hide-money-fields.js` | 5.8 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 150 | `patient-balance.js` | 23.3 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
-| 151 | `surgery-surplus-credit.js` | 17.5 KB | the surplus of the surgery money: what was received for the surgery and is more than the surgery costs now |
+| 149 | `hide-money-fields.js` | 5.9 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
+| 150 | `patient-balance.js` | 25.2 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 151 | `surgery-surplus-credit.js` | 23.8 KB | the surplus of the surgery money: what was received for the surgery and is more than the surgery costs now |
 | 152 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 168 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 169 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -232,11 +232,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 29 | `undecided-patient.js` | 8.5 KB | the patient who has not decided yet, who declines for good («انصراف») or comes back |
 | 30 | `patient-link.js` | 3.2 KB | the private link of a patient: its token, renewing it and what the patient sees there |
 | 57 | `undecided-accepts-later.js` | 1.8 KB | an undecided patient who accepts later: back to the consultant when the plan was never confirmed |
-| 91 | `plan-save-checks.js` | 3.6 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
-| 92 | `treatment-type-change.js` | 8.7 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
+| 91 | `plan-save-checks.js` | 5.7 KB | saving a plan from an older copy: field by field for reception, by version for the doctor and the consultant |
+| 92 | `treatment-type-change.js` | 8.8 KB | only prosthesis / only implants / complete: starting the prosthesis, and changing the type and its price later |
 | 93 | `reception-entries.js` | 13.6 KB | reception's entries: admission, editing it, reopening a file, deleting an untouched admission |
 | 94 | `save-plan.js` | 7.0 KB | saving a treatment plan and sending it to the consultant |
-| 95 | `confirm-plan.js` | 12.4 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
+| 95 | `confirm-plan.js` | 12.5 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
 | 96 | `confirm-for-surgery-referral.js` | 16.8 KB | the consent and signature taken at the moment of the referral to the surgeon, for a plan that is not confirmed |
 | 165 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
 | 175 | `brand-chosen-later.js` | 23.4 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
@@ -292,7 +292,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 32 | `send-to-surgery.js` | 4.1 KB | sends a patient to the surgery cartable and remembers where he came from |
-| 33 | `session-record-and-cost.js` | 18.0 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
+| 33 | `session-record-and-cost.js` | 18.4 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
 | 34 | `implant-uncovery.js` | 27.3 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 35 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 51 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
