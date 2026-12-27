@@ -50,6 +50,7 @@ async function runLabReturnOp(db, req, role) {
   /* retUndo */
   if (!sup) return { ok: false, error: 'لغو مرجوعی با حساب سرپرست لابراتوار است.' };
   if (!d.mrj) return { ok: false, error: 'این سفارش مرجوع ثبت نشده است.' };
+  if (l.st === 'cancel' && d.cancel) return { ok: false, error: 'این سفارش کنسل شده و مبلغش بسته است؛ اول «برگرداندن سفارش» را بزنید.' };
   const ops = [];
   if (d.mrj.inv) { const i = await db.prepare('SELECT id, fac, st FROM lab_inv WHERE id=?').bind(String(d.mrj.inv)).first(); if (i && i.st !== 'void') { if (i.fac) return { ok: false, error: 'هزینه‌ی این مرجوعی در فاکتور صادرشده آمده است؛ اول آن فاکتور را باطل کنید.' }; ops.push(db.prepare("UPDATE lab_inv SET st='void', upd=? WHERE id=?").bind(now, i.id)); } }
   delete d.mrj; log.push({ st: '', at: now, by: trimToLength(me.name, 60), note: 'لغو مرجوعی سفارش', lab: 1 });
