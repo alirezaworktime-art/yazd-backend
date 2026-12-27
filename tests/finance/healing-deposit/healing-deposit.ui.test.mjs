@@ -18,8 +18,8 @@ try {
   await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { surgeryDay = null } catch (e) { } } }); await W(800);
   await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
   s = await ps.evaluate(() => { const K = listSessionFixtures().map(o => o.k); K.forEach(k => surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
-    const w = document.querySelector('[data-cntb="hl"]'), r = w.getBoundingClientRect(); return { K, vis: r.width > 0 && w.querySelector('[data-sghl="d"]').checked && /امانی: با برگرداندن/.test(w.textContent) && document.getElementById('sgHlW').hidden, f: surgeryHealingSessionFields() } });
-  ok(s.K.length && s.vis && s.f.hl === s.K.length && s.f.hlm === 'd', '«فقط پایه»: a deposit from the start, every fixture', s); const n0 = s.K.length;
+    const off = !document.querySelector('[data-sghl="on"]').checked && surgeryHealingSessionFields().hl === 0; document.querySelector('[data-sghl="on"]').click(); /* owner, 2026-12-27: the staff put the tick on */ const w = document.querySelector('[data-cntb="hl"]'), r = w.getBoundingClientRect(); return { K, off, vis: r.width > 0 && w.querySelector('[data-sghl="d"]').checked && /امانی: با برگرداندن/.test(w.textContent) && document.getElementById('sgHlW').hidden, f: surgeryHealingSessionFields() } });
+  ok(s.K.length && s.off && s.vis && s.f.hl === s.K.length && s.f.hlm === 'd', '«فقط پایه»: nothing charged until the tick is put on; then a deposit, every fixture', s); const n0 = s.K.length;
   await ps.click(`#sgImps [data-impedit="${s.K[0]}"]`); await W(300); await ps.click('#impSheet [data-ht="heal"]'); await ps.click('#impOk'); await W(300); /* td4: the base sheet's «هیلینگ» choice */
   s = await ps.evaluate(() => ({ f: surgeryHealingSessionFields(), n: closedHealingBases().length }));
   ok(s.f.hl === n0 && !s.f.hlk && s.n === 1, 'what closes a base does not change the number', s);

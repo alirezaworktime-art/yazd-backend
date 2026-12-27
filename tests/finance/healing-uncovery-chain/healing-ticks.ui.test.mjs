@@ -40,6 +40,7 @@ try {
       await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); await ps.click(`#impSheet [data-ht="${PICK[k]}"]`); /* a second tap keeps the choice (one is always chosen) */
       await ps.click('#impOk'); await W(300);
     }
+    ok(await ps.evaluate(() => surgeryHealingSessionFields().hl === 0), tag + ': no healing charged until the tick is put on'); await ps.click('[data-sghl="on"]'); /* owner, 2026-12-27 */
     s = await ps.evaluate(() => ({ ht: Object.fromEntries(Object.entries(surgeryDay.imp).map(([k, m]) => [k, m.ht])), rows: Object.fromEntries([...document.querySelectorAll('#sgImps [data-impedit]')].map(b => [b.dataset.impedit, b.textContent])),
       f: surgeryHealingSessionFields(), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), unc: document.getElementById('sg_unc').checked }));
     ok(JSON.stringify(s.ht) === JSON.stringify(Object.fromEntries(BASES.map(k => [k, PICK[k]]))), tag + ': each base keeps its choice', s.ht);
