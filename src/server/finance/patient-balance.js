@@ -14,10 +14,10 @@ async function loadPatientBalance(db, o) {
 async function listDebtorsAndCreditors(db, role) {
   await loadOutsidePlanTotals(db);
   const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans`), db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st FROM refunds'),
-    db.prepare("SELECT DISTINCT plan, kind FROM appts WHERE kind='impr' AND st IN ('set','done') AND day<=?").bind(tehranDay())]);
-  const V = {}; vs.results.forEach(x => { V[x.plan] = [x]; });
+    db.prepare("SELECT DISTINCT plan, kind, st, day FROM appts WHERE kind='impr' AND st IN ('set','done') AND day<=?").bind(tehranDay())]);
+  const V = {}; vs.results.forEach(x => { (V[x.plan] = V[x.plan] || []).push(x); });
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
-  const debt = [], cred = [], pros = [];
+  const debt = [], cred = [], pros = [], ahead = []; /* ahead: the money received for a prosthesis part that is not due yet, also of a file that owes nothing */
   { const need = pl.results.filter(o => String(o.data || '').includes('"fx4chg"') && needsTotalChangeHistory(parseJsonOr(o.data, {}) || {})); if (need.length) { const E = await loadTotalChangeHistory(db, need.map(o => o.id)); need.forEach(o => { o._j1ev = E[o.id] || []; }); } } /* fa1 J */
   for (const o of pl.results) {
     const ps = P[o.id] || [], rs = R[o.id] || []; if (!ps.length && !rs.length && !['confirmed', 'modified'].includes(o.status || '')) continue;
@@ -26,10 +26,11 @@ async function listDebtorsAndCreditors(db, role) {
     if (b.rest > 0 && started && b.total > 0 && !b.hold) { const x = splitBalanceByPart(o, b, isProsthesisPartDue(o, V[o.id])), who = { id: o.id, name: o.name, phone: ph };
       if (x.due) debt.push({ ...who, total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, surg: Math.max(0, x.sRest), pros: Math.max(0, x.pRest), q: o.queue || '' });
       else { if (x.sRest > 0) { const w = Math.min(b.wait, Math.max(0, x.sGot)); debt.push({ ...who, total: x.S, paid: x.sGot - w, wait: w, rest: x.sRest, surg: x.sRest, pros: 0, q: o.queue || '' }); } if (x.pRest > 0) pros.push({ ...who, total: x.P, paid: x.pGot, rest: x.pRest }); } }
+    if (b.total > 0 && !b.hold && !b.lost && !isProsthesisPartDue(o, V[o.id])) { const x = splitBalanceByPart(o, b); if (x.pGot > 0) ahead.push({ id: o.id, name: o.name, phone: ph, total: x.P, paid: x.pGot, rest: x.pRest }); }
     if (b.credit > 0 || b.creditW > 0) cred.push({ id: o.id, name: o.name, phone: ph, total: b.total, paid: b.paid, credit: b.credit, creditW: b.creditW, rfOpen: b.rfOpen, q: o.queue || '' });
   }
-  debt.sort((x, y) => y.rest - x.rest); cred.sort((x, y) => y.credit + y.creditW - x.credit - x.creditW); pros.sort((x, y) => y.rest - x.rest);
-  return { debt, cred, pros };
+  debt.sort((x, y) => y.rest - x.rest); cred.sort((x, y) => y.credit + y.creditW - x.credit - x.creditW); pros.sort((x, y) => y.rest - x.rest); ahead.sort((x, y) => y.paid - x.paid);
+  return { debt, cred, pros, ahead };
 }
 
 const isNewProsthesisOnly = pros => { const p = parseJsonOr(pros, null); return !!(p && p.pOnly && p.stage === 'impr' && (p.log || []).length <= 1); };

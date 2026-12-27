@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.1 KB |
-| `finance/` | 73 | 772.3 KB |
+| `finance/` | 73 | 776.5 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 23 | 182.6 KB |
-| `prosthesis/` | 14 | 129.4 KB |
-| `reports/` | 15 | 140.6 KB |
-| `surgery/` | 18 | 198.0 KB |
+| `prosthesis/` | 14 | 129.5 KB |
+| `reports/` | 15 | 141.0 KB |
+| `surgery/` | 18 | 199.2 KB |
 
 ## appointments
 
@@ -90,8 +90,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 10 | `queue-patient-balances.js` | 9.0 KB | money shown on the cartable cards: debts, credits, cheque differences and cheque alarms |
-| 11 | `balance-by-part.js` | 2.6 KB | the balance of a file in two parts: the surgery part, and the prosthesis part that is settled from the impress |
+| 10 | `queue-patient-balances.js` | 9.7 KB | money shown on the cartable cards: debts, credits, cheque differences and cheque alarms |
+| 11 | `balance-by-part.js` | 4.2 KB | the balance of a file in two parts: the surgery part, and the prosthesis part that is settled from the impress |
 | 15 | `repairs-at-start.js` | 3.5 KB | money repairs that run once per server start or once per database |
 | 16 | `surgery-cost-difference.js` | 23.8 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
 | 18 | `card-readers-and-payees.js` | 5.3 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
@@ -99,10 +99,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 22 | `deposit-state.js` | 14.5 KB | the deposit «بیعانه» typed in a plan: is it recorded, what was answered about it, and the one action that reco |
 | 56 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
 | 57 | `suggested-invoice-lines.js` | 24.0 KB | the suggested invoice of one day of a patient: a line for every work recorded that day |
-| 91 | `patient-refunds.js` | 8.7 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
+| 91 | `patient-refunds.js` | 8.8 KB | refunds of a patient: list, making, paying, cancelling, and whether the money still covers them |
 | 103 | `expense-entry.js` | 2.9 KB | expenses of the clinic: recording and deleting one |
 | 104 | `cash-box.js` | 18.2 KB | the cash box: its count per day, closing a day, and carrying a change to the closed days after it |
-| 105 | `accountant-summary-report.js` | 2.7 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
+| 105 | `accountant-summary-report.js` | 2.9 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 106 | `accounting-seed-tables.js` | 6.7 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 107 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
 | 108 | `forgiven-amounts.js` | 10.4 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
@@ -137,9 +137,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 138 | `accounting-panel-actions.js` | 5.9 KB | the actions of the accounting panel and which role may call each |
 | 139 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 140 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
-| 149 | `payment-gate.js` | 17.6 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
+| 149 | `payment-gate.js` | 18.0 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 150 | `hide-money-fields.js` | 5.9 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 151 | `patient-balance.js` | 23.4 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 151 | `patient-balance.js` | 23.8 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 152 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 168 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 169 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -152,10 +152,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 206 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 211 | `deposit-correction.js` | 8.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 214 | `joint-payment.js` | 21.7 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
-| 215 | `debt-now-and-later.js` | 13.3 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
+| 215 | `debt-now-and-later.js` | 14.1 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 216 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 217 | `payment-edit.js` | 9.7 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
-| 218 | `credit-transfer.js` | 16.4 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
+| 218 | `credit-transfer.js` | 16.5 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 222 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
 | 225 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
 | 226 | `extraction-invoice-service.js` | 3.3 KB | the accounting service of an extraction, and the names of shared services |
@@ -256,7 +256,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 23 | `stage-set-by-hand.js` | 3.6 KB | the prosthesis stage of a patient: setting it by hand and saving it |
 | 27 | `prosthesis-patient-list.js` | 3.8 KB | the base / pontic map of a prosthesis and the list of prosthesis patients |
 | 54 | `partial-implant-failure.js` | 15.9 KB | the failure of some abutments: recording it, the re-implant booking and the removal visit |
-| 55 | `stage-action-checks.js` | 9.9 KB | checks and follow-ups around the prosthesis actions (repair, failure, pause, resume, stop) |
+| 55 | `stage-action-checks.js` | 10.0 KB | checks and follow-ups around the prosthesis actions (repair, failure, pause, resume, stop) |
 | 68 | `doctor-session.js` | 21.7 KB | a prosthesis session by the prosthesis doctor: recording it, repeats, the lab order and the next stage |
 | 87 | `stage-actions.js` | 16.9 KB | the prosthesis actions themselves (repair, failure, pause, resume, stop, test results) with undo |
 | 88 | `visits-closed-by-work.js` | 4.9 KB | tasks and visits that close because the prosthesis work itself was recorded, delivered or stopped |
@@ -271,18 +271,18 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 32 | `manager-dashboard.js` | 6.1 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
+| 32 | `manager-dashboard.js` | 6.2 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
 | 43 | `inventory-report-base.js` | 11.2 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
 | 44 | `inventory-stock-reports.js` | 11.2 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
 | 45 | `inventory-purchase-reports.js` | 13.0 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
 | 46 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 47 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 48 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
-| 49 | `money-reports.js` | 8.8 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
+| 49 | `money-reports.js` | 8.9 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
 | 50 | `treatment-and-quality.js` | 5.6 KB | management reports: implants, failures, prosthesis times and cases, lab, repairs |
 | 51 | `appointments-and-staff.js` | 6.5 KB | management reports: appointments, busy hours, tasks, staff performance, attendance, assistants |
 | 102 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
-| 183 | `finance-period-reports.js` | 11.1 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
+| 183 | `finance-period-reports.js` | 11.3 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 185 | `finance-report-operations.js` | 4.5 KB | the finance report action of the manager and the accountant, with the implants used in the period |
 | 193 | `doctor-services-report.js` | 23.1 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 223 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
@@ -297,12 +297,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 36 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 52 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 53 | `save-surgery-session.js` | 11.7 KB | saving a surgery session |
-| 80 | `surgery-stop.js` | 7.2 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
-| 123 | `healing-deposit.js` | 38.4 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
+| 80 | `surgery-stop.js` | 7.3 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
+| 123 | `healing-deposit.js` | 39.1 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
 | 143 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 156 | `surgery-day-cancel.js` | 4.8 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |
 | 166 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
-| 176 | `surgery-stop-balance.js` | 3.0 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
+| 176 | `surgery-stop-balance.js` | 3.4 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 194 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
 | 198 | `same-day-session-correction.js` | 25.7 KB | the surgery login corrects the last session on the day it was recorded |
 | 199 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
