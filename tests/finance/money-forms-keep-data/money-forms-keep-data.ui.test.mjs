@@ -52,7 +52,7 @@ await part('B', async () => {
   for (let i = 0; i < 3; i++) await cq(i, 7 * M);
   const p = await login('staff'), open = async () => { await p.evaluate(async id => { try { delete fetchedPlansById[id] } catch (e) { } const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(2500) };
   const add = async (no, a) => { await p.evaluate(() => { const i = $('pc_cash'); i.value = '0'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#pcList [data-m12add]').click() }); await W(300);
-    await p.evaluate(([no, a, due]) => { const set = (s, v) => { const i = document.querySelector(s); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('[data-m12a="0"]', String(a)); set('[data-m12d="0"]', formatJalaliDay(due)); set('[data-pcno="0"]', no); document.querySelector('#pcSheet [data-pcct="sayad"]').click(); document.querySelector('#pcSheet [data-pcpe="مریم بیرجندی"]').click() }, [no, a, day(120)]); await W(300) };
+    await p.evaluate(([no, a, due]) => { const set = (s, v) => { const i = document.querySelector(s); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('[data-m12a="0"]', String(a)); set('[data-m12d="0"]', formatJalaliDay(due)); set('[data-pcno="0"]', no); document.querySelector('#pcSheet [data-pcpe="مریم بیرجندی"]').click() }, [no, a, day(120)]); await W(300) };
   const save = async () => { await p.evaluate(() => document.getElementById('pcSave').click()); await W(700); const m = await p.evaluate(() => ($('pcMsg') || {}).textContent); await W(1500); return m };
   await open(); await add('81009', 5 * M);
   /* the first answer is lost after the server wrote it; the same press again */
@@ -70,7 +70,6 @@ await part('C', async () => {
   const nos = await p.$$('#cqSheet [data-cqno]'); ok(nos.length === n, 'a number box for every new cheque', [nos.length, n]);
   for (let i = 0; i < nos.length; i++) await nos[i].fill('8200' + i);
   m = await reg(); ok(!chqs(id).length && /بانک/.test(m), 'without the bank: asked for', m); await p.selectOption('#cqBank', 'ملت').catch(() => { });
-  m = await reg(); ok(!chqs(id).length && /نوع/.test(m), 'without the kind: asked for', m); await p.click('#cqSheet [data-cqct="sayad"]').catch(() => { });
   m = await reg(); ok(!chqs(id).length && /وجه/.test(m), 'without the payee: asked for', m); await p.click(`#cqSheet [data-cqpe="${PE1}"]`).catch(() => { });
    if (process.env.OUT) await p.screenshot({ path: process.env.OUT + '/cheques.png' });
   m = await reg(); const c = chqs(id); ok(c.length === n && c.every((x, i) => /^8200\d$/.test(x.no) && x.bank === 'ملت' && x.ctype === 'sayad' && x.payee === PE1) && new Set(c.map(x => x.no)).size === n, 'the cheques are stored with number, bank, kind and payee', { m, c });
@@ -78,7 +77,7 @@ await part('C', async () => {
   /* the cheques deleted: they can be registered again; another file opened while they are sent gets none */
   for (const x of c) await h.must('consultant', 'paySet', { pid: x.id, st: 'del' }); const n2 = 'بیمار چک دیگر', id2 = await plan(n2);
   await p.evaluate(([id, nm]) => openFile(id, nm, 'pay'), [id, nm]); await W(2500); await p.evaluate(() => openChqPlan()); await W(400); const left = await p.evaluate(() => listChequePlanRows().filter(x => !x.rec).length); ok(left === n, 'deleted cheques are no longer listed as registered', left);
-  if (left) { await p.fill('[data-cqf="s"]', '1405/12/01'); const N2 = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < N2.length; i++) await N2[i].fill('8300' + i); await p.selectOption('#cqBank', 'ملت'); await p.click('#cqSheet [data-cqct="sayad"]'); await p.click(`#cqSheet [data-cqpe="${PE1}"]`);
+  if (left) { await p.fill('[data-cqf="s"]', '1405/12/01'); const N2 = await p.$$('#cqSheet [data-cqno]'); for (let i = 0; i < N2.length; i++) await N2[i].fill('8300' + i); await p.selectOption('#cqBank', 'ملت'); await p.click(`#cqSheet [data-cqpe="${PE1}"]`);
     await slowPay(p); await p.evaluate(() => $('cqReg').click()); await W(300); await p.evaluate(([id, nm]) => openFile(id, nm, 'pay'), [id2, n2]); await W(n * 1000 + 2500); }
   ok(chqs(id).length === n && !chqs(id2).length, 'registered again, all on their own file', { a: chqs(id), b: chqs(id2) });
   await p.context().close() });

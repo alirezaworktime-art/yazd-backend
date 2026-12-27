@@ -66,7 +66,7 @@ const shTxt=()=>p.evaluate(()=>{const b=document.getElementById('pcSave');const 
 await W(3000); console.log(await shTxt());
 console.log('cash val', await p.inputValue('#pc_cash'), 'first', await p.inputValue('#pc_first'));
 ok(/^[۰-۹0-9]{4}\/[۰-۹0-9]{2}\/[۰-۹0-9]{2}$/.test(await p.inputValue('#pc_first')),'m10 first cheque date prefilled', await p.inputValue('#pc_first'));
-await p.click('[data-pcpos="cash"]'); await p.click('[data-pcct="sayad"]'); await p.click('[data-pcpe="سید مجتبی علویکیا"]');
+await p.click('[data-pcpos="cash"]'); await p.click('[data-pcpe="سید مجتبی علویکیا"]');
 for (let i=0;i<3;i++) await p.fill(`[data-pcno="${i}"]`, '78383'+i);
 await p.evaluate(()=>{window.__pr=[];const o=printHTML;printHTML=s=>{window.__pr.push(s)}});
 await p.click('#pcPrint'); await W(800);
@@ -207,7 +207,7 @@ await p.evaluate(()=>openRoleTile('pros')); await W(1500); await p.evaluate(()=>
 await p.evaluate(()=>{openRoleTile('pros');pollQueue(true)}); await W(2500); await shot(p,'12-st-pros-m10'); ok(await p.locator('[data-m10pp]:visible').count()>0,'m10 prosthesis payment button on delivery card'); await p.locator('[data-m10pp]:visible').first().click(); await W(1500); ok(await p.evaluate(()=>document.querySelector('#pcSheet [data-pl11pt="p"]').getAttribute('aria-pressed')==='true'),'m10 pros part preselected');
 console.log('PCP', await p.evaluate(()=>$('pcSheet').innerText.replace(/\n+/g,' | ').slice(0,700)));
 await p.click('[data-p4mode="full"]').catch(()=>{}); await p.click('[data-pcpos="cash"]'); await W(300);
-{ const n = await p.evaluate(()=>document.querySelectorAll('[data-pcno]').length); if (n) { await p.click('[data-pcct="sayad"]'); await p.click('[data-pcpe="سید مجتبی علویکیا"]'); for (let i=0;i<n;i++) await p.fill(`[data-pcno="${i}"]`,'9900'+i) } }
+{ const n = await p.evaluate(()=>document.querySelectorAll('[data-pcno]').length); if (n) { await p.click('[data-pcpe="سید مجتبی علویکیا"]'); for (let i=0;i<n;i++) await p.fill(`[data-pcno="${i}"]`,'9900'+i) } }
 await p.click('#pcSave'); await W(2500); console.log('pcp msg', await p.evaluate(()=>$('pcMsg').textContent));
 console.log('pays', JSON.stringify(sql(`select kind,part,amount,due,st from pays`)));
 if (!JSON.parse(sql(`select pros from plans`)[0].pros).sess.some(x=>x.ty==='deliv')) { const ms12b = await contTreat(doc, 'deliv'); console.log('deliv 2', JSON.stringify(ms12b)) }

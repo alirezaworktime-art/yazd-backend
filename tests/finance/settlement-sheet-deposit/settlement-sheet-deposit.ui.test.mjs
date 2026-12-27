@@ -26,7 +26,7 @@ try {
   // ---- (12) the sheet closes after «ثبت» (with cheques too)
   const p2 = await login('staff'); await openPC(p2, n);
   const hasCq = await p2.evaluate(() => listSheetCheques().length);
-  await p2.evaluate(() => { const b = document.querySelector('#pcPos [data-pcpos="cash"]'); if (b) b.click(); const c = document.querySelector('[data-pcct="sayad"]'); if (c) c.click() }); await W(300);
+  await p2.evaluate(() => { const b = document.querySelector('#pcPos [data-pcpos="cash"]'); if (b) b.click(); }); await W(300);
   await p2.evaluate(() => { const b = document.querySelector('[data-pcpe]:not([data-pcpe="*"])'); b && b.click(); document.querySelectorAll('#pcList [data-pcno]').forEach((x, i) => { x.value = String(5000000000000100 + i); x.dispatchEvent(new Event('input', { bubbles: true })) }) }); await W(300);
   await p2.evaluate(() => document.getElementById('pcSave').click()); await W(3500);
   s = await p2.evaluate(() => ({ hidden: document.getElementById('pcSheet').hidden, msg: (document.getElementById('pcMsg') || {}).textContent }));
