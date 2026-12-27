@@ -49,7 +49,7 @@ function reimplantUncoveryUnits(ses, onlyTeeth) { const S = ses.s || {}, v = (S.
 function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(ses); if (!R.length) return []; const S = ses.s || {}, out = [], on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]);
   const whoOf = (id, k) => { let w = null; try { w = groupUnitsByPerformer(ses, id); } catch (e) { w = null; } const e = Object.entries(w || {}).find(([, keys]) => keys.includes(k)); return e ? e[0] : (ses.by || ''); };
   /* the extractions are billed in suggestInvoice (their own work keys): reimplantHalfKeys */
-  { const sel = on((S.exi || {}).sel); R.filter(k => sel.includes(k)).forEach(k => out.push(['EXT IMPLANT', whoOf('exi', k), 1, 'exi'])); }
+  { const sel = on((S.exi || {}).sel); R.filter(k => sel.includes(k)).forEach(k => { const added = addedExtImplantTeeth(ses).includes(k); out.push(['EXT IMPLANT', whoOf('exi', k), 1, 'exi'].concat(added ? ['added', Number(ses.exa.p)] : [])); }); }
   const Q = [...new Set(R.map(k => k.slice(0, 2)))], alv = on((S.alv || {}).sel);
   Q.filter(q => alv.includes(QUADRANT_SECTION_KEYS[q])).forEach(q => out.push(['آلوئولوپلاستی', whoOf('alv', QUADRANT_SECTION_KEYS[q]), 1, 'alv']));
   const sin = on((S.sin || {}).isel); Q.filter(q => QUADRANT_SINUS_SIDES[q]).forEach(q => [['o', 'سینوس باز 1'], ['c', 'سینوس بسته']].forEach(([t, nm]) => { const k = t + ':' + QUADRANT_SINUS_SIDES[q]; if (sin.includes(k)) out.push([nm, whoOf('sin', k), 1, 'sin', t]); }));
@@ -62,7 +62,7 @@ function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(
   return out; }
 /* move those units from the session's full-price lines to the half service (suggestInvoiceLines): same doctor, the work key of the line + .rh */
 function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf, sk, TP } = o;
-  for (const [nm, dn, q0, sec, it, pf, clin] of U) { const w = clin ? null : (payee(dn) || surgeon), c = normalizeName(nm), kb0 = nm === 'EXT IMPLANT' ? buildExtImplantWorkKey(sk, kbOf(w)) : clin || sec === 'unc' ? sk : kbOf(w);
+  for (const [nm, dn, q0, sec, it, pf, clin] of U) { const w = clin ? null : (payee(dn) || surgeon), c = normalizeName(nm), kb0 = nm === 'EXT IMPLANT' ? buildExtImplantWorkKey(sk, kbOf(w), it === 'added') : clin || sec === 'unc' ? sk : kbOf(w);
     let q = q0; for (const l of out) { if (q <= 0) break; if (l.wkc !== c || l.payee !== (w ? w.id : '') || l.wkb !== kb0) continue; const t = Math.min(q, l.qty); l.qty -= t; q -= t; }
     const moved = q0 - q; if (!moved) continue; const p = pf !== undefined ? pf : sec === 'sin' ? TP('sin', it) : TP(sec);
     add(getReimplantServiceName(nm), moved, w, nm + ' · کاشت مجدد (نصف تعرفه)', buildReimplantWorkKey(sk, kb0), clin || sec === 'unc' ? findLineRecorder(out, kb0, c) : wpOf(w), p === '' || p === 0 ? '' : Math.round(p / 2)); }

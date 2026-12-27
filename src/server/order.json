@@ -124,6 +124,7 @@
     "finance/exact-cash-discount-of-earlier-plans.js",
     "finance/invoice-plan-discounts.js",
     "surgery/healing-deposit.js",
+    "surgery/ext-implant-added-on-surgery-day.js",
     "finance/gbr-units-and-star.js",
     "finance/service-doctor-and-price.js",
     "finance/one-line-per-tooth.js",

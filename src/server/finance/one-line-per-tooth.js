@@ -9,8 +9,10 @@ const REPEATABLE_SECTION_NAMES = { gbr: 'GBR', sin: 'سینوس', alv: 'آلوئ
    session's copy is billed again); held: the work ids the live forms of the day link (countHeldWorkUnits). Each section's work code as suggestInvoice names it. */
 const SECTION_SERVICE_NAMES = { gbr: () => 'GBR 1', sin: k => /^o/.test(k) ? 'سینوس باز 1' : 'سینوس بسته', alv: () => 'آلوئولوپلاستی', fgg: () => 'FGG', surg: () => 'دندان نهفته', ext: () => 'EXT IMPLANT', pon: () => 'پوینتیک', exi: () => 'EXT IMPLANT' };
 /* EXT IMPLANT (extraction with immediate implant, owner 2026-12-20) shares the service name of the older extraction code: its work is told apart by the
-   key part «.ei» right after the session key (buildExtImplantWorkKey), never stripped by getWorkBaseId */
-const EXT_IMPLANT_KEY_PART = '.ei', buildExtImplantWorkKey = (sk, kb) => sk + EXT_IMPLANT_KEY_PART + String(kb || sk).slice(String(sk).length);
+   key part «.ei» right after the session key (buildExtImplantWorkKey), never stripped by getWorkBaseId. The teeth added on the surgery day at the session's own price (addedExtImplantTeeth) are a work apart, «.ei.ka»: their units and
+   those of the plan's teeth, or of another session, never take each other's recorded amount (getToothOrServiceKey) */
+const EXT_IMPLANT_KEY_PART = '.ei', EXT_IMPLANT_ADDED_KEY_PART = '.ka', buildExtImplantWorkKey = (sk, kb, added) => sk + EXT_IMPLANT_KEY_PART + (added ? EXT_IMPLANT_ADDED_KEY_PART : '') + String(kb || sk).slice(String(sk).length);
+const isAddedExtImplantWork = k => String(k || '').includes(EXT_IMPLANT_KEY_PART + EXT_IMPLANT_ADDED_KEY_PART);
 const getWorkBaseId = w => String(w || '').replace(/#\d+$/, '').replace(/(\.(x|k)[0-9a-z]*)+$/, ''); /* verifier round 2 (F5): every per-doctor / per-kind part */
 /* verifier round 3 (F6): how many units the live forms hold of each work (lines + free marks), by its base id */
 async function countHeldWorkUnits(db, plan, day) { const H = new Map(); try { (await db.prepare("SELECT lines, fr FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND by<>'خودکار'").bind(String(plan), String(day)).all()).results
