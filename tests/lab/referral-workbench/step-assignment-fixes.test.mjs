@@ -25,6 +25,9 @@ try {
   ok(s[0].st === 'done' && s[1].asg_name === 'ساخت ب' && !s[2].asg, 'the parallel stage nobody was chosen for keeps waiting', s.map(x => [x.dname, x.st, x.asg_name]));
   l = await neu('برداشته'); await raw(P.R, 'labStart', { lid: l, wt: w3.id }); s = await S(l); await raw(P.R, 'labStep', { lid: l, sid: s[1].id, op: 'assign', uid: U('ساخت ب') }); await raw(P.R, 'labStep', { lid: l, sid: s[1].id, op: 'assign', uid: '' }); await end(l, s[0], U('ساخت ج'), s[1].id); s = await S(l);
   ok(s[1].asg_name === 'ساخت ج' && !s[2].asg, 'a stage whose referral was taken away before still gets the chosen person', s.map(x => [x.dname, x.st, x.asg_name]));
+  // a next department with one person only: somebody else who was chosen is not replaced by that person
+  const p2 = await h.must('lab', 'labDefs', { op: 'proc', x: { name: 'دو مرحله ب', steps: [{ d: 102, g: 0 }, { d: 101, g: 1 }] } }), w2 = await h.must('lab', 'labDefs', { op: 'wt', x: { name: 'دو مرحله ب', proc: p2.id } });
+  l = await neu('تک نفره'); await raw(P.R, 'labStart', { lid: l, wt: w2.id }); s = await S(l); await end(l, s[0], U('ساخت ب'), s[1].id); s = await S(l); ok(s[1].asg_name === 'ساخت ب', 'the chosen person stays, whatever the department', s.map(x => [x.dname, x.st, x.asg_name]));
   // an employee who is switched off no longer holds waiting work
   l = await neu('غیرفعال'); await raw(P.R, 'labStart', { lid: l, wt: 101 }); s = await S(l); ok(s[0].asg_name === 'اسکن', 'setup: referred to the scan person', s[0]);
   const su = (await h.call('manager', 'userList', {})).items.find(u => u.name === 'اسکن'); let r = await h.call('manager', 'userSave', { u: { id: su.id, name: su.name, role: 'lab', active: false } });

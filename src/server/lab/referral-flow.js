@@ -25,8 +25,8 @@ async function advanceLabReferrals(db, lid, o) {
     const forNext = () => o.sid ? steps.filter(s => s.id === String(o.sid) && s.st === 'pend' && !s.asg && !isFinalShipmentStep(s)) : free().filter(s => !o.part || s.part === o.part);
     const choose = s => { put(s, nu); nextUsed = true; if (Array.isArray(d.noauto)) d.noauto = d.noauto.filter(x => x !== s.id); if (d.back && d.back.sid === s.id) delete d.back; };
     const nu = o.next && !nextUsed ? act.find(x => x.id === String(o.next)) : null;
-    /* the chosen next person: first a step of his own department, otherwise (after the single-person departments) the first step left */
-    if (nu) { const s = forNext().find(x => inDept(nu, x)); if (s) choose(s); }
+    /* the chosen next person: the step he was asked for; without one, first a step of his own department, otherwise (after the single-person departments) the first step left */
+    if (nu) { const s = forNext().find(x => o.sid || inDept(nu, x)); if (s) choose(s); }
     for (const s of free()) { const C = act.filter(x => inDept(x, s)); if (C.length === 1) put(s, C[0]); }
     if (nu && !nextUsed) { const s = forNext()[0]; if (s) choose(s); }
     if (ops.length) await db.batch(ops);
