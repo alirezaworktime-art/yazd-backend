@@ -8,6 +8,8 @@
    two works with the same label get «(۲)», «(۳)» … in list order (the label is text only, never the identity) */
 const hashText = v => { const s = String(v === undefined || v === null ? '' : v); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const getSurgerySessionKey = ses => 'S' + hashText((ses && (ses.savedAt || ses.at)) || (ses ? 'n' + ses.n : '')); /* a surgery session: its save time (kept by a correction, m42d) */
+/* the surgery session («S…») whose work an invoice line bills */
+const surgerySessionOfWork = wk => (/@(S[0-9a-z]+)/.exec(String(wk || '')) || [])[1];
 function buildWorkLabel(l, pe) { const t = /\| دندان (\S+)/.exec(String(l && l.why || '')), p = (pe || []).find(x => x && x.id === l.payee), q = Number(l && l.qty) || 0;
   return (t ? 'دندان ' + t[1] + ' · ' : '') + String(l && l.name || '') + (/^w:/.test(String(l && l.wk || '')) ? ' · کار امروز' : '') + (p && p.kind !== 'clinic' ? ' · ' + p.name : '') + (q > 1 ? ' × ' + q : ''); }
 /* audit2 money W7: on a day >= m1from a line looked up by a fixed service name carries wkc — that name, normalised (the kind of work); the «s:» part of
