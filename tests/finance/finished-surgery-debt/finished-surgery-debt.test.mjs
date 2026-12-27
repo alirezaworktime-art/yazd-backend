@@ -10,7 +10,7 @@ const h = await start(), OLD = REC.queueAdd[0].req.id;
 const row = id => { const o = h.sql(`select total, data, surg from plans where id='${id}'`)[0]; return { total: o.total, d: JSON.parse(o.data), sg: JSON.parse(o.surg || '{}') } };
 const setData = (id, f, total) => { const d = row(id).d; f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}', total=${total} where id='${id}'`) };
 const pay = (id, amount) => h.must('staff', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'م', note: '' }, sendId: uuid() });
-const surg = async (id, name, o) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); return h.must('surgery', 'surgSave', Object.assign(q, { pm: 1, dupOk: 1, finish: true }, o)) };
+const surg = async (id, name, o) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date().toISOString(); Object.assign(q.session, { hlr: 1, hl: 0 }) /* no healing charged */; q.sendId = uuid(); return h.must('surgery', 'surgSave', Object.assign(q, { pm: 1, cnt: 2, dupOk: 1, finish: true }, o)) };
 let no = 91000; const ready = (await h.call('doctor', 'rxGet', {})).tpl.items[0].id;
 /* a plan of three implants with their crowns: 45,000,000 surgery + 31,500,000 prosthesis; a session with one of them: 15,000,000 + its crown 10,500,000 */
 const S = 45 * M, P = 31.5 * M, T = S + P, ONE = { actual: 25.5 * M, planned: T, prs: 10.5 * M };
