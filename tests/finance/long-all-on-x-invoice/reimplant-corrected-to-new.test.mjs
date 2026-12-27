@@ -12,7 +12,7 @@ const is = async (id, v, t) => { await h.must('accountant', 'finSync', {}); cons
 try {
   await h.must('accountant', 'finSync', {});
   for (const closed of [0, 1]) { const when = closed ? 'closed period: ' : '', id = await w.file('بیمار نمونه', plan); await record(id, jaw(), when + 'the four bases of a Long jaw'); await is(id, LONG + 4 * UNC, when + 'the Long price'); await next(); await w.toSurgery(id);
-    await record(id, jaw({ UR2: RE }), when + 'the jaw again beside a re-implanted base'); const again = row(id).sg.actual; await is(id, LONG + 5 * UNC, when + 'only the uncovery of the re-implant is added'); if (closed) { const d = h.today(); await next(); await lock(d); }
+    await record(id, jaw({ UR2: RE }), when + 'the jaw again beside a re-implanted base'); const again = row(id).sg.actual; await is(id, LONG + 4 * UNC, when + 'nothing is added, the uncovery of the re-implant is free'); if (closed) { const d = h.today(); await next(); await lock(d); }
     await correct(id, 2, jaw(), when + 'the re-implant corrected to a new implant'); const S = row(id).sg; ok(S.actual - again <= 4 * UNC, when + 'the file asks for no implant beyond the Long price', S.actual); await is(id, S.actual, when + 'the books follow the file');
     await correct(id, 2, jaw({ UR2: RE }), when + 'and back to a re-implant'); await is(id, again, when + 'as it was'); if (closed) await lock(''); else { await h.must('manager', 'm43Apply', { by: 'مدیر' }); await is(id, again, "the manager's rebuild changes nothing"); } }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)); }

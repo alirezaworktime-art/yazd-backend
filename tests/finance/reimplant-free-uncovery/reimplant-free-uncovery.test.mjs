@@ -25,6 +25,8 @@ const body = (id, nm, add, x = {}, o = {}) => { const q = JSON.parse(JSON.string
 const save = (id, nm, add, x, o) => { const q = body(id, nm, add, x, o); q.cnt = 2; return h.call('surgery', 'surgSave', q) };
 const L = (id, re, day) => h.sql(`select lines from fin_inv where plan='${id}' and st='ok'${day ? ` and day='${day}'` : ''}`).flatMap(v => JSON.parse(v.lines || '[]')).filter(l => re.test(l.name));
 const inv = (id, re) => L(id, re).map(l => l.name + '×' + Number(l.qty) + '@' + Number(l.price)).sort().join(' '), UN = /^آنکاوری/;
+/* the bases of an All on X or an overdenture (sec), with the mark of a re-implanted one among them (rhb), as the page sends them */
+const setBases = (q, sec, sel) => { q.cnt = 2; q.session.s.imp.sel = []; q.session.s[sec] = Object.assign({}, q.session.s[sec], { sel }); if (Object.values(q.session.imp).some(m => m.rs === 'redo')) q.session.rhb = 1; return q };
 const cnt = (id, uc, delta) => h.call('staff', 'surgCounts', { id, n: 1, uc, by: 'کاربر', cnt: 2, sendId: uuid(), ...(delta === undefined ? {} : { delta }) });
 const RED = { K: ['UR3', 'UR1'], redo: ['UR1'], HT: { UR3: 'cover', UR1: 'cover' } }, REFRESH = 'صفحه را تازه کنید و دوباره ثبت کنید.';
 let r, id, nm;
@@ -60,10 +62,10 @@ try {
   /* one new base with a healing: the typed second is that one, the re-implanted cover base stays free */
   nm = 'بیمار نو هیلینگ و مجدد'; id = await mk(nm, null); r = await save(id, nm, 0, { rh: 3 }, { K: ['UR3', 'UR1'], redo: ['UR1'], HT: { UR3: 'heal', UR1: 'cover' } }); { const a = sg(id).actual, i0 = inv(id, UN); r = await cnt(id, 2, UP); ok(!i0 && r.ok && sg(id).actual === a + UP && inv(id, UN) === 'آنکاوری×1@600000', 'new with a healing, re-implant with a cover: none, typed 2: one charged', { r, i0, i: inv(id, UN) }) }
   /* 6. an overdenture base re-implanted */
-  nm = 'بیمار اوردنچر مجدد'; id = await mk(nm, null); { const q = body(id, nm, UP, { rh: 3 }, { K: ['LR3', 'LL3'], redo: ['LL3'], HT: { LR3: 'cover', LL3: 'cover' } }); q.cnt = 2; q.session.s.imp.sel = []; q.session.s.ovd = Object.assign({}, q.session.s.ovd, { sel: ['L:2', 'LR3', 'LL3'] }); r = await h.call('surgery', 'surgSave', q); }
+  nm = 'بیمار اوردنچر مجدد'; id = await mk(nm, null); r = await h.call('surgery', 'surgSave', setBases(body(id, nm, UP, { rh: 3 }, { K: ['LR3', 'LL3'], redo: ['LL3'], HT: { LR3: 'cover', LL3: 'cover' } }), 'ovd', ['1:2', 'LR3', 'LL3']));
   ok(r.ok && inv(id, UN) === 'آنکاوری×1@600000', 'overdenture: the re-implanted base free, the other full', { r, i: inv(id, UN) });
   /* 6b. a base of an All on X and of an overdenture, beside the same file with only new bases: the uncovery of the re-implanted base is in no amount of the patient; on the uncovery day its doctor has the half service */
-  const many = q => q > 0 ? 'آنکاوری×' + q + '@600000' : '', setBases = (q, sec, sel) => { q.cnt = 2; q.session.s.imp.sel = []; q.session.s[sec] = Object.assign({}, q.session.s[sec], { sel }); return q };
+  const many = q => q > 0 ? 'آنکاوری×' + q + '@600000' : '';
   for (const [m, sec, K, chips] of [['All on X', 'aox', ['UR5', 'UR2', 'UL2', 'UL5'], ['0:4']], ['overdenture', 'ovd', ['LR3', 'LL3'], ['1:2']]]) { const n = K.length, X = {}, HC = Object.fromEntries(K.map(k => [k, 'cover']));
     for (const [w, redo] of [['new', []], ['redo', [K[1]]]]) { nm = 'بیمار ' + m + ' ' + w; id = await mk(nm, null); setData(id, d => { d.s.imp.sel = []; d.s[sec] = Object.assign({}, d.s[sec], { sel: chips.concat(K) }) });
       const q = setBases(body(id, nm, (n - redo.length) * UP, redo.length ? { rh: 3 } : {}, { K, redo, HT: HC }), sec, chips.concat(K)); if (!redo.length) delete q.session.rh; r = await h.call('surgery', 'surgSave', q); const j = await h.call('staff', 'get', { id }); X[w] = { id, total: j.bal && j.bal.total, rest: j.bal && j.bal.rest };
