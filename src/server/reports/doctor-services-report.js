@@ -3,6 +3,7 @@
    (a) paper files (arc v6 lines, the doctor of each line) and (b) the visit bills (fin_inv: surgery sheet, prosthesis stages and «کار امروز» go there
    automatically; the accountant's own bills too). Each row: amount, discounts, doctor share from «تعرفه‌ی پزشکان», deduction and payable.
    Owner's rules: total discount → doctor share −50% of it; clinic-share discount → no effect; doctor-share discount → −100%.
+   On a visit bill the consultant's general discount («کل، به نسبت سهم‌ها») is off the doctor's share as the invoice took it, by the share's part of the amount (owner, 2026-12-26); the 50% is for paper files.
    File-wide discounts are spread over the lines by amount (doctor-share part by doctor share). Op «drRep» / «drMap» / «drMapSave» of runFinanceReportOp. ---- */
 const SERVICE_MAP_STORAGE_KEY = 'm35:map';
 const PAPER_LINE_KINDS = Object.keys(PAPER_LINE_SERVICES).concat(Object.keys(PAPER_LINE_OTHER_SERVICES));
@@ -138,18 +139,19 @@ async function listDoctorServiceRows(db, from, to) {
     /* what each line's own doctor bears as the invoice recorded it (the general discount is taken of the lines of its plan part), when it adds up to discD */
     const offs = L.map(l => l.feeNet == null ? 0 : (Number(l.fee) || 0) - (Number(l.feeNet) || 0)), byLine = offs.reduce((a, x) => a + x, 0) === (Number(v.discD) || 0);
     const cdA = Math.min(Number(v.discC) || 0, getInvoiceCashDiscount(v)), discC = (Number(v.discC) || 0) - cdA, discD = Number(v.discD) || 0;
-    const amts = L.map(l => Number(l.amt) || 0), fees = L.map(l => Number(l.fee) || 0);
+    const amts = L.map(l => Number(l.amt) || 0), fees = L.map(l => Number(l.fee) || 0); /* off a doctor's share: what the invoice (and so the ledger) takes off it, whoever bears the discount */
+    const borne = byLine ? offs : splitAmountByWeight(discD, fees);
     let pkT = discC + discD, xC = 0, xD = 0;
     if (tot && v.by !== 'خودکار') { pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; }
     const taken = tot && byLine && v.by === 'خودکار' && discD > 0 ? amts.map((a, i) => fees[i] > 0 && !offs[i] ? 0 : a) : amts; /* a line whose doctor bears nothing of it (a second delivery beside a crown) has no part of the discount */
-    const tS = tot ? splitAmountByWeight(pkT, taken) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : byLine ? offs : splitAmountByWeight(discD, fees);
+    const tS = tot ? splitAmountByWeight(pkT, taken) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : borne;
     const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(splitAmountByWeight(cdA, amts)) : cS0;
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = !(l.shOnly && l.sp) /* the share of the uncovery day: the doctor's own row, no amount */ && (s.rule === 'clinic' || !p || p.kind === 'clinic'), init = P[l.init] && P[l.init].kind === 'clinic' ? '' : l.initName;
       const dName = l.shOnly && l.sp ? l.spn : clinic ? (l.spn || init || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */
       rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: getInvoiceFileNumber(v, numbers), svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,
-        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '', cr: v.cr || 0 }); }); }
-  for (const r of rows) { if (r.src !== 'inv') continue; r.ded = Math.min(r.fee, r.dD + Math.round(r.dT / 2)); r.pay = r.fee - r.ded; }
+        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '', cr: v.cr || 0 });
+      const r = rows[rows.length - 1]; r.ded = Math.min(r.fee, borne[i]); r.pay = r.fee - r.ded; }); }
   { const G = new Map(), F = ['qty', 'amt', 'dC', 'dD', 'dT', 'net', 'fee', 'ded', 'pay'], one = rows.filter(r => { const k = r.cr; delete r.cr; if (!k) return true; F.forEach(f => { r[f] = (Number(r[f]) || 0) * k; });
       const key = [r.no, r.svc, r.doc, r.clinic, r.note].join('|'), g = G.get(key); if (g) F.forEach(f => { g[f] += r[f]; }); else G.set(key, Object.assign(r, { note: [r.note, 'اصلاح جلسه‌ی دوره‌ی بسته'].filter(Boolean).join(' · ') })); return false; });
     rows.splice(0, rows.length, ...one, ...[...G.values()].filter(r => F.some(f => r[f]))); }

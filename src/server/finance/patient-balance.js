@@ -44,13 +44,12 @@ async function loadOutsidePlanTotals(db) {
 }
 /* the prosthesis session («P…») whose work an invoice line bills */
 const prosthesisSessionOfWork = wk => (/@(P\w+)/.exec(String(wk || '')) || [])[1];
-/* the prosthesis sessions a person's live form holds (billed or marked free): what all live invoices bill for each now, less the discount written on the invoice itself (the discounts of the
-   plan are not of a session). A second delivery typed with a wrong amount is put right on its invoice: the file owes what the books say (sessionAmountsOwed) */
+/* the prosthesis sessions a person's live form holds (billed or marked free): what all live invoices bill for each now (no discount is of a second delivery: findSecondDeliveryDiscountError).
+   A second delivery typed with a wrong amount is put right on its invoice: the file owes what the books say (sessionAmountsOwed) */
 function listSessionsBilledByForm(rows) {
   const F = {}, key = prosthesisSessionOfWork, list = v => Array.isArray(v) ? v : parseJsonOr(v, []) || [];
   for (const r of rows) if (r.by !== 'خودکار' && !isCorrectionInvoice(r)) for (const z of list(r.lines).concat(list(r.fr))) { const k = key(z && z.wk); if (k) (F[r.plan] = F[r.plan] || {})[k] = 0; }
-  const billed = k => v => { const tot = Number(v.total) || 0, own = (Number(v.discC) || 0) + (Number(v.discD) || 0) - (getInvoiceGlobalDiscount(v) || 0) - getInvoiceCashDiscount(v);
-    const a = list(v.lines).reduce((t, l) => t + (l && key(l.wk) === k ? Number(l.amt) || 0 : 0), 0); return tot > 0 && own > 0 ? Math.round(a * (tot - own) / tot) : a; };
+  const billed = k => v => list(v.lines).reduce((t, l) => t + (l && key(l.wk) === k ? Number(l.amt) || 0 : 0), 0);
   for (const r of rows) for (const k of Object.keys(F[r.plan] || {})) F[r.plan][k] += signedInvoiceFigure(r, billed(k));
   return F;
 }
@@ -294,6 +293,12 @@ function addOutsidePlanInvoices(r, o) {
 function listOwedSecondDeliveries(o) {
   const pr = (typeof o.pros === 'string' ? parseJsonOr(o.pros, null) : o.pros) || {};
   return (Array.isArray(pr.sess) ? pr.sess : []).map(s => ({ at: String((s && s.at) || ''), a: sessionAmountOwedInFile(s), key: s ? prosthesisSessionKey(s) : '' })).filter(x => x.a > 0);
+}
+/* owner, 2026-12-26: no discount on the row of a second delivery the file owes. The discount of a form is of the whole form, so one with such a row takes none of a person's own; those of the
+   plan (old: the invoice as recorded holds them) are not of that row and stay. c: the invoice as counted for a person's save → the refusal or '' */
+function findSecondDeliveryDiscountError(o, c, old) {
+  if (c.discC + c.discD <= (old ? (getInvoiceGlobalDiscount(old) || 0) + getInvoiceCashDiscount(old) : 0)) return ''; const K = new Set(listOwedSecondDeliveries(o).map(s => s.key));
+  return c.lines.some(l => Number(l.amt) > 0 && K.has(prosthesisSessionOfWork(l.wk))) ? 'روی «تحویل مجدد روکش» تخفیف ممکن نیست. تخفیف را صفر کنید؛ اگر تخفیف برای خدمت دیگری از همین روز است، ردیف تحویل مجدد را از این صورتحساب بردارید (خودش جدا در صورتحساب خودکار همان روز می‌آید). اگر مبلغ تحویل مجدد اشتباه است، همان مبلغ را اصلاح کنید.' : '';
 }
 /* what each of them owes, { at, a }: its typed amount, or what the invoices bill for it once a person's form holds it */
 function sessionAmountsOwed(o) {

@@ -11,11 +11,14 @@ function getInvoiceGlobalDiscount(v) { if (!v) return null; if (v.cr) return Num
    «نقدی کامل»); the plan's own terms of option 3 never give one. null = none. heal: the surgery sessions (getSurgerySessionKey) whose healing
    the plan's own discount covers too — those of a plan agreed before the healing mark (imp.ip.hlc, owner 2026-12-21: healing gets no cash discount on marked plans, earlier plans keep
    theirs), but never a session that decides its healing itself (ses.hlm, owner 2026-12-26: every surgery day since), as the page counts its surgery day (surgActual.hl); oth: and the «سایر خدمات» of the sessions, as the surgery cost of the file has them and as the discount given on the file does (surgeryDiscountLines).
-   Both only for surgery recorded since that count (fileCountsDiscountByPart), an earlier file's invoices stay without them as they were recorded */
+   Both only for surgery recorded since that count (fileCountsDiscountByPart), an earlier file's invoices stay without them as they were recorded.
+   gdS: the surgery share of the general discount in an earlier file whose surgery ended without a difference: such a file costs what its plan does, so only that share is left out of what
+   the 5% is taken of, though its invoices hold the crowns' share too; null = everything they hold is left out, as its sessions were counted */
 async function getPlanCashDiscountTerms(db, plan) { const o = await getRow(db, plan); if (!o) return null; const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};
   if (sg.m52d && typeof sg.m52d === 'object') return { pct: Number(sg.m52d.pct) > 0 ? Number(sg.m52d.pct) : 5, cap: Number(sg.m52d.amt) || 0, pay: d.pay };
   if (isPartialCashOption(d)) return null;
-  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); if (!(pct > 0)) return null; const now = fileCountsDiscountByPart(sg); return { pct, cap: null, pay: d.pay, heal: now && healingMarkOf(d) === '' ? sg.sessions.filter(s => s && !s.arc && !s.hlm).map(getSurgerySessionKey) : [], oth: now }; }
+  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); if (!(pct > 0)) return null; const now = fileCountsDiscountByPart(sg), g = readGlobalDiscount(d), sh = g && !now && sg.finished && !Number(sg.diff) && !isPaperCourseEnd(d, sg) ? readGlobalDiscountShares(d, g.amt) : null;
+    return { pct, cap: null, pay: d.pay, heal: now && healingMarkOf(d) === '' ? sg.sessions.filter(s => s && !s.arc && !s.hlm).map(getSurgerySessionKey) : [], oth: now, gdS: sh ? sh.S : null }; }
   return null; }
 /* the lines the discount given on the file (surg.m52d) is taken of: the surgery services and the «سایر خدمات» of its sessions, as the surgery cost of the file counts them;
    never the healing deposit */
@@ -145,10 +148,15 @@ async function followGeneralDiscount(db, plan, was, pay, by, role) {
    invoices follow at once (followAgreedCashTerms; was: the plan and its total before, null: a plan changed since it was agreed). The recorded cost of a surgery that goes on, or of other work than
    the plan, is counted with the new terms only by the next session, or by the same-day edit of the last one: the invoices follow then (followCashTermsAtSession), and stay with the recorded cost until that. An open day keeps every line
    and share, only the discount changes; a closed one gets a difference of today. A file with the discount given on it (surg.m52d) follows that one. The old course of a paper file is no surgery
-   of the plan: its end and its sessions count for nothing here (planSurgerySessions) */
+   of the plan: its end and its sessions count for nothing here (planSurgerySessions). A surgery done as planned of a file from before the general discount was counted by plan part ended with
+   a difference that no work made (isCashCountDifference): it goes with the terms it came from */
 const agreedCashTerms = (d, total) => !isPartialCashOption(d) && isCashDiscountActive(d, total) ? getCashDiscountPercent(d.pay || {}) + '|' + isExactCashDiscount(d.pay) : '';
+/* is the difference of such a surgery only what its count left out of the 5% too much: the percent of the crowns' share of the general discount (was: the plan's terms then; to the toman only, and nothing forgiven for it) */
+function isCashCountDifference(was, sg) { const d = was.d, g = readGlobalDiscount(d), sh = g && !fileCountsDiscountByPart(sg) && isExactCashDiscount(d.pay) && agreedCashTerms(d, was.total) ? readGlobalDiscountShares(d, g.amt) : null;
+  return !!sh && sh.P > 0 && !Number(sg.waived) && Math.abs((Number(sg.diff) || 0) - sh.P * getCashDiscountPercent(d.pay) / 100) <= 1; }
 async function followAgreedCashTerms(db, plan, was, by, role) {
-  const o = await getRow(db, plan), sg = parseJsonOr(o && o.surg, null) || {}, d = parseJsonOr(o && o.data, {}) || {}; if (!sg.finished || isPaperCourseEnd(d, sg) || Number(sg.diff) || (was && agreedCashTerms(was.d, was.total) === agreedCashTerms(d, Number(o.total) || 0))) return '';
+  let o = await getRow(db, plan); const sg = parseJsonOr(o && o.surg, null) || {}, d = parseJsonOr(o && o.data, {}) || {}; if (!sg.finished || isPaperCourseEnd(d, sg) || (was && agreedCashTerms(was.d, was.total) === agreedCashTerms(d, Number(o.total) || 0))) return '';
+  if (Number(sg.diff)) { if (!was || !isCashCountDifference(was, sg)) return ''; await clearSurgeryDifference(db, plan, { by, _role: role }, was); o = await getRow(db, plan); }
   return followCashTerms(db, o, by, role); }
 /* edited: the last session itself was recorded before the new terms and is counted with them now (it keeps the time of its first save) */
 async function followCashTermsAtSession(db, plan, by, role, edited) {

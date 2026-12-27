@@ -14,6 +14,8 @@ const signedInvoiceFigure = (v, f) => { if (!isCorrectionInvoice(v)) return f(v)
 
 /* the discount given on the file (surg.m52d) is not in the count of a closed day (countClosedDayInvoice): a state of the books holds it as it was posted. s with the amount a of it, taken of b */
 const withCashDiscount = (s, cd) => { const a = Number((cd || {}).a) || 0; return cd ? Object.assign({}, s, { discC: s.discC + a, net: s.net - a, cd: JSON.stringify(cd) }) : s; };
+/* the percent of the cash discount that a state of the books holds (0: none) */
+const cashPercentOf = s => { const c = parseJsonOr((s || {}).cd, null) || {}; return Number(c.a) > 0 ? Number(c.p) || 0 : 0; };
 const isDiscountOfFile = async (db, plan) => { const P = await getPlanCashDiscountTerms(db, plan); return !P || P.cap !== null; };
 
 /* the last difference posted for a day → {day, n, was, now} or null; the day's automatic invoice as recorded */
@@ -25,14 +27,16 @@ const readBookedState = async (db, plan, day) => (await readBookedDay(db, plan, 
 const prepareBookedStateSave = (db, plan, day, base, svc) => db.prepare("INSERT OR REPLACE INTO fin_inv (id,no,day,plan,party,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,cr) VALUES (?,0,?,?,?,'[]',0,0,0,0,0,0,'','خودکار',?,'now','',?)").bind(bookedStateId(plan, day), day, plan, partyOfPlan(plan), nowIso(), JSON.stringify({ day, base, svc }));
 /* the first correction of a closed day: its count before the correction (fresh) is what the books hold — unless a difference was posted already, or a session or correction of that day
    was only told and left the books as they were (its event): then the recorded invoice is. A day without an automatic invoice (recorded after the closing, or voided before it): nothing.
-   So too when a session of that day is in no line of its invoice (recorded after the closing), or when the invoice holds another part of the general discount than is counted now */
+   So too when a session of that day is in no line of its invoice (recorded after the closing), or when the invoice holds another part of the general discount than is counted now.
+   The plan's cash discount is of another percent now: the books hold the recorded one */
 const listBilledSessions = L => [...new Set(L.map(l => surgerySessionOfWork(l.wk)).filter(Boolean))];
 async function findBookedState(db, plan, day, fresh) {
   const cr = await readLastDifference(db, plan, day); if (cr && cr.now) return cr.now;
   const told = await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title LIKE '%' || ? AND instr(detail, ?)>0 LIMIT 1").bind(plan, UNPOSTED_CORRECTION_TITLE, '(' + formatJalaliDateOrText(day) + ')').first();
   const v = await readRecordedDayInvoice(db, plan, day) || {};
   const S = readInvoiceState(v), billed = listBilledSessions(S.lines);
-  return told || !v.id || getInvoiceGlobalDiscount(v) !== getInvoiceGlobalDiscount(Object.assign({ by: 'خودکار' }, fresh)) || (billed.length && listBilledSessions(fresh.lines).some(k => !billed.includes(k))) ? S : await isDiscountOfFile(db, plan) ? withCashDiscount(fresh, parseJsonOr(v.cd, null)) : fresh; }
+  return told || !v.id || getInvoiceGlobalDiscount(v) !== getInvoiceGlobalDiscount(Object.assign({ by: 'خودکار' }, fresh)) || (billed.length && listBilledSessions(fresh.lines).some(k => !billed.includes(k))) ? S : await isDiscountOfFile(db, plan) ? withCashDiscount(fresh, parseJsonOr(v.cd, null))
+    : cashPercentOf(v) && cashPercentOf(fresh) && cashPercentOf(v) !== cashPercentOf(fresh) ? withCashDiscount(withCashDiscount(fresh, { a: -parseJsonOr(fresh.cd, {}).a }), parseJsonOr(v.cd, null)) : fresh; }
 
 /* the works of a closed day that no invoice records as its own: in the state s and not, or with a smaller quantity or amount, in the books → { n: how many, amt: their amount,
    svc: their services, booked: the lines of s without them (a work recorded in part: as it is recorded) } */
@@ -161,12 +165,20 @@ async function bringBookedWorksIntoDay(db, plan, day, lines, svc, again) {
    form, made from the invoice as it was, would hold the works at the old amounts and the posted differences would be lost. Works that may stand on a hand invoice are not posted here
    either. → { built: true when the day was built now, held: such works, missing now (findWorksHeldByHand), or null } */
 async function bringDifferencesIntoDay(db, plan, day) {
-  const none = { built: false, held: null }; if (!plan || String(plan).startsWith('x:') || !isDay(day)) return none; await initInvoiceLinkColumns(db);
+  const x = await buildDayWithDifferences(db, plan, day); if (x.done) await settlePostedDiscount(db, plan, 'خودکار', ''); return { built: x.built, held: x.held }; }
+/* the building alone; done: the cash discount of the file is to be settled after it */
+async function buildDayWithDifferences(db, plan, day) {
+  const none = { built: false, held: null, done: false }; if (!plan || String(plan).startsWith('x:') || !isDay(day)) return none; await initInvoiceLinkColumns(db);
   const kept = () => db.prepare("SELECT id FROM fin_inv WHERE id=? OR (plan=? AND st='ok' AND cr IS NOT NULL AND json_extract(cr,'$.day')=?) LIMIT 1").bind(bookedStateId(plan, day), plan, day).first();
   if (!await kept() || await isDayInClosedPeriod(db, day)) return none;
   const held = await findWorksHeldByHand(db, plan, day); let built;
   if (held) built = await bringBookedWorksIntoDay(db, plan, day, held.x.booked, held.svc); else await rebuildAutoInvoice(db, plan, day, 'خودکار');
-  if (!held || built || !held.x.n) await settlePostedDiscount(db, plan, 'خودکار', ''); return { built: held ? built : !await kept(), held: held && held.x.n ? held : null }; }
+  return { built: held ? built : !await kept(), held: held && held.x.n ? held : null, done: !held || built || !held.x.n }; }
+/* days of the file in an open period with a difference posted while they were closed because the plan's cash discount was given, taken off or of another percent (followCashTerms): the invoice of such
+   a day is still without the new terms, so counting its discount again would take what the difference holds a second time. They are built with their differences first */
+async function buildDaysOfPostedCashTerms(db, plan) {
+  const L = (await db.prepare("SELECT cr FROM fin_inv WHERE plan=? AND st='ok' AND cr IS NOT NULL").bind(plan).all()).results.map(v => parseJsonOr(v.cr, {}) || {});
+  for (const day of [...new Set(L.filter(c => cashPercentOf(c.was) !== cashPercentOf(c.now)).map(c => c.day))].sort()) await buildDayWithDifferences(db, plan, day); }
 /* another day let go of a part of the general discount (moveGeneralDiscount) and this open day takes it: its invoice is built again. Works that may stand on a hand invoice are not
    brought in by that: only the works the books hold are built, and the accountant is asked to check. → the text of that, '' without such works */
 async function rebuildOpenDayForDiscount(db, plan, day, by, role) {

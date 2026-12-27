@@ -71,6 +71,7 @@ async function saveInvoice(db, req, role) {
         const oth = ((await db.prepare("SELECT cd, lines FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => Object.assign({}, parseJsonOr(v.cd, null), { lines: v.lines }));
         /* the surgery share is left out of the discounted amounts once: what the other invoices left out already is not left out here again */
         if (req._cdOnly && P.oth && gdOfSurgery === null) gdOfSurgery = await surgeryPartOfHeldDiscount(db, String(x.plan), Number(x.gdT) || 0, c.lines, CK); /* a day with crowns: their share of the general discount is not of the surgery */
+        if (P.gdS != null) { gdOfSurgery = Math.min(P.gdS, Number(x.gdT) || 0); shareHeldByCrowns = P.gdS; } /* an earlier file: its surgery invoices hold the crowns' share too */
         if (shareHeldByCrowns) gdOfSurgery = Math.min(gdOfSurgery, Math.max(0, shareHeldByCrowns - oth.reduce((s, v) => s + sumOf(parseJsonOr(v.lines, []) || []) - (Number(v.b) || 0), 0)));
         /* the discount given on the file: its amount is the file's (the consultant's discount, less its prosthesis part, is off it already), less what was posted apart (cdd) */
         const of = req._cdOnly && P.oth && o0 && parseJsonOr(o0.cd, null), base = file ? sb : of && !of.f ? Number(of.b) || 0 /* the services and the general discount on them are as recorded, so is what the 5% is taken of */ : Math.max(0, sb - Math.min(sb, Math.max(0, gdOfSurgery !== null ? gdOfSurgery : Number(x.gdT) || 0))), cap = file ? Math.max(0, P.cap - Math.max(0, await readPostedDiscount(db, String(x.plan)))) : 0;
@@ -201,6 +202,7 @@ async function saveInvoice(db, req, role) {
   if (old && req._cdOnly && String(x.at) !== String(old.at || '')) return { ok: false, again: 1, error: 'saved meanwhile' }; /* cashDiscountInvoices reads it again */
   /* x.at: when the invoice the form was opened from was saved; saved again since then by another form → refused, so that change is not erased */
   if (old && req.by !== 'خودکار' && x.at && String(x.at) !== String(old.at || '') && !(x.sendId && old.sid === trimToLength(x.sendId, 60))) return { ok: false, error: 'این صورتحساب بعد از باز شدن فرم عوض شده است؛ فرم را ببندید و دوباره باز کنید. چیزی ثبت نشد.' };
+  if (req.by !== 'خودکار' && !plan.startsWith('x:')) { const e = findSecondDeliveryDiscountError(await getRow(db, plan) || {}, c, old); if (e) return { ok: false, error: e }; }
   const party = partyOfPlan(plan), id = old ? old.id : (trimToLength(x.sendId, 60) || uuid());
   /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
   if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)
