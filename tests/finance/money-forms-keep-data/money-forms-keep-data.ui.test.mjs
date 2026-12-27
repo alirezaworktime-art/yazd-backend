@@ -94,13 +94,13 @@ await part('D', async () => {
   await p.context().close() });
 
 await part('E', async () => {
-  const a = await plan('بیمار اقساط یک'), b = await plan('بیمار اقساط دو'); await h.must('consultant', 'payAdd', { id: b, pid: uuid(), pay: { kind: 'cash', part: 's', amount: 40 * M, by: 'م', note: '' }, sendId: uuid() });
+  const a = await plan('بیمار اقساط یک'), b = await plan('بیمار اقساط دو'); await h.must('consultant', 'payAdd', { id: b, pid: uuid(), pay: { kind: 'cash', part: 's', amount: 19 * M, by: 'م', note: '' }, sendId: uuid() });
   const p = await login('consultant'), open = async (id, n) => { await p.evaluate(([id, n]) => openFile(id, n, 'pay'), [id, n]); await W(2500); await p.click('[data-ux6pm="multi"]'); await W(300); return p.evaluate(() => ({ t: parseNumber(($('ic_total') || {}).value), pre: ($('ic_pre') || {}).value, bank: installmentCalculator.bank, nos: Object.keys(installmentCalculator.nos || {}).length, total: parseNumber(installmentCalculator.total) })) };
   const s1 = await open(a, 'یک'); await p.evaluate(() => { const set = (id, v) => { const i = $(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set('ic_pre', '1000000'); set('ic_bank', 'ملی'); const n = document.querySelector('[data-icno="0"]'); n.value = '55'; n.dispatchEvent(new Event('input', { bubbles: true })) });
-  const s2 = await open(b, 'دو'); ok(s1.t === 51 * M && s2.t === 11 * M && s2.total === 11 * M && !s2.pre && !s2.bank && !s2.nos, 'the second patient: 11,000,000 and empty fields', { s1, s2 });
+  const s2 = await open(b, 'دو'); ok(s1.t === 30 * M && s2.t === 11 * M && s2.total === 11 * M && !s2.pre && !s2.bank && !s2.nos, 'what is left of the surgery part (30,000,000 of the plan); the second patient: 11,000,000 and empty fields', { s1, s2 });
   await p.evaluate(() => { const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }; set($('ic_total'), '3000000'); set($('ic_n'), '3'); set($('ic_bank'), 'ملی'); for (let k = 0; k < 3; k++) set(document.querySelector(`[data-icno="${k}"]`), '45' + k) });
   await slowPay(p); await p.evaluate(() => $('icGo').click()); await W(300); await p.evaluate(id => openFile(id, 'یک', 'pay'), a); await W(5500); const cb = chqs(b);
-  ok(cb.length === 3 && cb.every(x => x.bank === 'ملی') && !chqs(a).length && await p.evaluate(() => parseNumber(installmentCalculator.total)) === 51 * M, 'another file opened while the cheques are sent: all three on their own file, the other calculator untouched', { cb, a: chqs(a) });
+  ok(cb.length === 3 && cb.every(x => x.bank === 'ملی') && !chqs(a).length && await p.evaluate(() => parseNumber(installmentCalculator.total)) === 30 * M, 'another file opened while the cheques are sent: all three on their own file, the other calculator untouched', { cb, a: chqs(a) });
   await p.context().close() });
 
 await part('F', async () => {

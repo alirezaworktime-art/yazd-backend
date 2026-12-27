@@ -1,5 +1,5 @@
 // open-surgery-healing-sheet.ui.test.mjs (UI): the healing of a surgery not finished yet in the file header and in «تعیین تکلیف مالی»: what today's amount is for, and its own row, so the
-// rows add up to the total; with and without a cash discount, 390 and 1366 px.
+// rows add up to the surgery part (the prosthesis part is not there before the impression); with and without a cash discount, 390 and 1366 px.
 import { createRequire } from 'node:module';
 import { start, uuid, REC, PW } from '../../harness/audit/A.mjs';
 let bad = 0; const J = x => String(JSON.stringify(x)).slice(0, 700), ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -24,9 +24,9 @@ try {
     v = await p.evaluate(() => [...document.querySelectorAll('#pfBody .pf-head .td2ow.d, #pfBody .pf-head .owew')].map(x => x.textContent).join(' ')); ok(/۳٬۰۰۰٬۰۰۰/.test(v) && /هزینه‌ی هیلینگ/.test(v), w + ' px, the header: 3,000,000 for healing', v);
     await p.click('#pfBody .pfsettle'); await p.waitForSelector('#rcmTop .rcmsum'); await p.waitForTimeout(1500);
     const rows = () => p.evaluate(() => { const num = t => Number(t.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[^\d−]/g, '').replace('−', '-')); const E = [...document.querySelectorAll('#rcmTop .rcmsum>div')]; return { r: E.map(e => [e.querySelector('span').textContent, num(e.querySelector('b').textContent)]), cut: E.filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth + 1).length } });
-    const get = (v, re) => (v.r.find(x => re.test(x[0])) || [])[1]; v = await rows(); ok(get(v, /هیلینگ/) === 3 * M && get(v, /هزینه‌ی پارت جراحی/) + get(v, /^پارت پروتز/) + get(v, /هیلینگ/) === get(v, /کل هزینه/) && !v.cut, w + ' px, the sheet: healing has its row, the rows add up', v);
+    const get = (v, re) => (v.r.find(x => re.test(x[0])) || [])[1]; v = await rows(); ok(get(v, /هیلینگ/) === 3 * M && get(v, /هزینه‌ی پارت جراحی/) + get(v, /هیلینگ/) === get(v, /^جمع پارت جراحی/) && get(v, /^جمع/) - get(v, /^دریافتی/) === get(v, /^مانده/) && !v.r.some(x => /پروتز/.test(x[0])) && !v.cut, w + ' px, the sheet: healing has its row, the rows add up', v);
     /* the same sheet for a plan with a cash discount: its other changes no longer hold the healing */
     await p.evaluate(M => { const f = window.fileCashDiscountParts; window.fileCashDiscountParts = () => ({ gross: 30 * M, disc: 1.5 * M, pct: 5, net: 28.5 * M, pros: 20 * M, done: false, other: 4.5 * M }); renderPaymentSheetSummary(); window.fileCashDiscountParts = f }, M); v = await rows();
-    ok(get(v, /هیلینگ/) === 3 * M && get(v, /سایر تغییرات/) === 1.5 * M && get(v, /قابل پرداخت/) + get(v, /^پارت پروتز/) + 4.5 * M === get(v, /کل هزینه/), w + ' px, with a cash discount: healing once, the rest as other changes', v); await c.close() }
+    ok(get(v, /هیلینگ/) === 3 * M && get(v, /سایر تغییرات/) === 1.5 * M && get(v, /قابل پرداخت/) + 4.5 * M === get(v, /^جمع پارت جراحی/), w + ' px, with a cash discount: healing once, the rest as other changes', v); await c.close() }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 if (br) await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
