@@ -25,9 +25,27 @@ const hasReimplantedJaws = sg => ((sg && sg.sessions) || []).some(chargesReimpla
 function normalizeReimplantedJaws(ses) { if (!ses || typeof ses !== 'object') return; const L = Number(ses.rhb) ? listReimplantedJawBases(ses) : []; if (!L.length) { delete ses.rhb; return; }
   ses.rhb = 1; ses.s = Object.assign({}, ses.s); for (const { id, jaw } of L) { const sel = listSelectedKeys(ses.s[id].sel).filter(k => !k.startsWith(jaw + ':')); ses.s[id] = Object.assign({}, ses.s[id], { sel: sel.concat(jaw + ':' + sel.filter(k => /^[UL][RL][1-8]$/.test(k) && (k[0] === 'U') === (jaw === '0')).length) }); } }
 /* its sections without those bases: one off the number of the jaw, a zygoma / nasal / pterygoid one off its kind too (icnt mx:U:) */
-function withoutReimplantedBases(ses) { const S = ses.s || {}, L = chargesReimplantedJaws(ses) ? listReimplantedJawBases(ses) : []; if (!L.length) return S; const T = withoutImplantBases(S, L.map(b => b.k)), icnt = Object.assign({}, (T.aox || {}).icnt);
-  L.filter(b => b.id === 'aox' && b.jaw === '0').forEach(({ k }) => { const m = ses.imp[k], c = 'mx:U:' + detectFixtureKind([m.b, m.sys].filter(Boolean).join(' ')), n = parseDecimalOrZero(icnt[c]); if (n > 0) icnt[c] = String(n - 1); });
+const withoutReimplantedBases = ses => withoutJawBases(ses, chargesReimplantedJaws(ses) ? listReimplantedJawBases(ses).map(b => b.k) : []);
+function withoutJawBases(ses, teeth) { const S = ses.s || {}; if (!teeth.length) return S; const T = withoutImplantBases(S, teeth), icnt = Object.assign({}, (T.aox || {}).icnt);
+  teeth.filter(k => k[0] === 'U' && listSelectedKeys((S.aox || {}).sel).includes(k)).forEach(k => { const m = ses.imp[k], c = 'mx:U:' + detectFixtureKind([m.b, m.sys].filter(Boolean).join(' ')), n = parseDecimalOrZero(icnt[c]); if (n > 0) icnt[c] = String(n - 1); });
   return T.aox ? Object.assign(T, { aox: Object.assign({}, T.aox, { icnt }) }) : T; }
+/* the other bases of such a jaw: one that an earlier session of the file placed (on any day) and this session has again as a new one stands there already — the page asks for all the bases of the
+   jaw — so it is not charged again: no fixture, prosthesis, uncovery or healing. A base no earlier session placed is a new one. Told from the sessions each time, never stored, so a correction of
+   an earlier session is right for this one too. The page: listBasesPlacedBefore */
+const isFixtureLeft = m => !!m && !(m.rs === 'fail' && !Number(m.rep));
+function listBasesPlacedBefore(sg, ses) { if (!chargesReimplantedJaws(ses)) return []; const S = (sg && sg.sessions) || [], before = S.slice(0, Math.max(0, S.indexOf(ses))), bases = (x, id) => listSelectedKeys((((x || {}).s || {})[id] || {}).sel).filter(k => /^[UL][RL][1-8]$/.test(k)), J = new Set(listReimplantedJawBases(ses).map(b => b.id + b.k[0]));
+  return ['aox', 'ovd'].flatMap(id => bases(ses, id).filter(k => { const m = (ses.imp || {})[k]; return J.has(id + k[0]) && m && m.rs !== 'redo' && m.rs !== 'fail' && before.some(x => x && isFixtureLeft((x.imp || {})[k]) && bases(x, id).includes(k)); })); }
+/* the healings ticked on them (ses.hlk) that an earlier session ticked too: not charged again. One the earlier sessions do not have is a first healing and is charged (sessionsWithChargedHealings) */
+const listHealingsClosedBefore = (sg, ses) => { const S = (sg && sg.sessions) || [], ticked = x => x && Array.isArray(x.hlk) ? x.hlk : []; return listBasesPlacedBefore(sg, ses).filter(k => ticked(ses).includes(k) && S.slice(0, S.indexOf(ses)).some(x => ticked(x).includes(k))); };
+/* the session without them (dropRepeatedWorks) */
+function withoutBasesPlacedBefore(sg, ses) { const L = listBasesPlacedBefore(sg, ses); if (!L.length) return ses; const imp = Object.assign({}, ses.imp); L.forEach(k => delete imp[k]); return Object.assign({}, ses, { s: withoutJawBases(ses, L), imp }); }
+/* the later days whose sessions charge other bases or other healings once an earlier session is corrected (before, after: the surgery record): a base, or the healing of a base, that is no longer in it
+   is a new one there, and the other way round.
+   [{ day, n, sk }], each day once; the automatic invoice of each is made again with the correction's (correctPastSession) */
+function listDaysOfChangedJaws(before, after, day) { const out = [], notCharged = (sg, x) => JSON.stringify([listBasesPlacedBefore(sg, x), listHealingsClosedBefore(sg, x)]); ((after && after.sessions) || []).forEach((x, i) => { if (!chargesReimplantedJaws(x) || !x.at) return; const y = before.sessions[i], d = tehranDay(x.at);
+  if (d !== day && !out.some(z => z.day === d) && notCharged(before, y) !== notCharged(after, x)) out.push({ day: d, n: i + 1, sk: getSurgerySessionKey(x) }); }); return out; }
+/* a session with a re-implanted base sent by a page from before the rule (no ses.rhb), which charges the fixture and the whole jaw again; a correction of a session recorded so keeps its count */
+const sentWithoutReimplantedBaseRule = (ses, old) => { if (Number(ses.rhb) || !listReimplantedJawBases(ses).length) return false; return !old || !!Number(old.rhb) || !listReimplantedJawBases(Object.assign({}, old, { rh: 1 })).length; };
 const hasReimplantOnDay = (sg, day) => (sg.sessions || []).some(x => x && !x.arc && tehranDay(x.at) === day && reimplantTeeth(x).length);
 /* the half services and their shares: price = half the service's, each doctor's share = half his share of the service */
 async function reimplantHalfServices(db) {

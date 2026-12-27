@@ -64,6 +64,8 @@ function restoreKeptUnits(LG, PK, SQ, TK, nxt, onRow, HF, onMove) { if (!PK) ret
     Object.keys(LG).sort().forEach(j => { if (need <= 0 || j === k || SQ[j] > 0 || TK[j] || getToothOrServiceKey(j) !== g || (HF && HF[j] && HF[j].length)) return;
       units(j).sort((x, y) => x - y).forEach(n => { if (need <= 0) return; const u = LG[j][n]; delete LG[j][n]; const n2 = put(u, 'move'); if (onMove) onMove(j, n, k, n2); }); });
     Object.keys(PK).filter(key => key.startsWith('W:') && key !== 'W:' + k && getToothOrServiceKey(key.slice(2)) === g).sort().forEach(key => { const P = PK[key]; while (need > 0 && P.length) { const e = P.shift(); onRow(k, put(e.u, 'back'), e); } }); }); }
+/* the recorded amounts of the fixtures of a session (sk: its key): { tooth: amount } */
+async function readRecordedBaseAmounts(db, plan, sk) { await initWorkUnitTables(db); const M = {}; (await db.prepare("SELECT wk, amt FROM wk_unit WHERE plan=? AND n>0 AND wk LIKE 't:%'").bind(String(plan)).all()).results.forEach(u => { const m = /^t:([^@]+)@(.+)$/.exec(u.wk); if (m && m[2] === sk) M[m[1]] = Number(u.amt) || 0; }); return M; }
 /* the units of a plan's day: {wk: {n: unit}} */
 async function loadWorkUnits(db, plan, day) { await initWorkUnitTables(db); const M = {};
   (await db.prepare('SELECT * FROM wk_unit WHERE plan=? AND day=? ORDER BY wk, n').bind(String(plan), String(day)).all()).results.forEach(u => { (M[u.wk] = M[u.wk] || {})[Number(u.n)] = u; }); return M; }

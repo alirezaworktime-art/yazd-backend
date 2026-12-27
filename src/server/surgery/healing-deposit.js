@@ -64,7 +64,7 @@ async function healingPriceGuard(db, o, req, old) { if (!o || req[SERVER_AMOUNTS
 /* a corrected / removed session cannot leave fewer healings, or healings worth less (re-implanted teeth at half), than the patient has already returned
    (their money went back). p: the healing price of the file; f: the part of the healing forgiven (healingForgiven), which was never charged; with fewer healings
    it falls with them (fitForgivenToCost), a toman for its rounding */
-function healingBelowReturned(d, all, oldSes, ses, p, f) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, hlr: ses.hlr, hla: ses.hla, hlm: ses.hlm, imp: ses.imp, rh: ses.rh, at: oldSes.at, gdp: oldSes.gdp } : {}; cleanSessionHealing(c); const S0 = (all && all.sessions) || [], sg = healingDepositsOf(d, all), after = healingDepositsOf(d, { sessions: ses ? S0.map(x => x === oldSes ? c : x) : S0.filter(x => x !== oldSes) }), I = summarizeHealingDeposit(sg), n = summarizeHealingDeposit(after).n;
+function healingBelowReturned(d, all, oldSes, ses, p, f) { const c = ses ? { hl: ses.hl, hlk: ses.hlk, hlr: ses.hlr, hla: ses.hla, hlm: ses.hlm, imp: ses.imp, s: ses.s, rh: ses.rh, rhb: ses.rhb, at: oldSes.at, gdp: oldSes.gdp } : {}; cleanSessionHealing(c); const S0 = (all && all.sessions) || [], sg = healingDepositsOf(d, all), after = healingDepositsOf(d, { sessions: ses ? S0.map(x => x === oldSes ? c : x) : S0.filter(x => x !== oldSes) }), I = summarizeHealingDeposit(sg), n = summarizeHealingDeposit(after).n;
   const worth = X => healingUnitPrices(X, p).reduce((t, x) => t + x, 0), back = returnedWorth(sg, p), w = back ? worth(after) : 0, w0 = back ? worth(sg) : 0, g = (sg.hlLog || []).reduce((t, x) => t + (x && !x.fg ? Number(x.a) || 0 : 0), 0), fn = w0 > g ? (Number(f) || 0) * Math.max(0, w - g) / (w0 - g) : 0;
   if (back && !(n < I.n && n < I.ret) && w < w0 && w - fn < back - (f ? 1 : 0)) return { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ (' + I.back + ' تومان) ثبت شده است؛ هزینه‌ی هیلینگ جراحی کمتر از مبلغ برگشتی ثبت نمی‌شود.' };
   return n < I.n && n < I.ret ? { ok: false, error: 'برای این بیمار عودت ' + I.ret + ' هیلینگ ثبت شده است؛ تعداد هیلینگ جراحی کمتر از آن ثبت نمی‌شود.' } : null; }
@@ -72,11 +72,12 @@ function healingBelowReturned(d, all, oldSes, ses, p, f) { const c = ses ? { hl:
    one healing: the later session's comes off its automatic number (hla: hl is all its implants) or off its ticked bases, when the earlier one ticked the base too. Worked out from all the sessions
    each time, never stored: a session corrected later is right for the others of its day. A number typed by a person (hlr without hla) is charged as typed; a file on the earlier count
    (fileCountsDiscountByPart) as recorded; a session without a number (a cost beside the deposits: depositOfSession) stays without one. Asked with every session of the file, never with a part of
-   them: the earlier session of the day may be in the other part. The page: withoutSameDayRepeats */
-function sessionsWithChargedHealings(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : []; if (!fileCountsDiscountByPart(sg)) return S;
-  const had = new Set(), repeated = (day, f, K) => K.filter(k => { const q = day + '|' + f + '|' + k, a = had.has(q); had.add(q); return a; });
+   them: the earlier session of the day may be in the other part. A base placed before that a session has again beside a re-implanted one of its jaw (listBasesPlacedBefore) has none either, in any file.
+   The page: withoutRepeatedWorks */
+function sessionsWithChargedHealings(sg) { const S = (sg && Array.isArray(sg.sessions)) ? sg.sessions : [], byPart = fileCountsDiscountByPart(sg); if (!byPart && !hasReimplantedJaws(sg)) return S;
+  const had = new Set(), repeated = (day, f, K, L) => K.filter(k => { const q = day + '|' + f + '|' + k, a = byPart && had.has(q); had.add(q); return a || L.includes(k); });
   return S.map(x => { if (!x || x.arc || !x.at) return x; const day = tehranDay(x.at), imp = x.imp && typeof x.imp === 'object' ? x.imp : {}, K = Object.keys(imp).filter(k => imp[k] && imp[k].rs !== 'redo' && imp[k].rs !== 'fail'), ticked = Array.isArray(x.hlk) ? x.hlk : [];
-    const n = repeated(day, 'imp', K).length, H = repeated(day, 'hlk', K.filter(k => ticked.includes(k))); if (x.hl == null) return x;
+    const placed = listBasesPlacedBefore(sg, x), n = repeated(day, 'imp', K, placed).length, H = repeated(day, 'hlk', K.filter(k => ticked.includes(k)), listHealingsClosedBefore(sg, x)); if (x.hl == null) return x;
     if (Number(x.hlr)) return Number(x.hla) && n ? Object.assign({}, x, { hl: Math.max(0, parseHealingCount(x.hl) - n) }) : x;
     if (!H.length) return x; const hlk = ticked.filter(k => !H.includes(k)); return Object.assign({}, x, { hlk, hl: hlk.length }); }); }
 /* the automatic healing number of a session (ses.hla): its implants without a fixture that failed in it and was not placed again (ses.ucf, as for the uncovery). A session recorded before
@@ -140,6 +141,8 @@ function sessionCountsGuard(d, sg, req, old) { const ses = req && req.session; i
   if (pricesFreeUncoveryWrong(sg, req) || sendsHalfReimplantUncovery(req, old)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   /* the same for a new session of an older page beside a recorded one with a re-implanted All on X or overdenture base, which that page charges in full */
   if (!old && hasReimplantedJaws(sg) && countedByOlderPage(req.seen, d, sg)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
+  /* and for the session with the re-implanted base itself: counted again with the rule by a page that can (sessionWithReimplantedBaseRule), else refused */
+  if (sentWithoutReimplantedBaseRule(ses, old)) return { ok: false, error: req.rc && !old ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   /* a page that rounds the cash discount, for a file counted to the toman: refused, or counted again by a page that can (rc) */
   if (sentRounded(d, Number(sg && sg.planned) || 0, req)) return { ok: false, error: req.rc ? EARLIER_SESSION_CHANGED_ERROR : REFRESH_AND_RETRY_ERROR };
   if (typed(ses.ucn) && !(Number(ses.ucv) && (!old || (usesClinicIncomeRules(old) && Number(old.ucv))))) return refused;

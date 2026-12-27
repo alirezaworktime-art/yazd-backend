@@ -29,8 +29,9 @@ function withoutImplantBases(S, teeth) { const T = Object.assign({}, S), on = v 
     const j = k[0] === 'U' ? '0' : '1', c = sel.find(z => z.split(':').length > 1 && z.split(':')[0] === j), n = c ? parseDecimalOrZero(c.split(':')[1]) - 1 : 0; if (c) sel = sel.filter(z => z !== c).concat(n > 0 ? [j + ':' + n] : []); });
     T[id] = Object.assign({}, x, { sel }); });
   return T; }
-/* the session as its uncovery is charged: without the repeats of an earlier session of its day (dropRepeatedWorks), in a file that charges a repeated work once; else as recorded */
-const chargedUncoverySession = (sg, ses) => fileCountsDiscountByPart(sg) && ses.at ? dropRepeatedWorks(sg, tehranDay(ses.at)).M.get(ses) || ses : ses;
+/* the session as its uncovery is charged: without the repeats of an earlier session of its day (dropRepeatedWorks), in a file that charges a repeated work once, and without the bases placed
+   before beside a re-implanted one (listBasesPlacedBefore); else as recorded */
+const chargedUncoverySession = (sg, ses) => (fileCountsDiscountByPart(sg) || chargesReimplantedJaws(ses)) && ses.at ? dropRepeatedWorks(sg, tehranDay(ses.at)).M.get(ses) || ses : ses;
 /* ses.drp: the bases of the teeth dropRepeatedWorks took off (in a file on the earlier count, a session with the counts of 2026-12-23 only; an earlier one keeps its recorded invoice):
    one without a cover had no uncovery, so nothing comes off for it. With ses.rpo they are taken off every section, All on X and overdenture too, as in the patient's cost.
    ses.ucf (owner, 2026-12-25; sent by the page that prices so, kept by every correction): a cover base whose implant failed in the same session and was not placed
