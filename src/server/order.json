@@ -79,6 +79,7 @@
     "lab/lab-order-lists.js",
     "lab/lab-ledger-and-invoices.js",
     "lab/orders-and-invoices-operations.js",
+    "lab/order-cancel.js",
     "surgery/surgery-stop.js",
     "history/event-labels.js",
     "history/event-titles.js",

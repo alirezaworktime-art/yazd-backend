@@ -63,7 +63,7 @@ async function checkLabOpReferral(db, req, op) {
 async function runLabOp(db, req, role) {
   const op = String((req && req.op) || ''), changes = role === 'lab' && req && req.lid && !LAB_READ_ONLY_OPS[op];
   if (changes) { await removeObsoleteLabSteps(db); const e = await checkLabOpReferral(db, req, op); if (e) return e; }
-  const run = { out: runLabOutsourcingOp, outBack: runLabOutsourcingOp, outs: runLabOutsourcingOp, acctSave: saveLabAccount, boxDelMany: switchOffLabBoxes, ret: runLabReturnOp, retUndo: runLabReturnOp, renewals: runLabReturnOp };
+  const run = { out: runLabOutsourcingOp, outBack: runLabOutsourcingOp, outs: runLabOutsourcingOp, acctSave: saveLabAccount, boxDelMany: switchOffLabBoxes, ret: runLabReturnOp, retUndo: runLabReturnOp, renewals: runLabReturnOp, cancelInfo: runLabOrderCancelOp, cancelOrder: runLabOrderCancelOp, uncancel: runLabOrderCancelOp };
   const r = await (Object.prototype.hasOwnProperty.call(run, op) ? run[op] : runLabOpWithEvents)(db, req, role);
   if (changes && r && r.ok) {
     try { const cur = await advanceLabReferrals(db, req.lid, { next: op === 'perf' ? req.next : '' }); if (cur && (op === 'perf' || (op === 'finishAll' && r.all !== undefined))) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
@@ -91,4 +91,4 @@ async function runLabCartableOp(db, req, role) {
 }
 
 /* operations that add a record each time: a repeated send (same sendId) returns the first result */
-const LAB_SEND_ONCE_OPS = { pay: 1, pay6: 1, madd: 1, facMake: 1, ret: 1, renew: 1, perf: 1, onote: 1 };
+const LAB_SEND_ONCE_OPS = { pay: 1, pay6: 1, madd: 1, facMake: 1, ret: 1, renew: 1, perf: 1, onote: 1, cancelOrder: 1 };
