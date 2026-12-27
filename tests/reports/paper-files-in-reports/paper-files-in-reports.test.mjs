@@ -77,9 +77,10 @@ for (const [nm, per] of [['PA', PA], ['PB', PB], ['PALL', PALL]]) {
 
 /* ---- 3) «طلب از بیماران»: the debtors list everywhere ---- */
 const ac = await h.must('accountant', 'accReport', PB), m1 = await h.must('manager', 'm1Rep', PB), ar = await mr('ar', PB);
-{ const want = (TA - 10000000) + 4000000 + 15000000 + 8000000;
+{ const PT = JSON.parse(h.sql(`select data from plans where id='${A}'`)[0].data).parts.P, want = (TA - PT - 10000000) + 4000000 + 15000000 + 8000000; /* owner, 2026-12-27: the prosthesis part of the normal file is no debt before the impression: its own figure (next line) */
   const got = { acc: ac.debtSum, m1: m1.debt.total, ar: sum(ar.rows, 'owe'), dash: st.debt };
   ok(Object.values(got).every(v => v === want), '«طلب از بیماران» = ' + want + ' in the accountant report, «مالی», «طلب کل» and the dashboard', got);
+  const pr = { acc: ac.prosSum, m1: m1.debt.pros.total, ar: ar.pros, dash: st.pros }; ok(PT > 0 && Object.values(pr).every(v => v === PT) && st.prosN === 1 && want + PT === (TA - 10000000) + 27000000, 'the prosthesis part before the impression = ' + PT + ' is its own figure in the same four places; both together are the whole rest', pr);
   ok(sum(ar.rows, 'n') === 4 && st.debtN === 4 && ac.debt.length === 4, 'four debtors everywhere (one normal, three paper files)', [sum(ar.rows, 'n'), st.debtN, ac.debt.length]);
   ok((ar.rows.find(x => x.k === '4') || {}).n === 3 && (ar.rows.find(x => x.k === '0') || {}).n === 1, 'the debt of a paper file is aged from its real day, the normal one from its confirm day', ar.rows); }
 
@@ -90,7 +91,7 @@ await p.goto(h.url); await W(1500);
 const en = s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٬,]/g, '');
 { const k = await p.evaluate(j => { dashboardState.per = 'm1'; dashboardState.data = unpackDashboardStats(j); renderDash(); return [...document.querySelectorAll('#dBody .kpi')].map(x => [x.querySelector('span').textContent, x.querySelector('b').textContent, (x.querySelector('.sub') || {}).textContent || '']) }, st);
   const K = l => k.find(x => x[0].startsWith(l)) || [];
-  ok(en(K('طلب از بیماران')[1]) === String(st.debt) && /^۴ بیمار بدهکار/.test(K('طلب از بیماران')[2]), 'dashboard tile «طلب از بیماران» shows the debtors list', K('طلب از بیماران'));
+  ok(en(K('طلب از بیماران')[1]) === String(st.debt) && /^۴ بیمار بدهکار/.test(K('طلب از بیماران')[2]) && en(K('طلب از بیماران')[2]).includes('پارت پروتز تا قالب‌گیری، جدا: ' + st.pros), 'dashboard tile «طلب از بیماران» shows the debtors list, and the prosthesis part apart', K('طلب از بیماران'));
   ok(en(K('بیمار پذیرش‌شده')[1]) === '2' && en(K('طرح تأییدشده')[1]) === '1' && en(K('ارزش طرح‌های تأییدشده')[1]) === String(TA), 'dashboard of this month: the paper files typed in today are not patients / sales of this month', k);
   ok(en(K('دریافتی')[1]) === '12000000', 'dashboard receipts of this month: the normal cash + the paper cheque due today', K('دریافتی')); }
 { const rv = await mr('rev', PALL);

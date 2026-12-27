@@ -35,9 +35,9 @@ try {
   ok(await p.evaluate(() => typeof patientBalanceState !== 'undefined'), 'patientBalanceState in the page');
   await openPC(p, a);
   s = await p.evaluate(() => { const t = document.getElementById('rcmTop'); return t ? t.innerText : null });
-  ok(s && /هزینه‌ی پارت جراحی \(تعیین‌شده در مشاوره\)/.test(s) && /کل هزینه‌ی پرونده/.test(s) && /مانده/.test(s), '(6) the surgery-part total set at the consultation is at the top', s);
+  ok(s && /هزینه‌ی پارت جراحی \(تعیین‌شده در مشاوره\)/.test(s) && /مانده‌ی پارت جراحی/.test(s) && !/پروتز/.test(s), '(6) the surgery-part total set at the consultation is at the top', s);
   s = await p.evaluate(() => { const r = (document.querySelector('#rcmTop .rcmsum') || {}).innerText || ''; const pt = paymentSheet && (paymentSheet.paidS !== undefined); const nums = [...document.querySelectorAll('#rcmTop .rcmsum b')].map(b => Number(toEnglishDigits(b.textContent).replace(/[^\d]/g, ''))); return { nums } });
-  const ta = tot(a); ok(s.nums[0] > 0 && s.nums[0] + s.nums[1] === ta, '(6) surgery part + prosthesis part = the file total', { nums: s.nums, ta });
+  const ta = tot(a), xa = (await h.must('staff', 'get', { id: a })).bal.split; ok(s.nums.join() === [xa.S, xa.sGot, xa.sRest].join() && xa.S > 0 && xa.P > 0 && xa.S + xa.P === ta, '(6) cost, received and left of the surgery part; with the prosthesis part it is the file total', { nums: s.nums, xa, ta });
   s = await p.evaluate(() => { const cash = document.getElementById('pc_cash').closest('.fields'), pos = document.getElementById('pcPos').closest('.f'); const cq = document.getElementById('rcmCq'), fc = document.getElementById('fin1PcChq'), list = document.getElementById('pcList');
     const first = document.getElementById('pc_first').closest('label'), bank = document.getElementById('pc_bank').closest('label');
     return { posNext: cash.nextElementSibling === pos, cqBefore: !!cq && (cq.compareDocumentPosition(fc || list) & 4) > 0, firstIn: cq && cq.contains(first) && cq.contains(bank), bankTxt: bank.firstChild.textContent.trim(), cqShown: cq && !cq.hidden, sel: document.querySelectorAll('#pcList [data-rcmct]').length, rows: listSheetCheques().length } });
@@ -57,7 +57,6 @@ try {
   // (10) one kind per cheque
   await openPC(p, kinds);
   const nk = await p.evaluate(() => listSheetCheques().length);
-  await p.evaluate(() => { const b = document.querySelector('[data-pcct="sayad"]'); b && b.click() }); await W(200);
   await p.evaluate(() => { const t = document.querySelector('#pcList [data-rcmct="1"]') || document.querySelector('#pcList [data-rcmct="0"]'); t.value = 'digi'; t.dispatchEvent(new Event('change', { bubbles: true })) });
   await p.evaluate(() => { const b = document.querySelector('[data-pcpe]:not([data-pcpe="*"])'); b && b.click(); document.querySelectorAll('#pcList [data-pcno]').forEach((x, i) => { x.value = String(5000000000000000 + i); x.dispatchEvent(new Event('input', { bubbles: true })) }) });
   await p.fill('#pc_cash', '0'); await p.dispatchEvent('#pc_cash', 'input');

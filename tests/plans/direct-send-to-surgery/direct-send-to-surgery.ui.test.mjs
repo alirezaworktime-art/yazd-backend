@@ -24,7 +24,7 @@ try {
     if (tag === 'desktop') { // payment gate stays
       await p.evaluate(() => { try { renderTasks() } catch (e) { } }); await W(300); await p.evaluate(id => document.querySelector(`button[data-m46][data-tosurg="${id}"]`).click(), id2); await W(400); await p.evaluate(() => document.getElementById('uxAskOk').click()); await W(3000);
       const gate = await p.evaluate(() => { const q = document.getElementById('q9Sh'); return { q9: !!(q && !q.hidden), txt: q ? q.innerText.slice(0, 160) : '' } });
-      ok(st(id2).queue !== 'surgery' && gate.q9, 'desktop: a patient who has not paid the surgery part is stopped by the usual payment sheet', { gate, s: st(id2) }) }
+      ok(st(id2).queue !== 'surgery' && gate.q9 && /بدون هیچ پرداخت/.test(gate.txt), 'desktop: a patient who has paid nothing is stopped by the sheet that asks why', { gate, s: st(id2) }) }
     if (tag === 'desktop') { await p.evaluate(() => { const q = document.getElementById('q9Sh'); if (q) q.hidden = true; try { renderTasks() } catch (e) { } }); await W(300); await p.evaluate(id => document.querySelector(`button[data-m46][data-tosurg="${id}"]`).click(), idR); await W(400); await p.evaluate(() => document.getElementById('uxAskOk').click()); await W(3500);
       const o = await p.evaluate(() => { const S = [...document.querySelectorAll('.sheet')].filter(x => !x.hidden && x.id !== 'uxAskSh'); return { ids: S.map(x => x.id), txt: S.map(x => x.innerText.slice(0, 200)).join(' | ') } });
       ok(st(idR).queue !== 'surgery' && o.ids.length >= 1 && /برند|تعیین تکلیف مالی/.test(o.txt), 'desktop: a patient whose brand is not chosen yet is not sent; the sheet that asks the brand opens by itself', { o, s: st(idR) }) }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.0 — 2026-12-27 — twelve urgent changes: surgery part alone, cheques, referral, joint payments
+
+- Treatment plan: EXT IMPLANT without the words «کشیدن و کاشت فوری»; the doctor states its price per tooth, starting at 2,000,000 toman. Confirmed plans keep their amount.
+- Surgery day: the healing tick is off from the start; work that is clinic income names the clinic instead of the surgeon.
+- Referral to surgery asks a reason only when the patient has paid nothing for the surgery; an open debt is asked at discharge.
+- Cheques: kind per cheque (صیادی, دیجیتال, سنتی), bank also typed by hand, amounts of 12 digits fully visible.
+- Settlement sheet of reception: surgery part only, with a plain account (cost − received − today − cheques = left); the 5% cash discount counts from the surgery part; no «فقط بیعانه»; receipts can be corrected after the referral too.
+- Prosthesis part: its own figure until the impression day, in the sheets, the marks and the reports; «علی‌الحساب پارت پروتز» takes money for it. The sum of both parts is unchanged.
+- Joint payment of two files: «اصلاح» changes the whole payment or cheque in both files at once, with reason and history.
+- Rollback: as for 2.7.0, `rollback-all` only.
+
 ## 2.7.0 — 2026-12-26 — referral after every outcome, healing on the surgery day, free uncovery of a re-implant
 
 - Referral to the surgeon after every consultation outcome, by reception or the consultant: the stored plan is confirmed with the patient's signature, then the payment is asked as always. A plan changed after it was agreed is priced and chosen again; an agreed one is only signed.
