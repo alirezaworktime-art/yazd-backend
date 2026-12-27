@@ -17,6 +17,14 @@ try {
   ok(s[0].asg_name === 'طراح' && s[1].asg_name === 'ساخت ب', 'parallel start: each step with the right person', s.map(x => [x.dname, x.asg_name]));
   l = await neu('موازی۲'); await raw(P.R, 'labStart', { lid: l, wt: wg.id, asg: U('اسکن') }); s = await S(l);
   ok(s[0].asg_name === 'طراح' && s[1].asg_name === 'اسکن', 'a person outside the departments gets the step that is still free', s.map(x => [x.dname, x.asg_name]));
+  // the person chosen at the end of a stage gets the asked stage, once, and no other waiting one
+  await mk('پرداخت یک', 'polish-test-1', { depts: [104] }); await mk('پرداخت دو', 'polish-test-2', { depts: [104] });
+  const end = async (lid, x, next, nextSid) => { await h.must('lab', 'labStep', { lid, sid: x.id, op: 'accept' }).catch(() => 0); return h.must('lab', 'lab5', { op: 'perf', lid, sid: x.id, n: 32, note: '', next, nextSid, sendId: A.uuid() }) };
+  const p3 = await h.must('lab', 'labDefs', { op: 'proc', x: { name: 'سه مرحله', steps: [{ d: 102, g: 0 }, { d: 103, g: 1 }, { d: 104, g: 1 }] } }), w3 = await h.must('lab', 'labDefs', { op: 'wt', x: { name: 'سه مرحله', proc: p3.id } });
+  l = await neu('نفر بعد'); await raw(P.R, 'labStart', { lid: l, wt: w3.id }); s = await S(l); await end(l, s[0], U('ساخت ب'), s[1].id); s = await S(l);
+  ok(s[0].st === 'done' && s[1].asg_name === 'ساخت ب' && !s[2].asg, 'the parallel stage nobody was chosen for keeps waiting', s.map(x => [x.dname, x.st, x.asg_name]));
+  l = await neu('برداشته'); await raw(P.R, 'labStart', { lid: l, wt: w3.id }); s = await S(l); await raw(P.R, 'labStep', { lid: l, sid: s[1].id, op: 'assign', uid: U('ساخت ب') }); await raw(P.R, 'labStep', { lid: l, sid: s[1].id, op: 'assign', uid: '' }); await end(l, s[0], U('ساخت ج'), s[1].id); s = await S(l);
+  ok(s[1].asg_name === 'ساخت ج' && !s[2].asg, 'a stage whose referral was taken away before still gets the chosen person', s.map(x => [x.dname, x.st, x.asg_name]));
   // an employee who is switched off no longer holds waiting work
   l = await neu('غیرفعال'); await raw(P.R, 'labStart', { lid: l, wt: 101 }); s = await S(l); ok(s[0].asg_name === 'اسکن', 'setup: referred to the scan person', s[0]);
   const su = (await h.call('manager', 'userList', {})).items.find(u => u.name === 'اسکن'); let r = await h.call('manager', 'userSave', { u: { id: su.id, name: su.name, role: 'lab', active: false } });
