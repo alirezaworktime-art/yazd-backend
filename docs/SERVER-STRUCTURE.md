@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.1 KB |
-| `finance/` | 73 | 784.9 KB |
+| `finance/` | 73 | 786.3 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -108,7 +108,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 108 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 109 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 110 | `catalog-and-settings.js` | 7.8 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
-| 111 | `day-work-invoice-lines.js` | 23.1 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
+| 111 | `day-work-invoice-lines.js` | 23.0 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
 | 112 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
 | 113 | `recorded-unit-ledger.js` | 12.3 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 114 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
@@ -136,15 +136,15 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 137 | `accounting-panel-actions.js` | 5.9 KB | the actions of the accounting panel and which role may call each |
 | 138 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 139 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
-| 148 | `payment-gate.js` | 18.8 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
-| 149 | `hide-money-fields.js` | 5.8 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
+| 148 | `payment-gate.js` | 20.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
+| 149 | `hide-money-fields.js` | 5.9 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
 | 150 | `patient-balance.js` | 23.2 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 151 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 167 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 168 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
 | 169 | `payment-account-fields.js` | 5.2 KB | the account behind a payment (card reader, card-to-card, cheque), its columns and their one-time migrations |
 | 177 | `reimplant-typed-tariff.js` | 6.5 KB | the typed tariff of a re-implant: its accounting service, and its change by reception |
-| 185 | `settings-payee-sync.js` | 4.2 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
+| 185 | `settings-payee-sync.js` | 4.3 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
 | 201 | `doctor-tariffs-and-shares.js` | 10.2 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 202 | `finance-tables-setup.js` | 7.3 KB | the tables of accounting, made once per server start |
 | 204 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
@@ -241,7 +241,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 164 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
 | 174 | `brand-chosen-later.js` | 23.4 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 179 | `plan-chosen-at-reception.js` | 6.3 KB | reception records which of the consultant's plans the patient chose |
-| 180 | `send-without-settlement.js` | 2.0 KB | surgery without the financial settlement, allowed with the manager's approval and a written note |
+| 180 | `send-without-settlement.js` | 2.0 KB | surgery of a patient who has paid nothing (getGateShortfall), allowed with the manager's approval and a writte |
 | 203 | `general-dentist-task.js` | 1.8 KB | the reception task «gen»: the patient also needs a general dentist |
 | 207 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
 | 208 | `close-and-reopen-file.js` | 19.0 KB | closing a file with a reason, its open money work, and opening it again |
