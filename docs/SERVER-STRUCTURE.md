@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.1 KB |
-| `finance/` | 74 | 795.3 KB |
+| `finance/` | 74 | 795.6 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
 | `plans/` | 23 | 182.6 KB |
 | `prosthesis/` | 14 | 129.5 KB |
 | `reports/` | 15 | 141.0 KB |
-| `surgery/` | 18 | 199.2 KB |
+| `surgery/` | 18 | 199.4 KB |
 
 ## appointments
 
@@ -105,7 +105,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 105 | `accountant-summary-report.js` | 2.9 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 106 | `accounting-seed-tables.js` | 6.7 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 107 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
-| 108 | `forgiven-amounts.js` | 10.4 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
+| 108 | `forgiven-amounts.js` | 10.5 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
 | 109 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 110 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 111 | `catalog-and-settings.js` | 7.8 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
@@ -139,7 +139,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 140 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 149 | `payment-gate.js` | 19.3 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 150 | `hide-money-fields.js` | 6.0 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 151 | `patient-balance.js` | 23.8 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 151 | `patient-balance.js` | 24.1 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 152 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 168 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 169 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -303,7 +303,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 143 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 156 | `surgery-day-cancel.js` | 4.8 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |
 | 166 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
-| 176 | `surgery-stop-balance.js` | 3.4 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
+| 176 | `surgery-stop-balance.js` | 3.6 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 194 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
 | 198 | `same-day-session-correction.js` | 25.7 KB | the surgery login corrects the last session on the day it was recorded |
 | 199 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
