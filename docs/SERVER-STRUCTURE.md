@@ -11,7 +11,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `core/` | 17 | 120.0 KB |
 | `finance/` | 73 | 892.6 KB |
 | `history/` | 5 | 46.6 KB |
-| `inventory/` | 8 | 89.1 KB |
+| `inventory/` | 8 | 88.4 KB |
 | `lab/` | 29 | 265.4 KB |
 | `plans/` | 24 | 209.9 KB |
 | `prosthesis/` | 14 | 135.2 KB |
@@ -184,8 +184,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 39 | `material-use-and-cost.js` | 7.7 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 40 | `stock-count.js` | 1.9 KB | the stock count «انبارگردانی»: many items counted at once |
 | 41 | `purchases-and-suppliers.js` | 13.1 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
-| 42 | `consignment-loans-assets.js` | 23.7 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
-| 161 | `surgery-catalog-matching.js` | 10.7 KB | stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» |
+| 42 | `consignment-loans-assets.js` | 22.7 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
+| 161 | `surgery-catalog-matching.js` | 11.0 KB | stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» |
 
 ## lab
 
