@@ -128,8 +128,8 @@ async function checkPaymentGate(db, req, role) {
     if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='payok' AND done=0").bind(o.id).first())) await db.batch([taskIns(db, o, 'payok', tehranDay(), n.step), bumpQueueVersion(db)]);
     return { ok: false, error: 'پرداخت بیمار طبق قرار کامل نیست؛ «' + PAYMENT_GATE_STEP_LABELS[n.step] + '» منتظر تأیید پذیرش یا مشاور است. برای پذیرش کار «تأیید ادامه با پرداخت ناقص» ساخته شد؛ بعد از تأیید دوباره بزنید.' };
   }
-  const ack = trimToLength(req.payAck, 300);
-  if (ack.length < 3) return { ok: false, needAck: 1, error: 'ACK|' + short + '|' + n.step + '|پرداخت بیمار طبق قرار کامل نیست.' };
+  const ack = trimToLength(req.payAck, 300), parts = n.step === 'deliv' ? debtByPartText(o, await loadPatientBalance(db, o), short, 1) : '';
+  if (ack.length < 3) return { ok: false, needAck: 1, error: 'ACK|' + short + '|' + n.step + '|پرداخت بیمار طبق قرار کامل نیست.' + (parts.includes(' · ') ? ' ' + parts + ' — جمع' : parts ? ' بابت ' + parts.replace(/ [^ ]+ تومان$/, '') + ':' : '') };
   await logUnpaidApproval(db, o, n.step, short, ack, req, role);
   return null;
   } finally { req._fx7defer = 0; }
@@ -138,9 +138,10 @@ async function checkPaymentGate(db, req, role) {
    req._fx7acks; writePaymentGateNotes writes them after the step succeeded */
 async function logUnpaidApproval(db, o, step, short, why, req, role) {
   if (req && req._fx7defer) { (req._fx7acks = req._fx7acks || []).push([o, step, short, why, role]); return; }
+  const parts = step === 'deliv' ? debtByPartText(o, await loadPatientBalance(db, o), short, 1) : '', by = parts ? ' (' + parts + ')' : '';
   const who = (req._user && req._user.name) || trimToLength(req.by, 60) || '';
-  const ops = [db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(who, 60), role, 'fxAck', 'fin', 'ادامه بدون پرداخت کامل · ' + PAYMENT_GATE_STEP_LABELS[step], trimToLength('مانده ' + short + ' تومان — دلیل: ' + why, 500))];
-  if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'collect', tehranDay(), trimToLength(PAYMENT_GATE_STEP_LABELS[step] + ' با ' + formatPersianNumber(short) + ' تومان مانده — ' + why, 300)));
+  const ops = [db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, nowIso(), trimToLength(who, 60), role, 'fxAck', 'fin', 'ادامه بدون پرداخت کامل · ' + PAYMENT_GATE_STEP_LABELS[step], trimToLength('مانده ' + short + ' تومان' + by + ' — دلیل: ' + why, 500))];
+  if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first())) ops.push(taskIns(db, o, 'collect', tehranDay(), trimToLength(PAYMENT_GATE_STEP_LABELS[step] + ' با ' + formatPersianNumber(short) + ' تومان مانده' + by + ' — ' + why, 300)));
   ops.push(bumpQueueVersion(db)); await db.batch(ops);
 }
 /* reception / consultant / manager allows the doctor or the surgery room to go on although the payment is short */
