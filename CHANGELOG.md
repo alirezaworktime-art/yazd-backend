@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.10.0 — 2026-12-28 — laboratory: starred work order, separated teeth, stage page, cancelling an order
+
+- Work order of a patient with a file: tooth crown and implant crown in one starred box, apart from each other; one of them is required. An implant order also needs its material (monolithic or porcelain).
+- Separated teeth: the groups are chosen by tooth number; each group goes to its own department and through its own stages.
+- «دریافت و شروع کار» lists the people of the department; where there are several, one must be chosen. The person chosen at the end of a stage gets that next stage only.
+- Stage page: the current stage on top, the path as numbered circles, coloured actions; reception and the supervisor can add, delete or make parallel a stage of an order in the making.
+- Cancel of an order without or with an invoice, with a reason, by the supervisor or the manager only, and taking it back. Amounts come from the price list and can be changed. A sent order is returned, not cancelled; a row in an issued invoice is never changed.
+- Rollback: `rollback-all` only.
+
 ## 2.9.0 — 2026-12-27 — reception sees the surgery money only; prosthesis money is a debt from the impression day
 
 - After the consultation reception sees the surgery part in every accounting place (file header, payments, cards, settlement sheets, PDF, cheque alarm). «علی‌الحساب پارت پروتز» opens the prosthesis part and takes money for it. Nothing is changed in what is stored.
