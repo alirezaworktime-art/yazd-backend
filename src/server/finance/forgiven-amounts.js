@@ -2,7 +2,7 @@
 /* owner, 2026-12-24: what is forgiven to a patient in a settlement («رایگان», or the balance forgiven when the treatment stops) goes to the ledger account
    «اختلاف حساب بیماران»: debit that account, credit the patient's receivable. sg.wvLog = [{ id, at, a, hl, k, note, by }] — a: the amount (inside sg.waived),
    hl: how much of it is the healing deposit (healingForgiven), k: 's' a settlement / 'stop' a stopped treatment; what it was forgiven of (fitForgivenToCost): 's' hb / ob = the healing /
-   the other work in the surgery cost difference then, 'stop' d = that difference, c = the cash discount then; p (a stop): how much of a was of the prosthesis part (calculatePartCosts). The vouchers (src 'wvr', ref «plan:id») follow
+   the other work in the surgery cost difference then, 'stop' d = that difference, c = the cash discount then; p (a stop, 0 too): how much of a was of the prosthesis part (calculatePartCosts); a stop recorded before 2026-12-27 has none. The vouchers (src 'wvr', ref «plan:id») follow
    the log in syncVouchers: an entry gone from the file is reversed, one put back is posted again. Amounts forgiven before the log have no voucher; the 5%
    cash discount (sg.m52d) is inside sg.waived too, but it is a discount of the invoice and never logged here. */
 const PATIENT_DIFFERENCE_ACCOUNT = 'اختلاف حساب بیماران';
@@ -15,7 +15,7 @@ async function getPatientDifferenceAccount(db) { if (PATIENT_DIFFERENCE_CODE) re
   return PATIENT_DIFFERENCE_CODE = c; }
 const listForgiven = sg => sg && Array.isArray(sg.wvLog) ? sg.wvLog.filter(x => x && Number(x.a) > 0) : [];
 /* an amount forgiven now */
-function addForgivenAmount(sg, x) { sg.waived = (Number(sg.waived) || 0) + x.a; sg.wvLog = listForgiven(sg).concat([Object.assign({ id: uuid().slice(0, 12), at: nowIso(), a: x.a, hl: x.hl || 0, k: x.k, note: trimToLength(x.note, 300), by: trimToLength(x.by, 60) }, x.hb === undefined ? {} : { hb: x.hb, ob: x.ob }, x.d === undefined ? {} : { d: x.d, c: Number((sg.m52d || {}).amt) || 0 }, x.p > 0 ? { p: x.p } : {})]); }
+function addForgivenAmount(sg, x) { sg.waived = (Number(sg.waived) || 0) + x.a; sg.wvLog = listForgiven(sg).concat([Object.assign({ id: uuid().slice(0, 12), at: nowIso(), a: x.a, hl: x.hl || 0, k: x.k, note: trimToLength(x.note, 300), by: trimToLength(x.by, 60) }, x.hb === undefined ? {} : { hb: x.hb, ob: x.ob }, x.d === undefined ? {} : { d: x.d, c: Number((sg.m52d || {}).amt) || 0 }, x.p === undefined ? {} : { p: x.p })]); }
 /* a session taken out of the file (was: the file right after it was recorded): what was forgiven in a settlement since then was the difference this session made, so
    the settlement is undone with it — the difference is open again if it comes back. ns: the file without the session. Returns the sum undone */
 function undoForgivenSince(ns, was) { const old = new Set(listForgiven(was).map(x => x.id)), gone = listForgiven(ns).filter(x => x.k === 's' && !old.has(x.id)), a = gone.reduce((t, x) => t + x.a, 0); if (!a) return 0;

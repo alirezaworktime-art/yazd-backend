@@ -64,15 +64,17 @@ function calculatePatientBalance(o, pays, rfs) {
 const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.credit + b.creditW) + ' تومانی این بیمار' + (b.credit > 0 ? ' فعلاً تا ' + formatPersianNumber(b.credit) + ' تومان قابل استرداد یا انتقال است؛ بقیه' : '') + ' بعد از وصول چک‌های در راه قابل استرداد یا انتقال می‌شود.';
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
-   parts); r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part, wE of that by name (a stop that forgave both parts: sg.wvLog p). S + P is always the plan with its difference: only the split is told here, no total changes */
+   parts); r = the balance. Forgiven money: a stop says how much of it was of the prosthesis part (sg.wvLog p, 0 too), all the rest of that entry is of the surgery part; the other forgiven money
+   is of the surgery work first. wP: what of it is of the prosthesis part, wE of that by name; wC: what of wP was forgiven of the change dP (the dP told here is what is still charged of it). S + P is always the plan with its difference: only the split is told here, no total changes */
 function calculatePartCosts(o, r) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
   const diff = Number(r.diff) || 0, prs = Number(sg.prs), waived = Number(r.waived) || 0; let dP = 0;
   if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
-  const free = waived - (Number((sg.m52d || {}).amt) || 0), wE = Math.min(Math.max(0, free), Math.max(0, P0 || 0), listForgiven(sg).reduce((s, x) => s + Math.min(Number(x.a), Math.max(0, Number(x.p) || 0)), 0)),
-    wD = Math.min(Math.max(0, dP), Math.max(0, free - wE - Math.max(0, diff - dP))), wP = wD + wE;
-  return { S0, P0: P0 || 0, dP: dP - wD, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0) + (Number(r.healOpen) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) };
+  const free = Math.max(0, waived - (Number((sg.m52d || {}).amt) || 0)), cost = Math.max(0, (P0 || 0) + dP), named = listForgiven(sg).filter(x => x.p !== undefined), sum = f => named.reduce((s, x) => s + f(x), 0);
+  const wE = Math.min(free, cost, sum(x => Math.min(Number(x.a), Math.max(0, Number(x.p) || 0)))), wN = Math.max(0, wE - (P0 || 0)) /* of the change, by name */,
+    wD = Math.min(Math.max(0, dP - wN), Math.max(0, free - sum(x => Number(x.a)) - Math.max(0, diff - dP))), wP = wD + wE, wC = wD + wN;
+  return { S0, P0: P0 || 0, dP: dP - wC, wP, wC, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0) + (Number(r.healOpen) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) };
 }
 const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen);
 /* the time the first session of the surgery was recorded (a paper course is not the surgery of the plan), '' before it */
@@ -88,7 +90,7 @@ function prosthesisPaidAsSurgery(o, r, pays) {
   const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
   if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
     const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
-    const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0)); /* forgiven money was not paid */
+    const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) - (C.wP - C.wC)); /* forgiven money was not paid */
     all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
   }
   return all > 0 ? { all, late: all - early } : null;
