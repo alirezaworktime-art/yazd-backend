@@ -35,11 +35,14 @@ async function getJointFileBalance(db, o) {
   return { id: o.id, name: o.name || '', file: getFileNumber(o), status: o.status || '', total: b.total, paid: b.paid, wait: b.wait, rest: b.rest, credit: b.credit, creditW: b.creditW, hold: b.hold, surg: Math.max(0, await getStepPaymentShortfall(db, o, 'surg')), sNeed: s.need, sOwe: s.owed, split: await loadBalanceByPart(db, o, b) };
 }
 /* the surgery part of a file (as the discharge gate counts it: the consultation's surgery part scaled to the plan total, plus an open surgery-day
-   difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it */
+   difference) and what is still owed of it (cash + cheques in hand count as paid, as everywhere); the prosthesis part is not in it.
+   The unpaid rest of an old paper course is owed with the surgery part, as the split of the balance shows it (splitBalanceByPart): owed has it, need (whose change asks for a new split) does not;
+   spare: what the file holds beyond both */
 async function getSurgeryPartOwed(db, o) {
   const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' }));
   const need = calculatePartCosts(o, b).S, got = receivedForSurgeryPart(o, b); /* the money of the prosthesis part does not stand for the surgery part (owedNowAndLater) */
-  return { need, got, owed: Math.max(0, Math.min(b.rest, need + (Number(b.othOpen) || 0) - got)) };
+  const d = parseJsonOr(o.data, {}) || {}, paper = Math.max(0, paperCourseCost(d) - paperCourseMoney(d, b));
+  return { need, owed: Math.max(0, Math.min(b.rest, need + (Number(b.othOpen) || 0) + paper - got)), spare: Math.max(0, got - need - paper) };
 }
 /* the second file of a joint payment or of a credit transfer (no more than 20): by name, national id, mobile or any number shown as this patient's file
    number — the site number, the number on the paper file, the number of an earlier / later file of the same patient, the one written on an invoice or a lab
