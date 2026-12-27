@@ -23,7 +23,7 @@ async function calculateDebtOrCredit(db, o, b) {
   return owedNowAndLater(db, o, b);
 }
 const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', heal: 'هزینه‌ی هیلینگ', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
-  pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا روز قالب‌گیری', prosNow: 'پارت پروتز', rest: 'مانده‌ی پرونده — تا روز قالب‌گیری' };
+  pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا روز قالب‌گیری', prosNow: 'پارت پروتز', rest: 'مانده‌ی پرونده — تا روز قالب‌گیری', paper: 'مانده‌ی پرونده‌ی کاغذی' };
 const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی';
 /* nine1: the plan's own cheque for the rest, said with its name so that reception sees it is missing */
 const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت نشده)';
@@ -86,9 +86,14 @@ async function owedNowAndLater(db, o, b) {
   if (agreed !== null) { const a = Math.round(Math.min(rest - Math.min(rest, sr), surgeryPartOwedByPart(o, bg) - sr)), x = L.find(y => y.k === (o3 ? 'o3' : 'surg') && y.a > 0); if (a > 0) { sr += a; if (x) x.a += a; else L.push({ a, k: o3 ? 'o3' : 'surg', now: o3 ? 0 : 1, t: o3 ? O3L : O3 }); } }
   let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
   if (dn > 0 && dn <= 1e6 && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
-  /* what is left after the surgery part: the rest of the prosthesis part, today's debt from the day of the impression on, and by its own name anything that is of neither part */
-  const pr2 = Math.max(0, rest - Math.min(rest, sr)), pros = Math.min(pr2, Math.max(0, splitBalanceByPart(o, b).pRest)), reached = pr2 > 0 && isImpressionDayReached(o, await loadDueVisits(db, o)), put = (a, k) => { if (a > 0) { (reached ? now : later).push({ a, k, t: DEBT_REASON_LABELS[k] }); if (reached) dn += a; } };
-  put(pros, reached ? 'prosNow' : 'pros'); put(pr2 - pros, reached ? 'all' : 'rest');
+  const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) {
+    /* what is left after the surgery part: the prosthesis part is what the balance by part says, today's debt from the day of the impression on; the rest of an old paper course is of done
+       work: apart, owed with the surgery part; and by its own name anything that is of neither */
+    const two = pt && Number(pt.P) > 0, q = Math.min(pr2, two ? Math.max(0, splitBalanceByPart(o, b).pRest) : 0), old = d.arc && d.fx4c && Number(d.arc.vt) > 0 ? pr2 - q : 0 /* what the parts of the plan do not hold */, left = pr2 - q - old;
+    const reached = isImpressionDayReached(o, await loadDueVisits(db, o)), put = (a, due, k, t) => { if (!(a > 0)) return; (due ? now : later).push({ a, k, t: DEBT_REASON_LABELS[t || k] }); if (due) dn += a; };
+    put(q, reached, reached ? 'prosNow' : 'pros');
+    put(left, reached, reached ? 'all' : two ? 'rest' : 'pros', reached ? 'all' : 'rest');
+    put(old, reached || b.treated || (old > 0 && await surgeryDayReached(db, o)), 'paper'); }
   return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 /* the prosthesis part inside an answer of calculateDebtOrCredit: always shown apart from the surgery part */

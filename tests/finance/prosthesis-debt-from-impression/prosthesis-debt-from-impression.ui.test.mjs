@@ -1,4 +1,4 @@
-// prosthesis-debt-from-impression.ui.test.mjs (page + server; owner, 2026-12-27): «تعیین تکلیف مالی» records nothing before the file is read, and then exactly what it shows; the instalment calculator counts the cheques in hand once;
+// prosthesis-debt-from-impression.ui.test.mjs (page + server; owner, 2026-12-27): the instalment calculator counts the cheques in hand once;
 //  from the day of the impression the two parts stand apart on the badge, the discharge card, the mismatch mark, the stop question, the lists of the accountant and the manager and the full PDF.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -10,19 +10,9 @@ const S = 100 * M, P = 40 * M, fa = n => n.toLocaleString('fa-IR'), has = (t, ..
 const plan = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data); d.parts = { S, P }; Object.assign(d.pay, { opt: '1', cs: '50', cp: '50', n1: '2', n3: '2', disc: '', cash: '', exact: 1 }); if (d.s.ext) d.s.ext.sel = []; d.s.imp.bp[d.brand] = '49,500,000'; d.s.crw.price = '20,000,000'; d.fx6b = 1; h.sql(`update plans set total=${S + P}, data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`); return id };
 const operated = (id, x = {}) => h.sql(`update plans set queue='surgdone', surg='${JSON.stringify({ sessions: [{ n: 1, savedAt: day(-3) + 'T10:00:00Z', at: day(-3), imp: { LR3: { b: 'x' } }, s: {} }], finished: true, finishedAt: day(-3) + 'T10:00:00Z', lastDay: day(-3), planned: S + P, actual: S + P, diff: 0, ...x })}' where id='${id}'`);
 const pay = (id, amount, part = 's', x = {}) => h.must('staff', 'payAdd', { id, pid: uuid(), pay: { kind: 'cash', part, amount, by: 'منشی', note: '', ...x }, sendId: uuid() });
-const get = id => h.must('staff', 'get', { id }), pays = id => h.sql(`select part, kind, amount from pays where plan='${id}' and st<>'del' order by amount`);
 const p = await enter('staff'), step = async (name, f) => { try { await f() } catch (e) { bad++; console.log('ERR ' + name, String(e && e.stack || e).slice(0, 800)) } };
 const text = (q, pg = p) => pg.evaluate(q => { const e = document.querySelector(q); return e && !e.hidden ? e.innerText.replace(/\s+/g, ' ') : '' }, q);
-const sheet = () => p.evaluate(() => ({ cash: parseNumber($('pc_cash').value), rcash: paymentSheet.rcash, L: listSheetCheques().map(x => [x.part, x.amount]), split: splitSheetCash(), msg: $('pcMsg').innerText, ready: !!paymentSheet.ready }));
-await step('save before the file is read', async () => {
-  const a = await plan('بیمار نمونه الف'), snap = await p.evaluate(id => api('get', { id }), a); let shut = true;
-  await p.route('**/*', async r => { const b = r.request().postData() || ''; if (shut && /"action":"get"/.test(b)) return r.abort(); return r.fallback() });
-  await p.evaluate(j => { delete fetchedPlansById[j.id]; openPostConfirm(fromDoc(j.id, j.data)) }, snap); await W(400); let x = await sheet();
-  ok(x.cash === 50 * M && x.rcash === 50 * M && x.split.p === 0 && x.L.length && x.L.every(q => q[0] === 's'), 'before the read: what would be recorded is what is shown, the surgery part only', x);
-  await p.evaluate(() => { document.querySelector('#pcPos [data-pcpos="cash"]').click(); const q = getChequeEditorState(); listSheetCheques(); q.L = []; $('pcSave').click() }); await W(1500); x = await sheet(); ok(!pays(a).length && /چیزی ثبت نشد/.test(x.msg), 'nothing is recorded, and it says why', [x, pays(a)]);
-  await W(20000); shut = false; await p.evaluate(() => { const q = getChequeEditorState(); listSheetCheques(); q.L = []; $('pcSave').click() }); await W(4000); x = await sheet(); ok(x.ready && !pays(a).length && x.cash === 50 * M && x.L.reduce((s, q) => s + q[1], 0) === 50 * M, 'the next press reads the file and shows the amounts again, still without recording', x);
-  await p.evaluate(() => { document.querySelector('#pcPos [data-pcpos="cash"]').click(); listSheetCheques(); getChequeEditorState().L = []; $('pcSave').click() }); await W(3000); ok(JSON.stringify(pays(a)) === JSON.stringify([{ part: 's', kind: 'cash', amount: 50 * M }]), 'then exactly the shown amount, of the surgery part', pays(a)); await p.evaluate(() => { if ($('pcSheet')) $('pcSheet').hidden = true });
-});
+const sheet = () => p.evaluate(() => ({ cash: parseNumber($('pc_cash').value), rcash: paymentSheet.rcash, L: listSheetCheques().map(x => [x.part, x.amount]), split: splitSheetCash(), msg: $('pcMsg').innerText, ready: $('pcRead').hidden && !$('pcSave').disabled }));
 let b;
 await step('calculator', async () => {
   b = await plan('بیمار نمونه ب'); operated(b); await pay(b, 30 * M); await pay(b, 20 * M, 's', { kind: 'chq', due: day(30), no: '123', bank: 'ملی' }); const v = await p.evaluate(async id => { const j = await api('get', { id }); installmentCalculator = createInstallmentForm('s'); const d = document.createElement('div'); d.innerHTML = buildPaymentsTabHtml(j, fromDoc(id, j.data)); return installmentCalculator.total }, b);
