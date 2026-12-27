@@ -1,6 +1,6 @@
 /* the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) */
-/* the settings extraction tariff (ext) is not a service price: extractions are «نسج سخت 1» at the patient's tariff; EXT IMPLANT has its own tariff (exi); both healing services (deposit and cost) follow the settings «هیلینگ · هر واحد» */
-const SETTINGS_SERVICE_NAMES = { exi: 'EXT IMPLANT', gbr: 'GBR 1', sin_o: 'سینوس باز 1', sin_c: 'سینوس بسته', alv: 'آلوئولوپلاستی', hard: 'نسج سخت 1', pon: 'پوینتیک', fgg: 'FGG', arc_unc: 'آنکاوری', crw: 'هزینه روکش', ram: 'پیوند استخوان بلاک راموس', cbct: 'CT scan', tmp: 'روکش موقت', arc_sgd: 'سرجیکال گاید', tmp_es: 'روکش موقت Essix', tmp_dn: 'روکش موقت دنچر', io_heal: ['هیلینگ امانی', 'هیلینگ'] };
+/* the settings extraction tariff (ext) is not a service price: extractions are «نسج سخت 1» at the patient's tariff; EXT IMPLANT has its own tariff (exi_start, the price a new plan starts with: owner, 2026-12-27); both healing services (deposit and cost) follow the settings «هیلینگ · هر واحد» */
+const SETTINGS_SERVICE_NAMES = { exi_start: 'EXT IMPLANT', gbr: 'GBR 1', sin_o: 'سینوس باز 1', sin_c: 'سینوس بسته', alv: 'آلوئولوپلاستی', hard: 'نسج سخت 1', pon: 'پوینتیک', fgg: 'FGG', arc_unc: 'آنکاوری', crw: 'هزینه روکش', ram: 'پیوند استخوان بلاک راموس', cbct: 'CT scan', tmp: 'روکش موقت', arc_sgd: 'سرجیکال گاید', tmp_es: 'روکش موقت Essix', tmp_dn: 'روکش موقت دنچر', io_heal: ['هیلینگ امانی', 'هیلینگ'] };
 const BRAND_SURGERY_SERVICES = { ko: 'هزینه جراحی کره ای', it: 'هزینه جراحی ایتالیایی', sw: 'هزینه جراحی سویسی', rt: 'هزینه جراحی رووت', ir: 'هزینه جراحی ایرانی' };
 const parseSettingsPrice = v => Number(String(v == null ? '' : v).replace(/[^\d]/g, '')) || 0;
 async function syncSettingsToAccounting(db) {
