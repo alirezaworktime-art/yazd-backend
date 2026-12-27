@@ -9,11 +9,12 @@ const mk = async (name, set) => { const id = await h.add(name); await h.plan(id,
   h.sql(`UPDATE plans SET total=${set.total}, data=json_set(data, '$.pay.opt', '3', '$.pay.c3', '${set.c3}'${set.parts ? `, '$.parts', json('${JSON.stringify(set.parts)}')` : `, '$.parts', NULL`}) WHERE id='${id}'`); return id; };
 const pay = (id, amount) => h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount, by: 'مشاور', note: '' }, sendId: uuid() });
 const toSurg = id => h.call('staff', 'toSurgery', { id });
+const owedNow = async id => ((await h.call('staff', 'get', { id })).owe || {}).d; /* the referral is free after any payment (owner, 2026-12-27); what is short of the agreed cash is the debt of today */
 
 // S = 100M, P = 40M, 70% → 70,000,000 before surgery (the old rule asked 98,000,000)
 let id = await mk('بیمار گزینه سه', { total: 140000000, c3: '70', parts: { S: 100000000, P: 40000000 } });
-await pay(id, 69900000); let r = await toSurg(id);
-ok(!r.ok && /\b100000\b/.test(String(r.error).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٬,]/g, '')), 'S 100M + P 40M, 70%: paid 69.9M → referral refused, 100,000 short', r);
+await pay(id, 69900000); let r = await owedNow(id);
+ok(r === 100000, 'S 100M + P 40M, 70%: paid 69.9M → 100,000 owed today', r);
 await pay(id, 100000); r = await toSurg(id);
 ok(r.ok, 'paid 70,000,000 (= 70% of the surgery part) → referral allowed (old rule needed 98,000,000)', r);
 const owe = (await h.call('consultant', 'get', { id })).bal;
@@ -21,12 +22,12 @@ ok(owe && owe.rest === 70000000, 'the rest (30M surgery + 40M prosthesis = 70M) 
 
 // another percent
 id = await mk('بیمار گزینه سه شصت', { total: 140000000, c3: '60', parts: { S: 100000000, P: 40000000 } });
-await pay(id, 59900000); r = await toSurg(id); ok(!r.ok, '60%: paid 59.9M → refused', r);
+await pay(id, 59900000); r = await owedNow(id); ok(r === 100000, '60%: paid 59.9M → 100,000 owed today', r);
 await pay(id, 100000); r = await toSurg(id); ok(r.ok, '60%: paid 60,000,000 → allowed', r);
 
 // an old plan without parts: the whole plan is the surgery part (unchanged fallback)
 id = await mk('بیمار گزینه سه قدیمی', { total: 140000000, c3: '70' });
-await pay(id, 97900000); r = await toSurg(id); ok(!r.ok, 'plan without parts: 70% of the whole plan (98M) still needed — 97.9M refused', r);
+await pay(id, 97900000); r = await owedNow(id); ok(r === 100000, 'plan without parts: 70% of the whole plan (98M) still needed — 100,000 owed today', r);
 await pay(id, 100000); r = await toSurg(id); ok(r.ok, 'plan without parts: 98,000,000 → allowed', r);
 
 // rounding: S = 123,456,789 → 86,400,000
