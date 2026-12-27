@@ -63,15 +63,20 @@ function calculatePatientBalance(o, pays, rfs) {
 /* owner, 2026-12-24: money above the cost is the patient's credit, with cheques in the plan too. credit = the part that is there in received money (refunds and
    transfers take from it); creditW = the part that stands on cheques still waiting: shown as credit everywhere, given back or moved once they are cashed */
 const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.credit + b.creditW) + ' تومانی این بیمار' + (b.credit > 0 ? ' فعلاً تا ' + formatPersianNumber(b.credit) + ' تومان قابل استرداد یا انتقال است؛ بقیه' : '') + ' بعد از وصول چک‌های در راه قابل استرداد یا انتقال می‌شود.';
+/* the parts of the plan (P0 null: a plan without parts) and the change of the prosthesis work inside the surgery cost difference diff, forgiven or not: { S0, P0, dP } */
+function planPartsAndProsthesisChange(o, sg, diff) {
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), T = Math.max(0, Number(o.total) || 0);
+  const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
+  const prs = Number(sg.prs); let dP = 0;
+  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
+  return { S0, P0, dP };
+}
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
    parts); r = the balance. Forgiven money: a stop says how much of it was of the prosthesis part (sg.wvLog p, 0 too), all the rest of that entry is of the surgery part; the other forgiven money
    is of the surgery work first. wP: what of it is of the prosthesis part, wE of that by name; wC: what of wP was forgiven of the change dP (the dP told here is what is still charged of it). S + P is always the plan with its difference: only the split is told here, no total changes */
 function calculatePartCosts(o, r) {
-  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
-  const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
-  const diff = Number(r.diff) || 0, prs = Number(sg.prs), waived = Number(r.waived) || 0; let dP = 0;
-  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
+  const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), diff = Number(r.diff) || 0, waived = Number(r.waived) || 0, { S0, P0, dP } = planPartsAndProsthesisChange(o, sg, diff);
   const free = Math.max(0, waived - (Number((sg.m52d || {}).amt) || 0)), cost = Math.max(0, (P0 || 0) + dP), named = listForgiven(sg).filter(x => x.p !== undefined), sum = f => named.reduce((s, x) => s + f(x), 0);
   const wE = Math.min(free, cost, sum(x => Math.min(Number(x.a), Math.max(0, Number(x.p) || 0)))), wN = Math.max(0, wE - (P0 || 0)) /* of the change, by name */,
     wD = Math.min(Math.max(0, dP - wN), Math.max(0, free - sum(x => Number(x.a)) - Math.max(0, diff - dP))), wP = wD + wE, wC = wD + wN;
