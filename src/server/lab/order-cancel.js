@@ -1,7 +1,8 @@
 /* cancelling a lab order from the order sheet, without or with an invoice, and taking the cancel back */
 /* owner, 2026-12-27: «کنسل بدون صدور فاکتور» leaves no amount in the ledger; «کنسل با صدور فاکتور» keeps the rows of the order, or makes them from the
-   price list, and the supervisor may change each amount. Only a work not sent yet; a sent one has «مرجوع سفارش». What the ledger was before stays in
-   data.invBack (a name hideLabMoneyFields hides), so that the cancel can be taken back. */
+   price list, and the supervisor may change each amount. Only a work not sent yet; a sent one has «مرجوع سفارش». What the ledger was before
+   is kept in kv (never in the order itself, which the clinic and the lab employees also read), so that the cancel can be taken back. */
+const getLabCancelKey = lid => 'labcancel:' + lid;
 const CANCELLABLE_LAB_STATUSES = ['new', 'recv', 'making', 'redo'];
 const sumOfLabLines = L => L.reduce((s, x) => s + (Number(x.amt) || 0), 0);
 /* the ledger rows as they are, and for a part without a row what the price list says */
@@ -52,9 +53,9 @@ async function runLabOrderCancelOp(db, req, role) {
     back.voided.forEach(id => ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, id)));
   }
   const open = (await listLabSteps(db, l.id)).filter(s => !isLabStepFinished(s)).map(s => s.id), title = withInv ? 'کنسل سفارش با صدور فاکتور' : 'کنسل سفارش بدون صدور فاکتور';
-  d.cancel = { at: now, by, reason, prev: l.st, withInv: withInv ? 1 : 0 }; d.invBack = back;
+  d.cancel = { at: now, by, reason, prev: l.st, withInv: withInv ? 1 : 0 };
   const log = parseJsonOr(l.log, []) || []; log.push({ st: 'cancel', at: now, by, note: title + ': ' + reason + closeOutsourcingOfSteps(d, open, by), lab: 1 });
-  ops.push(db.prepare(`UPDATE labs SET st='cancel', data=?, log=?, upd=? WHERE id=?`).bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), bumpLabVersion(db), bumpQueueVersion(db));
+  ops.push(kvSet(db, getLabCancelKey(l.id), JSON.stringify(back)), db.prepare(`UPDATE labs SET st='cancel', data=?, log=?, upd=? WHERE id=?`).bind(JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), bumpLabVersion(db), bumpQueueVersion(db));
   await db.batch(ops);
   if (!d.byLab) await followClinicCancelOrReopen(db, { st: 'cancel', by: 'لابراتوار' }, 'clinic', { ok: true }, l); /* the case learns that nothing is being made */
   await recordLabEvent(db, req, l.id, 'cancel', { detail: title + ' — ' + reason });
@@ -62,16 +63,17 @@ async function runLabOrderCancelOp(db, req, role) {
 }
 /* the order goes on from where it was; the ledger gets back what it had before the cancel */
 async function takeBackLabCancel(db, req, l, d, by) {
-  if (l.st !== 'cancel' || !d.cancel) return { ok: false, error: 'این سفارش از لابراتوار کنسل نشده است.' };
+  const last = (parseJsonOr(l.log, []) || []).filter(x => x.st).pop(); /* reopened and cancelled again by the clinic: that is not the lab's cancel */
+  if (l.st !== 'cancel' || !d.cancel || !last || last.at !== d.cancel.at) return { ok: false, error: 'این سفارش از لابراتوار کنسل نشده است.' };
   const e = await checkLabOrderRestore(db, req); if (e) return e;
-  const b = d.invBack || {}, now = nowIso(), ops = [], ids = (b.made || []).concat((b.was || []).map(x => x.id));
+  const b = parseJsonOr(await kvGet(db, getLabCancelKey(l.id)), {}) || {}, now = nowIso(), ops = [], ids = (b.made || []).concat((b.was || []).map(x => x.id));
   for (const id of ids) { const i = await db.prepare('SELECT fac, st FROM lab_inv WHERE id=?').bind(id).first(); if (i && i.fac && i.st !== 'void') return { ok: false, error: 'مبلغ این کنسل در فاکتور صادرشده آمده است؛ اول ردیف آن را از فاکتور برگردانید.' }; }
   (b.made || []).forEach(id => ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, id)));
   (b.voided || []).forEach(id => ops.push(db.prepare(`UPDATE lab_inv SET st='open', upd=? WHERE id=? AND st='void'`).bind(now, id)));
   (b.was || []).forEach(x => ops.push(db.prepare('UPDATE lab_inv SET lines=?, sum=?, disc=?, vat=?, total=?, note=?, upd=? WHERE id=?').bind(x.lines, x.sum, x.disc, x.vat, x.total, x.note, now, x.id)));
-  const prev = CANCELLABLE_LAB_STATUSES.includes(d.cancel.prev) ? d.cancel.prev : 'new'; delete d.cancel; delete d.invBack;
+  const prev = CANCELLABLE_LAB_STATUSES.includes(d.cancel.prev) ? d.cancel.prev : 'new'; delete d.cancel;
   const log = parseJsonOr(l.log, []) || []; log.push({ st: prev, at: now, by, note: 'برگرداندن سفارش کنسل‌شده', lab: 1 });
-  ops.push(db.prepare('UPDATE labs SET st=?, data=?, log=?, upd=? WHERE id=?').bind(prev, JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), bumpLabVersion(db), bumpQueueVersion(db));
+  ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(getLabCancelKey(l.id)), db.prepare('UPDATE labs SET st=?, data=?, log=?, upd=? WHERE id=?').bind(prev, JSON.stringify(d), JSON.stringify(log.slice(-80)), now, l.id), bumpLabVersion(db), bumpQueueVersion(db));
   const o = l.plan && !d.byLab ? await getRow(db, l.plan) : null, pr = o ? parseJsonOr(o.pros, null) : null;
   if (pr && pr.stage === 'lab') { pr.log = (pr.log || []).concat([{ k: 'lab', at: now, by: 'لابراتوار', note: 'سفارش کنسل‌شده‌ی لابراتوار برگردانده شد' }]).slice(-80); ops.push(db.prepare('UPDATE plans SET pros=? WHERE id=?').bind(JSON.stringify(pr), o.id)); }
   await db.batch(ops); await recordLabEvent(db, req, l.id, 'undel', { detail: 'برگرداندن سفارش کنسل‌شده' });

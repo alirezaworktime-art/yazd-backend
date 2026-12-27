@@ -25,6 +25,7 @@ try {
   // with an invoice, amount changed
   r = await S5('cancelInfo', { lid: a }); ok(r.ok && r.rows.length === 1 && r.rows[0].sum === 3000003, 'the dialog gets the present amount', r);
   r = await S5('cancelOrder', { lid: a, reason: 'آزمون', inv: 1, amounts: { '': '۱٬۲۳۴٬۵۶۷' } }); ok(r.ok && r.total === 1234567 && rows(a)[0].total === 1234567 && rows(a)[0].id === i0.id && bal() === b0 + 1234567, 'the typed amount is in the ledger, to the last unit', [r, rows(a)]);
+  ok(!/3000003|1234567/.test(JSON.stringify(L(a))), 'the amounts are not in the order itself', L(a));
   r = await S5('list', { stat: 'cancelInv' }); ok(r.ok && r.items.some(x => x.id === a), 'it is in «کنسل شده با فاکتور»', r);
   r = await S5('uncancel', { lid: a }); ok(r.ok && rows(a)[0].total === 3000003 && rows(a)[0].lines === i0.lines && rows(a)[0].note === i0.note, 'taken back: the amount is as before', rows(a));
   // parts, no row yet: list price per part, one changed
@@ -40,7 +41,9 @@ try {
   const z = await mk({ wt: w0 }); r = await S5('cancelOrder', { lid: z, reason: 'آزمون', inv: 1 }); ok(!r.ok && /مبلغ/.test(r.error) && L(z).st === 'making' && !rows(z).length, 'no price and nothing typed: refused, nothing written', r);
   r = await S5('cancelOrder', { lid: z, reason: 'آزمون', inv: 1, amounts: { '': 700001 } }); ok(r.ok && rows(z)[0].total === 700001 && JSON.parse(rows(z)[0].lines)[0].amt === 700001, 'no price, amount typed: stored with its line', rows(z)); r = await S5('uncancel', { lid: z }); ok(r.ok && !rows(z).length, 'and gone when taken back', r);
   const n = await mk({ start: 0 }); r = await S5('cancelOrder', { lid: n, reason: 'آزمون', inv: 0 }); ok(r.ok && L(n).st === 'cancel', 'a new order may be cancelled', r); await S5('uncancel', { lid: n }); ok(L(n).st === 'new', 'and is new again', L(n).st);
-  // sent work; the clinic's own order
+  // reopened and cancelled again by the clinic: not the lab's cancel any more
+  const q = await mk(); await M5('inv', { lid: q }); await S5('cancelOrder', { lid: q, reason: 'آزمون', inv: 0 }); await h.must('surgery', 'labSet', { lid: q, st: 'new' }); await h.must('surgery', 'labSet', { lid: q, st: 'cancel' }); r = await S5('uncancel', { lid: q }); ok(!r.ok && !rows(q).length, 'a later cancel by the clinic is not taken back here', r);
+  // sent work
   h.sql(`update labs set st='ready' where id='${n}'`); r = await S5('cancelOrder', { lid: n, reason: 'آزمون', inv: 0 }); ok(!r.ok && /مرجوع/.test(r.error), 'a sent work is not cancelled', r);
   ok(L(a).log.filter(e => /کنسل سفارش/.test(e.note)).length === 2 + 1 && h.sql(`select count(*) n from lab_ev where lab='${a}' and act='cancel'`)[0].n === 3, 'every cancel is in the history and in «نظارت»', L(a).log);
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
