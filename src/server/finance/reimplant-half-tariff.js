@@ -16,6 +16,18 @@ const buildReimplantWorkKey = (sk, kb) => sk + REIMPLANT_KEY_PART + String(kb ||
 const QUADRANT_SECTION_KEYS = { UR: 'q1', UL: 'q2', LR: 'q4', LL: 'q3' }, QUADRANT_SINUS_SIDES = { UR: 'راست', UL: 'چپ' };
 /* the re-implanted teeth of a session saved under this rule */
 function reimplantTeeth(ses) { if (!ses || !Number(ses.rh)) return []; return Object.entries(ses.imp || {}).filter(([k, m]) => m && m.rs === 'redo' && /^[UL][RL][1-8]$/.test(k)).map(([k]) => k); }
+/* a re-implanted base inside All on X (also «لانگ») or an overdenture, in a session whose page priced it by its rule (ses.rhb = 1): its fixture and prosthesis are free for the patient, the surgery
+   of its tooth is at half, and in a jaw that has one the bases of the session are the teeth recorded on that jaw (the others are of an earlier session): a number sent for it is put right before the
+   session is recorded. A session recorded without the mark keeps its cost, also when it is corrected (reimplantedBaseMark on the page) */
+const listReimplantedJawBases = ses => { const R = new Set(reimplantTeeth(ses)); return ['aox', 'ovd'].flatMap(id => listSelectedKeys((((ses || {}).s || {})[id] || {}).sel).filter(k => R.has(k)).map(k => ({ id, k, jaw: k[0] === 'U' ? '0' : '1' }))); };
+const chargesReimplantedJaws = ses => !!ses && !ses.arc && Number(ses.rhb) === 1;
+const hasReimplantedJaws = sg => ((sg && sg.sessions) || []).some(chargesReimplantedJaws);
+function normalizeReimplantedJaws(ses) { if (!ses || typeof ses !== 'object') return; const L = Number(ses.rhb) ? listReimplantedJawBases(ses) : []; if (!L.length) { delete ses.rhb; return; }
+  ses.rhb = 1; ses.s = Object.assign({}, ses.s); for (const { id, jaw } of L) { const sel = listSelectedKeys(ses.s[id].sel).filter(k => !k.startsWith(jaw + ':')); ses.s[id] = Object.assign({}, ses.s[id], { sel: sel.concat(jaw + ':' + sel.filter(k => /^[UL][RL][1-8]$/.test(k) && (k[0] === 'U') === (jaw === '0')).length) }); } }
+/* its sections without those bases: one off the number of the jaw, a zygoma / nasal / pterygoid one off its kind too (icnt mx:U:) */
+function withoutReimplantedBases(ses) { const S = ses.s || {}, L = chargesReimplantedJaws(ses) ? listReimplantedJawBases(ses) : []; if (!L.length) return S; const T = withoutImplantBases(S, L.map(b => b.k)), icnt = Object.assign({}, (T.aox || {}).icnt);
+  L.filter(b => b.id === 'aox' && b.jaw === '0').forEach(({ k }) => { const m = ses.imp[k], c = 'mx:U:' + detectFixtureKind([m.b, m.sys].filter(Boolean).join(' ')), n = parseDecimalOrZero(icnt[c]); if (n > 0) icnt[c] = String(n - 1); });
+  return T.aox ? Object.assign(T, { aox: Object.assign({}, T.aox, { icnt }) }) : T; }
 const hasReimplantOnDay = (sg, day) => (sg.sessions || []).some(x => x && !x.arc && tehranDay(x.at) === day && reimplantTeeth(x).length);
 /* the half services and their shares: price = half the service's, each doctor's share = half his share of the service */
 async function reimplantHalfServices(db) {

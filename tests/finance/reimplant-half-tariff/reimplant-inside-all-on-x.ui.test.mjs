@@ -1,0 +1,26 @@
+// reimplant-inside-all-on-x.ui.test.mjs (browser + server): the surgeon records the re-implant of one base of an All on X placed in an earlier session: the tooth alone, without the number of the jaw. The page
+// counts one base, asks nothing more for it, and the file costs no new fixture; a new base there needs the number of the jaw and the save says so.
+import { createRequire } from 'node:module';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+import { surgeryPage } from '../../harness/surgery-page.mjs';
+import { PW } from '../../harness/audit/A.mjs';
+let bad = 0; const PE = [], M = 1e6, W = ms => new Promise(r => setTimeout(r, ms)), ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + JSON.stringify(x).slice(0, 700))); if (!c) bad++; };
+const w = await surgeryPage(), { h, row } = w, J = ['UR5', 'UR2', 'UL2', 'UL5'], br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const plan = d => { d.brand = 'ko'; d.h = { ...d.h, iOnly: 1 }; for (const x of Object.values(d.s)) { x.sel = []; x.isel = []; x.jc = {}; x.cnt = ''; } d.s.aox.sel = ['0:4', ...J]; d.s.imp.ip = { ...d.s.imp.ip, ioh: '', hlc: '0' }; d.pay = { opt: '1', cs: '30', cp: '30', n1: '2', n3: '2', exact: 1 }; };
+try {
+  const id = await w.file('نمونه کاشت مجدد پایه', plan), r = await w.record(id, { aox: { chips: ['0:4'], fx: Object.fromEntries(J.map(k => [k, { ht: 'cover' }])) } }, false); ok(r.r.ok && row(id).sg.actual === 58 * M, 'the jaw of 4 bases recorded', r.r); await w.toSurgery(id);
+  const c = await br.newContext({ viewport: { width: 1366, height: 850 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', x => x.accept().catch(() => { }));
+  await p.goto(h.url); await p.click('[data-lrole="surgery"]'); await p.fill('#lg_pw', PW.surgery); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
+  await p.evaluate(() => pollQueue(true)); await W(1500); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2500);
+  const open = () => p.evaluate(() => { if (!surgeryDay.openSecs.has('aox')) document.querySelector('[data-sgsec="aox"]').click() }), tooth = k => p.evaluate(k => { const b = document.querySelector(`#surgSecs [data-sid="aox"][data-k="${k}"]`); if (!b || b.disabled) return false; b.click(); return true }, k);
+  const base = async (k, rs) => { await open(); await W(400); const on = await tooth(k); await W(500); if (!on) return false; await p.evaluate(rs => { const S = $('imp_cat'), o = [...S.options].find(o => /IZEN|DIO|Osstem|SNUCONE/i.test(o.textContent) && !o.disabled) || [...S.options].find(o => o.value !== '' && o.value !== 'm' && !o.disabled); S.value = o.value; S.dispatchEvent(new Event('change', { bubbles: true }));
+      for (const i of ['imp_dS', 'imp_lS']) { const e = $(i); e.selectedIndex = 1; e.dispatchEvent(new Event('change', { bubbles: true })) } document.querySelector(`#impSheet [data-rs="${rs}"]`).click() }, rs); await W(300); await p.evaluate(() => $('impOk').click()); await W(500); return p.evaluate(() => $('impSheet').hidden) };
+  const chips = () => p.evaluate(() => Object.keys(surgeryDay.s.aox.sel).filter(k => surgeryDay.s.aox.sel[k]).sort().join()), save = async () => { await p.evaluate(() => { $('sg_by').value = 'دکتر نمونه'; $('sg_fin').checked = true; $('sgSave').click() }); await W(1000); return p.evaluate(() => ({ open: !$('sgRev').hidden, msg: $('sgMsg').textContent })) };
+  await open(); await W(400); ok(await p.evaluate(() => /کاشت مجدد یک پایه: تعداد فک را نزنید/.test($('surgSecs').textContent)), 'the section says how a re-implant is recorded');
+  ok(await base('UR2', 'redo'), 'UR2 is picked without the number of the jaw, as a re-implant'); ok(await chips() === '0:1,UR2', 'the page counts one base', await chips());
+  ok(await base('UL2', 'new'), 'UL2 beside it as a new base'); let s = await save(); ok(!s.open && /تعداد پایه‌ی این فک را بزنید/.test(s.msg), 'the save asks for the number of the jaw', s);
+  await open(); await W(400); await tooth('UL2'); await W(500); await p.evaluate(() => { if (!$('impSheet').hidden) $('impDel').click() }); await W(500); ok(await chips() === '0:1,UR2', 'UL2 taken off: one base again', await chips());
+  s = await save(); ok(s.open && !s.msg, 'the review opens', s); await p.click('#srOk'); await W(3000); const g = row(id).sg; ok(g.sessions.length === 2 && g.finished && g.sessions[1].rhb === 1 && g.actual === 58 * M && Number(w.net(id)) === 58 * M, 'recorded: the file and the invoices stay 58,000,000', { n: g.sessions.length, a: g.actual, v: w.net(id) });
+  ok(!PE.length, 'no page errors', PE);
+} catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)); }
+await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

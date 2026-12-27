@@ -23,7 +23,7 @@ const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.str
    plan was agreed again, its brand was chosen. The amount would stand on terms the file no longer has, beside the plan total of now. An older page sends none */
 const planChangedSinceRead = (seen, d) => !!seen && typeof seen === 'object' && typeof seen.v === 'string' && !!seen.v && seen.v !== String((d || {}).updatedAt || '');
 /* a page still open from before the discounts were counted by plan part (it says what it saw, but not the plan) works out another amount for a file recorded on that count */
-const countedByOlderPage = (seen, d, sg) => !!seen && typeof seen === 'object' && typeof seen.v !== 'string' && !!(d && d.updatedAt) && fileCountsDiscountByPart(sg);
+const countedByOlderPage = (seen, d, sg) => !!seen && typeof seen === 'object' && typeof seen.v !== 'string' && !!(d && d.updatedAt) && (fileCountsDiscountByPart(sg) || hasReimplantedJaws(sg));
 /* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (editSameDaySession)
    surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it, c = what a change of the surgery work alone moved the cut of that share (moveProsthesisShare) */
 const surgFixLog = (sg, n, x, at, p, c) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {}, c ? { c } : {})]); };
@@ -54,6 +54,7 @@ async function correctPastSession(db, req, role) {
   if (JSON.stringify(ses).length > 200000) return { ok: false, error: 'اطلاعات جلسه بیش از حد بزرگ است.' };
   { const imp = ses.imp && typeof ses.imp === 'object' ? ses.imp : {}; const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
     if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => trimToLength(k, 4)).join('، ') }; }
+  normalizeReimplantedJaws(ses);
   { const e = sessionCountsGuard(parseJsonOr(o.data, {}) || {}, sg, req, old); if (e) return e; if (Number(ses.hlr) || ses.ucn != null) cleanSessionHealing(ses); }
   { let e = null; try { const d = parseJsonOr(o.data, {}) || {}; e = healingBelowReturned(d, sg, old, ses, await chargedHealingPrice(db, o, d), (await healingForgiven(db, o, sg)).f) || await healingPriceGuard(db, o, req, old) || await dropUnchargedHealing(db, o, req); } catch (x) { delete req.hp; console.error('td4 hl fix', x && x.message); } if (e) return e; } /* td4 #4: a plan not charging healing */
   let actual = Math.round(Number(toEnglishDigits(req.actual))); if (!Number.isFinite(actual) || actual < 0 || actual > 1e13) return { ok: false, error: 'مبلغ جلسه نامعتبر است.' };
@@ -79,7 +80,7 @@ async function correctPastSession(db, req, role) {
   S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
   let settle = o.settle || '', fgCut = 0;
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
-  { const p = Math.round(Number(toEnglishDigits(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
+  { const p = Math.round(Number(toEnglishDigits(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) { sg.prs = Math.min(p, actual); recountCountedPlan(sg, parseJsonOr(o.data, {}) || {}); } else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
   { const p = prs0 === undefined ? 0 : sg.prs - prs0; if (actual !== was || p) surgFixMoved(sg, n, actual - was, now, p); }
   const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }

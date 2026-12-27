@@ -143,16 +143,17 @@ async function followGeneralDiscount(db, plan, was, pay, by, role) {
     await settlePostedDiscount(db, plan, by, role); } catch (e) { console.error('general discount of the plan', plan, e && e.message); } }
 /* so too the cash discount of the plan's own terms, given, taken off or of another percent by an agreement after days of the surgery were invoiced. After a surgery done as planned the automatic
    invoices follow at once (followAgreedCashTerms; was: the plan and its total before, null: a plan changed since it was agreed). The recorded cost of a surgery that goes on, or of other work than
-   the plan, is counted with the new terms only by the next session: the invoices follow then (followCashTermsAtSession), and stay with the recorded cost until that. An open day keeps every line
+   the plan, is counted with the new terms only by the next session, or by the same-day edit of the last one: the invoices follow then (followCashTermsAtSession), and stay with the recorded cost until that. An open day keeps every line
    and share, only the discount changes; a closed one gets a difference of today. A file with the discount given on it (surg.m52d) follows that one. The old course of a paper file is no surgery
    of the plan: its end and its sessions count for nothing here (planSurgerySessions) */
 const agreedCashTerms = (d, total) => !isPartialCashOption(d) && isCashDiscountActive(d, total) ? getCashDiscountPercent(d.pay || {}) + '|' + isExactCashDiscount(d.pay) : '';
 async function followAgreedCashTerms(db, plan, was, by, role) {
   const o = await getRow(db, plan), sg = parseJsonOr(o && o.surg, null) || {}, d = parseJsonOr(o && o.data, {}) || {}; if (!sg.finished || isPaperCourseEnd(d, sg) || Number(sg.diff) || (was && agreedCashTerms(was.d, was.total) === agreedCashTerms(d, Number(o.total) || 0))) return '';
   return followCashTerms(db, o, by, role); }
-async function followCashTermsAtSession(db, plan, by, role) {
-  const o = await getRow(db, plan), d = parseJsonOr(o && o.data, {}) || {}, S = planSurgerySessions(d, parseJsonOr(o && o.surg, null));
-  return S.length > 1 && String(d.ctotAt || '') > String(S[S.length - 2].savedAt || '') ? followCashTerms(db, o, by, role) : ''; }
+/* edited: the last session itself was recorded before the new terms and is counted with them now (it keeps the time of its first save) */
+async function followCashTermsAtSession(db, plan, by, role, edited) {
+  const o = await getRow(db, plan), d = parseJsonOr(o && o.data, {}) || {}, S = planSurgerySessions(d, parseJsonOr(o && o.surg, null)), before = S[S.length - 2] || (edited ? S[0] : null);
+  return before && String(d.ctotAt || '') > String(before.savedAt || '') ? followCashTerms(db, o, by, role) : ''; }
 async function followCashTerms(db, o, by, role) {
   try { const sg = parseJsonOr(o.surg, null) || {}, d = parseJsonOr(o.data, {}) || {}, now = agreedCashTerms(d, Number(o.total) || 0); if (!planSurgerySessions(d, sg).length || sg.m52d) return '';
     await initFinance(db); await initInvoiceLinkColumns(db); const V = (await db.prepare("SELECT day, by, cr, cd FROM fin_inv WHERE plan=? AND st='ok' AND by='خودکار'").bind(o.id).all()).results; if (!now && !V.some(v => getInvoiceCashDiscount(v))) return '';
