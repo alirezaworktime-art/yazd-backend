@@ -13,7 +13,7 @@
        rows (st 'del') with the reason, unless the receiving file's refunds rely on it. moveMoney is also used by the joint-payment re-split. ---------- */
 const PAYFIX_ROLES = { staff: 1, accountant: 1, manager: 1 };
 /* the parts of a note written by the server itself (card-to-card account, cheque kind, payee): the correction form shows and sends only the typed part */
-const getTypedPartOfNote = n => String(n || '').split(' · ').filter(x => !/^(کارت‌به‌کارت به حساب |چک صیادی$|چک دیجیتال$|در وجه )/.test(x)).join(' · ');
+const getTypedPartOfNote = n => String(n || '').split(' · ').filter(x => !/^(کارت‌به‌کارت به حساب |در وجه )/.test(x) && !Object.values(CHEQUE_TYPE_LABELS).includes(x)).join(' · ');
 const getClosedCashCorrectionMessage = d => 'صندوق روز ' + formatJalaliDateOrText(d) + ' بسته شده است (نقد آن روز شمرده شده)؛ اصلاح پرداخت آن روز فقط با مدیر است.';
 
 /* (1) correction */

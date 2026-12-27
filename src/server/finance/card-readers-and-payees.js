@@ -22,7 +22,7 @@ async function saveCardReader(db, req) {
 const CLINIC_CARD_ACCOUNTS = ['K10', 'K700', 'K797', 'نگارین', 'ربی طب', 'مائده سادات', 'حسین علویکیا'];
 const RETIRED_CARD_READERS = ['مریم بیرجندی', 'سادات الحسینی'];
 const CHEQUE_PAYEES = ['مجتبی سادات‌الحسینی', 'مریم بیرجندی', 'ربابه کاظمی', 'سید مجتبی علویکیا', 'مائده سادات', 'مبینا سادات', 'نگارین'];
-const CHEQUE_TYPE_LABELS = { sayad: 'چک صیادی', digi: 'چک دیجیتال' };
+const CHEQUE_TYPE_LABELS = { sayad: 'چک صیادی', digi: 'چک دیجیتال', sonnati: 'چک سنتی' };
 /* seeds the card accounts once, then renames the accounts (renameCardAccounts, also when the seed was done before; its error is only logged) */
 async function seedCardAccounts(db) {
   if (!(await kvGet(db, 'fin1Seed'))) {
