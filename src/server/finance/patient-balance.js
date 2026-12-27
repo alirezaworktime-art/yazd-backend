@@ -86,7 +86,7 @@ function prosthesisPaidAsSurgery(o, r, pays) {
   const arc = paperCourseMoney(d, r), P = (pays || []).filter(isReceivedOrInHand), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, fit = v => Math.max(0, Math.min(room, v));
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
   const t1 = costChangeTime(r, sg, t0);
-  if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
+  if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0 + Math.max(0, paperCourseCost(d) - arc)) { /* paid in full: with the open rest of an old paper course */
     const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
     const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0)); /* forgiven money was not paid */
     all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
@@ -185,7 +185,7 @@ function planBalance(o, pays, rfs) {
 /* the invoices outside the plan (OUTSIDE_PLAN_TOTALS) are owed too */
 function addOutsidePlanInvoices(r, o) {
   const x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS[o.id]) || 0; if (!x) return;
-  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
+  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; r.xtraOpen = x - used; return; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
 }
 /* healing abutments the patient gave back (sg.hlBack) are not owed */
