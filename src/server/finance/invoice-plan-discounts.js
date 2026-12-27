@@ -8,18 +8,20 @@ function getInvoiceGlobalDiscount(v) { if (!v) return null; if (v.cr) return Num
   return m ? Math.max(0, Math.min(D, Number(m[2]))) : null; }
 /* td2 #8: the cash discount of a plan for its automatic invoices — {pct, cap, pay}: pay = the plan's terms (roundCashDiscount); after the surgery day reception's «نقد جراحی با تخفیف» (surg.m52d: its
    amount is the cap), else a plan whose terms give the page's cash discount (isCashDiscountActive: 100% cash of the surgery part, the consultant's or reception's
-   «نقدی کامل»); the plan's own terms of option 3 never give one. null = none. heal: the plan's own discount covers the healing too — a plan agreed before
-   the healing mark (imp.ip.hlc, owner 2026-12-21: healing gets no cash discount on marked plans, earlier plans keep theirs), as the page counts its
-   surgery day; oth: and the «سایر خدمات» of the sessions, as the surgery cost of the file has them and as the discount given on the file does (surgeryDiscountLines).
+   «نقدی کامل»); the plan's own terms of option 3 never give one. null = none. heal: the surgery sessions (getSurgerySessionKey) whose healing
+   the plan's own discount covers too — those of a plan agreed before the healing mark (imp.ip.hlc, owner 2026-12-21: healing gets no cash discount on marked plans, earlier plans keep
+   theirs), but never a session that decides its healing itself (ses.hlm, owner 2026-12-26: every surgery day since), as the page counts its surgery day (surgActual.hl); oth: and the «سایر خدمات» of the sessions, as the surgery cost of the file has them and as the discount given on the file does (surgeryDiscountLines).
    Both only for surgery recorded since that count (fileCountsDiscountByPart), an earlier file's invoices stay without them as they were recorded */
 async function getPlanCashDiscountTerms(db, plan) { const o = await getRow(db, plan); if (!o) return null; const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};
   if (sg.m52d && typeof sg.m52d === 'object') return { pct: Number(sg.m52d.pct) > 0 ? Number(sg.m52d.pct) : 5, cap: Number(sg.m52d.amt) || 0, pay: d.pay };
   if (isPartialCashOption(d)) return null;
-  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); if (!(pct > 0)) return null; const now = fileCountsDiscountByPart(sg); return { pct, cap: null, pay: d.pay, heal: healingMarkOf(d) === '' && now, oth: now }; }
+  if (isCashDiscountActive(d, Number(o.total) || 0)) { const pct = getCashDiscountPercent(d.pay || {}); if (!(pct > 0)) return null; const now = fileCountsDiscountByPart(sg); return { pct, cap: null, pay: d.pay, heal: now && healingMarkOf(d) === '' ? sg.sessions.filter(s => s && !s.arc && !s.hlm).map(getSurgerySessionKey) : [], oth: now }; }
   return null; }
 /* the lines the discount given on the file (surg.m52d) is taken of: the surgery services and the «سایر خدمات» of its sessions, as the surgery cost of the file counts them;
    never the healing deposit */
 const surgeryDiscountLines = (lines, CK) => lines.filter(l => l && (l.cat === 's' || isOtherServiceLine(l)) && !isHealingDepositLine(l, CK)).reduce((a, l) => a + (Number(l.amt) || 0), 0);
+/* the lines the plan's own cash discount is taken of (terms: getPlanCashDiscountTerms) */
+const planDiscountLines = (lines, CK, terms) => lines.filter(l => (l.cat === 's' || (terms.oth && isOtherServiceLine(l))) && (!isHealingDepositLine(l, CK) || (terms.heal || []).includes(surgerySessionOfWork(l.wk)))).reduce((a, l) => a + (Number(l.amt) || 0), 0);
 const CASH_DISCOUNT_NOTE_PATTERN = / ?· ?تخفیف نقدی [\d.]+٪: \d+|^تخفیف نقدی [\d.]+٪: \d+ ?·? ?/g;
 /* the cash discount amount an invoice row holds (its cd), 0 = none */
 const getInvoiceCashDiscount = v => { if (!v || !v.cd) return 0; const c = typeof v.cd === 'string' ? parseJsonOr(v.cd, null) : v.cd; return c && typeof c === 'object' ? (v.cr ? Number(c.a) || 0 : Math.max(0, Number(c.a) || 0)) : 0; };

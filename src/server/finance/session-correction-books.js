@@ -26,7 +26,7 @@ const prepareBookedStateSave = (db, plan, day, base, svc) => db.prepare("INSERT 
 /* the first correction of a closed day: its count before the correction (fresh) is what the books hold — unless a difference was posted already, or a session or correction of that day
    was only told and left the books as they were (its event): then the recorded invoice is. A day without an automatic invoice (recorded after the closing, or voided before it): nothing.
    So too when a session of that day is in no line of its invoice (recorded after the closing), or when the invoice holds another part of the general discount than is counted now */
-const listBilledSessions = L => [...new Set(L.map(l => (/@(S[0-9a-z]+)/.exec(String(l.wk || '')) || [])[1]).filter(Boolean))];
+const listBilledSessions = L => [...new Set(L.map(l => surgerySessionOfWork(l.wk)).filter(Boolean))];
 async function findBookedState(db, plan, day, fresh) {
   const cr = await readLastDifference(db, plan, day); if (cr && cr.now) return cr.now;
   const told = await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title LIKE '%' || ? AND instr(detail, ?)>0 LIMIT 1").bind(plan, UNPOSTED_CORRECTION_TITLE, '(' + formatJalaliDateOrText(day) + ')').first();

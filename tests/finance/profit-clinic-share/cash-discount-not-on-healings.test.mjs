@@ -19,7 +19,7 @@ try {
   await h.must('consultant', 'fx4Allow', { id, step: 'surg', reason: 'آزمون' }); await h.call('staff', 'q9Allow', { id, reason: 'آزمون' }); const tk = h.tasks(id).find(t => t.kind === 'book' && !t.done); if (tk) await h.appt(id, 'x', 'surg', td, tk.id); await h.must('staff', 'toSurgery', { id, payAck: 'آزمون آزمون', by: 'م' });
   const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(REC.surgSave[0].req.id).join(id)), s = q.session; delete q.action; s.at = new Date(Date.now() + h.off() * 864e5).toISOString();
   s.st = {}; s.fu = []; s.s.ext.sel = []; s.s.imp = { ...s.s.imp, sel: [], jc: {} }; s.s.ovd = { ...s.s.ovd, sel: ['U:4', ...BASES] }; s.imp = {}; BASES.forEach((k, i) => { s.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: i < 3 ? 'heal' : 'cover', hs: '', rs: 'new' }; });
-  Object.assign(s, { ucv: 1, hl: 3, hlk: BASES.slice(0, 3) }); await h.must('surgery', 'surgSave', { ...q, sendId: uuid(), finish: true, pm: 1, exact: 1, planned: total(id), actual: 43 * M });
+  Object.assign(s, { ucv: 1, hlr: 1, hl: 3, hlm: 'c' }); await h.must('surgery', 'surgSave', { ...q, sendId: uuid(), finish: true, pm: 1, cnt: 2, exact: 1, planned: total(id), actual: 43 * M });
   await h.must('staff', 'm52SurgDisc', { id, op: 'on', by: 'منشی' }); await h.must('accountant', 'finSync', {});
   const V = h.sql("select * from fin_inv where st='ok'"), v = V[0] || {}, L = JSON.parse(v.lines || '[]'), cd = JSON.parse(v.cd || '{}'), healing = l => /هیلینگ/.test(l.name), of = (n, f) => sum(L.filter(l => l.pname === n && f(l)), l => l.amt);
   const names = [...new Set(L.map(l => l.pname))], doc = (L.find(healing) || {}).pname, work = sum(L.filter(l => !healing(l)), l => l.amt), heal = sum(L.filter(healing), l => l.amt);

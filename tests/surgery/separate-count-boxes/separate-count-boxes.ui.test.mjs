@@ -1,6 +1,6 @@
 // separate-count-boxes.ui.test.mjs (browser + server): uncovery and healing are apart (owner, 2026-12-25). The surgery sheet has two boxes, «آنکاوری» and «هیلینگ», each with
-// its own title and number; the change-count dialog of the patient file has the same two boxes. A healing that is not charged by count has no number: its box says why in
-// one line (the plan does not charge it / a deposit counted base by base). Typing in one box leaves the other alone. 1366 and 390 px, light and dark (OUT=<dir>: screenshots).
+// its own title and number; the change-count dialog of the patient file has the same two boxes. The healing box has the tick «هزینه هیلینگ», «هزینه» / «امانی» and the number for
+// every plan (owner, 2026-12-26: whatever the plan says); a session recorded base by base or without healing has no number in the dialog, one line says why. Typing in one box leaves the other alone. 1366 and 390 px, light and dark (OUT=<dir>: screenshots).
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
@@ -24,23 +24,20 @@ const dialog = async id => { await p.evaluate(id => openFile(id), id); await W(2
 try {
   /* 1. healing charged by count: a number in each box */
   const a = await mk('بیمار شمارش', d => Object.assign(d.s.imp.ip, { hlc: '1', hlm: 'c' })); await openDay(a); await fits('#sgCntW', 'surgery day, by count', 'counts-day');
-  s = await boxes('#sgCntW'); ok(s[0].in === 1 && s[1].in === 1 && !/هیلینگ/.test(s[0].text) && !/آنکاوری/.test(s[1].text), 'each box has its own number and only its own text', s);
+  s = await boxes('#sgCntW'); ok(s[0].in === 1 && s[1].in === 4 && !/هیلینگ/.test(s[0].text) && !/آنکاوری/.test(s[1].text), 'each box has its own number and only its own text', s);
   await p.click('#sgCnt_uc'); await p.fill('#sgCnt_uc', ''); await p.type('#sgCnt_uc', '2'); s = await p.evaluate(() => ({ f: document.activeElement.id, uc: document.getElementById('sgCnt_uc').value, hl: document.getElementById('sgCnt_hl').value, ses: surgeryHealingSessionFields() })); ok(s.f === 'sgCnt_uc' && s.uc === '2' && s.hl === '۴' && s.ses.ucn === 2 && s.ses.hl === 4, 'typing the uncovery leaves the healing, and the box being typed in, alone', s);
   await p.fill('#sgCnt_hl', '3'); s = await save(); ok(!s.msg && s.cnt.length === 2 && /آنکاوری: ۲/.test(s.cnt[0]) && /هیلینگ: ۳/.test(s.cnt[1]), 'the review has them on two lines', s);
   await dialog(a); await fits('#uxAskSh', 'dialog, by count', 'counts-dialog'); s = await boxes('#uxAskSh'); ok(s[0].in === 1 && s[1].in === 1, 'dialog: a number in each box', s);
   await p.fill('#uxAskSh .sgcntb:nth-child(2) input', '1'); await p.click('#uxAskOk'); await W(400); ok(/هیلینگ از ۳ به ۱/.test(await p.textContent('#uxAskSh')) && !/آنکاوری از/.test(await p.textContent('#uxAskSh')), 'only the healing is changed'); await p.click('#uxAskOk'); await W(3000);
   s = JSON.parse(h.sql(`select surg from plans where id='${a}'`)[0].surg).sessions[0]; ok(s.hl === 1 && s.ucn === 2, 'recorded', [s.hl, s.ucn]);
-  /* 2. healing not charged in the plan: the box says so */
-  const b = await mk('بیمار بدون هزینه هیلینگ', d => Object.assign(d.s.imp.ip, { hlc: '0', hlm: 'c' })); await openDay(b); await fits('#sgCntW', 'surgery day, not charged', 'counts-day-none'); s = await boxes('#sgCntW'); ok(s[0].in === 1 && s[1].in === 0 && /«هزینه هیلینگ» زده نشده؛ هیلینگ این بیمار هزینه‌ای ندارد/.test(s[1].text), 'the healing box has one line instead of a number', s);
-  await save(); await dialog(b); await fits('#uxAskSh', 'dialog, not charged', 'counts-dialog-none'); s = await boxes('#uxAskSh'); ok(s[0].in === 1 && s[1].in === 0 && /هزینه‌ای ندارد/.test(s[1].text), 'dialog: the same line in the healing box', s); await closeDialog();
-  /* 3. an earlier plan without the healing mark */
-  const c = await mk('بیمار طرح قبلی', d => { delete d.s.imp.ip.hlc; delete d.s.imp.ip.hlm }); await openDay(c); s = await boxes('#sgCntW'); two(s, 'an earlier plan'); ok(s[1] && s[1].in === 0 && /هزینه‌ی هیلینگ حساب نشده؛ هیلینگ هزینه‌ای ندارد/.test(s[1].text), 'an earlier plan: one line', s);
-  /* 4. a deposit of «فقط پایه», counted base by base */
-  const d = await mk('بیمار فقط پایه', d => { d.h.iOnly = 1; delete d.s.imp.ip.hlc; delete d.s.imp.ip.hlm }); await openDay(d); await fits('#sgCntW', 'surgery day, deposit', 'counts-day-deposit'); s = await boxes('#sgCntW'); ok(s[1].in === 0 && (s[1].text.match(/هیلینگ امانی/g) || []).length === 1 && /۱ از ۴ پایه/.test(s[1].text), 'a deposit: the closed bases in the healing box, once', s);
-  await save(); await dialog(d); s = await boxes('#uxAskSh'); ok(s[1].in === 0 && /امانی است و پایه‌به‌پایه ثبت شده/.test(s[1].text), 'dialog of a deposit: why there is no number', s); await closeDialog();
-  /* 5. a plan of before the charge type: «هزینه هیلینگ» ticked for the overdenture bases only, none of them in this session */
-  const e = await mk('بیمار اوردنچر', d => { d.s.imp.ip.hlc = '1'; delete d.s.imp.ip.hlm; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['LR3', 'LL3'] }) }); await openDay(e); await p.evaluate(() => { ['LR3', 'LL3'].forEach(k => { delete surgeryDay.s.ovd.sel[k]; delete surgeryDay.imp[k] }); renderSurg() }); await fits('#sgCntW', 'surgery day, overdenture plan', 'counts-day-ovd');
-  const why = x => x && x.in === 0 && /فقط برای پایه‌های اوردنچر حساب می‌شود؛ این جلسه پایه‌ی اوردنچر ندارد/.test(x.text) && !/حساب نشده/.test(x.text); s = await boxes('#sgCntW'); ok(why(s[1]), 'healing ticked for the overdenture bases only: the box says so', s); await save(); await dialog(e); s = await boxes('#uxAskSh'); ok(why(s[1]), 'dialog: the same line', s); await closeDialog();
+  /* 2. every plan has the same healing box: the tick off in the plan, a plan without the mark, «فقط پایه», overdenture bases ticked in the plan only */
+  const same = async (nm, f, kind, shot, n = '۴') => { const i = await mk(nm, f); await openDay(i); if (shot) await fits('#sgCntW', nm, shot); s = await boxes('#sgCntW'); const v = await p.evaluate(() => [...document.querySelectorAll('[data-sghl]')].filter(x => x.checked).map(x => x.dataset.sghl).join()); ok(s[1] && s[1].in === 4 && v === 'on,' + kind && s[1].text.includes(n + '٬۰۰۰٬۰۰۰'), nm + ': ticked, ' + kind + ', the healings with their amount', { v, s }); return i };
+  const b = await same('بیمار بدون تیک طرح', d => Object.assign(d.s.imp.ip, { hlc: '0', hlm: 'c' }), 'c', 'counts-day-unticked'); await same('بیمار طرح قبلی', d => { delete d.s.imp.ip.hlc; delete d.s.imp.ip.hlm }, 'c'); await same('بیمار فقط پایه', d => { d.h.iOnly = 1; delete d.s.imp.ip.hlc; delete d.s.imp.ip.hlm }, 'd', 'counts-day-deposit');
+  await same('بیمار اوردنچر', d => { d.s.imp.ip.hlc = '1'; delete d.s.imp.ip.hlm; d.s.ovd = Object.assign({}, d.s.ovd, { sel: ['L:2'] }) }, 'd', '', '۶');
+  /* 3. recorded before that rule: the dialog says why there is no number */
+  await openDay(b); await save(); const put = f => { const g = JSON.parse(h.sql(`select surg from plans where id='${b}'`)[0].surg); f(g.sessions[0]); h.sql(`update plans set surg='${JSON.stringify(g).replace(/'/g, "''")}' where id='${b}'`) };
+  put(x => { delete x.hlr; delete x.hlm; x.hl = 0; x.hlk = [] }); await dialog(b); await fits('#uxAskSh', 'dialog, recorded without healing', 'counts-dialog-none'); s = await boxes('#uxAskSh'); ok(s[0].in === 1 && s[1].in === 0 && /بدون هزینه‌ی هیلینگ ثبت شده است؛ در «اصلاح جلسه‌ی جراحی»/.test(s[1].text), 'dialog, recorded without healing: one line', s); await closeDialog();
+  put(x => { x.hl = 1; x.hlk = ['UR3'] }); await dialog(b); s = await boxes('#uxAskSh'); ok(s[1].in === 0 && /امانی است و پایه‌به‌پایه ثبت شده/.test(s[1].text), 'dialog, recorded base by base: why there is no number', s); await closeDialog();
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

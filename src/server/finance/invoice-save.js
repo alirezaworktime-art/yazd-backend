@@ -67,7 +67,7 @@ async function saveInvoice(db, req, role) {
     if (!o0 || o0.cd || noSurgeryYet || req._cdRe || req._cdOnly) { const P = await getPlanCashDiscountTerms(db, x.plan);
       x.note = String(x.note || '').replace(CASH_DISCOUNT_NOTE_PATTERN, '').trim();
       if (P && !(req[CLOSED_DAY_INVOICE_MARK] && P.cap !== null) /* the discount given on the file: never in the count of a closed day (countUnbookedDiscount) */) { const c = await calculateInvoice(db, Object.assign({}, x, { discC: 0, discD: 0 })); if (!c.err) { const CK = await clinicIncomeKeys(db, String(x.plan));
-        const file = P.cap !== null, sumOf = L => file ? surgeryDiscountLines(L, CK) : L.filter(l => (l.cat === 's' || (P.oth && isOtherServiceLine(l))) && (P.heal || !isHealingDepositLine(l, CK))).reduce((a, l) => a + (Number(l.amt) || 0), 0), sb = sumOf(c.lines);
+        const file = P.cap !== null, sumOf = L => file ? surgeryDiscountLines(L, CK) : planDiscountLines(L, CK, P), sb = sumOf(c.lines);
         const oth = ((await db.prepare("SELECT cd, lines FROM fin_inv WHERE plan=? AND st='ok' AND cd IS NOT NULL AND id<>? AND " + otherDays).bind(x.plan, String(x.id || ''), x.day).all()).results || []).map(v => Object.assign({}, parseJsonOr(v.cd, null), { lines: v.lines }));
         /* the surgery share is left out of the discounted amounts once: what the other invoices left out already is not left out here again */
         if (req._cdOnly && P.oth && gdOfSurgery === null) gdOfSurgery = await surgeryPartOfHeldDiscount(db, String(x.plan), Number(x.gdT) || 0, c.lines, CK); /* a day with crowns: their share of the general discount is not of the surgery */

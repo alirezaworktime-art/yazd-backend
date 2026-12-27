@@ -1,5 +1,9 @@
 /* reception records which of the consultant's plans the patient chose */
 /* ---- plan chosen by reception on the surgery day (owner, 2026-11-10) («ارجاع به پذیرش جهت نوبت‌دهی»); the other plans are archived in data.alts, never deleted ---- */
+/* plan n becomes the plan of the file; all the proposed plans stay in data.alts */
+function keepProposedPlans(d, n, who, now) { const all = [d.s].concat((Array.isArray(d.sx) && d.sx.length) ? d.sx : (d.s2 ? [d.s2] : []));
+  d.alts = { at: now, pick: n, by: trimToLength(who, 60), mode: d.alt.mode, text: d.alt.text || '', plans: all.map((s, i) => ({ no: i + 1, s })) };
+  d.s = all[n - 1]; d.sx = []; d.s2 = null; d.alt = { mode: 'none', text: '' }; }
 async function recordChosenPlan(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -30,8 +34,7 @@ async function recordChosenPlan(db, req, role) {
     if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR }; }
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
   recordNewPlanTotal(d, old, total, now, ev); if (cashOn && sh) d.pay.m50o.t = sh; if (Array.isArray(d.q7t)) { if (d.q7t[n - 1]) d.q7t = [d.q7t[n - 1]]; else delete d.q7t; } /* the stored amounts follow the chosen plan */
-  d.alts = { at: now, pick: n, by: trimToLength(who, 60), mode: d.alt.mode, text: d.alt.text || '', plans: all.map((s, i) => ({ no: i + 1, s })) };
-  d.s = all[n - 1]; d.sx = []; d.s2 = null; d.alt = { mode: 'none', text: '' }; d.pay.plater = 0; d.pay.plBy = trimToLength(who, 60); d.pay.plAt = now;
+  keepProposedPlans(d, n, who, now); d.pay.plater = 0; d.pay.plBy = trimToLength(who, 60); d.pay.plAt = now;
   if (pt) d.parts = pt;
   /* the general discount of the chosen plan (its percent of another amount, its toman amount split by other parts): the invoices read it */
   if (hasB && req.total != null) storeGeneralDiscountAmounts(d.pay, readSentGeneralDiscount(d.pay, req.gd, req.parts && req.parts.S, req.parts && req.parts.P, getPlanHealingAmount(d, null, await getHealingTariff(db, null))));

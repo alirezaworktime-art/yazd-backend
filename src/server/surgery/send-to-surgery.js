@@ -6,13 +6,15 @@ async function toSurgery(db, id) {
   /* fix7a A7a: a prosthesis-only patient is never referred to surgery */
   const o7 = await getRow(db, id);
   if (o7 && isProsthesisOnly(o7) && o7.queue !== 'surgery') return { ok: false, error: 'این بیمار «فقط پروتز» است (ایمپلنت جای دیگر کاشته شده)؛ ارجاع به جراحی ندارد. برای کار پروتز از «ارجاع به پزشک…» قالب‌گیری یا مرحله‌ی پروتز را بزنید.' };
-  /* the referral itself */
+  /* the referral itself; consent: 1 = the page takes the consent and the signature right there and refers again (confirmForReferral). A patient of the follow-ups or
+     of the archive comes here only after that, so the payment gate (findPaymentGateStep, isSurgeryReferralBlocked) is asked for him like for everyone else */
   const o = await getRow(db, id);
   if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
-  if (o.queue === 'lost') return { ok: false, error: 'بیمار انصراف داده است' };
-  if (o.status !== 'confirmed' && o.status !== 'modified') return { ok: false, error: 'فقط طرح درمانِ تأییدشده به جراحی فرستاده می‌شود.' };
+  if (o.queue === 'lost') return { ok: false, error: 'بیمار انصراف داده است', consent: 1 };
+  if (o.status !== 'confirmed' && o.status !== 'modified') return { ok: false, error: 'فقط طرح درمانِ تأییدشده به جراحی فرستاده می‌شود.', consent: 1 };
   if (o.queue !== 'surgery') { /* a patient who is already in the surgery room is left as is */
-    if (!o.sign) return { ok: false, error: 'رضایت‌نامه‌ی این بیمار امضا نشده؛ اول مشاور امضا بگیرد.' };
+    if (!o.sign) return { ok: false, error: 'رضایت‌نامه‌ی این بیمار امضا نشده؛ اول از بیمار امضا بگیرید.', consent: 1 };
+    if (o.queue === 'undecided') return { ok: false, error: 'این بیمار هنوز تصمیم نگرفته است (پیگیری مردد).', consent: 1 };
     if (!['', 'done', 'surgdone', 'surgpart'].includes(o.queue || '')) return { ok: false, error: 'این بیمار هنوز در کارتابل پزشک طرح درمان یا مشاور است.' };
     const sg = parseJsonOr(o.surg, null) || { sessions: [] };
     if (sg.finished) { if (sg.prs != null) sg.endPrs = Number(sg.prs) || 0; else delete sg.endPrs; } /* the crowns in the difference of the surgery that ended (crownsInDifference) */

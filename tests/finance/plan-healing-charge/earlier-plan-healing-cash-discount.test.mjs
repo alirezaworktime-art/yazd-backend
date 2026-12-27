@@ -3,7 +3,8 @@
 // day's automatic invoice must be the same amount, so that the invoice adds up to the surgery cost in the patient's file.
 // The session amounts are the page's: 2 implants 29,000,000 + 2 healings 2,000,000, the discount of 31,000,000.
 // That is for surgery recorded since the general discount is counted by plan part (the session's own mark, gdp); the invoice of a session recorded
-// before (no mark) keeps the earlier count: the cash discount of the implants only. Run: WORKER=<bundle> node earlier-plan-healing-cash-discount.test.mjs
+// before (no mark) keeps the earlier count: the cash discount of the implants only. The sessions here do not decide their healing themselves (no ses.hlm: recorded before
+// version 2.7.0); the healing of those that do is never discounted: surgery-day-healing-cash-discount.test.mjs. Run: WORKER=<bundle> node earlier-plan-healing-cash-discount.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 const h = await start(), OLD = REC.queueAdd[0].req.id;
 let bad = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c || x === undefined ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
@@ -18,7 +19,7 @@ try {
     await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: total, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id });
     const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action; const S = q.session; S.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid();
     S.fu = []; S.st = {}; S.ucv = 1; S.rh = 0; S.s.ext.sel = []; S.s.crw.sel = []; for (const k of ['UR6', 'LR6']) S.imp[k] = Object.assign({}, S.imp[k], { ht: 'heal', rs: 'new' }); S.hlk = ['UR6', 'LR6']; S.hl = 2; if (now) S.gdp = 1;
-    Object.assign(q, { planned: total, actual, prs: 0, cq: pct, hp: 1000000, pm: 1, cnt: 1, exact: 1 });
+    Object.assign(q, { planned: total, actual, prs: 0, cq: pct, hp: 1000000, pm: 1, exact: 1 });
     const r = await h.call('surgery', 'surgSave', q), sg = JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'), V = live(id);
     ok(r.ok && sg.actual === actual, pct + '%: surgery day recorded with two healings, cost ' + actual, { r, actual: sg.actual });
     const sum = k => V.reduce((a, v) => a + (k === 'cd' ? (v.cd && v.cd.a) || 0 : v[k]), 0);

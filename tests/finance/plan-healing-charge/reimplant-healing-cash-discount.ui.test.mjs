@@ -17,8 +17,8 @@ const HP = 10000000;
 const mk = async (nm, f) => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); setData(id, f);
   const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: T(id), by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
-const session = (id, nm) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action; const S = q.session;
-  S.at = new Date(Date.now() + h.off() * 864e5).toISOString(); S.fu = []; S.st = {}; S.ucv = 1; S.rh = 1;
+const session = (id, nm) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(nm)); delete q.action; q.cnt = 2; const S = q.session;
+  S.at = new Date(Date.now() + h.off() * 864e5).toISOString(); S.fu = []; S.st = {}; S.ucv = 1; S.rh = 3; S.hlr = 1; S.hlm = 'd';
   S.imp.UR6 = Object.assign({}, S.imp.UR6, { rs: 'redo', ri: 1, rp: 0, ht: 'heal' }); S.imp.LR6 = Object.assign({}, S.imp.LR6, { ht: 'heal', rs: 'new' }); S.hlk = ['UR6', 'LR6']; S.hl = 2; return q };
 try {
   const pc = await login('consultant');

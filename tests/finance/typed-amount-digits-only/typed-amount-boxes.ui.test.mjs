@@ -21,7 +21,7 @@ try {
   const cA = await pre('نمونه رقم بستانکار'), cB = await pre('نمونه رقم گیرنده'); await pay(cA, tot(cA) + 3 * M);
   const ja = await pre('نمونه رقم مشترک الف'), jb = await pre('نمونه رقم مشترک ب');
   const re = await pre('نمونه رقم کاشت مجدد'); await pay(re, 90 * M); { const tk = h.tasks(re).find(t => t.kind === 'book' && !t.done); if (tk) await h.appt(re, 'x', 'surg', h.today(), tk.id); await h.must('staff', 'toSurgery', { id: re });
-    const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(re)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = true; q.actual = tot(re); q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0'; await h.must('surgery', 'surgSave', q) }
+    const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(re)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = true; q.actual = tot(re); q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0'; q.session.rh = 3; q.cnt = 2; await h.must('surgery', 'surgSave', q) }
   const p = await login('staff'); let s;
   // ---- «اصلاح پرداخت»
   await payTab(p, d); await p.evaluate(id => document.querySelector(`[data-pcxed="${id}"]`).click(), p1.id); await W(800);

@@ -1,6 +1,6 @@
 // repeat-changed-by-correction.test.mjs (the page's own count + server): two sessions of one day and the FIRST one corrected later, so that a tooth of the second is no longer a repeat,
 // or becomes one. The healing of the later session follows as its fixture and uncovery do: the cost of the file, the invoices and the ledger are those of the same work recorded right at
-// once, without a discount, with a general discount and with 100% cash and 5%. Also the ticked bases of a deposit, a number typed by a person and the counts of the patient file.
+// once, without a discount, with a general discount and with 100% cash and 5%. Also the healings of a deposit, a number typed by a person and the counts of the patient file.
 // Run: WORKER=<bundle> node repeat-changed-by-correction.test.mjs
 import { surgeryPage } from '../../harness/surgery-page.mjs';
 import { uuid } from '../../harness/audit/A.mjs';
@@ -17,10 +17,10 @@ try {
     ok(r.ok && right.file === right.invoices && right.file === right.ledger, kind + ', recorded right at once: the file, the invoices and the ledger are one amount', { r, right });
     ok(JSON.stringify(now) === JSON.stringify(right), kind + ', ' + what + ': the same amounts and healings as recorded right at once', { now, right });
     ok(JSON.stringify(w.row(id).sg.sessions[1]) === was, kind + ': the later session itself is not touched') }
-  /* a deposit ticked base by base (an earlier plan, without the count): the repeated base has one healing, given back once */
-  { const ip = { hlc: '1' }, heal = (...K) => ({ imp: Object.fromEntries(K.map(k => [k, { ht: 'heal' }])) }), id = await two('بیمار امانی', plan({}, ip), heal('UR6'), heal('UR6', 'UR5')); let a = await all(id), i = await h.call('staff', 'hlReturn', { id, op: 'info' });
-    ok(Array.isArray(w.row(id).sg.sessions[1].hlk) && a.healings === 2 && a.file === a.invoices && i.n === 2, 'ticked bases: two teeth, two healings charged, invoiced and returnable', { a, i });
-    const r = await w.correct(id, 1, heal('UR4')); a = await all(id); i = await h.call('staff', 'hlReturn', { id, op: 'info' }); ok(r.ok && a.healings === 3 && a.file === a.invoices && i.n === 3, 'ticked bases, the first session corrected to another tooth: three', { r, a, i });
+  /* a deposit: the repeated base has one healing, given back once */
+  { const ip = { hlc: '1', hlm: 'd' }, heal = (...K) => ({ imp: Object.fromEntries(K.map(k => [k, { ht: 'heal' }])) }), id = await two('بیمار امانی', plan({}, ip), heal('UR6'), heal('UR6', 'UR5')); let a = await all(id), i = await h.call('staff', 'hlReturn', { id, op: 'info' });
+    ok(w.row(id).sg.sessions[1].hlm === 'd' && a.healings === 2 && a.file === a.invoices && i.n === 2, 'a deposit: two teeth, two healings charged, invoiced and returnable', { a, i });
+    const r = await w.correct(id, 1, heal('UR4')); a = await all(id); i = await h.call('staff', 'hlReturn', { id, op: 'info' }); ok(r.ok && a.healings === 3 && a.file === a.invoices && i.n === 3, 'a deposit, the first session corrected to another tooth: three', { r, a, i });
     const c = await two('بیمار امانی کاور', plan({}, ip), imp('UR6'), heal('UR6', 'UR5')); a = await all(c); ok(a.healings === 2 && a.file === a.invoices, 'a base closed with a cover first and a healing in the repeat keeps its healing', a) }
   /* the counts in the patient file */
   { const id = await two('بیمار تعداد', plan({}, COUNT), imp('UR6'), imp('UR6', 'UR5')), was = await all(id), j = () => { const r = w.row(id); return { id, data: r.d, surg: r.sg } }, shown = () => w.run(j => { const S = j.surg.sessions, c = recordedSessionCounts(S[1], S.slice(0, 1)); return { ha: c.ha, heal: c.heal } }, j());

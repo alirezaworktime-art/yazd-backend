@@ -16,7 +16,7 @@ const mr = (kind, from, to, x) => h.must('manager', 'mgrReport', { kind, from, t
 const pay = (role, id, pid, p, sendId = uuid()) => h.must(role, 'payAdd', { id, pid, pay: { kind: 'cash', pos: '', acct: '', part: 's', by: 'م', note: '', ...p }, sendId });
 const conf = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id };
 const mk = async name => { const id = await conf(name), tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id); await pay('consultant', id, 'x-' + uuid(), { amount: 60000000 }); await h.must('staff', 'toSurgery', { id }); return id };
-const body = (id, name, imp) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = false; q.dupOk = 1;
+const body = (id, name, imp) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.cnt = 2; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = false; q.dupOk = 1;
   if (imp) { const m0 = q.session.imp; q.session.imp = {}; for (const k of Object.keys(imp)) q.session.imp[k] = Object.assign({}, m0[k] || m0.LR6, imp[k]); q.session.s.imp.sel = Object.keys(imp); q.session.s.ext.sel = []; q.session.st = {} } return q };
 const surg = async (id, name, imp) => { if (h.state(id).queue !== 'surgery') await h.must('staff', 'toSurgery', { id }); const r = await h.call('surgery', 'surgSave', body(id, name, imp)); if (!r.ok) throw new Error('surgSave ' + J(r)) };
 try {

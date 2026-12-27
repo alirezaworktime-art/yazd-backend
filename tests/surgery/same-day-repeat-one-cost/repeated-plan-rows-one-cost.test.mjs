@@ -41,7 +41,7 @@ try {
   await two('a wisdom quadrant with its own tariff, another one beside it', surg('w:LL'), surg('w:LL', 'w:LR'), 5 * M);
   /* a correction of the first session makes the repeat, another one ends it; the last session removed */
   { const c = await two('ramus of the second session only', {}, ram('LL5'), 8 * M), fix = async W => { const x = w.sheet(c.id, { imp: { UR6: {} } }, { prev: [], at: w.row(c.id).sg.sessions[0].at }), r = w.row(c.id), S = JSON.parse(JSON.stringify(r.sg.sessions)); S[0] = Object.assign({}, S[0], { s: Object.assign({}, x.ses.s, W) });
-      const was = w.amounts(c.id, r.sg.sessions), am = w.amounts(c.id, S), q = await h.call('manager', 'surgFix', { id: c.id, n: 1, session: S[0], ...am, actual: r.sg.actual + am.actual - was.actual, prs: r.sg.prs + am.prs - was.prs, rc: 1, by: 'مدیر', sendId: crypto.randomUUID() }); ok(q.ok, 'the first session corrected', q); await h.call('accountant', 'finSync', {}); };
+      const was = w.amounts(c.id, r.sg.sessions), am = w.amounts(c.id, S), q = await h.call('manager', 'surgFix', { id: c.id, n: 1, session: S[0], ...am, actual: r.sg.actual + am.actual - was.actual, prs: r.sg.prs + am.prs - was.prs, rc: 1, cnt: 2, by: 'مدیر', sendId: crypto.randomUUID() }); ok(q.ok, 'the first session corrected', q); await h.call('accountant', 'finSync', {}); };
     await fix(ram('LL5')); same(c.id, 'the first session corrected to hold the same ramus: one ramus', c.c1 + 8 * M);
     await fix(ram('LL6')); same(c.id, 'corrected to another tooth: two', c.c1 + 16 * M);
     await fix(ram('LL5')); const d = await w.drop(c.id); await h.call('accountant', 'finSync', {}); ok(d.ok, 'the last session removed', d); same(c.id, 'the repeat removed: the first session with its ramus', c.c1 + 8 * M); }

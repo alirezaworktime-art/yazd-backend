@@ -101,7 +101,7 @@ async function recordSettlement(db, req) {
   const stOk = ac => sg.est === 1 && Math.abs(ac - (Number(sg.actual) || 0)) <= getSurgeryRecountTolerance(parseJsonOr(o.data, {}) || {});
   if (req.actual !== undefined && (req._role === 'consultant' || req._role === 'manager' || req._role === 'staff') && !isPaperCourseSurgery(parseJsonOr(o.data, {}) || {}, sg)) { const ac = Math.round(Number(req.actual)); if (Number.isFinite(ac) && ac >= 0 && ac < 1e13 && ac !== Number(sg.actual) && (req._role !== 'staff' || stOk(ac))) {
     /* a page that does not know the counts (no cnt) prices such sessions by the older formula: its recount never replaces the recorded cost */
-    if (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
+    if (pricesFreeUncoveryWrong(sg, req) || (!req.cnt && !(sg.sessions || []).every(x => pricedWithoutCounts(x)))) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     if (sentRounded(parseJsonOr(o.data, {}) || {}, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
     /* the same for a page from before the discounts were counted by plan part (no byPart) and a file recorded on that count */
     if (fileCountsDiscountByPart(sg) && !Number(req.byPart)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };

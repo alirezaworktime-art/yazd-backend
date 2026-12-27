@@ -23,11 +23,11 @@ try {
   { const id = await file('رقم سه'); await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90 * M, by: 'م', note: '' }, sendId: uuid() });
     const tk = h.tasks(id).find(t => t.kind === 'book' && !t.done); if (tk) await h.appt(id, 'رقم سه', 'surg', h.today(), tk.id); await h.must('staff', 'toSurgery', { id });
     const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id)); delete q.action; q.session.at = new Date().toISOString(); q.sendId = uuid(); q.finish = true; q.actual = total(id);
-    q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0'; await h.must('surgery', 'surgSave', q);
+    q.session.imp.LR6.rs = 'redo'; q.session.imp.LR6.ri = 1; q.session.imp.LR6.rp = '0'; q.session.rh = 3; q.cnt = 2; await h.must('surgery', 'surgSave', q);
     const sg = () => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg), n = sg().sessions[0].n, act = Number(sg().actual), rp = () => Number(sg().sessions[0].imp.LR6.rp) || 0;
     for (const [v, d] of [['1.5', 15], ['-3000000', 3000000], ['3000000.0', 30000000]]) { const r = await h.call('staff', 'rcmRedo', { id, n, k: 'LR6', rp: v, delta: d, by: 'م', sendId: uuid() });
       ok(r.ok === false && /رقم/.test(r.error || '') && rp() === 0 && Number(sg().actual) === act, 're-implant tariff: ' + JSON.stringify(v) + ' is refused, the cost stays', { r, rp: rp(), actual: sg().actual }); }
     const r = await h.call('staff', 'rcmRedo', { id, n, k: 'LR6', rp: '3,000,000', delta: 3000000, by: 'م', sendId: uuid() }); ok(r.ok && rp() === 3000000 && Number(sg().actual) > act, 're-implant tariff: "3,000,000" is recorded as 3000000', { r, rp: rp() }); }
 } catch (e) { ok(false, 'exception ' + (e && e.stack || e)) }
 h.stop();
-console.log(bad ? 'FAILED ' + bad : 'ALL OK');
+console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -1,6 +1,6 @@
 // healing-ticks.ui.test.mjs (UI): td4 #6/#9/#11 (replaces td3's per-base tick) — the base sheet offers one choice «کاور» / «هیلینگ» / «کاستومایز هیلینگ» / «بدون کاور و بدون هیلینگ»
-// (no «اباتمنت»; default کاور); the session list, the review, the implant card / report PDF rows and the file timeline show exactly that choice; the overdenture «هیلینگ امانی»
-// summary counts healing + custom healing; the surgery amount (surgActual) takes uncovery only for cover bases of a session with ucv (an older session: every base);
+// (no «اباتمنت»; default کاور); the session list, the review, the implant card / report PDF rows and the file timeline show exactly that choice; the healing of the session
+// counts every fixture (the surgery day's own box), whatever closes the base; the surgery amount (surgActual) takes uncovery only for cover bases of a session with ucv (an older session: every base);
 // the session sends ucv / hl / hlk. Desktop 1280 and phone 390, with screenshots of the sheet and the list.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
@@ -44,7 +44,7 @@ try {
       f: surgeryHealingSessionFields(), sum: document.getElementById('sgHlW').textContent.replace(/\s+/g, ' '), unc: document.getElementById('sg_unc').checked }));
     ok(JSON.stringify(s.ht) === JSON.stringify(Object.fromEntries(BASES.map(k => [k, PICK[k]]))), tag + ': each base keeps its choice', s.ht);
     ok(BASES.every(k => s.rows[k].includes(LBL[PICK[k]])) && !Object.values(s.rows).some(t => /اباتمنت/.test(t)), tag + ': #9 the session list shows exactly the choice', s.rows);
-    ok(s.f.hl === 2 && JSON.stringify(s.f.hlk.slice().sort()) === JSON.stringify(['UR1', 'UR3']) && /۲ از ۴ پایه/.test(s.sum), tag + ': healing deposit = healing + custom healing (2 of 4)', s);
+    ok(s.f.hl === 4 && s.f.hlr === 1 && s.f.hlm === 'd', tag + ': healing deposit = the 4 fixtures', s);
     ok(s.unc, tag + ': one cover base → the uncovery booking is on', s);
     if (process.env.OUT) { await ps.evaluate(() => { const r = document.getElementById('sgImpW').getBoundingClientRect(); scrollBy(0, r.top - 160) }); await W(200); await (await ps.$('#sgImpW')).screenshot({ path: process.env.OUT + '/td4-base-list-' + tag + '.png' }); }
     s = await ps.evaluate(() => { const r = document.getElementById('sgImpW').getBoundingClientRect(); const L = [...document.querySelectorAll('#sgImps [data-impedit]')].map(b => { const q = b.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 }); return { L, sw: document.documentElement.scrollWidth, vw: innerWidth } });
@@ -52,7 +52,7 @@ try {
     /* the review before saving (#9) and the implant card / report rows */
     s = await ps.evaluate(() => { const w0 = getRequiredToothCount; getRequiredToothCount = (id, j) => countPickedUnits(id, surgeryDay.s[id], j); /* the count check is not under test here */ surgeryDay.asst = surgeryDay.asst || (SURG_ASSTS()[0] || ''); if (!$('sg_by').value) $('sg_by').value = 'دکتر'; surgSave(); const rv = document.getElementById('srBody') ? document.getElementById('srBody').textContent : ''; const bases = (document.getElementById('srBases') || {}).innerText || ''; $('sgRev').hidden = true;
       return { rv, bases, ses: pendingSessionReview && pendingSessionReview.ses ? { ucv: pendingSessionReview.ses.ucv, hl: pendingSessionReview.ses.hl } : null, msg: $('sgMsg').textContent, rows: buildImplantRows(surgeryDay.imp).map(r => r[3]), w: (getRequiredToothCount = w0, 1) } });
-    ok(s.ses && s.ses.ucv === 1 && s.ses.hl === 2, tag + ': the session sends ucv: 1 and hl 2', s);
+    ok(s.ses && s.ses.ucv === 1 && s.ses.hl === 4, tag + ': the session sends ucv: 1 and hl 4', s);
     ok(['کاستومایز هیلینگ', 'بدون کاور و هیلینگ', 'هیلینگ', 'کاور'].every(t => s.rv.includes(t)) && !/اباتمنت/.test(s.rv), tag + ': #9 the review shows the four choices', s.rv.slice(0, 600));
     ok(/کاور: /.test(s.bases) && /هیلینگ: /.test(s.bases) && /بدون کاور و هیلینگ: /.test(s.bases) && !/همه‌ی پایه‌ها/.test(s.bases), tag + ': the review names the teeth on cover and on healing', s.bases);
     ok(JSON.stringify(s.rows) === JSON.stringify(['بدون کاور و هیلینگ', 'کاور', 'کاستومایز هیلینگ', 'هیلینگ']), tag + ': #9 implant card / report PDF rows (UL1, UL3, UR1, UR3)', s.rows);

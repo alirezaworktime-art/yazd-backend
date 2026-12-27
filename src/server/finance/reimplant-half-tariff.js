@@ -4,8 +4,9 @@
    «<service> · کاشت مجدد»: its list price and every doctor's share are half of the service's (kept in step here each time an invoice is built), so the
    shares, reports and Excel need no other rule. A session saved by this release carries rh (the page sets it when it has a re-implant; 1 and 2 are billed alike, the page's formula differs); sessions
    recorded before keep billing as they did.
+   rh 3 (owner, 2026-12-26): its uncovery is charged nothing, no line; the rest stays at half (freeReimplantUncoveries). A session recorded with 1 or 2 keeps the half uncovery, corrected too.
    Units of a re-implanted tooth: its extraction («نسج سخت 1») and EXT IMPLANT, the alveoloplasty of its quadrant, the sinus of its side (upper teeth),
-   GBR of the tooth (old shape) or, in the totals shape (td2, no teeth), the units typed as re-implant (gbr.gt.r of the GBR, gbr.gt.rs of the GBR*), its
+   GBR of the tooth (old shape) or, in the totals shape (td2, no teeth), the units typed as re-implant (gbr.gt.r of the GBR, gbr.gt.rs of the GBR*),
    the CGF and the membrane of its quadrant (a session billed by the plan rows, billsEveryPlanRow), its
    uncovery unit (not more than the number typed, ses.ucn) and its healing when ticked (ses.hlk) or counted (ses.hlr: as many of the healings charged; the return of a healing gives back what was charged: healingUnitPrices). */
 const REIMPLANT_NAME_SUFFIX = ' · کاشت مجدد', REIMPLANT_KEY_PART = '.rh';
@@ -29,7 +30,20 @@ async function reimplantHalfServices(db) {
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
   if (ops.length) { try { VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; } catch (e) { } }
   return ops.length; }
-/* its uncovery units: the cover bases (all, in a session saved before ucv) among them that the session's uncovery count holds */
+/* rh 3: the uncovery units of the session charged nothing — those of the re-implanted bases (implant, All on X, overdenture). A number typed for the uncovery counts the other
+   cover bases first, then the re-implanted cover bases, the other bases without a cover, the re-implanted ones without a cover; what is typed above all the bases is charged only
+   when the session has a base that is not re-implanted. drp: the bases dropRepeatedWorks took off (coverBaseUnits); with rpo they are off every section, as there. An All on X or overdenture jaw with a re-implanted base has as many bases
+   as its teeth placed in the session: the rest of its jaw count («0:4» and one tooth) was not placed, so it takes no uncovery either */
+const hasFreeReimplantUncovery = ses => !!ses && !ses.arc && Number(ses.rh) > 2;
+function freeReimplantUncoveries(ses, onlyTeeth) { if (!hasFreeReimplantUncovery(ses)) return 0; const S = Number(ses.rpo) ? withoutImplantBases(ses.s || {}, Object.keys(ses.drp || {})) : ses.s || {}, im = Object.assign({}, ses.drp, ses.imp), on = v => Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), cover = k => !Number(ses.ucv) || !im[k].ht || im[k].ht === 'cover';
+  const redo = f => ['imp', 'aox', 'ovd'].reduce((a, id) => a + on((S[id] || {}).sel).filter(k => im[k] && im[k].rs === 'redo' && f(k, id)).length, 0);
+  const extra = ['aox', 'ovd'].reduce((a, id) => a + ['U', 'L'].reduce((b, j) => { const K = on((S[id] || {}).sel).map(String), T = K.filter(k => new RegExp('^' + j + '[RL]\\d$').test(k)), n = K.filter(k => k.split(':')[0] === (j === 'U' ? '0' : '1')).reduce((c, k) => c + parseDecimalOrZero(k.split(':')[1]), 0);
+    return b + (T.some(k => im[k] && im[k].rs === 'redo') ? Math.max(0, n - T.length) : 0); }, 0), 0), typed = ses.ucn != null && ses.ucn !== '', off = typed ? 0 : extra; /* a typed number is of the bases placed */
+  const all = uncoveryUnits(S) - extra, covers = coverBaseUnits(ses, S) - extra, units = sessionUncoveryUnits(ses, S, onlyTeeth) - off;
+  if (all <= redo(() => true)) return units + off;
+  const n = redo((k, id) => cover(k) && (id !== 'imp' || !onlyTeeth || onlyTeeth.includes(k))), bare = redo(k => !cover(k)), other = Math.max(0, all - covers - bare);
+  const left = Math.max(0, units - Math.max(0, coverBaseUnits(ses, S, onlyTeeth) - extra - n)); return off + Math.min(n, left) + Math.min(bare, Math.max(0, left - n - other)); }
+/* rh 1, 2 — its uncovery units: the cover bases (all, in a session saved before ucv) among them that the session's uncovery count holds */
 function reimplantUncoveryUnits(ses, onlyTeeth) { const S = ses.s || {}, v = (S.imp || {}).sel, I = Array.isArray(v) ? v : Object.keys(v || {}).filter(k => v[k]), cv = k => !Number(ses.ucv) || !((ses.imp || {})[k] && ses.imp[k].ht && ses.imp[k].ht !== 'cover') /* td4: cover bases only */;
   const n = reimplantTeeth(ses).filter(k => I.includes(k) && (!onlyTeeth || onlyTeeth.includes(k)) && cv(k)).length; return ses.ucn == null || ses.ucn === '' ? n : Math.min(n, sessionUncoveryUnits(ses, S, onlyTeeth)); }
 /* how many units of each section of the session are the re-implanted teeth's, per doctor: [[service, doctor name, units, section, item]] */
@@ -45,7 +59,7 @@ function reimplantHalfUnits(ses, G2, X) { X = X || {}; const R = reimplantTeeth(
   else { const gs = on((S.gbr || {}).sel); R.filter(k => gs.includes(k)).forEach(k => { const st = countStarredGbrUnits(S.gbr, [k]), u = getGbrUnitsOfTooth(S.gbr, k); if (u - st > 0) out.push(['GBR 1', whoOf('gbr', k), u - st, 'gbr']); if (st) out.push([STARRED_GBR_SERVICE, ses.by || '', st, 'gbr']); }); }
   if (billsEveryPlanRow(ses)) { const vi = on((S.vip || {}).isel), ic = ((S.vip || {}).icnt) || {}; ['cgf', 'mem'].forEach(it => Q.forEach(q => { const k = it + ':' + q; if (vi.includes(k)) out.push([PLAN_ROW_SERVICE_NAMES[it], whoOf('vip', k), parseTariffAmount(ic[k]) || 1, 'vip', it]); })); } /* as the page's calcReimplantReduction: every unit of that quadrant */
   /* its uncovery unit (a tooth with a fixture recorded, as uncoveryUnits counts it) and its healing when ticked: the session's own lines (surgeon / clinic) */
-  const nu = reimplantUncoveryUnits(ses, X.uncTeeth); if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
+  const nu = hasFreeReimplantUncovery(ses) ? 0 : reimplantUncoveryUnits(ses, X.uncTeeth); if (nu && X.uncP !== undefined) out.push(['آنکاوری', ses.by || '', nu, 'unc', '', X.uncP]);
   if ((Number(ses.hlr) || Array.isArray(ses.hlk)) && X.hlP !== undefined) { const nh = Number(ses.hlr) ? Math.min(parseHealingCount(ses.hl), R.length) : R.filter(k => ses.hlk.includes(k)).length; if (nh) out.push([X.hlNm || HEALING_DEPOSIT_SERVICE, '', nh, 'hl', '', X.hlP, 1]); }
   return out; }
 /* move those units from the session's full-price lines to the half service (suggestInvoiceLines): same doctor, the work key of the line + .rh */
@@ -57,8 +71,10 @@ function reimplantHalfMove(out, U, o) { const { add, payee, surgeon, kbOf, wpOf,
   for (let i = out.length - 1; i >= 0; i--) if (out[i] && out[i].qty <= 0) out.splice(i, 1); }
 /* the name the line was recorded by (wkp), for the lines a session books in its own name (uncovery, healing) */
 function findLineRecorder(out, kb, c) { const l = out.find(z => z && z.wkb === kb && z.wkc === c); return l ? l.wkp : ''; }
-/* the price of each healing charged (p: the price of the file; re-implant ones at half), highest first (a return gives back by their worth: healingReturnAmount) */
-function healingUnitPrices(sg, p) { const L = []; for (const x of sessionsWithChargedHealings(sg)) { if (!x || x.arc || x.hl == null) continue; const R = reimplantTeeth(x);
+/* the price of each healing charged in a file (p: the price of the file; re-implant ones at half), highest first (a return gives back by their worth: healingReturnAmount) */
+const healingUnitPrices = (sg, p) => pricesOfHealings(sessionsWithChargedHealings(sg), p);
+/* the same of some of its sessions, taken from sessionsWithChargedHealings of the whole file */
+function pricesOfHealings(sessions, p) { const L = []; for (const x of sessions) { if (!x || x.arc || x.hl == null) continue; const R = reimplantTeeth(x);
     if (Number(x.hlr)) for (let i = 0, n = parseHealingCount(x.hl), h = Math.min(n, R.length); i < n; i++) L.push(i < h ? Math.round(p / 2) : p);
     else if (Array.isArray(x.hlk)) x.hlk.forEach(k => L.push(R.includes(k) ? Math.round(p / 2) : p)); else for (let i = 0; i < parseHealingCount(x.hl); i++) L.push(p); }
   return L.sort((a, b) => b - a); }
