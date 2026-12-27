@@ -6,10 +6,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | feature | files | size |
 |---|---|---|
 | `appointments/` | 9 | 73.3 KB |
-| `archive/` | 16 | 144.7 KB |
+| `archive/` | 16 | 144.5 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 120.0 KB |
-| `finance/` | 73 | 892.7 KB |
+| `finance/` | 73 | 892.6 KB |
 | `history/` | 5 | 46.6 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 265.4 KB |
@@ -39,7 +39,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 147 | `note-list-and-save.js` | 9.5 KB | notes of a patient per treatment stage: table, who may write, list and save; and the notes of a paper file |
 | 148 | `file-numbers.js` | 5.6 KB | the file number of a patient: who has it, the next free one, giving and saving it |
 | 149 | `paper-file-entry.js` | 8.5 KB | saving a paper file in its first form (one course, no dated visits) |
-| 150 | `paper-file-balance.js` | 27.4 KB | payments of a paper file: dated earlier payments, their vouchers and the balance the file states |
+| 150 | `paper-file-balance.js` | 27.3 KB | payments of a paper file: dated earlier payments, their vouchers and the balance the file states |
 | 155 | `paper-file-money-check.js` | 1.9 KB | paper-file money edits: never inside a closed period, and the change is written into the history |
 | 163 | `paper-file-surgery-sessions.js` | 5.2 KB | surgery sessions of a paper file: several dated ones, each with works, implants, surgeon, assistants |
 | 164 | `paper-file-treatment-lines.js` | 9.2 KB | the treatment lines of a paper file: cost by the tariffs, discounts, uncovering count per session |
@@ -140,7 +140,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 151 | `payment-gate.js` | 18.2 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 152 | `hide-money-fields.js` | 6.6 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
 | 153 | `patient-balance.js` | 50.3 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
-| 154 | `payment-status.js` | 10.6 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
+| 154 | `payment-status.js` | 10.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 170 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 171 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
 | 172 | `payment-account-fields.js` | 5.2 KB | the account behind a payment (card reader, card-to-card, cheque), its columns and their one-time migrations |
