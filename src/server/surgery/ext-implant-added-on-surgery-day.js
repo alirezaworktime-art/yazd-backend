@@ -3,6 +3,10 @@
    agreed amount of the plan stays. The page puts the price it counted with and those teeth on the session, ses.exa = { p, k }, and the invoice bills them at that price, on their own
    line (buildExtImplantWorkKey, added). A session recorded without exa is billed as it was. */
 const addedExtImplantTeeth = ses => { const a = ses && ses.exa, sel = listSelectedKeys((((ses && ses.s) || {}).exi || {}).sel); return a && Array.isArray(a.k) && Number(a.p) > 0 ? a.k.filter(k => sel.includes(k)) : []; };
+/* the price of such teeth recorded again on the same day: the page counts them once, in the first session that has the tooth (withoutRepeatedExtImplants), so what a correction moves of the cost
+   depends on the other sessions of the day */
+function repeatedExtImplantPrice(sessions) { const had = new Set(); let t = 0; for (const ses of sessions || []) { if (!ses || ses.arc || !ses.at) continue; const day = tehranDay(ses.at);
+  t += addedExtImplantTeeth(ses).filter(k => had.has(day + k)).length * (Number((ses.exa || {}).p) || 0); listSelectedKeys(((ses.s || {}).exi || {}).sel).forEach(k => had.add(day + k)); } return t; }
 /* the session of a request: its exa names selected teeth only; a correction keeps the recorded price */
 function cleanAddedExtImplants(ses, old) { const a = ses.exa; delete ses.exa; if (!a || typeof a !== 'object' || !Array.isArray(a.k)) return;
   const p = addedExtImplantTeeth(old).length ? Number(old.exa.p) : parseTariffAmount(a.p), sel = listSelectedKeys(((ses.s || {}).exi || {}).sel), k = [...new Set(a.k.map(String))].filter(t => /^[UL][RL][1-8]$/.test(t) && sel.includes(t));

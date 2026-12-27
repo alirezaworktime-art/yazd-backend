@@ -13,9 +13,10 @@ const sessionMarks = S => (Array.isArray(S) ? S : []).map(x => { const r = Objec
 const surgSeenErr = (seen, sg) => !seen || typeof seen !== 'object' || (JSON.stringify(seen.s) === JSON.stringify(sessionMarks(sg.sessions)) && (seen.a == null || Number(seen.a) === (Number(sg.actual) || 0))) ? null
   : { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
 /* surg.fixd: what the corrections of each recorded session moved of the surgery amount since its save (editSameDaySession)
-   surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it */
-const surgFixLog = (sg, n, x, at, p) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {})]); };
-const surgFixMoved = (sg, n, x, at, p) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p); };
+   surg.fixl: the same and the same-day edits (editSameDaySession), one by one: at = the time in the mark of the session, x = the amount, p = the prosthesis share inside it,
+   e = the price of the added EXT IMPLANT teeth repeated on one day, before and after the correction (repeatedExtImplantPrice): x is not exact without the later session that has them */
+const surgFixLog = (sg, n, x, at, p, e) => { sg.fixl = (Array.isArray(sg.fixl) ? sg.fixl : []).slice(-59).concat([Object.assign({ at, n, x }, p ? { p } : {}, e ? { e } : {})]); };
+const surgFixMoved = (sg, n, x, at, p, e) => { sg.fixd = Object.assign({}, sg.fixd, { [n]: (Number((sg.fixd || {})[n]) || 0) + x }); surgFixLog(sg, n, x, at, p, e); };
 /* the prosthesis share after a change that moves the surgery work only (a count, a re-implant tariff): the share stays, but it is kept cut to the amount (a general discount above the
    surgery work done), so the page sends it uncut (prs) — taken when, cut to the amount before (was), it is the recorded share; otherwise the recorded one stays */
 const shareInMovedAmount = (sg, was, prs) => { const p0 = Number(sg.prs) || 0, p = prs == null || prs === '' ? NaN : Number(prs); return Math.min(Number.isInteger(p) && Math.min(p, was) === p0 ? p : p0, sg.actual); };
@@ -54,11 +55,11 @@ async function correctPastSession(db, req, role) {
   const net = {}; for (const [bag, sign] of [[listSessionStockItems(old), 1], [listSessionStockItems(neu), -1]]) for (const [spec, q] of bag) { const it = await findOrCreateStockItem(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }
   let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...buildStockMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
   if (moved) ops.push(bumpInventoryVersion(db));
-  S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
+  const rep0 = repeatedExtImplantPrice(S); S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
   let settle = o.settle || '', fgCut = 0;
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnglishDigits(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
-  { const p = prs0 === undefined ? 0 : sg.prs - prs0; if (actual !== was || p) surgFixMoved(sg, n, actual - was, now, p); }
+  { const p = prs0 === undefined ? 0 : sg.prs - prs0; const e = rep0 + repeatedExtImplantPrice(S); if (actual !== was || p || e) surgFixMoved(sg, n, actual - was, now, p, e); }
   const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };

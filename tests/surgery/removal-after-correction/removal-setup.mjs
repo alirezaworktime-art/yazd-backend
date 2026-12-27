@@ -34,4 +34,4 @@ const two = async (nm, m, gd, pc, ps) => { const x = await mk(nm, m, GD(...gd), 
 const end = async () => { await br.close(); h.stop(); console.log(st.bad ? 'FAILED ' + st.bad : 'ALL OK'); process.exit(st.bad ? 1 : 0) };
 /* the same with a session for each tooth */
 const three = async (nm, m, gd, pc, ps) => { const x = await mk(nm, m, GD(...gd), pc), id = x.id; await amt(pc, id); await book(id, nm, x.t); for (const [i, k] of ['UR6', 'UR5', 'LR6'].entries()) { if (i) await h.must('staff', 'toSurgery', { id }); await session(ps, id, i + 1, [k], false) } return id };
-export { A, h, W, PE, st, ok, login, row, sg, setData, mk, GD, amt, book, page, share, place, save, session, fix, drop, same, two, three, end };
+export { A, h, W, PE, st, ok, login, row, sg, setData, mk, GD, amt, book, openDay, page, share, place, save, session, fix, drop, same, two, three, end };
