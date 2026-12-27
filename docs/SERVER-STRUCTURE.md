@@ -12,7 +12,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `finance/` | 73 | 892.7 KB |
 | `history/` | 5 | 46.6 KB |
 | `inventory/` | 8 | 89.1 KB |
-| `lab/` | 29 | 257.4 KB |
+| `lab/` | 29 | 265.4 KB |
 | `plans/` | 24 | 209.9 KB |
 | `prosthesis/` | 14 | 135.2 KB |
 | `reports/` | 15 | 145.4 KB |
@@ -207,9 +207,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 73 | `lab-office-operations.js` | 11.6 KB | the basic operations of the lab office: files, invoices, payments, accounts, prices, boxes, staff, settings |
 | 74 | `lab-boxes.js` | 2.6 KB | the boxes of the lab: valid numbers, which ones hold work, switching several off at once |
 | 75 | `lab-request-routing.js` | 11.5 KB | where each request of the lab cartable goes, and what a plain lab employee may call |
-| 76 | `order-edit-and-parts.js` | 9.7 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
+| 76 | `order-edit-and-parts.js` | 15.2 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
 | 77 | `lab-order-lists.js` | 14.3 KB | the lists of lab orders: the page's orders, one order, the office list and its filters |
-| 78 | `lab-ledger-and-invoices.js` | 25.0 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
+| 78 | `lab-ledger-and-invoices.js` | 27.4 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
 | 79 | `orders-and-invoices-operations.js` | 24.2 KB | operations of the lab office on orders, ledger rows and invoices |
 | 174 | `work-order-sheet.js` | 1.9 KB | the work-order sheet of the lab: «ایمپلنت» (one option) and «روکش ایمپلنت» type + material are required fields |
 | 175 | `department-change.js` | 3.7 KB | moving an accepted / waiting step of a lab order to another department |
