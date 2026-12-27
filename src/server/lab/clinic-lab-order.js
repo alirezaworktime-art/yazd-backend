@@ -8,7 +8,7 @@ function cleanOrder(x) {
   /* «جدا کردن دندان‌ها» (owner, 2026-12-13): 2 to 8 groups of the order's teeth, each started with its own work type and stages; wt / start (owner, 2026-12-27) = the work type and the
      stage it starts at, optional, checked by checkSplitWorkChoices */
   if (Array.isArray(x.split)) { const seen = new Set(), g = x.split.slice(0, 8).map((p, i) => ({ label: t((p && p.label) || ('گروه ' + (i + 1)), 40), teeth: (Array.isArray(p && p.teeth) ? p.teeth : []).map(v => t(v, 4)).filter(v => teeth.includes(v) && !seen.has(v) && seen.add(v)), ...cleanSplitWorkChoice(p) })).filter(p => p.teeth.length); if (g.length >= 2) d.split = g; }
-  const f = cleanWorkOrderFields(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat;
+  const f = cleanWorkOrderFields(x); if (f.crown.length) d.crown = f.crown[0]; if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat;
   return d;
 }
 const cleanSplitWorkChoice = p => { const wt = Number(p && p.wt), start = Number(p && p.start); return Number.isInteger(wt) && wt > 0 ? Object.assign({ wt }, Number.isInteger(start) && start > 0 ? { start } : {}) : {}; };

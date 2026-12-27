@@ -13,7 +13,7 @@ async function createOrderByLab(db, req) {
     req = Object.assign({}, req, { order: o, name: trimToLength(req.name, 80) || 'بدون نام', clinic: trimToLength(req.clinic, 80) || 'نامشخص' });
   }
   await initLabSupervisionTables(db);
-  const e = checkWorkOrderFields(req && req.order); if (e) return { ok: false, error: e };
+  const e = checkWorkOrderFields(req && req.order, !!(req && req.id)); if (e) return { ok: false, error: e };
   let box = ''; try { box = await getValidLabBoxNumber(db, req.box !== undefined ? req.box : (req.order || {}).box); } catch (x) { return { ok: false, error: x.message }; }
   if (req.acct) { const a = await db.prepare('SELECT id, parent, active FROM lab_acct WHERE id=?').bind(String(req.acct)).first(); if (!a) return { ok: false, error: 'طرف حساب پیدا نشد.' }; if (a.parent) return { ok: false, error: 'این نام پزشکِ زیر یک مرکز است؛ مرکز را به‌عنوان طرف حساب انتخاب کنید و پزشک را در «نام پزشک» بنویسید.' }; }
   const f = String((req.order || {}).for || '');
