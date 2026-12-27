@@ -54,7 +54,7 @@ function calculatePatientBalance(o, pays, rfs) {
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
   addOpenHealing(o, r, sg, pays);
-  const paper = paperRestPaidAsSurgery(o, r, pays); if (paper) r.paperAhead = paper;
+  const paper = paperRestPaidAsSurgery(o, r, pays); if (paper) { r.paperAhead = paper.all; r.paperAheadLate = paper.late; }
   const ahead = prosthesisPaidAsSurgery(o, r, pays); if (ahead) { r.prosAhead = ahead.all; r.prosAheadLate = ahead.late; }
   const cash = calculateAgreedCashAfterSurgery(o, r, pays); if (cash !== null) { r.agreedNow = cash.due; r.diffPays = cash.diffPays; }
   r.creditW = r.hold || r.lost ? 0 : Math.max(0, -r.rest - r.rfOpen - r.credit);
@@ -96,11 +96,15 @@ function prosthesisPaidAsSurgery(o, r, pays) {
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
   const t1 = costChangeTime(r, sg, t0);
   if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0 + Math.max(0, paperCourseCost(d) - arc)) { /* paid in full: with the open rest of an old paper course */
-    const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
-    const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) - (C.wP - C.wC)); /* forgiven money was not paid */
-    all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
+    all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - differenceSettledBefore(r, sg, t0, t1, C)));
   }
   return all > 0 ? { all, late: all - early } : null;
+}
+/* the surgery difference that was settled in money before the cost changed at t1 (C: calculatePartCosts) */
+function differenceSettledBefore(r, sg, t0, t1, C) {
+  const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
+  const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) - (C.wP - C.wC)); /* forgiven money was not paid */
+  return Math.max(0, Math.min(was, r.diff - C.dP) - free);
 }
 const isReceivedOrInHand = p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'));
 /* the time the cost of the surgery became more than the plan; '~': a difference without the time of a session, as if all came before it */
@@ -108,13 +112,24 @@ const costChangeTime = (r, sg, t0) => !t0 ? '~' : sg.finished && r.diff > 0 ? su
 /* the value of the old course of a paper file that has a new confirmed plan */
 const paperCourseCost = d => d.arc && d.fx4c && d.arc.vt != null ? Math.max(0, Number(d.arc.vt) || 0) : 0;
 /* money recorded for the surgery part that paid the unpaid rest of the old paper course: what came before the surgery above the surgery part of the plan (as the split shows it before that day), or, of a file
-   that was paid in full before its surgery cost changed, before that change. So neither the surgery session nor a later difference opens that rest again */
+   that was paid in full before its surgery cost changed, before that change. So neither the surgery session nor a later difference opens that rest again.
+   Money received after the surgery and before its cost changed, above what the surgery cost then, is for that rest too (late): the later difference stays open under its own name.
+   Not for a file with money given back: which of its receipts was given back is not known; nor for a plan without a surgery part, or
+   one confirmed before fix6b (the payment gate forgives a small difference of those). { all, late } */
 function paperRestPaidAsSurgery(o, r, pays) {
-  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), open = paperCourseCost(d) - paperCourseMoney(d, r); if (!(open > 0)) return 0;
-  const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return 0;
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), open = paperCourseCost(d) - paperCourseMoney(d, r); if (!(open > 0)) return null;
+  const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return null;
   const C = calculatePartCosts(o, r), arc = paperCourseMoney(d, r), P = (pays || []).filter(isReceivedOrInHand), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, t1 = costChangeTime(r, sg, t0);
   const full = t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0 + open;
-  return Math.max(0, Math.min(open, sum(p => p.part !== 'p' && isBeforeSurgery(p, full || !t0 ? t1 : t0)) - C.S0));
+  const surg = t => sum(p => p.part !== 'p' && isBeforeSurgery(p, t)) - C.S0, fit = v => Math.max(0, Math.min(open, v)), early = fit(surg(full || !t0 ? t1 : t0));
+  const all = !full && C.S0 > 0 && d.fx6b && t0 && t1 > t0 && !(r.rfPaid > 0) ? Math.max(early, fit(surg(t1) - Math.max(differenceSettledBefore(r, sg, t0, t1, C), extrasPaidBetweenSessions(d, sg, P, t0)))) : early;
+  return all > 0 ? { all, late: all - early } : null;
+}
+/* money received between the first and the last session, up to the healing and «سایر خدمات» of the sessions before the last one: it was asked for them on those days */
+function extrasPaidBetweenSessions(d, sg, P, t0) {
+  const at = s => String(s.savedAt || s.at || ''), S = (sg.sessions || []).filter(s => s && !s.arc), last = S.map(at).sort().pop(); if (!(last > t0)) return 0;
+  const L = { sessions: S.filter(s => at(s) < last) }, got = P.reduce((s, p) => s + (p.part !== 'p' && !isBeforeSurgery(p, t0) && isBeforeSurgery(p, last) ? Number(p.amount) || 0 : 0), 0);
+  return Math.min(got, sumPendingHealing(d, L) + sumPendingOtherServices(L));
 }
 /* the payments of a paper file that were for its old course (paperAhead: paperRestPaidAsSurgery) */
 const paperCourseMoney = (d, b) => paperCourseCost(d) ? Math.min(Number(b.arcOk) || 0, paperCourseCost(d)) + (Number(b.paperAhead) || 0) : 0;
@@ -146,7 +161,7 @@ function calculateAgreedCashAfterSurgery(o, b, pays) {
   const cashedLater = mine.reduce((s, v) => s + (v.p.kind === 'chq' && v.p.st === 'ok' && isBeforeSurgery(v.p, t0) && String(v.p.upd || '') >= t0 ? v.a : 0), 0);
   const cash = getSurgeryCashAgreed(d, C.S0, Math.max(0, Number(o.total) || 0), Object.assign({}, b, { waitB: b.waitB + cashedLater })); if (cash === null) return null;
   /* refunds, transfers to another file and the money of a paper course are taken off what was received before the surgery first */
-  let pre = 0, off = mine.reduce((s, v) => s + Math.max(0, v.a), 0) - splitReceivedByPart(o, b).s - (Number(b.prosAheadLate) || 0) /* received after the surgery: judged below, not taken off what came before it */; const days = {}, own = [], closed = new Set(Array.isArray(sg.diffPays) ? sg.diffPays : []), diffPays = [];
+  let pre = 0, off = mine.reduce((s, v) => s + Math.max(0, v.a), 0) - splitReceivedByPart(o, b).s - (Number(b.prosAheadLate) || 0) - (Number(b.paperAheadLate) || 0) /* received after the surgery: judged below, not taken off what came before it */; const days = {}, own = [], closed = new Set(Array.isArray(sg.diffPays) ? sg.diffPays : []), diffPays = [];
   for (const v of mine) { if (!(v.a > 0)) continue; const id = String(v.p.id || ''); if (isBeforeSurgery(v.p, t0)) pre += v.a; else if (id.startsWith('st-') || closed.has(id)) { own.push(v); if (closed.has(id)) diffPays.push(id); } else (days[tehranDay(v.p.at)] ||= []).push(v); }
   const cut = Math.min(Math.max(0, off), pre); pre -= cut; off = Math.max(0, off - cut);
   const base = Math.min(C.S0, Math.max(cash, pre)); let r = Math.max(0, Math.min(C.S0, C.S - (Number(b.healOpen) || 0)) - base), x = Math.max(0, C.S - r - pre); const rest = r;
