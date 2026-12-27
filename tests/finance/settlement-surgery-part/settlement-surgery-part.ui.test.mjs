@@ -42,7 +42,7 @@ await step('advance', async () => {
   await open(a); t = await text('#rcmTop'); ok(has(t, 83 * M, 192 * M) && !has(t, 103 * M), 'prosthesis money is not shown as surgery money', t);
 });
 await step('receipts', async () => {
-  await p.click('#rcmReceipts'); await W(1500); const t = await text('#srcSheet'); ok(has(t, 78 * M, 20 * M) && await p.evaluate(() => { const r = $('srcSheet').querySelector('button').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !!e.closest('#srcSheet') }), 'the receipts open over the sheet, with their correction', t);
+  await p.click('#rcmReceipts'); await W(1500); let t = await text('#srcSheet'); ok(has(t, 78 * M) && !has(t, 20 * M), 'the receipts start with the surgery part', t); await p.click('#srcSheet [data-prosmoney]'); await W(300); t = await text('#srcSheet'); ok(has(t, 78 * M, 20 * M) && await p.evaluate(() => { const r = $('srcSheet').querySelector('button').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !!e.closest('#srcSheet') }), 'the receipts open over the sheet, with their correction', t);
   await fits('receipts', '#srcSheet > *'); await p.evaluate(() => { $('srcSheet').hidden = true });
 });
 await step('cash choice', async () => {

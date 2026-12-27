@@ -59,7 +59,7 @@ async function loadSurgeryPartAccount(db, o) {
 async function owedNowAndLater(db, o, b) {
   const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
   if (pr.stage === 'done') { const x = splitBalanceByPart(o, b, 1), two = x.sRest > 0 && x.pRest > 0; /* both parts owed: two amounts */
-    return { d: rest, c: 0, why: two ? [{ a: x.sRest, t: DEBT_REASON_LABELS.surg, k: 'surg' }, { a: x.pRest, t: DEBT_REASON_LABELS.prosNow, k: 'prosNow' }] : [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] }; }
+    return { d: rest, c: 0, why: two ? [{ a: x.sRest, t: DEBT_REASON_LABELS.surg, k: 'surg' }, { a: x.pRest, t: DEBT_REASON_LABELS.prosNow, k: 'prosNow' }] : x.sRest <= 0 && x.pRest > 0 && Math.round(x.pRest) === Math.round(rest) ? [{ a: rest, t: DEBT_REASON_LABELS.prosNow, k: 'prosNow' }] : [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] }; }
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
