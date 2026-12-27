@@ -27,7 +27,8 @@ async function confirmPlan(db, req) {
   const o0 = rec && rec.id ? await getRow(db, String(rec.id)) : null;
   const d0 = o0 ? (parseJsonOr(o0.data, {}) || {}) : null, was0 = isPlanConfirmed(o0);
   const pre = await checkPlanVersion(db, rec); if (pre.err) return pre.err;
-  if (rec && rec.data && typeof rec.data === 'object') rec.data.fx6b = 1; /* A2: confirmed with the one-split discount */
+  const signOnly = !!(req._referral && req._referral.signOnly); /* an agreed plan that only gets the signature for the referral: its amounts and their rules stay as stored */
+  if (rec && rec.data && typeof rec.data === 'object' && !signOnly) rec.data.fx6b = 1; /* A2: confirmed with the one-split discount */
   /* the confirm itself */
   if (!rec || !rec.data) return { ok: false, error: 'اطلاعات فرم نرسید.' };
   if (JSON.stringify(rec.data).length > 400000) return { ok: false, error: 'اطلاعات فرم بیش از حد بزرگ است.' };
@@ -45,11 +46,11 @@ async function confirmPlan(db, req) {
   { const od = parseJsonOr(o.data, {}) || {}; if (od.arc && od.h && od.h.arc && !od.fx4c) { rec.data.arc = Object.assign({}, od.arc, rec.data.arc || {}); if (rec.data.arc.vt == null) rec.data.arc.vt = (req._prev && Number(req._prev.total)) || 0; }
     if (rec.data.arc && typeof rec.data.arc === 'object') keepRecordedShares(od.arc, rec.data.arc); /* fa1 E: the page sends the lines of a paper file back without the recorded doctor share (first confirm and every later one) */
     const pt = rec.data.parts; if (pt && typeof pt === 'object') { const S0 = Math.max(0, Number(pt.S) || 0), P0 = Math.max(0, Number(pt.P) || 0), T0 = Number(o.total) || 0; if (S0 + P0 > 0 && T0) { const s2 = Math.round(S0 * T0 / (S0 + P0)); rec.data.parts = { S: s2, P: T0 - s2 }; } else delete rec.data.parts; }
-    rec.data.fx4c = 1; if (od.arc && od.arc.v6 && od.h && od.h.arc && !od.fx4c) rec.data.arc.np = now; /* the money of the site that had paid the paper course is not the new plan's (splitMoneyBeforeNewPlan) */ else if (rec.data.arc && od.arc) { if (od.arc.np === undefined) delete rec.data.arc.np; else rec.data.arc.np = od.arc.np; } /* confirmed again: the server's own mark */ delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; { const q = cleanPlanAmountSheet(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J */ { const od5 = parseJsonOr(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
+    rec.data.fx4c = 1; if (od.arc && od.arc.v6 && od.h && od.h.arc && !od.fx4c) rec.data.arc.np = now; /* the money of the site that had paid the paper course is not the new plan's (splitMoneyBeforeNewPlan) */ else if (rec.data.arc && od.arc) { if (od.arc.np === undefined) delete rec.data.arc.np; else rec.data.arc.np = od.arc.np; } /* confirmed again: the server's own mark */ delete rec.data.fx4chg; rec.data.ctot = Number(o.total) || 0; rec.data.ctotAt = now; if (!signOnly) { const q = cleanPlanAmountSheet(rec.data.q7t, rec.data); if (q) rec.data.q7t = q; else delete rec.data.q7t; } /* fa1 J */ { const od5 = parseJsonOr(o.data, {}) || {}; if (o.data) { rec.data.h = rec.data.h || {}; if (od5.h && od5.h.file) rec.data.h.file = od5.h.file; else delete rec.data.h.file; } } }
   keepFileNumberAndArchive(parseJsonOr(o.data, {}) || {}, rec.data);
   dropFullCashTermsNotInUse(rec.data);
   o.data = JSON.stringify(rec.data);
-  const ops = [putRow(db, o), bumpQueueVersion(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf'], 'طرح تأیید شد')];
+  const ops = [putRow(db, o), bumpQueueVersion(db), closeTasks(db, o.id, ['fol1', 'fol4', 'fol3', 'reconf', ...(q0 === 'lost' ? ['paylost'] : [])], 'طرح تأیید شد')];
   const nx0 = String(req.next || ''), hh = (rec.data && rec.data.h) || {}, PO = !!hh.pOnly, nx = PO ? '' : nx0;
   if (PO) { { const now4 = nowIso(), t4 = getPlannedProsthesisType(rec.data); ops.push(db.prepare(`UPDATE plans SET pros=? WHERE id=? AND (pros IS NULL OR pros='')`).bind(JSON.stringify({ stage: 'impr', at: now4, type: t4, pOnly: 1, log: [{ k: 'impr', at: now4, by: 'مشاور', note: 'فقط پروتز (ایمپلنت در جای دیگر)؛ طرح تأیید شد' }] }), o.id)); }
     /* audit2 G1 review: a lost prosthesis-only patient confirmed again gets back, from syncLostProsthesisPatient (after confirm), the impression tasks and

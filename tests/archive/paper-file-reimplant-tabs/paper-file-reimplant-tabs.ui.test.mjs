@@ -37,6 +37,11 @@ try {
   const bill = await p.evaluate(() => [...document.querySelectorAll('#a6Tab tbody tr')].map(t => t.innerText.replace(/\s+/g, ' ')).filter(t => /ایمپلنت|مجدد/.test(t)));
   ok(bill.length >= 3, 'the bill has a row per tab', bill); ok(await p.evaluate(() => /پایه ایمپلنت ✓$/.test(document.querySelector('[data-a6k="imp"]').textContent.trim())), 'the side list shows one session', await p.evaluate(() => document.querySelector('[data-a6k="imp"]').textContent));
   await p.screenshot({ path: '/tmp/tabs.png', fullPage: false });
+  /* the uncovery of a re-implanted base is free: the uncovery panel says so, only while the file has a re-implant */
+  { const note = () => p.evaluate(() => (document.querySelector('[data-a6p="unc"] [data-reimpunc]') || {}).textContent || ''), draw = f => p.evaluate(f => { const L = paperFile.lines; if (f) paperFile.lines = L.filter(l => !(+l.ri > 0)); renderPaperFileEditor(); const t = !!document.querySelector('[data-reimpunc]'); paperFile.lines = L; renderPaperFileEditor(); return t }, f);
+    await p.click('[data-a6k="unc"]'); await W(500); ok(/آنکاوری پایه‌ی کاشت مجدد رایگان است/.test(await note()), 'uncovery panel: a re-implanted base is free, not counted', await note());
+    if (process.env.SHOT) await (await p.$('[data-a6p="unc"]')).screenshot({ path: process.env.SHOT }); ok(await draw(true) === false, 'uncovery panel without a re-implant: no such note');
+    await p.click('[data-a6p="unc"] [data-a6del]'); await W(400); if (await p.evaluate(() => !!activeDialog)) { await p.click('#uxAskOk'); await W(300) } }
   // save and reopen
   await p.evaluate(() => { const i = [...document.querySelectorAll('#a6Root input')].find(x => x.closest('label') && /نام و نام خانوادگی/.test(x.closest('label').textContent)); i.value = 'تست تب‌ها'; i.dispatchEvent(new Event('input', { bubbles: true })) });
   await p.click('#a6Save'); await W(2500); if (await p.evaluate(() => !!activeDialog)) { await p.click('#uxAskOk'); await W(2500) }

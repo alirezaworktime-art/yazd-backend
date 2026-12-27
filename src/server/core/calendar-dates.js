@@ -15,6 +15,10 @@ const getTehranDayStartIso = day => new Date(day + 'T00:00:00+03:30').toISOStrin
 
 const formatJalaliDateOrText = d => { try { return isDay(d) ? formatJalaliDate(d) : String(d || ''); } catch (e) { return String(d || ''); } };
 
+/* «۱۴۰۵/۱۰/۰۵ ساعت ۱۲:۳۰», in Tehran time */
+const TEHRAN_CLOCK_FORMAT = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const formatJalaliMoment = at => { try { const d = new Date(at); return formatJalaliDateOrText(tehranDay(d)) + ' ساعت ' + TEHRAN_CLOCK_FORMAT.format(d); } catch (e) { return ''; } };
+
 const moveFridayToSaturday = d => (isDay(d) && new Date(d + 'T12:00:00Z').getUTCDay() === 5) ? addDays(1, d) : d;
 
 /* h) official holidays (settings.holidays, ISO days): automatic follow-ups move to the next working day, like Fridays */
