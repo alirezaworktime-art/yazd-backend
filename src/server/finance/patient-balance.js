@@ -79,14 +79,27 @@ const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.cre
 /* a patient sent to surgery again: until this surgery ends the difference (sg.diff) is of the end before, and so are the crowns in it (sg.endPrs, kept by toSurgery) */
 const endCrownsKept = sg => !sg.finished && sg.endPrs != null;
 const crownsInDifference = sg => endCrownsKept(sg) ? sg.endPrs : sg.prs;
+/* the recorded cost of the surgery above (or below) the plan it was counted with, or the plan total given; the other services and the healing of a session not ended yet are beside it
+   (addOpenOtherServices, addOpenHealing) */
+const surgeryWorkDifference = (d, sg, total = sg.planned) => (Number(sg.actual) || 0) - (Number(total) || 0) - (sg.finished ? 0 : sumPendingOtherServices(sg) + sumPendingHealing(d, sg));
+/* the surgery difference the file owes now, T = the plan total it owes. A surgery that goes on after an earlier end costs the work recorded, more or less than at that end (a further session that
+   does not end the surgery, a correction), as its invoices and the ledger have it: it does not wait for the next end. Never less than the difference of that end where the recorded work alone does
+   not tell the cost: the plan was agreed again since, that agreement took the difference in (clearSurgeryDifference: the whole plan until the work is above it), or money was forgiven (it follows
+   the cost at the next end only: fitForgivenToCost). Nothing recorded since that end or that agreement, and the old course of a paper file: the stored difference */
+function surgeryDifferenceNow(d, sg, T) {
+  const diff = Number(sg.diff) || 0; if (sg.finished || !sg.finishedAt || sg.actual == null || isPaperCourseEnd(d, sg)) return diff;
+  const z = String((sg.fx6z || {}).at || ''), taken = z > String(sg.finishedAt), forgiven = (Number(sg.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) > 0;
+  if (taken ? !(sg.sessions || []).some(s => s && String(s.savedAt || s.at || '') > z) : surgeryWorkDifference(d, sg) === diff) return diff;
+  const work = surgeryWorkDifference(d, sg, T); return taken || forgiven || Number(sg.planned) !== T ? Math.max(diff, work) : work;
+}
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
    difference (sg.diff) can hold a change of the prosthesis: that change (dP) belongs to the prosthesis part. S0 / P0 = the parts of the plan (P0 null: a plan without
-   parts); a plan agreed again after that surgery ended: the crowns are compared with the prosthesis part it was counted with (Pc, surg.planP), or a general discount given since would be taken for a change of the crowns. r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part. The typed amount of a second delivery (r.sesOwed) is of the prosthesis part. S + P is always the plan with its difference (and that amount): only the split is told here, no total changes */
+   parts); a plan agreed again after that surgery ended: the crowns are compared with the prosthesis part it was counted with (Pc, surg.planP), unless the difference is told from the plan of now (ofT: a surgery that goes on), or a general discount given since would be taken for a change of the crowns. r = the balance. Forgiven money is of the surgery work first; wP: what of it is of the prosthesis part. The typed amount of a second delivery (r.sesOwed) is of the prosthesis part. S + P is always the plan with its difference (and that amount): only the split is told here, no total changes */
 function calculatePartCosts(o, r) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
-  const diff = Number(r.diff) || 0, prs = Number(crownsInDifference(sg)), waived = Number(r.waived) || 0, was = P0 !== null && Math.abs((Number(sg.planned) || 0) - T) > 1 ? countedPlanKept(sg) : null, Pc = was != null ? was : P0 || 0; let dP = 0;
-  if (P0 !== null && diff && !isPaperCourseEnd(d, sg) && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - Pc); if (!endCrownsKept(sg) && (Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
+  const diff = Number(r.diff) || 0, ofT = !sg.finished && !!sg.finishedAt && diff === surgeryWorkDifference(d, sg, T), now = ofT || diff === surgeryWorkDifference(d, sg) /* else the end before (surgeryDifferenceNow) */, prs = Number(now ? sg.prs : crownsInDifference(sg)), waived = Number(r.waived) || 0, was = P0 !== null && !ofT && Math.abs((Number(sg.planned) || 0) - T) > 1 ? countedPlanKept(sg) : null, Pc = was != null ? was : P0 || 0; let dP = 0;
+  if (P0 !== null && diff && !isPaperCourseEnd(d, sg) && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - Pc); if (!now && !endCrownsKept(sg)) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end, sent before endPrs was kept */ }
   const free = waived - (Number((sg.m52d || {}).amt) || 0), wP = Math.min(Math.max(0, dP), Math.max(0, free - Math.max(0, diff - dP)));
   return { S0, P0: P0 || 0, Pc, dP: dP - wP, wP, S: Math.max(0, S0 + diff - dP - (waived - wP) - (Number(r.hlBack) || 0) + (Number(r.healOpen) || 0)), P: Math.max(0, (P0 || 0) + dP - wP) + (Number(r.sesOwed) || 0) };
 }
@@ -258,9 +271,9 @@ function surgeryPartOwedByPart(o, b) { return Math.max(0, calculatePartCosts(o, 
 /* the plan, the surgery cost difference, the payments and the refunds */
 function planBalance(o, pays, rfs) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), tr = isTreatmentStarted(o);
-  let T = d.fx4chg && d.ctot != null ? resolveAcceptedTotal(d, o._j1ev) : Number(o.total) || 0; /* fx5: a change not yet accepted is not owed (fa1 J: an accepted amount older than reception's change of the total is read from the parts or, o._j1ev, the history) */
+  let T = d.fx4chg && d.ctot != null ? resolveAcceptedTotal(d, o._j1ev) : Number(o.total) || 0; const plan = T; /* fx5: a change not yet accepted is not owed (fa1 J: an accepted amount older than reception's change of the total is read from the parts or, o._j1ev, the history) */
   if (d.arc && d.fx4c && d.arc.vt != null) T += Number(d.arc.vt) || 0; /* a new plan confirmed on a paper file: the paper visits stay owed too */
-  const besideParts = T - (Number(o.total) || 0), diff = Number(sg.diff) || 0, waived = Number(sg.waived) || 0;
+  const besideParts = T - (Number(o.total) || 0), diff = surgeryDifferenceNow(d, sg, plan), waived = Number(sg.waived) || 0;
   let total = T + diff - waived;
   const lost = !tr && o.queue === 'lost', hold = !tr && !lost && !['confirmed', 'modified'].includes(o.status || ''); /* hold: not agreed yet, what was paid is a deposit */
   if (lost) total = 0;

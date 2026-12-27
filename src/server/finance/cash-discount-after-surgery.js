@@ -7,23 +7,23 @@
 const SURGERY_CASH_DISCOUNT_PATTERN = /( · )?تخفیف [\d.]+٪ پرداخت نقدی پارت جراحی/;
 /* the end (at) of a surgery done on the site: the end of a paper file's own course is not one ('') */
 const siteSurgeryEnd = (sg, at) => at && (!sg.arc || (sg.sessions || []).some(x => x && !x.arc && String(x.savedAt || '') <= String(at))) ? at : '';
-/* is the discount of the plan still the one that counts? — no end of the surgery yet, or the patient goes on after a stop */
-const surgeryGoesOn = sg => (sg.arc && !siteSurgeryEnd(sg, sg.finishedAt)) || !sg.finished && (!sg.finishedAt || !!(sg.stopped && sg.stopped.at === sg.finishedAt && (sg.sessions || []).some(x => x && String(x.savedAt || '') > sg.stopped.at)));
+/* is the discount of the plan still the one that counts? — no end of the surgery yet. After an end or a stop the file costs the work recorded, also while the patient goes on (surgeryDifferenceNow) */
+const surgeryGoesOn = sg => (sg.arc && !siteSurgeryEnd(sg, sg.finishedAt)) || (!sg.finished && !sg.finishedAt);
 /* the surgery part S and what of it the discount is taken of (base: S without the healing deposit, never discounted): while the surgery goes on, the plan's surgery part; once it is
-   finished or stopped, the surgery work done and charged, «سایر خدمات» included (surg.actual less its prosthesis share prs; amounts saved without prs: at most the plan's). plan = the
-   base of the plan. A paper file: only with a new plan confirmed on it (fx4c), its cost is then of the sessions done on the site */
+   finished or stopped, the surgery work done and charged, «سایر خدمات» included (surg.actual less its prosthesis share prs; amounts saved without prs: at most the plan's).
+   A paper file: only with a new plan confirmed on it (fx4c), its cost is then of the sessions done on the site */
 async function surgeryDiscountBase(db, o, d, sg) {
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0), s0 = pt ? Math.max(0, Number(pt.S) || 0) : 0, p0 = pt ? Math.max(0, Number(pt.P) || 0) : 0;
   const S = s0 + p0 > 0 && T ? Math.round(s0 * T / (s0 + p0)) : s0, plan = Math.max(0, S - getPlanHealingAmount(d, null, await getHealingTariff(db, null))); /* td4: the ticked healing is not discounted */
-  const a = Number(sg && sg.actual); if (!sg || surgeryGoesOn(sg) || (sg.arc && !d.fx4c) || sg.actual == null || !Number.isFinite(a)) return { S, base: plan, plan };
+  const a = Number(sg && sg.actual); if (!sg || surgeryGoesOn(sg) || (sg.arc && !d.fx4c) || sg.actual == null || !Number.isFinite(a)) return { S, base: plan };
   const work = Math.max(0, a - healingUnitPrices(sg, await getHealingTariff(db, d)).reduce((t, x) => t + x, 0)), prs = Number(sg.prs);
-  if (sg.prs != null && Number.isFinite(prs)) return { S: Math.max(0, a - Math.max(0, prs)), base: Math.max(0, work - Math.max(0, prs)), plan };
-  return work < plan ? { S: Math.min(S, a), base: work, plan } : { S, base: plan, plan };
+  if (sg.prs != null && Number.isFinite(prs)) return { S: Math.max(0, a - Math.max(0, prs)), base: Math.max(0, work - Math.max(0, prs)) };
+  return work < plan ? { S: Math.min(S, a), base: work } : { S, base: plan };
 }
 /* owner, 2026-12-24: the discount is the percent of the surgery work done and charged. Given before the surgery is finished, it is the percent of the plan until the end and
-   then comes down to the work done; given afterwards, it is counted again whenever a session of the file changes (more or less).
-   m52d.top: the amount given before the end of the surgery, never exceeded (0 = given afterwards; a discount recorded without it: told by its time and the end before, fin0);
-   m52d.was: the amount before a stop, for unfitSurgeryDiscount. The part is of surg.waived, so only the change goes into it and forgiven money stays. */
+   then comes down to the work done; given afterwards, it is counted again whenever a session of the file changes (more or less), or a further one is recorded.
+   m52d.top: the amount given before the end of the surgery, never exceeded (0 = given afterwards; a discount recorded without it: told by its time and the end before, fin0: m52d.was = the amount before a stop,
+   kept by an earlier version). The part is of surg.waived, so only the change goes into it and forgiven money stays. */
 const surgeryDiscountTop = (c, fin0) => c.top !== undefined ? Number(c.top) || 0 : !fin0 || String(c.at || '') < String(fin0) ? Math.max(Number(c.amt) || 0, Number(c.was) || 0) : 0;
 function setSurgeryDiscount(sg, amt, more) { const c = sg.m52d; sg.waived = Math.max(0, (Number(sg.waived) || 0) + amt - (Number(c.amt) || 0)); sg.m52d = Object.assign({}, c, more, { amt }); }
 /* counts the discount again for the sessions and the cost in sg (changes sg only) → { was, amt } or null when it stays. While the discount of
@@ -32,15 +32,8 @@ async function refitSurgeryDiscount(db, o, sg, fin0, open) {
   const c = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null; if (!c || (surgeryGoesOn(sg) && !open)) return null;
   const d = parseJsonOr(o.data, {}) || {}; if (sg.arc && !d.fx4c) return null; const was = Number(c.amt) || 0, top = surgeryDiscountTop(c, siteSurgeryEnd(sg, fin0)), on = surgeryGoesOn(sg); if (!on && sg.actual == null) return null;
   const B = await surgeryDiscountBase(db, o, d, sg), x = roundCashDiscount(d.pay, B.base * (Number(c.pct) > 0 ? Number(c.pct) : 5) / 100), amt = top > 0 ? (on ? top : Math.min(top, x)) : x;
-  setSurgeryDiscount(sg, amt, { top });
-  /* a stopped surgery: the amount that comes back when the patient goes on */
-  if (!on && sg.stopped && sg.stopped.at === sg.finishedAt) { const back = top || roundCashDiscount(d.pay, B.plan * (Number(c.pct) > 0 ? Number(c.pct) : 5) / 100); if (back > amt) sg.m52d.was = back; else delete sg.m52d.was; }
+  setSurgeryDiscount(sg, amt, { top }); delete sg.m52d.was;
   return amt === was ? null : { was, amt };
-}
-/* surgSave: the patient goes on with the surgery after a stop — the amount before the stop (given after it: the plan's) is back */
-function unfitSurgeryDiscount(sg) {
-  const c = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null, was = c ? Number(c.was) || 0 : 0; if (!(was > 0)) return;
-  setSurgeryDiscount(sg, was); delete sg.m52d.was;
 }
 const prepareDiscountRefitEvent = (db, id, x, by, role, why) => prepareFinanceEventInsert(db, id, 'm52SurgDisc', 'تخفیف نقدی پارت جراحی به اندازه‌ی کار انجام‌شده شد', 'از ' + x.was + ' به ' + x.amt + ' تومان (' + why + ')', by, role);
 /* recorded lines of an invoice for a save that keeps every amount and share */
@@ -117,7 +110,7 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['confirmed', 'modified'].includes(o.status)) why = 'طرح این بیمار تأیید نشده است.';
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
   else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100) || isCashDiscountActive(d, Number(o.total) || 0)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی پارت جراحی را دارد؛ این تخفیف دو بار داده نمی‌شود.';
-  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, whole = roundCashDiscount(pay, base * pct / 100), amt = cur || why || !(whole > 0) ? whole : await discountAfterForgiven(db, o, sg, whole);
+  const { S, base } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, whole = roundCashDiscount(pay, base * pct / 100), amt = cur || why || !(whole > 0) ? whole : await discountAfterForgiven(db, o, sg, whole);
   if (!why && !(amt > 0) && whole > 0) why = 'مانده‌ی حساب این بیمار بخشیده شده است؛ بدهی‌ای برای تخفیف نمانده است.';
   if (!why && !(amt > 0)) why = 'پارت جراحی این طرح مبلغی ندارد.';
   if (op === 'info') return { ok: true, on: cur ? 1 : 0, amt: cur ? Number(cur.amt) || 0 : amt, pct: cur ? Number(cur.pct) || pct : pct, S, can: why ? 0 : 1, why };
@@ -129,7 +122,6 @@ async function runSurgeryCashDiscountOp(db, req, role) {
     const cq = await db.prepare("SELECT COUNT(*) c FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','ok') AND COALESCE(part,'s')<>'p'").bind(o.id).first();
     if (cq && Number(cq.c) > 0) return { ok: false, error: 'برای پارت جراحی این بیمار چک ثبت شده است؛ تخفیف نقدی فقط وقتی است که پارت جراحی نقد پرداخت شود.' };
     a = amt; sg.waived = (Number(sg.waived) || 0) + a; sg.m52d = { amt: a, pct, at: now, by: who, top: surgeryGoesOn(sg) || a < whole /* made smaller by a forgiven amount: a later count of the sessions never exceeds it */ ? a : 0 };
-    if (a === whole && sg.finished && sg.stopped && sg.stopped.at === sg.finishedAt) { const was = roundCashDiscount(pay, plan * pct / 100); if (was > a) sg.m52d.was = was; } /* given after a stop: of the plan again if the patient goes on */
     sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'تخفیف ' + pct + '٪ پرداخت نقدی پارت جراحی', 300);
   } else { a = Number(cur.amt) || 0; sg.waived = Math.max(0, (Number(sg.waived) || 0) - a); delete sg.m52d; sg.waiveNote = String(sg.waiveNote || '').replace(SURGERY_CASH_DISCOUNT_PATTERN, '').replace(/^ · /, ''); }
   const mark = op === 'on' && isExactCashDiscount(pay) !== isExactCashDiscount(d.pay);
