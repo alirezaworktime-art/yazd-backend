@@ -48,6 +48,12 @@ try {
   /* the settlement sheet of the reception names it */
   const c0 = await m.evaluate(async id => { const j = await api('get', { id }), rec = fromDoc(id, j.data), ses = j.surg.sessions, C = calcSessionCostBySection(rec, ses).exi; return { C, net: Math.round(surgeryNetAfterCashDiscount(rec, surgActual(rec, ses))), a: j.surg.actual, cost: j.bal && j.bal.cost } }, b);
   ok(c0.C && c0.C.plan === 0 && c0.C.done === 6000000 && c0.net === c0.a, 'the settlement sheet: EXT IMPLANT 0 in the plan, 6,000,000 done; counted again the cost is the recorded one', c0);
+  /* the settlement when the recount of the page differs from the recorded cost: the consultant, and the reception for a cost the server estimated (est) */
+  await m.context().close();
+  for (const [role, off, est] of [['consultant', 3000000, 0], ['staff', 500000, 1]]) { const q = await login('surgery'), g = await mk('بیمار تسویه ' + role, NO); await openS(q, g); await only(q, ['UR5']); v = await review(q); await commit(q); await q.context().close();
+    const right = sg(g).actual; S = sg(g); S.actual = right + off; S.diff = S.actual - S.planned; if (est) S.est = 1; put(g, 'surg', S); h.sql(`update plans set settle='pending' where id='${g}'`);
+    const w = await login(role), x = await w.evaluate(async id => { try { return await api('settleDone', { id, refund: null, note: '', pays: [], by: 'م' }) } catch (e) { return { err: e.message } } }, g); await w.context().close();
+    ok(x.ok && row(g).settle === 'done' && sg(g).actual === right && right === v.act, role + ': a file with an added tooth is settled, its cost counted again', { x, s: row(g).settle, a: sg(g).actual, right }) }
   ok(!PE.length, 'no page errors', PE);
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
