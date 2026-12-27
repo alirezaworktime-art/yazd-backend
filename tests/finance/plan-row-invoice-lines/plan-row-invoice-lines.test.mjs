@@ -72,7 +72,7 @@ try {
   { const id = await run('بدون تعرفه', d => { d.s.ram.sel = ['LL5']; d.s.ram.price = ''; d.s.vip.isel = ['cgf:UR']; d.s.vip.ip = {}; }, null, 0); ok(lines(id).length === nB, 'a row without a plan tariff: no line', lines(id).map(l => [l.n, l.q, l.price])); }
   /* re-implant: the VIP of that tooth's quadrant at half tariff, the other quadrant full */
   { const tag = 'VIP کاشت مجدد', name = 'بیمار ' + tag, mut = d => { d.s.ext.price = '1,000,000'; d.s.vip.isel = ['cgf:UR', 'cgf:LL', 'mem:UR']; d.s.vip.icnt = { 'cgf:UR': '2' }; d.s.vip.ip = { cgf: '3,000,000', mem: '4,000,000' }; }, id = await mk(name, mut, BASE + 13 * M, P0);
-    const q = body(id, name, mut, ses => { ses.imp.UR6 = Object.assign({}, ses.imp.UR6, { rs: 'redo', ri: 1, rp: 0 }); ses.rh = 2; }, BASE + 13 * M, P0), r = await h.call('surgery', 'surgSave', q); ok(r.ok, tag + ': surgery saved', r);
+    const q = body(id, name, mut, ses => { ses.imp.UR6 = Object.assign({}, ses.imp.UR6, { rs: 'redo', ri: 1, rp: 0 }); ses.rh = 3; }, BASE + 13 * M, P0), r = await h.call('surgery', 'surgSave', { ...q, cnt: 2 }); ok(r.ok, tag + ': surgery saved', r);
     const L = lines(id).filter(l => /CGF|ممبران/.test(l.n)).map(l => [l.n, l.q, l.price]).sort();
     ok(J(L) === J([['CGF', 1, 3 * M], ['CGF · کاشت مجدد', 2, 1.5 * M], ['ممبران و تگ · کاشت مجدد', 1, 2 * M]].sort()), tag + ': the quadrant of the re-implanted tooth at half tariff, the other quadrant full', L); }
   /* a session recorded before the rule keeps the lines it was billed with */
