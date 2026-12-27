@@ -86,10 +86,12 @@ const healingOfEveryFixture = ses => !!ses && ses.hla === undefined && !countsDi
 const automaticHealingCount = ses => { const S = (ses && ses.s) || {}, on = v => Array.isArray(v) ? v.map(String) : v && typeof v === 'object' ? Object.keys(v).filter(k => v[k]) : [], imp = (ses && ses.imp) || {};
   const failed = Number(ses && ses.ucf) && !healingOfEveryFixture(ses) ? ['imp', 'aox', 'ovd'].flatMap(id => on((S[id] || {}).sel)).filter(k => /^[UL][RL]\d$/.test(k) && imp[k] && imp[k].rs === 'fail' && !Number(imp[k].rep)).length : 0; return Math.max(0, uncoveryUnits(S) - failed); };
 /* the healing of the sessions after the last finish (a surgery not finished) that the plan's total does not have: owed now; the finish puts it in the surgery difference, which
-   has the plan's own healing in it from the first one on */
+   has the plan's own healing in it from the first one on. A plan agreed again since that finish (surg.fx6z) is owed whole: what its own healing has left after the sessions before the finish is
+   for the ones since */
 function sumPendingHealing(d, sg) { const p = ownHealingPrice(d), f = String((sg && sg.finishedAt) || ''), at = x => String(x.savedAt || x.at || ''); if (!(p > 0)) return 0;
   const S = sessionsWithChargedHealings(sg).filter(x => x && !x.arc), L = S.filter(x => at(x) > f); if (!L.length) return 0;
-  return Math.max(0, pricesOfHealings(L, p).reduce((t, x) => t + x, 0) - (L.length < S.length ? 0 : planHealingForType(d, (d.h || {}).iOnly, p))); }
+  const worth = X => pricesOfHealings(X, p).reduce((t, x) => t + x, 0), before = S.filter(x => !L.includes(x)), again = String((sg.fx6z || {}).at || '') > f, own = before.length && !again ? 0 : planHealingForType(d, (d.h || {}).iOnly, p);
+  return Math.max(0, worth(L) - Math.max(0, own - worth(before))); }
 function summarizeHealingDeposit(sg) { const S = sessionsWithChargedHealings(sg); let n = 0; for (const x of S) if (x && !x.arc && x.hl != null) n += parseHealingCount(x.hl);
   const ret = Math.max(0, Number(sg && sg.hlRet) || 0); return { n, ret, out: Math.max(0, n - ret), back: Math.max(0, Number(sg && sg.hlBack) || 0) }; }
 /* the surgery session keeps a clean count. td3 (owner, 2026-12-20): the surgery day ticks, base by base, the ones closed with a healing (ses.hlk = their
