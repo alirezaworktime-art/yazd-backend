@@ -19,12 +19,14 @@ function getAllOnXFixturePrices(d, S, imp, TP) { try {
   const P = d && d.s && d.s.aox, x = S && S.aox; if (!P || !x || typeof x !== 'object' || !listSelectedKeys(P.isel).includes('ko:ok') || listSelectedKeys(x.isel).includes('t:long')) return null;
   const n = v => Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')) || 0, on = listSelectedKeys(x.sel), ic = (x.icnt && typeof x.icnt === 'object') ? x.icnt : {};
   const jaw = j => on.filter(k => /^\d:\d+$/.test(k) && k.split(':')[0] === (j === 'U' ? '0' : '1')).reduce((a, k) => a + n(k.split(':')[1]), 0);
-  let left = jaw('U'); const mx = []; for (const [k, pk] of [['z', 'mz'], ['t', 'mt'], ['n', 'mn']]) { const v = Math.min(left, n(ic['mx:U:' + k])); left -= v; for (let i = 0; i < v; i++) mx.push(TP('aox', pk) || 0); }
-  const Pn = left + jaw('L'), kp = TP('imp', 'bp:ko'), cb = TP('aox', 'cb'); if (!Pn || !kp || !cb) return null;
+  let left = jaw('U'); const mx = []; for (const [k, pk] of [['z', 'mz'], ['t', 'mt'], ['n', 'mn']]) { const v = Math.min(left, n(ic['mx:U:' + k])); left -= v; for (let i = 0; i < v; i++) mx.push({ k, p: TP('aox', pk) || 0 }); }
+  const Pn = left + jaw('L'), kp = TP('imp', 'bp:ko'), cb = TP('aox', 'cb'); if (Pn && (!kp || !cb)) return null; /* no Plus base: the zygoma / pterygoid / nasal ones still have their own prices */
   const fx = on.filter(k => !/:/.test(k) && imp && imp[k] && (!imp[k].rs || imp[k].rs === 'new')); if (!fx.length) return null;
   const isKo = k => { const g = imp[k].g || imp[k].br || ''; return g === 'ko' || (!['it', 'ko', 'sw', 'rt', 'ir'].includes(g) && getAllOnXFixtureBrand(d, null) === 'ko'); };
-  const out = {}; let slots = Pn; fx.filter(isKo).forEach(k => { if (slots > 0) { out[k] = kp; slots--; } }); fx.filter(k => !isKo(k)).forEach(k => { if (slots > 0) { out[k] = cb; slots--; } });
-  fx.filter(k => out[k] === undefined).forEach(k => { if (mx.length) out[k] = mx.shift(); }); return out; } catch (e) { console.error('td2 aox price', e && e.message); return null; } }
+  const out = {}; /* a base whose fixture names its kind has the price of that kind, whatever the order of the teeth: a tooth taken out or corrected later leaves the others at theirs */
+  fx.forEach(k => { const i = k[0] === 'U' ? mx.findIndex(x => x.k === detectFixtureKind([imp[k].b, imp[k].sys].filter(Boolean).join(' '))) : -1; if (i >= 0) out[k] = mx.splice(i, 1)[0].p; });
+  let slots = Pn; fx.filter(k => out[k] === undefined && isKo(k)).forEach(k => { if (slots > 0) { out[k] = kp; slots--; } }); fx.filter(k => out[k] === undefined && !isKo(k)).forEach(k => { if (slots > 0) { out[k] = cb; slots--; } });
+  fx.filter(k => out[k] === undefined).forEach(k => { if (mx.length) out[k] = mx.shift().p; }); return out; } catch (e) { console.error('td2 aox price', e && e.message); return null; } }
 /* the invoice of an All on X «لانگ» (owner, 2026-12-22): every base on its own line with its kind (پلاس، زایگوما، تریگوئید، نازال) and brand; the bases of
    the plan together are exactly the plan's Long surgery price (ip.lt): split equally over the planned bases in whole tomans, what is left over on the
    last base — of the session that ends the surgery or places the last planned one. A base already recorded keeps its amount (R) and the next ones share
