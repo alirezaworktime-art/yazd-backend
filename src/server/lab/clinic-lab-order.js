@@ -5,16 +5,30 @@ function cleanOrder(x) {
   const TK = v => /^([UL][RL][1-8]|[1-4][1-8])$/.test(v), teeth = (Array.isArray(x.teeth) ? x.teeth : []).slice(0, 32).map(v => t(v, 4)).filter(TK);
   const d = { for: LAB_ORDER_PURPOSES.includes(x.for) ? x.for : 'tryin', meth: Object.prototype.hasOwnProperty.call(IMPRESSION_METHOD_LABELS, x.meth) ? x.meth : '', teeth, pon: (Array.isArray(x.pon) ? x.pon : []).slice(0, 32).map(v => t(v, 4)).filter(v => TK(v) && teeth.includes(v)), type: t(x.type, 40), mat: t(x.mat, 40), abut: t(x.abut, 40), ret: t(x.ret, 20),
     shade: t(x.shade, 20), sys: t(x.sys, 120), doc: t(x.doc, 80), note: t(x.note, 1000), by: t(x.by, 60), txt: t(x.txt, 1000), file: cleanLabSearchText(x.file).slice(0, 30), tbrand: cleanToothBrands(x.tbrand) };
-  /* lab15 #9 (owner, 2026-12-13): «جدا کردن دندان‌ها» — 2 to 8 groups of the order's teeth, each started with its own work type and stages */
-  if (Array.isArray(x.split)) { const seen = new Set(), g = x.split.slice(0, 8).map((p, i) => ({ label: t((p && p.label) || ('گروه ' + (i + 1)), 40), teeth: (Array.isArray(p && p.teeth) ? p.teeth : []).map(v => t(v, 4)).filter(v => teeth.includes(v) && !seen.has(v) && seen.add(v)) })).filter(p => p.teeth.length); if (g.length >= 2) d.split = g; }
+  /* «جدا کردن دندان‌ها» (owner, 2026-12-13): 2 to 8 groups of the order's teeth, each started with its own work type and stages; wt / start (owner, 2026-12-27) = the work type and the
+     stage it starts at, optional, checked by checkSplitWorkChoices */
+  if (Array.isArray(x.split)) { const seen = new Set(), g = x.split.slice(0, 8).map((p, i) => ({ label: t((p && p.label) || ('گروه ' + (i + 1)), 40), teeth: (Array.isArray(p && p.teeth) ? p.teeth : []).map(v => t(v, 4)).filter(v => teeth.includes(v) && !seen.has(v) && seen.add(v)), ...cleanSplitWorkChoice(p) })).filter(p => p.teeth.length); if (g.length >= 2) d.split = g; }
   const f = cleanWorkOrderFields(x); if (f.implant.length) d.implant = f.implant[0]; if (f.ctype.length) d.ctype = f.ctype; if (f.cmat.length) d.cmat = f.cmat;
   return d;
+}
+const cleanSplitWorkChoice = p => { const wt = Number(p && p.wt), start = Number(p && p.start); return Number.isInteger(wt) && wt > 0 ? Object.assign({ wt }, Number.isInteger(start) && start > 0 ? { start } : {}) : {}; };
+/* the work type and starting stage chosen for a group must exist: a wrong choice is taken off the group and named in the answer. dept = the department of the starting stage,
+   so that a process changed later is noticed at the start of the work */
+async function checkSplitWorkChoices(db, split) {
+  if (!Array.isArray(split) || !split.some(g => g.wt)) return '';
+  await initLabWorkflowTables(db); const defs = await getLabDefinitions(db); let error = '';
+  for (const g of split) { if (!g.wt) continue;
+    const w = defs.wts.find(x => x.id === g.wt && x.active);
+    if (!w) { error = error || 'نوع کارِ «' + g.label + '» پیدا نشد یا فعال نیست؛ دوباره انتخاب کنید.'; delete g.wt; delete g.start; continue; }
+    if (g.start) { const s = findStartStage(defs, defs.procs.find(p => p.id === Number(w.proc)), g.start); if (s) g.dept = s.dept; else { error = error || 'مرحله‌ی شروعِ «' + g.label + '» در مراحل «' + w.name + '» نیست؛ دوباره انتخاب کنید.'; delete g.start; } } }
+  return error;
 }
 /* writes the order and moves the case to «لابراتوار» */
 async function insertLabOrder(db, req) {
   const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const d = cleanOrder(req.order);
   if (!(req.order && req.order.m47) && !d.teeth.length && !d.note) return { ok: false, error: 'دندان‌ها یا توضیح سفارش را مشخص کنید.' };
+  await checkSplitWorkChoices(db, d.split); /* a wrong choice is only left out: the lab chooses again at the start */
   const due = isDay(req.due) ? req.due : addDays(10), now = nowIso(), id = trimToLength(req.lid, 60) || uuid();
   { const ex = await db.prepare('SELECT plan FROM labs WHERE id=?').bind(id).first(); if (ex) return ex.plan === o.id ? { ok: true, id, dup: true } : { ok: false, error: 'شناسه‌ی سفارش تکراری است؛ دوباره ثبت کنید.' }; }
   const pr = parseJsonOr(o.pros, null) || { log: [], type: detectProsthesisType(o) }; pr.log = pr.log || []; pr.type = getProsthesisType(pr);

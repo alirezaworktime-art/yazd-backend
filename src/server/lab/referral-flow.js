@@ -6,7 +6,8 @@ const FINAL_SHIPMENT_STEP_PATTERN = /ارسال\s*کار\s*نهایی/, REMOVED_
 const isFinalShipmentStep = s => FINAL_SHIPMENT_STEP_PATTERN.test(String((s && (s.dname || s.name)) || ''));
 const isPersonalLabUserId = id => !!id && id !== 'shared' && id !== 'system';
 let LAB_STEP_CLEANUP_STARTED = false;
-/* after any change of the steps of one order: «ارسال کار نهایی» closes itself, a waiting step with exactly one person in its department goes to that person */
+/* after any change of the steps of one order: «ارسال کار نهایی» closes itself, a waiting step with exactly one person in its department goes to that person.
+   o.next = the chosen person of the next step; o.part = only for a step of this part */
 async function advanceLabReferrals(db, lid, o) {
   o = o || {};
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(lid || '')).first(); if (!l || l.st !== 'making') return null;
@@ -20,11 +21,12 @@ async function advanceLabReferrals(db, lid, o) {
     /* a waiting step whose person is no longer an active employee goes back to «منتظر ارجاع» */
     for (const s of av) if (s.asg && !act.some(x => x.id === s.asg)) { await db.prepare('UPDATE lab_step SET asg=NULL, asg_name=NULL WHERE id=?').bind(s.id).run(); s.asg = null; }
     const free = () => av.filter(s => !s.asg && !noauto.includes(s.id));
+    const forNext = () => free().filter(s => !o.part || s.part === o.part);
     const nu = o.next && !nextUsed ? act.find(x => x.id === String(o.next)) : null;
     /* the chosen next person: first a step of his own department, otherwise (after the single-person departments) the first step left */
-    if (nu) { const s = free().find(x => inDept(nu, x)); if (s) { put(s, nu); nextUsed = true; } }
+    if (nu) { const s = forNext().find(x => inDept(nu, x)); if (s) { put(s, nu); nextUsed = true; } }
     for (const s of free()) { const C = act.filter(x => inDept(x, s)); if (C.length === 1) put(s, C[0]); }
-    if (nu && !nextUsed) { const s = free()[0]; if (s) { put(s, nu); nextUsed = true; } }
+    if (nu && !nextUsed) { const s = forNext()[0]; if (s) { put(s, nu); nextUsed = true; } }
     if (ops.length) await db.batch(ops);
     break;
   }

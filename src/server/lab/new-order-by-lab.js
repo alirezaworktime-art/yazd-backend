@@ -20,6 +20,7 @@ async function createOrderByLab(db, req) {
   if (!LAB_STAGE_TABS.includes(f)) return { ok: false, error: 'مرحله‌ی کار را انتخاب کنید.' };
   const d = cleanOrder(req.order); d.for = f;
   if (!d.teeth.length && !d.note) return { ok: false, error: 'دندان‌ها را روی برگه بزنید یا توضیح بنویسید.' };
+  { const e2 = await checkSplitWorkChoices(db, d.split); if (e2) return { ok: false, error: e2 }; }
   let plan = '', name = trimToLength(req.name, 80);
   if (req.id) { const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' }; plan = o.id; name = o.name || ((parseJsonOr(o.data, {}) || {}).h || {}).name || name; }
   else { if (!name) return { ok: false, error: 'نام بیمار را بنویسید.' }; d.clinic = trimToLength(req.clinic, 80); if (!d.clinic) return { ok: false, error: 'نام کلینیک را بنویسید.' }; }
