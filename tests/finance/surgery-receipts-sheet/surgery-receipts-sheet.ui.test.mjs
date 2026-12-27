@@ -72,9 +72,9 @@ try {
     await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: h.today() } });
     await p.click(`#srcSheet [data-pyst="del"][data-pid="${rest.id}"]`); await W(500); await p.fill('#uxAskSh [data-ak="0"]', 'آزمون دوره‌ی بسته'); await p.click('#uxAskOk'); await W(1500);
     s = await p.evaluate(() => document.getElementById('toast').textContent); ok(/بسته/.test(s) && h.sql(`select st from pays where id='${rest.id}'`)[0].st === 'ok', 'a closed period refuses reception and says why', s); await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: '' } });
-    // ---- a share of a joint payment: named, «باطل» only
+    // ---- a share of a joint payment: named, «اصلاح» (the whole payment) and «باطل»
     await p.keyboard.press('Escape'); await p.click(`[data-sdacc="${ja}"] small`); s = await until(async () => { const v = await sheet(p); return v && v.rows.length ? v : null }); await W(500); await shot('joint');
-    ok(s && s.rows.length === 1 && /سهم پرداخت مشترک/.test(s.rows[0].t) && !s.rows[0].ed && s.rows[0].del && /پرداخت مشترک با پرونده‌ی دیگر/.test(s.txt) && num(s.tot.find(x => x[0] === 'جمع دریافت‌شده')[1]) === (await get(ja)).bal.paid && !s.out.length, 'a joint share is marked and not corrected alone', s);
+    ok(s && s.rows.length === 1 && /سهم پرداخت مشترک/.test(s.rows[0].t) && s.rows[0].ed && s.rows[0].del && /پرداخت مشترک با پرونده‌ی دیگر/.test(s.txt) && num(s.tot.find(x => x[0] === 'جمع دریافت‌شده')[1]) === (await get(ja)).bal.paid && !s.out.length, 'a joint share is marked; «اصلاح» opens the whole payment', s);
     // ---- forgiven money apart from the receipts
     await p.keyboard.press('Escape'); await p.click(`[data-sdacc="${fid}"] small`); s = await until(async () => { const v = await sheet(p); return v && v.rows.length ? v : null }); await W(500); await shot('forgiven');
     ok(s && s.cost.some(([l, v]) => /بخشیده/.test(l) && num(v) === -2e6) && num(s.cost.at(-1)[1]) === 0 && num(s.tot.find(x => x[0] === 'جمع دریافت‌شده')[1]) === 33e6 && !s.out.length, 'forgiven money is a line of the cost, not a receipt', s);

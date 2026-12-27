@@ -14,8 +14,7 @@ try {
   const n1 = 'بیمار کشیدن اول', a = await pre(n1);
   setData(a, d => { d.pay = Object.assign({}, d.pay, { opt: '2', cs: '100', cp: '100', disc: '0', n1: '', n3: '', cash: '' }); d.parts = { S: 30000000, P: 20000000 }; d.fx6b = 1; }, 50000000);
   await pay(a, 4000000);
-  ok((await h.call('staff', 'toSurgery', { id: a })).ok === false, 'before surgery: the referral gate still asks the surgery part (unchanged)');
-  await h.must('manager', 'fx4Allow', { id: a, step: 'surg', reason: 'آزمون جلسه‌ی اول' }); ok((await h.call('staff', 'toSurgery', { id: a })).ok, 'referral allowed by the manager');
+  ok((await h.call('staff', 'toSurgery', { id: a })).ok, 'before surgery: something is paid, the referral is free');
   let r = await surg(a, n1, { finish: false, actual: 8000000, planned: 50000000, prs: 0 }); ok(r.ok, 'session 1 (extraction only, surgery not finished) saved', r);
   let sg = sgOf(a); ok(sg.actual === 8000000 && sg.prs === 0 && !sg.finished, 'surgery day: the cost and the prosthesis share are stored', { actual: sg.actual, prs: sg.prs });
   let g = await h.must('staff', 'get', { id: a }), w = g.owe;
@@ -39,10 +38,7 @@ try {
   await pay(a, 4000000);
   g = await h.must('staff', 'get', { id: a }); ok(g.owe.d === 0 && (g.owe.later || []).some(x => x.k === 'next' && x.a === 22000000), '#12 after paying the session: nothing owed today, 22,000,000 still for the next session', g.owe);
   Q = await qOf('staff'); ok(!((Q.rcmBal || {})[a] || {}).d && ((Q.rcmBal || {})[a] || {}).l === 22000000, '#14 badge: no «بدهکار», only «بعداً»', (Q.rcmBal || {})[a]);
-  /* the next session: the referral asks the whole surgery part again (rule kept); the manager's earlier permission is used up first */
-  h.sql(`delete from kv where k='fx4ok:${a}:surg'`);
-  r = await h.call('staff', 'toSurgery', { id: a }); ok(r.ok === false && /۲۲٬?۰۰۰٬?۰۰۰|22000000|مانده/.test(r.error || ''), 'next session: the referral asks the rest of the surgery part', r);
-  await h.must('manager', 'fx4Allow', { id: a, step: 'surg', reason: 'آزمون جلسه‌ی دوم' }); ok((await h.call('staff', 'toSurgery', { id: a })).ok, 'next referral allowed');
+  r = await h.call('staff', 'toSurgery', { id: a }); ok(r.ok, 'next session: the referral is free too', r); { const w = (await h.must('staff', 'get', { id: a })).owe; ok((w.later || []).some(x => x.a === 22000000), 'and the 22,000,000 of the next session is still shown', w); }
   r = await surg(a, n1, { finish: true, actual: 50000000, planned: 50000000, prs: 20000000 }); ok(r.ok, 'session 2 (implants, finish) saved', r);
   sg = sgOf(a); g = await h.must('staff', 'get', { id: a });
   ok(sg.finished && sg.diff === 0 && !g.owe.c && g.bal.credit === 0, '#12 the finish: no false difference and no false credit', { diff: sg.diff, owe: g.owe, credit: g.bal.credit });

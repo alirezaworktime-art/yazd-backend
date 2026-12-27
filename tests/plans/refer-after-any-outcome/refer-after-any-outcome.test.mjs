@@ -30,8 +30,8 @@ try {
     r = await h.call(role === 'staff' ? 'staff' : 'surgery', 'fx5SurgCancel', { id, why: 'بیمار ترسید', reason: 'بیمار ترسید', sendId: uuid() }); s = row(id); ok(r.ok && s.queue === 'done' && open(id, ['book']) === 1, tag + ': no surgery that day → back to the booking list, not to the follow-ups', { r, q: s.queue }); }
 
   { const id = await outcome('بیمار هفتاد درصد', '', rec => { Object.assign(rec.data.pay, { mode: 'inst', opt: '3', c3: '', cs: '', cp: '', cash: '' }) }), T = row(id).total, P = row(id).d.parts, S = P ? P.S : T;
-    await h.must('staff', 'confirmForReferral', page(id)); const S1 = row(id).d.parts.S; await pay(id, Math.round(S1 * .7) - 2000000); let r = await h.call('staff', 'toSurgery', { id }); ok(!r.ok && /تسویه/.test(r.error), '70% cash rule: less than 70% is refused', { r, S, S1 });
-    await pay(id, 2000000); r = await h.call('staff', 'toSurgery', { id }); ok(r.ok, '70% cash rule: 70% of the surgery part is enough', r) }
+    await h.must('staff', 'confirmForReferral', page(id)); const S1 = row(id).d.parts.S; let r = await h.call('staff', 'toSurgery', { id }); ok(!r.ok && /هنوز هیچ پولی ثبت نشده/.test(r.error), 'nothing paid: refused', { r, S, S1 });
+    await pay(id, 2000000); r = await h.call('staff', 'toSurgery', { id }); ok(r.ok, 'any payment is enough', r) }
 
   { const id = await outcome('بیمار قفل', ''), r0 = row(id); let r;
     for (const role of ['doctor', 'surgery', 'accountant', 'manager', 'lab', 'inventory']) { r = await h.call(role, 'confirmForReferral', page(id)); ok(!r.ok && row(id).status !== 'confirmed', role + ' cannot confirm for a referral', r) }
@@ -69,7 +69,7 @@ try {
     ok(row(id).d.fx4chg && (how === 'think' || row(id).total === 200000000), tag + ': the file still has the change open', row(id).total);
     let r = await h.call(role, 'referralNeeds', { id }); ok(r.ok && r.need.sign && !r.settled, tag + ': a new signature is asked', r);
     r = await h.call(role, 'confirmForReferral', send(id, 180000000, 80000000)); let s = row(id); ok(r.ok && s.total === 260000000 && s.d.ctot === 260000000 && s.d.parts.S === 180000000 && s.d.parts.P === 80000000 && !s.d.fx4chg, tag + ': recorded with the new amount and its own split', { r, t: s.total, p: s.d.parts });
-    await pay(id, 120000000); r = await h.call(role, 'toSurgery', { id }); ok(!r.ok && row(id).queue === 'done', tag + ': the payment of the earlier surgery part is not enough', r) }
+    await pay(id, 120000000); r = await h.call(role, 'toSurgery', { id }); ok(r.ok && row(id).queue === 'surgery', tag + ': a payment smaller than the new surgery part does not stop the referral', r) }
   { const id = await agreed('بیمار کم شده', 200000000, { S: 120000000, P: 80000000 }); await h.must('staff', 'bookLost', { id, by: 'منشی' }); await edit(id, d => { d.s.imp.sel = d.s.imp.sel.slice(0, 1) }); const r = await h.call('staff', 'confirmForReferral', send(id, 60000000, 20000000)), s = row(id); ok(r.ok && s.total === 80000000, 'the doctor made the plan smaller: reception records the smaller amount', { r, t: s.total }) }
   { const id = await agreed('بیمار دو طرح', 200000000, { S: 120000000, P: 80000000 }); await edit(id, d => { const s2 = J(d.s); s2.imp.sel = s2.imp.sel.slice(0, 1); d.sx = [s2]; d.s2 = s2; d.alt = { mode: 'full', text: '' }; d.brand = 'ref' }); await think(id, 190000000);
     let r = await h.call('staff', 'referralNeeds', { id }); ok(r.ok && r.need.plan && r.need.brand, 'changed plan with two plans and an open brand: both are asked', r);

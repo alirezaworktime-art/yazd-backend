@@ -18,6 +18,7 @@ try {
     ok(s.t === 'نسج سخت (کشیدن دندان)', tag + ': the extraction section is «نسج سخت (کشیدن دندان)»', s);
     s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => !SURGEON_ONLY_SECTIONS.includes(v.id) && v.kind === 'teeth'); const h = asstSel(x); return { h: h.slice(0, 400), need: /cl15need/.test(h) } });
     ok(/پزشک انجام‌دهنده/.test(s.h) && /\(جراح\)/.test(s.h) && !/دستیار/.test(s.h) && !s.need, tag + ': the card menu «پزشک انجام‌دهنده» starts at the surgeon «(جراح)» and is not marked as missing', s);
+    await ps.evaluate(() => document.querySelector('[data-sghl="on"]').click()); /* the staff put the tick on: it is off from the start (owner, 2026-12-27) */
     s = await ps.evaluate(() => { const w = document.querySelector('[data-cntb="hl"]'), m = w && w.querySelector('[data-sgcntn="hl"]'); const r = m ? m.getBoundingClientRect() : null, P = w ? w.getBoundingClientRect() : null;
       return { hl: w && !w.hidden, warn: m ? m.textContent : '', over: r ? (r.right > P.right + 1 || r.left < P.left - 1 || r.width < 120) : null } });
     ok(s.hl && /تعرفه‌ی هیلینگ در تنظیمات خالی است/.test(s.warn) && s.over === false, tag + ': «فقط پایه»: the healing count warns that its tariff is not set, inside its box', s);
