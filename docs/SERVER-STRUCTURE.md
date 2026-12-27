@@ -12,7 +12,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `finance/` | 72 | 767.5 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
-| `lab/` | 31 | 258.2 KB |
+| `lab/` | 31 | 260.7 KB |
 | `plans/` | 23 | 182.3 KB |
 | `prosthesis/` | 14 | 129.4 KB |
 | `reports/` | 15 | 140.3 KB |
@@ -202,15 +202,15 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 69 | `start-order-work.js` | 10.3 KB | the lab receives an order and builds its steps |
 | 70 | `lab-prices-and-accounts.js` | 4.7 KB | the price of a lab order, and the accounts (clinics, doctors) the lab bills |
 | 71 | `lab-office-reports.js` | 6.2 KB | lab office: the ledger of an account, all account balances and the lab reports |
-| 72 | `lab-office-operations.js` | 10.7 KB | the basic operations of the lab office: files, invoices, payments, accounts, prices, boxes, staff, settings |
+| 72 | `lab-office-operations.js` | 10.9 KB | the basic operations of the lab office: files, invoices, payments, accounts, prices, boxes, staff, settings |
 | 73 | `lab-boxes.js` | 2.6 KB | the boxes of the lab: valid numbers, which ones hold work, switching several off at once |
 | 74 | `lab-request-routing.js` | 11.0 KB | where each request of the lab cartable goes, and what a plain lab employee may call |
-| 75 | `order-edit-and-parts.js` | 11.9 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
+| 75 | `order-edit-and-parts.js` | 12.2 KB | editing a lab order (teeth, bases / pontics, brands) and starting an order in several parts |
 | 76 | `lab-order-lists.js` | 14.3 KB | the lists of lab orders: the page's orders, one order, the office list and its filters |
 | 77 | `lab-ledger-and-invoices.js` | 14.7 KB | the lab ledger «دفتر معین»: a row for each order, invoices made of rows, and their totals |
 | 78 | `orders-and-invoices-operations.js` | 23.9 KB | operations of the lab office on orders, ledger rows and invoices |
-| 79 | `order-cancel.js` | 10.0 KB | cancelling a lab order from the order sheet, without or with an invoice, and taking the cancel back |
-| 172 | `work-order-sheet.js` | 2.6 KB | the work-order sheet of the lab: «ایمپلنت» (one option) and «روکش ایمپلنت» type + material, and which of them  |
+| 79 | `order-cancel.js` | 11.8 KB | cancelling a lab order from the order sheet, without or with an invoice, and taking the cancel back |
+| 172 | `work-order-sheet.js` | 2.8 KB | the work-order sheet of the lab: «ایمپلنت» (one option) and «روکش ایمپلنت» type + material, and which of them  |
 | 173 | `department-change.js` | 3.7 KB | moving an accepted / waiting step of a lab order to another department |
 | 174 | `order-stage-changes.js` | 9.6 KB | changing the path of one lab order in the making: adding a stage, deleting a waiting stage, a stage parallel w |
 | 175 | `lab-centers-and-doctors.js` | 3.2 KB | centers (clinics) of the lab and the doctors under each |

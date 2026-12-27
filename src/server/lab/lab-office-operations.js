@@ -18,7 +18,7 @@ async function runLabOfficeOp(db, req, role) {
   if (op === 'report') { const e = need(); if (e) return e; return buildLabReport(db, req); }
   if (op === 'ledger') { const e = need(); if (e) return e; return getLabAccountLedger(db, req); }
   if (op === 'balances') { const e = need(); if (e) return e; return { ok: true, items: await listLabAccountBalances(db) }; }
-  if (op === 'inv') { const e = need(); if (e) return e; return createLabLedgerRowsForOrder(db, req.lid, me.name, !!req.force); }
+  if (op === 'inv') { const e = need(); if (e) return e; const c = await db.prepare('SELECT st FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (c && c.st === 'cancel') return { ok: false, error: 'این سفارش کنسل شده است؛ صفحه را تازه کنید.' }; return createLabLedgerRowsForOrder(db, req.lid, me.name, !!req.force); }
   if (op === 'invGet') { const i = await db.prepare(`SELECT i.*, l.no AS lno, l.name AS lname, l.data AS ldata, a.name AS aname, a.clinic AS aclinic FROM lab_inv i LEFT JOIN labs l ON l.id=i.lab LEFT JOIN lab_acct a ON a.id=i.acct WHERE i.id=? OR (i.lab=? AND i.st<>'void')`).bind(String(req.id || ''), String(req.lid || '')).first(); if (!i) return { ok: false, error: 'فاکتور پیدا نشد.' }; return { ok: true, inv: Object.assign(i, { lines: parseJsonOr(i.lines, []), ldata: parseJsonOr(i.ldata, {}) }), set: await getLabSettings(db) }; }
   if (op === 'invSet') { const e = need(); if (e) return e; const i = await db.prepare('SELECT * FROM lab_inv WHERE id=?').bind(String(req.id || '')).first(); if (!i) return { ok: false, error: 'فاکتور پیدا نشد.' };
     if (req.void) { await db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(nowIso(), i.id).run(); return { ok: true }; }

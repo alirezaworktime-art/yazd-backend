@@ -14,5 +14,7 @@ function checkWorkOrderFields(o, starred) {
 }
 async function saveWorkOrderFields(db, lid, order) {
   const f = cleanWorkOrderFields(order); if (!lid || !(f.implant.length || f.crown.length)) return; const l = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(lid)).first(); if (!l) return;
-  const d = parseJsonOr(l.data, {}) || {}; if (f.crown.length) d.crown = f.crown[0]; if (f.implant.length) { d.implant = f.implant[0]; d.ctype = f.ctype; d.cmat = f.cmat; } await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), String(lid)).run();
+  const d = parseJsonOr(l.data, {}) || {}; /* the new sheet replaces the whole choice */
+  for (const [k, v] of [['crown', f.crown[0]], ['implant', f.implant[0]], ['ctype', f.ctype.length ? f.ctype : f.implant.length ? [] : null], ['cmat', f.cmat.length ? f.cmat : f.implant.length ? [] : null]]) if (v) d[k] = v; else delete d[k];
+  await db.prepare('UPDATE labs SET data=? WHERE id=?').bind(JSON.stringify(d), String(lid)).run();
 }

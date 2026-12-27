@@ -37,7 +37,7 @@ try {
   ok(v.path[0] === 'اسکن:done' && v.path[1] === 'طراحی:done' && v.path[2] === 'ساخت:cur on' && v.path[3] === 'پرداخت:' && v.path.length === 5, 'path: finished, current and coming stages', v.path);
   ok(v.btns.join() === 'تکمیل-,ثبت یادداشت,پذیرش' || v.btns.join() === 'تکمیل-,پذیرش', 'reception: no «تکمیل همه مراحل» (supervisor only)', v.btns);
   ok(v.pills.join() === 'اضافه کردن مرحله,رفتن به مرحله,حذف کردن مرحله,موازی کردن مرحله-,ارسال برای تست', 'the buttons that change the path; the stage after a finished one cannot be parallel', v.pills);
-  ok(v.more === false && await p.evaluate(() => document.querySelectorAll('#l2In .lsf-more table.l2st tbody tr').length === 5 && document.querySelector('#l2In .lsf-pills2').getBoundingClientRect().height === 0), 'the table of the stages is there, closed; the second row of buttons is empty and takes no place');
+  ok(v.more === false && await p.evaluate(() => document.querySelectorAll('#l2In .lsf-more table.l2st tbody tr').length === 5 && !document.querySelector('#l2In .lsf-pills2')), 'the table of the stages is there, closed; reception has no cancel buttons');
   const rtl = await p.evaluate(() => { const x = [...document.querySelectorAll('#l2In .lsf-s i')].map(e => e.getBoundingClientRect().left); return x.every((a, i) => !i || a < x[i - 1]) }); ok(rtl, 'the path goes from right to left');
   let L = await layout(p); ok(fits(L), 'desktop: everything fits', L);
   await p.selectOption('#labStageEmployee', U('ساخت ب')); await W(2500); st = await S(lid); v = await view(p); ok(st[2].asg === U('ساخت ب') && /منتظر پذیرش ساخت ب/.test(v.hint) && v.btns.includes('پذیرش-'), 'choosing an employee refers the stage to him; reception does not start it for him', { a: st[2].asg_name, v });
