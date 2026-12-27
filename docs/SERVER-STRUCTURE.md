@@ -13,7 +13,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 257.4 KB |
-| `plans/` | 23 | 189.6 KB |
+| `plans/` | 23 | 189.8 KB |
 | `prosthesis/` | 14 | 135.2 KB |
 | `reports/` | 15 | 145.1 KB |
 | `surgery/` | 18 | 210.0 KB |
@@ -246,7 +246,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 208 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
 | 209 | `close-and-reopen-file.js` | 19.0 KB | closing a file with a reason, its open money work, and opening it again |
 | 224 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
-| 232 | `all-on-x-brand.js` | 9.8 KB | the brand of All on X and the price of each of its bases |
+| 232 | `all-on-x-brand.js` | 10.0 KB | the brand of All on X and the price of each of its bases |
 
 ## prosthesis
 

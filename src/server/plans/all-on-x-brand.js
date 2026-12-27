@@ -45,7 +45,8 @@ function longAoxPrices(d, sg, TP, R, day) {
   const mx = x => { const c = (x && x.icnt) || {}; return { z: n(c['mx:U:z']), t: n(c['mx:U:t']), n: n(c['mx:U:n']) }; }, sum = m => m.z + m.t + m.n;
   const S = (sg.sessions || []).filter(x => x && !x.arc && x.at), last = S[S.length - 1], L = [];
   for (const ses of S) { const A = ses.s && ses.s.aox; if (!A || !listSelectedKeys(A.isel).includes('t:long')) continue; const im = ses.imp || {}, on = listSelectedKeys(A.sel).filter(k => !k.includes(':')), own = listSelectedKeys(((ses.s || {}).imp || {}).sel);
-    const jawOf = Object.keys(im).filter(k => on.length ? on.includes(k) : !own.includes(k)), K = jawOf.filter(k => !(im[k] && IMPLANT_RESULT_LABELS[im[k].rs] && im[k].rs !== 'new')), F = jawOf.filter(k => im[k] && im[k].rs === 'fail'), rec = k => R['t:' + k + '@' + getSurgerySessionKey(ses)];
+    const jawOf = Object.keys(im).filter(k => on.length ? on.includes(k) : !own.includes(k)), K = jawOf.filter(k => !(im[k] && IMPLANT_RESULT_LABELS[im[k].rs] && im[k].rs !== 'new')), F = jawOf.filter(k => im[k] && im[k].rs === 'fail'), unit = (x, k) => R['t:' + k + '@' + getSurgerySessionKey(x)],
+      rec = k => unit(ses, k) || S.filter(x => x !== ses && tehranDay(x.at) === tehranDay(ses.at) && !(x.imp || {})[k]).map(x => unit(x, k)).find(Boolean); /* taken out of another session of that day, its unit moves here with its amount (placeUnitsByTooth) */
     L.push({ ses, A, im, K, F, rec, old: K.some(k => rec(k) && !rec(k).lg) }); }
   if (!L.length) return null;
   const all = L.reduce((a, x) => a + x.K.length, 0), N = Math.max(chips(P), all), pm = mx(P), capped = sum(pm) > 0, out = new Map();
