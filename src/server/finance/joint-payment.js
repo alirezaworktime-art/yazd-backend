@@ -26,6 +26,9 @@ async function initJointPayments(db) { if (RCM_COL) return; try { await db.prepa
 const parseReceptionAmount = v => { const n = parseInt(toEnglishDigits(v == null ? '' : String(v)).replace(/[^\d]/g, ''), 10); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
 const getFileNumber = o => { const d = parseJsonOr(o && o.data, {}) || {}; return String((d.h || {}).file || ''); };
 
+/* the note of one share: the other file and the whole amount */
+const describeJointShare = (other, kind, total) => 'از پرداخت مشترک با پرونده‌ی ' + (getFileNumber(other) ? getFileNumber(other) + ' ' : '') + (other.name || '') + (kind === 'chq' ? ' (کل چک ' : ' (کل ') + formatPersianNumber(total) + ' تومان)';
+
 /* (1) joint settlement */
 async function getJointFileBalance(db, o) {
   const b = await loadPatientBalance(db, o), s = await getSurgeryPartOwed(db, o);
@@ -116,7 +119,7 @@ async function runJointPaymentOp(db, req, role) {
     if (Array.isArray(x.sh)) { const c = x.sh.map(parseReceptionAmount); if (c.length !== 2 || c[0] !== sh[0] || c[1] !== sh[1]) return { ok: false, error: 'مانده‌ی پارت جراحی «' + (O[0].name || 'پرونده‌ی اول') + '» عوض شده است؛ تقسیم تازه را ببینید و دوباره ثبت کنید. چیزی ثبت نشد.' }; }
     for (let k = 0; k < 2; k++) {
       if (!sh[k]) continue;
-      const other = O[1 - k], note = 'از پرداخت مشترک با پرونده‌ی ' + (getFileNumber(other) ? getFileNumber(other) + ' ' : '') + (other.name || '') + (kind === 'chq' ? ' (کل چک ' + formatPersianNumber(amt) + ' تومان)' : ' (کل ' + formatPersianNumber(amt) + ' تومان)');
+      const note = describeJointShare(O[1 - k], kind, amt);
       const pay = { kind, part: 's', amount: sh[k], due: x.due || '', no: x.no || '', bank: x.bank || '', ctype: x.ctype || '', payee: x.payee || '', pos: x.pos || '', acct: x.acct || '', by, note: trimToLength(note, 300) };
       const q = { id: O[k].id, pid: 'jt-' + jid + '-' + n + (k ? 'b' : 'a'), pay, _r5: role, _role: role, sendId: '' };
       { const e = checkAndRememberChequePayee(q); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }

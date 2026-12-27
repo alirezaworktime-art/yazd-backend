@@ -217,6 +217,7 @@
     "finance/debt-now-and-later.js",
     "finance/joint-payment-split.js",
     "finance/payment-edit.js",
+    "finance/joint-payment-edit.js",
     "finance/credit-transfer.js",
     "archive/patient-text-search.js",
     "archive/note-counts-search-and-lab.js",

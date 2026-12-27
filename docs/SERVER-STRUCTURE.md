@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.1 KB |
-| `finance/` | 72 | 767.5 KB |
+| `finance/` | 73 | 784.9 KB |
 | `history/` | 5 | 44.4 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
@@ -50,8 +50,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 189 | `paper-file-stage-change.js` | 3.1 KB | an edited paper file whose treatment is still open, or at another stage |
 | 190 | `patient-full-delete.js` | 19.2 KB | full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record |
 | 191 | `full-delete-row-collection.js` | 7.2 KB | collects every row of the database that belongs to one patient, for the full delete |
-| 218 | `patient-text-search.js` | 2.9 KB | finding patients by the text of a search box: file number, name, national id or mobile (the one rule of every  |
-| 219 | `note-counts-search-and-lab.js` | 4.2 KB | who sees which notes: the lab, the number of notes on a card, the search of the storekeeper |
+| 219 | `patient-text-search.js` | 2.9 KB | finding patients by the text of a search box: file number, name, national id or mobile (the one rule of every  |
+| 220 | `note-counts-search-and-lab.js` | 4.2 KB | who sees which notes: the lab, the number of notes on a card, the search of the storekeeper |
 
 ## auth
 
@@ -62,7 +62,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 85 | `password-hashing.js` | 5.2 KB | password hashing (PBKDF2-SHA256, salted) and the shared role passwords kept in kv |
 | 100 | `attendance.js` | 3.0 KB | attendance (personal accounts only, from the clinic internet) |
 | 196 | `multi-role-login.js` | 3.4 KB | one person with several roles, and switching the shared passwords on and off |
-| 220 | `record-author-stamp.js` | 15.7 KB | every written row carries the person who recorded it, taken from the login |
+| 221 | `record-author-stamp.js` | 15.7 KB | every written row carries the person who recorded it, taken from the login |
 
 ## core
 
@@ -93,7 +93,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 10 | `queue-patient-balances.js` | 8.9 KB | money shown on the cartable cards: debts, credits, cheque differences and cheque alarms |
 | 14 | `repairs-at-start.js` | 3.5 KB | money repairs that run once per server start or once per database |
 | 15 | `surgery-cost-difference.js` | 23.8 KB | the difference between planned and actual surgery cost: its settlement, open refunds netted against it |
-| 17 | `card-readers-and-payees.js` | 5.3 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
+| 17 | `card-readers-and-payees.js` | 5.4 KB | card readers (fin_bank kind='pos'), the clinic's card accounts and the payees of cheques |
 | 20 | `payment-entry.js` | 16.5 KB | recording a payment of a patient: cleaning its fields, checks, resends and the consultation deposit |
 | 21 | `deposit-state.js` | 14.5 KB | the deposit «بیعانه» typed in a plan: is it recorded, what was answered about it, and the one action that reco |
 | 55 | `share-recipient-doctor.js` | 2.5 KB | Which doctor takes the share of a prosthesis step and of an uncovery (owner, 2026-12-21). |
@@ -150,18 +150,19 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 204 | `payment-method-change.js` | 6.8 KB | reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms |
 | 205 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 210 | `deposit-correction.js` | 8.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
-| 213 | `joint-payment.js` | 18.8 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
+| 213 | `joint-payment.js` | 18.9 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 214 | `debt-now-and-later.js` | 13.7 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
-| 215 | `joint-payment-split.js` | 6.9 KB | the split of a joint payment asked again when the first file's surgery part changed |
-| 216 | `payment-edit.js` | 9.7 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
-| 217 | `credit-transfer.js` | 16.4 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
-| 221 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
-| 224 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
-| 225 | `extraction-invoice-service.js` | 3.3 KB | the accounting service of an extraction, and the names of shared services |
-| 226 | `clinic-income-shares.js` | 7.0 KB | works whose income is the clinic's and whose doctor gets a share apart (pontic, crown, uncovery, healing) |
-| 228 | `other-services-lines.js` | 3.8 KB | «سایر خدمات» typed in the day's surgery sessions: one line per priced row, for the doctor who did it |
-| 229 | `other-services-in-manual-invoice.js` | 4.8 KB | typed «سایر خدمات» of a corrected session that an invoice written by the accountant holds: the invoice stays a |
-| 230 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
+| 215 | `joint-payment-split.js` | 7.1 KB | the split of a joint payment asked again when the first file's surgery part changed |
+| 216 | `payment-edit.js` | 10.6 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
+| 217 | `joint-payment-edit.js` | 16.1 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
+| 218 | `credit-transfer.js` | 16.4 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
+| 222 | `cheque-alarm.js` | 3.8 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
+| 225 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
+| 226 | `extraction-invoice-service.js` | 3.3 KB | the accounting service of an extraction, and the names of shared services |
+| 227 | `clinic-income-shares.js` | 7.0 KB | works whose income is the clinic's and whose doctor gets a share apart (pontic, crown, uncovery, healing) |
+| 229 | `other-services-lines.js` | 3.8 KB | «سایر خدمات» typed in the day's surgery sessions: one line per priced row, for the doctor who did it |
+| 230 | `other-services-in-manual-invoice.js` | 4.8 KB | typed «سایر خدمات» of a corrected session that an invoice written by the accountant holds: the invoice stays a |
+| 231 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
 
 ## history
 
@@ -244,8 +245,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 203 | `general-dentist-task.js` | 1.8 KB | the reception task «gen»: the patient also needs a general dentist |
 | 207 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
 | 208 | `close-and-reopen-file.js` | 19.0 KB | closing a file with a reason, its open money work, and opening it again |
-| 223 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
-| 231 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
+| 224 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
+| 232 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
 
 ## prosthesis
 
@@ -284,7 +285,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 182 | `finance-period-reports.js` | 11.0 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 184 | `finance-report-operations.js` | 4.5 KB | the finance report action of the manager and the accountant, with the implants used in the period |
 | 192 | `doctor-services-report.js` | 23.1 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
-| 222 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
+| 223 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
 
 ## surgery
 
@@ -307,5 +308,5 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 198 | `duplicate-session-removal.js` | 6.8 KB | the manager removes the last surgery session when it was recorded twice |
 | 199 | `manager-session-correction.js` | 12.5 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 200 | `session-counts.js` | 8.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
-| 227 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
+| 228 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
 
