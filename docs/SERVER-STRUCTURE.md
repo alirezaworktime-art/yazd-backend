@@ -9,11 +9,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.1 KB |
-| `finance/` | 74 | 796.3 KB |
-| `history/` | 5 | 44.4 KB |
+| `finance/` | 74 | 796.8 KB |
+| `history/` | 5 | 44.6 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 29 | 232.6 KB |
-| `plans/` | 23 | 182.6 KB |
+| `plans/` | 23 | 183.0 KB |
 | `prosthesis/` | 14 | 129.5 KB |
 | `reports/` | 15 | 141.0 KB |
 | `surgery/` | 18 | 199.4 KB |
@@ -105,7 +105,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 105 | `accountant-summary-report.js` | 2.9 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 106 | `accounting-seed-tables.js` | 6.7 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 107 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
-| 108 | `forgiven-amounts.js` | 10.5 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
+| 108 | `forgiven-amounts.js` | 10.6 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
 | 109 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 110 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 111 | `catalog-and-settings.js` | 7.8 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
@@ -139,8 +139,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 140 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 149 | `payment-gate.js` | 19.3 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 150 | `hide-money-fields.js` | 6.0 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 151 | `patient-balance.js` | 24.1 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
-| 152 | `payment-status.js` | 9.5 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
+| 151 | `patient-balance.js` | 24.5 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 152 | `payment-status.js` | 9.6 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 168 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 169 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
 | 170 | `payment-account-fields.js` | 5.2 KB | the account behind a payment (card reader, card-to-card, cheque), its columns and their one-time migrations |
@@ -170,8 +170,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 26 | `change-log.js` | 10.2 KB | the change log of the manager: which actions are written to it, and its list |
-| 81 | `event-labels.js` | 4.2 KB | the Persian names used in the history of a patient: sections, tasks, stages, payments, roles, categories |
-| 82 | `event-titles.js` | 13.1 KB | the title and detail of a history line, made from the request and what changed |
+| 81 | `event-labels.js` | 4.5 KB | the Persian names used in the history of a patient: sections, tasks, stages, payments, roles, categories |
+| 82 | `event-titles.js` | 13.0 KB | the title and detail of a history line, made from the request and what changed |
 | 83 | `patient-events.js` | 7.2 KB | the history of a patient: writing a line, reading it, filling it from the change log, hiding money |
 | 84 | `undo-last-change.js` | 9.7 KB | undo of the newest change of a patient: snapshot before and after, and putting it back |
 
@@ -245,7 +245,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 181 | `send-without-settlement.js` | 2.0 KB | surgery of a patient who has paid nothing (getGateShortfall), allowed with the manager's approval and a writte |
 | 204 | `general-dentist-task.js` | 1.8 KB | the reception task «gen»: the patient also needs a general dentist |
 | 208 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
-| 209 | `close-and-reopen-file.js` | 19.1 KB | closing a file with a reason, its open money work, and opening it again |
+| 209 | `close-and-reopen-file.js` | 19.4 KB | closing a file with a reason, its open money work, and opening it again |
 | 225 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
 | 233 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
 
