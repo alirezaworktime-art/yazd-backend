@@ -57,7 +57,6 @@ try {
   // (10) one kind per cheque
   await openPC(p, kinds);
   const nk = await p.evaluate(() => listSheetCheques().length);
-  await p.evaluate(() => { const b = document.querySelector('[data-pcct="sayad"]'); b && b.click() }); await W(200);
   await p.evaluate(() => { const t = document.querySelector('#pcList [data-rcmct="1"]') || document.querySelector('#pcList [data-rcmct="0"]'); t.value = 'digi'; t.dispatchEvent(new Event('change', { bubbles: true })) });
   await p.evaluate(() => { const b = document.querySelector('[data-pcpe]:not([data-pcpe="*"])'); b && b.click(); document.querySelectorAll('#pcList [data-pcno]').forEach((x, i) => { x.value = String(5000000000000000 + i); x.dispatchEvent(new Event('input', { bubbles: true })) }) });
   await p.fill('#pc_cash', '0'); await p.dispatchEvent('#pc_cash', 'input');
