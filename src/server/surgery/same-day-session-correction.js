@@ -56,6 +56,8 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   const SKIP = ['sessions', 'actual', 'prs', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false; const cdOwn = J(cs.m52d) !== J(as.m52d) || J(cs.waived) !== J(as.waived) || J(cs.wvLog) !== J(as.wvLog); /* the discount of the surgery part and the amounts forgiven are inside waived: they stay together */
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (['m52d', 'waived', 'wvLog'].includes(k) ? cdOwn : J(cs[k]) !== J(as[k]))) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
+  /* the plan total of the picture came back: the prosthesis part kept beside it is of that plan too, not of one agreed after the treatment type was changed */
+  if (ns && ns.planP && countedPlanKept(ns) == null) { const p = (cs.typeCut || {}).planP; if (p && Number(p.t) === Number(ns.planned)) ns.planP = p; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
   let moved = 0, corrected = Number(B.corrected) || 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
     for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
