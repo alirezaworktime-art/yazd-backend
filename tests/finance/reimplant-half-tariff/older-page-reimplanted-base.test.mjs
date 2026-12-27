@@ -20,6 +20,7 @@ try {
   for (const [t, sec, sel, w1, w2, healing] of [
     ['the whole jaw ticked', 'aox', ['0:4', ...J], jaw('aox', '0:4', J), jaw('aox', '0:4', J, { UR2: RE })],
     ['the count 4 and one tooth', 'aox', ['0:4', ...J], jaw('aox', '0:4', J), jaw('aox', '0:4', ['UR2'], { UR2: RE })],
+    ['the count 4 and one tooth, with healings', 'aox', ['0:4', ...J], jaw('aox', '0:4', J), jaw('aox', '0:4', ['UR2'], { UR2: RE }), 1],
     ['the whole jaw ticked, with healings', 'aox', ['0:4', ...J], jaw('aox', '0:4', J), jaw('aox', '0:4', J, { UR2: RE }), 1],
     ['an overdenture', 'ovd', ['1:2', 'LR3', 'LL3'], jaw('ovd', '1:2', ['LR3', 'LL3']), jaw('ovd', '1:2', ['LR3', 'LL3'], { LR3: RE })]]) for (const mark of [1, 0]) {
     const nm = t + (mark ? ', the first session of before' : ''), id = await first(sec, sel, w1, healing, mark), before = JSON.stringify(row(id).sg), was = row(id).sg.actual, q = request(id, older(w.sheet(id, w2).ses));
@@ -27,7 +28,10 @@ try {
     /* the page of now; and the same session kept on the device by the older page */
     const y = await w.record(id, w2, false), now = await money(id), k = await first(sec, sel, w1, healing, mark), z = await w.page.runWith((send, p) => recordSurgerySession(p, {}, send), send, request(k, older(w.sheet(k, w2).ses))).catch(e => ({ ok: false, error: e.message })), kept = await money(k), s = row(k).sg.sessions[1] || {};
     ok(y.r.ok && now.cost === now.invoices && now.cost === now.ledger && now.cost - was <= 0.5 * M + (healing ? HEAL : 0), nm + ', recorded by the page of now: no fixture again, the invoices and the ledger agree', { y: y.r, now, was });
-    ok(z.ok && s.rhb === 1 && JSON.stringify(kept) === JSON.stringify(now), nm + ', kept on the device by the older page: counted again, the same amounts', { z, kept, now, s: [s.rhb, s.hl, s.hla] }); }
+    ok(z.ok && s.rhb === 1 && JSON.stringify(kept) === JSON.stringify(now), nm + ', kept on the device by the older page: counted again, the same amounts', { z, kept, now, s: [s.rhb, s.hl, s.hla] });
+    /* and one kept by version 2.7.0: no mark of the rule, the automatic healing number (ses.hla) of the whole jaw count */
+    const v = await first(sec, sel, w1, healing, mark), a = w.sheet(v, w2).ses; delete a.rhb; if (Number(a.hla)) a.hl = run(x => planImplantCount(restorePlanSections(x.s)), a); const b = await w.page.runWith((send, p) => recordSurgerySession(p, {}, send), send, { ...request(v, a), cnt: 2 }).catch(e => ({ ok: false, error: e.message })), left = await money(v), c = row(v).sg.sessions[1] || {};
+    ok(b.ok && c.rhb === 1 && JSON.stringify(left) === JSON.stringify(now), nm + ', kept on the device by version 2.7.0: the same amounts', { b, left, now, s: [c.rhb, c.hl, c.hla] }); }
   /* a correction of a session recorded before the rule: it keeps its amount; one of the page of now is not corrected by an older page */
   { const id = await first('aox', ['0:4', ...J], jaw('aox', '0:4', J)); await w.record(id, jaw('aox', '0:4', J, { UR2: RE }), false); const own = row(id).sg.actual, r0 = await h.call('manager', 'surgFix', { ...request(id, older(row(id).sg.sessions[1])), n: 2, by: 'مدیر' }); ok(!r0.ok && row(id).sg.actual === own, 'a correction without the mark of a session that has it is refused', r0);
     const g = row(id).sg; delete g.sessions[1].rhb; g.actual = w.amounts(id, g.sessions).actual; w.put(id, 'surg', g); const r = await w.correct(id, 2, jaw('aox', '0:4', J, { UR2: { ...RE, l: '12' } })); ok(r.ok && row(id).sg.actual === g.actual && !('rhb' in row(id).sg.sessions[1]), 'a session recorded before the rule is corrected and keeps its amount', [r, g.actual, row(id).sg.actual]); }
