@@ -11,6 +11,7 @@
     "plans/patient-identity.js",
     "core/cartable-queue.js",
     "finance/queue-patient-balances.js",
+    "finance/balance-by-part.js",
     "lab/lab-office-setup.js",
     "prosthesis/work-types-and-paths.js",
     "appointments/appointment-save-and-list.js",

@@ -1,6 +1,8 @@
-/* reception changes how a confirmed plan is paid: all in cash, or back to the consultant's terms */
+/* reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's terms */
 /* ---------- owner, 2026-11-18: reception (or the consultant) changes the way of payment of a confirmed plan at «تعیین تکلیف مالی»:
-   mode «cash» = everything in cash with the cash discount (5% unless the plan has its own), mode «plan» = back to the consultant's terms.
+   mode «cash» = the surgery part in cash with the cash discount (5% unless the plan has its own), mode «plan» = back to the consultant's terms.
+   Owner, 2026-12-27: the prosthesis part is settled at the impression: its terms (cp, n3) stay the consultant's, and its cheques do not stop «cash»; a file switched
+   before that has cp 100 and no n3 — the page reads its prosthesis terms from pay.m50o (prosthesisTerms), so nothing is changed in it.
    The consultant's terms are kept in pay.m50o. The page sends the new total and the two parts (same formulas as the plan form); the
    server accepts only the total that the cash discount explains (helpers in plans/brand-chosen-later.js): «cash» = total - the discount, «plan» = the total that gives
    today's total after the discount — exactly the consultant's amount when it is known (pay.m50o.t: the total before «cash», or the
@@ -26,10 +28,10 @@ async function changePaymentTerms(db, req, role) {
     if (total > old) return { ok: false, error: 'مبلغ نقدی نباید از جمع طرح بیشتر باشد؛ صفحه را تازه کنید.' };
     if (isCashDiscountActive(d, old)) return { ok: false, error: 'طرح مشاور خودش ۱۰۰٪ نقد با تخفیف است.' };
     { if (hasSiteSurgerySession(d, parseJsonOr(o.surg, null))) return /* a new plan confirmed on a paper file (fx4c): the paper course's sessions (x.arc) are not its surgery */ { ok: false, error: 'بعد از روز جراحی تخفیف نقدی فقط روی پارت جراحی است؛ «نقد جراحی با تخفیف» را بزنید.' }; }
-    const cq = await db.prepare("SELECT COUNT(*) c FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','ok')").bind(o.id).first();
-    if (cq && Number(cq.c) > 0) return { ok: false, error: 'برای این بیمار چک ثبت شده است؛ اول چک‌ها را در «پرداخت‌ها» حذف کنید، بعد «نقدی کامل» را بزنید.' };
+    const cq = await db.prepare("SELECT COUNT(*) c FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','ok') AND COALESCE(part,'s')<>'p'").bind(o.id).first();
+    if (cq && Number(cq.c) > 0) return { ok: false, error: 'برای پارت جراحی این بیمار چک ثبت شده است؛ اول چک‌های جراحی را در «پرداخت‌ها» حذف کنید، بعد «نقدی کامل» را بزنید.' };
     const keep = {}; PAYMENT_TERM_FIELDS.forEach(k => { if (d.pay[k] !== undefined) keep[k] = d.pay[k]; }); keep.t = old; d.pay.m50o = keep; /* t: the consultant's amount, for «طبق طرح مشاور» */
-    d.pay.cs = '100'; d.pay.cp = '100'; d.pay.cash = ''; d.pay.n1 = ''; d.pay.n3 = ''; d.pay.mode = 'cash';
+    d.pay.cs = '100'; d.pay.cash = ''; d.pay.n1 = '';
     if (!isExactPlan(d.pay)) d.pay.discExact = 1; /* a discount given now is to the toman, in an earlier plan too (there is no surgery session yet) */
     if (!(Number(toEnglishDigits(String(d.pay.disc == null ? '' : d.pay.disc)).replace(/[^\d.]/g, '')) > 0)) d.pay.disc = '5';
     if (String(d.pay.opt) === '3') d.pay.opt = '2';
@@ -47,6 +49,6 @@ async function changePaymentTerms(db, req, role) {
   else d.parts = splitTotalByPart(d, S0, P0, total, null, hlD) || d.parts;
   d.pay.m50By = who; d.pay.m50At = now;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
-    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm50PayMode', 'fin', mode === 'cash' ? 'روش پرداخت: نقدی کامل با تخفیف' : 'روش پرداخت: برگشت به شرایط طرح', trimToLength('جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
+    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm50PayMode', 'fin', mode === 'cash' ? 'روش پرداخت پارت جراحی: نقدی کامل با تخفیف' : 'روش پرداخت پارت جراحی: برگشت به شرایط طرح', trimToLength('جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, mode, total, was: old };
 }

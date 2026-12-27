@@ -19,10 +19,11 @@ async function patientView(db, req) {
     db.prepare(`SELECT kind, part, amount, due, st, at FROM pays WHERE plan=? AND st<>'del' ORDER BY COALESCE(NULLIF(due,''), at)`).bind(o.id),
     db.prepare(`SELECT kind, due FROM tasks WHERE plan=? AND done=0 AND kind IN ('recall') ORDER BY due`).bind(o.id)]);
   const pr = parseJsonOr(o.pros, null), sg = parseJsonOr(o.surg, null) || {}, rxr = await db.prepare('SELECT at, items FROM rxlog WHERE plan=? ORDER BY at DESC LIMIT 1').bind(o.id).first();
+  const bal = await loadPatientBalance(db, o), x = await loadBalanceByPart(db, o, bal);
   const r = { ok: true, rx: rxr ? { at: rxr.at, items: parseJsonOr(rxr.items, []) } : null, clinic: s.clinic || '', phone: s.phone || '', doctor: s.doctor || '', name: o.name || '', snap: parseJsonOr(o.snap, {}), status: o.status, jalali: o.jalali || '',
     appts: ap.results, pays: py.results.map(p => ({ kind: p.kind, part: p.part, amount: p.amount, due: p.due, st: p.st, at: (p.at || '').slice(0, 10) })),
     pros: pr ? pr.stage : '', prosType: pr ? getProsthesisType(pr) : '', surgDone: !!sg.finished, recall: tk.results.length ? tk.results[0].due : '',
-    total: (await loadPatientBalance(db, o)).total, refunded: Number(((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'`).bind(o.id).first()) || {}).s) || 0 };
+    total: bal.total, parts: x.P > 0 ? { S: x.S, sGot: x.sGot, P: x.P, pGot: x.pGot, due: x.due } : null /* the two parts are two accounts */, refunded: Number(((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'`).bind(o.id).first()) || {}).s) || 0 };
   /* the patient page shows what the lab is making instead of going back a step */
   try { if (r.pros === 'lab') { const o = await db.prepare('SELECT pros FROM plans WHERE tok=?').bind(String(req.tok || '')).first(); const pr = o ? parseJsonOr(o.pros, null) : null; if (pr && pr.after) r.prosAfter = pr.after; } } catch (e) { }
   return r;

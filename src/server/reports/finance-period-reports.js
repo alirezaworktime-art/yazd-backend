@@ -41,7 +41,7 @@ async function buildFinancePeriodReport(db, req, role) {
     else continue;
     if (rcv.rows.length < 3000) rcv.rows.push({ day: p.rday, name: p.name, kind: p.kind, st: p.st, amount: v, no: p.no || '', bank: p.bank || p.payee || '', by: p.by || '' }); }
   // 2) debts (today, not period-bound)
-  const { debt } = await listDebtorsAndCreditors(db, role); const dsum = debt.reduce((s, d) => s + d.rest, 0);
+  const { debt, pros } = await listDebtorsAndCreditors(db, role); const dsum = debt.reduce((s, d) => s + d.rest, 0);
   // 3) doctors' shares — invoice lines; a line without a doctor falls back to the file's doctor × the tariff
   const S = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
   const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0 };
@@ -76,5 +76,5 @@ async function buildFinancePeriodReport(db, req, role) {
     mat.rows = N.list.filter(r => r.n || r.cost).map(({ m, n, cost, back }) => ({ day: m.day, item: (m.kind === 'other' ? (m.name || '') : [m.b, m.sys, m.d && (m.d + (m.l ? '×' + m.l : ''))].filter(Boolean).join(' ')) + (back ? ' (برگشت به انبار)' : ''), kind: m.kind, n, cost, pat: m.refName || '' }))
       .sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0)).slice(0, 3000); }
   const profit = rcv.total - docs.total - exp.total - mat.total;
-  return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, rows: debt.slice(0, 500) }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
+  return { ok: true, from, to, rcv, debt: { total: dsum, n: debt.length, rows: debt.slice(0, 500), pros: { total: pros.reduce((s, d) => s + d.rest, 0), n: pros.length, rows: pros.slice(0, 500) } }, docs: Object.assign(docs, { by: Object.values(docs.by).sort((x, y) => y.fee - x.fee) }), exp: Object.assign(exp, { by: Object.entries(exp.by).map(([cat, amount]) => ({ cat, amount })).sort((x, y) => y.amount - x.amount) }), mat, profit };
 }

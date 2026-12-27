@@ -30,16 +30,6 @@ async function findPaymentGateStep(db, req) {
   try { if (n.step === 'surg' || n.step === 'dis') { const o = n.o || await getRow(db, n.id); if (!o) return null; if (n.step === 'surg' ? isSurgeryReferralBlocked(o) : await isDischargeBlocked(db, o)) return null; } } catch (e) { console.error('fix7b step', e && e.message); }
   return n;
 }
-/* what the agreement asks for by this step: the surgery part before surgery / discharge, everything (and any extra surgery work) before the prosthesis is delivered */
-async function getAgreedAmountShortfall(db, o, step) {
-  const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, sg = parseJsonOr(o.surg, {}) || {};
-  const S = pt ? Math.max(0, Number(pt.S) || 0) : 0, T = Math.max(0, Number(o.total) || 0);
-  const need = step === 'deliv' ? T + Math.max(0, Number(sg.diff) || 0) : Math.min(S, T || S);
-  if (!(need > 0)) return 0;
-  const p = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st IN ('ok','wait')").bind(o.id).first();
-  const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(o.id).first();
-  return Math.max(0, need - ((Number(p && p.s) || 0) - (Number(r && r.s) || 0)));
-}
 async function addCollectionTask(db, planId, info) {
   const o = await getRow(db, planId); if (!o) return;
   if (await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(o.id).first()) return;
@@ -71,7 +61,7 @@ async function getStepPaymentShortfall(db, o, step, full) {
   try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
     const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), H = Number(b.healOpen) || 0 /* healing of the open sessions: owed apart from the agreed cash */, C = calculatePartCosts(o, b), CS = C.S - H, S = C.S0 || T;
-    const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = step === 'dis' && b.agreedNow !== undefined ? receivedForSurgeryPart(o, b) : b.paid + b.wait, done = step === 'dis' ? surgeryDoneCost(o, CS, H) : null;
+    const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = receivedForSurgeryPart(o, b), done = step === 'dis' ? surgeryDoneCost(o, CS, H) : null;
     if (step !== 'dis') return Math.max(0, need - got);
     const due = done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, CS) - S) : need + Math.max(0, CS - C.S0);
     return Math.max(0, due - got) + openHealingOwed(b, due, done !== null ? Math.max(0, need - done) : 0, got); } } }
@@ -82,14 +72,13 @@ async function getStepPaymentShortfall(db, o, step, full) {
   const og = o ? Object.assign({}, o, { _fx7gate: step }) : o;
   /* every other plan */
   const b = await loadPatientBalance(db, og), d = parseJsonOr(og.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(og.total) || 0);
-  const got = b.paid + b.wait - (d.arc && d.fx4c && d.arc.vt != null && step !== 'deliv' ? Math.min(b.arcOk, Number(d.arc.vt) || 0) : 0); /* fx5: paper-file payments paid the paper visits */
-  if (step === 'deliv') return Math.max(0, b.total - got);
+  if (step === 'deliv') return Math.max(0, b.total - b.paid - b.wait);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; /* plans confirmed before fx3 have no parts: the whole plan is asked for */
   if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const H = Number(b.healOpen) || 0, CS = calculatePartCosts(og, b).S - H, done = step === 'dis' ? surgeryDoneCost(og, CS, H) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
   const agreed = full ? null : getSurgeryCashAgreed(d, S, T, b), cap = agreed === null ? S : agreed; /* nine1: 70% or more agreed in cash and received is enough; the cheque of the rest may still be missing */
   const need = step === 'dis' ? (done !== null ? (agreed === null ? done : Math.min(done, cap) + Math.max(0, Math.min(done, CS) - S)) : Math.min(CS, cap) + Math.max(0, CS - S)) : Math.min(cap, T || cap);
-  const rcv = step === 'dis' && agreed !== null && b.agreedNow !== undefined ? receivedForSurgeryPart(og, b) : step === 'dis' ? receivedForSurgeryCost(og, b, got) : got;
+  const rcv = receivedForSurgeryPart(og, b);
   const s = Math.max(0, need - rcv) + (step === 'dis' ? openHealingOwed(b, need, done !== null ? Math.max(0, (agreed === null ? CS + (Number(b.othOpen) || 0) : cap) - done) : 0, rcv) : 0);
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
   if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return 0; }
