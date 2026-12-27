@@ -54,6 +54,7 @@ function calculatePatientBalance(o, pays, rfs) {
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
   addOpenHealing(o, r, sg, pays);
+  const paper = paperRestPaidAsSurgery(o, r, pays); if (paper) r.paperAhead = paper;
   const ahead = prosthesisPaidAsSurgery(o, r, pays); if (ahead) { r.prosAhead = ahead.all; r.prosAheadLate = ahead.late; }
   const cash = calculateAgreedCashAfterSurgery(o, r, pays); if (cash !== null) { r.agreedNow = cash.due; r.diffPays = cash.diffPays; }
   r.creditW = r.hold || r.lost ? 0 : Math.max(0, -r.rest - r.rfOpen - r.credit);
@@ -81,22 +82,37 @@ const balanceCredit = r => r.hold ? 0 : Math.max(0, r.paid - r.total - r.rfOpen)
 function firstSurgeryTime(sg) { const s = !sg.arc && (Array.isArray(sg.sessions) ? sg.sessions : []).find(x => x && !x.arc); return s ? String(s.savedAt || s.at || '') : ''; } /* savedAt: the clock of the server, like the time of a payment */
 /* money recorded for the surgery part (or without a part) that paid the prosthesis part of the plan ahead: { all, late } or null. What came before the surgery is of the plan as it was
    then: its surgery part first, then its prosthesis part; only what is above both is for a later difference. late: the same for a file paid in full after the surgery and before its cost
-   changed (a correction): what is above the surgery part and the difference settled by then. Any other money after the surgery is for the surgery part with its difference first */
+   changed (a correction): what is above the surgery part and the difference settled by then. Any other money after the surgery is for the surgery part with its difference first.
+   Of a paper file the unpaid rest of its old course comes before the prosthesis part (paperRestPaidAsSurgery, taken off here with paperCourseMoney) */
 function prosthesisPaidAsSurgery(o, r, pays) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return null;
   const C = calculatePartCosts(o, r), room = C.P0 - (Number(r.gotP) || 0); if (!(room > 0)) return null;
-  const arc = paperCourseMoney(d, r), P = (pays || []).filter(p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'))), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, fit = v => Math.max(0, Math.min(room, v));
+  const arc = paperCourseMoney(d, r), P = (pays || []).filter(isReceivedOrInHand), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, fit = v => Math.max(0, Math.min(room, v));
   const early = t0 ? fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t0)) - C.S0) : 0; let all = early;
-  const t1 = !t0 ? '~' /* a difference without the time of a session: as if all came before it */ : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
-  if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0) {
+  const t1 = costChangeTime(r, sg, t0);
+  if (t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0 + Math.max(0, paperCourseCost(d) - arc)) { /* paid in full: with the open rest of an old paper course */
     const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
     const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) - (C.wP - C.wC)); /* forgiven money was not paid */
     all = Math.max(early, fit(sum(p => p.part !== 'p' && isBeforeSurgery(p, t1)) - C.S0 - Math.max(0, Math.min(was, r.diff - C.dP) - free)));
   }
   return all > 0 ? { all, late: all - early } : null;
 }
-/* the payments of a paper file that were for its old course */
-const paperCourseMoney = (d, b) => d.arc && d.fx4c && d.arc.vt != null ? Math.min(Number(b.arcOk) || 0, Number(d.arc.vt) || 0) : 0;
+const isReceivedOrInHand = p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'));
+/* the time the cost of the surgery became more than the plan; '~': a difference without the time of a session, as if all came before it */
+const costChangeTime = (r, sg, t0) => !t0 ? '~' : sg.finished && r.diff > 0 ? surgeryCostChangedAt(sg) : '';
+/* the value of the old course of a paper file that has a new confirmed plan */
+const paperCourseCost = d => d.arc && d.fx4c && d.arc.vt != null ? Math.max(0, Number(d.arc.vt) || 0) : 0;
+/* money recorded for the surgery part that paid the unpaid rest of the old paper course: what came before the surgery above the surgery part of the plan (as the split shows it before that day), or, of a file
+   that was paid in full before its surgery cost changed, before that change. So neither the surgery session nor a later difference opens that rest again */
+function paperRestPaidAsSurgery(o, r, pays) {
+  const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), open = paperCourseCost(d) - paperCourseMoney(d, r); if (!(open > 0)) return 0;
+  const sg = typeof o.surg === 'string' ? (parseJsonOr(o.surg, {}) || {}) : (o.surg || {}), t0 = firstSurgeryTime(sg); if (!t0 && !(r.diff > 0)) return 0;
+  const C = calculatePartCosts(o, r), arc = paperCourseMoney(d, r), P = (pays || []).filter(isReceivedOrInHand), sum = f => P.reduce((s, p) => s + (f(p) ? Number(p.amount) || 0 : 0), 0) - arc, t1 = costChangeTime(r, sg, t0);
+  const full = t1 > t0 && sum(p => isBeforeSurgery(p, t1)) >= C.S0 + C.P0 + open;
+  return Math.max(0, Math.min(open, sum(p => p.part !== 'p' && isBeforeSurgery(p, full || !t0 ? t1 : t0)) - C.S0));
+}
+/* the payments of a paper file that were for its old course (paperAhead: paperRestPaidAsSurgery) */
+const paperCourseMoney = (d, b) => paperCourseCost(d) ? Math.min(Number(b.arcOk) || 0, paperCourseCost(d)) + (Number(b.paperAhead) || 0) : 0;
 /* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery is of p). Of a paper file, what was for its old course is taken off; refunds come first off the part that was paid above its
    cost, then off what was paid for the surgery above the plan (given back before the surgery cost more), then off the prosthesis part
    (the surgery part is paid first) */
@@ -173,7 +189,7 @@ function planBalance(o, pays, rfs) {
 /* the invoices outside the plan (OUTSIDE_PLAN_TOTALS) are owed too */
 function addOutsidePlanInvoices(r, o) {
   const x = (OUTSIDE_PLAN_TOTALS && OUTSIDE_PLAN_TOTALS[o.id]) || 0; if (!x) return;
-  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; return; } /* the plan's payment gate does not count money paid for other services */
+  if (o._fx7gate && o._fx7gate !== 'deliv') { const used = Math.min(Math.max(0, r.paid), x); r.paid -= used; r.rest = r.total - r.paid - r.wait; r.xtraOpen = x - used; return; } /* the plan's payment gate does not count money paid for other services */
   r.total += x; r.rest = r.total - r.paid - r.wait; r.credit = balanceCredit(r); r.xtra = x;
 }
 /* healing abutments the patient gave back (sg.hlBack) are not owed */

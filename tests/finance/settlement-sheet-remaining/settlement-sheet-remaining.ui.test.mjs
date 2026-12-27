@@ -50,7 +50,7 @@ await part('B', async () => {
   const D = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data), bp = D.s.imp.bp, up = v => String(Number(String(v).replace(/\D/g, '')) + 9.5 * M).replace(/\B(?=(\d{3})+$)/g, ',');
   Object.keys(bp).forEach(k => bp[k] = up(bp[k])); D.parts = { S: 49 * M, P: 21 * M }; h.sql(`update plans set total=${70 * M}, data='${JSON.stringify(D).replace(/'/g, "''")}' where id='${id}'`);
   const b = await bal(id), a = await ask(id, 'b'), pd = await p.evaluate(() => [paymentSheet.paidS, paymentSheet.paidP]);
-  ok(b.paid === 51 * M && b.rest === 19 * M && a.all === 19 * M && pd.join() === [51 * M, 0].join(), '60 paid, 9 refunded, the plan now 70: 19,000,000 is asked for', { a, b, pd });
+  ok(b.paid === 51 * M && b.rest === 19 * M && a.all === 19 * M && pd.join() === [49 * M, 2 * M].join() && pd.join() === [b.split.sGot, b.split.pGot].join(), '60 paid, 9 refunded, the plan now 70: 19,000,000 is asked for; the 2,000,000 above the surgery part is of the prosthesis part, as in the balance', { a, b, pd });
   const i2 = await plan('بیمار برگشت بیعانه'); await pay(i2, 5 * M, 's', 'pc-' + i2.slice(0, 36) + '-cash-s'); h.sql(`insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values ('rf-${i2}','${i2}','x',${5 * M},'انصراف','paid','م','${day(0)}','${day(0)}','م','cash','')`);
   let s = await ask(i2, 's'); ok(s.cash === 9 * M, 'the deposit was given back: the whole cash is asked for', s);
   await p.evaluate(() => { paymentSheet.via = 'cash'; paymentSheet.chq = []; $('pcSave').click() }); await W(2500); const P = h.sql(`select amount from pays where plan='${i2}' and st='ok' order by amount`);
