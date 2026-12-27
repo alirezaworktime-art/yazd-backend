@@ -35,14 +35,14 @@ await step('advance', async () => {
   await type('#pc_cash', 78 * M); let t = await text('#pcPros'); ok(/علی‌الحساب پارت پروتز/.test(t) && !has(t, P), 'the prosthesis is one closed option', t);
   await p.click('#pcProsOn'); await W(400); t = await text('#pcPros'); ok(has(t, P), 'it shows the prosthesis amount', t);
   await type('#pc_pros', 200 * M); await p.evaluate(() => { document.querySelector('#pcPos [data-pcpos="cash"]').click(); $('pcSave').click() }); /* the cheques have no number yet: refused first by either */ await W(500); t = await text('#pcMsg'); ok(await p.evaluate(() => /بیشتر از مانده‌ی پارت پروتز/.test(prosthesisAdvanceError())) && t && pays(a).length === 1, 'more than the prosthesis part is refused, nothing recorded', t);
-  await type('#pc_pros', 20 * M); t = await text('#m12Sum'); ok(has(t, 35600000, 118 * M), 'two accounts, each its own', t); await fits('advance', '#pcSheet .sheet, #pcSheet > *');
+  await type('#pc_pros', 20 * M); t = await text('#m12Sum'); { const o = await text('#pcPros'); ok(has(t, 35600000) && !has(t, 118 * M) && has(o, P, 20 * M, 118 * M) && await p.evaluate(() => document.querySelectorAll('#pcSheet [data-account="p"]').length) === 1, 'two accounts, each its own and once; that of the prosthesis part follows the typing in its own box', { t, o }) } await fits('advance', '#pcSheet .sheet, #pcSheet > *');
   await p.evaluate(() => { getChequeEditorState().L = []; $('pcSave').click() }); await W(3500);
   const L = pays(a), b = (await get(a)).bal; ok(L.length === 3 && L.some(x => x.part === 'p' && x.amount === 20 * M && /علی‌الحساب پارت پروتز/.test(x.note)) && L.some(x => x.part === 's' && x.amount === 78 * M), 'recorded apart: 78 surgery, 20 prosthesis', L);
   ok(b.split.sGot === 83 * M && b.split.sRest === 192 * M && b.split.pGot === 20 * M && b.split.pRest === 118 * M, 'the server keeps the two parts apart', b.split);
   await open(a); t = await text('#rcmTop'); ok(has(t, 83 * M, 192 * M) && !has(t, 103 * M), 'prosthesis money is not shown as surgery money', t);
 });
 await step('receipts', async () => {
-  await p.click('#rcmReceipts'); await W(1500); const t = await text('#srcSheet'); ok(has(t, 78 * M, 20 * M) && await p.evaluate(() => { const r = $('srcSheet').querySelector('button').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !!e.closest('#srcSheet') }), 'the receipts open over the sheet, with their correction', t);
+  await p.click('#rcmReceipts'); await W(1500); let t = await text('#srcSheet'); ok(has(t, 78 * M) && !has(t, 20 * M), 'the receipts start with the surgery part', t); await p.click('#srcSheet [data-prosmoney]'); await W(300); t = await text('#srcSheet'); ok(has(t, 78 * M, 20 * M) && await p.evaluate(() => { const r = $('srcSheet').querySelector('button').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !!e.closest('#srcSheet') }), 'the receipts open over the sheet, with their correction', t);
   await fits('receipts', '#srcSheet > *'); await p.evaluate(() => { $('srcSheet').hidden = true });
 });
 await step('cash choice', async () => {

@@ -5,6 +5,8 @@ const TASK_KIND_LABELS = { numb: 'تماس چک بی‌حسی', week: 'تماس 
 const PROSTHESIS_STAGE_LABELS = { tmpd: 'موقت فوری تحویل شد', tmpx: 'موقت فوری All-on-X', heal: 'ترمیم', impr: 'قالب‌گیری', jig: 'تست جیگ', lab: 'لابراتوار', rabt: 'تست اباتمنت', frame: 'تست فریم', bite: 'موم و بایت', tryin: 'تست رزین', deliv: 'تحویل', done: 'تحویل شد', fail: 'شکست ایمپلنت', pause: 'توقف به خواست بیمار', repair: 'مشکل بعد از تحویل' };
 const HISTORY_LAB_STATUS_LABELS = { new: 'ثبت شد', recv: 'لابراتوار دریافت کرد', making: 'در حال ساخت', ready: 'آماده شد', redo: 'برگشت برای اصلاح', done: 'تمام شد', cancel: 'لغو شد' };
 const PAYMENT_KIND_LABELS = { cash: 'نقد', card: 'کارتخوان', chq: 'چک' }, PAYMENT_STATUS_LABELS = { ok: 'وصول شد', wait: 'در انتظار', bounce: 'برگشت خورد', del: 'باطل شد', set: 'تعیین شد' };
+/* the part of a payment, in the title of its history line: the page hides the amount of prosthesis money by it (yazd-frontend lastChangeText) */
+const paymentPartTitle = part => part === 's' ? ' بابت جراحی' : part === 'p' ? ' بابت پروتز' : '';
 const APPOINTMENT_STATUS_LABELS = { done: 'انجام شد', noshow: 'بیمار نیامد', cancel: 'لغو شد', set: 'به حالت تعیین‌شده برگشت' };
 const HISTORY_ROLE_LABELS = { staff: 'منشی', doctor: 'پزشک طرح درمان', consultant: 'مشاور', surgery: 'پزشک', manager: 'مدیر', accountant: 'حسابدار', lab: 'لابراتوار', inventory: 'انبار', system: 'سیستم' };
 const formatToman = n => { n = Math.round(Number(n) || 0); return n.toLocaleString('en-US') + ' تومان'; };

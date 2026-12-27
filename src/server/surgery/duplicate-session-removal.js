@@ -9,23 +9,24 @@
    - it was worked out from the sessions as they are now (seen) and with the prices and terms they were recorded with: its amount of all of them is the recorded
      one (a toman for the rounding of the general discount) and the plan's total has not changed since; otherwise own stays, as recorded;
    - it differs from own by no more than the discounts can explain (removalLimit); more, or a page that does not send it: refused, nothing is recorded.
-   Without a discount, a recount or a «لانگ» All on X own is exact and the page is not asked. ---------- */
+   Without a discount, a recount, a «لانگ» All on X or an added EXT IMPLANT tooth repeated on one day own is exact and the page is not asked. ---------- */
 /* the most the general discount of a plan can be: its toman amount, or the percent of the total before the discounts */
 function generalDiscountLimit(d, T) { const p = d.pay || {}, v = Number(toEnglishDigits(String(p.gdv == null ? '' : p.gdv)).replace(/[^\d.]/g, '')) || 0; if (!(v > 0)) return 0;
   if (p.gdm !== 'p') return Math.round(v); const keep = (1 - Math.min(100, v) / 100) * (1 - (isCashDiscountActive(d, T) ? getCashDiscountPercent(p) : 0) / 100), g = readGlobalDiscount(d);
   return Math.max(g ? g.amt : 0, keep > 0 ? Math.ceil(T / keep * Math.min(100, v) / 100) : 0); }
-/* {n, cash, recount, long}: each of the n changes moved the general discount by at most all of it, and the cash discount by its rounding (four amounts, half a million each;
-   half a toman in a file counted to the toman); a recount is known; the typed prices of a «لانگ» All on X are carried by one session only */
-const removalLimit = (d, T, x) => x.n * (generalDiscountLimit(d, T) + (x.cash && !isExactCashDiscount(d.pay) ? 2e6 : 2)) + x.recount + x.long;
+/* {n, cash, recount, long, rep}: each of the n changes moved the general discount by at most all of it, and the cash discount by its rounding (four amounts, half a million each;
+   half a toman in a file counted to the toman); a recount is known; the typed prices of a «لانگ» All on X are carried by one session only,
+   and so is the price of an EXT IMPLANT tooth added on the surgery day and recorded again the same day (rep: what the corrections of the sessions left had of it, surg.fixl e) */
+const removalLimit = (d, T, x) => x.n * (generalDiscountLimit(d, T) + (x.cash && !isExactCashDiscount(d.pay) ? 2e6 : 2)) + x.recount + x.long + x.rep;
 function longAllOnXPrice(d, sg) { const has = S => { const i = ((S || {}).aox || {}).isel; return Array.isArray(i) ? i.includes('t:long') : !!(i && i['t:long']); }; if (!has(d.s) && !((sg.sessions || []).some(x => has(x && x.s)))) return 0;
   const p = (((d.s || {}).aox) || {}).ip || {}; return parseWholeNumber(p.lt) + parseWholeNumber(p.lq); }
 /* cs: the surgery record now, planned: the plan totals the two amounts were recorded with, own: { actual, prs } by the moves, n, recount: as removalLimit → { actual, prs } or { error } */
 function amountOfSessionsLeft(d, T, cs, planned, own, n, recount, req) {
-  const cash = isCashDiscountActive(d, T), long = longAllOnXPrice(d, cs); if (cs.actual == null || !(cash || recount || long || generalDiscountLimit(d, T) > 0)) return own;
+  const cash = isCashDiscountActive(d, T), long = longAllOnXPrice(d, cs), rep = (cs.fixl || []).reduce((t, f) => t + (f.n < cs.sessions.length ? Number(f.e) || 0 : 0), 0); if (cs.actual == null || !(cash || recount || long || rep || generalDiscountLimit(d, T) > 0)) return own;
   const sent = k => req[k] != null && req[k] !== '', hasP = own.prs !== undefined && cs.prs !== undefined; if (!req.seen || !sent('actual') || !sent('all') || (hasP && !(sent('prs') && sent('prsAll')))) return { error: REFRESH_AND_RETRY_ERROR };
   const e = surgSeenErr(req.seen, cs); if (e) return e;
   const near = (a, b) => Math.abs(Number(a) - Number(b)) <= 1, all = Number(req.all); if (!near(all, cs.actual) || !planned.every(x => Number(x) === T)) return own;
-  const lim = removalLimit(d, T, { n, cash, recount, long }), fits = (x, y) => Number.isInteger(x) && x >= 0 && Math.abs(x - y) <= lim, x = Number(req.actual); if (!fits(x, own.actual)) return { error: REFRESH_AND_RETRY_ERROR };
+  const lim = removalLimit(d, T, { n, cash, recount, long, rep }), fits = (x, y) => Number.isInteger(x) && x >= 0 && Math.abs(x - y) <= lim, x = Number(req.actual); if (!fits(x, own.actual)) return { error: REFRESH_AND_RETRY_ERROR };
   if (!hasP || !near(Math.min(Number(req.prsAll), all), cs.prs)) return { actual: x, prs: own.prs };
   const p = Number(req.prs); return fits(p, own.prs) ? { actual: x, prs: p } : { error: REFRESH_AND_RETRY_ERROR };
 }

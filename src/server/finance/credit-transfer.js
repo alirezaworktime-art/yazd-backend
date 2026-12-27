@@ -29,7 +29,7 @@ async function creditMove(db, req, role) {
   { const e = getAmountError(req.amount, 'انتقال'); if (e) return { ok: false, error: e }; }
   const amt = parseReceptionAmount(req.amount); if (!(amt > 0)) return { ok: false, error: 'مبلغ انتقال را وارد کنید.' };
   const b = await loadPatientBalance(db, from);
-  if (amt > b.credit) return { ok: false, error: b.creditW > 0 ? waitingCreditNote(b) : b.credit > 0 ? 'بستانکاری قابل انتقال این پرونده ' + formatPersianNumber(b.credit) + ' تومان است.' : 'این پرونده بستانکار نیست' + (b.rfOpen ? ' (استرداد باز ' + formatPersianNumber(b.rfOpen) + ' تومان ثبت شده)' : '') + '.' };
+  if (amt > b.credit) return { ok: false, error: b.creditW > 0 ? waitingCreditNote(b) : b.credit > 0 ? 'بستانکاری قابل انتقال این پرونده ' + formatPersianNumber(b.credit) + ' تومان است.' + partAccountsNote(from, b) : 'این پرونده بستانکار نیست' + (b.rfOpen ? ' (استرداد باز ' + formatPersianNumber(b.rfOpen) + ' تومان ثبت شده)' : '') + '.' + partAccountsNote(from, b) };
   const set = await readAccountingSettings(db); if (set.lockDay && tehranDay() <= set.lockDay) return { ok: false, error: 'این دوره‌ی حسابداری بسته شده است.' };
   return moveMoney(db, { id, from, to, amt, by: getPaymentRecorderName(req), role, label: 'انتقال بستانکاری', why: trimToLength(req.note, 200) });
 }

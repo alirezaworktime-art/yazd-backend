@@ -45,8 +45,9 @@ try {
     s = await row(p, nid); ok(s && !s.ok && /تسویه نیست/.test(s.t) && s.pay && s.n === 1, g + ': not settled: says so, with «تعیین تکلیف مالی» beside it', s);
     if (OUT) await (await p.$('#sdList')).screenshot({ path: `${OUT}/cards-${w}-${scheme}.png` });
     await p.focus(`[data-sdacc="${id}"]`); await p.keyboard.press('Enter'); s = await until(async () => { const v = await sheet(p); return v && v.rows.length ? v : null }); await W(500); await shot('sheet'); const j = await get(id);
-    ok(s && s.rows.length === 7 && !s.out.length, g + ': the keyboard opens the sheet; every receipt is there and nothing is cut', s);
-    const T = Object.fromEntries((s.tot || []).map(([l, v]) => [l, num(v)])); ok(T['جمع دریافت‌شده'] === j.bal.paid && T['نقد'] + T['کارت / واریز'] + T['چک وصول‌شده'] === j.bal.paid && T['چک در جریان (هنوز وصول نشده)'] === j.bal.wait && j.bal.wait === 5e6, g + ': the totals by kind are the received sum of the balance; the cheque not cashed is apart', { T, b: j.bal });
+    ok(s && s.rows.length === 6 && !s.out.length && !s.rows.some(r => r.id === pros.id) && /۱ دریافتی برای پروتز/.test(s.txt), g + ': the keyboard opens the sheet; every receipt of the surgery part is there, one line tells the prosthesis money, nothing is cut', s);
+    await p.click('#srcSheet [data-prosmoney]'); await W(300); s = await sheet(p); ok(s.rows.length === 7 && !s.out.length, g + ': «علی‌الحساب پارت پروتز» shows the prosthesis receipt too', s);
+    const T = Object.fromEntries((s.tot || []).map(([l, v]) => [l, num(v)])); ok(T['جمع دریافت‌شده'] === j.bal.paid - j.bal.gotP && T['نقد'] + T['کارت / واریز'] + T['چک وصول‌شده'] === j.bal.paid - j.bal.gotP && T['چک در جریان (هنوز وصول نشده)'] === j.bal.wait && j.bal.wait === 5e6, g + ': the totals by kind are the received sum of the surgery part; the cheque not cashed is apart', { T, b: j.bal });
     const C = Object.fromEntries(s.cost.map(([l, v]) => [l, num(v)])); ok(j.bal.part.acc.got === owe && C['دریافت‌شده بابت جراحی (با چک‌های در جریان)'] === owe && C['مانده‌ی پارت جراحی'] === 0, g + ': the surgery part: its cost, what is received , nothing left', { C, a: j.bal.part, owe });
     const R = x => s.rows.find(r => r.id === x.id) || { t: '' }; ok(/نقد/.test(R(cash).t) && R(card).t.includes('کارتخوان ' + pos.name) && /کارت‌به‌کارت/.test(R(xfer).t) && /شماره ۴۴۵۵۶۶/.test(R(cq1).t) && /وصول شد/.test(R(cq1).t) && /بانک ملی/.test(R(cq2).t) && /سررسید/.test(R(cq2).t) && /در انتظار/.test(R(cq2).t) && /پارت پروتز/.test(R(pros).t), g + ': how each one was received', s.rows);
     ok(s.rows.every(r => /منشی نمونه|رمز مشترک/.test(r.t) && /[۰-۹]{2}:[۰-۹]{2}/.test(r.t) && r.ed && r.del), g + ': who and when; «اصلاح» and «باطل» on each', s.rows);
@@ -55,7 +56,7 @@ try {
     if (w !== 1366 || scheme !== 'light') { await p.context().close(); continue }
     // ---- the half-filled card, a void, a correction
     await p.fill(`#sdList [data-sd="${id}"] [data-sdnote]`, 'همراه دارد'); await p.fill(`[data-sdrxc="${id}"]`, '123456'); await p.click(`[data-sdcare="${id}"]`); await W(500); const v0 = await cardValues(p, id); ok(v0.note === 'همراه دارد' && v0.care, 'the card is half filled', v0);
-    await p.click(`[data-sdacc="${id}"] small`); await until(() => sheet(p)); await W(1200);
+    await p.click(`[data-sdacc="${id}"] small`); await until(() => sheet(p)); await W(1200); await p.click('#srcSheet [data-prosmoney]');
     await p.click(`#srcSheet [data-pyst="del"][data-pid="${cash.id}"]`); await W(500); await p.click('#uxAskOk'); await W(300); ok(await p.evaluate(() => !document.getElementById('uxAskSh').hidden), 'no void without a reason');
     await shot('void'); await p.fill('#uxAskSh [data-ak="0"]', 'دو بار ثبت شده'); await p.click('#uxAskOk');
     s = await until(async () => { const v = await sheet(p); return v && v.rows.length === 6 ? v : null }); ok(s && s.hist.some(x => /باطل‌شده/.test(x)) && s.hist.some(x => /سابقه/.test(x)) && num(s.cost.at(-1)[1]) === 10e6, 'after the void: 6 receipts, the voided one and the history below; 10,000,000 left (the prosthesis money does not stand for the surgery)', s);

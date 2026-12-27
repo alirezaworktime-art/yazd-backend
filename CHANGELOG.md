@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.9.0 — 2026-12-27 — reception sees the surgery money only; prosthesis money is a debt from the impression day
+
+- After the consultation reception sees the surgery part in every accounting place (file header, payments, cards, settlement sheets, PDF, cheque alarm). «علی‌الحساب پارت پروتز» opens the prosthesis part and takes money for it. Nothing is changed in what is stored.
+- Prosthesis money is owed from the impression day. Until then the reports list it apart from the debt: the manager's debt is the surgery part, the money still to come for prostheses has its own figure and list.
+- EXT IMPLANT tooth added on the surgery day to an agreed plan without a price: charged at the manager's starting price (2,000,000 toman per tooth), once per tooth and day; the price is kept with the session (`exa`), the invoice uses it. Recorded sessions keep their amount.
+- Treatment stopped with a forgiven amount: the forgiven amount is kept per part; a later correction of the surgery cost never makes it money to pay out.
+- Old paper file with a new plan: the unpaid rest of the paper course has its own name, before and after the surgery.
+- Rollback: as for 2.8.0, `rollback-all` only.
+
 ## 2.8.0 — 2026-12-27 — twelve urgent changes: surgery part alone, cheques, referral, joint payments
 
 - Treatment plan: EXT IMPLANT without the words «کشیدن و کاشت فوری»; the doctor states its price per tooth, starting at 2,000,000 toman. Confirmed plans keep their amount.

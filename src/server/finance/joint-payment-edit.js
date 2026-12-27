@@ -89,7 +89,7 @@ async function correctJointPayment(db, req, row, role) {
     const r = x.row, detail = describePaymentChanges(Object.assign({}, snapshotPayment(x.live ? r : ref), { amount: x.amount, note: '' }), Object.assign({}, x.nw, { note: '' })).concat(total !== J.total ? ['کل پرداخت ' + formatPersianNumber(J.total) + ' ← ' + formatPersianNumber(total)] : [], x.live && getTypedPartOfJointNote(r.note) !== typed ? ['توضیح'] : []);
     if (x.live && r.kind === 'cash') addCash(tehranDay(r.at), -x.amount); if (x.to && p.kind === 'cash') addCash(day, x.to);
     if (!x.live && !x.to) continue;
-    ops.push(prepareFinanceEventInsert(db, x.plan, 'payEdit', 'اصلاح پرداخت مشترک', detail.join(' · ') + ' — دلیل: ' + why, by, role));
+    ops.push(prepareFinanceEventInsert(db, x.plan, 'payEdit', 'اصلاح پرداخت مشترک' + paymentPartTitle(x.nw.part), detail.join(' · ') + ' — دلیل: ' + why, by, role));
     if (!x.to) { ops.push(db.prepare("UPDATE pays SET st='del', upd=?, ed=COALESCE(ed,0)+1 WHERE id=?").bind(now, r.id), preparePaymentHistoryInsert(db, r, 'del', 'سهم این پرونده صفر شد: ' + why, by, role, x.old, null)); continue; }
     /* a cashed / bounced cheque keeps its day; a corrected amount or payee writes that voucher again (as in correctPayment) */
     const done = ref.kind === 'chq' && p.kind === 'chq' && ['ok', 'bounce'].includes(x.st), cday = done ? getChequeStatusDay(x.live ? r : ref) : '';
