@@ -7,8 +7,8 @@ async function addSurgeryDebtToBookings(db, r, role, td) {
     const ids = [...new Set(T.map(t => t.plan).concat(A.map(a => a.plan)))].slice(0, 150), M = {};
     const W = {}; /* a creditor shows as one (cred); option 3 owes its % before surgery, its remaining % is shown with when it is due (oweL) */
     for (const id of ids) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue;
-      const d = parseJsonOr(o.data, {}) || {}, S = Number((d.parts || {}).S) || 0; /* the agreed cash is enough before the surgery (getSurgeryCashAgreed): the same amount as the referral asks for */
-      const s = isPartialCashOption(d) || (S > 0 && getSurgeryCashAgreed(d, S, Number(o.total) || 0, await loadPatientBalance(db, o)) !== null) ? await getStepPaymentShortfall(db, o, 'surg') : await getAgreedAmountShortfall(db, o, 'surg'); if (s > 0) M[id] = s;
+      const d = parseJsonOr(o.data, {}) || {}, S = Number((d.parts || {}).S) || 0; /* the same amount as the referral asks for (the agreed cash is enough before the surgery) */
+      const s = isPartialCashOption(d) || S > 0 ? await getStepPaymentShortfall(db, o, 'surg') : 0; if (s > 0) M[id] = s;
       try { const w = await calculateDebtOrCredit(db, o); const l = (w.later || []).filter(x => x.k === 'o3' || x.k === 'next'); if (w.c >= RCM_MIN || l.length) W[id] = { c: w.c >= RCM_MIN ? w.c : 0, l }; } catch (e) { } }
     const put = x => { if (M[x.plan]) x.owe = M[x.plan]; const w = W[x.plan]; if (w) { if (w.c) x.cred = w.c; if (w.l.length) x.oweL = w.l; } };
     T.forEach(put); A.forEach(put);
@@ -19,37 +19,39 @@ async function agreedPlanSurgeryRest(db, o, b) {
   const T = Math.max(0, Number(o.total) || 0); if (getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, calculatePartCosts(o, b).S0, T, b) === null) return 0;
   const w = await calculateDebtOrCredit(db, o, b); return w.why.concat(w.later).filter(x => ['surg', 'ses', 'heal', 'diff', 'next', 'o3'].includes(x.k)).reduce((s, x) => s + x.a, 0);
 }
-/* reception: the remaining 30 % (payment option 3) shows on the impression appointment. nine1 (owner, 2026-12-24): what is still owed of the surgery part of every
+/* reception: the prosthesis part (oweP) shows on the impression appointment of that day, apart from the surgery part. nine1 (owner, 2026-12-24): what is still owed of the surgery part of every
    other plan (oweS) shows on the first prosthesis visit, uncovering or impression; at the uncovering for option 3 too (a patient without a prosthesis here has no other visit) */
 async function addRemainingDebtToImpressionAppts(db, r, role, td) {
   if (role === 'staff' && r && r.ok) { try {
     const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && ['impr', 'uncover'].includes(a.kind) && a.st === 'set' && a.day >= td);
-    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const o3 = isPartialCashOption(parseJsonOr(o.data, {}) || {}), b = await loadPatientBalance(db, o); if (!(b.rest > 0)) continue;
-      M[id] = { impr: o3 ? await getStepPaymentShortfall(db, o, 'deliv') : 0, s: Math.min(b.rest, Math.max(await getStepPaymentShortfall(db, o, 'dis', 1), await agreedPlanSurgeryRest(db, o, b))) }; }
-    A.forEach(a => { const m = M[a.plan]; if (!m) return; if (a.kind === 'impr' && m.impr > 0) a.owe = m.impr; else if (m.s > 0) { a.owe = m.s; a.oweS = 1; } });
+    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const b = await loadPatientBalance(db, o); if (!(b.rest > 0)) continue;
+      const x = await loadBalanceByPart(db, o, b), s = Math.min(b.rest, Math.max(await getStepPaymentShortfall(db, o, 'dis', 1), await agreedPlanSurgeryRest(db, o, b))); M[id] = { s, p: Math.min(Math.max(0, x.pRest), b.rest - s), due: x.due }; }
+    A.forEach(a => { const m = M[a.plan]; if (!m) return; if (m.s > 0) { a.owe = m.s; a.oweS = 1; } if (a.kind === 'impr' && m.p > 0 && (m.due || a.day === td)) a.oweP = m.p; });
   } catch (e) { console.error('pl10 owe', e && e.message); } }
 }
-/* owner, 2026-11-11: reception sees what is left of the prosthesis part on try-in / delivery appointments */
+/* owner, 2026-11-11: reception sees what is left of the prosthesis part on try-in / delivery appointments (before the impression: on the day of the visit); what is still owed of the surgery part apart from it */
 async function addProsthesisDebtToAppts(db, r, role, td) {
   if (role === 'staff' && r && r.ok) { try {
     const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && ['tryin', 'rscr', 'rabt', 'deliv'].includes(a.kind) && a.st === 'set' && a.day >= td && !a.owe);
-    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const s = await getStepPaymentShortfall(db, o, 'deliv'); if (s > 0) M[id] = s; }
-    A.forEach(a => { if (M[a.plan]) { a.owe = M[a.plan]; a.oweP = 1; } });
+    const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const b = await loadPatientBalance(db, o); if (b.rest > 0) { const x = await loadBalanceByPart(db, o, b), one = !(x.pRest > 0) || !(x.sRest > 0); M[id] = Object.assign(one ? { [x.pRest > 0 || !x.P ? 'p' : 's']: b.rest } : { s: x.sRest, p: x.pRest }, { due: x.due || !x.P }); } }
+    A.forEach(a => { const m = M[a.plan]; if (!m) return; if (m.s > 0) { a.owe = m.s; a.oweS = 1; } if (m.p > 0 && (m.due || a.day === td)) a.oweP = m.p; });
   } catch (e) { console.error('m10 owe', e && e.message); } }
 }
 /* owner, 2026-11-11: cheques saved with a total different from what was left are marked «(مغایرت)»; the patient card shows it until the file is settled */
 /* owner, 2026-12-24: for every patient with such a cheque, also one who is not on the cartable (search, archive, the file); one answer for every role,
    kept while the queue version is the same */
-let CHEQUE_DIFFERENCE_CACHE = { v: '', m: null };
+/* the answer of loadChequeDifferences: m = file → difference, p = file → its two parts { s, p } (a file with a prosthesis part) */
+let CHEQUE_DIFFERENCE_CACHE = { v: '', m: null, p: null };
 async function loadChequeDifferences(db) {
-  const M = {}, ids = (await db.prepare(`SELECT DISTINCT plan FROM pays WHERE st<>'del' AND note LIKE '%(مغایرت)%'`).all()).results.map(x => x.plan).filter(Boolean), R = await loadPlansWithMoney(db, ids);
-  for (const id of ids) { const o = R[id]; if (!o) continue; const rest = Math.round(getSettlementRemainder(o, await loadPatientBalance(db, o))); if (Math.abs(rest) >= 1000) M[id] = rest; }
-  return M;
+  const M = {}, P = {}, ids = (await db.prepare(`SELECT DISTINCT plan FROM pays WHERE st<>'del' AND note LIKE '%(مغایرت)%'`).all()).results.map(x => x.plan).filter(Boolean), R = await loadPlansWithMoney(db, ids);
+  for (const id of ids) { const o = R[id]; if (!o) continue; const b = await loadPatientBalance(db, o), rest = Math.round(getSettlementRemainder(o, b)); if (!(Math.abs(rest) >= 1000)) continue; M[id] = rest;
+    const x = await loadBalanceByPart(db, o, b); if (x.P > 0) { const p = x.due ? Math.round(x.pRest) : 0; P[id] = { s: rest - p, p }; } }
+  return { m: M, p: P };
 }
 async function addChequeDifferences(db, r, role) {
   if (r && r.ok && Array.isArray(r.items) && ['staff', 'manager', 'consultant', 'accountant'].includes(role)) { try {
-    const v = String(r.ver || ''); if (!v || CHEQUE_DIFFERENCE_CACHE.v !== v) CHEQUE_DIFFERENCE_CACHE = { v, m: await loadChequeDifferences(db) };
-    const M = CHEQUE_DIFFERENCE_CACHE.m; r.items.forEach(x => { if (M[x.id]) x.m12 = M[x.id]; }); r.m12 = M;
+    const v = String(r.ver || '') && r.ver + '|' + tehranDay(); if (!v || CHEQUE_DIFFERENCE_CACHE.v !== v) CHEQUE_DIFFERENCE_CACHE = Object.assign({ v }, await loadChequeDifferences(db));
+    const M = CHEQUE_DIFFERENCE_CACHE.m; r.items.forEach(x => { if (M[x.id]) x.m12 = M[x.id]; }); r.m12 = M; r.m12p = CHEQUE_DIFFERENCE_CACHE.p;
   } catch (e) { console.error('m12 diff', e && e.message); } }
 }
 /* reception: what a patient in or after surgery owes now, on the card */
@@ -59,7 +61,7 @@ async function addCurrentDebtToSurgeryCards(db, r, role) {
     for (const it of L) { const o = await getRow(db, it.id); if (!o) continue;
       /* what is owed now (the session(s) done while the surgery goes on) with what it is for, what waits (next session, option 3's
          remaining %, prosthesis) and a credit — the same answer as the file header and the badges */
-      const w = await calculateDebtOrCredit(db, o); if (w.d > 0) { it.owe = w.d; it.oweW = (w.why || []).map(x => x.t).join(' + '); }
+      const w = await calculateDebtOrCredit(db, o); const p = prosthesisDebtToday(w); if (w.d > p) { it.owe = w.d - p; it.oweW = (w.why || []).filter(x => x.k !== 'prosNow').map(x => x.t).join(' + '); } if (p > 0) it.oweP = p; /* the prosthesis part is a line of its own */
       if (w.c >= RCM_MIN) it.cred = w.c; const l = (w.later || []).filter(x => x.k === 'next' || x.k === 'o3'); if (l.length) it.oweL = l; }
   } catch (e) { console.error('m50a owe', e && e.message); } }
 }

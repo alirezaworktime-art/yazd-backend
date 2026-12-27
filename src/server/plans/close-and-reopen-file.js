@@ -23,10 +23,10 @@ const MONEY_TASK_KINDS = ['collect', 'chqdue', 'payok', 'payokl', 'paylost']; /*
 const isMoneyTask = (kind, settle) => MONEY_TASK_KINDS.includes(kind) || (kind === 'nodis' && settle === 'pending');
 /* audit2 #10: what is still open in money for this file (read only): waiting / bounced cheques, open refunds, debt as the fx4 debtors list counts it */
 async function getOpenMoneySummary(db, o) {
-  const [c, f] = await db.batch([db.prepare("SELECT st, COUNT(*) n, COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','bounce') GROUP BY st").bind(o.id), db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='open'").bind(o.id)]);
-  const w = { chq: 0, chqS: 0, bnc: 0, bncS: 0, rfd: Number((f.results[0] || {}).n) || 0, rfdS: Number((f.results[0] || {}).s) || 0, debt: 0 };
-  for (const x of c.results) { if (x.st === 'wait') { w.chq = Number(x.n) || 0; w.chqS = Number(x.s) || 0; } else { w.bnc = Number(x.n) || 0; w.bncS = Number(x.s) || 0; } }
-  const b = await loadPatientBalance(db, o); if (b.rest > 0 && (b.paid > 0 || b.wait > 0 || b.treated) && b.total > 0 && !b.hold) w.debt = Math.round(b.rest);
+  const [c, f] = await db.batch([db.prepare("SELECT st, COUNT(*) n, COALESCE(SUM(amount),0) s, COALESCE(SUM(part='p'),0) pn, COALESCE(SUM(CASE WHEN part='p' THEN amount END),0) ps FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','bounce') GROUP BY st").bind(o.id), db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='open'").bind(o.id)]);
+  const w = { chq: 0, chqS: 0, chqP: 0, chqPS: 0, bnc: 0, bncS: 0, bncP: 0, bncPS: 0, /* …P, …PS: how many of them, and how much, are of the prosthesis part */ rfd: Number((f.results[0] || {}).n) || 0, rfdS: Number((f.results[0] || {}).s) || 0, debt: 0 };
+  for (const x of c.results) { if (x.st === 'wait') { w.chq = Number(x.n) || 0; w.chqS = Number(x.s) || 0; w.chqP = Number(x.pn) || 0; w.chqPS = Number(x.ps) || 0; } else { w.bnc = Number(x.n) || 0; w.bncS = Number(x.s) || 0; w.bncP = Number(x.pn) || 0; w.bncPS = Number(x.ps) || 0; } }
+  const b = await loadPatientBalance(db, o); if (b.rest > 0 && (b.paid > 0 || b.wait > 0 || b.treated) && b.total > 0 && !b.hold) { w.debt = Math.round(await loadFileDebt(db, o, b)); w.pros = Math.round(b.rest) - w.debt; } /* pros: the rest of a prosthesis part that is not due yet, no debt */
   return w;
 }
 async function runFileClosingOp(db, req, role) {
@@ -74,7 +74,7 @@ async function isMoneyTaskObsolete(db, id, tk, td) {
     if (tk.kind === 'chqdue' && !(await db.prepare("SELECT id FROM pays WHERE plan=? AND kind='chq' AND st='wait' AND COALESCE(due,'')<>'' AND due<? LIMIT 1").bind(id, td).first())) return true;
     if (tk.kind === 'collect' ? await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0 AND id<>? AND COALESCE(due,'')<=?").bind(id, tk.id, String(tk.due || '')).first()
       : await db.prepare('SELECT id FROM tasks WHERE plan=? AND kind=? AND done=0 AND id<>?').bind(id, tk.kind, tk.id).first()) return true;
-    if (tk.kind === 'collect') { const o = await getRow(db, id), b = o ? await loadPatientBalance(db, o) : null; if (!b || !(Number(b.rest) > 0)) return true; }
+    if (tk.kind === 'collect') { const o = await getRow(db, id), b = o ? await loadPatientBalance(db, o) : null; if (!b || !(await loadFileDebt(db, o, b) > 0)) return true; }
     if (tk.kind === 'paylost') { const o = await getRow(db, id); if (!o || o.queue !== 'lost') return true;
       const p = await db.prepare("SELECT COALESCE(SUM(CASE WHEN st='ok' THEN amount ELSE 0 END),0) ok, COALESCE(SUM(CASE WHEN st='wait' THEN amount ELSE 0 END),0) w FROM pays WHERE plan=?").bind(id).first();
       const r = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st='paid'").bind(id).first();

@@ -20,11 +20,11 @@ MANAGEMENT_REPORTS.paym = async (db, q) => {
 };
 MANAGEMENT_REPORTS.ar = async (db, q) => { /* fx5: same balance as debtors (listDebtorsAndCreditors); fa1 G: every debtor of that list (paper files too), so «طلب کل» is its sum */
   const P = filterReportPlans(await loadPlansForReports(db), q.f), td = tehranDay(), M = {}; P.forEach(p => { M[p.id] = p; });
-  const { debt } = await listDebtorsAndCreditors(db, 'manager');
+  const { debt, pros, ahead } = await listDebtorsAndCreditors(db, 'manager');
   const B = [['0', 'تا ۳۰ روز', 30], ['1', '۳۱ تا ۹۰ روز', 90], ['2', '۹۱ تا ۱۸۰ روز', 180], ['3', '۱۸۱ تا ۳۶۵ روز', 365], ['4', 'بیش از یک سال', 1e9]], A = {}, D = {};
   debt.forEach(x => { const p = M[x.id]; if (!p) return; const owe = x.rest, age = getElapsedDaysBetween(p.ca || p.c, new Date().toISOString()) || 0, b = B.find(y => age <= y[2]);
-    addToGroupTotals(A, b[0], { n: 1, owe, chq: x.wait || 0, tot: x.total }); addToGroupTotals(D, p.doc || 'نامشخص', { n: 1, owe }); });
-  return { rows: B.map(([k, l]) => Object.assign({ k, l, n: 0, owe: 0, chq: 0, tot: 0 }, A[k] || {}, { l })), byDoc: Object.values(D), today: td };
+    addToGroupTotals(A, b[0], { n: 1, owe, surg: x.surg, pros: x.pros, chq: x.wait || 0, tot: x.total }); addToGroupTotals(D, p.doc || 'نامشخص', { n: 1, owe, surg: x.surg, pros: x.pros }); });
+  return { rows: B.map(([k, l]) => Object.assign({ k, l, n: 0, owe: 0, surg: 0, pros: 0, chq: 0, tot: 0 }, A[k] || {}, { l })), byDoc: Object.values(D), pros: pros.reduce((s, x) => s + (M[x.id] ? x.rest : 0), 0), ahead: ahead.reduce((s, x) => s + (M[x.id] ? x.paid : 0), 0), today: td };
 };
 MANAGEMENT_REPORTS.chq = async (db, q) => {
   /* the cheques of these due days, whatever became of them */

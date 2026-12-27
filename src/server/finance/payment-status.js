@@ -11,7 +11,7 @@ async function writePaymentStatus(db, req, role) {
   if (!r.meta.changes) return { ok: false, error: 'این پرداخت پیدا نشد.' };
   if (st === 'bounce') { try { await addCollectionTask(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } }
   await bumpQueueVersion(db).run();
-  return { ok: true, pay: { patient: trimToLength(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
+  return { ok: true, pay: { patient: trimToLength(row.name, 60), kind: row.kind, part: row.part, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }
 /* the parts of a cheque moved between two files by a joint re-split (their fol names the cheque) change with it: their sum in the file of the cheque */
 const followSum = async (db, row) => row.kind !== 'chq' ? 0 : Number((await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND kind='tr' AND st='ok' AND fol<>'' AND fol IN (?,?)").bind(row.plan, row.grp || row.id, row.id).first()).s) || 0;
@@ -80,5 +80,5 @@ async function setPaymentStatus(db, req, role) {
   if (st === 'bounce') { try { await addCollectionTask(db, row.plan, 'چک برگشتی ' + (Number(row.amount) || 0) + ' تومان' + (row.no ? ' (شماره ' + row.no + ')' : '')); } catch (e) { } }
   await bumpQueueVersion(db).run();
   const carry = row.kind === 'cash' ? await cashCarry(db, tehranDay(row.at)) : null; /* fa1 K: the next closed day follows */
-  return { ok: true, carry, pay: { patient: trimToLength(row.name, 60), kind: row.kind, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
+  return { ok: true, carry, pay: { patient: trimToLength(row.name, 60), kind: row.kind, part: row.part, amount: Number(row.amount) || 0, day: tehranDay(row.at), from: row.st, to: st } };
 }

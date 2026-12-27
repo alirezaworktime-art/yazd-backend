@@ -90,8 +90,8 @@ async function addPayment(db, req, answered) {
   try { if (r && r.ok && !r.dup && await settlePaidSurgeryDifference(db, String(req.id), (req.pay || {}).by, role)) r.settled = 1; } catch (e) { console.error('settle paid difference', e && e.message); }
   /* m18 (4): «وصول مانده» closes when nothing is left to collect (cheques in hand count as paid, as everywhere); an error there is swallowed */
   try { if (r && r.ok && req && req.id) { const tk = await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='collect' AND done=0").bind(String(req.id)).all();
-    if (tk.results.length) { const o = await getRow(db, req.id), b = o ? await loadPatientBalance(db, o) : null;
-      if (b && b.rest <= 0) { const now = nowIso(); await db.batch([...tk.results.map(t => db.prepare("UPDATE tasks SET done=1, doneAt=?, note=?, by=? WHERE id=? AND done=0").bind(now, 'مانده پرداخت شد', trimToLength((req.pay || {}).by, 60), t.id)), bumpQueueVersion(db)]); r.collectClosed = tk.results.length; } } } } catch (e) { }
+    if (tk.results.length) { const o = await getRow(db, req.id), debt = o ? await loadFileDebt(db, o) : 1;
+      if (!(debt > 0)) { const now = nowIso(); await db.batch([...tk.results.map(t => db.prepare("UPDATE tasks SET done=1, doneAt=?, note=?, by=? WHERE id=? AND done=0").bind(now, 'مانده پرداخت شد', trimToLength((req.pay || {}).by, 60), t.id)), bumpQueueVersion(db)]); r.collectClosed = tk.results.length; } } } } catch (e) { }
   return r;
 }
 /* a payment form sent again (same sendId) is answered with the first result; when the kind, amount or cheque / card fields were changed in between, the

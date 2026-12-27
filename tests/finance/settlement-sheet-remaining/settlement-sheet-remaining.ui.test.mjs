@@ -11,7 +11,7 @@ const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/b
 const c = await br.newContext({ viewport: { width: 1280, height: 900 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' }); await c.route(/googleapis|gstatic/, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => PE.push(e.message.slice(0, 200))); p.on('dialog', d => d.dismiss().catch(() => { }));
 await p.goto(h.url); await p.click('[data-lrole="staff"]'); await p.fill('#lg_pw', A.PW.staff); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()));
 const part = async (name, f) => { if (process.env.ONLY && !process.env.ONLY.includes(name[0])) return; try { await f() } catch (e) { bad++; console.log('ERR ' + name, String(e && e.stack || e).slice(0, 700)) } };
-const plan = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); return id };
+const plan = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); await h.appt(id, name, 'impr', h.today()); return id }; /* the impression day: before it the sheet has the surgery part only (settlement-surgery-part) */
 const day = n => new Date(Date.parse(h.today()) + n * 864e5).toISOString().slice(0, 10); let no = 9100;
 const pay = (id, amount, part = 's', pid = uuid()) => h.must('staff', 'payAdd', { id, pid, pay: { kind: 'cash', part, amount, by: 'منشی', note: '' }, sendId: uuid() });
 const chq = async (id, amount, part = 's') => { const pid = uuid(); await h.must('staff', 'payAdd', { id, pid, pay: { kind: 'chq', part, amount, due: day(30), no: String(no++), bank: 'ملی', ctype: 'sayad', payee: 'مریم بیرجندی', by: 'منشی', note: 'از شرایط پرداخت طرح' } }); return pid };
@@ -50,7 +50,7 @@ await part('B', async () => {
   const D = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data), bp = D.s.imp.bp, up = v => String(Number(String(v).replace(/\D/g, '')) + 9.5 * M).replace(/\B(?=(\d{3})+$)/g, ',');
   Object.keys(bp).forEach(k => bp[k] = up(bp[k])); D.parts = { S: 49 * M, P: 21 * M }; h.sql(`update plans set total=${70 * M}, data='${JSON.stringify(D).replace(/'/g, "''")}' where id='${id}'`);
   const b = await bal(id), a = await ask(id, 'b'), pd = await p.evaluate(() => [paymentSheet.paidS, paymentSheet.paidP]);
-  ok(b.paid === 51 * M && b.rest === 19 * M && a.all === 19 * M && pd.join() === [51 * M, 0].join(), '60 paid, 9 refunded, the plan now 70: 19,000,000 is asked for', { a, b, pd });
+  ok(b.paid === 51 * M && b.rest === 19 * M && a.all === 19 * M && pd.join() === [49 * M, 2 * M].join() && pd.join() === [b.split.sGot, b.split.pGot].join(), '60 paid, 9 refunded, the plan now 70: 19,000,000 is asked for; the 2,000,000 above the surgery part is of the prosthesis part, as in the balance', { a, b, pd });
   const i2 = await plan('بیمار برگشت بیعانه'); await pay(i2, 5 * M, 's', 'pc-' + i2.slice(0, 36) + '-cash-s'); h.sql(`insert into refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) values ('rf-${i2}','${i2}','x',${5 * M},'انصراف','paid','م','${day(0)}','${day(0)}','م','cash','')`);
   let s = await ask(i2, 's'); ok(s.cash === 9 * M, 'the deposit was given back: the whole cash is asked for', s);
   await p.evaluate(() => { paymentSheet.via = 'cash'; paymentSheet.chq = []; $('pcSave').click() }); await W(2500); const P = h.sql(`select amount from pays where plan='${i2}' and st='ok' order by amount`);

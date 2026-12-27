@@ -13,7 +13,7 @@ async function listJointPayments(db, plan, jid) {
     const oa = await getRow(db, j.a), ob = await getRow(db, j.b); if (!oa || !ob) continue;
     const x = { jid: j.jid, a: j.a, b: j.b, an: oa.name || '', bn: ob.name || '', af: getFileNumber(oa), bf: getFileNumber(ob), total: Number(j.total) || 0, sa: Number(j.sa) || 0, at: j.at, by: j.by || '', live, log: parseJsonOr(j.log, []) || [] };
     x.sb = x.total - x.sa;
-    if (live === x.total) { const s = await getSurgeryPartOwed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = ideal > x.sa ? Math.min(ideal - x.sa, s.owed) : Math.max(ideal - x.sa, Math.min(0, s.need - s.got));
+    if (live === x.total) { const s = await getSurgeryPartOwed(db, oa), ideal = Math.min(x.total, Math.max(0, (Number(j.oa) || 0) + s.need - (Number(j.need0) || 0))), d = ideal > x.sa ? Math.min(ideal - x.sa, s.owed) : Math.max(ideal - x.sa, -s.spare);
       x.need = s.need; x.nack = Number(j.nack) || 0;
       const move = s.need !== x.nack && d !== 0 ? Math.sign(d) * (await calculateGiveableJointShare(db, j.jid, d > 0 ? j.b : j.a, d > 0 ? 'b' : 'a', Math.abs(d))).amt : 0;
       if (move !== 0) x.ask = { from: x.nack, to: s.need, move, sa: x.sa + move, sb: x.sb - move }; }
@@ -23,12 +23,12 @@ async function listJointPayments(db, plan, jid) {
 }
 /* up to `want` toman that file `plan` can give out of its shares of a joint payment (side 'a' | 'b', with the earlier re-splits): received money first, at most
    what is left of the file's received money after its refunds, then cheques still in hand; a part taken from a cheque keeps the cheque's status and follows
-   it (never booked as received while the cheque has not cleared) */
+   it (never booked as received while the cheque has not cleared); a cheque corrected to cash or card is received money like the rest */
 async function calculateGiveableJointShare(db, jid, plan, side, want) {
   const sum = async (t, st) => Number((await db.prepare(`SELECT COALESCE(SUM(amount),0) s FROM ${t} WHERE plan=? AND st IN (${st})`).bind(plan).first()).s) || 0;
   let ok = await sum('pays', "'ok'") - await sum('refunds', "'open','paid'"), left = Math.min(want, Math.max(0, ok + await sum('pays', "'wait'"))); ok = Math.max(0, ok);
   const S = ((await db.prepare("SELECT * FROM pays WHERE id LIKE ? AND plan=? AND st IN ('ok','wait') ORDER BY id").bind('jt-' + jid + '-%', plan).all()).results || []).filter(x => String(x.id).endsWith(side));
-  const T = (await db.prepare("SELECT fol, amount, st FROM pays WHERE kind='tr' AND grp LIKE ? AND plan=? AND st IN ('ok','wait') ORDER BY at, id").bind('js-' + jid + '-%', plan).all()).results || [];
+  const T = (await db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM pays c WHERE c.kind='chq' AND c.st<>'del' AND (c.id=t.fol OR c.grp=t.fol)) THEN fol ELSE '' END fol, amount, st FROM pays t WHERE kind='tr' AND grp LIKE ? AND plan=? AND st IN ('ok','wait') ORDER BY at, id").bind('js-' + jid + '-%', plan).all()).results || [];
   const src = [], of = (fol, st) => { let z = src.find(y => y.fol === fol); if (!z) src.push(z = { fol, st, amt: 0 }); return z; };
   for (const x of S) of(x.kind === 'chq' ? x.grp || x.id : '', x.st).amt += Number(x.amount) || 0;
   for (const t of T) { const x = t.fol && S.find(y => y.id === t.fol && y.grp); of(x ? x.grp : t.fol || '', t.st).amt += Number(t.amount) || 0; }

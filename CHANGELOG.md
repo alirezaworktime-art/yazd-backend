@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.9.0 — 2026-12-27 — reception sees the surgery money only; prosthesis money is a debt from the impression day
+
+- After the consultation reception sees the surgery part in every accounting place (file header, payments, cards, settlement sheets, PDF, cheque alarm). «علی‌الحساب پارت پروتز» opens the prosthesis part and takes money for it. Nothing is changed in what is stored.
+- Prosthesis money is owed from the impression day. Until then the reports list it apart from the debt: the manager's debt is the surgery part, the money still to come for prostheses has its own figure and list.
+- EXT IMPLANT tooth added on the surgery day to an agreed plan without a price: charged at the manager's starting price (2,000,000 toman per tooth), once per tooth and day; the price is kept with the session (`exa`), the invoice uses it. Recorded sessions keep their amount.
+- Treatment stopped with a forgiven amount: the forgiven amount is kept per part; a later correction of the surgery cost never makes it money to pay out.
+- Old paper file with a new plan: the unpaid rest of the paper course has its own name, before and after the surgery.
+- Rollback: as for 2.8.0, `rollback-all` only.
+
+## 2.8.0 — 2026-12-27 — twelve urgent changes: surgery part alone, cheques, referral, joint payments
+
+- Treatment plan: EXT IMPLANT without the words «کشیدن و کاشت فوری»; the doctor states its price per tooth, starting at 2,000,000 toman. Confirmed plans keep their amount.
+- Surgery day: the healing tick is off from the start; work that is clinic income names the clinic instead of the surgeon.
+- Referral to surgery asks a reason only when the patient has paid nothing for the surgery; an open debt is asked at discharge.
+- Cheques: kind per cheque (صیادی, دیجیتال, سنتی), bank also typed by hand, amounts of 12 digits fully visible.
+- Settlement sheet of reception: surgery part only, with a plain account (cost − received − today − cheques = left); the 5% cash discount counts from the surgery part; no «فقط بیعانه»; receipts can be corrected after the referral too.
+- Prosthesis part: its own figure until the impression day, in the sheets, the marks and the reports; «علی‌الحساب پارت پروتز» takes money for it. The sum of both parts is unchanged.
+- Joint payment of two files: «اصلاح» changes the whole payment or cheque in both files at once, with reason and history.
+- Rollback: as for 2.7.0, `rollback-all` only.
+
 ## 2.7.0 — 2026-12-26 — referral after every outcome, healing on the surgery day, free uncovery of a re-implant
 
 - Referral to the surgeon after every consultation outcome, by reception or the consultant: the stored plan is confirmed with the patient's signature, then the payment is asked as always. A plan changed after it was agreed is priced and chosen again; an agreed one is only signed.

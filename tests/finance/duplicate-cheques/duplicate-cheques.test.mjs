@@ -82,6 +82,7 @@ try {
   await p.evaluate(id => openFile(id, 'بیمار اقساط چهار', 'pay'), d); await W(2200);
   const pids = []; p.on('request', r => { try { const j = JSON.parse(r.postData() || '{}'); if (j.action === 'payAdd' && j.pay && j.pay.kind === 'chq') pids.push(j.pid || '') } catch (e) { } });
   const batch = async (part, nos, bank) => {
+    if (part === 'p' && await p.$('#pfSheet [data-prosmoney][aria-expanded="false"]')) { await p.click('#pfSheet [data-prosmoney]'); await W(400) } // reception: the prosthesis part is behind «علی‌الحساب پارت پروتز»
     for (const sel of ['[data-ux6pay="open"]', '[data-ux6pm="multi"][aria-pressed="false"]']) if (await p.$('#pfSheet ' + sel)) { await p.click('#pfSheet ' + sel); await W(400) } // «＋ دریافت پرداخت» › «چند چک ماهانه»
     await p.evaluate(() => { document.getElementById('toast').textContent = '' });
     await p.fill('#ic_total', '30000000'); await p.fill('#ic_pre', ''); await p.fill('#ic_n', '3'); await p.fill('#ic_bank', bank); await p.click(`#pfSheet [data-icp="${part}"]`);

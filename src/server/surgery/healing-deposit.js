@@ -221,6 +221,12 @@ async function healingPartOfForgiven(db, o, sg, open, wv, sent) { const h = Math
 const fullPriceReturned = (sg, p) => ((sg && Array.isArray(sg.hlLog) && sg.hlLog) || []).reduce((t, x) => { const q = Number((x || {}).p) || 0, g = Number(x && x.g !== undefined ? x.g : (x || {}).a) || 0; return t + (q > 0 ? Math.round(g * p / q) : g); }, 0);
 function chargedReturnAmount(L, I, sg, p, left, n) { const g0 = fullPriceReturned(sg, p), all = L.reduce((t, x) => t + x, 0) - g0; if (n >= I.out || all <= 0) return left;
   return Math.min(left, Math.round(left * healingReturnAmount(L, I, g0, n) / all)); }
+/* where the money of a returned healing went when it is not paid back: s = off the debt of the surgery part, p = to the account of the prosthesis part, w = credit that is not free yet (cheques in hand);
+   null: a file without a prosthesis part. o, b0: before the return; o2, b: after it */
+function splitReturnedHealing(o, b0, o2, b, a, rf) {
+  const x0 = splitBalanceByPart(o, b0), x = splitBalanceByPart(o2, b); if (!(x.P > 0) || b.hold) return null;
+  const p = Math.min(a - rf, Math.max(0, x0.pRest - x.pRest)), s = Math.min(a - rf - p, Math.max(0, Math.max(0, x0.sRest) - Math.max(0, x.sRest))); return { s, p, w: a - rf - p - s };
+}
 async function returnHealingDeposit(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'عودت هیلینگ با پذیرش، مشاور یا حسابدار است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -241,12 +247,12 @@ async function returnHealingDeposit(db, req, role) {
   if (fv.error) return { ok: false, error: fv.error };
   sg.hlRet = I.ret + n; sg.hlBack = I.back + a; sg.hlLog = (Array.isArray(sg.hlLog) ? sg.hlLog : []).concat([Object.assign({ at: now, n, p, a, by }, F.f ? { fg: F.f, g: healingReturnAmount(L, I, fullPriceReturned(sg, p), n) } : {}) /* g: at full price */]).slice(-50);
   let settle = o.settle || ''; if (await healingOffDiff(db, o.id, sg) === 0 && settle === 'pending') { settle = 'done'; sg.settledAt = now; sg.settleNote = 'عودت هیلینگ'; sg.settleBy = by; } /* nothing left of the difference = settled */
-  const b = await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })), rf = Math.min(a, Math.max(0, b.credit || 0));
+  const o2 = Object.assign({}, o, { surg: JSON.stringify(sg) }), b = await loadPatientBalance(db, o2), rf = Math.min(a, Math.max(0, b.credit || 0)), to = splitReturnedHealing(o, await loadPatientBalance(db, o), o2, b, a, rf);
   const q = [db.prepare('UPDATE plans SET surg=?, settle=? WHERE id=?').bind(JSON.stringify(sg), settle, o.id), ...await keepHealingPrice(db, o, sg), ...fv.ops, bumpQueueVersion(db)]; let rid = '';
   if (rf > 0) { rid = 'rfhl-' + o.id.slice(0, 40) + '-' + Date.now().toString(36);
     q.unshift(db.prepare('INSERT INTO refunds (id,plan,name,amount,note,st,by,at,paidAt,paidBy,method,upd) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid, o.id, o.name || '', rf, what, 'open', by, now, '', '', '', now)); }
   await db.batch(q);
-  return { ok: true, n, p, amount: a, refund: rf, rid, fg: F.f, ...summarizeHealingDeposit(healingDepositsOf(d, sg)) };
+  return { ok: true, n, p, amount: a, refund: rf, rid, to, fg: F.f, ...summarizeHealingDeposit(healingDepositsOf(d, sg)) };
 }
 
 /* the services «هیلینگ امانی» (deposit) and «هیلینگ» (cost) exist in every database: clinic income, price = settings «هیلینگ · هر واحد» (the line itself carries the plan tariff) */

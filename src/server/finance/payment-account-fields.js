@@ -17,7 +17,7 @@ async function runPaymentMigrations(db) {
     await kvSet(db, 'fix7dXfer', nowIso()).run(); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   if (!(await kvGet(db, 'fix7dPayee'))) { /* M3: cheque kind and payee from the note into their own fields (upd kept: the collect voucher day stays) */
     const rows = (await db.prepare(`SELECT id, note FROM pays WHERE kind='chq' AND COALESCE(payee,'')='' AND COALESCE(note,'') LIKE '%در وجه%'`).all()).results, ops = [];
-    for (const r of rows) { const pe = CHEQUE_PAYEES.find(n => String(r.note).includes('در وجه ' + n)) || '', ct = /چک صیادی/.test(r.note) ? 'sayad' : /چک دیجیتال/.test(r.note) ? 'digi' : ''; if (pe || ct) ops.push(db.prepare('UPDATE pays SET payee=?, ctype=? WHERE id=?').bind(pe, ct, r.id)); }
+    for (const r of rows) { const pe = CHEQUE_PAYEES.find(n => String(r.note).includes('در وجه ' + n)) || '', ct = Object.keys(CHEQUE_TYPE_LABELS).find(k => String(r.note).includes(CHEQUE_TYPE_LABELS[k])) || ''; if (pe || ct) ops.push(db.prepare('UPDATE pays SET payee=?, ctype=? WHERE id=?').bind(pe, ct, r.id)); }
     for (let i = 0; i < ops.length; i += 100) await db.batch(ops.slice(i, i + 100));
     await kvSet(db, 'fix7dPayee', nowIso()).run(); VOUCHER_SYNC_FINGERPRINT = ''; FIN_SYNC_AT = 0; }
   if (!(await kvGet(db, 'fix7dArc'))) { /* M1: paper files whose implied earlier payment ate later payments: recompute from the earlier payments only */

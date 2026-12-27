@@ -26,8 +26,8 @@ try {
   // ---- forgiven money and the cash discount are in the cost, not in the receipts
   const f = await dearer('بیمار بخشیده'); await pay(f, 33 * M); await h.must('staff', 'settleDone', { id: f, refund: null, pays: [], waive: { amount: 2 * M, note: 'آزمون بخشودن' }, by: 'منشی', sendId: uuid() }); s = await agree(f, 'forgiven 2,000,000: the cost is less, the receipts are the same', { got: 33 * M, owe: 0 }); ok(s.a.cost === 33 * M && s.b.paid === 33 * M && s.b.waived === 2 * M, 'cost 33,000,000 of 35,000,000', { a: s.a, b: s.b });
   ok(s.a.free === 2 * M, 'all of it is of the surgery part', s.a);
-  // ---- a surgery cheaper than the plan: prosthesis money fills the surgery part up to its cost, never above it
-  const c = await ended('بیمار ارزان‌تر', -5 * M); await pay(c, 10 * M, { part: 'p' }); await agree(c, 'cheaper surgery: prosthesis money alone stands for the surgery first', { got: 10 * M, owe: 15 * M });
+  // ---- a surgery cheaper than the plan: prosthesis money is of its own part, never received for the surgery (owner, 2026-12-27)
+  const c = await ended('بیمار ارزان‌تر', -5 * M); await pay(c, 10 * M, { part: 'p' }); await agree(c, 'cheaper surgery: prosthesis money does not stand for the surgery', { got: 0, owe: 25 * M });
   await pay(c, 25 * M); s = await agree(c, 'cheaper surgery paid in full, with prosthesis money: no surplus', { got: 25 * M, owe: 0 }); ok(s.a.cost === 25 * M && !s.b.credit, 'cost 25,000,000, no credit', { a: s.a, b: s.b });
   await pay(c, 5 * M); await agree(c, 'what was paid for the surgery itself above its cost is still shown', { got: 30 * M, owe: 0 });
   // ---- forgiven money that covers more prosthesis work too: only its surgery share is in the surgery part

@@ -15,5 +15,5 @@ for (const vw of [390, 1366]) {
   const k = await p.evaluate(i => { const it = [...document.querySelectorAll('#list .item')].find(x => x.querySelector(`[data-file="${i}"]`)); if (!it) return null; it.scrollIntoView({ block: 'center' }); const P = [...it.querySelectorAll('.m12p')], T = [...it.querySelector('.row1').children].map(e => e.getBoundingClientRect()), r = P[0] && P[0].getBoundingClientRect();
     const over = T.some((a, i) => T.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)); return { n: P.length, t: P[0] && P[0].textContent, in: !!r && r.left >= 0 && r.right <= innerWidth, over, nm: Math.round(it.querySelector('.nm').getBoundingClientRect().height), page: document.documentElement.scrollWidth <= innerWidth } }, id);
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/mismatch-' + vw + '.png' });
-  ok(k && k.n === 1 && /مغایرت مانده/.test(k.t) && k.in && !k.over && k.page && k.nm < 70, vw + ' the archive shows the mark once', k); await c.close() }
+  ok(k && k.n === 1 && /مغایرت جراحی: مانده/.test(k.t) && k.in && !k.over && k.page && k.nm < 70, vw + ' the archive shows the mark once', k); await c.close() }
 ok(!PE.length, 'no page errors', PE); await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

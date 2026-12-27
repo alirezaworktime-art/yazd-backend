@@ -26,7 +26,8 @@ const acc = async id => { await h.must('accountant', 'finSync', {}); return -Num
 try {
   // ---- 1a: the first file had paid more than its surgery part
   { const a = await file('اول الف'), b = await file('دوم الف'), jid = 'jointjoint01'; const need = (await files(a, b))[0].sNeed; await pay(a, need + 15 * M); await joint(a, b, [{ kind: 'cash', amount: 24 * M }], jid);
-    await surg(a, 6 * M); let f = (await files(a, b))[0], j = await J(a, jid); ok(f.sNeed > need && f.sOwe === 0 && !j.ask && j.sa === 0, 'no question while the first file’s own money covers its surgery part', { f, j }); }
+    await surg(a, 6 * M); let f = (await files(a, b))[0], j = await J(a, jid); ok(f.sNeed > need && f.split.pGot === 15 * M && f.sOwe === f.sNeed - need && j.sa === 0 && j.ask && j.ask.move === f.sOwe, 'the 15M above its surgery part stand for the prosthesis part, which never pays the surgery (owner, 2026-12-27): the question is for what the surgery cost more', { f, j });
+    await pay(a, f.sOwe); f = (await files(a, b))[0]; j = await J(a, jid); ok(f.sOwe === 0 && !j.ask && j.sa === 0, 'no question once the first file’s own money covers its surgery part', { f, j }); }
   // ---- 1b: partly covered: only the uncovered amount is asked and moved
   { const a = await file('اول ب'), b = await file('دوم ب'), jid = 'jointjoint02'; const need = (await files(a, b))[0].sNeed; await pay(a, need + 4 * M); await joint(a, b, [{ kind: 'cash', amount: 24 * M }], jid);
     await surg(a, 6 * M); const f = (await files(a, b))[0], j = await J(a, jid), q = j.ask || {}; ok(f.sOwe > 0 && q.move === f.sOwe && q.sa === q.move && q.sb === 24 * M - q.move, 'a part covered: the question is for the uncovered amount, with matching shares', { f, j });
