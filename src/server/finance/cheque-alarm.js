@@ -6,13 +6,13 @@
    the patient file shows a banner, and attendance answers with cl15Chq for the page's warning. ---------- */
 let CHEQUE_ALARM_READY = false;
 async function initChequeAlarm(db) { if (CHEQUE_ALARM_READY) return; await db.prepare('CREATE TABLE IF NOT EXISTS cl15_chq (id TEXT PRIMARY KEY, plan TEXT, at TEXT, by TEXT)').run(); CHEQUE_ALARM_READY = true; }
-/* plan → { u: count, us: sum, b: count, bs: sum } */
+/* plan → { u: count, us: sum, b: count, bs: sum }, u: unregistered, b: bounced; up, ups, bp, bps: what of them is of the prosthesis part */
 async function loadChequeAlarms(db, plan) { await initChequeAlarm(db); const M = {}, w = plan ? ' AND p.plan=?' : '', a = plan ? [plan] : [];
-  const one = (pl) => M[pl] = M[pl] || { u: 0, us: 0, b: 0, bs: 0 };
-  const { results: B } = await db.prepare(`SELECT p.plan pl, COUNT(*) n, SUM(p.amount) s FROM pays p WHERE p.kind='chq' AND p.st='bounce'${w} GROUP BY p.plan`).bind(...a).all();
-  (B || []).forEach(r => { if (!r.pl) return; const x = one(r.pl); x.b = Number(r.n) || 0; x.bs = Number(r.s) || 0; });
-  const { results: U } = await db.prepare(`SELECT p.plan pl, COUNT(*) n, SUM(p.amount) s FROM cl15_chq c JOIN pays p ON p.id=c.id WHERE p.kind='chq' AND p.st='wait'${w} GROUP BY p.plan`).bind(...a).all();
-  (U || []).forEach(r => { if (!r.pl) return; const x = one(r.pl); x.u = Number(r.n) || 0; x.us = Number(r.s) || 0; });
+  const one = (pl) => M[pl] = M[pl] || { u: 0, us: 0, b: 0, bs: 0, up: 0, ups: 0, bp: 0, bps: 0 }, ofPros = "SUM(p.part='p') np, SUM(CASE WHEN p.part='p' THEN p.amount ELSE 0 END) sp";
+  const { results: B } = await db.prepare(`SELECT p.plan pl, COUNT(*) n, SUM(p.amount) s, ${ofPros} FROM pays p WHERE p.kind='chq' AND p.st='bounce'${w} GROUP BY p.plan`).bind(...a).all();
+  (B || []).forEach(r => { if (!r.pl) return; const x = one(r.pl); x.b = Number(r.n) || 0; x.bs = Number(r.s) || 0; x.bp = Number(r.np) || 0; x.bps = Number(r.sp) || 0; });
+  const { results: U } = await db.prepare(`SELECT p.plan pl, COUNT(*) n, SUM(p.amount) s, ${ofPros} FROM cl15_chq c JOIN pays p ON p.id=c.id WHERE p.kind='chq' AND p.st='wait'${w} GROUP BY p.plan`).bind(...a).all();
+  (U || []).forEach(r => { if (!r.pl) return; const x = one(r.pl); x.u = Number(r.n) || 0; x.us = Number(r.s) || 0; x.up = Number(r.np) || 0; x.ups = Number(r.sp) || 0; });
   return M; }
 async function runChequeAlarmOp(db, req, role) {
   if (!['staff', 'consultant', 'accountant', 'manager'].includes(role)) return { ok: false, error: 'این کار با این ورود ممکن نیست.' };
