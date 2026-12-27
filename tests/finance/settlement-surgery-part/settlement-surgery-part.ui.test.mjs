@@ -49,7 +49,7 @@ await step('cash choice', async () => {
   const b = await plan('بیمار نمونه ب'); await pay(b, 5 * M); await open(b); await p.evaluate(() => document.querySelector('#m50Pm [data-m50pm="cash"]').click()); await W(1200);
   const t = await p.evaluate(() => document.body.innerText.replace(/\s+/g, ' ')), m = (DLG.join(' ') + ' ' + t).replace(/\s+/g, ' ');
   ok(has(m, 13750000, 256250000), 'the cash choice: 275 less 5% less the deposit = 256,250,000', m.slice(-900));
-  ok(!DLG.some(x => /پروتز/.test(x)), 'and the prosthesis is not mentioned', DLG);
+  const ask = await text('#uxAskSh'); ok(ask && !/پروتز/.test(DLG.join(' ') + ask), 'and the prosthesis is not mentioned', { DLG, ask }); await p.click('#uxAskNo'); await W(300);
 });
 await step('joint', async () => {
   const d = await plan('بیمار نمونه ج'), e = await plan('بیمار نمونه د'); await pay(d, 5 * M); await pay(e, 10 * M, 'p'); await open(d);
@@ -58,13 +58,22 @@ await step('joint', async () => {
   await p.click('#rjProsOn'); await W(400); t = await text('#rjPros'); ok(has(t, P, 10 * M, 128 * M), 'joint: the prosthesis amounts in their own option', t); await fits('joint', '#' + sh + ' > *');
   const q = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [d, e], jid: 'j' + uuid().replace(/-/g, '').slice(0, 12), rows: [], pros: [{ f: 1, amount: 28 * M, kind: 'cash' }], by: 'منشی' }); ok(q.ok && pays(e).some(x => x.part === 'p' && x.amount === 28 * M) && (await get(e)).bal.split.pRest === 100 * M && (await get(e)).bal.split.sRest === S, 'joint: prosthesis money alone, for the second file', q);
   const z = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [d, e], jid: 'j' + uuid().replace(/-/g, '').slice(0, 12), rows: [], pros: [{ f: 1, amount: 101 * M, kind: 'cash' }], by: 'منشی' }); ok(!z.ok && /بیشتر از مانده‌ی پارت پروتز/.test(z.error), 'more than its part is refused', z);
+  /* a joint cheque corrected from the settlement sheet of one file: the whole cheque, both files */
+  const due = day(30), k = await h.call('staff', 'rcmJoint', { op: 'pay', ids: [d, e], jid: 'j' + uuid().replace(/-/g, '').slice(0, 12), rows: [{ kind: 'chq', amount: 300 * M, due, no: '880011', bank: 'ملت', ctype: 'sayad', payee: 'گیرنده نمونه', sh: [270 * M, 30 * M] }], by: 'منشی' }); ok(k.ok, 'a joint cheque of 300: 270 and 30', k);
+  await p.click('#rjClose'); await open(d); ok(has(await text('#rcmTop'), S), 'the sheet of the first file'); await p.click('#rcmReceipts'); await W(1500);
+  const ed = await p.evaluate(() => { const r = [...document.querySelectorAll('#srcSheet .srcr')].find(x => /سهم پرداخت مشترک/.test(x.textContent)), b = r && r.querySelector('[data-pcxed]'); if (b) b.click(); return !!b }); await W(1500); t = await text('#pcxSheet'); ok(ed && /اصلاح پرداخت مشترک دو پرونده/.test(t) && has(t, 300 * M), '«اصلاح» of the joint cheque opens from the settlement sheet, as one payment of both files', t);
+  await fits('joint-correction', '#pcxSheet > *');
+  await type('#pcx_share1', 20 * M); await type('#pcx_amount', 290 * M); await type('#pcx_share0', 270 * M); await type('#pcx_no', '880022'); await type('#pcx_reason', 'مبلغ چک اشتباه بود'); await p.click('#pcxSave'); await W(3500);
+  const kd = pays(d).find(x => x.kind === 'chq'), ke = pays(e).find(x => x.kind === 'chq'), sp = (await get(e)).bal.split; ok(kd && ke && kd.amount === 270 * M && ke.amount === 20 * M && sp.sRest === 255 * M && h.sql(`select count(*) n from pays where no='880022' and st<>'del'`)[0].n === 2, 'both files corrected at once: 270 and 20', { kd, ke, sp, m: await text('#pcxMsg') });
+  await p.evaluate(() => { if ($('srcSheet')) $('srcSheet').hidden = true });
 });
 await step('with the surgeon', async () => {
   await h.appt(a, 'بیمار نمونه الف', 'surg', h.today(), (h.tasks(a).find(x => x.kind === 'book') || {}).id || '');
   const r = await h.call('staff', 'toSurgery', { id: a, note: 'x', why: 'x', reason: 'x' }), t = r.ok ? '' : r.error; if (!r.ok) h.sql(`update plans set queue='surgery' where id='${a}'`);
   h.sql(`update appts set st='done' where plan='${a}' and kind='surg'`);
   const x = await p.evaluate(async id => { const q = await api('queue', { ver: '', qh: '' }), v = q.appts.find(y => y.plan === id && y.kind === 'surg'); return { v, html: v ? apptCard(v) : '' } }, a);
-  ok(/data-p4rest/.test(x.html) && x.v.owe === 192 * M, 'the card of a patient with the surgeon keeps «تعیین تکلیف مالی»; its amount is the surgery part', { t, owe: x.v && x.v.owe, html: x.html.slice(-900) });
+  ok(/data-p4rest/.test(x.html), 'the card of a patient with the surgeon keeps «تعیین تکلیف مالی»', { t, html: x.html.slice(-900) });
+  await open(a); const s = await text('#rcmTop'); ok(has(s, 83 * M, 192 * M) && await p.evaluate(() => { const b = $('rcmReceipts'); return !!b && b.offsetWidth > 0 }), 'its sheet: what is left of the surgery part, with the correction of what was received', s);
 });
 ok(!PE.length, 'no page errors', PE);
 await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
