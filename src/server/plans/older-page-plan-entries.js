@@ -1,6 +1,8 @@
 /* a plan sent by an older page with an entry the present page reads another way is refused: a percent with a decimal part or above 100, two special implant rows on one tooth */
 /* An older page left open across a release (or a confirmation kept in its send queue) would record an amount the present page does not get from the same
-   plan. A refusal records nothing, and no stored plan is counted again here. The page looks for the exact texts (plan/stale-plan-draft.js). */
+   plan. A refusal records nothing, and no stored plan is counted again here. The page looks for the exact texts (plan/stale-plan-draft.js).
+   The signature of an agreed plan for a referral (signOnly, plans/confirm-for-surgery-referral.js) sends the stored terms and amounts back as they are: nothing to check. */
+const sendsStoredPlanBack = req => !!(req && req._referral && req._referral.signOnly);
 const MISREAD_PERCENT_ERROR = 'این صفحه قدیمی است و درصد این طرح را اشتباه می‌خواند؛ صفحه را تازه کنید و طرح را دوباره باز و ثبت کنید.';
 /* the two percents of the payment terms that may have a decimal part: «تخفیف کلی» in percent (pay.gdv with pay.gdm 'p') and the cash percent of option 3
    (pay.c3 with pay.opt 3, not in «نقد کامل»). Page and server read digits and one dot and drop every other separator, so «۲/۵» is 25; above 100 the
@@ -8,7 +10,7 @@ const MISREAD_PERCENT_ERROR = 'این صفحه قدیمی است و درصد ا�
    confirm button (isInvalidPercentText of finance/money-amount-checks.js, the same rule); an older page sends what was typed. */
 const isMisreadPercentText = (v, k) => { const s = toEnglishDigits(String(v == null ? '' : v)).trim(), n = parseFloat(s); return s !== '' && (!/^\d+(\.\d+)?\s*[%٪]?$/.test(s) || n > 100 || (k === 'c3' && n === 0)); };
 const isFullCashMode = p => p.mode === 'cash' || (p.mode !== 'inst' && String(p.cs) === '100' && String(p.cp) === '100'); /* the page's getPaymentMode */
-function misreadPercentGuard(req) { const d = req && req.record && req.record.data, p = d && typeof d === 'object' && d.pay && typeof d.pay === 'object' ? d.pay : null; if (!p) return null;
+function misreadPercentGuard(req) { if (sendsStoredPlanBack(req)) return null; const d = req && req.record && req.record.data, p = d && typeof d === 'object' && d.pay && typeof d.pay === 'object' ? d.pay : null; if (!p) return null;
   const bad = (p.gdm === 'p' && isMisreadPercentText(p.gdv, 'gdv')) || (String(p.opt) === '3' && !isFullCashMode(p) && isMisreadPercentText(p.c3, 'c3'));
   return bad ? { ok: false, error: MISREAD_PERCENT_ERROR } : null; }
 
@@ -24,7 +26,7 @@ function listTeethWithTwoSpecialRows(S) { const x = (S && S.imp) || {}, sel = Ar
   (Array.isArray(x.sp) ? x.sp : []).forEach(r => { const k = r ? String(r.k || '') : ''; if (/^[UL][RL]\d$/.test(k) && sel.includes(k)) n[k] = (n[k] || 0) + 1; });
   return Object.keys(n).filter(k => n[k] > 1); }
 const listPlanSectionSets = d => [d && d.s].concat(d && Array.isArray(d.sx) && d.sx.length ? d.sx : d && d.s2 ? [d.s2] : []); /* plan 1, then the alternatives */
-async function twoSpecialRowsGuard(db, req) { const rec = req && req.record, d = rec && rec.data; if (!d || typeof d !== 'object' || rec.spone) return null;
+async function twoSpecialRowsGuard(db, req) { const rec = req && req.record, d = rec && rec.data; if (!d || typeof d !== 'object' || rec.spone || sendsStoredPlanBack(req)) return null;
   const o = rec.id ? await getRow(db, String(rec.id)) : null, od = o ? parseJsonOr(o.data, {}) || {} : {}, agreed = !!o && isPlanAgreed(o.status, od), was = listPlanSectionSets(od), now = listPlanSectionSets(d);
   for (let i = 0; i < now.length; i++) { const two = listTeethWithTwoSpecialRows(now[i]); if (!two.length || !(agreed || req.action === 'confirm')) continue;
     const before = agreed && !hasOneSpecialPriceMark(was[i]) ? listTeethWithTwoSpecialRows(was[i]) : [];

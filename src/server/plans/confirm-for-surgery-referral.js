@@ -114,7 +114,7 @@ async function prepareReferralConfirm(db, req, role) {
   const L = c.lost, why = c.q === 'lost' ? L.cr || L.r : L.r, note = c.q === 'lost' ? L.cnote || L.note : L.note;
   req._referral = { signOnly: c.settled, outcome: c.q === 'lost' ? 'انصراف' : c.q === 'undecided' ? (L.o === 'other' ? 'سایر' : 'مردد') : '', why: [why === 'سایر' ? '' : why, note].filter(Boolean).join('، ') };
   req.action = 'confirm'; req.next = booked ? '' : 'book';
-  req.record = { id: o.id, data: d, name: o.name, nid: o.nid, status: 'confirmed', total, jalali: rec.jalali, healUnits: 1, exact: 2 };
+  req.record = { id: o.id, data: d, name: o.name, nid: o.nid, status: 'confirmed', total, jalali: rec.jalali, healUnits: 1, exact: 2, ...(rec.spone ? { spone: 1 } : {}) /* the page says it counted one special price per tooth (twoSpecialRowsGuard) */ };
   return null;
 }
 
