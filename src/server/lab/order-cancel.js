@@ -37,8 +37,8 @@ async function runLabOrderCancelOp(db, req, role) {
   if (withInv) {
     if (!info.acct) return { ok: false, error: 'اول «طرف حساب» این سفارش را در «ویرایش سفارش» تعیین کنید.' };
     const typed = req.amounts && typeof req.amounts === 'object' ? req.amounts : {}, seen = req.seen && typeof req.seen === 'object' ? req.seen : {}, was = {}, mark = 'مبلغ هنگام کنسل نوشته شد';
-    /* seen = the totals the window was opened with: an amount changed meanwhile by somebody else is not written over */
-    if (Object.keys(typed).some(k => !info.rows.some(r => r.key === k)) || info.rows.some(r => seen[r.key] !== undefined && Number(seen[r.key]) !== r.total)) return { ok: false, error: 'ردیف‌های حساب این سفارش همین الان تغییر کرد؛ پنجره را ببندید و دوباره باز کنید.' };
+    /* seen = the totals the window was opened with: an amount changed or invoiced meanwhile by somebody else is not written over */
+    if (Object.keys(typed).some(k => !info.rows.some(r => r.key === k)) || info.rows.some(r => (r.fixed && typed[r.key] !== undefined) || (seen[r.key] !== undefined && Number(seen[r.key]) !== r.total))) return { ok: false, error: 'ردیف‌های حساب این سفارش همین الان تغییر کرد؛ پنجره را ببندید و دوباره باز کنید.' };
     if (Object.values(typed).some(v => !/^[\d۰-۹٠-٩]*$/.test(String(v === null || v === undefined ? '' : v).replace(/[,٬\s]/g, '')))) return { ok: false, error: 'مبلغ را فقط با رقم بنویسید (بدون نقطه و منفی).' };
     (await db.prepare(`SELECT * FROM lab_inv WHERE lab=? AND st<>'void'`).bind(l.id).all()).results.forEach(i => { was[i.id] = i; });
     for (const r of info.rows) {
@@ -80,7 +80,7 @@ async function takeBackLabCancel(db, req, l, d, by) {
   if ((b.voided || []).length && await db.prepare(`SELECT id FROM lab_inv WHERE lab=? AND st<>'void' AND COALESCE(kind,'')='' LIMIT 1`).bind(l.id).first()) return { ok: false, error: 'بعد از کنسل برای این سفارش مبلغ تازه‌ای ثبت شده است؛ اول آن ردیف را باطل کنید.' };
   (b.made || []).forEach(id => ops.push(db.prepare(`UPDATE lab_inv SET st='void', upd=? WHERE id=?`).bind(now, id)));
   (b.voided || []).forEach(id => ops.push(db.prepare(`UPDATE lab_inv SET st='open', upd=? WHERE id=? AND st='void'`).bind(now, id)));
-  (b.was || []).forEach(x => ops.push(db.prepare('UPDATE lab_inv SET lines=?, sum=?, disc=?, vat=?, total=?, note=?, mat=?, matinfo=?, dpct=?, st=?, upd=? WHERE id=?').bind(x.lines, x.sum, x.disc, x.vat, x.total, x.note, x.mat, x.matinfo, x.dpct, x.st, now, x.id)));
+  (b.was || []).forEach(x => { ops.push(db.prepare('UPDATE lab_inv SET lines=?, sum=?, disc=?, vat=?, total=?, note=?, mat=?, dpct=?, st=?, upd=? WHERE id=?').bind(x.lines, x.sum, x.disc, x.vat, x.total, x.note, x.mat, x.dpct, x.st || 'open', now, x.id)); if ('matinfo' in x) ops.push(db.prepare('UPDATE lab_inv SET matinfo=? WHERE id=?').bind(x.matinfo, x.id)); });
   const prev = CANCELLABLE_LAB_STATUSES.includes(d.cancel.prev) ? d.cancel.prev : 'new'; delete d.cancel;
   for (const sid of b.outs || []) { const u = d.outs && d.outs[sid]; if (u) { u.st = 'out'; delete u.back_at; delete u.back_by; } } /* what was with an outside company still is */
   const log = parseJsonOr(l.log, []) || []; log.push({ st: prev, at: now, by, note: 'برگرداندن سفارش کنسل‌شده', lab: 1 });
