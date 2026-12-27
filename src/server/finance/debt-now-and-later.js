@@ -1,11 +1,9 @@
 /* what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards */
-/* td1 (owner, 2026-12-14): the prosthesis part is settled on the impression day — until the prosthesis visits start, «مغایرت» is measured on the
+/* td1 (owner, 2026-12-14): the prosthesis part is settled on the impression day — until then (isProsthesisPartDue) «مغایرت» is measured on the
    surgery part only (its share of the plan total, as getStepPaymentShortfall, plus an open surgery cost difference); after that on the whole balance */
-function hasProsthesisStarted(o) { const pr = parseJsonOr(o && o.pros, null); return !!(pr && typeof pr === 'object' && ((Array.isArray(pr.sess) && pr.sess.length) || (Array.isArray(pr.log) && pr.log.length) || pr.lastSess)); }
-function getSettlementRemainder(o, b) { try { if (hasProsthesisStarted(o)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
+function getSettlementRemainder(o, b) { try { if (isProsthesisPartDue(o, o._visits)) return Number(b.rest) || 0; const d = parseJsonOr(o.data, {}) || {}, pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   if (!pt || !(Number(pt.P) > 0) || !T) return Number(b.rest) || 0;
-  const S = calculatePartCosts(o, b).S, got = (Number(b.paid) || 0) + (Number(b.wait) || 0), open = Math.min(Number(b.rest) || 0, S - receivedForSurgeryCost(o, b, got)); if (open > 0) return open;
-  const r = S - got; return r < 0 ? Math.min(0, Number(b.rest) || 0) : r; /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
+  const open = Math.min(Number(b.rest) || 0, calculatePartCosts(o, b).S - receivedForSurgeryPart(o, b)); return open > 0 ? open : Math.min(0, Number(b.rest) || 0); /* paid ahead for the prosthesis is no «اضافه» */ } catch (e) { return Number(b.rest) || 0; } }
 
 const RCM_MIN = 100000;
 
@@ -25,7 +23,7 @@ async function calculateDebtOrCredit(db, o, b) {
   return owedNowAndLater(db, o, b);
 }
 const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', heal: 'هزینه‌ی هیلینگ', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
-  pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز' };
+  pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا تحویل پروتز', prosNow: 'پارت پروتز', rest: 'مانده‌ی پرونده — تا تحویل پروتز', paper: 'مانده‌ی پرونده‌ی کاغذی' };
 const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی';
 /* nine1: the plan's own cheque for the rest, said with its name so that reception sees it is missing */
 const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت نشده)';
@@ -52,24 +50,24 @@ async function surgeryRestDueNow(db, o) {
   return (await loadDueVisits(db, o)).some(x => x.kind === 'uncover' || x.kind === 'impr') || await hasNoVisitAfterSurgery(db, o);
 }
 /* the surgery part for the sheet of its receipts: { cost, got, free } — the work done (or the plan) with its difference and open other services;
-   the money that counts for it (prosthesis money only up to that cost: it makes no surplus of the surgery); what of the forgiven money is of this part */
+   the money received for it; what of the forgiven money is of this part */
 async function loadSurgeryPartAccount(db, o) {
-  const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), C = calculatePartCosts(o, b), cost = C.S + (Number(b.othOpen) || 0), agreed = getSurgeryCashAgreed(parseJsonOr(o.data, {}) || {}, C.S0, Math.max(0, Number(o.total) || 0), b) !== null;
-  const got = Math.max(receivedForSurgeryPart(o, b), Math.min(receivedForSurgery(o, b, agreed), cost)), free = (Number(b.waived) || 0) - (Number(((parseJsonOr(o.surg, {}) || {}).m52d || {}).amt) || 0) - C.wP;
+  const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), C = calculatePartCosts(o, b), cost = C.S + (Number(b.othOpen) || 0);
+  const got = receivedForSurgeryPart(o, b), free = (Number(b.waived) || 0) - (Number(((parseJsonOr(o.surg, {}) || {}).m52d || {}).amt) || 0) - C.wP;
   return { cost: Math.round(cost), got: Math.round(got), free: Math.round(Math.max(0, free)) };
 }
 async function owedNowAndLater(db, o, b) {
   const rest = Math.max(0, Number(b.rest) || 0), pr = parseJsonOr(o.pros, null) || {};
-  if (pr.stage === 'done') return { d: rest, c: 0, why: [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] };
+  if (pr.stage === 'done') { const x = splitBalanceByPart(o, b, 1), two = x.sRest > 0 && x.pRest > 0; /* both parts owed: two amounts */
+    return { d: rest, c: 0, why: two ? [{ a: x.sRest, t: DEBT_REASON_LABELS.surg, k: 'surg' }, { a: x.pRest, t: DEBT_REASON_LABELS.prosNow, k: 'prosNow' }] : [{ a: rest, t: DEBT_REASON_LABELS.all, k: 'all' }], later: [] }; }
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {}, ses = Array.isArray(sg.sessions) ? sg.sessions.length : 0;
   /* the surgery part and what was paid for the plan, exactly as the payment gate reads them (getStepPaymentShortfall) */
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
-  let got = Math.max(0, bg.paid + bg.wait - paperCourseMoney(d, bg));
+  const got = receivedForSurgeryPart(o, bg); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
     O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const H = Number(bg.healOpen) || 0 /* healing of the open sessions: owed now, apart from the surgery part */, E = calculatePartCosts(o, bg).S - H /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
-  if (b.treated) got = receivedForSurgery(o, bg, agreed !== null); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
   const done = surgeryDoneCost(o, E, H);
   if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
   else if (done !== null) { const Ss = E + sumPendingOtherServices(sg);
@@ -88,7 +86,12 @@ async function owedNowAndLater(db, o, b) {
   if (agreed !== null) { const a = Math.round(Math.min(rest - Math.min(rest, sr), surgeryPartOwedByPart(o, bg) - sr)), x = L.find(y => y.k === (o3 ? 'o3' : 'surg') && y.a > 0); if (a > 0) { sr += a; if (x) x.a += a; else L.push({ a, k: o3 ? 'o3' : 'surg', now: o3 ? 0 : 1, t: o3 ? O3L : O3 }); } }
   let now = L.filter(x => x.now && x.a > 0), dn = Math.min(rest, now.reduce((s, x) => s + x.a, 0)); const later = L.filter(x => !x.now && x.a > 0);
   if (dn > 0 && dn <= 1e6 && !d.fx6b) { dn = 0; now = []; } /* fix6b A2 (as the gate): a plan confirmed before fix6b — a rounding gap of up to 1,000,000 toman is not owed */
-  const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) later.push({ a: pr2, k: 'pros', t: pt && Number(pt.P) > 0 ? DEBT_REASON_LABELS.pros : DEBT_REASON_LABELS.rest });
+  const pr2 = Math.max(0, rest - Math.min(rest, sr)); if (pr2 > 0) {
+    /* the prosthesis part is what the balance by part says; the rest of an old paper course is of done work: apart, owed with the surgery part */
+    const two = pt && Number(pt.P) > 0, q = Math.min(pr2, two ? Math.max(0, splitBalanceByPart(o, b).pRest) : 0), old = d.arc && d.fx4c && Number(d.arc.vt) > 0 ? pr2 - q : 0 /* what the parts of the plan do not hold */, left = pr2 - q - old;
+    if (q > 0) later.push({ a: q, k: 'pros', t: DEBT_REASON_LABELS.pros });
+    if (left > 0) later.push({ a: left, k: two ? 'rest' : 'pros', t: DEBT_REASON_LABELS.rest });
+    if (old > 0) { const x = { a: old, k: 'paper', t: DEBT_REASON_LABELS.paper }; if (b.treated || await surgeryDayReached(db, o)) { now.push(x); dn += old; } else later.push(x); } }
   return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
 }
 let RECEPTION_BADGE_CACHE = { v: '', m: null };

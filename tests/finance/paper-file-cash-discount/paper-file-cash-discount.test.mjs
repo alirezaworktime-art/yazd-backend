@@ -58,7 +58,7 @@ try {
     return sPage.evaluate(() => { const c = document.querySelector('#m50Pm [data-m50pm="cash"]'), m52 = document.querySelector('#m50Pm [data-m52pm="on"]'), n = document.getElementById('m50PmN'), s = document.getElementById('pcSheet');
       return { vis: !!(s && !s.hidden), cash: c ? (c.disabled ? 'off' : 'on') : 'none', m52: m52 ? (m52.disabled ? 'off' : 'on') : 'none', note: n ? n.textContent : '' } }) };
   const close = () => sPage.evaluate(() => { const s = document.getElementById('pcSheet'); if (s) s.hidden = true; api = window.__fa1mApi || api });
-  { const o = await open(A1); ok(o.vis && o.cash === 'on' && o.m52 === 'none' && /اگر بیمار همه را نقد بدهد/.test(o.note), 'paper file with a new plan: the cash chip is offered (not the after-surgery sheet)', o); await close(); }
+  { const o = await open(A1); ok(o.vis && o.cash === 'on' && o.m52 === 'none' && /اگر بیمار پارت جراحی را نقد بدهد/.test(o.note), 'paper file with a new plan: the cash chip is offered (not the after-surgery sheet)', o); await close(); }
   { const o = await open(D1); ok(o.vis && o.cash === 'none' && o.m52 !== 'none', 'after the surgery day: the surgery-part chips, no whole-plan cash chip', o); await close(); }
   { const o = await open(D1, true); ok(o.vis && o.cash === 'off' && /بعد از روز جراحی/.test(o.note), 'after the surgery day, m52 info not loaded: the cash chip is disabled with the reason', o); await close(); }
   { const o = await open(B1, true); ok(o.vis && o.cash === 'off', 'paper file with a site session after the new plan: cash chip disabled', o); await close(); }

@@ -1,4 +1,4 @@
-// ext-implant-tariff.test.mjs (server): EXT IMPLANT (extraction + immediate implant) per tooth: surgery day → invoice line «EXT IMPLANT» × teeth at the plan tariff (the implant its own line) → doctor share (another doctor for marked teeth) → «گزارش پزشکان»; a plain extraction the same day stays «نسج سخت 1»; the settings tariff exi syncs the EXT IMPLANT service price, the extraction tariff no longer does
+// ext-implant-tariff.test.mjs (server): EXT IMPLANT (extraction + immediate implant) per tooth: surgery day → invoice line «EXT IMPLANT» × teeth at the plan tariff (the implant its own line) → doctor share (another doctor for marked teeth) → «گزارش پزشکان»; a plain extraction the same day stays «نسج سخت 1»; the settings tariff exi_start (the start of a new plan) syncs the EXT IMPLANT service price, the extraction tariff no longer does
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 500) => JSON.stringify(x).slice(0, n);
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
@@ -34,8 +34,8 @@ try {
   await h.must('accountant', 'finSuggest', { id, day: h.today() }); const s2 = (await h.must('accountant', 'finSuggest', { id, day: h.today() })).lines.filter(l => l.name === 'EXT IMPLANT');
   ok(s2.reduce((a, l) => a + l.qty, 0) === 3, 'the suggestion again: still 3 units', s2);
   /* settings: «EXT IMPLANT · هر دندان» → the EXT IMPLANT service; the extraction tariff no longer writes it */
-  const st = JSON.parse((h.sql(`select v from kv where k='settings'`)[0] || {}).v || '{}'); st.prices = st.prices || {}; st.prices.exi = { price: '6,500,000' }; st.prices.ext = { price: '900,000' };
+  const st = JSON.parse((h.sql(`select v from kv where k='settings'`)[0] || {}).v || '{}'); st.prices = st.prices || {}; st.prices.exi_start = { price: '6,500,000' }; st.prices.exi = { price: '500,000' }; st.prices.ext = { price: '900,000' };
   await h.call('manager', 'settings', { settings: st }); await h.call('manager', 'm14Cat', {});
-  ok(Number(SV('EXT IMPLANT').price) === 6500000, 'settings «EXT IMPLANT · هر دندان» sets the service price', SV('EXT IMPLANT'));
+  ok(Number(SV('EXT IMPLANT').price) === 6500000, 'settings «EXT IMPLANT · هر دندان» sets the service price, the amount kept from before does not', SV('EXT IMPLANT'));
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

@@ -36,9 +36,9 @@ async function getManagerDashboard(db) {
   });
   let wait = 0; const late = []; for (const p of cq.results) { if (p.due < td) late.push([p.due, p.amount, p.plan]); else wait += Number(p.amount) || 0; }
   /* fa1 G: «طلب از بیماران» is the debtors list (the one patient balance, listDebtorsAndCreditors) — the same number as «مالی», the accountant's report and «طلب کل» */
-  const debt = (await listDebtorsAndCreditors(db, 'manager')).debt;
+  const { debt, pros: ahead } = await listDebtorsAndCreditors(db, 'manager');
   { const C = {}; setReceiptDays((await db.prepare("SELECT kind, amount, st, due, at, upd, cday FROM pays WHERE kind='chq' AND st='ok'").all()).results).forEach(p => { C[p.rday] = (C[p.rday] || 0) + (Number(p.amount) || 0); }); /* a cleared cheque on its clearing day */
     Object.keys(C).forEach(d => ok.results.push({ c: 1, d, s: C[d] })); }
   const okd = new Map(); for (const r of ok.results) { const d = r.c ? r.d : (r.d && r.d.length === 16 ? tehranDay(r.d + ':00Z') || String(r.d).slice(0, 10) : r.d), k = (r.c ? 1 : 0) + '|' + d, x = okd.get(k); if (x) x[2] += Number(r.s) || 0; else okd.set(k, [r.c ? 1 : 0, d, Number(r.s) || 0]); }
-  return { ok: true, v: 2, at: nowIso(), today: td, S, plans: plans.concat(sold), debt: debt.reduce((s, x) => s + x.rest, 0), debtN: debt.length, okd: [...okd.values()], late, wait, labs: lb.results.map(l => [l.st, l.due, l.name, l.plan]) };
+  return { ok: true, v: 2, at: nowIso(), today: td, S, plans: plans.concat(sold), debt: debt.reduce((s, x) => s + x.rest, 0), debtN: debt.length, pros: ahead.reduce((s, x) => s + x.rest, 0), prosN: ahead.length, okd: [...okd.values()], late, wait, labs: lb.results.map(l => [l.st, l.due, l.name, l.plan]) };
 }
