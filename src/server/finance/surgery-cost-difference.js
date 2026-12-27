@@ -52,7 +52,7 @@ async function settlePaidSurgeryDifference(db, id, by, role) {
   if (o.settle !== 'pending' || !sg.finished || !(await healingOffDiff(db, o.id, sg) > 0)) return false;
   const b = await loadPatientBalance(db, o); if (b.rfOpen > 0) return false; /* money to be given back is netted by the settlement (netOpenRefunds) */
   if (surgeryDifferenceToCollect(o, b) > 0) return false;
-  const was = Number(sg.settledDiff) || 0; sg.settledAt = nowIso(); sg.settledDiff = Number(sg.diff) || 0; sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
+  const was = Number(sg.settledDiff) || 0; const at = sg.settledAt || ''; sg.settledAt = nowIso(); sg.settledDiff = Number(sg.diff) || 0; sg.settleNote = 'از «تعیین تکلیف مالی» دریافت شد'; sg.settleBy = trimToLength(by, 60); sg.settleN = (Number(sg.settleN) || 0) + 1; sg.settlePaid = { n: sg.settleN, was, at, day: tehranDay(), had: sg.diffPays || [] }; keepDifferencePayments(sg, b);
   await db.batch([db.prepare("UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending' AND surg=?").bind(JSON.stringify(sg), o.id, o.surg),
     prepareFinanceEventInsert(db, o.id, 'settlePaid', 'اختلاف هزینه‌ی جراحی تسویه شد', 'با دریافت پارت جراحی در «تعیین تکلیف مالی»', by, role), bumpQueueVersion(db)]);
   return true;
@@ -111,7 +111,7 @@ async function recordSettlement(db, req) {
   if (rfa) { const pr0 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM pays WHERE plan=? AND st='ok'").bind(o.id).first(), rf0 = await db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE plan=? AND st<>'cancel'").bind(o.id).first(), cr = (Number(pr0.s) || 0) - (Number(rf0.s) || 0);
     if (rfa > cr) return { ok: false, error: 'مبلغ استرداد از پولی که بیمار واقعاً پرداخته بیشتر است' + (cr > 0 ? ' (حداکثر ' + cr + ' تومان)' : '؛ بیمار پرداختی ندارد') + '. باقی را «کم از بدهی» ثبت کنید.' }; }
   const now = nowIso(), by = trimToLength(req.by, 60), sn = (Number(sg.settleN) || 0) + 1;
-  sg.settledAt = now; sg.settleNote = trimToLength(req.note, 500); sg.settleBy = by; sg.settledWas = { n: sn, was: Number(sg.settledDiff) || 0 }; sg.settledDiff = Number(sg.diff) || 0; sg.settleN = sn;
+  sg.settledWas = { n: sn, was: Number(sg.settledDiff) || 0, at: sg.settledAt || '' }; sg.settledAt = now; sg.settleNote = trimToLength(req.note, 500); sg.settleBy = by; sg.settledDiff = Number(sg.diff) || 0; sg.settleN = sn;
   if (rfa) sg.refund = { amount: rfa, at: now, by };
   if (open > 0) keepDifferencePayments(sg, await loadPatientBalance(db, Object.assign({}, o, { surg: JSON.stringify(sg) })));
   const ops = [...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, by, req._role || '')] : []), db.prepare(`UPDATE plans SET settle='done', surg=? WHERE id=? AND settle='pending'`).bind(JSON.stringify(sg), o.id), ...(req._cdNew ? [prepareDiscountRefitEvent(db, o.id, req._cdNew, by, req._role || '', 'هزینه هنگام تسویه دوباره حساب شد')] : []), bumpQueueVersion(db)];

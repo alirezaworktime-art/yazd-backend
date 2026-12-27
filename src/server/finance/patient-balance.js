@@ -63,12 +63,13 @@ function calculatePatientBalance(o, pays, rfs) {
 /* owner, 2026-12-24: money above the cost is the patient's credit, with cheques in the plan too. credit = the part that is there in received money (refunds and
    transfers take from it); creditW = the part that stands on cheques still waiting: shown as credit everywhere, given back or moved once they are cashed */
 const waitingCreditNote = b => 'بستانکاری ' + formatPersianNumber(b.credit + b.creditW) + ' تومانی این بیمار' + (b.credit > 0 ? ' فعلاً تا ' + formatPersianNumber(b.credit) + ' تومان قابل استرداد یا انتقال است؛ بقیه' : '') + ' بعد از وصول چک‌های در راه قابل استرداد یا انتقال می‌شود.';
-/* the parts of the plan (P0 null: a plan without parts) and the change of the prosthesis work inside the surgery cost difference diff, forgiven or not: { S0, P0, dP } */
+/* the parts of the plan (P0 null: a plan without parts) and the change of the prosthesis work inside the surgery cost difference diff, forgiven or not: { S0, P0, dP }. A difference of 0 after the end
+   can hold one too: surgery work that costs as much more as the prosthesis costs less */
 function planPartsAndProsthesisChange(o, sg, diff) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), T = Math.max(0, Number(o.total) || 0);
   const pt = d.parts && typeof d.parts === 'object' ? d.parts : null, pS = pt ? Math.max(0, Number(pt.S) || 0) : 0, pP = pt ? Math.max(0, Number(pt.P) || 0) : 0, S0 = pt ? (pS + pP > 0 && T ? Math.round(pS * T / (pS + pP)) : pS) : T, P0 = pt && pS + pP > 0 ? Math.max(0, T - S0) : null;
   const prs = Number(sg.prs); let dP = 0;
-  if (P0 !== null && diff && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
+  if (P0 !== null && (diff || sg.finished) && !sg.arc && sg.prs != null && Number.isFinite(prs)) { dP = Math.round(prs - P0); if ((Number(sg.actual) || 0) - (Number(sg.planned) || 0) !== diff) dP = diff > 0 ? Math.min(diff, Math.max(0, dP)) : 0; /* going on again after its end: the difference is of the end before */ }
   return { S0, P0, dP };
 }
 /* nine1 (owner, 2026-12-24): what the surgery part and the prosthesis part cost now. The surgery page counts the crowns of the work done in the surgery cost (sg.prs), so a surgery
@@ -100,11 +101,16 @@ function prosthesisPaidAsSurgery(o, r, pays) {
   }
   return all > 0 ? { all, late: all - early } : null;
 }
-/* the surgery difference that was settled in money before the cost changed at t1 (C: calculatePartCosts) */
+/* the surgery difference that was settled in money before the cost changed at t1 (C: calculatePartCosts): what the last settlement before t1 closed (K: was, at = its time, when it is known), without
+   what was forgiven by then. What was forgiven later is no part of it, nor is a cheaper prosthesis, which hid as much of the surgery work in the settled difference */
 function differenceSettledBefore(r, sg, t0, t1, C) {
-  const settled = Number(sg.settledDiff) || 0, sp = sg.settlePaid, sw = sg.settledWas, was = t0 && sg.settledAt && String(sg.settledAt) < t1 ? settled : sp && sp.n === sg.settleN ? Number(sp.was) || 0 : sw && sw.n === sg.settleN ? Number(sw.was) || 0 : Number(sg.settleN) > 1 ? settled : 0;
-  const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) - (C.wP - C.wC)); /* forgiven money was not paid */
-  return Math.max(0, Math.min(was, r.diff - C.dP) - free);
+  const settled = Number(sg.settledDiff) || 0, last = t0 && sg.settledAt && String(sg.settledAt) < t1, K = last ? { was: settled, at: sg.settledAt } : [sg.settlePaid, sg.settledWas].find(x => x && x.n === sg.settleN) || { was: Number(sg.settleN) > 1 ? settled : 0 };
+  const at = String(K.at || ''), since = (L, v) => (Array.isArray(L) ? L : []).reduce((t, x) => t + (x && (at ? String(x.at || '') > at : String(x.at || '') >= t1) ? v(x) : 0), 0), part = k => x => Number(x[k]) || 0;
+  const later = since(listForgiven(sg).filter(x => x.k === 'stop'), x => stopParts(x).s) + listForgiven(sg).reduce((t, x) => t + (!last && x.k !== 'stop' && String(x.at || '') >= t1 ? Number(x.a) : 0), 0);
+  const free = Math.max(0, (Number(r.waived) || 0) - (Number((sg.m52d || {}).amt) || 0) - (C.wP - C.wC) - later); /* forgiven money was not paid */
+  /* the change of the prosthesis inside it: today's without the corrections since (sg.fixl) and what was forgiven of it and taken off since; not known when a session was recorded since */
+  const known = at && !(sg.sessions || []).some(s => s && !s.arc && String(s.savedAt || s.at || '') > at), dP = known ? C.dP + C.wC - since(sg.fixl, part('p')) - since(sg.wvCut, part('p')) : 0;
+  return Math.max(0, Math.min((Number(K.was) || 0) + since(sg.wvCut, part('s')) - Math.min(0, dP), r.diff - C.dP) - free);
 }
 const isReceivedOrInHand = p => p.st === 'ok' || (p.st === 'wait' && (p.kind === 'chq' || p.kind === 'tr'));
 /* the time the cost of the surgery became more than the plan; '~': a difference without the time of a session, as if all came before it */
