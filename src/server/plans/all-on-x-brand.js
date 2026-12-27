@@ -30,7 +30,8 @@ function getAllOnXFixturePrices(d, S, imp, TP) { try {
 /* the invoice of an All on X «لانگ» (owner, 2026-12-22): every base on its own line with its kind (پلاس، زایگوما، تریگوئید، نازال) and brand; the bases of
    the plan together are exactly the plan's Long surgery price (ip.lt): split equally over the planned bases in whole tomans, what is left over on the
    last base — of the session that ends the surgery or places the last planned one. A base already recorded keeps its amount (R) and the next ones share
-   what is left; a base beyond the plan is 0. A session recorded before this rule keeps the brand tariff, and nothing is added to it.
+   what is left; a base beyond the plan is 0. One that failed in the session is 0 too, its part is billed with the base placed instead or as the rest;
+   recorded with its part before (a new implant corrected to a failed one) it keeps it and the next ones share what is left. A session recorded before this rule keeps the brand tariff, and nothing is added to it.
    longAoxPrices(d, sg, TP, R, day) → Map(session → { k: { tooth: { price?, kind? } }, rest }) or null; R: the recorded units { 't:tooth@session key': { amt,
    lg } } and { 'rest@session key': { amt } }; rest: what a finished surgery still leaves (fewer bases than planned, or one taken out later), on the last
    session of the day asked for; a recorded rest stays, only new bases of its own day take from it */
@@ -41,13 +42,14 @@ function longAoxPrices(d, sg, TP, R, day) {
   const mx = x => { const c = (x && x.icnt) || {}; return { z: n(c['mx:U:z']), t: n(c['mx:U:t']), n: n(c['mx:U:n']) }; }, sum = m => m.z + m.t + m.n;
   const S = (sg.sessions || []).filter(x => x && !x.arc && x.at), last = S[S.length - 1], L = [];
   for (const ses of S) { const A = ses.s && ses.s.aox; if (!A || !listSelectedKeys(A.isel).includes('t:long')) continue; const im = ses.imp || {}, on = listSelectedKeys(A.sel).filter(k => !k.includes(':')), own = listSelectedKeys(((ses.s || {}).imp || {}).sel);
-    const K = Object.keys(im).filter(k => (on.length ? on.includes(k) : !own.includes(k)) && !(im[k] && IMPLANT_RESULT_LABELS[im[k].rs] && im[k].rs !== 'new')), rec = k => R['t:' + k + '@' + getSurgerySessionKey(ses)];
-    L.push({ ses, A, im, K, rec, old: K.some(k => rec(k) && !rec(k).lg) }); }
+    const jawOf = Object.keys(im).filter(k => on.length ? on.includes(k) : !own.includes(k)), K = jawOf.filter(k => !(im[k] && IMPLANT_RESULT_LABELS[im[k].rs] && im[k].rs !== 'new')), F = jawOf.filter(k => im[k] && im[k].rs === 'fail'), rec = k => R['t:' + k + '@' + getSurgerySessionKey(ses)];
+    L.push({ ses, A, im, K, F, rec, old: K.some(k => rec(k) && !rec(k).lg) }); }
   if (!L.length) return null;
   const all = L.reduce((a, x) => a + x.K.length, 0), N = Math.max(chips(P), all), pm = mx(P), capped = sum(pm) > 0, out = new Map();
-  let left = Math.max(0, lt - L.reduce((a, x) => a + x.K.reduce((b, k) => b + (x.rec(k) ? x.rec(k).amt : 0), 0), 0)), slots = N - L.reduce((a, x) => a + x.K.filter(x.rec).length, 0);
+  let left = Math.max(0, lt - L.reduce((a, x) => a + x.K.concat(x.F).reduce((b, k) => b + (x.rec(k) ? x.rec(k).amt : 0), 0), 0)), slots = N - L.reduce((a, x) => a + x.K.filter(x.rec).length, 0);
   const keep = new Map(); S.forEach(ses => { const r = R['rest@' + getSurgerySessionKey(ses)], dy = tehranDay(ses.at); if (!r || !(left > 0) || L.some(x => tehranDay(x.ses.at) === dy && x.K.some(k => !x.rec(k)))) return; const a = Math.min(r.amt, left); keep.set(ses, a); left -= a; });
   for (const x of L) { const o = { k: {}, rest: 0 }; out.set(x.ses, o); const fresh = x.K.filter(k => !x.rec(k)); if (x.old) { slots -= fresh.length; continue; }
+    x.F.forEach(k => { o.k[k] = { kind: LONG_KIND[detectFixtureKind([x.im[k].b, x.im[k].sys].filter(Boolean).join(' '))] || 'پلاس', price: x.rec(k) ? x.rec(k).amt : 0 }; });
     /* the kind: written on the fixture or the plan's special row, else the counts of the session / plan on the upper jaw from the back: تریگوئید، زایگوما، … نازال in front */
     const c = sum(mx(x.A)) ? mx(x.A) : Object.assign({}, pm), sp = ((d.s || {}).imp || {}).sp, kind = {};
     if (capped) for (const t of ['z', 't', 'n']) c[t] = Math.min(c[t], pm[t]);
