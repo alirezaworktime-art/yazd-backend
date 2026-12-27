@@ -9,11 +9,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 144.4 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.7 KB |
-| `finance/` | 72 | 868.8 KB |
+| `finance/` | 72 | 869.4 KB |
 | `history/` | 5 | 46.4 KB |
 | `inventory/` | 8 | 89.1 KB |
 | `lab/` | 29 | 257.4 KB |
-| `plans/` | 23 | 189.0 KB |
+| `plans/` | 23 | 189.6 KB |
 | `prosthesis/` | 14 | 135.2 KB |
 | `reports/` | 15 | 145.1 KB |
 | `surgery/` | 18 | 210.0 KB |
@@ -107,10 +107,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 107 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 108 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 109 | `catalog-and-settings.js` | 7.8 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
-| 110 | `day-work-invoice-lines.js` | 24.9 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
+| 110 | `day-work-invoice-lines.js` | 25.0 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
 | 111 | `plan-row-invoice-units.js` | 21.2 KB | what the automatic invoice bills for the plan rows a surgery session did, as the surgery-day sheet charges the |
 | 112 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
-| 113 | `recorded-unit-ledger.js` | 12.9 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
+| 113 | `recorded-unit-ledger.js` | 13.3 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 114 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
 | 115 | `invoice-form-units.js` | 13.7 KB | prices the lines of a person's form from the recorded units they hold |
 | 116 | `work-line-keys.js` | 10.8 KB | the identity (wk) of a recorded work and the link of an invoice line to it |
@@ -246,7 +246,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 208 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
 | 209 | `close-and-reopen-file.js` | 19.0 KB | closing a file with a reason, its open money work, and opening it again |
 | 224 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
-| 232 | `all-on-x-brand.js` | 9.2 KB | the brand of All on X and the price of each of its bases |
+| 232 | `all-on-x-brand.js` | 9.8 KB | the brand of All on X and the price of each of its bases |
 
 ## prosthesis
 
