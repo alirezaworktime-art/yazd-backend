@@ -95,20 +95,28 @@ function surgeryDoneCost(o, S, heal) {
   const a = Number(sg.actual), p = Number(sg.prs); if (!Number.isFinite(a) || !Number.isFinite(p)) return null;
   return Math.max(0, Math.min(Math.max(0, Number(S) || 0) + sumPendingOtherServices(sg), a - (Number(heal) || 0) - Math.max(0, p) - Math.max(0, Number(sg.hlBack) || 0) /* healings given back in an earlier course */));
 }
+/* the referral to surgery (owner, 2026-12-27): the clinic takes some cheques and holds one back for the difference after the surgery, so an unpaid rest never stops the
+   referral; it stays the patient's debt and is asked for at the discharge. Only a patient who has paid nothing for the surgery is asked about.
+   What counts is decided here only: money received for the surgery part (cash, card, a cheque in hand, a credit moved in, what the prosthesis part got above its cost), less what was
+   given back; not a voided or bounced payment, the money of an old paper course, a service outside the plan, or the money of the prosthesis part */
+async function hasPaidForSurgery(db, o) { return receivedForSurgeryPart(o, await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'surg' }))) > 0; }
+const NOTHING_PAID_TEXT = 'برای پارت جراحی این بیمار هنوز هیچ پولی ثبت نشده است';
+/* what the gate asks for at a step: before the referral the unpaid surgery part, only while nothing is paid; the other steps as agreed */
+async function getGateShortfall(db, o, step) { const short = await getStepPaymentShortfall(db, o, step); return step === 'surg' && short > 0 && await hasPaidForSurgery(db, o) ? 0 : short; }
 /* the payment gate before a step (findPaymentGateStep: referral to surgery, discharge, prosthesis delivery). In this order: the plan and the brand are
-   chosen, reception cannot refer to the surgeon with a short payment, delivery without a lab order or with open lab orders asks first, then the
+   chosen, reception cannot refer to the surgeon a patient who has paid nothing, delivery without a lab order or with open lab orders asks first, then the
    payment itself. An error in one of the first checks is only logged. */
 async function checkPaymentGate(db, req, role) {
   /* q7: reception cannot refer to the surgeon while the patient's plan is not chosen yet */
   try { const n = await findPaymentGateStep(db, req);
     if (n && n.step === 'surg' && role === 'staff') { const o = n.o || await getRow(db, n.id); if (o) { const d = parseJsonOr(o.data, {}) || {}; if (d.pay && d.pay.plater && d.alt && d.alt.mode !== 'none') return { ok: false, error: 'طرح درمان بیمار هنوز انتخاب نشده (مشاور به پذیرش ارجاع داده)؛ از «تعیین تکلیف مالی» طرح انتخابی بیمار را ثبت کنید.' }; } } } catch (e) { console.error('q7 gate', e && e.message); }
-  /* pl10: referral to the surgeon by reception — the brand must be chosen, and a short payment stops it unless the consultant / manager allowed it (fx4ok) */
+  /* pl10: referral to the surgeon by reception — the brand must be chosen, and a patient who has paid nothing is stopped until a reason is written (q9Allow) or the consultant / manager allowed it (fx4ok) */
   try { const n = await findPaymentGateStep(db, req);
     if (n && n.step === 'surg' && role === 'staff') { const o = n.o || await getRow(db, n.id);
       if (o) { const d = parseJsonOr(o.data, {}) || {};
         if (d.pay && d.pay.blater && d.brand === 'ref') return { ok: false, error: 'برند ایمپلنت بیمار هنوز انتخاب نشده؛ از «تعیین تکلیف مالی» برند را بپرسید و ثبت کنید.' };
-        const short = await getStepPaymentShortfall(db, o, 'surg');
-        if (short > 0) { const k = 'fx4ok:' + o.id + ':surg'; if (!(await kvGet(db, k))) return { ok: false, error: 'تسویه‌ی مالی بیمار انجام نشده (' + formatPersianNumber(short) + ' تومان مانده)؛ اول از «تعیین تکلیف مالی» نقد و چک‌ها را طبق طرح ثبت کنید. استثنا فقط با اجازه‌ی مشاور یا مدیر.' }; if (trimToLength(req.payAck, 300).length < 3) req.payAck = 'با اجازه‌ی مشاور / مدیر'; } } } } catch (e) { console.error('pl10 gate', e && e.message); }
+        const short = await getGateShortfall(db, o, 'surg');
+        if (short > 0) { const k = 'fx4ok:' + o.id + ':surg'; if (!(await kvGet(db, k))) return { ok: false, error: 'تسویه‌ی مالی بیمار انجام نشده: ' + NOTHING_PAID_TEXT + ' (' + formatPersianNumber(short) + ' تومان مانده). پول یا چک را از «تعیین تکلیف مالی» ثبت کنید، یا دلیل ارجاع بدون پرداخت را بنویسید.' /* a page of 2.7.0 opens its sheet by the first words */ }; if (trimToLength(req.payAck, 300).length < 3) req.payAck = 'با اجازه‌ی مشاور / مدیر'; } } } } catch (e) { console.error('pl10 gate', e && e.message); }
   /* fix7c: delivery without any lab order asks «really delivered?» (answered with noLabAck) */
   if (!req.noLabAck) { try { const ask = await askDeliveryWithoutLabOrder(db, req); if (ask) return ask; } catch (e) { console.error('fix7c nolab', e && e.message); } }
   /* fix7b W1: from here on logUnpaidApproval only collects its note / «collect» task (req._fx7acks); handle writes them after the step succeeded */
@@ -121,15 +129,16 @@ async function checkPaymentGate(db, req, role) {
   const o = n.o || await getRow(db, n.id); if (!o) return null;
   const d = parseJsonOr(o.data, {}) || {};
   if ((n.step === 'surg' || n.step === 'deliv') && o.status === 'modified' && d.fx4chg) return { ok: false, error: 'طرح درمان این بیمار بعد از تأیید تغییر کرده است؛ ' + (n.step === 'surg' ? 'قبل از جراحی' : 'قبل از تحویل پروتز') + ' مشاور باید طرح تازه را تأیید کند و از بیمار امضا بگیرد.', consent: n.step === 'surg' ? 1 : undefined };
-  const short = await getStepPaymentShortfall(db, o, n.step); if (!(short > 0)) return null;
+  const short = await getGateShortfall(db, o, n.step); if (!(short > 0)) return null;
+  const lack = n.step === 'surg' ? NOTHING_PAID_TEXT : 'پرداخت بیمار طبق قرار کامل نیست';
   if (!UNPAID_APPROVAL_ROLES[role]) { /* doctor, surgery, accountant: reception or the consultant decides */
     const k = 'fx4ok:' + o.id + ':' + n.step;
     if (await kvGet(db, k)) { req._fx4ok = k; return null; } /* fx5: removed after the step succeeds */
     if (!(await db.prepare("SELECT id FROM tasks WHERE plan=? AND kind='payok' AND done=0").bind(o.id).first())) await db.batch([taskIns(db, o, 'payok', tehranDay(), n.step), bumpQueueVersion(db)]);
-    return { ok: false, error: 'پرداخت بیمار طبق قرار کامل نیست؛ «' + PAYMENT_GATE_STEP_LABELS[n.step] + '» منتظر تأیید پذیرش یا مشاور است. برای پذیرش کار «تأیید ادامه با پرداخت ناقص» ساخته شد؛ بعد از تأیید دوباره بزنید.' };
+    return { ok: false, error: lack + '؛ «' + PAYMENT_GATE_STEP_LABELS[n.step] + '» منتظر تأیید پذیرش یا مشاور است. برای پذیرش کار «تأیید ادامه با پرداخت ناقص» ساخته شد؛ بعد از تأیید دوباره بزنید.' };
   }
   const ack = trimToLength(req.payAck, 300);
-  if (ack.length < 3) return { ok: false, needAck: 1, error: 'ACK|' + short + '|' + n.step + '|پرداخت بیمار طبق قرار کامل نیست.' };
+  if (ack.length < 3) return { ok: false, needAck: 1, error: 'ACK|' + short + '|' + n.step + '|' + lack + '.' };
   await logUnpaidApproval(db, o, n.step, short, ack, req, role);
   return null;
   } finally { req._fx7defer = 0; }
@@ -151,7 +160,7 @@ async function allowUnpaidStep(db, req, role) {
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const step = ['surg', 'dis', 'deliv'].includes(req.step) ? req.step : ''; if (!step) return { ok: false, error: 'مرحله نامعتبر است.' };
   const why = trimToLength(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل را بنویسید.' };
-  const short = await getStepPaymentShortfall(db, o, step);
+  const short = await getGateShortfall(db, o, step);
   if (short > 0) await logUnpaidApproval(db, o, step, short, why, req, role);
   await db.batch([kvSet(db, 'fx4ok:' + o.id + ':' + step, JSON.stringify({ at: nowIso(), why })), closeTasks(db, o.id, ['payok'], 'ادامه تأیید شد: ' + why), bumpQueueVersion(db)]);
   return { ok: true, short };

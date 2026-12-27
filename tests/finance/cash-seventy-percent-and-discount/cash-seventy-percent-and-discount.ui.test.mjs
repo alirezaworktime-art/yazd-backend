@@ -32,10 +32,7 @@ try {
     s = await p.evaluate(() => { const sh = document.getElementById('pcSheet'), n = document.getElementById('pl11Note'); return { open: sh && !sh.hidden, note: n ? n.textContent.replace(/\s+/g, ' ') : '', cash: (document.getElementById('pc_cash') || {}).value, part: paymentSheet && paymentSheet.part } });
     ok(s.open, tag + ' #11 the menu item opens the same «دریافت نقد و چک‌ها» sheet', s);
     ok(/مانده‌ی پارت جراحی ۹٬۰۰۰٬۰۰۰ تومان — تا روز آنکاوری\/قالب‌گیری/.test(s.note) && /تسویه نشده/.test(s.note) && s.cash === '۰', tag + ' #14 the sheet shows the remaining 30% (until the uncovering day), today\'s cash 0', s);
-    await p.evaluate(() => document.querySelector('#pl11Pt [data-pl11pt="b"]').click()); await W(500);
-    s = await p.evaluate(() => ({ note: document.getElementById('pl11Note').textContent.replace(/\s+/g, ' '), cash: document.getElementById('pc_cash').value }));
-    ok(/پارت پروتز: مانده ۲۱٬۰۰۰٬۰۰۰ تومان/.test(s.note) && s.cash === '۲۱٬۰۰۰٬۰۰۰', tag + ' #14 «هر دو»: the prosthesis part only (the 30% waits)', s);
-    await p.evaluate(() => document.querySelector('#pl11Pt [data-pl11pt="s"]').click()); await W(400);
+    s = await p.evaluate(() => ({ part: document.getElementById('pl11Pt').hidden, top: document.getElementById('rcmTop').innerText })); ok(s.part && !/پروتز/.test(s.top), tag + ' before the impression the sheet is of the surgery part only', s);
     ok(!(await inside(p, '#pl11Note, #pl11Pt')).length, tag + ' the note stays inside the sheet', await inside(p, '#pl11Note'));
     await shot(p, '#pcSheet .card, #pcSheet > div, #pcSheet', 'td2-sheet-' + tag);
     await p.evaluate(() => { document.getElementById('pcSheet').hidden = true; paymentSheet = null }); await W(300);

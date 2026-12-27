@@ -53,8 +53,8 @@ try {
   await p.click('#m50Cash'); await p.keyboard.press('Control+A'); await p.keyboard.type('1000000'); await p.evaluate(() => document.querySelector('#m50Pos [data-m50pos="cash"]').click());
   await p.click('#m50AddC'); await W(200); s = await p.evaluate(() => ({ n: document.querySelectorAll('#m50Chq .m50cq').length, a: (document.querySelector('[data-m50ca="0"]') || {}).value, x: !document.getElementById('m50ChqX').hidden, sum: document.getElementById('m50Sum').textContent }));
   ok(s.n === 1 && s.a === '2,000,000' && s.x && /کامل/.test(s.sum), '(C) «+ چک» takes the rest of the difference', s);
-  await p.click('#sdSettle'); await W(300); ok(/نوع چک/.test(await p.evaluate(() => document.getElementById('sdMsg').textContent)), '(C) cheque kind and «در وجه» are asked');
-  await p.evaluate(() => { document.querySelector('#m50F [data-m50ct="sayad"]').click(); document.querySelector('#m50F [data-m50pe]').click() });
+  await p.click('#sdSettle'); await W(300); ok(/در وجه/.test(await p.evaluate(() => document.getElementById('sdMsg').textContent)) && await p.inputValue('[data-m50ck="0"]') === 'sayad', '(C) «در وجه» is asked, the kind starts at صیادی');
+  await p.evaluate(() => { document.querySelector('#m50F [data-m50pe]').click() });
   await p.fill('[data-m50cd="0"]', '1405/10/15'); await p.fill('[data-m50cn="0"]', '556677'); await p.evaluate(() => document.querySelectorAll('.fx2dp,.m6dp').forEach(x => x.remove()));
   await p.evaluate(() => document.getElementById('sdSettle').click()); for (let i = 0; i < 40 && await p.evaluate(() => !document.getElementById('sgDone').hidden); i++) await W(250);
   const P2 = h.sql(`select kind, amount, due, no, bank, note, st from pays where plan='${b2}' and note like '%اختلاف%' order by kind`), st2 = h.sql(`select settle from plans where id='${b2}'`)[0].settle;

@@ -27,7 +27,7 @@ try {
   const pc = await login('consultant'); const nm = 'بیمار صفحه‌ی قدیمی', id = await mk(nm, '0', pc); await pc.context().close();
   await h.must('accountant', 'finSync', {}); const st0 = surgState(id);
   const ps = await login('surgery'); await openDay(ps, id);
-  s = await ps.evaluate(([B, HT]) => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['0:4'] = true; renderImps(); surgeryDay.dirty = true; saveSurgeryDraft();
+  s = await ps.evaluate(([B, HT]) => { const x = surgeryDay.s.ovd; B.forEach(k => { x.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: HT[k], hs: '', rs: 'new' } }); x.sel['0:4'] = true; if (surgeryDay.hlOn == null && !wasRecordedWithoutHealing()) surgeryDay.hlOn = true; /* the staff put the tick on: it is off from the start (owner, 2026-12-27) */ renderImps(); surgeryDay.dirty = true; saveSurgeryDraft();
     return { disc: discOn(surgeryDay.rec), draft: !!localStorage.getItem(getSurgeryDraftKey(surgeryDay.id)) } }, [BASES, HT]);
   ok(s.disc && s.draft, 'the plan has the cash discount; the device keeps the draft', s);
   /* an older page: the request carries the 3 healings (and their amount) */

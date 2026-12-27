@@ -14,16 +14,16 @@ try {
   const a = await pre('نمونه نقدی'), r0 = row(a); console.log('     plan: total ' + r0.total + ' · terms ' + J({ opt: r0.pay.opt, cs: r0.pay.cs, cp: r0.pay.cp, n1: r0.pay.n1, n3: r0.pay.n3, disc: r0.pay.disc, cash: r0.pay.cash }));
   const p = await login('staff'); ok(await p.evaluate(() => typeof mountPaymentModeChips === 'function'), 'mountPaymentModeChips in the page');
   const openSheet = async () => { await p.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, a); await W(2200) };
-  const st = () => p.evaluate(() => { const b = document.getElementById('m50Pm'); return b ? { plan: b.querySelector('[data-m50pm="plan"]').getAttribute('aria-pressed'), cash: b.querySelector('[data-m50pm="cash"]').getAttribute('aria-pressed'), dis: b.querySelector('[data-m50pm="cash"]').disabled, note: document.getElementById('m50PmN').textContent, chq: paymentSheet ? ((paymentSheet._o || paymentSheet).chq || []).length : -1, pcCash: paymentSheet ? (paymentSheet._o || paymentSheet).cash : -1 } : null });
+  const st = () => p.evaluate(() => { const b = document.getElementById('m50Pm'); return b ? { plan: b.querySelector('[data-m50pm="plan"]').getAttribute('aria-pressed'), cash: b.querySelector('[data-m50pm="cash"]').getAttribute('aria-pressed'), dis: b.querySelector('[data-m50pm="cash"]').disabled, note: document.getElementById('m50PmN').textContent, chq: paymentSheet ? ((paymentSheet._o || paymentSheet).chq || []).filter(x => x.part !== 'p').length : -1, pcCash: paymentSheet ? (paymentSheet._o || paymentSheet).cashS : -1 } : null });
   await openSheet(); let s = await st(); ok(s && s.plan === 'true' && s.cash === 'false' && !s.dis && /نقد/.test(s.note), 'the sheet shows «روش پرداخت بیمار» on the consultant terms', s);
   const chq0 = s.chq;
   await p.click('#m50Pm [data-m50pm="cash"]'); await W(500); ok(await p.evaluate(() => !document.getElementById('uxAskSh').hidden && /تخفیف/.test(document.getElementById('uxAskSh').textContent)), 'the change is confirmed first');
   await p.click('#uxAskOk'); await W(3500); let r1 = row(a); s = await st();
   const want = await p.evaluate(async id => { const j = await api('get', { id }); const r = fromDoc(id, j.data || {}); return { total: planTotal(r), on: discOn(r), pct: discPct(r) } }, a);
-  ok(r1.total < r0.total && r1.total === want.total && want.on && r1.pay.m50o && r1.pay.cs === '100' && r1.pay.cp === '100', 'cash with discount: the plan total drops and the terms are 100% cash', { t0: r0.total, t1: r1.total, want, pay: r1.pay });
+  ok(r1.total < r0.total && r1.total === want.total && want.on && r1.pay.m50o && r1.pay.cs === '100' && String(r1.pay.cp) === String(r0.pay.cp) && String(r1.pay.n3) === String(r0.pay.n3), 'cash with discount: the plan total drops, the surgery part is 100% cash, the terms of the prosthesis part stay', { t0: r0.total, t1: r1.total, want, pay: r1.pay });
   ok(Math.abs(r1.total - Math.round(r0.total * (100 - want.pct) / 100)) <= Math.max(2000, r0.total * 0.03), 'the drop is the cash discount (' + want.pct + '%)', { t0: r0.total, t1: r1.total });
   ok(r1.parts && r1.parts.S + r1.parts.P === r1.total, 'the two parts add up to the new total', r1.parts);
-  ok(s && s.cash === 'true' && s.chq === 0 && s.pcCash === r1.total, 'the sheet reopens: no cheques, all cash', s);
+  ok(s && s.cash === 'true' && s.chq === 0 && s.pcCash === r1.parts.S, 'the sheet reopens: no cheques, the surgery part all cash', s);
   const ev = h.sql(`select title, detail from events where plan='${a}' and kind='m50PayMode'`); ok(ev.length === 1 && /نقدی/.test(ev[0].title), 'the change is in the history of the file', ev);
   let r = await h.call('staff', 'm50PayMode', { id: a, mode: 'cash', total: r1.total, parts: r1.parts }); ok(r.ok && r.same === 1 && row(a).total === r1.total, 'a repeat changes nothing', r);
   // back to the plan terms
