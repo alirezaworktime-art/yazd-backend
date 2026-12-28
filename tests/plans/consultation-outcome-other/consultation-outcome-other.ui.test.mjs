@@ -36,7 +36,7 @@ try {
     const p = await login('consultant', vw, vh); await openPlan(p, id);
     await p.click('#confirmBtn'); await W(500);
     const s1 = await p.evaluate(() => ({ open: !$('outSheet').hidden, outs: [...document.querySelectorAll('#outSheet [data-out]')].map(b => b.dataset.out), over: [...document.querySelectorAll('#outSheet .outb')].some(e => { const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1 }) }));
-    ok(s1.open && s1.outs.join() === 'book,today,refer,think,other,lost' && !s1.over, tag + ': the outcome sheet has six choices incl. «سایر» and fits', s1);
+    ok(s1.open && s1.outs.join() === 'book,today,think,lost,other' && !s1.over, tag + ': the outcome sheet has the five choices, «سایر» last, and fits', s1);
     if (process.env.OUT) await (await p.$('#outSheet .in')).screenshot({ path: process.env.OUT + '/outcome-sheet-' + tag + '.png' });
     await p.click('#outSheet [data-out="other"]'); await W(400);
     const s2 = await p.evaluate(() => ({ open: !$('unSheet').hidden, title: $('unTitle').textContent, whyHidden: $('unWhyG').hidden, lbl: $('unNoteL').textContent }));

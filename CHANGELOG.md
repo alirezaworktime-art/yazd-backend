@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.10.1 — 2026-12-28 — the five consultation outcomes, the settlement button on every reception card
+
+- «نتیجه‌ی مشاوره» has its five outcomes again, «سایر» (with a text) last. The sixth one, «پذیرفت؛ ارجاع به جراح», is gone; the referral itself stays where it was: reception's cards, the archive, the follow-ups.
+- A patient referred to the surgeon keeps a card at reception («صف من» and «نوبت‌دهی» → «نزد جراح») until the session is recorded.
+- «تعیین تکلیف مالی» is on every reception card: also the plan and consultation queue, the archive, the search results, the win-back list and the prosthesis lists.
+- Before the final confirmation of the plan the settlement sheet records money but shows no cost, cheque or discount: nothing is agreed yet.
+- No stored amount and no calculation is changed.
+
 ## 2.10.0 — 2026-12-28 — laboratory: starred work order, separated teeth, stage page, cancelling an order
 
 - Work order of a patient with a file: tooth crown and implant crown in one starred box, apart from each other; one of them is required. An implant order also needs its material (monolithic or porcelain).
