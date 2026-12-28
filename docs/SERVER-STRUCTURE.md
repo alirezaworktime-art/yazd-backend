@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 77 | 836.2 KB |
+| `finance/` | 78 | 853.1 KB |
 | `history/` | 5 | 44.6 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -109,7 +109,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 110 | `forgiven-amounts.js` | 13.5 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
 | 111 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 112 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
-| 113 | `catalog-and-settings.js` | 8.4 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
+| 113 | `catalog-and-settings.js` | 8.5 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
 | 114 | `impacted-teeth-lines.js` | 2.7 KB | the impacted teeth of a surgery session as invoice works, counted and priced as the patient's file does |
 | 115 | `day-work-invoice-lines.js` | 23.5 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
 | 116 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
@@ -126,9 +126,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 129 | `service-doctor-and-price.js` | 4.2 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 130 | `one-line-per-tooth.js` | 10.3 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 131 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
-| 132 | `session-correction-books.js` | 31.6 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
+| 132 | `session-correction-books.js` | 32.3 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
 | 133 | `invoice-amounts.js` | 4.1 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
-| 134 | `invoice-save.js` | 37.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
+| 134 | `invoice-save.js` | 37.2 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 135 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 136 | `invoice-list-and-void.js` | 10.4 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 137 | `reimplant-half-tariff.js` | 12.0 KB | after a failed implant every surgery of that tooth is at half tariff |
@@ -136,7 +136,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 139 | `finance-reports.js` | 15.5 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 140 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
 | 141 | `excel-sabt-reports.js` | 14.8 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
-| 142 | `accounting-panel-actions.js` | 5.9 KB | the actions of the accounting panel and which role may call each |
+| 142 | `accounting-panel-actions.js` | 6.0 KB | the actions of the accounting panel and which role may call each |
 | 143 | `typed-day-works.js` | 3.4 KB | «کار امروز»: works typed by hand for a day (exam, suture, gel …) |
 | 144 | `automatic-invoice.js` | 66.4 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 153 | `payment-gate.js` | 19.3 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
@@ -167,6 +167,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 236 | `other-services-in-manual-invoice.js` | 4.8 KB | typed «سایر خدمات» of a corrected session that an invoice written by the accountant holds: the invoice stays a |
 | 237 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
 | 238 | `service-price-corrections.js` | 1.5 KB | owner, 2026-12-28: one-time correction of the accounting service prices that were left in rial or at the seed  |
+| 239 | `recorded-invoice-corrections.js` | 15.9 KB | wrong doctor shares and impacted teeth of recorded invoices, corrected once at the first opening of accounting |
 
 ## history
 
@@ -252,7 +253,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 213 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
 | 214 | `close-and-reopen-file.js` | 19.4 KB | closing a file with a reason, its open money work, and opening it again |
 | 230 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
-| 239 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
+| 240 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
 
 ## prosthesis
 

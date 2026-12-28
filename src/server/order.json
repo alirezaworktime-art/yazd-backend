@@ -239,6 +239,7 @@
     "finance/other-services-in-manual-invoice.js",
     "finance/share-rial-to-toman.js",
     "finance/service-price-corrections.js",
+    "finance/recorded-invoice-corrections.js",
     "plans/all-on-x-brand.js"
   ]
 }

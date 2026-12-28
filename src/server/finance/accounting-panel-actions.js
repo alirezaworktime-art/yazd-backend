@@ -5,8 +5,8 @@ const FIN_READ = { finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, f
 const FIN_WRITE = { finCatSave: 1, finInvSave: 1, finInvVoid: 1, finMove: 1, finChqo: 1, finDocVoid: 1, finRec: 1, finPayrollSave: 1, finSync: 1 };
 /* runs an accounting action; the manager may also save services and doctor tariffs (saveCatalogEntry with t svc / fees, before the role checks) */
 async function runFinanceAction(db, req, role) {
-  if (role === 'manager' && req && req.action === 'finCatSave' && (req.t === 'svc' || req.t === 'fees')) { await initFinance(db); return saveCatalogEntry(db, req); }
-  await initFinance(db);
+  if (role === 'manager' && req && req.action === 'finCatSave' && (req.t === 'svc' || req.t === 'fees')) { await initFinance(db); await correctRecordedInvoicesOnce(db); return saveCatalogEntry(db, req); }
+  await initFinance(db); await correctRecordedInvoicesOnce(db);
   const a = req.action;
   if ((role === 'staff' || role === 'consultant') && !RECEPTION_FINANCE_ACTIONS[a]) return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };
   if (role === 'surgery' && a !== 'finXlWork' && a !== 'finCatalog') return { ok: false, error: 'این کار فقط با ورود حسابدار ممکن است.' };

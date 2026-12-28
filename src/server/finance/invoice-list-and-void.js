@@ -23,7 +23,7 @@ async function voidInvoice(db, req) {
   const set = await readAccountingSettings(db); if (set.lockDay && o.day <= set.lockDay) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' }; }
   if (isCorrectionInvoice(o)) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'این صورتحساب تفاوت اصلاح یک جلسه در دوره‌ی بسته است و ابطال نمی‌شود؛ خود جلسه را اصلاح کنید.' }; }
   if (!trimToLength(req.note, 200)) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'علت ابطال را بنویسید.' }; }
-  await db.batch([...(o.doc ? buildVoucherVoidStatements(db, o.doc, req.by, req.note) : []), db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?`).bind(trimToLength(req.note, 200), o.id)]);
+  await db.batch([...(o.doc ? buildVoucherVoidStatements(db, o.doc, req.by, req.note) : []), db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?`).bind(trimToLength(req.note, 200), o.id), ...await prepareDropOfDifference(db, o.id)]);
   OUTSIDE_PLAN_TOTALS = null;
   if (o.by === 'خودکار' && o.plan) try { await initInvoiceLinkColumns(db); await dropPostedDifferences(db, String(o.plan), o.day); } catch (z) { console.error('posted differences', z && z.message); }
   /* audit2 money R1 (#2) + R2: a person's form took work off the day's automatic invoice (reduced or voided it, recorded in m1a: by = that form; or

@@ -79,7 +79,7 @@ async function saveInvoice(db, req, role) {
   /* audit2 money W1 R2: a person's form moved to another day or patient. Its links belong to the works of its old day, so a move with any link or free
      mark is refused (never re-linked silently to a same-named work of the new day); a move without links is allowed and the old day's automatic
      invoice is rebuilt after the save (at the end of this function), so nothing of the old day is left unbilled */
-  if (x.id && req.by !== 'خودکار') { const o1 = await db.prepare('SELECT day, plan, m1a, st, cr FROM fin_inv WHERE id=?').bind(String(x.id)).first();
+  if (x.id && req.by !== 'خودکار') { await moveDifferencesIntoInvoices(db, String(x.id)); const o1 = await db.prepare('SELECT day, plan, m1a, st, cr FROM fin_inv WHERE id=?').bind(String(x.id)).first();
     if (o1 && (o1.st === 'now' || isCorrectionInvoice(o1))) return { ok: false, error: 'این صورتحساب تفاوت اصلاح یک جلسه در دوره‌ی بسته است و دستی ویرایش نمی‌شود؛ خود جلسه را اصلاح کنید.' };
     if (o1 && (o1.day !== day || o1.plan !== plan)) { const m = o1.m1a ? parseJsonOr(o1.m1a, null) : null; MOVED = { day: o1.day, plan: o1.plan, rec: m && Array.isArray(m.lines) ? m.lines : [] };
       if ((Array.isArray(x.lines) ? x.lines : []).some(l => l && l.wk) || (Array.isArray(x.fr) ? x.fr : []).some(z => z && z.wk && parseQuantity(z.qty) > 0))
