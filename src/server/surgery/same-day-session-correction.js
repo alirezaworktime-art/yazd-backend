@@ -51,9 +51,14 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   { const o = await getRow(db, id), d = parseJsonOr(o && o.data, {}) || {}, e = (D ? null : sessionCountsGuard(d, cs, req, oldSes) || addedExtImplantGuard(o, cs, req, oldSes) || await healingPriceGuard(db, o, req, oldSes)) || healingBelowReturned(d, cs, oldSes, D ? null : ses, await chargedHealingPrice(db, o, d), (await healingForgiven(db, o, cs)).f); if (e) return e; }
   const by = trimToLength(req.by || ses.by, 60), ops = [], J = x => JSON.stringify(x === undefined ? null : x);
   /* the plan as it was before the session; what others changed since (settlement, prosthesis) is kept */
-  const SKIP = ['sessions', 'actual', 'prs', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand'];
+  const SKIP = ['sessions', 'actual', 'prs', 'planned', 'diff', 'finished', 'finishedAt', 'lastDay', 'brand', 'nd'];
   let ns = bs ? JSON.parse(JSON.stringify(bs)) : null, keptSettle = false; const cdOwn = J(cs.m52d) !== J(as.m52d) || J(cs.waived) !== J(as.waived) || J(cs.wvLog) !== J(as.wvLog); /* the discount of the surgery part and the amounts forgiven are inside waived: they stay together */
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (['m52d', 'waived', 'wvLog'].includes(k) ? cdOwn : J(cs[k]) !== J(as[k]))) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
+  /* reception took the cash discount of the plan off since (changeOwnCashDiscount): the amounts before this session are without it too */
+  let nd = 0; if (ns && cs.nd) { const { d, T } = await (async () => { const o = await getRow(db, id); return { d: parseJsonOr(o && o.data, {}) || {}, T: Number(o && o.total) || 0 }; })();
+    if (d.pay && d.pay.noDisc && n > 1 && bs && bs.actual != null && J(bs.nd) !== J(cs.nd)) { nd = 1; const p = d.parts || {};
+      ns.actual = (Number(bs.actual) || 0) + await cashDiscountInSurgeryCost(db, Object.assign({}, d, { pay: Object.assign({}, d.pay, { disc: String(cs.nd.disc) }), parts: Object.assign({}, p, { S: (Number(p.S) || 0) - cs.nd.dT }) }), bs); ns.planned = T || (Number(bs.planned) || 0) + cs.nd.dT; }
+    if (n > 1) ns.nd = cs.nd; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
   let moved = 0, corrected = Number(B.corrected) || 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
     for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
@@ -69,16 +74,16 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
        number in the picture): what that moved is not exact without this session (amountOfSessionsLeft) */
     const recount = J(cs.fx4ac) === J(as.fx4ac) || !cs.fx4ac ? 0 : Math.abs((Number(cs.fx4ac.to) || 0) - (Number(cs.fx4ac.from) || 0));
     if (recount || J(sessionMarks(ns.sessions)) !== J(sessionMarks(bs && bs.sessions))) corrected += Math.max(1, since.length);
-    if (D && corrected) { const o = await getRow(db, id), r = amountOfSessionsLeft(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, cs, [cs.planned, (bs || {}).planned], { actual: Number(ns.actual) || 0, prs: ns.prs }, corrected, recount, req);
+    if (D && corrected) { const o = await getRow(db, id), r = amountOfSessionsLeft(parseJsonOr(o && o.data, {}) || {}, Number(o && o.total) || 0, cs, [cs.planned, (ns || {}).planned], { actual: Number(ns.actual) || 0, prs: ns.prs }, corrected, recount, req);
       if (r.error) return { ok: false, error: r.error }; ns.actual = r.actual; if (r.prs !== undefined) ns.prs = r.prs; moved = r.actual - (Number(bs && bs.actual) || 0); }
     if (ns.prs !== undefined) ns.prs = Math.min(ns.actual, ns.prs);
     if (D && ns.fixl) { ns.fixl = ns.fixl.filter(f => f.n < n); if (!ns.fixl.length) delete ns.fixl; } /* the corrections of a removed session go with it */
-    if (moved && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
+    if ((moved || nd) && ns.finished) ns.diff = ns.actual - (Number(ns.planned) || 0); }
   /* the discount without this session: given, or money forgiven, since the save — counted for the sessions left (surgSave counts it again at the end of the surgery) */
   if (ns && ns.m52d && (cdOwn || (D && ns.finished))) { if (cdOwn) ns.m52d = Object.assign({}, ns.m52d, { top: surgeryDiscountTop(ns.m52d, siteSurgeryEnd(cs, cs.finishedAt)) }); await refitSurgeryDiscount(db, await getRow(db, id), ns, ns.finishedAt, 1); }
   const cd = x => Number(((x || {}).m52d || {}).amt) || 0, cdEvent = (x, why) => cs.m52d && cd(x) !== cd(cs) ? [prepareDiscountRefitEvent(db, id, { was: cd(cs), amt: cd(x) }, by, role, why)] : [];
   const unforgiven = D && ns ? undoForgivenSince(ns, as) + await fitForgivenToCost(db, await getRow(db, id), cs, ns, true) : 0;
-  const settle = D && (moved || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
+  const settle = D && (moved || nd || unforgiven) && ns.finished ? (ns.diff - (Number(ns.settledDiff) || 0) ? 'pending' : (Number(ns.settledDiff) ? 'done' : '')) : cur.plan.settle === A.plan.settle ? (B.plan.settle || '') : (cur.plan.settle || ''); if (cur.plan.settle !== A.plan.settle) keptSettle = true;
   const pd = await withdrawFailureDecision(db, id, cur.plan.pros, A.plan.pros, B.plan.pros, oldSes, ses, by); /* the decision about a stopped prosthesis that rested on this session */
   const pros = pd ? pd.pros : cur.plan.pros === A.plan.pros ? B.plan.pros : cur.plan.pros; if (pd) ops.push(...pd.ops);
   ops.push(db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, pros=?, surgAt=? WHERE id=?').bind(ns ? JSON.stringify(ns) : null, n - 1, D ? ((ns && ns.finished) ? 'surgdone' : 'surgpart') : (B.plan.queue || 'surgery'), settle, pros == null ? null : pros, B.plan.surgAt || '', id));

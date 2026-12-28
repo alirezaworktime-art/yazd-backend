@@ -109,7 +109,7 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['confirmed', 'modified'].includes(o.status)) why = 'طرح این بیمار تأیید نشده است.';
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
   else if (pay.m50o || String(pay.mode) === 'cash' || (N(pay.cs) >= 100 && N(pay.cp) >= 100) || isCashDiscountActive(d, Number(o.total) || 0)) why = 'طرح این بیمار خودش تخفیف پرداخت نقدی پارت جراحی را دارد؛ این تخفیف دو بار داده نمی‌شود.';
-  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc), pct = pv > 0 && pv <= 100 ? pv : 5, amt = roundCashDiscount(pay, base * pct / 100);
+  const { S, base, plan } = await surgeryDiscountBase(db, o, d, sg), pv = N(pay.disc) || N(((pay.noDisc || {}).k || {}).disc) /* the percent of the plan before reception took its discount off */, pct = pv > 0 && pv <= 100 ? pv : 5, amt = roundCashDiscount(pay, base * pct / 100);
   if (!why && !(amt > 0)) why = 'پارت جراحی این طرح مبلغی ندارد.';
   if (op === 'info') return { ok: true, on: cur ? 1 : 0, amt: cur ? Number(cur.amt) || 0 : amt, pct: cur ? Number(cur.pct) || pct : pct, S, can: why ? 0 : 1, why };
   if (op !== 'on' && op !== 'off') return { ok: false, error: 'درخواست درست نیست.' };
@@ -117,8 +117,7 @@ async function runSurgeryCashDiscountOp(db, req, role) {
   const now = nowIso(), who = trimToLength((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور' })[role], 60);
   let a;
   if (op === 'on') { if (why) return { ok: false, error: why };
-    const cq = await db.prepare("SELECT COUNT(*) c FROM pays WHERE plan=? AND kind='chq' AND st IN ('wait','ok') AND COALESCE(part,'s')<>'p'").bind(o.id).first();
-    if (cq && Number(cq.c) > 0) return { ok: false, error: 'برای پارت جراحی این بیمار چک ثبت شده است؛ تخفیف نقدی فقط وقتی است که پارت جراحی نقد پرداخت شود.' };
+    if (await countSurgeryCheques(db, o.id)) return { ok: false, error: 'برای پارت جراحی این بیمار چک ثبت شده است؛ تخفیف نقدی فقط وقتی است که پارت جراحی نقد پرداخت شود.' };
     a = amt; sg.waived = (Number(sg.waived) || 0) + a; sg.m52d = { amt: a, pct, at: now, by: who, top: surgeryGoesOn(sg) ? a : 0 };
     if (sg.finished && sg.stopped && sg.stopped.at === sg.finishedAt) { const was = roundCashDiscount(pay, plan * pct / 100); if (was > a) sg.m52d.was = was; } /* given after a stop: of the plan again if the patient goes on */
     sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'تخفیف ' + pct + '٪ پرداخت نقدی پارت جراحی', 300);
