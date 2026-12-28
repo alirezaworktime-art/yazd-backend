@@ -289,7 +289,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
         const cor = u => !!u && sameFixtureKind(u, l) && Number(u.n) >= 1 && !!u.svc && u.payee !== l.payee && (u.svc === l.svc || (!!l.wkc && u.wkc === l.wkc && SVP[u.svc] !== undefined));
         /* td1 #15: a new unit of the line's own service is priced at the patient's plan tariff (tp), else today's list price; useTp (the manager's rebuild)
            prices a recorded unit of it at the plan tariff too (recorded again, with today's share) */
-        const tpP = sl[i].tp && (Number(sl[i].price) > 0 || sl[i].lg) ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
+        const tpP = sl[i].tp && (Number(sl[i].price) > 0 || sl[i].lg || sl[i].free) ? Math.round(Number(sl[i].price)) : null, PRC = sv => sv === l.svc && tpP !== null ? tpP : (SVP[sv] || 0);
         /* td1 #15 useTp (the manager's rebuild): a recorded unit of the line's own service takes the plan tariff in place — its recorded share is kept (as td1) */
         if ((useTp || (sl[i].lg && /\.lg$/.test(k)) /* the rest of an All on X «لانگ» follows the bases of its day */ || (only && only.oth && String(k).includes('@' + only.oth + '.o')) /* the amount typed in the session just corrected */) && tpP !== null && !reprice) AA.forEach(n => { const u = U[n]; if (u && sameFixtureKind(u, l) && Number(u.n) >= 1 && u.svc === l.svc && (u.payee === l.payee || (only && only.oth)) && Number(u.amt) !== tpP) { u.amt = tpP; LZ.push(rowSt(k, n)); } });
         let blk = 0; gOf(l.svc);
