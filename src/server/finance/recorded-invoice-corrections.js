@@ -30,7 +30,7 @@ function correctInvoiceLines(db, v, L, R, W, byHand) {
   /* the works the rows of one group stand for: of their session and kind; of a row without a link: of the whole day */
   const worksOf = l => { const s = sessionOf(l), k = kindOf(l); return [].concat(...W.filter(x => !s || x.key === s).map(x => x.works)).filter(w => !k || w.kd === k); };
   const quadrantPrices = l => { if (!l.wk && v.by !== 'خودکار') return null; if (l.wk && !kindOf(l)) return null; const list = Number((R.S[l.svc] || {}).price) || 0; if (!(Number(l.qty) > 0) || Number(l.price) !== list || Number(l.amt) !== Math.round(list * Number(l.qty))) return null;
-    const G = T[group(l)], w = worksOf(l); if (!w.some(x => x.price !== '' && x.price !== list)) return null;
+    const G = T[group(l)], w = worksOf(l); if (!w.some(x => x.own && x.price !== list)) return null;
     if (w.reduce((n, x) => n + x.keys.length, 0) !== G.reduce((n, x) => n + Number(x.qty), 0) || (w.length > 1 && (G.length > 1 || v.by !== 'خودکار'))) { out.left++; return null; } return w; };
   for (const l0 of L) { if (!l0) { out.lines.push(l0); continue; } let l = Object.assign({}, l0); const who = l.sp || l.payee, table = share(l), fee = Number(l.fee) || 0;
     if (byHand && !l.fee0 && table > 0 && fee === 10 * table) { setShare(l, table); out.a++; const f = R.F[l.svc + '|' + who]; if (l.wk) out.units.push(db.prepare('UPDATE wk_unit SET fee=? WHERE plan=? AND day=? AND wk=? AND svc=? AND fee=?').bind(f, ...at, l.wk, l.svc, 10 * f)); }
@@ -38,7 +38,7 @@ function correctInvoiceLines(db, v, L, R, W, byHand) {
     if (one) { const id = who; if (l.sp) Object.assign(l, { sp: one.id, spn: one.name }); else Object.assign(l, { payee: one.id, pname: one.name }); if (l.init === id) Object.assign(l, { init: one.id, initName: one.name }); if (l.wkn) l.wkn = l.wkn.replace(R.P[id].name, one.name); setShare(l, share(l)); out.c++; }
     const w = isImpacted(l) ? quadrantPrices(l) : null; if (!w) { out.lines.push(l); continue; }
     out.b++; const list = (R.S[l.svc] || {}).price, n = Number(l.qty), parts = []; let left = l.fee;
-    w.forEach((x, i) => { const q = w.length === 1 ? n : x.keys.length, price = x.price === '' ? Number(list) : x.price, f = i === w.length - 1 ? left : Math.round(l.fee * q / n); left -= f;
+    w.forEach((x, i) => { const q = w.length === 1 ? n : x.keys.length, price = x.own ? x.price : Number(list), f = i === w.length - 1 ? left : Math.round(l.fee * q / n); left -= f;
       parts.push(Object.assign({}, l, { qty: q, price, amt: Math.round(price * q), fee: f }, l.feeNet === l.fee ? { feeNet: f } : {}, l.wk ? { wk: l.wk.replace(IMPACTED_WORK_PART, x.part) } : {}, l.wkn && q !== n ? { wkn: l.wkn.replace(/ × \d+$/, '') + (q > 1 ? ' × ' + q : '') } : {})); });
     out.lines.push(...parts); if (l.wk) { let skip = 0; parts.forEach(p => { out.units.push({ from: l.wk, to: p.wk, skip, take: p.qty, price: p.price }); skip += p.qty; }); } }
   return out; }

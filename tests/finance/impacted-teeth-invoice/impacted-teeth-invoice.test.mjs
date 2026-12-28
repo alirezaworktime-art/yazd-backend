@@ -1,7 +1,7 @@
 // impacted-teeth-invoice.test.mjs (server): impacted teeth are billed as the surgery day charges them — a canine quadrant for each tooth marked in
 // it (two teeth: two units; none marked: one), a wisdom quadrant for one, and a quadrant that has its own tariff in the plan at that tariff (its
 // own line), the others at the tariff of the kind — so the invoice equals the recorded surgery cost; a tooth marked for another doctor is his
-// unit; a correction that takes a tooth off takes its unit off; a quadrant whose own tariff is typed 0 is charged nothing and has no line.
+// unit; a correction that takes a tooth off takes its unit off; teeth without a price (the quadrant's or the kind's, empty or typed 0) are charged nothing: on the invoice at 0, with the doctor's share.
 // Fails on the code that billed every quadrant as one unit at the kind's tariff.
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
 let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n), M = 1e6;
@@ -34,9 +34,18 @@ try {
   /* a quadrant with its own tariff: its own line; the other quadrants at the tariff of the kind */
   await run('عقل قیمت ربع', d => { d.s.surg.isel = ['w:UR', 'w:LL']; d.s.surg.ip = Object.assign({ 'w@UR': '9,000,000' }, IP); }, null, 14 * M, [[1, 9 * M], [1, 5 * M]]);
   await run('نیش قیمت ربع', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4', 'c:UL', 'cn:UL3', 'w:LL']; d.s.surg.ip = Object.assign({ 'c@UR': '7,000,000' }, IP); }, null, 14 * M + 6 * M + 5 * M, [[2, 7 * M], [1, 6 * M], [1, 5 * M]]);
-  /* a quadrant whose own tariff is typed 0: the patient is charged nothing for it, so it has no line (not the list price of the service) */
-  await run('عقل ربع صفر', d => { d.s.surg.isel = ['w:UR', 'w:LL']; d.s.surg.ip = Object.assign({ 'w@LL': '0' }, IP); }, null, 5 * M, [[1, 5 * M]]);
-  await run('نیش ربع صفر', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4', 'c:UL']; d.s.surg.ip = Object.assign({ 'c@UR': '۰' }, IP); }, null, 6 * M, [[1, 6 * M]]);
+  /* no price: the patient is charged nothing for the tooth, so it is on the invoice at 0 (not the list price of the service), and its doctor has his share of the table */
+  const list = Number(h.sql("select price from fin_svc where name='دندان نهفته'")[0].price), share = 300000; await h.must('accountant', 'finCatSave', { t: 'fees', x: { rows: [{ svc: h.sql("select id from fin_svc where name='دندان نهفته'")[0].id, payee: h.sql(`select id from fin_payee where name='${surgeon}'`)[0].id, amount: share }] } });
+  const free = (id, n) => { const L = inv(id).flatMap(v => v.L).filter(l => l.name === 'دندان نهفته' && !Number(l.price)); ok(list > 0 && share > 0 && L.reduce((a, l) => a + Number(l.qty), 0) === n && L.every(l => l.amt === 0 && l.fee === share * l.qty), `${n} free unit(s) at 0 with the doctor's share`, [list, share, L]); };
+  free(await run('عقل ربع صفر', d => { d.s.surg.isel = ['w:UR', 'w:LL']; d.s.surg.ip = Object.assign({ 'w@LL': '0' }, IP); }, null, 5 * M, [[1, 5 * M], [1, 0]]), 1);
+  free(await run('نیش ربع صفر', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4', 'c:UL']; d.s.surg.ip = Object.assign({ 'c@UR': '۰' }, IP); }, null, 6 * M, [[1, 6 * M], [2, 0]]), 2);
+  free(await run('عقل یک ربع بی‌قیمت', d => { d.s.surg.isel = ['w:UR', 'w:LL']; d.s.surg.ip = { 'w@UR': '9,000,000' }; }, null, 9 * M, [[1, 9 * M], [1, 0]]), 1);
+  free(await run('عقل بی‌قیمت', d => { d.s.surg.isel = ['w:LL']; d.s.surg.ip = {}; }, null, 0, [[1, 0]]), 1);
+  free(await run('عقل قیمت صفر', d => { d.s.surg.isel = ['w:LL']; d.s.surg.ip = { w: '0' }; }, null, 0, [[1, 0]]), 1);
+  /* the accountant saves that invoice as it was suggested: still nothing for the patient */
+  { const id = await run('نیش بی‌قیمت دستی', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4']; d.s.surg.ip = {}; }, null, 0, [[2, 0]]), j = await h.must('accountant', 'finSuggest', { id, day: h.today() }), v = h.sql(`select id, at, day from fin_inv where plan='${id}' and st='ok'`)[0];
+    const r = await h.call('accountant', 'finInvSave', { by: 'حسابدار', inv: { id: v.id, at: v.at, sendId: uuid(), day: v.day, plan: id, pname: 'نمونه', lines: j.lines.map(l => ({ svc: l.svc, payee: l.payee, qty: l.qty, init: l.init, why: l.why, wk: l.wk, sp: l.sp, ci: l.ci, shOnly: l.shOnly, price: l.price })), discC: 0, discD: 0, parts: 0, note: '', pays: [] } });
+    ok(r.ok && net(id) === BASE, 'saved by the accountant: the same amount', { r, net: net(id) }); free(id, 2); }
   /* a canine tooth marked for another doctor is that doctor's unit */
   { const other = h.sql(`select name from fin_payee where active=1 and kind='doctor'`).map(x => x.name).find(n => n !== surgeon);
     const id = await run('نیش دو پزشک', d => { d.s.surg.isel = ['c:UR', 'cn:UR3', 'cn:UR4']; d.s.surg.ip = IP; }, ses => { ses.st = Object.assign({}, ses.st, { surg: { 'cn:UR4': other } }); }, 12 * M, [[1, 6 * M], [1, 6 * M]]), L = imp(id);
