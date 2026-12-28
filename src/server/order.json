@@ -113,6 +113,7 @@
     "finance/ledger-sync.js",
     "finance/receipt-day.js",
     "finance/catalog-and-settings.js",
+    "finance/impacted-teeth-lines.js",
     "finance/day-work-invoice-lines.js",
     "finance/invoice-rules-start-day.js",
     "finance/recorded-unit-ledger.js",
