@@ -186,6 +186,7 @@ function calculateAgreedCashAfterSurgery(o, b, pays) {
   const payRest = L => { const m = sum(L), v = Math.min(m, r); r -= v; x -= Math.min(x, m - v); };
   payNow(own);
   for (const k of Object.keys(days).sort()) {
+    if (isSeventyCashChoice(d.pay)) { payNow(days[k]); continue; } /* reception's «70%»: the rest has no cheque and its own day, money is for what is owed now first */
     let L = days[k]; const isCheque = v => v.p.kind === 'chq', all = sum(L);
     if (isRest(all) && (L.some(isCheque) || !same(all, x))) { payRest(L); continue; }
     if (same(all, x)) { payNow(L); continue; }

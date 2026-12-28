@@ -99,12 +99,14 @@ async function postClosedPeriodDiscount(db, o, a, by) {
   const v = buildVoucherStatements(db, { id: 'cdd-' + o.id + '-' + n, day: tehranDay(), desc: 'تفاوت تخفیف نقدی پارت جراحی (دوره‌ی بسته) — ' + (o.name || ''), src: 'cdd', ref: o.id + ':' + n, by: by || 'خودکار',
     lines: a > 0 ? [Object.assign(acc, { dr: x }), Object.assign(pat, { cr: x })] : [Object.assign(pat, { dr: x }), Object.assign(acc, { cr: x })] }, await readAccountingSettings(db));
   if (v.error) return false; await db.batch(v.ops); return true; }
+/* the discount goes out of the forgiven money (changes sg) → its amount */
+function takeSurgeryDiscountOff(sg) { const a = Number(sg.m52d.amt) || 0; sg.waived = Math.max(0, (Number(sg.waived) || 0) - a); delete sg.m52d; sg.waiveNote = String(sg.waiveNote || '').replace(SURGERY_CASH_DISCOUNT_PATTERN, '').replace(/^ · /, ''); return a; }
 async function runSurgeryCashDiscountOp(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   const d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, null) || null, op = String(req.op || 'info');
   const cur = sg && sg.m52d && typeof sg.m52d === 'object' ? sg.m52d : null, N = v => Number(toEnglishDigits(String(v == null ? '' : v)).replace(/[^\d.]/g, ''));
-  const pay = Object.assign({}, op === 'off' ? d.pay : leaveSeventyCash(d.pay || {}, Number((d.parts || {}).S) || 0), cur || isExactCashDiscount(d.pay) ? {} : { discExact: 1 }); /* a discount given now is to the toman, in an earlier plan too; one given before keeps its rounding */
+  const pay = Object.assign({}, op === 'off' ? d.pay : leaveSeventyCash(d, Number(o.total) || 0), cur || isExactCashDiscount(d.pay) ? {} : { discExact: 1 }); /* a discount given now is to the toman, in an earlier plan too; one given before keeps its rounding */
   let why = '';
   if (!['confirmed', 'modified'].includes(o.status)) why = 'طرح این بیمار تأیید نشده است.';
   else if (!sg || !(sg.sessions || []).length) why = 'این تخفیف برای بعد از روز جراحی است.';
@@ -121,7 +123,7 @@ async function runSurgeryCashDiscountOp(db, req, role) {
     a = amt; sg.waived = (Number(sg.waived) || 0) + a; sg.m52d = { amt: a, pct, at: now, by: who, top: surgeryGoesOn(sg) ? a : 0 };
     if (sg.finished && sg.stopped && sg.stopped.at === sg.finishedAt) { const was = roundCashDiscount(pay, plan * pct / 100); if (was > a) sg.m52d.was = was; } /* given after a stop: of the plan again if the patient goes on */
     sg.waiveNote = trimToLength((sg.waiveNote ? sg.waiveNote + ' · ' : '') + 'تخفیف ' + pct + '٪ پرداخت نقدی پارت جراحی', 300);
-  } else { a = Number(cur.amt) || 0; sg.waived = Math.max(0, (Number(sg.waived) || 0) - a); delete sg.m52d; sg.waiveNote = String(sg.waiveNote || '').replace(SURGERY_CASH_DISCOUNT_PATTERN, '').replace(/^ · /, ''); }
+  } else a = takeSurgeryDiscountOff(sg);
   const mark = op === 'on' && (isExactCashDiscount(pay) !== isExactCashDiscount(d.pay) || isSeventyCashChoice(d.pay));
   await db.batch([db.prepare(`UPDATE plans SET surg=?, data=${mark ? "json_set(data,'$.pay',json(?))" : 'data'}, updatedAt=? WHERE id=?`).bind(...[JSON.stringify(sg), ...(mark ? [JSON.stringify(pay)] : []), now, o.id]),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm52SurgDisc', 'fin', op === 'on' ? 'تخفیف نقدی پارت جراحی' : 'برداشتن تخفیف نقدی پارت جراحی', trimToLength((op === 'on' ? pct + '٪ از پارت جراحی ' + S + ' = ' : 'برگشت ') + a + ' تومان', 300)), bumpQueueVersion(db)]);

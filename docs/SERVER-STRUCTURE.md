@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 75 | 824.3 KB |
+| `finance/` | 75 | 825.4 KB |
 | `history/` | 5 | 44.6 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 183.8 KB |
 | `prosthesis/` | 14 | 129.5 KB |
 | `reports/` | 15 | 141.0 KB |
-| `surgery/` | 19 | 204.6 KB |
+| `surgery/` | 19 | 204.7 KB |
 
 ## appointments
 
@@ -139,7 +139,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 142 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 151 | `payment-gate.js` | 19.3 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 152 | `hide-money-fields.js` | 6.0 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 153 | `patient-balance.js` | 30.3 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 153 | `patient-balance.js` | 30.5 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 154 | `payment-status.js` | 9.6 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 170 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 171 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -148,8 +148,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 189 | `settings-payee-sync.js` | 4.3 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
 | 205 | `doctor-tariffs-and-shares.js` | 10.2 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 206 | `finance-tables-setup.js` | 7.5 KB | the tables of accounting, made once per server start |
-| 208 | `payment-method-change.js` | 20.6 KB | reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's t |
-| 209 | `cash-discount-after-surgery.js` | 19.7 KB | the cash discount given after the surgery day: only on the surgery part |
+| 208 | `payment-method-change.js` | 21.3 KB | reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's t |
+| 209 | `cash-discount-after-surgery.js` | 19.9 KB | the cash discount given after the surgery day: only on the surgery part |
 | 214 | `deposit-correction.js` | 8.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 217 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 218 | `debt-now-and-later.js` | 15.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
@@ -302,7 +302,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 52 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 53 | `save-surgery-session.js` | 11.8 KB | saving a surgery session |
 | 81 | `surgery-stop.js` | 7.3 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
-| 124 | `healing-deposit.js` | 39.7 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
+| 124 | `healing-deposit.js` | 39.8 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
 | 125 | `ext-implant-added-on-surgery-day.js` | 2.9 KB | EXT IMPLANT teeth added on the surgery day to an agreed plan without an EXT IMPLANT price |
 | 145 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 158 | `surgery-day-cancel.js` | 4.8 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |

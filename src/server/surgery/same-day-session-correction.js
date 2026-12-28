@@ -56,7 +56,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   for (const k of new Set([...Object.keys(cs), ...Object.keys(as)])) if (!SKIP.includes(k) && (['m52d', 'waived', 'wvLog'].includes(k) ? cdOwn : J(cs[k]) !== J(as[k]))) { ns = ns || { sessions: [] }; if (k in cs) ns[k] = cs[k]; else delete ns[k]; if (/settle/i.test(k)) keptSettle = true; }
   /* reception took the cash discount of the plan off since (changeOwnCashDiscount): the amounts before this session are without it too */
   let nd = 0; if (ns && cs.nd) { const { d, T } = await (async () => { const o = await getRow(db, id); return { d: parseJsonOr(o && o.data, {}) || {}, T: Number(o && o.total) || 0 }; })();
-    if (d.pay && d.pay.noDisc && n > 1 && bs && bs.actual != null && J(bs.nd) !== J(cs.nd)) { nd = 1; const p = d.parts || {};
+    if (d.pay && !isCashDiscountActive(d, T) && n > 1 && bs && bs.actual != null && J(bs.nd) !== J(cs.nd)) { nd = 1; const p = d.parts || {};
       ns.actual = (Number(bs.actual) || 0) + await cashDiscountInSurgeryCost(db, Object.assign({}, d, { pay: Object.assign({}, d.pay, { disc: String(cs.nd.disc) }), parts: Object.assign({}, p, { S: (Number(p.S) || 0) - cs.nd.dT }) }), bs); ns.planned = T || (Number(bs.planned) || 0) + cs.nd.dT; }
     if (n > 1) ns.nd = cs.nd; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */

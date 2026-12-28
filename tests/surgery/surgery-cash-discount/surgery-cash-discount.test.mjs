@@ -36,9 +36,9 @@ try {
   const st = await login('staff'); ok(await st.evaluate(() => typeof openSurgeryPartSettlementSheet === 'function'), 'openSurgeryPartSettlementSheet in the page');
   const sheet = async id => { await st.evaluate(async id => { const j = await api('get', { id }); openPostConfirm(fromDoc(id, j.data || {})) }, id); await W(3000) };
   const see = () => st.evaluate(() => ({ both: (b => !!b && !b.closest('[hidden]'))(document.querySelector('#pl11Pt [data-pl11pt="b"]')), part: (document.querySelector('#pl11Pt [aria-pressed="true"]') || { dataset: {} }).dataset.pl11pt, m52: [...document.querySelectorAll('[data-m52pm]')].map(b => b.dataset.m52pm + ':' + b.getAttribute('aria-pressed') + ':' + b.disabled), m50: document.querySelectorAll('[data-m50pm]').length, note: (document.getElementById('m50PmN') || {}).textContent || '', sep: !!document.getElementById('m52Sep'), cashS: paymentSheet && paymentSheet._o && paymentSheet._o.cashS, pn: (document.getElementById('pl11Note') || {}).textContent || '' }));
-  await sheet(p0); let v = await see(); ok(!v.both && v.m52.length === 0 && v.m50 === 2 && !v.sep, 'before surgery: the surgery part only, with «نقدی کامل»', v);
+  await sheet(p0); let v = await see(); ok(!v.both && v.m52.length === 0 && v.m50 === 3 && !v.sep, 'before surgery: the surgery part only, with «نقدی کامل»', v);
   await st.evaluate(() => { document.getElementById('pcSheet').hidden = true });
-  await sheet(b1); v = await see(); ok(!v.both && v.part === 's' && !v.sep && v.m52.join() === 'off:true:false,on:false:false' && v.m50 === 0 && v.note.includes(want.toLocaleString('fa-IR')), 'after surgery: no «هر دو», the surgery part only, «نقد جراحی با ۵٪ تخفیف»', v);
+  await sheet(b1); v = await see(); ok(!v.both && v.part === 's' && !v.sep && v.m52.join() === 'off:true:false,on:false:false' && v.m50 === 1 && v.note.includes(want.toLocaleString('fa-IR')), 'after surgery: no «هر دو», the surgery part only, «نقد جراحی با ۵٪ تخفیف»', v);
   const cash0 = v.cashS;
   await st.click('[data-m52pm="on"]'); await W(600); await st.click('#uxAskOk'); await W(4500); v = await see(); s = sg(b1);
   ok(s.waived === want && v.m52.join() === 'off:false:false,on:true:false' && v.part === 's' && /کم شده/.test(v.note), 'the chip records the discount and the sheet comes back', { v, w: s.waived });

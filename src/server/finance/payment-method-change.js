@@ -17,14 +17,14 @@ const countSurgeryCheques = async (db, id, waiting) => Number(((await db.prepare
    The consultant's terms are kept in pay.noDisc {k: terms, c: the cash typed, q: data.q7t}: the prosthesis part stays on them (the page's prosthesisTerms). After the surgery day the
    discount comes off the recorded cost of the surgery too, and the automatic invoices and the ledger follow (cashDiscountInvoices); given back then: «نقد جراحی با تخفیف».
    Owner, 2026-12-28: mode «part» = «۷۰٪ نقد، بقیه روز قالب‌گیری» (isSeventyCashChoice) the same way, for every plan and before or after the surgery: a cash discount (the consultant's or
-   reception's «نقدی کامل») is taken off as in «nodisc»; noDisc.p = the consultant's plan has no cash discount: then no amount changes, and «disc» goes back to it after the surgery too. ---------- */
+   reception's «نقدی کامل», «نقد جراحی با تخفیف» of the surgery done) is taken off; when the consultant's terms give no cash discount (keptDiscountCounts) no amount changes, and «disc» goes back to them after the surgery too. ---------- */
 /* the terms were agreed again by the consultant: nothing to go back to */
 function dropNoDiscountTermsNotInUse(d) { const p = d && d.pay, n = p && p.noDisc; if (n && !(typeof n === 'object' && n.k && (n.m === 'part' ? isSeventyCashChoice(p) : String(p.disc) === '0' && String(p.cash) === String(n.c)))) delete p.noDisc; }
 /* back to the consultant's terms k (c3, the percent of option 3, is kept only by «part») */
 function restoreConsultantTerms(pay, k) { PAYMENT_TERM_FIELDS.forEach(f => { if (k[f] !== undefined) pay[f] = k[f]; else delete pay[f]; }); if (k.c3 !== undefined) pay.c3 = k.c3; delete pay.noDisc; return pay; }
-/* the surgery part is paid all in cash after all («نقد جراحی با تخفیف»): the terms without «70%»; S: the surgery part of the plan */
-function leaveSeventyCash(pay, S) { if (!isSeventyCashChoice(pay)) return pay; const n = pay.noDisc, p = Object.assign({}, pay); if (n.p) return restoreConsultantTerms(p, n.k);
-  const c = String(Math.round(S)), kept = Object.assign({}, n, { c }); delete kept.m; return Object.assign(p, { noDisc: kept, opt: '1', cs: '', cash: c, n1: '', disc: '0' }); }
+/* the surgery part is paid all in cash after all («نقد جراحی با تخفیف»): the terms without «70%» */
+function leaveSeventyCash(d, total) { const pay = d.pay || {}; if (!isSeventyCashChoice(pay)) return pay; const n = pay.noDisc, p = Object.assign({}, pay); if (!keptDiscountCounts(d, total)) return restoreConsultantTerms(p, n.k);
+  const c = String(Math.round(Number((d.parts || {}).S) || 0)), kept = Object.assign({}, n, { c }); delete kept.m; return Object.assign(p, { noDisc: kept, opt: '1', cs: '', cash: c, n1: '', disc: '0' }); }
 /* the cash discount inside the recorded cost of the surgery: what gives the recorded amount when it is taken off. sent: as the page works it out, taken when it does so too (a discount
    rounded to the million can have two answers). The server cannot tell the prosthesis share exactly in a file saved without prs, nor under a general discount: there the page's
    amount counts, up to the discount of the whole amount; without one, at most the plan's surgery part */
@@ -39,21 +39,22 @@ async function changeOwnCashDiscount(db, req, role, o, d, mode, hlD) {
   const kept = d.pay.noDisc && d.pay.noDisc.k ? d.pay.noDisc : null, old = Number(o.total) || 0, sg = parseJsonOr(o.surg, null), operated = hasSiteSurgerySession(d, sg);
   if (mode === 'disc' && !kept) return { ok: true, same: 1, total: old };
   const part = mode === 'part', cashOn = d.pay.m50o && typeof d.pay.m50o === 'object' ? d.pay.m50o : null; if (cashOn && !part) return { ok: false, error: 'اول «طبق طرح مشاور» را بزنید.' };
-  /* plain: the consultant's plan has no cash discount; off0: this change takes a cash discount off */
-  const plain = kept ? !!kept.p : !isCashDiscountActive(d, old), off0 = !kept && !plain && mode !== 'disc';
+  /* plain: the consultant's plan has no cash discount, or its typed cash no longer covers the surgery part of a plan agreed again (as the page counts it); off0: this change takes a cash discount off */
+  const plain = kept ? (mode !== 'nodisc' || kept.m === 'part') && !keptDiscountCounts(d, old) : !isCashDiscountActive(d, old), off0 = !kept && !plain && mode !== 'disc';
   if (mode === 'nodisc' && plain) return { ok: false, error: 'طرح این بیمار تخفیف پرداخت نقدی ندارد؛ صفحه را تازه کنید.' };
   if (part) { if (isSeventyCashChoice(d.pay)) return { ok: true, same: 1, total: old };
     if (d.pay.plater && d.alt && d.alt.mode !== 'none') return { ok: false, error: 'اول طرح بیمار را انتخاب کنید.' };
-    if (sg && sg.m52d) return { ok: false, error: 'اول تخفیف نقدی پارت جراحی را بردارید؛ صفحه را تازه کنید.' };
+    if (sg && sg.m52d && off0) return { ok: false, error: 'اول تخفیف نقدی پارت جراحی را بردارید؛ صفحه را تازه کنید.' };
     if (d.parts && !(Number(d.parts.S) > 0)) return { ok: false, error: 'این طرح پارت جراحی ندارد.' };
     if (await countSurgeryCheques(db, o.id, 1)) return { ok: false, error: 'برای پارت جراحی این بیمار چک ثبت شده است؛ اول چک‌های جراحی را در «پرداخت‌ها» حذف کنید.' }; }
   if (d.fx4chg && !plain) return { ok: false, error: 'طرح این بیمار بعد از تأیید تغییر کرده است؛ اول مشاور آن را دوباره تأیید کند.' };
   if (Array.isArray(d.q7t) && d.q7t.length > 1) return { ok: false, error: 'اول طرح بیمار را انتخاب کنید.' };
   /* no discount comes or goes: the stored amounts stay, whatever the page sent */
-  const same = plain || (part && !!kept), total = same ? old : Math.round(Number(req.total)), S0 = same ? Number((d.parts || {}).S) || old : Math.round(Number(req.parts && req.parts.S)), P0 = same ? Number((d.parts || {}).P) || 0 : Math.round(Number(req.parts && req.parts.P));
+  const same = plain || (part && !!kept), total = same ? old : Math.round(Number(req.total)), sent = part && plain && !d.parts && req.parts ? { S: Math.round(Number(req.parts.S)), P: Math.round(Number(req.parts.P)) } : null, /* an earlier plan without the parts: the split of the page, when it adds up */
+    pt = sent && sent.S > 0 && sent.P >= 0 && sent.S + sent.P === old ? sent : d.parts || {}, S0 = same ? Number(pt.S) || old : Math.round(Number(req.parts && req.parts.S)), P0 = same ? Number(pt.P) || 0 : Math.round(Number(req.parts && req.parts.P));
   if (!same && (![total, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || !total || Math.abs(S0 + P0 - (mode === 'disc' ? old : total)) > 1)) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
   const now = nowIso(), who = trimToLength((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور' })[role], 60), money = v => formatPersianNumber(v) + ' تومان';
-  const ev = await loadTotalHistoryIfNeeded(db, o.id, d), H = getPlanHealingAmount(d, null, hlD), terms = kept ? Object.assign({}, d.pay, { disc: undefined }, kept.k) : d.pay; let title, detail, surg = o.surg, settle = o.settle || '', off = 0;
+  const ev = await loadTotalHistoryIfNeeded(db, o.id, d), H = getPlanHealingAmount(d, null, hlD), terms = kept ? Object.assign({}, d.pay, { disc: undefined }, kept.k) : d.pay; let title, detail, surg = o.surg, settle = o.settle || '', off = 0, m52 = 0;
   if (mode !== 'disc') {
     const cash = part ? 0 : parseWholeNumber(req.cash), n = part ? 1 : parseWholeNumber(req.n);
     if (cash > S0) return { ok: false, error: 'مبلغ نقد از هزینه‌ی پارت جراحی بیشتر است.' };
@@ -61,8 +62,10 @@ async function changeOwnCashDiscount(db, req, role, o, d, mode, hlD) {
     if (off0 ? applyCashDiscount(d.pay, total, S0, H) !== old : total !== old) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
     /* «نقدی کامل» of reception: back to exactly the consultant's amount when it is known */
     if (off0 && cashOn) { const t = parseWholeNumber(cashOn.t); if (t > old && total !== t && applyCashDiscount(d.pay, t, getSurgeryPartAmount(d, t, null), H) === old) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR }; }
+    if (part && pt === sent) d.parts = sent;
+    if ((off0 && operated || (part && sg && sg.m52d)) && req.seen != null && Number(req.seen) !== (sg.sessions || []).length) return { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
+    if (part && sg && sg.m52d) { m52 = takeSurgeryDiscountOff(sg); surg = JSON.stringify(sg); }
     if (off0 && operated) { if (sg.arc && !d.fx4c || sg.actual == null || !Number.isFinite(Number(sg.actual))) return { ok: false, error: 'هزینه‌ی ثبت‌شده‌ی جراحی این بیمار نامعتبر است؛ با مدیر هماهنگ کنید.' };
-      if (req.seen != null && Number(req.seen) !== (sg.sessions || []).length) return { ok: false, error: 'پرونده‌ی جراحی این بیمار هم‌زمان تغییر کرد؛ برگه را ببندید و دوباره باز کنید.' };
       off = await cashDiscountInSurgeryCost(db, d, sg, req.surgOff); }
     const k = {}, from = cashOn || d.pay, pct = getCashDiscountPercent(d.pay); PAYMENT_TERM_FIELDS.forEach(f => { if (from[f] !== undefined) k[f] = from[f]; });
     d.pay.noDisc = Object.assign(kept || Object.assign({ k }, d.q7t && !plain ? { q: d.q7t } : {}), { c: part ? '' : String(cash) });
@@ -71,13 +74,12 @@ async function changeOwnCashDiscount(db, req, role, o, d, mode, hlD) {
       Object.assign(d.pay, { opt: '3', c3: '70', cs: '', cash: '', n1: '', disc: '0' }); }
     else { delete d.pay.noDisc.m; Object.assign(d.pay, { opt: '1', cs: '', cash: String(cash), n1: cash < S0 ? String(n) : '', disc: '0' }); }
     delete d.pay.mode; if (off0) d.parts = { S: total - P0, P: P0 };
-    if (part && !kept && (plain || (cashOn && !keptDiscountCounts(d, total)))) d.pay.noDisc.p = 1;
     if (off0 && d.q7t) { const q = d.q7t[0]; if (q && q.t && d.brand && q.t[d.brand] != null) d.q7t = [Object.assign({}, q, { t: { [d.brand]: total } })]; else delete d.q7t; }
     if (off0 && operated) { const dT = total - old; sg.actual = Number(sg.actual) + off; sg.planned = (Number(sg.planned) || 0) + dT; sg.nd = { at: now, dT, disc: pct }; /* for a session removed later, whose picture still has the discount */
       if (sg.finished) { const open = (Number(sg.diff) || 0) - (Number(sg.settledDiff) || 0), d0 = Number(sg.diff) || 0; sg.diff = d0 + off - dT;
         /* a settled difference stays settled: what the patient owes now is the discount, not a new difference */ if (!open && settle !== 'pending') sg.settledDiff = (Number(sg.settledDiff) || 0) + off - dT; }
       surg = JSON.stringify(sg); }
-    if (part) { const S = Number((d.parts || {}).S) || total, c = getSurgeryCashAgreed(d, S, total, null) || 0; title = 'روش پرداخت پارت جراحی: ۷۰٪ نقد، بقیه روز قالب‌گیری'; detail = 'نقد ' + money(c) + '، بقیه ' + money(S - c) + ' بدون چک' + (total === old ? '' : ' · تخفیف نقدی برداشته شد · جمع طرح از ' + old + ' به ' + total); }
+    if (part) { const S = Number((d.parts || {}).S) || total, c = getSurgeryCashAgreed(d, S, total, null) || 0; title = 'روش پرداخت پارت جراحی: ۷۰٪ نقد، بقیه روز قالب‌گیری'; detail = 'نقد ' + money(c) + '، بقیه ' + money(S - c) + ' بدون چک' + (m52 ? ' · تخفیف نقدی پارت جراحی ' + money(m52) + ' برداشته شد' : '') + (total === old ? '' : ' · تخفیف نقدی برداشته شد · جمع طرح از ' + old + ' به ' + total); }
     else { title = kept ? 'نقد و چک پارت جراحی تغییر کرد' : 'تخفیف نقدی پارت جراحی برداشته شد'; detail = 'نقد ' + money(cash) + (cash < S0 ? '، ' + formatPersianNumber(n) + ' چک' : '، بدون چک') + (kept ? '' : ' · جمع طرح از ' + old + ' به ' + total); }
   } else if (plain) { restoreConsultantTerms(d.pay, kept.k); title = 'روش پرداخت پارت جراحی: برگشت به شرایط طرح'; detail = 'جمع طرح ' + money(old) + ' (بدون تغییر)';
   } else {
@@ -90,7 +92,7 @@ async function changeOwnCashDiscount(db, req, role, o, d, mode, hlD) {
   recordNewPlanTotal(d, old, total, now, ev); if (!same) d.parts = { S: total - P0, P: P0 }; d.pay.m50By = who; d.pay.m50At = now;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, surg=?, settle=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, surg, settle, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'm50PayMode', 'fin', title, trimToLength(detail, 300)), bumpQueueVersion(db)]);
-  const warn = off0 && operated ? await cashDiscountInvoices(db, o.id, who, role) : '';
+  const warn = off0 && operated || m52 ? await cashDiscountInvoices(db, o.id, who, role) : '';
   return Object.assign({ ok: true, mode, total, was: old }, warn ? { warn } : {});
 }
 async function changePaymentTerms(db, req, role) {
@@ -101,7 +103,7 @@ async function changePaymentTerms(db, req, role) {
   const d = parseJsonOr(o.data, {}) || {}; if (!d.pay || typeof d.pay !== 'object') d.pay = {};
   if (d.pay.blater && d.brand === 'ref') return { ok: false, error: 'اول برند ایمپلنت بیمار را ثبت کنید.' };
   const mode = String(req.mode || ''); if (['nodisc', 'disc', 'part'].includes(mode)) return changeOwnCashDiscount(db, req, role, o, d, mode, hlD);
-  if (mode === 'cash' && isSeventyCashChoice(d.pay) && d.pay.noDisc.p) restoreConsultantTerms(d.pay, d.pay.noDisc.k); /* from «70%» of reception: the terms kept for later are the consultant's */
+  if (mode === 'cash' && isSeventyCashChoice(d.pay) && !keptDiscountCounts(d, Number(o.total) || 0)) restoreConsultantTerms(d.pay, d.pay.noDisc.k); /* from «70%» of reception: the terms kept for later are the consultant's */
   if (d.pay.noDisc && mode === 'cash' && !keptDiscountCounts(d, Number(o.total) || 0)) delete d.pay.noDisc;
   if (d.pay.noDisc && mode === 'cash') return { ok: false, error: 'اول تخفیف نقدی طرح مشاور را برگردانید؛ صفحه را تازه کنید.' };
   if (mode !== 'cash' && mode !== 'plan') return { ok: false, error: 'روش پرداخت را انتخاب کنید.' };
