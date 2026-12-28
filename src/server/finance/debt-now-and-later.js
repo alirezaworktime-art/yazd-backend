@@ -24,7 +24,8 @@ async function calculateDebtOrCredit(db, o, b) {
 }
 const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی جلسه‌ی جراحی انجام‌شده', heal: 'هزینه‌ی هیلینگ', diff: 'اختلاف هزینه‌ی جراحی', all: 'مانده‌ی پرونده',
   pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا روز قالب‌گیری', prosNow: 'پارت پروتز', rest: 'مانده‌ی پرونده — تا روز قالب‌گیری', paper: 'مانده‌ی پرونده‌ی کاغذی' };
-const getRemainingSurgeryPartLabel = pct => String(Math.max(0, 100 - pct)).replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + '٪ پارت جراحی';
+/* owner, 2026-12-28: the rest of the surgery part is said by its amount, never as the plan's percent: reception may take the money in another way than the plan says (more cheques, less cash) */
+const SURGERY_REST_LABEL = 'مانده‌ی پارت جراحی';
 /* nine1: the plan's own cheque for the rest, said with its name so that reception sees it is missing */
 const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت نشده)';
 /* the appointments whose day has come and which decide what is due (o._visits: read already with many others) */
@@ -65,7 +66,7 @@ async function owedNowAndLater(db, o, b) {
   const bg = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' })), pt = d.parts && typeof d.parts === 'object' ? d.parts : null, T = Math.max(0, Number(o.total) || 0);
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const got = receivedForSurgeryPart(o, bg); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
-  const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) ? getRemainingSurgeryPartLabel(getRequiredCashPercent(d)) : MISSING_CHEQUE_LABEL,
+  const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) || (bg.surgIn && bg.surgIn.n) ? SURGERY_REST_LABEL : MISSING_CHEQUE_LABEL,
     O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const H = Number(bg.healOpen) || 0 /* healing of the open sessions: owed now, apart from the surgery part */, E = calculatePartCosts(o, bg).S - H /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   const done = surgeryDoneCost(o, E, H);
@@ -94,7 +95,7 @@ async function owedNowAndLater(db, o, b) {
     put(q, reached, reached ? 'prosNow' : 'pros');
     put(left, reached, reached ? 'all' : two ? 'rest' : 'pros', reached ? 'all' : 'rest');
     put(old, reached || b.treated || (old > 0 && await surgeryDayReached(db, o)), 'paper'); }
-  return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => ({ a: x.a, t: x.t, k: x.k })) };
+  return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => Object.assign({ a: x.a, t: x.t, k: x.k }, x.k === 'o3' && bg.surgIn && bg.surgIn.c + bg.surgIn.q > 0 ? { got: bg.surgIn } : {})) };
 }
 /* the prosthesis part inside an answer of calculateDebtOrCredit: always shown apart from the surgery part */
 const prosthesisDebtToday = w => (w.why || []).reduce((s, x) => s + (x.k === 'prosNow' ? x.a : 0), 0);
