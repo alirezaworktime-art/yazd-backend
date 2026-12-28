@@ -56,5 +56,7 @@ try {
   r = await h.call('accountant', 'finParties', { acc: '2103', all: 1 }); ok(r.ok && r.rows.filter(x => names([x.pname]).length).length === 1, 'one account in the list of balances', r.rows);
   r = await h.call('manager', 'm1Rep', { op: 'drRep', from: td, to: td }); ok(r.ok && new Set(names(r.rows.map(x => x.doc))).size === 1 && names(r.docs).length === 1, '«گزارش پزشکان»: one name', { d: names(r.docs), n: names((r.rows || []).map(x => x.doc)) });
   r = await h.call('accountant', 'finProfit', { from: td, to: td }); ok(r.ok && names((r.docs || r.byDoc || []).map(x => x.name)).length === 1, 'profit by doctor: one name', J(r, 500));
+  /* «پزشک کلینیک» is no person: the clinic's, also when a doctor row has that name */
+  { h.sql("insert into fin_payee (id,name,kind,ord,active) values ('pyunnamed','پزشک کلینیک','doctor',901,1)"); const cl = h.sql("select id from fin_payee where kind='clinic'")[0].id, id = await run('پزشک کلینیک', PLAN, MARK('پزشک کلینیک'), 12 * M), L = line(id); ok(L.length === 2 && L.some(l => l.payee === cl && !l.fee) && !L.some(l => l.payee === 'pyunnamed'), 'a work of «پزشک کلینیک» stays the clinic\'s', L); }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

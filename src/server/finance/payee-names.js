@@ -11,9 +11,10 @@ function listSamePersonPayees(rows) { const G = new Map(), M = new Map(), better
   G.forEach(L => { const one = L.slice().sort(better)[0]; L.forEach(p => M.set(p.id, one)); }); return M; }
 /* rows → name → the payee or null: the exact name, then the same person in another spelling, then a part of the name. workName: the spelling the works of this name are keyed by
    (the payee that has just this spelling, also when it is not the one that stands for the person), so a recorded work keeps its key */
-function buildPayeeFinder(rows) { const ONE = listSamePersonPayees(rows), L = rows.map(p => ({ p, n: normalizeName(p.name), k: personNameKey(p.name) }));
+const UNNAMED_CLINIC_DOCTOR = 'پزشک کلینیک'; /* not a person: a work recorded for it is the clinic's, also when a doctor row has that name (from the settings list) */
+function buildPayeeFinder(rows) { const ONE = listSamePersonPayees(rows), L = rows.map(p => ({ p, n: normalizeName(p.name), k: personNameKey(p.name) })), clinic = rows.find(p => p.kind === 'clinic') || null;
   const part = (key, f) => key.length > 3 ? L.find(x => x[f].includes(key) || key.includes(x[f])) : null;
-  return name => { const n = normalizeName(name), k = personNameKey(name); if (!n) return null;
+  return name => { const n = normalizeName(name), k = personNameKey(name); if (!n) return null; if (clinic && k === personNameKey(UNNAMED_CLINIC_DOCTOR)) return clinic;
     const x = L.find(z => z.n === n) || (k && L.find(z => z.k === k)) || part(n, 'n') || (k && part(k, 'k')); if (!x) return null;
     const one = ONE.get(x.p.id); return one === x.p ? one : Object.assign({}, one, { workName: x.p.name }); }; }
 /* the name a payee's works are keyed by; the same doctor in the same spelling (another spelling keeps its own work key) */
