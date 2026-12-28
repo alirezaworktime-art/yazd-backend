@@ -10,13 +10,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
 | `finance/` | 75 | 825.4 KB |
-| `history/` | 5 | 44.6 KB |
-| `inventory/` | 7 | 67.8 KB |
+| `history/` | 5 | 44.7 KB |
+| `inventory/` | 7 | 71.6 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 183.8 KB |
 | `prosthesis/` | 14 | 129.5 KB |
-| `reports/` | 15 | 141.3 KB |
-| `surgery/` | 19 | 205.6 KB |
+| `reports/` | 15 | 142.0 KB |
+| `surgery/` | 19 | 205.7 KB |
 
 ## appointments
 
@@ -170,7 +170,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 26 | `change-log.js` | 10.2 KB | the change log of the manager: which actions are written to it, and its list |
+| 26 | `change-log.js` | 10.3 KB | the change log of the manager: which actions are written to it, and its list |
 | 82 | `event-labels.js` | 4.5 KB | the Persian names used in the history of a patient: sections, tasks, stages, payments, roles, categories |
 | 83 | `event-titles.js` | 13.0 KB | the title and detail of a history line, made from the request and what changed |
 | 84 | `patient-events.js` | 7.2 KB | the history of a patient: writing a line, reading it, filling it from the change log, hiding money |
@@ -181,7 +181,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 37 | `inventory-base.js` | 4.0 KB | stock items: names and sizes, checking, finding or making an item, editing it |
-| 38 | `stock-moves-and-cost.js` | 13.0 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
+| 38 | `stock-moves-and-cost.js` | 16.9 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
 | 39 | `material-use-and-cost.js` | 7.3 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 40 | `stock-count.js` | 2.0 KB | the stock count «انبارگردانی»: many items counted at once |
 | 41 | `purchases-and-suppliers.js` | 13.2 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
@@ -276,10 +276,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 32 | `manager-dashboard.js` | 6.2 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
-| 43 | `inventory-report-base.js` | 11.4 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
+| 43 | `inventory-report-base.js` | 11.8 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
 | 44 | `inventory-stock-reports.js` | 11.2 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
 | 45 | `inventory-purchase-reports.js` | 13.0 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
-| 46 | `inventory-use-reports.js` | 17.6 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
+| 46 | `inventory-use-reports.js` | 17.9 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 47 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 48 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
 | 49 | `money-reports.js` | 8.9 KB | management reports: receipts, debts, cheques, refunds, settlements, profit, service income, discounts |
@@ -309,7 +309,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 168 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 179 | `surgery-stop-balance.js` | 3.7 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 197 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 201 | `same-day-session-correction.js` | 26.6 KB | the surgery login corrects the last session on the day it was recorded |
+| 201 | `same-day-session-correction.js` | 26.7 KB | the surgery login corrects the last session on the day it was recorded |
 | 202 | `duplicate-session-removal.js` | 7.2 KB | the manager removes the last surgery session when it was recorded twice |
 | 203 | `manager-session-correction.js` | 13.2 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 204 | `session-counts.js` | 8.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |

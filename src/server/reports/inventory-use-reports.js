@@ -1,9 +1,10 @@
 /* inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs */
+/* what each patient took: with the surgery session (doc: the surgeon) and what the storekeeper issued for him (out 1, doc: the storekeeper) */
 INVENTORY_REPORTS.bypat = async (db, C, q) => {
-  const M = await loadConsumptionMoves(db, C, q.from, q.to, q.F), P = {};
+  const M = await loadConsumptionMoves(db, C, q.from, q.to, q.F, 'pat'), P = {};
   const nidOk = q.role === 'inventory' || q.role === 'accountant', pl = nidOk ? await loadPlansByIds(db, M.map(m => m.ref), 'id, nid, data') : {};
   const rows = M.map(m => { const n = -(Number(m.delta) || 0), v = -Math.round(getStockMoveValue(C, m)), x = P[m.ref] || (P[m.ref] = { ref: m.ref, name: m.refName || '', n: 0, val: 0, lines: 0 }); x.n += n; x.val += v; x.lines++;
-    const r = { day: m.day, ref: m.ref || '', name: m.refName || '', item: m.item, n, cost: n ? Math.round(v / n) : 0, val: v, est: isMoveValueEstimated(m), doc: m.by || '', note: m.note || '' }; if (nidOk) { const o = pl[m.ref] || {}; r.nid = o.nid || ((parseJsonOr(o.data, {}) || {}).h || {}).nid || ''; } return r; });
+    const r = { day: m.day, ref: m.ref || '', name: m.refName || '', item: m.item, n, cost: n ? Math.round(v / n) : 0, val: v, est: isMoveValueEstimated(m), doc: m.by || '', note: m.note || '', out: m.type === 'out' ? 1 : 0 }; if (nidOk) { const o = pl[m.ref] || {}; r.nid = o.nid || ((parseJsonOr(o.data, {}) || {}).h || {}).nid || ''; } return r; });
   return { rows, byPat: Object.values(P), trunc: M.trunc };
 };
 const getStockGroupLabel = (C, id, g) => { const i = C.I[id] || {}; if (i.kind === 'other') return i.name || ''; const bs = [i.b, i.sys].filter(Boolean).join(' ');
@@ -77,8 +78,8 @@ INVENTORY_REPORTS.fail = async (db, C, q) => {
   return { rows, placed: n, failed: f, rate: n ? Math.round(f / n * 1000) / 10 : 0 };
 };
 INVENTORY_REPORTS.margin = async (db, C, q) => {
-  const M = await loadConsumptionMoves(db, C, q.from, q.to, q.F), A = {};
-  M.forEach(m => { if (!m.ref) return; const x = A[m.ref] || (A[m.ref] = { ref: m.ref, name: m.refName || '', day: m.day, doc: m.by || '', cost: 0, n: 0, fix: 0, est: false }); x.cost += -Math.round(getStockMoveValue(C, m)); x.n += -(Number(m.delta) || 0); if ((C.I[m.item] || {}).kind === 'fix') x.fix += -(Number(m.delta) || 0); if (isMoveValueEstimated(m)) x.est = true; });
+  const M = await loadConsumptionMoves(db, C, q.from, q.to, q.F, 'pat'), A = {};
+  M.forEach(m => { if (!m.ref) return; const x = A[m.ref] || (A[m.ref] = { ref: m.ref, name: m.refName || '', day: m.day, doc: '', cost: 0, n: 0, fix: 0, est: false }); if (!x.doc && m.type !== 'out') { x.doc = m.by || ''; x.day = m.day; } x.cost += -Math.round(getStockMoveValue(C, m)); x.n += -(Number(m.delta) || 0); if ((C.I[m.item] || {}).kind === 'fix') x.fix += -(Number(m.delta) || 0); if (isMoveValueEstimated(m)) x.est = true; });
   const P = await loadPlansByIds(db, Object.keys(A), 'id, data, surg, total'), rev = !!ROLES_SEEING_REVENUE[q.role];
   const rows = Object.values(A).map(x => { const o = P[x.ref] || {}, d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};
     x.bg = ['ir', 'ko', 'it', 'sw', 'rt'].includes(sg.brand) ? sg.brand : (['ir', 'ko', 'it', 'sw', 'rt'].includes(d.brand) ? d.brand : '');

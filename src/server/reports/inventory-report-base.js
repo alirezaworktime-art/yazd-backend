@@ -38,7 +38,7 @@ async function loadStockMoves(db, C, from, to, F, types) {
   const r = (await db.prepare(`SELECT * FROM inv_moves WHERE day>=? AND day<=?${types ? ` AND type IN (${types.map(t => `'${t}'`).join(',')})` : ''} ORDER BY day, at LIMIT 30001`).bind(from, to).all()).results;
   const out = r.slice(0, 30000).filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m)); out.trunc = r.length > 30000; return out;
 }
-/* consumption rows of a period: surgery use and, with out, the plain issues (a loan is not consumption). A patient's give-back («ret» row, e.g. of a deleted
+/* consumption rows of a period: surgery use and, with out, the storekeeper's issues (out 'pat': only those for a patient; a loan is not consumption, an issue that was taken back in the period is not listed). A patient's give-back («ret» row, e.g. of a deleted
    file) is a negative use of the doctor whose use it takes back, a restored file gives it to him again; a patient who has nothing left is not listed. */
 async function loadConsumptionMoves(db, C, from, to, F, out) {
   const M = await loadStockMoves(db, C, from, to, buildInventoryFilter({}), out ? ['use', 'out', 'ret'] : ['use', 'ret']), RS = /بازگردانی پرونده‌ی حذف‌شده/;
@@ -55,10 +55,11 @@ async function loadConsumptionMoves(db, C, from, to, F, out) {
   const all = []; M.forEach(m => { if (isLoanMove(m) || (m.type === 'ret' && !m.ref)) return; if (!who[m.id]) { all.push(m); return; }
     let n = Math.abs(Number(m.delta)), v = m.val, c = Number(m.cu) || 0; const g = Math.sign(Number(m.delta));
     who[m.id].forEach(p => { const pv = v === null || v === undefined ? null : Math.round(Number(v) * p.n / n), pc = Math.sign(c) * Math.min(Math.abs(c), p.n); all.push(Object.assign({}, m, { type: 'use', by: p.by, delta: g * p.n, val: pv, cu: pc })); n -= p.n; if (pv !== null) v -= pv; c -= pc; }); });
-  const R = all.filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m)), net = {}, left = {};
-  R.forEach(m => { if (m.ref) { const x = net[m.ref] || (net[m.ref] = {}); const i = getHolderId(C, m.item); x[i] = (x[i] || 0) + (Number(m.delta) || 0); } });
+  const X = {}, issue = m => m.type === 'out', xk = m => (m.cid || m.id) + '|' + getHolderId(C, m.item); all.filter(issue).forEach(m => { X[xk(m)] = (X[xk(m)] || 0) + (Number(m.delta) || 0); });
+  const R = all.filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m) && (!issue(m) || (X[xk(m)] !== 0 && (out !== 'pat' || m.ref)))), net = {}, left = {};
+  R.forEach(m => { if (m.ref && !issue(m)) { const x = net[m.ref] || (net[m.ref] = {}); const i = getHolderId(C, m.item); x[i] = (x[i] || 0) + (Number(m.delta) || 0); } });
   Object.keys(net).forEach(p => { left[p] = Object.values(net[p]).some(Boolean); });
-  const o = R.filter(m => !m.ref || left[m.ref]); o.trunc = M.trunc; return o;
+  const o = R.filter(m => !m.ref || issue(m) || left[m.ref]); o.trunc = M.trunc; return o;
 }
 const describeStockItems = (C, ids) => { const o = {}; ids.forEach(id => { const i = C.I[id]; if (i && !o[id]) o[id] = { id, kind: i.kind, b: i.b, sys: i.sys, d: i.d, l: i.l, name: i.name, unit: i.unit, g: C.G[normalizeText(i.b)] || '' }; }); return o; };
 const listChosenTeeth = s => (Array.isArray(s) ? s : Object.keys(s || {}).filter(k => s[k]));

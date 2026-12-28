@@ -12,7 +12,7 @@ const SNAPSHOT_TABLES = ['tasks', 'appts', 'refunds'];
 async function snapshotPatientRecords(db, id) {
   const o = await db.prepare('SELECT id, name, surg, surgN, queue, settle, pros, surgAt FROM plans WHERE id=?').bind(id).first(); if (!o) return null;
   const S = { plan: o }; for (const t of SNAPSHOT_TABLES) S[t] = (await db.prepare(`SELECT * FROM ${t} WHERE plan=?`).bind(id).all()).results;
-  S.moves = (await db.prepare('SELECT id FROM inv_moves WHERE ref=?').bind(id).all()).results.map(r => r.id); S.held = await kvGet(db, 'm53impr:' + id) || ''; /* the held impression (prosthesis/impression-hold-until-surgery-ends.js) */
+  S.moves = (await db.prepare("SELECT id FROM inv_moves WHERE ref=? AND type<>'out'").bind(id).all()).results.map(r => r.id); /* what the storekeeper issued for the patient is not the session's */ S.held = await kvGet(db, 'm53impr:' + id) || ''; /* the held impression (prosthesis/impression-hold-until-surgery-ends.js) */
   try { if (S.plan) { S.plan = Object.assign({}, S.plan); for (const c of ['surg', 'pros']) if (typeof S.plan[c] === 'string') S.plan[c] = removeAuthorStamps(S.plan[c]); }
     for (const t of Object.keys(S)) if (t !== 'plan' && t !== 'moves' && Array.isArray(S[t])) S[t] = S[t].map(r => r && typeof r === 'object' ? removeAuthorStamps(r) : r); } catch (e) { console.error('who1 m42d', e && e.message); }
   return S; }

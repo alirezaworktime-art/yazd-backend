@@ -28,7 +28,7 @@ INVENTORY_REPORTS.flow = async (db, C, q) => {
   M.forEach(m => { const x = a(m.item), d = Number(m.delta) || 0, v = getStockBalanceMoveValue(C, m), k = STOCK_FLOW_FIELDS[m.type];
     /* fa1 F: surgery use is netted — a give-back (the positive 'use' row of a session edit / correction, a patient's positive 'ret') lowers it, so the closing count holds */
     if (m.type === 'use' || (m.type === 'ret' && d > 0)) { x.useq += -d; x.usev += -v; } else
-    if (isLoanMove(m)) { x.outq += -d; x.outv += -v; } else // a returned loan lowers the issues; it is not a purchase
+    if (isLoanMove(m) || m.type === 'out') { x.outq += -d; x.outv += -v; } else // a returned loan and an issue taken back lower the issues; they are not a purchase
     if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
   const rows = Object.values(A).map(x => { x.cq = x.oq + x.inq - x.useq - x.outq - x.retq - x.wasteq + x.apq - x.amq; x.cv = x.ov + x.inv - x.usev - x.outv - x.retv - x.wastev + x.apv - x.amv;
     Object.keys(x).forEach(k => { if (k !== 'item') x[k] = Math.round(x[k]); }); return x; }).filter(x => x.oq || x.cq || x.inq || x.useq || x.outq || x.retq || x.wasteq || x.apq || x.amq || x.ov || x.cv);
