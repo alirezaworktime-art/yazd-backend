@@ -29,25 +29,25 @@ INVENTORY_REPORTS.monthly = async (db, C, q) => {
   return { rows: Object.values(A) };
 };
 INVENTORY_REPORTS.recon = async (db, C, q) => {
-  const { rows: SS, plans } = await loadSurgerySessionsInRange(db, q.from, q.to), K = {};
+  const { rows: SS, plans } = await loadSurgerySessionsInRange(db, q.from, q.to);
   const M = (await db.prepare(`SELECT * FROM inv_moves WHERE (type='use' OR (type='ret' AND COALESCE(ref,'')<>'')) AND (day>=? OR ref IN (${INV_BACK})) ORDER BY at, rowid LIMIT 30000`).bind(q.from, q.from).all()).results;
-  Object.values(C.I).forEach(i => { K[i.k] = i.id; });
+  const keyOf = m => getHolderKey(C.MK, C.I[m.item].k);
   const E = {}, A = {}, out = [], key = (p, t, c) => p + '|' + t + '|' + c, tOf = t => (String(t || '').match(/(UR|UL|LR|LL)[1-8]/) || [''])[0]; let checked = 0;
   /* what each session took from the store, as its stock rows are written (listSessionStockItems; a paper file: getPaperImplantStockKeys); a tooth can have several units (re-implant, second fixture) */
   SS.forEach(({ plan, s, day }) => (s.arc ? Object.values(getPaperImplantStockKeys({ sessions: [s] })).map(w => [{ kind: w.kind, b: w.b, sys: w.sys, d: w.d, l: w.l }, 1, w.k]) : listSessionStockItems(s)).forEach(([sp, n, t]) => { const c = sp.kind === 'fix' ? 'f' : 'h', k = key(plan.id, tOf(t), c);
-    for (let i = 0; i < n; i++) { (E[k] = E[k] || []).push({ plan: plan.id, name: plan.name, t, c, day, by: s.by || '', k: buildStockItemSpec(sp).k, spec: Object.assign({}, sp, { sys: sp.sys || '' }) }); checked++; } }));
+    for (let i = 0; i < n; i++) { (E[k] = E[k] || []).push({ plan: plan.id, name: plan.name, t, c, day, by: s.by || '', k: getHolderKey(C.MK, buildStockItemSpec(sp).k), spec: Object.assign({}, sp, { sys: sp.sys || '' }) }); checked++; } }));
   /* fa1 F: give-backs are netted before the check (matchReturnsToUses) — a positive 'use' row (session edit m42d / manager correction m43b) or a
      patient's 'ret' row takes off the use it cancels, also when it comes after the period or the use is before it. The fixture a manager correction took from the store has
      no tooth in its note: it belongs to the session it names and answers a «miss» of that patient and item, one per unit. */
   const Z = {}, PM = {}, SG = {}; let moves = 0;
   plans.forEach(p => { PM[p.id] = p; });
   const ses = ref => (ref in SG ? SG[ref] : (SG[ref] = PM[ref] ? (((parseJsonOr(PM[ref].surg, null) || {}).sessions) || []) : null));
-  matchReturnsToUses(M.filter(m => { const i = C.I[m.item]; return i && ['fix', 'heal', 'cover'].includes(i.kind); }), m => C.I[m.item].k, tOf, ses).forEach(u => { const m = u.m, c = C.I[m.item].kind === 'fix' ? 'f' : 'h';
+  matchReturnsToUses(M.filter(m => { const i = C.I[m.item]; return i && ['fix', 'heal', 'cover'].includes(i.kind); }), m => C.I[m.item].k, tOf, ses, C.MK).forEach(u => { const m = u.m, c = C.I[m.item].kind === 'fix' ? 'f' : 'h';
     if (u.fx && !tOf(m.note)) { const s = (ses(m.ref) || [])[u.fx - 1], sd = s ? tehranDay(getSurgerySessionTime(s)) : m.day; if (sd < q.from || sd > q.to) return; moves += u.n; const z = Z[m.ref + '|' + c] = Z[m.ref + '|' + c] || []; for (let i = 0; i < u.n; i++) z.push(m); return; }
     if (m.day < q.from || m.day > q.to) return; moves += u.n; const k = key(m.ref, u.tooth, c); A[k] = A[k] || []; for (let i = 0; i < u.n; i++) A[k].push(m); });
   Object.keys(E).forEach(k => { const a = A[k] || []; /* the same item first, what is left is a «diff» or a «miss» */
-    E[k].filter(e => !q.F.doc || e.by === q.F.doc).filter(e => { const j = a.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) a.splice(j, 1); return j < 0; }).forEach(e => {
-    if (!a.length) { const z = Z[e.plan + '|' + e.c] || [], j = z.findIndex(m => C.I[m.item].k === e.k); if (j >= 0) z.splice(j, 1); else out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by }); }
+    E[k].filter(e => !q.F.doc || e.by === q.F.doc).filter(e => { const j = a.findIndex(m => keyOf(m) === e.k); if (j >= 0) a.splice(j, 1); return j < 0; }).forEach(e => {
+    if (!a.length) { const z = Z[e.plan + '|' + e.c] || [], j = z.findIndex(m => keyOf(m) === e.k); if (j >= 0) z.splice(j, 1); else out.push({ st: 'miss', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: '', doc: e.by }); }
     else out.push({ st: 'diff', day: e.day, ref: e.plan, name: e.name, tooth: e.t, exp: e.spec, item: a.shift().item, doc: e.by }); }); });
   Object.keys(Z).forEach(k => Z[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: '', exp: null, item: m.item, doc: m.by || '' }); }));
   Object.keys(A).forEach(k => A[k].forEach(m => { if (q.F.doc && m.by !== q.F.doc) return; out.push({ st: 'extra', day: m.day, ref: m.ref || '', name: m.refName || '', tooth: tOf(m.note), exp: null, item: m.item, doc: m.by || '' }); }));
@@ -68,7 +68,7 @@ INVENTORY_REPORTS.fail = async (db, C, q) => {
   const FL = {}; plans.forEach(o => { const pr = parseJsonOr(o.pros, null); if (!pr) return; [].concat(pr.fails || [], pr.fail ? [pr.fail] : []).forEach(f => { (f.teeth || []).forEach(t => { (FL[o.id + '|' + t] = FL[o.id + '|' + t] || []).push(f.at); }); }); });
   const rows = [];
   SS.forEach(({ plan, sg, s, k, day }) => Object.keys(s.imp || {}).forEach(t => { const m = s.imp[t] || {}; if (!(m.b && m.d && m.l)) return;
-    const spec = { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l }, id = K[buildStockItemSpec(spec).k] || '', at = getSurgerySessionTime(s);
+    const spec = { kind: 'fix', b: m.b, sys: m.sys || '', d: m.d, l: m.l }, id = K[getHolderKey(C.MK, buildStockItemSpec(spec).k)] || '', at = getSurgerySessionTime(s);
     const nx = (sg.sessions || []).slice(k + 1).find(x => (x.imp || {})[t]), nextAt = (nx && getSurgerySessionTime(nx)) || '9999';
     const fa = (FL[plan.id + '|' + t] || []).filter(x => x > at && x < nextAt).sort()[0] || '';
     const r = { day, ref: plan.id, name: plan.name, tooth: t, item: id, b: m.b, sys: m.sys || '', d: m.d, l: m.l, g: m.g || C.G[normalizeText(m.b)] || '', doc: s.by || '', sup: id ? findSupplierOnDay(rc, id, day) : '', failed: fa ? 1 : 0, fday: fa ? tehranDay(fa) : '', ttf: fa ? countDaysBetweenDates(day, tehranDay(fa)) : null };
@@ -92,7 +92,7 @@ INVENTORY_REPORTS.pva = async (db, C, q) => {
   const ids = Object.keys(BY), U = {};
   for (let i = 0; i < ids.length; i += 300) { const part = ids.slice(i, i + 300); (await db.prepare(`SELECT * FROM inv_moves WHERE type IN ('use','ret') AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(...part).all()).results.forEach(m => { (U[m.ref] = U[m.ref] || []).push(m); }); }
   const rows = ids.map(id => { const x = BY[id], d = parseJsonOr(x.plan.data, {}) || {}, pl = getPlannedImplants(d), paper = listPaperImplantTeeth(x.sg, q.to).length, isPaper = u => !u.fx && String(u.m.note || '').startsWith('پرونده‌ی کاغذی') /* a fixture of the paper treatment: neither the brand nor the size of a later plan is its plan */, /* give-backs netted (matchReturnsToUses), also one after the period: a fixture that was corrected away is not «used»; the one a correction took is on the day of the session it names */
-      fx = matchReturnsToUses((U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ref => SG[ref] || null)
+      fx = matchReturnsToUses((U[id] || []).filter(m => (C.I[m.item] || {}).kind === 'fix'), m => C.I[m.item].k, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], ref => SG[ref] || null, C.MK)
         .filter(u => { const s = u.fx ? SG[id][u.fx - 1] : null; return (s ? tehranDay(getSurgerySessionTime(s)) : u.m.day) <= q.to; }), un = fx.reduce((a, u) => a + u.n, 0);
     const groups = L => [...new Set(L.map(u => C.G[normalizeText(C.I[u.m.item].b)] || ''))].filter(Boolean), ug = groups(fx), mis = [], pn = pl.n + paper;
     if (pn !== un) mis.push('count'); if (pl.g && groups(fx.filter(u => !isPaper(u))).some(g => g !== pl.g)) mis.push('brand');

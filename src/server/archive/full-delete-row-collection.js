@@ -35,7 +35,7 @@ async function collectPatientRows(db, id) {
   const invs = (out.fin_inv || []).map(r => r.id); if (invs.length && T.fin_doc) { const { results } = await db.prepare(`SELECT * FROM fin_doc WHERE src='inv' AND ref IN (${invs.map(() => '?').join(',')})`).bind(...invs).all(); const docs = results || [];
     if (docs.length) { out.fin_doc = docs; const L = await q('fin_line', 'doc', docs.map(d => d.id)); if (L.length) out.fin_line = L; } }
   const kv = []; for (const k of ['a17:' + id]) { const v = await kvGet(db, k); if (v != null) kv.push({ k, v }); } if (kv.length) out._kv = kv;
-  const { results: mv } = await db.prepare('SELECT item, SUM(delta) s FROM inv_moves WHERE ref=? GROUP BY item').bind(id).all();
+  const { results: mv } = await db.prepare('SELECT COALESCE(i.mto, m.item) item, SUM(m.delta) s FROM inv_moves m LEFT JOIN inv_items i ON i.id=m.item WHERE m.ref=? GROUP BY COALESCE(i.mto, m.item)').bind(id).all();
   out._stock = (mv || []).filter(m => Number(m.s) < 0).map(m => ({ item: m.item, n: -Number(m.s) }));
   return out;
 }

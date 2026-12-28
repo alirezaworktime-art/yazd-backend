@@ -22,7 +22,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
   const op = String(req.op || 'list'), write = role === 'inventory';
   if (!INVENTORY_READ_OPS[op] && !write) return { ok: false, error: 'این کار فقط با ورود انباردار ممکن است.' };
   const by = trimToLength(req.by, 60), now = nowIso();
-  const item = async id => db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(id || '')).first();
+  const item = async id => getMergedItemHolder(db, await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(id || '')).first());
   switch (op) {
     /* ---- consignment (کالای امانی تأمین‌کننده) ---- */
     case 'cin': { // consignment receipt: stock in, owned by the supplier until used (no purchase value)

@@ -14,7 +14,7 @@ async function initInventoryTables(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_po (id TEXT PRIMARY KEY, no INTEGER, sup TEXT, day TEXT, due TEXT, st TEXT, note TEXT, by TEXT, at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_po_line (id TEXT PRIMARY KEY, po TEXT, item TEXT, qty INTEGER, price INTEGER)`)]);
   for (const c of ['sup TEXT', 'inv TEXT', 'price INTEGER', 'cost REAL', 'val INTEGER', 'day TEXT', 'cid TEXT', 'po TEXT']) { try { await db.prepare('ALTER TABLE inv_moves ADD COLUMN ' + c).run(); } catch (e) { } }
-  for (const c of ['avg REAL', 'val INTEGER']) { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
+  for (const c of ['avg REAL', 'val INTEGER', 'mto TEXT']) /* mto: the item that holds the stock of this one since «تطبیق با فهرست جراحی» (getMergedItemHolder) */ { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
   try { await db.batch([db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_day ON inv_moves(day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_item ON inv_moves(item, day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_po_line_po ON inv_po_line(po)')]); } catch (e) { }
   if (!(await kvGet(db, 'inv2day'))) { await fillMissingMoveDays(db); await kvSet(db, 'inv2day', nowIso()).run(); }
 }
@@ -35,16 +35,19 @@ function getStockBudgetGroup(i) {
 async function loadDefaultItemCosts(db) { const M = {}; try { (await db.prepare('SELECT k, cost FROM fin_cost').all()).results.forEach(r => { M[r.k] = Number(r.cost) || 0; }); } catch (e) { } return M; }
 const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
 /* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
+/* the rows of an item and of the items that were merged into it, for a query over inv_items as the holder; the supplier's units of a merged item only when the holder has the same supplier */
+const ITEM_AND_MERGED = `(SELECT x.id FROM inv_items x WHERE x.id=inv_items.id OR (x.mto=inv_items.id AND COALESCE(x.csup,'')=COALESCE(inv_items.csup,'')))`;
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
 /* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
-   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value. */
+   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value.
+   An item that was merged into another one never moves again: its move is written on the item that holds the stock (mto). */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`)
+      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item IN ${ITEM_AND_MERGED} AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))`)
     .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, trimToLength(ref, 60), item),
-    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
+    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?)').bind(delta, id, id, at, item)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
 function buildReceiptOps(db, S, it, n, price, FC, x) {
@@ -77,6 +80,7 @@ async function recordStockMove(db, req) { /* the count is checked before the ite
   if (req.item) it = await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(req.item)).first();
   else if (req.spec) { const o = buildStockItemSpec(req.spec), e = checkStockItem(o); if (e) return { ok: false, error: e }; it = await findOrCreateStockItem(db, req.spec); }
   if (!it) return { ok: false, error: 'این قلم در انبار پیدا نشد.' };
+  if (it.mto) { if (type === 'adj') return { ok: false, error: MERGED_ITEM_COUNT }; it = await getMergedItemHolder(db, it); }
   const n = parseInt(toEnglishDigits(req.n), 10);
   if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' };
   const sup = req.sup ? await getSupplier(db, req.sup) : null; if (req.sup && !sup) return { ok: false, error: 'تأمین‌کننده پیدا نشد.' };
