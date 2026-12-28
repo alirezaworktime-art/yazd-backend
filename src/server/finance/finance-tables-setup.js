@@ -44,5 +44,7 @@ async function initFinance(db) {
   let fresh = false;
   if (!FIN_INIT) { try { fresh = !(await db.prepare('SELECT code FROM fin_acc LIMIT 1').first()); } catch (e) { fresh = true; } }
   await setUpFinanceTables(db);
+  if (!SERVICE_PRICE_CORRECTION_RUN) SERVICE_PRICE_CORRECTION_RUN = correctServicePrices(db).catch(e => { SERVICE_PRICE_CORRECTION_RUN = null; console.error('service prices', e && e.message); });
+  await SERVICE_PRICE_CORRECTION_RUN;
   if (fresh) { try { await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td2fee', JSON.stringify({ at: nowIso(), st: 'fresh' }), Date.now()).run(); await db.prepare('INSERT OR IGNORE INTO kv (k,v,t) VALUES (?,?,?)').bind('td2feeApply', JSON.stringify({ at: nowIso(), st: 'fresh' }), Date.now()).run(); } catch (e) { console.error('td2 fresh', e && e.message); } }
 }
