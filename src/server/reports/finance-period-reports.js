@@ -32,7 +32,7 @@ async function buildFinancePeriodReport(db, req, role) {
     db.prepare(`SELECT id, day, cat, amount, pay, note, by FROM exp WHERE del=0 AND day>=? AND day<=? ORDER BY day`).bind(from, to),
     db.prepare(`SELECT name, amount, paidAt, method FROM refunds WHERE st='paid' AND paidAt>=? AND paidAt<?`).bind(a, b),
     prepareMaterialMovesQuery(db, from, to),
-    db.prepare('SELECT id, name, rule FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
+    db.prepare('SELECT id, name, rule FROM fin_svc'), preparePayeeList(db), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
   // 1) receipts
   const rcv = { total: 0, by: { cash: 0, card: 0, chq: 0, arc: 0 }, wait: 0, bounce: 0, rows: [] };
   for (const p of py.results) { const v = Number(p.amount) || 0; if (!v) continue;
@@ -43,13 +43,13 @@ async function buildFinancePeriodReport(db, req, role) {
   // 2) debts (today, not period-bound)
   const { debt, pros, ahead } = await listDebtorsAndCreditors(db, role); const dsum = debt.reduce((s, d) => s + d.rest, 0);
   // 3) doctors' shares — invoice lines; a line without a doctor falls back to the file's doctor × the tariff
-  const S = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
+  const S = {}, P = {}, F = {}, PP = await loadPayeePeople(db), byName = buildPayeeFinder(pe.results.filter(p => p.kind !== 'clinic')); sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => { P[p.id] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0); fillSamePersonShares(F, pe.results);
   const docs = { total: 0, by: {}, rows: [], unmatched: 0, zero: 0 };
   const numbers = await loadShownFileNumbers(db, iv.results.map(v => v.plan));
-  for (const v of iv.results) { const L = parseJsonOr(v.lines, []) || [];
+  for (const v of iv.results) { const L = PP.lines(parseJsonOr(v.lines, [])) || [];
     for (const l of L) { const s = S[l.svc] || {}, q = Number(l.qty) || 0; let fee = Number(l.feeNet) || 0, who = (l.sp ? l.spn : l.pname) || '', note = ''; /* td4 #8: the share of a clinic-income line is its doctor's */
       const clin = !l.payee || !P[l.payee] || P[l.payee].kind === 'clinic';
-      if (!fee && !l.fee0 && !l.ci && s.rule !== 'clinic' && clin) { /* td4 #8: a clinic-income line without a share has none (no fallback) */ const p = PN[normalizeName(v.doc || l.initName || '')]; if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
+      if (!fee && !l.fee0 && !l.ci && s.rule !== 'clinic' && clin) { /* td4 #8: a clinic-income line without a share has none (no fallback) */ const p = byName(v.doc || l.initName || ''); if (p) { const f = F[l.svc + '|' + p.id] || 0; if (f) { fee = Math.round(f * q); who = p.name; note = 'از تعرفه (پزشک پرونده)'; } else { docs.zero++; note = 'تعرفه‌ای برای این پزشک ثبت نشده'; } } else { docs.unmatched++; note = 'پزشک مشخص نشد'; } }
       if (!fee && !note) continue;
       docs.total += fee; const k = who || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
       if (docs.rows.length < 4000) docs.rows.push({ day: v.day, no: v.no, pat: v.pname, file: getInvoiceFileNumber(v, numbers), svc: l.name || s.name || l.svc, qty: q, amt: l.sp ? 0 /* the clinic's income: only the share is the doctor's */ : Number(l.amt) || 0, doc: who, fee, note }); } }
@@ -60,8 +60,8 @@ async function buildFinancePeriodReport(db, req, role) {
       else if (r.note === CLINIC_DOCTOR_NOTE) note += ' — پزشک کلینیک (بدون سهم)';
       else if (r.note === DOCTOR_NOT_FOUND_NOTE) { docs.unmatched++; note += ' — پزشک مشخص نشد'; }
       else if (r.note === DOCTOR_SHARE_MISSING_NOTE) { docs.zero++; note += ' — تعرفه‌ای برای این پزشک ثبت نشده'; }
-      const fee = r.pay; docs.total += fee; const k = r.doc || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
-      if (docs.rows.length < 4000) docs.rows.push({ day: r.day, no: '', pat: r.pat, file: r.file, svc: r.svc, qty: r.qty, amt: r.amt, doc: r.doc, fee, note }); }
+      const fee = r.pay, doc = PP.name(r.doc); docs.total += fee; const k = doc || '—'; docs.by[k] = docs.by[k] || { name: k, fee: 0, n: 0 }; docs.by[k].fee += fee; docs.by[k].n += 1;
+      if (docs.rows.length < 4000) docs.rows.push({ day: r.day, no: '', pat: r.pat, file: r.file, svc: r.svc, qty: r.qty, amt: r.amt, doc, fee, note }); }
     docs.arcSkip = A.skip ? Object.entries(A.skip).map(([k, n]) => ({ k, n })) : []; }
   // 4) expenses, material, profit
   const exp = { total: 0, by: {}, rows: [] };

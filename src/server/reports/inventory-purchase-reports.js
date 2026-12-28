@@ -16,7 +16,7 @@ INVENTORY_REPORTS.bysup = async (db, C, q) => {
 };
 INVENTORY_REPORTS.suggest = async (db, C, q) => {
   const N = parseClampedInteger(q.p.n, 90, 7, 730), cov = parseClampedInteger(q.p.cover, 60, 7, 365), td = tehranDay(), since = addDays(-N + 1, td), U = {}, L = await loadLastReceipts(db);
-  (await db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE ${INV_USED} AND day>=? AND day<=? GROUP BY item`).bind(since, td).all()).results.forEach(x => { U[x.item] = Math.max(0, Number(x.n) || 0); });
+  (await db.prepare(buildUsedPerItemSql('m.day>=? AND m.day<=?')).bind(since, td).all()).results.forEach(x => { U[x.item] = Math.max(0, Number(x.n) || 0); });
   const rows = Object.values(C.I).filter(i => i.act && q.F.itemOk(i)).map(i => { const qty = Number(i.qty) || 0, used = U[i.id] || 0, daily = used / N, min = Number(i.min) || 0, target = Math.max(Math.ceil(cov * daily), min), sug = target - qty, l = L[i.id] || {};
     const up = l.price !== null && l.price !== undefined ? Number(l.price) : (i.avg !== null && i.avg !== undefined ? Math.round(i.avg) : getDefaultItemCost(C.FC, i));
     return { item: i.id, qty, used, daily: Math.round(daily * 100) / 100, cover: daily ? Math.round(qty / daily) : null, min, target, sug: sug > 0 ? sug : 0, sup: l.sup || '', supName: C.S[l.sup] || '', price: up, cost: sug > 0 ? sug * up : 0 }; })

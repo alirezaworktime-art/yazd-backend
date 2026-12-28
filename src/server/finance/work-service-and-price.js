@@ -20,7 +20,7 @@ function getServiceChangeWarning(z, U, w, SN, SP) { if (!z || !w || !z.svc || !w
 /* td1 #15: a plan-tariff price (tp) is no typed price — the line is priced by the unit ledger like any other */
 /* td1 #15 (merge): the price of a NEW unit of work s (its suggestion line) on service sv — the patient's plan tariff when the line carries one (tp),
    else today's list price; every path that records a new unit (automatic invoice, cover, a person's form) uses it, so they agree */
-const getNewUnitPrice = (s, sv, SVP) => s && s.tp && s.svc === sv && (Number(s.price) > 0 || s.lg /* a base of All on X «لانگ» beyond the plan's price: 0 */) ? Math.round(Number(s.price)) : (Number(SVP[sv]) || 0);
+const getNewUnitPrice = (s, sv, SVP) => s && s.tp && s.svc === sv && (Number(s.price) > 0 || s.lg /* a base of All on X «لانگ» beyond the plan's price: 0 */ || s.free /* the file charges nothing for it */) ? Math.round(Number(s.price)) : (Number(SVP[sv]) || 0);
 const hasTypedPrice = l => !!l && (!!l.shOnly /* td4 #8: a share-only line has no amount */ || (!l.tp && ((l.price !== undefined && l.price !== '' && l.price !== null) || /#pk4:amt=/.test(String(l.why || '')))));
 async function resolveWorkServices(db, r, plan, day) {
   const L = Array.isArray(r.lines) ? r.lines : []; r.wkMiss = [];

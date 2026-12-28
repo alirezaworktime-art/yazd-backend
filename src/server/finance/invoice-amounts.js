@@ -1,7 +1,7 @@
 /* the amounts of an invoice: lines, discounts, doctor shares, payments and what is left */
 async function calculateInvoice(db, x) {
-  const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
-  const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
+  const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), preparePayeeList(db), db.prepare('SELECT * FROM fin_fee')]);
+  const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount); fillSamePersonShares(F, pe.results);
   const lines = []; let err = '';
   for (const l of (Array.isArray(x.lines) ? x.lines : []).slice(0, 80)) {
     const s = S[l.svc], q = Math.max(0, Math.min(999, Number(String(l.qty).replace(/[^\d.]/g, '')) || 0)); if (!s || !q) continue;
@@ -30,3 +30,9 @@ async function calculateInvoice(db, x) {
     for (const l of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(l.feeNet, left); l.feeNet -= s; left -= s; } }
   return { lines, total, discC, discD, parts, net: total - discC - discD + parts, fees: lines.reduce((s, l) => s + l.feeNet, 0) };
 }
+/* the lines whose doctor share does not fit (owner, 2026-12-28): ten times the share table or more, a tenth of it or less, or above the line's own amount. A line the stored invoice L0 already
+   had with this amount and share was answered when it was saved. F: the share table → [{ name, payee, share, table, amt, over: 1 when it is above the amount }] */
+function listUnusualShares(lines, L0, F) {
+  const key = l => [l.svc, l.sp || l.payee, l.qty, l.amt, l.fee].join('|'), had = new Set(L0.filter(Boolean).map(key));
+  return lines.filter(l => l.fee > 0 && !had.has(key(l))).map(l => ({ name: l.name, payee: l.sp ? l.spn : l.pname, share: l.fee, table: Math.round((F[l.svc + '|' + (l.sp || l.payee)] || 0) * l.qty), amt: l.amt, over: l.amt > 0 && l.fee > l.amt ? 1 : 0 }))
+    .filter(u => u.over || (u.table > 0 && (u.share >= 10 * u.table || u.share * 10 <= u.table))); }

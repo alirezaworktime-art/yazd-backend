@@ -14,6 +14,7 @@ async function listInvoices(db, req, role) {
   /* td3 #9 (owner, 2026-12-20): the accountant (and the manager) see the same «بدهکار» / «بستانکار» / «بعداً» of each patient as reception */
   let bal; if ((role === 'accountant' || role === 'manager') && !req.party) { try { const ids = [...new Set(results.map(r => r.plan).filter(p => p && typeof p === 'string' && !p.startsWith('x:')))].slice(0, 300); bal = ids.length ? await loadBalanceBadges(db, ids) : {}; } catch (e) { console.error('inv badges', e && e.message); } }
   const numbers = await loadShownFileNumbers(db, results.map(r => r.plan)); /* file: the number to show; pfile stays the one stored on the invoice */
+  if (role === 'accountant' || role === 'manager') { const U = await listUncorrectedInvoices(db, results); results.forEach(r => { if (U[r.id]) r.wkw = JSON.stringify((parseJsonOr(r.wkw, []) || []).concat(U[r.id])); }); }
   return { ok: true, from, to, bal, items: results.map(r => { r.file = getInvoiceFileNumber(r, numbers); const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; for (const k of ['plan', 'party']) r[k] = hideNumberInOutsideKey(r[k]); } return Object.assign(r, { cr: r.cr ? 1 : 0, lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
 }
 
@@ -23,7 +24,7 @@ async function voidInvoice(db, req) {
   const set = await readAccountingSettings(db); if (set.lockDay && o.day <= set.lockDay) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'دوره‌ی این صورتحساب بسته شده است.' }; }
   if (isCorrectionInvoice(o)) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'این صورتحساب تفاوت اصلاح یک جلسه در دوره‌ی بسته است و ابطال نمی‌شود؛ خود جلسه را اصلاح کنید.' }; }
   if (!trimToLength(req.note, 200)) { OUTSIDE_PLAN_TOTALS = null; return { ok: false, error: 'علت ابطال را بنویسید.' }; }
-  await db.batch([...(o.doc ? buildVoucherVoidStatements(db, o.doc, req.by, req.note) : []), db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?`).bind(trimToLength(req.note, 200), o.id)]);
+  await db.batch([...(o.doc ? buildVoucherVoidStatements(db, o.doc, req.by, req.note) : []), db.prepare(`UPDATE fin_inv SET st='void', note=COALESCE(note,'')||' — باطل: '||? WHERE id=?`).bind(trimToLength(req.note, 200), o.id), ...await prepareDropOfDifference(db, o.id)]);
   OUTSIDE_PLAN_TOTALS = null;
   if (o.by === 'خودکار' && o.plan) try { await initInvoiceLinkColumns(db); await dropPostedDifferences(db, String(o.plan), o.day); } catch (z) { console.error('posted differences', z && z.message); }
   /* audit2 money R1 (#2) + R2: a person's form took work off the day's automatic invoice (reduced or voided it, recorded in m1a: by = that form; or

@@ -346,7 +346,7 @@ try {
       const n = inv(id2).find(v => v.id === c.id); ok(r.ok === false && n.total === c.total && n.by === 'خودکار', '#4 ' + role + ' cannot rewrite the automatic invoice of 40 days ago', [r, n.total, n.by]); }
     r = await h.call('staff', 'finInvSave', { by: 'منشی', inv: { id: '', day: c.day, plan: id2, lines: [{ svc: x3.id, payee: docP(), qty: 1, price: 5 }], pays: [] } });
     ok(r.ok === false, '#4 reception cannot add an invoice of a past day', r);
-    r = await h.call('accountant', 'finInvSave', { by: 'حسابدار تست', inv: { id: c.id, day: c.day, plan: id2, lines: C, discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
+    r = await h.call('accountant', 'finInvSave', { feeOk: 1 /* a price below the doctor's share: answered with a yes */, by: 'حسابدار تست', inv: { id: c.id, day: c.day, plan: id2, lines: C, discC: 0, discD: 0, parts: 0, pays: [], note: 'اصلاح حسابدار' } });
     ok(r.ok && inv(id2).find(v => v.id === c.id).total === C.reduce((s, l) => s + 1000 * l.qty, 0) /* td3: uncovery × 2 */, '#4 the accountant keeps the right to correct a past invoice', r);
     await h.travel(-40);
   });

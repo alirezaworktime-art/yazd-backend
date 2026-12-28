@@ -7,7 +7,7 @@ async function syncSettingsToAccounting(db) {
   await initFinance(db); await backfillPaperFileShares(db); /* fa1 E: before new doctors' names reach the payees */ const s = await readSettings(db);
   const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee')]);
   const ops = [], add = [], L = a => Array.isArray(a) ? a : String(a || '').split(/\n+/);
-  const has = n => { const k = normalizeName(n); return !k || pe.results.some(p => normalizeName(p.name) === k) || add.some(x => normalizeName(x[0]) === k); };
+  const has = n => { const k = personNameKey(n); return !k || pe.results.some(p => personNameKey(p.name) === k) || add.some(x => personNameKey(x[0]) === k); }; /* another spelling of a name («ئ» / «ی») is the same person */
   [[L(s.docs), 'doctor'], [L(s.assts), 'doctor'], [[s.surgeon], 'doctor'], [[s.prosDoc], 'doctor'], [L(s.recep), 'staff']].forEach(([arr, kind]) => arr.forEach(n => { n = trimToLength(String(n || '').trim(), 80); if (n && !has(n)) add.push([n, kind]); }));
   add.slice(0, 40).forEach(([n, k], i) => ops.push(db.prepare('INSERT INTO fin_payee (id,name,kind,ord,active) VALUES (?,?,?,?,1)').bind('py' + createRandomHex(5), n, k, 200 + i)));
   const P = s.prices || {}, want = {};
@@ -29,6 +29,6 @@ async function saveManagerCatalogEntry(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'این بخش با ورود مدیر است.' };
   if (!['payee', 'fees', 'svc'].includes(String(req.t || ''))) return { ok: false, error: 'نوع ناشناخته' };
   await initFinance(db);
-  if (req.t === 'payee') { const n = trimToLength(String((req.x || {}).name || '').trim(), 80); if (!n) return { ok: false, error: 'نام را بنویسید.' }; const e = (await db.prepare('SELECT id, name FROM fin_payee').all()).results.find(p => normalizeName(p.name) === normalizeName(n)); if (e) return { ok: true, id: e.id, dup: 1 }; }
+  if (req.t === 'payee') { const n = trimToLength(String((req.x || {}).name || '').trim(), 80); if (!n) return { ok: false, error: 'نام را بنویسید.' }; const P = (await preparePayeeList(db).all()).results, z = P.find(p => normalizeName(p.name) === normalizeName(n)) || P.find(p => personNameKey(p.name) === personNameKey(n)), e = z && listSamePersonPayees(P).get(z.id); if (e) return { ok: true, id: e.id, dup: 1 }; }
   return saveCatalogEntry(db, { t: req.t, x: req.x || {} });
 }

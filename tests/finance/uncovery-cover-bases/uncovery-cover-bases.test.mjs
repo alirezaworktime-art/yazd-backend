@@ -35,7 +35,7 @@ try {
   const from = h.today(), dr = await h.must('manager', 'm1Rep', { op: 'drRep', from, to: from }); const DR = (dr.rows || []).filter(x => x.plan === A && x.svc === 'آنکاوری');
   ok(DR.length && DR.reduce((a, x) => a + x.fee, 0) === 0, '#11 «گزارش پزشکان»: no uncovery share on the surgery day (td4 #8)', DR);
   const tk = h.tasks(A).filter(t => t.kind === 'uncover'); ok(tk.length === 1 && J(tk[0].info.split(',').sort()) === J(['UR5', 'UR6']), '#11 uncovery booking: the 2 cover teeth only', tk.map(t => t.info));
-  const st = stockKinds(A); ok(st.cover === 2 && st.heal === 2 && st.fix === 6, '#6 stock: 6 fixtures, 2 cover screws, 2 healings (custom healing and «none»: neither)', st);
+  const st = stockKinds(A); ok(!st.cover && !st.heal && st.fix === 6, '#6 stock: only the 6 fixtures; covers and healings are taken out by the storekeeper', st);
   /* #9 the Excel reports name the base's choice: «آرشيو ايمپلنت» (finXl) and the visit form (finXlForm) */
   { const x = await h.must('accountant', 'finXl', { from, to: from }), N = (x.arch || []).filter(r => r.plan === A).map(r => r.note).sort();
     ok(JSON.stringify(N) === JSON.stringify(['بدون کاور و هیلینگ', 'کاستومایز هیلینگ', 'کاور', 'کاور', 'هیلینگ', 'هیلینگ'].sort()), '#9 Excel «آرشيو ايمپلنت»: کاور / هیلینگ / کاستومایز هیلینگ / بدون کاور و هیلینگ', N);

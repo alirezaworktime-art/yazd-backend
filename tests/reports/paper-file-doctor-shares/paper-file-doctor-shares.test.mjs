@@ -69,7 +69,7 @@ try {
     ok(!un, 'a line whose doctor is not in the doctors list is not recorded yet (computed as before)', un); }
 
   // a visit bill of the same service, doctor and day (the neighbouring source that was always stable)
-  r = await h.call('accountant', 'finInvSave', { inv: { id: '', day: D1, plan: '', pname: 'بیمار صورتحساب', phone: '09130000001', lines: [{ svc: G.id, payee: ak, qty: 1, price: '' }], discC: 0, discD: 0, parts: 0, pays: [], note: '' } });
+  r = await h.call('accountant', 'finInvSave', { feeOk: 1 /* the invented share is above the price: answered with a yes */, inv: { id: '', day: D1, plan: '', pname: 'بیمار صورتحساب', phone: '09130000001', lines: [{ svc: G.id, payee: ak, qty: 1, price: '' }], discC: 0, discD: 0, parts: 0, pays: [], note: '' } });
   ok(r.ok, 'a visit bill for the same service and doctor', r);
 
   // ---- 2) one number on both pages (doctors/3)

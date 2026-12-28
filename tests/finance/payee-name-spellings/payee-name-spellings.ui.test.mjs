@@ -1,0 +1,21 @@
+// payee-name-spellings.ui.test.mjs (server + UI), owner 2026-12-28: a doctor who has two rows in two spellings is offered once in the forms of accounting, and a row recorded for the second one
+// shows the share the server will save, under its own name (not «غیرفعال»). Fails on the page that showed share 0 for it. Run: WORKER=<bundle> node <this file>
+import { createRequire } from 'node:module';
+import { start, PW } from '../../harness/audit/A.mjs';
+const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+let bad = 0; const J = x => String(JSON.stringify(x)).slice(0, 900), W = ms => new Promise(r => setTimeout(r, ms)), ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
+const h = await start(), one = 'د. نمونه‌ئیان فرد', two = 'دکتر نمونه یيان فرد', SH = 700000;
+const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+try { await h.must('accountant', 'finCatSave', { t: 'payee', x: { name: one, kind: 'doctor' } }); const A = h.sql("select id from fin_payee where name like '%نمونه%'")[0].id, svc = h.sql("select id from fin_svc where name='نسج سخت 1'")[0].id; await h.must('accountant', 'finCatSave', { t: 'fees', x: { rows: [{ svc, payee: A, amount: SH }] } });
+  h.sql(`insert into fin_payee (id,name,kind,ord,active) values ('pytwin','${two}','doctor',900,1)`); const NAME = 'بیمار نمونه', id = await h.add(NAME), fa = n => Number(n).toLocaleString('fa-IR').replace(/[,٬]/g, '');
+  const p = await (await br.newContext({ viewport: { width: 1366, height: 860 }, locale: 'fa-IR', timezoneId: 'Asia/Tehran' })).newPage(), PE = []; await p.route(/googleapis|gstatic/, x => x.abort()); p.on('pageerror', z => PE.push(z.message.slice(0, 200)));
+  await p.goto(h.url); await p.click('[data-lrole="accountant"]'); await p.fill('#lg_pw', PW.accountant); await p.click('#lgGo'); await W(2500);
+  const look = () => p.evaluate(() => { const S = document.querySelector('#fiB [data-fil="payee"]'), R = S.closest('tr'); return { names: [...S.options].map(o => o.textContent).filter(t => t.includes('نمونه')), on: S.selectedOptions[0].textContent, row: R.textContent.replace(/[,٬]/g, '') } });
+  const open = py => p.evaluate(async ([id, name, svc, payee]) => { document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove()); window.printHTML = () => { }; showView('fin'); await openInvoiceForm({ plan: id, pname: name }); await new Promise(r => setTimeout(r, 900)); financeState.inv.lines = [{ svc, payee, init: payee, qty: 2, price: 5000000, why: '', wk: '' }]; renderInvoiceForm(); }, [id, NAME, svc, py]);
+  await open(A); let s = await look(); ok(s.names.length === 1 && s.on === one && s.row.includes(fa(2 * SH)), 'the doctor is offered once', s);
+  await open('pytwin'); s = await look(); ok(s.names.length === 2 && s.on === two && s.row.includes(fa(2 * SH)), 'a row of the second spelling keeps its name and shows his share', s);
+  await p.click('#fiSave'); await W(2500); const v = h.sql(`select fees, lines from fin_inv where plan='${id}' and st='ok'`)[0]; ok(v && Number(v.fees) === 2 * SH && JSON.parse(v.lines)[0].payee === A && !PE.length, 'saved: the share that was on the screen, for the one payee', [v, PE]);
+  await p.evaluate(async ([id, name]) => openTodayWorkSheet(id, name), [id, NAME]); const N = await p.evaluate(() => ['xw_doc', 'xw_init'].map(k => [...document.getElementById(k).options].filter(o => o.textContent.includes('نمونه')).length)); ok(J(N) === '[1,1]', '«کار امروز»: once in each list', N);
+  await p.evaluate(async id => { document.querySelector('#xwSheet').hidden = true; await openExcelEntryForm(id, getTehranDayIso()); }, id); const X = await p.evaluate(() => [...document.querySelectorAll('#fiB [data-xfk="payee"]')].map(S => [...S.options].filter(o => o.textContent.includes('نمونه')).length)); ok(X.length > 5 && X.every(n => n === 1) && !PE.length, '«فرم ثبت»: once in each list', [X, PE]);
+} catch (z) { ok(false, 'exception ' + (z && z.stack || z)) }
+await br.close(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

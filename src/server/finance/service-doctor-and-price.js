@@ -5,8 +5,8 @@
 function splitUnitsByDoctor(ses, id, total, surgeon, payee, w8) { if (!total) return []; let w = null; try { w = groupUnitsByPerformer(ses, id); } catch (e) { w = null; }
   const E = Object.entries(w || {}).filter(([, k]) => k && k.length); if (!E.length) return [[surgeon, total]];
   if (total === 1) { const top = E.slice().sort((a, b) => b[1].length - a[1].length)[0]; return [[payee(top[0]) || surgeon, 1]]; }
-  const M = new Map(); let left = total; for (const [nm, keys] of E) { const q = Math.min(left, w8 ? w8(keys) : keys.length); if (q <= 0) continue; const p = payee(nm) || surgeon, k = p ? p.id : ''; const e = M.get(k) || [p, 0]; e[1] += q; M.set(k, e); left -= q; }
-  if (left > 0) { const k = surgeon ? surgeon.id : '', e = M.get(k) || [surgeon, 0]; e[1] += left; M.set(k, e); } return [...M.values()]; }
+  const keyOf = p => p ? p.id + '|' + payeeWorkName(p) : ''; const M = new Map(); let left = total; for (const [nm, keys] of E) { const q = Math.min(left, w8 ? w8(keys) : keys.length); if (q <= 0) continue; const p = payee(nm) || surgeon, k = keyOf(p); const e = M.get(k) || [p, 0]; e[1] += q; M.set(k, e); left -= q; }
+  if (left > 0) { const k = keyOf(surgeon), e = M.get(k) || [surgeon, 0]; e[1] += left; M.set(k, e); } return [...M.values()]; }
 /* td1 #15 (owner, 2026-12-14): the automatic invoice prices every service at the patient's own plan tariff (what the patient was quoted), so the
    cartable's «کل هزینه‌ی درمان» follows the plan; a service the plan has no tariff for keeps the service list price. createPlanTariffLookup(d) → (sec, item) → price | '' */
 const parseTariffAmount = v => Math.round(Number(String(v == null ? '' : v).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^0-9]/g, '')) || 0);

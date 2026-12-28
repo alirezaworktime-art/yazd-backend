@@ -99,6 +99,15 @@ function listInvoiceDifferenceRows(was, now) {
   now.forEach(l => { let i = W.findIndex(z => key(z) === key(l) && sig(z) === sig(l)); if (i < 0) i = W.findIndex(z => key(z) === key(l)); const z = i < 0 ? null : W.splice(i, 1)[0]; if (z && sig(z) === sig(l)) return; P.push(l); if (z) M.push(neg(z)); });
   return P.concat(M, W.map(neg)); }
 
+/* the invoice of today that brings the books from the state was to the state now, with its balanced voucher (doctor shares included); x: { id, plan, party, pname, nid, phone, pfile, was, now, title,
+   note (of the voucher lines), gd, cd, cr } → { ops } or { error } */
+function prepareDifferenceInvoice(db, x, set) { const today = tehranDay(), A = new Map(), pname = x.pname || '';
+  [[x.now, 1], [x.was, -1]].forEach(([s, k]) => listInvoiceVoucherLines(s, x.party, pname).forEach(l => { const key = l.acc + '|' + (l.party || ''), a = A.get(key) || Object.assign({}, l, { b: 0 }); a.b += k * ((l.dr || 0) - (l.cr || 0)); A.set(key, a); }));
+  const L = [...A.values()].filter(a => a.b).map(a => ({ acc: a.acc, party: a.party, pname: a.pname, dr: a.b > 0 ? a.b : 0, cr: a.b < 0 ? -a.b : 0, note: x.note }));
+  const doc = L.length ? buildVoucherStatements(db, { day: today, desc: 'صورتحساب ' + pname + ' — ' + x.title, src: 'inv', ref: x.id, by: 'خودکار', lines: L }, set) : { id: '', ops: [] }; if (doc.error) return doc;
+  return { ops: [...doc.ops, db.prepare(`INSERT INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,gdT,cd,cr) VALUES (?,${getNextNumberSql('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'خودکار',?,'ok',?,?,?,?)`)
+    .bind(x.id, today, x.plan, x.party, pname, x.nid || '', x.phone || '', x.pfile || '', JSON.stringify(listInvoiceDifferenceRows(x.was.lines, x.now.lines)), ...INVOICE_STATE_FIELDS.map(k => x.now[k] - x.was[k]), x.title, nowIso(), doc.id, x.gd === undefined ? null : x.gd, x.cd || null, JSON.stringify(x.cr))] }; }
+
 /* n: the number of the session, 0: only the general discount another day let go of (moveGeneralDiscount).
    → {t: gross amount, f: {doctor: share}, warn} of what this correction changed on the automatic invoice (warn: '' when the books hold it already and nothing was posted);
    null when it could not be posted. Works that were missing from the books already and may stand on a hand invoice are not posted (held): only what changed on the works the books record is.
@@ -117,16 +126,13 @@ async function postCorrectionDifference(db, plan, B, now, n, by, role) {
   if (ofFile) { const x = await countUnbookedDiscount(db, plan, rows), a0 = Number((cd0 || {}).a) || 0, a = Math.min(Math.max(0, a0 + x.rest), Math.max(a0, now.net + a0)), b = surgeryDiscountLines(rows, await clinicIncomeKeys(db, plan));
     if (cd0 || a) now = withCashDiscount(withCashDiscount(now, cd0 ? { a: -a0 } : null), { a, b: (Number((cd0 || {}).b) || 0) + b, p: x.P ? x.P.pct : (cd0 || {}).p, f: 1 }); }
   const D = Object.fromEntries(INVOICE_STATE_FIELDS.map(k => [k, now[k] - was[k]])); if (!rows.length && !Object.values(D).some(Boolean)) return out;
-  const o = await getRow(db, plan), pname = (o && o.name) || '', party = partyOfPlan(plan), set = await readAccountingSettings(db), id = uuid(), today = tehranDay(), A = new Map();
-  [[now, 1], [was, -1]].forEach(([s, k]) => listInvoiceVoucherLines(s, party, pname).forEach(l => { const key = l.acc + '|' + (l.party || ''), a = A.get(key) || Object.assign({}, l, { b: 0 }); a.b += k * ((l.dr || 0) - (l.cr || 0)); A.set(key, a); }));
-  const L = [...A.values()].filter(a => a.b).map(a => ({ acc: a.acc, party: a.party, pname: a.pname, dr: a.b > 0 ? a.b : 0, cr: a.b < 0 ? -a.b : 0, note: 'تفاوت اصلاح جلسه' })), title = (n ? 'اصلاح جلسه‌ی ' + n : 'تخفیف کلی مشاور،') + ' روز ' + formatJalaliDateOrText(day) + ' (دوره‌ی بسته)';
-  const doc = L.length ? buildVoucherStatements(db, { day: today, desc: 'صورتحساب ' + pname + ' — ' + title, src: 'inv', ref: id, by: 'خودکار', lines: L }, set) : { id: '', ops: [] }; if (doc.error) { console.error('correction difference', plan, day, doc.error); return null; }
+  const o = await getRow(db, plan), pname = (o && o.name) || '', party = partyOfPlan(plan), set = await readAccountingSettings(db), title = (n ? 'اصلاح جلسه‌ی ' + n : 'تخفیف کلی مشاور،') + ' روز ' + formatJalaliDateOrText(day) + ' (دوره‌ی بسته)';
   const c = [now, was].map(s => parseJsonOr(s.cd, null) || {}), cd = c[0].a || c[1].a || c[0].b || c[1].b ? JSON.stringify({ a: (Number(c[0].a) || 0) - (Number(c[1].a) || 0), b: (Number(c[0].b) || 0) - (Number(c[1].b) || 0), p: c[0].p || c[1].p, ...(c[0].f || c[1].f ? { f: 1 } : {}) }) : null;
   const g = [now, was].map(s => getInvoiceGlobalDiscount(Object.assign({ by: 'خودکار' }, s)) || 0), gd = [now, was].some(s => s.gdT !== null && s.gdT !== '') ? g[0] - g[1] : null, h = (parseJsonOr(o && o.data, {}) || {}).h || {}, f = addShares(addShares({}, now, 1), was, -1);
   const N = {}; (await db.prepare("SELECT id, name FROM fin_payee WHERE kind<>'clinic'").all()).results.forEach(p => { N[p.id] = p.name; }); const F = Object.keys(f).filter(k => N[k] && Math.round(f[k])), money = x => formatPersianNumber(Math.abs(x)) + ' تومان ' + (x > 0 ? 'بیشتر' : 'کمتر');
   const say = fig => (n ? 'این جلسه (' : 'روز دیگر این پرونده که باقی تخفیف کلی مشاور به آن رسید (') + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری است' + (none ? ' و کار این روز صورتحسابی نداشت: همه‌ی آن، با این اصلاح،' : ': صورتحساب و دفتر آن روز عوض نشد و تفاوت ' + (n ? 'این اصلاح' : 'آن') + (n && earlier ? '، همراه اصلاح‌های قبلی این روز که در حسابداری نیامده بود،' : '')) + ' با تاریخ امروز ثبت شد' + (D.net ? ': ' + money(D.net) : '') + '.' + (F.length ? ' سهم پزشک هم با تاریخ امروز اصلاح شد: ' + F.map(k => N[k] + (fig ? ' ' + money(Math.round(f[k])) : '')).join('، ') + '.' : '');
-  await db.batch([...doc.ops, db.prepare(`INSERT INTO fin_inv (id,no,day,plan,party,pname,nid,phone,pfile,lines,total,discC,discD,parts,net,fees,note,by,at,st,doc,gdT,cd,cr) VALUES (?,${getNextNumberSql('fin_inv')},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'خودکار',?,'ok',?,?,?,?)`)
-    .bind(id, today, plan, party, pname, (o && o.nid) || h.nid || '', h.phone || '', h.file || '', JSON.stringify(rows), ...INVOICE_STATE_FIELDS.map(k => D[k]), title, nowIso(), doc.id, gd, cd, JSON.stringify({ day, n, was, now })), prepareBookedStateSave(db, plan, day, now, kept),
+  const inv = prepareDifferenceInvoice(db, { id: uuid(), plan, party, pname, nid: (o && o.nid) || h.nid, phone: h.phone, pfile: h.file, was, now, title, note: 'تفاوت اصلاح جلسه', gd, cd, cr: { day, n, was, now } }, set); if (inv.error) { console.error('correction difference', plan, day, inv.error); return null; }
+  await db.batch([...inv.ops, prepareBookedStateSave(db, plan, day, now, kept),
     prepareFinanceEventInsert(db, plan, 'surgFix', title + ': تفاوت با تاریخ امروز ثبت شد', say(false), by, role), bumpQueueVersion(db)]);
   OUTSIDE_PLAN_TOTALS = null; out.warn = say(role === 'manager'); return out; }
 

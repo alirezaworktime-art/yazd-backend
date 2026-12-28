@@ -79,7 +79,7 @@ async function saveInvoice(db, req, role) {
   /* audit2 money W1 R2: a person's form moved to another day or patient. Its links belong to the works of its old day, so a move with any link or free
      mark is refused (never re-linked silently to a same-named work of the new day); a move without links is allowed and the old day's automatic
      invoice is rebuilt after the save (at the end of this function), so nothing of the old day is left unbilled */
-  if (x.id && req.by !== 'خودکار') { const o1 = await db.prepare('SELECT day, plan, m1a, st, cr FROM fin_inv WHERE id=?').bind(String(x.id)).first();
+  if (x.id && req.by !== 'خودکار') { await moveDifferencesIntoInvoices(db, String(x.id)); const o1 = await db.prepare('SELECT day, plan, m1a, st, cr FROM fin_inv WHERE id=?').bind(String(x.id)).first();
     if (o1 && (o1.st === 'now' || isCorrectionInvoice(o1))) return { ok: false, error: 'این صورتحساب تفاوت اصلاح یک جلسه در دوره‌ی بسته است و دستی ویرایش نمی‌شود؛ خود جلسه را اصلاح کنید.' };
     if (o1 && (o1.day !== day || o1.plan !== plan)) { const m = o1.m1a ? parseJsonOr(o1.m1a, null) : null; MOVED = { day: o1.day, plan: o1.plan, rec: m && Array.isArray(m.lines) ? m.lines : [] };
       if ((Array.isArray(x.lines) ? x.lines : []).some(l => l && l.wk) || (Array.isArray(x.fr) ? x.fr : []).some(z => z && z.wk && parseQuantity(z.qty) > 0))
@@ -117,6 +117,7 @@ async function saveInvoice(db, req, role) {
      (an extra service). The server checks every link against the works of the day (an unknown / gone work is refused), the quantity against what the
      other live forms of the day hold, and keeps the works removed on purpose as free (fr). The page's own wkn / ref and any other stored field are
      never taken from the request. Days before m1from: no links (as before). */
+  if (req.by !== 'خودکار') { const o1 = x.id ? await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null; x.lines = await useOnePayeePerPerson(db, Array.isArray(x.lines) ? x.lines : [], o1 ? parseJsonOr(o1.lines, []) : []); }
   let FR = null; const WKON = req.by !== 'خودکار' && !plan.startsWith('x:') && day >= await getWorkLinkStartDay(db);
   if (req.by !== 'خودکار') {
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; delete z.wkp; delete z.wkc; /* audit2 money W6 / W7: only rebuildAutoInvoice records wkp and wkc */ if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });
@@ -175,6 +176,9 @@ async function saveInvoice(db, req, role) {
   if (old && req._cdOnly && String(x.at) !== String(old.at || '')) return { ok: false, again: 1, error: 'saved meanwhile' }; /* cashDiscountInvoices reads it again */
   /* x.at: when the invoice the form was opened from was saved; saved again since then by another form → refused, so that change is not erased */
   if (old && req.by !== 'خودکار' && x.at && String(x.at) !== String(old.at || '') && !(x.sendId && old.sid === trimToLength(x.sendId, 60))) return { ok: false, error: 'این صورتحساب بعد از باز شدن فرم عوض شده است؛ فرم را ببندید و دوباره باز کنید. چیزی ثبت نشد.' };
+  /* a person's invoice with a doctor share far from the share table is saved only after a «yes» (feeOk); reception and the consultant do not see share figures */
+  if (req.by !== 'خودکار' && !req.feeOk) { const sees = role === 'accountant' || role === 'manager', far = listUnusualShares(c.lines, old && old.by !== 'خودکار' ? parseJsonOr(old.lines, []) || [] : [], (await loadShareRules(db)).F);
+    if (far.length) return { ok: false, unusualShares: sees ? far : far.map(u => ({ name: u.name, payee: u.payee })), error: sees ? 'سهم پزشک در این ردیف‌ها غیرعادی است: ' + far.map(u => '«' + u.name + '» ' + u.payee + ': سهم ' + formatPersianNumber(u.share) + ' تومان، ' + (u.over ? 'مبلغ ردیف ' + formatPersianNumber(u.amt) : 'جدول سهم ' + formatPersianNumber(u.table)) + ' تومان').join('؛ ') + '. چیزی ثبت نشد.' : 'مبلغ این خدمات با تعرفه‌ی کلینیک نمی‌خواند: ' + far.map(u => '«' + u.name + '»').join('، ') + '. چیزی ثبت نشد.' }; }
   const party = partyOfPlan(plan), id = old ? old.id : (trimToLength(x.sendId, 60) || uuid());
   /* an automatic rebuild that changes nothing leaves the invoice and its voucher as they are (no void and re-post) */
   if (old && req.by === 'خودکار' && old.by === 'خودکار' && !(Array.isArray(x.pays) && x.pays.length) && old.day === day && old.plan === plan && (old.pname || '') === pname && old.lines === JSON.stringify(c.lines)

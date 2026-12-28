@@ -36,7 +36,7 @@ async function auditLog(db, req, out) {
     if (req.r && typeof req.r === 'object') put('recv', { sup: trimToLength(req.r.sup, 60), inv: trimToLength(req.r.inv, 40), day: req.r.day, po: trimToLength(req.r.po, 60), lines: Array.isArray(req.r.lines) ? req.r.lines.length : 0, total: out && out.total });
     if (req.c && typeof req.c === 'object') put('count', { lines: Array.isArray(req.c.lines) ? req.c.lines.length : 0, diff: out && out.diff });
     if (req.po && typeof req.po === 'object') put('po', { sup: trimToLength(req.po.sup, 60), lines: Array.isArray(req.po.lines) ? req.po.lines.length : 0, no: out && out.no }); if (req.op) put('op', trimToLength(req.op, 20));
-    if (req.s && typeof req.s === 'object') put('supName', trimToLength(req.s.name, 60)); if (Array.isArray(req.rows)) put('rows', req.rows.length); }
+    if (req.s && typeof req.s === 'object') put('supName', trimToLength(req.s.name, 60)); if (Array.isArray(req.rows)) put('rows', req.rows.length); if (Array.isArray(req.lines)) put('rows', req.lines.length); }
   if (req.action === 'm1Rep') put('op', trimToLength(req.op, 20)); /* deleting / restoring a file, the drug code, the mapping table */
   if (req.action === 'lab5') { put('op', trimToLength(req.op, 20)); if (req.lid) put('lid', trimToLength(req.lid, 60)); if (req.reason) put('reason', trimToLength(req.reason, 80)); if (req.amount) put('amount', trimToLength(req.amount, 20)); if (req.x && req.x.name) put('name', trimToLength(req.x.name, 60)); }
   if (req.file && typeof req.file === 'object') put('file', { kind: req.file.kind, name: trimToLength(req.file.name, 60) });

@@ -39,7 +39,7 @@ async function keepClinicOnlyWorks(db, lines, W) { const L = (lines || []).filte
 const clinicIncomeNew = (K, l) => { const b = String((l && l.wkb) || ''); return b.startsWith('U') || K.has(b.split('.')[0]); };
 /* the suggested lines of a day (suggestInvoice, after the work ids are set): each clinic-income line of a new record (isNew) goes to the clinic, its doctor to l.sp */
 function clinicIncomeLines(lines, pe, isNew) { const P = pe || [], clinic = P.find(p => p.kind === 'clinic'); if (!clinic) return lines;
-  const byName = n => { const k = normalizeName(n); return k ? P.find(p => p.kind !== 'clinic' && normalizeName(p.name) === k) || P.find(p => p.kind !== 'clinic' && k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name)))) || null : null; };
+  const byName = buildPayeeFinder(P.filter(p => p.kind !== 'clinic'));
   for (const l of (lines || [])) { if (!l || !(clinicIncomeService(l.name) || isClosedHealingShare(l)) || (isNew && !isNew(l))) continue; const p = P.find(x => x.id === l.payee), unc = clinicIncomeBase(l.name) === normalizeName('آنکاوری');
     let w = p && p.kind !== 'clinic' ? p : null; if (!p && !unc) w = byName(l.wkp) || byName(getDefaultSurgeon()); /* healing: the doctor of the session */
     if (unc && !l.shOnly && /^آنکاوری( · کاشت مجدد|$)/.test(String(l.why || ''))) w = null; /* the uncovery charged with the surgery session: its share is the uncovering doctor's, on that day */

@@ -20,7 +20,7 @@ async function recordStockReceipt(db, req) {
   /* a receipt form opened before the item was merged into the surgery list (invCat map): the order waits for the listed item now */
   if (po && P.some(p => p.it && p.it.act === 0)) { const W = (await loadPurchaseOrderLines(db, po.id)).filter(l => l.got < l.qty).map(l => l.item);
     const k = P.findIndex(p => p.it && p.it.act === 0 && !W.includes(p.it.id)); if (k >= 0) return { ok: false, error: 'ردیف ' + (k + 1) + ': این قلم با فهرست جراحی یکی شده است. «دریافت کالا» را از فهرست سفارش‌ها دوباره باز کنید.' }; }
-  for (const p of P) if (!p.it) p.it = await findOrCreateStockItem(db, p.spec);
+  for (const p of P) p.it = p.it ? await getMergedItemHolder(db, p.it) : await findOrCreateStockItem(db, p.spec);
   const FC = await loadDefaultItemCosts(db), S = {}, ops = [], meta = { by: req.by, note: r.note, sup: sup ? sup.id : null, inv: invNo || null, day, po: po ? po.id : null };
   for (const p of P) ops.push(...buildReceiptOps(db, S, p.it, p.n, p.price, FC, meta));
   await db.batch([...ops, bumpInventoryVersion(db)]);
@@ -85,7 +85,7 @@ async function runPurchaseOrderOp(db, req, role) {
   const P = [];
   for (const [k, l] of L.entries()) { const n = parseInt(toEnglishDigits(l && l.n), 10), price = parseNonNegativeInteger(l && l.price), row = 'ردیف ' + (k + 1) + ': ';
     if (!isFinite(n) || n <= 0 || n > 100000) return { ok: false, error: row + 'تعداد را درست وارد کنید.' }; if (Number.isNaN(price)) return { ok: false, error: row + 'قیمت را درست وارد کنید.' };
-    if (l.item) { const it = await db.prepare('SELECT id FROM inv_items WHERE id=?').bind(trimToLength(l.item, 60)).first(); if (!it) return { ok: false, error: row + 'قلم پیدا نشد.' }; P.push({ id: it.id, n, price }); }
+    if (l.item) { const it = await getMergedItemHolder(db, await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(trimToLength(l.item, 60)).first()); if (!it) return { ok: false, error: row + 'قلم پیدا نشد.' }; P.push({ id: it.id, n, price }); }
     else if (l.spec) { const o = buildStockItemSpec(l.spec), e = checkStockItem(o); if (e) return { ok: false, error: row + e }; P.push({ spec: l.spec, n, price }); }
     else return { ok: false, error: row + 'قلم را انتخاب کنید.' }; }
   for (const p of P) if (!p.id) p.id = (await findOrCreateStockItem(db, p.spec)).id;

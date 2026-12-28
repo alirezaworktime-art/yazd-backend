@@ -109,7 +109,7 @@ async function savePaperFileData(db, req, role) {
 async function getPaperFileOptions(db) {
   await initFinance(db);
   const { results } = await db.prepare(`SELECT name FROM fin_payee WHERE kind='doctor' AND active=1 ORDER BY ord, name`).all();
-  return { ok: true, docs: results.map(r => r.name), def: { unc: 500000, heal: 160000 } };
+  const PP = await loadPayeePeople(db); return { ok: true, docs: [...new Set(results.map(r => PP.name(r.name)))], def: { unc: 500000, heal: 160000 } };
 }
 
 /* saves a paper file; a save refused because of a likely duplicate says who the other patients are */

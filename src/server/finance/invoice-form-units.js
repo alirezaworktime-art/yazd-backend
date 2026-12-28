@@ -38,8 +38,8 @@ async function previewWorkUnitsAfterSave(db, plan, day, x, oth, sg) {
    of the day. saveInvoice (previewWorkUnitsAfterSave, with the form being saved) and suggestInvoice (the live forms) read held units, extra units and covers from it, exactly
    as rebuildAutoInvoice will place them */
 async function previewUnitPlacement(db, LG, sg, HN, pd) {
-  const [fe, pe] = await db.batch([db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee WHERE active=1')]), FEE = {}; fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; });
-  const cl = (pe.results.find(p => p.kind === 'clinic') || {}).id || '', SL = ((sg && sg.lines) || []).filter(l => l && l.qty > 0), TK = {}, SQ = {}, L0M = {}, MS = new Set(((sg && sg.wkMiss) || []).map(m => m && m.wk));
+  const [fe, pe] = await db.batch([db.prepare('SELECT svc, payee, amount FROM fin_fee'), preparePayeeList(db)]), FEE = {}; fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); fillSamePersonShares(FEE, pe.results);
+  const cl = (pe.results.find(p => p.kind === 'clinic' && Number(p.active) === 1) || {}).id || '', SL = ((sg && sg.lines) || []).filter(l => l && l.qty > 0), TK = {}, SQ = {}, L0M = {}, MS = new Set(((sg && sg.wkMiss) || []).map(m => m && m.wk));
   SL.forEach(l => { if (l.wk && typeof l.wkt === 'string') TK[l.wk] = l.wkt.split(',').filter(Boolean); if (!l.svc) { MS.add(l.wk); return; } if (!l.wk) return; SQ[l.wk] = (SQ[l.wk] || 0) + (Number(l.qty) || 0);
     if (!L0M[l.wk]) L0M[l.wk] = Object.assign({ payee: l.payee || cl, init: l.init || l.payee || cl, wkn: l.wkn || '', why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد') }, typeof l.wkp === 'string' ? { wkp: l.wkp } : {}); });
   const LP = JSON.parse(JSON.stringify(LG));
@@ -56,8 +56,8 @@ async function priceFormLinesFromWorkUnits(db, plan, day, x, W, oth, PL) {
   if (oA) oL.forEach((z, i) => { if (z && z.wk && z.svc && parseQuantity(z.qty) > 0) (HO[z.wk] = HO[z.wk] || []).push({ h: getLineHolderId(me, z, i), d: Math.round(parseQuantity(z.qty)), keep: 0 }); }); /* the automatic invoice edited in place: it held the units nobody keeps */
   const AN = {}, AO = {}; Object.keys(LP).forEach(k => { AN[k] = assignWorkUnits(LP[k], (HN[k] || []).concat((PL.COV || {})[k] > 0 ? [buildCoverHolder(LP[k], (PL.CT || {})[k], PL.COV[k])] : []), 0, (PL.TK || {})[k]); }); /* W26: the cover's units reserved first, as rebuildAutoInvoice */ Object.keys(LG).forEach(k => { AO[k] = assignWorkUnits(LG[k], HO[k] || []); }); /* W17: the new form on the ledger as placed (LP), the stored form on the ledger now */
   const NL = listUnitsPerInvoiceLine(x.lines, AN, me), OL = listUnitsPerInvoiceLine(oL, AO, me), usedO = new Set();
-  const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), db.prepare('SELECT id, kind FROM fin_payee')]);
-  const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); });
+  const [sv, fe, pe] = await db.batch([db.prepare('SELECT id, price FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee'), preparePayeeList(db)]);
+  const SVP = {}, FEE = {}, CL = new Set(); sv.results.forEach(r => { SVP[r.id] = Number(r.price) || 0; }); fe.results.forEach(r => { FEE[r.svc + '|' + r.payee] = Number(r.amount) || 0; }); pe.results.forEach(r => { if (r.kind === 'clinic') CL.add(r.id); }); fillSamePersonShares(FEE, pe.results);
   const nil = v => v === undefined || v === null || v === '';
   const FEEm = FEE, on1 = (u, l) => getRecordedUnitPricing(u, l, W[l.wk], FEEm), usedP = new Set(), TP0 = new Map(); /* F7: the plan-tariff price taken off a line, put back when no unit priced it */
   (Array.isArray(x.lines) ? x.lines : []).forEach((l, li) => { const N = NL[li]; if (!N || SVP[l.svc] === undefined || /^svpk/.test(l.svc)) return; const k = l.wk, U = LP[k] || {}, U0 = LG[k] || {}, fk = l.sp && CL.has(l.payee) && !CL.has(l.sp) ? String(l.sp) : l.payee /* td4: a clinic-income line's share is its doctor's */, fT = FEE[l.svc + '|' + fk] || 0;

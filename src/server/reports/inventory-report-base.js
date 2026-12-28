@@ -11,7 +11,7 @@ async function loadInventoryReportContext(db) {
   const NU = {}; np.results.forEach(x => { const i = I[x.item]; if (i && i.avg !== null && i.avg !== undefined) NU[x.item] = ((Number(i.val) || 0) - (Number(x.v) || 0)) / Number(x.nq); });
   const S = {}; sp.results.forEach(x => { S[x.id] = x.name; });
   const st = parseJsonOr(await kvGet(db, 'settings'), {}) || {}, G = {}; (st.catalog || []).forEach(c => { if (c && c.b) G[normalizeText(c.b)] = c.g || ''; });
-  return { I, S, G, NU, FC: await loadDefaultItemCosts(db), clinic: st.clinic || '' };
+  return { I, S, G, NU, MK: await loadMergedItemKeys(db), FC: await loadDefaultItemCosts(db), clinic: st.clinic || '' };
 }
 // filters: item, kind (fix / heal / cover / other / hc), b, sys, d, l (item); sup, doc, by, type (move)
 function buildInventoryFilter(f) {
@@ -22,10 +22,11 @@ function buildInventoryFilter(f) {
   return F;
 }
 const countOwnUnitsMoved = m => (Number(m.delta) || 0) + (Number(m.cu) || 0); // the clinic's own units of a move, without the supplier's (consigned) ones
-const getStockMoveValue = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : countOwnUnitsMoved(m) * getDefaultItemCost(C.FC, C.I[m.item]));
+const getHolderId = (C, id) => (C.I[id] && C.I[id].mto) || id; // the item that holds the stock of an item that was merged
+const getStockMoveValue = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : countOwnUnitsMoved(m) * getDefaultItemCost(C.FC, C.I[m.was || m.item]));
 // the same for the stock value: an unpriced row counts as the item value holds it, so a cost typed later does not move stock that has a price
 const getUnpricedUnitCost = (C, id) => (C.NU[id] !== undefined ? C.NU[id] : getDefaultItemCost(C.FC, C.I[id]));
-const getStockBalanceMoveValue = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : countOwnUnitsMoved(m) * getUnpricedUnitCost(C, m.item));
+const getStockBalanceMoveValue = (C, m) => (m.val !== null && m.val !== undefined ? Number(m.val) : countOwnUnitsMoved(m) * getUnpricedUnitCost(C, m.was || m.item));
 const isMoveValueEstimated = m => (m.val === null || m.val === undefined) && countOwnUnitsMoved(m) !== 0;
 const isLoanMove = m => String(m.ref || '').startsWith('loan:');
 async function loadOpeningStock(db, C, before) {
@@ -37,14 +38,15 @@ async function loadStockMoves(db, C, from, to, F, types) {
   const r = (await db.prepare(`SELECT * FROM inv_moves WHERE day>=? AND day<=?${types ? ` AND type IN (${types.map(t => `'${t}'`).join(',')})` : ''} ORDER BY day, at LIMIT 30001`).bind(from, to).all()).results;
   const out = r.slice(0, 30000).filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m)); out.trunc = r.length > 30000; return out;
 }
-/* consumption rows of a period: surgery use and, with out, the plain issues (a loan is not consumption). A patient's give-back («ret» row, e.g. of a deleted
-   file) is a negative use of the doctor whose use it takes back, a restored file gives it to him again; a patient who has nothing left is not listed. */
+/* consumption rows of a period: surgery use and, with out, the storekeeper's issues (out 'pat': only those for a patient; a loan is not consumption, an issue that was taken back in the period is not listed). A patient's give-back («ret» row, e.g. of a deleted
+   file) is a negative use of the doctor whose use it takes back, a restored file gives it to him again; a patient who has nothing left is not listed.
+   What was used under the name of an item merged since is a use of the item that holds the stock now, where its give-back is written: every row carries that item (was: the item it is written on, whose cost an unpriced row keeps). */
 async function loadConsumptionMoves(db, C, from, to, F, out) {
-  const M = await loadStockMoves(db, C, from, to, buildInventoryFilter({}), out ? ['use', 'out', 'ret'] : ['use', 'ret']), RS = /بازگردانی پرونده‌ی حذف‌شده/;
+  const L = await loadStockMoves(db, C, from, to, buildInventoryFilter({}), out ? ['use', 'out', 'ret'] : ['use', 'ret']), M = L.map(m => Object.assign({}, m, { item: getHolderId(C, m.item), was: m.item })), RS = /بازگردانی پرونده‌ی حذف‌شده/;
   const ids = [...new Set(M.filter(m => m.type === 'ret' && m.ref).map(m => m.ref).concat(M.filter(m => m.ref && RS.test(m.note || '')).map(m => m.ref)))], open = {}, shut = {}, who = {};
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90);
     (await db.prepare(`SELECT id, item, ref, delta, type, by, note FROM inv_moves WHERE type IN ('use','ret') AND ref IN (${part.map(() => '?').join(',')}) ORDER BY at, rowid`).bind(...part).all()).results.forEach(m => {
-      const k = m.ref + '|' + m.item, L = open[k] || (open[k] = []), X = shut[k] || (shut[k] = []), d = Number(m.delta) || 0, rs = d < 0 && RS.test(m.note || ''), P = []; let n = Math.abs(d);
+      const k = m.ref + '|' + getHolderId(C, m.item), L = open[k] || (open[k] = []), X = shut[k] || (shut[k] = []), d = Number(m.delta) || 0, rs = d < 0 && RS.test(m.note || ''), P = []; let n = Math.abs(d);
       const take = (A, j) => { const u = A[j], t = Math.min(u.n, n); u.n -= t; n -= t; if (!u.n) A.splice(j, 1); P.push({ by: u.by, n: t }); };
       if (rs) while (n > 0 && X.length) take(X, X.length - 1);
       if (d > 0) while (n > 0 && L.length) { let j = L.length - 1; if (m.type === 'use') for (let i = j; i >= 0; i--) if (L[i].by === m.by) { j = i; break; } take(L, j); }
@@ -54,10 +56,11 @@ async function loadConsumptionMoves(db, C, from, to, F, out) {
   const all = []; M.forEach(m => { if (isLoanMove(m) || (m.type === 'ret' && !m.ref)) return; if (!who[m.id]) { all.push(m); return; }
     let n = Math.abs(Number(m.delta)), v = m.val, c = Number(m.cu) || 0; const g = Math.sign(Number(m.delta));
     who[m.id].forEach(p => { const pv = v === null || v === undefined ? null : Math.round(Number(v) * p.n / n), pc = Math.sign(c) * Math.min(Math.abs(c), p.n); all.push(Object.assign({}, m, { type: 'use', by: p.by, delta: g * p.n, val: pv, cu: pc })); n -= p.n; if (pv !== null) v -= pv; c -= pc; }); });
-  const R = all.filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m)), net = {}, left = {};
-  R.forEach(m => { if (m.ref) { const x = net[m.ref] || (net[m.ref] = {}); x[m.item] = (x[m.item] || 0) + (Number(m.delta) || 0); } });
+  const X = {}, issue = m => m.type === 'out', xk = m => (m.cid || m.id) + '|' + m.item; all.filter(issue).forEach(m => { X[xk(m)] = (X[xk(m)] || 0) + (Number(m.delta) || 0); });
+  const R = all.filter(m => F.itemOk(C.I[m.item]) && F.moveOk(m) && (!issue(m) || (X[xk(m)] !== 0 && (out !== 'pat' || m.ref)))), net = {}, left = {};
+  R.forEach(m => { if (m.ref && !issue(m)) { const x = net[m.ref] || (net[m.ref] = {}); x[m.item] = (x[m.item] || 0) + (Number(m.delta) || 0); } });
   Object.keys(net).forEach(p => { left[p] = Object.values(net[p]).some(Boolean); });
-  const o = R.filter(m => !m.ref || left[m.ref]); o.trunc = M.trunc; return o;
+  const o = R.filter(m => !m.ref || issue(m) || left[m.ref]); o.trunc = L.trunc; return o;
 }
 const describeStockItems = (C, ids) => { const o = {}; ids.forEach(id => { const i = C.I[id]; if (i && !o[id]) o[id] = { id, kind: i.kind, b: i.b, sys: i.sys, d: i.d, l: i.l, name: i.name, unit: i.unit, g: C.G[normalizeText(i.b)] || '' }; }); return o; };
 const listChosenTeeth = s => (Array.isArray(s) ? s : Object.keys(s || {}).filter(k => s[k]));

@@ -13,8 +13,7 @@ const prosthesisDoctorOf = (pr, s0, payee, at, F, old) => { if (F && !(String(at
    else the latest of any day), else the default surgeon; never a non-doctor (reception, a role label) nor the plan's doctor. One rule for the record (recordUncoveredTeeth) and
    the invoice (suggestInvoiceLines, an old record too) */
 async function uncoveryDoer(db, plan, by, day) {
-  try { const D = (await db.prepare("SELECT name FROM fin_payee WHERE kind='doctor'").all()).results.map(p => normalizeName(p.name)).filter(Boolean),
-      isDoc = n => { const k = normalizeName(n); return !!k && D.some(q => q === k || (k.length > 3 && (q.includes(k) || k.includes(q)))); };
+  try { const isDoc = buildPayeeFinder((await preparePayeeList(db).all()).results.filter(p => p.kind === 'doctor' && normalizeName(p.name)));
     if (isDoc(by)) return String(by);
     const ap = await db.prepare("SELECT doc FROM appts WHERE plan=? AND kind='uncover' AND st IN ('set','done') AND COALESCE(doc,'')<>'' ORDER BY (day=?) DESC, day DESC, created DESC LIMIT 1").bind(String(plan), String(day || '')).first();
     return ap && isDoc(ap.doc) ? ap.doc : getDefaultSurgeon(); } catch (e) { return getDefaultSurgeon(); } }
