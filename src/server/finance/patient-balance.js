@@ -9,9 +9,9 @@ async function loadPatientBalance(db, o) {
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
   return Object.assign(calculatePatientBalance(o, p.results, r.results), { surgIn: countSurgeryReceipts(p.results, r.results) });
 }
-/* what was really received for the surgery part, as reception recorded it: { c: cash and card, n: number of cheques, q: their amount }; null when money was given back (the two would not explain the rest) */
+/* what was really received for the surgery part, as reception recorded it: { c: cash and card, n: number of cheques, q: their amount }; null when money was given back or moved between files (the two would not explain the rest) */
 function countSurgeryReceipts(pays, rfs) {
-  if (rfs.some(r => r.st === 'paid')) return null;
+  if (rfs.some(r => r.st === 'paid') || pays.some(p => p.kind === 'tr' && p.part !== 'p' && p.st === 'ok')) return null;
   const L = pays.filter(p => p.part !== 'p' && ['ok', 'wait'].includes(p.st)), Q = L.filter(p => p.kind === 'chq'), sum = X => X.reduce((s, p) => s + (Number(p.amount) || 0), 0);
   return { c: sum(L.filter(p => p.kind === 'cash' || p.kind === 'card')), n: Q.length, q: sum(Q) };
 }
