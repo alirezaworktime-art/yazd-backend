@@ -18,7 +18,7 @@ async function runInventoryCatalogOp(db, req, role) {
     if (it.mto) return { ok: false, error: MERGED_ITEM_COUNT };
     /* a listed name that is itself retired: its stock is on another item, that one is the target; when it is this very item (mapped once and now back), the retired one is taken up again */
     const named = await db.prepare('SELECT * FROM inv_items WHERE k=?').bind(c.k).first(), tg = named && named.mto && named.mto !== it.id ? await getMergedItemHolder(db, named) : named, at = nowIso(), day = tehranDay(), by = trimToLength(req.by, 60);
-    const note = 'تطبیق با فهرست جراحی: ' + [it.b, it.sys, (it.d || '') + '×' + (it.l || '')].filter(Boolean).join(' ') + ' ← ' + [c.b, c.sys, c.d + '×' + c.l].filter(Boolean).join(' ');
+    const note = MERGE_MOVE_NOTE + [it.b, it.sys, (it.d || '') + '×' + (it.l || '')].filter(Boolean).join(' ') + ' ← ' + [c.b, c.sys, c.d + '×' + c.l].filter(Boolean).join(' ');
     const mv = (item, delta, qty, val, nt) => db.prepare('INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,val,day) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), item, delta, qty, 'adj', at, by, trimToLength(nt, 300), '', '', val, day);
     outS.delete(it.id);
     /* what a file recorded under the old name finds the stock again (mto) */

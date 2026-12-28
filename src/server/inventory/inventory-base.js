@@ -14,6 +14,7 @@ function checkStockItem(o) { if (o.kind === 'other') return o.name ? '' : 'نا�
 /* «تطبیق با فهرست جراحی» gives an item another name or merges it into the listed one. The old name stays as a retired item (act 0, no stock) whose mto is the item that holds the stock now, always directly:
    what a file recorded under the old name goes back to that item. A count of the old item is refused, its page is out of date. */
 const MERGED_ITEM_COUNT = 'این قلم با قلم دیگری در فهرست جراحی یکی شده است. صفحه را تازه کنید و همان قلم را انتخاب کنید.';
+const MERGE_MOVE_NOTE = 'تطبیق با فهرست جراحی: '; // the start of the note of the stock rows a rename or a merge writes
 const getMergedItemHolder = async (db, it) => (it && it.mto && await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(it.mto).first()) || it;
 /* the stock key of every retired name → the key of the item that holds its stock, for the reports that compare the record of a file with the stock rows */
 async function loadMergedItemKeys(db) { const M = {}; (await db.prepare('SELECT o.k k, n.k h FROM inv_items o JOIN inv_items n ON n.id=o.mto').all()).results.forEach(x => { M[x.k] = x.h; }); return M; }

@@ -21,18 +21,21 @@ INVENTORY_REPORTS.kardex = async (db, C, q) => {
   return { rows, open: { q: O.q, v: Math.round(O.v) }, close: { q: b, v: Math.round(bv) }, trunc: M.trunc };
 };
 const STOCK_FLOW_FIELDS = { in: 'in', use: 'use', out: 'out', ret: 'ret', waste: 'waste' };
+/* an item merged into another one is in the row of the item that holds the stock: the opening stock and every move of both, so a give-back of what the old name used lowers that use. The two rows that carried the stock over cancel out */
 INVENTORY_REPORTS.flow = async (db, C, q) => {
-  const O = await loadOpeningStock(db, C, q.from), M = await loadStockMoves(db, C, q.from, q.to, q.F), A = {};
-  const a = id => A[id] || (A[id] = { item: id, oq: (O[id] || {}).q || 0, ov: (O[id] || {}).v || 0, inq: 0, inv: 0, useq: 0, usev: 0, outq: 0, outv: 0, retq: 0, retv: 0, wasteq: 0, wastev: 0, apq: 0, apv: 0, amq: 0, amv: 0 });
-  Object.keys(O).forEach(id => { if (q.F.itemOk(C.I[id])) a(id); });
-  M.forEach(m => { const x = a(m.item), d = Number(m.delta) || 0, v = getStockBalanceMoveValue(C, m), k = STOCK_FLOW_FIELDS[m.type];
+  const O = await loadOpeningStock(db, C, q.from), L = await loadStockMoves(db, C, q.from, q.to, buildInventoryFilter({})), M = L.filter(m => q.F.itemOk(C.I[getHolderId(C, m.item)]) && q.F.moveOk(m)), A = {}, T = {};
+  const a = id => A[id] || (A[id] = { item: id, oq: 0, ov: 0, inq: 0, inv: 0, useq: 0, usev: 0, outq: 0, outv: 0, retq: 0, retv: 0, wasteq: 0, wastev: 0, apq: 0, apv: 0, amq: 0, amv: 0 });
+  Object.keys(O).forEach(id => { const h = getHolderId(C, id); if (q.F.itemOk(C.I[h])) { const x = a(h); x.oq += O[id].q; x.ov += O[id].v; } });
+  const addAdjustment = (x, d, v) => { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } };
+  M.forEach(m => { const x = a(getHolderId(C, m.item)), d = Number(m.delta) || 0, v = getStockBalanceMoveValue(C, m), k = STOCK_FLOW_FIELDS[m.type];
     /* fa1 F: surgery use is netted — a give-back (the positive 'use' row of a session edit / correction, a patient's positive 'ret') lowers it, so the closing count holds */
     if (m.type === 'use' || (m.type === 'ret' && d > 0)) { x.useq += -d; x.usev += -v; } else
     if (isLoanMove(m) || m.type === 'out') { x.outq += -d; x.outv += -v; } else // a returned loan and an issue taken back lower the issues; they are not a purchase
-    if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (d > 0 || (d === 0 && v > 0)) { x.apq += d; x.apv += v; } else { x.amq += -d; x.amv += -v; } } });
+    if (k) { x[k + 'q'] += Math.abs(d); x[k + 'v'] += Math.abs(v); } else if (m.type === 'adj') { if (String(m.note || '').startsWith(MERGE_MOVE_NOTE)) { const t = T[x.item] || (T[x.item] = { d: 0, v: 0 }); t.d += d; t.v += v; } else addAdjustment(x, d, v); } });
+  Object.keys(T).forEach(id => addAdjustment(A[id], T[id].d, T[id].v));
   const rows = Object.values(A).map(x => { x.cq = x.oq + x.inq - x.useq - x.outq - x.retq - x.wasteq + x.apq - x.amq; x.cv = x.ov + x.inv - x.usev - x.outv - x.retv - x.wastev + x.apv - x.amv;
     Object.keys(x).forEach(k => { if (k !== 'item') x[k] = Math.round(x[k]); }); return x; }).filter(x => x.oq || x.cq || x.inq || x.useq || x.outq || x.retq || x.wasteq || x.apq || x.amq || x.ov || x.cv);
-  return { rows, trunc: M.trunc };
+  return { rows, trunc: L.trunc };
 };
 async function loadLastReceipts(db) { const L = {}; (await db.prepare(`SELECT item, day, sup, price FROM inv_moves WHERE type='in' AND delta>0 AND COALESCE(ref,'') NOT LIKE 'loan:%' ORDER BY day, at`).all()).results.forEach(m => { L[m.item] = { day: m.day, sup: m.sup || '', price: m.price }; }); return L; }
 INVENTORY_REPORTS.stale = async (db, C, q) => {

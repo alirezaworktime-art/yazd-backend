@@ -38,6 +38,8 @@ const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind]
 /* the rows of an item and of the items that were merged into it, for a query over inv_items as the holder; the supplier's units of a merged item only when the holder has the same supplier */
 const ITEM_AND_MERGED = `(SELECT x.id FROM inv_items x WHERE x.id=inv_items.id OR (x.mto=inv_items.id AND COALESCE(x.csup,'')=COALESCE(inv_items.csup,'')))`;
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
+/* the units used per item, for a condition on the moves. What an item used before it was merged into another one counts for the item that holds the stock now: a give-back is written there, so it lowers the use it takes back */
+const buildUsedPerItemSql = when => `SELECT COALESCE(i.mto, m.item) AS item, -SUM(m.delta) AS n FROM inv_moves m LEFT JOIN inv_items i ON i.id=m.item WHERE ${INV_USED} AND ${when} GROUP BY COALESCE(i.mto, m.item)`;
 /* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
    took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value.
@@ -133,7 +135,7 @@ async function getInventory(db, ver, role) {
   const [it, mv, us, sp] = await db.batch([
     db.prepare('SELECT id,kind,b,sys,d,l,name,unit,min,qty,upd,avg,cq FROM inv_items WHERE act=1 OR qty<>0'),
     db.prepare('SELECT m.id,m.item,m.delta,m.qty,m.type,m.at,m.by,m.note,m.ref,m.refName,m.sup,m.inv,m.price,m.cost,m.val,m.day,m.cid FROM inv_moves m ORDER BY m.at DESC LIMIT 300'),
-    db.prepare(`SELECT item, -SUM(delta) AS n FROM inv_moves WHERE ${INV_USED} AND at>=? GROUP BY item`).bind(since),
+    db.prepare(buildUsedPerItemSql('m.at>=?')).bind(since),
     db.prepare('SELECT id,name,phone,note,act FROM inv_sup ORDER BY name')]);
   const items = it.results.map(x => { const o = Object.assign({}, x); if (P) o.avg = o.avg === null ? null : Math.round(o.avg); else delete o.avg; return o; });
   const moves = mv.results.map(m => { const o = Object.assign({}, m); if (!P) { delete o.sup; delete o.inv; delete o.price; delete o.cost; delete o.val; } else if (o.cost !== null) o.cost = Math.round(o.cost); return o; });

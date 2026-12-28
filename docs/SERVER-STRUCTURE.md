@@ -11,11 +11,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `core/` | 17 | 118.2 KB |
 | `finance/` | 75 | 825.4 KB |
 | `history/` | 5 | 44.7 KB |
-| `inventory/` | 7 | 71.6 KB |
+| `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 183.8 KB |
 | `prosthesis/` | 14 | 129.5 KB |
-| `reports/` | 15 | 142.0 KB |
+| `reports/` | 15 | 142.8 KB |
 | `surgery/` | 19 | 205.7 KB |
 
 ## appointments
@@ -180,13 +180,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 37 | `inventory-base.js` | 4.0 KB | stock items: names and sizes, checking, finding or making an item, editing it |
-| 38 | `stock-moves-and-cost.js` | 16.9 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
+| 37 | `inventory-base.js` | 4.1 KB | stock items: names and sizes, checking, finding or making an item, editing it |
+| 38 | `stock-moves-and-cost.js` | 17.2 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
 | 39 | `material-use-and-cost.js` | 7.3 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 40 | `stock-count.js` | 2.0 KB | the stock count «انبارگردانی»: many items counted at once |
 | 41 | `purchases-and-suppliers.js` | 13.2 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
 | 42 | `consignment-loans-assets.js` | 21.1 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
-| 161 | `surgery-catalog-matching.js` | 7.2 KB | stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» |
+| 161 | `surgery-catalog-matching.js` | 7.1 KB | stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» |
 
 ## lab
 
@@ -276,9 +276,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 32 | `manager-dashboard.js` | 6.2 KB | the numbers of the manager dashboard, and the real sale day and dates of a paper file |
-| 43 | `inventory-report-base.js` | 11.8 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
-| 44 | `inventory-stock-reports.js` | 11.2 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
-| 45 | `inventory-purchase-reports.js` | 13.0 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
+| 43 | `inventory-report-base.js` | 12.1 KB | inventory reports: the table of reports, its entry point, filters and what the reports share |
+| 44 | `inventory-stock-reports.js` | 11.9 KB | inventory reports about the stock itself: on hand, kardex, flow, stale, low, counts, waste, value, age |
+| 45 | `inventory-purchase-reports.js` | 12.9 KB | inventory reports about buying: purchases, suppliers, order suggestions, prices, budget, purchase orders |
 | 46 | `inventory-use-reports.js` | 17.9 KB | inventory reports about use: per patient, brand and doctor, reconciliation with sessions, margin, KPIs |
 | 47 | `management-reports.js` | 6.4 KB | management reports (manager only; counts and sums): the kinds, shared helpers and the entry point |
 | 48 | `patients-and-sales.js` | 5.5 KB | management reports: admissions, conversion, lost patients, durations, monthly sales, services |
