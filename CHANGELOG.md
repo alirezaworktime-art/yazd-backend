@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.5 — 2026-12-28 — «70% cash, the rest on the impression day» at reception
+
+- A third way of payment of the surgery part in the settlement sheet, before and after the surgery: 70% in cash, the rest without a cheque on the day of the impression, no cash discount. A cash discount given before is taken off the plan, the recorded surgery cost, the invoice and the ledger; the prosthesis part keeps the consultant's terms; reception can go back.
+- The rest stands under the patient's name on the cards as a debt with its day; it is due at the impression, not at the uncovering.
+
 ## 2.10.4 — 2026-12-28 — the surgery day opens empty
 
 - The works of the plan stand on the right side of the surgery day by name, and nothing is marked: the assistants mark what was done. A work not marked is not recorded and not charged. Prices and the agreed type of an All on X still come from the plan.

@@ -25,8 +25,9 @@ async function addRemainingDebtToImpressionAppts(db, r, role, td) {
   if (role === 'staff' && r && r.ok) { try {
     const A = (Array.isArray(r.appts) ? r.appts : []).filter(a => a && a.plan && ['impr', 'uncover'].includes(a.kind) && a.st === 'set' && a.day >= td);
     const M = {}; for (const id of [...new Set(A.map(a => a.plan))].slice(0, 100)) { const o = await getRow(db, id); if (!o || !['confirmed', 'modified'].includes(o.status)) continue; const b = await loadPatientBalance(db, o); if (!(b.rest > 0)) continue;
-      const x = await loadBalanceByPart(db, o, b), s = Math.min(b.rest, Math.max(await getStepPaymentShortfall(db, o, 'dis', 1), await agreedPlanSurgeryRest(db, o, b))); M[id] = { s, p: Math.min(Math.max(0, x.pRest), b.rest - s), due: x.due }; }
-    A.forEach(a => { const m = M[a.plan]; if (!m) return; if (m.s > 0) { a.owe = m.s; a.oweS = 1; } if (a.kind === 'impr' && m.p > 0 && (m.due || a.day === td)) a.oweP = m.p; });
+      const x = await loadBalanceByPart(db, o, b), s = Math.min(b.rest, Math.max(await getStepPaymentShortfall(db, o, 'dis', 1), await agreedPlanSurgeryRest(db, o, b))); M[id] = { s, p: Math.min(Math.max(0, x.pRest), b.rest - s), due: x.due };
+      if (restWaitsForImpression(parseJsonOr(o.data, {}) || {})) M[id].wait = ((await calculateDebtOrCredit(db, o, b)).later.find(y => y.i) || {}).a || 0; /* paid at the impression, not at the uncovering */ }
+    A.forEach(a => { const m = M[a.plan]; if (!m) return; const s = m.s - (a.kind === 'uncover' ? m.wait || 0 : 0); if (s >= 1) { a.owe = s; a.oweS = 1; } if (a.kind === 'impr' && m.p > 0 && (m.due || a.day === td)) a.oweP = m.p; });
   } catch (e) { console.error('pl10 owe', e && e.message); } }
 }
 /* owner, 2026-11-11: reception sees what is left of the prosthesis part on try-in / delivery appointments (before the impression: on the day of the visit); what is still owed of the surgery part apart from it */

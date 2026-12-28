@@ -4,12 +4,17 @@
    settled — only the consultant or the manager can allow it with a reason. ---- */
 const IMPLANT_BRAND_CODES = ['ir', 'ko', 'it', 'sw', 'rt'];
 const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
+/* owner, 2026-12-28: reception's «۷۰٪ نقد، بقیه روز قالب‌گیری» (changeOwnCashDiscount, mode «part»): option 3 with 70%, no cash discount, the consultant's terms kept in pay.noDisc (m: 'part').
+   Its rest is paid on the impression day, not at the uncovering: a plan without a prosthesis part has no impression here and keeps the rule of option 3 */
+const isSeventyCashChoice = pay => { const n = pay && pay.noDisc; return !!(n && typeof n === 'object' && n.k && n.m === 'part' && String(pay.opt) === '3' && String(pay.c3) === '70' && String(pay.disc) === '0' && isBlankValue(pay.cash)); };
+const restWaitsForImpression = d => isSeventyCashChoice(d && d.pay) && Number((d.parts || {}).P) > 0;
 const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
 /* nine1 (owner, 2026-12-24): the money of the surgery part S that is enough to go to surgery and be discharged, or null = the whole part. Option 3: its agreed %.
    Every other option: the agreed cash when it is 70% or more of the part (and not all of it), also while the cheque of the rest is not recorded yet; the cheques in
    hand before the surgery count for the rest, not for the cash; what is received after it: calculateAgreedCashAfterSurgery. A bounced cheque is not a missing one: then the whole part is asked for, as before */
 function getSurgeryCashAgreed(d, S, total, b) {
   if (!(S > 0)) return null; if (b && b.agreedNow !== undefined) return Math.min(S, b.agreedNow); /* the surgery has begun (calculateAgreedCashAfterSurgery) */ const pay = (d && d.pay) || {};
+  if (isSeventyCashChoice(pay)) return Math.round(S * 0.7); /* to the toman, in an earlier plan too */
   if (isPartialCashOption(d)) return Math.min(S, roundPlanAmount(pay, S * getRequiredCashPercent(d) / 100, 1e5));
   if ((b && b.bounce > 0) || isCashDiscountActive(d, total)) return null;
   const typed = !isBlankValue(pay.cash), pct = typed ? Math.min(S, parseWholeNumber(pay.cash)) / S * 100 : isBlankValue(pay.cs) ? 0 : parseWholeNumber(pay.cs); if (!(pct >= 70 && pct < 100)) return null;
