@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.2 — 2026-12-28 — without the consultant's cash discount at reception, accounting service prices
+
+- Reception can take off the cash discount the consultant gave in the plan when the patient does not pay in cash, and types the cash and the number of cheques; before the surgery it can be given back.
+  After the surgery the recorded cost, the automatic invoices and the ledger follow. A surgery sheet opened before the change is counted again.
+- Eleven accounting service prices corrected once (left in rial or at the seed value); recorded invoices and prices typed by the manager stay.
+
 ## 2.10.1 — 2026-12-28 — the five consultation outcomes, the settlement button on every reception card
 
 - «نتیجه‌ی مشاوره» has its five outcomes again, «سایر» (with a text) last. The sixth one, «پذیرفت؛ ارجاع به جراح», is gone; the referral itself stays where it was: reception's cards, the archive, the follow-ups.
