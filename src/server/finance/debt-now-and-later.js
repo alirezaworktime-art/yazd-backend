@@ -26,6 +26,8 @@ const DEBT_REASON_LABELS = { surg: 'پارت جراحی', ses: 'هزینه‌ی 
   pre: 'پارت جراحی — پیش از جراحی', next: 'برای جلسه‌ی بعد جراحی', pros: 'پارت پروتز — تا روز قالب‌گیری', prosNow: 'پارت پروتز', rest: 'مانده‌ی پرونده — تا روز قالب‌گیری', paper: 'مانده‌ی پرونده‌ی کاغذی' };
 /* owner, 2026-12-28: the rest of the surgery part is said by its amount, never as the plan's percent: reception may take the money in another way than the plan says (more cheques, less cash) */
 const SURGERY_REST_LABEL = 'مانده‌ی پارت جراحی';
+/* the rest after reception's «۷۰٪ نقد، بقیه روز قالب‌گیری»: said as a debt with its day (owner, 2026-12-28) */
+const SURGERY_DEBT_LABEL = 'بدهی پارت جراحی';
 /* nine1: the plan's own cheque for the rest, said with its name so that reception sees it is missing */
 const MISSING_CHEQUE_LABEL = 'بقیه‌ی پارت جراحی (چک ثبت نشده)';
 /* the appointments whose day has come and which decide what is due (o._visits: read already with many others) */
@@ -37,7 +39,7 @@ async function surgeryDayReached(db, o) { return o.queue === 'surgery' || (await
 /* a surgery without an implant (graft, extraction, impacted tooth) has no uncovering and, unless one is booked, no impression: the rest of its part has no later day and is due
    when the surgery ends */
 async function hasNoVisitAfterSurgery(db, o) {
-  const sg = parseJsonOr(o.surg, {}) || {}; if (!sg.finished || sg.arc || !Array.isArray(sg.sessions) || !sg.sessions.length || hasImplantInPlace(sg)) return false;
+  const sg = parseJsonOr(o.surg, {}) || {}; if (!sg.stopped && restWaitsForImpression(parseJsonOr(o.data, {}) || {})) return false; /* it was agreed for the impression of the prosthesis */ if (!sg.finished || sg.arc || !Array.isArray(sg.sessions) || !sg.sessions.length || hasImplantInPlace(sg)) return false;
   return !(await db.prepare("SELECT id FROM appts WHERE plan=? AND kind IN ('uncover','impr') AND st IN ('set','done') UNION ALL SELECT id FROM tasks WHERE plan=? AND kind IN ('uncover','impr') AND done=0 LIMIT 1").bind(o.id, o.id).first());
 }
 /* an implant of the sessions that stayed (the last record of its tooth) */
@@ -45,6 +47,7 @@ function hasImplantInPlace(sg) { const st = {}; (sg.sessions || []).forEach(s =>
 /* the rest of the surgery part (after the agreed cash) is due once the patient comes for the uncovering or the impression (an appointment today or
    done, sent to the prosthesis doctor, an uncovering recorded, or the prosthesis started) */
 async function surgeryRestDueNow(db, o) {
+  if (restWaitsForImpression(parseJsonOr(o.data, {}) || {})) { const V = await loadDueVisits(db, o); return isImpressionDayReached(o, V) || V.some(x => x.kind === 'impr') || await hasNoVisitAfterSurgery(db, o); } /* reception's «70%»: the impression, not the uncovering */
   const pr = parseJsonOr(o.pros, null) || {};
   if (isProsthesisInProgress(pr) || pr.stage === 'done' || (pr.unc && typeof pr.unc === 'object' && Object.keys(pr.unc).length)) return true;
   const pf = parseJsonOr(o.pref, null); if (pf && pf.day && pf.day <= tehranDay() && !['chkp', 'check', 'rpr', 'pother'].includes(pf.kind)) return true;
@@ -67,7 +70,7 @@ async function owedNowAndLater(db, o, b) {
   let S = pt ? Math.max(0, Number(pt.S) || 0) : T; if (pt && (Number(pt.S) || 0) + (Number(pt.P) || 0) > 0 && T) S = Math.round(S * T / ((Number(pt.S) || 0) + (Number(pt.P) || 0)));
   const got = receivedForSurgeryPart(o, bg); /* the same money as the settlement of the difference counts (surgeryDifferenceMissing) */
   const agreed = getSurgeryCashAgreed(d, S, T, bg), o3 = agreed !== null && !(await surgeryRestDueNow(db, o)), cap = o3 ? agreed : S, O3 = isPartialCashOption(d) || (bg.surgIn && bg.surgIn.n) ? SURGERY_REST_LABEL : MISSING_CHEQUE_LABEL,
-    O3L = O3 + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
+    seventy = isSeventyCashChoice(d.pay), O3L = restWaitsForImpression(d) ? SURGERY_DEBT_LABEL + ' — روز قالب‌گیری پرداخت می‌شود' : (seventy ? SURGERY_DEBT_LABEL : O3) + (hasImplantInPlace(sg) || getPlannedImplants(d).n > 0 || (pt && Number(pt.P) > 0) ? ' — تا روز آنکاوری/قالب‌گیری' : ' — بعد از پایان جراحی');
   const H = Number(bg.healOpen) || 0 /* healing of the open sessions: owed now, apart from the surgery part */, E = calculatePartCosts(o, bg).S - H /* what the surgery part costs with the work done; returned healings and a change of the prosthesis are not in it */, L = [], add = (a, k, now, t) => { if (a > 0) L.push({ a: Math.round(a), k, now, t: t || DEBT_REASON_LABELS[k] }); };
   const done = surgeryDoneCost(o, E, H);
   if (!b.treated) { add(cap, 'pre', await surgeryDayReached(db, o) ? 1 : 0); if (o3) add(S - cap, 'o3', 0, O3L); }
@@ -95,7 +98,7 @@ async function owedNowAndLater(db, o, b) {
     put(q, reached, reached ? 'prosNow' : 'pros');
     put(left, reached, reached ? 'all' : two ? 'rest' : 'pros', reached ? 'all' : 'rest');
     put(old, reached || b.treated || (old > 0 && await surgeryDayReached(db, o)), 'paper'); }
-  return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => Object.assign({ a: x.a, t: x.t, k: x.k }, x.k === 'o3' && bg.surgIn && bg.surgIn.c + bg.surgIn.q > 0 ? { got: bg.surgIn } : {})) };
+  return { d: dn, c: 0, why: now.map(x => ({ a: x.a, t: x.t, k: x.k })), later: later.map(x => Object.assign({ a: x.a, t: x.t, k: x.k }, x.k === 'o3' && seventy ? { i: 1 } : {}, x.k === 'o3' && bg.surgIn && bg.surgIn.c + bg.surgIn.q > 0 ? { got: bg.surgIn } : {})) };
 }
 /* the prosthesis part inside an answer of calculateDebtOrCredit: always shown apart from the surgery part */
 const prosthesisDebtToday = w => (w.why || []).reduce((s, x) => s + (x.k === 'prosNow' ? x.a : 0), 0);
@@ -114,9 +117,10 @@ async function loadBalanceBadges(db, ids) {
   for (const id of ids) {
     try { const o = R[id]; if (!o) continue; const w = await calculateDebtOrCredit(db, o);
       /* td3 #14: the badge says what the debt is for (w); an amount waiting for the next surgery session or the uncovering day is its own badge (l), never «بدهکار» */
-      const n = (w.later || []).filter(x => x.k === 'next' || x.k === 'o3'), l = n.reduce((s, x) => s + x.a, 0);
+      const D = (w.later || []).find(x => x.i && x.a >= RCM_MIN), n = (w.later || []).filter(x => (x.k === 'next' || x.k === 'o3') && x !== D), l = n.reduce((s, x) => s + x.a, 0);
       if (w.c >= RCM_MIN) M[id] = { c: w.c }; else if (w.d >= RCM_MIN) { const p = prosthesisDebtToday(w); M[id] = { d: w.d, w: (w.why || []).map(x => x.t).join(' + '), ...(p > 0 ? { p } : {}) }; } /* p: how much of d is of the prosthesis part */
-      if (l >= RCM_MIN && !(w.c >= RCM_MIN)) M[id] = Object.assign(M[id] || {}, { l, lw: n.map(x => x.t).join(' + ') }); } catch (e) { }
+      if (l >= RCM_MIN && !(w.c >= RCM_MIN)) M[id] = Object.assign(M[id] || {}, { l, lw: n.map(x => x.t).join(' + ') });
+      if (D && !(w.c >= RCM_MIN)) M[id] = Object.assign(M[id] || {}, { i: D.a, iw: D.t.split(' — ').pop() }); /* a debt with its day */ } catch (e) { }
   }
   return M;
 }
