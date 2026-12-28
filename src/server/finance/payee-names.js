@@ -24,6 +24,14 @@ const isSameWorkDoctor = (a, b) => a.id === b.id && payeeWorkName(a) === payeeWo
 function fillSamePersonShares(shares, rows) { const ONE = listSamePersonPayees(rows), G = new Map(); rows.forEach(p => { const o = ONE.get(p.id); if (!G.has(o)) G.set(o, []); G.get(o).push(p.id); });
   const twins = [...G].filter(([, L]) => L.length > 1); if (!twins.length) return shares; const services = new Set(Object.keys(shares).map(k => k.slice(0, k.lastIndexOf('|'))));
   twins.forEach(([one, L]) => services.forEach(svc => { const k = [one.id, ...L].map(id => svc + '|' + id).find(x => Number(shares[x]) > 0); if (k) L.forEach(id => { if (!(Number(shares[svc + '|' + id]) > 0)) shares[svc + '|' + id] = shares[k]; }); })); return shares; }
+/* the catalog for the forms: one = the id of the payee that stands for the person, on every other spelling of him (the forms do not offer it); feesSame = the shares such a row has
+   from the person (the settings keep showing the table as it is typed: fees) */
+function addSamePersonToCatalog(c) { const ONE = listSamePersonPayees(c.payeeRows), own = Object.fromEntries(c.fees.map(f => [f.svc + '|' + f.payee, Number(f.amount) || 0])), all = fillSamePersonShares(Object.assign({}, own), c.payeeRows);
+  c.payees.forEach(p => { const o = ONE.get(p.id); if (o && o.id !== p.id) p.one = o.id; }); c.feesSame = Object.keys(all).filter(k => all[k] !== own[k]).map(k => { const i = k.lastIndexOf('|'); return { svc: k.slice(0, i), payee: k.slice(i + 1), amount: all[k] }; });
+  delete c.payeeRows; return c; }
+/* what a person records for another spelling goes to the payee of the person; a spelling the stored invoice L0 already has stays on it */
+async function useOnePayeePerPerson(db, lines, L0) { const ONE = listSamePersonPayees((await preparePayeeList(db).all()).results), had = new Set((L0 || []).filter(Boolean).flatMap(l => [l.payee, l.sp, l.init]));
+  return lines.map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); ['payee', 'sp', 'init'].forEach(k => { const o = z[k] && !had.has(z[k]) ? ONE.get(z[k]) : null; if (o) z[k] = o.id; }); return z; }); }
 /* the reports show a person once, whichever spelling was recorded: id, name, ids (every id of the person), lines (the lines of an invoice with the one payee and name) */
 async function loadPayeePeople(db) { const rows = (await preparePayeeList(db).all()).results, ALL = listSamePersonPayees(rows), M = new Map(), N = new Map();
   const twice = new Set([...ALL].filter(([id, p]) => p.id !== id).map(([, p]) => p)); ALL.forEach((p, id) => { if (twice.has(p)) { M.set(id, p); N.set(personNameKey(p.name), p.name); } });

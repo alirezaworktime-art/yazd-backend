@@ -16,7 +16,7 @@ async function runFinanceAction(db, req, role) {
   if (FIN_READ[a] && a !== 'finCatalog' && a !== 'finSuggest') await syncVouchers(db, false);
   switch (a) {
     case 'finSync': await syncVouchers(db, true); return { ok: true };
-    case 'finCatalog': { const r = await getAccountingCatalog(db); if (role !== 'accountant' && role !== 'manager') { r.fees = []; r.emps = []; r.accs = []; r.costs = []; r.users = []; } return r; }
+    case 'finCatalog': { const r = await getAccountingCatalog(db); if (role !== 'accountant' && role !== 'manager') { r.fees = []; r.feesSame = []; r.emps = []; r.accs = []; r.costs = []; r.users = []; } return r; }
     case 'finCatSave': return saveCatalogEntry(db, req);
     case 'finSuggest': { const r = await suggestInvoice(db, req); if (role === 'manager' && r && r.ok && r.patient) { r.patient.phone = ''; r.patient.nid = ''; } if (role !== 'accountant' && role !== 'manager' && r && Array.isArray(r.lines)) r.lines.forEach(l => { if (l) [l.wku, l.wkf].forEach(A => { if (Array.isArray(A)) A.forEach(u => { delete u.f; delete u.g; (Array.isArray(u.hu) ? u.hu : []).forEach(x => { delete x.f; delete x.g; }); }); /* W18: hu too */ }); }); /* audit2 money W9: the shares only for the accountant / manager (W17: wkf and g too) */ return r; }
     case 'finInvSave': { const r = await savePersonInvoice(db, req && req.by === 'خودکار' ? Object.assign({}, req, { by: role === 'staff' ? 'منشی' : role === 'consultant' ? 'مشاور' : 'حسابدار' }) : req, role); /* audit2 money W1: only the server itself writes «خودکار» (rebuildAutoInvoice) */

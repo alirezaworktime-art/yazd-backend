@@ -117,6 +117,7 @@ async function saveInvoice(db, req, role) {
      (an extra service). The server checks every link against the works of the day (an unknown / gone work is refused), the quantity against what the
      other live forms of the day hold, and keeps the works removed on purpose as free (fr). The page's own wkn / ref and any other stored field are
      never taken from the request. Days before m1from: no links (as before). */
+  if (req.by !== 'خودکار') { const o1 = x.id ? await db.prepare('SELECT lines FROM fin_inv WHERE id=?').bind(String(x.id)).first() : null; x.lines = await useOnePayeePerPerson(db, Array.isArray(x.lines) ? x.lines : [], o1 ? parseJsonOr(o1.lines, []) : []); }
   let FR = null; const WKON = req.by !== 'خودکار' && !plan.startsWith('x:') && day >= await getWorkLinkStartDay(db);
   if (req.by !== 'خودکار') {
     x.lines = (Array.isArray(x.lines) ? x.lines : []).map(l => { if (!l || typeof l !== 'object') return l; const z = Object.assign({}, l); delete z.wkn; delete z.wkp; delete z.wkc; /* audit2 money W6 / W7: only rebuildAutoInvoice records wkp and wkc */ if (WKON) delete z.ref; if (!WKON || typeof z.wk !== 'string' || !z.wk) delete z.wk; return z; });

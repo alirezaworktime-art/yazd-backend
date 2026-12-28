@@ -19,7 +19,8 @@ async function runDayWorkOp(db, req, role) {
     const s = await db.prepare('SELECT id, name FROM fin_svc WHERE id=? AND active=1').bind(String(req.svc || '')).first(); if (!s) return { ok: false, error: 'خدمت را انتخاب کنید.' };
     const qty = Math.max(0, Math.min(99, Number(toEnglishDigits(req.qty)) || 0)); if (!qty) return { ok: false, error: 'تعداد را بنویسید.' };
     const id = uuid();
-    await db.prepare('INSERT INTO xl_work (id,plan,day,svc,qty,doc,init,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,?,?,0)').bind(id, plan, day, s.id, qty, trimToLength(req.doc, 40), trimToLength(req.init, 40), trimToLength(req.note, 200), trimToLength(req.by, 60), nowIso()).run();
+    const [who] = await useOnePayeePerPerson(db, [{ payee: trimToLength(req.doc, 40), init: trimToLength(req.init, 40) }]);
+    await db.prepare('INSERT INTO xl_work (id,plan,day,svc,qty,doc,init,note,by,at,del) VALUES (?,?,?,?,?,?,?,?,?,?,0)').bind(id, plan, day, s.id, qty, who.payee, who.init, trimToLength(req.note, 200), trimToLength(req.by, 60), nowIso()).run();
     await rebuildAutoInvoice(db, plan, day, req.by);
   } else if (op === 'del') {
     if (role === 'manager') return { ok: false, error: 'ورود مدیر فقط برای دیدن است.' };

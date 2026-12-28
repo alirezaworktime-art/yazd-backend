@@ -3,8 +3,9 @@ async function getAccountingCatalog(db) {
   const [sv, pe, fe, bk, em, ac, co, it] = await db.batch([db.prepare('SELECT * FROM fin_svc ORDER BY ord, name'), db.prepare('SELECT * FROM fin_payee ORDER BY ord, name'), db.prepare('SELECT * FROM fin_fee'),
     db.prepare('SELECT * FROM fin_bank ORDER BY kind, name'), db.prepare('SELECT * FROM fin_emp ORDER BY name'), db.prepare('SELECT * FROM fin_acc ORDER BY code'), db.prepare('SELECT * FROM fin_cost'),
     db.prepare(`SELECT DISTINCT kind, b FROM inv_items WHERE kind IN ('fix','heal','cover','abut','other') ORDER BY kind, b`)]);
+  const payeeRows = (await preparePayeeList(db).all()).results;
   const users = await db.prepare(`SELECT id, name, role FROM users WHERE active=1 ORDER BY name`).all();
-  return { ok: true, svc: sv.results, payees: pe.results, fees: fe.results, banks: bk.results, emps: em.results, accs: ac.results, costs: co.results, invKinds: it.results, users: users.results, set: await readAccountingSettings(db) };
+  return addSamePersonToCatalog({ ok: true, svc: sv.results, payees: pe.results, payeeRows, fees: fe.results, banks: bk.results, emps: em.results, accs: ac.results, costs: co.results, invKinds: it.results, users: users.results, set: await readAccountingSettings(db) });
 }
 async function saveCatalogEntry(db, req) {
   const t = String(req.t || ''), x = req.x || {}, ops = [];
