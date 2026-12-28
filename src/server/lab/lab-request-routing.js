@@ -7,6 +7,8 @@ async function runLabOpWithEvents(db, req, role) {
   if (op === 'boxes') { const x = await listLabBoxesWithWorks(db); return Object.assign({ ok: true }, x); }
   if (op === 'ev') { const e = need(); if (e) return e; return listLabEvents(db, req); }
   if (op === 'deptChange') { const r = await changeLabStepDepartment(db, req, me, sup); if (r.ok && r._l8) { await recordLabEvent(db, req, req.lid, 'dept', r._l8); delete r._l8; } return r; }
+  if (op === 'stageAdd' || op === 'stageDel' || op === 'stagePar') { const r = await (op === 'stageAdd' ? addLabOrderStage : op === 'stageDel' ? deleteLabOrderStage : setLabOrderStageParallel)(db, req, me);
+    if (r.ok && r.event) { await recordLabEvent(db, req, req.lid, r.event.act, r.event); delete r.event; } return r; }
   if (op === 'procUse') { const e = need(); if (e) return e; return Object.assign({ ok: true }, await getLabProcessUsage(db, Number(req.id) || 0)); }
   if (op === 'procDel') { const e = need(); if (e) return e; return deleteLabProcess(db, req); }
   if (op === 'acctUse') { const e = need(); if (e) return e; const u = await getLabAccountUsage(db, String(req.id || '')); return u ? Object.assign({ ok: true }, u) : { ok: false, error: 'طرف حساب پیدا نشد.' }; }
@@ -63,10 +65,10 @@ async function checkLabOpReferral(db, req, op) {
 async function runLabOp(db, req, role) {
   const op = String((req && req.op) || ''), changes = role === 'lab' && req && req.lid && !LAB_READ_ONLY_OPS[op];
   if (changes) { await removeObsoleteLabSteps(db); const e = await checkLabOpReferral(db, req, op); if (e) return e; }
-  const run = { out: runLabOutsourcingOp, outBack: runLabOutsourcingOp, outs: runLabOutsourcingOp, acctSave: saveLabAccount, boxDelMany: switchOffLabBoxes, ret: runLabReturnOp, retUndo: runLabReturnOp, renewals: runLabReturnOp };
+  const run = { out: runLabOutsourcingOp, outBack: runLabOutsourcingOp, outs: runLabOutsourcingOp, acctSave: saveLabAccount, boxDelMany: switchOffLabBoxes, ret: runLabReturnOp, retUndo: runLabReturnOp, renewals: runLabReturnOp, cancelInfo: runLabOrderCancelOp, cancelOrder: runLabOrderCancelOp, uncancel: runLabOrderCancelOp };
   const r = await (Object.prototype.hasOwnProperty.call(run, op) ? run[op] : runLabOpWithEvents)(db, req, role);
   if (changes && r && r.ok) {
-    try { const cur = await advanceLabReferrals(db, req.lid, { next: op === 'perf' ? req.next : '' }); if (cur && (op === 'perf' || (op === 'finishAll' && r.all !== undefined))) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
+    try { const cur = await advanceLabReferrals(db, req.lid, {}); /* the next person of «ثبت پایان» was already used by the step itself */ if (cur && (op === 'perf' || (op === 'finishAll' && r.all !== undefined))) r.all = cur.all; } catch (e) { console.error('m36 after lab5', e && e.message); }
   }
   return r;
 }
@@ -91,4 +93,4 @@ async function runLabCartableOp(db, req, role) {
 }
 
 /* operations that add a record each time: a repeated send (same sendId) returns the first result */
-const LAB_SEND_ONCE_OPS = { pay: 1, pay6: 1, madd: 1, facMake: 1, ret: 1, renew: 1, perf: 1, onote: 1 };
+const LAB_SEND_ONCE_OPS = { pay: 1, pay6: 1, madd: 1, facMake: 1, ret: 1, renew: 1, perf: 1, onote: 1, stageAdd: 1, cancelOrder: 1 };

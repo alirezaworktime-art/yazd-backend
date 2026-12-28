@@ -116,7 +116,7 @@ async function runLabStepOp(db, req) {
   if (finish || op === 'skip') await endStepOutsourcing(db, req);
   if (op === 'reopen') await markStepReopened(db, lid, sid);
   if (req.lid) {
-    try { const cur = await advanceLabReferrals(db, req.lid, { next: work ? req.next : '' });
+    try { const cur = await advanceLabReferrals(db, req.lid, { next: work ? req.next : '', sid: work ? req.nextSid : '' });
       if (cur && work) { if (cur.all && !r.all) await recordLabEvent(db, req, req.lid, 'alldone', { detail: 'همه‌ی مراحل انجام شد؛ آماده‌ی خروج' }); r.all = cur.all; } } catch (e) { console.error('m36 after step', e && e.message); }
   }
   return r;

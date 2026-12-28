@@ -13,13 +13,14 @@ async function createOrderByLab(db, req) {
     req = Object.assign({}, req, { order: o, name: trimToLength(req.name, 80) || 'بدون نام', clinic: trimToLength(req.clinic, 80) || 'نامشخص' });
   }
   await initLabSupervisionTables(db);
-  const e = checkWorkOrderFields(req && req.order); if (e) return { ok: false, error: e };
+  const e = checkWorkOrderFields(req && req.order, !!(req && req.id)); if (e) return { ok: false, error: e };
   let box = ''; try { box = await getValidLabBoxNumber(db, req.box !== undefined ? req.box : (req.order || {}).box); } catch (x) { return { ok: false, error: x.message }; }
   if (req.acct) { const a = await db.prepare('SELECT id, parent, active FROM lab_acct WHERE id=?').bind(String(req.acct)).first(); if (!a) return { ok: false, error: 'طرف حساب پیدا نشد.' }; if (a.parent) return { ok: false, error: 'این نام پزشکِ زیر یک مرکز است؛ مرکز را به‌عنوان طرف حساب انتخاب کنید و پزشک را در «نام پزشک» بنویسید.' }; }
   const f = String((req.order || {}).for || '');
   if (!LAB_STAGE_TABS.includes(f)) return { ok: false, error: 'مرحله‌ی کار را انتخاب کنید.' };
   const d = cleanOrder(req.order); d.for = f;
   if (!d.teeth.length && !d.note) return { ok: false, error: 'دندان‌ها را روی برگه بزنید یا توضیح بنویسید.' };
+  { const e2 = await checkSplitWorkChoices(db, d.split); if (e2) return { ok: false, error: e2 }; }
   let plan = '', name = trimToLength(req.name, 80);
   if (req.id) { const o = await getRow(db, req.id); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' }; plan = o.id; name = o.name || ((parseJsonOr(o.data, {}) || {}).h || {}).name || name; }
   else { if (!name) return { ok: false, error: 'نام بیمار را بنویسید.' }; d.clinic = trimToLength(req.clinic, 80); if (!d.clinic) return { ok: false, error: 'نام کلینیک را بنویسید.' }; }

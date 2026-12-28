@@ -19,10 +19,11 @@ async function startLabOrder(db, req) {
   const req0 = req, l0 = await db.prepare('SELECT st, data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), b0 = l0 ? String((parseJsonOr(l0.data, {}) || {}).box || '') : '';
   if (req.box !== undefined && String(req.box).trim()) { try { req = Object.assign({}, req, { box: await getValidLabBoxNumber(db, req.box) }); } catch (x) { return { ok: false, error: x.message }; } }
   /* after a successful start (both paths): the events with the checked req, then the work type with the request as it came */
-  const after = async r => {
+  const partEvents = [], after = async r => {
     if (r && r.ok) { const l1 = await db.prepare('SELECT data FROM labs WHERE id=?').bind(String(req.lid || '')).first(), d = parseJsonOr(l1 && l1.data, {}) || {}, from = req.from !== undefined && req.from !== '' && req.from !== null && Number(req.from) >= 0;
       await recordLabEvent(db, req, req.lid, 'start', { detail: (from ? 'شروع اصلاح از مرحله‌ی ' + (Number(req.from) + 1) : 'دریافت و شروع کار') + (d.wt ? ' · ' + d.wt : '') + (d.procName ? ' · پروسه ' + d.procName : '') });
-      if (String(d.box || '') !== b0) await recordLabEvent(db, req, req.lid, 'box', { detail: 'جعبه: ' + (b0 || '—') + ' ← ' + (d.box || '—') }); }
+      if (String(d.box || '') !== b0) await recordLabEvent(db, req, req.lid, 'box', { detail: 'جعبه: ' + (b0 || '—') + ' ← ' + (d.box || '—') });
+      for (const [act, o] of partEvents) await recordLabEvent(db, req, req.lid, act, o); }
     if (r && r.ok) {
       try { const from = req0.from !== undefined && req0.from !== '' && req0.from !== null && Number(req0.from) >= 0, f = l0 ? (parseJsonOr(l0.data, {}) || {}).for : '';
         if (!from && req0.wt && f && !(Array.isArray(req0.parts) && req0.parts.length)) { const m = parseJsonOr(await kvGet(db, 'm36:stwt'), {}) || {}; if (String(m[f]) !== String(Number(req0.wt))) { m[f] = Number(req0.wt); await db.batch([kvSet(db, 'm36:stwt', JSON.stringify(m))]); } }
@@ -30,7 +31,7 @@ async function startLabOrder(db, req) {
     }
     return r; };
   await initLabLedgerTables(db);
-  if (Array.isArray(req.parts) && req.parts.length) return after(await startMultiPartLabOrder(db, req));
+  if (Array.isArray(req.parts) && req.parts.length) return after(await startMultiPartLabOrder(db, req, partEvents));
   const me = await getLabActor(db, req); if (!me.recep && !me.sup && !me.nw) return { ok: false, error: 'شروع کار با حساب پذیرش یا سرپرست لابراتوار است.' };
   const l = await db.prepare('SELECT * FROM labs WHERE id=?').bind(String(req.lid || '')).first(); if (!l) return { ok: false, error: 'این سفارش پیدا نشد.' };
   const steps0 = await listLabSteps(db, l.id);

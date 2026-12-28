@@ -25,7 +25,7 @@ try {
   ok(await p.evaluate(() => !!document.querySelector('.m36card .l6x')), 'teeth shown as the plus-shaped chart');
   await p.click('.m36card [data-l2start]'); await W(900);
   let S = await p.evaluate(() => { const s = document.getElementById('m36asg'); return s ? { v: s.value, n: document.getElementById('m36asgN').textContent, opts: [...s.options].map(o => o.textContent) } : null });
-  ok(S && /اول نوع کار/.test(S.opts[0]), 'start window asks who gets the first step (waits for the work type)', S);
+  ok(S && S.v === '' && S.opts.some(o => /اسکن آزمایشی/.test(o)) && /نوع کار/.test(S.n), 'start window asks who gets the first step (the names are there before the work type)', S);
   await p.selectOption('#l2wt', '101'); await W(300);
   S = await p.evaluate(() => { const s = document.getElementById('m36asg'); return { v: s.value, t: s.selectedOptions[0].textContent, n: document.getElementById('m36asgN').textContent } });
   ok(/اسکن آزمایشی/.test(S.t) && /«اسکن»/.test(S.n), 'the only person of the first department is chosen automatically', S);
