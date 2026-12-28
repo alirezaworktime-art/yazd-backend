@@ -3,6 +3,7 @@
 // every plan (owner, 2026-12-26: whatever the plan says; off from the start: 2026-12-27); a session recorded base by base or without healing has no number in the dialog, one line says why. Typing in one box leaves the other alone. 1366 and 390 px, light and dark (OUT=<dir>: screenshots).
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const { markPlanWorks } = await import(new URL('../../harness/mark-plan-works.mjs', import.meta.url).href);
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) bad++ };
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -12,7 +13,7 @@ const K4 = ['UR3', 'UR1', 'UL1', 'UL3'];
 const mk = async (nm, f) => { const id = await h.add(nm); await h.plan(id, nm); await h.confirm(id, nm, 'book'); const d = JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data); d.pay.unc = '600000'; d.s.imp.sel = K4.slice(); d.s.ext.sel = []; d.s.imp.ip = Object.assign({}, d.s.imp.ip, { ioh: '1,000,000' }); f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`);
   const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, nm, 'surg', h.today(), tk.id); await h.must('consultant', 'payAdd', { id, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90000000, by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 const p = await login('surgery'); let s;
-const openDay = async id => { await p.evaluate(() => { document.querySelectorAll('.sheet').forEach(x => { x.hidden = true }); try { surgeryDay = null } catch (e) { } pollQueue(true) }); await W(1500); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2300);
+const openDay = async id => { await p.evaluate(() => { document.querySelectorAll('.sheet').forEach(x => { x.hidden = true }); try { surgeryDay = null } catch (e) { } pollQueue(true) }); await W(1500); await p.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id); await W(2300); await markPlanWorks(p);
   await p.evaluate(K => { K.forEach(k => { surgeryDay.s.imp.sel[k] = true; surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: k === 'UR3' ? 'heal' : 'cover', hs: '', rs: 'new' } }); renderSurg() }, K4); await W(200) };
 /* the visible boxes of an element: title, text, number of inputs */
 const boxes = sel => p.evaluate(sel => [...document.querySelectorAll(sel + ' .sgcntb')].filter(x => x.offsetParent).map(x => ({ t: (x.querySelector('h3,h4') || {}).textContent, in: x.querySelectorAll('input').length, text: x.textContent.replace(/\s+/g, ' ').trim(), b: parseFloat(getComputedStyle(x).borderTopWidth), r: (r => [r.left, r.top, r.right, r.bottom])(x.getBoundingClientRect()) })), sel);

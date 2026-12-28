@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.4 — 2026-12-28 — the surgery day opens empty
+
+- The works of the plan stand on the right side of the surgery day by name, and nothing is marked: the assistants mark what was done. A work not marked is not recorded and not charged. Prices and the agreed type of an All on X still come from the plan.
+- The review before every save lists the plan's surgical works still unmarked; it does not stop the save. Drafts and corrections of recorded sessions keep their own marks.
+
 ## 2.10.3 — 2026-12-28 — several card readers in one receipt, texts that follow the money really received
 
 - «+ کارتخوان دیگر» in the settlement sheet, its deposit, the joint payment of two files and the surgery difference: every amount has its own card reader (or cash, card-to-card) and is recorded as a payment of its own.

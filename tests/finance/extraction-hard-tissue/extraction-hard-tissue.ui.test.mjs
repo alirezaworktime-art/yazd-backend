@@ -1,6 +1,7 @@
 // extraction-hard-tissue.ui.test.mjs (UI): td2 — surgery day: «نسج سخت (کشیدن دندان)» title, a section assistant menu that defaults to the surgeon and no «choose the assistant» stop, the healing count warns while its tariff is empty; manager share table offers a pontic share; screenshots desktop + phone. Run: WORKER=<bundle> node extraction-hard-tissue.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const { markPlanWorks } = await import(new URL('../../harness/mark-plan-works.mjs', import.meta.url).href);
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -13,7 +14,7 @@ try {
   const g = await pre('بیمار نسج سخت صفحه');
   for (const [tag, vp] of [['desk', null], ['phone', { width: 375, height: 812 }]]) {
     const ps = await login('surgery', vp); await ps.evaluate(() => pollQueue(true)); await W(2000);
-    await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
+    await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000); await markPlanWorks(ps);
     s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => v.id === 'ext'); const sec = document.querySelector('[data-sec="ext"]'); return { t: x && x.t, open: !!sec, h: sec ? sec.querySelector('h2').textContent.replace(/\s+/g, ' ').trim() : '' } });
     ok(s.t === 'نسج سخت (کشیدن دندان)', tag + ': the extraction section is «نسج سخت (کشیدن دندان)»', s);
     s = await ps.evaluate(() => { const x = PLAN_SECTIONS.find(v => !SURGEON_ONLY_SECTIONS.includes(v.id) && v.kind === 'teeth'); const h = asstSel(x); return { h: h.slice(0, 400), need: /cl15need/.test(h) } });

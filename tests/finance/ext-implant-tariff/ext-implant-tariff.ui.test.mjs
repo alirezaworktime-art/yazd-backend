@@ -1,6 +1,7 @@
 // ext-implant-tariff.ui.test.mjs (UI): EXT IMPLANT in the plan form (tooth chart, teeth × tariff in the surgery part, the printed sheet), the settings tariff «EXT IMPLANT … · هر دندان», the surgery-day section and its cost; screenshots desktop + phone.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const { markPlanWorks } = await import(new URL('../../harness/mark-plan-works.mjs', import.meta.url).href);
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -37,7 +38,7 @@ try {
     const tk = h.tasks(id2).find(t => t.kind === 'book'); await h.appt(id2, 'بیمار اکست روز جراحی', 'surg', h.today(), tk.id);
     await h.must('consultant', 'payAdd', { id: id2, pid: 'x-' + A.uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: Number(h.sql(`select total from plans where id='${id2}'`)[0].total), by: 'م', note: '' }, sendId: A.uuid() }); await h.must('staff', 'toSurgery', { id: id2 }); }
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 812 }]]) {
-    const ps = await login('surgery', vp); await ps.evaluate(() => pollQueue(true)); await W(2000); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id2); await W(3000); await ps.evaluate(() => document.querySelector('[data-sgsec="exi"]').click()); await W(600);
+    const ps = await login('surgery', vp); await ps.evaluate(() => pollQueue(true)); await W(2000); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), id2); await W(3000); await markPlanWorks(ps); await ps.evaluate(() => document.querySelector('[data-sgsec="exi"]').click()); await W(600);
     s = await ps.evaluate(() => { const st = surgeryDay.s.exi; const n = st ? (Array.isArray(st.sel) ? st.sel.length : Object.values(st.sel || {}).filter(Boolean).length) : -1; const c = document.querySelector('[data-sec="exi"]'); if (c) c.scrollIntoView({ block: 'start' }); const r = c && c.getBoundingClientRect();
       const S0 = JSON.parse(JSON.stringify(surgeryDay.s)); const a = surgActual(surgeryDay.rec, [Object.assign({}, { s: surgeryDay.s })]); surgeryDay.s.exi.sel = Array.isArray(surgeryDay.s.exi.sel) ? [] : {}; const b = surgActual(surgeryDay.rec, [Object.assign({}, { s: surgeryDay.s })]); surgeryDay.s = S0;
       return { n, card: !!c, h: c ? c.querySelector('h2').textContent.replace(/\s+/g, ' ').trim().slice(0, 60) : '', fit: !!r && r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2, d: a - b } });
