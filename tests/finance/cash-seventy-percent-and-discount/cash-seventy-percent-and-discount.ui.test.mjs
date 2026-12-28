@@ -38,7 +38,7 @@ try {
     await p.evaluate(() => { document.getElementById('pcSheet').hidden = true; paymentSheet = null }); await W(300);
     await p.evaluate(id => openFile(id), c); await W(3500);
     s = await p.evaluate(() => { const x = document.querySelector('#pfBody .pf-head .td2ow'), l = document.querySelector('#pfBody .pf-head .owel'); return { t: x ? x.textContent : '', cls: x ? x.className : '', l: l ? l.textContent.replace(/\s+/g, ' ') : '' } });
-    ok(/امروز بدهی ندارد/.test(s.t) && /۳۰٪ پارت جراحی — تا روز آنکاوری\/قالب‌گیری: ۹٬۰۰۰٬۰۰۰ تومان \(بدهی امروز نیست\)/.test(s.l), tag + ' #14 the file header: no debt today, the 30% listed with when it is due', s);
+    ok(/امروز بدهی ندارد/.test(s.t) && /دریافت‌شده: نقد و کارت ۲۱٬۰۰۰٬۰۰۰ تومان\. مانده‌ی پارت جراحی — تا روز آنکاوری\/قالب‌گیری: ۹٬۰۰۰٬۰۰۰ تومان \(امروز گرفته نمی‌شود\)/.test(s.l), tag + ' #14 the file header: no debt today, the 30% listed with when it is due', s);
     ok(!(await inside(p, '#pfBody .pf-head .td2ow')).length, tag + ' the header amount stays inside the header', 0);
     await shot(p, '#pfBody .pf-head', 'td2-head-' + tag);
     await p.context().close();

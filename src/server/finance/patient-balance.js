@@ -7,7 +7,13 @@ async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
   const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
-  return calculatePatientBalance(o, p.results, r.results);
+  return Object.assign(calculatePatientBalance(o, p.results, r.results), { surgIn: countSurgeryReceipts(p.results, r.results) });
+}
+/* what was really received for the surgery part, as reception recorded it: { c: cash and card, n: number of cheques, q: their amount }; null when money was given back (the two would not explain the rest) */
+function countSurgeryReceipts(pays, rfs) {
+  if (rfs.some(r => r.st === 'paid')) return null;
+  const L = pays.filter(p => p.part !== 'p' && ['ok', 'wait'].includes(p.st)), Q = L.filter(p => p.kind === 'chq'), sum = X => X.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  return { c: sum(L.filter(p => p.kind === 'cash' || p.kind === 'card')), n: Q.length, q: sum(Q) };
 }
 /* debtors and creditors from the same balance. Owner, 2026-12-27: the debt of a file is of its surgery part (with everything outside the prosthesis part) until the impression; what is left of the
    prosthesis part then is not a debt yet: a list of its own (pros). total, paid and wait of a debtor are of what is counted: total - paid - wait = rest */

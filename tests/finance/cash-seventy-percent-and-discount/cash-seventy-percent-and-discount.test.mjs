@@ -18,7 +18,7 @@ try {
   await pay(c, 21000000);
   let g = await h.must('staff', 'get', { id: c });
   const o3l = w => ((w && w.later) || []).find(x => x.k === 'o3');
-  ok(g.owe && g.owe.d === 0 && !g.owe.c && (o3l(g.owe) || {}).a === 9000000 && /۳۰٪ پارت جراحی — تا روز آنکاوری/.test(o3l(g.owe).t), '#14 before surgery: 70% paid → 9,000,000 (30%) shown as due on the uncovering day, not as debt', g.owe);
+  ok(g.owe && g.owe.d === 0 && !g.owe.c && (o3l(g.owe) || {}).a === 9000000 && /^مانده‌ی پارت جراحی — تا روز آنکاوری/.test(o3l(g.owe).t), '#14 before surgery: 70% paid → 9,000,000 (30%) shown as due on the uncovering day, not as debt', g.owe);
   const tk = (await h.must('staff', 'queue', { ver: '', qh: '' })).tasks.find(t => t.plan === c && t.kind === 'book');
   ok(tk && !tk.owe && tk.oweL && tk.oweL[0].a === 9000000, '#14 the booking card shows the remaining 30% with when it is due (no «کامل نیست»)', tk);
   ok(!(await qBal('staff', c) || {}).d && (await qBal('staff', c) || {}).l === 9000000, '#14 reception badge: «بعداً» 9,000,000, not «بدهکار»', await qBal('staff', c));
