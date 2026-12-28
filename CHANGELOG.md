@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.11.1 — 2026-12-29 — earlier invoices hold every uncovery
+
+- Automatic invoices of surgeries up to 2026-12-20 billed one uncovery (or none) for a whole session, while the file charged one for every implant unit. They are raised once, at the first opening of accounting, to what the file charges; the patient's cost, payments and doctor shares do not change. Saving such a session again then changes no amount.
+
 ## 2.11.0 — 2026-12-28 — surgery, stock and accounting agree
 
 - Stock: a surgery session takes only fixtures out of the store; everything else is taken out by the storekeeper («خروج کالا»: several items, an optional patient, a warning above the stock, one «برگشت» for each entry). Sessions recorded before give back once what they took.

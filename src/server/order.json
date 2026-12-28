@@ -240,6 +240,7 @@
     "finance/share-rial-to-toman.js",
     "finance/service-price-corrections.js",
     "finance/recorded-invoice-corrections.js",
+    "finance/short-uncovery-invoices.js",
     "plans/all-on-x-brand.js"
   ]
 }

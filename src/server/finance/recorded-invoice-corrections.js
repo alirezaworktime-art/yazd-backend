@@ -15,7 +15,7 @@ const IMPACTED_WORK_PART = /\.k([cw])(?=#|$)/;
 let RECORDED_INVOICE_CORRECTION_RUN = null;
 const RECORDED_INVOICE_RETRY_MS = 6e5;
 const correctRecordedInvoicesOnce = db => { const r = RECORDED_INVOICE_CORRECTION_RUN; if (r && !(r.again && Date.now() > r.again)) return r.run;
-  const x = RECORDED_INVOICE_CORRECTION_RUN = { again: 0, run: correctRecordedInvoices(db).then(st => { if (st === 'open') x.again = Date.now() + RECORDED_INVOICE_RETRY_MS; }).catch(e => { if (RECORDED_INVOICE_CORRECTION_RUN === x) RECORDED_INVOICE_CORRECTION_RUN = null; console.error('recorded invoices', e && e.message); }) }; return x.run; };
+  const x = RECORDED_INVOICE_CORRECTION_RUN = { again: 0, run: correctRecordedInvoices(db).then(async st => { const un = await correctShortUncoveries(db); if (st === 'open' || un === 'open') x.again = Date.now() + RECORDED_INVOICE_RETRY_MS; }).catch(e => { if (RECORDED_INVOICE_CORRECTION_RUN === x) RECORDED_INVOICE_CORRECTION_RUN = null; console.error('recorded invoices', e && e.message); }) }; return x.run; };
 const readRecordedInvoiceCorrection = async db => parseJsonOr(await kvGet(db, RECORDED_INVOICE_CORRECTION_KEY), {}) || {};
 /* the invoices the correction could not write, unchanged since then → { id: warning } for the list of invoices */
 async function listUncorrectedInvoices(db, rows) { const X = ((await readRecordedInvoiceCorrection(db)).left || []).filter(x => x.id), M = {};

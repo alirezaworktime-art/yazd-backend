@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.3 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 78 | 860.0 KB |
+| `finance/` | 79 | 866.2 KB |
 | `history/` | 5 | 44.7 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -167,7 +167,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 236 | `other-services-in-manual-invoice.js` | 4.8 KB | typed «سایر خدمات» of a corrected session that an invoice written by the accountant holds: the invoice stays a |
 | 237 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
 | 238 | `service-price-corrections.js` | 1.5 KB | owner, 2026-12-28: one-time correction of the accounting service prices that were left in rial or at the seed  |
-| 239 | `recorded-invoice-corrections.js` | 18.4 KB | wrong doctor shares and impacted teeth of recorded invoices, corrected once at the first opening of accounting |
+| 239 | `recorded-invoice-corrections.js` | 18.5 KB | wrong doctor shares and impacted teeth of recorded invoices, corrected once at the first opening of accounting |
+| 240 | `short-uncovery-invoices.js` | 6.2 KB | automatic invoices that hold fewer uncoveries than the patient's file charges, raised once at the first openin |
 
 ## history
 
@@ -253,7 +254,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 213 | `automatic-patient-follow-ups.js` | 12.4 KB | the automatic follow-up tick: patients who are stuck, overdue cheques and approvals, checkups |
 | 214 | `close-and-reopen-file.js` | 19.4 KB | closing a file with a reason, its open money work, and opening it again |
 | 230 | `marketers.js` | 1.3 KB | the list of marketers who refer patients |
-| 240 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
+| 241 | `all-on-x-brand.js` | 8.2 KB | the brand of All on X and the price of each of its bases |
 
 ## prosthesis
 

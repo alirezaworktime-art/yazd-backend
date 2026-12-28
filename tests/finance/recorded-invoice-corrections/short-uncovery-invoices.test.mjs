@@ -1,0 +1,55 @@
+// short-uncovery-invoices.test.mjs (server), owner 2026-12-29: invoices of the days before 2026-12-21 that billed one uncovery (or none) for a whole session, while the file charged one
+// for every implant unit, are raised once at the first opening of accounting; everything else stays; saving the session again changes nothing; in a closed period the difference is dated
+// today. Run: WORKER=<bundle> node short-uncovery-invoices.test.mjs
+import { spawn } from 'node:child_process'; import path from 'node:path'; import { freePort } from '../../harness/free-port.mjs'; import { start, uuid, REC, PW } from '../../harness/audit/A.mjs';
+let bad = 0; const J = (x, n = 900) => JSON.stringify(x).slice(0, n), M = 1e6;
+const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
+const h = await start(); h.travel(Math.round((Date.parse('2026-12-16') - Date.parse(h.today())) / 864e5)); const dbf = h.sql('pragma database_list')[0].file, dir = path.dirname(dbf); const OLD = REC.queueAdd[0].req.id;
+const data = id => JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data), surg = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}');
+const setData = (id, f) => { const d = data(id); f(d); h.sql(`update plans set data='${JSON.stringify(d).replace(/'/g, "''")}' where id='${id}'`); };
+/* a confirmed plan with its own rows (mut), surgery part S and prosthesis part P, paid and sent to surgery */
+const mk = async (name, mut, S, P) => { const id = await h.add(name); await h.plan(id, name); setData(id, mut);
+  const q = JSON.parse(JSON.stringify(REC.confirm[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.record.data.s = data(id).s; mut(q.record.data); q.record.total = S + P; q.record.data.parts = { S, P };
+  q.record.data.updatedAt = new Date(Date.now() + h.off() * 864e5 + 1000).toISOString(); q.next = 'book'; q.sendId = uuid(); await h.must('consultant', 'queueOpen', { id }); q.record.data._v = h.sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0].v; await h.must('consultant', 'confirm', q);
+  const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id); await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: S + P, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
+const body = (id, name, mut, sesMut, S, P) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true;
+  q.planned = S + P; q.actual = S + P; q.prs = P; q.pm = 1; mut({ s: q.session.s, pay: {} }); if (sesMut) sesMut(q.session); return q };
+/* the server again: the correction runs once per database, at the first opening of accounting */
+let p = null; const wait = ms => new Promise(r => setTimeout(r, ms)), esc = x => String(x).replace(/'/g, "''"), KEY = 'fixUnc2812';
+const boot = async (open = true) => { if (p) { p.kill(); await wait(1500); } const port = await freePort(); let log = ''; p = spawn(process.execPath, ['--no-warnings', new URL('../../harness/audit/server-clock.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')], { env: { ...process.env, APP_DIR: path.join(dir, 'app'), DB_FILE: dbf, RUN_DIR: dir, PORT: String(port), HOST: '127.0.0.1', IMPORT_KEY: '', CLOCK: path.join(dir, 'clock') } });
+  p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); for (let i = 0; i < 150 && !/listening/.test(log); i++) await wait(100);
+  const call = async (role, action, body = {}) => (await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, password: PW[role], ...body }) })).json(); if (open) await call('accountant', 'finSync'); return call };
+const one = q => h.sql(q)[0], live = id => h.sql(`select * from fin_inv where plan='${id}' and st='ok' order by no`), lines = v => JSON.parse(v.lines);
+/* an invoice, its units, its file and its ledger, without the times and the numbers of the vouchers */
+const units = id => h.sql(`select id, wk, n, svc, payee, init, amt, fee from wk_unit where plan='${id}' order by id`), ledger = id => h.sql(`select l.acc, case when l.party like 'd:%' then l.party else '' end pt, sum(l.dr-l.cr) b from fin_line l join fin_doc d on d.id=l.doc where l.live=1 and d.src='inv' and d.ref in (select id from fin_inv where plan='${id}') group by 1, 2 having b<>0 order by 1, 2`);
+const books = id => ({ inv: live(id).map(v => [v.no, v.day, v.by, lines(v), v.total, v.discC, v.discD, v.net, v.fees, v.m1a, v.note, v.cd]), units: units(id), led: ledger(id) });
+const file = id => J([one(`select data, total, surg, settle from plans where id='${id}'`), h.sql(`select * from pays where plan='${id}'`)], 1e6);
+const same = (a, b) => J(a, 1e6) === J(b, 1e6), diff = (a, b) => Object.keys(a).filter(k => !same(a[k], b[k])).map(k => k === 'inv' ? a.inv.flatMap((v, i) => v.map((x, j) => [i, j, x, (b.inv[i] || [])[j]]).filter(x => !same(x[2], x[3])).flatMap(x => x[1] !== 3 ? [x] : x[2].map((l, n) => [n, ...Object.keys(l).filter(z => !same(l[z], (x[3][n] || {})[z])).map(z => [z, l[z], (x[3][n] || {})[z]])]).filter(y => y.length > 1))) : [k, a[k], b[k]]);
+/* the invoice as the earlier code left it: f changes a line (→ a list of lines when it was one work); its voucher as that invoice had it */
+const breakInvoice = (v, f, unit) => { const L = lines(v).flatMap(l => f(Object.assign({}, l))), net = L.reduce((t, l) => t + l.amt, 0) - v.discC - v.discD, fees = L.reduce((t, l) => t + l.feeNet, 0); h.sql(`update fin_inv set lines='${esc(JSON.stringify(L))}', total=${L.reduce((t, l) => t + l.amt, 0)}, net=${net}, fees=${fees} where id='${v.id}'`); if (unit) h.sql(unit); };
+const S = 31 * M, P0 = 21 * M, isUnc = l => l.name === 'آنکاوری' && !l.shOnly;
+try {
+  await h.must('manager', 'm43Get', {}); await h.must('accountant', 'finSync', {});
+  const make = async nm => { const mut = d => { d.s.ext.price = '1,000,000'; }, id = await mk(nm, mut, S, P0), r = await h.call('surgery', 'surgSave', body(id, nm, mut, null, S, P0)); if (!r.ok) throw new Error(J(r)); return id };
+  const at = v => `plan='${v.plan}' and day='${v.day}'`, unc = "svc in (select id from fin_svc where name='آنکاوری')";
+  const setLedger = v0 => { const id = v0.plan, v = live(id)[0], x = 'p:' + id; h.sql(`update fin_line set dr=${v.net} where doc='${v.doc}' and acc='1106' and dr>0`); h.sql(`update fin_line set cr=cr-${v0.net - v.net} where doc='${v.doc}' and acc='4101'`); };
+  const one1 = v => { breakInvoice(v, l => isUnc(l) ? { ...l, qty: 1, amt: l.price } : l, `delete from wk_unit where ${at(v)} and ${unc} and n>1`); setLedger(v); };
+  const none = v => { breakInvoice(v, l => isUnc(l) ? [] : l, `delete from wk_unit where ${at(v)} and ${unc}`); setLedger(v); };
+  const other = v => { let n = 0; breakInvoice(v, l => isUnc(l) ? { ...l, qty: 1, amt: l.price } : !n++ ? [] : l); };
+  const set = async t => [await make('نمونه یک آنکاوری ' + t), await make('نمونه بی آنکاوری ' + t), await make('نمونه درست ' + t)];
+  const A = await set('باز'), odd = await make('نمونه ناهمخوان'), B0 = A.map(books), F0 = [...A, odd].map(file); ok(h.today() <= '2026-12-20' && lines(live(A[0])[0]).filter(isUnc).reduce((n, l) => n + l.qty, 0) > 1, 'a session of the days before the change, with several uncoveries', [h.today(), lines(live(A[0])[0]).map(l => [l.name, l.qty])]);
+  one1(live(A[0])[0]); none(live(A[1])[0]); other(live(odd)[0]); const odd0 = J(live(odd), 1e6); ok(!same(books(A[0]), B0[0]) && !same(books(A[1]), B0[1]), 'the invoices are short as the earlier code left them'); h.sql(`delete from kv where k='${KEY}'`);
+  const nEv = one("select count(*) n from events where kind='finFix'").n; let call = await boot(false); await Promise.all([call('accountant', 'finSync'), call('manager', 'finInvList'), call('manager', 'finCatalog')]);
+  ['one uncovery for the session', 'no uncovery at all', 'a right invoice'].forEach((t, i) => ok(same(books(A[i]), B0[i]), 'raised to the file: ' + t, diff(books(A[i]), B0[i])));
+  ok([...A, odd].every((id, i) => file(id) === F0[i]), 'the files and the payments stay'); ok(J(live(odd), 1e6) === odd0, 'an invoice whose other works differ too is left as it was'); const K = JSON.parse(one(`select v from kv where k='${KEY}'`).v);
+  ok(K.st === 'done' && K.inv.length === 2 && K.left.length === 1 && one("select count(*) n from events where kind='finFix'").n === nEv + 2, 'two raised, one left, one event each', K); ok(!one('select count(*) n from (select doc from fin_line group by doc having sum(dr)<>sum(cr))').n, 'every voucher is balanced');
+  /* saved again: the amount stays (the fault the owner approved to mend) */
+  { const sg = surg(A[0]), r = await call('manager', 'surgFix', { id: A[0], n: 1, session: sg.sessions[0], actual: sg.actual, by: 'مدیر' }); ok(r.ok && live(A[0])[0].net === B0[0].inv[0][7] && live(A[0])[0].fees === B0[0].inv[0][8], 'the session saved again changes no amount of the invoice', [r.ok, r.error, live(A[0])[0].net, B0[0].inv[0][7]]); }
+  const B1 = [...A, odd].map(id => J(live(id), 1e6)); h.sql(`delete from kv where k='${KEY}'`); call = await boot(); ok([...A, odd].every((id, i) => J(live(id), 1e6) === B1[i]), 'a second run changes nothing');
+  /* a closed period */
+  const Z = await set('بسته'), C0 = Z.map(books), G0 = Z.map(file); one1(live(Z[0])[0]); none(live(Z[1])[0]); const X0 = Z.map(id => J(live(id).filter(v => !v.cr), 1e6)), day = h.today(); h.travel(3); await h.must('accountant', 'finCatSave', { t: 'set', x: { lockDay: day } }); h.sql(`delete from kv where k='${KEY}'`); call = await boot(); const today = h.today();
+  Z.forEach((id, i) => { const V = live(id), D = V.filter(v => v.cr); ok(J(V.filter(v => !v.cr), 1e6) === X0[i] && D.length === (i < 2 ? 1 : 0) && D.every(v => v.day === today), 'closed period ' + i + ': the invoice stays, the difference is dated today', D.map(v => [v.day, v.net]));
+    ok(V.reduce((s, v) => s + v.net, 0) === C0[i].inv[0][7] && V.reduce((s, v) => s + v.fees, 0) === C0[i].inv[0][8], 'closed period ' + i + ': with the difference the amounts are right', V.map(v => [v.net, v.fees])); const sum = L => L.map(x => [x.acc.startsWith('4') ? '4' : x.acc, x.pt, x.b]).sort().join(); ok(sum(ledger(id)) === sum(C0[i].led), 'closed period ' + i + ': and so the ledger', [ledger(id), C0[i].led]); });
+  ok(Z.every((id, i) => file(id) === G0[i]), 'closed period: the files and the payments stay'); const Y = Z.map(id => J(live(id), 1e6)); h.sql(`delete from kv where k='${KEY}'`); call = await boot(); ok(Z.every((id, i) => J(live(id), 1e6) === Y[i]), 'closed period: a second run posts nothing');
+} catch (e) { console.log('ERR', String(e.stack).slice(0, 900)); bad++ }
+if (p) p.kill(); h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
