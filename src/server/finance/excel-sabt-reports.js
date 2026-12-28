@@ -15,8 +15,8 @@ async function getExcelReports(db, req) {
   const [iv, pl] = await db.batch([db.prepare(`SELECT id, no, day, party, pname, lines FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day`).bind(from, to),
     db.prepare(`SELECT id, name, nid, data, surg FROM plans WHERE surg IS NOT NULL AND surg<>'' AND surg<>'null'`)]);
   /* 1 + 3: «گزارش پزشکان و خدمات» (sum of مبلغ کل = qty × doctor tariff, service × doctor) and «دستمزد پزشکان تخصصی» */
-  const M = {}, D = {}, SV = {}, docs = new Set();
-  iv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const doc = l.sp && l.spn, clinic = l.pname || 'کلینیک', dn = doc || clinic /* a clinic-income line with a share: the work and the share are the doctor's, the patient's amount the clinic's */, fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0; docs.add(dn); SV[l.name] = 1;
+  const M = {}, D = {}, SV = {}, docs = new Set(), PP = await loadPayeePeople(db);
+  iv.results.forEach(v => PP.lines(parseJsonOr(v.lines, [])).forEach(l => { const doc = l.sp && l.spn, clinic = l.pname || 'کلینیک', dn = doc || clinic /* a clinic-income line with a share: the work and the share are the doctor's, the patient's amount the clinic's */, fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0; docs.add(dn); SV[l.name] = 1;
     const m = M[l.name] = M[l.name] || { svc: l.name, c: {}, tot: 0, n: 0 }; m.c[dn] = (m.c[dn] || 0) + fee; m.tot += fee; m.n += Number(l.qty) || 0;
     const one = n => D[n] = D[n] || { doc: n, rows: 0, n: 0, fee: 0, amt: 0, pats: new Set() }, amt = Number(l.amt) || 0, d = one(dn), a = doc && amt ? one(clinic) : d; if (a !== d) docs.add(clinic); d.rows++; d.n += Number(l.qty) || 0; d.fee += (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee); a.amt += amt; d.pats.add(v.party); a.pats.add(v.party); }));
   const docList = [...docs].sort((a, b) => a.localeCompare(b, 'fa'));
@@ -72,8 +72,9 @@ async function getExcelSheet(db, req) {
   const plans = {}; for (const o of (await db.prepare('SELECT id, nid, data FROM plans WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...new Set(inv.map(v => v.plan).filter(Boolean))])).all()).results) plans[o.id] = { h: (parseJsonOr(o.data, {}) || {}).h || {}, nid: o.nid || '' };
   const numbers = new Map(Object.entries(plans).map(([id, p]) => [id, getShownFileNumber(p.h)]));
   const hdr = v => { const p = plans[v.plan] || { h: {} }; return { file: getInvoiceFileNumber(v, numbers), nid: v.nid || p.nid || p.h.nid || '', name: v.pname || p.h.name || '', phone: v.phone || p.h.phone || '' }; };
+  const PP = await loadPayeePeople(db);
   if (kind === 'docs' || kind === 'pats') {
-    const rows = []; inv.forEach(v => parseJsonOr(v.lines, []).forEach(l => { const H = hdr(v), fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0;
+    const rows = []; inv.forEach(v => PP.lines(parseJsonOr(v.lines, [])).forEach(l => { const H = hdr(v), fee = Number(l.xfee !== undefined ? l.xfee : l.fee) || 0;
       /* a clinic-income line with a share: the patient's amount is the clinic's — on the doctors' sheet in a row of its own, the doctor's row has his work and share */
       const clinic = l.pname || 'کلینیک', part = l.sp && l.spn && Number(l.amt) > 0, row = { day: v.day, no: v.no, inv: v.id, name: H.name, file: H.file, nid: H.nid, doc: part && kind === 'pats' ? clinic : (l.sp && l.spn) || clinic, svc: l.name, qty: l.qty, tariff: l.qty ? Math.round(fee / l.qty) : 0, fee, init: l.ci && !l.sp ? '' : l.initName || '', discD: fee - (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), final: (l.xfee === undefined && l.feeNet !== undefined && l.feeNet !== null ? Number(l.feeNet) || 0 : fee), bill: l.amt, note: l.why || '', phone: H.phone, by: v.by };
       if (part && kind === 'docs') { rows.push(Object.assign({}, row, { bill: 0 }), Object.assign({}, row, { doc: clinic, qty: 0, tariff: 0, fee: 0, init: '', discD: 0, final: 0 })); return; } rows.push(row); }));
@@ -84,7 +85,7 @@ async function getExcelSheet(db, req) {
     const pays = (await db.prepare(`SELECT plan, kind, amount, at FROM pays WHERE st<>'del' AND kind<>'tr' AND at>=? AND at<?`).bind(getTehranDayStartIso(from), getTehranDayStartIso(addDays(1, to))).all()).results;
     const rows = [];
     const PD8 = new Set();
-    for (const v of inv) { const H = hdr(v), L = parseJsonOr(v.lines, []), byDoc = {};
+    for (const v of inv) { const H = hdr(v), L = PP.lines(parseJsonOr(v.lines, [])), byDoc = {};
       L.forEach(l => { const dn = (l.sp && l.spn) || l.pname || 'کلینیک'; const m = byDoc[dn] = byDoc[dn] || {}; m[l.name] = (m[l.name] || 0) + (Number(l.qty) || 0); });
       const pd8 = v.plan + '|' + v.day, once = !PD8.has(pd8) && Object.keys(byDoc).length > 0, P = once ? pays.filter(p => p.plan === v.plan && tehranDay(p.at) === v.day) : []; if (once) PD8.add(pd8); const cash = P.filter(p => p.kind !== 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0), chq = P.filter(p => p.kind === 'chq').reduce((a, p) => a + (Number(p.amount) || 0), 0);
       const bal = v.plan && once ? await db.prepare('SELECT COALESCE(SUM(dr-cr),0) b FROM fin_line WHERE live=1 AND acc=? AND party=? AND day<?').bind('1106', v.party, v.day).first() : { b: 0 };

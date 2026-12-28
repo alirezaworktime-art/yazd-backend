@@ -57,6 +57,7 @@
     "prosthesis/partial-implant-failure.js",
     "prosthesis/stage-action-checks.js",
     "finance/share-recipient-doctor.js",
+    "finance/payee-names.js",
     "finance/suggested-invoice-lines.js",
     "plans/undecided-accepts-later.js",
     "lab/departments-and-processes.js",

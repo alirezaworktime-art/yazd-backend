@@ -12,7 +12,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     const o = await getRow(db, plan); if (!o) return; await ensureFileNumber(db, o);
     const sug = await suggestInvoice(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const gd0 = late || (only && only.gd) || (restore && restore.dry) ? null : await readHeldGeneralDiscount(db, plan);
-    const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, clinic = pe.find(p => p.kind === 'clinic');
+    const payees = (await preparePayeeList(db).all()).results, pe = payees.filter(p => Number(p.active) === 1), clinic = pe.find(p => p.kind === 'clinic');
     /* audit2 money W7: a work without a service row (sug.wkMiss, or a line left without one) is never billed silently — a lasting warning below */
     const MISS = (sug.wkMiss || []).slice(); (sug.lines || []).forEach(l => { if (l && l.qty > 0 && !l.svc) MISS.push({ wk: l.wk, wkn: l.wkn || l.name || '', qty: Number(l.qty) || 0 }); });
     const sl = (sug.lines || []).filter(l => l.qty > 0 && l.svc), sl0 = sl.slice(), lines = sl.map(l => ({ svc: l.svc, payee: l.payee || (clinic ? clinic.id : ''), qty: l.qty, price: l.tp && l.price !== undefined && l.price !== null ? l.price : '' /* td1 #15: the plan tariff (tp) of a new line */, init: l.init || l.payee || (clinic ? clinic.id : ''), fee0: l.fee0, why: (l.why || '') + (l.payee ? '' : ' · پزشک مشخص نشد'), ref: l.ref,
@@ -55,7 +55,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     const LZ = []; /* audit2 money W13: ledger writes built when they run (after the save), from the unit as this rebuild left it */
     const runDel = async () => { try { const S = [].concat(...LZ.map(f => f() || [])).concat(DEL); for (let i = 0; i < S.length; i += 60) await db.batch(S.slice(i, i + 60)); } catch (e) { console.error('xlAuto wk_unit delete', e && e.message); } };
     if (M1D) { const LG = await loadWorkUnits(db, plan, day), ops = [], put = (k, n, u, src) => { ops.push(prepareWorkUnitSave(db, plan, day, k, n, u, src)); (LG[k] = LG[k] || {})[n] = Object.assign({ n, wk: k }, u, { fee0: u.fee0 ? 1 : 0 }); };
-      const SVP = {}, FEE = {}, SNM = {}; (await db.prepare('SELECT id, price, name FROM fin_svc').all()).results.forEach(x => { SVP[x.id] = Number(x.price) || 0; SNM[x.id] = x.name || ''; }); (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; });
+      const SVP = {}, FEE = {}, SNM = {}; (await db.prepare('SELECT id, price, name FROM fin_svc').all()).results.forEach(x => { SVP[x.id] = Number(x.price) || 0; SNM[x.id] = x.name || ''; }); (await db.prepare('SELECT svc, payee, amount FROM fin_fee').all()).results.forEach(x => { FEE[x.svc + '|' + x.payee] = Number(x.amount) || 0; }); fillSamePersonShares(FEE, payees); const PERSON = listSamePersonPayees(payees), samePerson = (a, b) => !!a && !!b && a !== b && PERSON.has(a) && PERSON.get(a) === PERSON.get(b);
       const ml = v => { const m = v && v.m1a ? parseJsonOr(v.m1a, null) : null; return m && Array.isArray(m.lines) ? m.lines.filter(Boolean) : []; };
       /* a day whose works were billed before the ledger: the units of a work without any ledger row are taken from its recorded line (the live automatic
          invoice, then the records the day keeps — the one with the most units), split without losing a rial; never on a reprice */
@@ -267,6 +267,8 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
           if (X.length && z.payee && !z.fee0 && !pe0.has(z.payee)) { const K = ex.reduce((t, n, j) => t + (X.includes(n) ? 0 : RX[j].f), 0), tf = Number(z.fee) - K - (z.fee0 ? 0 : F.reduce((t, x) => t + (Number(x) || 0), 0));
             if (tf >= 0) { const SX = splitAmountOverUnits(tf, X.length); X.forEach((n, j) => { const P = readUnitShares(U[n]); P.f[String(z.payee)] = SX[j]; U[n].pf = JSON.stringify(P); LZ.push(rowSt(k, n)); }); } } }); });
       for (let i = lines.length - 1; i >= 0; i--) { const l = lines[i], k = l.wk; if (!k) continue; const U = LG[k] || {}, AA = AS[k] && AS[k].A.a ? AS[k].A.a : []; /* audit2 money W10: the units handed to the automatic invoice */
+        /* owner, 2026-12-28: the same doctor recorded in another spelling of his name is no other person — the recorded payee stays, without a warning */
+        { const V = Object.values(U).filter(u => Number(u.n) >= 1 && u.svc), P = V.map(u => u.payee), D = V.map(u => u.sp); if (!P.includes(l.payee)) { const p = P.find(x => samePerson(x, l.payee)); if (p) { if (l.init === l.payee) l.init = p; l.payee = p; } } if (l.sp && !D.includes(l.sp)) l.sp = D.find(x => samePerson(x, l.sp)) || l.sp; }
         /* audit2 money W6 (fa1-d): a work's payee is looked up by name over the ACTIVE payees, so deactivating, renaming or adding a payee (syncSettingsToAccounting too)
            can change it while the work did not change. When units of this work were recorded for the same service and the same person as recorded in the
            session / log row (wkp) and none of them has the new payee, the recorded payee is kept (amount and share with it, never moved to the clinic) and

@@ -22,10 +22,10 @@ const PAPER_SHARES_PENDING_ERROR = 'سهم پزشک پرونده‌های کاغ
 const isDoctorReportLine = (l, only) => !!l && l.k !== 'ifail' && !(MULTI_BASE_KINDS[l.k] && only === 'i');
 async function loadDoctorShareContext(db) {
   await ensureStarredGbrService(db); /* td2: the paper file's «جراحی GBR*» is booked as «GBR ستاره‌دار» */
-  const [sv, pe, fe] = await db.batch([db.prepare('SELECT id, name, rule, cat, price FROM fin_svc'), db.prepare('SELECT id, name, kind FROM fin_payee'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
-  const S = {}, SN = {}, P = {}, PN = {}, F = {}; sv.results.forEach(s => { S[s.id] = s; SN[normalizeName(s.name)] = s; }); pe.results.forEach(p => { P[p.id] = p; if (p.kind !== 'clinic') PN[normalizeName(p.name)] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0);
-  const payeeLoose = n => { const k = normalizeName(n); if (!k) return null; return PN[k] || Object.values(PN).find(p => k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name)))) || null; };
-  return { sv, pe, S, SN, P, PN, F, payeeLoose, MAP: await loadPaperServiceMap(db) };
+  const [sv, pe, fe] = await db.batch([db.prepare('SELECT id, name, rule, cat, price FROM fin_svc'), preparePayeeList(db), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
+  const S = {}, SN = {}, P = {}, F = {}; sv.results.forEach(s => { S[s.id] = s; SN[normalizeName(s.name)] = s; }); pe.results.forEach(p => { P[p.id] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0); fillSamePersonShares(F, pe.results);
+  const payeeLoose = buildPayeeFinder(pe.results.filter(p => p.kind !== 'clinic'));
+  return { sv, pe, S, SN, P, F, payeeLoose, MAP: await loadPaperServiceMap(db) };
 }
 /* the line's own discounts. The owner's split: «کل» counts half for the doctor; when «کل» and «سهم پزشک» are both typed, «کل» already holds the doctor part */
 function calculatePaperLineDiscounts(l) { const b = Math.max(0, Number(l.amt) || 0), ds = l.ds || {}; const D = Math.min(b, calculateDiscountAmount(ds.d, b)); let T = calculateDiscountAmount(ds.t, b), C; if (T) { T = Math.min(b, T); C = 0; } else { C = Math.min(b - D, calculateDiscountAmount(ds.c, b)); }
@@ -120,14 +120,14 @@ async function listDoctorServiceRows(db, from, to) {
   const X = await loadDoctorShareContext(db), { sv, pe, S, P } = X; await initInvoiceLinkColumns(db);
   const iv = await db.prepare(`SELECT id, no, day, plan, pname, pfile, lines, total, discC, discD, note, by, gdT, cd, cr FROM fin_inv WHERE st='ok' AND day>=? AND day<=? ORDER BY day, no`).bind(from, to).all();
   /* (a) paper files */
-  const A = await listPaperFileShareRows(db, from, to, X), rows = A.rows, skip = A.skip;
+  const A = await listPaperFileShareRows(db, from, to, X), PP = await loadPayeePeople(db), rows = A.rows.map(r => Object.assign(r, { doc: PP.name(r.doc) })), skip = A.skip;
   /* (b) visit bills */
   const plans = {}; for (const v of iv.results) { if (v.plan && !plans[v.plan]) plans[v.plan] = 1; }
   const m1f = await getWorkLinkStartDay(db), numbers = await loadShownFileNumbers(db, Object.keys(plans));
   const gdOf = {}; for (const id of Object.keys(plans)) { try { const o = await getRow(db, id); if (o) { const g = readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (g) gdOf[id] = g.w; } } catch (e) { } }
   /* the difference of a session corrected in the closed period: its day as it is now, less as it was */
   const bills = [].concat(...iv.results.map(v => { const c = v.cr ? parseJsonOr(v.cr, null) : null; return c ? [Object.assign({}, v, c.now, { cr: 1 }), Object.assign({}, v, c.was, { cr: -1 })] : [v]; }));
-  for (const v of bills) { const L = (Array.isArray(v.lines) ? v.lines : parseJsonOr(v.lines, []) || []).filter(l => l && Number(l.qty) > 0); if (!L.length) continue;
+  for (const v of bills) { const L = PP.lines(Array.isArray(v.lines) ? v.lines : parseJsonOr(v.lines, []) || []).filter(l => l && Number(l.qty) > 0); if (!L.length) continue;
     /* audit2 money R1 + R2 (#11): the consultant's global discount (w=t) is a total discount on the invoice that holds it, whoever saved it: the amount T
        is the recorded gdT (getInvoiceGlobalDiscount); an older invoice without it: «خودکار» = its whole discount, a person's (from m1from on) only a note in exactly pk1's
        format — otherwise the old rule. Only a discount above T is the person's own (clinic / doctor as recorded). Days before m1from keep the old rule. */
@@ -151,7 +151,7 @@ async function listDoctorServiceRows(db, from, to) {
       const key = [r.no, r.svc, r.doc, r.clinic, r.note].join('|'), g = G.get(key); if (g) F.forEach(f => { g[f] += r[f]; }); else G.set(key, Object.assign(r, { note: [r.note, 'اصلاح جلسه‌ی دوره‌ی بسته'].filter(Boolean).join(' · ') })); return false; });
     rows.splice(0, rows.length, ...one, ...[...G.values()].filter(r => F.some(f => r[f]))); }
   rows.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : String(a.pat).localeCompare(String(b.pat), 'fa'));
-  return { rows, skip: Object.entries(skip).map(([k, n]) => ({ k, n })), svcs: sv.results.map(s => ({ name: s.name, rule: s.rule || '' })), docs: pe.results.filter(p => p.kind !== 'clinic').map(p => p.name) };
+  return { rows, skip: Object.entries(skip).map(([k, n]) => ({ k, n })), svcs: sv.results.map(s => ({ name: s.name, rule: s.rule || '' })), docs: [...new Set(pe.results.filter(p => p.kind !== 'clinic').map(p => PP.name(p.name)))] };
 }
 async function runDoctorServicesReportOp(db, req, role) {
   if (role !== 'manager') return { ok: false, error: 'این گزارش برای مدیر است.' };

@@ -60,8 +60,8 @@ async function loadInvoicesInRange(db, q) {
   await initInvoiceLinkColumns(db); return (await db.prepare(`SELECT day, lines, total, discC, discD, parts, net, fees FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(q.from, q.to).all()).results;
 }
 MANAGEMENT_REPORTS.svcrev = async (db, q) => {
-  const S = {}, D = {};
-  (await loadInvoicesInRange(db, q)).forEach(x => (parseJsonOr(x.lines, []) || []).forEach(l => { const amt = Number(l.amt) || 0, fee = Number(l.feeNet != null ? l.feeNet : l.fee) || 0;
+  const S = {}, D = {}, PP = await loadPayeePeople(db);
+  (await loadInvoicesInRange(db, q)).forEach(x => (PP.lines(parseJsonOr(x.lines, [])) || []).forEach(l => { const amt = Number(l.amt) || 0, fee = Number(l.feeNet != null ? l.feeNet : l.fee) || 0;
     addToGroupTotals(S, l.name || l.svc || 'نامشخص', { qty: Number(l.qty) || 0, amt, fee, n: 1 }); const doc = l.sp && l.spn, clinic = l.pname || 'کلینیک';
     addToGroupTotals(D, doc || clinic, { qty: Number(l.qty) || 0, amt: doc ? 0 : amt, fee, n: 1 }); if (doc && amt) addToGroupTotals(D, clinic, { qty: 0, amt, fee: 0, n: 0 }); /* a clinic-income line with a share: the work and the share are the doctor's, the patient's amount the clinic's */ }));
   return { rows: Object.values(S), byDoc: Object.values(D) };

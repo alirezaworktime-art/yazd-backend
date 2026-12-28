@@ -3,8 +3,8 @@ async function addOtherServiceLines(db, req, r) {
   try { const day = isDay(req.day) ? req.day : tehranDay(); if (!(day >= await getWorkLinkStartDay(db))) return; /* a day before the work identities: as it was */
     const o = await getRow(db, req.id); if (!o) return; const sg = parseJsonOr(o.surg, {}) || {}, S = (sg.sessions || []).filter(x => x && !x.arc && Array.isArray(x.oth) && x.oth.length && tehranDay(x.at) === day); if (!S.length) return;
     const s = await readSettings(db), h = (parseJsonOr(o.data, {}) || {}).h || {};
-    const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
-    const byName = n => sv.results.find(x => normalizeName(x.name) === normalizeName(n)), payee = n => { const k = normalizeName(n); return k ? pe.results.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
+    const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), preparePayeeList(db, 1)]);
+    const byName = n => sv.results.find(x => normalizeName(x.name) === normalizeName(n)), payee = buildPayeeFinder(pe.results);
     for (const ses of S) { const sk = getSurgerySessionKey(ses), X = Array.isArray(ses.othx) ? ses.othx : [];
       ses.oth.slice(0, 20).forEach((x, i) => { const t = String((x && x.t) || '').trim(), amt = Math.round(Number(x && x.amt) || 0); if (!t || !(amt > 0)) return; /* a row without an amount is free: nothing to bill */
         const xx = X[i] && typeof X[i] === 'object' ? X[i] : {}, n = otherServiceCount(xx);

@@ -17,8 +17,8 @@ async function suggestDayWorkLines(db, req) {
   const day = isDay(req.day) ? req.day : tehranDay(), s = await readSettings(db), d = parseJsonOr(o.data, {}), h = d.h || {}, sg = parseJsonOr(o.surg, {}) || {}, pr = parseJsonOr(o.pros, null);
   const URC = await loadUncoverShareRecords(db, o.id, day), LIV = listImplantLives(sg), uncLife = r => LIV.find(z => z.k === r.tooth && z.life === r.life); /* the healings closed on this day */
   if (hasReimplantOnDay(sg, day) || URC.some(r => { const x = uncLife(r); return x && reimplantTeeth(x.ses).includes(r.tooth); })) await reimplantHalfServices(db); /* re-implant: the half-tariff services and shares, before the catalog is read */
-  const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
-  const byName = n => sv.results.find(x => normalizeName(x.name) === normalizeName(n)), payee = n => { const k = normalizeName(n); return k ? pe.results.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
+  const [sv, pe] = await db.batch([db.prepare('SELECT * FROM fin_svc WHERE active=1'), preparePayeeList(db, 1)]);
+  const byName = n => sv.results.find(x => normalizeName(x.name) === normalizeName(n)), payee = buildPayeeFinder(pe.results);
   /* audit2 money W3: on a day >= m1from a work of one session (or log row) is never merged with the same service of another — each keeps its own line and key */
   const M1D = day >= await getWorkLinkStartDay(db);
   /* audit2 money W6: wkp — the person's name AS RECORDED in the session / log row (normalised) that the payee was looked up by; rebuildAutoInvoice keeps a recorded
@@ -54,7 +54,7 @@ async function suggestDayWorkLines(db, req) {
     const S = ses.s || {}, cnt = k => { /* ord1 */ const x = S[k]; if (!x) return 0; const n = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length, jc = x.jc || {}; return n + (parseInt(toEnglishDigits(jc.U), 10) || 0) + (parseInt(toEnglishDigits(jc.L), 10) || 0) + (parseInt(toEnglishDigits(x.cnt), 10) || 0); };
     /* td1 (owner, 2026-12-14) + audit2 money: each doctor's share of a section is its own work — the surgeon's share keeps the session key,
        another doctor's gets the session key + .x<his name> (as the extraction lines); wkp = the name the payee was found by */
-    const kbOf = w => !M1D || !w || !surgeon || w.id === surgeon.id ? sk : sk + '.x' + hashText(normalizeName(w.name)), wpOf = w => !w || !surgeon || w.id === surgeon.id ? ses.by : w.name;
+    const kbOf = w => !M1D || !w || !surgeon || isSameWorkDoctor(w, surgeon) ? sk : sk + '.x' + hashText(normalizeName(payeeWorkName(w))), wpOf = w => !w || !surgeon || isSameWorkDoctor(w, surgeon) ? ses.by : payeeWorkName(w);
     const G2 = getGbrTotalsByDoctor(ses); /* td2: the session's GBR / GBR* totals split per doctor (no teeth); each doctor's units are his work, the starred ones «GBR ستاره‌دار» */
     if (G2) { G2.by.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr')); }); G2.sby.forEach(([nm, q]) => { const w = payee(nm) || surgeon; add(STARRED_GBR_SERVICE, q, w, 'GBR ستاره‌دار', kbOf(w), wpOf(w), TP('gbr')); }); }
     else if (cnt('gbr')) { const st = countStarredGbrUnits(S.gbr); splitUnitsByDoctor(ses, 'gbr', cnt('gbr') + countExtraGbrUnits(S.gbr) - st, surgeon, payee, K => K.length + countExtraGbrUnits({ sel: K, icnt: (S.gbr || {}).icnt }) - countStarredGbrUnits(S.gbr, K)).forEach(([w, q]) => add('GBR 1', q, w, 'GBR', kbOf(w), wpOf(w), TP('gbr'))); if (st) add(STARRED_GBR_SERVICE, st, surgeon, 'GBR ستاره‌دار (جراح)', kbOf(surgeon), wpOf(surgeon), TP('gbr')); } /* gbr1: + the extra GBR units typed per tooth on the surgery day; td1: per doctor */
@@ -109,14 +109,14 @@ async function addPonticLines(db, req, r) {
     const DDp = M1D ? dropRepeatedWorks(sg, day, await countHeldWorkUnits(db, o.id, day)) : null;
     for (const ses0 of (sg.sessions || [])) { const ses = DDp && ses0 && DDp.M.get(ses0) || ses0; if (!ses || ses.arc || tehranDay(ses.at) !== day) continue; /* fa1 N */ const x = (ses.s || {}).pon; if (!x) continue; const k = Array.isArray(x.sel) ? x.sel.length : Object.values(x.sel || {}).filter(Boolean).length; if (k) { n += k; by = by || ses.by || ''; pk = pk || getSurgerySessionKey(ses); G.push({ n: k, by: ses.by || '', pk: getSurgerySessionKey(ses), ses }); } }
     if (!n) return;
-    const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), db.prepare('SELECT * FROM fin_payee WHERE active=1')]);
+    const [sv, pe] = await db.batch([db.prepare("SELECT * FROM fin_svc WHERE active=1"), preparePayeeList(db, 1)]);
     const svc = sv.results.find(x => normalizeName(x.name) === normalizeName('پوینتیک')); if ((!svc && !M1D) || r.lines.some(l => (svc && l.svc === svc.id) || l.wkc === normalizeName('پوینتیک'))) return; /* audit2 money W7: a day >= m1from keeps the work without an active row (resolveWorkServices) */
-    const payee = nm => { const k = normalizeName(nm); return k ? pe.results.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
+    const payee = buildPayeeFinder(pe.results);
     /* td1 (owner, 2026-12-14): each doctor's pontics (splitUnitsByDoctor) at the plan's pontic tariff (td1 #15); audit2 money W3: on a day >= m1from one line per
        session and doctor (the session's own doctor keeps the session key; another doctor: key .x<his name>), before it one line per doctor for the day */
     const w0 = payee(by) || payee(s.surgeon) || payee(h.doc), ppon = createPlanTariffLookup(d)('pon'), T = new Map();
-    for (const g of G) { const own = payee(g.by) || w0; for (const [w, q] of splitUnitsByDoctor(g.ses, 'pon', g.n, own, payee)) { const id = w ? w.id : '', other = !!(w && own && w.id !== own.id), kb = M1D ? (other ? g.pk + '.x' + hashText(normalizeName(w.name)) : g.pk) : pk, k = (M1D ? kb : '') + '|' + id;
-      const e = T.get(k) || { w, q: 0, kb, wp: other ? w.name : (M1D ? g.by : by) }; e.q += q; T.set(k, e); } }
+    for (const g of G) { const own = payee(g.by) || w0; for (const [w, q] of splitUnitsByDoctor(g.ses, 'pon', g.n, own, payee)) { const id = w ? w.id : '', other = !!(w && own && !isSameWorkDoctor(w, own)), kb = M1D ? (other ? g.pk + '.x' + hashText(normalizeName(payeeWorkName(w))) : g.pk) : pk, k = (M1D ? kb : '') + '|' + id;
+      const e = T.get(k) || { w, q: 0, kb, wp: other ? payeeWorkName(w) : (M1D ? g.by : by) }; e.q += q; T.set(k, e); } }
     for (const e of T.values()) r.lines.push(Object.assign({ svc: svc ? svc.id : '', name: svc ? svc.name : 'پوینتیک', qty: e.q, payee: e.w ? e.w.id : '', why: e.w && w0 && e.w.id !== w0.id ? 'پوینتیک' : 'پوینتیک (جراح)', wkb: e.kb, wkp: typeof e.wp === 'string' ? normalizeName(e.wp) : '' }, M1D ? { wkc: normalizeName('پوینتیک') } : {}, ppon === '' ? {} : { price: ppon, tp: 1 })); /* audit2 money W6: wkp — see suggestInvoiceLines */
   } catch (e) { }
 }

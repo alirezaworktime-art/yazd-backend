@@ -38,13 +38,13 @@ MANAGEMENT_REPORTS.att = async (db, q) => {
 /* manager report: work per assistant per section (units), and the failures with their re-implant dates */
 MANAGEMENT_REPORTS.asst = async (db, q) => {
   const a = getTehranDayStartIso(q.from), b = getTehranDayStartIso(addDays(1, q.to));
-  const rows = (await db.prepare(`SELECT id, surg, pros FROM plans WHERE surg IS NOT NULL OR pros IS NOT NULL`).all()).results, A = {}, F = { open: 0, due: 0, re: 0, wait: 0 };
+  const rows = (await db.prepare(`SELECT id, surg, pros FROM plans WHERE surg IS NOT NULL OR pros IS NOT NULL`).all()).results, A = {}, F = { open: 0, due: 0, re: 0, wait: 0 }, PP = await initFinance(db).then(() => loadPayeePeople(db));
   rows.forEach(o => { const sg = parseJsonOr(o.surg, null) || {}, pr = parseJsonOr(o.pros, null);
     (sg.sessions || []).forEach(ses => { const at = ses.savedAt || ses.at || ''; if (!(at >= a && at < b)) return; const S = ses.s || {};
       Object.keys(S).forEach(id => { if (SINGLE_PERFORMER_SECTIONS.includes(id)) return; const g = id === 'gbr' ? getGbrTotalsByDoctor(ses) : null; /* td2: GBR + GBR* units per doctor of the session's totals */
         let E; if (g) { const m = {}; g.by.concat(g.sby).forEach(([nm, q]) => { if (nm && q > 0) m[nm] = (m[nm] || 0) + q; }); E = Object.entries(m); }
         else { const w = groupUnitsByPerformer(ses, id); if (!w) return; E = Object.entries(w).filter(([, keys]) => keys.length).map(([name, keys]) => [name, keys.length + (id === 'gbr' ? countExtraGbrUnits({ sel: keys, icnt: (S.gbr || {}).icnt }) : 0) /* gbr1 */]); }
-        E.forEach(([name, q]) => { const k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += q; x.ses++; x.pl.add(o.id); }); }); });
+        E.forEach(([name0, q]) => { const name = PP.name(name0), k = name + '|' + id, x = A[k] || (A[k] = { by: name, sec: id, n: 0, ses: 0, pl: new Set() }); x.n += q; x.ses++; x.pl.add(o.id); }); }); });
     ((pr && pr.fails) || []).forEach(f => { if (!f.cont) return; if (f.end) F.re++; else if (f.removed) { if (!f.wo) F.due++; } else F.wait++; });
     if (pr && pr.stage === 'fail') F.open++; });
   return { rows: Object.values(A).map(x => ({ by: x.by, sec: x.sec, n: x.n, ses: x.ses, pl: x.pl.size })), fails: F };

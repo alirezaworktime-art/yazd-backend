@@ -6,8 +6,8 @@ async function suggestInvoice(db, req) {
   const r = await suggestInvoiceLines(db, req); if (!r || r.ok === false) return r;
   try {
     const o = await getRow(db, req.id), day = isDay(req.day) ? req.day : tehranDay(), sg = o ? parseJsonOr(o.surg, {}) || {} : {};
-    const pe = (await db.prepare('SELECT * FROM fin_payee WHERE active=1').all()).results, sv = (await db.prepare('SELECT * FROM fin_svc WHERE active=1').all()).results;
-    const payee = n => { const k = normalizeName(n); return k ? pe.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
+    const pe = (await preparePayeeList(db, 1).all()).results, sv = (await db.prepare('SELECT * FROM fin_svc WHERE active=1').all()).results;
+    const payee = buildPayeeFinder(pe);
     const byName = n => sv.find(x => normalizeName(x.name) === normalizeName(n));
     /* audit2 money W6: on a day >= m1from a sedation recorded with an assistant's name stays a work even when no active payee has that name (billed to the
        clinic, like sedation 1) — deactivating or renaming a payee never takes a recorded work (and its amount) off the invoice */
@@ -47,7 +47,7 @@ async function suggestInvoice(db, req) {
     if (!g) break pk1; const day = isDay(req.day) ? req.day : tehranDay(), first = (sg.sessions || []).filter(x => x && !x.arc)[0] /* fa1 N: the first surgery on the site, not the paper course */; if (!first || tehranDay(first.at) !== day) break pk1;
     const id = await findOrCreateSurgicalGuideService(db); const S = (sg.sessions || []).filter(x => x && !x.arc && tehranDay(x.at) === day), had = S.flatMap(x => (Array.isArray(x.oth) ? x.oth : []).filter(y => y && Number(y.amt) > 0 && String(y.t || '').trim().startsWith(SURGICAL_GUIDE_LABEL)).flatMap(y => guideRowJaws(y.t)));
     if ((r.lines || []).some(l => l.svc === id) && (!had.length || planGuideJaws(d).some(j => had.includes(j)))) break pk1; /* a guide row of the day for another jaw is its own line */
-    const s = await readSettings(db), pe = (await db.prepare('SELECT id, name FROM fin_payee WHERE active=1').all()).results, nm = normalizeName(first.by || s.surgeon || (d.h || {}).doc || ''), who = pe.find(p => normalizeName(p.name) === nm) || pe.find(p => nm && nm.length > 3 && (normalizeName(p.name).includes(nm) || nm.includes(normalizeName(p.name)))) || null;
+    const s = await readSettings(db), who = buildPayeeFinder((await preparePayeeList(db, 1).all()).results)(first.by || s.surgeon || (d.h || {}).doc || '');
     r.lines = (r.lines || []).concat([{ svc: id, name: SURGICAL_GUIDE_SERVICE, qty: g.n, price: g.a, payee: who ? who.id : '', wkb: 'G', wkc: day >= await getWorkLinkStartDay(db) ? normalizeName(SURGICAL_GUIDE_SERVICE) : undefined /* audit2 money W7 */, wkp: typeof first.by === 'string' ? normalizeName(first.by) : '', why: 'گاید جراحی — ' + ({ U: 'فک بالا', L: 'فک پایین', B: 'هر دو فک' })[g.j] + ' (مبلغ مشاور)' }]);
   } } catch (e) { console.error('pk1 finSuggest', e && e.message); }
   /* pk2: a re-implant = service line at the tariff typed on the surgery day, doctor fee 0 */
@@ -63,8 +63,8 @@ async function suggestInvoice(db, req) {
     const S = (pr && Array.isArray(pr.sess) ? pr.sess : []).filter(s => s && s.ty && PROSTHESIS_STEP_LABELS[s.ty] && tehranDay(s.at) === day); if (!S.length) break pk4;
     const old = new Set(['قالبگیری پایه', 'قالبگیری پوینتیک', 'قالبگیری مجدد پایه', 'قالبگیری مجدد پوینتیک', 'تحویل پایه', 'تحویل پوینتیک', 'تحویل مجدد پایه', 'تحویل مجدد پوینتیک', 'امتحان رزین', 'امتحان رزین اباتمنت']);
     const lines = (r.lines || []).filter(l => !old.has(l.name) && !/#pk4/.test(String(l.why || '')));
-    const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee WHERE active=1').all()).results, s0 = await readSettings(db);
-    const payee = n => { const k = normalizeName(n); return k ? pe.find(p => normalizeName(p.name) === k || (k.length > 3 && (normalizeName(p.name).includes(k) || k.includes(normalizeName(p.name))))) : null; };
+    const pe = (await preparePayeeList(db, 1).all()).results, s0 = await readSettings(db);
+    const payee = buildPayeeFinder(pe);
     const clinic = pe.find(p => p.kind === 'clinic'), M4 = day >= await getWorkLinkStartDay(db) /* audit2 money W7 */, F = await getClinicIncomeRuleStart(db), docOld = payee(s0.prosDoc) || payee(((parseJsonOr(o.data, {}) || {}).h || {}).doc) || null; /* an older step keeps its payee */
     for (const s of S) { const who = payee(s.by) || prosthesisDoctorOf(pr, s0, payee, s.at, F, docOld) /* td4: the shared account → the prosthesis doctor of that day */, pt = s.pt || {}, na = Object.values(pt).filter(v => v === 'a').length, np = Object.values(pt).filter(v => v === 'p').length, N = PROSTHESIS_STEP_SERVICES[s.ty] || [], tag = '#pk4:' + (s.amt ? 'amt=' + s.amt : s.redo ? 'amt=0' : 'cat');
       const why = PROSTHESIS_STEP_LABELS[s.ty] + (Object.keys(pt).length ? ' | ' + describeToothRoles(pt) : '') + (s.redo ? ' | مجدد' : '') + (s.cem ? ' | چسب ' + (CEMENT_BRANDS[s.cem] || s.cem) : '') + ' | ' + tag;
@@ -76,7 +76,7 @@ async function suggestInvoice(db, req) {
   } } catch (e) { console.error('pk4 finSuggest', e && e.message); }
   /* audit2 money W1: every suggested line is one work of the day with its identity (wk) and Persian label (wkn); on a day >= m1from a person's form links
      its lines to these (wkOn), and wkHeld says what the live persons' forms of the day already hold ({inv, wk, qty, fr}) — the page shows what is free */
-  try { const pe = (await db.prepare('SELECT id, name, kind FROM fin_payee').all()).results, CK = await clinicIncomeKeys(db, String(req.id || '')), NL = new Set((r.lines || []).filter(l => clinicIncomeNew(CK, l))); /* td4: before tagLinesWithWorkIds drops wkb */
+  try { const pe = (await preparePayeeList(db).all()).results, CK = await clinicIncomeKeys(db, String(req.id || '')), NL = new Set((r.lines || []).filter(l => clinicIncomeNew(CK, l))); /* td4: before tagLinesWithWorkIds drops wkb */
     clinicOnlyLines(r.lines, pe, await clinicOnlyKeys(db, String(req.id || ''))); tagLinesWithWorkIds(r.lines, pe); clinicIncomeLines(r.lines, pe, l => NL.has(l)); const day = isDay(req.day) ? req.day : tehranDay();
     r.wkOn = day >= await getWorkLinkStartDay(db); r.wkHeld = [];
     if (r.wkOn) await resolveWorkServices(db, r, req.id, day); /* audit2 money W7: the service of each work from its record, never only the active catalog row */

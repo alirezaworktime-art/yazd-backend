@@ -21,7 +21,7 @@ async function getTrialBalance(db, req) {
    and running balance stay those of the whole period */
 async function getLedger(db, req) {
   const acc = String(req.acc || ''), party = req.party !== undefined ? String(req.party) : null, from = isDay(req.from) ? req.from : '0000-01-01', to = isDay(req.to) ? req.to : tehranDay();
-  const inA = !req.tree && acc.length >= 4 ? '=?' : 'IN (WITH RECURSIVE a(code) AS (SELECT ? UNION SELECT f.code FROM fin_acc f JOIN a ON f.parent=a.code) SELECT code FROM a)', pc = party !== null ? ' AND l.party=?' : '', pa = party !== null ? [party] : [];
+  const inA = !req.tree && acc.length >= 4 ? '=?' : 'IN (WITH RECURSIVE a(code) AS (SELECT ? UNION SELECT f.code FROM fin_acc f JOIN a ON f.parent=a.code) SELECT code FROM a)', pc = party !== null ? ' AND l.party IN (SELECT value FROM json_each(?))' : '', pa = party === null ? [] : [JSON.stringify(party.startsWith('d:') ? (await loadPayeePeople(db)).ids(party.slice(2)).map(x => 'd:' + x) : [party])]; /* a doctor's account: every spelling of his name */
   const [ob, ln, pt] = await db.batch([db.prepare(`SELECT COALESCE(SUM(dr),0) dr, COALESCE(SUM(cr),0) cr FROM fin_line l WHERE live=1 AND acc ${inA} AND day<?${pc}`).bind(acc, from, ...pa),
     db.prepare(`SELECT l.*, d.no, d.desc, d.src, d.ref FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc ${inA} AND l.day>=? AND l.day<=?${pc} ORDER BY l.day DESC, d.no DESC, l.rowid DESC LIMIT ${FIN_LED_MAX}`).bind(acc, from, to, ...pa),
     db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(l.dr),0) dr, COALESCE(SUM(l.cr),0) cr, COALESCE(SUM(CASE WHEN l.rec=1 THEN l.dr-l.cr ELSE 0 END),0) rec, COALESCE(SUM(CASE WHEN (d.src='pchr' AND l.dr>0) OR (COALESCE(d.src,'')<>'pchr' AND l.cr>0) THEN l.cr-l.dr ELSE 0 END),0) rcv FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE l.live=1 AND l.acc ${inA} AND l.day>=? AND l.day<=?${pc}`).bind(acc, from, to, ...pa)]);
@@ -32,13 +32,14 @@ async function getLedger(db, req) {
 async function listPartyBalances(db, req) {
   const acc = String(req.acc || '1106'), to = isDay(req.to) ? req.to : tehranDay();
   const { results } = await db.prepare(`SELECT party, MAX(pname) pname, SUM(dr) dr, SUM(cr) cr, MAX(day) last FROM fin_line WHERE live=1 AND acc=? AND day<=? AND party<>'' GROUP BY party`).bind(acc, to).all();
-  return { ok: true, acc, to, rows: results.map(r => Object.assign(r, { bal: (r.dr || 0) - (r.cr || 0) })).filter(r => req.all || r.bal !== 0).sort((a, b) => Math.abs(b.bal) - Math.abs(a.bal)) };
+  const M = new Map(), PP = await loadPayeePeople(db); results.forEach(r => { const id = r.party.startsWith('d:') ? PP.id(r.party.slice(2)) : '', k = id ? 'd:' + id : r.party, e = M.get(k); if (!e) { M.set(k, id ? Object.assign(r, { party: k, pname: PP.name(r.pname) }) : r); return; } e.dr += r.dr || 0; e.cr += r.cr || 0; if (r.last > e.last) e.last = r.last; });
+  return { ok: true, acc, to, rows: [...M.values()].map(r => Object.assign(r, { bal: (r.dr || 0) - (r.cr || 0) })).filter(r => req.all || r.bal !== 0).sort((a, b) => Math.abs(b.bal) - Math.abs(a.bal)) };
 }
 async function getPayeeStatement(db, req) {
-  const pid = String(req.pid || ''), from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay();
+  const PP = await loadPayeePeople(db), pid = PP.id(String(req.pid || '')), ids = PP.ids(pid), from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay();
   const p = await db.prepare('SELECT * FROM fin_payee WHERE id=?').bind(pid).first(); if (!p) return { ok: false, error: 'پیدا نشد.' };
-  const inv = await db.prepare(`SELECT id, no, day, pname, lines, discD FROM fin_inv WHERE st='ok' AND day>=? AND day<=? AND (lines LIKE ? OR lines LIKE ?) ORDER BY day`).bind(from, to, '%"payee":"' + pid + '"%', '%"sp":"' + pid + '"%').all(); /* td4 #8: a clinic-income line names its doctor in sp */
-  const rows = []; inv.results.forEach(v => parseJsonOr(v.lines, []).forEach(l => { if (l.sp ? l.sp === pid : l.payee === pid) rows.push({ day: v.day, no: v.no, pname: v.pname, svc: l.name, qty: l.qty, amt: l.sp ? 0 : l.amt, fee: l.fee, feeNet: l.feeNet }); })); /* a clinic-income line is its doctor's for the share only; the patient's amount is the clinic's */
+  const inv = await db.prepare(`SELECT id, no, day, pname, lines, discD FROM fin_inv WHERE st='ok' AND day>=? AND day<=? AND (${ids.map(() => 'lines LIKE ? OR lines LIKE ?').join(' OR ')}) ORDER BY day`).bind(from, to, ...ids.flatMap(x => ['%"payee":"' + x + '"%', '%"sp":"' + x + '"%'])).all(); /* td4 #8: a clinic-income line names its doctor in sp */
+  const rows = []; inv.results.forEach(v => PP.lines(parseJsonOr(v.lines, [])).forEach(l => { if (l.sp ? l.sp === pid : l.payee === pid) rows.push({ day: v.day, no: v.no, pname: v.pname, svc: l.name, qty: l.qty, amt: l.sp ? 0 : l.amt, fee: l.fee, feeNet: l.feeNet }); })); /* a clinic-income line is its doctor's for the share only; the patient's amount is the clinic's */
   const led = await getLedger(db, { acc: '2103', party: 'd:' + pid, from, to });
   return { ok: true, payee: p, from, to, rows, open: led.open, lines: led.lines, skip: led.skip };
 }
@@ -71,9 +72,9 @@ async function getProfitReport(db, req) {
     db.prepare(`SELECT party, MAX(pname) pname, SUM(cr-dr) a FROM fin_line WHERE live=1 AND acc='1106' AND day>=? AND day<=? AND doc IN (SELECT doc FROM fin_line WHERE live=1 AND acc=?) GROUP BY party`).bind(from, to, await getPatientDifferenceAccount(db))]);
   const C = {}; co.results.forEach(c => C[c.k] = c.cost);
   const P = {}, D = {}, pat = (party, name) => P[party] = P[party] || { party, name, rev: 0, disc: 0, parts: 0, fees: 0, imp: 0, lab: 0, docs: {} };
-  const one = n => D[n] = D[n] || { name: n, rev: 0, fees: 0, n: 0, pats: new Set() };
+  const one = n => D[n] = D[n] || { name: n, rev: 0, fees: 0, n: 0, pats: new Set() }, PP = await loadPayeePeople(db);
   iv.results.forEach(v => { const x = pat(v.party, v.pname); x.rev += v.total; x.disc += v.discC + v.discD; x.parts += v.parts; x.fees += v.fees;
-    parseJsonOr(v.lines, []).forEach(l => { const d = one(l.pname); d.rev += l.amt; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
+    PP.lines(parseJsonOr(v.lines, [])).forEach(l => { const d = one(l.pname); d.rev += l.amt; d.n += l.qty; d.pats.add(v.party); x.docs[l.pname] = 1;
       if (l.sp && l.spn) { const e = one(l.spn); e.fees += l.feeNet || 0; e.pats.add(v.party); } else d.fees += l.feeNet || 0; }); }); /* td4 #8: the revenue of a clinic-income line is the clinic's, its share the doctor's */
   /* healings given back (returnHealingDeposit): the income of the clinic's healing line goes back on the day of the return, as in the ledger (4101) */
   hr.results.forEach(l => { if (l.src === 'cdd') { pat(l.party, l.pname).disc += (Number(l.cr) || 0) - (Number(l.dr) || 0); return; } /* the cash discount of a closed period, posted later */ const a = Number(l.cr) || 0; pat(l.party, l.pname).rev -= a; one('کلینیک').rev -= a; });

@@ -1,7 +1,7 @@
 /* the amounts of an invoice: lines, discounts, doctor shares, payments and what is left */
 async function calculateInvoice(db, x) {
-  const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT * FROM fin_payee'), db.prepare('SELECT * FROM fin_fee')]);
-  const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount);
+  const [sv, pe, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), preparePayeeList(db), db.prepare('SELECT * FROM fin_fee')]);
+  const S = {}, P = {}, F = {}; sv.results.forEach(s => S[s.id] = s); pe.results.forEach(p => P[p.id] = p); fe.results.forEach(f => F[f.svc + '|' + f.payee] = f.amount); fillSamePersonShares(F, pe.results);
   const lines = []; let err = '';
   for (const l of (Array.isArray(x.lines) ? x.lines : []).slice(0, 80)) {
     const s = S[l.svc], q = Math.max(0, Math.min(999, Number(String(l.qty).replace(/[^\d.]/g, '')) || 0)); if (!s || !q) continue;

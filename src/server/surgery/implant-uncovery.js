@@ -161,7 +161,7 @@ async function correctClosedHealings(db, req, role) {
   if (bad.length) return { ok: false, error: 'برای این دندان‌ها هیلینگ ثبت نمی‌شود (ایمپلنت ندارد، ناموفق است یا قبلاً ثبت شده): ' + bad.join('، ') };
   { const early = add.filter(k => B[k].life && tehranDay(B[k].life) > day); if (early.length) return { ok: false, error: 'این روز پیش از کاشت این دندان‌ها است: ' + early.join('، ') }; }
   const by = trimToLength(req.by, 60) || X.who || HISTORY_ROLE_LABELS[role], named = trimToLength(req.doc, 80), doer = await uncoveryDoer(db, o.id, named || by, day);
-  const old = await loadUncoverShareRecords(db, o.id, day), move = named && req.docAll ? old.filter(r => !del.includes(r.tooth) && normalizeName(r.by) !== normalizeName(doer)) : [], moved = move.map(r => r.tooth + ' از ' + (r.by || 'نامشخص')).join('، '); /* named in the history: another doctor loses a share */
+  const old = await loadUncoverShareRecords(db, o.id, day), move = named && req.docAll ? old.filter(r => !del.includes(r.tooth) && personNameKey(r.by) !== personNameKey(doer)) : [], moved = move.map(r => r.tooth + ' از ' + (r.by || 'نامشخص')).join('، '); /* named in the history: another doctor loses a share */
   if (!add.length && !del.length && !move.length) return { ok: true, same: 1, teeth: cur };
   if (await isDayInClosedPeriod(db, day)) return { ok: false, error: 'این روز در دوره‌ی بسته‌ی حسابداری است؛ با حسابدار هماهنگ کنید. چیزی ثبت نشد.' };
   const hand = add.filter(k => B[k].st !== 'due'), ops = del.map(k => db.prepare('DELETE FROM unc_rec WHERE plan=? AND tooth=? AND life=? AND day=?').bind(o.id, k, B[k].life, day))
