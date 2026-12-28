@@ -110,7 +110,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     ops.push(h ? kvSet(db, 'm53impr:' + id, JSON.stringify(h)) : db.prepare('DELETE FROM kv WHERE k=?').bind('m53impr:' + id));
     /* the impressions this session put in the hold are open works again (their visits are set back above) */
     for (const x of (B.tasks || []).filter(x => x.kind === 'impr' && !inS(A, x.id) && !inS(cur, x.id))) { const c = Object.keys(x).filter(n => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)); ops.push(db.prepare(`INSERT OR IGNORE INTO tasks (${c.join(',')}) VALUES (${c.map(() => '?').join(',')})`).bind(...c.map(n => x[n] === undefined ? null : x[n]))); } }
-  /* fixtures and parts of this session go back to the store */
+  /* what this session took goes back to the store, by its own stock rows (an older session: its covers and healings too) */
   { const b0 = new Set(B.moves || []), cm0 = new Set(cur.moves || []), fx = (await db.prepare("SELECT id FROM inv_moves WHERE ref=? AND type='use' AND note LIKE ?").bind(id, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط %').all()).results.map(r => r.id),
       mine = [...new Set((A.moves || []).concat(fx))].filter(x => !b0.has(x) && cm0.has(x)); let back = 0; /* its own save and its corrections since (surgFix), not those of an earlier session */
     for (let i = 0; i < mine.length; i += 80) { const part = mine.slice(i, i + 80); const { results } = await db.prepare(`SELECT id, item, delta FROM inv_moves WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
