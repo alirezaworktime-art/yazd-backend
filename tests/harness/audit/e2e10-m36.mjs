@@ -83,9 +83,10 @@ if (STEP < 6) throw 'stop';
 p = await login(b, h, 'surgery'); keep(p); await shot(p,'6-sg-home');
 await p.click(`[data-qopen="${ID}"]`); await W(2500); await shot(p,'6-sg-open');
 // «پزشک دستیار امروز» was removed for site files (owner, cl15 2026-12-12; only paper files keep it): no overall assistant to pick
-await p.click('[data-impedit="UR6"]'); await W(1200); await shot(p,'6-sg-impsheet');
+/* the day opens with nothing marked (owner, 2026-12-28): the assistant taps each tooth in the implant card, which opens its window */
+await p.click('[data-sgsec="imp"]'); await W(500); await p.click('#surgSecs [data-sid="imp"][data-k="UR6"]'); await W(1200); await shot(p,'6-sg-impsheet');
 console.log(await p.evaluate(()=>[...document.querySelectorAll('#imp_cat option')].map(o=>o.value+'='+o.textContent).join(' | ')));
-const impPick = async (k, ci, d, l) => { await p.click(`[data-impedit="${k}"]`); await W(800); await p.selectOption('#imp_cat', ci); await W(300); console.log('dbg', await p.evaluate(()=>JSON.stringify({v:$('imp_cat').value,dS:$('imp_dS').hidden,dSo:$('imp_dS').options.length,par:$('imp_dS').closest('[hidden]')?.id||$('imp_dS').closest('[hidden]')?.className,d:$('imp_d').hidden}))); console.log('vis', await p.evaluate(()=>{const e=$('imp_dS');const r=e.getBoundingClientRect();return JSON.stringify({r:[r.x,r.y,r.width,r.height],disp:getComputedStyle(e).display,pd:getComputedStyle(e.parentElement).display,pcls:e.parentElement.outerHTML.slice(0,200)})}));
+const impPick = async (k, ci, d, l) => { await p.click(`#surgSecs [data-sid="imp"][data-k="${k}"]`); await W(800); await p.selectOption('#imp_cat', ci); await W(300); console.log('dbg', await p.evaluate(()=>JSON.stringify({v:$('imp_cat').value,dS:$('imp_dS').hidden,dSo:$('imp_dS').options.length,par:$('imp_dS').closest('[hidden]')?.id||$('imp_dS').closest('[hidden]')?.className,d:$('imp_d').hidden}))); console.log('vis', await p.evaluate(()=>{const e=$('imp_dS');const r=e.getBoundingClientRect();return JSON.stringify({r:[r.x,r.y,r.width,r.height],disp:getComputedStyle(e).display,pd:getComputedStyle(e.parentElement).display,pcls:e.parentElement.outerHTML.slice(0,200)})}));
 await p.evaluate(([d,l])=>{const S=$('imp_dS');S.value=d;S.dispatchEvent(new Event('change',{bubbles:true}));const L=$('imp_lS');L.value=l;L.dispatchEvent(new Event('change',{bubbles:true}))},[d,l]); await W(300); await p.click('[data-ht="heal"]'); await p.click('#impOk'); await W(600) };
 await p.click('#impClose'); await W(300);
 await impPick('UR6','0','4','10'); await impPick('LR6','0','4.5','11.5');

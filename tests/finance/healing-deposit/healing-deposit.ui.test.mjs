@@ -2,6 +2,7 @@
 // the patient file shows the «هیلینگ امانی» card with «ثبت عودت هیلینگ» for reception, and the plan no longer counts the healing. Run: WORKER=<bundle> node healing-deposit.ui.test.mjs
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
+const { markPlanWorks } = await import(new URL('../../harness/mark-plan-works.mjs', import.meta.url).href);
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -16,7 +17,7 @@ try {
   await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), f); await W(3000);
   s = await ps.evaluate(() => ({ hid: document.getElementById('sgHlW').hidden })); ok(s.hid, 'a full-treatment patient: no base-by-base summary on the surgery day', s);
   await ps.evaluate(() => { const x = document.querySelector('#sgSheet .close,[data-sgclose],#sgClose'); if (x) x.click(); else { try { surgeryDay = null } catch (e) { } } }); await W(800);
-  await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000);
+  await ps.evaluate(() => pollQueue(true)); await W(1500); await ps.evaluate(id => document.querySelector(`[data-qopen="${id}"]`).click(), g); await W(3000); await markPlanWorks(ps);
   s = await ps.evaluate(() => { const K = listSessionFixtures().map(o => o.k); K.forEach(k => surgeryDay.imp[k] = { b: 'IZEN', sys: '', g: 'ko', d: '4', l: '10', ht: 'cover', hs: '', rs: 'new' }); renderImps();
     const off = !document.querySelector('[data-sghl="on"]').checked && surgeryHealingSessionFields().hl === 0; document.querySelector('[data-sghl="on"]').click(); /* owner, 2026-12-27: the staff put the tick on */ const w = document.querySelector('[data-cntb="hl"]'), r = w.getBoundingClientRect(); return { K, off, vis: r.width > 0 && w.querySelector('[data-sghl="d"]').checked && /امانی: با برگرداندن/.test(w.textContent) && document.getElementById('sgHlW').hidden, f: surgeryHealingSessionFields() } });
   ok(s.K.length && s.off && s.vis && s.f.hl === s.K.length && s.f.hlm === 'd', '«فقط پایه»: nothing charged until the tick is put on; then a deposit, every fixture', s); const n0 = s.K.length;

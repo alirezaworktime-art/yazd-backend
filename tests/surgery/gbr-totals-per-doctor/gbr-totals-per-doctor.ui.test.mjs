@@ -104,9 +104,10 @@ try {
   ok(inv.filter(l => /GBR/.test(svn[l.svc])).every(l => Number(l.fee) > 0), 'every GBR line has its doctor share', inv.filter(l => /GBR/.test(svn[l.svc])));
   const mr = await h.must('manager', 'mgrReport', { kind: 'asst', from: day, to: day }), ar = (mr.rows || []).filter(r => r.sec === 'gbr');
   ok(ar.reduce((a, r) => a + r.n, 0) === 5 && ar.some(r => /صادقی/.test(r.by) && r.n === 2), 'assistants report: 5 GBR units, 2 of them the assistant\'s', ar);
-  // ---- 2) GBR in the plan: the plan's number starts on the surgeon; a second doctor's units add to it and are said; the next session starts with the rest
+  // ---- 2) GBR in the plan: the card starts at zero with the plan's number written (owner, 2026-12-28); a second doctor's units add to the surgeon's and are said; the next session names the rest
   await qopen(p, IN); await click(p, '[data-sgsec="gbr"]'); B = await blk(p);
-  ok(B.rows.join() === sur + '=۲=۰' && /طرح: ۲/.test(B.plan) && !B.note && !B.chart, 'GBR in the plan: starts with the plan\'s 2 on the surgeon, no note', B);
+  ok(B.rows.join() === sur + '=۰=۰' && /طرح: ۲/.test(B.plan) && /۲ عدد کمتر از طرح/.test(B.note) && !B.chart, 'GBR in the plan: starts at zero, the plan\'s 2 written and said', B);
+  await step(p, 'n', 0, 1, 2); B = await blk(p); ok(B.rows.join() === sur + '=۲=۰' && !B.note, 'the plan\'s 2 counted for the surgeon: no note', B); await p.evaluate(() => ['UR6', 'LR6'].forEach(k => { surgeryDay.s.imp.sel[k] = true }));
   await click(p, '[data-gbr-add]'); await who(p, 1, SA); await step(p, 's', 1); B = await blk(p);
   ok(/۱ عدد بیشتر از طرح/.test(B.note) && /از تعداد ردیف اول کم کنید/.test(B.note), 'the second doctor\'s unit makes it more than the plan: said, with the first row to lower', B.note);
   await ready(p); await p.evaluate(() => surgSave(document.createElement('button'))); await W(700);
@@ -118,7 +119,7 @@ try {
   await p.evaluate(() => { document.getElementById('sg_fin').checked = false; surgSave(document.createElement('button')) }); await W(700); await p.click('#srOk'); await W(3500);
   const s1 = (SG(idIn).sessions || [])[0]; ok(s1 && JSON.stringify(s1.s.gbr.gt) === JSON.stringify({ n: 1, s: 0, by: { [SA]: 1 }, sby: {} }), 'saved: 1 GBR, the assistant\'s', s1 && s1.s.gbr);
   await p.evaluate(async id => { const j = await api('get', { id }); openSurg({ id, name: 'x', data: j.data, surg: j.surg }) }, idIn); await W(1500); if (!(await blk(p))) await click(p, '[data-sgsec="gbr"]'); B = await blk(p);
-  ok(B.rows.join() === sur + '=۱=۰' && /مانده‌ی طرح: ۱ از ۲/.test(B.plan) && !B.note, 'second session: starts with the 1 left of the plan\'s 2', B);
+  ok(B.rows.join() === sur + '=۰=۰' && /مانده‌ی طرح: ۱ از ۲/.test(B.plan), 'second session: starts at zero, the 1 left of the plan\'s 2 is written', B);
   const two = SG(idIn), again = JSON.parse(JSON.stringify(s1)); again.s.gbr.gt = { n: 1, s: 0, by: { [sur]: 1 }, sby: {} }; again.n = 2; two.sessions.push(again); /* that second session, recorded */
   h.sql(`update plans set surg='${JSON.stringify(two).replace(/'/g, "''")}' where id='${idIn}'`);
   // ---- 3) an old-shape draft opens as totals (each tooth's doctor kept, its stars the surgeon's)
@@ -146,7 +147,7 @@ try {
   ok(p.PE.length === 0, 'no page errors (desktop)', p.PE);
   // ---- 6) phone width
   const q = await page(390); await qopen(q, PH); await q.tap('[data-sgsec="gbr"]'); await W(400); await shots(q, '390-start'); L = await layout(q); ok(okLay(L), 'phone, one row: fits', L);
-  await q.tap('[data-gbr-add]'); await W(300); await q.selectOption('[data-gbr-doctor="1"]', 'دکتر صادقی'); await W(300); await q.tap('[data-gbr-step="s|1|1"]'); await W(300); await q.tap('[data-gbr-step="s|1|1"]'); await W(300);
+  await step(q, 'n', 0, 1, 5); await q.tap('[data-gbr-add]'); await W(300); await q.selectOption('[data-gbr-doctor="1"]', 'دکتر صادقی'); await W(300); await q.tap('[data-gbr-step="s|1|1"]'); await W(300); await q.tap('[data-gbr-step="s|1|1"]'); await W(300);
   ok(await gt(q) === JSON.stringify({ n: 5, s: 2, by: { [sur]: 5 }, sby: { 'دکتر صادقی': 2 } }), 'phone (touch): doctor picked, counts tapped', await gt(q));
   L = await layout(q); ok(okLay(L), 'phone, two rows: everything fits, buttons big enough to tap', L); await shots(q, '390');
   await q.tap('[data-gbr-add]'); await W(300); await q.tap('[data-gbr-step="n|2|1"]'); await W(300); L = await layout(q); ok(okLay(L), 'phone, a row waiting for its doctor: fits', L); await shots(q, '390-ask');
