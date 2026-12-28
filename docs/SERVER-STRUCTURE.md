@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.1 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 75 | 817.7 KB |
+| `finance/` | 75 | 818.6 KB |
 | `history/` | 5 | 44.6 KB |
 | `inventory/` | 7 | 64.7 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -139,7 +139,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 142 | `automatic-invoice.js` | 65.7 KB | the automatic invoice of a day: built again after every change of the works of that day |
 | 151 | `payment-gate.js` | 19.3 KB | the payment gate: what must be paid before surgery, discharge and prosthesis delivery |
 | 152 | `hide-money-fields.js` | 6.0 KB | money fields taken out of an answer for the roles that must not see them, and added for the others |
-| 153 | `patient-balance.js` | 29.6 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
+| 153 | `patient-balance.js` | 30.2 KB | the balance of a patient, the same for every place (file, debtors / creditors, gate, refund cap) |
 | 154 | `payment-status.js` | 9.6 KB | the status of a payment (waiting, cashed, bounced, void) and everything that changes with it |
 | 170 | `payment-input-checks.js` | 1.9 KB | checks of typed money: digits only, closed cash day, card reader, cheque details |
 | 171 | `payment-history.js` | 2.7 KB | the history of a payment: every version before a change, who, when and why |
@@ -152,7 +152,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 209 | `cash-discount-after-surgery.js` | 19.6 KB | the cash discount given after the surgery day: only on the surgery part |
 | 214 | `deposit-correction.js` | 8.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 217 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
-| 218 | `debt-now-and-later.js` | 14.7 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
+| 218 | `debt-now-and-later.js` | 14.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 219 | `joint-payment-split.js` | 7.1 KB | the split of a joint payment asked again when the first file's surgery part changed |
 | 220 | `payment-edit.js` | 10.6 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 221 | `joint-payment-edit.js` | 16.1 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
