@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.11.0 — 2026-12-28 — surgery, stock and accounting agree
+
+- Stock: a surgery session takes only fixtures out of the store; everything else is taken out by the storekeeper («خروج کالا»: several items, an optional patient, a warning above the stock, one «برگشت» for each entry). Sessions recorded before give back once what they took.
+- Stock: fixtures of a merged or renamed item return to the item that holds the stock, and its use is counted there; a clinic fixture that replaces a failed loan fixture leaves the stock; a brand typed by hand is recorded without the system of the brand shown before it.
+- Accounting: one payee for a doctor whichever way the name is spelled; impacted teeth by tooth at the plan's quadrant tariff; a tooth without a price is billed as the file charges it; back to the consultant's plan after the surgery takes the cash discount out of the file, the invoice and the ledger together.
+- Accounting: a doctor share far from the share table is saved only after a yes. Invoices recorded with a wrong share or impacted-tooth tariff are corrected once, at the first opening of accounting; the patient's cost and payments do not change.
+
 ## 2.10.5 — 2026-12-28 — «70% cash, the rest on the impression day» at reception
 
 - A third way of payment of the surgery part in the settlement sheet, before and after the surgery: 70% in cash, the rest without a cheque on the day of the impression, no cash discount. A cash discount given before is taken off the plan, the recorded surgery cost, the invoice and the ledger; the prosthesis part keeps the consultant's terms; reception can go back.

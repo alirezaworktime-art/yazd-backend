@@ -17,7 +17,7 @@ async function runFinanceReportOp(db,req,role) {
        period counts too (the fixture was not used) */
     const TR = /دندان\s*([A-Z]{2}\d+b*)/, P = {}, ids = [...new Set(q.results.filter(x => Number(x.delta) > 0 || /اصلاح جلسه/.test(x.note || '')).map(x => x.ref))];
     for (let i = 0; i < ids.length; i += 80) { const part = ids.slice(i, i + 80); (await db.prepare('SELECT id, surg FROM plans WHERE id IN (' + part.map(() => '?').join(',') + ')').bind(...part).all()).results.forEach(p => { P[p.id] = ((parseJsonOr(p.surg, null) || {}).sessions) || []; }); }
-    const use = matchReturnsToUses(q.results, x => x.ik, t => { const m = TR.exec(t); return m ? m[1].replace(/b+$/, '') : ''; }, ref => P[ref] || null)
+    const use = matchReturnsToUses(q.results, x => x.ik, t => { const m = TR.exec(t); return m ? m[1].replace(/b+$/, '') : ''; }, ref => P[ref] || null, await loadMergedItemKeys(db))
       .filter(u => u.m.day >= r.from && u.m.day <= r.to).map(u => Object.assign({}, u.m, { n: u.n, tooth: u.tooth })).sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
     r.imp = { n: use.reduce((a, x) => a + x.n, 0), rows: use.slice(0, 5000).map(x => { return { id: x.ref || '', second: /فیکسچر دوم/.test(x.note || '') ? 1 : 0, day: x.day, pat: x.pname || x.refName || '', file: x.fno || '', tooth: x.tooth, b: x.b || '', sys: x.sys || '', d: x.d || '', l: x.l || '', n: x.n, paper: /پرونده‌ی کاغذی/.test(x.note || '') ? 1 : 0, fail: /فیل/.test(x.note || '') ? 1 : 0 }; }) };
   } catch (e) { console.error('m5 imp', e && e.message); r.imp = { n: 0, rows: [], err: 1 }; }

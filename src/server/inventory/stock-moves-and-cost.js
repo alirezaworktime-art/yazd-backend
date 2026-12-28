@@ -14,7 +14,7 @@ async function initInventoryTables(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_po (id TEXT PRIMARY KEY, no INTEGER, sup TEXT, day TEXT, due TEXT, st TEXT, note TEXT, by TEXT, at TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_po_line (id TEXT PRIMARY KEY, po TEXT, item TEXT, qty INTEGER, price INTEGER)`)]);
   for (const c of ['sup TEXT', 'inv TEXT', 'price INTEGER', 'cost REAL', 'val INTEGER', 'day TEXT', 'cid TEXT', 'po TEXT']) { try { await db.prepare('ALTER TABLE inv_moves ADD COLUMN ' + c).run(); } catch (e) { } }
-  for (const c of ['avg REAL', 'val INTEGER']) { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
+  for (const c of ['avg REAL', 'val INTEGER', 'mto TEXT']) /* mto: the item that holds the stock of this one since «تطبیق با فهرست جراحی» (getMergedItemHolder) */ { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
   try { await db.batch([db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_day ON inv_moves(day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_item ON inv_moves(item, day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_po_line_po ON inv_po_line(po)')]); } catch (e) { }
   if (!(await kvGet(db, 'inv2day'))) { await fillMissingMoveDays(db); await kvSet(db, 'inv2day', nowIso()).run(); }
 }
@@ -35,16 +35,22 @@ function getStockBudgetGroup(i) {
 async function loadDefaultItemCosts(db) { const M = {}; try { (await db.prepare('SELECT k, cost FROM fin_cost').all()).results.forEach(r => { M[r.k] = Number(r.cost) || 0; }); } catch (e) { } return M; }
 const getDefaultItemCost = (FC, i) => (i ? (FC[i.kind + ':' + i.b] || FC[i.kind] || 0) : 0);
 /* rows of units really consumed: surgery use, plain issues (a loan and its return, ref «loan:…», are not) and a patient's give-back («ret» row with a ref) */
+/* the rows of an item and of the items that were merged into it, for a query over inv_items as the holder; the supplier's units of a merged item only when the holder has the same supplier */
+const ITEM_AND_MERGED = `(SELECT x.id FROM inv_items x WHERE x.id=inv_items.id OR (x.mto=inv_items.id AND COALESCE(x.csup,'')=COALESCE(inv_items.csup,'')))`;
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
+/* the units used per item, for a condition on the moves. What an item used before it was merged into another one counts for the item that holds the stock now: a give-back is written there, so it lowers the use it takes back */
+const buildUsedPerItemSql = when => `SELECT COALESCE(i.mto, m.item) AS item, -SUM(m.delta) AS n FROM inv_moves m LEFT JOIN inv_items i ON i.id=m.item WHERE ${INV_USED} AND ${when} GROUP BY COALESCE(i.mto, m.item)`;
 /* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
-   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value. */
+   took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value.
+   What the storekeeper issued for a patient (type 'out') is not what a session took: a give-back of the patient does not count it, taking the issue back names its own row (x.giveBack: the supplier's units of that row; x.id: the id of the new row).
+   An item that was merged into another one never moves again: its move is written on the item that holds the stock (mto). */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
-  x = x || {}; const at = nowIso(), id = uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
+  x = x || {}; const at = nowIso(), id = x.id || uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
   return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item=inv_items.id AND m.ref=? AND m.ref<>''),0))) END u FROM inv_items WHERE id=?)`)
-    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, trimToLength(ref, 60), item),
-    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=?').bind(delta, id, id, at, item)];
+      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE(?, (SELECT SUM(m.cu) FROM inv_moves m WHERE m.item IN ${ITEM_AND_MERGED} AND m.ref=? AND m.ref<>'' AND (m.type<>'out' OR m.ref LIKE 'loan:%')),0))) END u FROM inv_items WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))`)
+    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, x.giveBack === undefined ? null : x.giveBack, trimToLength(ref, 60), item),
+    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?)').bind(delta, id, id, at, item)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
 function buildReceiptOps(db, S, it, n, price, FC, x) {
@@ -68,7 +74,33 @@ function buildReceiptOps(db, S, it, n, price, FC, x) {
 function getValidReceiptDay(v) { const td = tehranDay(); if (!v) return td; if (!isDay(v) || v > td || v < addDays(-30)) return ''; return v; }
 async function getSupplier(db, id) { if (!id) return null; return db.prepare('SELECT * FROM inv_sup WHERE id=?').bind(trimToLength(id, 60)).first(); }
 const INV_RET_SUP = 'این قلم هم کالای خودمان دارد و هم امانی؛ تأمین‌کننده را انتخاب کنید.';
+/* «خروج کالا»: the storekeeper takes several items out in one entry, for a patient's file or for the clinic: covers, healings and consumables. Fixtures leave with the surgery session (or from the sheet of the item).
+   The rows of one entry share a cid; the ref is the file. A count above the stock is only a warning of the page: the stock may go below zero until the next count. */
+async function recordStockExit(db, req) {
+  const L = Array.isArray(req.lines) ? req.lines : [], P = []; if (!L.length) return { ok: false, error: 'هیچ قلمی انتخاب نشده است.' }; if (L.length > 100) return { ok: false, error: 'در هر ثبت حداکثر ۱۰۰ ردیف.' };
+  for (const [k, x] of L.entries()) { const row = 'ردیف ' + (k + 1) + ': ', n = parseInt(toEnglishDigits(x && x.n), 10);
+    if (!isFinite(n) || n <= 0 || n > 100000) return { ok: false, error: row + 'تعداد را درست وارد کنید.' };
+    const it = x.item ? await getMergedItemHolder(db, await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(trimToLength(x.item, 60)).first()) : null, o = x.item ? it : buildStockItemSpec(x.spec);
+    if (!o || (!it && o.kind === 'other')) return { ok: false, error: row + 'این قلم در انبار پیدا نشد.' };
+    if (o.kind === 'fix') return { ok: false, error: row + 'فیکسچر با ثبت جراحی کم می‌شود؛ خروج دستی آن از برگه‌ی همان قلم است.' };
+    const e = it ? '' : checkStockItem(o); if (e) return { ok: false, error: row + e };
+    P.push({ it, spec: x.spec, n }); }
+  const plan = trimToLength(req.plan, 60), file = plan ? await getRow(db, plan) : null; if (plan && !file) return { ok: false, error: 'پرونده‌ی بیمار پیدا نشد.' };
+  const N = {}; for (const p of P) { const id = (p.it || await findOrCreateStockItem(db, p.spec)).id; N[id] = (N[id] || 0) + p.n; }
+  const cid = uuid(); await db.batch([...Object.keys(N).flatMap(id => buildStockMoveOps(db, id, -N[id], 'out', req.by, req.note, file ? file.id : '', file ? file.name : '', { cid })), bumpInventoryVersion(db)]);
+  return { ok: true, cid, n: Object.keys(N).length };
+}
+/* «برگشت» of a wrong issue: the whole entry comes back once, in rows of its own beside the wrong ones. The id of a row is made from the row it takes back, so a second one cannot be written. */
+async function takeBackStockExit(db, req) {
+  const cid = trimToLength(req.cid, 60), load = async () => (await db.prepare(`SELECT m.*, o.csup own, h.csup hold FROM inv_moves m JOIN inv_items o ON o.id=m.item JOIN inv_items h ON h.id=COALESCE(o.mto,o.id) WHERE m.cid=? AND m.type='out' ORDER BY m.rowid`).bind(cid).all()).results, R = cid ? await load() : [];
+  if (!R.length) return { ok: false, error: 'این خروج پیدا نشد.' };
+  const DONE = { ok: false, error: 'این خروج قبلاً برگشت خورده است.' }, isBack = m => Number(m.delta) > 0; if (R.some(isBack)) return DONE;
+  try { await db.batch([...R.flatMap(m => buildStockMoveOps(db, m.item, -Number(m.delta), 'out', req.by, 'برگشت خروج کالا' + (m.note ? ' — ' + m.note : ''), m.ref || '', m.refName || '', { cid, id: 'back:' + m.id, giveBack: (m.own || '') === (m.hold || '') ? Number(m.cu) || 0 : 0 })), bumpInventoryVersion(db)]); }
+  catch (e) { if ((await load()).some(isBack)) return DONE; throw e; }
+  return { ok: true, n: R.length };
+}
 async function recordStockMove(db, req) { /* the count is checked before the item is looked up */
+  if (req.type === 'back') return takeBackStockExit(db, req); if (req.type === 'out' && req.lines) return recordStockExit(db, req);
   const type = ['in', 'out', 'adj', 'ret', 'waste'].includes(req.type) ? req.type : '';
   if (!type) return { ok: false, error: 'نوع جابه‌جایی مشخص نیست.' };
   /* fix7e: a stock move with a wrong count is refused before the item is looked up (no empty item is created) */
@@ -77,6 +109,7 @@ async function recordStockMove(db, req) { /* the count is checked before the ite
   if (req.item) it = await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(req.item)).first();
   else if (req.spec) { const o = buildStockItemSpec(req.spec), e = checkStockItem(o); if (e) return { ok: false, error: e }; it = await findOrCreateStockItem(db, req.spec); }
   if (!it) return { ok: false, error: 'این قلم در انبار پیدا نشد.' };
+  if (it.mto) { if (type === 'adj') return { ok: false, error: MERGED_ITEM_COUNT }; it = await getMergedItemHolder(db, it); }
   const n = parseInt(toEnglishDigits(req.n), 10);
   if (!isFinite(n) || n < 0 || n > 100000 || (type !== 'adj' && n === 0)) return { ok: false, error: 'تعداد را درست وارد کنید.' };
   const sup = req.sup ? await getSupplier(db, req.sup) : null; if (req.sup && !sup) return { ok: false, error: 'تأمین‌کننده پیدا نشد.' };
@@ -90,7 +123,7 @@ async function recordStockMove(db, req) { /* the count is checked before the ite
   } else {
     const delta = type === 'adj' ? n - (Number(it.qty) || 0) : -n;
     if (type === 'adj' && delta === 0) return { ok: true, id: it.id, qty: it.qty };
-    await db.batch([...buildStockMoveOps(db, it.id, delta, type, req.by, req.note, '', '', { sup: sup ? sup.id : null, inv: trimToLength(req.inv, 40) || null }), bumpInventoryVersion(db)]);
+    await db.batch([...buildStockMoveOps(db, it.id, delta, type, req.by, req.note, '', '', { sup: sup ? sup.id : null, inv: trimToLength(req.inv, 40) || null, cid: type === 'out' ? uuid() : null }), bumpInventoryVersion(db)]);
   }
   const r = await db.prepare('SELECT qty FROM inv_items WHERE id=?').bind(it.id).first();
   return { ok: true, id: it.id, qty: r.qty };
@@ -101,8 +134,8 @@ async function getInventory(db, ver, role) {
   const since = new Date(Date.now() - 30 * 864e5).toISOString(), P = !!ROLES_SEEING_STOCK_PRICES[role];
   const [it, mv, us, sp] = await db.batch([
     db.prepare('SELECT id,kind,b,sys,d,l,name,unit,min,qty,upd,avg,cq FROM inv_items WHERE act=1 OR qty<>0'),
-    db.prepare('SELECT m.id,m.item,m.delta,m.qty,m.type,m.at,m.by,m.note,m.ref,m.refName,m.sup,m.inv,m.price,m.cost,m.val,m.day FROM inv_moves m ORDER BY m.at DESC LIMIT 300'),
-    db.prepare(`SELECT item, -SUM(delta) AS n FROM inv_moves WHERE ${INV_USED} AND at>=? GROUP BY item`).bind(since),
+    db.prepare('SELECT m.id,m.item,m.delta,m.qty,m.type,m.at,m.by,m.note,m.ref,m.refName,m.sup,m.inv,m.price,m.cost,m.val,m.day,m.cid FROM inv_moves m ORDER BY m.at DESC LIMIT 300'),
+    db.prepare(buildUsedPerItemSql('m.at>=?')).bind(since),
     db.prepare('SELECT id,name,phone,note,act FROM inv_sup ORDER BY name')]);
   const items = it.results.map(x => { const o = Object.assign({}, x); if (P) o.avg = o.avg === null ? null : Math.round(o.avg); else delete o.avg; return o; });
   const moves = mv.results.map(m => { const o = Object.assign({}, m); if (!P) { delete o.sup; delete o.inv; delete o.price; delete o.cost; delete o.val; } else if (o.cost !== null) o.cost = Math.round(o.cost); return o; });

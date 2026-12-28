@@ -5,6 +5,9 @@
 const NEW_SESSION_RULES = { ci: 1, cio: 1, fxp: 1 }, SESSION_RULES = Object.keys(NEW_SESSION_RULES).concat('ucf');
 const sameSessionRules = (a, b) => SESSION_RULES.every(k => a[k] === b[k]);
 function keepSessionRules(x, old) { for (const k of SESSION_RULES) { if (old[k] !== undefined) x[k] = old[k]; else delete x[k]; } return x; }
+/* fxo: the session took only fixtures out of the store (owner, 2026-12-28; everything else is taken out by the storekeeper). Set by the server on every session it records or corrects,
+   never taken from the page. A session without it is older and took its covers and healings too (listSessionStockItems); it is not a rule kept from the old session. */
+const FIXTURES_ONLY_MARK = { fxo: 1 };
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
 /* the recorded session a request corrects (editSameDaySession) */
@@ -30,7 +33,8 @@ async function storeSurgerySession(db, req) {
     const fp = x => { const S = (x && x.s && typeof x.s === 'object') ? x.s : {}, w = Object.keys(S).sort().map(id => { const y = S[id] || {}; const u = on(y.sel).concat(on(y.isel)).sort(); const jc = y.jc && typeof y.jc === 'object' ? Object.values(y.jc).filter(Boolean).join('') : ''; return u.length || jc ? id + ':' + u.join(',') + (jc ? '/' + jc : '') : ''; }).filter(Boolean);
       return Object.keys((x && x.imp && typeof x.imp === 'object') ? x.imp : {}).sort().join(',') + '|' + w.join(';'); };
     if (L && !req.dupOk && L.savedAt && tehranDay(Date.parse(L.savedAt)) === tehranDay() && fp(L) !== '|' && fp(L) === fp(ses)) return { ok: false, dup: 1, error: DUPLICATE_SESSION_ERROR }; }
-  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ...NEW_SESSION_RULES }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
+  sg.sessions.push(Object.assign({}, ses, { n: sg.sessions.length + 1, savedAt: nowIso(), ...NEW_SESSION_RULES, ...FIXTURES_ONLY_MARK }, req.sendId ? { sid: trimToLength(req.sendId, 80) } : {})); /* sid: surgSaveAgain; td4: recorded by this server — billed in the clinic-income shape (usesClinicIncomeRules) */
+  if (req[SERVER_AMOUNTS_MARK] && !Number(ses.fxo)) delete sg.sessions[sg.sessions.length - 1].fxo; /* an older session put back as it was takes its covers and healings again */
   const cd0 = sg.m52d ? Number(sg.m52d.amt) || 0 : 0; unfitSurgeryDiscount(sg);
   const amt = v => { const n = Math.round(Number(toEnglishDigits(v))); return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : NaN; };
   sg.actual = amt(req.actual); sg.planned = Number(o.total) > 0 ? Number(o.total) : amt(req.planned); sg.brand = trimToLength(req.brand, 4);
@@ -67,13 +71,13 @@ async function storeSurgerySession(db, req) {
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
   const ops = [db.prepare('UPDATE plans SET surg=?, surgN=?, queue=?, settle=?, updatedAt=?, surgAt=? WHERE id=?').bind(JSON.stringify(sg), sg.sessions.length, queue, settle, nowIso(), o.surgAt || nowIso(), o.id), ...await keepHealingPrice(db, o, sg, req.hp), ...(fgCut ? [forgivenCutEvent(db, o.id, fgCut, trimToLength(req.by || ses.by, 60), req._role || '')] : []), bumpQueueVersion(db)];
   if (cd0 !== cd1 && !req[CORRECTED_SESSION_MARK] && !req[SERVER_AMOUNTS_MARK]) ops.push(prepareDiscountRefitEvent(db, o.id, { was: cd0, amt: cd1 }, trimToLength(req.by || ses.by, 60), req._role || '', req.finish ? 'پایان جراحی' : 'ادامه‌ی جراحی')); /* an edit writes its own (editSameDaySession) */
-  // stock: every implant placed takes one fixture (and its cover / healing) out of the store
+  /* the store: the fixtures of the session (listSessionStockItems); a fixture that is not the clinic's leaves a row without a count */
   let used = 0;
-  for (const k of Object.keys(ses.imp || {}).slice(0, 40)) {
-    const m = ses.imp[k] || {}, by = trimToLength(ses.by, 60), nt = 'دندان ' + trimToLength(k, 4);
-    if (m.b && m.d && m.l) { const it = await findOrCreateStockItem(db, { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }); if (m.src === 'loan') ops.push(...buildStockMoveOps(db, it.id, 0, 'loan', by, nt + ' — فیکسچر امانی/شخصی، از انبار کم نشد', o.id, o.name)); else { ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); if (m.rs === 'fail' && Number(m.rep)) { const s2 = getReplacementFixtureItem(m), it2 = s2 ? await findOrCreateStockItem(db, s2) : it; ops.push(...buildStockMoveOps(db, it2.id, -1, 'use', by, nt + ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)', o.id, o.name)); } } used++; } /* ex1 */
-    if ((m.ht === 'heal' || m.ht === 'cover') && m.b) { const it = await findOrCreateStockItem(db, { kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }); ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, nt, o.id, o.name)); used++; }
-  }
+  const by1 = trimToLength(ses.by, 60), toothNote = k => 'دندان ' + trimToLength(k, 4);
+  for (const k of Object.keys(ses.imp || {}).slice(0, 40)) { const m = ses.imp[k] || {}; if (!(m.b && m.d && m.l && m.src === 'loan')) continue;
+    const it = await findOrCreateStockItem(db, { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }); ops.push(...buildStockMoveOps(db, it.id, 0, 'loan', by1, toothNote(k) + ' — فیکسچر امانی/شخصی، از انبار کم نشد', o.id, o.name)); used++; }
+  for (const [spec, q, k, second] of listSessionStockItems(sg.sessions[sg.sessions.length - 1])) { const it = await findOrCreateStockItem(db, spec);
+    ops.push(...buildStockMoveOps(db, it.id, -q, 'use', by1, toothNote(k) + (second ? ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)' : ''), o.id, o.name)); used++; }
   if (used) ops.push(bumpInventoryVersion(db));
   // follow-ups for reception: post-op calls/visits and the uncovering appointment
   const pd = parseJsonOr(o.data, {}), ph = trimToLength((pd.h || {}).phone, 30), day = n => tehranDay(Date.now() + n * 864e5), now = nowIso();

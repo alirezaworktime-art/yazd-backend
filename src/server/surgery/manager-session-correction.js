@@ -1,11 +1,13 @@
 /* the correction of a recorded surgery session on a later day, and what it moved of the surgery amount */
 /* ---------- owner, 2026-11-17: the manager corrects a recorded surgery session on any later day (the assistant only on the same day).
    A later-day correction changes what was recorded — implants, fixtures, parts, doctors, materials — and its consequences in numbers: the store gets
-   the difference of fixtures/parts, the surgery amount is replaced, and a changed amount of a finished surgery goes to «منتظر تسویه». It does NOT
+   the difference of fixtures, the surgery amount is replaced, and a changed amount of a finished surgery goes to «منتظر تسویه». It does NOT
    redo the follow-ups, appointments, the «last session» mark or the prosthesis stage: those already happened in the days since. ---------- */
-const listSessionStockItems = ses => { const B = []; for (const k of Object.keys((ses && ses.imp) || {}).slice(0, 40)) { const m = ses.imp[k] || {};
-  if (m.b && m.d && m.l && m.src !== 'loan') { const s2 = (m.rs === 'fail' && Number(m.rep)) ? getReplacementFixtureItem(m) : null; if (s2) { B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, 1, k]); B.push([s2, 1, k]); } else B.push([{ kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, (m.rs === 'fail' && Number(m.rep)) ? 2 : 1, k]); }
-  if ((m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; }; /* fa1 F: each entry names its tooth (third element), for the reports that net give-backs (matchReturnsToUses) */
+/* what a session took out of the store, one entry for each unit: [item, 1, tooth, 1 for the second fixture of an early failure]. The saving, the correction and the reports all read it here.
+   A session with fxo took fixtures only: those of the clinic, also the one that replaced a failed loan / personal fixture. An older session took its covers and healings too, and nothing for such a loan. */
+const listSessionStockItems = ses => { const B = [], only = Number(ses && ses.fxo); for (const k of Object.keys((ses && ses.imp) || {}).slice(0, 40)) { const m = ses.imp[k] || {};
+  if (m.b && m.d && m.l) { const first = { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }, own = m.src !== 'loan'; if (own) B.push([first, 1, k]); if (m.rs === 'fail' && Number(m.rep) && (own || only)) B.push([getReplacementFixtureItem(m) || first, 1, k, 1]); }
+  if (!only && (m.ht === 'heal' || m.ht === 'cover') && m.b) B.push([{ kind: m.ht, b: m.b, sys: m.sys, d: m.hs || '-' }, 1, k]); } return B; };
 /* the sheet of a recorded session replaces it and the surgery amount: refused when the surgery record is not the one the sheet was opened from
    (seen: { a: the recorded amount, where the login sees it; s: the mark of every session: its save, its last correction and reception's last change of a
    re-implant amount (changeReimplantTariff) }; an older page sends none) */
@@ -50,6 +52,7 @@ async function correctPastSession(db, req, role) {
   if (neu.oth !== undefined) { const L = (Array.isArray(neu.oth) ? neu.oth : []).slice(0, 200).map(x => { const t = trimToLength(String((x && x.t) || '').trim(), 80), raw = toEnglishDigits(String(x && x.amt != null ? x.amt : '')).trim(), v = /^-/.test(raw) ? 0 : Math.round(Number(raw.replace(/[^\d.]/g, ''))); return t ? Object.assign({ t, amt: Number.isFinite(v) && v > 0 && v <= 1e10 ? v : 0 }, x.u ? { u: 1 } : {}) : null; }).filter(Boolean).slice(0, 20); if (L.length) neu.oth = L; else delete neu.oth; } /* td4 #5: u kept */
   if (old.clk) neu.clk = old.clk;
   keepCountTime(old, neu, now);
+  Object.assign(neu, FIXTURES_ONLY_MARK); /* the covers and healings an older session took come back with its first correction */
   neu.edited = Object.assign({ at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1 }, MG ? { mgr: 1 } : { role });
   /* store: the difference between what was recorded and what is recorded now */
   const net = {}; for (const [bag, sign] of [[listSessionStockItems(old), 1], [listSessionStockItems(neu), -1]]) for (const [spec, q] of bag) { const it = await findOrCreateStockItem(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }

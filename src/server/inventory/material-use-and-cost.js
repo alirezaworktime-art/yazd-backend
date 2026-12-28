@@ -3,13 +3,14 @@
    with its tooth. A give-back (a positive row) takes off a use of the same patient and item: first one whose tooth no longer holds that item in the
    patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
    back. The fixture a correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
-   kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there). */
-function matchReturnsToUses(M, kOf, toothOf, sesOf) {
-  const FX = /اصلاح جلسه‌ی (\d+) جراحی/, RS = /بازگردانی پرونده‌ی حذف‌شده/, open = {}, shut = {}, all = [];
+   kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there); MK = loadMergedItemKeys: a use under an old name and
+   its give-back on the item that holds the stock are one item. */
+function matchReturnsToUses(M, itemKey, toothOf, sesOf, MK) {
+  const FX = /اصلاح جلسه‌ی (\d+) جراحی/, RS = /بازگردانی پرونده‌ی حذف‌شده/, open = {}, shut = {}, all = [], kOf = m => getHolderKey(MK, itemKey(m)), specKey = spec => getHolderKey(MK, buildStockItemSpec(spec).k);
   const teeth = (m, n) => { const S = sesOf(m.ref); if (!S) return null; const ik = kOf(m), T = [];
-    (n ? [S[n - 1]] : S).forEach(s => listSessionStockItems(s).forEach(([spec, q, tk]) => { if (buildStockItemSpec(spec).k === ik) for (let i = 0; i < q; i++) T.push(String(tk).replace(/b+$/, '')); })); return T; };
-  const held = (m, t) => sesOf(m.ref).some(s => (!s.arc || !m.day || String(s.at || '').slice(0, 10) === m.day) && listSessionStockItems(s).some(([spec, , tk]) => buildStockItemSpec(spec).k === kOf(m) && String(tk).replace(/b+$/, '') === t));
-  M.forEach((m, seq) => { const d = Number(m.delta) || 0, k = m.ref + '|' + m.item, S = open[k] || (open[k] = []);
+    (n ? [S[n - 1]] : S).forEach(s => listSessionStockItems(s).forEach(([spec, q, tk]) => { if (specKey(spec) === ik) for (let i = 0; i < q; i++) T.push(String(tk).replace(/b+$/, '')); })); return T; };
+  const held = (m, t) => sesOf(m.ref).some(s => (!s.arc || !m.day || String(s.at || '').slice(0, 10) === m.day) && listSessionStockItems(s).some(([spec, , tk]) => specKey(spec) === kOf(m) && String(tk).replace(/b+$/, '') === t));
+  M.forEach((m, seq) => { const d = Number(m.delta) || 0, k = m.ref + '|' + kOf(m), S = open[k] || (open[k] = []);
     if (d > 0) { let g = d; const T = S.length > 1 && sesOf(m.ref);
       while (g > 0 && S.length) { let j = S.length - 1; if (T) for (let i = j; i >= 0; i--) if (S[i].tooth && !held(S[i].m, S[i].tooth)) { j = i; break; }
         const u = S[j], t = Math.min(u.n, g); u.n -= t; g -= t; if (m.type === 'ret') (shut[k] = shut[k] || []).push({ u, t }); if (!u.n) S.splice(j, 1); }
@@ -21,7 +22,7 @@ function matchReturnsToUses(M, kOf, toothOf, sesOf) {
     const fx = FX.exec(m.note || ''), u = { m, seq, n, tooth: toothOf(m.note || ''), fx: fx ? Number(fx[1]) : 0 }; all.push(u); S.push(u); });
   const out = [];
   for (const u of all) { if (!u.n) continue; out.push(u); if (u.tooth || !u.fx) continue;
-    const S = open[u.m.ref + '|' + u.m.item], A = teeth(u.m, 0); if (!A) continue;
+    const S = open[u.m.ref + '|' + kOf(u.m)], A = teeth(u.m, 0); if (!A) continue;
     S.forEach(o => { const i = o.tooth ? A.indexOf(o.tooth) : -1; if (i >= 0) A.splice(i, 1); });
     const T = teeth(u.m, u.fx).filter(t => { const i = A.indexOf(t); if (i >= 0) A.splice(i, 1); return i >= 0; });
     while (u.n > 1 && T.length) { const v = { m: u.m, seq: u.seq, n: 1, tooth: T.shift(), fx: u.fx }; u.n--; S.push(v); out.splice(out.length - 1, 0, v); }
@@ -34,7 +35,7 @@ const INV_BACK = `SELECT g.ref FROM inv_moves g WHERE g.type IN ('use','ret') AN
 /* fa1 F: the stock rows behind «بهای مواد مصرفی» of a period, in write order: 'use' rows and a patient's 'ret' rows of the period and, for a patient who
    has a give-back in the period, the earlier rows too */
 function prepareMaterialMovesQuery(db, from, to) {
-  return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.item, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.day<=? AND (m.day>=? OR m.ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(to, from, from, to);
+  return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.item, COALESCE(i.mto, m.item) AS holder, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.day<=? AND (m.day>=? OR m.ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(to, from, from, to);
 }
 /* fa1 F: material cost from those rows — one definition for «مالی» and «هزینه در برابر درآمد». A use costs its value. A give-back (a positive row) takes
    its value off; when the use it cancels (latest earlier use of the same patient and item) had no price it takes nothing off and that unit leaves the
@@ -44,7 +45,7 @@ function prepareMaterialMovesQuery(db, from, to) {
 function netMaterialReturns(M, from) {
   const open = {}, shut = {}, rows = [], list = [], RS = /بازگردانی پرونده‌ی حذف‌شده/; let seq = 0;
   for (const m of M) { const d = Number(m.delta) || 0; if (!d) continue;
-    const inP = m.day >= from, k = m.ref ? m.ref + '|' + m.item : '', S = k ? (open[k] || (open[k] = [])) : [];
+    const inP = m.day >= from, k = m.ref ? m.ref + '|' + m.holder : '', S = k ? (open[k] || (open[k] = [])) : [];
     let n = Math.abs(d), rv = m.val === null || m.val === undefined ? null : Math.round(-Number(m.val)), cost = null, nc = 0, own = null;
     const take = t => { if (rv === null) return null; const p = Math.round(rv * t / n); rv -= p; return p; };
     const line = back => own || (own = inP ? (list.push({ m, n: 0, cost: null, back }), list[list.length - 1]) : null);

@@ -15,11 +15,14 @@ async function runInventoryCatalogOp(db, req, role) {
     const it = await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(trimToLength(req.item, 60)).first(); if (!it || it.kind !== 'fix') return { ok: false, error: 'این قلم پیدا نشد.' };
     const c = combos.get(buildStockItemSpec({ kind: 'fix', b: req.b, sys: req.sys, d: req.d, l: req.l }).k); if (!c) return { ok: false, error: 'این ترکیب در فهرست ایمپلنت‌های جراحی نیست.' };
     if (c.k === it.k) return { ok: true, same: 1 };
-    const tg = await db.prepare('SELECT * FROM inv_items WHERE k=?').bind(c.k).first(), at = nowIso(), day = tehranDay(), by = trimToLength(req.by, 60);
-    const note = 'تطبیق با فهرست جراحی: ' + [it.b, it.sys, (it.d || '') + '×' + (it.l || '')].filter(Boolean).join(' ') + ' ← ' + [c.b, c.sys, c.d + '×' + c.l].filter(Boolean).join(' ');
+    if (it.mto) return { ok: false, error: MERGED_ITEM_COUNT };
+    /* a listed name that is itself retired: its stock is on another item, that one is the target; when it is this very item (mapped once and now back), the retired one is taken up again */
+    const named = await db.prepare('SELECT * FROM inv_items WHERE k=?').bind(c.k).first(), tg = named && named.mto && named.mto !== it.id ? await getMergedItemHolder(db, named) : named, at = nowIso(), day = tehranDay(), by = trimToLength(req.by, 60);
+    const note = MERGE_MOVE_NOTE + [it.b, it.sys, (it.d || '') + '×' + (it.l || '')].filter(Boolean).join(' ') + ' ← ' + [c.b, c.sys, c.d + '×' + c.l].filter(Boolean).join(' ');
     const mv = (item, delta, qty, val, nt) => db.prepare('INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,val,day) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(uuid(), item, delta, qty, 'adj', at, by, trimToLength(nt, 300), '', '', val, day);
     outS.delete(it.id);
-    if (!tg) { await db.batch([db.prepare('UPDATE inv_items SET k=?, b=?, sys=?, d=?, l=?, upd=?, act=1 WHERE id=?').bind(c.k, c.b, c.sys, c.d, c.l, at, it.id), mv(it.id, 0, Number(it.qty) || 0, 0, note), saveOut(), bumpInventoryVersion(db)]); return { ok: true, id: it.id }; }
+    /* what a file recorded under the old name finds the stock again (mto) */
+    if (!tg) { await db.batch([db.prepare('UPDATE inv_items SET k=?, b=?, sys=?, d=?, l=?, upd=?, act=1 WHERE id=?').bind(c.k, c.b, c.sys, c.d, c.l, at, it.id), db.prepare("INSERT INTO inv_items (id,k,kind,b,sys,d,l,name,unit,min,qty,upd,act,mto) VALUES (?,?,'fix',?,?,?,?,'','',0,0,?,0,?)").bind(uuid(), it.k, it.b, it.sys, it.d, it.l, at, it.id), mv(it.id, 0, Number(it.qty) || 0, 0, note), saveOut(), bumpInventoryVersion(db)]); return { ok: true, id: it.id }; }
     const q = Number(it.qty) || 0, cq = Number(it.cq) || 0, v = Number(it.val) || 0, tq = (Number(tg.qty) || 0) + q, tcq = (Number(tg.cq) || 0) + cq, tv = (Number(tg.val) || 0) + v, own = tq - tcq;
     const avg = own > 0 ? tv / own : (tg.avg != null ? tg.avg : it.avg), more = [];
     /* consigned units keep their supplier and price; an item has one of each, so a merge that would change those of consigned units or of an open debt on the listed item (also one recorded without a price or supplier) is refused */
@@ -33,12 +36,12 @@ async function runInventoryCatalogOp(db, req, role) {
     for (const l of Object.values(PL).flatMap(allocateReceivedToOrderLines)) { if (l.got >= l.qty) continue;
       if (!l.got) more.push(db.prepare('UPDATE inv_po_line SET item=? WHERE id=?').bind(tg.id, l.id));
       else more.push(db.prepare('UPDATE inv_po_line SET qty=? WHERE id=?').bind(l.got, l.id), db.prepare('INSERT INTO inv_po_line (id,po,item,qty,price) VALUES (?,?,?,?,?)').bind(uuid(), l.po, tg.id, l.qty - l.got, l.price)); }
-    await db.batch([db.prepare('UPDATE inv_items SET qty=0, cq=0, val=0, act=0, upd=? WHERE id=?').bind(at, it.id), mv(it.id, -q, 0, -v, note + ' (یکی شد)'),
-      db.prepare('UPDATE inv_items SET qty=?, cq=?, val=?, avg=?, upd=?, act=1 WHERE id=?').bind(tq, tcq, tv, avg == null ? null : avg, at, tg.id), mv(tg.id, q, tq, v, note), ...more, saveOut(), bumpInventoryVersion(db)]);
+    await db.batch([db.prepare('UPDATE inv_items SET qty=0, cq=0, val=0, act=0, mto=?, upd=? WHERE id=?').bind(tg.id, at, it.id), db.prepare('UPDATE inv_items SET mto=? WHERE mto=? AND id<>?').bind(tg.id, it.id, tg.id), mv(it.id, -q, 0, -v, note + ' (یکی شد)'),
+      db.prepare('UPDATE inv_items SET qty=?, cq=?, val=?, avg=?, mto=NULL, upd=?, act=1 WHERE id=?').bind(tq, tcq, tv, avg == null ? null : avg, at, tg.id), mv(tg.id, q, tq, v, note), ...more, saveOut(), bumpInventoryVersion(db)]);
     for (const p in PL) await refreshPurchaseOrderStatus(db, p); /* an excess of the listed item may cover the moved line */
     return { ok: true, id: tg.id, merged: 1 };
   }
-  const items = (await db.prepare("SELECT id, k, b, sys, d, l, qty FROM inv_items WHERE kind='fix'").all()).results, have = new Set(items.map(i => i.k));
+  const items = (await db.prepare("SELECT id, k, b, sys, d, l, qty FROM inv_items WHERE kind='fix' AND mto IS NULL").all()).results, have = new Set(items.map(i => i.k));
   const pick = i => ({ id: i.id, b: i.b || '', sys: i.sys || '', d: i.d || '', l: i.l || '', qty: Number(i.qty) || 0 });
   return { ok: true,
     orphans: items.filter(i => Number(i.qty) > 0 && !combos.has(i.k) && !outS.has(i.id)).map(pick).sort((a, b) => (a.b + a.sys).localeCompare(b.b + b.sys) || b.qty - a.qty),

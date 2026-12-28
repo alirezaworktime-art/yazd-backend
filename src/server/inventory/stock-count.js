@@ -8,6 +8,7 @@ async function recordStockCount(db, req) {
   const cid = uuid(), lines = [], ops = [], note = 'انبارگردانی' + (trimToLength(c.note, 200) ? ' — ' + trimToLength(c.note, 200) : ''), seen = new Set();
   for (const x of L) {
     const id = trimToLength(x && x.item, 60), n = parseInt(toEnglishDigits(x && x.n), 10); if (!it[id] || seen.has(id)) continue;
+    if (it[id].mto) return { ok: false, error: MERGED_ITEM_COUNT };
     if (!isFinite(n) || n < 0 || n > 100000) return { ok: false, error: 'تعداد شمارش‌شده‌ی «' + (it[id].name || it[id].b || '') + '» نامعتبر است.' };
     seen.add(id); const sys = Number(it[id].qty) || 0; lines.push({ item: id, sys, cnt: n });
     if (n !== sys) ops.push(...buildStockMoveOps(db, id, n - sys, 'adj', req.by, note, '', '', { cid }));

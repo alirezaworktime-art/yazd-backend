@@ -22,7 +22,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
   const op = String(req.op || 'list'), write = role === 'inventory';
   if (!INVENTORY_READ_OPS[op] && !write) return { ok: false, error: 'این کار فقط با ورود انباردار ممکن است.' };
   const by = trimToLength(req.by, 60), now = nowIso();
-  const item = async id => db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(id || '')).first();
+  const item = async id => getMergedItemHolder(db, await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(id || '')).first());
   switch (op) {
     /* ---- consignment (کالای امانی تأمین‌کننده) ---- */
     case 'cin': { // consignment receipt: stock in, owned by the supplier until used (no purchase value)
@@ -145,7 +145,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
     /* ---- brand × size chart: stock, used in the period, need ---- */
     case 'chart': {
       const days = Math.max(7, Math.min(365, parseIntegerOrZero(req.days) || 90)), cover = Math.max(7, Math.min(365, parseIntegerOrZero(req.cover) || 60)), since = addDays(-days);
-      const [it, us] = await db.batch([db.prepare(`SELECT id, kind, b, sys, d, l, name, qty, min, cq FROM inv_items WHERE kind='fix' AND (act=1 OR qty<>0)`), db.prepare(`SELECT item, -SUM(delta) n FROM inv_moves WHERE ${INV_USED} AND day>=? GROUP BY item`).bind(since)]);
+      const [it, us] = await db.batch([db.prepare(`SELECT id, kind, b, sys, d, l, name, qty, min, cq FROM inv_items WHERE kind='fix' AND (act=1 OR qty<>0)`), db.prepare(buildUsedPerItemSql('m.day>=?')).bind(since)]);
       const U = {}; us.results.forEach(x => U[x.item] = x.n);
       const rows = it.results.map(x => { const used = Math.max(0, U[x.id] || 0), qty = Math.max(0, Number(x.qty) || 0), target = Math.max(Number(x.min) || 0, Math.ceil(used / days * cover)); return { item: x.id, b: [x.b, x.sys].filter(Boolean).join(' '), size: [x.d, x.l].filter(Boolean).join('×'), d: x.d, l: x.l, qty, cq: Number(x.cq) || 0, used, need: Math.max(0, target - qty), min: Number(x.min) || 0 }; });
       return { ok: true, days, cover, rows };

@@ -3,7 +3,7 @@
 // count, list, profit, «ایمپلنت‌های مصرفی»), «هزینه در برابر درآمد» (mgrReport pl), the stock flow and the surgery / stock reconciliation (invReport).
 // The rows in inv_moves are not rewritten: the readers net them. An untouched session and a return to the supplier read as before.
 // Review cases: a deleted file that is restored reads as before the deletion; a manager correction that removes the first-written tooth (same fixture on
-// two teeth, or the shared healing item) leaves the tooth that stayed; one correction row for two teeth is one unit per tooth; a use without price
+// two teeth) leaves the tooth that stayed; one correction row for two teeth is one unit per tooth; a use without price
 // given back at a price (and the reverse) neither earns nor costs.
 // Run: node scripts/run-test.mjs tests/reports/returned-stock-netting/returned-stock-netting.test.mjs
 import { start, uuid, REC } from '../../harness/audit/A.mjs';
@@ -15,7 +15,7 @@ const mk = async name => { const id = await h.add(name); await h.plan(id, name);
   await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
 const body = (id, name, finish) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = !!finish; if (!finish) { q.session.last = 0; q.last = 0 } return q };
 const less = (q, drop) => { delete q.session.imp[drop]; for (const k of Object.keys(q.session.s || {})) { const sec = q.session.s[k]; if (sec && Array.isArray(sec.sel)) sec.sel = sec.sel.filter(t => t !== drop) } return q };
-const FIX = 5000000, HEAL = 300000, BIG = 6000000, ONE = FIX + HEAL, SES = 2 * ONE; // prices of the test stock; one recorded session = 2 fixtures + 2 healings
+const FIX = 5000000, HEAL = 300000, BIG = 6000000, ONE = FIX, SES = 2 * ONE; // prices of the test stock; one recorded session = 2 fixtures (its healings stay in the store since the owner's decision of 2026-12-28)
 /* the truth, straight from the stock rows: what left the store minus what came back for a patient */
 const truth = (from, to) => { const r = h.sql(`select coalesce(-sum(val),0) v, coalesce(-sum(delta),0) n from inv_moves where (type='use' or (type='ret' and coalesce(ref,'')<>'')) and day>='${from}' and day<='${to}'`)[0]; return { v: r.v, n: r.n } };
 const fixNet = id => -h.sql(`select coalesce(sum(m.delta),0) s from inv_moves m join inv_items i on i.id=m.item where m.ref='${id}' and i.kind='fix'`)[0].s;
@@ -42,20 +42,20 @@ try {
   for (const k of Object.keys(N)) { P[k] = await mk(N[k]); const r = await h.call('surgery', 'surgSave', body(P[k], N[k], 'DEF'.includes(k))); if (!r.ok) throw new Error('surgSave ' + k + ' ' + J(r)); }
   // ---- 1) nothing edited: the normal case
   let R = await rep(d0, d0), t = truth(d0, d0); const base = R;
-  ok(t.v === 6 * SES && t.n === 24, 'six sessions took 12 fixtures and 12 healings out of the store', t); same(R, t, 'untouched');
-  ok(R.mat.rows.length === 24 && R.mat.rows.every(x => x.n === 1 && (x.cost === FIX || x.cost === HEAL) && !/برگشت/.test(x.item)), 'untouched: one material row per item, with its cost', R.mat.rows.slice(0, 3));
+  ok(t.v === 6 * SES && t.n === 12, 'six sessions took 12 fixtures out of the store, no healing', t); same(R, t, 'untouched');
+  ok(R.mat.rows.length === 12 && R.mat.rows.every(x => x.n === 1 && x.cost === FIX && !/برگشت/.test(x.item)), 'untouched: one material row per item, with its cost', R.mat.rows.slice(0, 3));
   ok(R.imp.n === 12 && R.imp.rows.length === 12 && J(R.impOf(P.A)) === J([`${d0} ${first} ${q0[first].d} ${q0[first].l} 1`, `${d0} ${last} ${q0[last].d} ${q0[last].l} 1`].sort()), 'untouched: «ایمپلنت‌های مصرفی» = one row per implanted tooth', R.impOf(P.A));
-  ok(R.recon.rows.length === 0 && R.recon.checked === 24 && R.recon.moves === 24, 'untouched: reconciliation finds nothing', [R.recon.checked, R.recon.moves, R.recon.rows.slice(0, 3)]); flowOk(R, 'untouched');
+  ok(R.recon.rows.length === 0 && R.recon.checked === 12 && R.recon.moves === 12, 'untouched: reconciliation finds nothing', [R.recon.checked, R.recon.moves, R.recon.rows.slice(0, 3)]); flowOk(R, 'untouched');
   // ---- 2) same-day edit by the assistant with nothing changed (audit: cost ×2 / ×3, every fixture listed twice)
   let r = await h.call('surgery', 'surgEdit', { ...body(P.B, N.B, false), n: 1 }); ok(r.ok && r.edit === 1, 'B: same-day edit, same content', r);
-  ok(h.sql(`select count(*) n from inv_moves where ref='${P.B}' and type='use' and delta>0`)[0].n === 4, 'B: the edit wrote its give-backs as positive «use» rows (the rows the live database has)');
-  R = await rep(d0, d0); t = truth(d0, d0); ok(t.v === 6 * SES && t.n === 24, 'B: the store is where it was', t); same(R, t, 'edit, same content');
-  ok(R.mat.total === base.mat.total && R.pl === base.pl && R.m1.profit === base.m1.profit && R.mat.n === 24 && R.mat.rows.length === 24, 'edit, same content: cost, count, list and profit did not move', [R.pl, R.mat.total, R.mat.n, R.mat.rows.length, R.m1.profit]);
+  ok(h.sql(`select count(*) n from inv_moves where ref='${P.B}' and type='use' and delta>0`)[0].n === 2, 'B: the edit wrote its give-backs as positive «use» rows (the rows the live database has)');
+  R = await rep(d0, d0); t = truth(d0, d0); ok(t.v === 6 * SES && t.n === 12, 'B: the store is where it was', t); same(R, t, 'edit, same content');
+  ok(R.mat.total === base.mat.total && R.pl === base.pl && R.m1.profit === base.m1.profit && R.mat.n === 12 && R.mat.rows.length === 12, 'edit, same content: cost, count, list and profit did not move', [R.pl, R.mat.total, R.mat.n, R.mat.rows.length, R.m1.profit]);
   ok(R.imp.n === 12 && J(R.impOf(P.B)) === J(base.impOf(P.A).map(x => x)), 'edit, same content: each implant is listed once', R.impOf(P.B));
-  ok(R.recon.rows.length === 0 && R.recon.moves === 24, 'edit, same content: reconciliation still finds nothing', [R.recon.moves, R.recon.rows.slice(0, 4)]); flowOk(R, 'edit, same content');
+  ok(R.recon.rows.length === 0 && R.recon.moves === 12, 'edit, same content: reconciliation still finds nothing', [R.recon.moves, R.recon.rows.slice(0, 4)]); flowOk(R, 'edit, same content');
   // ---- 3) same-day edit that removes one implant
   r = await h.call('surgery', 'surgEdit', { ...less(body(P.C, N.C, false), last), n: 1 }); ok(r.ok, 'C: same-day edit, one implant removed', r);
-  R = await rep(d0, d0); t = truth(d0, d0); ok(t.v === 6 * SES - ONE && t.n === 22, 'C: one fixture and one healing are back in the store', t); same(R, t, 'edit, one implant less');
+  R = await rep(d0, d0); t = truth(d0, d0); ok(t.v === 6 * SES - ONE && t.n === 11, 'C: one fixture is back in the store', t); same(R, t, 'edit, one implant less');
   ok(R.imp.n === 11 && J(R.impOf(P.C)) === J([`${d0} ${first} ${q0[first].d} ${q0[first].l} 1`]), 'edit, one implant less: only the remaining tooth is listed', R.impOf(P.C));
   ok(R.recon.rows.length === 0, 'edit, one implant less: reconciliation finds nothing', R.recon.rows.slice(0, 4)); flowOk(R, 'edit, one implant less');
   const day0 = R;
@@ -63,13 +63,13 @@ try {
   await h.travel(2); const d2 = h.today();
   { const s = body(P.D, N.D, true); s.session.imp[last] = Object.assign({}, s.session.imp[last], { d: '5', l: '8' });
     r = await h.call('manager', 'surgFix', { id: P.D, n: 1, session: s.session, actual: s.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 2, 'D: manager correction, other fixture size', r); }
-  { const s = less(body(P.F, N.F, true), last); r = await h.call('manager', 'surgFix', { id: P.F, n: 1, session: s.session, actual: s.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 2, 'F: manager correction, one implant less', r); }
+  { const s = less(body(P.F, N.F, true), last); r = await h.call('manager', 'surgFix', { id: P.F, n: 1, session: s.session, actual: s.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 1, 'F: manager correction, one implant less', r); }
   r = await h.call('manager', 'm1Rep', { op: 'ptDel', id: P.E, by: 'مدیر' }); ok(r.ok, 'E: the whole file is deleted (its items return to the store as «ret» rows)', r);
   ok(h.sql(`select count(*) n from inv_moves where ref='${P.E}' and type='ret' and delta>0`)[0].n > 0, 'E: «ret» rows written');
   ok(fixNet(P.D) === 2 && fixNet(P.F) === 1 && fixNet(P.E) === 0, 'net fixtures per patient: D 2, F 1, E 0', [fixNet(P.D), fixNet(P.F), fixNet(P.E)]);
   // the whole period
   R = await rep(d0, d2); t = truth(d0, d2); const want = 6 * SES - ONE + (BIG - FIX) - ONE - SES;
-  ok(t.v === want && t.n === 16, 'after the corrections the store lost exactly: 5 sessions − C’s implant − F’s implant + the dearer fixture of D', [t, want]); same(R, t, 'corrections, whole period');
+  ok(t.v === want && t.n === 8, 'after the corrections the store lost exactly: 5 sessions − C’s implant − F’s implant + the dearer fixture of D', [t, want]); same(R, t, 'corrections, whole period');
   ok(R.imp.n === 8 && R.imp.rows.length === 8, '«ایمپلنت‌های مصرفی»: 8 fixtures for 8 implanted teeth', [R.imp.n, R.imp.rows.length]);
   ok(J(R.impOf(P.D)) === J([`${d0} ${first} ${q0[first].d} ${q0[first].l} 1`, `${d2} ${last} 5 8 1`].sort()), 'D: the replaced fixture is gone, the new one is listed with its tooth', R.impOf(P.D));
   ok(J(R.impOf(P.F)) === J([`${d0} ${first} ${q0[first].d} ${q0[first].l} 1`]) && R.impOf(P.E).length === 0 && !R.imp.rows.some(x => x.pat === N.E), 'F: one fixture; E (deleted): none', [R.impOf(P.F), R.impOf(P.E)]);
@@ -81,7 +81,7 @@ try {
   ok(J(R.impOf(P.D)) === J([`${d0} ${first} ${q0[first].d} ${q0[first].l} 1`]) && R.impOf(P.F).length === 1 && R.impOf(P.E).length === 0 && R.imp.n === 7, 'first day, read later: the fixtures given back afterwards are off the list', [R.imp.n, R.impOf(P.D), R.impOf(P.F), R.impOf(P.E)]);
   ok(R.recon.rows.length === 0, 'first day, read later: reconciliation matches the corrected record', R.recon.rows.slice(0, 5));
   // only the correction day: the give-backs lower the cost of that day
-  R = await rep(d2, d2); t = truth(d2, d2); ok(t.v === (BIG - FIX) - ONE - SES && t.n === -6, 'correction day: more came back than went out', t); same(R, t, 'correction day');
+  R = await rep(d2, d2); t = truth(d2, d2); ok(t.v === (BIG - FIX) - ONE - SES && t.n === -3, 'correction day: more came back than went out', t); same(R, t, 'correction day');
   { const minus = R.mat.rows.filter(x => x.n < 0), plus = R.mat.rows.filter(x => x.n > 0);
     ok(plus.length === 1 && plus[0].cost === BIG && minus.length > 0 && minus.every(x => / \(برگشت به انبار\)$/.test(x.item) && x.cost <= 0 && x.pat), 'correction day: the list shows the new fixture and the give-backs as minus rows, named', R.mat.rows); }
   ok(R.imp.n === 1 && J(R.impOf(P.D)) === J([`${d2} ${last} 5 8 1`]), 'correction day: «ایمپلنت‌های مصرفی» has the one new fixture', R.imp.rows);
@@ -105,10 +105,10 @@ try {
     R = await rep(d2, d2); ok(J(R.impOf(Q.L)) === J(two) && R.rcOf(Q.L).length === 0 && R.rcOf(Q.H).length === 0, 'new sessions: listed with their teeth, reconciliation clean', [R.impOf(Q.L), R.rcOf(Q.L), R.rcOf(Q.H)]);
     const kind = id => R.m1.imp.rows.filter(x => x.id === id).map(x => [x.tooth, x.rs, x.paper, x.fail, x.second].join(' ')).sort(), kind0 = kind(Q.L), mat0 = R.matOf(N2.L);
     await h.travel(2); const d4 = h.today();
-    // G: the default session (two fixtures, one shared healing item) — the manager removes the tooth that was written first
-    { const s2 = less(body(Q.G, N2.G, true), first); r = await h.call('manager', 'surgFix', { id: Q.G, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 2, 'G: manager removes the first-written tooth', r); }
+    // G: the default session (two fixtures) — the manager removes the tooth that was written first
+    { const s2 = less(body(Q.G, N2.G, true), first); r = await h.call('manager', 'surgFix', { id: Q.G, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 1, 'G: manager removes the first-written tooth', r); }
     // H: the same fixture on both teeth — the manager removes the first-written tooth (the give-back row names no tooth)
-    { const s2 = less(twin(body(Q.H, N2.H, true)), first); r = await h.call('manager', 'surgFix', { id: Q.H, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 2, 'H: same fixture on two teeth, manager removes the first-written tooth', r); }
+    { const s2 = less(twin(body(Q.H, N2.H, true)), first); r = await h.call('manager', 'surgFix', { id: Q.H, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 1, 'H: same fixture on two teeth, manager removes the first-written tooth', r); }
     // K: both teeth get the same new fixture — one «مصرف اضافه» row of two units
     { const s2 = body(Q.K, N2.K, true); for (const t of T) s2.session.imp[t] = Object.assign({}, s2.session.imp[t], { d: '5', l: '8' }); r = await h.call('manager', 'surgFix', { id: Q.K, n: 1, session: s2.session, actual: s2.actual, by: 'مدیر', sendId: uuid() }); ok(r.ok && r.moved === 4, 'K: both teeth changed to one new fixture', r);
       ok(h.sql(`select count(*) n from inv_moves where ref='${Q.K}' and type='use' and delta=-2`)[0].n === 1, 'K: the correction wrote one row of two units'); }
@@ -117,7 +117,7 @@ try {
     r = await h.call('manager', 'm1Rep', { op: 'ptRest', tid: r.trash, by: 'مدیر' }); ok(r.ok, 'L: file restored', r);
     ok(h.sql(`select count(*) n from inv_moves where ref='${Q.L}' and type='use' and note like 'بازگردانی%'`)[0].n > 0 && fixNet(Q.L) === 2, 'L: the restore took the items out of the store again («use» rows without a tooth)');
     R = await rep(d2, d4); t = truth(d2, d4); same(R, t, 'review cases, both days');
-    ok(J(R.impOf(Q.G)) === J([`${d2} ${last} ${l0.d} ${l0.l} 1`]) && R.rcOf(Q.G).length === 0, 'G: the tooth that stayed is listed; reconciliation finds nothing (shared healing item)', [R.impOf(Q.G), R.rcOf(Q.G)]);
+    ok(J(R.impOf(Q.G)) === J([`${d2} ${last} ${l0.d} ${l0.l} 1`]) && R.rcOf(Q.G).length === 0, 'G: the tooth that stayed is listed; reconciliation finds nothing', [R.impOf(Q.G), R.rcOf(Q.G)]);
     ok(J(R.impOf(Q.H)) === J([`${d2} ${last} ${f0.d} ${f0.l} 1`]) && R.rcOf(Q.H).length === 0, 'H: the tooth that stayed is listed, not the removed one; reconciliation finds nothing', [R.impOf(Q.H), R.rcOf(Q.H)]);
     ok(J(R.impOf(Q.K)) === J([`${d4} ${first} 5 8 1`, `${d4} ${last} 5 8 1`].sort()) && R.rcOf(Q.K).length === 0, 'K: one row per tooth with its tooth; reconciliation finds nothing', [R.impOf(Q.K), R.rcOf(Q.K)]);
     ok(J(R.impOf(Q.L)) === J(two) && J(kind(Q.L)) === J(kind0) && R.rcOf(Q.L).length === 0, 'L (restored): the same fixtures, on the surgery day, with tooth and kind; reconciliation finds nothing', [R.impOf(Q.L), kind(Q.L), R.rcOf(Q.L)]);
