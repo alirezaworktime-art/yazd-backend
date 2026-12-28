@@ -47,7 +47,7 @@ async function saveCatalogEntry(db, req) {
     ops.push(kvSet(db, 'finSet', JSON.stringify(n))); }
   else return { ok: false, error: 'نوع نامعتبر' };
   for (let i = 0; i < ops.length; i += 80) await db.batch(ops.slice(i, i + 80));
-  if (t === 'set' && x.lockDay !== undefined) await moveDifferencesIntoInvoices(db);
+  if (t === 'set' && x.lockDay !== undefined) { await moveDifferencesIntoInvoices(db); RECORDED_INVOICE_CORRECTION_RUN = null; /* what could not be posted in the closed period is tried again */ }
   /* a saved service or payee rewrites the doctor shares (error only logged) */
   try { if (req && (req.t === 'svc' || req.t === 'payee')) await writeDoctorShareAmounts(db); } catch (e) { console.error('m43 cat', e && e.message); }
   return { ok: true };

@@ -14,6 +14,7 @@ async function listInvoices(db, req, role) {
   /* td3 #9 (owner, 2026-12-20): the accountant (and the manager) see the same «بدهکار» / «بستانکار» / «بعداً» of each patient as reception */
   let bal; if ((role === 'accountant' || role === 'manager') && !req.party) { try { const ids = [...new Set(results.map(r => r.plan).filter(p => p && typeof p === 'string' && !p.startsWith('x:')))].slice(0, 300); bal = ids.length ? await loadBalanceBadges(db, ids) : {}; } catch (e) { console.error('inv badges', e && e.message); } }
   const numbers = await loadShownFileNumbers(db, results.map(r => r.plan)); /* file: the number to show; pfile stays the one stored on the invoice */
+  if (role === 'accountant' || role === 'manager') { const U = await listUncorrectedInvoices(db, results); results.forEach(r => { if (U[r.id]) r.wkw = JSON.stringify((parseJsonOr(r.wkw, []) || []).concat(U[r.id])); }); }
   return { ok: true, from, to, bal, items: results.map(r => { r.file = getInvoiceFileNumber(r, numbers); const L = parseJsonOr(r.lines, []); if (role !== 'accountant' && role !== 'manager') L.forEach(l => { delete l.fee; delete l.feeNet; }); if (role === 'manager') { r.phone = ''; r.nid = ''; for (const k of ['plan', 'party']) r[k] = hideNumberInOutsideKey(r[k]); } return Object.assign(r, { cr: r.cr ? 1 : 0, lines: L, fees: role === 'staff' ? undefined : r.fees }); }) };
 }
 
