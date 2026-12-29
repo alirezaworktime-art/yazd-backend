@@ -18,7 +18,7 @@ async function keepGroupServiceName(db, k) {
   const g = listAddedGroups(await readSettings(db)).find(x => x.k === k); if (!g || !g.svc) return; await initFinance(db); await initWorkUnitTables(db); await initDayWorkTable(db);
   const id = groupServiceId(k), name = BRAND_SURGERY_SERVICE_PREFIX + g.n, rows = (await db.prepare('SELECT id, name FROM fin_svc').all()).results, own = rows.find(x => x.id === id), other = rows.some(x => x.id !== id && [g.svc, name].some(n => normalizeName(n) === normalizeName(x.name)));
   if (other) return;
-  if (own) { const used = await db.prepare('SELECT 1 y FROM fin_inv WHERE lines LIKE ? UNION SELECT 1 FROM wk_unit WHERE svc=? UNION SELECT 1 FROM xl_work WHERE svc=? LIMIT 1').bind('%"' + id + '"%', id, id).first(); if (used) return; await db.prepare('UPDATE fin_svc SET name=? WHERE id=?').bind(name, id).run(); }
+  if (own) { const used = await db.prepare('SELECT 1 y FROM fin_inv WHERE lines LIKE ? UNION SELECT 1 FROM wk_unit WHERE svc=? UNION SELECT 1 FROM xl_work WHERE svc=? UNION SELECT 1 FROM plans WHERE data LIKE ? LIMIT 1').bind('%"' + id + '"%', id, id, '%"sv":' + JSON.stringify(own.name) + '%').first(); if (used) return; await db.prepare('UPDATE fin_svc SET name=? WHERE id=?').bind(name, id).run(); }
   await updateStoredSettings(db, cur => Object.assign({}, cur, { groups: listAddedGroups(cur).map(x => { if (x.k !== k || x.n !== g.n) return x; const y = Object.assign({}, x); delete y.svc; return y; }) }));
 }
 async function syncSettingsToAccounting(db) {

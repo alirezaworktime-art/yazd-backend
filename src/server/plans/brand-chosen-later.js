@@ -2,6 +2,7 @@
 /* ---- owner, 2026-11-05: brand chosen later by the patient (reception sets it, terms of the consultant, amounts of that brand);
    «۷۰٪ نقد، بقیه روز قالب‌گیری» (opt 3, getStepPaymentShortfall); referral to the surgeon locked until the surgery part is
    settled — only the consultant or the manager can allow it with a reason. ---- */
+/* the five groups every plan has amounts for. A plan whose brand is left for later is priced with the cheapest of these; a group added in the settings (isAddedGroupKey) is one more to choose from */
 const IMPLANT_BRAND_CODES = ['ir', 'ko', 'it', 'sw', 'rt'];
 const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
 /* owner, 2026-12-28: reception's «۷۰٪ نقد، بقیه روز قالب‌گیری» (changeOwnCashDiscount, mode «part»): option 3 with 70%, no cash discount, the consultant's terms kept in pay.noDisc (m: 'part').
@@ -111,7 +112,7 @@ function cleanPlanAmountSheet(q, d) {
   const n = d ? 1 + ((Array.isArray(d.sx) && d.sx.length) ? d.sx.length : (d.s2 ? 1 : 0)) : 0;
   if (!Array.isArray(q) || q.length < 2 || q.length > 12 || q.length !== n || !(d.pay && d.pay.plater)) return null;
   const N = v => { const m = Math.round(Number(v)); return Number.isFinite(m) && m >= 0 && m < 1e13 ? m : 0; };
-  return q.map(x => { const o = { t: {} }; IMPLANT_BRAND_CODES.forEach(k => { if (x && x.t && x.t[k] != null) o.t[k] = N(x.t[k]); }); if (x && (x.p === 0 || x.p === 1)) o.p = x.p; return o; });
+  return q.map(x => { const o = { t: {} }; Object.keys((x && x.t) || {}).filter(isImplantGroupKey).slice(0, 80).forEach(k => { if (x.t[k] != null) o.t[k] = N(x.t[k]); }); if (x && (x.p === 0 || x.p === 1)) o.p = x.p; return o; });
 }
 /* the page's cash discount of a total g with the terms pay (changePaymentTerms «نقدی کامل», and recordChosenPlan while the file is in that mode): g less the rounded discount */
 /* cl15 #9: S = the surgery part of g (the only part the discount is taken from); without S, all of g */
@@ -185,6 +186,12 @@ async function wouldIncreaseCredit(db, o, total, d, ev) {
   const d1 = JSON.parse(JSON.stringify(d)); recordNewPlanTotal(d1, old, total, nowIso(), ev);
   const b0 = await loadPatientBalance(db, o), b1 = await loadPatientBalance(db, Object.assign({}, o, { total, data: JSON.stringify(d1) })); return b1.credit > b0.credit;
 }
+const GROUP_TARIFF_MISSING_ERROR = 'این گروه ایمپلنت تعرفه ندارد؛ مشاور یا مدیر اول تعرفه‌اش را در تنظیمات بنویسد.';
+/* a plan that takes an added group it was not priced with keeps the tariff of today, so its amounts stay when the settings change. false = the group has no tariff */
+function setPlanGroupTariff(d, b, settings) {
+  if (!isAddedGroupKey(b)) return true; const x = d.s && d.s.imp; if (x && parseWholeNumber((x.bp || {})[b])) return true;
+  const v = getGroupTariff(settings, b); if (!v) return false; if (x && typeof x === 'object') x.bp = Object.assign({}, x.bp, { [b]: String(v) }); return true;
+}
 /* reception (or the consultant) records the brand the patient chose later */
 async function recordChosenBrand(db, req, role) {
   /* All on X takes only the brands its plan allows */
@@ -194,11 +201,11 @@ async function recordChosenBrand(db, req, role) {
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (!['confirmed', 'modified'].includes(o.status)) return { ok: false, error: 'طرح این بیمار تأیید نشده است.' };
   const d = parseJsonOr(o.data, {}) || {}; if (!(d.pay && d.pay.blater && d.brand === 'ref')) return { ok: false, error: 'برند این بیمار قبلاً تعیین شده است.' };
-  const b = String(req.brand || ''); if (!IMPLANT_BRAND_CODES.includes(b)) return { ok: false, error: 'برند را انتخاب کنید.' };
+  const b = String(req.brand || ''); const settings = await readSettings(db); if (!isImplantGroup(settings, b)) return { ok: false, error: 'برند را انتخاب کنید.' }; if (!setPlanGroupTariff(d, b, settings)) return { ok: false, error: GROUP_TARIFF_MISSING_ERROR };
   const N = v => Math.round(Number(v)), total = N(req.total), S0 = N(req.parts && req.parts.S), P0 = N(req.parts && req.parts.P);
   if (![total, S0, P0].every(v => Number.isFinite(v) && v >= 0 && v < 1e13) || !total) return { ok: false, error: 'مبلغ طرح درست نیست.' };
   /* fa1 J: only the amount of this brand — the one the confirmation stored, else the old total + implants x the tariff difference */
-  const old = Number(o.total) || 0, hd = await getHealingTariff(db, null), sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, (((await readSettings(db)).prices || {}).imp || {}).bp, hd);
+  const old = Number(o.total) || 0, hd = await getHealingTariff(db, null), sh = getStoredPlanAmount(d, 0, b), bt = sh ? null : listPossibleBrandTotals(d, old, b, ((settings.prices || {}).imp || {}).bp, hd);
   if (sh ? total !== sh : !bt.list.some(v => Math.abs(v - total) <= bt.slack)) return { ok: false, error: PLAN_TOTAL_MISMATCH_ERROR };
   const ev = await loadTotalHistoryIfNeeded(db, o.id, d); if (await wouldIncreaseCredit(db, o, total, d, ev)) return { ok: false, error: PAID_ABOVE_TOTAL_ERROR };
   const now = nowIso(), who = (req._user && req._user.name) || ({ staff: 'منشی', consultant: 'مشاور' })[role];
@@ -206,6 +213,6 @@ async function recordChosenBrand(db, req, role) {
   d.brand = b; d.pay.blater = 0; d.pay.blBy = trimToLength(who, 60); d.pay.blAt = now;
   d.parts = splitTotalByPart(d, S0, P0, total, null, hd) || d.parts;
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, now, o.id),
-    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + ({ ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' })[b] + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
+    db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, trimToLength(who, 60), role, 'pl10Brand', 'fin', 'برند بیمار انتخاب شد', trimToLength('برند ' + getImplantGroupName(settings, b) + ' · جمع طرح از ' + old + ' به ' + total, 300)), bumpQueueVersion(db)]);
   return { ok: true, brand: b, total, was: old };
 }

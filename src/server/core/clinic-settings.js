@@ -13,7 +13,7 @@ async function readSettings(db) {
   out.staffPwSet = !!(await kvGet(db, 'pw:staff'));
   out.docPwSet = !!(await kvGet(db, 'pw:doctor'));
   out.consPwSet = !!(await kvGet(db, 'pw:consultant'));
-  try { SETTINGS_SURGEON_NAME = String(out.surgeon || '').trim(); } catch (e) { } /* the default surgeon, for the parts that cannot wait for the settings */
+  try { ADDED_GROUP_NAMES = Object.fromEntries(out.groups.map(g => [g.k, g.n])); SETTINGS_SURGEON_NAME = String(out.surgeon || '').trim(); } catch (e) { } /* the default surgeon, for the parts that cannot wait for the settings */
   return out;
 }
 function cleanPrices(p) {

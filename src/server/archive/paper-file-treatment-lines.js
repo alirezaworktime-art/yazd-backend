@@ -11,6 +11,15 @@ const PAPER_PAYMENT_METHODS = { cash: 'نقد', xfer: 'کارت به کارت', 
 const PAPER_WAITING_STAGES = { unc: ['uncover', 3], imprw: ['impr', 3], sut: ['suture', 0], impw: ['book', 0] }; /* arc9 */ /* waiting stage → task kind, default months after the last treatment (suture: 14 days) */
 const parsePaperFileAmount = v => Math.max(0, Math.min(1e12, parseInt(toTrimmedEnglishDigits(v == null ? '' : v).replace(/[^\d]/g, ''), 10) || 0));
 const getImplantBrandGroup = b => { b = String(b || ''); return /root|روت/i.test(b) ? 'rt' : /jd/i.test(b) ? 'it' : /avita|اویتا|آویتا/i.test(b) ? 'ir' : /stra?uman|اشترومن|استرومن/i.test(b) ? 'sw' : b ? 'ko' : ''; };
+/* an implant of a brand that belongs to an added group: its group and the surgery service of the group are kept with the line (g, sv). A tooth already recorded with the same brand stays as it was
+   recorded, whatever the brand's group is now */
+function setPaperFixtureGroups(lines, sent, old, s) {
+  const O = Object.fromEntries((Array.isArray(old) ? old : []).filter(l => l && l.id).map(l => [l.id, l.imp || {}])), N = listBrandSurgeryServices(s);
+  const ofBrand = b => { const g = [...new Set((s.catalog || []).filter(c => normalizeText(c.b) === normalizeText(b)).map(c => c.g))]; return g.length === 1 ? g[0] : ''; };
+  lines.forEach((l, i) => Object.keys(l.imp || {}).forEach(t => { const m = l.imp[t], was = (O[l.id] || {})[t]; if (!m.b) return;
+    if (was && normalizeText(was.b) === normalizeText(m.b)) { if (was.g) Object.assign(m, { g: was.g, sv: was.sv }); return; }
+    const x = ((((sent || [])[i] || {}).imp || {})[t] || {}).g, g = isAddedGroupKey(x) && N[x] ? x : ofBrand(m.b); if (isAddedGroupKey(g) && N[g]) Object.assign(m, { g, sv: N[g] }); }));
+}
 const getLastPhoneDigits = v => String(v || '').replace(/[^\d]/g, '').slice(-10);
 /* cleans the lines sent by the page. esx / dnt: the jaws U / L / B decide the count (JAW_CHOICES); an essix step keeps its jaw */
 function cleanBasicPaperLines(L, td) {

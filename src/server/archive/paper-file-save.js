@@ -21,7 +21,7 @@ async function savePaperFileData(db, req, role) {
   const PP = cleanPaperPayments(a.pays, td); if (PP.err) return { ok: false, error: PP.err };
   if (id0 && !o) return { ok: false, error: 'این بیمار پیدا نشد.' };
   if (o && !(d.h && d.h.arc)) return { ok: false, error: 'این پرونده از بایگانی کاغذی نیست.' };
-  const a0 = (d && d.arc) || {}, old = o ? (a0.v6 ? { cost: Number(a0.cost) || 0, dc: Number(a0.dc) || 0, dd: Number(a0.dd) || 0, settled: !!a0.settled, rem: a0.rem == null ? null : Number(a0.rem) } : { cost: d.fx4c ? (Number(a0.vt) || 0) : (Number(o.total) || 0), dc: 0, dd: 0, settled: false, rem: null }) : null;
+  const a0 = (d && d.arc) || {}; setPaperFixtureGroups(lines, a.lines, a0.lines, await readSettings(db)); const old = o ? (a0.v6 ? { cost: Number(a0.cost) || 0, dc: Number(a0.dc) || 0, dd: Number(a0.dd) || 0, settled: !!a0.settled, rem: a0.rem == null ? null : Number(a0.rem) } : { cost: d.fx4c ? (Number(a0.vt) || 0) : (Number(o.total) || 0), dc: 0, dd: 0, settled: false, rem: null }) : null;
   const oldNet = old ? old.cost - old.dc - old.dd : 0;
   /* fa1 E: the doctor share is recorded on every line; a line that is the same as before keeps the share recorded earlier (buildShareRecord) */
   { let X = null; try { await backfillPaperFileShares(db); await initFinance(db); X = await loadDoctorShareContext(db); } catch (e) { console.error('fa1e ctx', e && e.message); }

@@ -7,9 +7,9 @@ MANAGEMENT_REPORTS.funnel = async (db, q) => {
   return { rows, byDoc: Object.values(D), steps: S.map(([k, l]) => [k, l]) };
 };
 MANAGEMENT_REPORTS.conv = async (db, q) => {
-  const g = ['doc', 'ref', 'city', 'brand', 'age', 'cby', 'asst'].includes(q.p.g) ? q.p.g : 'doc';
+  const g = ['doc', 'ref', 'city', 'brand', 'age', 'cby', 'asst'].includes(q.p.g) ? q.p.g : 'doc', names = g === 'brand' ? await readSettings(db) : null;
   const P = filterReportPlans(await loadPlansForReports(db), q.f).filter(p => isDayInRange(p.cd, q)), A = {};
-  P.forEach(p => { const k = g === 'brand' ? (BRAND_LABELS[p.brand] || 'بدون برند / ارجاع') : (p[g] || 'نامشخص'); addToGroupTotals(A, k, { recv: 1, plan: p.st !== 'queued' ? 1 : 0, conf: p.conf ? 1 : 0, val: (p.conf ? p.t : 0) + (p.pv || 0), imp: p.conf ? p.impPlan : 0, surg: p.sn > 0 ? 1 : 0 }); });
+  P.forEach(p => { const k = g === 'brand' ? ((p.brand !== 'ref' && getImplantGroupName(names, p.brand)) || 'بدون برند / ارجاع') : (p[g] || 'نامشخص'); addToGroupTotals(A, k, { recv: 1, plan: p.st !== 'queued' ? 1 : 0, conf: p.conf ? 1 : 0, val: (p.conf ? p.t : 0) + (p.pv || 0), imp: p.conf ? p.impPlan : 0, surg: p.sn > 0 ? 1 : 0 }); });
   return { g, rows: Object.values(A) };
 };
 MANAGEMENT_REPORTS.lost = async (db, q) => {

@@ -2,7 +2,7 @@
 const SECTION_KEY_PATTERN = /^[a-z0-9_]{1,16}$/i;
 function cleanAssistantNames(o) { const r = {}; if (o && typeof o === 'object' && !Array.isArray(o)) Object.keys(o).slice(0, 40).forEach(k => { if (SECTION_KEY_PATTERN.test(k) && typeof o[k] === 'string' && o[k].trim()) r[k] = trimToLength(o[k], 80); }); return r; }
 function cleanPaperImplant(m) { m = m && typeof m === 'object' ? m : {};
-  return { b: trimToLength(m.b, 60) || '', sys: trimToLength(m.sys, 60) || '', g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(m.g) ? m.g : '', d: trimToLength(toTrimmedEnglishDigits(m.d), 8) || '', l: trimToLength(toTrimmedEnglishDigits(m.l), 8) || '', ht: ['cover', 'heal', 'chl', 'none'].includes(m.ht) ? m.ht : '' /* td4: «بدون کاور و هیلینگ» kept */, hs: trimToLength(m.hs, 12) || '', rs: trimToLength(m.rs, 12) || 'new', note: trimToLength(m.note, 120) || 'پرونده‌ی کاغذی' }; }
+  return { b: trimToLength(m.b, 60) || '', sys: trimToLength(m.sys, 60) || '', g: isImplantGroupKey(m.g) ? m.g : '', d: trimToLength(toTrimmedEnglishDigits(m.d), 8) || '', l: trimToLength(toTrimmedEnglishDigits(m.l), 8) || '', ht: ['cover', 'heal', 'chl', 'none'].includes(m.ht) ? m.ht : '' /* td4: «بدون کاور و هیلینگ» kept */, hs: trimToLength(m.hs, 12) || '', rs: trimToLength(m.rs, 12) || 'new', note: trimToLength(m.note, 120) || 'پرونده‌ی کاغذی' }; }
 /* null = old client (sessions built from the implant rows); an array (maybe empty) = the sessions as entered; {error} = refused */
 function cleanPaperSurgerySessions(a, td, now, hdoc) {
   if (!Array.isArray(a.ses)) return null;
@@ -26,7 +26,7 @@ function buildBasicPaperSessions(lines, now, hdoc) {
   const by = {}; lines.forEach(l => { (by[l.day] = by[l.day] || []).push(l); });
   return Object.keys(by).sort().map((day, i) => {
     const L = by[day], solo = L.find(l => PAPER_MAIN_SURGERY_KINDS[l.k]), imp = {}, sel = [];
-    L.filter(l => l.k === 'imp' || l.k === 'sub' || l.k === 'reimp').forEach(l => l.teeth.forEach(t => { let k = t; while (imp[k]) k += 'b'; const m = l.imp[t] || {}; imp[k] = { b: m.b || '', sys: '', g: getImplantBrandGroup(m.b), d: m.d || '', l: m.l || '', ht: '', hs: '', rs: (l.k === 'reimp' || l.ri > 0) ? 'redo' : 'new', note: (l.k === 'reimp' || l.ri > 0) ? 'پرونده‌ی کاغذی — کاشت مجدد' : 'پرونده‌ی کاغذی' }; if (l.k === 'imp' && !(l.ri > 0)) sel.push(t); }));
+    L.filter(l => l.k === 'imp' || l.k === 'sub' || l.k === 'reimp').forEach(l => l.teeth.forEach(t => { let k = t; while (imp[k]) k += 'b'; const m = l.imp[t] || {}; imp[k] = { b: m.b || '', sys: '', g: m.g || getImplantBrandGroup(m.b), d: m.d || '', l: m.l || '', ht: '', hs: '', rs: (l.k === 'reimp' || l.ri > 0) ? 'redo' : 'new', note: (l.k === 'reimp' || l.ri > 0) ? 'پرونده‌ی کاغذی — کاشت مجدد' : 'پرونده‌ی کاغذی' }; if (l.k === 'imp' && !(l.ri > 0)) sel.push(t); }));
     const s = sel.length ? { imp: { sel: [...new Set(sel)] } } : {};
     return { n: i + 1, at: day + 'T10:00:00+03:30', jalali: formatJalaliDate(day), savedAt: now, by: (solo || L[0]).doc || hdoc || '', asst: '', sa: {}, sa2: {}, s, imp, fu: [], uncN: L.filter(l => l.k === 'unc').reduce((a, l) => a + l.n, 0),
       arcL: L.map(l => ({ id: l.id, k: l.k, txt: l.txt, n: l.n, teeth: l.teeth, doc: l.doc, sut: l.sut })), note: 'از پرونده‌ی کاغذی (بایگانی)', arc: 1 };

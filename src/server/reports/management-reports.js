@@ -9,7 +9,6 @@ const summarizeNumbers = a => { const v = a.filter(x => x !== null && Number.isF
   const r = x => Math.round(x * 10) / 10; return { n, avg: r(v.reduce((s, x) => s + x, 0) / n), med: r(n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2), min: r(v[0]), max: r(v[n - 1]) }; };
 const countSelectedItems = v => { if (!v || !v.sel) return 0; const s = v.sel; return Array.isArray(s) ? s.filter(Boolean).length : Object.values(s).filter(Boolean).length; };
 const getAgeGroup = a => { const n = Number(String(a || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))); if (!n || n < 1 || n > 120) return 'نامشخص'; if (n < 30) return 'زیر ۳۰'; if (n >= 70) return '۷۰ و بالاتر'; const b = Math.floor(n / 10) * 10; return String(b).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + ' تا ' + String(b + 9).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]); };
-const BRAND_LABELS = { ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root' };
 /* one pass over the plans: the fields the reports need (patient names, phones and national ids are not carried) */
 async function loadPlansForReports(db) {
   const [pl, ev] = await db.batch([
@@ -41,7 +40,7 @@ async function getManagementReport(db, req) {
   const td = tehranDay(), to = isDay(req.to) ? req.to : td, from = REPORT_KINDS_WITHOUT_RANGE.includes(kind) ? to : (isDay(req.from) ? req.from : addDays(-29, td));
   if (from > to) return { ok: false, error: 'تاریخ «از» بعد از «تا» است.' };
   if ((Date.parse(to) - Date.parse(from)) / 864e5 > 1830) return { ok: false, error: 'بازه‌ی گزارش حداکثر پنج سال است.' };
-  const f = req.f && typeof req.f === 'object' ? { doc: trimToLength(req.f.doc, 80), brand: ['ir', 'ko', 'it', 'sw', 'rt'].includes(req.f.brand) ? req.f.brand : '' } : {};
+  const f = req.f && typeof req.f === 'object' ? { doc: trimToLength(req.f.doc, 80), brand: isImplantGroupKey(req.f.brand) ? req.f.brand : '' } : {};
   const p = req.p && typeof req.p === 'object' ? { g: trimToLength(req.p.g, 10) } : {};
   const r = await MANAGEMENT_REPORTS[kind](db, { from, to, f, p }); if (r && r.ok === false) return r;
   const docs = [...new Set((await db.prepare(`SELECT DISTINCT json_extract(data,'$.h.doc') d FROM plans WHERE status<>'queued' AND json_valid(data) AND typeof(id)<>''`).all()).results.map(x => String(x.d || '').trim()).filter(Boolean))].sort();

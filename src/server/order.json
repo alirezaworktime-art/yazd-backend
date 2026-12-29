@@ -54,6 +54,7 @@
     "reports/treatment-and-quality.js",
     "reports/appointments-and-staff.js",
     "surgery/assistant-per-tooth.js",
+    "surgery/added-group-fixture-price.js",
     "surgery/save-surgery-session.js",
     "prosthesis/partial-implant-failure.js",
     "prosthesis/stage-action-checks.js",

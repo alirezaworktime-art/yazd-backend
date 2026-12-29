@@ -123,6 +123,7 @@ async function listDoctorServiceRows(db, from, to) {
   const A = await listPaperFileShareRows(db, from, to, X), PP = await loadPayeePeople(db), rows = A.rows.map(r => Object.assign(r, { doc: PP.name(r.doc) })), skip = A.skip;
   /* (b) visit bills */
   const plans = {}; for (const v of iv.results) { if (v.plan && !plans[v.plan]) plans[v.plan] = 1; }
+  const newGroupSvc = new Set(Object.entries(listBrandSurgeryServices(await readSettings(db))).filter(x => isAddedGroupKey(x[0])).map(x => normalizeName(x[1])));
   const m1f = await getWorkLinkStartDay(db), numbers = await loadShownFileNumbers(db, Object.keys(plans));
   const gdOf = {}; for (const id of Object.keys(plans)) { try { const o = await getRow(db, id); if (o) { const g = readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (g) gdOf[id] = g.w; } } catch (e) { } }
   /* the difference of a session corrected in the closed period: its day as it is now, less as it was */
@@ -146,7 +147,7 @@ async function listDoctorServiceRows(db, from, to) {
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = !(l.shOnly && l.sp) /* the share of the uncovery day: the doctor's own row, no amount */ && (s.rule === 'clinic' || !p || p.kind === 'clinic'), init = P[l.init] && P[l.init].kind === 'clinic' ? '' : l.initName;
       const dName = l.shOnly && l.sp ? l.spn : clinic ? (l.spn || init || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */
       rows.push({ src: 'inv', day: v.day, plan: v.plan || '', no: v.no, pat: v.pname || '', file: getInvoiceFileNumber(v, numbers), svc: l.name || s.name || l.svc, qty: Number(l.qty) || 0, doc: dName, clinic: clinic ? 1 : 0,
-        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], dTd: tdS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : '', cr: v.cr || 0 }); }); }
+        amt: amts[i], dC: cS[i], dD: dS[i], dT: tS[i], dTd: tdS[i], net: amts[i] - cS[i] - dS[i] - tS[i], fee: clinic && !l.sp ? 0 : fees[i], note: l.fee0 ? 'بدون سهم (کاشت مجدد / فیل اولیه)' : !clinic && !fees[i] && newGroupSvc.has(normalizeName(l.name || s.name)) ? 'سهم پزشک تعیین نشده' : '', cr: v.cr || 0 }); }); }
   for (const r of rows) { if (r.src !== 'inv') continue; r.ded = Math.min(r.fee, r.dD + r.dTd); delete r.dTd; r.pay = r.fee - r.ded; }
   { const G = new Map(), F = ['qty', 'amt', 'dC', 'dD', 'dT', 'net', 'fee', 'ded', 'pay'], one = rows.filter(r => { const k = r.cr; delete r.cr; if (!k) return true; F.forEach(f => { r[f] = (Number(r[f]) || 0) * k; });
       const key = [r.no, r.svc, r.doc, r.clinic, r.note].join('|'), g = G.get(key); if (g) F.forEach(f => { g[f] += r[f]; }); else G.set(key, Object.assign(r, { note: [r.note, 'اصلاح جلسه‌ی دوره‌ی بسته'].filter(Boolean).join(' · ') })); return false; });
