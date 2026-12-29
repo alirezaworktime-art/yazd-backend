@@ -27,7 +27,7 @@ async function cleanCorrectedPayment(db, pay) {
   if (p.kind === 'chq' && !p.due) return { error: 'تاریخ سررسید چک را درست وارد کنید.' };
   { const e = checkChequeDetails(p); if (e) return { error: e }; }
   if (p.pos) { await initCardReaders(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(p.pos).first())) return { error: 'کارتخوان انتخاب‌شده پیدا نشد.' }; }
-  return { p, f: { acct: q._xfer || '', meth: q._xfer ? 'xfer' : '', payee: p.kind === 'chq' && CHEQUE_PAYEES.includes(q.payee) ? q.payee : '', ctype: p.kind === 'chq' && CHEQUE_TYPE_LABELS[q.ctype] ? q.ctype : '' } };
+  return { p, f: { acct: q._xfer || '', meth: q._xfer ? 'xfer' : '', xnote: q.xnote || '', payee: p.kind === 'chq' && CHEQUE_PAYEES.includes(q.payee) ? q.payee : '', ctype: p.kind === 'chq' && CHEQUE_TYPE_LABELS[q.ctype] ? q.ctype : '' } };
 }
 /* a closed accounting period or a closed cash day (the day itself, or a later close that counted this cash day): only the manager. days = [[day, is it cash]] before and after */
 async function getCorrectionDayError(db, role, days) {
@@ -45,6 +45,7 @@ function describePaymentChanges(old, nw) {
   if (nw.kind === 'chq' && (old.due !== nw.due || old.no !== nw.no || old.bank !== nw.bank || old.payee !== nw.payee || old.ctype !== nw.ctype)) ch.push('مشخصات چک');
   if (old.part !== nw.part) ch.push('بابت');
   if (getTypedPartOfNote(old.note) !== getTypedPartOfNote(nw.note)) ch.push('توضیح');
+  if (String(old.xnote || '') !== String(nw.xnote || '')) ch.push('توضیحات کارت‌به‌کارت');
   return ch;
 }
 async function correctPayment(db, req, role) {
@@ -58,15 +59,15 @@ async function correctPayment(db, req, role) {
   if (!['cash', 'card', 'chq'].includes(row.kind)) return { ok: false, error: 'پرداخت پرونده‌ی کاغذی از ویرایش همان پرونده‌ی کاغذی اصلاح می‌شود.' };
   if (row.grp || /^jt-/.test(String(row.id))) return req.joint && typeof req.joint === 'object' ? correctJointPayment(db, req, row, role) : { ok: false, error: 'این سهمی از پرداخت مشترک دو پرونده است و جدا اصلاح نمی‌شود؛ صفحه را تازه کنید و با «اصلاح» کل پرداخت را در هر دو پرونده درست کنید. چیزی تغییر نکرد.' };
   const why = trimToLength(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل اصلاح را بنویسید.' };
-  const pay0 = Object.assign({}, req.pay && typeof req.pay === 'object' ? req.pay : {}); pay0.note = getTypedPartOfNote(pay0.note);
+  const pay0 = Object.assign({}, req.pay && typeof req.pay === 'object' ? req.pay : {}); pay0.note = getTypedPartOfNote(pay0.note); if (pay0.xnote === undefined) pay0.xnote = row.xnote; /* a page from before the field keeps it */
   { const e = getAmountError(pay0.amount); if (e) return { ok: false, error: e }; }
   const c = await cleanCorrectedPayment(db, pay0); if (c.error) return { ok: false, error: c.error };
-  const p = c.p, { acct, meth, payee, ctype } = c.f;
+  const p = c.p, { acct, meth, payee, ctype, xnote } = c.f;
   const td = tehranDay(), d0 = tehranDay(row.at), day = req.day == null || req.day === '' ? d0 : String(req.day);
   if (!isDay(day)) return { ok: false, error: 'تاریخ پرداخت درست نیست.' };
   if (day > td) return { ok: false, error: 'تاریخ پرداخت از امروز جلوتر است.' };
   const st = p.kind === row.kind ? row.st : p.kind === 'chq' ? 'wait' : 'ok';
-  const old = snapshotPayment(row), nw = { day, kind: p.kind, part: p.part, amount: p.amount, due: p.due, no: p.no, bank: p.bank, pos: p.pos, acct, meth, payee, ctype, note: p.note, st };
+  const old = snapshotPayment(row), nw = { day, kind: p.kind, part: p.part, amount: p.amount, due: p.due, no: p.no, bank: p.bank, pos: p.pos, acct, meth, payee, ctype, xnote, note: p.note, st };
   if (PAYMENT_HISTORY_FIELDS.concat(['day']).every(k => String(old[k] == null ? '' : old[k]) === String(nw[k] == null ? '' : nw[k]))) return { ok: true, same: 1 };
   { const e = await getCorrectionDayError(db, role, [[d0, row.kind === 'cash'], [day, p.kind === 'cash']]); if (e) return { ok: false, error: e }; }
   /* a payment that backs a refund of this file cannot drop below it */
@@ -78,10 +79,11 @@ async function correctPayment(db, req, role) {
   const at = day === d0 ? row.at : new Date(Date.parse(row.at) + (Date.parse(day + 'T12:00:00Z') - Date.parse(d0 + 'T12:00:00Z'))).toISOString(), now = nowIso(), by = getPaymentRecorderName(req);
   /* a cashed / bounced cheque keeps the day it was cashed / bounced; only a corrected amount or payee writes that voucher again, on the same day */
   const done = row.kind === 'chq' && p.kind === 'chq' && ['ok', 'bounce'].includes(row.st), cday = done ? getChequeStatusDay(row) : '', cver = (Number(row.cver) || 0) + (done && (old.amount !== nw.amount || String(old.payee) !== nw.payee) ? 1 : 0);
-  const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, cday=?, cver=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
-    .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, st, now, cday, cver, row.id, row.upd || '').run();
+  const ticked = isSameTransfer(row, p.amount, acct); /* another amount, account or method has to be looked up in the account again */
+  const u = await db.prepare(`UPDATE pays SET kind=?, part=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, xnote=?, xok=CASE WHEN ? THEN xok ELSE '' END, xokby=CASE WHEN ? THEN xokby ELSE '' END, st=?, upd=?, cday=?, cver=?, ed=COALESCE(ed,0)+1 WHERE id=? AND st<>'del' AND COALESCE(upd,'')=?`)
+    .bind(p.kind, p.part, p.amount, p.due, p.no, p.bank, at, p.note, p.pos, meth, acct, payee, ctype, xnote, ticked ? 1 : 0, ticked ? 1 : 0, st, now, cday, cver, row.id, row.upd || '').run();
   if (!u.meta.changes) return { ok: false, error: 'این پرداخت هم‌زمان تغییر کرد؛ پرونده را دوباره باز کنید.' };
-  const ops = [preparePaymentHistoryInsert(db, row, 'edit', why, by, role, old, nw), prepareFinanceEventInsert(db, row.plan, 'payEdit', 'اصلاح پرداخت' + paymentPartTitle(nw.part), describePaymentChanges(old, nw).join(' · ') + ' — دلیل: ' + why, by, role), bumpQueueVersion(db)];
+  const ops = [preparePaymentHistoryInsert(db, row, 'edit', why, by, role, old, nw), prepareFinanceEventInsert(db, row.plan, 'payEdit', 'اصلاح پرداخت' + paymentPartTitle(nw.part), describePaymentChanges(old, nw).concat(row.xok && !ticked ? [TRANSFER_CHECK_CLEARED] : []).join(' · ') + ' — دلیل: ' + why, by, role), bumpQueueVersion(db)];
   /* a closed cash day the manager corrected: its expected cash moves by the cash that moved on it (its count stays), so its «کسری / اضافه» is right */
   const sh = {}; if (row.kind === 'cash' && row.st !== 'del') sh[d0] = (sh[d0] || 0) - (Number(row.amount) || 0); if (p.kind === 'cash') sh[day] = (sh[day] || 0) + p.amount;
   ops.push(...closedCashOps(db, sh));

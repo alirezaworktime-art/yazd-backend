@@ -98,7 +98,7 @@ async function addPayment(db, req, answered) {
    person is told that the first one is recorded and the new one is not */
 const getPaymentAlreadySentMessage = a => 'این دریافت قبلاً با مبلغ ' + formatPersianNumber(Number(a) || 0) + ' تومان ثبت شده و تغییر شما ثبت نشد. پرونده را دوباره باز کنید و اگر لازم است همان دریافت را «اصلاح» کنید.';
 async function addPaymentOncePerSend(db, req, fn) {
-  const q = Object.assign({}, req.pay), p = cleanPay(q), key = [p.kind, p.part, p.amount, p.due, p.no, p.bank, p.pos, trimToLength(q.acct, 60), trimToLength(q.payee, 60), trimToLength(q.ctype, 20), trimToLength(q.day, 10)].join('|');
+  const q = Object.assign({}, req.pay), p = cleanPay(q), key = [p.kind, p.part, p.amount, p.due, p.no, p.bank, p.pos, trimToLength(q.acct, 60), trimToLength(q.payee, 60), trimToLength(q.ctype, 20), trimToLength(q.day, 10)].concat(q.kind === 'card' && q.acct && cleanTransferNote(q.xnote) || []).join('|');
   const r = await runOncePerSendId(db, req.sendId, async () => { const a = await fn(); return a && a.ok ? Object.assign(a, { sent: key, amt: p.amount }) : a; }, 'payAdd');
   if (r && r.ok && r.sent && r.sent !== key) return { ok: false, error: getPaymentAlreadySentMessage(r.amt) };
   if (r) { delete r.sent; delete r.amt; }

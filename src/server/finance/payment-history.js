@@ -3,7 +3,7 @@ const prepareFinanceEventInsert = (db, plan, kind, title, detail, by, role) => d
 
 const prepareReceptionMoneyEventInsert = (db, plan, who, role, title, detail) => db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), plan, nowIso(), trimToLength(who, 60), role, 'rcm1', 'fin', trimToLength(title, 200), trimToLength(detail, 500));
 
-const PAYMENT_HISTORY_FIELDS = ['kind', 'part', 'amount', 'due', 'no', 'bank', 'pos', 'acct', 'meth', 'payee', 'ctype', 'note', 'st'];
+const PAYMENT_HISTORY_FIELDS = ['kind', 'part', 'amount', 'due', 'no', 'bank', 'pos', 'acct', 'meth', 'payee', 'ctype', 'xnote', 'note', 'st'];
 let PAYFIX_INIT = false;
 async function initPaymentHistory(db) {
   if (PAYFIX_INIT) return;

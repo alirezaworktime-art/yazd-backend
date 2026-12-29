@@ -120,7 +120,7 @@ async function runJointPaymentOp(db, req, role) {
     for (let k = 0; k < 2; k++) {
       if (!sh[k]) continue;
       const note = describeJointShare(O[1 - k], kind, amt);
-      const pay = { kind, part: 's', amount: sh[k], due: x.due || '', no: x.no || '', bank: x.bank || '', ctype: x.ctype || '', payee: x.payee || '', pos: x.pos || '', acct: x.acct || '', by, note: trimToLength(note, 300) };
+      const pay = { kind, part: 's', amount: sh[k], due: x.due || '', no: x.no || '', bank: x.bank || '', ctype: x.ctype || '', payee: x.payee || '', pos: x.pos || '', acct: x.acct || '', xnote: x.xnote || '', by, note: trimToLength(note, 300) };
       const q = { id: O[k].id, pid: 'jt-' + jid + '-' + n + (k ? 'b' : 'a'), pay, _r5: role, _role: role, sendId: '' };
       { const e = checkAndRememberChequePayee(q); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
       { const e = getAmountError(pay.amount); if (e) return { ok: false, error: 'ردیف ' + n + ': ' + e }; }
@@ -154,12 +154,12 @@ async function runJointPaymentOp(db, req, role) {
   return payJointProsthesisMoney(db, req, role, O, P.jobs, { ok: true, n: done, dup, pids: ids2, split: SH, sa, sb: tot - sa });
 }
 /* «علی‌الحساب پارت پروتز» with a joint payment (owner, 2026-12-27): money of the prosthesis part of either file, received the same day. Never in the split of the surgery money; every amount is a payment of its own
-   (part 'p', id jp-…) and is checked before anything is written. req.pros: [{ f: 0 | 1, amount, kind, pos, acct }] */
+   (part 'p', id jp-…) and is checked before anything is written. req.pros: [{ f: 0 | 1, amount, kind, pos, acct, xnote }] */
 async function listJointProsthesisMoney(db, req, role, O, jid) {
   const L = (Array.isArray(req.pros) ? req.pros : []).slice(0, 4), jobs = [], seen = {};
   for (const x of L) {
     const f = Number(x && x.f), o = O[f], kind = ['cash', 'card'].includes(x && x.kind) ? x.kind : '', amount = parseReceptionAmount(x && x.amount); if (!o || seen[f] || !kind || !(amount > 0)) return { error: 'مبلغ یا روش دریافت پارت پروتز درست نیست.' }; seen[f] = 1;
-    const who = '«' + (o.name || 'بیمار') + '»', q = { id: o.id, pid: 'jp-' + jid + '-' + (f ? 'b' : 'a'), pay: { kind, part: 'p', amount, pos: x.pos || '', acct: x.acct || '', by: trimToLength(req.by, 60), note: 'علی‌الحساب پارت پروتز' }, _r5: role, _role: role, sendId: '' };
+    const who = '«' + (o.name || 'بیمار') + '»', q = { id: o.id, pid: 'jp-' + jid + '-' + (f ? 'b' : 'a'), pay: { kind, part: 'p', amount, pos: x.pos || '', acct: x.acct || '', xnote: x.xnote || '', by: trimToLength(req.by, 60), note: 'علی‌الحساب پارت پروتز' }, _r5: role, _role: role, sendId: '' };
     { const e = getAmountError(amount); if (e) return { error: 'پارت پروتز ' + who + ': ' + e }; }
     const c = cleanPay(await mapCardTransferAccount(db, dropCardTransferMark(q.pay))); if (c.pos) { await initCardReaders(db); if (!(await db.prepare(`SELECT id FROM fin_bank WHERE id=? AND kind='pos'`).bind(c.pos).first())) return { error: 'پارت پروتز ' + who + ': کارتخوان انتخاب‌شده پیدا نشد.' }; }
     if (!(await db.prepare('SELECT id FROM pays WHERE id=?').bind(q.pid).first())) { const r = Math.max(0, (await loadBalanceByPart(db, o)).pRest); if (amount > r) return { error: 'مبلغ پروتز ' + who + ' بیشتر از مانده‌ی پارت پروتز (' + formatPersianNumber(r) + ' تومان) است. چیزی ثبت نشد.' };

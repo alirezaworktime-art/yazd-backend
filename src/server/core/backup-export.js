@@ -35,7 +35,7 @@ async function backupAll(db) {
 /* audit2 #9: the schema a restore needs before its rows go in — every table and added column (schema only: no one-time data migration whose kv flag would then skip the restored rows) */
 async function initBackupSchema(db) {
   for (const f of [initFinance, initOtherClinicTables, initOtherClinicPatients, initOtherClinicPlans, initLabOfficeTables, initLabLedgerTables, initLabSupervisionTables, initScrewResinProcess, initDayWorkTable, initNotesTable, initDeletedFilesTables, initUserRolesColumn, initSessionSnapshotTable, initDoctorShares, initLabCaseTables, initAppointmentReferralColumns, initPaymentMethodColumn, initInvoiceLinkColumns /* audit2 M1 review: fin_inv.cov */, initPaymentHistory /* payment corrections: pays.ed, pays.grp, pay_hist, joint_pay */, initUncoverShareRecords /* td4: the uncovery-share records (one per base and life) */]) { try { await f(db); } catch (e) { console.error('bkInit', f.name, e && e.message); } }
-  for (const [t, c] of [['pays', 'meth'], ['pays', 'acct'], ['pays', 'payee'], ['pays', 'ctype'], ['lab_acct', 'ext']]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`).run(); } catch (e) { } }
+  for (const [t, c] of [['pays', 'meth'], ['pays', 'acct'], ['pays', 'payee'], ['pays', 'ctype'], ['pays', 'xnote'], ['pays', 'xok'], ['pays', 'xokby'], ['lab_acct', 'ext']]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`).run(); } catch (e) { } }
 }
 /* audit2 #9: lab file chunks in (fid, i) order up to a size budget; next = the cursor of the last chunk taken when more are left (backup part 'fchunk' goes on from it).
    strict (the main backup): nothing past the budget, not even a first chunk; when nothing was taken but chunks are left, next = '^' (from the start). */

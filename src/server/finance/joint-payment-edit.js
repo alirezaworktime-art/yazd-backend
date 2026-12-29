@@ -34,7 +34,7 @@ const sumMovesOfFile = (T, plan) => T.reduce((s, t) => s + (t.plan === plan ? Nu
 async function readJointPayment(db, pid) {
   const J = await loadJointPaymentOfShare(db, pid); if (J.error) return { ok: false, error: J.error };
   const r = J.ref, note = [...new Set(J.sides.filter(x => x.live).map(x => getTypedPartOfJointNote(x.row.note)).filter(Boolean))].join(' · ');
-  return { ok: true, v: J.v, pay: { id: r.id, kind: r.kind, st: r.st, at: r.at, amount: J.total, due: r.due || '', no: r.no || '', bank: r.bank || '', pos: r.pos || '', acct: r.acct || '', meth: r.meth || '', payee: r.payee || '', ctype: r.ctype || '', note },
+  return { ok: true, v: J.v, pay: { id: r.id, kind: r.kind, st: r.st, at: r.at, amount: J.total, due: r.due || '', no: r.no || '', bank: r.bank || '', pos: r.pos || '', acct: r.acct || '', meth: r.meth || '', payee: r.payee || '', ctype: r.ctype || '', xnote: r.xnote || '', xok: r.xok || '', note },
     shares: J.sides.map(x => ({ plan: x.plan, name: x.o.name || '', file: getFileNumber(x.o), amount: x.amount, moved: sumMovesOfFile(J.linked, x.plan) })) };
 }
 /* first in the batch: an error (so nothing of the batch is written) unless every row is still the one that was read */
@@ -59,7 +59,7 @@ async function correctJointPayment(db, req, row, role) {
   const typed = getTypedPartOfJointNote(pay0.note), ref = J.ref, sideOf = s => J.sides.find(x => x.s === s);
   for (const x of J.sides) {
     const other = sideOf(x.s === 'a' ? 'b' : 'a'), kept = String((x.row || ref).note || '').split(' · ').find(t => /^از پرداخت مشترک با پرونده/.test(t)) || '';
-    const label = other ? describeJointShare(other.o, pay0.kind, total) : kept, c = await cleanCorrectedPayment(db, Object.assign({}, pay0, { part: x.row ? x.row.part : 's', amount: x.to || total, note: [label, typed].filter(Boolean).join(' · ') })); if (c.error) return { ok: false, error: c.error };
+    const label = other ? describeJointShare(other.o, pay0.kind, total) : kept, c = await cleanCorrectedPayment(db, Object.assign({}, pay0, { part: x.row ? x.row.part : 's', amount: x.to || total, note: [label, typed].filter(Boolean).join(' · '), xnote: pay0.xnote === undefined ? ref.xnote : pay0.xnote })); if (c.error) return { ok: false, error: c.error };
     x.p = c.p; x.f = c.f;
   }
   const p = J.sides[0].p, td = tehranDay(), d0 = tehranDay(ref.at), day = req.day == null || req.day === '' ? d0 : String(req.day);
@@ -84,9 +84,10 @@ async function correctJointPayment(db, req, row, role) {
     const cut = (x.live && x.row.st === 'ok' ? x.amount : 0) - (x.to && x.st === 'ok' ? x.to : 0) + follow.reduce((s, t) => s + (t.plan === x.plan ? (Number(t.amount) || 0) * ((t.st === 'ok' ? 1 : 0) - (stT === 'ok' ? 1 : 0)) : 0), 0);
     if (cut > 0) { const { rf, short } = await refundCover(db, x.plan, cut); if (short) return { ok: false, error: 'استرداد ثبت‌شده‌ی «' + (x.o.name || 'بیمار') + '» (' + formatPersianNumber(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌های آن پرونده از استرداد کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' }; }
   }
+  const ticked = !!ref.xok && isSameTransfer(Object.assign({}, ref, { amount: J.total }), total, J.sides[0].f.acct); /* one transfer in the bank: only another split keeps its tick */
   const ops = [], cash = {}, grp = p.kind === 'chq' ? J.grp : '', addCash = (d, a) => { cash[d] = (cash[d] || 0) + a; };
   for (const x of J.sides) {
-    const r = x.row, detail = describePaymentChanges(Object.assign({}, snapshotPayment(x.live ? r : ref), { amount: x.amount, note: '' }), Object.assign({}, x.nw, { note: '' })).concat(total !== J.total ? ['کل پرداخت ' + formatPersianNumber(J.total) + ' ← ' + formatPersianNumber(total)] : [], x.live && getTypedPartOfJointNote(r.note) !== typed ? ['توضیح'] : []);
+    const r = x.row, detail = describePaymentChanges(Object.assign({}, snapshotPayment(x.live ? r : ref), { amount: x.amount, note: '' }), Object.assign({}, x.nw, { note: '' })).concat(total !== J.total ? ['کل پرداخت ' + formatPersianNumber(J.total) + ' ← ' + formatPersianNumber(total)] : [], x.live && getTypedPartOfJointNote(r.note) !== typed ? ['توضیح'] : [], x.live && r.xok && !ticked ? [TRANSFER_CHECK_CLEARED] : []);
     if (x.live && r.kind === 'cash') addCash(tehranDay(r.at), -x.amount); if (x.to && p.kind === 'cash') addCash(day, x.to);
     if (!x.live && !x.to) continue;
     ops.push(prepareFinanceEventInsert(db, x.plan, 'payEdit', 'اصلاح پرداخت مشترک' + paymentPartTitle(x.nw.part), detail.join(' · ') + ' — دلیل: ' + why, by, role));
@@ -94,11 +95,11 @@ async function correctJointPayment(db, req, row, role) {
     /* a cashed / bounced cheque keeps its day; a corrected amount or payee writes that voucher again (as in correctPayment) */
     const done = ref.kind === 'chq' && p.kind === 'chq' && ['ok', 'bounce'].includes(x.st), cday = done ? getChequeStatusDay(x.live ? r : ref) : '';
     if (r) { const cver = (Number(r.cver) || 0) + (done && (!x.live || x.old.amount !== x.to || String(x.old.payee) !== x.f.payee) ? 1 : 0);
-      ops.push(db.prepare('UPDATE pays SET kind=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, st=?, upd=?, cday=?, cver=?, grp=?, ed=COALESCE(ed,0)+1 WHERE id=?')
-        .bind(p.kind, x.to, p.due, p.no, p.bank, x.at, x.p.note, p.pos, x.f.meth, x.f.acct, x.f.payee, x.f.ctype, x.st, now, cday, cver, grp, r.id), preparePaymentHistoryInsert(db, r, 'edit', why, by, role, x.old, x.nw)); }
+      ops.push(db.prepare('UPDATE pays SET kind=?, amount=?, due=?, no=?, bank=?, at=?, note=?, pos=?, meth=?, acct=?, payee=?, ctype=?, xnote=?, xok=?, xokby=?, st=?, upd=?, cday=?, cver=?, grp=?, ed=COALESCE(ed,0)+1 WHERE id=?')
+        .bind(p.kind, x.to, p.due, p.no, p.bank, x.at, x.p.note, p.pos, x.f.meth, x.f.acct, x.f.payee, x.f.ctype, x.f.xnote, ticked ? ref.xok : '', ticked ? ref.xokby || '' : '', x.st, now, cday, cver, grp, r.id), preparePaymentHistoryInsert(db, r, 'edit', why, by, role, x.old, x.nw)); }
     else { const id = 'jt-' + J.jid + '-' + J.n + x.s;
-      ops.push(db.prepare('INSERT INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,acct,payee,ctype,cday,cver,grp,ed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,1)')
-        .bind(id, x.plan, x.o.name || '', p.kind, 's', x.to, p.due, p.no, p.bank, x.st, x.at, ref.by || '', x.p.note, now, p.pos, x.f.meth, x.f.acct, x.f.payee, x.f.ctype, cday, grp), preparePaymentHistoryInsert(db, { id, plan: x.plan }, 'edit', why, by, role, null, x.nw)); }
+      ops.push(db.prepare('INSERT INTO pays (id,plan,name,kind,part,amount,due,no,bank,st,at,by,note,upd,pos,meth,acct,payee,ctype,xnote,xok,xokby,cday,cver,grp,ed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,1)')
+        .bind(id, x.plan, x.o.name || '', p.kind, 's', x.to, p.due, p.no, p.bank, x.st, x.at, ref.by || '', x.p.note, now, p.pos, x.f.meth, x.f.acct, x.f.payee, x.f.ctype, x.f.xnote, ticked ? ref.xok : '', ticked ? ref.xokby || '' : '', cday, grp), preparePaymentHistoryInsert(db, { id, plan: x.plan }, 'edit', why, by, role, null, x.nw)); }
   }
   for (const t of follow) ops.push(db.prepare('UPDATE pays SET st=?, fol=?, upd=? WHERE id=?').bind(stT, J.grp, now, t.id), preparePaymentHistoryInsert(db, t, 'edit', 'همراه اصلاح پرداخت مشترک: ' + why, by, role, snapshotPayment(t), Object.assign(snapshotPayment(t), { st: stT })));
   /* the record of the split: this row and the sums; a resend of the payment form and the re-split question read it */
