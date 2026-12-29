@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.12.0 — 2026-12-29 — discount, instalments and receipts at reception
+
+- Reception's settlement sheet: «اقساط (نقد + چک)» for the surgery part (monthly cheques, one cheque, or 70% in cash), laid out as the consultant's terms, whose exact words stand above it. With 70% in cash the rest of the surgery part and the prosthesis part are named apart.
+- A discount of the surgery part given by reception from the clinic's income, the doctors' shares, or both by the same percent. File, invoice, ledger and doctors' reports follow together, over every surgery day; the consultant's general discount can be shared the same way.
+- Card-to-card receipts have a note, and accounting has a list with the tick «به حساب نشست»; another amount, method or account takes the tick off.
+- The receipts sheet has one «اصلاح» that opens every receipt; the changes are saved together or not at all.
+- Accounting: re-cementing and the uncovery of a re-implant cost nothing; «EXPLANT» is shown for the service of taking an implant out, and half-tariff rows are offered only where they were used.
+- Repairs: a general discount no longer lowers services outside the plan, the doctors' report shares it as the invoice does, and correcting a session keeps the doctors of the other cards.
+
+## 2.11.1 — 2026-12-29 — earlier invoices hold every uncovery
+
+- Automatic invoices of surgeries up to 2026-12-20 billed one uncovery (or none) for a whole session, while the file charged one for every implant unit. They are raised once, at the first opening of accounting, to what the file charges; the patient's cost, payments and doctor shares do not change. Saving such a session again then changes no amount.
+
 ## 2.11.0 — 2026-12-28 — surgery, stock and accounting agree
 
 - Stock: a surgery session takes only fixtures out of the store; everything else is taken out by the storekeeper («خروج کالا»: several items, an optional patient, a warning above the stock, one «برگشت» for each entry). Sessions recorded before give back once what they took.

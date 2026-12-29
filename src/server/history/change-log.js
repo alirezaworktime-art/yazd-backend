@@ -1,7 +1,7 @@
 /* the change log of the manager: which actions are written to it, and its list */
 const AUDIT_SKIP = { referralNeeds: 1, discGross: 1, events: 1, pdfFull: 1, posList: 1, refundList: 1, finXl: 1, finXlForm: 1, arc6Meta: 1, m14Cat: 1, finXlSheet: 1, lab4Pats: 1, lab4Find: 1, labOrder: 1, labRet: 1, mgrReport: 1, invReport: 1, finCatalog: 1, finInvList: 1, finSuggest: 1, finJournal: 1, finTrial: 1, finLedger: 1, finParties: 1, finPayee: 1, finStatements: 1, finDash: 1, finProfit: 1, finTax: 1, finPayroll: 1, finChqoList: 1, finSync: 1, intakeGet: 1, intakeSubmit: 1, rxGet: 1, winback: 1, attMe: 1, attReport: 1, perf: 1, cashDay: 1, accReport: 1, ping: 1, list: 1, get: 1, queue: 1, apptList: 1, prosList: 1, labList: 1, invGet: 1, stats: 1, fileGet: 1, userList: 1, auditList: 1, backup: 1, patient: 1, import: 1, pwSharedGet: 1, surgEditList: 1, m43Get: 1, m51Dup: 1, m52SurgDisc: 1, m54Pat: 1, m57Sms: 1, depDay: 1, rcp1Dup: 1, nt3: 1, cl15ChqGet: 1, mktList: 1 };
 /* actions that both show and change something: only these operations ('' = none sent) just show it and are not logged; any other one is */
-const AUDIT_READ_ONLY_OPS = { m1Rep: ['', 'drRep', 'drMap', 'ptInfo', 'ptTrash'], inv3: ['', 'list', 'consign', 'assets', 'assetLog', 'kits', 'kitlog', 'gen', 'chart', 'loans'], invCat: ['', 'list'], hlReturn: ['info'], rcmJoint: ['find', 'bal'], payEdit: ['joint'],
+const AUDIT_READ_ONLY_OPS = { m1Rep: ['', 'drRep', 'drMap', 'ptInfo', 'ptTrash'], inv3: ['', 'list', 'consign', 'assets', 'assetLog', 'kits', 'kitlog', 'gen', 'chart', 'loans'], invCat: ['', 'list'], hlReturn: ['info'], rcmJoint: ['find', 'bal'], payEdit: ['joint'], xferCheck: ['list'],
   td1Reshare: ['', 'dry'], finXlWork: ['', 'list'], finBudget: [''], fxNote: ['', 'list'], fxFile: ['next'] };
 /* auditLog: the change log. Reads of the lab cartable are not logged; a change by the lab / the manager in the lab carries the person and the step.
    The row is written through wrapDbWithAuthorStamp, which adds who recorded it. */
@@ -28,6 +28,7 @@ async function auditLog(db, req, out) {
   ['stage', 'st', 'type', 'n', 'rep', 'kind', 'undo', 'next', 'note', 'actual', 'planned', 'finish', 'doc'].forEach(k => put(k, typeof req[k] === 'string' ? req[k].slice(0, 80) : req[k]));
   if (req.pay && typeof req.pay === 'object') put('pay', { kind: req.pay.kind, part: req.pay.part, amount: req.pay.amount, due: req.pay.due });
   if (req.appt && typeof req.appt === 'object') put('appt', { name: trimToLength(req.appt.name, 40), day: req.appt.day, time: req.appt.time, kind: req.appt.kind });
+  if (req.action === 'payEdit' && req.op === 'many' && Array.isArray(req.rows)) put('pays', { n: out.n, sum: req.rows.reduce((a, x) => a + (Number(x && x.pay && x.pay.amount) || 0), 0) });
   if (Array.isArray(req.pays)) put('pays', { n: req.pays.length, sum: req.pays.reduce((a, p) => a + (Number(p && p.amount) || 0), 0) });
   if (req.patient && typeof req.patient === 'object') put('patient', trimToLength(req.patient.name, 60));
   if (req.record && req.record.data && req.record.data.h) put('patient', trimToLength(req.record.data.h.name, 60));
@@ -44,7 +45,7 @@ async function auditLog(db, req, out) {
   if (req.action === 'm43Apply') { put('note', trimToLength(out.note, 200)); put('from', isDay(req.from) ? req.from : ''); put('to', isDay(req.to) ? req.to : ''); put('n', out.changed); } /* the mass re-pricing: count and totals before / after */
   if (req.action === 'finInvSave' && out) { put('total', { from: out.was, to: out.total }); put('net', { from: out.wasNet, to: out.net }); put('day', req.inv && req.inv.day); } /* audit2 #4 (+ review: what the patient owes): the invoice total and net before (null: new) and after */
   if (req.action === 'surgSave' && out && out[SURGERY_COST_RESULT]) { put('actual', out[SURGERY_COST_RESULT].actual); if (out[SURGERY_COST_RESULT].est) put('est', 1); } /* audit2 M1 review: the surgery cost the server stored, not the tablet's */
-  if (['m50PayMode', 'pl10Brand', 'q7Plan'].includes(req.action) || (req.action === 'queueUpdate' && out.type)) put('total', { from: out.was, to: out.total }); /* fa1 J: the plan total before and after */ if (req.action === 'q7Plan' && out.q7old) put('q7old', 1); /* L-old-plan-choice: the amounts came from reception's page */
+  if (['m50PayMode', 'genDisc', 'pl10Brand', 'q7Plan'].includes(req.action) || (req.action === 'queueUpdate' && out.type)) put('total', { from: out.was, to: out.total }); /* fa1 J: the plan total before and after */ if (req.action === 'q7Plan' && out.q7old) put('q7old', 1); /* L-old-plan-choice: the amounts came from reception's page */
   if (out && out.pay && typeof out.pay === 'object') put('payRow', out.pay);
   if (req.u && typeof req.u === 'object') put('user', { name: trimToLength(req.u.name, 40), role: req.u.role, active: req.u.active, pw: req.u.pw ? 'تغییر کرد' : undefined });
   const target = trimToLength(req.id || req.lid || req.aid || req.pid || req.fid || (req.record && req.record.id) || (out && out.id) || '', 60);

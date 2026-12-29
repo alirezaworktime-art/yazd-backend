@@ -212,6 +212,7 @@
     "plans/general-dentist-task.js",
     "finance/payment-method-change.js",
     "finance/cash-discount-after-surgery.js",
+    "finance/general-discount-at-reception.js",
     "prosthesis/impression-hold-until-surgery-ends.js",
     "plans/automatic-patient-follow-ups.js",
     "plans/close-and-reopen-file.js",
@@ -224,6 +225,7 @@
     "finance/joint-payment-split.js",
     "finance/payment-edit.js",
     "finance/joint-payment-edit.js",
+    "finance/transfer-check.js",
     "finance/credit-transfer.js",
     "archive/patient-text-search.js",
     "archive/note-counts-search-and-lab.js",
@@ -240,6 +242,7 @@
     "finance/share-rial-to-toman.js",
     "finance/service-price-corrections.js",
     "finance/recorded-invoice-corrections.js",
+    "finance/short-uncovery-invoices.js",
     "plans/all-on-x-brand.js"
   ]
 }

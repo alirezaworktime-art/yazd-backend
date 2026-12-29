@@ -27,6 +27,7 @@ async function routeFileAction(db, req, role) {
   if (a === 'rcmJoint') return req.op === 'pay' && req.sendId ? runOncePerSendId(db, req.sendId, () => runJointPaymentOp(db, req, role), 'rcmJoint') : runJointPaymentOp(db, req, role);
   if (a === 'rcmRedo') return req.sendId ? runOncePerSendId(db, req.sendId, () => changeReimplantTariff(db, req, role), 'rcmRedo') : changeReimplantTariff(db, req, role);
   if (a === 'payEdit') return req.sendId ? runOncePerSendId(db, req.sendId, () => correctPayment(db, req, role), 'payEdit') : correctPayment(db, req, role); /* corrections of payments (finance/payment-edit.js, finance/credit-transfer.js) */
+  if (a === 'xferCheck') return runTransferCheckOp(db, req, role); /* card-to-card receipts and their tick «به حساب نشست» (finance/transfer-check.js) */
   if (a === 'creditMove') return req.sendId ? runOncePerSendId(db, req.sendId, () => creditMove(db, req, role), 'creditMove') : creditMove(db, req, role);
   /* the same patient twice */
   if (a === 'queueAdd' || a === 'queueUpdate') { const g = await rejectDuplicateNationalId(db, req, typeof req.id === 'string' ? req.id.slice(0, 60) : ''); if (g) return g; }
@@ -44,6 +45,7 @@ async function routeFileAction(db, req, role) {
   if (a === 'm52SurgDisc') return runSurgeryCashDiscountOp(db, req, role);
   if (a === 'm51Dup') return checkPaperFileDuplicate(db, req, role);
   if (a === 'm50PayMode') return changePaymentTerms(db, req, role);
+  if (a === 'genDisc') return changeGeneralDiscount(db, req, role);
   if (a === 'discGross') return answerPlansBeforeDiscount(db, req, role);
   /* the manager's tariffs and shares of the doctors */
   if (['m43Get', 'm43Save', 'm43Apply'].includes(a)) { if (role !== 'manager') return { ok: false, error: 'تعرفه و سهم پزشکان فقط با ورود مدیر است.' };

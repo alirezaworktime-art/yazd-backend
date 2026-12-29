@@ -5,7 +5,7 @@ const parseNewPaperFileId = v => /^arc-[\w-]{8,60}$/.test(String(v || '')) ? Str
 async function savePaperFileData(db, req, role) {
   if (!['staff', 'consultant', 'accountant'].includes(role)) return { ok: false, error: 'پرونده‌ی کاغذی را منشی، مشاور یا حسابدار ویرایش می‌کند.' };
   if (role === 'accountant' && !req.id) return { ok: false, error: 'ورود پرونده‌ی تازه با منشی یا مشاور است؛ حسابدار اطلاعات مالی پرونده را ویرایش می‌کند.' };
-  await initPaymentMethodColumn(db);
+  await initPaymentMethodColumn(db); await ensurePaymentMigrations(db);
   const a = req.arc && typeof req.arc === 'object' ? req.arc : {}, who = trimToLength(req.by, 60) || '', now = nowIso(), td = tehranDay();
   const id0 = trimToLength(req.id, 80), o = id0 ? await getRow(db, id0) : null, d = o ? (parseJsonOr(o.data, {}) || {}) : null;
   const h = { name: trimToLength(a.name, 200), phone: trimToLength(toTrimmedEnglishDigits(a.phone), 30), nid: trimToLength(toTrimmedEnglishDigits(a.nid), 30), age: trimToLength(toTrimmedEnglishDigits(a.age), 10), city: trimToLength(a.city, 60), doc: trimToLength(a.doc, 80), pfile: toTrimmedEnglishDigits(a.pfile) };
@@ -42,7 +42,7 @@ async function savePaperFileData(db, req, role) {
   const set = await readAccountingSettings(db), lock = set.lockDay || '';
   const first = lines.map(l => l.day).concat(PP.pays.map(p => p.day)).sort()[0] || (o ? (a0.day || td) : td);
   /* payments: kept by id; new ones added, changed ones updated, removed ones soft-deleted */
-  const cur = o ? (await db.prepare(`SELECT id, amount, at, meth, pos, bank, no, due, note, st, upd FROM pays WHERE plan=? AND kind='arc' AND st<>'del'`).bind(o.id).all()).results : [];
+  const cur = o ? (await db.prepare(`SELECT id, amount, at, meth, pos, bank, no, due, note, st, upd, kind, xok FROM pays WHERE plan=? AND kind='arc' AND st<>'del'`).bind(o.id).all()).results : [];
   const C = {}; cur.forEach(p => C[p.id] = p); const pops = [], pc = { add: 0, upd: 0, del: 0 }, nm = h.name, pid = o ? o.id : parseNewPaperFileId(req.newId) || 'arc-' + uuid();
   /* pays0: the payments as the form loaded them (+ upd). One recorded or changed elsewhere since then is never undone by this form: untouched here = the newer one stays,
      touched here too = refused; a payment is removed only when the form had loaded it */
@@ -56,7 +56,9 @@ async function savePaperFileData(db, req, role) {
       if (Number(c.amount) === p.amount && tehranDay(c.at) === p.day && (c.meth || '') === p.meth && (c.pos || '') === p.pos && (c.bank || '') === p.bank && (c.no || '') === p.no && (c.due || '') === p.due && (c.note || '') === note) continue;
       if (newer(c)) { if (js(P0[p.id]) !== js(RAW[p.id])) return { ok: false, error: PMSG }; kept++; continue; }
       if (lock && (tehranDay(c.at) <= lock || p.day <= lock)) return { ok: false, error: 'پرداخت‌های قبل از ' + lock + ' (دوره‌ی بسته‌شده‌ی حسابداری) تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
-      pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=? WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, p.id)); pc.upd++;
+      const ticked = isSameTransfer(c, p.amount, getTransferAccount(Object.assign({ kind: 'arc' }, p))); /* the tick «به حساب نشست»: another amount, method or account takes it off */
+      if (c.xok && !ticked) pops.push(prepareFinanceEventInsert(db, pid, 'xferCheck', TRANSFER_CHECK_CLEARED, formatPersianNumber(c.amount) + ' تومان · مبلغ، روش یا حساب این دریافت عوض شد', who, role));
+      pops.push(db.prepare('UPDATE pays SET amount=?, at=?, meth=?, pos=?, bank=?, no=?, due=?, note=?, name=?, upd=?, xok=CASE WHEN ? THEN xok ELSE \'\' END, xokby=CASE WHEN ? THEN xokby ELSE \'\' END WHERE id=?').bind(p.amount, at, p.meth, p.pos, p.bank, p.no, p.due, note, nm, now, ticked ? 1 : 0, ticked ? 1 : 0, p.id)); pc.upd++;
     } else {
       const ex = await db.prepare('SELECT plan, st FROM pays WHERE id=?').bind(p.id).first();
       if (ex && ex.plan !== pid) return { ok: false, error: 'شناسه‌ی پرداخت تکراری است؛ صفحه را تازه کنید.' };

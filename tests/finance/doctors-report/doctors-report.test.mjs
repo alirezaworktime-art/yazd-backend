@@ -36,15 +36,15 @@ ok(r.ok, 'accountant bill saved', r);
 r = await get(); x = r.rows.find(y => y.pat === 'بیمار ج' && y.svc === 'GBR 1'); const y2 = r.rows.find(y => y.pat === 'بیمار ج' && y.svc === 'قالبگیری مجدد پایه');
 ok(x && x.src === 'inv' && x.doc === 'د.علوی کیا' && x.fee === 10500000 && x.dD === 2000000 && x.ded === 2000000 && x.pay === 8500000, 'bill: doctor-share discount from the doctor', x);
 ok(y2 && y2.clinic === 1 && y2.fee === 0 && y2.qty === 2 && x.dC + y2.dC === 300000, 'bill: clinic service in the «کلینیک» column; clinic discount spread by amount', y2);
-// ---- consultant «تخفیف کلی» of kind «کل» on the automatic bill counts as a total discount (half from the doctor)
+// ---- consultant «تخفیف کلی» of kind «کل» on the automatic bill counts as a total discount (the doctor's part as the invoice split it)
 const pid2 = await h.add('بیمار د'); h.sql(`update plans set data=json_set(data,'$.pay',json('{"gdAmt":"1000000","gdw":"t","gdwhy":"x"}')) where id='${pid2}'`);
 const gl = JSON.stringify([{ svc: sv('GBR 1'), name: 'GBR 1', cat: 's', qty: 1, price: 10500000, amt: 10500000, payee: 'py0', pname: 'د. اکبر پور', fee: 10500000, fee0: 0, feeNet: 9500000 }]);
 h.sql(`insert into fin_inv (id, no, day, plan, pname, pfile, lines, total, discC, discD, parts, net, fees, note, by, st) values ('ivpk1', 9001, '${D1}', '${pid2}', 'بیمار د', '', '${gl}', 10500000, 0, 1000000, 0, 9500000, 9500000, 'ثبت خودکار از کارهای روز · تخفیف کلی مشاور (x): 1000000', 'خودکار', 'ok')`); r = { ok: true };
 ok(r.ok, 'automatic bill with the consultant discount saved', r);
 r = await get(); x = r.rows.find(y => y.pat === 'بیمار د');
-ok(x && x.dT === 1000000 && x.dD === 0 && x.dC === 0 && x.ded === 500000 && x.pay === 10000000, 'consultant total discount → doctor −50%', x);
+ok(x && x.dT === 1000000 && x.dD === 0 && x.dC === 0 && x.ded === 1000000 && x.pay === 9500000, 'consultant total discount → the doctor pays what the invoice took of the share', x);
 // ---- totals per doctor
-const by = {}; r.rows.filter(z => !z.clinic).forEach(z => { by[z.doc] = (by[z.doc] || 0) + z.pay }); ok(by['د. اکبر پور'] === 20000000 + 20000000 + (10500000 - b1.dD) + 10000000 && by['د.صادقی'] === 7000000 + (8000000 - b2.dD) && by['د.علوی کیا'] === 8500000, 'payable sums per doctor', by);
+const by = {}; r.rows.filter(z => !z.clinic).forEach(z => { by[z.doc] = (by[z.doc] || 0) + z.pay }); ok(by['د. اکبر پور'] === 20000000 + 20000000 + (10500000 - b1.dD) + 9500000 && by['د.صادقی'] === 7000000 + (8000000 - b2.dD) && by['د.علوی کیا'] === 8500000, 'payable sums per doctor', by);
 // ---- audit2 money R1 (#11): the same bill saved by a person (by is no longer «خودکار»): a day from m1from on keeps the total discount; an older day the old rule
 { const pid3 = await h.add('بیمار ه'); h.sql(`update plans set data=json_set(data,'$.pay',json('{"gdAmt":"1000000","gdw":"t","gdwhy":"x"}')) where id='${pid3}'`);
   h.sql(`insert into fin_inv (id, no, day, plan, pname, pfile, lines, total, discC, discD, parts, net, fees, note, by, st) values ('ivpk1m', 9002, '${D2}', '${pid3}', 'بیمار ه', '', '${gl}', 10500000, 0, 1000000, 0, 9500000, 9500000, 'ثبت خودکار از کارهای روز · تخفیف کلی مشاور (x): 1000000', 'منشی', 'ok')`);
@@ -53,9 +53,9 @@ const by = {}; r.rows.filter(z => !z.clinic).forEach(z => { by[z.doc] = (by[z.do
     h.sql(`insert or replace into kv (k, v, t) values ('m1from', '${day(0)}', 0)`); x = await one();
     ok(x && x.dT === 0 && x.dD === 1000000 && x.ded === 1000000, 'R1 #11: a day before m1from keeps the old rule for a person\'s bill (doctor discount from the doctor)', x);
     h.sql(`update kv set v='${D1}' where k='m1from'`); x = await one();
-    ok(x && x.dT === 1000000 && x.dD === 0 && x.dC === 0 && x.ded === 500000 && x.pay === 10000000, 'R1 #11: from m1from the person\'s bill keeps the consultant total discount (doctor −50%)', x);
+    ok(x && x.dT === 1000000 && x.dD === 0 && x.dC === 0 && x.ded === 1000000 && x.pay === 9500000, 'R1 #11: from m1from the person\'s bill keeps the consultant total discount', x);
     h.sql(`update fin_inv set discC=200000, net=9300000 where id='ivpk1m'`); x = await one();
-    ok(x && x.dT === 1000000 && x.dC === 200000 && x.dD === 0 && x.ded === 500000 && x.net === 9300000, 'R1 #11: a further clinic discount on top is the clinic\'s own; the doctor still bears half of the total discount only', x);
+    ok(x && x.dT === 1000000 && x.dC === 200000 && x.dD === 0 && x.ded === 1000000 && x.net === 9300000, 'R1 #11: a further clinic discount on top is the clinic\'s own; the doctor bears the total discount only', x);
   } finally { if (k0) h.sql(`update kv set v='${k0}' where k='m1from'`); else h.sql(`delete from kv where k='m1from'`); }
   h.sql(`update fin_inv set st='void' where id='ivpk1m'`); }
 // ---- mapping
