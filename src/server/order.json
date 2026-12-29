@@ -225,6 +225,7 @@
     "finance/joint-payment-split.js",
     "finance/payment-edit.js",
     "finance/joint-payment-edit.js",
+    "finance/transfer-check.js",
     "finance/credit-transfer.js",
     "archive/patient-text-search.js",
     "archive/note-counts-search-and-lab.js",

@@ -2,7 +2,7 @@
 let PAYMENT_MIGRATION_RUN = null;
 function ensurePaymentMigrations(db) { if (!PAYMENT_MIGRATION_RUN) PAYMENT_MIGRATION_RUN = runPaymentMigrations(db).catch(e => { PAYMENT_MIGRATION_RUN = null; console.error('fix7d init', e && e.message); }); return PAYMENT_MIGRATION_RUN; }
 async function runPaymentMigrations(db) {
-  for (const c of ['meth', 'acct', 'payee', 'ctype']) { try { await db.prepare(`ALTER TABLE pays ADD COLUMN ${c} TEXT`).run(); } catch (e) { } }
+  for (const c of ['meth', 'acct', 'payee', 'ctype', 'xnote', 'xok', 'xokby'] /* the last three: finance/transfer-check.js */) { try { await db.prepare(`ALTER TABLE pays ADD COLUMN ${c} TEXT`).run(); } catch (e) { } }
   PAYMENT_METHOD_COLUMN_READY = true;
   await initCardReaders(db); await seedCardAccounts(db);
   const set = await readAccountingSettings(db), lock = set.lockDay || '';
@@ -30,13 +30,13 @@ function dropCardTransferMark(p) { if (p && typeof p === 'object') delete p._xfe
 /* M3: card-to-card destination → the account's own row (CLINIC_CARD_ACCOUNTS are seeded as rows of 1104); cheque kind/payee → fields */
 async function mapCardTransferAccount(db, p) {
   if (!p || typeof p !== 'object') return p;
-  const q = Object.assign({}, p);
+  const q = Object.assign({}, p), xnote = cleanTransferNote(q.xnote); q.xnote = '';
   if (q.kind === 'card' && !q.pos && CLINIC_CARD_ACCOUNTS.includes(q.acct)) { const b = await db.prepare(`SELECT id FROM fin_bank WHERE kind='pos' AND name=? ORDER BY active DESC, rowid LIMIT 1`).bind(q.acct).first();
-    if (b) { q.pos = b.id; q._xfer = q.acct; q.note = trimToLength('کارت‌به‌کارت به حساب ' + q.acct + (q.note ? ' · ' + q.note : ''), 300); } }
+    if (b) { q.pos = b.id; q._xfer = q.acct; q.xnote = xnote; q.note = trimToLength('کارت‌به‌کارت به حساب ' + q.acct + (q.note ? ' · ' + q.note : ''), 300); } }
   return q;
 }
-const preparePaymentDetailsUpdate = (db, id, q) => db.prepare(`UPDATE pays SET meth=CASE WHEN ?<>'' THEN ? ELSE meth END, acct=CASE WHEN ?<>'' THEN ? ELSE acct END, payee=CASE WHEN ?<>'' THEN ? ELSE payee END, ctype=CASE WHEN ?<>'' THEN ? ELSE ctype END WHERE id=?`)
-  .bind(...[q._xfer ? 'xfer' : '', q._xfer || '', q.kind === 'chq' && CHEQUE_PAYEES.includes(q.payee) ? q.payee : '', q.kind === 'chq' && CHEQUE_TYPE_LABELS[q.ctype] ? q.ctype : ''].flatMap(v => [v, v]), id);
+const preparePaymentDetailsUpdate = (db, id, q) => db.prepare(`UPDATE pays SET meth=CASE WHEN ?<>'' THEN ? ELSE meth END, acct=CASE WHEN ?<>'' THEN ? ELSE acct END, payee=CASE WHEN ?<>'' THEN ? ELSE payee END, ctype=CASE WHEN ?<>'' THEN ? ELSE ctype END, xnote=CASE WHEN ?<>'' THEN ? ELSE xnote END WHERE id=?`)
+  .bind(...[q._xfer ? 'xfer' : '', q._xfer || '', q.kind === 'chq' && CHEQUE_PAYEES.includes(q.payee) ? q.payee : '', q.kind === 'chq' && CHEQUE_TYPE_LABELS[q.ctype] ? q.ctype : '', q._xfer ? q.xnote : ''].flatMap(v => [v, v]), id);
 /* card-to-card rows written by settleDone / invoices (ids not returned): fields from the note */
 async function fixCardTransferRows(db, plan) {
   const rows = (await db.prepare(`SELECT id, note FROM pays WHERE plan=? AND kind='card' AND COALESCE(meth,'')='' AND COALESCE(note,'') LIKE 'کارت‌به‌کارت به حساب %'`).bind(plan).all()).results;
