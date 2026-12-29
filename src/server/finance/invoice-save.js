@@ -33,11 +33,14 @@ async function saveInvoice(db, req, role) {
       await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT, cr FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT<>0) AND ${otherDays}`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%', x.day).all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
       /* audit2 money R2 (#11): only the global discount itself counts (gdT) — a person's own extra clinic / doctor discount on that invoice never uses up
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
-      const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - Math.max(0, used)), total = c.total, feeSum = c.lines.reduce((a, l) => a + (l.fee || 0), 0);
+      const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - Math.max(0, used)), CK = g.s ? await clinicIncomeKeys(db, String(x.plan)) : null, L = g.s ? c.lines.filter(l => surgeryDiscountLines([l], CK) > 0) : c.lines /* of the surgery part only: its lines, never the prosthesis nor the healing deposit */,
+        total = g.s ? surgeryDiscountLines(L, CK) : c.total, feeSum = Math.min(total, L.reduce((a, l) => a + (l.fee || 0), 0));
       let dC = 0, dD = 0;
       if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
-      x.discC = dC; x.discD = dD; x.gdT = dC + dD; const base = String(x.note || '').replace(new RegExp(' · ' + GLOBAL_DISCOUNT_LABEL + '[^·]*'), '').trim();
-      x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + GLOBAL_DISCOUNT_LABEL + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
+      x.discC = dC; x.discD = dD; x.gdT = dC + dD; const base = withoutGlobalDiscountNote(x.note);
+      x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + (g.s ? SURGERY_DISCOUNT_LABEL : GLOBAL_DISCOUNT_LABEL) + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } }
+    /* the discount was taken off the plan: off its automatic invoice too */
+    else if (o && !req._cdOnly && x.id) { await initInvoiceLinkColumns(db); const v = await db.prepare("SELECT gdT FROM fin_inv WHERE id=? AND by='خودکار'").bind(String(x.id)).first(); if (v && Number(v.gdT) > 0) { x.discC = 0; x.discD = 0; x.gdT = 0; x.note = withoutGlobalDiscountNote(x.note); } } } } catch (e) { console.error('pk1 finInvSave', e && e.message); }
   /* td2 #8 (owner, 2026-12-17): the 5% cash discount of a patient who paid the surgery part 100% cash is a negative «تخفیف نقدی» row of the automatic
      invoice — part of its clinic discount (doctor shares untouched), so the invoices add up to what the patient paid. Taken of the surgery services of the
      invoice (less the consultant's global discount on it), cumulative over the plan's live invoices: all invoices together hold the page's rounded

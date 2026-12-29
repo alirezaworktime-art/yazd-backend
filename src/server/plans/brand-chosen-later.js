@@ -144,7 +144,7 @@ const needsTotalChangeHistory = d => !!(d && d.fx4chg && d.ctot != null && !d.ct
 async function loadTotalChangeHistory(db, ids) {
   const out = {}; ids = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
-    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','pl10Brand','q7Plan','discExact') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
+    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','genDisc','pl10Brand','q7Plan','discExact') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
     for (const r of rows) { const L = out[r.plan] = out[r.plan] || []; if (r.kind === 'confirm') { L.length = 0; continue; }
       const s = String(r.detail || ''), m = s.match(/جمع طرح از (\d+) به (\d+)/), u = !m && s.match(/جمع طرح (\d+) \(بدون تغییر\)/), y = !m && !u && s.match(/جمع طرح (\d+)/);
       L.push({ at: String(r.at || ''), x: m ? Number(m[1]) : u ? Number(u[1]) : null, y: m ? Number(m[2]) : u ? Number(u[1]) : y ? Number(y[1]) : null }); } }

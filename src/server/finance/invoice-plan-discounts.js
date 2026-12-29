@@ -23,9 +23,10 @@ const getInvoiceCashDiscount = v => { if (!v || !v.cd) return 0; const c = typeo
 
 /* ---- pk1 (owner request, 2026-11-09): the consultant's global discount goes into the day's automatic invoice (clinic / doctor / proportional share);
    the surgical guide (amount per jaw) becomes a service line on the first surgery day ---- */
-const SURGICAL_GUIDE_SERVICE = 'سرجیکال گاید', GLOBAL_DISCOUNT_LABEL = 'تخفیف کلی مشاور';
+const SURGICAL_GUIDE_SERVICE = 'سرجیکال گاید', GLOBAL_DISCOUNT_LABEL = 'تخفیف کلی مشاور', SURGERY_DISCOUNT_LABEL = 'تخفیف پارت جراحی' /* given by reception (general-discount-at-reception.js) */;
+const withoutGlobalDiscountNote = note => [GLOBAL_DISCOUNT_LABEL, SURGERY_DISCOUNT_LABEL].reduce((s, l) => s.replace(new RegExp(' · ' + l + '[^·]*'), ''), String(note || '')).trim();
 const parseDiscountOrGuideAmount = v => { const n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.]/g, ''))); return Number.isFinite(n) && n > 0 && n <= 1e13 ? n : 0; };
-const readGlobalDiscount = d => { const p = (d && d.pay) || {}; const amt = parseDiscountOrGuideAmount(p.gdAmt); if (!amt) return null; return { amt, w: ['c', 'd', 't'].includes(p.gdw) ? p.gdw : 'c', why: trimToLength(String(p.gdwhy || '').trim(), 200) }; };
+const readGlobalDiscount = d => { const p = (d && d.pay) || {}; const amt = parseDiscountOrGuideAmount(p.gdAmt); if (!amt) return null; return { amt, w: ['c', 'd', 't'].includes(p.gdw) ? p.gdw : 'c', s: Number(p.gds) === 1 /* of the surgery part only (general-discount-at-reception.js) */, why: trimToLength(String(p.gdwhy || '').trim(), 200) }; };
 const readSurgicalGuide = d => { const p = (d && d.pay) || {}; const j = ['U', 'L', 'B'].includes(p.sgdj) ? p.sgdj : ''; const a = parseDiscountOrGuideAmount(p.sgda); if (!j || !a) return null; const n = j === 'B' ? 2 : 1; return { n, a, amt: n * a, j }; };
 /* what the live invoices of a file hold of its general discount, the differences posted for closed days too (null: the file has none) */
 async function readHeldGeneralDiscount(db, plan) {
