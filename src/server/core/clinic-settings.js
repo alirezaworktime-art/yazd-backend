@@ -37,11 +37,11 @@ async function setSettings(db, s, role) {
  if (s && (s.surgPw || s.invPw || s.labPw) && role !== 'manager') return { ok: false, error: 'رمزهای مشترک دستیار جراحی، انباردار و لابراتوار را فقط مدیر از بخش «کاربران» عوض می‌کند.' };
   s = s || {}; PASSWORD_CACHE.clear();
   if (s.recipient && (String(s.recipient).length > 254 || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(String(s.recipient)))) return { ok: false, error: 'ایمیل گیرنده درست نیست.' };
+  if (s.catalog !== undefined && !isSameCatalog((await readSettings(db)).catalog, s.catalog)) return { ok: false, error: 'این صفحه قدیمی است و فهرست برندهای آن با فهرست فعلی فرق دارد. صفحه را تازه کنید و دوباره ذخیره کنید؛ برندها در فرم تازه‌ی «گروه و برند ایمپلنت» عوض می‌شوند.' }; /* nothing of it is stored */
   /* what this save sent over the settings as they are at the moment of writing */
   const merge = cur => ({ recipient: s.recipient !== undefined ? String(s.recipient || '').trim() : (cur.recipient || ''), clinic: s.clinic !== undefined ? String(s.clinic || '').slice(0, 200) : (cur.clinic || ''), doctor: s.doctor !== undefined ? String(s.doctor || '').slice(0, 200) : (cur.doctor || ''),
     phone: s.phone !== undefined ? String(s.phone || '').slice(0, 100) : (cur.phone || ''), surgeon: s.surgeon !== undefined ? trimToLength(s.surgeon, 80) : (cur.surgeon || ''), prosDoc: s.prosDoc !== undefined ? trimToLength(s.prosDoc, 80) : (cur.prosDoc || ''), assts: Array.isArray(s.assts) ? s.assts.map(x => trimToLength(x, 80)).filter(Boolean).slice(0, 20) : (cur.assts || []), prices: s.prices ? Object.assign({}, cur.prices || {}, mergeSentGroupTariffs(cur, cleanPrices(s.prices))) : (cur.prices || {}),
-    /* brands and groups are changed by runImplantBrandsOp; a list sent here (an older page) only adds to them */
-    catalog: s.catalog !== undefined ? mergeSentCatalog(cur.catalog, s.catalog) : (cur.catalog || []), groups: listAddedGroups(cur),
+    catalog: cur.catalog || [] /* brands and groups are changed only by runImplantBrandsOp */, groups: listAddedGroups(cur),
     recep: Array.isArray(s.recep) ? s.recep.map(x => trimToLength(x, 60)).filter(Boolean).slice(0, 30) : (cur.recep || []),
     holidays: Array.isArray(s.holidays) ? s.holidays.map(x => String(x || '').trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(0, 60) : (cur.holidays || []), /* ex1 */
     docs: Array.isArray(s.docs) ? s.docs.map(x => trimToLength(x, 80)).filter(Boolean).slice(0, 30) : (cur.docs || []),

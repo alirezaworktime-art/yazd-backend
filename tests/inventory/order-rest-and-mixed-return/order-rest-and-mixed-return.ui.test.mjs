@@ -24,7 +24,7 @@ try {
   const P2 = await order(a); await recv(P2, a, 5); await inv('invPo', { op: 'cancel', id: P2, note: 'نیامد' }); r = await recv(P2, a, 5); ok(!r.ok && /لغو/.test(r.error) && (await listed(P2)).st === 'cancel', 'a cancelled order stays closed', r);
   const P3 = await order(a); await recv(P3, a, 5); set(`update inv_po set st='received', day='2020-01-01' where id='${P3}'`); ok((await listed(P3)).st === 'partial', 'an old one with a rest is in the list'); r = await call('invPo', { op: 'cancel', id: P3, note: 'نیامد' }); ok(r.ok && st(P3) === 'cancel', 'and its rest can be cancelled', r);
   { /* the item is merged into the surgery list: the rest of such an order goes along */
-    await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4'], l: ['10'], h: [] }] } }); const o = await fresh('3.8'), P5 = await order(o); await recv(P5, o, 5); set(`update inv_po set st='received' where id='${P5}'`);
+    await h.catalog([{ b: 'JD', sys: '', g: 'ko', d: ['4'], l: ['10'], h: [] }]); const o = await fresh('3.8'), P5 = await order(o); await recv(P5, o, 5); set(`update inv_po set st='received' where id='${P5}'`);
     const t = (await inv('invMove', { type: 'in', spec: { kind: 'fix', b: 'JD', sys: '', d: '4', l: '10' }, n: 1, price: 100, sendId: uuid() })).id; await inv('invCat', { op: 'map', item: o, b: 'JD', sys: '', d: '4', l: '10' });
     const w = st(P5); r = await recv(P5, t, 5); ok(w === 'partial' && r.ok && st(P5) === 'received' && item(t).qty === 12, 'after a merge its rest is received on the listed item', [w, r, item(t), st(P5)]); }
   /* ---- returns */

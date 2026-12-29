@@ -5,7 +5,7 @@ const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.js
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const PE = [];
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) bad++ };
 const Z = { d: ['4', '4.5'], l: ['8', '10'], h: [] }, change = async x => { const { ver } = await h.must('consultant', 'implantBrands', { op: 'list' }); return h.must('consultant', 'implantBrands', { ver, ...x }) };
-await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', ...Z }], prices: { imp: { price: '', bp: { ir: '8000000', ko: '10000000', it: '15000000', sw: '20000000', rt: '21000000' } } } } });
+await h.catalog([{ b: 'IZEN', sys: '', g: 'ko', ...Z }]); await h.must('manager', 'settings', { settings: { prices: { imp: { price: '', bp: { ir: '8000000', ko: '10000000', it: '15000000', sw: '20000000', rt: '21000000' } } } } });
 await change({ op: 'saveGroup', n: 'ژاپنی', price: '17500001' }); for (const [b, g] of [['Alpha', 'g2'], ['Gamma', 'g1']]) await change({ op: 'saveBrand', x: { b, sys: '', g, ...Z } });
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }), old = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
 try {

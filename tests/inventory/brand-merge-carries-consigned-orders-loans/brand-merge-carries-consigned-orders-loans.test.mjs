@@ -8,7 +8,7 @@ const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === 
 const h = await start();
 try {
   const I = (a, b) => h.must('inventory', a, Object.assign({ by: 'انبار' }, b)), i3 = (op, b) => I('inv3', Object.assign({ op }, b));
-  await h.must('manager', 'settings', { settings: { catalog: [{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10', '12', '14'], h: [] }] } });
+  await h.catalog([{ b: 'JD', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10', '12', '14'], h: [] }]);
   const cat = (await I('invCat', { op: 'list' })).cat, T = cat.slice(0, 7); ok(T.length === 7, 'the surgery list has fixtures', cat.length);
   const sup = async n => (await I('invSup', { s: { name: n } })).id, A = await sup('تأمین الف'), B = await sup('تأمین ب');
   const mk = async (spec, n = 1) => (await I('invRecv', { r: { day: h.today(), lines: [{ spec: { kind: 'fix', ...spec }, n, price: 1000000 }] } })).id;

@@ -20,6 +20,9 @@ const getGroupTariffs = s => (((s && s.prices) || {}).imp || DEFAULT_PRICES.imp)
 const getGroupTariff = (s, k) => Number(String(getGroupTariffs(s)[k] || '').replace(/[^\d]/g, '')) || (k === 'rt' ? ROOT_GROUP_TARIFF : 0);
 const listAddedGroupTariffs = prices => { const bp = getGroupTariffs({ prices }); return Object.fromEntries(Object.keys(bp).filter(k => isAddedGroupKey(k) && bp[k]).map(k => [k, bp[k]])); };
 const groupNameKey = n => personNameKey(toEnglishDigits(n)).toLowerCase();
+/* names the site reads as a special implant or as a brand with its own group (a fixture named so is priced by that): never the name of a group. Without spaces, half-spaces and signs */
+const RESERVED_GROUP_NAME = /zyg|زایگوما|زیگوما|زاگوما|nasal|نازال|pter|ptg|تریگو|stra?um|اشترومن|استرومن|اشترامن|استرامن|اشتراومن|استراومن|root|روت|رووت|jd|^جیدی$|avita|اویتا|آویتا/i;
+const isReservedGroupName = n => RESERVED_GROUP_NAME.test(String(n).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[^\p{L}\d]/gu, ''));
 const cleanSizeList = (L, max, len) => [...new Set((Array.isArray(L) ? L : []).map(v => trimToLength(v, len)).filter(Boolean))].slice(0, max);
 /* rows of the catalogue; a group key the settings do not know is kept as it came when it is an added one (an offline copy), else empty */
 function cleanCatalog(c) {
@@ -27,12 +30,11 @@ function cleanCatalog(c) {
     d: cleanSizeList(x && x.d, 40, 8), l: cleanSizeList(x && x.l, 40, 8), h: cleanSizeList(x && x.h, 40, 20) }, x && x.off ? { off: 1 } : {})).filter(x => x.b);
 }
 const catalogRowKey = x => normalizeText(x && x.b) + '|' + normalizeText(x && x.sys);
-/* the catalogue sent with a whole settings save (a page from before the form of brands): it may add rows and sizes, it never takes away a row, a size, a group or «not offered» */
-function mergeSentCatalog(cur, sent) {
-  const out = (cur || []).map(x => Object.assign({}, x)), at = new Map(out.map(x => [catalogRowKey(x), x]));
-  for (const x of cleanCatalog(sent)) { const o = at.get(catalogRowKey(x)); if (!o) { if (out.length < IMPLANT_CATALOG_LIMIT) { out.push(x); at.set(catalogRowKey(x), x); } continue; }
-    if (x.g && !o.g) o.g = x.g; for (const k of ['d', 'l', 'h']) o[k] = cleanSizeList((o[k] || []).concat(x[k]), 40, 20); }
-  return out;
+/* a whole settings save never writes the catalogue (runImplantBrandsOp does). A page from before the form of brands still sends its own: does it say the same as the stored one? The order, the
+   spelling of the numbers and a group that page has no name for do not count */
+function isSameCatalog(cur, sent) {
+  const sizes = L => cleanSizeList((Array.isArray(L) ? L : []).map(v => toEnglishDigits(v).replace(/[^\d.×x*]/g, '')), 40, 20).sort().join(','), row = x => [normalizeText(x.b), normalizeText(x.sys), sizes(x.d), sizes(x.l), sizes(x.h)].join('|');
+  const left = cleanCatalog(cur), L = cleanCatalog(sent); return L.length === left.length && L.every(x => { const i = left.findIndex(c => row(c) === row(x) && (!x.g || x.g === c.g)); return i >= 0 && left.splice(i, 1).length === 1; });
 }
 /* the tariffs per group sent with a whole settings save: a group that was not sent, or an added one sent empty, keeps its tariff */
 function mergeSentGroupTariffs(cur, sent) {
@@ -42,10 +44,10 @@ function mergeSentGroupTariffs(cur, sent) {
 }
 /* settings of a backup put back: an added group made after that backup stays, with its tariff and its brands (a plan or an invoice may name it) */
 function keepGroupsMissingInBackup(cur, back) {
-  if (!cur || !back || typeof back !== 'object') return back; const known = new Set(listAddedGroups(back).map(g => g.k)), extra = listAddedGroups(cur).filter(g => !known.has(g.k)); if (!extra.length) return back;
+  if (!cur || !back || typeof back !== 'object') return back; const own = Array.isArray(back.groups) ? back.groups : [] /* a backup from before the groups knows none, not even the first one */, known = new Set(own.map(g => g.k)), extra = listAddedGroups(cur).filter(g => !known.has(g.k)); if (!extra.length) return back;
   const bp = Object.fromEntries(extra.map(g => [g.k, getGroupTariffs(cur)[g.k]]).filter(x => x[1])), prices = Object.assign({}, back.prices), rows = new Set((back.catalog || []).map(catalogRowKey));
   if (Object.keys(bp).length) { const imp = prices.imp || DEFAULT_PRICES.imp; prices.imp = Object.assign({}, imp, { bp: Object.assign({}, imp.bp, bp) }); }
-  return Object.assign({}, back, { groups: listAddedGroups(back).concat(extra), prices, catalog: (back.catalog || []).concat((cur.catalog || []).filter(x => !known.has(x.g) && isAddedGroupKey(x.g) && !rows.has(catalogRowKey(x)))) });
+  return Object.assign({}, back, { groups: own.concat(extra), prices, catalog: (back.catalog || []).concat((cur.catalog || []).filter(x => !known.has(x.g) && isAddedGroupKey(x.g) && !rows.has(catalogRowKey(x)))) });
 }
 /* the mark of what the form showed: groups, brands and group tariffs. A save made on an older list is refused with the fresh one */
 const getImplantListVersion = s => hashText(JSON.stringify([listAddedGroups(s), s.catalog || [], Object.entries(getGroupTariffs(s)).filter(x => x[1]).sort()]));
@@ -81,28 +83,34 @@ function saveImplantGroup(s, req) {
   if (builtIn && !price) return { ok: false, error: 'تعرفه‌ی این گروه را بنویسید.' };
   const n = builtIn ? old : trimToLength(String(req.n || '').replace(/\s+/g, ' '), 31);
   if (!builtIn) { if (!n) return { ok: false, error: 'نام گروه را بنویسید.' }; if (n.length > 30) return { ok: false, error: 'نام گروه حداکثر ۳۰ حرف باشد.' }; if (!/[\p{L}]/u.test(n) || /[|<>]/.test(n)) return { ok: false, error: 'نام گروه درست نیست.' };
-    const key = groupNameKey(n); if (listImplantGroups(s).some(g => g.k !== k && groupNameKey(g.n) === key) || BUILT_IN_GROUP_SPELLINGS.some(x => groupNameKey(x) === key)) return { ok: false, error: 'گروه «' + n + '» در فهرست هست.' }; }
+    const key = groupNameKey(n); if (listImplantGroups(s).some(g => g.k !== k && groupNameKey(g.n) === key) || BUILT_IN_GROUP_SPELLINGS.some(x => groupNameKey(x) === key)) return { ok: false, error: 'گروه «' + n + '» در فهرست هست.' };
+    if (n !== old && isReservedGroupName(n)) return { ok: false, error: '«' + n + '» نام یک نوع خاص یا یک برند شناخته‌شده است و نام گروه نمی‌شود. نام دیگری بنویسید.' };
+    /* the surgery service of a group renamed after a use keeps the former name: another group with that name would share its works, tariff and doctor shares */
+    const N = listBrandSurgeryServices(s); if (n !== old && Object.keys(N).some(x => x !== k && normalizeName(N[x]) === normalizeName(BRAND_SURGERY_SERVICE_PREFIX + n))) return { ok: false, error: '«' + n + '» نام قبلی گروه دیگری است و در حسابداری با همان نام ثبت شده است. نام دیگری بنویسید.' }; }
   if (k && n === old && price === was) return { ok: true, same: 1 };
   let g = own; if (!k) { if (s.groups.length >= IMPLANT_GROUP_LIMIT) return { ok: false, error: 'تعداد گروه‌ها بیش از حد است.' }; g = { k: 'g' + (Math.max(0, ...s.groups.map(x => Number(x.k.slice(1)) || 0)) + 1), n }; s.groups.push(g); }
   if (g && g.n !== n) { if (!g.svc) g.svc = BRAND_SURGERY_SERVICE_PREFIX + g.n; g.n = n; }
   const imp = Object.assign({ price: '' }, s.prices.imp), id = g ? g.k : k; imp.bp = Object.assign({}, getGroupTariffs(s), { [id]: price ? String(price) : '' }); s.prices.imp = imp;
   return { ok: true, k: id, note: 'گروه ایمپلنت «' + n + '»' + (!k ? ' ساخته شد' : n !== old ? ' (قبلاً «' + old + '»)' : '') + ': تعرفه ' + (k && was !== price ? 'از ' + (was ? formatGroupTariff(was) : 'خالی') + ' به ' : '') + (price ? formatGroupTariff(price) : 'خالی') };
 }
+/* the row a request means: its place on the screen (the same list, see ver) when the brand and system there are the ones sent — a system may have several rows — else the first row of them */
+const findCatalogRow = (s, i, was) => { const key = catalogRowKey(was), at = s.catalog[Number.isInteger(i) ? i : -1]; return at && catalogRowKey(at) === key ? at : s.catalog.find(c => catalogRowKey(c) === key); };
 function saveImplantBrand(s, req) {
   const x = req.x && typeof req.x === 'object' ? req.x : {}, sent = k => (Array.isArray(x[k]) ? x[k] : []).map(v => toEnglishDigits(v).replace(/[٫/]/g, '.').trim()).filter(Boolean);
   const row = cleanCatalog([{ g: x.g, b: toEnglishDigits(x.b).replace(/\s+/g, ' '), sys: toEnglishDigits(x.sys).replace(/\s+/g, ' '), d: sent('d'), l: sent('l'), h: sent('h') }])[0], S = 'برند «' + (row ? [row.b, row.sys].filter(Boolean).join(' ') : '') + '»';
   if (!row) return { ok: false, error: 'نام برند را بنویسید.' }; if (/[|<>]/.test(row.b + row.sys)) return { ok: false, error: 'نام برند درست نیست.' };
   if (!row.g || !isImplantGroup(s, row.g)) return { ok: false, error: 'گروه برند را انتخاب کنید.' };
   const size = v => /^\d{1,2}(\.\d{1,2})?$/.test(v) && Number(v) > 0; for (const [k, n] of [['d', 'قطر'], ['l', 'طول']]) { const bad = row[k].find(v => !size(v)); if (bad) return { ok: false, error: n + ' «' + bad + '» عدد درستی نیست.' }; if (!row[k].length) return { ok: false, error: 'دست‌کم یک ' + n + ' بنویسید.' }; if (new Set(sent(k)).size > 40) return { ok: false, error: 'تعداد ' + n + 'ها بیش از ۴۰ است.' }; row[k].sort((a, b) => a - b); }
-  const was = req.was ? s.catalog.find(c => catalogRowKey(c) === catalogRowKey(req.was)) : null; if (req.was && !was) return { ok: false, error: 'این برند پیدا نشد.' };
-  if (s.catalog.some(c => c !== was && catalogRowKey(c) === catalogRowKey(row))) return { ok: false, error: S + ' با همین سیستم در فهرست هست.' };
+  const was = req.was ? findCatalogRow(s, req.i, req.was) : null; if (req.was && !was) return { ok: false, error: 'این برند پیدا نشد.' };
+  if (!(was && catalogRowKey(was) === catalogRowKey(row)) && s.catalog.some(c => c !== was && catalogRowKey(c) === catalogRowKey(row))) return { ok: false, error: S + ' با همین سیستم در فهرست هست.' };
   if (was && catalogRowKey(was) !== catalogRowKey(row) && req._stockBrands.has(catalogRowKey(was))) return { ok: false, error: 'از «' + [was.b, was.sys].filter(Boolean).join(' ') + '» در انبار کالا ثبت شده و نامش عوض نمی‌شود. برند تازه بسازید و این یکی را از فهرست بردارید.' };
   const text = c => 'گروه ' + (getImplantGroupName(s, c.g) || 'نامشخص') + '، قطر ' + c.d.join(' ') + '، طول ' + c.l.join(' ') + (c.h.length ? '، هیلینگ ' + c.h.join(' ') : ''), before = was && text(was), name0 = was && [was.b, was.sys].filter(Boolean).join(' ');
-  if (was) { if (was.b === row.b && was.sys === row.sys && before === text(row)) return { ok: true, same: 1 }; Object.assign(was, row); } else { if (s.catalog.length >= IMPLANT_CATALOG_LIMIT) return { ok: false, error: 'تعداد برندها بیش از حد است.' }; s.catalog.push(row); }
+  if (was) { if (was.b === row.b && was.sys === row.sys && before === text(row)) return { ok: true, same: 1 };
+    if (was.g !== row.g) s.catalog.forEach(c => { if (c !== was && c.g === was.g && catalogRowKey(c) === catalogRowKey(was)) c.g = row.g; }); /* the other rows of the system go with it: one brand, one tariff */ Object.assign(was, row); } else { if (s.catalog.length >= IMPLANT_CATALOG_LIMIT) return { ok: false, error: 'تعداد برندها بیش از حد است.' }; s.catalog.push(row); }
   return { ok: true, note: S + (was ? ' (قبلاً «' + name0 + '»: ' + before + ')' : ' اضافه شد') + ': ' + text(row) };
 }
 function setImplantOffered(s, req) {
-  const off = Number(req.off) ? 1 : 0, k = trimToLength(req.k, 6), g = k ? s.groups.find(x => x.k === k) : s.catalog.find(c => catalogRowKey(c) === catalogRowKey(req)); if (!g) return { ok: false, error: k && BUILT_IN_GROUP_KEYS.includes(k) ? 'گروه‌های اصلی از فهرست برداشته نمی‌شوند.' : 'پیدا نشد.' };
+  const off = Number(req.off) ? 1 : 0, k = trimToLength(req.k, 6), g = k ? s.groups.find(x => x.k === k) : findCatalogRow(s, req.i, req); if (!g) return { ok: false, error: k && BUILT_IN_GROUP_KEYS.includes(k) ? 'گروه‌های اصلی از فهرست برداشته نمی‌شوند.' : 'پیدا نشد.' };
   if ((g.off ? 1 : 0) === off) return { ok: true, same: 1 }; if (off) g.off = 1; else delete g.off;
   return { ok: true, k, note: (k ? 'گروه ایمپلنت «' + g.n : 'برند «' + [g.b, g.sys].filter(Boolean).join(' ')) + '» ' + (off ? 'از فهرست انتخاب برداشته شد' : 'به فهرست انتخاب برگشت') };
 }

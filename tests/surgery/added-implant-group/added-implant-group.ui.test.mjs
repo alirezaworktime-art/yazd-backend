@@ -13,7 +13,7 @@ const login = async role => { const c = await br.newContext({ viewport: { width:
   await p.goto(h.url); await p.click(`[data-lrole="${role}"]`); await p.fill('#lg_pw', A.PW[role]); await p.click('#lgGo'); await W(3000); await p.evaluate(() => document.querySelectorAll('.hintc,#chgSheet').forEach(x => x.remove())); return p };
 const change = async x => { const { ver } = await h.must('consultant', 'implantBrands', { op: 'list' }); return h.must('consultant', 'implantBrands', { ver, ...x }) };
 const Z = { d: ['4', '4.5'], l: ['8', '10'], h: [] };
-await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', ...Z }, { b: 'Root', sys: 'R1', g: 'rt', ...Z }], prices: { imp: { bp: { ir: '13500000', ko: '14500000', it: '20500000', sw: '22500000', rt: '21000000' } } } } });
+await h.catalog([{ b: 'IZEN', sys: '', g: 'ko', ...Z }, { b: 'Root', sys: 'R1', g: 'rt', ...Z }]); await h.must('manager', 'settings', { settings: { prices: { imp: { bp: { ir: '13500000', ko: '14500000', it: '20500000', sw: '22500000', rt: '21000000' } } } } });
 const G2 = (await change({ op: 'saveGroup', n: 'ژاپنی', price: '17500000' })).k, G3 = (await change({ op: 'saveGroup', n: 'آلمانی', price: '19300001' })).k; ok(G2 === 'g2' && G3 === 'g3', 'the groups have their own keys', [G2, G3]);
 for (const [b, sys, g] of [['Alpha', 'One', 'g2'], ['Alpha', 'Two', 'g2'], ['Beta', '', 'g3'], ['Gamma', '', 'g1']]) await change({ op: 'saveBrand', x: { b, sys, g, ...Z } });
 /* nothing of the element cut or wider than the page */
