@@ -62,6 +62,7 @@ function calculatePatientBalance(o, pays, rfs) {
   addOpenHealing(o, r, sg, pays);
   const paper = paperRestPaidAsSurgery(o, r, pays); if (paper) { r.paperAhead = paper.all; r.paperAheadLate = paper.late; }
   const ahead = prosthesisPaidAsSurgery(o, r, pays); if (ahead) { r.prosAhead = ahead.all; r.prosAheadLate = ahead.late; }
+  if (isSurgeryPaidInCash(o)) r.cashAll = 1;
   const cash = calculateAgreedCashAfterSurgery(o, r, pays); if (cash !== null) { r.agreedNow = cash.due; r.diffPays = cash.diffPays; }
   r.creditW = r.hold || r.lost ? 0 : Math.max(0, -r.rest - r.rfOpen - r.credit);
   return r;

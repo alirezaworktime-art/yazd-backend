@@ -9,14 +9,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.3 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.3 KB |
-| `finance/` | 80 | 880.0 KB |
+| `finance/` | 80 | 880.1 KB |
 | `history/` | 5 | 44.7 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
-| `plans/` | 23 | 183.8 KB |
+| `plans/` | 23 | 184.2 KB |
 | `prosthesis/` | 14 | 129.5 KB |
 | `reports/` | 15 | 143.1 KB |
-| `surgery/` | 19 | 206.2 KB |
+| `surgery/` | 19 | 206.5 KB |
 
 ## appointments
 
@@ -248,7 +248,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 98 | `confirm-plan.js` | 12.3 KB | the consultant confirms a plan: signature, payment terms, tasks and first appointments |
 | 99 | `confirm-for-surgery-referral.js` | 16.8 KB | the consent and signature taken at the moment of the referral to the surgeon, for a plan that is not confirmed |
 | 169 | `admission-to-surgery-booking.js` | 9.3 KB | from admission to the surgery booking: patients who leave, missed same-day surgeries, impossible bookings |
-| 180 | `brand-chosen-later.js` | 24.2 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
+| 180 | `brand-chosen-later.js` | 24.6 KB | a brand chosen later by the patient, option 3, and the totals a confirmed plan may change to |
 | 185 | `plan-chosen-at-reception.js` | 6.3 KB | reception records which of the consultant's plans the patient chose |
 | 186 | `send-without-settlement.js` | 2.0 KB | surgery of a patient who has paid nothing (getGateShortfall), allowed with the manager's approval and a writte |
 | 209 | `general-dentist-task.js` | 1.8 KB | the reception task «gen»: the patient also needs a general dentist |
@@ -307,7 +307,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 52 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
 | 53 | `save-surgery-session.js` | 11.8 KB | saving a surgery session |
 | 82 | `surgery-stop.js` | 7.3 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
-| 126 | `healing-deposit.js` | 39.9 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
+| 126 | `healing-deposit.js` | 40.2 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
 | 127 | `ext-implant-added-on-surgery-day.js` | 2.9 KB | EXT IMPLANT teeth added on the surgery day to an agreed plan without an EXT IMPLANT price |
 | 147 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 160 | `surgery-day-cancel.js` | 4.8 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |
