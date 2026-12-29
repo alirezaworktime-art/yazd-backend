@@ -8,8 +8,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `appointments/` | 9 | 72.9 KB |
 | `archive/` | 16 | 123.0 KB |
 | `auth/` | 6 | 34.2 KB |
-| `core/` | 18 | 133.3 KB |
-| `finance/` | 81 | 907.7 KB |
+| `core/` | 18 | 136.0 KB |
+| `finance/` | 81 | 909.2 KB |
 | `history/` | 5 | 44.9 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -73,11 +73,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 4 | `calendar-dates.js` | 2.6 KB | days in Tehran time, Jalali dates, Fridays and official holidays |
 | 5 | `database-tables.js` | 7.9 KB | the base tables of the database, made on the first request |
 | 6 | `key-value-store.js` | 1.9 KB | the kv table: read, write, the version counters of the queue and the lab, one result per sendId |
-| 7 | `clinic-settings.js` | 9.0 KB | the clinic settings: read, clean and save (prices, catalog, medicines) and the SMS number of the plan PDF |
-| 8 | `implant-brand-groups.js` | 13.8 KB | implant brands, sizes and price groups of the settings: the built-in and the added groups, and the consultant' |
+| 7 | `clinic-settings.js` | 9.3 KB | the clinic settings: read, clean and save (prices, catalog, medicines) and the SMS number of the plan PDF |
+| 8 | `implant-brand-groups.js` | 15.9 KB | implant brands, sizes and price groups of the settings: the built-in and the added groups, and the consultant' |
 | 10 | `cartable-queue.js` | 17.1 KB | the cartable of each role: its lists, its cache and the hash that says whether it changed |
 | 102 | `backup-export.js` | 8.0 KB | the full JSON backup of the database |
-| 103 | `backup-import.js` | 13.6 KB | loading a JSON backup into the database, and the row counts of a copy |
+| 103 | `backup-import.js` | 13.8 KB | loading a JSON backup into the database, and the row counts of a copy |
 | 147 | `backup-tables-and-files.js` | 2.1 KB | the accounting tables in the backup, and the patient files sent in parts |
 | 148 | `request-handling.js` | 2.4 KB | every POST request: what happens before the answer, the answer (answerRequest) and what follows from it |
 | 150 | `request-dispatch.js` | 22.8 KB | the login, the access of each role, the payment gate and then the action itself |
@@ -112,7 +112,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 114 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 115 | `catalog-and-settings.js` | 8.7 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
 | 116 | `impacted-teeth-lines.js` | 2.8 KB | the impacted teeth of a surgery session as invoice works, counted and priced as the patient's file does |
-| 117 | `day-work-invoice-lines.js` | 23.5 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
+| 117 | `day-work-invoice-lines.js` | 23.9 KB | invoice lines of the works of a day: surgery sections, uncovery, prosthesis steps, pontics |
 | 118 | `invoice-rules-start-day.js` | 3.9 KB | the first day of the linked-work invoice rules, and the invoice columns they need |
 | 119 | `recorded-unit-ledger.js` | 12.4 KB | the ledger wk_unit: the recorded amount and share of every billed unit of a work |
 | 120 | `unit-holder-assignment.js` | 9.9 KB | who bills each recorded unit: the lines of a person's form or the automatic invoice |
@@ -148,8 +148,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 175 | `payment-history.js` | 2.8 KB | the history of a payment: every version before a change, who, when and why |
 | 176 | `payment-account-fields.js` | 5.4 KB | the account behind a payment (card reader, card-to-card, cheque), its columns and their one-time migrations |
 | 185 | `reimplant-typed-tariff.js` | 6.5 KB | the typed tariff of a re-implant: its accounting service, and its change by reception |
-| 193 | `settings-payee-sync.js` | 7.0 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
-| 209 | `doctor-tariffs-and-shares.js` | 10.4 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
+| 193 | `settings-payee-sync.js` | 8.1 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
+| 209 | `doctor-tariffs-and-shares.js` | 10.5 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 210 | `finance-tables-setup.js` | 7.5 KB | the tables of accounting, made once per server start |
 | 212 | `payment-method-change.js` | 26.0 KB | reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's t |
 | 213 | `cash-discount-after-surgery.js` | 19.9 KB | the cash discount given after the surgery day: only on the surgery part |

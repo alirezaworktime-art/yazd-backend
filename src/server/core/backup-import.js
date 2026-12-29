@@ -71,6 +71,7 @@ async function importAll(db, req) {
   ops.push(bumpQueueVersion(db));
   for (let i = 0; i < ops.length; i += 50) await db.batch(ops.slice(i, i + 50));
   await fillMissingMoveDays(db);
+  try { await ensureGroupServices(db, await readSettings(db)); } catch (e) { console.error('implant groups after import', e && e.message); } /* a backup may lack the service of a group that stayed */
   const c = await db.prepare('SELECT COUNT(*) AS n FROM plans').first();
   return ocStore({ ok: true, count: c.n });
 }
