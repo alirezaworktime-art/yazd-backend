@@ -16,6 +16,7 @@ async function calculateInvoice(db, x) {
     if (l.ref) ln.ref = trimToLength(l.ref, 60); /* the id of the day work behind this line (only when given) */
     if (l.wk) { ln.wk = trimToLength(l.wk, 120); if (l.wkn) ln.wkn = trimToLength(l.wkn, 200); if (typeof l.wkp === 'string') ln.wkp = trimToLength(l.wkp, 120); if (typeof l.wkc === 'string' && l.wkc) ln.wkc = trimToLength(l.wkc, 120); if (typeof l.wkl === 'string' && l.wkl) ln.wkl = trimToLength(l.wkl, 40); } /* audit2 money W1: the work this line stands for (saveInvoice checks it) */
     if (fx !== null && clin && !sp) ln.xfee = fx; /* the Excel's «مبلغ کل» of a clinic row: report only, no journal */
+    if (x.surgOnly ? !(surgeryDiscountLines([ln], x.surgOnly) > 0) : l.nd) ln.nd = 1; /* a discount of the surgery part (x.surgOnly: the clinic-income keys) is not taken off this line's share */
     lines.push(ln);
   }
   if (err) return { err };
@@ -23,11 +24,12 @@ async function calculateInvoice(db, x) {
   let discD = parseNonNegativeAmount(x.discD); if (discD > feeSum) return { err: 'تخفیف سهم پزشک بیشتر از جمع سهم پزشکان در این صورتحساب است.' };
   if (discC + discD > total) return { err: 'جمع تخفیف‌ها بیشتر از هزینه‌ی خدمات است.' };
   /* the doctors' discount is shared only over lines with a doctor share; the remainder goes to the last of those */
-  const L = lines.filter(l => (Number(l.fee) || 0) > 0), feeSumD = L.reduce((s, l) => s + l.fee, 0), dd = Number(discD) || 0;
+  let dd = Number(discD) || 0;
   lines.forEach(l => { l.feeNet = Number(l.fee) || 0; });
+  for (const nd of [0, 1]) { /* first the lines it is of, only what is more than their shares off the others */ const L = lines.filter(l => (Number(l.fee) || 0) > 0 && (l.nd || 0) === nd), feeSumD = L.reduce((s, l) => s + l.fee, 0);
   if (dd > 0 && feeSumD > 0) { let left = Math.min(dd, feeSumD);
     L.forEach((l, i) => { let s = i === L.length - 1 ? left : Math.round(dd * l.fee / feeSumD); s = Math.max(0, Math.min(s, l.fee, left)); l.feeNet = l.fee - s; left -= s; });
-    for (const l of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(l.feeNet, left); l.feeNet -= s; left -= s; } }
+    for (const l of L.slice().reverse()) { if (left <= 0) break; const s = Math.min(l.feeNet, left); l.feeNet -= s; left -= s; } dd -= Math.min(dd, feeSumD); } }
   return { lines, total, discC, discD, parts, net: total - discC - discD + parts, fees: lines.reduce((s, l) => s + l.feeNet, 0) };
 }
 /* the lines whose doctor share does not fit (owner, 2026-12-28): ten times the share table or more, a tenth of it or less, or above the line's own amount. A line the stored invoice L0 already

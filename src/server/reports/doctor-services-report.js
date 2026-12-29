@@ -140,7 +140,8 @@ async function listDoctorServiceRows(db, from, to) {
     let pkT = discC + discD, xC = 0, xD = 0, tD = tot ? discD : 0; /* tD: what the doctors carry of the total discount, as the invoice split it */
     if (tot && v.by !== 'خودکار') { pkT = Math.min(pkT, Math.max(0, T)); const R = discC + discD - pkT, aS = amts.reduce((a, x) => a + x, 0), fS = fees.reduce((a, x) => a + x, 0);
       const eD = aS > 0 ? Math.min(fS, Math.round(pkT * fS / aS)) : 0; xD = Math.min(R, Math.max(0, discD - eD)); xC = R - xD; tD = Math.max(0, discD - xD); }
-    const tS = tot ? splitAmountByWeight(pkT, amts) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = tot ? splitAmountByWeight(xD, fees) : splitAmountByWeight(discD, fees), tdS = splitAmountByWeight(tD, fees);
+    /* a discount of the surgery part is not taken off the shares of the other lines (l.nd) */ const own = fees.map((f, i) => L[i].nd ? 0 : f), ownS = own.reduce((a, x) => a + x, 0), byFee = x => ownS >= x ? splitAmountByWeight(x, own) : splitAmountByWeight(x, fees);
+    const tS = tot ? splitAmountByWeight(pkT, amts) : amts.map(() => 0), cS0 = tot ? splitAmountByWeight(xC, amts) : splitAmountByWeight(discC, amts), dS = byFee(tot ? xD : discD), tdS = byFee(tD);
     const cS = cdA ? (z => cS0.map((x, i) => x + z[i]))(splitAmountByWeight(cdA, amts)) : cS0;
     L.forEach((l, i) => { const s = S[l.svc] || {}, p = P[l.payee] || null, clinic = !(l.shOnly && l.sp) /* the share of the uncovery day: the doctor's own row, no amount */ && (s.rule === 'clinic' || !p || p.kind === 'clinic'), init = P[l.init] && P[l.init].kind === 'clinic' ? '' : l.initName;
       const dName = l.shOnly && l.sp ? l.spn : clinic ? (l.spn || init || (p && p.kind !== 'clinic' ? p.name : '') || '') : p.name; /* td4 #8: a clinic-income line names the doctor who has its share */

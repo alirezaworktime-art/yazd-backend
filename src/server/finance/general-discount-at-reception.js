@@ -23,6 +23,13 @@ async function putGeneralDiscountInBooks(db, id, days, by, role) { const T = [];
     const now = B.was && (B.disc = 1) && await countClosedDayInvoice(db, id, day), P = now && await postCorrectionDifference(db, id, B, now, 0, by, role); T.push(P ? P.warn : 'صورتحساب روز ' + formatJalaliDateOrText(day) + ' (دوره‌ی بسته) با این تخفیف یکی نشد؛ به حسابدار خبر بدهید.');
   } catch (e) { console.error('general discount invoice', day, e && e.message); T.push('صورتحساب روز ' + formatJalaliDateOrText(day) + ' با این تخفیف یکی نشد؛ به حسابدار خبر بدهید.'); }
   return T.filter(Boolean).join(' '); }
+/* what the invoices hold differs from the discount of the file: a person's invoice is never changed; and a doctors' discount above the shares, the rest of which the clinic carries → the text */
+async function tellGeneralDiscountGap(db, id, w, by, role) { try {
+  const CK = await clinicIncomeKeys(db, id), V = (await db.prepare("SELECT day, by, note, lines, discC, discD, gdT, cd, cr FROM fin_inv WHERE plan=? AND st='ok'").bind(id).all()).results, o = await getRow(db, id), g = readGlobalDiscount(parseJsonOr(o.data, {}) || {}), T = [], money = v => formatPersianNumber(Math.abs(v)) + ' تومان ';
+  const held = V.reduce((a, v) => a + (getInvoiceGlobalDiscount(v) || 0), 0), work = V.reduce((a, v) => a + surgeryDiscountLines(parseJsonOr(v.lines, []) || [], CK), 0), gap = Math.min(g ? g.amt : 0, Math.max(0, work)) - held;
+  if (gap && V.some(v => v.by !== 'خودکار' && !v.cr)) { T.push(money(gap) + 'تخفیف پارت جراحی ' + (gap > 0 ? 'در صورتحساب و دفتر نیامد' : 'در صورتحساب و دفتر ماند') + ' (صورتحساب دستی)؛ به حسابدار خبر بدهید.'); await db.batch([prepareFinanceEventInsert(db, id, 'genDisc', 'تخفیف پارت جراحی با صورتحساب یکی نیست', T[0], by, role), bumpQueueVersion(db)]); }
+  if (w === 'd' && !gap) { const doc = V.reduce((a, v) => a + (Number(v.discD) || 0), 0); if (held > doc) T.push('سهم پزشکان این جراحی ' + money(doc) + 'بود؛ ' + money(held - doc) + 'باقی تخفیف از سهم کلینیک کم شد.'); }
+  return T.join(' '); } catch (e) { console.error('general discount gap', e && e.message); return ''; } }
 async function changeGeneralDiscount(db, req, role) {
   if (!['staff', 'consultant'].includes(role)) return { ok: false, error: 'این کار با منشی یا مشاور است.' };
   const o = await getRow(db, String(req.id || '')); if (!o) return { ok: false, error: 'این بیمار پیدا نشد.' };
@@ -47,8 +54,9 @@ async function changeGeneralDiscount(db, req, role) {
   const dT = total - old, pct = getCashDiscountPercent(d.pay), now = nowIso(), who = trimToLength((req._user && req._user.name) || req.by || ({ staff: 'منشی', consultant: 'مشاور' })[role], 60), ev = await loadTotalHistoryIfNeeded(db, o.id, d);
   const operated = hasSiteSurgerySession(d, sg), money = v => formatPersianNumber(v) + ' تومان'; let settle = o.settle || '';
   if (operated) { if (Number(req.seen) !== (sg.sessions || []).length) return { ok: false, error: SURGERY_CHANGED_MEANWHILE_ERROR }; if (!hasUsableSurgeryCost(d, sg)) return { ok: false, error: SURGERY_COST_UNUSABLE_ERROR };
-    const x = Math.round(Number(req.surgD)), want = (a0 - amt) * (cash ? 1 - pct / 100 : 1);
-    if (!Number.isFinite(x) || Math.abs(x - want) > (cash && !isExactCashDiscount(d.pay) ? 1e6 : 2) || Number(sg.actual) + x < Math.max(0, Number(sg.prs) || 0)) return { ok: false, error: 'تخفیف از هزینه‌ی کار انجام‌شده‌ی جراحی بیشتر است یا پرونده هم‌زمان تغییر کرده؛ صفحه را تازه کنید.' };
+    /* the cost of the work done never goes below 0: a first small session costs less than the discount, so less than the whole change shows in it (the page: surgActual) */
+    const x = Math.round(Number(req.surgD)), want = (a0 - amt) * (cash ? 1 - pct / 100 : 1), less = x * want >= 0 && Math.abs(x) < Math.abs(want) && (want > 0 || !sg.finished) && (want > 0 ? Number(sg.actual) : Number(sg.actual) + x) < Math.max(a0, amt) + Math.max(0, Number(sg.prs) || 0);
+    if (!Number.isFinite(x) || (!less && Math.abs(x - want) > (cash && !isExactCashDiscount(d.pay) ? 1e6 : 2)) || Number(sg.actual) + x < (less ? 0 : Math.max(0, Number(sg.prs) || 0))) return { ok: false, error: 'تخفیف از هزینه‌ی کار انجام‌شده‌ی جراحی بیشتر است یا پرونده هم‌زمان تغییر کرده؛ صفحه را تازه کنید.' };
     moveSurgeryCost(sg, x, dT, a0 - amt, now, settle); }
   Object.assign(d.pay, { gdm: 'a', gdv: amt ? String(amt) : '', gdw: amt ? w : '', gdwhy: amt ? why : '', gdAmt: amt ? String(amt) : '', gdS: amt ? String(amt) : '', gdP: '', gds: 1, gdBy: who, gdAt: now });
   const shown = Number(req.pct); if (amt && shown > 0 && shown <= 100) d.pay.gdpct = shown; else delete d.pay.gdpct;
@@ -61,11 +69,15 @@ async function changeGeneralDiscount(db, req, role) {
   if (amt > a0 && sg && (listForgiven(sg).length || (Number(sg.waived) || 0) > (Number((sg.m52d || {}).amt) || 0)) && await wouldIncreaseCredit(db, Object.assign({}, o, { surg: JSON.stringify(sg) }), total, d, ev)) return { ok: false, error: 'از بدهی این بیمار مبلغی بخشیده شده است؛ با این تخفیف بستانکار می‌شود. مبلغ کمتری بنویسید.' };
   recordNewPlanTotal(d, old, total, now, ev);
   const days = operated ? await readInvoiceDaysBeforeDiscount(db, o.id) : [];
-  if (operated && sg.m52d) { const x = await refitSurgeryDiscount(db, Object.assign({}, o, { total, data: JSON.stringify(d) }), sg, sg.finishedAt || ''); if (x) x.done = 1; }
+  if (operated && sg.m52d) { const row = Object.assign({}, o, { total, data: JSON.stringify(d) });
+    /* given before the end of the surgery: it is the percent of the plan until then, so of the plan with this discount */
+    if (surgeryDiscountTop(sg.m52d, siteSurgeryEnd(sg, sg.finishedAt || '')) > 0) { const top = roundCashDiscount(d.pay, (await surgeryDiscountBase(db, row, d, sg)).plan * (Number(sg.m52d.pct) > 0 ? Number(sg.m52d.pct) : 5) / 100); if (surgeryGoesOn(sg)) setSurgeryDiscount(sg, top, { top }); else sg.m52d.top = top; }
+    const x = await refitSurgeryDiscount(db, row, sg, sg.finishedAt || ''); if (x) x.done = 1; }
   const label = amt ? GENERAL_DISCOUNT_SHARES[w] + (d.pay.gdpct ? ' ' + formatPersianNumber(d.pay.gdpct) + '٪' : '') : 'تخفیف پارت جراحی برداشته شد';
   await db.batch([db.prepare('UPDATE plans SET data=?, total=?, surg=?, updatedAt=? WHERE id=?').bind(JSON.stringify(d), total, operated ? JSON.stringify(sg) : o.surg, now, o.id),
     db.prepare("INSERT INTO events (id,plan,at,user,role,kind,cat,title,detail,undo,undone) VALUES (?,?,?,?,?,?,?,?,?,'',0)").bind(uuid(), o.id, now, who, role, 'genDisc', 'fin', amt ? label + ' روی پارت جراحی' : label,
       trimToLength((amt ? money(amt) + (a0 ? ' (قبلاً ' + money(a0) + ')' : '') : 'قبلاً ' + money(a0)) + ' · جمع طرح از ' + old + ' به ' + total + (amt ? ' · دلیل: ' + why : ''), 300)), bumpQueueVersion(db)]);
   let warn = ''; if (operated) { OUTSIDE_PLAN_TOTALS = null; warn = await putGeneralDiscountInBooks(db, o.id, days, who, role); if (sg.m52d) warn = [warn, await cashDiscountInvoices(db, o.id, who, role)].filter(Boolean).join(' '); }
+  if (operated) warn = [warn, await tellGeneralDiscountGap(db, o.id, amt && w, who, role)].filter(Boolean).join(' ');
   return Object.assign({ ok: true, amt, total, was: old }, warn ? { warn } : {});
 }

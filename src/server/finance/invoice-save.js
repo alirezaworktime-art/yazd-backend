@@ -16,7 +16,7 @@ function listInvoiceVoucherLines(c, party, pname) {
   return L; }
 async function saveInvoice(db, req, role) {
   if ((role === 'staff' || role === 'consultant') && req && req.by === 'خودکار') req = Object.assign({}, req, { by: role === 'staff' ? 'منشی' : 'مشاور' }); /* audit2 #4: only the server writes «خودکار» */
-  try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
+  try { if (req && req.inv && typeof req.inv === 'object') { delete req.inv.gdT; delete req.inv.cd; delete req.inv.surgOnly; } } catch (e) { } /* audit2 money R2: gdT is written by pk1 only; td2 #8: cd by the td2 part only */
   /* pk4: the automatic invoice drops the price — put the typed amount of a prosthesis session (or 0 for a redo) back */
   try { const x = req && req.inv; if (req && req.by === 'خودکار' && x && Array.isArray(x.lines)) x.lines.forEach(l => { const m = /#pk4:amt=(\d+)/.exec(String(l && l.why || '')); if (m) { const a = Number(m[1]), q = Math.max(1, Number(l.qty) || 1); l.price = Math.round(a / q); l.amtFix = a; if (!a) l.fee0 = 1; } }); } catch (e) { console.error('pk4 finInvSave', e && e.message); }
   /* pk2: the automatic invoice drops the price — put the typed re-implant tariff back by tooth */
@@ -33,10 +33,10 @@ async function saveInvoice(db, req, role) {
       await initInvoiceLinkColumns(db); const others = (await db.prepare(`SELECT id, discC, discD, note, by, gdT, cr FROM fin_inv WHERE plan=? AND st='ok' AND (note LIKE ? OR gdT<>0) AND ${otherDays}`).bind(x.plan, '%' + GLOBAL_DISCOUNT_LABEL + '%', x.day).all()).results.filter(v => v.id !== x.id); /* audit2 #2 + review: every live invoice that kept the discount counts, whoever wrote it and on any day */
       /* audit2 money R2 (#11): only the global discount itself counts (gdT) — a person's own extra clinic / doctor discount on that invoice never uses up
          the consultant's discount; an older invoice without gdT keeps the old count (its whole discount) */
-      const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - Math.max(0, used)), CK = g.s ? await clinicIncomeKeys(db, String(x.plan)) : null, L = g.s ? c.lines.filter(l => surgeryDiscountLines([l], CK) > 0) : c.lines /* of the surgery part only: its lines, never the prosthesis nor the healing deposit */,
-        total = g.s ? surgeryDiscountLines(L, CK) : c.total, feeSum = Math.min(total, L.reduce((a, l) => a + (l.fee || 0), 0));
+      const used = others.reduce((a, v) => a + (v.gdT !== null && v.gdT !== undefined && v.gdT !== '' ? getInvoiceGlobalDiscount(v) : (Number(v.discC) || 0) + (Number(v.discD) || 0)), 0), rem = Math.max(0, g.amt - Math.max(0, used)), total = c.total, feeSum = Math.min(total, c.lines.reduce((a, l) => a + (l.fee || 0), 0));
       let dC = 0, dD = 0;
-      if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
+      if (g.s) { x.surgOnly = await clinicIncomeKeys(db, String(x.plan)); ({ dC, dD } = (await splitSurgeryDiscount(db, String(x.plan), g, Object.assign({ day: x.day }, sumSurgeryLines(c.lines, x.surgOnly))))[x.day]); } /* its lines only, never the prosthesis nor the healing deposit */
+      else if (rem > 0 && total > 0) { if (g.w === 'c') dC = Math.min(total, rem); else if (g.w === 'd') { dD = Math.min(feeSum, rem); dC = Math.min(total - dD, rem - dD); } else { dD = Math.min(feeSum, Math.round(rem * feeSum / total)); dC = Math.min(total - dD, rem - dD); } }
       x.discC = dC; x.discD = dD; x.gdT = dC + dD; const base = withoutGlobalDiscountNote(x.note);
       x.note = dC + dD > 0 ? (base ? base + ' · ' : '') + (g.s ? SURGERY_DISCOUNT_LABEL : GLOBAL_DISCOUNT_LABEL) + (g.why ? ' (' + g.why + ')' : '') + ': ' + (dC + dD) : base; } }
     /* the discount was taken off the plan: off its automatic invoice too */
@@ -60,6 +60,8 @@ async function saveInvoice(db, req, role) {
           let cum = roundCashDiscount(P.pay, (ob + base) * P.pct / 100); if (file) cum = Math.min(cum, cap);
           const room = Math.max(0, c.total - parseNonNegativeAmount(x.discC) - parseNonNegativeAmount(x.discD)), a = Math.max(0, Math.min(room, cum - oa));
           x.cd = Object.assign({ a, b: base, p: P.pct }, file ? { f: 1 } : {}); if (a > 0) { x.discC = parseNonNegativeAmount(x.discC) + a; x.note = (x.note ? x.note + ' · ' : '') + 'تخفیف نقدی ' + P.pct + '٪: ' + a; } } } } } } } catch (e) { console.error('td2 cd finInvSave', e && e.message); }
+  /* a person's invoice of a file with a discount of the surgery part: the doctors' discount is of the surgery lines first */
+  try { const x = req && req.inv; if (req && req.by !== 'خودکار' && x && x.plan && !String(x.plan).startsWith('x:') && parseNonNegativeAmount(x.discD) > 0) { const o = await getRow(db, x.plan), g = o && readGlobalDiscount(parseJsonOr(o.data, {}) || {}); if (g && g.s) x.surgOnly = await clinicIncomeKeys(db, String(x.plan)); } } catch (e) { console.error('surgery discount lines', e && e.message); }
   /* M5 / M7 */
   await ensurePaymentMigrations(db); const x = req.inv || {};
   const e = findAmountError(x.pays, 'دریافت') || getAmountError(x.discC, 'تخفیف کلینیک') || getAmountError(x.discD, 'تخفیف پزشک') || getAmountError(x.parts, 'فروش قطعات'); if (e) return { ok: false, error: e };

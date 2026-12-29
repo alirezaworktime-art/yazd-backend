@@ -9,13 +9,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.3 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.3 KB |
-| `finance/` | 80 | 880.1 KB |
+| `finance/` | 80 | 886.8 KB |
 | `history/` | 5 | 44.7 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 184.2 KB |
 | `prosthesis/` | 14 | 129.5 KB |
-| `reports/` | 15 | 143.1 KB |
+| `reports/` | 15 | 143.3 KB |
 | `surgery/` | 19 | 206.5 KB |
 
 ## appointments
@@ -121,14 +121,14 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 122 | `work-service-and-price.js` | 8.6 KB | the service row and the price of a work line, also when the catalog changed since it was recorded |
 | 123 | `plan-amount-rounding.js` | 5.8 KB | exact or rounded amounts of a plan: the mark in its terms, one rounding for the whole server, and the check of |
 | 124 | `exact-cash-discount-of-earlier-plans.js` | 9.3 KB | once per database: the rounded cash discount of the plans agreed before 2.3.1 and not operated yet becomes exa |
-| 125 | `invoice-plan-discounts.js` | 6.3 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
+| 125 | `invoice-plan-discounts.js` | 9.5 KB | the consultant's general discount, the cash discount and the surgical guide as they enter an invoice |
 | 128 | `gbr-units-and-star.js` | 5.7 KB | GBR units of a session, per tooth or as totals per doctor, and the service «GBR ستاره‌دار» |
 | 129 | `service-doctor-and-price.js` | 4.2 KB | which doctor gets the units of a surgery service, and the price from the patient's plan |
 | 130 | `one-line-per-tooth.js` | 10.3 KB | the same work on the same tooth in two sessions of one day is billed once («یک دندان، یک ردیف») |
 | 131 | `closed-period-session-warning.js` | 6.7 KB | a session corrected on a day of a closed accounting period: what could not be posted is told to the person who |
 | 132 | `session-correction-books.js` | 32.6 KB | a surgery session corrected inside a closed accounting period: the difference it makes is posted with today's  |
-| 133 | `invoice-amounts.js` | 5.0 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
-| 134 | `invoice-save.js` | 39.1 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
+| 133 | `invoice-amounts.js` | 5.3 KB | the amounts of an invoice: lines, discounts, doctor shares, payments and what is left |
+| 134 | `invoice-save.js` | 39.7 KB | saving an invoice (visit bill): checks, prices, links to recorded works, the voucher and the payments |
 | 135 | `invoice-form-payments.js` | 1.9 KB | the payments typed on an invoice form, and a form sent again with another payment |
 | 136 | `invoice-list-and-void.js` | 10.6 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 137 | `reimplant-half-tariff.js` | 12.1 KB | after a failed implant every surgery of that tooth is at half tariff |
@@ -152,7 +152,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 208 | `finance-tables-setup.js` | 7.5 KB | the tables of accounting, made once per server start |
 | 210 | `payment-method-change.js` | 22.8 KB | reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's t |
 | 211 | `cash-discount-after-surgery.js` | 19.9 KB | the cash discount given after the surgery day: only on the surgery part |
-| 212 | `general-discount-at-reception.js` | 10.9 KB | reception gives a general discount on the surgery part: of the clinic's share, of the doctors' shares, or of b |
+| 212 | `general-discount-at-reception.js` | 13.5 KB | reception gives a general discount on the surgery part: of the clinic's share, of the doctors' shares, or of b |
 | 217 | `deposit-correction.js` | 8.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 220 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 221 | `debt-now-and-later.js` | 15.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
@@ -293,7 +293,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 104 | `staff-performance.js` | 3.2 KB | what each person did in a period: plans, payments, appointments, tasks |
 | 188 | `finance-period-reports.js` | 11.4 KB | the page «مالی»: receipts, patient debts, doctors' shares, expenses and profit of a period |
 | 190 | `finance-report-operations.js` | 4.5 KB | the finance report action of the manager and the accountant, with the implants used in the period |
-| 198 | `doctor-services-report.js` | 23.2 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
+| 198 | `doctor-services-report.js` | 23.4 KB | «گزارش پزشکان»: every service done in a period with its amount, deduction and doctor share |
 | 230 | `booking-reports.js` | 6.9 KB | the booking reports of the manager: who waits for surgery, uncovering, impression and the crown |
 
 ## surgery
