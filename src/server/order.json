@@ -212,6 +212,7 @@
     "plans/general-dentist-task.js",
     "finance/payment-method-change.js",
     "finance/cash-discount-after-surgery.js",
+    "finance/general-discount-at-reception.js",
     "prosthesis/impression-hold-until-surgery-ends.js",
     "plans/automatic-patient-follow-ups.js",
     "plans/close-and-reopen-file.js",

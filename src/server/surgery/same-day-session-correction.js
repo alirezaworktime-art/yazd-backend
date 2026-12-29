@@ -59,6 +59,9 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
     if (d.pay && !isCashDiscountActive(d, T) && n > 1 && bs && bs.actual != null && J(bs.nd) !== J(cs.nd)) { nd = 1; const p = d.parts || {};
       ns.actual = (Number(bs.actual) || 0) + await cashDiscountInSurgeryCost(db, Object.assign({}, d, { pay: Object.assign({}, d.pay, { disc: String(cs.nd.disc) }), parts: Object.assign({}, p, { S: (Number(p.S) || 0) - cs.nd.dT }) }), bs); ns.planned = T || (Number(bs.planned) || 0) + cs.nd.dT; }
     if (n > 1) ns.nd = cs.nd; }
+  /* so is a general discount reception gave or took off since (moveSurgeryCost); g: before the cash discount, for a file that has lost it meanwhile */
+  if (ns && n > 1 && bs && bs.actual != null && J(bs.gdMoved) !== J(cs.gdMoved)) { const m = k => (Number((cs.gdMoved || {})[k]) || 0) - (Number((bs.gdMoved || {})[k]) || 0);
+    ns.actual = Math.max(0, (Number(ns.actual) || 0) + m(nd ? 'g' : 'a')); if (!nd) ns.planned = (Number(ns.planned === undefined ? bs.planned : ns.planned) || 0) + m('t'); ns.gdMoved = cs.gdMoved; }
   /* the earlier sessions stay as they are now: a correction made since (surgFix) keeps its change and what it moved of the amount */
   let moved = 0, corrected = Number(B.corrected) || 0; if (ns && n > 1) { ns.sessions = cs.sessions.slice(0, n - 1); const fd = Object.assign({}, cs.fixd); delete fd[n]; delete ns.fixd;
     for (const k of Object.keys(fd)) moved += (Number(fd[k]) || 0) - (Number(((bs && bs.fixd) || {})[k]) || 0);
@@ -126,7 +129,7 @@ async function editSameDaySession(db, req, role) { const D = !!req._drop; /* td1
   if (B2 && corrected) B2.corrected = corrected;
   /* the corrected session, through the normal path */
   const ses2 = Object.assign({}, ses, { n, at: oldSes.at, jalali: oldSes.jalali }); if (oldSes.sid) ses2.sid = oldSes.sid; else delete ses2.sid; if (Number(oldSes.ucv)) ses2.ucv = 1; else delete ses2.ucv; keepSessionRules(ses2, oldSes); /* td4 #11: the uncovery rule stays the stored session's own */
-  const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, pm: req.pm, cnt: req.cnt, exact: req.exact, hp: req.hp, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1, [CORRECTED_SESSION_MARK]: oldSes, [SURGERY_BEFORE_EDIT]: cs };
+  const req2 = { id, session: ses2, finish: !!req.finish, actual: req.actual, planned: req.planned, prs: req.prs, cq: req.cq, gd: req.gd, pm: req.pm, cnt: req.cnt, exact: req.exact, hp: req.hp, brand: req.brand, by: req.by, _role: req._role, _user: req._user, dupOk: 1, [CORRECTED_SESSION_MARK]: oldSes, [SURGERY_BEFORE_EDIT]: cs };
   let r = null; try { r = await surgSave(db, req2); } catch (e) { console.error('m42d save', e && e.message); r = { ok: false, error: 'ثبت جلسه‌ی اصلاح‌شده انجام نشد.' }; }
   if (!r || r.ok === false) { let rr = null; try { const o0 = Object.assign({}, oldSes); delete o0.savedAt; rr = await surgSave(db, { id, session: o0, finish: !!as.finished, actual: cs.actual, planned: as.planned, prs: cs.prs /* with its corrections since */, brand: as.brand, by: oldSes.by, _role: req._role, _user: req._user, dupOk: 1, [SERVER_AMOUNTS_MARK]: { est: as.est ? 1 : 0, m52d: cs.m52d, waived: cs.waived } /* audit2 #1 (+ review: with its estimate mark): the amounts the server stored, put back as they were */ }); } catch (e) { console.error('m42d restore', e && e.message); }
     /* audit2 money W4: the session put back keeps its own save time (surgSave stamps a new one) — its key is part of every work id of the session

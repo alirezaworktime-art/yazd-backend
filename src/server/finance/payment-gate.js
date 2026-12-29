@@ -58,7 +58,7 @@ const UNPAID_APPROVAL_ROLES = { staff: 1, consultant: 1, manager: 1 };
 async function getStepPaymentShortfall(db, o, step, full) {
   /* option 3 (isPartialCashOption): before surgery / discharge only the agreed % (getRequiredCashPercent, default 70) is asked for, plus an open surgery cost difference at discharge */
   if (step === 'dis' && !full && await hasNoVisitAfterSurgery(db, o)) full = 1; /* the rest has no later visit: it is asked for at the discharge */
-  try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) {
+  try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d) && !isSurgeryPaidInCash(o)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
     const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), H = Number(b.healOpen) || 0 /* healing of the open sessions: owed apart from the agreed cash */, C = calculatePartCosts(o, b), CS = C.S - H, S = C.S0 || T;
     const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = receivedForSurgeryPart(o, b), done = step === 'dis' ? surgeryDoneCost(o, CS, H) : null;

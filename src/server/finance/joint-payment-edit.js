@@ -1,7 +1,7 @@
 /* correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file */
 /* ---------- owner, 2026-12-27: «همه جا در هر حالتی و به هر شکلی ما گزینه ویرایش باید داشته باشیم»
    payEdit with op 'joint' reads the whole payment of one share; payEdit with req.joint = { v, shares: [{ plan, amount }] } corrects it (correctPayment, finance/payment-edit.js,
-   sends a joint share here). The payment is one paper: day, method, account, cheque fields and typed note are written on both shares, its status is one; pay.amount is the
+   prepares a joint share here and writes it). The payment is one paper: day, method, account, cheque fields and typed note are written on both shares, its status is one; pay.amount is the
    whole amount and the shares must add up to it. A share corrected to zero is voided («باطل»), a file that had no share gets its row. Everything is written in one batch
    or nothing: joinedPaymentIsStill stops the batch when a row changed after the form was opened (v). The parts moved by an earlier re-split («تقسیم دوباره») stay
    where they are and follow the payment when it turns from a cheque into money or back; a share cannot drop below what already left it. ---------- */
@@ -44,7 +44,7 @@ function joinedPaymentIsStill(db, J, moves) {
   if (J.rec) { c.push('EXISTS (SELECT 1 FROM joint_pay WHERE jid=? AND total=? AND sa=? AND sh=?)'); b.push(J.jid, J.rec.total, J.rec.sa, J.rec.sh); }
   return db.prepare('SELECT CASE WHEN ' + c.join(' AND ') + ' THEN 1 ELSE json(?) END ok').bind(...b, 'joint payment changed');
 }
-async function correctJointPayment(db, req, row, role) {
+async function prepareCorrectedJointPayment(db, req, row, role, recs) {
   const J = await loadJointPaymentOfShare(db, row.id); if (J.error) return { ok: false, error: J.error };
   if (String(req.joint.v || '') !== J.v) return { ok: false, error: JOINT_PAYMENT_CHANGED };
   const why = trimToLength(req.reason, 300); if (why.length < 3) return { ok: false, error: 'دلیل اصلاح را بنویسید.' };
@@ -79,11 +79,8 @@ async function correctJointPayment(db, req, row, role) {
     const low = Math.min(leftOwn, p.kind !== 'chq' || turned ? leftPool : 0);
     if (low < 0) return { ok: false, error: 'با «تقسیم دوباره» بخشی از سهم «' + (x.o.name || 'بیمار') + '» به پرونده‌ی دیگر رفته است؛ ' + (turned && p.kind === 'chq' && leftPool < 0 ? 'این پرداخت به چک تبدیل نمی‌شود' : 'سهم این پرونده نمی‌تواند کمتر از ' + formatPersianNumber(x.to - low) + ' تومان باشد') + '. چیزی تغییر نکرد.' };
   }
-  /* a payment that backs a refund cannot drop below it, in either file */
-  for (const x of J.sides) {
-    const cut = (x.live && x.row.st === 'ok' ? x.amount : 0) - (x.to && x.st === 'ok' ? x.to : 0) + follow.reduce((s, t) => s + (t.plan === x.plan ? (Number(t.amount) || 0) * ((t.st === 'ok' ? 1 : 0) - (stT === 'ok' ? 1 : 0)) : 0), 0);
-    if (cut > 0) { const { rf, short } = await refundCover(db, x.plan, cut); if (short) return { ok: false, error: 'استرداد ثبت‌شده‌ی «' + (x.o.name || 'بیمار') + '» (' + formatPersianNumber(rf) + ' تومان) به این پرداخت تکیه دارد؛ با این اصلاح دریافتی‌های آن پرونده از استرداد کمتر می‌شود. اول استرداد را بررسی کنید. چیزی تغییر نکرد.' }; }
-  }
+  /* a payment that backs a refund cannot drop below it, in either file (writeCorrectedPayments) */
+  const cuts = J.sides.map(x => ({ plan: x.plan, who: x.o.name || 'بیمار', cut: (x.live && x.row.st === 'ok' ? x.amount : 0) - (x.to && x.st === 'ok' ? x.to : 0) + follow.reduce((s, t) => s + (t.plan === x.plan ? (Number(t.amount) || 0) * ((t.st === 'ok' ? 1 : 0) - (stT === 'ok' ? 1 : 0)) : 0), 0) }));
   const ticked = !!ref.xok && isSameTransfer(Object.assign({}, ref, { amount: J.total }), total, J.sides[0].f.acct); /* one transfer in the bank: only another split keeps its tick */
   const ops = [], cash = {}, grp = p.kind === 'chq' ? J.grp : '', addCash = (d, a) => { cash[d] = (cash[d] || 0) + a; };
   for (const x of J.sides) {
@@ -103,16 +100,15 @@ async function correctJointPayment(db, req, row, role) {
   }
   for (const t of follow) ops.push(db.prepare('UPDATE pays SET st=?, fol=?, upd=? WHERE id=?').bind(stT, J.grp, now, t.id), preparePaymentHistoryInsert(db, t, 'edit', 'همراه اصلاح پرداخت مشترک: ' + why, by, role, snapshotPayment(t), Object.assign(snapshotPayment(t), { st: stT })));
   /* the record of the split: this row and the sums; a resend of the payment form and the re-split question read it */
-  let split = null;
-  if (J.rec) { const SH = parseJsonOr(J.rec.sh, []) || [], was = (SH[J.n - 1] || [0, 0]).map(Number), is = ['a', 'b'].map((s, k) => sideOf(s) ? sideOf(s).to : was[k]);
-    if (is[0] !== was[0] || is[1] !== was[1]) { SH[J.n - 1] = is; split = { sa: (Number(J.rec.sa) || 0) + is[0] - was[0], total: (Number(J.rec.total) || 0) + is[0] + is[1] - was[0] - was[1] };
+  let split = null; const R = J.rec && (recs[J.jid] || J.rec); /* another row of the same joint payment may be corrected in this batch */
+  if (R) { const SH = parseJsonOr(R.sh, []) || [], was = (SH[J.n - 1] || [0, 0]).map(Number), is = ['a', 'b'].map((s, k) => sideOf(s) ? sideOf(s).to : was[k]);
+    if (is[0] !== was[0] || is[1] !== was[1]) { SH[J.n - 1] = is; split = { sa: (Number(R.sa) || 0) + is[0] - was[0], total: (Number(R.total) || 0) + is[0] + is[1] - was[0] - was[1] }; recs[J.jid] = { sh: JSON.stringify(SH), sa: split.sa, total: split.total };
       ops.push(db.prepare('UPDATE joint_pay SET sh=?, sa=?, total=? WHERE jid=?').bind(JSON.stringify(SH), split.sa, split.total, J.jid)); } }
-  try { await db.batch([joinedPaymentIsStill(db, J, follow), ...closedCashOps(db, cash), ...ops, bumpQueueVersion(db)]); }
-  catch (e) { if (/malformed JSON/i.test(String(e && e.message))) return { ok: false, error: JOINT_PAYMENT_CHANGED }; throw e; }
-  FIN_SYNC_AT = 0;
-  for (const d of Object.keys(cash)) { try { await cashCarry(db, d); } catch (e) { } }
-  /* the typed split is the answer for today's cost of the first file; only a later change of that cost is asked again (listJointPayments) */
-  if (split) { const o = await getRow(db, J.rec.a); if (o) { const s = await getSurgeryPartOwed(db, o); await db.prepare('UPDATE joint_pay SET oa=?, need0=?, nack=? WHERE jid=? AND sa=? AND total=?').bind(split.total > split.sa ? split.sa : split.sa + s.owed, s.need, s.need, J.jid, split.sa, split.total).run(); } }
-  for (const x of J.sides) { try { if (String(x.plan).startsWith('arc-')) await syncPaperFileBalance(db, x.plan); } catch (e) { } }
-  return { ok: true, plans: J.sides.map(x => x.plan), total, shares: J.sides.map(x => ({ plan: x.plan, amount: x.to })) };
+  const after = async () => {
+    /* the typed split is the answer for today's cost of the first file; only a later change of that cost is asked again (listJointPayments) */
+    if (split) { const o = await getRow(db, J.rec.a); if (o) { const s = await getSurgeryPartOwed(db, o); await db.prepare('UPDATE joint_pay SET oa=?, need0=?, nack=? WHERE jid=? AND sa=? AND total=?').bind(split.total > split.sa ? split.sa : split.sa + s.owed, s.need, s.need, J.jid, split.sa, split.total).run(); } }
+    for (const x of J.sides) { try { if (String(x.plan).startsWith('arc-')) await syncPaperFileBalance(db, x.plan); } catch (e) { } }
+  };
+  return { write: { still: joinedPaymentIsStill(db, J, follow), changed: JOINT_PAYMENT_CHANGED, ops, cash, cuts, after, joint: { jid: J.jid, moved: J.linked.length + J.poolMoves.length },
+    out: { ok: true, plans: J.sides.map(x => x.plan), total, shares: J.sides.map(x => ({ plan: x.plan, amount: x.to })) } } };
 }
