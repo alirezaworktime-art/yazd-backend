@@ -21,7 +21,7 @@ try {
   /* the settings: the row says the start of a new plan, not the amount kept from before */
   p = await login('manager'); await p.evaluate(() => document.getElementById('tabSet').click()); await W(1500);
   s = await p.evaluate(() => { const i = document.querySelector('#set_prices [data-tp="exi_start"]'); return { t: i && i.closest('.grp').querySelector('span').textContent, v: i && i.value, old: !!document.querySelector('#set_prices [data-tp="exi"]'), page: document.body.innerText.includes('کشیدن و کاشت فوری') } });
-  ok(/^EXT IMPLANT[ ·،]+هر دندان$/.test(s.t) && s.v === '2,000,000' && !s.old && !s.page, 'settings: one row «EXT IMPLANT · هر دندان», 2,000,000', s); await p.context().close();
+  ok(/^EXPLANT[ ·،]+هر دندان$/.test(s.t) && s.v === '2,000,000' && !s.old && !s.page, 'settings: one row «EXPLANT · هر دندان» (accounting name, owner 2026-12-29), 2,000,000', s); await p.context().close();
   /* the doctor's card */
   const nm = 'بیمار قیمت اکست', id = await h.add(nm); p = await login('doctor'); await open(p, id); s = await card(p);
   ok(s.title === 'EXT IMPLANT' && s.box === '2,000,000' && s.price === '2,000,000' && /هر دندان/.test(s.label) && /تومان/.test(s.label), 'the doctor sees the price per tooth: 2,000,000', s); ok(!s.others, 'the other prices stay hidden from the doctor', s);

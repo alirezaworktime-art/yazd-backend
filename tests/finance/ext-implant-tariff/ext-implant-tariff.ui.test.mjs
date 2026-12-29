@@ -1,4 +1,4 @@
-// ext-implant-tariff.ui.test.mjs (UI): EXT IMPLANT in the plan form (tooth chart, teeth × tariff in the surgery part, the printed sheet), the settings tariff «EXT IMPLANT … · هر دندان», the surgery-day section and its cost; screenshots desktop + phone.
+// ext-implant-tariff.ui.test.mjs (UI): EXT IMPLANT in the plan form (tooth chart, teeth × tariff in the surgery part, the printed sheet), the settings tariff «EXPLANT … · هر دندان», the surgery-day section and its cost; screenshots desktop + phone.
 import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const { markPlanWorks } = await import(new URL('../../harness/mark-plan-works.mjs', import.meta.url).href);
@@ -14,7 +14,7 @@ try {
   for (const [tag, vp] of [['desk', null], ['phone', { width: 390, height: 812 }]]) {
     const pm = await login('manager', vp); await pm.evaluate(() => document.getElementById('tabSet').click()); await W(1500);
     s = await pm.evaluate(() => { const i = document.querySelector('#set_prices [data-tp="exi_start"]'); if (!i) return { none: 1 }; const g = i.closest('.grp'); g.scrollIntoView({ block: 'center' }); const r = g.getBoundingClientRect(); return { t: g.querySelector('span').textContent, fit: r.right <= innerWidth + 1 && r.left >= -1 && document.documentElement.scrollWidth <= innerWidth + 2 } });
-    ok(/^EXT IMPLANT/.test(s.t) && /هر دندان/.test(s.t) && s.fit, tag + ': settings row «EXT IMPLANT … · هر دندان», inside the sheet', s);
+    ok(/^EXPLANT/.test(s.t) && /هر دندان/.test(s.t) && s.fit, tag + ': settings row «EXPLANT … · هر دندان» (accounting name, owner 2026-12-29), inside the sheet', s);
     if (OUT) { await W(300); await pm.screenshot({ path: OUT + `/exi-settings-${tag}.png` }); }
     if (tag === 'desk') { await pm.evaluate(() => { document.querySelector('#set_prices [data-tp="exi_start"]').value = '6,000,000'; document.getElementById('sSave').click() }); await W(2500); }
     await pm.context().close(); }
