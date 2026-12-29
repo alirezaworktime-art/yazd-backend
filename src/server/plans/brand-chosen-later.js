@@ -9,11 +9,13 @@ const isPartialCashOption = d => d && d.pay && String(d.pay.opt) === '3';
 const isSeventyCashChoice = pay => { const n = pay && pay.noDisc; return !!(n && typeof n === 'object' && n.k && n.m === 'part' && String(pay.opt) === '3' && String(pay.c3) === '70' && String(pay.disc) === '0' && isBlankValue(pay.cash)); };
 const restWaitsForImpression = d => isSeventyCashChoice(d && d.pay) && Number((d.parts || {}).P) > 0;
 const getRequiredCashPercent = d => { const v = Number(toEnglishDigits(String((d && d.pay && d.pay.c3) || '')).replace(/[^\d.]/g, '')); return v > 0 && v <= 100 ? v : 70; };
+/* the surgery part was agreed in cash with its discount after the surgery (cash-discount-after-surgery.js): the whole part is owed, whatever cash the plan had agreed */
+const isSurgeryPaidInCash = o => { const sg = (typeof (o && o.surg) === 'string' ? parseJsonOr(o.surg, {}) : o && o.surg) || {}; return Number((sg.m52d || {}).amt) > 0; };
 /* nine1 (owner, 2026-12-24): the money of the surgery part S that is enough to go to surgery and be discharged, or null = the whole part. Option 3: its agreed %.
    Every other option: the agreed cash when it is 70% or more of the part (and not all of it), also while the cheque of the rest is not recorded yet; the cheques in
    hand before the surgery count for the rest, not for the cash; what is received after it: calculateAgreedCashAfterSurgery. A bounced cheque is not a missing one: then the whole part is asked for, as before */
 function getSurgeryCashAgreed(d, S, total, b) {
-  if (!(S > 0)) return null; if (b && b.agreedNow !== undefined) return Math.min(S, b.agreedNow); /* the surgery has begun (calculateAgreedCashAfterSurgery) */ const pay = (d && d.pay) || {};
+  if (!(S > 0) || (b && b.cashAll)) return null; if (b && b.agreedNow !== undefined) return Math.min(S, b.agreedNow); /* the surgery has begun (calculateAgreedCashAfterSurgery) */ const pay = (d && d.pay) || {};
   if (isSeventyCashChoice(pay)) return Math.round(S * 0.7); /* to the toman, in an earlier plan too */
   if (isPartialCashOption(d)) return Math.min(S, roundPlanAmount(pay, S * getRequiredCashPercent(d) / 100, 1e5));
   if ((b && b.bounce > 0) || isCashDiscountActive(d, total)) return null;
@@ -144,7 +146,7 @@ const needsTotalChangeHistory = d => !!(d && d.fx4chg && d.ctot != null && !d.ct
 async function loadTotalChangeHistory(db, ids) {
   const out = {}; ids = [...new Set(ids.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90), q = part.map(() => '?').join(',');
-    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','pl10Brand','q7Plan','discExact') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
+    let rows = []; try { rows = (await db.prepare(`SELECT plan, at, kind, detail FROM events WHERE plan IN (${q}) AND kind IN ('confirm','m50PayMode','genDisc','pl10Brand','q7Plan','discExact') AND undone=0 ORDER BY at`).bind(...part).all()).results || []; } catch (e) { rows = []; }
     for (const r of rows) { const L = out[r.plan] = out[r.plan] || []; if (r.kind === 'confirm') { L.length = 0; continue; }
       const s = String(r.detail || ''), m = s.match(/جمع طرح از (\d+) به (\d+)/), u = !m && s.match(/جمع طرح (\d+) \(بدون تغییر\)/), y = !m && !u && s.match(/جمع طرح (\d+)/);
       L.push({ at: String(r.at || ''), x: m ? Number(m[1]) : u ? Number(u[1]) : null, y: m ? Number(m[2]) : u ? Number(u[1]) : y ? Number(y[1]) : null }); } }

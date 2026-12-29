@@ -1,7 +1,7 @@
 /* money fields taken out of an answer for the roles that must not see them, and added for the others */
 /* ---- which money fields each role gets ----
    doctor: no payment terms (pay). surgery: no payment schedule (only the keys the surgery sheet needs to price the actual cost like the plan: the discount, its rounding (exact, discExact), and (rcp1) the uncovery tariff unc,
-   the surgical guide sgdj/sgda and the global discount gdm/gdv/gdw — without them the day's cost came out short and the patient falsely a creditor).
+   the surgical guide sgdj/sgda and the global discount gdm/gdv/gdw/gds — without them the day's cost came out short and the patient falsely a creditor).
    full (PDF for surgery/doctor): also blank every tariff (price / brand prices) — the finance-free PDF does not use them. */
 function blankSectionPrices(S) {
   if (!S || typeof S !== 'object') return S;
@@ -12,7 +12,7 @@ function blankSectionPrices(S) {
 function hideMoney(d, role, full) {
   if (!d || typeof d !== 'object') return d;
   const o = Object.assign({}, d);
-  if (role === 'surgery' && !full && o.pay && typeof o.pay === 'object') { const p = {}; for (const k of ['disc', 'cs', 'cp', 'unc', 'sgdj', 'sgda', 'gdm', 'gdv', 'gdw', 'exact', 'discExact']) if (o.pay[k] !== undefined && String(o.pay[k]).trim() !== '') p[k] = o.pay[k]; setSurgeryPaidPercents(o, p); if (Object.keys(p).length) o.pay = p; else delete o.pay; }
+  if (role === 'surgery' && !full && o.pay && typeof o.pay === 'object') { const p = {}; for (const k of ['disc', 'cs', 'cp', 'unc', 'sgdj', 'sgda', 'gdm', 'gdv', 'gdw', 'gds', 'exact', 'discExact']) if (o.pay[k] !== undefined && String(o.pay[k]).trim() !== '') p[k] = o.pay[k]; setSurgeryPaidPercents(o, p); if (Object.keys(p).length) o.pay = p; else delete o.pay; }
   else delete o.pay;
   if (full) { o.s = blankSectionPrices(o.s); if (o.s2) o.s2 = blankSectionPrices(o.s2); if (Array.isArray(o.sx)) o.sx = o.sx.map(blankSectionPrices); }
   return o;
@@ -20,7 +20,7 @@ function hideMoney(d, role, full) {
 
 const BALANCE_VIEW_ROLES = { staff: 1, consultant: 1, manager: 1, accountant: 1 };
 /* doctor and surgery do not see money: parts, surgery amounts and money task texts are removed */
-const SURGERY_MONEY_FIELDS = ['planned', 'actual', 'diff', 'refund', 'settledDiff', 'settledWas', 'waived', 'waiveNote', 'wvLog', 'wvCut', 'settleNote', 'settlePaid', 'diffPays', 'fx4ac', 'm52d', 'fixd', 'fixl'];
+const SURGERY_MONEY_FIELDS = ['planned', 'actual', 'diff', 'refund', 'settledDiff', 'settledWas', 'waived', 'waiveNote', 'wvLog', 'wvCut', 'settleNote', 'settlePaid', 'diffPays', 'fx4ac', 'm52d', 'fixd', 'fixl', 'gdMoved'];
 function stripMoneyFields(r) {
   if (!r || typeof r !== 'object') return r;
   if (r.data && typeof r.data === 'object') { r.data = Object.assign({}, r.data); delete r.data.parts; delete r.data.fx4chg; delete r.data.ctot; delete r.data.ctotAt; delete r.data.q7t; if (r.data.arc && typeof r.data.arc === 'object') { r.data.arc = Object.assign({}, r.data.arc); delete r.data.arc.vt; if (Array.isArray(r.data.arc.visits)) r.data.arc.visits = r.data.arc.visits.map(v => Object.assign({}, v, { cost: 0, paid: 0 })); } }

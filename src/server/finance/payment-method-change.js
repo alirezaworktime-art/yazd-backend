@@ -23,6 +23,8 @@ const countSurgeryCheques = async (db, id, waiting) => Number(((await db.prepare
 /* the cash and cheques reception typed are the terms in use; isInstalmentChoice: as «اقساط» (mode «inst») */
 const areTypedTermsInUse = p => { const n = p && p.noDisc; return !!(n && typeof n === 'object' && n.k && n.m !== 'part' && String(p.disc) === '0' && String(p.cash) === String(n.c)); };
 const isInstalmentChoice = p => areTypedTermsInUse(p) && p.noDisc.m === 'inst';
+/* the surgery part S changed after «اقساط» (a discount of reception): its cash keeps the percent, always counted from the amounts reception recorded (noDisc.b), so it comes back to the toman */
+function recountInstalmentCash(d, S) { const b = isInstalmentChoice(d.pay) && d.pay.noDisc.b; if (!Array.isArray(b) || !(b[1] > 0)) return; d.pay.cash = d.pay.noDisc.c = String(Math.min(S, Math.round(b[0] / b[1] * S))); }
 /* the terms were agreed again by the consultant: nothing to go back to */
 function dropNoDiscountTermsNotInUse(d) { const p = d && d.pay; if (p && p.noDisc && !isSeventyCashChoice(p) && !areTypedTermsInUse(p)) delete p.noDisc; }
 /* back to the consultant's terms k (c3, the percent of option 3, is kept only by «part»; m2, the month of the one cheque, only by «inst») */
@@ -86,8 +88,8 @@ async function changeOwnCashDiscount(db, req, role, o, d, mode, hlD) {
     d.pay.noDisc = Object.assign(kept || Object.assign({ k }, d.q7t && !plain ? { q: d.q7t } : {}), { c: part ? '' : String(cash) });
     const N = d.pay.noDisc, keep = f => { if (N.k[f] === undefined) N.k[f] = d.pay[f] === undefined ? '' : d.pay[f]; };
     if (cashOn) { delete d.pay.m50o; ['cp', 'n3'].forEach(f => { if (k[f] !== undefined) d.pay[f] = k[f]; else delete d.pay[f]; }); }
-    if (part) { N.m = 'part'; keep('c3'); Object.assign(d.pay, { opt: '3', c3: '70', cs: '', cash: '', n1: '', disc: '0' }); }
-    else if (inst) { N.m = 'inst'; keep('m2'); Object.assign(d.pay, { opt: one ? '2' : '1', cs: '', cash: String(cash), n1: !one && cash < S0 ? String(n) : '', m2: one ? (m2 ? String(m2) : '') : N.k.m2, disc: '0' }); }
+    delete N.b; if (part) { N.m = 'part'; keep('c3'); Object.assign(d.pay, { opt: '3', c3: '70', cs: '', cash: '', n1: '', disc: '0' }); }
+    else if (inst) { N.m = 'inst'; N.b = [cash, S0]; keep('m2'); Object.assign(d.pay, { opt: one ? '2' : '1', cs: '', cash: String(cash), n1: !one && cash < S0 ? String(n) : '', m2: one ? (m2 ? String(m2) : '') : N.k.m2, disc: '0' }); }
     else { delete N.m; Object.assign(d.pay, { opt: '1', cs: '', cash: String(cash), n1: cash < S0 ? String(n) : '', disc: '0' }); }
     delete d.pay.mode; if (off0) d.parts = { S: total - P0, P: P0 };
     if (off0 && d.q7t) { const q = d.q7t[0]; if (q && q.t && d.brand && q.t[d.brand] != null) d.q7t = [Object.assign({}, q, { t: { [d.brand]: total } })]; else delete d.q7t; }
