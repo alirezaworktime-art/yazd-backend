@@ -28,6 +28,7 @@ async function auditLog(db, req, out) {
   ['stage', 'st', 'type', 'n', 'rep', 'kind', 'undo', 'next', 'note', 'actual', 'planned', 'finish', 'doc'].forEach(k => put(k, typeof req[k] === 'string' ? req[k].slice(0, 80) : req[k]));
   if (req.pay && typeof req.pay === 'object') put('pay', { kind: req.pay.kind, part: req.pay.part, amount: req.pay.amount, due: req.pay.due });
   if (req.appt && typeof req.appt === 'object') put('appt', { name: trimToLength(req.appt.name, 40), day: req.appt.day, time: req.appt.time, kind: req.appt.kind });
+  if (req.action === 'payEdit' && req.op === 'many' && Array.isArray(req.rows)) put('pays', { n: out.n, sum: req.rows.reduce((a, x) => a + (Number(x && x.pay && x.pay.amount) || 0), 0) });
   if (Array.isArray(req.pays)) put('pays', { n: req.pays.length, sum: req.pays.reduce((a, p) => a + (Number(p && p.amount) || 0), 0) });
   if (req.patient && typeof req.patient === 'object') put('patient', trimToLength(req.patient.name, 60));
   if (req.record && req.record.data && req.record.data.h) put('patient', trimToLength(req.record.data.h.name, 60));

@@ -9,8 +9,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.3 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.3 KB |
-| `finance/` | 80 | 886.8 KB |
-| `history/` | 5 | 44.7 KB |
+| `finance/` | 80 | 891.3 KB |
+| `history/` | 5 | 44.9 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 184.2 KB |
@@ -157,8 +157,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 220 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 221 | `debt-now-and-later.js` | 15.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 222 | `joint-payment-split.js` | 7.1 KB | the split of a joint payment asked again when the first file's surgery part changed |
-| 223 | `payment-edit.js` | 10.6 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
-| 224 | `joint-payment-edit.js` | 16.1 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
+| 223 | `payment-edit.js` | 15.4 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
+| 224 | `joint-payment-edit.js` | 15.8 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
 | 225 | `credit-transfer.js` | 16.5 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 229 | `cheque-alarm.js` | 4.1 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
 | 232 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
@@ -175,7 +175,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 
 | # | file | size | first line |
 |---|---|---|---|
-| 26 | `change-log.js` | 10.3 KB | the change log of the manager: which actions are written to it, and its list |
+| 26 | `change-log.js` | 10.5 KB | the change log of the manager: which actions are written to it, and its list |
 | 83 | `event-labels.js` | 4.5 KB | the Persian names used in the history of a patient: sections, tasks, stages, payments, roles, categories |
 | 84 | `event-titles.js` | 13.0 KB | the title and detail of a history line, made from the request and what changed |
 | 85 | `patient-events.js` | 7.2 KB | the history of a patient: writing a line, reading it, filling it from the change log, hiding money |
