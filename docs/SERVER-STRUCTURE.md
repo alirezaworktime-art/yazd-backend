@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.9 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.5 KB |
-| `finance/` | 81 | 904.0 KB |
+| `finance/` | 81 | 904.2 KB |
 | `history/` | 5 | 44.9 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -157,7 +157,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 220 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 221 | `debt-now-and-later.js` | 15.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 222 | `joint-payment-split.js` | 7.1 KB | the split of a joint payment asked again when the first file's surgery part changed |
-| 223 | `payment-edit.js` | 15.9 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
+| 223 | `payment-edit.js` | 16.2 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
 | 224 | `joint-payment-edit.js` | 16.3 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
 | 225 | `transfer-check.js` | 7.8 KB | card-to-card receipts: the note reception types for them and the tick «به حساب نشست» (the accountant or the ma |
 | 226 | `credit-transfer.js` | 16.5 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
