@@ -15,7 +15,7 @@ const login = async (role, vw = 1366) => { const c = await b.newContext({ viewpo
 try {
   // ---- doctor: plan form
   let p = await login('consultant');
-  ok(await p.evaluate(() => BRANDS.length === 5 && BRANDS[4].k === 'rt' && BRANDS[4].n === 'Root'), 'five brand groups, the fifth is Root');
+  ok(await p.evaluate(() => BRANDS.filter(b => !b.own).length === 5 && BRANDS[4].k === 'rt' && BRANDS[4].n === 'Root'), 'five built-in brand groups, the fifth is Root');
   const T = await p.evaluate(() => { const S = blankSections(); S.imp.sel.UR6 = true; S.imp.sel.UR5 = true; const t = calcPlanTotals({ s: S, brand: 'rt', pay: {} }); return { rt: t.surg.rt, ko: t.surg.ko, it: t.surg.it, bp: S.imp.bp } });
   ok(T.rt === 42000000 && T.ko === 2 * Number(String(T.bp.ko).replace(/\D/g, '')), 'two implants: Root = 2 × 21,000,000; Korean unchanged', T);
   await p.evaluate(id => { const x = [...document.querySelectorAll('.qitem')].find(v => (v.dataset.qid || v.dataset.id || v.getAttribute('data-q') || '') === id) || document.querySelector('.qitem'); if (x) x.click() }, wait); await W(2500);
