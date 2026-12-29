@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.3 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 79 | 866.2 KB |
+| `finance/` | 79 | 869.9 KB |
 | `history/` | 5 | 44.7 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -150,7 +150,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 191 | `settings-payee-sync.js` | 4.4 KB | the manager settings and accounting kept in step: payees, patient tariffs (fin_svc), doctor shares (fin_fee) |
 | 207 | `doctor-tariffs-and-shares.js` | 10.2 KB | the manager's table of patient tariffs and doctor shares, and applying it to recorded invoices |
 | 208 | `finance-tables-setup.js` | 7.5 KB | the tables of accounting, made once per server start |
-| 210 | `payment-method-change.js` | 22.8 KB | reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's t |
+| 210 | `payment-method-change.js` | 25.6 KB | reception changes how the surgery part of a confirmed plan is paid: all in cash, or back to the consultant's t |
 | 211 | `cash-discount-after-surgery.js` | 19.9 KB | the cash discount given after the surgery day: only on the surgery part |
 | 216 | `deposit-correction.js` | 8.4 KB | editing a confirmed plan corrects the recorded deposit «بیعانه» (owner, 2026-11-26) |
 | 219 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
@@ -168,7 +168,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 237 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
 | 238 | `service-price-corrections.js` | 1.5 KB | owner, 2026-12-28: one-time correction of the accounting service prices that were left in rial or at the seed  |
 | 239 | `recorded-invoice-corrections.js` | 18.5 KB | wrong doctor shares and impacted teeth of recorded invoices, corrected once at the first opening of accounting |
-| 240 | `short-uncovery-invoices.js` | 6.2 KB | automatic invoices that hold fewer uncoveries than the patient's file charges, raised once at the first openin |
+| 240 | `short-uncovery-invoices.js` | 7.1 KB | automatic invoices that hold fewer uncoveries than the patient's file charges, raised once at the first openin |
 
 ## history
 
