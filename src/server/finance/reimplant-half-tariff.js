@@ -19,7 +19,7 @@ const hasReimplantOnDay = (sg, day) => (sg.sessions || []).some(x => x && !x.arc
 /* the half services and their shares: price = half the service's, each doctor's share = half his share of the service */
 async function reimplantHalfServices(db) {
   const [sv, fe] = await db.batch([db.prepare('SELECT * FROM fin_svc'), db.prepare('SELECT svc, payee, amount FROM fin_fee')]), ops = [];
-  for (const n of REIMPLANT_HALF_SERVICES) { const b = sv.results.find(x => normalizeName(x.name) === normalizeName(n)); if (!b) continue; const hn = getReimplantServiceName(b.name), hp = Math.round((Number(b.price) || 0) / 2);
+  for (const n of REIMPLANT_HALF_SERVICES) { const b = sv.results.find(x => normalizeName(x.name) === normalizeName(n)); if (!b) continue; const hn = getReimplantServiceName(b.name), hp = n === 'آنکاوری' ? 0 /* the uncovery of a re-implant is free (owner, 2026-12-29); one recorded at half keeps its own amount */ : Math.round((Number(b.price) || 0) / 2);
     let h = sv.results.find(x => normalizeName(x.name) === normalizeName(hn));
     if (!h) { h = { id: 'svrh' + hashText(normalizeName(n)) }; ops.push(db.prepare('INSERT OR IGNORE INTO fin_svc (id,name,cat,price,rule,ord,active) VALUES (?,?,?,?,?,?,?)').bind(h.id, hn, b.cat || 's', hp, b.rule || 'doctor', (Number(b.ord) || 0) + 1, b.active === 0 ? 0 : 1)); }
     else if (Number(h.price) !== hp || Number(h.active) !== (b.active === 0 ? 0 : 1)) ops.push(db.prepare('UPDATE fin_svc SET price=?, active=? WHERE id=?').bind(hp, b.active === 0 ? 0 : 1, h.id));
