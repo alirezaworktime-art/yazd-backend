@@ -9,8 +9,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 121.3 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 17 | 118.2 KB |
-| `finance/` | 79 | 866.2 KB |
-| `history/` | 5 | 44.7 KB |
+| `finance/` | 79 | 871.6 KB |
+| `history/` | 5 | 44.9 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 183.8 KB |
@@ -156,8 +156,8 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 219 | `joint-payment.js` | 22.4 KB | one payment for two files (e.g. a couple): balances, the split and its shares |
 | 220 | `debt-now-and-later.js` | 15.9 KB | what a patient owes now, what is owed later and when, and the badge «بدهکار» / «بستانکار» on the cards |
 | 221 | `joint-payment-split.js` | 7.1 KB | the split of a joint payment asked again when the first file's surgery part changed |
-| 222 | `payment-edit.js` | 10.6 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
-| 223 | `joint-payment-edit.js` | 16.1 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
+| 222 | `payment-edit.js` | 15.4 KB | correcting a recorded payment with a reason (reception, the accountant, the manager) |
+| 223 | `joint-payment-edit.js` | 15.8 KB | correcting one payment or cheque of two files as a whole: its fields, its total and the share of each file |
 | 224 | `credit-transfer.js` | 16.5 KB | «انتقال بستانکاری»: moving credit from one file to another, and undoing it |
 | 228 | `cheque-alarm.js` | 4.1 KB | cheques the patient has not registered or that bounced, and the alarm when the patient comes |
 | 231 | `doctor-share-rebuild.js` | 7.9 KB | recorded automatic invoices built again with the doctors' shares of today (once, and by the manager) |
@@ -168,13 +168,13 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 237 | `share-rial-to-toman.js` | 4.8 KB | one-time change of the doctor shares and service prices from rial to toman |
 | 238 | `service-price-corrections.js` | 1.5 KB | owner, 2026-12-28: one-time correction of the accounting service prices that were left in rial or at the seed  |
 | 239 | `recorded-invoice-corrections.js` | 18.5 KB | wrong doctor shares and impacted teeth of recorded invoices, corrected once at the first opening of accounting |
-| 240 | `short-uncovery-invoices.js` | 6.2 KB | automatic invoices that hold fewer uncoveries than the patient's file charges, raised once at the first openin |
+| 240 | `short-uncovery-invoices.js` | 7.1 KB | automatic invoices that hold fewer uncoveries than the patient's file charges, raised once at the first openin |
 
 ## history
 
 | # | file | size | first line |
 |---|---|---|---|
-| 26 | `change-log.js` | 10.3 KB | the change log of the manager: which actions are written to it, and its list |
+| 26 | `change-log.js` | 10.5 KB | the change log of the manager: which actions are written to it, and its list |
 | 83 | `event-labels.js` | 4.5 KB | the Persian names used in the history of a patient: sections, tasks, stages, payments, roles, categories |
 | 84 | `event-titles.js` | 13.0 KB | the title and detail of a history line, made from the request and what changed |
 | 85 | `patient-events.js` | 7.2 KB | the history of a patient: writing a line, reading it, filling it from the change log, hiding money |
