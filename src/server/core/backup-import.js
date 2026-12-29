@@ -33,10 +33,11 @@ async function importAll(db, req) {
   if (wipe.length) await db.batch(wipe.map(t => db.prepare(`DELETE FROM ${t}`)));
   const items = Array.isArray(req.items) ? req.items : (Array.isArray((req.tables || {}).plans) ? req.tables.plans : []);
   const ops = items.filter(o => o && o.id).map(o => putRow(db, o));
-  if (req.settings) ops.push(kvSet(db, 'settings', JSON.stringify(req.settings)));
+  const cur = parseJsonOr(await kvGet(db, 'settings'), null);
+  if (req.settings) ops.push(kvSet(db, 'settings', JSON.stringify(keepGroupsMissingInBackup(cur, req.settings))));
   // full restore from a daily backup: kv (settings, extra passwords) and the inventory tables
   const T = req.tables || {};
-  (Array.isArray(T.kv) ? T.kv : []).filter(r => r && r.k && !String(r.k).startsWith('sid:')).forEach(r => ops.push(db.prepare('INSERT OR REPLACE INTO kv (k,v,t) VALUES (?,?,?)').bind(String(r.k), String(r.v ?? ''), Number(r.t) || Date.now())));
+  (Array.isArray(T.kv) ? T.kv : []).filter(r => r && r.k && !String(r.k).startsWith('sid:')).forEach(r => ops.push(db.prepare('INSERT OR REPLACE INTO kv (k,v,t) VALUES (?,?,?)').bind(String(r.k), r.k === 'settings' && cur && parseJsonOr(r.v, null) ? JSON.stringify(keepGroupsMissingInBackup(cur, parseJsonOr(r.v, null))) : String(r.v ?? ''), Number(r.t) || Date.now())));
   const ICOL = ['id', 'k', 'kind', 'b', 'sys', 'd', 'l', 'name', 'unit', 'min', 'qty', 'upd', 'act', 'avg', 'val', 'cq', 'csup', 'mto'], MCOL = ['id', 'item', 'delta', 'qty', 'type', 'at', 'by', 'note', 'ref', 'refName', 'sup', 'inv', 'price', 'cost', 'val', 'day', 'cid', 'po', 'cu', 'consign', 'who'];
   const ins = (tb, cols0, r) => { const real = RC[tb], cols = real ? [...new Set(cols0.concat(Object.keys(r)))].filter(c => real.includes(c)) : cols0; /* audit2 #9: + the row's other real columns (pays.acct/payee/ctype, users.roles, lab_inv.fac, ...) */
     return db.prepare(`INSERT OR REPLACE INTO ${tb} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => r[c] === undefined ? null : r[c])); };
@@ -70,6 +71,7 @@ async function importAll(db, req) {
   ops.push(bumpQueueVersion(db));
   for (let i = 0; i < ops.length; i += 50) await db.batch(ops.slice(i, i + 50));
   await fillMissingMoveDays(db);
+  try { await ensureGroupServices(db, await readSettings(db)); } catch (e) { console.error('implant groups after import', e && e.message); } /* a backup may lack the service of a group that stayed */
   const c = await db.prepare('SELECT COUNT(*) AS n FROM plans').first();
   return ocStore({ ok: true, count: c.n });
 }

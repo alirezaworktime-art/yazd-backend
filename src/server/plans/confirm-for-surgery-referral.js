@@ -23,7 +23,7 @@ function listPlanValues(s) {
 function isSameStoredPlan(stored, sent) { const a = listPlanValues(stored), b = listPlanValues(sent);
   return Object.keys(a).every(k => b[k] && b[k].v === a[k].v) && Object.keys(b).every(k => a[k] || b[k].pr); }
 /* the brand has to be chosen: the plan has implants (or an All on X of two brands) and no brand it can get */
-function isReferralBrandOpen(d) { const aox = getAllOnXBrands(d); return aox ? aox.length > 1 && !aox.includes(d.brand) : summarizeImplantUnits(d.s).n > 0 && !IMPLANT_BRAND_CODES.includes(d.brand); }
+function isReferralBrandOpen(d) { const aox = getAllOnXBrands(d); return aox ? aox.length > 1 && !aox.includes(d.brand) : summarizeImplantUnits(d.s).n > 0 && !isImplantGroupKey(d.brand); }
 /* the least the surgery part of the plan can be: its implants at the tariff stored in the plan (those of «موارد خاص» have their own), less every discount of its terms.
    The server does not price a plan; this keeps the payment gate from being passed with a surgery part that is not the plan's */
 function getLeastSurgeryPart(d) { const I = summarizeImplantUnits(d.s), pay = d.pay || {}, aox = getAllOnXBrands(d), tariff = parseWholeNumber(I.bp[aox && !aox.includes(d.brand) ? 'it' : d.brand]);
@@ -85,7 +85,8 @@ async function prepareReferralConfirm(db, req, role) {
     if (!isSameStoredPlan(d.s, sent.s)) return no(REFERRAL_PLAN_CHANGED_ERROR);
     d.s = sent.s;
     /* the stored brand stays, unless there is none or the chosen plan cannot get it */
-    if ((need.brand || isReferralBrandOpen(d)) && IMPLANT_BRAND_CODES.includes(sent.brand)) d.brand = sent.brand;
+    if ((need.brand || isReferralBrandOpen(d)) && isImplantGroupKey(sent.brand)) d.brand = sent.brand;
+    if (isAddedGroupKey(d.brand)) { const settings = await readSettings(db); if (!isImplantGroup(settings, d.brand)) return no('برند ایمپلنت بیمار را انتخاب کنید.'); if (!setPlanGroupTariff(d, d.brand, settings)) return no(GROUP_TARIFF_MISSING_ERROR); }
     if (isReferralBrandOpen(d)) return no('برند ایمپلنت بیمار را انتخاب کنید.');
     pay.plater = 0; pay.blater = 0;
     if (need.pay) { const t = {}; REFERRAL_PAY_TERMS.forEach(k => { t[k] = trimToLength(sp[k], 5); });

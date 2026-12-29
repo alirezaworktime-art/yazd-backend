@@ -7,7 +7,7 @@ async function saveOldFormatPaperFile(db, req, role) {
   if (h.file && !FILE_NUMBER_PATTERN.test(h.file)) return { ok: false, error: 'شماره پرونده را درست بنویسید (حداکثر ۲۰ حرف؛ عدد، حرف، / یا -).' };
   const okDay = v => isDay(v) && v <= td ? v : '';
   const imps = (Array.isArray(a.imps) ? a.imps : []).slice(0, 40).filter(x => x && typeof x === 'object' && /^(UR|UL|LL|LR)[1-8]$/.test(String(x.t)))
-    .map(x => ({ t: String(x.t), b: trimToLength(x.b, 60), sys: trimToLength(x.sys, 60), g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(x.g) ? x.g : '', d: trimToLength(toTrimmedEnglishDigits(x.d), 8), l: trimToLength(toTrimmedEnglishDigits(x.l), 8), day: okDay(x.day), by: trimToLength(x.by, 80) }));
+    .map(x => ({ t: String(x.t), b: trimToLength(x.b, 60), sys: trimToLength(x.sys, 60), g: isImplantGroupKey(x.g) ? x.g : '', d: trimToLength(toTrimmedEnglishDigits(x.d), 8), l: trimToLength(toTrimmedEnglishDigits(x.l), 8), day: okDay(x.day), by: trimToLength(x.by, 80) }));
   const day0 = okDay(a.day);
   const A3 = cleanPaperSurgerySessions(a, td, now, h.doc); if (A3 && A3.error) return { ok: false, error: A3.error }; const A3d = Array.isArray(A3) ? A3.map(x => x.at.slice(0, 10)) : null; /* arc3 */
   const arc = { imps, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: day0 };

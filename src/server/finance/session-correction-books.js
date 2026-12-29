@@ -47,7 +47,7 @@ async function keepMissingServices(db, plan, day, R, states) {
 /* a day an earlier version corrected without posting it: which brand its implants had then is not known, so each of them may be the one billed by hand */
 async function listBrandsOfEarlierCorrections(db, plan, day) {
   if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title LIKE 'اصلاح جلسه‌ی %' || ? AND instr(detail, ?)>0 LIMIT 1").bind(plan, UNPOSTED_CORRECTION_TITLE, '(' + formatJalaliDateOrText(day) + ')').first()) return [];
-  const B = new Set(Object.values(BRAND_SURGERY_SERVICES).map(normalizeName)); return (await db.prepare('SELECT id, name FROM fin_svc').all()).results.filter(x => B.has(normalizeName(x.name))).map(x => x.id); }
+  const B = new Set(Object.values(listBrandSurgeryServices(await readSettings(db))).map(normalizeName)); return (await db.prepare('SELECT id, name FROM fin_svc').all()).results.filter(x => B.has(normalizeName(x.name)) || isGroupServiceId(x.id)).map(x => x.id); }
 /* the invoices a person wrote, dated the closed day or later, with a line that is linked to no work and could be a work of that day: its service is one of S (the works of the day, now
    or while they were missing from the books), or it says nothing of the work («متفرقه», a service no longer in the list) */
 async function listHandInvoicesOfWorks(db, plan, day, S) {

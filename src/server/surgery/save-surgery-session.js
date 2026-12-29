@@ -35,6 +35,7 @@ async function surgSave(db, req) {
   const bad = Object.keys(imp).filter(k => { const m = imp[k] || {}; return !String(m.b == null ? '' : m.b).trim() || !String(m.d == null ? '' : m.d).trim() || !String(m.l == null ? '' : m.l).trim(); });
   if (bad.length) return { ok: false, error: 'برند، قطر و طول فیکسچر این دندان‌ها ثبت نشده: ' + bad.slice(0, 12).map(k => trimToLength(k, 4)).join('، ') };
   const id = String(req.id || ''), o = await getRow(db, id);
+  { const e = await setAddedGroupFixturePrices(db, o, ses, req[CORRECTED_SESSION_MARK], req); if (e) return e; }
   const stash = o && o.queue === 'surgery' && req.finish ? await stashUnstartedProsthesis(db, o) : null;
   const before = o ? (await db.prepare("SELECT id, kind, due, info, created FROM tasks WHERE plan=? AND done=0 AND kind IN ('uncover','impr')").bind(id).all()).results : [];
   let r; try {

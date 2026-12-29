@@ -36,6 +36,8 @@ export async function start() {
   const sub = (o, id, name) => JSON.parse(JSON.stringify(o).split(OLD).join(id).split('رضا آزمایشی').join(name));
   const must = async (role, action, body) => { const r = await call(role, action, body); if (!r || r.ok === false) throw new Error(action + ' → ' + JSON.stringify(r).slice(0, 300)); return r };
   H.must = must;
+  /* the catalogue of brands as given: a settings save does not take one, the form of brands makes them one by one */
+  H.catalog = async L => { await must('manager', 'settings', { settings: {} }); sql(`update kv set v=json_set(v,'$.catalog',json('${JSON.stringify(L).replace(/'/g, "''")}')) where k='settings'`); return must('manager', 'settings', { settings: {} }) };
   const ver = id => { const r = sql(`select json_extract(data,'$.updatedAt') v from plans where id='${id}'`)[0]; return r && r.v ? r.v : undefined };
   H.add = async (name, extra = {}) => { const id = uuid(); const q = sub(REC.queueAdd[0].req, id, name); q.patient.nid = String(1000000000 + Math.floor(Math.random() * 8999999999)); q.patient.phone = '0913' + String(1000000 + Math.floor(Math.random() * 8999999)); Object.assign(q.patient, extra); delete q.action; await must('staff', 'queueAdd', q); return id };
   H.plan = async (id, name) => { const q = sub(REC.toConsult[0].req, id, name); delete q.action; q.record.data.updatedAt = new Date(Date.now() + off * 864e5).toISOString(); q.sendId = uuid(); await must('doctor', 'queueOpen', { id }); q.record.data._v = ver(id); return must('doctor', 'toConsult', q) };

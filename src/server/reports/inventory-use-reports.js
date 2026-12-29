@@ -82,7 +82,7 @@ INVENTORY_REPORTS.margin = async (db, C, q) => {
   M.forEach(m => { if (!m.ref) return; const x = A[m.ref] || (A[m.ref] = { ref: m.ref, name: m.refName || '', day: m.day, doc: '', cost: 0, n: 0, fix: 0, est: false }); if (!x.doc && m.type !== 'out') { x.doc = m.by || ''; x.day = m.day; } x.cost += -Math.round(getStockMoveValue(C, m)); x.n += -(Number(m.delta) || 0); if ((C.I[m.item] || {}).kind === 'fix') x.fix += -(Number(m.delta) || 0); if (isMoveValueEstimated(m)) x.est = true; });
   const P = await loadPlansByIds(db, Object.keys(A), 'id, data, surg, total'), rev = !!ROLES_SEEING_REVENUE[q.role];
   const rows = Object.values(A).map(x => { const o = P[x.ref] || {}, d = parseJsonOr(o.data, {}) || {}, sg = parseJsonOr(o.surg, {}) || {};
-    x.bg = ['ir', 'ko', 'it', 'sw', 'rt'].includes(sg.brand) ? sg.brand : (['ir', 'ko', 'it', 'sw', 'rt'].includes(d.brand) ? d.brand : '');
+    x.bg = isImplantGroupKey(sg.brand) ? sg.brand : (isImplantGroupKey(d.brand) ? d.brand : '');
     if (rev) { x.rev = sg.finished && Number(sg.actual) > 0 ? Number(sg.actual) : (Number(o.total) || 0); x.margin = x.rev - x.cost; x.pct = x.rev ? Math.round(x.margin / x.rev * 1000) / 10 : null; }
     return x; });
   return { rows, rev };

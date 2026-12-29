@@ -3,8 +3,7 @@ function describePlanChanges(prev, d) {
   if (!prev || !d) return '';
   const L = [], pt = Number(prev.total) || 0, nt = Number(d._total) || 0;
   if (pt !== nt && (pt || nt)) L.push('مبلغ ' + formatToman(pt) + ' ← ' + formatToman(nt));
-  const BR = { ir: 'ایرانی', ko: 'کره‌ای', it: 'ایتالیایی', sw: 'سوئیسی', rt: 'Root', ref: 'ارجاع به مشاور' };
-  if ((prev.brand || '') !== (d.brand || '') && (prev.brand || d.brand)) L.push('برند ' + (BR[prev.brand] || prev.brand || '—') + ' ← ' + (BR[d.brand] || d.brand || '—'));
+  if ((prev.brand || '') !== (d.brand || '') && (prev.brand || d.brand)) L.push('برند ' + (getBrandLabel(prev.brand) || prev.brand || '—') + ' ← ' + (getBrandLabel(d.brand) || d.brand || '—'));
   const pp = prev.pay || {}, np = d.pay || {}; const PK = { opt: 'نوع پرداخت', cs: 'درصد نقد جراحی', cp: 'درصد نقد پروتز', n1: 'تعداد چک جراحی', n3: 'تعداد چک پروتز', disc: 'تخفیف', cash: 'جمع نقد', chq1: 'تاریخ چک اول' };
   const ch = Object.keys(PK).filter(k => String(pp[k] ?? '') !== String(np[k] ?? '')).map(k => PK[k]); if (ch.length) L.push('شرایط پرداخت: ' + ch.join('، '));
   const ps = prev.s || {}, ns = d.s || {}; const sec = [...new Set([...Object.keys(ps), ...Object.keys(ns)])].filter(k => JSON.stringify(ps[k] || null) !== JSON.stringify(ns[k] || null)).map(k => PLAN_SECTION_LABELS[k] || k);

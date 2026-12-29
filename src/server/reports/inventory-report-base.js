@@ -68,7 +68,7 @@ function getPlannedImplants(d) {
   const s = (d && d.s) || {}, imp = s.imp || {}, teeth = listChosenTeeth(imp.sel).filter(k => TOOTH_KEY_PATTERN.test(k)), sp = {};
   (Array.isArray(imp.sp) ? imp.sp : []).forEach(r => { if (r && r.k) sp[r.k] = r; });
   let n = teeth.length; ['aox', 'ovd'].forEach(id => { listChosenTeeth((s[id] || {}).sel).filter(k => !TOOTH_KEY_PATTERN.test(k) && k.includes(':')).forEach(k => { n += parseInt(k.split(':')[1], 10) || 0; }); });
-  return { n, teeth, sp, g: ['ir', 'ko', 'it', 'sw', 'rt'].includes(d && d.brand) ? d.brand : '' };
+  return { n, teeth, sp, g: isImplantGroupKey(d && d.brand) ? d.brand : '' };
 }
 /* the teeth with an implant in the paper sessions of a file up to a day: the plan of a paper file is the treatment written in it (owner, 2026-12-24). A tooth
    counts once, also when it was implanted again; sessions of a later plan on the file are not paper sessions, so nothing is counted twice */
