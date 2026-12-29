@@ -31,7 +31,7 @@ const catalogRowKey = x => normalizeText(x && x.b) + '|' + normalizeText(x && x.
 function mergeSentCatalog(cur, sent) {
   const out = (cur || []).map(x => Object.assign({}, x)), at = new Map(out.map(x => [catalogRowKey(x), x]));
   for (const x of cleanCatalog(sent)) { const o = at.get(catalogRowKey(x)); if (!o) { if (out.length < IMPLANT_CATALOG_LIMIT) { out.push(x); at.set(catalogRowKey(x), x); } continue; }
-    if (x.g && !isAddedGroupKey(o.g)) o.g = x.g; for (const k of ['d', 'l', 'h']) o[k] = cleanSizeList((o[k] || []).concat(x[k]), 40, 20); }
+    if (x.g && !o.g) o.g = x.g; for (const k of ['d', 'l', 'h']) o[k] = cleanSizeList((o[k] || []).concat(x[k]), 40, 20); }
   return out;
 }
 /* the tariffs per group sent with a whole settings save: a group that was not sent, or an added one sent empty, keeps its tariff */
@@ -40,9 +40,19 @@ function mergeSentGroupTariffs(cur, sent) {
   if (sent.imp) { const bp = Object.assign({}, sent.imp.bp); Object.keys(old).forEach(k => { if (bp[k] === undefined || (isAddedGroupKey(k) && !bp[k])) bp[k] = old[k]; }); out.imp = Object.assign({}, sent.imp, { bp }); }
   return out;
 }
+/* settings of a backup put back: an added group made after that backup stays, with its tariff and its brands (a plan or an invoice may name it) */
+function keepGroupsMissingInBackup(cur, back) {
+  if (!cur || !back || typeof back !== 'object') return back; const known = new Set(listAddedGroups(back).map(g => g.k)), extra = listAddedGroups(cur).filter(g => !known.has(g.k)); if (!extra.length) return back;
+  const bp = Object.fromEntries(extra.map(g => [g.k, getGroupTariffs(cur)[g.k]]).filter(x => x[1])), prices = Object.assign({}, back.prices), rows = new Set((back.catalog || []).map(catalogRowKey));
+  if (Object.keys(bp).length) { const imp = prices.imp || DEFAULT_PRICES.imp; prices.imp = Object.assign({}, imp, { bp: Object.assign({}, imp.bp, bp) }); }
+  return Object.assign({}, back, { groups: listAddedGroups(back).concat(extra), prices, catalog: (back.catalog || []).concat((cur.catalog || []).filter(x => !known.has(x.g) && isAddedGroupKey(x.g) && !rows.has(catalogRowKey(x)))) });
+}
 /* the mark of what the form showed: groups, brands and group tariffs. A save made on an older list is refused with the fresh one */
 const getImplantListVersion = s => hashText(JSON.stringify([listAddedGroups(s), s.catalog || [], Object.entries(getGroupTariffs(s)).filter(x => x[1]).sort()]));
 
+/* names of the added groups as last read from the settings, for a label that cannot wait for them */
+let ADDED_GROUP_NAMES = {};
+const getBrandLabel = k => k === 'ref' ? 'ارجاع به مشاور' : (BUILT_IN_IMPLANT_GROUPS.find(g => g.k === k) || {}).n || ADDED_GROUP_NAMES[k] || '';
 const IMPLANT_LIST_CHANGED = 'همین حالا کسی این فهرست را عوض کرد. فهرست تازه شد؛ نوشته‌ی خود را ببینید و دوباره ذخیره کنید.';
 const formatGroupTariff = v => Number(v).toLocaleString('fa-IR') + ' تومان';
 /* one change of the groups or brands: op saveGroup { k?, n, price }, saveBrand { was?: { b, sys }, x }, off { k } or { b, sys } with off 0 / 1; ver = getImplantListVersion of the list on the screen */

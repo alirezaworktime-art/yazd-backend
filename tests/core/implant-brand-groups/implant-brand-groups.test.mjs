@@ -1,6 +1,7 @@
 // implant-brand-groups.test.mjs (server): the consultant and the manager define brands, sizes and price groups (owner, 2026-12-29); other roles are refused; one change at a time
 // with a check of the list on the screen; a whole settings save, also of an older page, never deletes a group, a brand, a size or a tariff; every change is in the change log.
 // Run: WORKER=<bundle> node implant-brand-groups.test.mjs
+import fs from 'node:fs';
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); let bad = 0;
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) bad++ };
 const list = async (role = 'consultant') => h.must(role, 'implantBrands', { op: 'list' }), group = (s, k) => s.groups.find(g => g.k === k), bp = s => s.prices.imp.bp, row = (s, b) => s.catalog.find(c => c.b === b);
@@ -48,5 +49,10 @@ h.sql("insert into inv_items (id,k,kind,b,sys,d,l,name,unit,min,qty,upd,act) val
   /* the change log and the backup */
   const log = h.sql("select role, info from audit where action='implantBrands' order by n").map(x => ({ role: x.role, note: JSON.parse(x.info || '{}').note || '' })); ok(log.length === 13, 'every change is in the change log', log.length); ok(log.some(x => x.role === 'consultant' && /ژاپنی.*ساخته شد/.test(x.note)) && log.some(x => /مستقل.*از خالی به/.test(x.note)) && log.every(x => x.note), 'with what it was and what it is', log);
   ok(JSON.parse(h.sql("select v from kv where k='settings'")[0].v).groups.length === 2, 'groups are stored in the settings row, which the backup takes');
+  /* an older backup put back: a group made after it stays with its tariff and brands (function level, from the built worker) */
+  { const src = fs.readFileSync(process.env.WORKER, 'utf8'), cut = (from, to) => { const i = src.indexOf(from); return src.slice(i, src.indexOf(to, i)) }, now = JSON.parse(h.sql("select v from kv where k='settings'")[0].v);
+    const keep = new Function('now', 'back', `const FIRST_ADDED_GROUPS=[{k:'g1',n:'مستقل'}],DEFAULT_PRICES={imp:{bp:{}}};const isAddedGroupKey=k=>/^g[1-9]/.test(k||'');const listAddedGroups=s=>Array.isArray(s&&s.groups)?s.groups:FIRST_ADDED_GROUPS;const getGroupTariffs=s=>(((s&&s.prices)||{}).imp||DEFAULT_PRICES.imp).bp||{};const catalogRowKey=x=>x.b+'|'+(x.sys||'');${cut('function keepGroupsMissingInBackup', '/* the mark of what the form showed')};return keepGroupsMissingInBackup(now,back)`);
+    const back = { clinic: 'قدیم', prices: { imp: { price: '', bp: { ko: '9000000' } } }, catalog: [{ g: 'ko', b: 'Old', sys: '', d: ['4'], l: ['10'], h: [] }] }, x = keep(now, JSON.parse(JSON.stringify(back)));
+    ok(x.clinic === 'قدیم' && x.prices.imp.bp.ko === '9000000' && x.groups.some(g => g.k === 'g2') && x.prices.imp.bp.g2 === now.prices.imp.bp.g2 && x.catalog.some(c => c.b === 'Old') && x.catalog.filter(c => c.g === 'g2').length === now.catalog.filter(c => c.g === 'g2').length, 'a restore keeps the newer groups', x); ok(JSON.stringify(keep(now, now)) === JSON.stringify(now), 'the same settings come back unchanged'); }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

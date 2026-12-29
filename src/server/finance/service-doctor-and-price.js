@@ -19,8 +19,12 @@ function createPlanTariffLookup(d) { const PS = (d && d.s && typeof d.s === 'obj
    Sessions recorded before keep the group price they were billed with. → { kind: 'z' | 'n' | 't' | '', g: price group, price: number | '' } */
 const usesPlacedFixturePrice = ses => !!ses && Number(ses.fxp) === 1;
 const detectFixtureKind = n => /زایگوما|zygoma/i.test(n) ? 'z' : /نازال|nasal/i.test(n) ? 'n' : /تریگوئید|پتریگوئید|pteryg/i.test(n) ? 't' : /root|روت/i.test(n) ? 'rt' : /stra?uman|اشترومن|استرومن/i.test(n) ? 'sw' : '';
-function placedImplantCharge(m, brand, TP, prices) { const P = prices || {}, set = k => parseTariffAmount((P[k] || {}).price), bp = (P.imp || {}).bp || {}, GROUPS = ['ir', 'ko', 'it', 'sw', 'rt'];
-  const kind = detectFixtureKind([m && m.b, m && m.sys].filter(Boolean).join(' ')), named = kind === 'rt' || kind === 'sw', own = named ? kind : (m && (m.g || m.br)) || '', g = GROUPS.includes(own) ? own : brand;
+/* an implant of an added group: the tariff of the plan, else the one it was recorded with on the surgery day (gp), else the settings */
+const getAddedGroupFixturePrice = (m, g, TP, bp) => TP('imp', 'bp:' + g) || parseTariffAmount(m && m.gp) || parseTariffAmount((bp || {})[g]);
+function placedImplantCharge(m, brand, TP, prices) { const P = prices || {}, set = k => parseTariffAmount((P[k] || {}).price), bp = (P.imp || {}).bp || {};
+  /* a fixture of a group added in the settings has only the price of its own group, whatever its name is */
+  { const a = (m && (m.g || m.br)) || ''; if (isAddedGroupKey(a)) return { kind: '', g: a, price: getAddedGroupFixturePrice(m, a, TP, bp) }; }
+  const kind = detectFixtureKind([m && m.b, m && m.sys].filter(Boolean).join(' ')), named = kind === 'rt' || kind === 'sw', own = named ? kind : (m && (m.g || m.br)) || '', g = BUILT_IN_GROUP_KEYS.includes(own) ? own : brand;
   if (kind && !named) { const v = TP('imp', 'sp' + kind) || set('sp_' + kind) || set('aox_' + kind) || parseTariffAmount(bp.it); if (v) return { kind, g, price: v }; }
   return { kind: '', g, price: TP('imp', 'bp:' + g) || parseTariffAmount(bp[g]) || (g === 'rt' ? 21000000 : 0) || TP('imp', 'bp:' + brand) }; }
 
