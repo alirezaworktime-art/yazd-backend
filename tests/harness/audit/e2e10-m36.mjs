@@ -9,7 +9,7 @@ const sql = q => h.sql(q);
 const NAME = 'رضا آزمایشی', PH = '09131234567';
 try {
 for (const [b_,d,l] of [['IZEN','4','10'],['IZEN','4.5','11.5'],['DIO','4','10']]) console.log('seed', JSON.stringify(await h.call('inventory','invMove',{spec:{kind:'fix',b:b_,sys:'',d,l},delta:5,n:5,type:'in',note:'seed',price:3000000,sendId:'sd'+b_+d})).slice(0,80));
-console.log('cat', JSON.stringify(await h.call('manager','settings',{settings:{catalog:[{b:'IZEN',sys:'',g:'ko',d:['4','4.5'],l:['10','11.5']},{b:'DIO',sys:'',g:'ko',d:['4'],l:['10']}]}})).slice(0,60));
+console.log('cat', JSON.stringify(await h.catalog([{b:'IZEN',sys:'',g:'ko',d:['4','4.5'],l:['10','11.5']},{b:'DIO',sys:'',g:'ko',d:['4'],l:['10']}])).slice(0,60));
 /* 1 reception */
 let p = await login(b, h, 'staff'); keep(p);
 await clickTxt(p, 'button', 'پذیرش بیمار'); await W(800);

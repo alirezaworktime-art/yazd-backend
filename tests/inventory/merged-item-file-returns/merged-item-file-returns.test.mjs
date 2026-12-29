@@ -22,7 +22,7 @@ const useByHolder = async (t, b, n) => { const H = row(b), at = { from: h.today(
   ok(u[H.id] === n && g.usage.every(x => x.n >= 0 && !old.includes(x.item)), t + ': 30-day use ' + n + ', none negative or under a retired name', g.usage); ok((n ? s.used === n : !s.used) && c.used === n && a.n === n, 'the same in the suggestion, the chart and the ABC list', [s.used, c.used, a.n]);
   ok(f.useq === n && f.cq === H.qty && !f.apq && !f.amq && !all.some(x => old.includes(x.item)), 'and in the flow, which closes on the stock', [f, H.qty]) };
 try {
-  await h.must('manager', 'settings', { settings: { catalog: ['ListedA', 'ListedB', 'ListedC'].map(b => ({ b, sys: '', g: 'ko', d: ['4'], l: ['10'], h: [] })) } });
+  await h.catalog(['ListedA', 'ListedB', 'ListedC'].map(b => ({ b, sys: '', g: 'ko', d: ['4'], l: ['10'], h: [] })));
   // 1) merged into a listed item that has its own stock
   await recv('ListedA', 10); const oa = await recv('OldA', 10), P = {};
   for (const k of ['a1', 'a2', 'a3', 'a4']) { P[k] = await mk('بیمار ' + k); await h.must('surgery', 'surgSave', body(P[k], 'بیمار ' + k, 'OldA')); }
@@ -57,7 +57,7 @@ try {
   P.n = await mk('بیمار نو'); await h.must('surgery', 'surgSave', body(P.n, 'بیمار نو', 'OldB')); ok(row('ListedB').qty === 3 && row('OldB').qty === 0, 'a new session typed with the old name takes from the renamed item', row('ListedB'));
   // 3) consigned units of the old name
   const sup = (await I('invSup', { s: { name: 'تأمین الف' } })).id; await I('invMove', { type: 'in', spec: { kind: 'fix', b: 'OldA', d: '4', l: '10' }, n: 1, price: 1000000 });
-  await h.must('manager', 'settings', { settings: { catalog: ['ListedD'].map(b => ({ b, sys: '', g: 'ko', d: ['4'], l: ['10'], h: [] })) } }); const od = await recv('OldD', 0 + 1); await I('invMove', { type: 'out', item: od, n: 1 }); await I('inv3', { op: 'cin', item: od, sup, n: 5, price: 900000 });
+  await h.catalog(['ListedD'].map(b => ({ b, sys: '', g: 'ko', d: ['4'], l: ['10'], h: [] }))); const od = await recv('OldD', 0 + 1); await I('invMove', { type: 'out', item: od, n: 1 }); await I('inv3', { op: 'cin', item: od, sup, n: 5, price: 900000 });
   P.d = await mk('بیمار امانی'); await h.must('surgery', 'surgSave', body(P.d, 'بیمار امانی', 'OldD')); ok(row('OldD').cq === 3, 'two consigned units used', row('OldD')); r = await map(od, 'ListedD'); r = await h.call('manager', 'm1Rep', { op: 'ptDel', id: P.d, by: 'مدیر' }); ok(r.ok && row('ListedD').qty === 5 && row('ListedD').cq === 5, 'they come back as consigned units', row('ListedD'));
   ok(!sums().length, 'the quantity of every item is the sum of its moves', sums()); ok(total() === h.sql(`select sum(m.delta) n from inv_moves m join inv_items i on i.id=m.item where i.kind='fix'`)[0].n, 'and so is the whole store');
   r = await I('invCat', { op: 'list' }); ok(r.ok && ![...r.orphans, ...r.out, ...r.neg].some(x => /^Old/.test(x.b)), 'retired names are not offered for matching again', r.orphans);

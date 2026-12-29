@@ -6,7 +6,7 @@ const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).hre
 let bad = 0; const PE = []; const W = ms => new Promise(r => setTimeout(r, ms));
 const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + String(JSON.stringify(x)).slice(0, 600))); if (!c) bad++ };
 const h = await A.start();
-await h.call('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10', '11.5'], h: [] }, { b: 'Dentium', sys: 'SuperLine', g: 'ko', d: ['4', '4.5'], l: ['8', '10'], h: [] }, { b: 'JD', sys: 'Plus', g: 'it', d: ['3.7', '4.3'], l: ['8', '10'], h: [] }, { b: 'JD', sys: 'Icon', g: 'it', d: ['3.7', '4.3'], l: ['8', '10'], h: [] }] } });
+await h.catalog([{ b: 'IZEN', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10', '11.5'], h: [] }, { b: 'Dentium', sys: 'SuperLine', g: 'ko', d: ['4', '4.5'], l: ['8', '10'], h: [] }, { b: 'JD', sys: 'Plus', g: 'it', d: ['3.7', '4.3'], l: ['8', '10'], h: [] }, { b: 'JD', sys: 'Icon', g: 'it', d: ['3.7', '4.3'], l: ['8', '10'], h: [] }]);
 const id = await h.add('نمونه برند'); await h.plan(id, 'نمونه برند'); await h.confirm(id, 'نمونه برند', 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, 'نمونه برند', 'surg', h.today(), tk.id);
 await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 90000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id });
 const br = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });

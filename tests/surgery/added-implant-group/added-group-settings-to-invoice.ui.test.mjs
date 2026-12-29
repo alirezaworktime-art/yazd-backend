@@ -11,7 +11,7 @@ const login = async role => { const c = await br.newContext({ viewport: { width:
 /* the texts drawn in the PDF of the open plan */
 const pdf = async (p, shot) => { const o = await p.evaluate(async () => { const L = [], t = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (s) { L.push(String(s).replace(/[\u200e\u200f\u2066-\u2069]/g, '')); return t.apply(this, arguments) }; try { const j = await buildPDF(planForm, {}); return { t: L.join('\n'), pv: j.previews } } finally { CanvasRenderingContext2D.prototype.fillText = t } });
   if (process.env.OUT && shot) { const fs = await import('node:fs'); (o.pv || []).forEach((u, i) => { const m = /base64,(.*)$/.exec(u); if (m) fs.writeFileSync(`${process.env.OUT}/${shot}-${i + 1}.jpg`, Buffer.from(m[1], 'base64')) }) } return o.t };
-await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', d: ['4'], l: ['8', '10'], h: [] }], prices: { imp: { bp: { ir: '13500000', ko: '14500000', it: '20500000', sw: '22500000', rt: '21000000' } } } } });
+await h.catalog([{ b: 'IZEN', sys: '', g: 'ko', d: ['4'], l: ['8', '10'], h: [] }]); await h.must('manager', 'settings', { settings: { prices: { imp: { bp: { ir: '13500000', ko: '14500000', it: '20500000', sw: '22500000', rt: '21000000' } } } } });
 const PRICE = 17350007, nm = 'بیمار نمونه مسیر گروه', id = await h.add(nm), digits = t => String(t).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٬,،]/g, ''); let s;
 try {
   /* settings */

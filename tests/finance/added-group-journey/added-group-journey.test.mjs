@@ -1,6 +1,9 @@
 // added-group-journey.test.mjs (server): an implant group added in the settings through a whole treatment (owner, 2026-12-29): tariff → plan → surgery day → invoice → ledger →
 // doctor share → reports agree; a later tariff change or a correction moves no recorded amount; a group without a tariff is refused, never free; a file with the five old groups is
 // billed as before. Run: WORKER=<bundle> node added-group-journey.test.mjs
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
+/* a copy of the bundle with a key for the import, random per run */
+const IK = 'tk' + crypto.randomBytes(8).toString('hex'); { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agj-')), 'worker.mjs'); fs.writeFileSync(f, fs.readFileSync(process.env.WORKER, 'utf8').replace(/const IMPORT_KEY='[^']*';/, `const IMPORT_KEY='${IK}';`)); process.env.WORKER = f; }
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); let bad = 0;
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 900))); if (!c) bad++ };
 const Q = o => JSON.stringify(o).replace(/'/g, "''"), sg = id => JSON.parse(h.sql(`select surg from plans where id='${id}'`)[0].surg || '{}'), data = id => JSON.parse(h.sql(`select data from plans where id='${id}'`)[0].data);
@@ -51,5 +54,19 @@ try {
     ok(r.ok && T.imp.UR6.g === G && T.imp.UR6.sv === JAPAN && !T.imp.UR5.g, 'a paper file keeps the group of each tooth', [r, T]); ok(r.ok && Number(T.price) === 25000000 && Number(T.n) === 2, 'and its own amount', T); }
   /* reports */
   r = await h.must('manager', 'mgrReport', { kind: 'conv', from: h.today(), to: h.today(), p: { g: 'brand' } }).catch(e => ({ e: e.message })); ok(r.rows && r.rows.some(x => Object.values(x).includes('ژاپنی')), 'the report by brand names the group', r);
+  /* the service of the group renamed, off, taken by an inactive row of its name, or missing: every implant is billed, on a service of the group */
+  { const row = () => h.sql(`select * from fin_svc where id='brand-${G}'`)[0], S0 = row(), svc = x => h.must('manager', 'm14Save', { t: 'svc', x: Object.assign({}, S0, { active: true }, x) }), first = JSON.stringify([billed(id), billed(two)]);
+    const place = async (nm, m) => { const q = await patient(nm, ['UR6'], FIVE, 'ko'), z = await save(q, { UR6: F('Alpha', G) }, 25000000, 'ko'), l = lines(q).find(x => /UR6/.test(x.why || '')); ok(z.ok && l && l.svc === 'brand-' + G && Number(l.amt) === 25000000 && !h.sql(`select wkw from fin_inv where plan='${q}' and st='ok'`).some(v => /هرگز ثبت نشده بود/.test(v.wkw || '')), m, [z, lines(q)]); return q };
+    await svc({ name: 'جراحی گروه تازه' }); await place('بیمار آزمایشی هفت', 'the service renamed: billed on it'); let t = await h.must('manager', 'm43Get', {}); ok(t.newGroupSvc.includes('جراحی گروه تازه'), 'the share table has it under its new name', t.newGroupSvc);
+    await tariff(G, 'ژاپنی', '26000000'); ok(Number(row().price) === 26000000, 'its price follows the tariff of the group', row()); await tariff(G, 'ژاپنی', '25000000');
+    await svc({ active: false }); const off = await place('بیمار آزمایشی هشت', 'the service off: billed'); ok(Number(row().active) === 1, 'and on again', row());
+    h.sql(`delete from fin_svc where id='brand-${G}'`); await place('بیمار آزمایشی نه', 'the service missing: made again and billed'); ok(row() && row().name === JAPAN, 'with its name', row());
+    h.sql("insert into fin_svc (id,name,cat,price,rule,ord,active) values ('zz','هزینه جراحی کوبایی','s',1,'doctor',0,0)"); const c = await tariff('', 'کوبایی', '7000000'); ok(c.ok && h.sql(`select active from fin_svc where id='brand-${c.k}'`).some(x => Number(x.active) === 1), 'an inactive service of the same name does not stand in for the one of the group', h.sql("select id,name,active from fin_svc where name like '%کوبایی%'"));
+    const q = await patient('بیمار آزمایشی ده', ['UR6'], FIVE, 'ko'); r = await save(q, { UR6: F('Havana', c.k) }, 7000000, 'ko'); ok(r.ok && lines(q).some(l => l.svc === 'brand-' + c.k && Number(l.amt) === 7000000), 'its implant is billed', [r, lines(q)]); ok(JSON.stringify([billed(id), billed(two)]) === first && billed(off).UR6[1] === 25000000, 'what was billed before is as it was', [billed(id), billed(two)]);
+    /* a backup from before the groups, put back */
+    const now = JSON.parse(h.sql("select v from kv where k='settings'")[0].v), back = JSON.parse(JSON.stringify(now)); delete back.groups; back.catalog = []; back.prices.imp.bp = { ko: '14500000' }; const T = { fin_svc: h.sql("select * from fin_svc where id not like 'brand-%'"), kv: [{ k: 'settings', v: JSON.stringify(back), t: 1 }] };
+    const j = await (await fetch(h.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', key: IK, wipe: ['fin_svc'], tables: T, items: [] }) })).json(); const s = JSON.parse(h.sql("select v from kv where k='settings'")[0].v);
+    ok(j.ok && now.groups.every(g => s.groups.some(x => x.k === g.k && x.n === g.n)) && s.groups.length === now.groups.length && s.prices.imp.bp.g1 === '11000000' && s.prices.imp.bp[G] === '25000000' && s.catalog.some(x => x.b === 'Alpha'), 'an older backup: every added group stays, with its tariff and brands', [j, s.groups, s.prices.imp, s.catalog]);
+    ok(['g1', G, c.k].every(k => h.sql(`select id from fin_svc where id='brand-${k}' and active=1`).length === 1), 'and its service is there', h.sql("select id,name,active from fin_svc where id like 'brand-%'")); await place('بیمار آزمایشی یازده', 'an implant after it is billed'); }
 } catch (e) { bad++; console.log('ERR', String(e && e.stack || e).slice(0, 900)) }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

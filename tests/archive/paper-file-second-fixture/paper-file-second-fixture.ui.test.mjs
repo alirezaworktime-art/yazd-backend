@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const req = createRequire(process.env.NODE_TOOLS || new URL('../../../package.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')); const { chromium } = req('playwright-core');
 const A = await import(new URL('../../harness/audit/A.mjs', import.meta.url).href); const h = await A.start(); const W = ms => new Promise(r => setTimeout(r, ms)); let bad = 0;
 const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 700))); if (!c) bad++ };
-await h.must('manager', 'settings', { settings: { catalog: [{ b: 'IZEN', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10'], h: [] }, { b: 'Root', sys: '', g: 'rt', d: ['4', '5'], l: ['9', '11'], h: [] }], prices: { imp: { price: '', bp: { ir: '8000000', ko: '10000000', it: '15000000', sw: '20000000', rt: '21000000' } } } } });
+await h.catalog([{ b: 'IZEN', sys: '', g: 'ko', d: ['4', '4.5'], l: ['8', '10'], h: [] }, { b: 'Root', sys: '', g: 'rt', d: ['4', '5'], l: ['9', '11'], h: [] }]); await h.must('manager', 'settings', { settings: { prices: { imp: { price: '', bp: { ir: '8000000', ko: '10000000', it: '15000000', sw: '20000000', rt: '21000000' } } } } });
 const stock = () => Object.fromEntries(h.sql(`select b, d, l, qty from inv_items where kind='fix'`).map(r => [[r.b, r.d, r.l].join('/'), r.qty]));
 const diff = (a, b) => { const o = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = (b[k] || 0) - (a[k] || 0); if (d) o[k] = d } return o };
 const old = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
