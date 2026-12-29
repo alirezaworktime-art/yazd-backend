@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.13.0 — 2026-12-29 — implant brands, sizes and groups in the settings
+
+- «گروه و برند ایمپلنت» in the settings, for the consultant and the manager: a brand with its system, diameters, lengths and healing sizes, in one of the five groups, in «مستقل» or in a group the clinic adds with its own tariff. What is no longer offered stays named and priced where it was used; a group is never deleted.
+- Plan form: the added groups with a tariff stand beside the five, and the exact brand of the group can be chosen; both are shown in the plan, its PDF and on the surgery day. The amount follows the group only.
+- Surgery day: a fixture of an added group is charged by the tariff of its own group, kept with the session; without a tariff the session is not saved.
+- Accounting: every added group has its own surgery service; the doctor's share is 0 with the warning «سهم پزشک تعیین نشده» until the manager writes it.
+- An agreed plan and a recorded session keep their amounts when a brand, a group or a tariff is changed later. A settings page left open from before no longer overwrites the list of brands.
+
 ## 2.12.0 — 2026-12-29 — discount, instalments and receipts at reception
 
 - Reception's settlement sheet: «اقساط (نقد + چک)» for the surgery part (monthly cheques, one cheque, or 70% in cash), laid out as the consultant's terms, whose exact words stand above it. With 70% in cash the rest of the surgery part and the prosthesis part are named apart.
