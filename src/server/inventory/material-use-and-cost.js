@@ -32,20 +32,23 @@ function matchReturnsToUses(M, itemKey, toothOf, sesOf, MK) {
 /* fa1 F: the patients who have a give-back (or a restored file) on or after a day (one bind) — the netting needs their earlier stock rows too, to know what
    the give-back cancels */
 const INV_BACK = `SELECT g.ref FROM inv_moves g WHERE g.type IN ('use','ret') AND (g.delta>0 OR g.note LIKE 'بازگردانی پرونده%') AND COALESCE(g.ref,'')<>'' AND g.day>=?`;
-/* fa1 F: the stock rows behind «بهای مواد مصرفی» of a period, in write order: 'use' rows and a patient's 'ret' rows of the period and, for a patient who
-   has a give-back in the period, the earlier rows too */
+/* the stock rows that are the material cost of a patient: what a session took ('use'), what came back of it ('ret' with a ref) and what the storekeeper issued for him («خروج کالا»: 'out' with a ref, and the
+   row that takes the issue back); m = the stock rows. An issue for the clinic has no patient, a loan is not consumption */
+const PATIENT_MATERIAL = `(m.type='use' OR (m.type IN ('ret','out') AND COALESCE(m.ref,'')<>'' AND m.ref NOT LIKE 'loan:%'))`;
+/* fa1 F: the stock rows behind «بهای مواد مصرفی» of a period, in write order: those of the period and, for a patient who has a give-back in the period, the earlier rows too */
 function prepareMaterialMovesQuery(db, from, to) {
-  return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.item, COALESCE(i.mto, m.item) AS holder, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.day<=? AND (m.day>=? OR m.ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(to, from, from, to);
+  return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.cid, m.item, COALESCE(i.mto, m.item) AS holder, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE ${PATIENT_MATERIAL} AND m.day<=? AND (m.day>=? OR m.ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(to, from, from, to);
 }
 /* fa1 F: material cost from those rows — one definition for «مالی» and «هزینه در برابر درآمد». A use costs its value. A give-back (a positive row) takes
    its value off; when the use it cancels (latest earlier use of the same patient and item) had no price it takes nothing off and that unit leaves the
    «بدون قیمت» count, and when the give-back itself has no value it takes off what that use cost — so a returned item never costs and never earns.
    → rows: per stock row of the period { day, n, cost (null = no price), nc (units without price) }; list: the lines to show { m, n, cost, back } —
-   a give-back lowers the line of its use, or is a minus line (back) when that use is before the period; a restored file raises them again. */
+   a give-back lowers the line of its use, or is a minus line (back) when that use is before the period; a restored file raises them again.
+   An issue of the storekeeper is taken back by the row of the same entry (cid); what comes back of a session never takes an issue off. */
 function netMaterialReturns(M, from) {
   const open = {}, shut = {}, rows = [], list = [], RS = /بازگردانی پرونده‌ی حذف‌شده/; let seq = 0;
   for (const m of M) { const d = Number(m.delta) || 0; if (!d) continue;
-    const inP = m.day >= from, k = m.ref ? m.ref + '|' + m.holder : '', S = k ? (open[k] || (open[k] = [])) : [];
+    const inP = m.day >= from, k = m.ref ? m.ref + '|' + m.holder + (m.type === 'out' ? '|' + m.cid : '') : '', S = k ? (open[k] || (open[k] = [])) : [];
     let n = Math.abs(d), rv = m.val === null || m.val === undefined ? null : Math.round(-Number(m.val)), cost = null, nc = 0, own = null;
     const take = t => { if (rv === null) return null; const p = Math.round(rv * t / n); rv -= p; return p; };
     const line = back => own || (own = inP ? (list.push({ m, n: 0, cost: null, back }), list[list.length - 1]) : null);

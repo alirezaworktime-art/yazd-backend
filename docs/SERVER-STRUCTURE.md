@@ -9,9 +9,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 123.0 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 18 | 136.0 KB |
-| `finance/` | 81 | 909.2 KB |
+| `finance/` | 81 | 909.5 KB |
 | `history/` | 5 | 44.9 KB |
-| `inventory/` | 7 | 72.1 KB |
+| `inventory/` | 7 | 72.6 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 185.4 KB |
 | `prosthesis/` | 14 | 129.5 KB |
@@ -134,7 +134,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 138 | `invoice-list-and-void.js` | 10.6 KB | the list of invoices, and voiding an invoice with or without its payments |
 | 139 | `reimplant-half-tariff.js` | 12.1 KB | after a failed implant every surgery of that tooth is at half tariff |
 | 140 | `money-movements.js` | 8.1 KB | money movements of the accountant: payment, receipt, transfer, purchase, cheque issue, manual voucher |
-| 141 | `finance-reports.js` | 15.5 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
+| 141 | `finance-reports.js` | 15.8 KB | accounting reports: journal, trial balance, ledger, parties, payees, statements, budget, tax |
 | 142 | `payroll.js` | 5.5 KB | payroll: the list of a month, one payslip, saving it |
 | 143 | `excel-sabt-reports.js` | 14.8 KB | the clinic's Excel sheets «دفتر اکسل» inside accounting: day form, day sheet, implants and results |
 | 144 | `accounting-panel-actions.js` | 6.0 KB | the actions of the accounting panel and which role may call each |
@@ -189,7 +189,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 |---|---|---|---|
 | 38 | `inventory-base.js` | 4.1 KB | stock items: names and sizes, checking, finding or making an item, editing it |
 | 39 | `stock-moves-and-cost.js` | 17.2 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
-| 40 | `material-use-and-cost.js` | 7.3 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
+| 40 | `material-use-and-cost.js` | 7.8 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 41 | `stock-count.js` | 2.0 KB | the stock count «انبارگردانی»: many items counted at once |
 | 42 | `purchases-and-suppliers.js` | 13.2 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
 | 43 | `consignment-loans-assets.js` | 21.1 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
