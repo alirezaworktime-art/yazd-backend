@@ -3,6 +3,7 @@
    of them is only logged); the amounts and the closed cash day are checked and the payments mapped; the invoice, its document and the payments are written;
    then the cache OUTSIDE_PLAN_TOTALS is dropped and card transfers are fixed. */
 const CLOSED_DAY_INVOICE_MARK = Symbol('closedDayInvoice'); /* the row beside a closed day: no voucher, no closed-period refusal (countClosedDayInvoice) */
+const LATE_SESSION_INVOICE_MARK = Symbol('lateSessionInvoice'); /* the first invoice of a surgery session recorded on a day already closed: its voucher has that day too */
 /* the voucher of an invoice: patient, discounts, income by kind, parts, doctor shares */
 function listInvoiceVoucherLines(c, party, pname) {
   const inc = {}; c.lines.forEach(l => { const a = l.cat === 's' ? '4101' : l.cat === 'p' ? '4102' : '4105'; inc[a] = (inc[a] || 0) + l.amt; });
@@ -193,7 +194,7 @@ async function saveInvoice(db, req, role) {
     return { ok: true, id, same: true }; }
   if (!old && x.sendId && await db.prepare('SELECT id FROM fin_inv WHERE id=?').bind(id).first()) return { ok: true, id, dup: true };
   const L = listInvoiceVoucherLines(c, party, pname);
-  /* xl2 */ const late = !!req[CLOSED_DAY_INVOICE_MARK], r = !late && L.some(l => parseNonNegativeAmount(l.dr) || parseNonNegativeAmount(l.cr)) ? buildVoucherStatements(db, { day, desc: 'صورتحساب ' + pname + (x.note ? ' — ' + x.note : ''), src: 'inv', ref: id, by: req.by, lines: L }, set) : { ops: [], id: '' };
+  /* xl2 */ const late = !!req[CLOSED_DAY_INVOICE_MARK], r = !late && L.some(l => parseNonNegativeAmount(l.dr) || parseNonNegativeAmount(l.cr)) ? buildVoucherStatements(db, { day, desc: 'صورتحساب ' + pname + (x.note ? ' — ' + x.note : ''), src: 'inv', ref: id, by: req.by, lines: L, sync: !old && req[LATE_SESSION_INVOICE_MARK] ? 1 : 0 }, set) : { ops: [], id: '' };
   if (r.error) return { ok: false, error: r.error };
   const ops = old && old.doc ? buildVoucherVoidStatements(db, old.doc, req.by, 'ویرایش صورتحساب') : [];
   ops.push(...r.ops);

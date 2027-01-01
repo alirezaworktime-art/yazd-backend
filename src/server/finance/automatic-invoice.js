@@ -3,12 +3,13 @@
    Recorded amounts stay fixed (owner): a line that is still there (same service, doctor, quantity) keeps its recorded tariff, amount and doctor share;
    today's tables price only new or changed lines. «reprice» (the manager's reapplySharesToAutoInvoices only) prices every line with today's tables. */
 /* only: what the caller changed just now — { oth: a session's key } its typed «سایر خدمات» amounts; { late: 1 } counts the row beside a closed day (countClosedDayInvoice),
-   never the invoice recorded there; { gd: 1 } the general discount another day let go of (moveGeneralDiscount). Returns true when the invoice was built */
+   never the invoice recorded there; { session: 1 } a new surgery session: its day is billed in a closed period too (isFirstInvoiceOfDay); { gd: 1 } the general discount another day let go of (moveGeneralDiscount). Returns true when the invoice was built */
 async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, only) { /* td1 #15: useTp (the manager's rebuild button, rebuildAllAutoInvoices) lets the plan tariff replace a recorded price; otherwise a recorded line keeps its numbers (fa1) */
   try {
     await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db); const late = !!(only && only.late);
     if (!isDay(day)) day = tehranDay();
-    if (!late && !(restore && restore.dry) && await isDayInClosedPeriod(db, day)) { console.error('xlAuto: closed period, nothing written', plan, day); return; } /* a closed period stays as it is, a day without works left too */
+    const closed = !late && !(restore && restore.dry) && await isDayInClosedPeriod(db, day), first = closed && !!(only && only.session) && await isFirstInvoiceOfDay(db, plan, day);
+    if (closed && !first) { console.error('xlAuto: closed period, nothing written', plan, day); return; } /* a closed period stays as it is, a day without works left too */
     const o = await getRow(db, plan); if (!o) return; await ensureFileNumber(db, o);
     const sug = await suggestInvoice(db, { id: plan, day }); if (!sug || !sug.ok) return;
     const gd0 = late || (only && only.gd) || (restore && restore.dry) ? null : await readHeldGeneralDiscount(db, plan);
@@ -361,7 +362,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
     const R0 = !auto && restore && Array.isArray(restore.lines) ? restore : null; /* audit2 money R2: restoring a voided automatic invoice: its recorded discounts, parts and note */
     /* td2 #8: the clinic discount without the cash discount the invoice (or the restored record) held — saveInvoice puts it back, never twice;
        only the manager's rebuild (useTp) lets a recorded invoice without one get it (_cdRe; a discount given or changed just now: cashDiscountInvoices); a re-pricing (m43, td2feeApply) keeps it as recorded */
-    const r = await saveInvoice(db, { by: 'خودکار', [CLOSED_DAY_INVOICE_MARK]: late, _cdRe: !!useTp || (late && auto.lines === '[]'), inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - getInvoiceCashDiscount(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
+    const r = await saveInvoice(db, { by: 'خودکار', [CLOSED_DAY_INVOICE_MARK]: late, [LATE_SESSION_INVOICE_MARK]: first, _cdRe: !!useTp || (late && auto.lines === '[]'), inv: { id: auto ? auto.id : '', day, plan, lines, discC: Math.max(0, (auto ? Number(auto.discC) || 0 : R0 ? Number(R0.discC) || 0 : 0) - getInvoiceCashDiscount(auto || R0)), discD: auto ? auto.discD : R0 ? Number(R0.discD) || 0 : 0, parts: auto ? auto.parts : R0 ? Number(R0.parts) || 0 : 0, pays: [],
       note: auto ? auto.note : R0 ? trimToLength(String(R0.note || 'ثبت خودکار از کارهای روز') + ' · بازگردانده پس از ابطال صورتحساب دستی', 500) : 'ثبت خودکار از کارهای روز' + (human.length ? ' (کارهایی که در فرم دستی این روز نیست)' : ''), pfile: auto ? auto.pfile : R0 && R0.pfile ? R0.pfile : (h.file || ''), nid: o.nid || h.nid || '', phone: h.phone || '' } }, 'accountant');
     if (!r.ok) console.error('xlAuto', plan, day, r.error);
     else { await runDel(); if (auto && cut) await db.prepare('UPDATE fin_inv SET m1a=? WHERE id=?').bind(m1a(0), auto.id).run(); } /* audit2 money R2 record (kept for the void restore’s discounts / note and); W8: never tied to the unit ledger below */

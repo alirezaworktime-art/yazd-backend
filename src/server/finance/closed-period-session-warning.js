@@ -1,6 +1,9 @@
 /* a session corrected on a day of a closed accounting period: what could not be posted is told to the person who corrected it */
 /* a day inside the closed accounting period (readAccountingSettings.lockDay) */
 const isDayInClosedPeriod = async (db, day) => { const l = (await readAccountingSettings(db)).lockDay || ''; return !!l && day <= l; };
+/* owner, 2026-12-26: the invoice and the shares of a surgery session are recorded for the day it was done, in a closed period too. Only a day the books hold nothing of: an invoice that is
+   recorded there, voided or counted beside it (session-correction-books.js) stays as it is */
+const isFirstInvoiceOfDay = async (db, plan, day) => !await db.prepare('SELECT id FROM fin_inv WHERE plan=? AND day=? LIMIT 1').bind(plan, day).first();
 /* the works of a patient's day as the automatic invoice would bill them: t = their amount (a recorded unit at its recorded amount), f = {doctor: share} */
 async function calculateDayWorkValue(db, plan, day) { await initFinance(db); await initDayWorkTable(db); await initInvoiceLinkColumns(db);
   const sug = await suggestInvoice(db, { id: plan, day }), LG = await loadWorkUnits(db, plan, day), o = await getRow(db, plan), RD = listReimplantsOfDay(parseJsonOr(o && o.surg, {}) || {}, day), r = { t: 0, f: {} };
@@ -12,10 +15,15 @@ async function calculateDayWorkValue(db, plan, day) { await initFinance(db); awa
       if (!l.fee0 && !rd && who) r.f[who] = (r.f[who] || 0) + (u && String(u.sp || u.payee || '') === who ? Number(u.fee) || 0 : F[l.svc + '|' + who] || 0) * n; } }
   r.t = Math.round(r.t); return r; }
 const UNPOSTED_CORRECTION_TITLE = 'در دوره‌ی بسته: صورتحساب و دفتر عوض نشد'; /* findBookedState reads it: the end of the event's title */
-/* a surgery session recorded on a day already closed: no invoice was written for it. The person is told, with one event a session (findBookedState reads it) — a correction of the
+/* a surgery session recorded on a day already closed whose work is not in the invoice of that day (one was recorded before the closing, or it could not be written). The person is told, with one event a session (findBookedState reads it) — a correction of the
    session brings its work into the books. n: the number of the session. → the text, '' when the day is open or nothing of it is billed */
+/* does the invoice of a day hold all its works now (v: calculateDayWorkValue)? */
+async function isDayWorkInvoiced(db, plan, day, v) {
+  const L = (await db.prepare("SELECT lines FROM fin_inv WHERE plan=? AND day=? AND st='ok' AND cr IS NULL").bind(plan, day).all()).results.flatMap(x => parseJsonOr(x.lines, []) || []), sum = k => Math.round(L.reduce((s, l) => s + (Number(l[k]) || 0), 0));
+  return L.length > 0 && sum('amt') === v.t && sum('fee') === Math.round(Object.values(v.f).reduce((s, x) => s + x, 0)); }
 async function warnUnbilledSession(db, plan, day, n, by, role) {
   try { if (!isDay(day) || !await isDayInClosedPeriod(db, day)) return ''; const v = await calculateDayWorkValue(db, plan, day); if (!v.t && !Object.values(v.f).some(Boolean)) return '';
+    if (await isDayWorkInvoiced(db, plan, day, v)) return '';
     const title = 'جلسه‌ی ' + n + ' جراحی ' + UNPOSTED_CORRECTION_TITLE, text = 'جلسه‌ی ' + formatPersianNumber(n) + ' (' + formatJalaliDateOrText(day) + ') در دوره‌ی بسته‌ی حسابداری ثبت شد: برای این جلسه صورتحسابی نوشته نشد و سهم پزشک هم نیامد. به حسابدار خبر بدهید.';
     if (!await db.prepare("SELECT id FROM events WHERE plan=? AND kind='surgFix' AND title=? AND detail=? LIMIT 1").bind(plan, title, text).first()) await db.batch([prepareFinanceEventInsert(db, plan, 'surgFix', title, text, by, role), bumpQueueVersion(db)]);
     return text; } catch (e) { console.error('closed day session', e && e.message); return ''; } }
