@@ -1,7 +1,8 @@
 /* what each patient really took from the store: give-backs matched to uses, and the net cost */
 /* fa1 F: what each patient really took, from the stock rows in write order (M: 'use' rows and a patient's 'ret' rows) → the units that are still out, each
    with its tooth. A give-back (a positive row) takes off a use of the same patient and item: first one whose tooth no longer holds that item in the
-   patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
+   patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), then one of a tooth that has more units out than the
+   record holds (a second fixture of a failure corrected to none), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
    back. The fixture a correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
    kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there); MK = loadMergedItemKeys: a use under an old name and
    its give-back on the item that holds the stock are one item. A row with a list took gets in it what it takes off: { m: the use, from: its units that were back before, n }. */
@@ -10,9 +11,10 @@ function matchReturnsToUses(M, itemKey, toothOf, sesOf, MK) {
   const teeth = (m, n) => { const S = sesOf(m.ref); if (!S) return null; const ik = kOf(m), T = [];
     (n ? [S[n - 1]] : S).forEach(s => listSessionStockItems(s).forEach(([spec, q, tk]) => { if (specKey(spec) === ik) for (let i = 0; i < q; i++) T.push(String(tk).replace(/b+$/, '')); })); return T; };
   const held = (m, t) => sesOf(m.ref).some(s => (!s.arc || !m.day || String(s.at || '').slice(0, 10) === m.day) && listSessionStockItems(s).some(([spec, , tk]) => specKey(spec) === kOf(m) && String(tk).replace(/b+$/, '') === t));
+  const more = (S, u) => S.reduce((a, o) => a + (o.tooth === u.tooth ? o.n : 0), 0) > (teeth(u.m, 0) || []).filter(t => t === u.tooth).length;
   M.forEach((m, seq) => { const d = Number(m.delta) || 0, k = m.ref + '|' + kOf(m), S = open[k] || (open[k] = []);
     if (d > 0) { let g = d; const T = S.length > 1 && sesOf(m.ref);
-      while (g > 0 && S.length) { let j = S.length - 1; if (T) for (let i = j; i >= 0; i--) if (S[i].tooth && !held(S[i].m, S[i].tooth)) { j = i; break; }
+      while (g > 0 && S.length) { let j = S.length - 1; if (T) { const L = S.map((u, i) => i).reverse().filter(i => S[i].tooth), f = L.find(i => !held(S[i].m, S[i].tooth)), e = f === undefined ? L.find(i => more(S, S[i])) : f; if (e !== undefined) j = e; }
         const u = S[j], t = Math.min(u.n, g); if (m.took) m.took.push({ m: u.m, from: -Number(u.m.delta) - u.n, n: t }); u.n -= t; g -= t; if (m.type === 'ret') (shut[k] = shut[k] || []).push({ u, t }); if (!u.n) S.splice(j, 1); }
       return; }
     if (!d || m.type !== 'use') return; let n = -d;
