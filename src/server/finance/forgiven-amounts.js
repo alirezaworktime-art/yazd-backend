@@ -61,7 +61,9 @@ async function fitForgivenToCost(db, o, was, sg, onlyStop) {
   const under = Math.max(0, Math.max(0, -A.d) - Math.max(0, -B.d)), underH = Math.min(under, Math.max(0, B.sum - A.sum)), underO = under - underH;
   let cut = 0, stops = 0, roomH = Math.max(0, A.h - A.back), roomO = A.o; const S = L.map(x => Object.assign({}, x)), part = (v, now, then) => then > 0 && now < then ? Math.round(v * Math.max(0, now) / then) : v;
   const take = (x, h, r) => { const c = x.a - h - r; if (c > 0) { x.a = h + r; x.hl = h; cut += c; } return Math.max(0, c); };
-  if (!onlyStop) for (const x of S.filter(x => x.k !== 'stop')) { const h0 = Number(x.hl) || 0, r0 = x.a - h0;
+  /* a correction that moves no amount takes nothing off: the change of the two parts may cancel out (a difference of 0 with work forgiven in it) */
+  const moved = ['actual', 'prs', 'planned'].some(k => (Number(was[k]) || 0) !== (Number(sg[k]) || 0)) || A.d !== B.d || A.sum !== B.sum || cdLess !== 0;
+  if (!onlyStop && moved) for (const x of S.filter(x => x.k !== 'stop')) { const h0 = Number(x.hl) || 0, r0 = x.a - h0;
     if (z && String(x.at) <= z) { const hb = Number(x.hb) || 0, ob = Number(x.ob) || 0; stops += take(x, part(h0, hb - underH, hb), part(r0, ob - underO, ob)); if (x.hb !== undefined) { x.hb = Math.max(0, hb - underH); x.ob = Math.max(0, ob - underO); } continue; }
     const g = healingReturnedBefore(sg, String(x.at)), hn = Math.max(0, A.h - g), hb = x.hb !== undefined ? x.hb : Math.max(0, B.h - g), ob = x.ob !== undefined ? x.ob : B.o;
     const h = Math.min(part(h0, hn, hb), roomH), r = Math.min(part(r0, A.o, ob), roomO); roomH -= h; roomO -= r; take(x, h, r); if (x.hb !== undefined) { x.hb = Math.min(hb, hn); x.ob = Math.min(ob, A.o); } }

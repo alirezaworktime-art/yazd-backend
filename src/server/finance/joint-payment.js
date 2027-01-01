@@ -41,8 +41,8 @@ async function getJointFileBalance(db, o) {
 async function getSurgeryPartOwed(db, o) {
   const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'dis' }));
   const need = calculatePartCosts(o, b).S, got = receivedForSurgeryPart(o, b); /* the money of the prosthesis part does not stand for the surgery part (owedNowAndLater) */
-  const d = parseJsonOr(o.data, {}) || {}, paper = Math.max(0, paperCourseCost(d) - paperCourseMoney(d, b)), xtra = Number(b.xtraOpen) || 0; /* xtra: what no money covers yet of the invoices outside the plan; the split has them in the surgery part too */
-  return { need, owed: Math.max(0, Math.min(b.rest + xtra, need + (Number(b.othOpen) || 0) + paper + xtra - got)), spare: Math.max(0, got - need - paper) };
+  const d = parseJsonOr(o.data, {}) || {}, paper = Math.max(0, paperCourseCost(d) - paperCourseMoney(d, b)), xtra = Number(b.xtraOpen) || 0, short = Number(b.short) || 0; /* short: money given back that a bounced cheque left unpaid; xtra: what no money covers yet of the invoices outside the plan; the split has them in the surgery part too */
+  return { need, owed: Math.max(0, Math.min(b.rest + xtra, need + (Number(b.othOpen) || 0) + paper + xtra + short - got)), spare: Math.max(0, got - short - need - paper) };
 }
 /* the second file of a joint payment or of a credit transfer (no more than 20): by name, national id, mobile or any number shown as this patient's file
    number — the site number, the number on the paper file, the number of an earlier / later file of the same patient, the one written on an invoice or a lab

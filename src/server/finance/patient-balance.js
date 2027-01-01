@@ -5,7 +5,7 @@ const isTreatmentStarted = o => Number(o.surgN) > 0 || !!(o.pros && o.pros !== '
 /* o._money = [payments, refunds] of a row whose money was read already with many others (loadBalanceBadges) */
 async function loadPatientBalance(db, o) {
   await loadOutsidePlanTotals(db);
-  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st FROM refunds WHERE plan=?').bind(o.id)]);
+  const [p, r] = o._money || await db.batch([db.prepare("SELECT id, kind, amount, st, part, at, upd, note FROM pays WHERE plan=? AND st<>'del'").bind(o.id), db.prepare('SELECT amount, st, paidAt FROM refunds WHERE plan=?').bind(o.id)]);
   { const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}); if (needsTotalChangeHistory(d)) o = Object.assign({}, o, { _j1ev: (await loadTotalChangeHistory(db, [o.id]))[o.id] || [] }); } /* fa1 J: an older accepted amount read from the history */
   return Object.assign(calculatePatientBalance(o, p.results, r.results), { surgIn: countSurgeryReceipts(p.results, r.results) });
 }
@@ -19,7 +19,7 @@ function countSurgeryReceipts(pays, rfs) {
    prosthesis part then is not a debt yet: a list of its own (pros). total, paid and wait of a debtor are of what is counted: total - paid - wait = rest */
 async function listDebtorsAndCreditors(db, role) {
   await loadOutsidePlanTotals(db);
-  const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans`), db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st FROM refunds'),
+  const [pl, pa, rf, vs] = await db.batch([db.prepare(`SELECT id, name, total, data, settle, surg, queue, surgN, pros, status, pref FROM plans`), db.prepare(`SELECT id, plan, kind, amount, st, part, at, upd, note FROM pays WHERE st<>'del'`), db.prepare('SELECT plan, amount, st, paidAt FROM refunds'),
     db.prepare("SELECT DISTINCT plan, kind, st, day FROM appts WHERE kind='impr' AND st IN ('set','done') AND day<=?").bind(tehranDay())]);
   const V = {}; vs.results.forEach(x => { (V[x.plan] = V[x.plan] || []).push(x); });
   const P = {}, R = {}; pa.results.forEach(p => (P[p.plan] = P[p.plan] || []).push(p)); rf.results.forEach(x => (R[x.plan] = R[x.plan] || []).push(x));
@@ -60,6 +60,7 @@ function calculatePatientBalance(o, pays, rfs) {
   subtractReturnedHealing(r, sg);
   addOpenOtherServices(r, sg);
   addOpenHealing(o, r, sg, pays);
+  const gone = moneyGoneWithBouncedCheque(r, pays, rfs); if (gone) Object.assign(r, gone);
   const paper = paperRestPaidAsSurgery(o, r, pays); if (paper) { r.paperAhead = paper.all; r.paperAheadLate = paper.late; }
   const ahead = prosthesisPaidAsSurgery(o, r, pays); if (ahead) { r.prosAhead = ahead.all; r.prosAheadLate = ahead.late; }
   if (isSurgeryPaidInCash(o)) r.cashAll = 1;
@@ -146,12 +147,28 @@ function extrasPaidBetweenSessions(d, sg, P, t0) {
 }
 /* the payments of a paper file that were for its old course (paperAhead: paperRestPaidAsSurgery) */
 const paperCourseMoney = (d, b) => paperCourseCost(d) ? Math.min(Number(b.arcOk) || 0, paperCourseCost(d)) + (Number(b.paperAhead) || 0) : 0;
-/* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery is of p). Of a paper file, what was for its old course is taken off; refunds come first off the part that was paid above its
+/* money was given back to the patient (a paid refund, or credit moved to another file: cm-) that stood on a cheque which bounced afterwards: the file owes that money as an amount of its own, today
+   (owner, 2026-12-26), beside what its plan costs. { short, moved: what of it was moved to another file } or null. In the order of time: the money above the cost is given back first, the rest
+   stands on the cheques lost since; what comes later for the surgery part pays this debt first. Money that is less than nothing at the end (the receipt under it was deleted) is owed in the same way */
+function moneyGoneWithBouncedCheque(r, pays, rfs) {
+  if (r.hold || r.lost || !(r.rest > 0)) return null;
+  const P = pays || [], out = P.filter(p => p.st === 'ok' && p.part !== 'p' && Number(p.amount) < 0 && /^cm-/.test(String(p.id || ''))), back = (rfs || []).filter(x => x.st === 'paid'); if (!out.length && !back.length) return null;
+  const L = P.filter(p => p.st === 'bounce' && (p.kind === 'chq' || p.kind === 'tr')), sum = X => X.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  const E = P.filter(p => isReceivedOrInHand(p) && !out.includes(p)).map(p => ({ t: String(p.at || ''), a: Number(p.amount) || 0, s: p.part !== 'p' })).concat(out.map(p => ({ t: String(p.at || ''), g: -Number(p.amount), m: 1 })), back.map(x => ({ t: String(x.paidAt || '~'), g: Number(x.amount) || 0 })));
+  let held = r.paid + sum(back) - sum(P.filter(p => p.st === 'ok')) /* what paid the services outside the plan (the payment gate) */, used = 0, moved = 0, given = 0;
+  for (const x of E.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : (a.g ? 1 : 0) - (b.g ? 1 : 0))) {
+    if (!x.g) { let a = x.a; if (x.s && a > 0) { const g = Math.min(given, a); given -= g; a -= g; const m = Math.min(moved, a); moved -= m; a -= m; } held += a; continue; }
+    const free = Math.min(x.g, Math.max(0, held - r.total)), lost = Math.min(x.g - free, Math.max(0, sum(L.filter(p => String(p.at || '') <= x.t)) - used)); used += lost; if (x.m) moved += lost; else given += lost; held -= x.g - lost;
+  }
+  if (held < 0) { if (back.length) given -= held; else moved -= held; }
+  const short = Math.min(r.rest, moved + given); return short > 0 ? { short, moved: Math.min(moved, short) } : null;
+}
+/* the money received by part { s, p } (cheques in hand too; prosthesisPaidAsSurgery is of p). Money given back that a bounced cheque left unpaid (b.short) counts as if it were there: it is owed apart. Of a paper file, what was for its old course is taken off; refunds come first off the part that was paid above its
    cost, then off what was paid for the surgery above the plan (given back before the surgery cost more), then off the prosthesis part
    (the surgery part is paid first) */
 function splitReceivedByPart(o, b) {
   const d = typeof o.data === 'string' ? (parseJsonOr(o.data, {}) || {}) : (o.data || {}), C = calculatePartCosts(o, b), rf = Number(b.rfPaid) || 0, arc = paperCourseMoney(d, b);
-  const X = { p: Number(b.gotP) || 0 }; X.s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + rf - arc - X.p; if (X.s < 0) { X.p += X.s; X.s = 0; }
+  const X = { p: Number(b.gotP) || 0 }; X.s = (Number(b.paid) || 0) + (Number(b.wait) || 0) + (Number(b.short) || 0) + rf - arc - X.p; if (X.s < 0) { X.p += X.s; X.s = 0; }
   { const v = Math.min(X.s, Number(b.prosAhead) || 0); X.s -= v; X.p += v; }
   let left = rf; const off = (k, m) => { const v = Math.min(left, Math.max(0, X[k]), Math.max(0, m)); X[k] -= v; left -= v; }; off('s', X.s - C.S - (Number(b.othOpen) || 0)); off('p', X.p - C.P); off('s', X.s - Math.min(C.S0, C.S)); off('p', left); off('s', left);
   return X;

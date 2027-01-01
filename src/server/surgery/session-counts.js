@@ -37,6 +37,7 @@ async function setSessionCounts(db, req, role) {
   keepCountTime(old, neu, now);
   neu.edited = { at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1, role };
   S[n - 1] = neu; sg.actual = actual; if (sg.prs !== undefined) sg.prs = shareInMovedAmount(sg, was, req.prs);
+  if (actual === was) neu.edited.m = sessionCostTime(old);
   surgFixMoved(sg, n, actual - was, now); /* no share: a count moves the surgery work only, what changes in prs is its cut (shareInMovedAmount), and a sheet opened earlier sends the share uncut */
   let settle = o.settle || '', fgCut = 0;
   const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);

@@ -64,7 +64,7 @@ async function correctPastSession(db, req, role) {
   let settle = o.settle || '', fgCut = 0;
   /* td3 #12: the prosthesis part inside the amount, sent by the page with the corrected sessions (kept as it was when not sent) */
   { const p = Math.round(Number(toEnglishDigits(String(req.prs == null ? '' : req.prs)))); if (req.prs != null && req.prs !== '' && Number.isFinite(p) && p >= 0) sg.prs = Math.min(p, actual); else if (sg.prs !== undefined) sg.prs = Math.min(Number(sg.prs) || 0, actual); }
-  { const p = prs0 === undefined ? 0 : sg.prs - prs0; const e = rep0 + repeatedExtImplantPrice(S); if (actual !== was || p || e) surgFixMoved(sg, n, actual - was, now, p, e); }
+  { const p = prs0 === undefined ? 0 : sg.prs - prs0; const e = rep0 + repeatedExtImplantPrice(S); if (actual !== was || p || e) surgFixMoved(sg, n, actual - was, now, p, e); else neu.edited.m = sessionCostTime(old); }
   const cd = await refitSurgeryDiscount(db, o, sg, sg.finishedAt);
   if (sg.finished) { sg.diff = sg.actual - (Number(sg.planned) || 0); fgCut = await fitForgivenToCost(db, o, parseJsonOr(o.surg, {}), sg); const nd = sg.diff - (Number(sg.settledDiff) || 0); settle = nd ? 'pending' : (o.settle === 'done' || Number(sg.settledDiff) ? 'done' : ''); }
   if (JSON.stringify(sg).length > 1500000) return { ok: false, error: 'اطلاعات جراحی این بیمار بیش از حد بزرگ است.' };
