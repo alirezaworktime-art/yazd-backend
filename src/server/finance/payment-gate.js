@@ -56,15 +56,16 @@ const UNPAID_APPROVAL_ROLES = { staff: 1, consultant: 1, manager: 1 };
 /* td2 #7 (owner, 2026-12-17): full = 1 asks what is still owed of the WHOLE surgery part (option 3 too): option 3's agreed % only gates the referral to
    surgery and the discharge; the rest of the surgery part is still owed and is shown (sheet, cards, badges), never «settled» */
 async function getStepPaymentShortfall(db, o, step, full) {
+  /* money given back that stood on a cheque which bounced afterwards (b.short) is asked for at every step, apart from the plan */
   /* option 3 (isPartialCashOption): before surgery / discharge only the agreed % (getRequiredCashPercent, default 70) is asked for, plus an open surgery cost difference at discharge */
   if (step === 'dis' && !full && await hasNoVisitAfterSurgery(db, o)) full = 1; /* the rest has no later visit: it is asked for at the discharge */
   try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d) && !isSurgeryPaidInCash(o)) {
     /* o3s: the % is taken of the SURGERY part (rescaled to the plan total exactly as below; plans without parts: the whole plan), rounded like the page (roundPlanAmount) */
-    const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), H = Number(b.healOpen) || 0 /* healing of the open sessions: owed apart from the agreed cash */, C = calculatePartCosts(o, b), CS = C.S - H, S = C.S0 || T;
+    const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), H = Number(b.healOpen) || 0 /* healing of the open sessions: owed apart from the agreed cash */, C = calculatePartCosts(o, b), CS = C.S - H, S = C.S0 || T, short = Number(b.short) || 0;
     const need = Math.min(T, getSurgeryCashAgreed(d, S, T, b) || 0), got = receivedForSurgeryPart(o, b), done = step === 'dis' ? surgeryDoneCost(o, CS, H) : null;
-    if (step !== 'dis') return Math.max(0, need - got);
+    if (step !== 'dis') return Math.max(0, need - got) + short;
     const due = done !== null ? Math.min(need, done) + Math.max(0, Math.min(done, CS) - S) : need + Math.max(0, CS - C.S0);
-    return Math.max(0, due - got) + openHealingOwed(b, due, done !== null ? Math.max(0, need - done) : 0, got); } } }
+    return Math.max(0, due - got) + short + openHealingOwed(b, due, done !== null ? Math.max(0, need - done) : 0, got); } } }
   catch (e) { console.error('o3s short', e && e.message);
     /* when the calculation above threw: the % of the whole plan */
     try { if (o && step !== 'deliv' && !full) { const d = parseJsonOr(o.data, {}) || {}; if (isPartialCashOption(d)) { const b = await loadPatientBalance(db, o), T = Math.max(0, Number(o.total) || 0), got = b.paid + b.wait, need = Math.min(T, Math.round(T * getRequiredCashPercent(d) / 100)); return Math.max(0, (step === 'dis' ? need + Math.max(0, (b.diff || 0) - (b.waived || 0) - (b.hlBack || 0)) : need) - got); } } } catch (e) { console.error('pl10 short', e && e.message); } }
@@ -78,11 +79,11 @@ async function getStepPaymentShortfall(db, o, step, full) {
   const H = Number(b.healOpen) || 0, CS = calculatePartCosts(og, b).S - H, done = step === 'dis' ? surgeryDoneCost(og, CS, H) : null; /* td3 #12: a surgery not finished yet asks for the session(s) done */
   const agreed = full ? null : getSurgeryCashAgreed(d, S, T, b), cap = agreed === null ? S : agreed; /* nine1: 70% or more agreed in cash and received is enough; the cheque of the rest may still be missing */
   const need = step === 'dis' ? (done !== null ? (agreed === null ? done : Math.min(done, cap) + Math.max(0, Math.min(done, CS) - S)) : Math.min(CS, cap) + Math.max(0, CS - S)) : Math.min(cap, T || cap);
-  const rcv = receivedForSurgeryPart(og, b);
+  const rcv = receivedForSurgeryPart(og, b), short = Number(b.short) || 0;
   const s = Math.max(0, need - rcv) + (step === 'dis' ? openHealingOwed(b, need, done !== null ? Math.max(0, (agreed === null ? CS + (Number(b.othOpen) || 0) : cap) - done) : 0, rcv) : 0);
   /* fix6b A2: plans confirmed before fix6b — a rounding gap of up to 1,000,000 toman does not stop surgery / discharge */
-  if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return 0; }
-  return s;
+  if (s > 0 && s <= 1e6 && (step === 'surg' || step === 'dis')) { const d6 = parseJsonOr(og.data, {}) || {}; if (!d6.fx6b) return short; }
+  return s + short;
 }
 /* td3 #12 (owner, 2026-12-20): while a surgery is not finished, the discharge and the settlement of that day ask for the cost of the session(s) done —
    the surgery-day amount without the prosthesis part the sessions carry (sg.prs, stored by the surgery page), never more than the surgery part S (what it costs now, calculatePartCosts; + the
@@ -99,7 +100,7 @@ function surgeryDoneCost(o, S, heal) {
    referral; it stays the patient's debt and is asked for at the discharge. Only a patient who has paid nothing for the surgery is asked about.
    What counts is decided here only: money received for the surgery part (cash, card, a cheque in hand, a credit moved in, what the prosthesis part got above its cost), less what was
    given back; not a voided or bounced payment, the money of an old paper course, a service outside the plan, or the money of the prosthesis part */
-async function hasPaidForSurgery(db, o) { return receivedForSurgeryPart(o, await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'surg' }))) > 0; }
+async function hasPaidForSurgery(db, o) { const b = await loadPatientBalance(db, Object.assign({}, o, { _fx7gate: 'surg' })); return receivedForSurgeryPart(o, b) - (Number(b.short) || 0) > 0; }
 const NOTHING_PAID_TEXT = 'برای پارت جراحی این بیمار هنوز هیچ پولی ثبت نشده است';
 /* what the gate asks for at a step: before the referral the unpaid surgery part, only while nothing is paid; the other steps as agreed */
 async function getGateShortfall(db, o, step) { const short = await getStepPaymentShortfall(db, o, step); return step === 'surg' && short > 0 && await hasPaidForSurgery(db, o) ? 0 : short; }

@@ -16,7 +16,7 @@ function isProsthesisPartDue(o, visits) {
    the prosthesis part takes. A plan without parts (confirmed before they were stored) is one amount: S */
 function splitBalanceByPart(o, b, due) {
   const total = Number(b.total) || 0, all = (Number(b.paid) || 0) + (Number(b.wait) || 0), P = b.lost ? 0 : Math.min(total, calculatePartCosts(o, b).P), S = total - P;
-  const p = Math.min(P, Math.max(0, splitReceivedByPart(o, b).p)), over = Math.max(0, Math.min(P - p, all - p - S)), pGot = p + over;
+  const p = Math.min(P, Math.max(0, splitReceivedByPart(o, b).p)), over = Math.max(0, Math.min(P - p, all + (Number(b.short) || 0) /* owed with the surgery part */ - p - S)), pGot = p + over;
   return { S, sGot: all - pGot, sRest: S - (all - pGot), P, pGot, pRest: P - pGot, over, due: due ? 1 : 0 };
 }
 async function loadBalanceByPart(db, o, b) { return splitBalanceByPart(o, b || await loadPatientBalance(db, o), isProsthesisPartDue(o, await loadDueVisits(db, o))); }
