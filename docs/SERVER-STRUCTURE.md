@@ -9,7 +9,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `archive/` | 16 | 123.0 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 18 | 136.0 KB |
-| `finance/` | 81 | 914.7 KB |
+| `finance/` | 81 | 915.0 KB |
 | `history/` | 5 | 44.9 KB |
 | `inventory/` | 7 | 72.1 KB |
 | `lab/` | 31 | 262.7 KB |
@@ -107,7 +107,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 109 | `accountant-summary-report.js` | 2.9 KB | the summary of receipts, expenses and cash days for the accountant and the manager |
 | 110 | `accounting-seed-tables.js` | 6.7 KB | the first content of the accounting tables: accounts, services, payees, doctor fees, settings |
 | 111 | `voucher-posting.js` | 2.9 KB | accounting vouchers: building one, voiding one, the account map and the accounting settings |
-| 112 | `forgiven-amounts.js` | 13.5 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
+| 112 | `forgiven-amounts.js` | 13.8 KB | amounts forgiven in a settlement: their log in the file, their own ledger account and their vouchers |
 | 113 | `ledger-sync.js` | 15.3 KB | keeps the accounting vouchers in step with payments, cheques, expenses, refunds and cash days |
 | 114 | `receipt-day.js` | 1.3 KB | the day a payment counts as received: a cleared cheque on the day it was cleared, every other cheque on its du |
 | 115 | `catalog-and-settings.js` | 8.7 KB | the accounting catalog: services, payees, fees, banks, employees, costs, settings |
