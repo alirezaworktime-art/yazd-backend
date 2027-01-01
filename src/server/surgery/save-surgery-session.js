@@ -4,7 +4,7 @@
 async function surgSave(db, req) {
   const again = await surgSaveAgain(db, req); if (again) return again;
   /* healing: the marks are cleaned; healing the plan does not charge is dropped or refused */
-  try { if (req && req.session && typeof req.session === 'object') { const o = await getRow(db, String(req.id || '')), sg0 = o && parseJsonOr(o.surg, null), c = o && (sessionCountsGuard(parseJsonOr(o.data, {}) || {}, sg0, req, req[CORRECTED_SESSION_MARK]) || addedExtImplantGuard(o, sg0, req, req[CORRECTED_SESSION_MARK])); if (c) return c; cleanSessionHealing(req.session); const e = await healingPriceGuard(db, o, req) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { delete req.hp; console.error('td4 hl', e && e.message); }
+  try { if (req && req.session && typeof req.session === 'object') { const o = await getRow(db, String(req.id || '')), sg0 = o && parseJsonOr(o.surg, null), c = o && (sessionCountsGuard(parseJsonOr(o.data, {}) || {}, sg0, req, req[CORRECTED_SESSION_MARK]) || addedExtImplantGuard(o, sg0, req, req[CORRECTED_SESSION_MARK]) || overdentureFixtureGuard(o, sg0, req, req[CORRECTED_SESSION_MARK])); if (c) return c; cleanSessionHealing(req.session); const e = await healingPriceGuard(db, o, req) || await dropUnchargedHealing(db, o, req); if (e) return e; } } catch (e) { delete req.hp; console.error('td4 hl', e && e.message); }
   /* m46c: «othx» — teeth, count and doctor of every «oth» row (counted before m31 tidies «oth») */
   try { const ses = req && req.session; if (ses && typeof ses === 'object' && ses.othx !== undefined) {
     const n = Array.isArray(ses.oth) ? ses.oth.filter(o => o && String(o.t || '').trim()).length : 0;

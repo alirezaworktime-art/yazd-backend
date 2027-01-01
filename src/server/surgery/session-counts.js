@@ -27,7 +27,7 @@ async function setSessionCounts(db, req, role) {
   const p = await chargedHealingPrice(db, o, d); { const e = healingBelowReturned(d, sg, old, neu, p, (await healingForgiven(db, o, sg, p)).f); if (e) return e; }
   const sum = x => healingUnitPrices({ sessions: [x] }, p).reduce((a, b) => a + b, 0), u = parseDecimalOrZero((d.pay || {}).unc);
   const dH = Number(old.hlr) ? sum(neu) - sum(old) : 0, U = sessionUncoveryAmount(neu, u) - sessionUncoveryAmount(old, u); let dU = U;
-  if (U && (pricesFreeUncoveryWrong(sg, req) || pricesAddedExtImplantWrong(sg, req))) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; /* an older page works its difference out with the half */
+  if (U && (pricesFreeUncoveryWrong(sg, req) || pricesAddedExtImplantWrong(sg, req) || pricesOverdentureWrong(o, sg, req))) return { ok: false, error: REFRESH_AND_RETRY_ERROR }; /* an older page works its difference out with the half */
   /* healing is never discounted nor held; the uncovery's part is the one the page worked out as on the surgery day (surgActual, surgeryNetAfterCashDiscount: the
      cash discount rounded by the plan's rule, roundCashDiscount, the rest never below 0) — accepted only between nothing and the whole difference, a toman for its rounding */
   const cash = isCashDiscountActive(d, Number(o.total) || 0); if (U && sentRounded(d, Number(o.total) || 0, req)) return { ok: false, error: REFRESH_AND_RETRY_ERROR };
