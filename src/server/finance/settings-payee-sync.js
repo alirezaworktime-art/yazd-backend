@@ -9,6 +9,13 @@ const listBrandSurgeryServices = s => Object.assign({}, BRAND_SURGERY_SERVICES, 
 const parseSettingsPrice = v => Number(String(v == null ? '' : v).replace(/[^\d]/g, '')) || 0;
 /* the service row of an added group: the active one of its name, else its own row by id (its name may have been changed in the list of services) */
 const findGroupService = (s, k, rows) => { const n = normalizeName(listBrandSurgeryServices(s)[k]); return rows.find(x => Number(x.active) === 1 && normalizeName(x.name) === n) || rows.find(x => x.id === groupServiceId(k)); };
+/* the surgery service known by the name n (what a paper file records), when no service has that name any more: its own row, renamed in the list of services. A built-in one by the id it was
+   made with, unless that row is another service of the first list (a list made in another order) */
+function findRenamedSurgeryService(s, n, rows) {
+  const N = listBrandSurgeryServices(s), k = Object.keys(N).find(x => normalizeName(N[x]) === normalizeName(n)); if (!k) return undefined; if (isAddedGroupKey(k)) return findGroupService(s, k, rows);
+  const i = FIN_SVC.findIndex(x => normalizeName(x[0]) === normalizeName(n)), id = i >= 0 ? 'sv' + i : k === 'ir' ? 'svm43ir' : '', x = rows.find(r => r.id === id);
+  return x && !FIN_SVC.some(f => normalizeName(f[0]) === normalizeName(x.name)) && !Object.values(N).some(v => normalizeName(v) === normalizeName(x.name)) ? x : undefined;
+}
 /* the missing service of every group with a tariff. used: the groups an implant to be billed has — theirs is there and active, whatever happened to the list of services, so no implant stays off the invoice */
 async function ensureGroupServices(db, s, used) {
   const G = listAddedGroups(s).filter(g => used ? used.includes(g.k) : getGroupTariff(s, g.k)); if (!G.length) return; const N = listBrandSurgeryServices(s);

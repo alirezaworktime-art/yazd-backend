@@ -25,18 +25,18 @@ async function loadDoctorShareContext(db) {
   const [sv, pe, fe] = await db.batch([db.prepare('SELECT id, name, rule, cat, price FROM fin_svc'), preparePayeeList(db), db.prepare('SELECT svc, payee, amount FROM fin_fee')]);
   const S = {}, SN = {}, P = {}, F = {}; sv.results.forEach(s => { S[s.id] = s; SN[normalizeName(s.name)] = s; }); pe.results.forEach(p => { P[p.id] = p; }); fe.results.forEach(f => F[f.svc + '|' + f.payee] = Number(f.amount) || 0); fillSamePersonShares(F, pe.results);
   const payeeLoose = buildPayeeFinder(pe.results.filter(p => p.kind !== 'clinic'));
-  return { sv, pe, S, SN, P, F, payeeLoose, MAP: await loadPaperServiceMap(db) };
+  return { sv, pe, S, SN, P, F, payeeLoose, settings: await readSettings(db), MAP: await loadPaperServiceMap(db) };
 }
 /* the line's own discounts. The owner's split: «کل» counts half for the doctor; when «کل» and «سهم پزشک» are both typed, «کل» already holds the doctor part */
 function calculatePaperLineDiscounts(l) { const b = Math.max(0, Number(l.amt) || 0), ds = l.ds || {}; const D = Math.min(b, calculateDiscountAmount(ds.d, b)); let T = calculateDiscountAmount(ds.t, b), C; if (T) { T = Math.min(b, T); C = 0; } else { C = Math.min(b - D, calculateDiscountAmount(ds.c, b)); }
   const tOnly = T ? Math.max(0, T - D) : 0; return { b, c: C, d: D, t: tOnly, net: b - (T ? T : C + D) }; }
 /* the service rows of one line from today's tables; r = the rule used: clinic (clinic service), none (clinic doctor, no share), fix (fixed amount), fee (fee table); '' = doctor or fee still missing */
-function calculateServiceShareRow(name, q, p, doc, X) { const svc = X.SN[normalizeName(name)]; if (!svc) return { s: name, q, miss: 1 };
+function calculateServiceShareRow(name, q, p, doc, X) { const svc = X.SN[normalizeName(name)] || findRenamedSurgeryService(X.settings, name, X.sv.results); if (!svc) return { s: name, q, miss: 1 };
   const c = svc.rule === 'clinic' && name !== HEALING_CLOSURE_SERVICE; let f = 0, n = '', r = c ? 'clinic' : '', u = 0;
   if (!c) { if (!p) { if (/پزشک کلینیک/.test(doc)) { n = CLINIC_DOCTOR_NOTE; r = 'none'; } else n = DOCTOR_NOT_FOUND_NOTE; } else { u = name === HEALING_CLOSURE_SERVICE ? 160000 : (X.F[svc.id + '|' + p.id] || 0); if (u) { f = Math.round(u * q); r = name === HEALING_CLOSURE_SERVICE ? 'fix' : 'fee'; } else n = DOCTOR_SHARE_MISSING_NOTE; } }
   return { s: svc.name, q, f, c: c ? 1 : 0, n, r, u }; }
 function calculatePaperLineShares(l, X) { const p = X.payeeLoose(l.doc), doc = p ? p.name : (trimToLength(l.doc, 80) || '');
-  return { doc, p, rows: getPaperLineServices(l, X.MAP).map(([name, q]) => calculateServiceShareRow(name, q, p, doc, X)) }; }
+  const names = getPaperLineServices(l, X.MAP); return { doc, p, names, rows: names.map(([name, q]) => calculateServiceShareRow(name, q, p, doc, X)) }; }
 const isValidShareRecord = sh => !!(sh && sh.v === 1 && Array.isArray(sh.rows) && sh.rows.length);
 /* what decides the share of a line: its service rows (kind of work and count — not the raw fields a save normalises, and not the mapping table) and
    its doctor (pon / unc: the save always writes «پزشک کلینیک», so the doctor is no part of it). While it is the same, a save keeps the recorded share */
@@ -49,7 +49,7 @@ function buildShareRecord(l, X, old, now) {
     rows = old.sh.rows.map(x => { if (!x.r && p) { const y = calculateServiceShareRow(x.s, x.q, p, doc, X); if (!y.miss && y.r) return y; } /* an open row is recorded as soon as its fee exists */
       return { s: x.s, q: x.q, f: Number(x.f) || 0, c: x.c ? 1 : 0, n: x.n || '', r: x.r || '', u: Number(x.u) || 0 }; }); }
   else { if (!X) return null; const L = calculatePaperLineShares(l, X); /* nothing known yet, or the doctor is not in the list: no record. One service without a fee stays an open row and does not hold the others back */
-    if (!L.rows.some(x => x.r) || (!L.p && L.rows.some(x => !x.r))) return null; rows = L.rows.map(x => x.miss ? { s: x.s, q: x.q, f: 0, c: 0, n: '', r: '', u: 0 } : x); doc = L.doc; }
+    if (!L.rows.some(x => x.r) || (!L.p && L.rows.some(x => !x.r))) return null; rows = L.rows.map((x, j) => x.miss ? { s: x.s, q: x.q, f: 0, c: 0, n: '', r: '', u: 0 } : x.r ? x : Object.assign({}, x, { s: L.names[j][0] }) /* still open: looked up again by the name the line has */); doc = L.doc; }
   const LD = calculatePaperLineDiscounts(l), ts = splitAmountByWeight(LD.t, rows.map(x => Number(x.q) || 0));
   rows.forEach((x, j) => { x.d = Math.min(x.f, (j === 0 ? LD.d : 0) + Math.round(ts[j] / 2)); x.p = x.f - x.d; });
   return Object.assign({ v: 1, key, at, doc, rows }, bf ? { bf: 1 } : {});
