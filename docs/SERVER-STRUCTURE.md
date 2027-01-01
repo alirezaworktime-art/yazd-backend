@@ -16,7 +16,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | `plans/` | 23 | 185.4 KB |
 | `prosthesis/` | 14 | 129.5 KB |
 | `reports/` | 15 | 143.5 KB |
-| `surgery/` | 20 | 209.2 KB |
+| `surgery/` | 20 | 209.9 KB |
 
 ## appointments
 
@@ -310,16 +310,16 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 54 | `added-group-fixture-price.js` | 1.8 KB | the price a fixture of a group added in the settings is recorded with on the surgery day |
 | 55 | `save-surgery-session.js` | 11.9 KB | saving a surgery session |
 | 84 | `surgery-stop.js` | 7.3 KB | a partial surgery that the patient does not continue («ادامه نمی‌دهد») |
-| 128 | `healing-deposit.js` | 40.9 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
+| 128 | `healing-deposit.js` | 41.1 KB | the healing abutments given as a refundable deposit: count, price, charge and return |
 | 129 | `ext-implant-added-on-surgery-day.js` | 2.9 KB | EXT IMPLANT teeth added on the surgery day to an agreed plan without an EXT IMPLANT price |
 | 149 | `session-save-snapshot.js` | 1.7 KB | a picture of the patient before a surgery session is saved or corrected (table surg_snap) |
 | 162 | `surgery-day-cancel.js` | 4.8 KB | «امروز جراحی نشد»: every patient on the surgeon's list goes back where he came from |
 | 172 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 183 | `surgery-stop-balance.js` | 3.7 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 201 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 205 | `same-day-session-correction.js` | 27.3 KB | the surgery login corrects the last session on the day it was recorded |
+| 205 | `same-day-session-correction.js` | 27.5 KB | the surgery login corrects the last session on the day it was recorded |
 | 206 | `duplicate-session-removal.js` | 7.2 KB | the manager removes the last surgery session when it was recorded twice |
-| 207 | `manager-session-correction.js` | 13.3 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
-| 208 | `session-counts.js` | 8.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
+| 207 | `manager-session-correction.js` | 13.4 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
+| 208 | `session-counts.js` | 8.5 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 238 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
 

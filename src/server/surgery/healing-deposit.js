@@ -168,9 +168,11 @@ async function healingMarkGuard(db, req) { const rec = req && req.record; if (!r
 const healingOwedInFile = (o, sg) => sg && sg.diff !== undefined && sg.diff !== null && Number.isFinite(Number(sg.diff)) && !['surgery', 'surgpart'].includes(o.queue);
 
 /* the balance: returned healings are not owed */
+/* the time a session's own mark counts for the cost: that of its edit, or (edited.m) of the edit before it when this one moved no amount ('': none did) */
+const sessionCostTime = s => { const e = (s && s.edited) || {}; return String((e.m !== undefined ? e.m : e.at) || ''); };
 /* when the surgery cost of the file last changed: its end, a recount at the settlement, a netting, a correction of a session, a re-implant price */
 function surgeryCostChangedAt(sg) {
-  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push((s.edited || {}).at, ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
+  const T = [sg.finishedAt, (sg.fx4ac || {}).at, ...(Array.isArray(sg.fx7net) ? sg.fx7net : []).map(y => y && y.at)]; (sg.sessions || []).forEach(s => { if (s) T.push(sessionCostTime(s), ...Object.values(s.imp || {}).flatMap(m => m && Array.isArray(m.rpLog) ? m.rpLog.map(y => y && y.at) : [])); });
   return T.map(t => String(t || '')).sort().pop(); }
 /* an open surgery cost difference falls by the healings returned since it was last settled, each return once (hlLog.off); also asked before a settlement
    or a netting, for returns recorded before this rule. When the cost changed after such an earlier return (last), the difference open now may be other
