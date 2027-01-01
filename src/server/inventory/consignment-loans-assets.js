@@ -73,8 +73,10 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const l = await db.prepare('SELECT * FROM inv_loan WHERE id=?').bind(String(req.id || '')).first(); if (!l) return { ok: false, error: 'امانت پیدا نشد.' };
       const n = parseIntegerOrZero(req.n) || (l.n - l.ret); if (n <= 0 || n > l.n - l.ret) return { ok: false, error: 'تعداد برگشتی درست نیست.' };
       const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open';
-      const out = await db.prepare("SELECT delta, val, cu FROM inv_moves WHERE ref=? AND type='out' LIMIT 1").bind('loan:' + l.id).first(), val = out && !Number(out.cu) ? shareOfUseRow(out, Number(l.ret) || 0, n).val : null; /* worth what it left with */
-      await db.batch([...buildStockMoveOps(db, l.item, n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: getDayOrToday(req.day), val }),
+      const out = await db.prepare("SELECT delta, val, cu FROM inv_moves WHERE ref=? AND type='out' LIMIT 1").bind('loan:' + l.id).first(), day = getDayOrToday(req.day), val = out && !Number(out.cu) ? shareOfUseRow(out, Number(l.ret) || 0, n).val : null; /* worth what it left with */
+      /* the supplier's units lent come back first; one settled meanwhile is our own */
+      const held = out && Number(out.cu) ? Math.min(n, Math.max(0, (await db.prepare('SELECT SUM(cu) n FROM inv_moves WHERE ref=?').bind('loan:' + l.id).first()).n)) : 0, P = held ? splitSettledUnits([{ n, x: { cu: -held, val: null } }], await readSettledUnits(db, l.item, 'loan:' + l.id)) : [{ n, x: { val } }];
+      await db.batch([...P.flatMap(p => buildStockMoveOps(db, l.item, p.n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, Object.assign(p.x, { day }))),
         db.prepare('UPDATE inv_loan SET ret=?, st=? WHERE id=?').bind(ret, st, l.id), bumpInventoryVersion(db)]);
       return { ok: true, st };
     }

@@ -9,8 +9,8 @@ let DELETED_FILES_TABLES_READY = false;
 const DELETED_FILE_STOCK_NOTE = 'حذف کامل پرونده — برگشت به انبار';
 /* a restored file takes its units again at the value its deletion gave them back: the last rows of that deletion, up to the n units of the item */
 async function readDeletedFileUnits(db, ref, { item, n }) {
-  const P = [], { results } = await db.prepare("SELECT m.delta, m.val, COALESCE(m.cu,0) cu FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.ref=? AND m.type='ret' AND m.note=? AND COALESCE(i.mto,i.id)=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?) ORDER BY m.at DESC, m.rowid DESC").bind(ref, DELETED_FILE_STOCK_NOTE, item).all();
-  for (const m of results) { if (Number(m.delta) > n) break; n -= Number(m.delta); P.push({ n: Number(m.delta), x: { cu: -Number(m.cu), val: m.val === null ? null : -Number(m.val) } }); if (!n) return P; }
+  const P = [], { results } = await db.prepare(`SELECT m.delta, m.val, COALESCE(m.cu,0) cu, (SELECT CASE WHEN a.val>0 THEN a.price END FROM inv_moves a WHERE a.id='${CONSIGN_OWN_ID}'||m.id) own FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.ref=? AND m.type='ret' AND m.note=? AND COALESCE(i.mto,i.id)=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?) ORDER BY m.at DESC, m.rowid DESC`).bind(ref, DELETED_FILE_STOCK_NOTE, item).all();
+  for (const m of results) { if (Number(m.delta) > n) break; n -= Number(m.delta); P.push({ n: Number(m.delta), x: { cu: -Number(m.cu), val: m.val === null ? null : -Number(m.val), ...(m.own ? { worth: -Number(m.own) } : {}) } }); if (!n) return P; }
   if (n) P.push({ n, x: {} }); return P;
 }
 async function initDeletedFilesTables(db) { if (DELETED_FILES_TABLES_READY) return; await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS m33_trash (id TEXT PRIMARY KEY, plan TEXT, name TEXT, file TEXT, at TEXT, by TEXT, info TEXT, data TEXT)'),

@@ -29,3 +29,15 @@ async function readConsignedUnits(db, ids) {
 }
 /* what is owed of an item, one entry for each price, the oldest first; last = the price of a unit taken beyond the lots or from one without a price */
 function sumOwedByPrice(q, last) { const P = []; if (q) { for (const [L, s] of [[q.out.map(o => ({ price: o.price, n: o.n - o.paid })), 1], [q.ahead, -1]]) for (const o of L) { if (!o.n) continue; const price = o.price || last, p = P.find(x => x.price === price); if (p) p.n += s * o.n; else P.push({ price, n: s * o.n }); } } return P.filter(p => p.n); }
+/* the settled units of a patient that come back are our own: bought at the price of their settlement. → a function (n = the consigned units of the item that come back now) → the prices of the settled ones of them */
+async function readSettledUnits(db, item, ref, row) { /* row: only what this stock row took */
+  const h = await db.prepare('SELECT COALESCE(mto,id) id FROM inv_items WHERE id=?').bind(item).first(), ids = (await db.prepare('SELECT id FROM inv_items WHERE id=? OR mto=?').bind(h.id, h.id).all()).results.map(x => x.id);
+  const Q = await readConsignedUnits(db, ids), O = Object.values(Q).flatMap(q => q.out).filter(o => (row ? o.id === row : o.ref === ref) && o.n).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)), last = O.some(o => o.paid && !o.was) ? (await getConsignmentState(db, h.id)).price : 0;
+  let open = O.reduce((a, o) => a + o.n - o.paid, 0); const paid = O.flatMap(o => Array(o.paid).fill(o.was || o.price || last));
+  return n => { const k = Math.min(open, n); open -= k; return paid.splice(0, n - k); };
+}
+/* the moves { n, x } of a give-back (x: cu, val) with every settled unit as a move of its own: our own unit, nothing for the patient as when it was used, worth the price of its settlement in the store */
+function splitSettledUnits(P, settled) {
+  return P.flatMap(p => { const c = Math.max(0, -(Number(p.x.cu) || 0)), S = c ? settled(c) : []; if (!S.length) return [p];
+    const rest = p.n - S.length; return [...(rest > 0 ? [{ n: rest, x: Object.assign({}, p.x, { cu: -(c - S.length) }) }] : []), ...S.map(price => ({ n: 1, x: { cu: 0, val: 0, worth: price } }))]; });
+}

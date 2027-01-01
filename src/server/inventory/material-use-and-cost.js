@@ -43,10 +43,13 @@ async function readGiveBackValues(db, ref, B, sessions) {
   for (const b of B) if (!K[b.item]) K[b.item] = (await db.prepare('SELECT h.k FROM inv_items i JOIN inv_items h ON h.id=COALESCE(i.mto,i.id) WHERE i.id=?').bind(b.item).first() || {}).k;
   const V = B.map(b => ({ type: 'ret', ref, delta: b.n, ik: K[b.item], took: [] }));
   matchReturnsToUses(M.concat(V), m => m.ik, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], () => sessions, await loadMergedItemKeys(db));
-  return V.map((v, i) => { const P = []; let left = B[i].n;
+  const R = V.map((v, i) => { const P = []; let left = B[i].n;
     const put = (n, cu, val) => { const p = P[P.length - 1], k = val === null ? 'none' : !val && n > cu ? 'zero' : 'known'; if (p && p.k === k) { p.n += n; p.x.cu -= cu; if (val !== null) p.x.val += val; } else P.push({ n, k, x: { cu: -cu, val } }); };
     for (const t of v.took) { const s = shareOfUseRow(t.m, t.from, t.n); left -= t.n; if (s.val === null && s.cu) { put(s.cu, s.cu, 0); if (s.n > s.cu) put(s.n - s.cu, 0, null); } else put(s.n, s.cu, s.val); }
     if (left > 0) put(left, 0, null); return P; });
+  const settled = {}; /* a settled unit of the supplier comes back as our own */
+  for (const [i, P] of R.entries()) { const k = K[B[i].item]; if (P.some(p => p.x.cu < 0)) R[i] = splitSettledUnits(P, settled[k] = settled[k] || await readSettledUnits(db, B[i].item, ref)); }
+  return R;
 }
 /* fa1 F: the patients who have a give-back (or a restored file) on or after a day (one bind) — the netting needs their earlier stock rows too, to know what
    the give-back cancels */

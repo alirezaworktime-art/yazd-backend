@@ -45,7 +45,8 @@ const buildUsedPerItemSql = when => `SELECT COALESCE(i.mto, m.item) AS item, -SU
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
    took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value.
    What the storekeeper issued for a patient (type 'out') is not what a session took: a give-back of the patient does not count it, taking the issue back names its own row.
-   x.id: the id of the new row; x.cu: the supplier's units of the move when the caller knows them; x.val: the value of its own units when the caller knows it (what comes back is worth what it left with: readGiveBackValues), see buildKnownValueOps.
+   x.id: the id of the new row; x.cu: the supplier's units of the move when the caller knows them; x.val: the value of its own units when the caller knows it (what comes back is worth what it left with: readGiveBackValues), see buildKnownValueOps;
+   x.worth: what they are worth in the store when that is not x.val (a settled unit of the supplier, splitSettledUnits).
    An item that was merged into another one never moves again: its move is written on the item that holds the stock (mto). */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
   x = x || {}; const at = nowIso(), id = x.id || uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', known = x.val !== undefined && x.val !== null, cu = x.cu === undefined || x.cu === null ? null : x.cu;
@@ -55,15 +56,16 @@ function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
       FROM (SELECT *, o0+om o1 FROM (SELECT *, COALESCE(qty,0)-COALESCE(cq,0) o0, ?+u om FROM (SELECT *, ${cu !== null ? 'MIN(?, COALESCE(cq,0))' : `CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item IN ${ITEM_AND_MERGED} AND m.ref=? AND m.ref<>'' AND (m.type<>'out' OR m.ref LIKE 'loan:%')),0))) END`} u FROM inv_items WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))))`)
     .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, ...(known ? [x.val] : []), day, x.cid || null, delta, ...(cu !== null ? [cu] : [delta, delta, back, back, delta, trimToLength(ref, 60)]), item),
     db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?)').bind(delta, id, id, at, item),
-    ...(known ? buildKnownValueOps(db, item, id, x.val, { at, by, day }) : [])];
+    ...(known ? buildKnownValueOps(db, item, id, x.val, { at, by, day, worth: x.worth, ref, refName }) : [])];
 }
-/* after a move whose value is not «units × average of now» (row id, value v): the average follows it, as with a receipt. Where the item would be left with a value that does not fit its units (an empty or
+/* after a move whose value is not «units × average of now» (row id, value v; x.worth: another value for the store): the average follows it, as with a receipt. Where the item would be left with a value that does not fit its units (an empty or
    short stock, a unit that left without a value) the difference gets a row of its own, like the one of a receipt after a shortage, so the value of the item stays the sum of its rows */
 const KNOWN_VALUE_NOTE = 'تطبیق ارزش موجودی با کالای برگشتی';
-function buildKnownValueOps(db, item, id, v, x) {
-  const S = `(SELECT *, CASE WHEN o1>0 AND om>0 AND o0<=0 AND v>0 THEN v/om WHEN o1>0 AND o0>0 AND v<>0 AND o0*avg+v>0 THEN (o0*avg+v)/o1 ELSE avg END a1 FROM (SELECT *, o1-om o0 FROM (SELECT i.*, COALESCE(i.qty,0)-COALESCE(i.cq,0) o1, m.delta+COALESCE(m.cu,0) om, ?*1.0 v FROM inv_items i JOIN inv_moves m ON m.id=? WHERE i.id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))) WHERE om<>0)`;
-  const T = `CAST(ROUND(CASE WHEN o1>0 AND o0>=0 AND v=0 THEN COALESCE(val,0)+om*COALESCE(avg,0) WHEN o1>0 AND o0>0 AND COALESCE(val,0)>0 THEN COALESCE(val,0) ELSE o1*COALESCE(a1,0) END) AS INTEGER)`, B = [v, id, item];
-  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,cost,val,day) SELECT ?, id, 0, qty, 'adj', ?, ?, ?, '', '', a1, ${T}-COALESCE(val,0), ? FROM ${S} WHERE ${T}<>COALESCE(val,0)`).bind(uuid(), x.at, trimToLength(x.by, 60), KNOWN_VALUE_NOTE, x.day, ...B),
+function buildKnownValueOps(db, item, id, v0, x) {
+  const own = Number(x.worth) || 0, v = own || v0, more = Math.round(v - v0);
+  const S = `(SELECT *, CASE WHEN o1>0 AND om>0 AND (o0<=0 OR avg IS NULL) AND v>0 THEN v/om WHEN o1>0 AND o0>0 AND v<>0 AND o0*avg+v>0 THEN (o0*avg+v)/o1 ELSE avg END a1 FROM (SELECT *, o1-om o0 FROM (SELECT i.*, COALESCE(i.qty,0)-COALESCE(i.cq,0) o1, m.delta+COALESCE(m.cu,0) om, ?*1.0 v FROM inv_items i JOIN inv_moves m ON m.id=? WHERE i.id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))) WHERE om<>0)`;
+  const T = `CAST(ROUND(CASE WHEN o1>0 AND o0>=0 AND v=0 THEN COALESCE(val,0)+om*COALESCE(avg,0) WHEN o1>0 AND o0>0 AND avg IS NOT NULL AND COALESCE(val,0)+${more}>0 THEN COALESCE(val,0)+${more} ELSE o1*COALESCE(a1,0) END) AS INTEGER)`, B = [v, id, item];
+  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,price,cost,val,day) SELECT ?, id, 0, qty, 'adj', ?, ?, ?, ?, ?, ?, a1, ${T}-COALESCE(val,0), ? FROM ${S} WHERE ${T}<>COALESCE(val,0)`).bind(own ? CONSIGN_OWN_ID + id : uuid(), x.at, trimToLength(x.by, 60), own ? CONSIGN_OWN_NOTE : KNOWN_VALUE_NOTE, own ? trimToLength(x.ref, 60) : '', own ? trimToLength(x.refName, 200) : '', own ? Math.abs(own) : null, x.day, ...B),
     db.prepare(`UPDATE inv_items SET (val, avg)=(SELECT ${T}, a1 FROM ${S}) WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?) AND EXISTS (SELECT 1 FROM ${S})`).bind(...B, item, ...B)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
@@ -109,7 +111,9 @@ async function takeBackStockExit(db, req) {
   const cid = trimToLength(req.cid, 60), load = async () => (await db.prepare(`SELECT m.*, o.csup own, h.csup hold FROM inv_moves m JOIN inv_items o ON o.id=m.item JOIN inv_items h ON h.id=COALESCE(o.mto,o.id) WHERE m.cid=? AND m.type='out' ORDER BY m.rowid`).bind(cid).all()).results, R = cid ? await load() : [];
   if (!R.length) return { ok: false, error: 'این خروج پیدا نشد.' };
   const DONE = { ok: false, error: 'این خروج قبلاً برگشت خورده است.' }, isBack = m => Number(m.delta) > 0; if (R.some(isBack)) return DONE;
-  try { await db.batch([...R.flatMap(m => buildStockMoveOps(db, m.item, -Number(m.delta), 'out', req.by, 'برگشت خروج کالا' + (m.note ? ' — ' + m.note : ''), m.ref || '', m.refName || '', { cid, id: 'back:' + m.id, cu: (m.own || '') === (m.hold || '') ? -(Number(m.cu) || 0) : 0, val: m.val === null || m.val === undefined ? null : -Number(m.val) })), bumpInventoryVersion(db)]); }
+  const P = []; for (const m of R) { const cu = (m.own || '') === (m.hold || '') ? Number(m.cu) || 0 : 0, one = [{ n: -Number(m.delta), x: { cu: -cu, val: m.val === null || m.val === undefined ? null : -Number(m.val) } }];
+    (cu ? splitSettledUnits(one, await readSettledUnits(db, m.item, m.ref || '', m.id)) : one).forEach((p, i) => P.push({ m, n: p.n, x: Object.assign(p.x, { cid, id: 'back:' + m.id + (i ? ':' + i : '') }) })); }
+  try { await db.batch([...P.flatMap(({ m, n, x }) => buildStockMoveOps(db, m.item, n, 'out', req.by, 'برگشت خروج کالا' + (m.note ? ' — ' + m.note : ''), m.ref || '', m.refName || '', x)), bumpInventoryVersion(db)]); }
   catch (e) { if ((await load()).some(isBack)) return DONE; throw e; }
   return { ok: true, n: R.length };
 }

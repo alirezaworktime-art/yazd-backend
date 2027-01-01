@@ -6,12 +6,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | feature | files | size |
 |---|---|---|
 | `appointments/` | 9 | 72.9 KB |
-| `archive/` | 16 | 125.5 KB |
+| `archive/` | 16 | 125.6 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 18 | 136.0 KB |
 | `finance/` | 81 | 909.5 KB |
 | `history/` | 5 | 44.9 KB |
-| `inventory/` | 8 | 85.2 KB |
+| `inventory/` | 8 | 88.2 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 185.4 KB |
 | `prosthesis/` | 14 | 129.5 KB |
@@ -48,7 +48,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 190 | `paper-file-stock-usage.js` | 3.5 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
 | 192 | `paper-file-duplicate-check.js` | 2.9 KB | a new paper file whose patient may already be on the site |
 | 198 | `paper-file-stage-change.js` | 3.1 KB | an edited paper file whose treatment is still open, or at another stage |
-| 199 | `patient-full-delete.js` | 20.2 KB | full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record |
+| 199 | `patient-full-delete.js` | 20.3 KB | full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record |
 | 200 | `full-delete-row-collection.js` | 7.3 KB | collects every row of the database that belongs to one patient, for the full delete |
 | 230 | `patient-text-search.js` | 2.9 KB | finding patients by the text of a search box: file number, name, national id or mobile (the one rule of every  |
 | 231 | `note-counts-search-and-lab.js` | 4.2 KB | who sees which notes: the lab, the number of notes on a card, the search of the storekeeper |
@@ -188,12 +188,12 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 38 | `inventory-base.js` | 4.1 KB | stock items: names and sizes, checking, finding or making an item, editing it |
-| 39 | `stock-moves-and-cost.js` | 19.9 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
-| 40 | `material-use-and-cost.js` | 10.7 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
+| 39 | `stock-moves-and-cost.js` | 20.6 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
+| 40 | `material-use-and-cost.js` | 10.9 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 41 | `stock-count.js` | 2.0 KB | the stock count «انبارگردانی»: many items counted at once |
 | 42 | `purchases-and-suppliers.js` | 13.2 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
-| 43 | `consignment-loans-assets.js` | 22.5 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
-| 44 | `consigned-units.js` | 5.6 KB | the supplier's (consigned) units one by one in time order: the price of the lot each was taken from, what is s |
+| 43 | `consignment-loans-assets.js` | 22.9 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
+| 44 | `consigned-units.js` | 7.2 KB | the supplier's (consigned) units one by one in time order: the price of the lot each was taken from, what is s |
 | 166 | `surgery-catalog-matching.js` | 7.1 KB | stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» |
 
 ## lab
