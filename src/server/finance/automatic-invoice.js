@@ -113,7 +113,7 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
            (HWJ, coverSiblingWorks); a held unit whose tooth is done by nobody (or by a sibling whose unit another form already holds) covers nothing — the form keeps
            billing it at its recorded amount, the automatic invoice bills every unheld done tooth, and the form AND the automatic invoice say so with the
            amount the patient pays too much until the form is fixed (never a silently dropped or doubled recorded amount) */
-        const rl = n => fa(String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '٬')) + ' ریال', ORF = {};
+        const ORF = {};
         /* audit2 money W21 (verifier round 20): the amount the patient pays too much for such a unit is what its FORM LINE bills for it, not the ledger: a line
            that is exactly its recorded units (+ today's tariff for units not recorded yet) bills the unit's recorded amount; a line with a typed price / amount
            (P4: kept on the line only) bills its own part — the line's amount less the same line with one unit fewer */
@@ -127,10 +127,10 @@ async function rebuildAutoInvoice(db, plan, day, by, reprice, restore, useTp, on
             const dn = (lines.find(l => l.wk && l.wk !== w.k && (TK[l.wk] || []).includes(w.t)) || {}).wk || '', gone = dn ? 'دندانش دیگر در این کار انجام نشده' : 'دندانش دیگر انجام نشده';
             const why = ' (دندان ' + w.t + (dn ? '؛ این دندان را حالا «' + nmOf(dn) + '» انجام داده و جدا حساب شده' : w.j ? '؛ این دندان را «' + nmOf(w.j) + '» انجام داده و واحد آن در صورتحساب دیگری است' : '') + ')';
             const tf = (fr ? 'علامت «رایگان» این صورتحساب واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید'
-              : 'این فرم واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');
+              : 'این فرم واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + formatTomanAmount(am) + ' بیشتر می‌پردازد)');
             if (v) { WKW[v.id] = WKW[v.id] || []; if (!WKW[v.id].includes(tf)) WKW[v.id].push(tf); }
             const ta = (fr ? 'علامت «رایگان» صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید'
-              : 'صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + rl(am) + ' بیشتر می‌پردازد)');
+              : 'صورتحساب دستی شماره‌ی ' + fa(v ? v.no : '') + ' واحدی از «' + sv + '» را نگه داشته که ' + gone + why + '؛ فرم را اصلاح کنید (بیمار فعلاً ' + formatTomanAmount(am) + ' بیشتر می‌پردازد)');
             if (!HWT.includes(ta)) HWT.push(ta); }); }
         C.mv.forEach(m => by[m.k].forEach(id => WKW[id].push(m.ok
           ? 'دندانِ کار در جلسه‌ی دیگری از همان دستیار یا پزشک ثبت شده: ' + fa(m.n) + ' واحد از «' + nmOf(m.j) + '» با ردیف «' + nmOf(m.k) + '» همین صورتحساب نگه داشته شده (دوباره روی صورتحساب خودکار نمی‌آید) — ردیف را از فهرست «کار» بررسی و اصلاح کنید'

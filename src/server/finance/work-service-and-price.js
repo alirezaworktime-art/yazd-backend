@@ -5,18 +5,18 @@
    suggestInvoice say so with both services and the difference to today's tariff of the new one, until the line is saved again with the work's service.
    z: the form line, U: the recorded units it holds, w: the work's line now (svc, wkc), SN: {svc id: name}, SP: {svc id: tariff}. A unit the form itself
    recorded first (src «form») counts only when its work code differs (the accountant may bill a work with another service on purpose — W1). */
-const formatRialAmount = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '٬').replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + ' ریال';
+const formatTomanAmount = n => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '٬').replace(/\d/g, c => '۰۱۲۳۴۵۶۷۸۹'[c]) + ' تومان';
 const FIXTURE_KIND_NAMES = { z: 'زایگوما', n: 'نازال', t: 'تریگوئید', '': 'معمولی' };
 function getServiceChangeWarning(z, U, w, SN, SP) { if (!z || !w || !z.svc || !w.svc) return '';
   /* the kind of the fixture changed (zygoma / nasal / pterygoid / ordinary): said until the line bills the amount of the kind recorded now */
   if ((U || []).some(u => !sameFixtureKind(u, w))) { const p = getNewUnitPrice(w, w.svc, SP) * (parseQuantity(z.qty) || 1), d = Math.round(p) - (Number(z.amt) || 0);
-    if (d) return '«' + (w.wkn || z.wkn || '') + '»: فیکسچر این دندان در جلسه عوض شده و حالا «' + FIXTURE_KIND_NAMES[getFixtureKind(w.wkc)] + '» است، ولی ردیف صورتحساب دستی هنوز فیکسچر قبلی را با ' + formatRialAmount(z.amt) + ' حساب می‌کند؛ مبلغ فیکسچر تازه '
-      + formatRialAmount(p) + ' است (' + formatRialAmount(Math.abs(d)) + (d > 0 ? ' بیشتر' : ' کمتر') + ') — ' + (z.svc === w.svc ? 'این مبلغ را' : 'خدمت «' + (SN[w.svc] || '') + '» و این مبلغ را') + ' در ردیف بنویسید و دوباره ذخیره کنید'; }
+    if (d) return '«' + (w.wkn || z.wkn || '') + '»: فیکسچر این دندان در جلسه عوض شده و حالا «' + FIXTURE_KIND_NAMES[getFixtureKind(w.wkc)] + '» است، ولی ردیف صورتحساب دستی هنوز فیکسچر قبلی را با ' + formatTomanAmount(z.amt) + ' حساب می‌کند؛ مبلغ فیکسچر تازه '
+      + formatTomanAmount(p) + ' است (' + formatTomanAmount(Math.abs(d)) + (d > 0 ? ' بیشتر' : ' کمتر') + ') — ' + (z.svc === w.svc ? 'این مبلغ را' : 'خدمت «' + (SN[w.svc] || '') + '» و این مبلغ را') + ' در ردیف بنویسید و دوباره ذخیره کنید'; }
   if (z.svc === w.svc) return ''; const o = SN[z.svc] || '', n = SN[w.svc] || ''; if (!n || o === n) return '';
   if (!(U || []).some(u => u && u.svc === z.svc && (String(u.src || '') !== 'form' || (!!u.wkc && !!w.wkc && u.wkc !== w.wkc)))) return '';
   const q = parseQuantity(z.qty) || 1, d = Math.round((Number(SP[w.svc]) || 0) * q) - (Number(z.amt) || 0);
-  return '«' + (w.wkn || z.wkn || '') + '»: خدمتِ این کار در جلسه از «' + o + '» به «' + n + '» عوض شده، ولی ردیف صورتحساب دستی هنوز «' + o + '» را با ' + formatRialAmount(z.amt) + ' حساب می‌کند'
-    + (d ? ' (با تعرفه‌ی امروز «' + n + '» ' + formatRialAmount(Math.abs(d)) + (d > 0 ? ' بیشتر' : ' کمتر') + ' می‌شود)' : '') + ' — ردیف را اصلاح و دوباره ذخیره کنید'; }
+  return '«' + (w.wkn || z.wkn || '') + '»: خدمتِ این کار در جلسه از «' + o + '» به «' + n + '» عوض شده، ولی ردیف صورتحساب دستی هنوز «' + o + '» را با ' + formatTomanAmount(z.amt) + ' حساب می‌کند'
+    + (d ? ' (با تعرفه‌ی امروز «' + n + '» ' + formatTomanAmount(Math.abs(d)) + (d > 0 ? ' بیشتر' : ' کمتر') + ' می‌شود)' : '') + ' — ردیف را اصلاح و دوباره ذخیره کنید'; }
 /* td1 #15: a plan-tariff price (tp) is no typed price — the line is priced by the unit ledger like any other */
 /* td1 #15 (merge): the price of a NEW unit of work s (its suggestion line) on service sv — the patient's plan tariff when the line carries one (tp),
    else today's list price; every path that records a new unit (automatic invoice, cover, a person's form) uses it, so they agree */

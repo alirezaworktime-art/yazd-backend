@@ -1385,7 +1385,7 @@ try {
     await blk(async () => { const R = {};
       try { for (const ty of [true, false]) { T0(); const id = await mk('آزمایشی مبلغ هشدار یتیم ' + ty); await h.must('surgery', 'surgSave', surgQ(id)); apply3(id, { UR8: 'A', UL8: 'A' }); await trig(id);
           const F = await accSave({ id: '', day: h.today(), plan: id, lines: [nL(await exOf(id, dA), 2, ty ? { price: 3 * P, amtFix: undefined } : {})], note: 'F' }); await trig(id);
-          apply3(id, { UR8: 'A' }); await trig(id); const a0 = amt(id), ex = ty ? 3 * P : P, has = t => P2W.test(t) && t.includes(faN(ex) + ' ریال بیشتر');
+          apply3(id, { UR8: 'A' }); await trig(id); const a0 = amt(id), ex = ty ? 3 * P : P, has = t => P2W.test(t) && t.includes(faN(ex) + ' تومان بیشتر');
           const wf = fW(id, F.id).some(has), wa = AWa(id).some(has) || false, FS = live(id).find(v => v.id === F.id), L = stL(FS); L[0].qty = 1; L[0].amtFix = undefined; if (!ty) L[0].price = undefined;
           const r = await accSave({ id: F.id, no: FS.no, day: h.today(), plan: id, lines: L, note: 'کم' }); await trig(id);
           R[ty ? 'typed' : 'plain'] = { F: F.ok || F.error, a0, wf, wa, aw: AWa(id), r: r.ok || r.error, drop: a0 - amt(id), ex }; }
@@ -1708,7 +1708,7 @@ try {
           if (path === 'pre') await mkG();
           s2A(id, [], ['LL6', 'UR8']); await trig(id); await trig(id);
           if (path === 'post') await mkG();
-          const st = () => ({ t: tot(id), x: xA3(id), u: LGW(id, FN), lw: LWn(id).length, l5: LWn(id).some(t => /۵٬۰۰۰٬۰۰۰ ریال کمتر/.test(t)) }), s0 = st();
+          const st = () => ({ t: tot(id), x: xA3(id), u: LGW(id, FN), lw: LWn(id).length, l5: LWn(id).some(t => /۵٬۰۰۰٬۰۰۰ تومان کمتر/.test(t)) }), s0 = st();
           const Gv = () => live(id).find(v => v.id === G.id), rs = async L => { const v = Gv(); const r = await accSave({ id: v.id, day: v.day, plan: id, lines: L(stL(v)), note: 'G' }); await trig(id); return r.ok || r.error; };
           const r1 = await rs(L => L), s1 = st(), r2 = await rs(L => L.map(l => Object.assign(l, { price: '', amtFix: undefined }))), s2 = st();
           R[k + path] = { G: !!G, s0, r1, s1, r2, s2 }; T0(); TB0(); }
