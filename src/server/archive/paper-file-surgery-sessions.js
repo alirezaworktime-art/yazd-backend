@@ -41,3 +41,11 @@ function buildPaperSessions(lines,now,hdoc) {
       const k = Object.keys(ses.imp || {}).find(x => !used[x] && x.replace(/b+$/, '') === t); if (!k) return; used[k] = 1; ses.imp[k].rs = 'fail'; ses.imp[k].note = 'پرونده‌ی کاغذی — فیل اولیه'; })); }); } catch (e) { console.error('m2 fail', e && e.message); }
   return S;
 }
+/* the form names a brand and its system in one text («JD Plus»); the store and the surgery page keep them apart. The fixtures of the sessions get the brand and system of the catalogue, so the paper file takes
+   the stock of the same item. An implant recorded before in one text (was = the sessions of the file until now) stays as it was recorded: its stock row is on the item of that name. */
+function nameFixturesAsInStock(sessions, was, catalog) {
+  const C = (Array.isArray(catalog) ? catalog : []).filter(c => c && c.b), key = (day, k, m) => [day, k, normalizeText(m.b), normalizeSize(m.d), normalizeSize(m.l)].join('|'), dayOf = s => String((s && s.at) || '').slice(0, 10);
+  const old = new Set(); was.filter(s => s && s.arc).forEach(s => Object.keys(s.imp || {}).forEach(k => { const m = s.imp[k] || {}; if (m.b && !m.sys) old.add(key(dayOf(s), k, m)); }));
+  sessions.forEach(s => Object.keys(s.imp || {}).forEach(k => { const m = s.imp[k], b = normalizeText(m.b); if (!b || m.sys || old.has(key(dayOf(s), k, m)) || C.some(c => !c.sys && normalizeText(c.b) === b)) return;
+    const c = C.find(c => c.sys && normalizeText(c.b + ' ' + c.sys) === b); if (c) { m.b = c.b; m.sys = c.sys; } }));
+}

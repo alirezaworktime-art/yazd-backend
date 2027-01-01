@@ -66,7 +66,7 @@ async function getFinanceDashboard(db, req) {
 async function getProfitReport(db, req) {
   const from = isDay(req.from) ? req.from : addDays(-30), to = isDay(req.to) ? req.to : tehranDay(), set = await readAccountingSettings(db);
   const [iv, co, mv, lb, hr, fg] = await db.batch([db.prepare(`SELECT * FROM fin_inv WHERE st='ok' AND day>=? AND day<=?`).bind(from, to), db.prepare('SELECT * FROM fin_cost'),
-    db.prepare(`SELECT m.ref, m.delta, i.kind, i.b FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE (m.type='use' OR (m.type='ret' AND COALESCE(m.ref,'')<>'')) AND m.at>=? AND m.at<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
+    db.prepare(`SELECT m.ref, m.refName, m.delta, m.type, m.val, i.kind, i.b FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE ${PATIENT_MATERIAL} AND m.at>=? AND m.at<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
     db.prepare(`SELECT plan, data FROM labs WHERE st<>'cancel' AND created>=? AND created<?`).bind(new Date(from + 'T00:00:00+03:30').toISOString(), new Date(addDays(1, to) + 'T00:00:00+03:30').toISOString()),
     db.prepare(`SELECT d.src, l.party, l.pname, l.dr, l.cr FROM fin_line l JOIN fin_doc d ON d.id=l.doc WHERE d.src IN ('hlr','cdd') AND l.live=1 AND l.acc='1106' AND l.day>=? AND l.day<=?`).bind(from, to),
     db.prepare(`SELECT party, MAX(pname) pname, SUM(cr-dr) a FROM fin_line WHERE live=1 AND acc='1106' AND day>=? AND day<=? AND doc IN (SELECT doc FROM fin_line WHERE live=1 AND acc=?) GROUP BY party`).bind(from, to, await getPatientDifferenceAccount(db))]);
@@ -80,11 +80,11 @@ async function getProfitReport(db, req) {
   hr.results.forEach(l => { if (l.src === 'cdd') { pat(l.party, l.pname).disc += (Number(l.cr) || 0) - (Number(l.dr) || 0); return; } /* the cash discount of a closed period, posted later */ const a = Number(l.cr) || 0; pat(l.party, l.pname).rev -= a; one('کلینیک').rev -= a; });
   /* forgiven in a settlement (forgiven-amounts.js): less income of that patient, as in the ledger; the doctors' shares are not touched */
   fg.results.forEach(l => { if (Number(l.a)) pat(l.party, l.pname).disc += Number(l.a); });
-  mv.results.forEach(m => { const x = pat('p:' + m.ref, ''); x.imp += -m.delta * (C[m.kind + ':' + m.b] || C[m.kind] || 0); });
+  const gone = {}; mv.results.forEach(m => { const x = pat('p:' + m.ref, ''); gone['p:' + m.ref] = m.refName || ''; const c = C[m.kind + ':' + m.b] || C[m.kind] || 0; x.imp += m.type === 'out' && !c ? -(Number(m.val) || 0) : -m.delta * c; }); /* an item the storekeeper issued that has no cost in «بهای مواد» (a consumable): what it cost the store */
   lb.results.forEach(l => { const x = pat('p:' + l.plan, ''); const d = parseJsonOr(l.data, {}); x.lab += ((d.teeth || []).length || 1) * (set.labUnit || 0); });
   const names = Object.keys(P).filter(k => k.startsWith('p:') && !P[k].name).map(k => k.slice(2));
   for (let i = 0; i < names.length; i += 300) { const part = names.slice(i, i + 300); const r = await db.prepare(`SELECT id, name FROM plans WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all(); r.results.forEach(o => { if (P['p:' + o.id]) P['p:' + o.id].name = o.name; }); }
-  const rows = Object.values(P).filter(x => x.name || x.rev || x.disc || x.parts || x.fees || x.imp || x.lab /* not a deleted file whose stock is back */).map(x => Object.assign(x, { docs: Object.keys(x.docs).join('، '), profit: x.rev - x.disc + x.parts - x.fees - x.imp - x.lab }));
+  const rows = Object.values(P).filter(x => x.name || x.rev || x.disc || x.parts || x.fees || x.imp || x.lab /* not a deleted file whose stock is back */).map(x => Object.assign(x, { name: x.name || gone[x.party] || '' /* a deleted file with an issue left */, docs: Object.keys(x.docs).join('، '), profit: x.rev - x.disc + x.parts - x.fees - x.imp - x.lab }));
   return { ok: true, from, to, rows: rows.sort((a, b) => b.profit - a.profit), docs: Object.values(D).map(d => Object.assign(d, { pats: d.pats.size, share: d.rev - d.fees })).sort((a, b) => b.rev - a.rev) };
 }
 async function runBudgetOp(db, req) {

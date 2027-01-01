@@ -13,8 +13,8 @@ async function syncPaperFileStock(db, id, by) {
   const want = getPaperImplantStockKeys(parseJsonOr(o.surg, null)), led = parseJsonOr(await kvGet(db, 'a17:' + id), {}) || {}, ops = []; let n = 0;
   for (const key of Object.keys(want)) { if (led[key]) continue; const w = want[key]; const it = await findOrCreateStockItem(db, { kind: w.kind, b: w.b, sys: w.sys, d: w.d, l: w.l || '' });
     ops.push(...buildStockMoveOps(db, it.id, -1, 'use', by, 'پرونده‌ی کاغذی — دندان ' + trimToLength(w.k, 4), o.id, o.name, { day: w.day })); led[key] = it.id; n++; }
-  for (const key of Object.keys(led)) { if (want[key]) continue;
-    ops.push(...buildStockMoveOps(db, led[key], 1, 'ret', by, 'پرونده‌ی کاغذی — حذف کاشت از پرونده (برگشت به انبار)', o.id, o.name, {})); delete led[key]; n++; }
+  const gone = Object.keys(led).filter(key => !want[key]), worth = await readGiveBackValues(db, id, gone.map(key => ({ item: led[key], n: 1 })), (parseJsonOr(o.surg, null) || {}).sessions || []);
+  gone.forEach((key, i) => { worth[i].forEach(p => ops.push(...buildStockMoveOps(db, led[key], p.n, 'ret', by, 'پرونده‌ی کاغذی — حذف کاشت از پرونده (برگشت به انبار)', o.id, o.name, p.x))); delete led[key]; n++; });
   if (n) { ops.push(kvSet(db, 'a17:' + id, JSON.stringify(led)), bumpInventoryVersion(db)); await db.batch(ops); }
   return n;
 }

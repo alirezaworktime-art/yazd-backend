@@ -15,7 +15,7 @@ async function initInventoryTables(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_po_line (id TEXT PRIMARY KEY, po TEXT, item TEXT, qty INTEGER, price INTEGER)`)]);
   for (const c of ['sup TEXT', 'inv TEXT', 'price INTEGER', 'cost REAL', 'val INTEGER', 'day TEXT', 'cid TEXT', 'po TEXT']) { try { await db.prepare('ALTER TABLE inv_moves ADD COLUMN ' + c).run(); } catch (e) { } }
   for (const c of ['avg REAL', 'val INTEGER', 'mto TEXT']) /* mto: the item that holds the stock of this one since «تطبیق با فهرست جراحی» (getMergedItemHolder) */ { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
-  try { await db.batch([db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_day ON inv_moves(day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_item ON inv_moves(item, day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_po_line_po ON inv_po_line(po)')]); } catch (e) { }
+  try { await db.batch([db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_day ON inv_moves(day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_item ON inv_moves(item, day)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_ref ON inv_moves(ref)'), db.prepare('CREATE INDEX IF NOT EXISTS inv_po_line_po ON inv_po_line(po)')]); } catch (e) { }
   if (!(await kvGet(db, 'inv2day'))) { await fillMissingMoveDays(db); await kvSet(db, 'inv2day', nowIso()).run(); }
 }
 // business day (Tehran) for rows written before inv2 or restored from an older backup
@@ -40,17 +40,33 @@ const ITEM_AND_MERGED = `(SELECT x.id FROM inv_items x WHERE x.id=inv_items.id O
 const INV_USED = `(type='use' OR (type='out' AND COALESCE(ref,'') NOT LIKE 'loan:%') OR (type='ret' AND COALESCE(ref,'')<>''))`;
 /* the units used per item, for a condition on the moves. What an item used before it was merged into another one counts for the item that holds the stock now: a give-back is written there, so it lowers the use it takes back */
 const buildUsedPerItemSql = when => `SELECT COALESCE(i.mto, m.item) AS item, -SUM(m.delta) AS n FROM inv_moves m LEFT JOIN inv_items i ON i.id=m.item WHERE ${INV_USED} AND ${when} GROUP BY COALESCE(i.mto, m.item)`;
-/* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value.
+/* issue / adjustment: unit cost = moving average at that moment; the move that empties the item takes the whole remaining value. Units taken beyond the stock cost the average too: the item then holds a
+   value below zero, which the next receipt or a count settles. Of an item without a price yet they have no value (null, «بدون قیمت»).
    cu = the supplier's (consigned) units in the move: an issue takes them first (a return to another supplier takes our own first); what comes back with a ref (patient or loan) puts back the ones that ref
    took, as a negative cu, so the debt to the supplier and the clinic's own value are right again. Only the clinic's own units (delta + cu) have a value.
-   What the storekeeper issued for a patient (type 'out') is not what a session took: a give-back of the patient does not count it, taking the issue back names its own row (x.giveBack: the supplier's units of that row; x.id: the id of the new row).
+   What the storekeeper issued for a patient (type 'out') is not what a session took: a give-back of the patient does not count it, taking the issue back names its own row.
+   x.id: the id of the new row; x.cu: the supplier's units of the move when the caller knows them; x.val: the value of its own units when the caller knows it (what comes back is worth what it left with: readGiveBackValues), see buildKnownValueOps;
+   x.worth: what they are worth in the store when that is not x.val (a settled unit of the supplier, splitSettledUnits).
    An item that was merged into another one never moves again: its move is written on the item that holds the stock (mto). */
 function buildStockMoveOps(db, item, delta, type, by, note, ref, refName, x) {
-  x = x || {}; const at = nowIso(), id = x.id || uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '';
-  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, CASE WHEN avg IS NULL THEN NULL WHEN COALESCE(qty,0)-COALESCE(cq,0)+?+u<=0 THEN -COALESCE(val,0) ELSE CAST(ROUND((?+u)*avg) AS INTEGER) END, ?, ?, NULL, u
-      FROM (SELECT *, CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE(?, (SELECT SUM(m.cu) FROM inv_moves m WHERE m.item IN ${ITEM_AND_MERGED} AND m.ref=? AND m.ref<>'' AND (m.type<>'out' OR m.ref LIKE 'loan:%')),0))) END u FROM inv_items WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))`)
-    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, delta, delta, day, x.cid || null, delta, delta, back, back, delta, x.giveBack === undefined ? null : x.giveBack, trimToLength(ref, 60), item),
-    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?)').bind(delta, id, id, at, item)];
+  x = x || {}; const at = nowIso(), id = x.id || uuid(), day = x.day || tehranDay(), back = type === 'ret' && !ref && x.sup || '', known = x.val !== undefined && x.val !== null, cu = x.cu === undefined || x.cu === null ? null : x.cu;
+  /* o0, o1 = the clinic's own units before and after, om = those of the move */
+  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,sup,inv,price,cost,val,day,cid,po,cu) SELECT ?, id, ?, COALESCE(qty,0)+?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, avg, ${known ? '?' : `CASE WHEN avg IS NULL THEN NULL WHEN om=0 THEN 0
+        WHEN (o0>=0 AND o1<=0) OR (o0<0 AND o1>=0) THEN CAST(ROUND(o1*avg) AS INTEGER)-COALESCE(val,0) WHEN o0<0 AND om>0 THEN MAX(0, MIN(CAST(ROUND(om*avg) AS INTEGER), -COALESCE(val,0))) ELSE CAST(ROUND(om*avg) AS INTEGER) END`}, ?, ?, NULL, u
+      FROM (SELECT *, o0+om o1 FROM (SELECT *, COALESCE(qty,0)-COALESCE(cq,0) o0, ?+u om FROM (SELECT *, ${cu !== null ? 'MIN(?, COALESCE(cq,0))' : `CASE WHEN ?<0 THEN MIN(MAX(0, -?-(CASE WHEN ?<>'' AND NOT EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_items.id AND c.consign=1 AND c.sup=?) THEN MAX(0, COALESCE(qty,0)-COALESCE(cq,0)) ELSE 0 END)), COALESCE(cq,0)) ELSE -MIN(?, MAX(0, COALESCE((SELECT SUM(m.cu) FROM inv_moves m WHERE m.item IN ${ITEM_AND_MERGED} AND m.ref=? AND m.ref<>'' AND (m.type<>'out' OR m.ref LIKE 'loan:%')),0))) END`} u FROM inv_items WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))))`)
+    .bind(id, delta, delta, type, at, trimToLength(by, 60), trimToLength(note, 300), trimToLength(ref, 60), trimToLength(refName, 200), x.sup || null, x.inv || null, ...(known ? [x.val] : []), day, x.cid || null, delta, ...(cu !== null ? [cu] : [delta, delta, back, back, delta, trimToLength(ref, 60)]), item),
+    db.prepare('UPDATE inv_items SET qty=COALESCE(qty,0)+?, cq=COALESCE(cq,0)-COALESCE((SELECT cu FROM inv_moves WHERE id=?),0), val=COALESCE(val,0)+COALESCE((SELECT val FROM inv_moves WHERE id=?),0), upd=?, act=1 WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?)').bind(delta, id, id, at, item),
+    ...(known ? buildKnownValueOps(db, item, id, x.val, { at, by, day, worth: x.worth, ref, refName }) : [])];
+}
+/* after a move whose value is not «units × average of now» (row id, value v; x.worth: another value for the store): the average follows it, as with a receipt. Where the item would be left with a value that does not fit its units (an empty or
+   short stock, a unit that left without a value) the difference gets a row of its own, like the one of a receipt after a shortage, so the value of the item stays the sum of its rows */
+const KNOWN_VALUE_NOTE = 'تطبیق ارزش موجودی با کالای برگشتی';
+function buildKnownValueOps(db, item, id, v0, x) {
+  const own = Number(x.worth) || 0, v = own || v0, more = Math.round(v - v0);
+  const S = `(SELECT *, CASE WHEN o1>0 AND om>0 AND (o0<=0 OR avg IS NULL) AND v>0 THEN v/om WHEN o1>0 AND o0>0 AND v<>0 AND o0*avg+v>0 THEN (o0*avg+v)/o1 ELSE avg END a1 FROM (SELECT *, o1-om o0 FROM (SELECT i.*, COALESCE(i.qty,0)-COALESCE(i.cq,0) o1, m.delta+COALESCE(m.cu,0) om, ?*1.0 v FROM inv_items i JOIN inv_moves m ON m.id=? WHERE i.id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?))) WHERE om<>0)`;
+  const T = `CAST(ROUND(CASE WHEN o1>0 AND o0>=0 AND v=0 THEN COALESCE(val,0)+om*COALESCE(avg,0) WHEN o1>0 AND o0>0 AND avg IS NOT NULL AND COALESCE(val,0)+${more}>0 THEN COALESCE(val,0)+${more} ELSE o1*COALESCE(a1,0) END) AS INTEGER)`, B = [v, id, item];
+  return [db.prepare(`INSERT INTO inv_moves (id,item,delta,qty,type,at,by,note,ref,refName,price,cost,val,day) SELECT ?, id, 0, qty, 'adj', ?, ?, ?, ?, ?, ?, a1, ${T}-COALESCE(val,0), ? FROM ${S} WHERE ${T}<>COALESCE(val,0)`).bind(own ? CONSIGN_OWN_ID + id : uuid(), x.at, trimToLength(x.by, 60), own ? CONSIGN_OWN_NOTE : KNOWN_VALUE_NOTE, own ? trimToLength(x.ref, 60) : '', own ? trimToLength(x.refName, 200) : '', own ? Math.abs(own) : null, x.day, ...B),
+    db.prepare(`UPDATE inv_items SET (val, avg)=(SELECT ${T}, a1 FROM ${S}) WHERE id=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?) AND EXISTS (SELECT 1 FROM ${S})`).bind(...B, item, ...B)];
 }
 // receipt line: moving weighted average (qty_before ≤ 0 → avg = price); S carries the item state across the lines of one invoice
 function buildReceiptOps(db, S, it, n, price, FC, x) {
@@ -95,7 +111,9 @@ async function takeBackStockExit(db, req) {
   const cid = trimToLength(req.cid, 60), load = async () => (await db.prepare(`SELECT m.*, o.csup own, h.csup hold FROM inv_moves m JOIN inv_items o ON o.id=m.item JOIN inv_items h ON h.id=COALESCE(o.mto,o.id) WHERE m.cid=? AND m.type='out' ORDER BY m.rowid`).bind(cid).all()).results, R = cid ? await load() : [];
   if (!R.length) return { ok: false, error: 'این خروج پیدا نشد.' };
   const DONE = { ok: false, error: 'این خروج قبلاً برگشت خورده است.' }, isBack = m => Number(m.delta) > 0; if (R.some(isBack)) return DONE;
-  try { await db.batch([...R.flatMap(m => buildStockMoveOps(db, m.item, -Number(m.delta), 'out', req.by, 'برگشت خروج کالا' + (m.note ? ' — ' + m.note : ''), m.ref || '', m.refName || '', { cid, id: 'back:' + m.id, giveBack: (m.own || '') === (m.hold || '') ? Number(m.cu) || 0 : 0 })), bumpInventoryVersion(db)]); }
+  const P = []; for (const m of R) { const cu = (m.own || '') === (m.hold || '') ? Number(m.cu) || 0 : 0, one = [{ n: -Number(m.delta), x: { cu: -cu, val: m.val === null || m.val === undefined ? null : -Number(m.val) } }];
+    (cu ? splitSettledUnits(one, await readSettledUnits(db, m.item, m.ref || '', m.id)) : one).forEach((p, i) => P.push({ m, n: p.n, x: Object.assign(p.x, { cid, id: 'back:' + m.id + (i ? ':' + i : '') }) })); }
+  try { await db.batch([...P.flatMap(({ m, n, x }) => buildStockMoveOps(db, m.item, n, 'out', req.by, 'برگشت خروج کالا' + (m.note ? ' — ' + m.note : ''), m.ref || '', m.refName || '', x)), bumpInventoryVersion(db)]); }
   catch (e) { if ((await load()).some(isBack)) return DONE; throw e; }
   return { ok: true, n: R.length };
 }
