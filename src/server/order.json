@@ -44,6 +44,7 @@
     "inventory/stock-count.js",
     "inventory/purchases-and-suppliers.js",
     "inventory/consignment-loans-assets.js",
+    "inventory/consigned-units.js",
     "reports/inventory-report-base.js",
     "reports/inventory-stock-reports.js",
     "reports/inventory-purchase-reports.js",

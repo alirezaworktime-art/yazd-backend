@@ -11,6 +11,7 @@ async function initConsignmentTables(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS inv_cset (id TEXT PRIMARY KEY, item TEXT, sup TEXT, n INTEGER, price INTEGER, day TEXT, note TEXT, by TEXT, at TEXT)`)]);
   for (const c of ['cq INTEGER DEFAULT 0', 'csup TEXT']) { try { await db.prepare('ALTER TABLE inv_items ADD COLUMN ' + c).run(); } catch (e) { } }
   for (const c of ['cu INTEGER DEFAULT 0', 'consign INTEGER DEFAULT 0', 'who TEXT']) { try { await db.prepare('ALTER TABLE inv_moves ADD COLUMN ' + c).run(); } catch (e) { } }
+  await db.batch([db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_cu ON inv_moves(item) WHERE cu<>0'), db.prepare('CREATE INDEX IF NOT EXISTS inv_moves_consign ON inv_moves(item) WHERE consign=1')]); /* the few consigned rows among all */
 }
 const INVENTORY_READ_OPS = { list: 1, consign: 1, assets: 1, assetLog: 1, kits: 1, kitlog: 1, gen: 1, chart: 1, loans: 1 };
 const ASSET_STATUS_LABELS = { ok: 'سالم / در حال استفاده', repair: 'در تعمیر', broken: 'خراب', retired: 'از رده خارج', sold: 'فروخته شده' };
@@ -35,21 +36,26 @@ async function runConsignmentAndAssetOp(db, req, role) {
       return { ok: true, id };
     }
     case 'cset': { // settle used consigned units with the supplier (the purchase invoice itself is recorded by accounting)
-      const it = await item(req.item); if (!it) return { ok: false, error: 'قلم پیدا نشد.' };
+      const sent = await db.prepare('SELECT * FROM inv_items WHERE id=?').bind(String(req.item || '')).first(), it = sent && sent.mto && (await getConsignmentState(db, sent.id)).owed > 0 ? sent : await item(req.item); /* the debt of an item merged later stays on it */ if (!it) return { ok: false, error: 'قلم پیدا نشد.' };
       const n = parseIntegerOrZero(req.n); if (n <= 0) return { ok: false, error: 'تعداد را درست وارد کنید.' };
       const sup = req.sup ? await getSupplier(db, req.sup) : (it.csup ? await getSupplier(db, it.csup) : null); if (!sup) return { ok: false, error: 'تأمین‌کننده را انتخاب کنید.' };
-      await db.prepare('INSERT INTO inv_cset (id,item,sup,n,price,day,note,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), it.id, sup.id, n, parseIntegerOrZero(req.price) || null, getDayOrToday(req.day), trimToLength(req.note, 200), by, now).run();
+      /* units of several lots are settled each at the price of its lot, when the price sent is the one the page showed */
+      const P = sumOwedByPrice((await readConsignedUnits(db, [it.id]))[it.id], (await getConsignmentState(db, it.id)).price), price = parseIntegerOrZero(req.price), parts = []; let left = n;
+      if (P.length > 1 && P.every(p => p.n > 0) && (!price || price === P[0].price)) for (const p of P) { const k = Math.min(left, p.n); if (k > 0) parts.push({ n: k, price: p.price }); left -= k; }
+      if (left > 0) parts.push({ n: left, price });
+      await db.batch(parts.map(p => db.prepare('INSERT INTO inv_cset (id,item,sup,n,price,day,note,by,at) VALUES (?,?,?,?,?,?,?,?,?)').bind(uuid(), it.id, sup.id, p.n, p.price || null, getDayOrToday(req.day), trimToLength(req.note, 200), by, now)));
       return { ok: true };
     }
     case 'consign': {
       const from = isDay(req.from) ? req.from : addDays(-365), to = isDay(req.to) ? req.to : tehranDay();
-      const [it, used, setl, usedAll, setAll, sups] = await db.batch([db.prepare('SELECT * FROM inv_items WHERE COALESCE(cq,0)>0 OR csup IS NOT NULL'),
+      const [it, used, setl, setAll, sups] = await db.batch([db.prepare('SELECT * FROM inv_items WHERE COALESCE(cq,0)>0 OR csup IS NOT NULL'),
         db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${CONSIGN_TAKEN} AND day>=? AND day<=? GROUP BY item`).bind(from, to), db.prepare('SELECT item, SUM(n) n FROM inv_cset WHERE day>=? AND day<=? GROUP BY item').bind(from, to),
-        db.prepare(`SELECT item, SUM(cu) n FROM inv_moves WHERE ${CONSIGN_TAKEN} GROUP BY item`), db.prepare('SELECT item, SUM(n) n, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
-      const M = o => { const r = {}; o.results.forEach(x => r[x.item] = x); return r; }; const U = M(used), S = M(setl), UA = M(usedAll), SA = M(setAll), SN = {}; sups.results.forEach(s => SN[s.id] = s.name);
+        db.prepare('SELECT item, MAX(price) price FROM inv_cset GROUP BY item'), db.prepare('SELECT id, name FROM inv_sup')]);
+      const M = o => { const r = {}; o.results.forEach(x => r[x.item] = x); return r; }; const U = M(used), S = M(setl), SA = M(setAll), SN = {}; sups.results.forEach(s => SN[s.id] = s.name);
       const lastP = {}; (await db.prepare(`SELECT item, price FROM inv_moves WHERE consign=1 AND price IS NOT NULL ORDER BY at`).all()).results.forEach(m => lastP[m.item] = m.price);
-      const rows = it.results.map(x => { const owed = ((UA[x.id] || {}).n || 0) - ((SA[x.id] || {}).n || 0), price = lastP[x.id] || (SA[x.id] || {}).price || 0;
-        return { item: x.id, label: getStockItemLabel(x), sup: SN[x.csup] || '', cq: Number(x.cq) || 0, used: (U[x.id] || {}).n || 0, settled: (S[x.id] || {}).n || 0, owed, price, val: owed * price }; }).filter(r => r.cq || r.used || r.owed);
+      const units = await readConsignedUnits(db, null); /* each used unit is owed at the price of its own lot */
+      const rows = it.results.map(x => { const last = lastP[x.id] || (SA[x.id] || {}).price || 0, P = sumOwedByPrice(units[x.id], last), price = P.length ? P[0].price : last, owed = P.reduce((a, p) => a + p.n, 0);
+        return { item: x.id, label: getStockItemLabel(x), sup: SN[x.csup] || '', cq: Number(x.cq) || 0, used: (U[x.id] || {}).n || 0, settled: (S[x.id] || {}).n || 0, owed, price, val: P.reduce((a, p) => a + p.n * p.price, 0), ...(P.length > 1 ? { prices: P } : {}) }; }).filter(r => r.cq || r.used || r.owed);
       const loans = (await db.prepare(`SELECT l.*, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_loan l JOIN inv_items i ON i.id=l.item WHERE l.day>=? AND l.day<=? OR l.st='open' ORDER BY l.at DESC`).bind(from, to).all()).results.map(l => Object.assign(l, { label: getStockItemLabel(l) }));
       const hist = (await db.prepare(`SELECT c.*, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_cset c JOIN inv_items i ON i.id=c.item WHERE c.day>=? AND c.day<=? ORDER BY c.at DESC`).bind(from, to).all()).results.map(c => Object.assign(c, { label: getStockItemLabel(c), supName: SN[c.sup] || '' }));
       return { ok: true, from, to, rows, loans, hist, sups: sups.results };
@@ -156,7 +162,7 @@ async function runConsignmentAndAssetOp(db, req, role) {
 }
 /* the consigned units an item owes its supplier for: units given back to their own supplier are not owed */
 const CONSIGN_TAKEN = `cu<>0 AND NOT (type='ret' AND COALESCE(ref,'')='' AND (COALESCE(sup,'')='' OR EXISTS (SELECT 1 FROM inv_moves c WHERE c.item=inv_moves.item AND c.consign=1 AND c.sup=inv_moves.sup)))`;
-/* the consigned state of an item: price = the last consignment price, owed = used units not settled yet */
+/* the consigned state of an item: price = the last consignment price, owed = used units not settled yet; the price of each used unit: readConsignedUnits */
 async function getConsignmentState(db, id) {
   const r = await db.prepare(`SELECT (SELECT price FROM inv_moves WHERE item=? AND consign=1 AND price IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1) p, (SELECT MAX(price) FROM inv_cset WHERE item=?) sp, COALESCE((SELECT SUM(cu) FROM inv_moves WHERE item=? AND ${CONSIGN_TAKEN}),0)-COALESCE((SELECT SUM(n) FROM inv_cset WHERE item=?),0) owed`).bind(id, id, id, id).first();
   return { price: r.p || r.sp || 0, owed: r.owed };
