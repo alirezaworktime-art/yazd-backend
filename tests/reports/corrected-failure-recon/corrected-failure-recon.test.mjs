@@ -20,6 +20,6 @@ try {
     await fix(id, nm, [i]); ok(out(id) === N + 1 && !(await recon(id)).length, 'corrected back: the second fixture again', [out(id), await recon(id)]); }
   { const nm = 'بیمار همه', id = await mk(nm); await h.must('surgery', 'surgSave', body(id, nm, [0, 1])); await fix(id, nm, [1]); ok(out(id) === N + 1 && !(await recon(id)).length, 'two failures, one of them corrected', [out(id), await recon(id)]); await h.travel(1); await fix(id, nm, []); ok(out(id) === N && !(await recon(id)).length, 'the other one a day later', await recon(id));
     const f = (await h.must('manager', 'invReport', { kind: 'margin', from: '2026-01-01', to: h.today() })).rows.find(r => r.ref === id); ok(f && f.cost === N * 1000000, 'material cost: one fixture for each implant', f);
-    h.sql(`delete from inv_moves where id=(select max(id) from inv_moves where ref='${id}' and delta<0)`); const R = await recon(id); ok(R.length === 1 && R[0].st === 'miss', 'a stock row that is really missing is shown', R) }
+    h.sql(`delete from inv_moves where rowid=(select max(rowid) from inv_moves where ref='${id}' and delta<0)`); const R = await recon(id); ok(R.length === 1 && R[0].st === 'miss', 'a stock row that is really missing is shown', R) }
 } catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
 h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
