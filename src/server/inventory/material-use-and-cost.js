@@ -37,7 +37,7 @@ const INV_BACK = `SELECT g.ref FROM inv_moves g WHERE g.type IN ('use','ret') AN
 const PATIENT_MATERIAL = `(m.type='use' OR (m.type IN ('ret','out') AND COALESCE(m.ref,'')<>'' AND m.ref NOT LIKE 'loan:%'))`;
 /* fa1 F: the stock rows behind «بهای مواد مصرفی» of a period, in write order: those of the period and, for a patient who has a give-back in the period, the earlier rows too */
 function prepareMaterialMovesQuery(db, from, to) {
-  return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.cid, m.item, COALESCE(i.mto, m.item) AS holder, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE ${PATIENT_MATERIAL} AND m.day<=? AND (m.day>=? OR m.ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(to, from, from, to);
+  return db.prepare(`SELECT m.day, m.delta, m.val, m.type, m.note, m.ref, m.cid, m.item, COALESCE(i.mto, m.item) AS holder, m.refName, i.kind, i.b, i.sys, i.d, i.l, i.name FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE ${PATIENT_MATERIAL} AND m.rowid IN (SELECT rowid FROM inv_moves WHERE day>=? AND day<=? UNION SELECT rowid FROM inv_moves WHERE day<=? AND ref IN (${INV_BACK} AND g.day<=?)) ORDER BY m.at, m.rowid`).bind(from, to, to, from, to);
 }
 /* fa1 F: material cost from those rows — one definition for «مالی» and «هزینه در برابر درآمد». A use costs its value. A give-back (a positive row) takes
    its value off; when the use it cancels (latest earlier use of the same patient and item) had no price it takes nothing off and that unit leaves the
