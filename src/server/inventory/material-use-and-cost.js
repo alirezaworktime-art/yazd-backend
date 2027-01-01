@@ -4,7 +4,7 @@
    patient's record (a manager correction names no tooth; a paper file: on that day, its use is on the session's day), otherwise the latest one. «بازگردانی پرونده‌ی حذف‌شده» re-opens what the deletion of the file gave
    back. The fixture a correction took («مصرف اضافه», no tooth, one row for several teeth) is one unit per tooth, read from the corrected session.
    kOf(row) = stock key of the item; toothOf(note); sesOf(ref) = the sessions recorded for the patient now (null when the file is not there); MK = loadMergedItemKeys: a use under an old name and
-   its give-back on the item that holds the stock are one item. */
+   its give-back on the item that holds the stock are one item. A row with a list took gets in it what it takes off: { m: the use, from: its units that were back before, n }. */
 function matchReturnsToUses(M, itemKey, toothOf, sesOf, MK) {
   const FX = /اصلاح جلسه‌ی (\d+) جراحی/, RS = /بازگردانی پرونده‌ی حذف‌شده/, open = {}, shut = {}, all = [], kOf = m => getHolderKey(MK, itemKey(m)), specKey = spec => getHolderKey(MK, buildStockItemSpec(spec).k);
   const teeth = (m, n) => { const S = sesOf(m.ref); if (!S) return null; const ik = kOf(m), T = [];
@@ -13,7 +13,7 @@ function matchReturnsToUses(M, itemKey, toothOf, sesOf, MK) {
   M.forEach((m, seq) => { const d = Number(m.delta) || 0, k = m.ref + '|' + kOf(m), S = open[k] || (open[k] = []);
     if (d > 0) { let g = d; const T = S.length > 1 && sesOf(m.ref);
       while (g > 0 && S.length) { let j = S.length - 1; if (T) for (let i = j; i >= 0; i--) if (S[i].tooth && !held(S[i].m, S[i].tooth)) { j = i; break; }
-        const u = S[j], t = Math.min(u.n, g); u.n -= t; g -= t; if (m.type === 'ret') (shut[k] = shut[k] || []).push({ u, t }); if (!u.n) S.splice(j, 1); }
+        const u = S[j], t = Math.min(u.n, g); if (m.took) m.took.push({ m: u.m, from: -Number(u.m.delta) - u.n, n: t }); u.n -= t; g -= t; if (m.type === 'ret') (shut[k] = shut[k] || []).push({ u, t }); if (!u.n) S.splice(j, 1); }
       return; }
     if (!d || m.type !== 'use') return; let n = -d;
     if (RS.test(m.note || '')) { const X = shut[k] || [];
@@ -28,6 +28,23 @@ function matchReturnsToUses(M, itemKey, toothOf, sesOf, MK) {
     while (u.n > 1 && T.length) { const v = { m: u.m, seq: u.seq, n: 1, tooth: T.shift(), fx: u.fx }; u.n--; S.push(v); out.splice(out.length - 1, 0, v); }
     if (u.n === 1 && T.length) u.tooth = T.shift(); }
   return out;
+}
+/* n units of a stock row that took some (m), after the first «from» of them: { n, cu: the supplier's units among them, which come back first, val: what the others left with (null = no price then) } */
+function shareOfUseRow(m, from, n) {
+  const cu = Math.max(0, Number(m.cu) || 0), own = -Number(m.delta) - cu, to = from + n, k = r => Math.max(0, r - cu), part = r => (own > 0 ? Math.round(-Number(m.val) * k(r) / own) : 0);
+  return { n, cu: Math.min(to, cu) - Math.min(from, cu), val: m.val === null || m.val === undefined ? null : part(to) - part(from) };
+}
+/* what comes back of a patient is worth what it left with, not the average of today. B = the give-backs { item, n } of one save, in order; sessions = those of the file after it (null: the whole file goes).
+   → for each of them its moves { n, x } (x: cu and val for buildStockMoveOps): the units are the ones the reports take off (matchReturnsToUses); a unit without a known value, or one that left at 0, is a move of its own */
+async function readGiveBackValues(db, ref, B, sessions) {
+  if (!B.length) return []; const K = {}, M = (await db.prepare("SELECT m.*, i.k ik FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.ref=? AND m.type IN ('use','ret') ORDER BY m.at, m.rowid").bind(ref).all()).results;
+  for (const b of B) if (!K[b.item]) K[b.item] = (await db.prepare('SELECT h.k FROM inv_items i JOIN inv_items h ON h.id=COALESCE(i.mto,i.id) WHERE i.id=?').bind(b.item).first() || {}).k;
+  const V = B.map(b => ({ type: 'ret', ref, delta: b.n, ik: K[b.item], took: [] }));
+  matchReturnsToUses(M.concat(V), m => m.ik, t => (t.match(/(UR|UL|LR|LL)[1-8]/) || [''])[0], () => sessions, await loadMergedItemKeys(db));
+  return V.map((v, i) => { const P = []; let left = B[i].n;
+    const put = (n, cu, val) => { const p = P[P.length - 1], k = val === null ? 'none' : !val && n > cu ? 'zero' : 'known'; if (p && p.k === k) { p.n += n; p.x.cu -= cu; if (val !== null) p.x.val += val; } else P.push({ n, k, x: { cu: -cu, val } }); };
+    for (const t of v.took) { const s = shareOfUseRow(t.m, t.from, t.n); left -= t.n; if (s.val === null && s.cu) { put(s.cu, s.cu, 0); if (s.n > s.cu) put(s.n - s.cu, 0, null); } else put(s.n, s.cu, s.val); }
+    if (left > 0) put(left, 0, null); return P; });
 }
 /* fa1 F: the patients who have a give-back (or a restored file) on or after a day (one bind) — the netting needs their earlier stock rows too, to know what
    the give-back cancels */

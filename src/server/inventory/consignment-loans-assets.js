@@ -67,7 +67,8 @@ async function runConsignmentAndAssetOp(db, req, role) {
       const l = await db.prepare('SELECT * FROM inv_loan WHERE id=?').bind(String(req.id || '')).first(); if (!l) return { ok: false, error: 'امانت پیدا نشد.' };
       const n = parseIntegerOrZero(req.n) || (l.n - l.ret); if (n <= 0 || n > l.n - l.ret) return { ok: false, error: 'تعداد برگشتی درست نیست.' };
       const ret = l.ret + n, st = ret >= l.n ? 'closed' : 'open';
-      await db.batch([...buildStockMoveOps(db, l.item, n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: getDayOrToday(req.day) }),
+      const out = await db.prepare("SELECT delta, val, cu FROM inv_moves WHERE ref=? AND type='out' LIMIT 1").bind('loan:' + l.id).first(), val = out && !Number(out.cu) ? shareOfUseRow(out, Number(l.ret) || 0, n).val : null; /* worth what it left with */
+      await db.batch([...buildStockMoveOps(db, l.item, n, 'in', by, 'برگشت امانت از ' + l.who, 'loan:' + l.id, l.who, { day: getDayOrToday(req.day), val }),
         db.prepare('UPDATE inv_loan SET ret=?, st=? WHERE id=?').bind(ret, st, l.id), bumpInventoryVersion(db)]);
       return { ok: true, st };
     }

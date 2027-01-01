@@ -1,0 +1,50 @@
+// returned-unit-value.test.mjs (server): the value of what leaves and comes back. A unit returns at the value it left with, not at the average of today: correction by the manager, same-day edit, repeated session
+// removed, full delete and restore, paper file, loan, issue taken back. Units taken beyond the stock cost the average at once; the receipt or the count after it settles the value of the store.
+// Run: node scripts/run-test.mjs tests/inventory/returned-unit-value/returned-unit-value.test.mjs
+import { start, uuid, REC } from '../../harness/audit/A.mjs';
+let bad = 0; const J = (x, n = 600) => String(JSON.stringify(x)).slice(0, n);
+const ok = (c, t, x) => { console.log((c ? 'ok   ' : 'FAIL ') + t + (c || x === undefined ? '' : ' ' + J(x))); if (!c) bad++ };
+const h = await start(), OLD = REC.queueAdd[0].req.id, M = 1000000;
+const inv = (a, b) => h.must('inventory', a, { by: 'انباردار', sendId: uuid(), ...b }), move = b => inv('invMove', b), recv = async (b, n, price) => (await move({ type: 'in', spec: { kind: 'fix', b, d: '4', l: '10' }, n, price })).id;
+const mk = async name => { const id = await h.add(name); await h.plan(id, name); await h.confirm(id, name, 'book'); const tk = h.tasks(id).find(t => t.kind === 'book'); await h.appt(id, name, 'surg', h.today(), tk.id);
+  await h.must('consultant', 'payAdd', { id, pid: 'x-' + uuid(), pay: { kind: 'cash', pos: '', acct: '', part: 's', amount: 60000000, by: 'م', note: '' }, sendId: uuid() }); await h.must('staff', 'toSurgery', { id }); return id };
+const body = (id, name, b, drop) => { const q = JSON.parse(JSON.stringify(REC.surgSave[0].req).split(OLD).join(id).split('رضا آزمایشی').join(name)); delete q.action; q.session.at = new Date(Date.now() + h.off() * 864e5).toISOString(); q.sendId = uuid(); q.finish = true;
+  const T = Object.keys(q.session.imp); T.forEach((t, i) => Object.assign(q.session.imp[t], { b: Array.isArray(b) ? b[i] : b, sys: '', d: '4', l: '10' })); if (drop) { const t = drop === 1 ? T[0] : T[T.length - 1]; delete q.session.imp[t]; for (const x of Object.values(q.session.s || {})) if (x && Array.isArray(x.sel)) x.sel = x.sel.filter(k => k !== t) } return q };
+const it = id => h.sql(`select qty, coalesce(val,0) val, avg from inv_items where id='${id}'`)[0];
+const cost = async id => { const r = (await h.must('manager', 'invReport', { kind: 'margin', from: '2026-01-01', to: h.today() })).rows.find(x => x.ref === id), m = await h.must('manager', 'm1Rep', { from: '2026-01-01', to: h.today() }); return [r ? r.cost : 0, m.mat.rows.filter(x => x.pat === names[id]).reduce((a, x) => a + (x.cost || 0), 0)] };
+const names = {}, file = async (name, b) => { const id = await mk(name); names[id] = name; await h.must('surgery', 'surgSave', body(id, name, b)); return id };
+const want = async (id, n, t) => { const c = await cost(id); ok(c[0] === n && c[1] === n, t + ': material cost ' + n, c) };
+const store = (i, qty, val, t) => { const x = it(i); ok(x.qty === qty && x.val === val && (qty <= 0 || Math.abs(x.avg - val / qty) < 1), t + ': ' + qty + ' in the store worth ' + val, x) };
+const fix = (id, name, b, drop) => { const q = body(id, name, b, drop); return h.must('manager', 'surgFix', { id, n: 1, session: q.session, actual: q.actual, by: 'مدیر', sendId: uuid() }) };
+const del = id => h.must('manager', 'm1Rep', { op: 'ptDel', id, by: 'مدیر' }), rest = r => h.must('manager', 'm1Rep', { op: 'ptRest', tid: r.trash, by: 'مدیر' });
+try {
+  // ---- a dearer receipt between the use and the return
+  { const i = await recv('BA', 10, M), P = await file('بیمار الف', 'BA'), S = await file('بیمار ب', 'BA'); await recv('BA', 10, 4 * M); store(i, 16, 46 * M, 'four used at 1, ten received at 4');
+    await fix(P, 'بیمار الف', 'BA', 1); await want(P, M, 'the manager takes one tooth off'); store(i, 17, 47 * M, 'it came back worth what it left with');
+    let r = await del(P); await want(P, 0, 'the file deleted'); store(i, 18, 48 * M, 'deleted'); await rest(r); await want(P, M, 'the file restored'); store(i, 17, 47 * M, 'restored');
+    r = await del(P); await rest(r); await want(P, M, 'deleted and restored again'); store(i, 17, 47 * M, 'the same');
+    await h.must('surgery', 'surgEdit', { ...body(S, 'بیمار ب', 'BA'), n: 1 }); await want(S, 2 * M, 'a session saved again the same day, nothing changed'); store(i, 17, 47 * M, 'the store did not move');
+    await h.must('surgery', 'surgEdit', { ...body(S, 'بیمار ب', 'BA', 2), n: 1 }); await want(S, M, 'one implant less in a same-day edit'); store(i, 18, 48 * M, 'one back at 1');
+    await h.must('surgery', 'surgEdit', { ...body(S, 'بیمار ب', 'BA'), n: 1 }); const c = (await cost(S))[0]; ok(c === M + Math.round(48 * M / 18), 'and put back by a third: the one that stayed keeps its cost, the new one costs the average of now', c); await want(S, c, 'both reports');
+    const d = h.sql(`select coalesce(sum(val),0) v from inv_moves where type='adj' and item='${i}'`)[0].v; ok(d === 0, 'no adjustment was needed', d) }
+  // ---- a tooth corrected to another brand: the unit of that tooth comes back
+  { const a = await recv('BB', 5, M), b = await recv('BC', 5, 2 * M), P = await file('بیمار پ', 'BB'); await h.travel(1); await recv('BB', 3, 7 * M); await fix(P, 'بیمار پ', ['BC', 'BB']); await want(P, 3 * M, 'one tooth in another brand'); store(a, 7, 25 * M, 'the old brand'); store(b, 4, 8 * M, 'the new one') }
+  // ---- a session recorded twice, the repeated one removed after another receipt
+  { const i = await recv('BD', 4, M), P = await file('بیمار ت', 'BD'); await h.must('staff', 'toSurgery', { id: P }); await recv('BD', 2, 5 * M); await h.must('surgery', 'surgSave', { ...body(P, 'بیمار ت', 'BD'), dupOk: 1 }); await want(P, 8 * M, 'two at 1 and two at 3'); await recv('BD', 4, 9 * M);
+    await h.must('manager', 'surgDrop', { id: P, n: 2, why: 'تکراری', by: 'مدیر', sendId: uuid() }); await want(P, 2 * M, 'the repeated session removed'); store(i, 8, 48 * M, 'its own units came back') }
+  // ---- more used than the stock
+  { const i = await recv('BE', 1, M), P = await file('بیمار ث', 'BE'); await want(P, 2 * M, 'two used, one in the store'); ok(J(Object.values(it(i))) === J([-1, -M, M]), 'the store owes one unit', it(i)); await recv('BE', 5, M); await want(P, 2 * M, 'after the receipt'); store(i, 4, 4 * M, 'received');
+    const Q = await file('بیمار ج', 'BE'), R = await file('بیمار چ', 'BE'), S = await file('بیمار ح', 'BE'); for (const x of [Q, R, S]) await want(x, 2 * M, 'every file bears its own two'); ok(it(i).qty === -2 && it(i).val === -2 * M, 'two short', it(i));
+    await del(Q); await want(Q, 0, 'one deleted while the store is short'); ok(it(i).qty === 0 && it(i).val === 0, 'nothing left, no value left', it(i)); await del(R); store(i, 2, 2 * M, 'another one');
+    await file('بیمار خ', 'BE'); await file('بیمار د', 'BE'); await move({ type: 'adj', item: i, n: 3 }); store(i, 3, 3 * M, 'a count after a shortage') }
+  { const i = await recv('BF', 1, M), P = await file('بیمار ذ', 'BF'), S = await file('بیمار ر', 'BF'); await recv('BF', 1, 3 * M); ok(it(i).qty === -2, 'still short after a small receipt', it(i)); await recv('BF', 4, 3 * M); store(i, 2, 6 * M, 'received at 3'); await want(P, 2 * M, 'the recorded use is not written again'); await want(S, 2 * M, 'of both'); await del(S); store(i, 4, 8 * M, 'deleted'); await want(S, 0, 'deleted') }
+  // ---- a unit recorded before without a value (taken beyond the stock), and an item without any price
+  { const i = await recv('BG', 2, M), P = await file('بیمار ز', 'BG'); h.sql(`update inv_moves set val=0 where ref='${P}' and id=(select max(id) from inv_moves where ref='${P}' and delta<0)`); h.sql(`insert into inv_moves (id,item,delta,qty,type,at,by,note,ref,val,day) values ('old-adj','${i}',0,0,'adj','${new Date(Date.now() + h.off() * 864e5).toISOString()}','x','تسویه‌ی کسری قبلی با قیمت این رسید','',${-M},'${h.today()}')`); await recv('BG', 3, 2 * M); await del(P); await want(P, 0, 'an old use without a value: nothing below zero'); store(i, 5, 9 * M, 'its unit is worth the average in the store') }
+  { const i = (await move({ type: 'in', spec: { kind: 'fix', b: 'BH', d: '4', l: '10' }, n: 1 })).id, P = await file('بیمار س', 'BH'), m = await h.must('manager', 'm1Rep', { from: h.today(), to: h.today() }); ok(m.mat.noCost === 2 && it(i).avg === null, 'an item without a price: both units are «بدون قیمت»', [m.mat.noCost, it(i)]); await recv('BH', 5, M); store(i, 4, 4 * M, 'its first price'); await del(P); await want(P, 0, 'deleted'); store(i, 6, 6 * M, 'back') }
+  // ---- a loan and an issue of the storekeeper
+  { const i = await recv('BI', 4, M), l = await inv('inv3', { op: 'loan', item: i, n: 3, who: 'کلینیک' }); await recv('BI', 3, 5 * M); store(i, 4, 16 * M, 'three lent at 1'); await inv('inv3', { op: 'loanret', id: l.id, n: 1 }); store(i, 5, 17 * M, 'one returned'); await inv('inv3', { op: 'loanret', id: l.id }); store(i, 7, 19 * M, 'all returned') }
+  { const P = await file('بیمار ش', 'BA'), c0 = (await cost(P))[0], i = (await move({ type: 'in', spec: { kind: 'other', name: 'پودر' }, n: 5, price: M })).id, o = await move({ type: 'out', plan: P, lines: [{ item: i, n: 2 }] }); await move({ type: 'in', item: i, n: 5, price: 3 * M }); await want(P, c0 + 2 * M, 'two issued'); await move({ type: 'back', cid: o.cid }); await want(P, c0, 'taken back'); store(i, 10, 20 * M, 'the issue') }
+  const off = h.sql(`select i.b, i.qty, i.val, (select sum(delta) from inv_moves m where m.item=i.id) q, (select sum(coalesce(val,0)) from inv_moves m where m.item=i.id) v from inv_items i where i.avg is not null and i.b<>'BH'`).filter(x => x.q !== x.qty || x.v !== x.val); ok(!off.length, 'every item is the sum of its rows, count and value', off);
+  const v = await h.must('manager', 'invReport', { kind: 'value', from: h.today(), to: h.today() }); ok(v.ok, 'the value report adds up', v.total);
+} catch (e) { console.log('ERR', String(e && e.stack || e).slice(0, 900)); bad++ }
+h.stop(); console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);

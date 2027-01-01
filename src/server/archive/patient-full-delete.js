@@ -6,6 +6,13 @@
 
 let DELETED_FILES_TABLES_READY = false;
 /* fa1 I: m33_log is the permanent record of every full delete (who, when, file number, initials, the money rows taken out); nothing ever deletes its rows, and backupAll / importAll carry it */
+const DELETED_FILE_STOCK_NOTE = 'حذف کامل پرونده — برگشت به انبار';
+/* a restored file takes its units again at the value its deletion gave them back: the last rows of that deletion, up to the n units of the item */
+async function readDeletedFileUnits(db, ref, { item, n }) {
+  const P = [], { results } = await db.prepare("SELECT m.delta, m.val, COALESCE(m.cu,0) cu FROM inv_moves m JOIN inv_items i ON i.id=m.item WHERE m.ref=? AND m.type='ret' AND m.note=? AND COALESCE(i.mto,i.id)=(SELECT COALESCE(mto,id) FROM inv_items WHERE id=?) ORDER BY m.at DESC, m.rowid DESC").bind(ref, DELETED_FILE_STOCK_NOTE, item).all();
+  for (const m of results) { if (Number(m.delta) > n) break; n -= Number(m.delta); P.push({ n: Number(m.delta), x: { cu: -Number(m.cu), val: m.val === null ? null : -Number(m.val) } }); if (!n) return P; }
+  if (n) P.push({ n, x: {} }); return P;
+}
 async function initDeletedFilesTables(db) { if (DELETED_FILES_TABLES_READY) return; await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS m33_trash (id TEXT PRIMARY KEY, plan TEXT, name TEXT, file TEXT, at TEXT, by TEXT, info TEXT, data TEXT)'),
   db.prepare('CREATE TABLE IF NOT EXISTS m33_log (id TEXT PRIMARY KEY, at TEXT, by TEXT, user TEXT, role TEXT, plan TEXT, file TEXT, ini TEXT, info TEXT, restAt TEXT, restBy TEXT)')]); DELETED_FILES_TABLES_READY = true; }
 const DELETED_FILE_KEEP_DAYS = 30;
@@ -88,7 +95,8 @@ async function runFullDeleteOp(db, req, role) {
       if (S[t][0].id === undefined && S[t][0].plan !== undefined) { del(t, 'plan', [id]); continue } /* a table without its own id (unc_rec) */
       del(t, 'id', S[t].map(r => r.id)); }
     for (const k of (S._kv || [])) ops.push(db.prepare('DELETE FROM kv WHERE k=?').bind(k.k));
-    for (const m of (S._stock || [])) ops.push(...buildStockMoveOps(db, m.item, m.n, 'ret', by, 'حذف کامل پرونده — برگشت به انبار', id, o.name || '', {}));
+    const back = S._stock || [], worth = await readGiveBackValues(db, id, back, null);
+    back.forEach((m, i) => worth[i].forEach(p => ops.push(...buildStockMoveOps(db, m.item, p.n, 'ret', by, DELETED_FILE_STOCK_NOTE, id, o.name || '', p.x))));
     if ((S._stock || []).length) ops.push(bumpInventoryVersion(db));
     ops.push(bumpQueueVersion(db)); await db.batch(ops); await purgeExpiredDeletedFiles(db);
     return { ok: true, trash: tid, name: o.name || '', info: I }; }
@@ -105,7 +113,7 @@ async function runFullDeleteOp(db, req, role) {
           ops.push(db.prepare(`INSERT OR IGNORE INTO ${tb} (${cols.join(',')}) VALUES (${V.join(',')})`).bind(...B)); continue; }
         ops.push(db.prepare(`INSERT OR IGNORE INTO ${tb} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => r[c]))); } }
     for (const k of (S._kv || [])) ops.push(kvSet(db, k.k, k.v));
-    for (const m of (S._stock || [])) ops.push(...buildStockMoveOps(db, m.item, -m.n, 'use', by, 'بازگردانی پرونده‌ی حذف‌شده', t.plan, t.name || '', {}));
+    for (const m of (S._stock || [])) for (const p of await readDeletedFileUnits(db, t.plan, m)) ops.push(...buildStockMoveOps(db, m.item, -p.n, 'use', by, 'بازگردانی پرونده‌ی حذف‌شده', t.plan, t.name || '', p.x));
     if ((S._stock || []).length) ops.push(bumpInventoryVersion(db));
     ops.push(db.prepare('DELETE FROM m33_trash WHERE id=?').bind(tid), db.prepare('UPDATE m33_log SET restAt=?, restBy=? WHERE id=?').bind(nowIso(), by, tid), bumpQueueVersion(db));
     for (let i = 0; i < ops.length; i += 400) await db.batch(ops.slice(i, i + 400));

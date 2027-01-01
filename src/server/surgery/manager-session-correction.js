@@ -57,7 +57,8 @@ async function correctPastSession(db, req, role) {
   neu.edited = Object.assign({ at: now, by, c: ((old.edited && Number(old.edited.c)) || 0) + 1 }, MG ? { mgr: 1 } : { role });
   /* store: the difference between what was recorded and what is recorded now */
   const net = {}; for (const [bag, sign] of [[listSessionStockItems(old), 1], [listSessionStockItems(neu), -1]]) for (const [spec, q] of bag) { const it = await findOrCreateStockItem(db, spec); net[it.id] = (net[it.id] || 0) + sign * q; }
-  let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; ops.push(...buildStockMoveOps(db, item, d, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name)); moved += Math.abs(d); }
+  const back = Object.keys(net).filter(k => net[k] > 0).map(item => ({ item, n: net[item] })), worth = await readGiveBackValues(db, o.id, back, S.map((s, i) => (i === n - 1 ? neu : s)));
+  let moved = 0; for (const item of Object.keys(net)) { const d = net[item]; if (!d) continue; const i = back.findIndex(b => b.item === item); for (const p of i < 0 ? [{ n: d }] : worth[i]) ops.push(...buildStockMoveOps(db, item, p.n, 'use', by, 'اصلاح جلسه‌ی ' + n + ' جراحی توسط ' + WHO + ' — ' + (d > 0 ? 'برگشت به انبار' : 'مصرف اضافه'), o.id, o.name, p.x)); moved += Math.abs(d); }
   if (moved) ops.push(bumpInventoryVersion(db));
   const rep0 = repeatedExtImplantPrice(S); S[n - 1] = neu; const was = Number(sg.actual) || 0, prs0 = sg.prs; sg.actual = actual;
   let settle = o.settle || '', fgCut = 0;

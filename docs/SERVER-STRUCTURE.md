@@ -6,17 +6,17 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | feature | files | size |
 |---|---|---|
 | `appointments/` | 9 | 72.9 KB |
-| `archive/` | 16 | 123.0 KB |
+| `archive/` | 16 | 124.2 KB |
 | `auth/` | 6 | 34.2 KB |
 | `core/` | 18 | 136.0 KB |
 | `finance/` | 81 | 909.5 KB |
 | `history/` | 5 | 44.9 KB |
-| `inventory/` | 7 | 72.6 KB |
+| `inventory/` | 7 | 78.0 KB |
 | `lab/` | 31 | 262.7 KB |
 | `plans/` | 23 | 185.4 KB |
 | `prosthesis/` | 14 | 129.5 KB |
 | `reports/` | 15 | 143.5 KB |
-| `surgery/` | 20 | 208.6 KB |
+| `surgery/` | 20 | 210.0 KB |
 
 ## appointments
 
@@ -45,10 +45,10 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 168 | `paper-file-treatment-lines.js` | 10.2 KB | the treatment lines of a paper file: cost by the tariffs, discounts, uncovering count per session |
 | 169 | `paper-file-save.js` | 23.4 KB | saving a paper file: identity checks, data, payments, stage and the follow-ups |
 | 184 | `paper-file-prosthesis-steps.js` | 2.3 KB | the prosthesis steps of a paper file: kinds, teeth, free redo and cement |
-| 189 | `paper-file-stock-usage.js` | 3.3 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
+| 189 | `paper-file-stock-usage.js` | 3.5 KB | the implants of a paper file are taken from the stock, and edits take or return only the difference |
 | 191 | `paper-file-duplicate-check.js` | 2.9 KB | a new paper file whose patient may already be on the site |
 | 197 | `paper-file-stage-change.js` | 3.1 KB | an edited paper file whose treatment is still open, or at another stage |
-| 198 | `patient-full-delete.js` | 19.2 KB | full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record |
+| 198 | `patient-full-delete.js` | 20.2 KB | full delete of a patient by the manager: 30-day trash, restore, and the permanent delete record |
 | 199 | `full-delete-row-collection.js` | 7.3 KB | collects every row of the database that belongs to one patient, for the full delete |
 | 229 | `patient-text-search.js` | 2.9 KB | finding patients by the text of a search box: file number, name, national id or mobile (the one rule of every  |
 | 230 | `note-counts-search-and-lab.js` | 4.2 KB | who sees which notes: the lab, the number of notes on a card, the search of the storekeeper |
@@ -188,11 +188,11 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 38 | `inventory-base.js` | 4.1 KB | stock items: names and sizes, checking, finding or making an item, editing it |
-| 39 | `stock-moves-and-cost.js` | 17.2 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
-| 40 | `material-use-and-cost.js` | 7.8 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
+| 39 | `stock-moves-and-cost.js` | 19.9 KB | every move of the stock (receipt, use, return, waste, adjustment) and the moving-average cost |
+| 40 | `material-use-and-cost.js` | 10.3 KB | what each patient really took from the store: give-backs matched to uses, and the net cost |
 | 41 | `stock-count.js` | 2.0 KB | the stock count «انبارگردانی»: many items counted at once |
 | 42 | `purchases-and-suppliers.js` | 13.2 KB | purchase receipts, suppliers, the purchase budget and purchase orders |
-| 43 | `consignment-loans-assets.js` | 21.1 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
+| 43 | `consignment-loans-assets.js` | 21.3 KB | consignment (امانی), loans out, fixed assets (اموال ثابت), kits, general consumables, brand×size chart |
 | 165 | `surgery-catalog-matching.js` | 7.1 KB | stocked fixtures the surgery catalog never reaches: map them or mark them «خارج از فهرست» |
 
 ## lab
@@ -303,7 +303,7 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | # | file | size | first line |
 |---|---|---|---|
 | 34 | `send-to-surgery.js` | 4.1 KB | sends a patient to the surgery cartable and remembers where he came from |
-| 35 | `session-record-and-cost.js` | 18.4 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
+| 35 | `session-record-and-cost.js` | 18.7 KB | the record of a surgery session and what the surgery cost (planned, actual, difference) |
 | 36 | `implant-uncovery.js` | 27.3 KB | uncovering of implants: its units and fee, the due date, and recording the uncovered teeth |
 | 37 | `implants-failed-in-session.js` | 5.0 KB | implants that failed on a surgery day: which ones are out, their re-implant booking, the replacement fixture |
 | 53 | `assistant-per-tooth.js` | 1.8 KB | who did which unit (tooth, item, quadrant) of each section of a surgery session |
@@ -317,9 +317,9 @@ The server code is `src/server/<feature>/<name>.js` (kebab-case, named after wha
 | 172 | `follow-ups-after-session.js` | 11.0 KB | follow-ups after a surgery session: uncovering and impression tasks, their visits and their dates |
 | 183 | `surgery-stop-balance.js` | 3.7 KB | the open balance when a surgery stops: what is owed for the work done, and the decision about it |
 | 201 | `discharge-after-surgery.js` | 6.2 KB | discharge after surgery (reception): why it is refused, the printed prescription, the drug tracking code |
-| 205 | `same-day-session-correction.js` | 27.3 KB | the surgery login corrects the last session on the day it was recorded |
+| 205 | `same-day-session-correction.js` | 28.1 KB | the surgery login corrects the last session on the day it was recorded |
 | 206 | `duplicate-session-removal.js` | 7.2 KB | the manager removes the last surgery session when it was recorded twice |
-| 207 | `manager-session-correction.js` | 13.3 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
+| 207 | `manager-session-correction.js` | 13.6 KB | the correction of a recorded surgery session on a later day, and what it moved of the surgery amount |
 | 208 | `session-counts.js` | 8.4 KB | the uncovery and healing counts of a recorded session, changed in the patient file |
 | 238 | `uncovery-share-records.js` | 4.1 KB | the record of who gets the share of each uncovery (table unc_rec) |
 

@@ -11,7 +11,7 @@ const FIXTURES_ONLY_MARK = { fxo: 1 };
 /* audit2 #1: a request whose amounts the server itself stored before (never set from a JSON request) */
 const SERVER_AMOUNTS_MARK = Symbol('sgSrv');
 /* the recorded session a request corrects (editSameDaySession) */
-const CORRECTED_SESSION_MARK = Symbol('sgEdit'), SURGERY_BEFORE_EDIT = Symbol('sgBefore'); /* the second: the surgery record before a same-day edit */
+const CORRECTED_SESSION_MARK = Symbol('sgEdit'), SURGERY_BEFORE_EDIT = Symbol('sgBefore'), STOCK_GIVEN_BACK = Symbol('sgStock'); /* the second: the surgery record before a same-day edit; the third: what its fixtures went back to the store with */
 /* audit2 M1 review: the surgery cost the server stored ({ actual, est }) on surgSave's answer, for the change log and the patient history only (a Symbol key never goes into the JSON answer) */
 const SURGERY_COST_RESULT = Symbol('sgOut');
 /* the page looks for this exact text (surgery/surgery-offline-session-queue.js) */
@@ -77,7 +77,8 @@ async function storeSurgerySession(db, req) {
   for (const k of Object.keys(ses.imp || {}).slice(0, 40)) { const m = ses.imp[k] || {}; if (!(m.b && m.d && m.l && m.src === 'loan')) continue;
     const it = await findOrCreateStockItem(db, { kind: 'fix', b: m.b, sys: m.sys, d: m.d, l: m.l }); ops.push(...buildStockMoveOps(db, it.id, 0, 'loan', by1, toothNote(k) + ' — فیکسچر امانی/شخصی، از انبار کم نشد', o.id, o.name)); used++; }
   for (const [spec, q, k, second] of listSessionStockItems(sg.sessions[sg.sessions.length - 1])) { const it = await findOrCreateStockItem(db, spec);
-    ops.push(...buildStockMoveOps(db, it.id, -q, 'use', by1, toothNote(k) + (second ? ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)' : ''), o.id, o.name)); used++; }
+    const kept = (req[STOCK_GIVEN_BACK] || {})[it.id] || [], own = kept.length >= q ? { cu: 0, val: -kept.splice(0, q).reduce((a, v) => a + v, 0) } : {}; /* the unit the edited session had keeps its cost */
+    ops.push(...buildStockMoveOps(db, it.id, -q, 'use', by1, toothNote(k) + (second ? ' — فیکسچر دوم (فیل اولیه، کاشت دوباره همان جلسه)' : ''), o.id, o.name, own)); used++; }
   if (used) ops.push(bumpInventoryVersion(db));
   // follow-ups for reception: post-op calls/visits and the uncovering appointment
   const pd = parseJsonOr(o.data, {}), ph = trimToLength((pd.h || {}).phone, 30), day = n => tehranDay(Date.now() + n * 864e5), now = nowIso();
