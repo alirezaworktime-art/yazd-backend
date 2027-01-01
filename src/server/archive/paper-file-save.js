@@ -72,7 +72,7 @@ async function savePaperFileData(db, req, role) {
   if (lock && o && (old.cost !== cost || old.dc !== DQ.dc || old.dd !== DQ.dd) && (a0.day || first) <= lock) return { ok: false, error: 'هزینه و تخفیف پرونده‌ای که در دوره‌ی بسته‌شده (' + lock + ') ثبت شده تغییر نمی‌کند؛ با حسابدار هماهنگ کنید.' };
   const arc = { v6: 1, lines, disc: DQ.disc, dc: DQ.dc, dd: DQ.dd, cost, net, settled, rem, imp: a0.v6 ? a0.imp || 0 : 0, vt: net, other: trimToLength(a.other, 2000), note: trimToLength(a.note, 3000), day: first, visits: [], vt0: a0.v6 ? undefined : (a0.vt != null ? a0.vt : undefined), gd: cleanFileWideDiscount(a.gd), msgs: cleanPaperFileNotes(a.msgs) }; /* arc10 */
   delete arc.vt0;
-  const sessions = buildPaperSessions(lines, now, h.doc);
+  const sessions = buildPaperSessions(lines, now, h.doc); nameFixturesAsInStock(sessions, ((parseJsonOr(o && o.surg, null) || {}).sessions) || [], (await readSettings(db)).catalog);
   let money = describePaperMoneyChange(old, { cost, dc: DQ.dc, dd: DQ.dd, settled, rem }); if (pc.add + pc.upd + pc.del) money = [money, 'پرداخت‌های قبلی: ' + [pc.add ? pc.add + ' افزوده' : '', pc.upd ? pc.upd + ' ویرایش' : '', pc.del ? pc.del + ' حذف' : ''].filter(Boolean).join('، ')].filter(Boolean).join(' · ');
   if (o) { /* edit: patient data, treatment lines, money; sessions done later on the site stay */
     const ph0 = String((d.h || {}).phone || ''); d.h = Object.assign(d.h || {}, h, { arc: 1 }); if (!h.pfile) delete d.h.pfile;
