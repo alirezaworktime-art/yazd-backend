@@ -20,9 +20,13 @@ const getGroupTariffs = s => (((s && s.prices) || {}).imp || DEFAULT_PRICES.imp)
 const getGroupTariff = (s, k) => Number(String(getGroupTariffs(s)[k] || '').replace(/[^\d]/g, '')) || (k === 'rt' ? ROOT_GROUP_TARIFF : 0);
 const listAddedGroupTariffs = prices => { const bp = getGroupTariffs({ prices }); return Object.fromEntries(Object.keys(bp).filter(k => isAddedGroupKey(k) && bp[k]).map(k => [k, bp[k]])); };
 const groupNameKey = n => personNameKey(toEnglishDigits(n)).toLowerCase();
-/* names the site reads as a special implant or as a brand with its own group (a fixture named so is priced by that): never the name of a group. Without spaces, half-spaces and signs */
-const RESERVED_GROUP_NAME = /zyg|زایگوما|زیگوما|زاگوما|nasal|نازال|pter|ptg|تریگو|stra?um|اشترومن|استرومن|اشترامن|استرامن|اشتراومن|استراومن|root|روت|رووت|jd|^جیدی$|avita|اویتا|آویتا/i;
-const isReservedGroupName = n => RESERVED_GROUP_NAME.test(String(n).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[^\p{L}\d]/gu, ''));
+/* names the site reads as a special implant or as a brand with its own group (a fixture named so is priced by that): never the name of a group. Whole words only: «یوروتکنیکا», «پروتز فوری» and
+   JDental are names like any other. A word also counts when it was written in pieces («j d», «زایگو ما») or with a half-space, and with a number behind it (Root2) */
+const RESERVED_GROUP_WORD = /^((zygo|nasal|pteryg|stra?uman|زایگوم|زیگوم|زاگوم|نازال|تریگوئ|تریگویی|پتریگو|اشترومن|استرومن|اشترامن|استرامن|اشتراومن|استراومن).*|(zyg|pter|ptg|stra?um|roots?|avita|jd(plus|evolution|icon|octa)?|تریگو|روت|رووت|جیدی|اویتا|آویتا)\d*)$/;
+const splitNameWords = n => toEnglishDigits(n).normalize('NFKC').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\p{M}/gu, '').replace(/([a-z])(?=[A-Z])/g, '$1 ').toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean);
+function isReservedGroupName(n) {
+  return [String(n).replace(/\u200c/g, ''), String(n)].some(x => { const W = splitNameWords(x); return W.some((_, i) => W.slice(i).some((_, j) => RESERVED_GROUP_WORD.test(W.slice(i, i + j + 1).join('')))); });
+}
 const cleanSizeList = (L, max, len) => [...new Set((Array.isArray(L) ? L : []).map(v => trimToLength(v, len)).filter(Boolean))].slice(0, max);
 /* rows of the catalogue; a group key the settings do not know is kept as it came when it is an added one (an offline copy), else empty */
 function cleanCatalog(c) {

@@ -50,7 +50,7 @@ function longAoxPrices(d, sg, TP, R, day) {
     const c = sum(mx(x.A)) ? mx(x.A) : Object.assign({}, pm), sp = ((d.s || {}).imp || {}).sp, kind = {};
     if (capped) for (const t of ['z', 't', 'n']) c[t] = Math.min(c[t], pm[t]);
     const take = (k, t) => { kind[k] = t; if (c[t] > 0) c[t]--; if (pm[t] > 0) pm[t]--; };
-    x.K.forEach(k => { const m = x.im[k] || {}, r = Array.isArray(sp) ? sp.find(z => z && z.k === k) : null, b = [m.b, m.sys, r && r.b].filter(Boolean).join(' '); const t = /زایگوما|zygoma/i.test(b) ? 'z' : /نازال|nasal/i.test(b) ? 'n' : /تریگوئید|pteryg/i.test(b) ? 't' : ''; if (t) take(k, t); });
+    x.K.forEach(k => { const m = x.im[k] || {}, r = Array.isArray(sp) ? sp.find(z => z && z.k === k) : null, b = [m.b, m.sys, r && !isAddedGroupKey(r.g) /* the row of an added group has the group's name, no kind */ && r.b].filter(Boolean).join(' '); const t = /زایگوما|zygoma/i.test(b) ? 'z' : /نازال|nasal/i.test(b) ? 'n' : /تریگوئید|pteryg/i.test(b) ? 't' : ''; if (t) take(k, t); });
     const up = x.K.filter(k => /^U/.test(k) && !kind[k]).sort((a, b) => n(b) - n(a)); ['t', 'z'].forEach(t => { while (c[t] > 0 && up.length) take(up.shift(), t); }); while (c.n > 0 && up.length) take(up.pop(), 'n');
     const end = (sg.finished && x.ses === last) || slots <= fresh.length, u = Math.floor(left / Math.max(1, end ? fresh.length : slots));
     x.K.forEach(k => { o.k[k] = { kind: LONG_KIND[kind[k]] || 'پلاس', price: x.rec(k) ? x.rec(k).amt : u }; });

@@ -19,6 +19,10 @@ try {
   r = await change('manager', { op: 'saveGroup', k: 'ko', n: 'نام دیگر', price: '14900000' }); ok(r.ok && bp(r.settings).ko === '14900000' && !group(r.settings, 'ko'), 'a built-in group: only its tariff', r); await change('manager', { op: 'saveGroup', k: 'ko', price: '14500000' });
   r = await change('manager', { op: 'saveGroup', k: 'ko', price: '' }); ok(r.ok === false, 'a built-in tariff is not emptied', r);
   for (const n of ['زایگوما', 'زیگوما', 'Zygoma', 'نازال', 'nasal', 'تریگوئید', 'پتریگوئید', 'Pterygoid', 'اشترومن', 'استرومن', 'Straumann', 'STRAUMAN BLX', 'گروه روت', 'Root 2', 'رووت', 'JD', 'j d', 'JD Plus', 'زایگو\u200cما']) { r = await change('manager', { op: 'saveGroup', n, price: '5' }); ok(r.ok === false && !r.stale && r.error, 'a special type or a known brand is no group: ' + n, r) }
+  /* whole words only: a name that merely contains one is a group like any other, and the name can be taken back */
+  for (const n of ['یوروتکنیکا', 'پروتز فوری', 'JDental', 'Rootech', 'Nasa', 'روتین']) { r = await change('manager', { op: 'saveGroup', k: 'g2', n, price: '17500000' }); ok(r.ok && group(r.settings, 'g2').n === n, 'accepted: ' + n, r) }
+  for (const n of ['JDPlus', 'JD-Plus', 'jd_plus', 'روت\u200cها', 'گروه زایگومایی', 'Straumann‌BLT', 'Root2', 'جی دی']) { r = await change('manager', { op: 'saveGroup', k: 'g2', n, price: '17500000' }); ok(r.ok === false && !r.stale, 'still refused: ' + n, r) }
+  r = await change('manager', { op: 'saveGroup', k: 'g2', n: 'ژاپنی', price: '17500000' }); ok(r.ok, 'and back', r);
   r = await change('manager', { op: 'saveGroup', k: 'g2', n: 'اشترومن', price: '17500000' }); ok(r.ok === false && /نام گروه نمی‌شود/.test(r.error), 'nor the new name of a group', r);
   /* services of the accounting */
   const svc = () => h.sql("select id, name, price from fin_svc where id like 'brand-%' order by id"); ok(JSON.stringify(svc()) === JSON.stringify([{ id: 'brand-g1', name: 'هزینه جراحی مستقل', price: 12000000 }, { id: 'brand-g2', name: 'هزینه جراحی ژاپنی', price: 17500000 }]), 'each priced group has its surgery service', svc());
@@ -51,7 +55,7 @@ h.sql("insert into inv_items (id,k,kind,b,sys,d,l,name,unit,min,qty,upd,act) val
   /* the surgery sheet: the tariffs of the added groups only */
   r = await h.call('surgery', 'ping'); ok(JSON.stringify(r.settings.prices.imp) === JSON.stringify({ bp: { g1: '12000000', g2: '17500000' } }) && r.settings.groups.length === 2 && r.settings.catalog.length, 'the surgery sheet knows the groups and their tariffs', r.settings.prices);
   /* the change log and the backup */
-  const log = h.sql("select role, info from audit where action='implantBrands' order by n").map(x => ({ role: x.role, note: JSON.parse(x.info || '{}').note || '' })); ok(log.length === 13, 'every change is in the change log', log.length); ok(log.some(x => x.role === 'consultant' && /ژاپنی.*ساخته شد/.test(x.note)) && log.some(x => /مستقل.*از خالی به/.test(x.note)) && log.every(x => x.note), 'with what it was and what it is', log);
+  const log = h.sql("select role, info from audit where action='implantBrands' order by n").map(x => ({ role: x.role, note: JSON.parse(x.info || '{}').note || '' })); ok(log.length === 20, 'every change is in the change log', log.length); ok(log.some(x => x.role === 'consultant' && /ژاپنی.*ساخته شد/.test(x.note)) && log.some(x => /مستقل.*از خالی به/.test(x.note)) && log.every(x => x.note), 'with what it was and what it is', log);
   ok(JSON.parse(h.sql("select v from kv where k='settings'")[0].v).groups.length === 2, 'groups are stored in the settings row, which the backup takes');
   /* an older backup put back: a group made after it stays with its tariff and brands (function level, from the built worker) */
   { const src = fs.readFileSync(process.env.WORKER, 'utf8'), cut = (from, to) => { const i = src.indexOf(from); return src.slice(i, src.indexOf(to, i)) }, now = JSON.parse(h.sql("select v from kv where k='settings'")[0].v);
